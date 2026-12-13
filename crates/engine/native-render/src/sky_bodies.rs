@@ -1496,7 +1496,9 @@ mod tests {
             assert!((gain(night, l, 0.0)[k] - night[k] / l[k]).abs() < 1e-6);
         }
         let dark = [0.05; 3];
-        assert!((gain([0.5; 3], dark, 1.0)[0] - GAIN_MAX).abs() < 1e-5, "the dark painted side keeps its paint at noon, and is held to the art's own at most");
+        let residual = 1.0 - dark[0] / L_MIN;
+        assert!((gain([0.0; 3], dark, 1.0)[0] - residual).abs() < 1e-5, "the dark side keeps its residual");
+        assert_eq!(gain([0.5; 3], dark, 1.0), [GAIN_MAX; 3], "the residual and light together are capped at the art's own brightness");
         let w = 0.5;
         let expect = ((0.02 / L_MIN) + w * (1.0 - 0.05 / L_MIN)).min(GAIN_MAX);
         assert!((gain([0.02; 3], dark, w)[0] - expect).abs() < 1e-5, "under the cap the residual adds the paint's share");

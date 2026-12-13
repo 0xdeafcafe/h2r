@@ -448,7 +448,7 @@ pub fn bodies_after_tint(t: &crate::atmosphere::SkyTint) -> bool {
 
 /// Whether the sky's parts draw under the night's alpha ([`survive_blend`]):
 /// the 3D sky with bodies and a tint that takes anything off them
-/// ([`bodies_after_tint`], the condition `Volumes::encode_sky` takes for its
+/// ([`bodies_after_tint`], the condition `SkyDraw::encode_sky` takes for its
 /// after-the-tint path: a cut sky, the last stage laying the bodies).
 pub fn night_sky_now() -> bool {
     crate::day_cycle::sky_3d() && !crate::sky_bodies::drawn().is_empty() && crate::atmosphere::noted_tint().is_some_and(|t| bodies_after_tint(&t))

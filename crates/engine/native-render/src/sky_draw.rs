@@ -3,7 +3,7 @@
 //! tint for the live sun, the 3D sky's bodies each wearing its painted part,
 //! the air laid over them, the night's holes, and the moving sun's disc,
 //! each a fullscreen pass over the scene's sky pixels (`sky_draw.wgsl`),
-//! kept across frames a device ([`Volumes::encode_sky`]).
+//! kept across frames a device ([`SkyDraw::encode_sky`]).
 //!
 //! | Piece | Where |
 //! |---|---|
@@ -122,7 +122,7 @@ pub struct SkyBlock {
     pub sky: [[f32; 4]; 11],
     /// The 3D sky's bodies (`sky_bodies::rows`, read by `fs_sky_bodies`
     /// and `fs_sun_disc`): count 0 under the original sky. [`sky_block`]
-    /// leaves it empty; the frame sets it ([`Volumes::encode_sky`]).
+    /// leaves it empty; the frame sets it ([`SkyDraw::encode_sky`]).
     pub bodies: [[f32; 4]; crate::sky_bodies::ROWS],
 }
 
@@ -386,7 +386,7 @@ fn kept<K: PartialEq, V: Clone>(list: &mut Vec<(K, V)>, key: K, make: impl FnOnc
 type SkyKey = (wgpu::TextureFormat, wgpu::Texture, u64);
 
 /// A device's pipelines, bodies' paint and bind groups for the sky passes.
-pub struct Volumes {
+pub struct SkyDraw {
     module: wgpu::ShaderModule,
     /// The sky tint's pipelines, by format (`fs_sky_tint`).
     sky_tints: Vec<(wgpu::TextureFormat, wgpu::RenderPipeline)>,
@@ -403,36 +403,36 @@ pub struct Volumes {
     /// The sky passes' one layout: the block, the scene's depth and the
     /// bodies' paint.
     sky_layout: wgpu::BindGroupLayout,
-    /// The 3D sky's bodies' paint ([`Volumes::sync_paint`]).
+    /// The 3D sky's bodies' paint ([`SkyDraw::sync_paint`]).
     paint: Paint,
-    /// The sky draw's block and its groups ([`Volumes::encode_sky`]).
+    /// The sky draw's block and its groups ([`SkyDraw::encode_sky`]).
     sky_block: wgpu::Buffer,
     sky_groups: Vec<(SkyKey, (wgpu::TextureView, wgpu::BindGroup))>,
     /// The far models' layer over the sky's pixels ([`crate::sky_far_layer`]).
     far_composite: crate::sky_far_layer::Composite,
 }
 
-/// Each device's [`Volumes`], made at first use.
-static SHARED: Mutex<Vec<(wgpu::Device, Arc<Mutex<Volumes>>)>> = Mutex::new(Vec::new());
+/// Each device's [`SkyDraw`], made at first use.
+static SHARED: Mutex<Vec<(wgpu::Device, Arc<Mutex<SkyDraw>>)>> = Mutex::new(Vec::new());
 
-pub(crate) fn shared_for(device: &wgpu::Device) -> Arc<Mutex<Volumes>> {
+pub(crate) fn shared_for(device: &wgpu::Device) -> Arc<Mutex<SkyDraw>> {
     let mut all = SHARED.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, v)) = all.iter().find(|(d, _)| d == device) {
         return Arc::clone(v);
     }
-    let made = Arc::new(Mutex::new(Volumes::new(device)));
+    let made = Arc::new(Mutex::new(SkyDraw::new(device)));
     all.push((device.clone(), Arc::clone(&made)));
     made
 }
 
-/// Drops the 3D sky's paint from every device ([`Volumes::release_paint`]):
+/// Drops the 3D sky's paint from every device ([`SkyDraw::release_paint`]):
 /// the map the paint belonged to has gone, so no picture, strip, tile or
 /// albedo of it stays resident while the next map loads. The bodies of the
 /// next sky upload their own at their first sync.
 pub fn release_paint_everywhere() {
     // The registry's lock is let go before any device's, as a frame holding
     // its device's asks the registry for it.
-    let all: Vec<(wgpu::Device, Arc<Mutex<Volumes>>)> =
+    let all: Vec<(wgpu::Device, Arc<Mutex<SkyDraw>>)> =
         SHARED.lock().unwrap_or_else(|e| e.into_inner()).iter().map(|(d, v)| (d.clone(), Arc::clone(v))).collect();
     for (device, volumes) in all {
         volumes.lock().unwrap_or_else(|e| e.into_inner()).release_paint(&device);
@@ -480,7 +480,7 @@ pub enum SkyTinting {
     After,
 }
 
-/// What a stage draws of the sun's disc ([`Volumes::encode_sky`]).
+/// What a stage draws of the sun's disc ([`SkyDraw::encode_sky`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SkyDisc {
     /// None: the sky's own stages.
@@ -492,7 +492,7 @@ pub enum SkyDisc {
     Only,
 }
 
-/// What one view's stage hands [`Volumes::encode_sky`].
+/// What one view's stage hands [`SkyDraw::encode_sky`].
 pub struct ViewWork<'a> {
     pub colour: &'a wgpu::TextureView,
     pub format: wgpu::TextureFormat,
@@ -507,7 +507,7 @@ pub struct ViewWork<'a> {
     pub far: Option<crate::sky_far_layer::Layer>,
 }
 
-impl Volumes {
+impl SkyDraw {
     fn new(device: &wgpu::Device) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sky draw"),
@@ -1504,13 +1504,9 @@ mod tests {
         assert_eq!(tint.dome, 0.0, "night: not the full day dome");
     }
 
-    /// One live sun for the 3D sky, whatever the Lighting or `vol.on`: the
-    /// sky-only stage a grid-less plan makes (Retail, or Evolved and Dynamic
-    /// with the volumes off) is live under the 3D sky, so at 00:15 it has the
-    /// night's dome and the moving sun, not the tag's noon sun at its full
-    /// day dome; only a stage with no 3D sky keeps the level's own hour.
+    /// The 3D sky follows the clock even when the level keeps its own light.
     #[test]
-    fn the_3d_sky_is_live_under_every_lighting_and_with_the_volumes_off() {
+    fn the_3d_sky_is_live_under_every_lighting() {
         for planned_live in [false, true] {
             assert!(sky_stage_live(planned_live, true), "under the 3D sky: live ({planned_live})");
         }

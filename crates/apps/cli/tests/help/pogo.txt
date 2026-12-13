@@ -11,10 +11,9 @@ COMMANDS
   models   write each look's mesh as DIR/pogo_<look>.obj
 
 OPTIONS
-  --out <PATH>   kit: write the map built, to FILE; models: the folder (default:
-                 .)
-  --disc <PATH>  kit: the disc, an .iso or extracted folder (default: the repo
-                 disc)
+  --out <PATH>   kit: write the built map to this file; models: the folder
+                 (default .)
+  --disc <PATH>  kit: an .iso or extracted disc (default: the repo disc)
   -h, --help     show this help
 
 EXAMPLES

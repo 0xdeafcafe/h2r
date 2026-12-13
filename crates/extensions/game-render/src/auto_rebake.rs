@@ -1,47 +1,45 @@
 //! The rebuild at launch (docs/engine/native-render/lighting/gpu-lightmaps.md,
 //! "Rebuild at launch"): with `BakeEnv` set and the `lighting.background_rebuild`
-//! setting on, the first frame starts a thread that reads every disc map's
-//! BSPs' state hashes, and when some have no bundle of their state, bakes
-//! them, two at a time in the menus, through the rebake beside the game (`rebake_job`),
-//! the loaded map first. A converted level (`level_light::auto_rebake::ImportSource`,
-//! registered by its game) whose own lightmap import is missing or outdated
-//! is imported again first, by a child `h2 import ... --lightmaps-only`, and
-//! its BSPs are scanned and baked after it. The main menu shows a card with why, the bar, the
-//! map and the time left; a level shows a corner line now and then.
+//! setting on, the first frame starts a thread that imports, one at a time,
+//! each converted level (`level_light::auto_rebake::ImportSource`, registered
+//! by its game) whose own lightmap import is missing or outdated, by a child
+//! `h2 import ... --lightmaps-only`. It bakes nothing and relights nothing: a
+//! retail map draws the lightmaps it ships. The main menu shows a card with
+//! why, the bar, the level and the time left; a level shows a corner line now
+//! and then.
 //!
 //! ```text
 //!  frame start ──> phase (menu, loading, playing, cutscene); the first one starts:
-//!  thread "rebuild" ──> scan: native_map::open each map, its BSPs' state hashes,
-//!                         the bundle of each kept? (auto_rebake::keeps)
+//!  thread "rebuild" ──> every converted level's import state
 //!                       none missing ──> Current: nothing drawn
-//!                       a converted level's import missing or outdated ──> its Import item first
-//!                         (child process; its BSPs are scanned and queued when it ends)
-//!                       per BSP: rebake_job::start_slot(--gpu-share by phase, --resume), 2 in the menus, 1 loading
-//!                         the bakes when a level starts ──> both stopped, queued first in order
+//!                       a level's import missing or outdated ──> its Import item
+//!                         (child process, one at a time, the loaded level first)
 //!                         paused / setting off ──> stopped, queued first again
 //!                       all ended ──> "Lighting updated" once
 //!  views end ──> the card (main menu) or the corner line (a level), on the overlay
 //! ```
 //!
-//! The pure parts (the plan, the order, the share, the progress, the card
-//! and the corner line) are `level_light::auto_rebake`'s.
+//! The pure parts (the plan, the progress, the card and the corner line)
+//! are `level_light::auto_rebake`'s.
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use agent_proto::rebake::{BakeEnv, Handoff};
+use agent_proto::rebake::BakeEnv;
 use frame_scene::{ClipRect, Overlay, OverlayBlend};
 use guest_layout::GuestMemory;
 use hooks::render_rows::At;
 use hooks::{Builder, Feature, Manifest};
-use level_light::auto_rebake::{self as auto, Bundle, Converted, Corner, ImportSource, Item, Kind, Level, Outcome, Phase, Run, Scanned};
-use level_packs::lightmap_recipe::Tier;
+use level_light::auto_rebake::{self as auto, Converted, Corner, ImportSource, Item, Kind, Outcome, Phase, Run};
 use serde_json::{Value, json};
 
-use crate::rebake_job::{self, Opts, State};
 
 pub const ID: &str = "lighting-rebuild";
+
+/// The import child runs under `nice` where the system has it.
+const NICE: &str = "10";
+const NICE_BIN: &str = "/usr/bin/nice";
 
 /// How often the thread looks at the bake and the game's phase.
 const POLL: Duration = Duration::from_millis(250);
@@ -51,12 +49,10 @@ const POLL: Duration = Duration::from_millis(250);
 enum Status {
     /// Not started: no frame yet, no `BakeEnv`, or the setting off at launch.
     Idle,
-    /// Reading the maps' state hashes: maps read of all.
-    Scanning { read: usize, total: usize },
-    /// Every BSP has the bundle of its state: nothing runs.
+    /// Every converted level's import is current: nothing runs.
     Current,
     Running(Run),
-    /// The scan could not list the disc's maps.
+
     Failed(String),
 }
 
@@ -157,36 +153,11 @@ fn frame_start(mem: &dyn GuestMemory) {
     }
 }
 
-/// The thread: the scan, then each BSP in turn.
+/// The thread: the converted levels whose own lighting is missing or
+/// outdated, imported one at a time. Nothing here bakes a map: the game
+/// draws each map's shipped lightmaps as they are.
 fn rebuild(env: BakeEnv) {
-    let levels = match crate::level_boot::disc_levels(&env.disc) {
-        Ok(l) => l,
-        Err(e) => {
-            let why = format!("the disc's maps do not list ({e:#})");
-            logging::info!(target: "native_world", "lighting rebuild: {why}");
-            with(|a| a.status = Status::Failed(why));
-            return;
-        }
-    };
-    let levels: Vec<Level> = levels
-        .into_iter()
-        .map(|l| Level {
-            kind: match l.kind {
-                crate::level_boot::Kind::Campaign => Kind::Campaign,
-                crate::level_boot::Kind::Multiplayer => Kind::Multiplayer,
-            },
-            name: l.name,
-        })
-        .collect();
-    let listed = levels_list();
-    let playing = crate::native_map::running_name();
-    let (maps, unlisted) = auto::order(&levels, &listed, playing.as_deref());
-    for map in &unlisted {
-        logging::info!(target: "native_world", "lighting rebuild: {map} is not in the main menu's levels list; baked last, named by its file");
-    }
-    // The converted levels follow the disc's maps, though the list names none.
     let converted = auto::converted(&auto::import_sources(), &env.data);
-    let maps = auto::with_converted(maps, &converted);
     let imports = auto::imports_needed(&converted);
     for c in &converted {
         logging::info!(
@@ -197,30 +168,17 @@ fn rebuild(env: BakeEnv) {
             if c.state == auto::ImportState::Missing { "its imported lighting is missing or outdated; imported first" } else { "its imported lighting is current" }
         );
     }
-    with(|a| a.status = Status::Scanning { read: 0, total: maps.len() });
-    let checkout = crate::native_map::checkout();
-    let mut scanned = Vec::new();
-    for (i, map) in maps.iter().enumerate() {
-        // A level to import again has no scan yet: its bakes are fitted to the import.
-        if !imports.iter().any(|m| m.map.eq_ignore_ascii_case(map)) {
-            match scan_map(map, &checkout, &env.data, owner_of(&converted, map)) {
-                Ok(s) => scanned.extend(s),
-                Err(e) => logging::info!(target: "native_world", "lighting rebuild: {map}: not read ({e}); skipped"),
-            }
-        }
-        with(|a| a.status = Status::Scanning { read: i + 1, total: maps.len() });
-    }
-    let items = auto::plan(true, &maps, &scanned, &imports);
+    let items = auto::plan(true, &[], &[], &imports);
     if items.is_empty() {
-        logging::info!(target: "native_world", "lighting rebuild: every map's lightmaps are current");
+        logging::info!(target: "native_world", "lighting rebuild: every converted level's imported lighting is current");
         with(|a| a.status = Status::Current);
         return;
     }
     let mut run = Run::new(items);
-    run.names = listed;
+    run.names = levels_list();
     logging::info!(
         target: "native_world",
-        "lighting rebuild: {} steps (BSP bakes and imports) of {} maps have no lightmaps of their state; running them in the background",
+        "lighting rebuild: {} imports of {} converted levels have no lighting of their state; running them in the background",
         run.total,
         run.maps.len()
     );
@@ -276,62 +234,7 @@ fn levels_list() -> Vec<auto::Listed> {
     out
 }
 
-/// `map`'s BSPs with a lightmap and whether each has the bundle of its
-/// state, read as the game's loader reads the map (`native_map::open`). A
-/// converted level (`owner`) is baked fitted to its import, so its bundle is
-/// named by the state of the import ([`ImportSource::import_hash`]); a BSP
-/// with no import is left out.
-fn scan_map(map: &str, checkout: &Path, root: &Path, owner: Option<&Arc<dyn ImportSource>>) -> Result<Vec<Scanned>, String> {
-    let (mut level, _files) = crate::native_map::open(map).map_err(|e| e.to_string())?;
-    let pairs = tags::lighting::bsp_lightmaps(&mut level).map_err(|e| format!("the BSP list ({e})"))?;
-    let (name, map_checksum) = {
-        let h = level.header();
-        (h.name.clone(), h.checksum)
-    };
-    let mut out = Vec::new();
-    for (i, (bsp_tag, ltmp)) in pairs.iter().enumerate() {
-        if ltmp.is_none() {
-            continue;
-        }
-        let bsp = u16::try_from(i).map_err(|_| "BSP index past u16".to_owned())?;
-        let checksum = match tags::structure::StructureRender::read(&mut level, *bsp_tag) {
-            Ok(s) => s.checksum,
-            Err(e) => {
-                logging::info!(target: "native_world", "lighting rebuild: {map} BSP {bsp}: the BSP does not read ({e}); skipped");
-                continue;
-            }
-        };
-        let (hash, recipe) = level_light::lightmap_state::expected_state(&mut level, &name, checksum, map_checksum, checkout, Some(root));
-        let (Ok(hash), Some(recipe)) = (hash, recipe) else {
-            // A state that can't be taken bakes no bundle the loader would take.
-            logging::info!(target: "native_world", "lighting rebuild: {map} BSP {bsp}: its state hash is not known; skipped");
-            continue;
-        };
-        let hash = match owner {
-            None => hash,
-            Some(o) => match o.import_hash(root, bsp, checksum) {
-                Some(import) => level_packs::lightmap_recipe::fitted_state(hash, import),
-                None => {
-                    logging::info!(target: "native_world", "lighting rebuild: {map} BSP {bsp}: no import to fit to; skipped");
-                    continue;
-                }
-            },
-        };
-        let path = level_packs::lightmap_bundle::path_for(root, &name, bsp, &hash);
-        let bundle = if bundle_keeps(&path, recipe.tier) { Bundle::Current } else { Bundle::Missing };
-        out.push(Scanned { map: map.to_owned(), bsp, bundle });
-    }
-    Ok(out)
-}
-
-/// Whether the bundle at `path` stands for a bake at `tier`
-/// (`auto_rebake::keeps`): it reads and its tier is the bake's or higher.
-fn bundle_keeps(path: &Path, tier: Tier) -> bool {
-    let manifest = level_packs::lightmap_bundle::Bundle::read_manifest(path).ok();
-    auto::keeps(manifest.as_ref().map(|m| m.tier.as_str()), tier)
-}
-
-/// Whether the run may start a bake now: the setting on and not paused.
+/// Whether the run may start an import now: the setting on and not paused.
 fn going() -> bool {
     enabled() && with(|a| matches!(&a.status, Status::Running(r) if !r.paused))
 }
@@ -357,10 +260,10 @@ enum Imported {
 fn import_one(env: &BakeEnv, source: &Arc<dyn ImportSource>, item: &Item) -> Imported {
     use std::io::{BufRead, BufReader};
     use std::process::{Command, Stdio};
-    let nice = cfg!(unix) && Path::new(rebake_job::NICE_BIN).is_file();
+    let nice = cfg!(unix) && Path::new(NICE_BIN).is_file();
     let mut c = if nice {
-        let mut c = Command::new(rebake_job::NICE_BIN);
-        c.args(["-n", rebake_job::NICE]).arg(&env.exe);
+        let mut c = Command::new(NICE_BIN);
+        c.args(["-n", NICE]).arg(&env.exe);
         c
     } else {
         Command::new(&env.exe)
@@ -421,8 +324,7 @@ fn import_one(env: &BakeEnv, source: &Arc<dyn ImportSource>, item: &Item) -> Imp
     }
 }
 
-/// An import's step of the run: the child, then the level's BSPs scanned and
-/// queued after it (they are fitted to the import, so none was scanned before).
+/// An import's step of the run: the child, once.
 fn do_import(env: &BakeEnv, converted: &[Converted], item: &Item) {
     logging::info!(target: "native_world", "lighting rebuild: {} importing its own lighting", item.map);
     let outcome = match owner_of(converted, &item.map) {
@@ -430,18 +332,7 @@ fn do_import(env: &BakeEnv, converted: &[Converted], item: &Item) {
         Some(source) => match import_one(env, source, item) {
             Imported::Stopped => Outcome::Stopped,
             Imported::Failed(why) => Outcome::Failed(why),
-            Imported::Done => {
-                match scan_map(&item.map, &crate::native_map::checkout(), &env.data, Some(source)) {
-                    Ok(scanned) => {
-                        let bakes: Vec<Item> =
-                            scanned.iter().filter(|s| s.bundle == Bundle::Missing).map(|s| Item::bake(&item.map, s.bsp)).collect();
-                        logging::info!(target: "native_world", "lighting rebuild: {} imported; {} BSPs to bake", item.map, bakes.len());
-                        with_run(|r| r.extend(bakes));
-                    }
-                    Err(e) => logging::info!(target: "native_world", "lighting rebuild: {} imported; its BSPs are not read ({e}); none baked", item.map),
-                }
-                Outcome::Baked
-            }
+            Imported::Done => Outcome::Baked,
         },
     };
     if let Outcome::Failed(why) = &outcome {
@@ -451,107 +342,29 @@ fn do_import(env: &BakeEnv, converted: &[Converted], item: &Item) {
     with_run(|r| r.ended(item, outcome, t));
 }
 
-/// One BSP baking: its item in the run and its bake's process.
-struct Live {
-    item: Item,
-    bake: Arc<rebake_job::Bake>,
-    /// The rebuild stopped it (a level started, a pause, the setting off).
-    stopping: bool,
-}
-
-/// Each step of the run: an import as a child process, alone, and the BSPs
-/// as `rebake_job` bakes, as many at once as the phase allows
-/// (`auto_rebake::slots_for`: two in the menus).
+/// Each step of the run, one import at a time, as a child process.
 fn drive(env: &BakeEnv, converted: &[Converted]) {
-    let mut live: Vec<Live> = Vec::new();
     loop {
-        // The map the player loaded bakes next.
+        // The map the player loaded goes next.
         if let Some(name) = crate::native_map::running_name() {
             with_run(|r| r.prefer(&name));
         }
         let p = phase();
-        // What the bakes baking say, and whether they must stop.
-        let restart = with_run(|r| {
-            r.phase = p;
-            r.restart_due(p)
-        })
-        .unwrap_or(false);
-        let stop_all = restart || !going();
-        for l in &mut live {
-            if let Some((frac, left)) = l.bake.progress() {
-                with_run(|r| r.progress(&l.item, frac, left));
-            }
-            if !l.stopping && stop_all && l.bake.running() {
-                l.bake.stop();
-                l.stopping = true;
-            }
-        }
-        // The ones that ended.
-        let mut i = 0;
-        while i < live.len() {
-            if live[i].bake.running() {
-                i += 1;
-                continue;
-            }
-            let l = live.remove(i);
-            let (state, error) = l.bake.outcome();
-            let outcome = match state {
-                _ if l.stopping => Outcome::Stopped,
-                // Cancelled by hand (`lighting.rebake.cancel`): the run waits
-                // until it is resumed.
-                State::Cancelled => {
-                    with_run(|r| r.paused = true);
-                    Outcome::Stopped
-                }
-                State::Failed => Outcome::Failed(error.unwrap_or_else(|| "the bake failed".into())),
-                _ => Outcome::Baked,
-            };
-            let t = now();
-            let failed = matches!(outcome, Outcome::Failed(_));
-            let (map_done, disk_full, clean) = with_run(|r| {
-                let map_done = r.ended(&l.item, outcome, t);
-                let clean = !r.failed.iter().any(|(i, _)| i.map.eq_ignore_ascii_case(&l.item.map));
-                (map_done, r.disk_full, clean)
-            })
-            .unwrap_or_default();
-            if disk_full && failed {
-                logging::warn!(target: "native_world", "lighting rebuild: paused, the disk is full ({} BSP {} goes first again once there is room)", l.item.map, l.item.bsp);
-            } else if map_done && clean {
-                logging::info!(target: "native_world", "lighting rebuild: {} has its new lightmaps", l.item.map);
-            } else if map_done {
-                logging::info!(target: "native_world", "lighting rebuild: {} ended with failed BSPs (tried again at the next launch)", l.item.map);
-            }
-        }
-        if live.is_empty() && with_run(|r| r.finished()).unwrap_or(true) {
+        with_run(|r| r.phase = p);
+        if with_run(|r| r.finished()).unwrap_or(true) {
             break;
         }
-        // A bake asked for by hand (`lighting.rebake`, Dynamic's own) goes first.
-        if going() && !rebake_job::hand_running() {
-            while let Some((item, share)) = with_run(|r| r.next(p, now())).flatten() {
+        if going() {
+            if let Some((item, _)) = with_run(|r| r.next(p, now())).flatten() {
                 if item.is_import() {
                     do_import(env, converted, &item);
-                    break;
-                }
-                let plan = Handoff { map: item.map.clone(), bsps: vec![item.bsp], difficulty: None };
-                let hooks = rebake_job::Hooks { active: crate::lightmap_state::active, reload: crate::lightmap_state::reload_active };
-                let opts = Opts { share: share.name(), resume: true, drop_caches: true };
-                logging::info!(target: "native_world", "lighting rebuild: {} BSP {} at GPU share {} ({} baking)", item.map, item.bsp, share.name(), live.len() + 1);
-                match rebake_job::start_slot(plan, env.clone(), hooks, opts) {
-                    Ok(bake) => live.push(Live { item, bake, stopping: false }),
-                    Err(e) => {
-                        // Another bake took the slot first: this one goes again.
-                        logging::info!(target: "native_world", "lighting rebuild: {} BSP {} did not start ({e})", item.map, item.bsp);
-                        let t = now();
-                        with_run(|r| r.ended(&item, Outcome::Stopped, t));
-                        break;
-                    }
                 }
             }
         }
         std::thread::sleep(POLL);
     }
     let said = with_run(|r| (r.done, r.failed.len())).unwrap_or_default();
-    logging::info!(target: "native_world", "lighting rebuild: done, {} BSPs ended, {} failed (tried again at the next launch)", said.0, said.1);
+    logging::info!(target: "native_world", "lighting rebuild: done, {} imports ended, {} failed (tried again at the next launch)", said.0, said.1);
 }
 
 /// `lighting.rebuild`'s pause: `true` stops the bake under way (it goes
@@ -585,7 +398,6 @@ pub fn state() -> Value {
                 };
                 json!({"state": s})
             }
-            Status::Scanning { read, total } => json!({"state": "scanning", "maps_read": read, "maps_total": total}),
             Status::Current => json!({"state": "current"}),
             Status::Failed(why) => json!({"state": "failed", "error": why}),
             Status::Running(run) => {

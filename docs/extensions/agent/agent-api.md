@@ -16,409 +16,31 @@ use their own sample clock and carry the game stamp at reply time.
 
 ## Method index
 
-`session.methods` lists what the running process registers; a host method
-appears only where the host adds it. Access (`agent::Access`): **read**
-answers any connection; **act** answers any connection while none holds
-control, else only the controller (`NOT_CONTROLLER`); **claim** needs this
-connection to hold `session.claim`.
-
-| Method | Access | Section |
-|---|---|---|
-| `session.status`, `methods`, `claim`, `release`, `wait`, `when`, `subscribe` | read | [`session`](agent-api-session.md#session-what-is-running-and-its-clock) |
-| `session.takeover_info`, `takeover_status` | read | [Lab consent](agent-api-session.md#lab-consent) |
-| `session.request_takeover` | act | [Lab consent](agent-api-session.md#lab-consent) |
-| `live.subscribe`, `live.status`, `live.close` | read | [Live mirror](agent-api-session.md#live-mirror) |
-| `session.pause`, `resume`, `step` | claim | [Control](agent-api-session.md#control) |
-| `sim.mount` | act | [The simulation at rest](agent-api-session.md#the-simulation-at-rest) |
-| `host.pause`, `host.step` | act, without the controller check | [Window pause and frame step](agent-api-session.md#window-pause-and-frame-step) |
-| `host.screenshot` | act, without the controller check | [Window screenshots](agent-api-session.md#window-screenshots) |
-| `host.quit` | act, without the controller check | [Close the window](agent-api-session.md#close-the-window) |
-| `host.window.resize` | act, without the controller check | [Resize the window](agent-api-session.md#resize-the-window) |
-| `world.count`, `world.query`, `world.object` | read | [`world`](agent-api-world.md#world-what-is-in-the-level) |
-| `world.object.set`, `world.object.delete`, `world.object.respawn` | act | [Object edits](agent-api-sim.md#object-edits) |
-| `world.object.animate` | act | [`world.object.animate`](agent-api-input.md#worldobjectanimate) |
-| `world.placement.edit` | act | [Placement edits](agent-api-sim.md#placement-edits) |
-| `world.placement.fill` | act | [Placement fill](agent-api-sim.md#placement-fill) |
-| `world.ai` | read | [`world.ai`](agent-api-world.md#worldai) |
-| `world.pools` | read | [`world.pools`](agent-api-world.md#worldpools) |
-| `world.effect_parts` | read | [`world.effect_parts`](agent-api-world.md#worldeffect_parts) |
-| `world.effect_systems` | read | [`world.effect_systems`](agent-api-world.md#worldeffect_systems) |
-| `object.markers` | read | [`object.markers`](agent-api-world.md#objectmarkers) |
-| `memory.tags` | read | [`memory.tags`](agent-api-world.md#memorytags) |
-| `world.breakable` | read | [`world.breakable`](agent-api-world.md#worldbreakable-broken-glass) |
-| `net.replication` | read | [`net.replication`](agent-api-world.md#netreplication) |
-| `actors.net` | read | [`actors.net`](agent-api-world.md#actorsnet) |
-| `world.raw` | read | [`world.raw`](agent-api-world.md#worldraw-an-objects-bytes-before-and-after) |
-| `world.poke` | claim | [`world.poke`](agent-api-world.md#worldpoke-replace-bytes-in-one-object-part) |
-| `havok.bodies`, `havok.agents`, `havok.contacts`, `havok.digest`, `havok.islands` | read | [`havok`](agent-api-world.md#havok-the-physics-world) |
-| `havok.pair.set` | claim | [`havok.pair.set`](agent-api-world.md#havokpairset) |
-| `superbounce.state` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.set` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.reload`, `superbounce.tune` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.medal_test` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.assist` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.assist_test` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.verify`, `superbounce.verify_cancel`, `superbounce.verify_save` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.verify_status` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.view` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.view_test` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.ghosts` | read | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `superbounce.ghost_show` | act | [`superbounce`](agent-api-world.md#superbounce-the-superbounce-game-type) |
-| `pogo.state` | read | [`pogo`](agent-api-world.md#pogo-superbounces-pogo-stick) |
-| `pogo.test` | act | [`pogo`](agent-api-world.md#pogo-superbounces-pogo-stick) |
-| `profile.counters`, `profile.capture`, `profile.gpu`, `profile.fallbacks`, `profile.memory`, `profile.faults`, `profile.trips`, `profile.stores` | read | [`profile`](agent-api-render.md#profile-where-a-frame-goes) |
-| `profile.entries`, `profile.sample.start`, `profile.sample.stop` | act | [`profile`](agent-api-render.md#profile-where-a-frame-goes) |
-| `profile.sample.status` | read | [`profile`](agent-api-render.md#profile-where-a-frame-goes) |
-| `render.frame`, `render.stats` | read | [`render`](agent-api-render.md#render-the-frame-and-the-pipeline) |
-| `render.reflection_probe` | read | [`render.reflection_probe`](agent-api-render.md#renderreflection_probe) |
-| `render.marks` | read | [`render.marks`](agent-api-render.md#rendermarks) |
-| `render.markers` | read | [`render.markers`](agent-api-render.md#rendermarkers) |
-| `render.capture_clip`, `render.capture_clip.status` | act, read | [Headless display clips](agent-api-render.md#rendercapture_clip) |
-| `render.picture.open`, `render.picture.close`, `render.picture.status` | read | [Picture feed](agent-api-render.md#picture-feed-renderpicture) |
-| `render.coop_look` | read | [`render`](agent-api-render.md#render-the-frame-and-the-pipeline) |
-| `render.compare`, `render.capture`, `render.scene`, `render.object`, `render.particles`, `render.sun_tiles`, `render.pick`, `render.lights.mask`, `render.flares`, `render.first_person`, `render.effects`, `render.target`, `render.view.current`, `render.head.current`, `sim.hashes` | read | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
-| `render.spawn_view`, `render.view`, `render.flycam`, `render.head`, `head.testcard` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
-| `render.parity` | act | [FrameScene checks](agent-api-render-checks.md#framescene-checks-compare-capture-scene-parity-hashes) |
-| `render.particles.refusals` | read | [`render.particles.refusals`](agent-api-render.md#renderparticlesrefusals) |
-| `render.clouds` | read | [`render.clouds`](agent-api-render.md#renderclouds) |
-| `render.settled` | read | [Settled](agent-api-edit.md#settled) |
-| `render.overrides`, `render.programs` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
-| `render.reload`, `render.dump`, `render.param`, `render.toggle` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
-| `render.passes` | read | [Render pass tree](agent-api-render-passes.md) |
-| `render.pass.set`, `render.pass.reset`, `render.mode`, `render.sun`, `render.environment` | act | [Render pass tree](agent-api-render-passes.md) |
-| `lighting.state` | read | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
-| `lighting.rebake`, `lighting.rebake.cancel`, `lighting.rebuild` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
-| `lighting.reload` | act | [`lighting`](#lighting-where-each-bsps-lightmaps-come-from) |
-| `water.state` | read | [`water`](#water-the-packages-placed-water) |
-| `water.reload` | act | [`water`](#water-the-packages-placed-water) |
-| `edit.map`, `edit.tags`, `edit.get`, `edit.changes` | read | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
-| `edit.set`, `edit.batch`, `edit.revert` | act | [`edit` and hot `render`](agent-api-edit.md#edit-and-hot-render-live-tag-and-shader-changes) |
-| `edit.arena` | read | [Block moves](agent-api-edit.md#block-moves) |
-| `world.instance.set`, `world.instance.remove`, `world.instance.clear` | act | [Live instances](agent-api-edit.md#live-instances) |
-| `world.instances` | read | [Live instances](agent-api-edit.md#live-instances) |
-| `edit.collision.pairs` | read | [Collision edits](agent-api-edit.md#collision-edits) |
-| `edit.collision.stage`, `edit.collision.commit` | act | [Collision edits](agent-api-edit.md#collision-edits) |
-| `log.read` | read | [Reading the log](../../runtime/logging/logging.md#reading-the-log) |
-| `load.timeline` | read | [Load timeline](agent-api-host.md#load-timeline) |
-| `load.progress` | read | [Load progress](agent-api-host.md#load-progress) |
-| `game.menu` | act | [Returning to the main menu](agent-api-host.md#returning-to-the-main-menu) |
-| `game.load`, `game.levels` | act, read | [Loading a level](agent-api-host.md#loading-a-level) |
-| `game.code`, `game.code.restart` | read, act | [Game code](agent-api-host.md#game-code-full-speed-or-the-slower-start) |
-| `features.list` | read | [`session`](agent-api-session.md#session-what-is-running-and-its-clock) |
-| `live.join.open`, `live.join.status` | act, read | [Live session links](agent-api-host.md#live-session-links) |
-| `live.matchmaking.trace` | read | [Matchmaking transitions](agent-api-host.md#matchmaking-transitions) |
-| `host.metrics`, `host.memory`, `host.audit`, `host.perf` | read | [`host`](agent-api-host.md#host-the-process-and-its-lobby) |
-| `host.memory.history`, `heap`, `gpu`, `diff`, `postmortem` | read | [Finding a leak after the fact](agent-api-host.md#finding-a-leak-after-the-fact) |
-| `host.lobby.open`, `close`, `start` | act | [`host.lobby`](agent-api-host.md#hostlobby) |
-| `host.lobby.state` | read | [`host.lobby`](agent-api-host.md#hostlobby) |
-| `ui.screen`, `ui.campaign`, `ui.audit`, `ui.stack`, `ui.lobby.players`, `ui.lobby.tabs`, `ui.browser.filters`, `ui.attract` | read | [`ui`](agent-api-host.md#ui-what-the-menus-show) |
-| `ui.press` | act | [Menu inspection and navigation](agent-api-host.md#menu-inspection-and-navigation) |
-| `pointer.set`, `pointer.click`, `pointer.scroll`, `pointer.state` | act, act, act, read | [`pointer`](agent-api-input.md#pointer-the-menu-pointer) |
-| `audio.voices`, `audio.requests`, `audio.listeners`, `audio.loops` | read | [`audio`](agent-api-input.md#audio-voice-routing) |
-| `audio.meter` | read | [`audio.meter`](agent-api-input.md#audiometer) |
-| `audio.play` | act | [`audio.play`](agent-api-input.md#audioplay) |
-| `recording.play` | act | [`recording.play`](agent-api-input.md#recordingplay) |
-| `cinematic.list` | read | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
-| `cinematic.play`, `cinematic.stop`, `cinematic.skip`, `cinematic.point.set` | act | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |
-| `unit.capture.status` | read | [`unit`](agent-api-input.md#unit-possess-and-capture) |
-| `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop` | act | [`unit`](agent-api-input.md#unit-possess-and-capture) |
-| `hs.threads`, `hs.globals`, `hs.player_actions` | read | [HaloScript state](agent-api-input.md#haloscript-state) |
-| `hs.calls` | read | [`hs.calls`](agent-api-input.md#hscalls) |
-| `hs.eval` | read | [`hs.eval`](agent-api-input.md#hseval) |
-| `input.pad`, `release`, `record`, `replay`, `stop` | act | [`input`](agent-api-input.md#input-act-like-a-player) |
-| `input.state`, `input.host` | read | [`input`](agent-api-input.md#input-act-like-a-player) |
-| `input.route`, `input.route.stop` | act | [Routes](agent-api-input.md#routes) |
-| `input.route.status` | read | [Routes](agent-api-input.md#routes) |
-| `state.save`, `load`, `list`, `drop`, `fork` | act (`list` read) | [`state`](agent-api-input.md#state-machine-snapshots) |
-| `bots.stats` | read | [Bot combat](agent-api-sim.md#bot-combat) |
-| `bots.add`, `bots.remove` | act | [Seating bots](agent-api-sim.md#seating-bots) |
-| `bots.bounce_to` | act | [Bounce routes](agent-api-sim.md#bounce-routes) |
-| `bots.bounce_status`, `superbounce.spots` | read | [Bounce routes](agent-api-sim.md#bounce-routes) |
-| `player.goto`, `player.goto_cancel` | act | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
-| `player.goto_status` | read | [`player.goto`](agent-api-sim.md#playergoto-drive-the-player-somewhere) |
-| `player.bot` | act | [`player.bot`](agent-api-sim.md#playerbot-a-clanker-plays-the-players-seat) |
-| `campaign.route` | read | [`campaign.route`](agent-api-sim.md#campaignroute-the-levels-waypoints) |
-| `player.mark`, `player.recall` | act | [Saved places](agent-api-sim.md#saved-places-playermark-and-playerrecall) |
-| `player.appearance` | act | [The appearance](agent-api-sim.md#the-appearance-playerappearance) |
-| `profile.view` | act | [The player overhead, for profiling](agent-api-sim.md#profileview-the-player-overhead-for-profiling) |
-| `sim.ai.squads`, `sim.ai.place` | read, act | [AI squads](agent-api-sim.md#ai-squads-simaisquads-and-simaiplace) |
-| `sim.bsp.switch` | act | [`sim.bsp.switch`](agent-api-sim.md#the-games-own-functions-teleport-give-spawn) |
-| `sim.bsps` | read | the loaded BSP and the scenario's count ([agent-api-sim.md](agent-api-sim.md)) |
-| `sim.*` | read or act | [`sim`](agent-api-sim.md#sim-simulated-players-and-direct-state) |
-| `forge.status`, `forge.things`, `forge.doc`, `forge.log`, `forge.propose`, `forge.input`, `forge.look`, `forge.look.set`, `forge.status.monitors`, `forge.ground`, `forge.ground.build`, `forge.nav`, `forge.waves`, `forge.waves.test`, `forge.pieces` | read or act | [Local Forge session](agent-api-modes.md#local-forge-session) |
-| `forge.capacity`, `forge.probe` | read, act | [Forge probes](agent-api-modes.md#forge-probes) |
-| `firefight.state`, `firefight.kit` | read | [Firefight](agent-api-modes.md#firefight) |
-| `firefight.command` | act | [Firefight](agent-api-modes.md#firefight) |
-| `rules.state`, `rules.zones`, `rules.reload` | read, act | [Rules scripts](agent-api-modes.md#rules-scripts) |
-| `variants.quick`, `variants.quick.set` | read, act | [Game variants](agent-api-modes.md#game-variants) |
-| `match.status`, `match.report`, `match.stop`, `sim.guest_census` | read, read, act, read | [Sim matches](agent-api-modes.md#sim-matches) |
-| `debug.views`, `debug.view` | read, act | [World debug views](agent-api-edit.md#world-debug-views) |
-| `settings.list`, `settings.set`, `perf.overlay`, `cheat.list`, `cheat.set` | read or act | [Menu methods](agent-api-edit.md#menu-methods-settings-perf-overlay-cheats) |
-| `editor.link`, `editor.focus` | read, act | [Paired editor](agent-api-edit.md#editor-a-paired-editor) |
-| `editor.marks` | read | [Paired editor](agent-api-edit.md#editor-a-paired-editor) |
-| `theater.*` | read or act | [Theater transport](agent-api-modes.md#theater-transport) |
-| `collision.stats` | read | [`collision`](agent-api-checks.md#collision-the-native-collision-world) |
-| `collision.trace` | read | [`collision`](agent-api-checks.md#collision-the-native-collision-world) |
-| `collision.sources`, `collision.sources.clear` | read, claim | [`collision`](agent-api-checks.md#collision-the-native-collision-world) |
-| `anim.graph_walk`, `anim.manager` | read | [`anim`](agent-api-checks.md#anim-the-animation-graph-walk) |
-| `sim.arms` | read | [`sim.arms`](agent-api-checks.md#simarms-the-native-sim-gate-read) |
-| `sim.lights` | read | [`sim.lights`](agent-api-checks.md#simlights-the-live-dynamic-lights) |
-| `input.list`, `input.log.read` | read | [Input logs](agent-api-input.md#input-act-like-a-player) |
-| `trace.*`, `flight.*` | read | [Tick traces and the flight recorder](agent-api-checks.md#tick-traces-and-the-flight-recorder) |
-| `guest.watch`, `guest.watch.read`, `guest.watch.stop` | act, read, act | [Guest call watch](agent-api-checks.md#guest-call-watch) |
-| `map.reload` | act | [Test maps](agent-api-checks.md#test-maps) |
-| `sandbox.apply` | act | [Sandbox reload](agent-api-sandbox.md#sandbox-reload) |
-| `maps.load`, `maps.test.list`, `create`, `load`, `remove` | act, read, act, act, act | [Test maps](agent-api-checks.md#test-maps) |
-| `maps.list`, `maps.rescan` | read, act | [The map list](../game/map-select.md#the-map-list-over-the-agent-api) |
-| `packages.list` | read | [Content packages](agent-api-checks.md#content-packages) |
-| `store.status` | read | [The tag store](agent-api-checks.md#the-tag-store) |
-
-A new method gets a row here and a section for its domain. The names
-live in `crates/extensions/agent-proto/src` (`method::ALL`, `hot::method::ALL`,
-`state::method::ALL`, `sim`, `forge`, `firefight`, `rules`, `trace`, `guest_watch`, `theater`, `goto`, `host_pause`, `host_shot`, `game_load`, `picture`),
-in `agent-proto-render` (`render.*`, `profile.gpu`) and `agent-proto-vr`
-(`vr.*`) ([Protocol crates](#protocol-crates)), and where the host adds
-them ([Registering methods](#registering-methods)).
+In [agent-api-methods.md](agent-api-methods.md#method-index).
 
 ### Protocol crates
 
-The wire types are split so that adding a `render.*` or `vr.*` method
-rebuilds only the crates that use that group:
-
-| Crate | Holds | Used by |
-|---|---|---|
-| `crates/extensions/agent-proto` | envelope, client, core groups, `method::ALL`, `render.markers` (`markers.rs`), `vr.headset` and `vr.headset.knock` types, `vr.grip*` names | everything that speaks the API |
-| `crates/extensions/agent-proto-render` | `render.*` and `profile.gpu` types and names (`method`), `frame_graph`, `compare` (the PNG compare behind `render.compare`) | `game-render`, `game-vr`, `game`, `cmd-dev`, `cmd-live`, `studio` |
-| `crates/extensions/agent-proto-vr` | `vr.*` types and names (`method`), `vr_record` | `game-vr`, `studio`, `h2-lab` |
-
-The handlers sit with the code they read: `render.*` in
-`crates/extensions/game-render/src/render_agent.rs` (and
-`render_agent/`, `render_gpu_profile.rs`, `agent_spawn_view.rs`,
-`render_core_methods.rs`), `vr.*` in `crates/extensions/game-vr`. Core
-keeps `render.picture` (`crates/extensions/agent/src/picture.rs`) and
-the hot-module `render.*` overrides.
+In [agent-api-methods.md](agent-api-methods.md#protocol-crates).
 
 ### Registering methods
 
-Methods outside core are registered by the host at startup
-(`crates/extensions/game/src/agent_methods.rs`, `registration.rs`,
-boot), and `session.methods` lists them with core's:
-
-| Call | Answered |
-|---|---|
-| `Agent::add_method(name, Access, f)` | between slices too, where the method reads no guest memory |
-| `Agent::add_game_method(name, Access, f)` | on the game's thread with guest memory at hand, at a tick boundary |
-| `Agent::add_connection_read` | per connection, for reads that keep a cursor |
-| `Agent::add_held_method(name, Access, Box<dyn HeldMethod>)` | after a window longer than a deferred call may wait (`profile.gpu`) |
-
-A held method (`crates/extensions/agent/src/exec/held.rs`) gets
-`start(params, &HeldCtx)` on the call, `settle(&HeldCtx)` each tick and
-on the answer path until it returns the answer, and `cancel()` when the
-caller's connection closes or the server stops. One call runs at a time
-per method; a second gets `UNAVAILABLE`.
-
-Game-core state the render side answers for reaches it through seams set
-at startup: `game_core::capture_hooks` (present and tick-end counts for
-`render.capture`, `render.clip`, `render.probe`) and
-`game_core::agent_frames::ViewHooks` (the private-camera views).
+In [agent-api-methods.md](agent-api-methods.md#registering-methods).
 
 ## Connecting
 
-```sh
-H2_OPT=2 h2 serve disc/halo2.iso --out <the image you built>   # never builds
-h2 agent status
-h2 agent count
-h2 agent query '{"kind":["actor"],"near":{"player":0,"radius":30},"fields":["pos","team"]}'
-h2 agent watch phase map
-printf 'claim\npause\nstep 30\ncount\nresume\n' | h2 agent -
-```
-
-- **The game that serves.** `h2 serve` is `h2 run` with the agent socket
-  on, no window, optional GPU rendering and optional real-time pacing
-  (`H2_BOOT_REALTIME=1`); it is the shared instance agents use. `h2 play`
-  with `H2_AGENT` set serves the same API with a window, which is what
-  `h2 lab run --serve` and `h2 lab bench` launch. Frame cost measured on
-  `h2 serve` without a GPU view backend is not what a player sees. Agents
-  attach to a running game and never build one. `h2 serve --system-link
-  --host-light` always paces to real time ([dedicated-host.md](../../live/live-server/dedicated-host/dedicated-host.md)).
-- **The socket.** `--socket PATH` selects the endpoint, followed by
-  `$H2_AGENT`, then `agent.sock` in the user's cache directory
-  (`agent_proto::default_socket`; the directory per host is in
-  [storage.md](../../runtime/vfs/storage.md#host-directories)).
-  Local clients use an AF_UNIX stream on Unix and on Windows 10 version 1803
-  or later. Unix sockets have mode 0600. Windows socket files inherit the
-  directory's ACL, so custom socket paths belong in the user's private directory.
-  A live listener retains its path. A stale socket file can be replaced at
-  startup. On Unix, `h2 serve` removes its socket on Ctrl-C or SIGTERM.
-  `tcp://HOST:PORT` selects unauthenticated TCP, including the Xbox app's
-  `h2 agent --xbox HOST` endpoint on port 4720 ([xbox.md](../../apps/uwp-host/xbox.md)).
-- **Another Mac.** `h2 lab agent --host H <run id> <call>` runs `h2 agent
-  <call>` against that run's socket; `h2 lab bench` does a wait, capture,
-  `render` and `counters` in one command ([lab.md](../../apps/cli/lab.md#driving-a-run-the-agent-api)).
-  `h2 lab games --host H` lists the games a player started on that Mac, and
-  `h2 lab agent --host H player [--pid N] <call>` reaches the one in its
-  `agents/` directory without a job or consent; calls that claim or change
-  the game need `--act`
-  ([lab-runs.md](../../apps/cli/lab-runs.md#looking-at-the-players-own-game)).
-- **The CLI.** `h2 agent <method> [JSON]` calls any method; short forms
-  exist for common ones (`h2 agent --help` lists them). `h2 agent -` reads
-  a script on stdin, one call per line, on one connection. `h2 agent run
-  <script>` is the same with `expect` lines and one JSON verdict
-  ([Scripted scenarios](agent-api-checks.md#scripted-scenarios-with-a-verdict)). A call
-  `h2 agent poke ...` takes a claim for its connection. A result prints as
-  JSON; an error prints to stderr and exits 1.
-- **Settings of a headless run.** A headless run has no settings store
-  unless given one, so menus built on settings stay retail and the log
-  says so. `--settings DIR` on `serve` and `run` builds the store as
-  `h2 play` does (`boot::setting_defs::load`, `crates/apps/cli/src/boot_cmd.rs`):
-  `DIR/settings.toml`, then the `H2_*` variables, then the defaults. A
-  setting changed in a menu is written back to that file, so pass a copy.
-  With a store, `settings.list` and `settings.set` are on the session, and
-  `game.sandbox` (or the `game.sandbox.*` axes) in the file is the sandbox
-  levels load in from the first open ([the sandbox reload](agent-api-sandbox.md#a-headless-run)).
-- **Cost.** The agent is one more observer on `GAME_TICK`, which costs
-  dispatch transfers as `lockstep`'s does: compare runs that all have it,
-  or all lack it. With `H2_FEATURES=-agent` requests are answered only
-  between slices, and pause and step are refused.
+In [agent-api-wire.md](agent-api-wire.md#connecting).
 
 ### Finding a game
 
-`h2 play` with `H2_AGENT` unset opens its own socket,
-`agents/<pid>.sock` under the cache directory (`agent_proto::discover`,
-selected by `Host::discoverable_agent`). On Unix its directory has mode 0700,
-so only the user can connect. On Windows it inherits the profile directory's
-ACL. A windowed macOS game with an enabled agent also listens at this
-per-process socket when it has a custom endpoint, so the [lab](../../apps/cli/lab.md) can
-find it. Both sockets serve the same agent. A game started any other way
-(`h2 serve`, `h2 run`, the Xbox app) opens a socket only where `H2_AGENT` or
-`--socket` says. `H2_AGENT=off` keeps `h2 play` from opening one
-([switches.md](../../runtime/switches.md)). A client lists the directory
-and asks each socket `session.status` (`discover::scan`); a file nothing
-answers on, left by a game that was killed, is removed. `h2 agent games`
-prints each game's socket, pid, map and phase, and `h2 agent <call>` with
-no socket named, no `$H2_AGENT` and nothing at the default socket uses
-the one game in the directory. The editor pairs with these games
-([editor-guide.md](../../apps/studio/guide/editor-guide.md), "Play from the editor").
+In [agent-api-wire.md](agent-api-wire.md#finding-a-game).
 
 ### The browser game
 
-The game in the browser ([web-runtime.md](../../apps/web-runtime/web-runtime.md))
-answers the same API when it runs on the dev server, and only there:
-
-```sh
-cd web && bun run dev            # or: bun run dev --live
-# open http://localhost:5174/couch and play; once the game has booted:
-h2 agent games                   # .../agents/browser-<pid>-<n>.sock  pid -  ...
-h2 agent --socket ~/Library/Caches/h2recomp/agents/browser-<pid>-<n>.sock session.status
-```
-
-1. The dev server's `h2-agent-relay` plugin (`web/vite.config.ts`) runs
-   the relay (`web/mock/agentRelay.ts`, under Bun) on 127.0.0.1:5175
-   (`H2_AGENT_RELAY_PORT`) and proxies the page's WebSocket at
-   `/__h2/agent` to it.
-2. The game worker opens that WebSocket before it boots, and only when the
-   page's host is `localhost`, `127.0.0.1` or `[::1]`
-   (`web/src/halo2/agentLink.ts`). When it opens within 1.5 s the game
-   boots with option `agent=1`; the site's build has no relay, so its
-   pages never do.
-3. The runtime puts the agent in the browser's plan with no listener
-   (`game::plan::Host::agent`, `AgentSource::Relayed`). Its tick observer
-   answers at the game's ticks as natively; `h2rt_agent_serve`, after each
-   step and after each relayed message, answers what needs no tick and,
-   while the game isn't ticking (a hidden tab), the rest
-   (`AgentGlue::after_slice`).
-4. Once booted, the page says it is ready and the relay opens
-   `browser-<relay pid>-<n>.sock` in the agents directory, where `h2 agent
-   games` and the sole-game choice find it. Each client connection is a
-   relayed one (`agent::relay::Relay`): its lines go to the page, the
-   answers back. The socket goes with the page.
-
-The worker has one thread, no files, no std clock and no way to hold a
-tick, so the browser answers a fixed list (`web_runtime::agent::browser_gate`,
-through `Agent::set_gate`): any other method is refused with
-`UNAVAILABLE` and the reason, and `session.methods` lists only what it
-answers.
-
-| Answers | Refuses |
-|---|---|
-| `session.status`, `methods`, `claim`, `release`, `resume`, `wait`, `when`, `subscribe` | `session.pause`, `session.step`: the page's step loop can't hold the game inside a tick; read at ticks with `session.wait` |
-| `world.count`, `query`, `object`, `breakable` | `render.*` but `render.stats`, and `frame.*`: captures and frame records are files or GPU readbacks; no screenshot yet |
-| `input.pad`, `release`, `state`, `route`, `route.status`, `route.stop` | `input.record`, `replay`, `stop`, `list`, `log.read`, `trace.*`, `flight.*`, and `profile.*` but `profile.trips`, `faults`, `stores`, `counters`, `capture` and `gpu`: files or the native sampler |
-| `sim.*`, `hs.*`, `ui.*`, `ai.*`, `pools.*`, `havok.*`, `collision.*`, `anim.*`, `actors.*`, `net.*`, `firefight.*`, `cheat.*`, `player.*` | `state.*`: machine snapshots are boot's |
-| `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu`, `profile.trips`, `profile.faults`, `profile.stores` (the runtime's and the stores' counters, `add_runtime_methods`), `profile.counters`, `profile.capture`, `profile.gpu` (the frame-stats window and GPU timing, read in memory), `render.stats` (the renderer's counters: the display-rate loop, effects, uploads) | `host.*`, `live.*` and the rest: the native host's |
+In [agent-api-wire.md](agent-api-wire.md#the-browser-game).
 
 ## Wire
 
-JSON-RPC 2.0, one JSON object per line each way (`crates/extensions/agent-proto/src/lib.rs`).
-A request with an `id` gets one response with that `id`. Valid JSON that is
-not a request gets `-32600`; params fields a method does not know are
-refused; batches are not supported. Method names are `domain.verb`.
-
-**The stamp.** Every result carries `at` (`agent_proto::At`):
-
-```json
-{"at": {"tick": 48211, "ticks": 52000, "activation": 3, "map_ticks": 1900, "present": 96400,
-        "map": "<map>", "mode": "campaign", "bsp": 1,
-        "phase": "gameplay", "paused": false, "boundary": "tick"}}
-```
-
-`tick` is the game's own count (absent when no game state is readable),
-`ticks` the agent's count since the game started (never resets),
-`map_ticks` ticks since the map loaded, `present` frames presented.
-After adoption, `activation` identifies the full game start the editor
-observes. A reload receipt reserves its own value. Only the successful
-start for that transition publishes it. A checkpoint revert, a restore
-or another start cannot satisfy the wait. `map_ticks` counts from the
-start and its first tick reports one. A machine snapshot saves and
-restores that count. Before adoption, `activation` is zero and
-`map_ticks` counts from the map name change.
-
-- **Phase.** `loading` (no tick for 500 ms: `agent::TICK_STALE`), `menu`
-  (mode `main_menu`, always: its background runs `cinematic_start` too),
-  `gameplay` (campaign or multiplayer), `cinematic` (between HaloScript's
-  `cinematic_start` and `cinematic_stop`, which run in the Rust VM, so the
-  game glue watches the in-cinematic byte's writer with
-  `engine::hs_runtime::on_cinematic`; cleared when the map changes). A
-  checkpoint revert restores the byte without either builtin running (a
-  skipped Halo 1 intro that started after its save is passed over, so its
-  `cinematic_stop` never runs), so the agent's `GAME_STATE_REVERT` observer
-  re-reads the byte (`engine::hs_runtime::resync_cinematic`) and the phase
-  follows it. A level's first tick comes before its
-  scripts start the opening cutscene, so ask for
-  `{"phase":"gameplay","map_ticks":30}` to mean "playing". A fade leaves the phase unchanged.
-  `ui.audit` reports menu transition state. During a load the mode reads as none.
-- **Boundary.** `tick`: read right after a tick returned, one consistent
-  simulation state. `slice`: read between scheduler slices with no tick for
-  500 ms, where guest memory may be mid-update. While the game ticks,
-  answers between slices keep the last tick's state and say `tick`. The
-  agent feature observes `GAME_TICK` last, after telemetry and lockstep
-  (`crates/apps/boot/tests/feature_plan.rs`).
-
-**Errors** (`agent_proto::code`):
-
-| Code | Name | Meaning |
-|---|---|---|
-| 1 | `NOT_CONTROLLER` | a control or act method while another connection holds control |
-| 2 | `TIMEOUT` | `session.wait` or a deferred answer ran out of time |
-| 3 | `GONE` | the object id names an object no longer in the world, or its slot now holds another |
-| 4 | `UNAVAILABLE` | the game cannot answer now: nothing loaded, a read faulted, frame stats off, a feature absent |
-| 5 | `SHUTDOWN` | the server is stopping |
-| 6 | `INTERRUPTED` | a `session.step` ended early |
-| 7 | `BUSY` | `state.save` or `state.load` never found a quiescent boundary; `data.blockers` says what stayed live |
-| 9 | `LOADING` | a map load is running and the method needs the loaded level; refused at once, `data` is the load's `{stage, fraction, elapsed_ms}`; ask again once `session.status` has no `load` |
-| 11 | `REFUSED` (`agent_proto::sim::REFUSED`) | the running session, placement or map cannot support the requested edit |
-
-**Connections.** A client that half-closes (`nc -N`) still gets answers to
-what it sent. Closing releases control. Each connection queues at most
-4096 lines for its client (`OUT_QUEUE` in `crates/extensions/agent/src/server.rs`); a
-client that lets it fill is dropped and its control released, so the game
-thread never waits on a client.
-
-**Host methods.** A host adds methods with `Agent::add_method(name,
-Access::Read | Act | Claimed, f)` (answered between slices too, where the
-method does not read guest memory) or `Agent::add_game_method` (answered
-on the game's thread with guest memory at hand, at a tick boundary while
-the game ticks).
+In [agent-api-wire.md](agent-api-wire.md#wire).
 
 ## Live mirror
 
@@ -777,10 +399,11 @@ In [agent-api-checks.md](agent-api-checks.md#the-tag-store).
 `lighting.state` (read, no params) says, per loaded BSP, what the loader
 took at its load ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md),
 "Install"): the bundle of the BSP's state hash, a stale bundle of its
-structure, or the retail lightmap. `game::lightmap_state` answers it. The
-game's process never bakes: a BSP that is not `bundle` carries
-`bake_command`, the command that bakes it, which `lighting.rebake` runs
-beside the game. `installed` says whether the
+structure, or the lightmap the map ships. `game::lightmap_state` answers it. The
+game's process never bakes. Only a custom map takes a bundle
+([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#who-bakes)):
+a shipped disc map and a converted Halo 1 or Halo 3 level are not custom, and
+their BSPs are always `retail`. `installed` says whether the
 world bound the bundle it took (`ProgramSet::install_bundle`): a refused
 bundle draws nowhere, under any Lightmaps or Lighting value. `drawn`
 counts the last frame walk's world draws of lightmapped parts by the
@@ -789,20 +412,13 @@ rows reads what the frame drew, not what the loader took
 ([agent-api-render-checks.md](agent-api-render-checks.md#lightmap-source-of-the-world-draws)).
 
 ```json
-{"bsps": [{"map": "ascension", "bsp": 0, "source": "stale",
+{"bsps": [{"map": "yard", "bsp": 0, "source": "stale",
            "why": "….h2lm was baked for another state (the lights or the recipe changed)",
            "hash": "<state hash>", "hash_error": null, "bundle_hash": "<the drawn bundle's>",
-           "tier": "final", "path": "…/lightmaps/ascension-bsp0/<hash>.h2lm", "bytes": 52428800,
+           "tier": "final", "path": "…/lightmaps/yard-bsp0/<hash>.h2lm", "bytes": 52428800,
            "recipe": {"density": 2, "shade_density": 4, "sun_radius_deg": 0.27, "sky_gain": 1.0, "fill": 1.0,
                       "calibrate": "retail", "tier": "final", "texels_per_metre": null},
-           "bake_command": "h2 lighting lightmaps ascension --bsp 0",
            "installed": true, "refused": null}],
- "rebake": {"ok": true, "why": null, "restart": {"ok": true, "why": null},
-            "state": "running", "running": true, "map": "ascension", "bsps": [0], "bsp": 0,
-            "phase": "transport traced; baking the pages", "percent": 50, "bsp_seconds_left": 610,
-            "log_tail": ["lightmaps: ascension BSP 0: baking at standard", "…"],
-            "error": null, "results": [], "retail_while_baking": [0],
-            "note": "baking: retail lightmaps until done"},
   "drawn": {"retail": 0, "bundle": 2950, "bundle_live": 0, "sky": 0, "relight": 0}}
 ```
 
@@ -811,43 +427,19 @@ rows reads what the frame drew, not what the loader took
 | `source` | `bundle`, `stale` or `retail`; `why` says why it is not `bundle` |
 | `hash`, `hash_error` | the BSP's state hash, or why it could not be taken (then a bundle draws as `stale`) |
 | `bundle_hash`, `tier`, `path`, `bytes` | the drawn bundle; null and 0 under `retail` |
-| `bake_command` | for `stale` and `retail`: the command that bakes the BSP; null under `bundle` |
-| `baking` | true while a rebake holds the BSP on retail lightmaps; `why` is then `baking: retail lightmaps until done` |
 | `installed`, `refused` | whether the world bound the taken bundle, and why not; null with no bundle taken or before the BSP's upload says |
 | `drawn` | the last frame walk's world draws of lightmapped parts by source: `retail` (the page), `bundle` (sun shaded by the baked `V`), `bundle_live` (sun cast by the cascades, Dynamic), `sky` (Dynamic on a BSP with no bundle: the no-bake path, the sky term and the sky's sun), `relight` |
-| `rebake` | the rebake beside the game: `ok` when `lighting.rebake` can run one (the game was started by `h2 play`, `h2 run` or `h2 serve`), else `why`; `restart.ok` when the `restart: true` fallback can (an `h2 play` offered it); then the bake: `state` (`idle`, `running`, `reloading`, `done`, `failed`, `cancelled`), `running`, `map`, `bsps`, `bsp` (the one baking), `phase`, `percent` (0 to 100, from the bake's phase and progress lines), `bsp_seconds_left` (the time the BSP baking said it has left, or null), `log_tail` (its last 12 output lines but the progress lines), `error`, `results` (each ended BSP: `baked`, `kept`, `no lightmap`, `failed`), `retail_while_baking`, `note` |
-
-`lighting.rebake` (act, `{all?, bsp?, difficulty?, restart?}`) bakes the
-stale and retail BSPs (`all`: every loaded one; `bsp`: that one) beside the
-running game: `h2 lighting lightmaps` in a background child process, the
-baked BSPs on retail lightmaps until it ends, then the new bundles swapped
-in without a map reload
-([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebake-from-the-game)).
-It answers `{closing: false, started: true, map, bsps, commands}` at once;
-follow the bake in `lighting.state`'s `rebake`. It refuses `BUSY` while a
-bake runs, and `UNAVAILABLE` with the commands to run by hand when the game
-was not started by `h2`. `restart: true` is the fallback that closes the
-game: it hands the bake to the `h2 play` that started it, which bakes on
-its terminal and starts the game again on the map (`difficulty` the one to
-come back on); it answers `{closing: true, ...}` and refuses when no
-`h2 play` offered the loop.
-
-`lighting.rebake.cancel` (act, no params) stops the running bake: its
-process is killed and its BSPs go back to what they drew before. It
-answers `lighting.state`'s `rebake` with `cancelling: true`, and refuses
-(`UNAVAILABLE`) when no bake runs.
 
 `lighting.rebuild` (act, `{pause?}`) pauses (`true`) or resumes (`false`)
-the rebuild at launch, the background bake of every disc map with no
-lightmaps of its state; with no params it only reads. It answers
+the rebuild at launch, the background import of each converted level's
+own lighting that is missing; with no params it only reads. It answers
 `lighting.state`'s `rebuild` (its state, the BSPs done of all, the map and
 BSP baking, the percent and the seconds left) and refuses
 (`UNAVAILABLE`) when no rebuild runs
 ([gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md#rebuild-at-launch)).
 
 `lighting.reload` (act, `{bsp?, bsps?, pages?}`) rereads `<data>/lightmaps` after
-a bake run beside the open game (`lighting.rebake` calls it when its bake
-ends; Studio sends it when any of its bakes ends, with no button,
+a custom map's bake run beside the open game (Studio sends it when any of its bakes ends, with no button,
 [light-lens.md](../../apps/studio/light-lens.md#bake)). The active BSP's
 world reloads as a BSP switch does (`native_map_work::reload_bsp`): the
 map stays loaded and the game keeps running, and the load takes the BSP's
@@ -942,7 +534,9 @@ tests), `crates/extensions/agent/src/trace/tests.rs`, `crates/extensions/agent/s
 ## Behaviour probes
 
 **Built.** A socket-enabled serve registers these five game methods under
-`agent-probes`. Their names and wire types are in `agent-proto`'s `probe` module (`crates/extensions/agent-proto/src/probe.rs`); the implementation is `crates/extensions/agent/src/probe/`. Discover them with `session.methods`. The four acting
+`agent-probes`. Their names and wire types are in `agent-proto`'s `probe` module (`crates/extensions/agent-proto/src/probe.rs`); the implementation is `crates/extensions/agent/src/probe/`. Discover them with `session.methods`.
+
+The four acting
 methods require a writable local/host session and a ticking game. Use a
 single controller connection for a multi-call experiment. Object arguments
 are full eight-digit hex datums, as returned by `sim.give`, `sim.spawn` or
@@ -958,7 +552,9 @@ a player's `world.query` row.
 
 Weapon, hit and move captures share one slot. Their window is 1–290 ticks. A
 changed weapon, missing object, unreadable fields or discontinuous weapon
-trace fails the request. Machine snapshots preserve round history and refuse
+trace fails the request.
+
+Machine snapshots preserve round history and refuse
 an in-progress capture. Take a snapshot before a destructive experiment and
 load it afterwards.
 

@@ -151,7 +151,7 @@ fn list(ui: &Ui, app: &mut App) {
     controls::note(ui, &format!("{shown} of {} bodies{more}", lab.total), None);
     let subject = lab.subject();
     let mut chose = None;
-    crate::theme::fixed_pane(ui, "##physics-bodies", [0.0, ROWS * ui.text_line_height_with_spacing()], || {
+    crate::theme::fixed_pane(ui, "##physics-bodies", [0.0, ROWS * crate::theme::row_h()], || {
         for b in &lab.bodies {
             let on = subject.is_some_and(|s| {
                 s.entity.as_ref() == Some(&b.entity)
@@ -167,7 +167,7 @@ fn list(ui: &Ui, app: &mut App) {
                 length(b.velocity),
                 b.entity
             );
-            if ui.selectable_config(row).selected(on).build() {
+            if controls::list_row(ui, &row, on) {
                 chose = Some(Subject {
                     object: b.object.clone(),
                     entity: Some(b.entity.clone()),
@@ -180,7 +180,7 @@ fn list(ui: &Ui, app: &mut App) {
                 .velocity
                 .map_or_else(String::new, |v| format!("  {:.2} wu/s", length(v)));
             let row = format!("{}{speed}##physics-shot-{}", t.id, t.id);
-            if ui.selectable_config(row).selected(on).build() {
+            if controls::list_row(ui, &row, on) {
                 chose = Some(Subject::object(&t.id));
             }
         }

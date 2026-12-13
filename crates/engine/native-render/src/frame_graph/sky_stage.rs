@@ -1,6 +1,6 @@
 //! The 3D sky in the frame graph (docs/engine/native-render/notes/2026-12-07-3d-sky.md):
 //! the sky's bodies, the painted sky's tint for the live sun and the moving
-//! sun's disc, each drawn by [`crate::sky_draw::Volumes::encode_sky`].
+//! sun's disc, each drawn by [`crate::sky_draw::SkyDraw::encode_sky`].
 //!
 //! The bodies draw in a stage right after the view's sky (its last
 //! [`sky_stages`] op), where the retail sky drew the painted parts they
@@ -17,8 +17,7 @@
 //! each view has one more stage at its last stage before the sorted
 //! transparents ([`before_transparents`]): the sun's disc, over the fog the
 //! stages between laid, and the whole sky draw where no stage before it
-//! drew. Under any other Lighting only the bodies draw, lit by the sky tag's
-//! sun at the level's own time.
+//! drew. The 3D sky follows the clock under every Lighting setting.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -321,7 +320,7 @@ struct SkyStage {
     tinting: SkyTinting,
     /// The view's first stage that draws bodies: at night its hole pass
     /// sets the alpha the later ones lay over
-    /// ([`crate::sky_draw::Volumes::encode_sky`]).
+    /// ([`crate::sky_draw::SkyDraw::encode_sky`]).
     first_body: bool,
     /// The sun's disc, which the anchor stage lays.
     disc: SkyDisc,
@@ -350,10 +349,10 @@ impl Stage for SkyStage {
         let Some(lens) = SkyCamera::of(&self.camera) else {
             return StageWork::Encoded(nothing());
         };
-        let volumes = crate::sky_draw::shared_for(&t.device);
-        let mut volumes = volumes.lock().unwrap_or_else(|e| e.into_inner());
+        let sky = crate::sky_draw::shared_for(&t.device);
+        let mut sky = sky.lock().unwrap_or_else(|e| e.into_inner());
         // The 3D sky's bodies wear their painted parts' pictures.
-        volumes.sync_paint(&t.device, &t.queue);
+        sky.sync_paint(&t.device, &t.queue);
         let far = crate::sky_far_layer::take(&t.device);
         let work = crate::sky_draw::ViewWork { colour: &t.color, format: t.color_format, depth: &t.depth, size: t.size, rect: texel_viewport(self.rect, t.size), lens, far };
         // The block is staged in the submission's upload ring and copied in
@@ -364,7 +363,7 @@ impl Stage for SkyStage {
             (Some(drew), SkyDisc::With) if drew.load(Ordering::Relaxed) => SkyDisc::Only,
             (_, disc) => disc,
         };
-        let Some(commands) = volumes.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting, self.first_body, disc) else {
+        let Some(commands) = sky.encode_sky(&t.device, &work, &stage, self.live, self.mask, self.tinting, self.first_body, disc) else {
             return StageWork::Encoded(nothing());
         };
         if self.early
@@ -524,15 +523,15 @@ fn replay_work(t: &ExternalAttachments, rows: [[f32; 4]; 3], viewport: Option<((
     if !(rect[2] > 0.0 && rect[3] > 0.0) {
         return StageWork::Encoded(nothing());
     }
-    let volumes = crate::sky_draw::shared_for(&t.device);
-    let mut volumes = volumes.lock().unwrap_or_else(|e| e.into_inner());
-    volumes.sync_paint(&t.device, &t.queue);
+    let sky = crate::sky_draw::shared_for(&t.device);
+    let mut sky = sky.lock().unwrap_or_else(|e| e.into_inner());
+    sky.sync_paint(&t.device, &t.queue);
     // A replayed (mirrored) view walks no far stages: its sky shows no far
     // models (docs/engine/native-render/notes/2026-12-07-3d-sky.md, "The
     // far layer and the fit").
     let work = crate::sky_draw::ViewWork { colour: &t.color, format: t.color_format, depth: &t.depth, size: t.size, rect, lens, far: None };
     let stage = |bytes: &[u8]| t.uploads.stage(&t.device, &t.queue, bytes);
-    match volumes.encode_sky(&t.device, &work, &stage, true, place.mask, place.tinting, place.first_body, place.disc) {
+    match sky.encode_sky(&t.device, &work, &stage, true, place.mask, place.tinting, place.first_body, place.disc) {
         Some(commands) => StageWork::Encoded(ExternalEncoded { ranges: 0, draws: 2, passes: 1, commands }),
         None => StageWork::Encoded(nothing()),
     }

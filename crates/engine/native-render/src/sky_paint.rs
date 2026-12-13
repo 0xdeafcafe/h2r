@@ -1305,7 +1305,8 @@ mod tests {
         }
         let picture = Picture { corners: &corners, rgba: &rgba, width: 64, height: 64 };
         let planet = part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).expect("read by its light");
-        assert!(planet.levels[0].chunks_exact(4).any(|t| t[3] >= 190), "the light is its alpha (the disc's brightest channel, 200)");
+        let peak_alpha = planet.levels[0].chunks_exact(4).map(|t| t[3]).max();
+        assert_eq!(peak_alpha, Some(200), "the peak alpha matches the disc's brightest channel");
         let blank = vec![0u8; 64 * 64 * 4];
         let picture = Picture { corners: &corners, rgba: &blank, width: 64, height: 64 };
         assert!(part(r"scenarios\skies\test\shaders\test_planet", &picture, Look::default()).is_err_and(|e| e.contains("draws nothing")));

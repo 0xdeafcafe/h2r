@@ -42,9 +42,9 @@ static HELP: Help = Help {
     commands: &[
         ("measure", "count the populated texels of baked lightmap bundles"),
         ("split", "compare one light's baked share with the retail lightmap"),
-        ("bake", "trace and fit live GI's light transport for one BSP"),
+        ("bake", "trace and solve light transport for one custom BSP"),
         ("rays", "time the light bake's GPU ray tracer"),
-        ("lightmaps", "bake the lightmaps of a map's BSPs into bundles"),
+        ("lightmaps", "bake a custom map's BSPs into lightmap bundles"),
         ("seams", "measure a bundle's lightmap steps across shared triangle edges against retail"),
     ],
     options: &[
@@ -222,16 +222,8 @@ impl Stats {
     }
 }
 
-pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap, set_boot_seconds};
-
-/// `h2 lighting lightmaps` (docs/engine/native-render/lighting/gpu-lightmaps.md,
-/// "Install"): each BSP `a` picks baked one at a time, every map read
-/// through `serve` as the game serves it, under `checkout`'s
-/// `content/lighting`; with `--census`, counted from the disc (`serve` may
-/// be `None`).
-pub fn lightmaps(a: &LightmapArgs, checkout: &Path, serve: Option<Serve<'_>>) -> Result<()> {
-    gi::lightmaps::lightmaps(a, checkout, serve)
-}
+pub use gi::bake::parse as parse_bake;
+pub use gi::lightmaps::{LightmapArgs, SUMMARY_HEADER, Serve, ServedMap, lightmaps, set_boot_seconds};
 
 pub fn run(args: Vec<String>) -> Result<()> {
     if args.first().is_some_and(|a| a == "measure") {
@@ -243,19 +235,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
     if args.first().is_some_and(|a| a == "split") {
         return split::run(args.into_iter().skip(1));
     }
-    if args.first().is_some_and(|a| a == "bake") {
-        return gi::bake::run(args.into_iter().skip(1));
-    }
     if args.first().is_some_and(|a| a == "rays") {
         return gi::rays::run(args.into_iter().skip(1));
-    }
-    if args.first().is_some_and(|a| a == "lightmaps") {
-        // A bake needs the map as the game serves it, which `h2`'s own
-        // `lighting lightmaps` gives ([`lightmaps`]); here only `--census`.
-        return match LightmapArgs::parse(args.into_iter().skip(1))? {
-            Some(a) => lightmaps(&a, Path::new("."), None),
-            None => Ok(()),
-        };
     }
     let o = Options::parse(args)?;
     if o.help {

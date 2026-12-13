@@ -195,7 +195,7 @@ mod tests {
         let got = load_dir(&dir, "coagulation");
         assert!(got.problems.is_empty(), "{:?}", got.problems);
         let d = got.dials_for("objects\\multi\\teleporter\\shaders\\teleporter_ring").expect("a teleporter shader");
-        assert_eq!((d.specular, d.reflection, d.gloss, d.glow), (1.5, 1.3, 1.0, 1.0));
+        assert_eq!((d.specular, d.reflection, d.gloss, d.glow), (1.5, 1.3, 1.0, 1.5));
         assert_eq!(got.dials_for("scenarios\\shaders\\multi\\halo\\coagulation\\ground"), None);
         assert!(load_dir(&dir, "ascension").docs.is_empty(), "the look is Coagulation's");
     }

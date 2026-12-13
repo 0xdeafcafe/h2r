@@ -406,6 +406,31 @@ fn a_bad_play_setup_keeps_the_current_game_and_settings() {
 }
 
 #[test]
+fn a_null_loadout_alone_restores_the_default_for_the_next_read() {
+    let t = Temp::new("game-loadout-reset");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let original = call(&mut api, &mut app, m::GAME_SETTINGS, json!({}));
+    let changed = call(
+        &mut api,
+        &mut app,
+        m::GAME_SETTINGS,
+        json!({"loadout":{"grenades":"off"}}),
+    );
+    assert_eq!(changed["loadout"]["grenades"], "off");
+
+    call(
+        &mut api,
+        &mut app,
+        m::GAME_SETTINGS,
+        json!({"loadout":null}),
+    );
+    let reset = call(&mut api, &mut app, m::GAME_SETTINGS, json!({}));
+    assert_eq!(reset, original, "null resets loadout after a nondefault value");
+    assert_eq!(app.pairing.requests.len(), 2, "setting then resetting setup notifies Play");
+}
+
+#[test]
 fn changing_setup_through_the_api_requires_an_open_level_and_stopped_play() {
     let mut api = Api::new();
     let mut empty = App::new();

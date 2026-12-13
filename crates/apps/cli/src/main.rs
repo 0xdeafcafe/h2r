@@ -122,8 +122,6 @@ mod lightmap_bake;
 #[cfg(feature = "desktop")]
 mod play_cmd;
 #[cfg(feature = "desktop")]
-mod play_rebake;
-#[cfg(feature = "desktop")]
 mod vr_cmd;
 #[cfg(feature = "desktop")]
 use cmd::play_session;
@@ -242,10 +240,8 @@ fn main() -> Result<()> {
 fn desktop_command(cmd: String, mut args: impl Iterator<Item = String>) -> Result<()> {
     if cmd == "lighting" {
         let args: Vec<String> = args.collect();
-        // A bake reads the maps as the game serves them: this binary boots
-        // the game to its files first (lightmap_bake.rs).
-        if args.first().is_some_and(|a| a == "lightmaps") {
-            return lightmap_bake::run(args[1..].to_vec());
+        if matches!(args.first().map(String::as_str), Some("lightmaps" | "bake")) {
+            return lightmap_bake::run(args);
         }
         return lighting::run(args);
     }
@@ -1278,6 +1274,10 @@ mod help_tests {
     fn help_documents_every_flag() {
         use crate::help_index::*;
         // The disc commands share one parser, so the flags are checked as a set.
-        cli_help::assert_help_documented!([INFO, LS, EXTRACT, DISASM, ANALYZE, FPSTATS, SYMBOLS, LIFT, EMIT], &["--data"]); // --data: read by `h2 import`'s store refresh, not a disc command's flag
+        // The store refresh for `h2 import` also reads two flags in this file.
+        cli_help::assert_help_documented!(
+            [INFO, LS, EXTRACT, DISASM, ANALYZE, FPSTATS, SYMBOLS, LIFT, EMIT],
+            &["--data", "--lightmaps-only"]
+        );
     }
 }

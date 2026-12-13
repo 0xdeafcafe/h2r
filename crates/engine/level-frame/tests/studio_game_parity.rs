@@ -11,9 +11,9 @@
 //!
 //! must give the same picture: an unlit floor, a lightmapped floor under
 //! Retail (the retail page), under Dynamic with our bake bound
-//! (`level_world::install_light`, the bundle's arm), and under Dynamic with
-//! no bake (the sky's sun, live, with the cascades' shadow at two suns).
-//! The 3D sky's ring draws in Studio's frame and a sun behind its arch
+//! (the cluster light ignores the baked ambient), and under Dynamic with
+//! no bake (the sky's sun, live, with the shadow at two sun angles).
+//! The 3D sky's planet draws in Studio's frame and a sun behind it
 //! dims the floor. No retail data: the level, its programs, its bake and
 //! its colours are invented here.
 //!
@@ -95,6 +95,7 @@ fn floor_world(page: Option<LightmapKey>) -> native_render::world::World {
 fn game_world(world: native_render::world::World, program: MaterialProgram, pages: HashMap<LightmapKey, Image>) -> GameWorld {
     let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
     GameWorld {
+        clusters: native_render::level_world::clusters::open(&world, [0.0; 3]),
         world,
         programs: HashMap::from([(0, program)]),
         images: HashMap::new(),
@@ -155,7 +156,7 @@ fn lit_world() -> GameWorld {
 }
 
 /// An invented bake of the lit floor: one page, one texel of ambient
-/// light (`ambient`, linear page units), no sun, no live bounce.
+/// light (`ambient`, linear page units), no sun.
 fn invented_bake(ambient: [f32; 3]) -> Baked {
     use level_packs::lightmap_bundle::{Bundle, Level, Manifest, Page, Transfer, rgb9e5_pack};
     let level = Level { ambient: vec![rgb9e5_pack(ambient)], sh: [vec![[0; 4]], vec![[0; 4]], vec![[0; 4]]], suns: Vec::new() };
@@ -272,8 +273,8 @@ fn studios_view_draws_the_games_picture_of_the_level() {
 }
 
 /// A lightmapped floor: under Retail both draw the retail page (orange),
-/// and under Dynamic with our bake bound both draw the bundle's light in
-/// its place, the same picture each time.
+/// and under Dynamic both draw the sky and cluster light even with a
+/// custom bake bound. Changing the baked ambient cannot tint that light.
 #[test]
 fn a_lightmapped_floor_is_the_games_under_retail_and_our_bake() {
     let _one = one_look();
@@ -288,11 +289,15 @@ fn a_lightmapped_floor_is_the_games_under_retail_and_our_bake() {
     let off = differing(&a, &b);
     assert!(off <= total / 1000, "Retail: Studio's view and the game's frame differ in {off} of {total} pixels");
 
-    // Our bake: a cold blue ambient, so its light is told from the page's.
+    // Opposite baked colours must produce the same Dynamic light.
     let bake = invented_bake([0.05, 0.1, 0.4]);
     let (a, b) = both(&ctx, &mut renderer, &game, Some(&bake), &look());
     let px = centre(&a);
-    assert!(px[2] > px[0], "Dynamic draws our bake, not the retail page: {px:?}");
+    assert!(px[2] > px[0] && px[2] > 20, "Dynamic draws the blue open sky: {px:?}");
+    let warm = invented_bake([0.8, 0.1, 0.01]);
+    let (warm_a, warm_b) = both(&ctx, &mut renderer, &game, Some(&warm), &look());
+    assert_eq!(centre(&warm_a), px, "the game ignores the baked ambient");
+    assert_eq!(centre(&warm_b), centre(&b), "Studio ignores the baked ambient");
     let off = differing(&a, &b);
     assert!(off <= total / 1000, "Dynamic with our bake: Studio's view and the game's frame differ in {off} of {total} pixels");
 }
@@ -315,6 +320,7 @@ fn roofed_world(sun: native_render::nobake::AuthoredSun) -> GameWorld {
     b.add_section(Owner::Cluster(1), &square(2.0, 4.0), &Placement::IDENTITY, Some(PAGE));
     let mut game = lit_world();
     game.world = b.finish();
+    game.clusters = native_render::level_world::clusters::open(&game.world, [0.0; 3]);
     game.parts = game.world.draws.iter().map(|d| (d.owner, d.part)).collect();
     game.sky_sun = Some(sun);
     game

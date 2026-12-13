@@ -18,7 +18,7 @@
 //! surface rises tens of centimetres off the ground, and rays from there
 //! saw over the crests and stones that shade it and out of the creases
 //! between triangles: lit lines along terrain creases and missing contact
-//! shade in the live bounce and sky (lab audit 02, 07, 11, 05).
+//! shade in the indirect light and sky.
 use super::{PointLight, Sources, Tri, V3, World, add, dot, length, scale, sub, unit};
 use crate::flat::{Ray, Record};
 use anyhow::{Result, ensure};
@@ -1209,8 +1209,7 @@ impl Gathered {
     /// strong senders: the near walls, whose rays meet a few surfels many
     /// times. A far wall's rays spread over many surfels a few rays each,
     /// the most dropped, so its light fell to the walls beside the point
-    /// (a shaft's bounce on the walls beside the lit one, not opposite it:
-    /// `tests::live_bounce`).
+    /// (a shaft's bounce on the walls beside the lit one instead of opposite it).
     fn links(&self, surfels: u32) -> (Vec<u32>, Vec<[i16; 2]>) {
         let total: u32 = self.senders.values().map(|v| v.0).sum();
         self.links_to(total, Some(surfels))
@@ -2863,7 +2862,7 @@ mod tests {
         assert!(used.iter().all(|&u| u), "every footprint point");
     }
 
-    /// The live bounce and sky on a faceted shallow curve beside a wall:
+    /// Indirect light and sky on a faceted shallow curve beside a wall:
     /// a receiver's sky share and its share of the wall change across a
     /// facet edge by no more than between neighbours inside a facet (a
     /// per-facet bias steps at the edges; noise does not).

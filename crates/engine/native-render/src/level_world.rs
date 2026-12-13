@@ -13,6 +13,8 @@
 //! Halo 1 and Halo 3 looks are the game crates' families and stay the
 //! game's; a host with no game counts their materials as refused.
 
+pub mod clusters;
+
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -394,6 +396,8 @@ pub fn encode_debug(
 /// material's lit program, the parts that draw them and why the rest do
 /// not, with the images, pages and sky sun the upload binds.
 pub struct GameWorld {
+    /// Per-cluster lighting from the map. The bound sun is selected at upload.
+    pub clusters: crate::cluster_light::ClusterInputs,
     /// The drawn parts only, its batches over them; the loaded world's
     /// vertices and indices (the layers' sets draw from the same buffers).
     pub world: World,
@@ -527,7 +531,17 @@ impl GameWorld {
         let world = crate::world::keep_draws(world, &|d| parts.contains(&(d.owner, d.part)));
         let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
         let sky_sun = sky_sun(map, index);
-        Self { world, programs, images, layered, pages, sky_sun, refused, parts, cutouts, layer3_cutouts }
+        let name = map.header().name.clone();
+        let clusters = crate::load::scenario_bsps(map)
+            .map_err(|e| e.to_string())
+            .and_then(|bsps| bsps.get(index).copied().ok_or_else(|| format!("missing BSP {index}")))
+            .and_then(|(bsp, _)| clusters::read(map, &name, bsp, index, None, [0.0; 3]))
+            .map(|(_, inputs)| inputs)
+            .unwrap_or_else(|why| {
+                refused.insert(format!("Dynamic uses open sky for the level ({why})"), 1);
+                clusters::open(&world, [0.0; 3])
+            });
+        Self { world, programs, images, layered, pages, sky_sun, clusters, refused, parts, cutouts, layer3_cutouts }
     }
 
     /// Uploads the world as the game's load does: the programs as a
@@ -578,6 +592,10 @@ impl GameWorld {
             let unread = self.world.lightmap_keys().into_iter().filter(|k| !self.pages.contains_key(k)).count();
             let unread = (unread > 0).then(|| format!("{unread} lightmap pages did not decode"));
             let light = install_light(&mut set, device, queue, &self.world, bake, unread.as_deref(), || self.sky_sun);
+            let mut day = self.clusters.day;
+            day.light = light.cluster_sun(bake);
+            let records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            set.install_clusters(device, Arc::new(std::sync::Mutex::new(records)), day);
             if let Some(Err(why)) = &light.bundle {
                 refused.insert(format!("our bake is refused, the no-bake path draws ({why})"), 1);
             }
@@ -636,6 +654,18 @@ pub struct LightInstalled {
     pub sky: Option<Result<usize, String>>,
     /// The sky's sun the no-bake path took.
     pub sky_sun: Option<crate::nobake::AuthoredSun>,
+}
+
+impl LightInstalled {
+    /// Follow the sun of the installed groups. A refused bundle cannot
+    /// supply the colour of the sun that the sky groups point at.
+    pub fn cluster_sun(&self, bake: Option<&Baked>) -> [f32; 3] {
+        match &self.bundle {
+            Some(Ok(())) => bake.and_then(|b| b.bundle.manifest.suns.first()).map(|s| s.colour),
+            _ => self.sky_sun.map(|s| s.k(crate::nobake::sun_strength())),
+        }
+        .unwrap_or([0.0; 3])
+    }
 }
 
 /// Binds a world's light as the game's world load does, for every host:
@@ -747,8 +777,8 @@ impl GameWorldDraw<'_> {
         let sun = sun_frame(gpu, (on.device, on.queue, lighting), &view, self.camera, meshes, &[]);
         // The sun frame's writes (the block the programs read: the
         // cascades, the sun's colour and strength, the no-bake sky gain; the
-        // cascades' depth rows, the sky term, the cloud shadow, the
-        // atmosphere) run ahead of the packets, as the game's world stage
+        // cascades' depth rows, the sky term, the clusters and atmosphere)
+        // run ahead of the packets, as the game's world stage
         // puts them (`native_world_glue::WorldPass::record`). Without them
         // the block stays as made and Dynamic draws no sun.
         if let Some(sun) = &sun {

@@ -332,7 +332,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             for field in ["pause_while_editing","keep_game_loaded","live_world","game_audio"] {
                 if p.get(field).is_some() { p.bool(field)?; }
             }
-            if p.get("sandbox").is_some() || p.get("loadout").is_some() {
+            if p.0.get("sandbox").is_some() || p.0.get("loadout").is_some() {
                 if app.pairing.play_state == crate::play::warm::PlayState::Playing
                     && !app.pairing.held
                     && selected != setup::current(app)

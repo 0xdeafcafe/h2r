@@ -226,6 +226,7 @@ pub fn read_map(
             bakes: options.bakes.clone(),
         },
         derived: false,
+        imported: false,
     };
     Ok(ReadMap {
         doc,
@@ -302,6 +303,13 @@ impl Session {
         }
         self.last_package = Some((package.to_owned(), id));
         self.status = format!("opened package {package} ({label}), MapId {id}");
+    }
+
+    /// A store level or a converted package variant opens from whole
+    /// bytes like an authored map, but its lighting comes from the game.
+    pub fn install_import(&mut self, mut read: ReadMap) -> Result<()> {
+        read.doc.imported = true;
+        self.install_derived(read, None)
     }
 
     /// Make a new map's read (a package with no disc base, read from its

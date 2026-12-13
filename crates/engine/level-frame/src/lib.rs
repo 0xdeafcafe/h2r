@@ -1,7 +1,7 @@
 //! The level frame builder, with no guest (docs/engine/native-render/notes/2026-12-07-level-frame-spike.md):
 //! a [`FrameScene`] and its [`FrameOp`]s made from a map document's typed
 //! data, drawn by [`native_render::Renderer`] so every pass the game's
-//! frame graph has (the sun's sky term, the clouds, the volumes, the
+//! frame graph has (the sun's sky term, the clouds, exposure, the
 //! shadows, the post) runs in the game's order with nothing copied.
 //!
 //! What the game's `native_*_glue` modules read from guest memory, a host

@@ -574,44 +574,40 @@ mod tests {
     use super::*;
     use sky_light::exposure::ExposureDoc;
 
-    /// A scene that wants `wants` stops over those drawn with: its measure
-    /// is the target less what it wants, plus the stops drawn with (a
-    /// brighter exposure measures brighter). Settles `frames`.
-    fn settle(doc: &ExposureDoc, night: f32, wants: f32, frames: usize) -> f32 {
+    /// A scene that wants a fixed number of stops. The bounds apply
+    /// immediately, but the ramp makes the last part of the approach
+    /// quadratic in the remaining error (about 0.005 stops after 4000 ticks).
+    fn assert_settles(doc: &ExposureDoc, night: f32, wants: f32, bounds: (f32, f32)) {
         let mut law = adaptive_law(doc);
-        for _ in 0..frames {
+        for _ in 0..4000 {
             let measure = doc.target - wants + law.stops;
             adaptive_step(&mut law, doc, night, Some(measure));
+            assert_eq!((law.settings.minimum, law.settings.maximum), bounds);
+            assert!((bounds.0..=bounds.1).contains(&law.stops));
         }
-        law.stops
+        let target = wants.clamp(bounds.0, bounds.1);
+        assert!((law.stops - target).abs() < 0.01, "{} should approach {target}", law.stops);
     }
 
     #[test]
     fn the_day_clamp_holds_half_a_stop() {
         let doc = ExposureDoc::default();
-        let up = settle(&doc, 0.0, 0.8, 2000);
-        assert!((up - doc.day_max).abs() < 1e-3, "{up}");
-        let down = settle(&doc, 0.0, -4.0, 2000);
-        assert!((down - doc.day_min).abs() < 1e-3, "{down}");
-        let within = settle(&doc, 0.0, 0.3, 2000);
-        assert!((within - 0.3).abs() < 1e-2, "{within}");
+        for wants in [0.8, -4.0, 0.3] {
+            assert_settles(&doc, 0.0, wants, (-0.5, 0.5));
+        }
     }
 
     #[test]
     fn night_and_a_deep_interior_widen_the_band() {
         let doc = ExposureDoc::default();
-        let night = settle(&doc, 1.0, 5.0, 4000);
-        assert!((night - doc.night_max).abs() < 1e-3, "{night}");
-        let dusk = settle(&doc, 0.5, 5.0, 4000);
-        assert!(dusk > doc.day_max + 0.5 && dusk < night, "{dusk}");
-        // A frame that wants 5 stops by day: a deep interior.
-        let interior = settle(&doc, 0.0, 5.0, 4000);
-        assert!(interior > doc.day_max + 1.0, "{interior}");
-        // A frame a stop and a bit past the band stays clamped.
-        let shade = settle(&doc, 0.0, 1.2, 2000);
-        assert!((shade - doc.day_max).abs() < 1e-3, "{shade}");
-        assert_eq!(band(&doc, 0.0, 0.0), (doc.day_min, doc.day_max));
-        assert_eq!(band(&doc, 1.0, 0.0), (doc.night_min, doc.night_max));
+        assert_settles(&doc, 1.0, 5.0, (doc.night_min, doc.night_max));
+        // At dusk the half-night band dominates the small interior correction.
+        let dusk = ((doc.day_min + doc.night_min) * 0.5, (doc.day_max + doc.night_max) * 0.5);
+        assert_settles(&doc, 0.5, 2.0, dusk);
+        // A deep interior widens only the top, even by day.
+        assert_settles(&doc, 0.0, 5.0, (doc.day_min, doc.night_max));
+        // A want less than a stop above the day band stays clamped.
+        assert_settles(&doc, 0.0, 1.2, (doc.day_min, doc.day_max));
     }
 
     #[cfg(feature = "gpu")]

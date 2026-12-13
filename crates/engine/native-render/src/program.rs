@@ -2906,6 +2906,9 @@ pub struct ProgramSet {
     /// Per batch of the world, its material and lightmap page: what
     /// [`ProgramSet::refilter`] binds the groups again from.
     batch_keys: Vec<(u16, Option<LightmapKey>)>,
+    /// Dynamic bindings also depend on the cluster, even for batches
+    /// sharing the same material and page.
+    batch_clusters: Vec<u32>,
     /// The Texture Filtering row's clamp
     /// ([`crate::options::texture_filtering_clamp`]) the groups' samplers
     /// were made for ([`ProgramSet::refilter`]).
@@ -2975,6 +2978,8 @@ struct ClusterState {
 }
 
 struct BundleBatches {
+    /// Keep the per-cluster draw blocks when rebuilding bind groups.
+    draws: HashMap<u32, wgpu::Buffer>,
     /// Per batch of the world, as `batch_groups`: shaded by the baked `V`
     /// (Retail, Evolved), by the cascades (Dynamic), and by the baked `V`
     /// with Evolved's look (Hazel's L1, the smooth `ambient`; [`ARM_EVOLVED`]).
@@ -3066,6 +3071,8 @@ impl BundleBatches {
 
 /// What [`ProgramSet::install_sky`] publishes.
 struct SkyBatches {
+    /// Keep the per-cluster draw blocks when rebuilding bind groups.
+    draws: HashMap<u32, wgpu::Buffer>,
     /// Per batch of the world, as `batch_groups`: `None` for a batch that
     /// samples no lightmap or whose program has no arm.
     batches: Vec<Option<BatchTextures>>,
@@ -4244,6 +4251,7 @@ impl ProgramSet {
             pages,
             frame_groups,
             batch_keys,
+            batch_clusters: world.batches.iter().map(|batch| batch_cluster(world, batch)).collect(),
             filtering,
             sun_generation: crate::sun_world::registered(device).map_or(0, |s| s.generation),
             families: Vec::new(),
@@ -4391,18 +4399,21 @@ impl ProgramSet {
         let keys = &self.batch_keys;
         let Some(bundle) = &mut self.bundle else { return };
         for n in 0..3 {
-            let mut made: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();
+            let mut made: HashMap<(u16, LightmapKey, u32), Option<BatchTextures>> = HashMap::new();
             let mut batches = std::mem::take(&mut bundle.batches[n]);
-            for (batch, key) in batches.iter_mut().zip(keys) {
+            for ((batch, key), &cluster) in batches.iter_mut().zip(keys).zip(&self.batch_clusters) {
                 let (Some(batch), Some(gpu), Some(k)) = (batch.as_mut(), self.materials.get(&key.0), key.1) else { continue };
-                let (Some(layers), Some(page)) = (bundle.layers(k.page, n), self.pages.get(&k).and_then(Option::as_ref)) else {
+                let (Some(mut layers), Some(page)) = (bundle.layers(k.page, n), self.pages.get(&k).and_then(Option::as_ref)) else {
                     continue;
                 };
+                if n == ARM_DYNAMIC {
+                    layers.draw = bundle.draws.get(&cluster).cloned();
+                }
                 if let BatchTextures::Accumulation { layers: held, .. } = batch {
                     *held = Some(layers);
                     continue;
                 }
-                let group = made.entry(*key).or_insert_with(|| gpu.textures_bundle(device, Some(page), &layers).map(BatchTextures::Resident));
+                let group = made.entry((key.0, k, cluster)).or_insert_with(|| gpu.textures_bundle(device, Some(page), &layers).map(BatchTextures::Resident));
                 if let Some(group) = group {
                     *batch = group.clone();
                 }
@@ -4465,36 +4476,20 @@ impl ProgramSet {
                 }
             }
         }
-        if let Some(bundle) = &mut self.bundle {
-            for n in 0..3 {
-                let mut made: HashMap<(u16, Option<LightmapKey>), Option<BatchTextures>> = HashMap::new();
-                let mut batches = std::mem::take(&mut bundle.batches[n]);
-                for (batch, key) in batches.iter_mut().zip(keys) {
-                    let (Some(batch), Some(gpu), Some(k)) = (batch.as_mut(), self.materials.get(&key.0), key.1) else {
-                        continue;
-                    };
-                    let (Some(layers), Some(page)) = (bundle.layers(k.page, n), self.pages.get(&k).and_then(Option::as_ref)) else {
-                        continue;
-                    };
-                    let group = made.entry(*key).or_insert_with(|| {
-                        gpu.textures_bundle(device, Some(page), &layers).map(BatchTextures::Resident)
-                    });
-                    if let Some(group) = group {
-                        *batch = group.clone();
-                    }
-                }
-                bundle.batches[n] = batches;
-            }
-        }
+        self.rebind_bundle(device);
         if let Some(sky) = &mut self.sky {
-            let mut made: HashMap<(u16, Option<LightmapKey>), Option<wgpu::BindGroup>> = HashMap::new();
-            for (batch, key) in sky.batches.iter_mut().zip(keys) {
+            let mut made = HashMap::new();
+            for ((batch, key), &cluster) in sky.batches.iter_mut().zip(&self.batch_keys).zip(&self.batch_clusters) {
                 let (Some(BatchTextures::Resident(group)), Some(gpu), Some(page)) =
                     (batch.as_mut(), self.materials.get(&key.0), key.1.and_then(|k| self.pages.get(&k)).and_then(Option::as_ref))
                 else {
                     continue;
                 };
-                let made = made.entry(*key).or_insert_with(|| gpu.textures_bundle(device, Some(page), &sky.layers));
+                let made = made.entry((*key, cluster)).or_insert_with(|| {
+                    let mut layers = sky.layers.clone();
+                    layers.draw = sky.draws.get(&cluster).cloned();
+                    gpu.textures_bundle(device, Some(page), &layers)
+                });
                 if let Some(made) = made {
                     *group = made.clone();
                 }
@@ -4691,6 +4686,7 @@ impl ProgramSet {
         };
         let base = |live| LightmapArmBlock::bundle(k, HALO2_VECTOR_SCALE, live).with_gamma(gamma).with_baked_sun(to_sun);
         let mut out = BundleBatches {
+            draws: HashMap::new(),
             batches: [Vec::new(), Vec::new(), Vec::new()],
             pages: HashMap::new(),
             // Without the bundle kept the layers cannot come back: all
@@ -4706,9 +4702,6 @@ impl ProgramSet {
             bicubic: std::sync::atomic::AtomicBool::new(bicubic_now()),
         };
         let mut groups: HashMap<(u16, LightmapKey, u32), [BatchTextures; 3]> = HashMap::new();
-        // Dynamic's draw block of each cluster (its index, the bundle's
-        // units, the stage on).
-        let mut draws: HashMap<u32, wgpu::Buffer> = HashMap::new();
         for batch in &world.batches {
             let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
             if !gpu.program.samples_lightmap() {
@@ -4756,7 +4749,7 @@ impl ProgramSet {
                     for n in 0..3 {
                         let mut layers = out.layers(key.page, n).ok_or("bundle page missing")?;
                         if n == ARM_DYNAMIC && gpu.program.pixel_options.dynamic_branch {
-                            let buffer = draws
+                            let buffer = out.draws
                                 .entry(cluster)
                                 .or_insert_with(|| crate::cluster_light::draw_buffer(device, crate::cluster_light::DrawBlock::dynamic(cluster, gamma)));
                             layers.draw = Some(buffer.clone());
@@ -4858,7 +4851,7 @@ impl ProgramSet {
         if batches.iter().flatten().next().is_none() {
             return Err("no native world batch that samples a lightmap draws through the arm");
         }
-        self.sky = Some(SkyBatches { batches, layers, sun, block: buffer });
+        self.sky = Some(SkyBatches { draws, batches, layers, sun, block: buffer });
         Ok(missing)
     }
 

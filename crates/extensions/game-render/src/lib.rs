@@ -122,7 +122,6 @@ pub(crate) mod relight;
 #[cfg(feature = "gpu")]
 pub mod lightmap_state;
 #[cfg(feature = "gpu")]
-pub(crate) mod rebake_job;
 #[cfg(feature = "gpu")]
 pub mod auto_rebake;
 #[cfg(feature = "gpu")]
