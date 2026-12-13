@@ -191,6 +191,13 @@ fn dynamic_clusters_measure_indoors_from_geometry() {
         let m = measured.iter().sum::<f32>() / measured.len().max(1) as f32;
         report += &format!("{name}: {} clusters, {} measured, mean openness {m:.2}, {took:?}\n", seen.len(), measured.len());
         report += &format!("  day {:?}\n", inputs.day);
+        if let Some(sky) = native_render::level_world::scenario_sky(&mut map, 0) {
+            report += &format!(
+                "  sky fallback {:?} word_44 {} gradients_a {:?} gradients_b {:?} tints {:?} lights {:?}\n",
+                sky.fallback_rgb, sky.word_44, sky.gradients_a, sky.gradients_b, sky.tints,
+                sky.lights.iter().map(|l| (l.yaw, l.pitch, l.params.clone())).collect::<Vec<_>>()
+            );
+        }
         for (i, (c, s)) in inputs.clusters.iter().zip(&seen).enumerate() {
             let lights: Vec<String> = c.lights.iter().map(|l| format!("#{} {:.2?} r{:.1} {}", l.id, l.colour, l.range, if l.bake_only { "baked" } else { "live" })).collect();
             report += &format!("  cluster {i}: open {:.2} (seen {s:.2?}) lights {}\n", c.openness, lights.join("; "));
