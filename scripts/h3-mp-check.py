@@ -258,12 +258,24 @@ def run(call, case, captures=None, campaign=False, jump=False, first_person=Fals
     return result
 
 
+def checkpoint_written(start, row):
+    """A request alone or an already valid slot cannot prove a write."""
+    cp = row["checkpoint"]
+    before = start["checkpoint"]
+    slot = cp["slot"]
+    previous = {c["seq"] for c in start["saves"]}
+    return (any(c["seq"] not in previous for c in row["saves"])
+            and slot is not None and cp["valid"][slot]
+            and (slot != before["slot"] or not before["valid"][slot])
+            and not cp["saving"] and cp["save_level"] == 0)
+
+
 def sierra_route(call, case, captures):
     """Exercise the exported script gates without claiming a traversal."""
     route = call("campaign.route")
     centres = {r["trigger"]: r["centre"] for r in route["route"]}
     name = case.split(":")[0] + "-sierra"
-    evidence = dict(case=case, method="controlled trigger teleports", route=route, samples=[])
+    evidence = dict(case=case, method="controlled room placements near trigger centres", route=route, samples=[])
     destination = captures / f"{name}-route.json"
 
     def sample(trigger):
@@ -282,6 +294,7 @@ def sierra_route(call, case, captures):
             raise ValueError(f"{trigger}: player died during route probe")
         return row
 
+    first_save = None
     start = sample("start")
     for squad in ("sq_johnson_marines", "sq_arbiter", "sq_marines"):
         if not start["actors"].get(squad):
@@ -293,17 +306,19 @@ def sierra_route(call, case, captures):
     for trigger, control, expected in gates:
         if trigger not in centres:
             raise ValueError(f"script route lacks {trigger}")
-        call("sim.state.set", player="player.0", pos=centres[trigger], exact=True)
+        # A trigger's centre can be inside collision. Let the engine find
+        # a nearby floor, then use the objective to verify the gate fired.
+        call("sim.state.set", player="player.0", pos=centres[trigger])
         # The source wait at 05 has a 30-tick polling period.
-        settle = {"tv_cc_01": 150, "tv_jw_05": 32}.get(trigger, 5)
+        settle = {"tv_cc_01": 45, "tv_jw_03": 42, "tv_jw_05": 42}.get(trigger, 9)
         call("session.wait", until={"ticks": settle}, timeout_ms=30000)
         row = sample(trigger)
         if trigger == "tv_cc_01":
-            cp = row["checkpoint"]
-            slot = cp["slot"]
-            if (not row["saves"] or slot is None or slot == start["checkpoint"]["slot"]
-                    or not cp["valid"][slot] or cp["saving"] or cp["save_level"] != 0):
-                raise ValueError(f"{trigger}: first checkpoint write unconfirmed: {cp}")
+            if row["checkpoint"]["save_level"] or row["checkpoint"]["saving"]:
+                call("session.wait", until={"ticks": 215}, timeout_ms=30000)
+                row = sample("tv_cc_01_settled")
+            first_save = row
+            # Keep testing the independent script gates even on a failed save.
         if control and row["objectives"].get(control, -1) < expected:
             raise ValueError(f"{trigger}: {control} did not reach {expected}")
         if trigger == "tv_jw_03":
@@ -315,7 +330,9 @@ def sierra_route(call, case, captures):
             shutil.copyfile(frame["path"], captures / f"{name}-encounter.png")
         print(f"{case}\t{trigger}\tactors={sum(row['actors'].values())}\t"
               f"save_requests={len(row['saves'])}", flush=True)
-    if len(row["saves"]) < 6:
+    if not checkpoint_written(start, first_save):
+        raise ValueError(f"tv_cc_01: first checkpoint write unconfirmed: {first_save['checkpoint']}")
+    if len({c["seq"] for r in evidence["samples"] for c in r["saves"]}) < 6:
         raise ValueError("missing scripted saves across crater and Jungle Walk")
 
 

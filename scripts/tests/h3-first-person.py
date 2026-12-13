@@ -17,6 +17,26 @@ def spawn():
                            instance(r"halo3\objects\weapons\item\fp_item")])
 
 
+class CampaignCheckpoint(unittest.TestCase):
+    def test_checks_storage_even_if_first_slot_stays_zero(self):
+        written = checks["checkpoint_written"]
+        start = dict(checkpoint=dict(slot=0, valid=[False, False]), saves=[])
+        row = dict(checkpoint=dict(slot=0, valid=[False, False], saving=False, save_level=0),
+                   saves=[{"seq": 8}])
+        self.assertFalse(written(start, row))
+        row["checkpoint"]["valid"][0] = True
+        self.assertTrue(written(start, row))
+        row["checkpoint"]["saving"] = True
+        self.assertFalse(written(start, row))
+        row["checkpoint"]["saving"] = False
+        start["checkpoint"]["valid"][0] = True
+        self.assertFalse(written(start, row))
+        row["checkpoint"].update(slot=1, valid=[True, True])
+        self.assertTrue(written(start, row))
+        start["saves"] = [{"seq": 8}]
+        self.assertFalse(written(start, row))
+
+
 class FirstPerson(unittest.TestCase):
     def test_capture_separates_live_and_configured_colours(self):
         reply = dict(setting=dict(primary="steel", secondary="blue"),

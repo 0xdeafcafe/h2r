@@ -28,6 +28,13 @@ pub struct CheckpointReply {
     pub save_level: i32,
     /// Tick recorded by the last request. It can outlive that request.
     pub save_tick: i32,
+    /// Countdown until the next policy check and consecutive successful checks.
+    pub check_wait: i32,
+    pub safe_checks: u16,
+    /// Datum reported by the policy, when a blocker named an object.
+    pub blocker: Option<u32>,
+    /// Last tick stamped by the save policy, independent of storage completion.
+    pub last_save_tick: Option<u32>,
     /// The main loop's save-in-flight byte.
     pub saving: bool,
     /// Last slot selected for writing. None before the first save.

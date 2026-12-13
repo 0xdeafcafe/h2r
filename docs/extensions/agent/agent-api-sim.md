@@ -398,6 +398,9 @@ invalid slot number. Extra parameters are rejected.
 | `tick` | Signed script clock. A revert can move it backwards. |
 | `save_level` | Outstanding request level. 0 idle, 1 regular, 2 no timeout, 3 immediate, 4 cinematic. |
 | `save_tick` | Script tick recorded when a request was accepted. This value can remain after the request clears. |
+| `check_wait`, `safe_checks` | Ticks until the next save check and the consecutive passes so far. A regular request needs three. |
+| `blocker` | Raw blocking datum, or `null` for the engine's none sentinel. Some checks report no object. The value can outlive a check. |
+| `last_save_tick` | Tick stamped by the save policy, or `null` without an available stamp. Slot completion is checked separately. |
 | `saving` | Main loop's save-in-flight flag. |
 | `slot` | Selected write slot, 0 or 1, or `null` before the first save. |
 | `valid` | Two boolean completion markers in slot order. A failed write can leave only the older slot valid. |

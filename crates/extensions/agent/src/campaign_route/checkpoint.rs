@@ -3,15 +3,14 @@
 
 use agent_proto::campaign::{CHECKPOINT, CheckpointParams, CheckpointReply};
 use agent_proto::{Boundary, RpcError, code};
-use engine::cinematic_skip::{REVERT_NOW, REVERTED_TICK, SAVE_LEVEL, SAVING, TIME};
+use engine::cinematic_skip::{REVERT_NOW, REVERTED_TICK, SAVING, TIME};
+use engine::game_seam::save;
 use guest_layout::{GuestMemory, MemFault};
 use sim_bridge::sim_ext::CHECKPOINT_SLOT;
 
 use super::unavailable;
 use crate::{Access, Agent};
 
-// hs_runtime/host.rs records the tick when it accepts a new save level.
-const SAVE_TICK: u32 = 0x0047_01f4;
 // The writer clears a slot on a short write. See the full-volume test
 // and the two successful commits in platform/xapi/tests/checkpoints.rs.
 const SLOT_VALID: u32 = 0x0050_20f2;
@@ -47,10 +46,15 @@ fn read(m: &dyn GuestMemory) -> Result<CheckpointReply, RpcError> {
         index @ 0..=1 => Some(index),
         index => return Err(unavailable(format!("invalid checkpoint slot {index}"))),
     };
+    let policy = save::read(m, &Default::default()).map_err(fault)?;
     Ok(CheckpointReply {
         tick: m.i32(tick).map_err(fault)?,
-        save_level: m.i32(SAVE_LEVEL).map_err(fault)?,
-        save_tick: m.i32(SAVE_TICK).map_err(fault)?,
+        save_level: policy.kind,
+        save_tick: policy.since,
+        check_wait: policy.wait,
+        safe_checks: policy.safe,
+        blocker: (policy.blocker != u32::MAX).then_some(policy.blocker),
+        last_save_tick: (policy.last_save != u32::MAX).then_some(policy.last_save),
         saving: m.u8(SAVING).map_err(fault)? != 0,
         slot,
         valid: [
@@ -72,8 +76,13 @@ mod tests {
         let mut m = FakeGuest::new();
         m.put_u32(TIME, 0x1000)
             .put_u32(0x1008, 140)
-            .put_u32(SAVE_LEVEL, 1)
-            .put_u32(SAVE_TICK, 110)
+            .put_u32(save::KIND, 1)
+            .put_u32(save::SINCE, 110)
+            .put_u32(save::WAIT, 5)
+            .put_u16(save::SAFE, 0)
+            .put_u32(save::BLOCKER, 0xe001_0002)
+            .put_u32(save::LAST_SAVE, 0x3000)
+            .put_u32(0x3000, u32::MAX)
             .put_u8(SAVING, 0)
             .put_u16(CHECKPOINT_SLOT, u16::MAX)
             .put_u16(SLOT_VALID, 0)
@@ -88,12 +97,20 @@ mod tests {
         let mut m = game();
         let requested = read(&m).unwrap();
         assert_eq!(requested.slot, None);
+        assert_eq!((requested.check_wait, requested.safe_checks), (5, 0));
+        assert_eq!(requested.blocker, Some(0xe001_0002));
+        assert_eq!(requested.last_save_tick, None);
+        m.put_u32(save::BLOCKER, u32::MAX).put_u32(0x3000, 138);
+        let stamped = read(&m).unwrap();
+        assert_eq!(stamped.blocker, None);
+        assert_eq!(stamped.last_save_tick, Some(138));
+        assert_eq!(stamped.valid, [false, false]);
         assert_eq!(
             (requested.tick, requested.save_level, requested.save_tick),
             (140, 1, 110)
         );
         assert_eq!(requested.reverted_tick, -1);
-        m.put_u32(SAVE_LEVEL, 0)
+        m.put_u32(save::KIND, 0)
             .put_u8(SAVING, 1)
             .put_u16(CHECKPOINT_SLOT, 0);
         let pending = read(&m).unwrap();

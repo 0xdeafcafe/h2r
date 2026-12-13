@@ -28,7 +28,7 @@ The `arm_colours` record comes from `player.appearance`. Compare its configured 
 
 For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. It does not exercise mission progression.
 
-Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe moves the player to the exported trigger centres, checks the objective globals and live squads, and records save calls and checkpoint state. At the first crater gate it requires a new, completed checkpoint slot. This tests the script gates separately from walking the route, completing combat or reverting a save.
+Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe asks the engine to place the player near each exported trigger centre, checks objective globals and live squads, and records save calls and checkpoint state. A failed first crater save leaves the route check failed while allowing the later gates to run. This tests the script gates separately from walking the route, completing combat or reverting a save.
 
 For a visual regression, check `halo3:halo3/guardian` and `halo3:halo2/zanzibar` first. Inspect the shield, counts, motion tracker, first-person textures and level geometry before running the full set. A passing movement check says nothing about those pixels.
 
