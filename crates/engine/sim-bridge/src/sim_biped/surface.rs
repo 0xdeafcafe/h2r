@@ -102,8 +102,8 @@ mod tests {
 
     fn probe(direction: Vec3, edge: bool, wall: bool) -> Vec3 {
         let back = [0.0, -0.51524 * 0.425, -0.85704 * 0.425];
-        let mut future =
-            std::pin::pin!(nearest(CENTER, back, direction, &mut Scene { edge, wall }));
+        let mut scene = Scene { edge, wall };
+        let mut future = std::pin::pin!(nearest(CENTER, back, direction, &mut scene));
         let Poll::Ready(Some(point)) = future
             .as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))
