@@ -18,6 +18,13 @@ byte of rounding per channel. Held models and campaign use their own colours.
 
 The PNG and JSON preserve the spawn view and pre-interpolation transforms even on failure. Check the image separately for grip alignment, projection and lighting.
 
+Use `--ledges --captures DIR SOCKET` to compare a walk and a forward jump
+on two Last Resort ledges, 1.037 and 1.048 world units above their approach.
+Only the initial position and facing are set. The walk must stop at the lip.
+
+The jump must finish on the upper surface and remain grounded there for
+eight ticks. Both traces and final views are saved for each ledge.
+
 Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height.
 
 For Halo 3, the movement probe’s `store.h3` must show a grounded start, an airborne transition with `since_jump = 0` and a grounded finish. The guest flag alone does not report this motor’s jump state. The capture includes the 80-tick trajectory even when the check fails.

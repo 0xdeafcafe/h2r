@@ -209,6 +209,68 @@ def check_jump(report, sandbox):
     return rise
 
 
+# Two level landings from the supplied Xbox 360 collision surface rings
+# on Last Resort. The approach is 1.38 world units from the lip in each.
+# Source and target surface indices are 2194/2297 and 9838/9836.
+LEDGES = (
+    ("south", [6.09411, -23.57999, 8.84023], 90, 9.877526),
+    ("west", [-24.8501, -3.25, 11.95195], 180, 13.0),
+)
+
+
+def check_ledge(report, start, yaw, target, jumping):
+    rows = report["ticks"]
+    if report["model"] != "halo3" or len(rows) != 90:
+        raise ValueError("wrong movement model or incomplete ledge trace")
+    angle = math.radians(yaw)
+    dx, dy = math.cos(angle), math.sin(angle)
+    def local(row):
+        x, y, z = (v - s for v, s in zip(row["position"], start))
+        if not all(math.isfinite(v) for v in (x, y, z)):
+            raise ValueError("non-finite ledge position")
+        return dx*x + dy*y, dx*y - dy*x, z
+
+    if any(math.dist(local(r), (0, 0, 0)) > 0.07 for r in rows[8:12]):
+        raise ValueError("did not settle at measured approach")
+    points = [local(r) for r in rows]
+    rise = max(z for _, _, z in points)
+    forward = points[-1][0]
+    if jumping:
+        if not h3_jump_landed(rows[11:]):
+            raise ValueError("no grounded jump and landing")
+        for row, (x, y, z) in zip(rows[-8:], points[-8:]):
+            if (not row["store"]["h3"]["grounded"] or abs(start[2] + z - target) > 0.05
+                    or not 1.45 < x < 4.40 or abs(y) > 0.65):
+                raise ValueError(f"missed landing, end distance {forward:.3f}, rise {rise:.3f}")
+    elif not 0.45 < forward < 1.38 or rise > 0.15:
+        raise ValueError(f"walk control did not stop at ledge, distance {forward:.3f}, rise {rise:.3f}")
+    return forward, rise
+
+
+def last_resort_ledges(call, captures):
+    failures = []
+    for name, start, yaw, height in LEDGES:
+        for jumping in (False, True):
+            step = "jump" if jumping else "walk"
+            call("sim.state.set", player="player.0", pos=[*start[:2], start[2] + 0.025],
+                 exact=True, yaw=yaw, pitch=0)
+            report = call("probe.move", player=0, ticks=90, steps=[
+                {"ticks": 12}, {"ticks": 2, "left": [0, 1], "buttons": ["a"] if jumping else []},
+                {"ticks": 38, "left": [0, 1]}, {"ticks": 38},
+            ])
+            if captures:
+                path = captures / f"last-resort-{name}-{step}"
+                path.with_suffix(".json").write_text(json.dumps(report) + "\n")
+                shutil.copyfile(call("render.capture")["path"], path.with_suffix(".png"))
+            try:
+                forward, rise = check_ledge(report, start, yaw, height, jumping)
+                print(f"Last Resort {name} {step}  forward={forward:.3f} rise={rise:.3f}", flush=True)
+            except ValueError as error:
+                failures.append(f"{name} {step} {error}")
+    if failures:
+        raise ValueError(", ".join(failures))
+
+
 def check_loadout(path, campaign, player):
     # The command centre starts with both profile item references null.
     unarmed = campaign and path.lower() == r"halo3\levels\solo\020_base\020_base"
@@ -692,6 +754,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
     parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
+    parser.add_argument("--ledges", action="store_true", help="compare walking and jumping onto two Last Resort ledges")
     parser.add_argument("--jump", action="store_true", help="measure standing jump height and landing at spawn")
     parser.add_argument("--first-person", action="store_true", help="check Halo 3 spawn draws and transform scales")
     parser.add_argument("--campaign", action="store_true", help="check campaign mode instead of Slayer")
@@ -727,6 +790,11 @@ def main():
                 c.partition(":")[2] not in ("halo3/050_floodvoi", "halo3_050_floodvoi") for c in args.cases):
             parser.error("--workertown-route needs --captures and explicit sandbox:halo3/050_floodvoi cases")
         args.campaign = True
+    if args.ledges:
+        if args.campaign or args.launchers or any(c not in ("halo3:halo3/zanzibar", "halo3:halo3_zanzibar") for c in args.cases):
+            parser.error("--ledges needs the Halo 3 sandbox on Last Resort")
+        if not args.cases:
+            args.cases = ["halo3:halo3/zanzibar"]
     if args.campaign and not args.cases:
         parser.error("--campaign requires an explicit sandbox:level")
     if args.launchers:
@@ -763,6 +831,8 @@ def main():
                 workertown_route(call, case, args.captures)
             if args.warehouse_route:
                 warehouse_route(call, case, args.captures, opening_doors)
+            if args.ledges:
+                last_resort_ledges(call, args.captures)
             if args.launchers:
                 guardian_launchers(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)
