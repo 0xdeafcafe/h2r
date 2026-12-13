@@ -154,6 +154,9 @@ pub struct Drawn {
     pub id: &'static str,
     pub kind: &'static str,
     pub channel: bool,
+    /// A world mark or navpoint placed at a sample position. Its preview
+    /// bounds check the drawing, but claim no fixed place on the screen.
+    pub projected: bool,
     /// Where it landed in this state (`None`: hidden in this mode, or
     /// nothing to place).
     pub rect: Option<Rect>,
@@ -476,6 +479,7 @@ fn gauge(
         id: e.id,
         kind: e.kind.name(),
         channel: false,
+        projected: false,
         rect,
         reserved: rect,
         text: None,
@@ -583,6 +587,7 @@ fn channel(
         id: e.id,
         kind: e.kind.name(),
         channel: true,
+        projected: false,
         rect: None,
         reserved: in_mode.then_some(reserved),
         text: v.shown.then(|| v.text.clone()),
@@ -732,6 +737,7 @@ fn navpoint(
         id: e.id,
         kind: e.kind.name(),
         channel: true,
+        projected: true,
         rect: None,
         reserved: None,
         text: v.shown.then(|| v.text.clone()),
@@ -899,6 +905,7 @@ fn world_mark(
         id: e.id,
         kind: e.kind.name(),
         channel: true,
+        projected: true,
         rect: None,
         reserved: None,
         text: label.clone(),
@@ -1074,6 +1081,7 @@ pub fn shot(
             id: e.id,
             kind: e.kind.name(),
             channel: false,
+            projected: false,
             rect: if in_mode { p.rect } else { None },
             reserved: if in_mode { reserved } else { None },
             text: match e.kind {
