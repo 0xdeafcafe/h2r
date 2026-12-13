@@ -48,6 +48,14 @@ xcrun() {
         *) fail "unexpected xcrun $*" ;;
     esac
 }
+# Leave the real checkout and its LFS settings alone.
+mkdir "$work/bin"
+cat >"$work/bin/git" <<'GIT'
+#!/bin/bash
+[[ "$*" == 'lfs ls-files '* || "$*" == 'lfs version' || "$*" == 'config --get filter.lfs.clean' ]]
+GIT
+chmod +x "$work/bin/git"
+export PATH="$work/bin:$PATH"
 brew() { fail 'unexpected Homebrew install'; }
 cargo() { fail 'setup tried to build'; }
 rustc() {

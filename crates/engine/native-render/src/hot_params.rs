@@ -109,6 +109,14 @@ pub fn declare_lightmap_params(hub: &Hub) {
         "plasma bolts' and shield flashes' lights under Dynamic (1 on, 0 off)",
         crate::glow_lights::set_emitted_enabled,
     );
+    // Gunfire and explosion lights (dynamic-lighting.md, "Gunfire and
+    // explosions"): retail ranks three lights a view and fades the rest out.
+    hub.declare_param_with(
+        "lights.budget",
+        crate::glow_lights::DEFAULT_BUDGET as f32,
+        "the game's lights a Dynamic view ranks at full weight (3: retail's; muzzle flashes and blasts fade out past it)",
+        crate::glow_lights::set_budget,
+    );
     hub.declare_param_with(
         "flashlight.spot",
         1.0,

@@ -209,6 +209,9 @@ pub struct Request {
     pub options: Option<Vec<u8>>,
 }
 
+/// The game variant setting for the time limit in seconds, 0 for none.
+const VARIANT_TIME_LIMIT: u32 = 10;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BootVariant {
     record: variants::GameVariant,
@@ -236,6 +239,37 @@ impl Request {
         }
         self.variant = Some(BootVariant { record, script: bundle.ir()? });
         Ok(())
+    }
+
+    /// Use a stock game type by name (the names `h2 sim` and the dedicated
+    /// host's `--variant` take: slayer, oddball, juggernaut, king, ctf,
+    /// assault, territories; none is Slayer) for a local multiplayer boot,
+    /// with the time limit in seconds and the score to win it is given
+    /// (0 for none).
+    pub fn set_stock_variant(
+        &mut self,
+        name: Option<&str>,
+        time_limit: Option<u32>,
+        score_limit: Option<u32>,
+    ) -> Result<()> {
+        let ty = match name {
+            Some(n) => {
+                let t = sim_bench::config::GameType::parse(n).map_err(anyhow::Error::msg)?;
+                variants::GameType::from_list_index(t.list_index())
+            }
+            None => Some(variants::GameType::Slayer),
+        }
+        .context("no such game type")?;
+        let mut v = variants::GameVariant::stock(ty).context("no stock record for that game type")?;
+        if let Some(secs) = time_limit {
+            v.set(variants::SettingId(VARIANT_TIME_LIMIT), secs as i32)
+                .map_err(|e| anyhow::anyhow!("the time limit: {e}"))?;
+        }
+        if let Some(score) = score_limit {
+            let id = ty.score_setting().context("this game type has no score to win")?;
+            v.set(id, score as i32).map_err(|e| anyhow::anyhow!("the score to win: {e}"))?;
+        }
+        self.set_variant(&variants::portable::export(&v))
     }
 
     /// The request for a recorded game: its options block as the game held
@@ -1411,6 +1445,24 @@ fn run_from(
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+
+    #[test]
+    fn a_stock_variant_takes_its_time_and_score_limits() {
+        let mut req = mp_request();
+        req.set_stock_variant(Some("Slayer"), Some(0), Some(0)).unwrap();
+        let rec = &req.variant.as_ref().unwrap().record;
+        assert_eq!(rec.get(variants::SettingId(10)), Some(0));
+        assert_eq!(rec.get(variants::SettingId(2)), Some(0));
+        let mut ctf = mp_request();
+        ctf.set_stock_variant(Some("ctf"), Some(600), None).unwrap();
+        let rec = &ctf.variant.as_ref().unwrap().record;
+        assert_eq!(rec.get(variants::SettingId(10)), Some(600));
+        assert!(mp_request().set_stock_variant(Some("nonsense"), None, None).is_err());
+        let mut campaign = mp_request();
+        campaign.kind = Kind::Campaign;
+        assert!(campaign.set_stock_variant(None, Some(0), None).is_err());
+    }
 
     #[test]
     fn editor_mode_holds_the_loaded_level_only_when_asked() {

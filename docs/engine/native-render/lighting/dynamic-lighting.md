@@ -462,6 +462,28 @@ light is dynamic, which is the split.
 So the two are values of one row over one implementation, and the slices
 here are ordered so that each is useful to both.
 
+## Gunfire and explosions
+
+Muzzle flashes, blasts and attached lights are the game's own lights:
+`ligh` effect parts (`0x000c0350`, [native-lights.md](native-lights.md),
+"Which lights exist") and object attachments, with retail's colour,
+radius and life from the tag. Plasma bolts and shields add host lights
+([emitted-lights.md](emitted-lights.md)). Retail ranks the lights of a
+view by projected size and fades every one past the third out
+(`light_gather::visible::RETAIL_LIMIT`, `rank_and_fade`), so a
+second-long muzzle flash or a frag's blast beside a placed lamp or a
+flashlight drew at weight 0: the "culled hard by the engine's limit on
+lights in view" of the [pstencil notes](../post/pstencil.md).
+
+Under
+Dynamic the ranking's limit is `render.param lights.budget` (20 by
+default, 3 to 32; 3 is retail's), set each frame by
+`render_bridge::native_lights::draw_view` from
+`native_render::glow_lights::budget`, which is 0 (retail's three) while
+the last walk drew another Lighting. Colour and radius are the tag's; only
+how many of the game's lights keep their weight changes. A/B:
+`render.param lights.budget 3`.
+
 ## Rules and limits
 
 - **Render only.** The mode reads the scene and tags and writes no guest

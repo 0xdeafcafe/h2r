@@ -736,6 +736,24 @@ fn every_input_fetch_kind_validates() {
     }
 }
 
+/// `VertexOptions::world_normal` passes `v2` to the varying `n` whether
+/// or not the program reads it, and leaves it out where `v2` is not
+/// supplied.
+#[test]
+fn the_world_normal_rides_in_the_varyings() {
+    let p = Program::parse(&transform_program()).unwrap();
+    let opts = vsh::VertexOptions { world_normal: true, ..Default::default() };
+    let t = vsh::translate(&p, &opts).unwrap();
+    let module = t.module();
+    assert!(module.contains("@location(9) n: vec3f") && module.contains("out.n = v2.xyz;"), "{module}");
+    assert!(t.locations & (1 << 2) != 0);
+    common::check(&module);
+    let none = vsh::VertexOptions { world_normal: true, provided_inputs: 0xFFFF & !(1 << 2), ..Default::default() };
+    let t = vsh::translate(&p, &none).unwrap();
+    assert!(!t.module().contains("out.n ="));
+    common::check(&t.module());
+}
+
 /// A stereo program (`VertexOptions::stereo_rows`): `vs_main` stays a mono
 /// entry that validates without multiview, and with `stereo_entry`
 /// appended the module validates under naga's `MULTIVIEW` and lowers to

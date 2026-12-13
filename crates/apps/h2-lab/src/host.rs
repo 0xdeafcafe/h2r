@@ -2214,6 +2214,7 @@ fn play_command(
             cmd.arg("--difficulty").arg(d);
         }
     }
+    cmd.args(proto::variant_args(run));
     cmd.args(&run.args);
     cmd.current_dir(&run_dir);
     Ok(cmd)

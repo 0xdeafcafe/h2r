@@ -711,6 +711,9 @@ fn dynamic_bump(
 /// derivatives and lights the geometric normal).
 fn dynamic_stage_code(i: usize, bump: Option<(usize, bool)>, explicit_lod: bool) -> String {
     let normal = if explicit_lod { "vec3f(0.0)" } else { "cross(dpdx(wpos), dpdy(wpos))" };
+    // The face's shadow, its terminator following the smooth shading
+    // (xps_sun_lit_soft) where there is a smooth normal.
+    let lit = "select(xps_sun_lit(xps_frag, dl_g), xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye), dot(xps_n, xps_n) > 0.25)";
     let turned = match bump {
         Some((b, signed)) if !explicit_lod => {
             let raw = if signed { format!("t{b}.xyz") } else { format!("t{b}.xyz * 2.0 - 1.0") };
@@ -721,7 +724,7 @@ fn dynamic_stage_code(i: usize, bump: Option<(usize, bool)>, explicit_lod: bool)
         _ => "        let dl_b = dl_n;\n".to_string(),
     };
     format!(
-        "{{\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let dl_g = {normal};\n        let dl_n = xps_dl_normal(dl_g, xps_sun_world(xps_frag, 0.0) - wpos);\n{turned}        let dl_lit = xps_sun_lit(xps_frag, dl_g);\n        t{i} = vec4f(xps_dl_stage(wpos, dl_b, dl_lit), 1.0);\n    }}"
+        "{{\n        let wpos = xps_sun_world(xps_frag, 1.0 / xps_frag.w);\n        let dl_eye = xps_sun_world(xps_frag, 0.0) - wpos;\n        let dl_g = {normal};\n        let dl_n = xps_dl_smooth(dl_g, xps_n, dl_eye);\n{turned}        let dl_lit = {lit};\n        t{i} = vec4f(xps_dl_stage(wpos, dl_b, dl_lit), 1.0);\n    }}"
     )
 }
 
@@ -774,6 +777,19 @@ struct XpsDynCluster {
 }
 @group(1) @binding(22) var<uniform> xps_dl: XpsDynDraw;
 @group(1) @binding(28) var<storage, read> xps_dl_clusters: array<XpsDynCluster>;
+
+// The shading normal: the vertex's smooth normal `vn` turned to the
+// side of the face `geo` the eye sees, so a low-poly cliff shades as one
+// surface and not facet by facet; the face's own where there is none.
+fn xps_dl_smooth(geo: vec3f, vn: vec3f, to_eye: vec3f) -> vec3f {
+    let g = xps_dl_normal(geo, to_eye);
+    let l = length(vn);
+    if l < 0.5 {
+        return g;
+    }
+    let s = vn / l;
+    return select(s, -s, dot(s, g) < 0.0);
+}
 
 // The unit normal on the side the eye sees; up for none.
 fn xps_dl_normal(geo: vec3f, to_eye: vec3f) -> vec3f {
@@ -1757,6 +1773,10 @@ pub struct PixelShader {
     pub textures: [Option<TextureDim>; 4],
     /// Whether [`PixelOptions::flat_shading`] was set.
     pub flat_shading: bool,
+    /// Whether the module reads the varyings' world normal `n` (Dynamic's
+    /// stage: [`PixelOptions::dynamic_light`] or
+    /// [`PixelOptions::dynamic_branch`]); [`crate::link`] then declares it.
+    pub world_normal: bool,
     /// Whether `fs_main` can discard: a kill source (clip-plane texture
     /// mode, alpha kill on a bound stage, an alpha test that can fail) or
     /// the polygon stipple. A program with nothing to kill has no
@@ -1776,7 +1796,7 @@ impl PixelShader {
     pub fn module(&self) -> String {
         format!(
             "{}{}",
-            common::varyings_struct(self.flat_shading),
+            common::varyings_struct(self.flat_shading, self.world_normal),
             self.body
         )
     }
@@ -2212,6 +2232,12 @@ fn translate_program(def: &PixelShaderDef, options: &PixelOptions, default_final
     // water's Fresnel read.
     if ssr_group || sun_frag || fresnel.is_some() {
         s.push_str("var<private> xps_frag: vec4f;\n");
+    }
+    // The vertex's smooth world normal, Dynamic's shading normal (zero:
+    // none, the stage falls back to the face's).
+    let world_normal = options.dynamic_light || options.dynamic_branch;
+    if world_normal {
+        s.push_str("var<private> xps_n: vec3f;\n");
     }
 
     s.push_str("\nfn xps_program(i: XpsInputs) -> XpsResult {\n    var kill = false;\n");
@@ -2931,14 +2957,16 @@ fn fs_main(v: XboxVaryings, @builtin(front_facing) front: bool) -> @location(0) 
     let mut warnings = g.warnings;
     warnings.dedup();
     // The fragment's position, for the sun lookup.
+    let frag = if (sun_frag || fresnel.is_some()) && !ssr_group { "    xps_frag = v.position;\n" } else { "" };
     let body = s.replace(
         "    SUN_FRAG\n",
-        if (sun_frag || fresnel.is_some()) && !ssr_group { "    xps_frag = v.position;\n" } else { "" },
+        &format!("{frag}{}", if world_normal { "    xps_n = v.n;\n" } else { "" }),
     );
     PixelShader {
         body,
         textures,
         flat_shading: options.flat_shading,
+        world_normal,
         discards: kills || options.stipple,
         ssr: ssr_group,
         warnings,

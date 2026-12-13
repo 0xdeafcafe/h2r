@@ -446,7 +446,9 @@ the game has no window. Use `--note` for additional context.
 | `--stats-from N` | `H2_FRAME_STATS_FROM=N` |
 | (always, unless `--no-stats`) | `H2_FRAME_STATS=1`, `H2_FRAME_STATS_CSV=runs/<id>/frames.csv` |
 | (always) | `H2_AGENT=<root>/a/<id>.sock` (see [Driving a run](#driving-a-run-the-agent-api)) |
-| `--serve` | the same run with no frame limit (`--frames` is refused): it runs until `h2 lab stop`, for `lab agent` |
+| `--serve` | the same run with no frame limit (`--frames` is refused): it runs until `h2 lab stop`, for `lab agent`. A multiplayer `--level` game never ends by itself: with no `--time-limit` the run adds `h2 play --endless` (no time limit, no score to win); a campaign level is unchanged |
+| `--variant NAME` | with `--level`, `h2 play --variant NAME`: a stock game type (`slayer`, `oddball`, `juggernaut`, `king`, `ctf`, `assault`, `territories`) on a multiplayer level. Without `--dedicated` it is the level game's type; with `--dedicated --map` it is the lobby's variant |
+| `--time-limit SECS` | with `--level`, `h2 play --time-limit SECS`; `0` is `h2 play --endless` (no time limit and no score to win) |
 | `--dedicated` | a headless System Link host instead of a game window (see [Dedicated System Link host](#dedicated-system-link-host)) |
 | `--bots N --map MAP` | a rendered Clankers custom game: `h2 bots test` on the host (see [Bot games](#bot-games)) |
 | `--replay NAME` | `H2_INPUT_REPLAY=recordings/NAME/input.bin`; level and difficulty from its manifest unless given |

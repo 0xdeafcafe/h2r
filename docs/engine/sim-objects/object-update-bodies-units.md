@@ -455,14 +455,19 @@ by `+2b8` times the tick toward 1 (bit 3) or 0, clamped; reaching 1 with
 an effect at `+d4` calls `b58c0(+d4, mask)`. The level `+2b4` moves by
 the tick times a constant toward 1 (bit 4) or 0, clamped.
 
-**Light `c50a0`.** For a player's unit in the campaign only. Without
+**Light `c50a0`.** For a player's unit, in every game mode: retail's
+body returns at once outside the campaign, and `unit_update::light` lifts
+that gate so a multiplayer or System Link player has the flashlight.
+
+The toggle is a control flag (bit 2, beside jump's bit 1), so it travels
+with the player's input as any control does. In the campaign, without
 the player record's flag `+88` and without the Envy skull, the toggle
 (body `+148` bit 2) switches `+134` bit 29 with `c5890(4)` or
 `c5890(5)` (the latter starting the timer `+268`); the timer counts
 down by the tick, and bit 29 clears when the unit has a parent, is
 dying (`+10a` bit 2), or the timer ran out while the game runs
 (`[[5107e8]]`). The level `+264` then moves toward 1 or 0 by one tick
-over a tick-rate-scaled time. With the flag or Envy: the camouflage
+over a tick-rate-scaled time. With the flag or Envy (the campaign only): the camouflage
 toggle through `c5740(unit, 1)` and `+134` bit 15, and the timer `+2be`
 ending in `c5890(3)` (`+2bc` 2, then cleared) or `c5740(unit, 0)`
 (`+2bc` 1). The Halo 1 flashlight and scope hook this point

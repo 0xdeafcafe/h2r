@@ -35,6 +35,12 @@ pub struct VertexOptions {
     /// `xvs.c` as a mono program does, and never the eye block.
     #[serde(default)]
     pub stereo_rows: u8,
+    /// Pass `v2`, the vertex's world-space normal, to the pixel side as
+    /// the varying `n` (Dynamic's cluster stage shades with it,
+    /// docs/engine/native-render/lighting/dynamic-cluster-light.md,
+    /// "Smooth normals"). Zero where the layout supplies no `v2`.
+    #[serde(default)]
+    pub world_normal: bool,
 }
 
 impl Default for VertexOptions {
@@ -44,6 +50,7 @@ impl Default for VertexOptions {
             flat_shading: false,
             input_fetch: [InputFetch::Float; INPUT_COUNT],
             stereo_rows: 0,
+            world_normal: false,
         }
     }
 }
@@ -141,6 +148,9 @@ pub struct VertexShader {
     /// appended to the module only where the device draws multiview
     /// (`@builtin(view_index)` needs the capability).
     pub stereo_entry: Option<String>,
+    /// Whether the varyings carry the world normal `n`
+    /// ([`VertexOptions::world_normal`]).
+    pub world_normal: bool,
 }
 
 impl VertexShader {
@@ -148,7 +158,7 @@ impl VertexShader {
     pub fn module(&self) -> String {
         format!(
             "{}{}",
-            common::varyings_struct(self.flat_shading),
+            common::varyings_struct(self.flat_shading, self.world_normal),
             self.body
         )
     }
@@ -634,7 +644,8 @@ fn xvs_c(i: i32) -> vec4f {{
     s.push_str("    return o;\n}\n");
 
     // Entry point.
-    let provided = reads & options.provided_inputs;
+    let normal_in = options.world_normal && options.provided_inputs & (1 << 2) != 0;
+    let provided = (reads | if normal_in { 1 << 2 } else { 0 }) & options.provided_inputs;
     let entry_params: Vec<String> = (0..16)
         .filter(|n| provided & (1 << n) != 0)
         .map(|n| {
@@ -704,15 +715,21 @@ fn xvs_c(i: i32) -> vec4f {{
     out.t2 = o.t2;
     out.t3 = o.t3;
     out.fog = o.fog.x;
-    return out;
+{}    return out;
 }}"#,
         signature,
-        args.join(", ")
+        args.join(", "),
+        if normal_in {
+            format!("    out.n = {}.xyz;\n", options.input_fetch[2].wgsl_value("v2"))
+        } else {
+            String::new()
+        }
     );
     Ok(VertexShader {
         body: s,
         locations: provided,
         flat_shading: options.flat_shading,
         stereo_entry: entry.map(|(_, stereo)| stereo),
+        world_normal: options.world_normal,
     })
 }

@@ -360,16 +360,19 @@ pub fn light_fill<'a>(openness: f32, lights: impl Iterator<Item = &'a PlacedLigh
 pub mod dials {
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    /// The hemisphere's scale by default.
-    pub const AMBIENT: f32 = 1.0;
+    /// The hemisphere's scale by default: set against Retail on Ivory
+    /// Tower and Coagulation (lab 0101, 0103).
+    pub const AMBIENT: f32 = 0.6;
     /// The sun's scale by default.
     pub const SUN: f32 = 1.0;
-    /// The sun's saturation by default.
-    pub const SUN_SATURATION: f32 = 1.0;
+    /// The sun's saturation by default: the sky light's colour normalised
+    /// by its luminance is far more saturated than Retail's sunlit faces,
+    /// which are near white.
+    pub const SUN_SATURATION: f32 = 0.3;
 
-    static AMBIENT_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
+    static AMBIENT_V: AtomicU32 = AtomicU32::new(0x3f19_999a);
     static SUN_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
-    static SAT_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
+    static SAT_V: AtomicU32 = AtomicU32::new(0x3e99_999a);
 
     fn put(a: &AtomicU32, v: f32, hi: f32) {
         if v.is_finite() {
@@ -1323,7 +1326,12 @@ mod tests {
     #[test]
     fn the_dials_scale_the_sky_and_whiten_the_sun() {
         let sky = SkyFollow { light: [1.0, 0.9, 0.3], ..day() };
-        assert_eq!(dials::apply(sky), sky, "the defaults change nothing");
+        assert_eq!(f32::from_bits(0x3f19_999a), dials::AMBIENT);
+        assert_eq!(f32::from_bits(0x3e99_999a), dials::SUN_SATURATION);
+        dials::set_ambient(1.0);
+        dials::set_sun(1.0);
+        dials::set_sun_saturation(1.0);
+        assert_eq!(dials::apply(sky), sky, "ones change nothing");
         dials::set_ambient(0.5);
         dials::set_sun(0.5);
         dials::set_sun_saturation(0.0);

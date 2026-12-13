@@ -181,6 +181,12 @@ starts the game directly (`0x18e8b0`, after the check
 - the player block (`+0x268`, `0x6c` bytes) and players (`+0x2d4`) from the
   session's.
 
+`h2 play --variant NAME` (a stock game type: slayer, oddball, juggernaut,
+king, ctf, assault, territories), `--time-limit SECS` and `--endless` (no
+time limit and no score to win) build that variant
+(`Request::set_stock_variant`) and reach the same boot variant as
+`--game-variant FILE`; `--endless` alone leaves a campaign level as it is.
+
 There is no session at boot, so the level boot fills those fields itself,
 builds the variant with the game's own defaults for a game type
 (`0x19d220`, game type 0, Slayer: what `0x1489b5` starts from before the

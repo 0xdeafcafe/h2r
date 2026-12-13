@@ -131,6 +131,7 @@ apple_setup() (
         fi
     done
     apple_setup_rust || return 1
+    bash ship/platform/device-assets.sh "$target" setup || return 1
     echo "$platform device tools are ready. For signed installs, sign in to Xcode and choose a development team in Studio or pass team=YOUR_TEAM_ID."
 )
 

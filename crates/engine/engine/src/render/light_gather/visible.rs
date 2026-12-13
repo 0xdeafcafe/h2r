@@ -45,8 +45,31 @@ const RECT_SLOPES: u32 = 0x0046_8774;
 const RECIPROCAL_TWO: u32 = 0x0045_dbbc;
 /// The ranking's limit and step at the call site (`0x00031b1c`,
 /// `0x00031b21`): three lights, the single-precision 0.01.
-const LIMIT: usize = 3;
+pub const RETAIL_LIMIT: usize = 3;
 const STEP: f32 = 0.01;
+
+/// The ranking's limit now (0: retail's [`RETAIL_LIMIT`]). Lighting Dynamic
+/// raises it (`render_bridge::native_lights`, the `lights.budget` param,
+/// docs/engine/native-render/lighting/dynamic-lighting.md, "Gunfire and
+/// explosions"): retail fades every light beyond the first three out, which
+/// is why a muzzle flash or a blast beside a lamp casts nothing.
+static BUDGET: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// Sets the ranking's limit; 0 is retail's.
+pub fn set_budget(n: usize) {
+    BUDGET.store(n, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The limit the ranking uses: the set budget, at least retail's.
+pub fn limit() -> usize {
+    limit_of(BUDGET.load(std::sync::atomic::Ordering::Relaxed))
+}
+
+/// [`limit`] for a set budget: 0 and anything under retail's three are
+/// retail's.
+pub fn limit_of(budget: usize) -> usize {
+    budget.max(RETAIL_LIMIT)
+}
 
 /// One row of the visible list (`0x14` bytes). The four bytes are kept
 /// as the guest wrote them: the ranking tests each against zero, and an
@@ -434,7 +457,7 @@ fn rank(m: &dyn GuestMemory, mut rows: Vec<VisibleLight>) -> Result<VisibleList>
         if !history.finite() {
             return Err(Refusal::Unsupported);
         }
-        history::rank_and_fade(history.rows_mut(), frame, LIMIT, STEP);
+        history::rank_and_fade(history.rows_mut(), frame, limit(), STEP);
     }
     let count = history.count;
     if rows.len() < count {
@@ -455,6 +478,13 @@ mod tests {
     use guest_layout::FlatMemory;
 
     const FPU: Fpu = Fpu { mxcsr: 0x1f80, x87_control: 0x027f };
+
+    #[test]
+    fn a_budget_under_retails_three_is_retails() {
+        assert_eq!(limit_of(0), RETAIL_LIMIT);
+        assert_eq!(limit_of(2), RETAIL_LIMIT);
+        assert_eq!(limit_of(12), 12);
+    }
 
     /// A light pool of two slots whose slot 1 is freed: salt cleared, body
     /// (an active-looking record) intact.

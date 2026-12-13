@@ -37,6 +37,10 @@ disc, signing team or paired device.
 just tvos-setup
 ```
 
+Setup installs Git LFS through Homebrew if needed. Setup and Build restore
+missing app icons and embedded game assets from Git LFS before compilation.
+With those files present, the asset check works offline.
+
 As in [iOS setup](ios.md#building), `ship/platform/apple/setup.sh`
 selects Xcode 16 or newer for this command and checks Rust and `rust-src`.
 If Xcode is missing, Setup opens the App Store. Install Xcode, open it to

@@ -54,6 +54,7 @@ host_target=${H2_APPLE_HOST_TARGET_DIR:-${CARGO_TARGET_DIR:-$root/target}}
 # Resolve inputs before changing directories, including paths with spaces.
 iso=$(device_disc "$iso")
 cd "$root"
+bash ship/platform/device-assets.sh "$platform"
 export CARGO_INCREMENTAL=0 H2_TIER=clang
 export H2_OBJ_CACHE="${H2_OBJ_CACHE:-$HOME/Library/Caches/h2recomp/obj}"
 # The code-generation defaults must agree with the device at launch.
