@@ -14,6 +14,7 @@ mod declared_calls;
 mod cs_commands;
 mod guest_calls;
 mod hand_calls;
+mod hud_timer;
 
 /// A host holding every field the bodies touch.
 #[derive(Default)]
@@ -66,6 +67,9 @@ pub(super) struct Mock {
     bsp_pending: u8,
     campaign: campaign::State,
     help_flash: u8,
+    hud_clock: super::hud_timer::Clock,
+    hud_warning: i16,
+    hud_offsets: (i16, i16),
     control_byte_5: u8,
 }
 
@@ -349,6 +353,10 @@ impl ai::AiHost for Mock {
 }
 
 impl camera::CameraHost for Mock {
+    fn camera_first_person(&mut self, unit: u32) -> HostResult<()> {
+        self.note(format!("first person {unit:#x}"));
+        Ok(())
+    }
     fn reset_camera_settings(&mut self) -> HostResult<()> {
         self.note("settings reset");
         Ok(())
@@ -393,6 +401,10 @@ impl camera::CameraHost for Mock {
 }
 
 impl cinematic::CinematicHost for Mock {
+    fn kill_recording(&mut self, unit: u32) -> HostResult<()> {
+        self.note(format!("kill recording {unit:#x}"));
+        Ok(())
+    }
     fn set_in_cinematic(&mut self, on: bool) -> HostResult<()> {
         self.note(format!("in cinematic {on}"));
         Ok(())
@@ -857,6 +869,15 @@ fn player_controls_store_their_bytes() {
 }
 
 #[test]
+fn first_person_camera_keeps_the_whole_datum_and_ignores_none() {
+    let mut m = Mock::default();
+    call(&mut m, 0x002a_8b80, &[0]);
+    call(&mut m, 0x002a_8b80, &[0xe6ab_0001]);
+    call(&mut m, 0x002a_8b80, &[NONE]);
+    assert_eq!(m.log, ["first person 0x0", "first person 0xe6ab0001"]);
+}
+
+#[test]
 fn camera_time_rounds_to_even_and_keeps_the_low_short() {
     let mut m = Mock { clock: 45, tick_seconds: 1.0 / 30.0, ..Mock::default() };
     // 45 * (1/30) * 30 is 45 to within a single's rounding.
@@ -884,6 +905,14 @@ fn camera_stores_follow_their_guards() {
     call(&mut m, 0x002a_b400, &[1.5f32.to_bits()]);
     call(&mut m, 0x002a_c620, &[1]);
     assert_eq!(&m.log[4..], ["far clip 1.5", "bloom 1"]);
+}
+
+#[test]
+fn recording_kill_passes_the_full_unit_datum_and_returns_void() {
+    let mut m = Mock::default();
+    assert_eq!(call(&mut m, 0x002a_2e00, &[0xe001_0001]), VOID.0);
+    assert_eq!(call(&mut m, 0x002a_2e00, &[NONE]), VOID.0);
+    assert_eq!(m.log, ["kill recording 0xe0010001", "kill recording 0xffffffff"]);
 }
 
 #[test]

@@ -9,7 +9,7 @@
 //! pools and the world region.
 //!
 //! ```sh
-//! H2_XBE=disc/default.xbe cargo xtask test -p sim-bridge --no-ledger -- hs_builtin
+//! H2_XBE=disc/default.xbe scripts/agent-build cargo xtask test -p sim-bridge -E 'test(sim_native::hs_differential::builtins)'
 //! ```
 mod device_cases;
 mod generated_cases;
@@ -91,7 +91,17 @@ const PROFILES: u32 = 0x0051_ea18;
 /// the room after the bink block.
 const HUD_STATE_BLOCK: u32 = WORLD + 0x9a40;
 const HUD_FLAGS_BLOCK: u32 = WORLD + 0x9c40;
-const BLOCK_POINTERS: [(u32, u32); 22] = [
+/// Only the timer window of the shared HUD is seeded. The retail
+/// evaluators address it at [0x5023f4] + 0x1398.
+const HUD_TIMER: u32 = WORLD + 0x9c80;
+const DIRECTOR_FLAG: u32 = WORLD + 0x9ca0;
+const ALLEGIANCES: u32 = WORLD + 0x8400;
+const RECORDINGS: u32 = WORLD + 0x8800;
+const BLOCK_POINTERS: [(u32, u32); 26] = [
+    (0x004e_8c34, DIRECTOR_FLAG),
+    (0x004f_55ec, ALLEGIANCES),
+    (0x004f_5724, RECORDINGS),
+    (0x0050_23f4, HUD_TIMER - 0x1398),
     (0x0051_0c4c, HUD_STATE_BLOCK),
     (0x0051_0c98, HUD_FLAGS_BLOCK),
     (0x004e_9194, BINK_BLOCK),
@@ -118,7 +128,9 @@ const BLOCK_POINTERS: [(u32, u32); 22] = [
 /// The image globals the ported bodies write directly: the save request
 /// words, the revert and saving bytes, the texture camera block, its
 /// enable byte and the revert tick.
-const IMAGE_RANGES: [(u32, u32); 9] = [
+const IMAGE_RANGES: [(u32, u32); 11] = [
+    (0x004e_8c44, 0x004e_8c44 + 4 * 0x140), // directors
+    (0x0054_7f78, 0x0054_7f7a), // requested BSP
     (0x004e_8c28, 0x004e_8c34),
     (0x004b_5690, 0x004b_56a0),
     (0x0050_9415, 0x0050_9416),
@@ -139,6 +151,7 @@ fn blocks(m: &mut Shim<'_>) {
         (HUD_BLOCK, 0x700u32),
         (HUD_STATE_BLOCK, 0x1e4),
         (HUD_FLAGS_BLOCK, 0x10),
+        (HUD_TIMER, 0x10),
         (CINEMATIC_BLOCK, 0x40),
         (CLOCK_BLOCK, 0x40),
         (FLASH_BLOCK, 0x10),
@@ -161,6 +174,15 @@ fn blocks(m: &mut Shim<'_>) {
             m.set_u8(at + i, (i as u8).wrapping_mul(7).wrapping_add(3) & 0x7f).unwrap();
         }
     }
+    // One active recording. Its bitmap, stride, high water mark and
+    // salted handle are all read by the recording iterator.
+    let recordings = DatumArray::at(RECORDINGS);
+    recordings.initialize_contiguous(m, ARENA, 2, 0xa0, 0, 0).unwrap();
+    recordings.make_valid(m).unwrap();
+    let recording = new_datum(m, recordings);
+    let row = recordings.element_addr(&*m, (recording & 0xffff) as i32).unwrap();
+    m.set_u32(row + 4, 0xe000_0001).unwrap();
+    m.set_u8(row + 0xa, 0x18).unwrap();
     // The group pool's data pointer, at `+0x44`.
     m.set_u32(GROUP_POOL + 0x44, GROUP_DATA).unwrap();
     // The command script pool's data pointer, at `+0x44`, and no script
@@ -270,6 +292,12 @@ fn populate_ai(m: &mut Shim<'_>, unit: u32) -> [u32; 6] {
     m.set_u32(at + 0x1c, u32::MAX).unwrap();
     m.set_u32(at + 0x20, u32::MAX).unwrap();
     m.set_u32(at + 0x38, 7).unwrap();
+    // A command script queue ends in NONE. Zero is the first row,
+    // so an uninitialised next link would point back to itself.
+    m.set_u32(at + 0x858, 0).unwrap();
+    m.set_u32(at + 0x85c, u32::MAX).unwrap();
+    m.set_u32(CS_DATA + 0x34, 1).unwrap();
+    m.set_u32(CS_DATA + 0x3c, u32::MAX).unwrap();
     // The AI globals: enabled, the chain starts at the actor.
     m.set_u8(AI + 1, 1).unwrap();
     m.set_u32(AI + 0x14, actor).unwrap();
@@ -537,7 +565,18 @@ shard_tests!(
     the_rust_builtin_bodies_match_their_lifted_evaluators_5: 5,
 );
 
+/// Also compare the countdown in a fresh world, independently of other
+/// calls in the distributed sweep. The six shards still include these cases.
+#[test]
+fn hud_timer_matches_the_lifted_evaluators() {
+    compare_evaluators(None);
+}
+
 fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
+    compare_evaluators(Some(shard));
+}
+
+fn compare_evaluators(shard: Option<usize>) {
     let Some(image) = Image::get() else { return };
     let catalog = Catalog::from_xbe(image.xbe).unwrap();
     // A static script per ported builtin, whose root is a call of it: the
@@ -619,7 +658,29 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
     }
 
     ported_cases(&w, game, &mut cases);
+    let generated = cases.len();
     generated_cases::cases(&w, game, &mut cases);
+    for c in &mut cases[generated..] {
+        match c.evaluate {
+            // The model-target walk reads the first child of even a
+            // failed lookup (body zero, 0xd8a1c). End that list as for
+            // the real bodies, instead of following slot zero forever.
+            0x002a_1ee0 if !w.objects.contains(&c.arguments[0]) => {
+                c.pokes.push(word(0x10, u32::MAX));
+            }
+            // The first player rides object 2. Give that unit an actual
+            // seat for the director's return to the gameplay camera.
+            0x002a_8970 => {
+                let seat = WORLD + 0xfa00;
+                c.pokes.extend([
+                    (BODIES + 0x1fc, 0u16.to_le_bytes().to_vec()),
+                    word(DEFINITION + 0x1cc, seat),
+                    word(seat, 1 << 4),
+                ]);
+            }
+            _ => {}
+        }
+    }
     device_cases::cases(&w, game, &mut cases);
 
     let mut ran = BTreeMap::<u32, u32>::new();
@@ -629,7 +690,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
     // Each evaluator's cases go to one shard (the evaluators dealt, heaviest
     // first, to the lightest shard), so a shard lifts only the guest code
     // its own evaluators reach.
-    let mine: std::collections::BTreeSet<u32> = {
+    let mine: std::collections::BTreeSet<u32> = if let Some(shard) = shard {
         let mut by_weight: Vec<(u32, u32)> = ran.iter().map(|(&evaluate, &n)| (n, evaluate)).collect();
         by_weight.sort_by(|a, b| b.cmp(a));
         let mut load = [0u32; SHARDS];
@@ -642,6 +703,8 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
             }
         }
         dealt
+    } else {
+        sim_script::natives::hud_timer::SPECS.iter().map(|s| s.evaluate).collect()
     };
     for c in cases.iter().filter(|c| mine.contains(&c.evaluate)) {
         let (index, node) = calls[&c.evaluate];
@@ -692,6 +755,14 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
         let mut outcome = run_rust_builtin(&mut Shim::new(&mut rust.ram), &call);
         let got = loop {
             match outcome.expect("a body") {
+                // Compare the allegiance body and its register arguments
+                // by running only the requested leaf on the Rust side.
+                Outcome::Sound(request) if c.evaluate == 0x002a_54f0 => {
+                    assert_eq!(request.entry, 0x0027_42f0);
+                    assert_eq!(request.then, sim_script::natives::sound::SoundThen::Void);
+                    rust.call_with_registers(request.entry, &request.stack, request.eax, request.ecx.unwrap());
+                    break Cell::ZERO;
+                }
                 Outcome::Delete(object) => {
                     rust.call_with(DELETE, &[object]);
                     outcome = resume_rust_builtin_after_delete(&mut Shim::new(&mut rust.ram), &call, object);
@@ -727,7 +798,7 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
         }
     }
     for (evaluate, name) in rust_evaluators() {
-        println!("{name}: {} cases (shard {shard} of {SHARDS} ran its share)", ran.get(&evaluate).copied().unwrap_or(0));
+        println!("{name}: {} cases (shard {shard:?} of {SHARDS} ran its share)", ran.get(&evaluate).copied().unwrap_or(0));
         assert!(
             ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
                 || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate)
@@ -775,7 +846,7 @@ const HAND_CALL_ONLY: [u32; 29] = [
 /// The stores and the one query `sim_script::natives::{camera, world}` gained
 /// for the Halo 1 campaign (the near clip, the help flash, the spawn
 /// suppression byte, the breakable surfaces, `game_safe_to_speak`): the
-/// harness world seeds none of the blocks they write (`0x5023f4`, `0x4ed280`,
+/// harness world seeds none of the fields they write (the help flash, `0x4ed280`,
 /// the camera settings) or the player-control byte `game_safe_to_speak`
 /// reads; `sim_script::natives::tests` checks each against the disassembly.
 const STORE_UNCASED: [u32; 7] = [
@@ -844,6 +915,27 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
         add(0x002a_b810, &[n as u32], none(), game);
     }
     add(0x002a_b7a0, &[], none(), game);
+
+    // BSP switch requests outside a campaign skip the player notice.
+    // Exercise out-of-range, no-op, cancellation and new target paths.
+    for (target, pending) in [(0xffff, 0), (5, 0), (1, 0), (1, 1), (2, 0)] {
+        add(0x002a_9580, &[target], vec![word(SCENARIO + 0x210, 3), (0x0054_7f73, vec![pending])], (2, 2, 0, 1));
+    }
+    for teams in [[u32::MAX, 2], [0, 0xffff], [0, 2], [2, 0]] {
+        add(0x002a_54f0, &teams, none(), game);
+    }
+    for unit in [u32::MAX, 0xe001_0001, 0xe000_0001] {
+        add(0x002a_2e00, &[unit], none(), game);
+    }
+    for list in [w.lists[0], w.lists[1], u32::MAX] {
+        add(0x002a_20c0, &[list], none(), game);
+        add(0x002a_2100, &[list], vec![(BODIES + 0x10a, vec![0xff])], game);
+    }
+    for object in [w.objects[0], w.objects[2], u32::MAX] {
+        for on in [1, 0x101, 0x100, 0] {
+            add(0x002a_1610, &[object, on], none(), game);
+        }
+    }
 
     // Objects and devices.
     for object in objects {
@@ -940,6 +1032,13 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
     }
 
     // The camera, the cinematic block, sound and AI.
+    for unit in [u32::MAX, w.objects[0], 0] {
+        add(0x002a_8b80, &[unit], vec![(CLOCK_BLOCK, vec![0x55; 0x40])], game);
+    }
+    for seconds in [0.0f32, 0.5, 2.0] {
+        add(0x002a_a590, &[0.25f32.to_bits(), seconds.to_bits()],
+            vec![word(HUD_STATE_BLOCK + 0x1d8, 1.0f32.to_bits())], game);
+    }
     for (clock, seconds) in [(45i32, 1.0f32 / 30.0), (1, 0.25), (3, 0.25), (70_000, 0.25), (-5, 0.25), (0, 0.0), (1, 1e10)] {
         add(0x002a_8bd0, &[], vec![word(CLOCK_BLOCK + 0x14, clock as u32), word(TIME + 4, seconds.to_bits())], game);
     }
@@ -993,7 +1092,12 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
             add(0x002a_85e0, &[status], pokes(), game);
         }
         add(0x002a_7240, &[], pokes(), game);
-        // The commands that only store fields (`natives::cs_commands`): the
+        // cs_die writes its kind and short in the current command record.
+        // The VM's separate thread park is checked in tests::cs_commands.
+        for variant in [0xbeef_ffff, 2] {
+            add(0x002a_7d70, &[variant], pokes(), game);
+        }
+        // Other commands that only store fields (`natives::cs_commands`): the
         // look flag and target, the shoot byte, the vehicle speed. The ones
         // that park their thread or call the AI entries are checked against
         // their disassembly in `sim_script::natives::tests::cs_commands`.
@@ -1018,6 +1122,29 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
     for shown in [0u32, 1, 0x100, 0x101, 0xff] {
         add(0x002a_a5e0, &[shown], none(), game);
         add(0x002a_a640, &[shown], none(), game);
+    }
+    // HUD countdown. Seed each case separately since the evaluators
+    // are dealt to different shards. The fixture's current tick is 123.
+    for (minutes, seconds) in [(6, 0), (0xffff, 61), (0x1234, 0x5678)] {
+        add(0x002a_aee0, &[minutes, seconds], none(), game);
+        add(0x002a_af30, &[minutes, seconds], none(), game);
+    }
+    for corner in [0xffff, 3, 5] {
+        add(0x002a_af90, &[0xfff8, 5, corner], none(), game);
+    }
+    for shown in [0, 1, 0x100, 0xff] {
+        add(0x002a_b010, &[shown], none(), game);
+    }
+    for (duration, paused, shown) in [(900u16, 0, 1), (900, 1, 1), (60, 0, 0), (22, 0, 1), (0xffff, 1, 1)] {
+        let clock = vec![
+            word(HUD_TIMER, 100),
+            (HUD_TIMER + 4, duration.to_le_bytes().to_vec()),
+            (HUD_TIMER + 14, vec![paused, shown]),
+            word(TIME + 4, (1.0f32 / 60.0).to_bits()),
+        ];
+        add(0x002a_b060, &[0], clock.clone(), game);
+        add(0x002a_b060, &[1], clock.clone(), game);
+        add(0x002a_b0a0, &[], clock, game);
     }
     for x in [0.25f32, 0.0, -3.0, f32::NAN] {
         add(0x002a_ac10, &[x.to_bits(), 1.0f32.to_bits(), (-x).to_bits()], none(), game);

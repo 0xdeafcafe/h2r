@@ -12,6 +12,7 @@ mod campaign;
 #[cfg(feature = "runtime-glue")]
 pub mod eye;
 mod generated;
+mod hud_timer;
 mod leaves;
 mod unit_actions;
 mod unit_lists;
@@ -40,10 +41,10 @@ const HUD_SHOWN: u32 = 0x1d2;
 /// The HUD flags block pointer (the help text's shown byte at `+1`).
 const HUD_FLAGS: u32 = 0x0051_0c98;
 const HELP_SHOWN: u32 = 1;
-/// The HUD help flash block pointer (`+0x1380` the start tick, `+0x1384` the
+/// The shared HUD block pointer (`+0x1380` the start tick, `+0x1384` the
 /// on byte), and the breakable surface block pointer: `0x1080` words and one
 /// byte are set to -1 by its reset.
-const HELP_FLASH: u32 = 0x0050_23f4;
+const HUD_GLOBALS: u32 = 0x0050_23f4;
 const BREAKABLE_SURFACES: u32 = 0x004e_d280;
 const BREAKABLE_RESET: usize = 0x1080 * 4 + 1;
 /// The scenario pointer (`+0x210`: the structure BSP count), and the pending
@@ -624,6 +625,15 @@ impl AiHost for GuestHost<'_> {
 }
 
 impl CameraHost for GuestHost<'_> {
+    // 0x2a8bb0 sets the camera mode, enable byte and full unit datum.
+    fn camera_first_person(&mut self, unit: u32) -> HostResult<()> {
+        self.at(|m| {
+            let camera = m.u32(CAMERA_CLOCK)?;
+            m.set_u16(camera.wrapping_add(2), 4)?;
+            m.set_u8(camera.wrapping_add(1), 1)?;
+            m.set_u32(camera.wrapping_add(0x3c), unit)
+        })
+    }
     fn camera_clock(&mut self) -> HostResult<i32> {
         self.at(|m| m.i32(record(m, CAMERA_CLOCK, 0x14)?))
     }
@@ -681,6 +691,9 @@ impl CameraHost for GuestHost<'_> {
 }
 
 impl CinematicHost for GuestHost<'_> {
+    fn kill_recording(&mut self, unit: u32) -> HostResult<()> {
+        self.at(|m| crate::tick_phases::recording_playback::kill(m, unit))
+    }
     fn hud_fade(&mut self, target: u32, seconds: u32) -> HostResult<()> {
         self.at(|m| {
             let block = m.u32(HUD_FADE)?;
@@ -864,13 +877,13 @@ impl WorldHost for GuestHost<'_> {
         self.at(|m| m.set_u8(record(m, SOUND_GLOBALS, 0x240)?, on))
     }
     fn help_flash_on(&mut self) -> HostResult<u8> {
-        self.at(|m| m.u8(record(m, HELP_FLASH, 0x1384)?))
+        self.at(|m| m.u8(record(m, HUD_GLOBALS, 0x1384)?))
     }
     fn set_help_flash_on(&mut self, on: u8) -> HostResult<()> {
-        self.at(|m| m.set_u8(record(m, HELP_FLASH, 0x1384)?, on))
+        self.at(|m| m.set_u8(record(m, HUD_GLOBALS, 0x1384)?, on))
     }
     fn set_help_flash_start(&mut self, tick: i32) -> HostResult<()> {
-        self.at(|m| m.set_u32(record(m, HELP_FLASH, 0x1380)?, tick as u32))
+        self.at(|m| m.set_u32(record(m, HUD_GLOBALS, 0x1380)?, tick as u32))
     }
     fn set_bsp_object_suppression(&mut self, on: u8) -> HostResult<()> {
         self.at(|m| m.set_u8(record(m, CINEMATIC, 7)?, on))

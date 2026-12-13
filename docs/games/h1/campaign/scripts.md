@@ -207,6 +207,7 @@ reach, each read against its retail evaluator
 | Builtins (index) | Evaluator | Body |
 |---|---|---|
 | `recording_play`, `_and_delete`, `_and_hover` (138-140) | `0x2a2ce0`, `0x2a2d40`, `0x2a2da0` | guest call: the recording player `0x1fb360` with the flag 0, 8 or `0x10` |
+| `recording_kill` (141) | `0x2a2e00` | `natives::cinematic` marks the first live playback for the matching unit. The next playback tick handles reset, delete or hover and frees the entry. |
 | `recording_time` (142) | `0x2a2e50` | guest call `0x1fb4c0` |
 | `unit_enter_vehicle` (216), `unit_open` (194), `unit_close` (195), `vehicle_hover` (621) | `0x2a3ad0`, `0x2a32a0`, `0x2a32e0`, `0x2aa480` | guest calls `0x11ade0`, `0x11a8c0`, `0x11a910`, `0xf0fd0` |
 | `object_beautify` (93), `scenery_animation_start` (184), `game_all_quiet` (587) | `0x2a2190`, `0x2a2fd0`, `0x2a9c10` | guest calls `0xbc100`, `0x10a660`, `0x225fe0` |

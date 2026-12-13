@@ -283,6 +283,9 @@ fn script_calls_reach_the_native_recording_player() {
     for (push, flags) in [(0x2a2d1a, 0), (0x2a2d7a, 8), (0x2a2dda, 0x10)] {
         assert_eq!(x.bytes_at(push, 2).unwrap(), &[0x6a, flags]);
     }
+    // recording_kill marks the matched playback for the next tick.
+    assert_eq!(catalog.function(141).unwrap().evaluate(), 0x2a2e00);
+    assert_eq!(x.bytes_at(0x2a2e3a, 4).unwrap(), &[0x80, 0x48, 0x0a, 3]);
     assert_eq!(call_target(0x1fb6d2), call_target(0x2aa4ae));
     assert_eq!(call_target(0x1fb630), 0x0c6de0);
 }
