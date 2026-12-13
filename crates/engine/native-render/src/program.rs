@@ -2947,60 +2947,101 @@ struct BakedFile {
     queue: wgpu::Queue,
 }
 
-/// The BSP cluster a world batch draws in, for Dynamic's cluster constants
-/// ([`crate::cluster_light`]): the cluster its draws belong to (a lightmap
-/// page and palette are one cluster's). A batch of placements, which no
-/// cluster owns, takes the cluster most of its placements stand on
-/// ([`placement_cluster`]): a slab or pillar in a shut room is lit as the
-/// room, not as open sky. [`crate::cluster_light::OUTDOOR`] where none
-/// stands on one.
-pub(crate) fn batch_cluster(world: &World, batch: &crate::world::Batch) -> u32 {
-    let from = batch.first_draw as usize;
-    let to = from.saturating_add(batch.draw_count as usize).min(world.draws.len());
-    let draws = world.draws.get(from..to).unwrap_or_default();
-    if let Some(c) = draws.iter().find_map(|d| match d.owner {
-        Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
-        _ => None,
-    }) {
-        return c;
-    }
-    let mut votes: std::collections::BTreeMap<u32, usize> = Default::default();
-    let mut seen = std::collections::HashSet::new();
-    for d in draws {
-        if seen.insert(d.owner)
-            && let Some(c) = placement_cluster(world, d.owner)
-        {
-            *votes.entry(c).or_default() += 1;
-        }
-    }
-    votes.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map_or(crate::cluster_light::OUTDOOR, |(c, _)| c)
+/// The BSP cluster each world batch draws in, for Dynamic's cluster
+/// constants ([`crate::cluster_light`]), index for index with
+/// `world.batches`: the cluster its draws belong to (a lightmap page and
+/// palette are one cluster's). A batch of placements, which no cluster owns,
+/// takes the cluster most of its placements are lit as
+/// ([`placement_clusters`]), so a slab or pillar in a shut room is lit as the
+/// room; [`crate::cluster_light::OUTDOOR`] where none is.
+pub(crate) fn batch_clusters(world: &World) -> Vec<u32> {
+    let placed = placement_clusters(world);
+    world
+        .batches
+        .iter()
+        .map(|batch| {
+            let from = batch.first_draw as usize;
+            let to = from.saturating_add(batch.draw_count as usize).min(world.draws.len());
+            let draws = world.draws.get(from..to).unwrap_or_default();
+            if let Some(c) = draws.iter().find_map(|d| match d.owner {
+                Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
+                _ => None,
+            }) {
+                return c;
+            }
+            let mut votes: std::collections::BTreeMap<u32, usize> = Default::default();
+            let mut seen = std::collections::HashSet::new();
+            for d in draws {
+                if seen.insert(d.owner)
+                    && let Some(c) = placed.get(&d.owner)
+                {
+                    *votes.entry(*c).or_default() += 1;
+                }
+            }
+            votes.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map_or(crate::cluster_light::OUTDOOR, |(c, _)| c)
+        })
+        .collect()
 }
 
-/// The cluster placement `owner` stands on: the first opaque cluster
-/// surface straight down from the centre of its parts' bounds, else
-/// straight up (a placement hung under a roof). `None` for none.
-pub fn placement_cluster(world: &World, owner: Owner) -> Option<u32> {
-    let mut lo = [f32::INFINITY; 3];
-    let mut hi = [f32::NEG_INFINITY; 3];
-    for d in world.draws.iter().filter(|d| d.owner == owner) {
-        for k in 0..3 {
-            lo[k] = lo[k].min(d.bounds.min[k]);
-            hi[k] = hi[k].max(d.bounds.max[k]);
+/// The cluster each placement of `world` is lit as; a placement left out
+/// is lit as open sky (the outdoor record). From the centre of a
+/// placement's bounds (its own parts let the rays through): where over
+/// [`crate::cluster_light::SKY_VIEW_OPEN`] of the sky-view directions
+/// (`level_world::sky_view::directions`) meet no opaque part, it is in the
+/// open; else it takes the first opaque cluster surface straight down,
+/// else straight up (a placement hung under a roof). The centre, not the
+/// top: a tall broken wall's top reaches a roof's hole. One hierarchy over
+/// the world's opaque triangles answers every ray.
+pub fn placement_clusters(world: &World) -> HashMap<Owner, u32> {
+    let mut owners: Vec<Owner> = Vec::new();
+    let mut index: HashMap<Owner, u32> = HashMap::new();
+    let mut bounds: HashMap<Owner, ([f32; 3], [f32; 3])> = HashMap::new();
+    let mut tris = Vec::new();
+    for d in &world.draws {
+        let tag = *index.entry(d.owner).or_insert_with(|| {
+            owners.push(d.owner);
+            owners.len() as u32 - 1
+        });
+        if matches!(d.owner, Owner::Instance(_)) {
+            let b = bounds.entry(d.owner).or_insert(([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]));
+            for k in 0..3 {
+                b.0[k] = b.0[k].min(d.bounds.min[k]);
+                b.1[k] = b.1[k].max(d.bounds.max[k]);
+            }
+        }
+        let first = d.first_index as usize;
+        let Some(idx) = world.indices.get(first..first + d.index_count as usize) else { continue };
+        for t in idx.chunks_exact(3) {
+            if let Some(v) = t.iter().map(|&i| world.vertices.get(i as usize).map(|v| v.position)).collect::<Option<Vec<_>>>() {
+                tris.push(([v[0], v[1], v[2]], tag));
+            }
         }
     }
-    if !lo.iter().chain(&hi).all(|v| v.is_finite()) {
-        return None;
+    let occ = crate::level_world::sky_view::Occluders::tagged(tris);
+    let dirs = crate::level_world::sky_view::directions();
+    let cluster_of = |tag: u32| match owners.get(tag as usize) {
+        Some(Owner::Cluster(c)) if *c < crate::cluster_light::OUTDOOR => Some(*c),
+        _ => None,
+    };
+    let mut out = HashMap::new();
+    for (owner, (lo, hi)) in bounds {
+        if !lo.iter().chain(&hi).all(|v| v.is_finite()) {
+            continue;
+        }
+        let own = index[&owner];
+        let centre: [f32; 3] = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
+        let open = dirs.iter().filter(|d| !occ.blocked_by(centre, **d, &|t| t != own)).count();
+        if open as f32 > crate::cluster_light::SKY_VIEW_OPEN * dirs.len() as f32 {
+            continue;
+        }
+        let under = [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]]
+            .into_iter()
+            .find_map(|dir| occ.first(centre, dir, &|t| cluster_of(t).is_some()).and_then(cluster_of));
+        if let Some(c) = under {
+            out.insert(owner, c);
+        }
     }
-    let centre = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
-    let cluster = |o: Owner| matches!(o, Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR);
-    [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]].into_iter().find_map(|dir| {
-        crate::world_pick::pick_where(world, centre, dir, f32::INFINITY, |o, _, transparent| !transparent && cluster(o))
-            .first()
-            .and_then(|h| match h.owner {
-                Owner::Cluster(c) => Some(c),
-                _ => None,
-            })
-    })
+    out
 }
 
 /// What Dynamic's cluster constants follow each frame
@@ -4288,7 +4329,7 @@ impl ProgramSet {
             pages,
             frame_groups,
             batch_keys,
-            batch_clusters: world.batches.iter().map(|batch| batch_cluster(world, batch)).collect(),
+            batch_clusters: batch_clusters(world),
             filtering,
             sun_generation: crate::sun_world::registered(device).map_or(0, |s| s.generation),
             families: Vec::new(),
@@ -4739,7 +4780,9 @@ impl ProgramSet {
             bicubic: std::sync::atomic::AtomicBool::new(bicubic_now()),
         };
         let mut groups: HashMap<(u16, LightmapKey, u32), [BatchTextures; 3]> = HashMap::new();
-        for batch in &world.batches {
+        // The clusters the set was built with, when it was built over this world.
+        let clusters_of = if self.batch_clusters.len() == world.batches.len() { self.batch_clusters.clone() } else { batch_clusters(world) };
+        for (batch_index, batch) in world.batches.iter().enumerate() {
             let gpu = self.materials.get(&batch.material).ok_or("world material unavailable")?;
             if !gpu.program.samples_lightmap() {
                 out.batches.iter_mut().for_each(|b| b.push(None));
@@ -4777,7 +4820,7 @@ impl ProgramSet {
                 let layers: [wgpu::TextureView; 6] = std::array::from_fn(|i| if i == 0 { ambient.clone() } else { rest[i - 1].clone() });
                 e.insert((layers, blocks));
             }
-            let cluster = batch_cluster(world, batch);
+            let cluster = clusters_of[batch_index];
             let pair = match groups.get(&(batch.material, key, cluster)) {
                 Some(pair) => pair.clone(),
                 None => {
@@ -4845,13 +4888,15 @@ impl ProgramSet {
         let mut draws: HashMap<u32, wgpu::Buffer> = HashMap::new();
         let mut batches = Vec::with_capacity(world.batches.len());
         let mut missing = 0;
-        for batch in &world.batches {
+        // The clusters the set was built with, when it was built over this world.
+        let clusters_of = if self.batch_clusters.len() == world.batches.len() { self.batch_clusters.clone() } else { batch_clusters(world) };
+        for (batch_index, batch) in world.batches.iter().enumerate() {
             let Some(gpu) = self.materials.get(&batch.material).filter(|g| g.program.samples_lightmap()) else {
                 batches.push(None);
                 continue;
             };
             let group = if gpu.program.pixel_options.lightmap_arm.is_some() && !gpu.has_frames() {
-                let cluster = batch_cluster(world, batch);
+                let cluster = clusters_of[batch_index];
                 // The sky groups are Dynamic's alone: the stage is on, in
                 // the batch's cluster.
                 let layers = if gpu.program.pixel_options.dynamic_branch {

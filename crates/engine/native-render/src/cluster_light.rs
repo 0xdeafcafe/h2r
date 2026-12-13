@@ -48,6 +48,9 @@ const FLOOR_ABS: f32 = 0.004;
 /// light they bounce round the room), per light, faded out as the cluster
 /// opens. A **Guess**, set on the lab against retail interiors.
 pub const LIGHT_FILL: f32 = 0.06;
+/// The most luminance the fill gives: a few bright lamps (Coagulation's
+/// base lights are 1.19) never outshine the sky's own ambient.
+pub const LIGHT_FILL_MAX: f32 = 0.08;
 /// The sky view (`level_world::sky_view`) at which a cluster is as open as
 /// a field: a canyon floor or a courtyard sees about half the sky and is
 /// lit as outdoors. Openness is the sky view over this, to 1.
@@ -333,8 +336,8 @@ pub fn bounce(openness: f32, sky: &SkyFollow) -> [f32; 3] {
 }
 
 /// The ambient a cluster at `openness` takes from its own `lights`: their
-/// colour times [`LIGHT_FILL`] each, none where the cluster is open (the
-/// sky's ambient carries it there).
+/// colour times [`LIGHT_FILL`] each, at most [`LIGHT_FILL_MAX`] luminance,
+/// none where the cluster is open (the sky's ambient carries it there).
 pub fn light_fill<'a>(openness: f32, lights: impl Iterator<Item = &'a PlacedLight>) -> [f32; 3] {
     let shut = 1.0 - finite(openness, 0.0).clamp(0.0, 1.0);
     let mut sum = [0.0f32; 3];
@@ -344,7 +347,10 @@ pub fn light_fill<'a>(openness: f32, lights: impl Iterator<Item = &'a PlacedLigh
             sum[k] += c[k];
         }
     }
-    sum.map(|v| v * LIGHT_FILL * shut)
+    let fill = sum.map(|v| v * LIGHT_FILL);
+    let luma = 0.2126 * fill[0] + 0.7152 * fill[1] + 0.0722 * fill[2];
+    let cap = if luma > LIGHT_FILL_MAX { LIGHT_FILL_MAX / luma } else { 1.0 };
+    fill.map(|v| v * cap * shut)
 }
 
 /// The clusters' constants: the fixed part kept from the load, and the
@@ -1238,6 +1244,18 @@ mod tests {
         assert!(lit[0] > dark[0] && lit[0] - dark[0] > lit[2] - dark[2], "the fill is the lamp's warm colour: {lit:?} {dark:?}");
         let bare = ClusterSet::from_inputs(&ClusterInputs { clusters: vec![ClusterFixed { openness: 1.0, lights: vec![], bounds: None }], day: day() });
         assert_eq!(open, bare.records()[0].upper(), "an open cluster takes no fill");
+    }
+
+    #[test]
+    fn the_fill_of_bright_lamps_is_capped() {
+        let lamp = PlacedLight { id: 0, position: [0.0; 3], colour: [1.19, 0.79, 0.82], range: 2.0, bake_only: true };
+        let f = light_fill(0.0, [lamp; 4].iter());
+        let luma = 0.2126 * f[0] + 0.7152 * f[1] + 0.0722 * f[2];
+        assert!((luma - LIGHT_FILL_MAX).abs() < 1e-5, "{f:?}");
+        assert!(f[0] > f[1], "the cap keeps the lamps' hue: {f:?}");
+        let dim = PlacedLight { colour: [0.3; 3], ..lamp };
+        let d = light_fill(0.0, [dim].iter());
+        assert!((d[0] - 0.3 * LIGHT_FILL).abs() < 1e-6, "a dim lamp is under the cap: {d:?}");
     }
 
     fn geom(b: [f32; 6], sky: bool) -> ClusterGeom {
