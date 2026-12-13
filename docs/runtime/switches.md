@@ -126,6 +126,10 @@ build and run (`crates/recompiler/emit/src/compile.rs`,
 
 ## Tools
 
+The [CE boot sweep](../games/h1-runtime/parity.md#boot-sweep) uses
+`SWEEP_SANDBOXES` for its space-separated presets and `SWEEP_TICKS` for
+the earliest map tick to check. `H2_BIN` selects the built CLI.
+
 `H2_THEATER_EXPORT_JOB` passes a private job directory from the watching
 Theater process to its offline clip worker. The worker reports progress and
 the final result through that directory.
