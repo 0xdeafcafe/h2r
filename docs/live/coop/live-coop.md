@@ -387,21 +387,45 @@ campaign picker's own list: the Halo 1 parts first, then what both share.
   `coop_live::installed_levels` adds the levels of every campaign under
   `<data>/campaigns/<key>/campaign.toml` (`halo1`, `halo3`), built against
   the disc's lists exactly as the campaign picker is
-  (`campaigns::installed`, `campaigns::build_installed`), so host and guest
-  derive the same campaign and map ids. Each `Level` carries its
-  `campaign_key` (`None` for Halo 2), its file stem (`halo1_a30`, the map
-  the game opens), the picker's ids and its English name. `coop_live::install`
+  (`campaigns::installed`, `campaigns::build_installed`). The ids that
+  build gives follow what is installed on that console, so two consoles
+  can disagree on them: they are local and never go on the wire. Each
+  `Level` carries its `campaign_key` (`None` for Halo 2), its file stem
+  (`halo1_a30`, the map the game opens), this console's picker ids and its
+  English name. `coop_live::install`
   logs how many levels are imported.
+- **Identity.** A level is named by its campaign key and file stem
+  (`content::campaign_list::BuiltLevel::stem`). The host sends that pair;
+  each console translates it to its own retail ids with
+  `Lobby::local_level` and `Lobby::local_want`
+  (`content::campaign_list::local_ids`) before any retail setup, and the
+  host translates the lobby's ids back to key and stem in `sync_retail`.
+- **Content fingerprint.** For an imported level `Campaign.fingerprint`
+  (optional, lower-case hex) is the store's build identity of the level
+  (`workspace::level::Level::id`: the source and the packages laid over
+  it), named by `game_core::sandbox::fingerprint` from the boot's level
+  builds, without waiting on a build. Same key and stem is not same
+  content, so a guest whose own fingerprint differs, or that cannot name
+  one, refuses the session. A host that sent none is not checked; Halo 2's
+  own levels carry none.
 - **Host.** The co-op screen's Level row steps through Halo 2's levels and
   then the imported ones; the lobby's own Change Level list reads the
   globals' lists, which `campaigns::extend` fills with the same ids, and
   `sync_retail` finds the pick in `Lobby::levels` by those ids, so the
   "the lobby holds ..." log line names an imported level too. The
   advertised `live_proto::session::Campaign` carries `campaign` (the key)
-  beside `level` (the stem); it is absent for Halo 2.
-- **Guest.** `Lobby::resolve_level` looks the advertised key and stem up
-  among the console's levels. When this console lacks that campaign or
-  level, the join is refused: no hooks arm, no join screen opens, a warning
-  is logged once per session, and the lobby line reads "Cannot join: <key>
-  campaign level missing." It never plays another level in its place. A
-  Halo 2 level (no key) is joined as before.
+  beside `level` (the stem) and `fingerprint`; the key is absent for
+  Halo 2.
+- **Guest.** `Lobby::check_join` looks the advertised key and stem up
+  among the console's levels and compares fingerprints. It runs first as
+  the join gate (`live_hle::Hle::set_join_gate`, installed by
+  `coop_live::install`): the HLE asks it when the title registers the
+  session's key (`XNetRegisterKey`) and answers an error, so the retail
+  lobby never admits this console. It runs again as a backstop in
+  `Lobby::apply_joined` for a session that was not read in time: the guest
+  role, the pending join screen and the ping are cleared and the hooks
+  disarm. In both, a warning is logged once per session and the lobby line
+  names the cause: "Cannot join: <key> campaign level missing." for a
+  level not installed, or "Cannot join: <level> differs from host's." for
+  other content. It never plays another level in its place. A Halo 2
+  level (no key) is joined as before.

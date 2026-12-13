@@ -125,9 +125,17 @@ pub fn host_line(role: &Role, s: Option<&coop_probe::Session>, max: u32, solo: b
     line
 }
 
-/// The lobby line of a refused join: the campaign the host's level needs.
-fn refusal_line(c: &Campaign) -> String {
+/// The lobby line of a refused join: the campaign the host's level needs,
+/// or the level whose content differs from the host's copy.
+fn refusal_line(c: &Campaign, differs: bool) -> String {
     let key: String = c.campaign.as_deref().unwrap_or("Halo 2").chars().take(16).collect();
+    if differs {
+        let level: String = c.label().chars().take(16).collect();
+        let key: String = key.chars().take(12).collect();
+        return format!(
+            "Cannot join: {level} differs from host's.\r\nReinstall the {key} campaign, then rejoin."
+        );
+    }
     format!("Cannot join: {key} campaign level missing.\r\nInstall that campaign, then rejoin.")
 }
 
@@ -250,9 +258,8 @@ pub fn imported_levels(built: &[content::campaign_list::Built]) -> Vec<Level> {
         .iter()
         .flat_map(|b| {
             b.levels.iter().filter_map(move |l| {
-                let stem = l.scenario.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
-                (!stem.is_empty()).then(|| Level {
-                    stem,
+                Some(Level {
+                    stem: l.stem()?,
                     campaign: b.campaign_id,
                     map: l.map_id,
                     name: Some(l.names[0].trim().to_owned()).filter(|n| !n.is_empty()),
@@ -617,9 +624,15 @@ pub trait Live: Send + Sync {
     /// Host: the round trip its co-op session advertises.
     fn set_coop_ping(&self, ms: Option<u16>);
     fn sync_squad_slots(&self, slots: live_hle::SessionSlots);
+    /// Guest: the check run before this console's title joins a co-op
+    /// session (`live_hle::Hle::set_join_gate`); the default has none.
+    fn set_join_gate(&self, _gate: Option<live_hle::JoinGate>) {}
 }
 
 impl Live for live_hle::Hle {
+    fn set_join_gate(&self, gate: Option<live_hle::JoinGate>) {
+        live_hle::Hle::set_join_gate(self, gate)
+    }
     fn set_coop(&self, campaign: Option<Campaign>, skulls: Option<Vec<u8>>) {
         live_hle::Hle::set_coop(self, campaign, skulls)
     }
@@ -694,6 +707,11 @@ pub struct Lobby {
     /// profiles, read at arming.
     host_skulls: HostSkulls,
     pub texts: Arc<Texts>,
+    /// Names an imported level's built content by its map file stem
+    /// ([`Lobby::set_fingerprints`]); the sandbox's, when none is set.
+    fingerprints: Mutex<Option<crate::sandbox::Fingerprints>>,
+    /// The fingerprints named so far, by stem: a name is asked once.
+    named: Mutex<std::collections::BTreeMap<String, String>>,
 }
 
 impl Lobby {
@@ -710,6 +728,8 @@ impl Lobby {
             live,
             host_skulls,
             texts: Arc::default(),
+            fingerprints: Mutex::new(None),
+            named: Mutex::default(),
         }
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -717,6 +737,33 @@ impl Lobby {
     }
     pub fn levels(&self) -> &[Level] {
         &self.levels
+    }
+    /// Sets what names an imported level's content (a test, or a tool with
+    /// its own store); without it the sandbox's ([`crate::sandbox::fingerprint`]).
+    pub fn set_fingerprints(&self, f: crate::sandbox::Fingerprints) {
+        *self.fingerprints.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+        self.named.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+    /// The fingerprint of an imported level's built content on this
+    /// console: the store's build identity, so the same level built from
+    /// the same source and packages has the same one on every console.
+    /// `None` for Halo 2's own levels (the disc is the content) and for a
+    /// level not named now.
+    pub fn fingerprint_of(&self, level: &Level) -> Option<String> {
+        level.campaign_key.as_ref()?;
+        if let Some(f) = self.named.lock().unwrap_or_else(|e| e.into_inner()).get(&level.stem) {
+            return Some(f.clone());
+        }
+        let source = self.fingerprints.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let f = match source {
+            Some(source) => source(&level.stem),
+            None => crate::sandbox::fingerprint(&level.stem),
+        }?;
+        self.named
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(level.stem.clone(), f.clone());
+        Some(f)
     }
     pub fn role(&self) -> Role {
         self.lock().role.clone()
@@ -742,6 +789,7 @@ impl Lobby {
             level: level.stem.clone(),
             campaign: level.campaign_key.clone(),
             name: level.name.clone(),
+            fingerprint: self.fingerprint_of(level),
             difficulty: d,
         })
     }
@@ -970,7 +1018,10 @@ impl Lobby {
         if self.lock().role == Role::Host {
             return false;
         }
-        if let Err(why) = self.resolve_level(&guest.campaign) {
+        if let Err((why, line)) = self.check_join(&guest.campaign) {
+            // The join gate refuses before the title admits this console;
+            // this is the way out when a join got past it (a session not
+            // read in time): leave no guest role, no pending join screen.
             let (was_guest, new) = {
                 let mut i = self.lock();
                 let new = i.refused.as_ref().map(|r| &r.0) != Some(&guest.session);
@@ -978,7 +1029,9 @@ impl Lobby {
                 if was {
                     i.role = Role::Idle;
                 }
-                i.refused = Some((guest.session.clone(), refusal_line(&guest.campaign)));
+                i.open_join = false;
+                i.ping = None;
+                i.refused = Some((guest.session.clone(), line));
                 (was, new)
             };
             if was_guest {
@@ -1019,21 +1072,91 @@ impl Lobby {
         }
         new
     }
-    /// The level of an advertised co-op campaign on this console: Halo 2's
+    /// The level of an advertised co-op campaign on this console. Halo 2's
     /// own (no campaign key) needs nothing here; an imported campaign's
-    /// must be installed with that level (same key, same file stem), or
-    /// the join is refused: never another level in its place.
+    /// must be installed with that level (same key, same file stem) and,
+    /// when the host named its content's fingerprint, built to the same
+    /// one, or the join is refused: never another level in its place.
     pub fn resolve_level(&self, c: &Campaign) -> Result<(), String> {
+        self.check_join(c).map_err(|(why, _)| why)
+    }
+    /// The level the host's wire selection names, as this console has it:
+    /// the wire carries the campaign key and the file stem only, never an
+    /// id, since ids follow what is installed here
+    /// ([`content::campaign_list::local_ids`]). `None` for a Halo 2 level
+    /// this console's list does not hold.
+    pub fn local_level(&self, c: &Campaign) -> Option<&Level> {
+        self.levels
+            .iter()
+            .find(|l| l.campaign_key == c.campaign && l.stem == c.level)
+    }
+    /// The retail setup this console would do for the host's level: its
+    /// own campaign and map ids for it, and the host's difficulty.
+    pub fn local_want(&self, c: &Campaign) -> Option<Want> {
+        let l = self.local_level(c)?;
+        (l.campaign != u32::MAX && l.map != u32::MAX).then(|| Want {
+            name: l.stem.clone(),
+            campaign: l.campaign,
+            map: l.map,
+            difficulty: u16::from(c.difficulty),
+        })
+    }
+    /// Whether this console can play the advertised level: `Err` is the
+    /// reason for the log and the line the lobby shows.
+    fn check_join(&self, c: &Campaign) -> Result<(), (String, String)> {
         let Some(key) = &c.campaign else {
             return Ok(());
         };
-        self.levels
-            .iter()
-            .any(|l| l.campaign_key.as_deref() == Some(key) && l.stem == c.level)
-            .then_some(())
-            .ok_or_else(|| {
-                format!("the {key} campaign with level {} is not installed here", c.level)
-            })
+        let Some(level) = self.local_level(c) else {
+            return Err((
+                format!("the {key} campaign with level {} is not installed here", c.level),
+                refusal_line(c, false),
+            ));
+        };
+        let Some(theirs) = &c.fingerprint else {
+            return Ok(());
+        };
+        match self.fingerprint_of(level) {
+            Some(ours) if &ours == theirs => Ok(()),
+            Some(_) => Err((
+                format!("the {key} level {} differs from the host's copy", c.level),
+                refusal_line(c, true),
+            )),
+            None => Err((
+                format!("cannot tell whether the {key} level {} matches the host's copy", c.level),
+                refusal_line(c, true),
+            )),
+        }
+    }
+    /// The join gate: asked before the title registers the session's key,
+    /// so a console that cannot play the host's level is refused before
+    /// the retail lobby admits it. A refusal keeps the lobby line saying
+    /// why ([`Lobby::line_ours`]), as the later check does.
+    pub fn refuse_join(&self, session: &str, c: &Campaign) -> Result<(), String> {
+        if self.lock().role == Role::Host {
+            return Ok(());
+        }
+        match self.check_join(c) {
+            Ok(()) => {
+                self.lock().refused = None;
+                Ok(())
+            }
+            Err((why, line)) => {
+                let new = {
+                    let mut i = self.lock();
+                    let new = i.refused.as_ref().map(|r| &r.0) != Some(&session.to_owned());
+                    i.open_join = false;
+                    i.refused = Some((session.to_owned(), line));
+                    new
+                };
+                if new {
+                    logging::warn!(
+                        target: "coop_live", "guest: refusing to join co-op session {session}: {why}"
+                    );
+                }
+                Err(why)
+            }
+        }
     }
     /// The join screen is due (once).
     pub fn take_open_join(&self) -> bool {
@@ -2088,6 +2211,11 @@ pub fn install(
     // The pinger and the guest watcher are the run's lobby's: no menu row
     // reaches another registration's.
     if runs {
+        let weak = Arc::downgrade(&lobby);
+        live.set_join_gate(Some(Arc::new(move |session: &str, c: &Campaign| match weak.upgrade() {
+            Some(lobby) => lobby.refuse_join(session, c),
+            None => Ok(()),
+        })));
         start_watchers(Arc::downgrade(&lobby), live)?;
     }
     Ok(true)

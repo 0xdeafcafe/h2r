@@ -479,11 +479,37 @@ fn all_languages(s: &str) -> [String; 9] {
     LANGUAGES.map(|_| s.to_owned())
 }
 
+impl BuiltLevel {
+    /// The map file stem the game opens (the scenario path's last part,
+    /// lower case). With the campaign's key it is the level's stable
+    /// identity: the same on every machine that has the level, unlike
+    /// [`BuiltLevel::map_id`].
+    pub fn stem(&self) -> Option<String> {
+        let stem = self.scenario.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
+        (!stem.is_empty()).then_some(stem)
+    }
+}
+
+/// The local `(campaign id, map id)` of the level named by its identity
+/// (campaign `key`, file `stem`), or `None` when this machine has no such
+/// level. The ids depend on which campaigns and levels are installed here
+/// ([`build`]), so they are only ever local: a peer sends the identity and
+/// each side translates it with this before retail setup.
+pub fn local_ids(built: &[Built], key: &str, stem: &str) -> Option<(u32, u32)> {
+    built.iter().filter(|b| b.key == key).find_map(|b| {
+        b.levels
+            .iter()
+            .find(|l| l.stem().as_deref() == Some(stem))
+            .map(|l| (b.campaign_id, l.map_id))
+    })
+}
+
 /// Builds `manifests` against the retail lists: campaign ids from one past
 /// the largest retail id, in picker order ([`CampaignInfo::order`], then
 /// key); map ids `ID_STRIDE * (n + 1) + 1 + level`. A campaign whose key or
 /// map names repeat an earlier one's is refused, as is any id a retail
-/// record already holds.
+/// record already holds. The ids are local to the machine's installed set:
+/// they never go on the wire (see [`local_ids`]).
 pub fn build(
     manifests: &[CampaignManifest],
     retail_campaigns: &[u32],
