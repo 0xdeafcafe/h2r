@@ -13,7 +13,14 @@ ndk_bin="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
 mkdir -p "$ROOT" "$ndk_bin" "$root/scripts" "$SYS/lib/rustlib/src/rust/library"
 cp "$here/../../device-content.sh" "$ROOT/../"
 touch "$work/game.iso" "$SYS/lib/rustlib/src/rust/library/Cargo.toml"
-cp /usr/bin/true "$ndk_bin/aarch64-linux-android32-clang"
+export TEST_NDK_ARCHIVE="$ndk_bin/libclang_rt.builtins-aarch64-android.a"
+touch "$TEST_NDK_ARCHIVE"
+cat > "$ndk_bin/aarch64-linux-android32-clang" <<'CLANG'
+#!/bin/sh
+[ "$*" = "-print-libgcc-file-name" ] || exit 1
+printf '%s\n' "$TEST_NDK_ARCHIVE"
+CLANG
+chmod +x "$ndk_bin/aarch64-linux-android32-clang"
 cp /usr/bin/true "$ROOT/../pack-content.sh"
 rustc() { [[ "$*" == '--print sysroot' ]] && echo "$SYS"; }
 cat > "$root/scripts/agent-build" <<'BUILD'
@@ -36,6 +43,7 @@ case "$*" in
         cp /usr/bin/true "$dir/release/device-pack" ;;
     '--target aarch64-linux-android --release -p quest-host')
         [[ "$dir" == "$PWD/target/quest-cross" ]]
+        [[ " $CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS " == *" -C link-arg=$TEST_NDK_ARCHIVE "* ]]
         mkdir -p "$dir/$2/release"
         touch "$dir/$2/release/libquest_host.so" ;;
     *) exit 1 ;;

@@ -38,9 +38,9 @@ host="$cross_target/$triple/release/libquest_host.so"
   # link. NDK clang builds the C dependencies with outline atomics
   # (__aarch64_cas4_acq_rel and friends); without this archive the device's
   # dlopen of libquest_host.so fails on the first such symbol.
-  builtins="$("$CC_aarch64_linux_android" -print-libgcc-file-name)"
-  [[ -f "$builtins" ]] || { echo "Missing NDK compiler-rt builtins at $builtins" >&2; exit 2; }
-  export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-soname,libquest_host.so -C link-arg=$builtins"
+  ndk_builtins="$("$CC_aarch64_linux_android" -print-libgcc-file-name)"
+  [[ -f "$ndk_builtins" ]] || { echo "Missing NDK compiler-rt builtins at $ndk_builtins" >&2; exit 2; }
+  export CARGO_TARGET_AARCH64_LINUX_ANDROID_RUSTFLAGS="-C link-arg=-Wl,-z,max-page-size=16384 -C link-arg=-Wl,-soname,libquest_host.so -C link-arg=$ndk_builtins"
   std=()
   if [[ ! -d "$(rustc --print sysroot)/lib/rustlib/$triple/lib" ]]; then
     [[ -f "$(rustc --print sysroot)/lib/rustlib/src/rust/library/Cargo.toml" ]] ||
