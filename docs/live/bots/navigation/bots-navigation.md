@@ -37,6 +37,17 @@ The mesh holds:
     a **[guess]** until a game run climbs taller ledges. The swept arc tops
     out 0.2 over the ledge (`nav::ledge_lift`). Up to 0.35 that is the
     flat arc (rise 0.36) the generator always used;
+    The limits are Halo 2's for Halo 2's movement and scale with the match's
+    movement model (`movement::MovementProfile`: jump velocity, gravity,
+    run speed). `Build::for_profile` multiplies `max_jump_up` by the jump's
+    apex over Halo 2's and `max_gap` by its running reach over Halo 2's;
+    steps and drops are the body's and do not move. The files are keyed by
+    the profile (`cache::file_name`): Halo 2's profile keeps
+    `<map>.<bsp>.bots`, any other is `<map>-p<hash>.<bsp>.bots` (the hash of
+    the three numbers to the millimetre), so two movement models never read
+    one mesh and equal profiles share one. The `.vis`, `.spots`, `.learned`
+    and shared-cache entries follow the same key. The app sets the profile
+    before the map's data is asked for (`movement::set_active`);
   - **crouch-jump**: a separate takeoff and landing for ledges reachable
     with the smaller capsule, up to 0.6 + 0.225. The follower presses A,
     detects the rise, then holds crouch two simulation ticks after takeoff

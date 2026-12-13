@@ -93,6 +93,9 @@ pub const TRIGGER_DEF_STRIDE: u32 = 0x40;
 /// In a trigger definition: its behaviour (`u16`; 0 fires while held, 1, 4
 /// and 5 once per pull, 2 and 3 charge).
 pub const TRIGGER_DEF_BEHAVIOUR: u32 = 6;
+/// In a trigger definition: seconds held to charge (`f32`; the plasma
+/// pistol's 0.6, the Halo 3 Spartan Laser's, carried by the converters).
+pub const TRIGGER_DEF_CHARGING_TIME: u32 = 0x1c;
 /// In a barrel definition: the most rounds a second (`f32`).
 pub const BARREL_DEF_RATE: u32 = 8;
 /// In a barrel definition: projectiles per shot (`i16`).
@@ -258,6 +261,8 @@ pub struct Profile {
     pub shot_speed: f32,
     /// The first barrel's effective projectile range, 0 if unspecified.
     pub damage_reach: f32,
+    /// A charging trigger's seconds held to charge, 0 unknown or none.
+    pub charge_time: f32,
 }
 
 /// A dual-wieldable weapon's family, read from the weapon's own tag: the
@@ -964,8 +969,15 @@ impl WeaponDef {
             let first = m.u32(weap + WEAP_TRIGGERS + 4)?;
             Trigger::from_behaviour(m.u16(first + TRIGGER_DEF_BEHAVIOUR)?)
         };
+        let charge_time = if trigger == Trigger::Charge {
+            let first = m.u32(weap + WEAP_TRIGGERS + 4)?;
+            finite(m.f32(first + TRIGGER_DEF_CHARGING_TIME)?)
+        } else {
+            0.0
+        };
         let mut p = Profile {
             trigger,
+            charge_time,
             zoom: m.u16(weap + WEAP_ZOOM_LEVELS)? as i16,
             cone_range: finite(m.f32(weap + WEAP_CONE_RANGE)?),
             pull_range: finite(m.f32(weap + WEAP_PULL_RANGE)?),

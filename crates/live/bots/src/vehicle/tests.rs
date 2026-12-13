@@ -16,6 +16,7 @@ pub(crate) fn vehicle(id: u32, class: Class, at: Vec3, seats: &[SeatRole]) -> Ve
         health: 1.0,
         alternate_fire: false,
         hull: None,
+        gun: None,
         on: None,
         seats: seats
             .iter()
