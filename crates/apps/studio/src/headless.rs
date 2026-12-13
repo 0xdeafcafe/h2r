@@ -837,9 +837,12 @@ mod tests {
         assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
         // Left and Right move to the neighbour, and wrap past the ends.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-tags") && !has(&h, "###bar-engine-vr"));
+        assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-engine-vr"));
+        h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
+        assert!(has(&h, "###bar-tags") && has(&h, "###bar-new-asset"));
+        assert!(!has(&h, "###bar-game-modes"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
+        assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-tags"));
     }
 
     /// Dedicated editor workspaces use the same three regions.

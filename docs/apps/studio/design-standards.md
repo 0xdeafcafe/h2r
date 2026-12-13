@@ -84,10 +84,10 @@ at a wider size to check the whole editor, including its layout findings.
 
 | Element | Treatment |
 |---|---|
-| Frame | Solid fills. Panes and full-width rows are square; controls round at 4, popups at 6. Canvas `#191919`, wells `#1D1D1D`, panels `#232323`, popups `#2C2C2C`, raised buttons `#323232`, internal rules `#343434` |
+| Frame | Solid fills. Panes and full-width rows are square; controls round at 4, popups at 6. Canvas and dialog titles `#12151A`, wells `#1D1D1D`, panels `#232323`, popups `#272C34`, raised buttons `#323232`, internal rules `#343434` |
 | Text | Values `#ECECEC`, ordinary labels `#B8B8B8`, units and counts `#909090`. Give the primary verb Medium weight |
 | Interaction | Bare commands at rest. Hover `#2D2D2D`, press `#272727`. A persistent tool or view uses `#283748`, then `#314153` on hover and `#23303F` while pressed. See [Control states](#control-states) |
-| Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the 2 pt strip beneath the drawer/status row |
+| Accent | `#96BCF2` on the active document, the selected tree row’s 2 pt leading rule, keyboard focus and the selected footer icon |
 | Documents | The active document uses a raised surface, Medium type and an accent underline. Keep the type glyph and show **All scenarios** in amber for shared edits. The tag header carries the destination. **+n** lists tabs that do not fit |
 | Scenario tools | Keep one rail of icons at the outer edge of the tool panel: Outliner, Scenario tags, Environment, Geometry, Playtests and Simulations, Scripts, Cinematics. A tool is the scenario's own; a tag type never gets a tool (its tags open in the one editor). Use a quiet 32 point glyph that takes its type colour on hover or selection with the tool's name as its tooltip, and name the tool shown in the panel's head. Mark the tool shown with a 2 pt accent bar at the icon's left edge. The viewport is the editor: the panel is narrow, drags wider and folds to the rail |
 | Homes | **World**, **Tags**, **Scripts** and **Cinematics** share one recessed switch before the map name and document tabs. Collapse inactive words to icons before cutting the active document name |
@@ -132,7 +132,7 @@ Placement glyphs use their marker family’s colour from `crates/formats/game-ma
 
 | Row | Layout |
 |---|---|
-| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, put the map header (picture, name, description and its facts) first, then level facts in two caption lines, then the hierarchy, selection Properties and the collapsible Placement tool. The footer holds Jobs, Problems and Console (with the Chat) only |
+| Level | The Scenario tab names the level and the tool tab names the tool. In **Outliner**, keep the hierarchy visible and group the map picture and facts under Level details. The footer holds Pending edits, Problems, Console and Imports |
 | Hierarchy | Give each kind a coloured glyph and count. Align Name, Type and Team in the expanded list. For an unnamed placement, dim the type or palette name in the Name column and append its index in caption text. Bound the list height so selected properties stay close |
 | Scenario tags | The group header carries the type glyph, name and count. Rows show the tag name and size. Keep filter chips on one line with a searchable **+N** picker. Narrow columns keep scope on the hover card so the name stays readable |
 | Scalar | Align label, unit and value across rows. The label carries the schema help as its tooltip; the unit (**wu**, **deg**) shows once, faint, at the label column's end. A dim label is the map's value; an edited one is bright with an accent square that puts the map's value back. A selection that differs reads **Mixed**. See [Properties](editor-scenario.md#properties) |
@@ -345,7 +345,7 @@ shows the hand.
 |---|---|---|---|---|---|
 | Bare (ghost command, tool, tab, menu) | none | `#2D2D2D` | `#272727` | `#283748`, hover `#314153`, held `#23303F` | none |
 | Raised (secondary, danger, field button, combo) | `#323232` and a 1 pt drop edge below | `#3C3C3C` | `#2A2A2A`, no drop edge | as rest | `#414141`, `#585858` under the pointer, held or open |
-| Primary (one per pane, Medium text) | `#424242` and the drop edge | `#4E4E4E` | `#363636` | as rest | `#585858`, `#696969` under the pointer |
+| Primary (one per pane, Medium text) | `#2B5E94` and the drop edge | `#3169A5` | `#234D7B` | as rest | `#4A83BB`, accent under the pointer |
 | Well (chip, filter chip) | `#1D1D1D` | `#2D2D2D` | `#272727` | `#283748`, hover `#314153` | `#414141`, `#585858` under the pointer |
 | Checkbox | well, `#414141` border | `#2D2D2D`, `#696969` border | `#272727` | tick on `#B8B8B8`, `#ECECEC` under the pointer, `#909090` held | as rest |
 

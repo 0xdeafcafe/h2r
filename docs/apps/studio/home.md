@@ -4,8 +4,13 @@ Status: Built. Halo 3 levels open once installed, as the tag store builds them; 
 Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
-Home is the page Studio opens on: **Tags**, **Content
-Packages**, **Game Types** and **Maps**. The Maps page shows everything
+Home offers **Tags**, **Content Packages**, **Rules** and **Maps**.
+**Continue** and **Recent** reopen levels here. A restored editor session
+keeps its active document. Imported levels reopen from their tag store,
+using the disc only for shared data. A loose map of the same name keeps
+its own source.
+
+The Maps page shows everything
 the disc folder holds, as `h2 import` finds it, one section per game, and
 opens any map Studio can read from there. A source that is not installed
 or out of date has **Install** or **Update**, which runs the installer

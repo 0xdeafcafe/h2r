@@ -615,7 +615,7 @@ impl Drawer {
         match self {
             Drawer::Console => "Console",
             Drawer::Problems => "Problems",
-            Drawer::Jobs => "Jobs",
+            Drawer::Jobs => "Pending edits",
             Drawer::Imports => "Imports",
         }
     }

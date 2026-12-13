@@ -63,6 +63,13 @@ pub(super) fn available(app: &App, panel: Panel) -> bool {
     }
 }
 
+/// Layout filters out World until a level is open. The document strip
+/// still owns the shared Tags switch even when only its pane survived.
+fn shared_home(dock: &crate::app::dock::Dock, visible: &[Panel]) -> bool {
+    visible.iter().any(|p| matches!(p, Panel::World | Panel::Library))
+        && dock.neighbours(Panel::World).contains(&Panel::Library)
+}
+
 /// The rail of tool icons at a place's outer edge, and one icon in it.
 pub(crate) const RAIL_W: f32 = 40.0;
 const RAIL_ICON: f32 = 32.0;
@@ -135,7 +142,7 @@ enum Hit {
 /// The tab strip's labels, a drawer's with its count.
 fn tab_label(app: &mut App, panel: Panel) -> String {
     match panel {
-        Panel::Jobs => counted("Jobs", app.patch_view().rows.len()),
+        Panel::Jobs => counted("Pending edits", app.patch_view().rows.len()),
         Panel::Imports => app.imports_tab_label(),
         Panel::Problems => counted("Problems", app.problems.rows.len()),
         other => other.label().to_owned(),
@@ -221,7 +228,39 @@ fn target_at(placed: &Placed, area: Area, m: [f32; 2], panel: Panel) -> Hit {
     Hit::Zone(Drop::Edge(reference, nearest), half)
 }
 
+fn panel_menu(ui: &Ui, panel: Panel) -> Option<Ask> {
+    let _menu = ui.begin_popup_context_item()?;
+    if ui.menu_item("Float") {
+        return Some(Ask::Float(panel));
+    }
+    if ui.menu_item("Close") {
+        return Some(Ask::Close(panel));
+    }
+    ui.separator();
+    for (text, side) in [("Dock left", Side::Left), ("Dock right", Side::Right), ("Dock at the bottom", Side::Bottom)] {
+        if ui.menu_item(text) {
+            return Some(Ask::Edge(panel, side));
+        }
+    }
+    None
+}
+
 impl Studio {
+    /// The footer is the tab strip for a drawer-only dock. Retain all
+    /// the tab's placement actions on the same hit target.
+    pub(super) fn footer_dock_actions(&mut self, ui: &Ui, app: &mut App, drawer: Drawer) {
+        let idx = panel_index(app);
+        if app.frame.panels[idx].locked || scripts_in_front(app) || cinematics_in_front(app) || full_width_editor(app) {
+            return;
+        }
+        let panel = Panel::of_drawer(drawer);
+        if ui.is_item_active() && ui.is_mouse_dragging(MouseButton::Left) {
+            self.dock_ui.drag = Some(panel);
+        }
+        self.dock_ask(ui, app, idx, panel_menu(ui, panel));
+    }
+
+
     /// The dock of the workspace in front, in `area`: its places with
     /// their tabs and panels, the dividers, the floating panels and a drag
     /// in progress.
@@ -323,7 +362,7 @@ impl Studio {
         };
         // The two homes sharing a place are chosen by the document row's
         // World | Tags switch, not by tabs.
-        let homes = leaf.panels.contains(&Panel::World) && leaf.panels.contains(&Panel::Library);
+        let homes = shared_home(&app.frame.docks[idx], &leaf.panels);
         let labels: Vec<(Panel, String)> = leaf
             .panels
             .iter()
@@ -336,7 +375,8 @@ impl Studio {
         // Where a rail or the home switch chooses, the strip holds the other
         // panels and is not there when there are none: the tool's name heads
         // the body.
-        let has_strip = ((rail.is_none() && !homes) || !labels.is_empty()) && !hide_inspector_label;
+        let drawer_only = leaf.panels.iter().all(|p| p.drawer().is_some());
+        let has_strip = !drawer_only && ((rail.is_none() && !homes) || !labels.is_empty()) && !hide_inspector_label;
         let head_h = if !has_strip && leaf.active.tool().is_some() { RAIL_HEAD } else { 0.0 };
         let (strip, body) = if has_strip {
             place.cut_top(theme::STRIP_H)
@@ -390,18 +430,9 @@ impl Studio {
                     } else if tab {
                         clicked = Some(*panel);
                     }
-                    if !locked && let Some(_menu) = ui.begin_popup_context_item() {
-                        if ui.menu_item("Float") {
-                            ask = Some(Ask::Float(*panel));
-                        }
-                        if ui.menu_item("Close") {
-                            ask = Some(Ask::Close(*panel));
-                        }
-                        ui.separator();
-                        for (text, side) in [("Dock left", Side::Left), ("Dock right", Side::Right), ("Dock at the bottom", Side::Bottom)] {
-                            if ui.menu_item(text) {
-                                ask = Some(Ask::Edge(*panel, side));
-                            }
+                    if !locked {
+                        if let Some(action) = panel_menu(ui, *panel) {
+                            ask = Some(action);
                         }
                     }
                 }
@@ -794,6 +825,18 @@ mod tests {
         let area = Area::new(0.0, 0.0, 1600.0, 900.0);
         let dock = Dock::default();
         (dock.place(area, &|_| true, &|_, _| 0.7), area)
+    }
+
+    #[test]
+    fn tags_has_one_switch_even_before_a_world_is_open() {
+        let mut dock = Dock::default();
+        let area = Area::new(0.0, 0.0, 1400.0, 900.0);
+        let placed = dock.place(area, &|p| p != Panel::World, &|_, _| 0.7);
+        let tree = placed.leaves.iter().find(|l| l.active == Panel::Library).unwrap();
+        assert!(shared_home(&dock, &tree.panels));
+        assert!(!shared_home(&dock, &[Panel::Bench]));
+        dock.dock(Panel::Library, Drop::Window(Side::Left));
+        assert!(!shared_home(&dock, &[Panel::Library]), "a separate pane keeps its drag handle");
     }
 
     #[test]

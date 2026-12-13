@@ -1855,6 +1855,8 @@ impl Studio {
             if !states::panel(ui, app, Panel::Log) {
                 return;
             }
+            controls::toggle(ui, "Debug", "log-debug", &mut self.log_debug);
+            controls::same_line_with_room(ui, controls::button_width(ui, "Copy all") + 10.0);
             let show_debug = self.log_debug;
             let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
             let texts: Vec<String> = log.iter().map(|l| l.status.text().to_owned()).collect();
@@ -1865,7 +1867,7 @@ impl Studio {
                     toast::push("Copied");
                 }
                 ui.set_item_tooltip("Copy the lines picked");
-                ui.same_line();
+                controls::same_line_with_room(ui, controls::button_width(ui, "Copy all") + 10.0);
             }
             if controls::action(ui, "Copy all", "log-copy-all") {
                 console::copy_text(ui, &texts.join("\n"));

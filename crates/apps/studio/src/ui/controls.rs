@@ -222,7 +222,7 @@ pub fn check_chips(chips: &[Chip]) -> Vec<String> {
         .collect()
 }
 
-fn record(kind: Kind, label: &str) {
+pub(super) fn record(kind: Kind, label: &str) {
     record_shown(kind, label, visible(label));
 }
 

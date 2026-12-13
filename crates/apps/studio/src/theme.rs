@@ -253,12 +253,12 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
 
 // Surfaces, dark to light: BG (the canvas: the clear, the bars and the
 // gutter between panes) < INPUT (wells, only ever inside a pane) < PANEL
-// (work) < POPUP < RAISED (things to press). Surface tokens use equal sRGB channels.
+// (work) < POPUP < RAISED (things to press). Cool chrome frames neutral working surfaces.
 // docs/apps/studio/frame.md, "Surfaces and controls".
 
 /// The canvas: the swapchain clear, the empty dock space, the menu bar,
 /// the bar, the chain row, the drawer row and the gutter between panes.
-pub const BG: [f32; 4] = grey(25);
+pub const BG: [f32; 4] = rgb(18, 21, 26);
 /// The menu bar, the bar, the chain row and the drawer row: the canvas.
 pub const CHROME: [f32; 4] = BG;
 /// Where a film or screenshot is shown: near black, as a player's.
@@ -290,11 +290,11 @@ pub const RAISED_HOVER: [f32; 4] = grey(60);
 pub const RAISED_PRESS: [f32; 4] = grey(42);
 /// The pane's primary verb ([`ButtonKind::Primary`]): a brighter raised
 /// face, its hover and its press.
-pub const PRIMARY: [f32; 4] = grey(66);
-pub const PRIMARY_HOVER: [f32; 4] = grey(78);
-pub const PRIMARY_PRESS: [f32; 4] = grey(54);
+pub const PRIMARY: [f32; 4] = rgb(43, 94, 148);
+pub const PRIMARY_HOVER: [f32; 4] = rgb(49, 105, 165);
+pub const PRIMARY_PRESS: [f32; 4] = rgb(35, 77, 123);
 /// Popups, menu lists, tooltips, toasts and the palette.
-pub const POPUP: [f32; 4] = grey(44);
+pub const POPUP: [f32; 4] = rgb(39, 44, 52);
 /// Section lines inside a pane, table lines.
 pub const RULE: [f32; 4] = grey(52);
 /// A popup's border, the scrollbar grab at rest.
@@ -331,8 +331,6 @@ pub const MODAL_DIM: [f32; 4] = rgba(16, 16, 16, 0.45);
 /// The colour of a floating thing's shadow rings (each ring sets its own
 /// alpha, [`float_shadows`]) and of a raised control's 1 pt drop edge.
 pub const SHADOW: [f32; 4] = grey(11);
-/// The rule along the bottom of the drawer and status row.
-pub const STATUS_STRIP: [f32; 4] = ACCENT;
 
 /// [`BG`] as a swapchain clear colour. Dear ImGui's wgpu renderer runs in
 /// `GammaMode::Srgb` on an sRGB target (the exact sRGB curve), so the
@@ -588,7 +586,7 @@ pub const INFO_SOFT: [f32; 4] = rgb(52, 56, 61);
 pub const BAR: f32 = 32.0;
 pub const BAR_BG: [f32; 4] = CHROME;
 /// The drawer row at the foot of the frame.
-pub const DRAWER_ROW: f32 = 30.0;
+pub const DRAWER_ROW: f32 = 36.0;
 /// The bar's, the chain row's and the drawer row's padding at their left
 /// and right ends.
 pub const BAR_PAD_X: f32 = 10.0;
@@ -1504,7 +1502,7 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
         }
         Face::Primary => {
             let fill = if s.held { PRIMARY_PRESS } else if s.hovered { PRIMARY_HOVER } else { PRIMARY };
-            (Some(fill), Some(if s.hovered || s.held { BOX_HOVER } else { CONTROL_BORDER_HOVER }))
+            (Some(fill), Some(if s.hovered || s.held { ACCENT } else { rgb(74, 131, 187) }))
         }
         Face::Well => {
             let fill = match (s.held, s.selected, s.hovered) {
@@ -2946,6 +2944,11 @@ fn kv_row(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     clicked
 }
 
+/// Width of a complete key hint, excluding the gap to its neighbour.
+pub fn key_hint_width(ui: &Ui, key: &str, what: &str) -> f32 {
+    caption_width(ui, key) + 10.0 + 4.0 + ui.calc_text_size(what)[0]
+}
+
 /// A key hint: the key on a raised cap (h 18, caption font), the word
 /// faint 4 pt after it. Hints sit 12 pt apart
 /// (`same_line_with_spacing(0.0, 12.0)` between them).
@@ -3325,8 +3328,8 @@ pub(crate) fn dialog_surface<'ui>(
     // for modals. The title uses frame padding and the font at Begin.
     let regular = ui.current_font();
     let _title = ui.push_font_with_size(BOLD_FONT.with(Cell::get), TITLE_SIZE);
-    let _bar = ui.push_style_color(StyleColor::TitleBg, PANEL);
-    let _active = ui.push_style_color(StyleColor::TitleBgActive, PANEL);
+    let _bar = ui.push_style_color(StyleColor::TitleBg, CHROME);
+    let _active = ui.push_style_color(StyleColor::TitleBgActive, CHROME);
     let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
     let _radius = ui.push_style_var(StyleVar::WindowRounding(POPUP_R));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
@@ -3583,7 +3586,6 @@ mod tests {
     fn surfaces_step_from_dark_to_light() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
         assert_eq!(CHROME, BG);
-        assert_eq!(STATUS_STRIP, ACCENT);
         assert_eq!(BAR_BG, BG);
         let order = [BG, INPUT, PANEL, POPUP, RAISED, RAISED_HOVER];
         for pair in order.windows(2) {
@@ -3650,14 +3652,13 @@ mod tests {
     }
 
     #[test]
-    fn chrome_and_unselected_controls_stay_neutral() {
+    fn working_surfaces_and_secondary_controls_stay_neutral() {
         let neutrals = [
-            ("BG", BG), ("PANEL", PANEL), ("INPUT", INPUT), ("RAISED", RAISED),
-            ("RAISED_HOVER", RAISED_HOVER), ("RAISED_PRESS", RAISED_PRESS), ("POPUP", POPUP),
+            ("PANEL", PANEL), ("INPUT", INPUT), ("RAISED", RAISED),
+            ("RAISED_HOVER", RAISED_HOVER), ("RAISED_PRESS", RAISED_PRESS),
             ("RULE", RULE), ("RULE_STRONG", RULE_STRONG), ("CONTROL_BORDER", CONTROL_BORDER),
             ("BOX_HOVER", BOX_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
             ("HOVER", HOVER), ("PRESS", PRESS), ("CONTROL_BORDER_HOVER", CONTROL_BORDER_HOVER),
-            ("PRIMARY", PRIMARY), ("PRIMARY_HOVER", PRIMARY_HOVER), ("PRIMARY_PRESS", PRIMARY_PRESS),
             ("VIEWPORT_BG", VIEWPORT_BG), ("SHADOW", SHADOW),
             ("SCRIM", SCRIM), ("MODAL_DIM", MODAL_DIM),
         ];
@@ -3665,6 +3666,17 @@ mod tests {
             let [r, g, b] = bytes(c);
             assert_eq!([r, g, b], [r; 3], "{name} must be neutral");
         }
+    }
+
+    #[test]
+    fn primary_actions_are_distinct_and_legible_on_every_surface() {
+        for fill in [PRIMARY, PRIMARY_HOVER, PRIMARY_PRESS] {
+            assert!(contrast(TEXT, fill) >= 4.5);
+            let [r, g, b] = bytes(fill);
+            assert!(r < g && g < b && b - r > 64);
+        }
+        assert!(contrast(PRIMARY, PANEL) > 2.0);
+        assert!(contrast(POPUP, CHROME) > 1.25);
     }
 
     #[test]
@@ -3704,7 +3716,7 @@ mod tests {
             assert_eq!(sp.row_h + if d == Density::Comfortable { 4.0 } else { 2.0 }, pitch, "{d:?}");
         }
         assert_eq!(current_density(), Density::Comfortable);
-        assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 30.0));
+        assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 36.0));
         assert_eq!(STRIP_INSET_Y, 4.0);
     }
 

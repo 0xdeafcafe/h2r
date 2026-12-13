@@ -85,7 +85,7 @@ impl Panel {
             Panel::Bench => "Inspector",
             Panel::Console => "Console",
             Panel::Problems => "Problems",
-            Panel::Jobs => "Jobs",
+            Panel::Jobs => "Pending edits",
             Panel::Imports => "Imports",
             other => other.tool().map_or("", LevelTab::label),
         }

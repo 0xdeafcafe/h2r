@@ -76,6 +76,8 @@ pub(super) fn first_start(
     dialogs: bool,
     actions: &mut Vec<Action>,
     can_resume: bool,
+    pictures: &mut super::map_list::MapListUi,
+    gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
     let width = ui.content_region_avail()[0];
     let column = width.min(680.0);
@@ -102,7 +104,16 @@ pub(super) fn first_start(
         }
         ui.spacing();
         exit = match st.page {
-            Page::Home => destinations(ui, app, st, fonts, can_resume),
+            Page::Home => {
+                let target = destinations(ui, app, st, fonts, can_resume);
+                if target.is_none() && matches!(st.page, Page::Home)
+                    && super::tags_side::recent_levels(ui, app, gpu, actions, pictures, fonts)
+                {
+                    Some(HomeExit::Editor)
+                } else {
+                    target
+                }
+            }
             Page::Extract => extract(ui, app, st, dialogs),
             Page::Maps => maps(ui, app, st, dialogs, actions),
         };
@@ -140,8 +151,8 @@ fn destinations(
     if destination(
         ui,
         fonts,
-        "Game Types###home-game-types",
-        "Make game variants, rules scripts and playlists for any map.",
+        "Rules###home-game-types",
+        "Browse rule scripts and set up their maps.",
     ) {
         return Some(HomeExit::GameTypes);
     }

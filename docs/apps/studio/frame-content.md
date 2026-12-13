@@ -19,7 +19,7 @@ A blue selection fill distinguishes the active tool from neutral hover. [Studio 
 |---|---|
 | Type | Inter: caption 12, body 13, body strong Medium 13 (the primary button, the selected tab and row, form section labels, card titles), head SemiBold 13, title SemiBold 16, hero SemiBold 22 (one per screen); JetBrains Mono 12 for code, 13 for the terminal. |
 | Icons | Lucide outline (`assets/fonts/lucide-subset.ttf`), merged into Inter at 13 for text; `Fonts.icons` through `theme::icon_size` at 16 (icon buttons, toasts); one glyph per meaning in `theme::icon` |
-| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), drawer row 30 (`DRAWER_ROW`), status bar 22, their ends padded 10 |
+| Controls and rows | 26 high comfortable, 22 compact (`theme::control_h`, `theme::row_h`); form rows 30 or 24 apart; the global bar with its breadcrumbs 32 (`BAR`), document strip the height of one control, viewport strip and bench head rows 34 (`STRIP_H`), footer 36 (`DRAWER_ROW`), their ends padded 10 |
 | Radius | 4 controls, tabs, chips, wells, child wells and the focus ring (`CONTROL_R`), 3 checkboxes and slider grabs, 6 popups, menus, combo lists and tooltips (`POPUP_R`), 5 scrollbars; panes and full-width list rows stay square |
 | Spacing, comfortable | item [6, 4], inner [6, 4], window [10, 8], indent 16, section gap 14, toolbar pad x 8, raised command pad x 10 |
 | Spacing, compact | item [6, 2], inner [4, 2], window [8, 6], indent 14, section gap 8, toolbar pad x 6, raised command pad x 8 |
@@ -72,14 +72,25 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 
 ### Content menu
 
-Open **Game types & modes** to choose a map editor, rule script or
-variant. **Firefight**, **Siege** and **Forge** also have direct entries.
-When no compatible map is open, the mode explains how to choose one.
+**Content** groups scenario tools, library items and sources. **New
+picture** sits in the library with its generator settings. **Rules →
+Browse rules** lists scripts for all modes. Selecting Firefight or Siege
+also exposes its map setup. Variants and playlists sit under **Rules**.
 
 ### Drawer
 
-The bottom row toggles Jobs, Problems, Console and Imports. Open Jobs
-from the tag’s delivery menu to inspect a pending edit or reload.
+The footer (`ui/frame/footer.rs`) shares one vertical centre across its
+tabs, counts and status. Tabs collapse to icons when the labels would
+crowd the status. Hover to see counts or a full message. Clicking the
+message opens Console and its context menu copies the message.
+Drawer-only panels use the footer as their tab strip, with dragging
+and a context menu for docking. Mixed docks keep their own strip.
+
+**Pending edits** lists changes waiting for the game. **Console** has
+separate Terminal, Agent and Job output views. **Imports** tracks map
+conversions. **Problems** groups identical messages by source, check
+and severity. Expand a group to open an individual location. Counts
+include every occurrence, and `problems.list` returns each one.
 
 ### Tag browser
 

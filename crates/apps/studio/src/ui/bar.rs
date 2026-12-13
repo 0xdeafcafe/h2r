@@ -1,5 +1,5 @@
 //! The fixed bar under the main menu (docs/apps/studio/frame.md): one row
-//! holding Workspace, Content, Engine, Account, Package, command search
+//! holding Workspace, Content, Rules, Engine, Live, Package, command search
 //! and the active game at the right edge.
 //! Open document tabs sit in the strip below this bar.
 //! Every control is one of `controls`' kinds
@@ -119,6 +119,7 @@ pub(super) fn draw(
             let nav_width = spacing
                 + controls::menu_width(ui, "Workspace")
                 + controls::menu_width(ui, "Content")
+                + controls::menu_width(ui, "Rules") + spacing
                 + controls::menu_width(ui, "Engine")
                 + controls::menu_width(ui, &live_label(app))
                 + super::package_bar::width(ui, app);
@@ -207,73 +208,67 @@ fn bar_row(id: &'static str) -> MenuItem<&'static str> {
     MenuItem::new(id, format!("bar-{id}"), item.icon, item.title, item.explain)
 }
 
-/// What the Content menu holds, in the groups of
-/// `menu_bar::CONTENT_GROUPS`: the scenario and what belongs to it, the
-/// game types and modes (the Game types & modes window, then Firefight and
-/// Siege, listed whatever is open, and Forge: the modes made on a map),
-/// the rules and variants that work on any map, the library of strings,
-/// fonts, films and tags, and the imports. Each row runs the command
-/// `shell.menu` runs for its id.
+/// A short flyout on wide windows, a scrolling list when space is tight.
+/// Measure the actual rows so captions at larger font sizes stay inside.
 fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     use crate::app::Surface;
-    use crate::app::game_setup::{MapMode, SetupAction};
-    use crate::app::level_tab::LevelTab;
+    use crate::app::game_setup::SetupAction;
     use crate::ui::content_rows::Row;
-    let mode_off = app.map_mode_blocker();
-    let front_tool = (!app.frame.home && !app.frame.repository).then(|| app.level_tab()).flatten();
-    let mode_row = |mode: MapMode, tab: LevelTab| {
-        let row = bar_row(mode.word()).current(front_tool == Some(tab));
-        match mode_off {
-            // Still on: it opens the window that says how to get a map.
-            Some(_) => MenuItem { explain: "Needs a multiplayer map: shows how to open one".into(), ..row }.row(),
-            None => row.row(),
-        }
-    };
-    let picked = controls::rich_menu(ui, "Content", "bar-content", "Scenarios, game setup, the library and imports: content for every scenario", || {
-        let no_level = (!app.session.is_open()).then_some("Open a level first: it lists that level's tags");
-        let no_sky = (!app.session.is_open()).then_some("Open a level first: its sky belongs to it");
+    let mut picked = None;
+    let room = ui.io().display_size()[0] - ui.cursor_screen_pos()[0] - theme::POPUP_PADDING[0] * 2.0 - 16.0;
+    if let Some(_menu) = controls::menu(ui, "Content", "bar-content", "Scenarios, assets and imports") {
+        let no_level = (!app.session.is_open()).then_some("Open a scenario first");
         let no_water = app.water_off();
-        let no_lightmaps = (!app.session.is_open()).then_some("Open a level first: its lightmaps belong to it");
-        let no_forge = (!app.session.is_open()).then_some("Open a level first: Forge edits it as a map variant");
-        let shown = |surface: Surface| !app.frame.home && app.surface() == surface;
-        let new_map = MenuItem::new("new-map", "bar-new-map", icon::PLUS, "New map...", "Name a map, pick a starter and build it");
-        vec![
+        let scenario = [
             MenuRow::group("Scenario"),
             bar_row("maps").current(app.session.is_open() && !app.frame.home && !app.frame.repository).row(),
-            new_map.row(),
+            MenuItem::new("new-map", "bar-new-map", icon::PLUS, "New map...", "Build a map from a starter").row(),
             bar_row("map-tags").off(no_level).row(),
-            bar_row("sky").off(no_sky).row(),
+            bar_row("sky").off(no_level).row(),
             bar_row("water").off(no_water.as_deref()).row(),
-            bar_row("lightmaps").off(no_lightmaps).row(),
-            MenuRow::group("Game types & modes"),
-            bar_row("game-modes").current(app.game_setup.hub).row(),
-            mode_row(MapMode::Firefight, LevelTab::Firefight),
-            mode_row(MapMode::Siege, LevelTab::Siege),
-            bar_row("forge").off(no_forge).row(),
-            MenuRow::group("Rules & variants"),
-            bar_row("rules-script").row(),
-            bar_row("game-variants").row(),
-            bar_row("playlists").current(shown(Surface::Playlists)).row(),
-            bar_row("skulls").row(),
-            bar_row("campaigns").row(),
+            bar_row("lightmaps").off(no_level).row(),
+            bar_row("forge").off(no_level).row(),
+        ];
+        let library = [
             MenuRow::group("Library"),
+            MenuItem::new("new-asset", "bar-new-asset", icon::IMAGE, "New picture...", "Create a texture, icon, decal or sprite").row(),
             bar_row("tags").current(app.frame.repository && !app.frame.home).row(),
-            bar_row("all").row(),
             bar_row("text").row(),
             bar_row("fonts").row(),
             bar_row("films").current(!app.frame.home && films_shown(app)).row(),
+            MenuRow::group("Sources"),
             bar_row("games").current(app.frame.home).row(),
-            MenuRow::group("Imports"),
             bar_row("imports").row(),
+        ];
+        let across = controls::rich_width(ui, &scenario) + controls::rich_width(ui, &library)
+            + ui.clone_style().item_spacing()[0] <= room;
+        ui.group(|| picked = controls::rich_rows(ui, &scenario, false));
+        if across {
+            ui.same_line();
+        }
+        ui.group(|| picked = controls::rich_rows(ui, &library, false).or(picked));
+    }
+    ui.same_line();
+    let rules = controls::rich_menu(ui, "Rules", "bar-rules", "Rule scripts, variants and playlists", || {
+        vec![
+            MenuRow::group("Scripts"),
+            bar_row("game-modes").current(app.game_setup.hub).row(),
+            bar_row("rules-script").row(),
+            MenuRow::group("Settings and rotation"),
+            bar_row("game-variants").row(),
+            bar_row("playlists").current(!app.frame.home && app.surface() == Surface::Playlists).row(),
+            bar_row("skulls").row(),
+            bar_row("campaigns").row(),
         ]
     });
+    let picked = picked.or(rules);
     match picked {
         Some("maps") => {
             ui.open_popup(super::chain_row::MAPS_POPUP);
         }
         Some("new-map") => app.dialogs.new_map = Some(Default::default()),
         Some("games") => actions.push(Action::Row(Row::Games)),
-        Some("all") => actions.push(Action::Row(Row::All)),
+        Some("new-asset") => app.new_asset.form.open = true,
         Some("tags") => actions.push(Action::Row(Row::Tags)),
         Some("map-tags") => actions.push(Action::Row(Row::MapTags)),
         Some("text") => actions.push(Action::OpenText),
@@ -286,8 +281,6 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("rules-script") => actions.push(Action::Row(Row::RulesScript)),
         Some("forge") => actions.push(Action::OpenForge),
         Some("game-modes") => actions.push(Action::GameSetup(SetupAction::Hub(true))),
-        Some("firefight") => actions.push(Action::GameSetup(SetupAction::OpenMode(MapMode::Firefight))),
-        Some("siege") => actions.push(Action::GameSetup(SetupAction::OpenMode(MapMode::Siege))),
         Some("game-variants") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
             crate::app::game_setup::SetupPage::Variants,
         ))),
@@ -349,10 +342,9 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
 }
 
-/// The Live menu's label: the signed-in gamertag, else "Account" (the
-/// documents' Live tab already has "Live").
+/// The service stays visible alongside the account name.
 fn live_label(app: &App) -> String {
-    app.shown_gamertag().map_or_else(|| "Account".to_owned(), str::to_owned)
+    app.shown_gamertag().map_or_else(|| "Live".to_owned(), |name| format!("Live ({name})"))
 }
 
 /// The Studio's one Live account (docs/apps/studio/agent-api/agent-api.md, "Live
@@ -400,8 +392,6 @@ fn live_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some(Err(line)) => crate::ui::states::failed(ui, "Live did not take that", line),
         None => {}
     }
-    // Codex, which makes the pictures: installed, signed in, the model.
-    super::codex_menu::section(ui, app);
 }
 
 /// Leave Home, the repository and the level's link for a game type editor.

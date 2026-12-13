@@ -40,6 +40,7 @@ pub(crate) const PANE: WindowFlags = WindowFlags::NO_TITLE_BAR
 
 pub(crate) mod brush_lens;
 pub(crate) mod docking;
+mod footer;
 mod level_panel;
 pub(crate) mod plan_lens;
 pub(crate) mod stage_lens;
@@ -473,6 +474,7 @@ fn lenses(a: &Address) -> Vec<(&'static str, &'static str)> {
         Address::Other { kind, rest } if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other => {
             vec![("primary", "Face")]
         }
+        Address::Other { kind, rest } if kind == "game" && rest == "vr" => vec![("primary", "VR")],
         Address::Other { kind, .. } if kind == "game" => {
             vec![("primary", "Session"), ("passes", "Render"), ("live", "Objects")]
         }
@@ -568,7 +570,10 @@ impl Studio {
             let can_resume = app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
             let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
             let exit = window.build(|| {
-                super::workspace::first_start(ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume)
+                super::workspace::first_start(
+                    ui, app, &mut self.workspace, &self.fonts, self.dialogs, actions, can_resume,
+                    &mut self.map_list, gpu,
+                )
             }).flatten();
             use super::workspace::HomeExit;
             match exit {
@@ -589,7 +594,7 @@ impl Studio {
                 }
                 Some(HomeExit::GameTypes) => {
                     self.workspace.home();
-                    super::bar::open_game_types(app, actions, Action::OpenDoc(crate::app::Doc::Rules));
+                    actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
                 }
                 Some(HomeExit::Editor) => {
                     app.frame.home = false;
@@ -765,6 +770,9 @@ impl Studio {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
             Bench::Empty | Bench::Level => 0.0,
+            // The VR workspace has its own scene and test toolbar.
+            Bench::Link(l) if l.lens == "primary"
+                && matches!(&l.address, Address::Other { kind, rest } if kind == "game" && rest == "vr") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -787,10 +795,11 @@ impl Studio {
             _ => head_lines * line + if tight { 0.0 } else { 8.0 },
         };
         let (head, body) = r.cut_top(head_h);
-        // The rows are laid out from the window's top edge: a top and
-        // bottom padding would push the lens tabs down into the clip, and
-        // their descenders (`y`, `p`) with them.
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([ui.clone_style().window_padding()[0], 0.0]));
+        // Only the measured lens rows supply their own vertical inset.
+        // Never let a header's padding leak into the body window below.
+        let mut padding = theme::space().window_padding;
+        padding[1] = if tight { 0.0 } else { theme::STRIP_INSET_Y };
+        let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {
             let _popups = theme::popup_padding(ui);
@@ -801,6 +810,7 @@ impl Studio {
                 .add_line([x, y + 0.5], [x + head.size[0], y + 0.5], theme::RULE)
                 .build();
         });
+        drop(pad);
         self.bench_body(ui, app, gpu, &bench, body, actions);
     }
 
@@ -996,12 +1006,7 @@ impl Studio {
                 let no_map = app.loaded_map().is_none();
                 let open_one = window
                     .build(|| {
-                        // The last level opened and the recent ones, when
-                        // there are any (`ui/tags_side.rs`).
-                        if self.tags_continue(ui, app, gpu, actions) {
-                            return false;
-                        }
-                        if no_map {
+                        if no_map && !repository(app) {
                             theme::empty_state_action(
                                 ui,
                                 theme::icon::MAP,
@@ -1014,7 +1019,7 @@ impl Studio {
                                 ui,
                                 theme::icon::FILE,
                                 "No tag open",
-                                "Pick a tag in Tags to see its preview and fields.",
+                                "Select a folder to browse its contents or a tag to inspect it.",
                             );
                             false
                         }
@@ -1244,11 +1249,10 @@ impl Studio {
             Ok(v) if v["paired"] == false => {
                 super::states::empty(
                     ui,
-                    "No game paired. Start a round, or pair a running game, to see this tag's live objects.",
+                    "Start or pair a game to inspect live objects.",
                 );
             }
             Ok(v) => {
-                ui.text_disabled("Read from the paired game");
                 if let Some(note) = v["note"].as_str() {
                     ui.text_wrapped(note);
                 }
@@ -1354,74 +1358,7 @@ impl Studio {
         body: Option<Rect>,
         actions: &mut Vec<Action>,
     ) {
-        let _pad = ui.push_style_var(StyleVar::WindowPadding([theme::BAR_PAD_X, 0.0]));
-        let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
-        let window = pinned(
-            ui.window("##drawer-row"),
-            row,
-            WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
-        );
-        window.build(|| {
-            let _popups = theme::popup_padding(ui);
-            let bottom = row.pos[1] + row.size[1];
-            ui.get_window_draw_list()
-                .add_rect([row.pos[0], bottom - 2.0], [row.pos[0] + row.size[0], bottom], theme::STATUS_STRIP)
-                .filled(true)
-                .build();
-            // The row's top edge is one rule, as the footer above it has.
-            ui.get_window_draw_list()
-                .add_line([row.pos[0], row.pos[1] + 0.5], [row.pos[0] + row.size[0], row.pos[1] + 0.5], theme::RULE)
-                .build();
-            let y = (theme::DRAWER_ROW - ui.frame_height()) * 0.5;
-            ui.set_cursor_pos([theme::BAR_PAD_X, y]);
-            for (i, d) in Drawer::ALL.into_iter().enumerate() {
-                if i > 0 {
-                    ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-                }
-                let label = match d {
-                    // The edits waiting for the game are jobs: work not done yet.
-                    Drawer::Jobs => counted("Jobs", app.patch_view().rows.len()),
-                    Drawer::Problems => counted("Problems", app.problems.rows.len()),
-                    Drawer::Imports => app.imports_tab_label(),
-                    Drawer::Console => d.label().to_owned(),
-                };
-                let on = app.frame.drawer == Some(d);
-                if controls::tab(ui, &label, &format!("drawer-{}", d.id()), on) {
-                    app.frame.drawer = if on { None } else { Some(d) };
-                }
-            }
-            // The Console's Debug filter sits with its tabs.
-            if app.frame.drawer == Some(Drawer::Console) {
-                ui.same_line_with_spacing(0.0, 12.0);
-                controls::toggle(ui, "Debug", "log-debug", &mut self.log_debug);
-            }
-            // The status line's note, at the row's right, in the room the
-            // tabs leave.
-            let (alert, note) = self.drawer_note(app);
-            ui.same_line();
-            let _caption = ui.push_font(self.fonts.caption);
-            let glyph = if alert { format!("{} ", theme::icon::ALERT) } else { String::new() };
-            let left = ui.cursor_pos()[0] + 12.0;
-            let room = row.size[0] - theme::BAR_PAD_X - left;
-            let glyph_w = ui.calc_text_size(&glyph)[0];
-            if room > glyph_w + 24.0 {
-                let text = controls::fit_text(ui, &note, room - glyph_w);
-                let w = ui.calc_text_size(&text)[0] + glyph_w;
-                ui.set_cursor_pos([row.size[0] - theme::BAR_PAD_X - w, ((theme::DRAWER_ROW - ui.text_line_height()) * 0.5).round()]);
-                if alert {
-                    ui.text_colored(theme::TEXT, &glyph);
-                    ui.same_line_with_spacing(0.0, 0.0);
-                    ui.text(&text);
-                } else {
-                    controls::readout(ui, &text, None);
-                }
-                if text != note {
-                    ui.set_item_tooltip(&note);
-                }
-            }
-        });
-        drop(_bg);
-        drop(_pad);
+        self.footer(ui, app, row);
         let (Some(r), Some(d)) = (body, active_drawer(app)) else {
             return;
         };
@@ -1467,7 +1404,7 @@ impl Studio {
                 super::imports_panel::detail_pane(ui, app, detail);
             }
             Drawer::Console => {
-                let (log, console) = r.split_x(r.size[0] * 0.5);
+                let (log, console) = r.split_x((r.size[0] * 0.30).min(420.0));
                 next(log);
                 self.log_window(ui, app);
                 next(console);
@@ -1477,19 +1414,7 @@ impl Studio {
         }
     }
 
-    /// The drawer row's note: whether it is an error, and the status, the
-    /// hint or the extraction.
-    fn drawer_note(&self, app: &App) -> (bool, String) {
-        if let Some((frac, line)) = app.workspace.progress() {
-            return (false, format!("{line}  {:.0} %", frac * 100.0));
-        }
-        match app.status() {
-            // A path reads as its file name; the tooltip is the status itself.
-            Some(editor_core::Status::Error(m)) => (true, super::console::short_paths(m)),
-            Some(editor_core::Status::Info(m)) => (false, super::console::short_paths(m)),
-            None => (false, self.hint.clone().unwrap_or_default()),
-        }
-    }
+
 }
 
 /// A drawer tab's label with its count, which is left off when there is none.
@@ -1568,6 +1493,13 @@ pub(super) fn full_width_editor(app: &App) -> bool {
 #[cfg(test)]
 mod place_tests {
     use super::{parks_home, place_facts};
+
+    #[test]
+    fn vr_has_its_own_views_without_session_tabs() {
+        let game = |rest: &str| super::Address::Other { kind: "game".into(), rest: rest.into() };
+        assert_eq!(super::lenses(&game("vr")), [("primary", "VR")]);
+        assert_eq!(super::lenses(&game("session")).len(), 3);
+    }
 
     #[test]
     fn scripts_keep_a_readable_source_area() {
