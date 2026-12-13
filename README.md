@@ -4,7 +4,7 @@ Halo 2. The original Xbox one, from 2004. Recompiled to run natively on macOS an
 
 I wrote a static recompiler that takes `default.xbe` off your Halo 2 disc, lifts all 18,700-odd functions to C and gets Clang to compile the lot into a native library. A Rust runtime stands in for the Xbox underneath it, with a [wgpu renderer](docs/engine/native-render/native-renderer.md). No emulator in sight.
 
-You can also play Blood Gulch from Halo 1, with Halo 2's vehicles, in VR. Or play Slayer on Guardian from Halo 3 with Halo 1's health bar. It's all running in Halo 2.
+You can also play Blood Gulch from Halo 1, with Halo 2's vehicles, in VR. Or play Slayer on Guardian from Halo 3 with Halo 1's health bar. Any level from any of the three games, with any game's weapons, vehicles, enemies, HUD and physics. It's all running in Halo 2.
 
 [Play](#run-it) · [Platforms](#platforms) · [Halo 1 and Halo 3](#halo-1-and-halo-3-in-halo-2) · [Studio](#studio) · [Lighting](#dynamic-lighting-and-day-night-cycles) · [VR](#halo-2-in-vr) · [Live](https://live.forbes.red) · [Docs](docs/README.md)
 
@@ -117,7 +117,7 @@ Got the other discs? Stick the images next to `disc/halo2.iso`. The next time yo
 
 I've only recompiled Halo 2. The importers take the maps, textures, models, sounds and so on from the other discs and turn them into Halo 2 **tags** (Halo's name for the bits of data that describe everything from a bitmap to a Warthog). Halo 2 runs the game. [Conversion and playthroughs are tracked separately](docs/features.md).
 
-### Switch sandboxes
+### Mix and match
 
 Say you want to play Blood Gulch. Which Warthog do you get? That depends on the sandbox.
 
@@ -127,6 +127,38 @@ h2 play disc/halo2.iso --level bloodgulch --set game.sandbox=halo2
 ```
 
 The first one's Halo 1's. Quit and run the second command and you've got Halo 2's Warthog, on exactly the same map.
+
+That's the whole lot at once. You can also pick each part on its own. Take a level from any game, then say where each of these comes from: **Halo 1**, **Halo 2**, **Halo 3** or **Native** (whatever the level came with).
+
+| Pick | What it swaps | Setting |
+|---|---|---|
+| Level | Any multiplayer map or campaign mission from any disc you've imported | `--level` |
+| HUD | The HUD, its alarms and the announcer | `game.sandbox.hud` |
+| Weapons | Guns, grenades, equipment and your first-person arms | `game.sandbox.weapons` |
+| Vehicles | Warthogs, Ghosts, Banshees and the rest | `game.sandbox.vehicles` |
+| Player | Who you play as, falling damage, the sounds you make in water | `game.sandbox.bipeds` |
+| Enemies | The campaign's Grunts, Elites, Jackals and Flood. They keep the level's AI and get the other game's bodies | `game.sandbox.characters` |
+| Physics | Movement, vehicle handling, damage and health. Halo 1 gets you health packs and a health bar. Halo 2 and 3 recharge | `game.sandbox.gameplay` |
+
+The campaign has its own copy of each (`game.sandbox.campaign.hud`, `.weapons`, `.vehicles`, `.bipeds`, `.gameplay`), so missions and custom games can play differently. A few to try:
+
+```sh
+# Old Mombasa from Halo 2, played as Halo 1: the pistol, the health bar, Halo 1's Warthog
+h2 play disc/halo2.iso --level 03a_oldmombasa --set game.sandbox=halo1
+
+# The Silent Cartographer from Halo 1, with Halo 2's Covenant and Halo 3's guns
+h2 play disc/halo2.iso --level b30 --set game.sandbox.characters=halo2 --set game.sandbox.campaign.weapons=halo3
+
+# Guardian from Halo 3, with Halo 1's HUD and Halo 1's physics
+h2 play disc/halo2.iso --level halo3_guardian --set game.sandbox.hud=halo1 --set game.sandbox.gameplay=halo1
+
+# Coagulation from Halo 2, with Halo 3's vehicles and Halo 1's weapons
+h2 play disc/halo2.iso --level coagulation --set game.sandbox.vehicles=halo3 --set game.sandbox.weapons=halo1
+```
+
+Only the games you've imported show up. If a game has nothing to swap in for something, the level keeps its own or leaves it out. The [sandbox table](docs/games/h1/asset-store.md#mixed-sandboxes) has the details.
+
+The same picks are in the menus:
 
 - **Custom games** → **Game Setup** → **Sandbox**. Choose **Native** to follow the map, pick **Halo 1**, **Halo 2** or **Halo 3**, or select **Custom** to mix the HUD, weapons, vehicles, characters and gameplay [independently](docs/games/h1/asset-store.md#settings).
 - **Campaign** → **Skulls**. Choose the campaign sandbox and gameplay rules separately from multiplayer.
