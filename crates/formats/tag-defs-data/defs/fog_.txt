@@ -1,14 +1,27 @@
 # fog : planar fog. crates/formats/tags/src/lighting.rs (Atmosphere::decode, Fog); docs/formats/tags/lighting.md.
 # The four references are absent from the schema (definition-only).
 group 666f6720 0x60 align 4
-  0x0 unknown 0x4
-  0x4 string string_4
-  0x8 unknown 0x28
-  0x30 block block_30 0x34 align 4
-    0x0 unknown 0x2c
-    0x2c tagref tagref_2c
+  0x0 flags16 flags bits=render_only_submerged_geometry|extend_infinitely_while_visible|dont_floodfill|aggressive_floodfill|do_not_render|do_not_render_unless_submerged
+  0x2 i16 priority
+  0x4 string global_material_name
+  0x8 i16 global_material_index
+  0xa pad 0x2 -- V zero on Xbox
+  0xc f32 maximum_density
+  0x10 f32 opaque_distance
+  0x14 f32 opaque_depth
+  0x18 f32[2] atmospheric_planar_depth axes=min|max
+  0x20 f32 eye_offset_scale
+  0x24 f32[3] color view=rgb -- retail reference RGB floats
+  0x30 block patchy_fog 0x34 align 4
+    0x0 f32[3] color view=rgb -- retail reference RGB floats
+    0xc f32[3] secondary_fog_color reserved=1 -- V additional RGB triplet, zero on planar fog and populated on one sky. Role unconfirmed
+    0x18 f32[2] density axes=min|max
+    0x20 f32[2] distance axes=min|max
+    0x28 f32 minimum_depth_fraction
+    0x2c tagref patchy_fog
   0x38 tagref looping_sound groups=lsnd -- V class word and datum; use not traced (lighting.md:152; lighting.rs:392)
   0x40 tagref sound_environment groups=snde -- V (lighting.md:152; lighting.rs:393)
-  0x48 unknown 0x8
-  0x50 tagref sound_50 groups=snd! -- V a snd! reference; role not traced (lighting.md:152; lighting.rs:394)
-  0x58 tagref sound_58 groups=snd! -- V (lighting.md:152; lighting.rs:395)
+  0x48 f32 environment_damping_factor
+  0x4c f32 background_sound_gain
+  0x50 tagref enter_sound groups=snd! -- V a snd! reference; role not traced (lighting.md:152; lighting.rs:394)
+  0x58 tagref exit_sound groups=snd! -- V (lighting.md:152; lighting.rs:395)

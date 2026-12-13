@@ -85,7 +85,7 @@ fn retains_indices_null_choices_and_zero_probabilities() {
     let picks = rows(region, "permutations");
     assert_eq!(picks[0].get("permutation"), Some(&Val::text("")));
     assert_eq!(picks[0].bytes("@0x4", 4), Some(vec![255, 2, 0, 0]));
-    let state = &rows(&picks[0], "block_c")[0];
+    let state = &rows(&picks[0], "states")[0];
     assert_eq!(state.bytes("@0x4", 4), Some(vec![255, 0, 4, 0]));
     assert_eq!(
         state.bytes("@0x14", 4),
@@ -106,7 +106,7 @@ fn unshielded_states_never_replace_the_base_permutation() {
     let region = &rows(&rows(&root, "variants")[0], "regions")[0];
     let picks = rows(region, "permutations");
     assert_eq!(picks.len(), 2);
-    assert!(rows(&picks[0], "block_c").is_empty());
+    assert!(rows(&picks[0], "states").is_empty());
     assert_eq!(picks[1].get("permutation"), Some(&Val::text("on")));
     for state in [0xff04_0005, 0xff84_0000, 0xff08_0000, 0x0204_0000] {
         let mut src = fixture();
@@ -206,7 +206,7 @@ fn disc_sierra_actor_variant_indices() {
                 let shield = &rows(&variants[index], "regions")[0];
                 let pick = &rows(shield, "permutations")[0];
                 assert_eq!(pick.get("permutation"), Some(&Val::text(base)));
-                assert!(rows(pick, "block_c").is_empty());
+                assert!(rows(pick, "states").is_empty());
                 assert!(losses.iter().any(|loss| loss.contains(&format!(
                     "variant {}: region shield unshielded state 0 (inactive)", expected[index].1
                 ))));

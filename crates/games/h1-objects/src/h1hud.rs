@@ -1498,7 +1498,7 @@ impl Widget {
 
     /// The widget's effects block element, `None` for an unscaled widget:
     /// scale flag 1 and Halo 1's two factors as constant functions in the
-    /// effect's X and Y slots (`block_10`, `block_24`), as the weapon
+    /// effect's X and Y slots (`horizontal_scale_function`, `vertical_scale_function`), as the weapon
     /// interface writes them (`h1hud::weapon::Interface::bitmap`).
     pub fn effects(&self) -> Option<Block> {
         if unscaled(self.scale) {
@@ -2672,14 +2672,14 @@ mod tests {
                 Some(&Val::Int((inputs::SCREEN + 2).into()))
             );
             assert_eq!(row.at("effects[0].scale_flags"), Some(&Val::Flags(1)));
-            for (axis, value) in [("block_10", 1.5f32), ("block_24", 0.75)] {
+            for (axis, value) in [("horizontal_scale_function", 1.5f32), ("vertical_scale_function", 0.75)] {
                 let Some(Val::Data(bytes)) = row.at(&format!("effects[0].{axis}")) else {
                     panic!("{axis}")
                 };
                 assert_eq!(bytes[4..8], value.to_le_bytes());
                 assert_eq!(bytes[8..12], value.to_le_bytes());
             }
-            let Some(Val::Data(profile)) = row.at("effects[0].block_38") else {
+            let Some(Val::Data(profile)) = row.at("effects[0].rotation_function") else {
                 panic!("profile")
             };
             assert_eq!(profile[..8], [24, 0, 10, 0, 85, 0, 15, 0]);

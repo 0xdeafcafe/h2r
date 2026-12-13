@@ -1004,11 +1004,11 @@ fn a_sheet_without_player_numbers_is_a_named_error() {
 fn halo2_globals(key: &TagKey) -> LooseTag {
     let def = def_of(key.group).unwrap();
     let mut rec = default_record(def);
-    let mut info = default_record(def.child("block_130").unwrap());
+    let mut info = default_record(def.child("player_information").unwrap());
     info.set("walking_speed", Val::Float(2.5)).unwrap();
     info.set("first_person_idle_time", Val::floats(&[10.0, 15.0])).unwrap();
     info.set("first_person_skip_fraction", Val::Float(0.25)).unwrap();
-    rec.set("block_130", Val::Block(vec![info])).unwrap();
+    rec.set("player_information", Val::Block(vec![info])).unwrap();
     let el = def.child("player_representations").expect("player representations");
     let unit = k(b"bipd", r"objects\characters\masterchief\masterchief_mp");
     let reps = (0..4)

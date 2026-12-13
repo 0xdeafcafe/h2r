@@ -1,9 +1,9 @@
 # snde: sound environment. crates/formats/tags/src/lighting.rs (SoundEnvironment) and lighting.md: the twelve
 # floats 0x0021ece0 turns into XAudio reverb parameters; names are the API's (I), the mapping E.
 group snde 0x48 align 4
-  0x0 unknown 0x4
+  0x0 pad 0x4 -- V zero on Xbox
   0x4 i16 priority
-  0x6 unknown 0x2
+  0x6 pad 0x2 -- V zero on Xbox
   0x8 f32 room_db -- E 0x0021ece0 clamps to [-64,0] and converts (lighting.md:171; lighting.rs:305)
   0xc f32 room_hf_db -- E same clamp/conversion (lighting.md:172)
   0x10 f32 room_rolloff -- E copied (lighting.md:173)
@@ -16,4 +16,5 @@ group snde 0x48 align 4
   0x2c f32 diffusion -- E scaled before output (lighting.md:180)
   0x30 f32 density -- E scaled before output (lighting.md:181)
   0x34 f32 hf_reference_hz -- E copied (lighting.md:182)
-  0x38 unknown 0x10
+  0x38 u32 reflection_type reserved=1 -- V unused on Xbox
+  0x3c pad 0xc

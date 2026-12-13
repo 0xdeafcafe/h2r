@@ -3,13 +3,13 @@
 # eqip, garb). Evidence: docs/formats/tags/objects.md.
 struct obje 0xbc
   0x0 enum16 object_type values=bipd|vehi|weap|eqip|garb|proj|scen|mach|ctrl|lifi|ssce|bloc|crea doc="Selects the object class dispatched by the engine." applies=creation -- E 0x000b7b40: indexes the engine object type table at 0x00468630; must match the group
-  0x2 flags16 flags applies=creation -- E bit 0 tested by object_new 0x000b7b40
+  0x2 flags16 flags bits=does_not_cast_shadow|search_cardinal_direction_lightmaps_on_failure|_|not_a_pathfinding_obstacle|extension_of_parent|does_not_cause_collision_damage|early_mover|early_mover_localized_physics|use_static_massive_lightmap_sample|object_scales_attachments|inherits_players_appearance|dead_bipeds_cant_localize|attach_to_clusters_by_dynamic_sphere|effects_created_by_this_object_do_not_spawn_objects_in_multiplayer applies=creation -- E bit 0 tested by object_new 0x000b7b40
   0x4 f32 bounding_radius doc="Sets the bounding sphere radius before object scale is applied." -- E multiplied by the object scale (0x000be075)
   0x8 f32[3] bounding_offset doc="Locates the centre of the bounding sphere relative to the root node." -- E transformed by the root node into the bounding-sphere centre (0x000bdfa9)
   0x14 f32 acceleration_scale
-  0x18 enum16 baked_shadow_mode doc="Determines whether the object casts a shadow in the baked lighting."
-  0x1a enum8 effect_size_class doc="Selects the size category for the object's sweetener effects."
-  0x1b unknown 0x1
+  0x18 enum16 baked_shadow_mode values=default|never|always doc="Determines whether the object casts a shadow in the baked lighting."
+  0x1a enum8 effect_size_class values=small|medium|large doc="Selects the size category for the object's sweetener effects."
+  0x1b pad 0x1 -- V zero on Xbox
   0x1c flags32 runtime_object_flags doc="Holds the object's runtime flag bits."
   0x20 f32 light_volume_radius doc="Sets the radius of the object's dynamic lighting volume." -- E the bounds update 0x000bdef0 scales the second sphere's radius by it when it is positive
   0x24 f32[3] dynamic_light_sphere_offset -- E the bounds update 0x000bdef0 offsets the second sphere's centre by it
@@ -22,7 +22,7 @@ struct obje 0xbc
   0x5c block ai_properties 0x10 align 4 doc="Supplies per-object properties for AI." -- V: at most one element
     0x0 flags32 ai_object_flags doc="Configures how AI treats this object." bits=detroyable_cover|pathfinding_ignore_when_dead|dynamic_cover
     0x4 string ai_type_name doc="Names the object type presented to AI."
-    0x8 unknown 0x4
+    0x8 pad 0x4 -- V zero on Xbox
     0xc enum16 ai_size_class doc="Classifies the object's size for AI decisions." values=default|tiny|small|medium|large|huge|immobile
     0xe enum16 ai_leap_speed_class doc="Selects the jump speed category used by AI." values=none|down|step|crouch|stand|storey|tower|infinite
   0x64 block functions 0x20 align 4 doc="Describes the object's named input and output functions." -- E 0x000bac20 steps 0x20 and matches element +8 against the requested ID
@@ -31,7 +31,7 @@ struct obje 0xbc
     0x8 string output doc="Names the output requested by function lookups." -- E 0x000bac20: the string ID a function lookup matches
     0xc string turn_off_with doc="Names a function that disables this output."
     0x10 f32 minimum_value
-    0x14 data default_function align 4 doc="Holds the function's default curve data." -- V: a byte array, nonempty in every element
+    0x14 data default_function align 4 doc="Holds the function's default curve data." view=function -- V: a byte array, nonempty in every element
     0x1c string scale_by doc="Names the function used to scale the result."
   0x6c f32 apply_collision_damage_scale
   0x70 f32[2] game_acceleration
@@ -39,12 +39,12 @@ struct obje 0xbc
   0x80 f32[2] absolute_acceleration
   0x88 f32[2] absolute_scale
   0x90 i16 hud_message_index doc="Selects the object's entry in the HUD text table."
-  0x92 unknown 0x2
+  0x92 pad 0x2 -- V zero on Xbox
   0x94 block attachments 0x18 align 4 doc="Lists the effects and lights attached to the object." -- E 0x000b8c82 indexes x0x18; 0x000bed2a builds each by its +0 class
     0x0 tagref type -- E 0x000bed2a switches on the class: ligh, lsnd, effe, cont built; lens, MGS2, tdtl skipped
     0x8 string marker doc="Locates the attachment on the model." -- E accessor 0x000b8c40 loads element +8 by attachment index (0x000b8c8b)
     0xc i16 change_colour -- E 0x000bed2a passes this signed index; -1 for an uncoloured light, 0 skips the effect colour update
-    0xe unknown 0x2
+    0xe pad 0x2 -- V zero on Xbox
     0x10 string primary_scale -- E 0x000bedea: primary function name
     0x14 string secondary_scale -- E 0x000bedea: secondary function name for effects
   0x9c block widgets 0x8 align 4 doc="Lists the object's referenced widgets." -- V: one reference per element (clwd, tdtl seen); name D
@@ -58,7 +58,7 @@ struct obje 0xbc
       0x10 f32[3] color_upper_bound view=rgb -- the retail reference's RGB float triplet (docs/tools/workspace/notes/tag-field-names.md)
       0x1c string variant_name
     0x8 block functions 0x28 align 4 -- V: filled on the needler shard projectile only
-      0x0 unknown 0x4
+      0x0 pad 0x4 -- V zero on Xbox
       0x4 flags32 scale_flags bits=blend_in_hsv|more_colors
       0x8 f32[3] color_lower_bound view=rgb -- E 0xbe9a7 interpolates the two RGB bounds; the retail reference's RGB float triplet (docs/tools/workspace/notes/tag-field-names.md)
       0x14 f32[3] color_upper_bound view=rgb -- E as above; the retail reference's RGB float triplet (docs/tools/workspace/notes/tag-field-names.md)

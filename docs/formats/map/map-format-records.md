@@ -62,6 +62,7 @@ match the stride. Generated `OUT_DIR/records.rs` contains multi-line Rust.
 Each generated record has fixed `SIZE`, field metadata, `decode` and
 `encode_into`. Compile-time assertions tie schema field widths to codec widths.
 Enums/flags preserve unknown values and retain labels for readable output.
+
 References and data references are separate eight-byte wire types; resource
 file selectors are distinct from metadata virtual addresses. Native struct
 size and `repr(C)` do not participate in decoding.
@@ -69,7 +70,9 @@ size and `repr(C)` do not participate in decoding.
 Uninterpreted bytes round-trip, and dumps summarize opaque spans by byte length.
 Codecs accept exactly their fixed size; the loader selects a prefix of the
 larger tag payload. Encoding edits one fixed record: it does not relocate blocks,
-resize a cache, update checksums or save a map. Hand-written domain types sit
+resize a cache, update checksums or save a map.
+
+Hand-written domain types sit
 above generated records. Derived image fields describe the decoded snapshot;
 editing a wire record does not automatically regenerate that snapshot.
 
@@ -92,7 +95,9 @@ guard returns `UnsupportedBlock`, wrapped with record/field context.
 `DecodedTag::read_with_mode(..., DecodeMode::Lenient)` instead preserves that
 unsupported descriptor and adds a `DecodeWarning` containing record, field,
 count and address. It does **not** dereference the unknown pointer or count it
-as a verified nonempty block. Callers must inspect `DecodedTag::warnings`.
+as a verified nonempty block.
+
+Callers must inspect `DecodedTag::warnings`.
 Reviewed ranges, references and StringIDs still fail on corruption in both modes.
 Leniency does not add support for cache builds rejected by `map`.
 
@@ -105,6 +110,7 @@ evidence.
 reviewed bitmap block kinds. Nonempty pointers are also four-byte aligned.
 Span ends are checked against both the correct virtual address region and the
 owning tag payload; bitmap children are decoded at their declared fixed sizes.
+
 Total decoded sprite count is capped at `payload_len / 0x20` so repeated,
 aliased sprite spans cannot produce quadratic allocations. Bounded aliasing is
 allowed; arbitrary next-block order or non-overlap is not assumed.
@@ -127,6 +133,7 @@ only zero counts, never a stride. The verifier reports aggregate coverage.
 selected resource file and checks full LOD/low-detail extents. The disc verifier
 supplies those lengths. This proves file containment, not a valid texture;
 pixels, mip packing, swizzling, palettes and cube faces still need review.
+
 Localized text, geometry, physics, materials and scripting bodies remain
 undecoded. No game-derived fixtures, strings or dumps are checked in.
 
@@ -149,7 +156,9 @@ cargo h2-tools tag <map> '<folder>\<subfolder>\<tag-name>' scnr --disc <disc.iso
 `h2 tag <map-name-or-file> <tag-name> [group] [--lenient] [--disc disc.iso]`
 reports ambiguity instead of selecting an arbitrary class. `--lenient` prints
 warnings for unsupported populated guards. Unknown enum values remain numeric;
-known values use metadata labels. Scalar arrays stay on one line, null tag
+known values use metadata labels.
+
+Scalar arrays stay on one line, null tag
 references print `none`, and zero-count blocks collapse to an `empty_blocks`
 summary. External resource files are not opened by this command. Keep redirected
 dumps under `$TMPDIR`, never in the repo.
@@ -169,7 +178,9 @@ section blocks are loaded by the shared geometry decoder,
 `crates/formats/tags/src/geometry.rs`, which structure BSPs and lightmaps also use.
 Its block info, resource, part, subpart and descriptor layouts, and the
 hostile-input rules every owner gets, are documented once in
-[structure-bsp.md](../tags/structure-bsp.md). This section covers what is
+[structure-bsp.md](../tags/structure-bsp.md).
+
+This section covers what is
 model-specific: the `MODEL_SECTION` layout, compression, skinning and the
 model cross-checks. The root
 `RenderModelHeader` record above is unchanged: its child regions stay opaque
@@ -208,8 +219,13 @@ them:
 - node rest-frame and scale fields;
 - the visibility block (`0x10`) and the other uninterpreted section blocks.
 
-Node `+0x5c` is not the translation length (V: 1,614 nodes disagree); that
-word is part of `unknown_028`.
+Node `+0x5c` is the distance from its parent. For all 18,222 non-root
+nodes on the Xbox disc, the value matches the length of the local
+translation at `+0xc` within 0.0001. A root has no parent and stores zero
+even when translated.
+
+The wire record keeps this word inside `unknown_028`.
+The tag definition exposes it as `distance_from_parent`.
 
 ### Records
 

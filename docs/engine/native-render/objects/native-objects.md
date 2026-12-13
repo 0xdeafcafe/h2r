@@ -499,7 +499,7 @@ An item whose record names a (section, part) none of the native parts is (anothe
 
 The variant is the object definition's default (`0x0016d180`'s rule, `tags::object::Context::resolve_model`). Its regions map to the render model's regions by name, and each region's permutation to the render model's by name.
 
-A model is drawn natively only when every region the variant lists has **exactly one** permutation. Models with a random or state-driven choice (marine heads, damage states, a variant changed at run time through `+0xb1`) stay on the D3D path until the record's section is read. Regions the variant does not list draw their first permutation, as the viewer does (S: some may be hidden in game).
+The static model used for sun casters and host rest poses requires exactly one pick per listed region (`model_load::default_model`). A null permutation string ID paired with runtime index `-1` hides that region at every detail level, while an unlisted region draws its first permutation. A missing name or a runtime choice among several permutations still prevents a static pick. The live game draws the sections in each object's render records.
 
 ### First person versus third person
 

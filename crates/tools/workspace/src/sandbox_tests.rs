@@ -608,16 +608,38 @@ fn sandbox_shipped_character_rows_swap_the_campaign_casts() {
             CharSwap::Replace { biped: h2b, char: Some(h2c) }
         );
     }
+    let r = shipped3();
     for kind in ["brute", "bugger"] {
-        for (group, path) in [
-            ("bipd", format!(r"objects\characters\{kind}\{kind}")),
-            ("char", format!(r"objects\characters\{kind}\ai\{kind}")),
-        ] {
-            let key = k(group, &path);
-            assert_eq!(r.character_role_of(&key).unwrap().role, kind);
-            assert_eq!(r.character("halo1", &key).unwrap(), CharSwap::Itself);
+        let body = k("bipd", &format!(r"objects\characters\{kind}\{kind}"));
+        let ai = k("char", &format!(r"objects\characters\{kind}\ai\{kind}"));
+        let ce = k("bipd", &format!(r"halo1\characters\{kind}\{kind}"));
+        let h3 = k("bipd", &format!(r"halo3\objects\characters\{kind}\{kind}"));
+        for key in [&body, &ai, &h3] {
+            assert_eq!(r.character_role_of(key).unwrap().role, kind);
+            assert_eq!(
+                r.character("halo1", key).unwrap(),
+                CharSwap::Replace { biped: ce.clone(), char: None }
+            );
         }
+        assert_eq!(
+            r.character("halo2", &ce).unwrap(),
+            CharSwap::Replace { biped: body, char: Some(ai) }
+        );
     }
+}
+
+#[test]
+fn sandbox_shipped_character_rows_keep_only_missing_optional_bodies() {
+    let mut store = full_store();
+    let missing = k("bipd", r"halo1\characters\brute\brute");
+    assert!(store.remove(&missing));
+    assert!(store.remove(&k("bipd", r"halo1\characters\grunt\grunt")));
+    let r = resolve(shipped(), &store).unwrap();
+    assert!(r.unavailable.contains(&("halo1.sandbox.yaml".into(), "characters.brute.biped".into(), missing)));
+    let ai = |kind| k("char", &format!(r"objects\characters\{kind}\ai\{kind}"));
+    assert_eq!(r.character("halo1", &ai("brute")).unwrap(), CharSwap::Itself);
+    assert!(matches!(r.character("halo1", &ai("grunt")), Err(Error::NoRow { .. })));
+    assert!(matches!(r.character("halo1", &ai("bugger")), Ok(CharSwap::Replace { .. })));
 }
 
 #[test]

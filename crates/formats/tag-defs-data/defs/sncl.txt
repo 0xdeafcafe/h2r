@@ -1,0 +1,28 @@
+# Retail sncl fields matched by offset and stride to the Xbox layout.
+group sncl 0x8 align 4
+  0x0 block sound_classes 0x5c align 4
+    0x0 i16 maximum_sounds_per_tag
+    0x2 i16 maximum_sounds_per_object
+    0x4 i32 preemption_time
+    0x8 flags16 internal_flags bits=valid|is_speech|scripted|stops_with_object|_|valid_doppler_factor|valid_obstruction_factor|multilingual
+    0xa flags16 flags bits=plays_during_pause|dry_stereo_mix|no_object_obstruction|use_center_speaker_unspatialized|send_to_lfe|deterministic|use_huge_transmission|always_use_speakers|dont_strip_from_mainmenu|ignore_stereo_headroom|loop_fade_out_is_linear|stop_when_object_dies|allow_cache_file_editing
+    0xc i16 priority
+    0xe enum16 cache_miss_mode values=discard|postpone
+    0x10 f32 reverb_gain
+    0x14 f32 override_speaker_gain
+    0x18 f32[2] distance_bounds axes=min|max
+    0x20 f32[2] gain_bounds axes=min|max
+    0x28 f32 cutscene_ducking
+    0x2c f32 cutscene_ducking_fade_in_time
+    0x30 f32 cutscene_ducking_sustain_time
+    0x34 f32 cutscene_ducking_fade_out_time
+    0x38 f32 scripted_dialog_ducking
+    0x3c f32 scripted_dialog_ducking_fade_in_time
+    0x40 f32 scripted_dialog_ducking_sustain_time
+    0x44 f32 scripted_dialog_ducking_fade_out_time
+    0x48 f32 doppler_factor
+    0x4c enum8 stereo_playback_type values=first_person|ambient
+    0x4d pad 0x3
+    0x50 f32 transmission_multiplier
+    0x54 f32 obstruction_maximum_bend
+    0x58 f32 occlusion_maximum_bend

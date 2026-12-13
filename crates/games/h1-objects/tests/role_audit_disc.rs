@@ -58,7 +58,7 @@ const ALLOWED: &[Rule] = &[
     ("hlmt", "new_damage_info[].overshield_shader", "shad", "(a) native first- or third-person shield shader"),
     (
         "hlmt",
-        "shad_ref_94",
+        "active_camo_shader",
         "shad",
         "(a) the active camouflage shader: Halo 1 draws camouflage from its globals, not per model",
     ),

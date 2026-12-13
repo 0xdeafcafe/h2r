@@ -259,9 +259,7 @@ impl Looping {
         };
         root.set("flags", Val::Int(self.flags.into()))
             .expect("lsnd flags");
-        root.set("distance_c", Val::Float(self.min_distance))
-            .expect("lsnd distance");
-        root.set("distance_10", Val::Float(self.max_distance))
+        root.set("distance_bounds", Val::floats(&[self.min_distance, self.max_distance]))
             .expect("lsnd distance");
         root.set(
             "continuous_damage",
@@ -579,6 +577,7 @@ mod tests {
         assert_eq!(c.group, FourCC(*b"lsnd"));
         assert_eq!(c.root.bytes.len(), H2_LEN);
         assert_eq!(u32_at(&c.root.bytes, 0), 2);
+        assert_eq!(f32_at(&c.root.bytes, 0xc), 1.0);
         assert_eq!(f32_at(&c.root.bytes, 0x10), 3.0);
         let (tracks, details) = match &c.root.fixups[..] {
             [t, d] => match (&t.kind, &d.kind) {

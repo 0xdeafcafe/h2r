@@ -12,5 +12,5 @@ group pmov 0x14 align 4
       0x6 i16 range_input -- E 0x00246cd0 (mem.rs:235; effects.md:262)
       0x8 u16 output_modifier -- E 0x00246cd0: 1 add, 2 multiply (mem.rs:237; effects.md:263)
       0xa i16 modifier_input -- E 0x00246cd0 (mem.rs:239; effects.md:263)
-      0xc data function align 4 -- E 0x0013b390 evaluates these bytes; V all 6,373 parse and evaluate finite (mem.rs:241; effects.md:263-264,541)
-    0xc unknown 0x8
+      0xc data function align 4 view=function -- E 0x0013b390 evaluates these bytes; V all 6,373 parse and evaluate finite (mem.rs:241; effects.md:263-264,541)
+    0xc u32[2] stage_masks reserved=1 -- V compiled movement stage words, h3-convert particles.rs

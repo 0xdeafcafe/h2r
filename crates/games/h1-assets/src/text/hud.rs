@@ -71,7 +71,7 @@ pub(crate) fn rebuild(
             return Err(Error::Invalid("HUD message name exceeds 32 bytes".into()));
         }
         name[..entry.name.len()].copy_from_slice(entry.name.as_bytes());
-        record.set("unknown_0", Val::Bytes(name))?;
+        record.set("message_name", Val::Bytes(name))?;
         record.set("text_start", field_u16(text.len() / 2)?)?;
         record.set("first_element", field_u16(elements.len())?)?;
         record.set(

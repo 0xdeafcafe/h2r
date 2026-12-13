@@ -27,7 +27,8 @@ use crate::objects::{
 use crate::structure::key;
 use crate::{Result, animation, invalid, model};
 
-mod actor_colours;
+pub(crate) mod actor_colours;
+pub use actor_colours::ActorColours;
 pub mod actor_variants;
 
 /// The Spartan's third-person render model.
@@ -216,7 +217,7 @@ pub struct BipedSource {
     pub numbers: Option<Biped>,
     /// H2 colour channels keyed by the source actor's model variants.
     /// Players and actors without named permutations keep their template.
-    pub actor_colours: Option<Vec<Record>>,
+    pub actor_colours: Option<ActorColours>,
     /// The Halo 2 global material names of the living and dead bodies
     /// (`living_global_material_name`, `dead_global_material_name`), the
     /// Halo 3 names resolved through the conversion's list; `None` keeps
@@ -466,7 +467,7 @@ pub const ELITE: Player = Player {
 
 /// What a unit shows while camouflaged, shot at through its shield,
 /// overshielded, or while its shield falls and recharges: Halo 2 draws all of
-/// it from the unit's `hlmt` (`shad_ref_94`, the camouflage shader, and the
+/// it from the unit's `hlmt` (`active_camo_shader`, the camouflage shader, and the
 /// damage information's shield and overshield shaders and effects). Halo 3
 /// holds the same looks in shaders and effects of its own that do not convert
 /// to Halo 2's passes, so a converted player's `hlmt` names Halo 2's own for
@@ -533,7 +534,7 @@ pub fn apply_shield_looks(r: &mut Record, refs: &mut Refs, looks: &ShieldLooks, 
         let id = refs.id(&TagKey::new(FourCC(*group), tag.to_owned()));
         r.set(path, Val::tag(FourCC(*group), id)).map_err(|e| invalid(format!("hlmt {path}: {e}")))
     };
-    put(r, "shad_ref_94", b"shad", looks.camo)?;
+    put(r, "active_camo_shader", b"shad", looks.camo)?;
     if damage {
         let at = "new_damage_info[0]";
         put(r, &format!("{at}.shield_damaged_first_person_shader"), b"shad", looks.hit_fp)?;
@@ -1086,15 +1087,16 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     put(&mut r, "unit.obje.model", Val::Ref { group: FourCC(*b"hlmt").as_u32(), target: Target::Key(src.hlmt.clone()) })?;
     put(&mut r, "unit.obje.bounding_radius", Val::Float(src.bounding_radius))?;
     put(&mut r, "unit.obje.bounding_offset", Val::floats(&src.bounding_offset))?;
+    if let Some(colours) = &src.actor_colours {
+        put(&mut r, "unit.obje.default_variant", Val::text(&colours.default_variant))?;
+        put(&mut r, "unit.obje.change_colors", Val::Block(colours.channels.clone()))?;
+    }
     let pd = d.child("unit.obje.predicted_resources").expect("bipd predicted resources");
     let mut p = defs::default_record(pd);
     put(&mut p, "type", Val::Enum(2))?;
     put(&mut p, "resource_index", Val::Int(-1))?;
     put(&mut p, "tag", Val::Datum(Target::Key(src.mode.clone())))?;
     put(&mut r, "unit.obje.predicted_resources", Val::Block(vec![p]))?;
-    if let Some(channels) = &src.actor_colours {
-        put(&mut r, "unit.obje.change_colors", Val::Block(channels.clone()))?;
-    }
     // Halo 3's HUD in the one interface the HUD reads (`unit +0x1a0`,
     // docs/games/h1-runtime/hud.md, "The switch"), as a weapon names
     // its own (`arsenal`): the biped is the `halo3` sandbox's alone, so no

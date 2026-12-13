@@ -234,6 +234,8 @@ Notes on some:
     `xrgb8`, `hdr_rgb`), `by` (`view` or `name`), the colour as
     `#aarrggbb`, its channels in 0 to 1, and an `hdr_rgb` colour's
     intensity (the hex and channels are at intensity 1);
+  - `axes` for named array components, in stored order, including
+    `min` and `max` for two-value bounds;
   - `editable`, and `read_only`, the reason as a sentence when not;
   - `edited` (the value differs from the loaded file) and `file_value`
     (the file's value when edited, else null);
@@ -399,7 +401,7 @@ Notes on some:
   for identity), null for a type with no layout. `editable` is false
   and `read_only` says why for a type the game evaluates as 0 or a
   tag that may not be written. `function.set {tag, path, type?,
-  ranged?, range?, sets?}` edits the curve as one undo step through the
+  ranged?, range?, stops?, sets?}` edits the curve as one undo step through the
   Tags tool's own command: `type` changes the type (any of `identity`,
   `constant`, `transition`, `periodic`, `linear`, `linear_key`,
   `spline`, `spline_2`, `exponent`), rebuilding the blob at the new
@@ -416,6 +418,11 @@ Notes on some:
   `function.read`. A change to a type the game evaluates as 0 (`multi_linear_key`,
   `multi_spline`, an unknown byte) is refused, and so is anything the
   Curves section refuses.
+  For a direct-output colour property, `stops` supplies one hex value
+  (`#aarrggbb` or opaque `#rrggbb`) per existing stop in
+  `function.colours` order. A wrong count or invalid hex value rejects
+  the entire edit. Direct-output modes refuse scalar `range` edits,
+  and modes without packed stops refuse `stops`.
   `function.sample {tag, path, inputs, range_input?}` returns
   `{outputs}` from `Function::evaluate` itself (the ported engine
   evaluator) at each input, `range_input` blending the two sets of a
@@ -487,13 +494,16 @@ Notes on some:
   the budget. A `path` that names no element is refused with
   `INVALID_PARAMS`.
 - **Names.** `tag.names {group?}` returns `{groups: [{group, title,
-  named, unnamed, described, with_unit, with_effect}]}`, one line per tag
+  named, unnamed, reserved, described, with_unit, with_effect}]}`, one line per tag
   group (`api/tag_names.rs`): the fields the definitions name, the typed
-  or unknown fields they do not (padding is not counted), and how many
+  or unknown fields they do not (padding is excluded), the subset of named
+  fields preserved as read-only storage (`reserved`), and how many
   fields have a description, a `unit=` and an `applies=`. A block's
   element is counted once. With `group` (a group code) the one line also
   has `unnamed_fields: [{path, type, size}]`, the largest first, with each
-  path from the root (`+0x14`, `parts[].+0x6`). A code that is not a
+  path from the root (`+0x14`, `parts[].+0x6`). The group also includes
+  `reserved_fields: [{path, offset, type, size, evidence}]` in layout
+  order. Offsets are relative to the containing element. A code that is not a
   group is refused with `INVALID_PARAMS`.
 - **List elements.** `tag.elements {tag, path, filter?, offset?, limit?}`
   returns a list's elements as the panel's rows show them (`1  scope`):

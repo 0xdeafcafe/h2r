@@ -1,0 +1,24 @@
+# Retail snmx fields matched by offset and stride to the Xbox layout.
+group snmx 0x58 align 4
+  0x0 f32 first_person_left_side_mix_left_stereo_gain
+  0x4 f32 first_person_left_side_mix_right_stereo_gain
+  0x8 f32 first_person_middle_mix_left_stereo_gain
+  0xc f32 first_person_middle_mix_right_stereo_gain
+  0x10 f32 first_person_right_side_mix_left_stereo_gain
+  0x14 f32 first_person_right_side_mix_right_stereo_gain
+  0x18 f32 first_person_stereo_mix_front_speaker_gain
+  0x1c f32 first_person_stereo_mix_rear_speaker_gain
+  0x20 f32 ambient_stereo_mix_front_speaker_gain
+  0x24 f32 ambient_stereo_mix_rear_speaker_gain
+  0x28 f32 mono_unspatialized_gain
+  0x2c f32 stereo_to_3d_gain
+  0x30 f32 rear_surround_to_front_stereo_gain
+  0x34 f32 surround_center_mix_front_speaker_gain
+  0x38 f32 surround_center_mix_center_speaker_gain
+  0x3c f32 stereo_center_mix_front_speaker_gain
+  0x40 f32 stereo_center_mix_center_speaker_gain
+  0x44 f32 stereo_unspatialized_gain
+  0x48 f32 solo_player_fade_out_delay
+  0x4c f32 solo_player_fade_out_time
+  0x50 f32 solo_player_fade_in_time
+  0x54 f32 game_music_fade_out_time

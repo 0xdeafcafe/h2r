@@ -84,28 +84,30 @@ fn campaign_starting_weapons_follow_the_sandbox_without_moving_profiles() {
     let def = def_of(scnr.group).unwrap();
     let mut scenario = default_record(def);
     scenario.set("scenario_type", Val::Int(0)).unwrap();
-    let mut primary = default_record(def.child("block_f8").unwrap());
+    let mut primary = default_record(def.child("player_starting_profiles").unwrap());
     let mut secondary = primary.clone();
-    primary.set("tagref_28", as_ref(&ar)).unwrap();
+    primary.set("primary_weapon", as_ref(&ar)).unwrap();
     primary.set("rounds_loaded", Val::Int(32)).unwrap();
-    secondary.set("tagref_34", as_ref(&ar)).unwrap();
+    secondary.set("secondary_weapon", as_ref(&ar)).unwrap();
     secondary.set("rounds_total_2", Val::Int(90)).unwrap();
-    scenario.set("block_f8", Val::Block(vec![primary, secondary])).unwrap();
+    scenario.set("player_starting_profiles", Val::Block(vec![primary, secondary])).unwrap();
     let tag = encode(def, scnr.clone(), &scenario, Region::Metadata).unwrap();
     let held = BTreeSet::from([smg.clone(), ar.clone(), k(b"bipd", "unit"), k(b"bipd", r"b\unit")]);
     let aa = sandbox("aa", "", "halo2", &smg.path);
     let bb = sandbox("bb", r"b\", "halo1", &ar.path);
     let mut unarmed = aa.clone();
     unarmed.roles.insert("weapon.rifle.automatic".into(), crate::sandbox::Row::None);
-    let empty = Val::Ref { group: u32::MAX, target: Target::Null };
+    // Dropping a populated slot clears the target and retains its group.
+    // An unused slot still has the all-ones group from the default record.
+    let empty = Val::Ref { group: ar.group.as_u32(), target: Target::Null };
     for (other, target, expected) in [(aa.clone(), "aa", as_ref(&smg)), (aa, "bb", as_ref(&ar)), (unarmed, "aa", empty)] {
         let set = resolve(vec![other, bb.clone()], &held).unwrap();
         let mut source = SandboxSource::new(Mem(vec![tag.clone()]), set, target, scnr.clone(), matg.clone()).unwrap();
         let built = decode(def, &source.read(&scnr).unwrap().unwrap()).unwrap();
         let mut want = scenario.clone();
-        want.set("block_f8[0].tagref_28", expected.clone()).unwrap();
-        want.set("block_f8[1].tagref_34", expected).unwrap();
-        assert_eq!(built.get("block_f8"), want.get("block_f8"));
+        want.set("player_starting_profiles[0].primary_weapon", expected.clone()).unwrap();
+        want.set("player_starting_profiles[1].secondary_weapon", expected).unwrap();
+        assert_eq!(built.get("player_starting_profiles"), want.get("player_starting_profiles"));
     }
 }
 
@@ -257,8 +259,8 @@ fn campaign_character_variants_keep_their_identity_and_swap_only_the_unit() {
     let private = LooseTag { key: variant.clone(), body: Body::Tree(tree) };
     let mut aa = sandbox("aa", "", "halo2", "rifle");
     let mut bb = sandbox("bb", r"b\", "halo1", r"b\rifle");
-    aa.characters.insert("guard".into(), CharRow::Pair { biped: body.clone(), char: None });
-    bb.characters.insert("guard".into(), CharRow::Pair { biped: base.clone(), char: None });
+    aa.characters.insert("guard".into(), CharRow::Pair { biped: body.clone(), char: None, keep_if_missing: false });
+    bb.characters.insert("guard".into(), CharRow::Pair { biped: base.clone(), char: None, keep_if_missing: false });
     let held = BTreeSet::from([base, body.clone(), k(b"bipd", "unit"), k(b"bipd", r"b\unit"),
         k(b"weap", "rifle"), k(b"weap", r"b\rifle")]);
     for (player, cast, expected) in [("aa", "bb", &variant), ("bb", "aa", &body)] {

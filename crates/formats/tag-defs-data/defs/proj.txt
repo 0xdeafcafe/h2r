@@ -24,7 +24,7 @@ group proj 0x1ec retail=0x1a4
   0x118 tagref super_detonation_damage groups=jpt! -- V: retail needler_shard_super_detonation
   0x120 tagref detonation_sound
   0x128 enum8 damage_reporting_type values=teh_guardians11|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum_pistol|plasma_pistol|needler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|rocket_launcher|flak_cannon|brute_shot|disintegrator|brute_plasma_rifle|energy_sword|frag_grenade|plasma_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|human_turret|plasma_turret|banshee|ghost|mongoose|scorpion|spectre_driver|spectre_gunner|warthog_driver|warthog_gunner|wraith|tank|sentinel_beam|sentinel_rpg|teleporter|warthog_gunner_gauss|warthog_gunner_rocket
-  0x129 unknown 0x3
+  0x129 pad 0x3 -- V zero on Xbox
   0x12c tagref attached_super_detonation_damage groups=jpt! -- V: retail needler_shard_attached_super_detonation
   0x134 f32 material_effect_radius
   0x138 tagref flyby_sound
@@ -50,7 +50,7 @@ group proj 0x1ec retail=0x1a4
     0x4 tagref effect groups=effe
     0xc string material_name -- V: a global material's name (default_material, hard_terrain, liquid_thin, ...)
     0x10 i16 material -- V: material_name's position in the globals' materials (matg +0x150, stride 0xb4) on every retail element
-    0x12 unknown 0x2 seen=zero
+    0x12 pad 0x2 -- V zero on Xbox
     0x14 u16 potential_response -- V: the plasma grenade's Halo 1 attach chance (potential 4, flags 1) is retail's 3, flags 1
     0x16 u16 potential_flags
     0x18 f32 chance -- V: one less Halo 1's skip fraction (+0x28): the plasma grenade's 0 is retail's 1
@@ -58,7 +58,7 @@ group proj 0x1ec retail=0x1a4
     0x24 f32[2] velocity_bounds
     0x2c tagref potential_effect groups=effe
     0x34 u16 scale_effects_by
-    0x36 unknown 0x2 seen=zero
+    0x36 pad 0x2 -- V zero on Xbox
     0x38 f32 angular_noise -- V: radians, the needle's 4 degrees
     0x3c f32 velocity_noise
     0x40 tagref detonation_effect groups=effe

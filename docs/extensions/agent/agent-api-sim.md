@@ -336,6 +336,10 @@ gives): it walks there along the nav mesh and fights from it as from any
 goal. A trigger volume's goal is the middle of its floor. For a volume
 that spans a pit, give a reachable point inside it before the trigger.
 
+Both single destinations and routes test a trigger against the unit’s
+bounding centre, as campaign scripts do. Point and flag distances use
+the unit’s origin. Passing near a trigger does not count as entering it.
+
 With automatic navigation enabled, a player drive requests the active
 campaign's mesh and the worker builds it if missing or stale. Until it
 loads, the bot walks straight towards the goal. With automatic navigation
@@ -344,7 +348,7 @@ off, `h2 bots nav <map>` supplies a cached mesh.
 ```text
    step (each tick, player.0's position)
      │
-     ├─ inside the volume, or within `within` across and 2.5 up/down ──▶ reached: next waypoint
+     ├─ trigger contains centre, or point within XY and Z limits ──▶ reached: next waypoint
      ├─ nearer than ever by 0.5 ──▶ progress: the stall count restarts
      ├─ `stuck_seconds` of ticks not nearer (firing ticks not counted, nor cutscene ticks) ──▶ replan (`PadSource::replan`)
      └─ twice that, or 6x that counting fights ──▶ skipped, with a note

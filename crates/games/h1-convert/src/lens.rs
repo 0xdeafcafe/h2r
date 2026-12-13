@@ -51,7 +51,7 @@ pub struct H1Lens {
     /// `+0x30`.
     pub flags: u16,
     /// `+0x14` (0, 1 or 2).
-    pub kind_14: u16,
+    pub occlusion_offset_direction: u16,
     /// `+0xa0`, `+0xa4`.
     pub scales: [f32; 2],
     pub reflections: Vec<H1Reflection>,
@@ -87,7 +87,7 @@ impl H1Lens {
             far_fade_distance: f32_at(b, 0x1c),
             bitmap,
             flags: u16_at(b, 0x30),
-            kind_14: u16_at(b, 0x14),
+            occlusion_offset_direction: u16_at(b, 0x14),
             scales: [f32_at(b, 0xa0), f32_at(b, 0xa4)],
             reflections,
         })
@@ -142,9 +142,8 @@ pub fn rebuild(l: &H1Lens, bitmap: Option<TagId>) -> Result<Block> {
         Val::tag(FourCC(*b"bitm"), bitmap.unwrap_or(TagId::NULL)),
     )?;
     let e = d.child("reflections").ok_or(Error::Invalid("lens reflections"))?;
-    set(&mut r, "kind_14", Val::Int(l.kind_14.into()))?;
-    set(&mut r, "scale_34", Val::Float(l.scales[0]))?;
-    set(&mut r, "scale_38", Val::Float(l.scales[1]))?;
+    set(&mut r, "occlusion_offset_direction", Val::Enum(l.occlusion_offset_direction.into()))?;
+    set(&mut r, "corona_scale", Val::floats(&l.scales))?;
     let mut out = Vec::new();
     for x in &l.reflections {
         out.push(reflection(e, &x.bytes)?);
@@ -266,7 +265,7 @@ mod tests {
             far_fade_distance: 40.0,
             bitmap: None,
             flags: 1,
-            kind_14: 2,
+            occlusion_offset_direction: 2,
             scales: [1.0, 2.0],
             reflections: vec![
                 H1Reflection {
@@ -293,8 +292,8 @@ mod tests {
             Some(Val::Block(e)) => assert_eq!(e.len(), 3),
             x => panic!("{x:?}"),
         }
-        assert_eq!(r.at("kind_14"), Some(&Val::Int(2)));
-        assert_eq!(r.at("scale_38"), Some(&Val::Float(2.0)));
+        assert_eq!(r.at("occlusion_offset_direction"), Some(&Val::Enum(2)));
+        assert_eq!(r.at("corona_scale"), Some(&Val::floats(&[1.0, 2.0])));
         // No flags: Halo 2's bits 2 and 3 drop the flare (module docs).
         assert_eq!(r.at("flags"), Some(&Val::Int(0)));
         assert!(left_out(&lens(0)).iter().any(|n| n.contains("flags")));

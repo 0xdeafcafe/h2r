@@ -217,6 +217,8 @@ struct PairDoc {
     biped: String,
     #[serde(default)]
     char: Option<String>,
+    #[serde(default)]
+    keep_if_missing: bool,
 }
 
 // ---- the parsed sandbox ----
@@ -248,6 +250,8 @@ pub enum CharRow {
         biped: TagKey,
         /// The matching `char`, where the game has one.
         char: Option<TagKey>,
+        /// Prefer the mission's own pair if this optional body is unavailable.
+        keep_if_missing: bool,
     },
     /// Preserve the mission’s unit, rank variants and behaviour.
     Keep,
@@ -577,7 +581,7 @@ impl Sandbox {
                         }
                         None => None,
                     };
-                    CharRow::Pair { biped, char }
+                    CharRow::Pair { biped, char, keep_if_missing: p.keep_if_missing }
                 }
             };
             characters.insert(name.clone(), value);
@@ -707,7 +711,7 @@ impl Sandbox {
             }
         }
         for (name, row) in &self.characters {
-            if let CharRow::Pair { biped, char } = row {
+            if let CharRow::Pair { biped, char, .. } = row {
                 out.push((format!("characters.{name}.biped"), biped.clone()));
                 if let Some(k) = char {
                     out.push((format!("characters.{name}.char"), k.clone()));
@@ -839,7 +843,9 @@ pub struct Resolved {
 /// prefix has no tag in the store is not offered. A role or character row
 /// whose tag the store lacks is dropped and listed in
 /// [`Resolved::unavailable`] (a precision tag the store lacks drops only
-/// the precision). A sandbox whose player unit, arms or player globals
+/// the precision). An optional character row with `keep_if_missing`
+/// becomes `keep` and still reports the missing key.
+/// A sandbox whose player unit, arms or player globals
 /// sheet the store lacks is
 /// not offered either: each such row is in [`Resolved::unavailable`], and
 /// the other sandboxes of the set resolve as before. An Elite (unit and
@@ -949,20 +955,21 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
                 gone(format!("roles.{name}.precision"), &k);
             }
         }
-        let mut drop_chars = Vec::new();
-        for (name, row) in &s.characters {
-            let CharRow::Pair { biped, char } = row else { continue };
-            if let Some(k) = std::iter::once(biped).chain(char).find(|k| !store.has(k)) {
+        s.characters.retain(|name, row| {
+            let CharRow::Pair { biped, char, keep_if_missing } = row else { return true };
+            let missing = std::iter::once(&*biped).chain(char.iter()).find(|k| !store.has(k));
+            if let Some(k) = missing {
                 let part = if k == biped { "biped" } else { "char" };
                 gone(format!("characters.{name}.{part}"), k);
-                drop_chars.push(name.clone());
+                if !*keep_if_missing {
+                    return false;
+                }
+                *row = CharRow::Keep;
             }
-        }
+            true
+        });
         for name in drop_roles {
             s.roles.shift_remove(&name);
-        }
-        for name in drop_chars {
-            s.characters.shift_remove(&name);
         }
         let roles = &s.roles;
         s.starting.retain(|r| roles.contains_key(r));
@@ -975,7 +982,7 @@ fn resolve_mode(set: Vec<Sandbox>, store: &dyn Store, campaign: bool) -> Result<
             }
         }
         for (name, row) in &s.characters {
-            if let CharRow::Pair { biped, char } = row {
+            if let CharRow::Pair { biped, char, .. } = row {
                 for k in std::iter::once(biped).chain(char) {
                     out.chars.entry(k.clone()).or_insert((n, name.clone()));
                 }
@@ -1295,7 +1302,7 @@ impl Resolved {
             return Ok(CharSwap::Itself);
         }
         match target.char_row(role) {
-            Some(CharRow::Pair { biped, char }) => Ok(CharSwap::Replace {
+            Some(CharRow::Pair { biped, char, .. }) => Ok(CharSwap::Replace {
                 biped: biped.clone(),
                 char: char.clone(),
             }),

@@ -43,6 +43,15 @@ fn elite() -> (Game, u32, u32, u32) {
     (game, own, handle.raw(), id.raw())
 }
 
+/// The protocol stamps each response with its own simulation boundary.
+/// Compare the domain payload independently across ticks.
+fn payload(mut result: Value) -> Value {
+    let at = result.as_object_mut().unwrap().remove("at").expect("missing tick stamp");
+    assert_eq!(at["boundary"], "tick");
+    assert!(at["tick"].is_u64());
+    result
+}
+
 /// Complete a queued handoff, updating both the player and unit records.
 fn handoff(h: &Harness, g: &mut Game, q: &calls::Shared, to: u32) -> Value {
     let player = state::player_handle(&g.g, 0).unwrap();
@@ -68,7 +77,7 @@ fn handoff(h: &Harness, g: &mut Game, q: &calls::Shared, to: u32) -> Value {
     h.agent.on_tick(g);
     let reply = h.reply();
     assert!(reply["error"].is_null(), "{reply}");
-    reply["result"].clone()
+    payload(reply["result"].clone())
 }
 
 #[test]
@@ -76,7 +85,7 @@ fn spawned_elite_can_be_possessed_cloaked_and_released() {
     let (h, q) = with_calls();
     let (mut g, own, unit, actor) = elite();
     let id = format!("{unit:08x}");
-    let before = h.ok(&mut g, wire::TARGETS, json!({}));
+    let before = payload(h.ok(&mut g, wire::TARGETS, json!({})));
     assert_eq!(before["targets"].as_array().unwrap().len(), 1);
     let target = &before["targets"][0];
     assert_eq!(target["unit"], id);
@@ -116,7 +125,7 @@ fn spawned_elite_can_be_possessed_cloaked_and_released() {
         assert_eq!(calls.len(), 2, "{calls:?}");
         assert_eq!(calls[0].target, CAMO);
         h.agent.on_tick(&mut g);
-        assert_eq!(h.reply()["result"], json!({"unit": id, "id": power}));
+        assert_eq!(payload(h.reply()["result"].clone()), json!({"unit": id, "id": power}));
         assert_eq!(
             h.ok(&mut g, wire::TARGETS, json!({}))["abilities"][0]["id"],
             next
@@ -128,7 +137,7 @@ fn spawned_elite_can_be_possessed_cloaked_and_released() {
         released,
         json!({"player":"player.0", "unit":format!("{own:08x}"), "released":id})
     );
-    assert_eq!(h.ok(&mut g, wire::TARGETS, json!({})), before);
+    assert_eq!(payload(h.ok(&mut g, wire::TARGETS, json!({}))), before);
 }
 
 #[test]

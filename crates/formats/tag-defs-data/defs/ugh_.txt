@@ -7,50 +7,100 @@ group ugh! 0x58 align 4
   0x0 block playbacks 0x38 align 4 -- E snd! flags 0x400/0x800 take the distances from the sound class instead of playback +0x0/+0x4 (0x00124fc0, 0x00125010, 0x0012ac20); stride V (docs/games/h1/assets/sounds.md:134,158; tag_writers gestalt.rs:39)
     0x0 f32 minimum_distance -- E 0x00124fc0/0x0012ac20 read in place of the class minimum unless snd! flag 0x400 (docs/games/h1/assets/sounds.md:158)
     0x4 f32 maximum_distance -- E 0x00125010/0x0012ac20 read in place of the class maximum unless snd! flag 0x800 (docs/games/h1/assets/sounds.md:158)
-    0x8 unknown 0x30
-  0x8 block block_8 0x14 align 4
-    0x0 unknown 0x14
+    0x8 f32 skip_fraction -- V fraction of plays skipped
+    0xc f32 bend_per_second
+    0x10 f32 gain_base
+    0x14 f32 gain_variance
+    0x18 i16[2] random_pitch_bounds axes=min|max
+    0x1c f32 inner_cone_angle unit=degrees
+    0x20 f32 outer_cone_angle unit=degrees
+    0x24 f32 outer_cone_gain
+    0x28 flags32 flags bits=override_azimuth|override_3d_gain|override_speaker_gain
+    0x2c f32 azimuth
+    0x30 f32 positional_gain
+    0x34 f32 first_person_gain
+  0x8 block scales 0x14 align 4
+    0x0 f32[2] gain_modifier axes=min|max
+    0x8 i16[2] pitch_modifier axes=min|max
+    0xc f32[2] skip_fraction_modifier axes=min|max -- V skip fraction modifier bounds
   0x10 block import_names 0x4 align 4 -- V string IDs (docs/games/h1/assets/sounds.md:136; h1sounds gestalt.rs:43)
     0x0 string name -- V string ID (docs/games/h1/assets/sounds.md:136)
-  0x18 block block_18 0xa align 4
-    0x0 unknown 0xa
+  0x18 block pitch_range_parameters 0xa align 4
+    0x0 i16 natural_pitch
+    0x2 i16[2] bend_bounds axes=min|max
+    0x6 i16[2] maximum_gain_pitch_bounds axes=min|max
   0x20 block pitch_ranges 0xc align 4 -- V stride 12; snd! +8/+0xa select a run (sound.rs:162,195; sound.md:31-32)
-    0x0 unknown 0x8
+    0x0 i16 import_name_index
+    0x2 i16 pitch_range_parameter_index
+    0x4 i16 encoded_permutation_data_index
+    0x6 i16 encoded_runtime_permutation_flag_index
     0x8 u16 first_permutation -- V every run in range, chunk sums exact (sound.rs:205; sound.md:32)
     0xa u16 permutation_count -- V (sound.rs:206; sound.md:32)
   0x28 block permutations 0x10 align 4 -- V stride 16 (sound.rs:163,196; sound.md:33)
-    0x0 unknown 0x5 -- S name index, skip fraction, gain (sound.rs Permutation); the permutation order while the sound has no extra info (h1sounds convert.rs)
+    0x0 i16 import_name_index -- S name index, skip fraction, gain (sound.rs Permutation); the permutation order while the sound has no extra info (h1sounds convert.rs)
+    0x2 i16 encoded_skip_fraction
+    0x4 i8 gain
     0x5 i8 extra_info_descriptor -- E the signed index of a descriptor in the sound's extra-info resource: mouth offset, mouth length, facial-sequence offset and length (0x0018c720..0x0018ca20; sound.rs Permutation::extra_info_descriptor; docs/games/h1/assets/sounds.md "Dialogue mouth curves")
     0x6 u16 length_ms -- E 0x00218c60 returns it x0.001 as a playing impulse's length in campaign; V 03a dialogue (docs/games/h1/assets/sounds.md:188-191)
     0x8 u32 encoded_size -- V equals the sum of its chunks' sizes for every permutation (sound.rs:215,287; sound.md:33)
     0xc u16 first_chunk -- V (sound.rs:216; sound.md:33)
     0xe u16 chunk_count -- V (sound.rs:217; sound.md:33)
-  0x30 block block_30 0x34 align 4
-    0x0 unknown 0x14
-    0x14 block block_14 0x48 align 4
-      0x0 unknown 0x48
-    0x1c block block_1c 0x30 align 4
-      0x0 unknown 0x30
-    0x24 unknown 0x10
+  0x30 block custom_playbacks 0x34 align 4
+    0x0 u8[8] mix reserved=1 -- V inactive descriptor in Xbox caches
+    0x8 flags32 flags bits=use_3d_radio_hack
+    0xc pad 0x8 -- V zero on Xbox, H2EK custom playback padding
+    0x14 block filter 0x48 align 4
+      0x0 enum32 filter_type values=parametric_eq|dls2|both
+      0x4 i32 filter_width
+      0x8 f32[2] left_frequency_scale_bounds axes=min|max
+      0x10 f32[2] left_frequency_random_base_and_variance axes=base|variance
+      0x18 f32[2] left_gain_scale_bounds axes=min|max
+      0x20 f32[2] left_gain_random_base_and_variance axes=base|variance
+      0x28 f32[2] right_frequency_scale_bounds axes=min|max
+      0x30 f32[2] right_frequency_random_base_and_variance axes=base|variance
+      0x38 f32[2] right_gain_scale_bounds axes=min|max
+      0x40 f32[2] right_gain_random_base_and_variance axes=base|variance
+    0x1c block pitch_lfo 0x30 align 4
+      0x0 f32[2] delay_scale_bounds axes=min|max
+      0x8 f32[2] delay_random_base_and_variance axes=base|variance
+      0x10 f32[2] frequency_scale_bounds axes=min|max
+      0x18 f32[2] frequency_random_base_and_variance axes=base|variance
+      0x20 f32[2] pitch_modulation_scale_bounds axes=min|max
+      0x28 f32[2] pitch_modulation_random_base_and_variance axes=base|variance
+    0x24 u8[8] filter_lfo reserved=1
+    0x2c u8[8] sound_effect reserved=1
   0x38 data runtime_permutation_flags align 4 -- V one bit per permutation; multi-permutation ranges own non-overlapping bit runs inside it (h1sounds gestalt.rs:53; tests/real_disc.rs:257-299; docs/games/h1/assets/sounds.md:141)
   0x40 block chunks 0xc align 4 -- V stride 12; raw-resource spans of encoded samples (sound.rs:164,197; sound.md:34)
     0x0 raw pointer -- V file selector in the top two bits; every span lies inside its file (sound.rs:226; sound.md:34)
     0x4 u32 size -- V byte length (bit 31 a flag of unknown meaning, masked off) (sound.rs:228-229; sound.md:34)
-    0x8 unknown 0x4
-  0x48 block block_48 0x1c align 4
-    0x0 block block_0 0x10 align 4
-      0x0 unknown 0x10
-    0x8 block block_8 0x4 align 4
-      0x0 unknown 0x4
-    0x10 unknown 0xc
+    0x8 i32 runtime_index runtime=1
+  0x48 block promotions 0x1c align 4
+    0x0 block rules 0x10 align 4
+      0x0 i16 pitch_range_index
+      0x2 i16 maximum_playing_count
+      0x4 f32 suppression_time
+      0x8 u32[2] promotion_cache reserved=1 -- V two compiled rule words following suppression time
+    0x8 block runtime_timers 0x4 align 4
+      0x0 u32 timer reserved=1 -- V empty in all Xbox maps
+    0x10 i32 runtime_active_promotion_index runtime=1
+    0x14 i32 runtime_last_promotion_time runtime=1
+    0x18 i32 runtime_suppression_timeout runtime=1
   0x50 block extra_infos 0x2c align 4 -- V stride 0x2c by coverage; E the extra-info resource a speaking unit's sound class requests for lip sync, named by snd! +0xe (0x0018c630; docs/games/h1/assets/sounds.md "The Halo 2 gestalt", "Dialogue mouth curves")
-    0x0 unknown 0x8 -- V a child block no retail element has and whose layout is unknown; present is refused (h1sounds gestalt.rs:67; sound.rs Gestalt::decode)
+    0x0 u8[8] encoded_permutation_section reserved=1 -- V inactive descriptor in Xbox caches
     0x8 raw resource -- V an hklb block: the mouth curves and their descriptors (sound.rs ExtraInfo; docs/games/h1/assets/sounds.md "Dialogue mouth curves")
     0xc rawsize resource_size of=0x8 -- V the resource's whole byte length (h1sounds tests/sounds/real_disc.rs mouth_resource)
-    0x10 unknown 0x8 -- V 16 and the resource's own size word (real_disc.rs mouth_resource; h1sounds mouth.rs)
+    0x10 u32 section_data_size -- V 16 and the resource's own size word (real_disc.rs mouth_resource; h1sounds mouth.rs)
+    0x14 u32 resource_data_size
     0x18 block locators 0x10 align 4 -- E the loader follows both locators: the curve data first, the descriptors second (real_disc.rs mouth_resource; h1sounds mouth.rs; sound.rs Gestalt::mouth_curve)
-      0x0 unknown 0x8 -- V the locator's head: kind and fields, raw (real_disc.rs mouth_resource)
+      0x0 enum8 kind values=tag_block|tag_data|vertex_buffer -- V the locator's head: kind and fields, raw (real_disc.rs mouth_resource)
+      0x1 u8 resource_kind_code reserved=1 -- V 2 for both locators
+      0x2 u16 source_field_offset reserved=1 -- V 0 for curve data and 8 for descriptors
+      0x4 i16 primary_locator
+      0x6 i16 secondary_locator
       0x8 u32 size -- V the buffer's byte length
       0xc u32 offset -- V from the resource's first crsr at +0x18 (real_disc.rs mouth_resource)
     0x20 datum owner -- V the ugh! that owns the resource (real_disc.rs a10_dialogue_mouth_curves_reach_the_retail_resource_layout; h1sounds gestalt.rs)
-    0x24 unknown 0x8
+    0x24 i16 owner_tag_section_offset
+    0x26 u8 runtime_loaded reserved=1 -- E geometry block info, 0x0012e31d
+    0x27 u8 raw_block_present reserved=1 -- V set on every populated resource
+    0x28 u32 runtime_cache_handle reserved=1 -- E 0x0012e380, invalid on disc

@@ -5,8 +5,8 @@
 # (schema::infer::apply_converter_groups). Colours and the silhouette cache
 # key are words: their values can fall in the metadata address space.
 struct h1_hud_flash 0x18
-  0x00 word colour -- ARGB drawn when not flashing (boot h1_hud_text/flash.rs)
-  0x04 word flash_colour -- ARGB at the flash peak
+  0x00 word colour view=argb8 -- E hud_kit_core::flash::components unpacks the rest colour as ARGB
+  0x04 word flash_colour view=argb8 -- E hud_kit_core::flash::components unpacks the peak colour as ARGB
   0x08 f32 repeat -- seconds; the flash pattern restarts after this when positive
   0x0c f32 off -- seconds dark between flashes
   0x10 u16 count -- flashes per pattern
@@ -18,7 +18,7 @@ group 686d7420 0xc8 align 4
     0x00 u8 kind -- E 0x24c8b2: 0 is text
     0x01 u8 value -- text length including NUL or glyph index
   0x10 block messages 0x40 align 4 -- E 0x24c864: element index times 0x40
-    0x00 unknown 0x20 -- NUL-padded name
+    0x0 u8[32] message_name reserved=1 -- V converted fixed-width message key, h1-assets text/hud.rs
     0x20 u16 text_start -- UTF-16 unit offset (Halo 1 draw at 0xdfbd6)
     0x22 u16 first_element -- E 0x24c8ab
     0x24 u8 element_count -- E 0x24c8a5

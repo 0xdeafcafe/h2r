@@ -114,11 +114,20 @@ read from the store by key (`content/core/sandboxes/halo2.sandbox.yaml`,
 [asset-store.md](../asset-store.md), "The sandbox table"); no retail map
 is opened to borrow one.
 
-Halo 1 has no Brutes or Drones, so `content/halo1/sandboxes/halo1.sandbox.yaml`
-sets `brute` and `bugger` to `keep`. A placed biped keeps its source model,
-and a squad keeps its original `char`, including the rank and the unit it
-references. Each species uses its own animation graph, collision and physics.
-Missions without those characters need no extra tags.
+The Halo 1 preset adds two original bodies for roles absent from the
+campaign disc. The `brute` and `bugger` rows in
+`content/halo1/sandboxes/halo1.sandbox.yaml` select the generated
+bipeds without replacing the mission's `char`. A partial store missing
+either optional biped reports that row and keeps the mission's own unit.
+
+`crates/games/h1-assets/src/models/cast/` builds the Brute's armour,
+hair, rank insignia and face on 48 joints, and the Drone's shell, wings,
+covers and limbs on 32. The importer preserves the gameplay skeleton,
+markers, animation graph, collision, physics and variant order.
+
+Bare armour slots draw no section. The importer marks empty armour choices
+as hidden in the model variant. The two models use installed shaders.
+Neither body requires a donor level.
 
 The `character_roster` tests in `h1-convert` check role coverage and
 match the native biped keys against the Halo 1 campaign disc.
