@@ -46,8 +46,15 @@ The mesh holds:
     `<map>.<bsp>.bots`, any other is `<map>-p<hash>.<bsp>.bots` (the hash of
     the three numbers to the millimetre), so two movement models never read
     one mesh and equal profiles share one. The `.vis`, `.spots`, `.learned`
-    and shared-cache entries follow the same key. The app sets the profile
-    before the map's data is asked for (`movement::set_active`);
+    and shared-cache entries follow the same key. The game sets the profile
+    at each map's load (`game-core` `loaded_map::install_formats`): Halo 1's
+    constants (jump 2.1, gravity 10/13), Halo 3's movement table (jump
+    velocity and gravity scale, `sim_bridge::tag_store::h3_movement`), else
+    Halo 2's; the run speed is Halo 2's in every model
+    (`MovementProfile::of_model`). `h2 bots nav --sandboxes` builds one pass
+    per distinct profile ahead of play, assuming Halo 2's numbers for Halo 3
+    (its table is the map's); a Halo 3 map whose table differs is built by
+    the game when it loads;
   - **crouch-jump**: a separate takeoff and landing for ledges reachable
     with the smaller capsule, up to 0.6 + 0.225. The follower presses A,
     detects the rise, then holds crouch two simulation ticks after takeoff

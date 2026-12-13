@@ -43,3 +43,27 @@ fn the_shared_cache_keeps_a_directory_per_profile() {
     assert_ne!(own, other);
     assert_eq!(own.parent(), crate::autonav::shared_cache::nav_path_for(dir, key, &MovementProfile::new(3.08, 1.0, 2.0)).parent());
 }
+
+#[test]
+fn a_non_halo_2_sandbox_selects_its_own_profile_and_file_key() {
+    let plain = crate::cache::file_name_for("lockout", 0, &MovementProfile::default());
+    for word in ["", "native", "halo2", "Halo2", "nonsense"] {
+        assert!(MovementProfile::of_model(word, None).is_default(), "{word}");
+    }
+    let h1 = MovementProfile::of_model("halo1", None);
+    assert!(!h1.is_default());
+    assert_ne!(crate::cache::file_name_for("lockout", 0, &h1), plain);
+    // Halo 1 jumps lower, under less gravity: a lower apex than Halo 2's.
+    assert!(h1.apex() < MovementProfile::default().apex());
+    // Halo 3 takes the match's table; unread, or equal to Halo 2's, it
+    // shares Halo 2's files.
+    assert!(MovementProfile::of_model("halo3", None).is_default());
+    assert!(MovementProfile::of_model("halo3", Some((3.08, 1.0))).is_default());
+    let h3 = MovementProfile::of_model("halo3", Some((4.0, 0.77)));
+    assert!(!h3.is_default());
+    assert_ne!(crate::cache::file_name_for("lockout", 0, &h3), plain);
+    assert_ne!(
+        crate::cache::file_name_for("lockout", 0, &h3),
+        crate::cache::file_name_for("lockout", 0, &h1)
+    );
+}

@@ -20,6 +20,13 @@ pub const H2_GRAVITY: f32 = 4.15;
 /// Halo 2's run speed (units/s, `bounce_route::RUN_SPEED`).
 pub const H2_RUN_SPEED: f32 = 2.0;
 
+/// Halo 1's jump: the cyborg's 0.07 a tick is 2.1 units a second
+/// (`h1_objects::rebuild`, unscaled by gravity).
+pub const H1_JUMP_VELOCITY: f32 = 2.1;
+/// Halo 1's gravity over Halo 2's (`h1_sim::gravity::factor`, ten
+/// thirteenths).
+pub const H1_GRAVITY_SCALE: f32 = 10.0 / 13.0;
+
 /// What a body's jump can reach.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MovementProfile {
@@ -56,6 +63,22 @@ impl MovementProfile {
             jump_velocity: positive(jump_velocity, H2_JUMP_VELOCITY),
             gravity: H2_GRAVITY * positive(gravity_scale, 1.0),
             run_speed: positive(run_speed, H2_RUN_SPEED),
+        }
+    }
+
+    /// The profile of the sandbox's movement model `word` (`halo1`, `halo2`,
+    /// `halo3`; anything else is Halo 2's). Halo 1's are its own constants.
+    /// Halo 3's are the match's movement table, `table` (its jump velocity
+    /// and gravity scale; `None` when not read, as when building ahead of
+    /// play, which assumes the Spartan's, Halo 2's numbers). The run speed
+    /// is Halo 2's in every model.
+    pub fn of_model(word: &str, table: Option<(f32, f32)>) -> Self {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "halo1" => Self::new(H1_JUMP_VELOCITY, H1_GRAVITY_SCALE, H2_RUN_SPEED),
+            "halo3" => table.map_or_else(Self::default, |(jump, scale)| {
+                Self::new(jump, scale, H2_RUN_SPEED)
+            }),
+            _ => Self::default(),
         }
     }
 

@@ -122,6 +122,29 @@ pub fn h3_globals(cx: &Cx) -> Option<u32> {
     find()
 }
 
+/// The jump velocity and gravity scale of the loaded map's Halo 3 movement
+/// table (`matg` `h3_biped_movement`, the first and last of its sixteen
+/// floats), `None` when the map has no Halo 3 `matg` or its table is
+/// empty. Read once at a map's load, after [`install_formats`]: the match's
+/// movement as the nav links are made for it
+/// (`bots::movement::MovementProfile::of_model`).
+pub fn h3_movement(m: &dyn GuestMemory) -> Option<(f32, f32)> {
+    use sim_tags::formats::TagFormat;
+    let tags = GuestTags(m);
+    let n = tags.tag_count().min(u32::from(u16::MAX) + 1);
+    let matg = (0..n).find_map(|i| {
+        let loc = tags.locate(i as u16).ok().flatten()?;
+        (loc.group == *b"matg" && tags.format_at(loc.address) == TagFormat::Halo3).then_some(loc.address)
+    })?;
+    let at = matg + crate::sim_biped::MATG_MOVEMENT;
+    let (count, block) = (m.u32(at).ok()?, m.u32(at + 4).ok()?);
+    if count == 0 || block == 0 {
+        return None;
+    }
+    let float = |i: u32| m.u32(block + 4 * i).ok().map(f32::from_bits);
+    Some((float(0)?, float(15)?))
+}
+
 /// Decode the simulation's groups now, for the start of a map: what an
 /// eager load costs once instead of at the first tick that reads each.
 pub fn load_all(m: &dyn GuestMemory) -> usize {
