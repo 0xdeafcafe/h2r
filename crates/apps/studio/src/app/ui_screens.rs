@@ -6,6 +6,7 @@
 //! docs/extensions/game/ui-builder.md, docs/apps/studio/editor.md.
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, bail};
 use boot::ui_kit::animation::{AnimatedView, Phase};
@@ -74,6 +75,29 @@ pub struct Shot {
     pub rev: u64,
 }
 
+/// Inputs to the package's appended slots, in the same order as the build.
+/// Recheck them once per source sync, never once per screen or widget.
+#[derive(PartialEq, Eq)]
+struct PackageArt {
+    dir: PathBuf,
+    files: Vec<Option<(SystemTime, u64)>>,
+}
+
+impl PackageArt {
+    fn read(dir: PathBuf) -> Self {
+        let files = boot::ui_art::ALL
+            .into_iter()
+            .filter(|art| art.retail_images.is_some())
+            .flat_map(|art| art.ids)
+            .map(|id| {
+                let info = std::fs::metadata(dir.join(format!("{id}.png"))).ok()?;
+                Some((info.modified().ok()?, info.len()))
+            })
+            .collect();
+        Self { dir, files }
+    }
+}
+
 /// The tool's state.
 pub struct UiScreens {
     pub pick: Option<Pick>,
@@ -82,10 +106,11 @@ pub struct UiScreens {
     /// consumed by it.
     pub offer: Option<(String, Vec<String>)>,
     live: Option<Box<dyn Live>>,
-    /// The disc the pictures come from, by its path.
-    disc: Option<(PathBuf, Disc)>,
+    /// The disc opened for `disc_path`, shared by all preview consumers.
+    disc: Option<Disc>,
+    package_art: Option<PackageArt>,
     /// Why the disc did not open, once per path.
-    disc_error: Option<(PathBuf, String)>,
+    disc_error: Option<String>,
     disc_path: Option<PathBuf>,
     shot: Option<Shot>,
     rev: u64,
@@ -117,6 +142,7 @@ impl Default for UiScreens {
             offer: None,
             live: None,
             disc: None,
+            package_art: None,
             disc_error: None,
             disc_path: None,
             shot: None,
@@ -168,9 +194,13 @@ impl UiScreens {
     pub fn set_disc(&mut self, path: Option<&Path>) {
         let path = path.map(Path::to_path_buf);
         if path == self.disc_path {
+            self.sync_package_art();
             return;
         }
         self.disc_path = path;
+        self.disc = None;
+        self.disc_error = None;
+        self.package_art = None;
         self.menu = None;
         self.gallery.new_disc();
         self.redraw();
@@ -188,25 +218,33 @@ impl UiScreens {
 
     /// Why the disc did not open, when it didn't.
     pub fn disc_error(&self) -> Option<&str> {
-        self.disc_error.as_ref().map(|(_, e)| e.as_str())
+        self.disc_error.as_deref()
+    }
+
+    /// The gallery, preview and content checks all use this disc. Overlay
+    /// the checkout's PNGs at their built indices before any of them draw.
+    fn sync_package_art(&mut self) {
+        let Some(disc) = &self.disc else { return };
+        let current = self.edit.ours.art_dir().map(PackageArt::read);
+        if self.package_art != current {
+            disc.replace_package_art(current.as_ref().map(|art| art.dir.as_path()));
+            self.package_art = current;
+            self.gallery.new_disc();
+            self.redraw();
+        }
     }
 
     fn disc(&mut self) -> Option<&Disc> {
-        let path = self.disc_path.clone()?;
-        if self.disc.as_ref().is_none_or(|(p, _)| *p != path) {
-            self.disc = None;
-            if self.disc_error.as_ref().is_some_and(|(p, _)| *p == path) {
-                return None;
-            }
-            match Disc::open(&path) {
-                Ok(d) => self.disc = Some((path, d)),
-                Err(e) => {
-                    self.disc_error = Some((path, format!("{e:#}")));
-                    return None;
+        if self.disc.is_none() && self.disc_error.is_none() {
+            match Disc::open(self.disc_path.as_deref()?) {
+                Ok(d) => {
+                    self.disc = Some(d);
+                    self.sync_package_art();
                 }
+                Err(e) => self.disc_error = Some(format!("{e:#}")),
             }
         }
-        self.disc.as_ref().map(|(_, d)| d)
+        self.disc.as_ref()
     }
 
     /// Shows `pick`: a native screen's page goes to its state.
@@ -289,8 +327,8 @@ impl UiScreens {
     }
 
     /// Draws `rgba` (`width` by `height`) for image `image` of the
-    /// bitmap at `bitmap` in every picture from now on, or the disc's
-    /// own pixels again with `None`: a generated picture previewed in
+    /// bitmap at `bitmap` in every picture from now on, or the package
+    /// or disc pixels again with `None`: a generated picture previewed in
     /// place. False when the disc has no such bitmap.
     pub fn show_image(
         &mut self,
@@ -311,6 +349,7 @@ impl UiScreens {
         });
         let shown = disc.set_image(bitmap, index, img);
         if shown {
+            self.gallery.new_disc();
             self.redraw();
         }
         shown
@@ -318,8 +357,11 @@ impl UiScreens {
 
     /// The picture of the pick, drawn when it changed.
     pub fn shot(&mut self) -> Option<&Shot> {
-        if self.edit.ours.poll() {
-            self.shot = None;
+        if let Some(changed) = self.edit.ours.poll() {
+            self.sync_package_art();
+            if changed {
+                self.redraw();
+            }
         }
         if self.shot.is_none() {
             let pick = self.pick.clone()?;
@@ -639,9 +681,31 @@ mod tests {
         assert!(!here.exists());
     }
 
-    /// With the owner's disc: the pictures come from it, retail screens
-    /// list and draw, and every native state is checked with nothing
-    /// skipped.
+    const SETTINGS_ICONS: [(&str, &str); 3] = [
+        ("browser.filters", "icon-filters"),
+        ("clankers", "icon-clankers"),
+        ("firefight", "icon-firefight"),
+    ];
+
+    #[test]
+    fn settings_icons_use_the_checkout_package_slots() {
+        let mut s = UiScreens::default();
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        s.edit.ours.set_checkout(Some(root));
+        let dir = s.edit.ours.art_dir().unwrap();
+        for (screen, icon) in SETTINGS_ICONS {
+            let index = boot::ui_art::MP_GAMES2.image(icon).unwrap();
+            let (w, h, _) = boot::campaign_cards::read_png(&dir.join(format!("{icon}.png"))).unwrap();
+            assert_eq!((w, h), (40, 40));
+            s.select(native(screen, "focus-0")).unwrap();
+            let w = s.edit_widget("art.0").unwrap();
+            let boot::ui_kit::view::Kind::Art { art, .. } = w.kind else { panic!("{screen}") };
+            assert_eq!(art, boot::ui_kit::dialog::quick_icon(index as u16).art, "{screen}");
+        }
+    }
+
+    /// The disc supplies retail images and fonts. All focus states of
+    /// the three dialogs use the package icon, even before a screen opens.
     #[test]
     #[ignore = "needs the owner's disc image (H2_DISC)"]
     fn with_the_disc() {
@@ -651,8 +715,37 @@ mod tests {
                 PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../disc/halo2.iso")
             });
         let mut s = UiScreens::default();
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        s.edit.ours.set_checkout(Some(root));
         s.set_disc(Some(&iso));
         assert!(s.has_disc(), "{:?}", s.disc_error());
+        let missing = |s: &mut UiScreens, screen: &str, state: &str| {
+            s.check_state(screen, state).unwrap().findings.iter().any(|f| {
+                f.kind == "missing_content" && f.ids.iter().any(|id| id == "art.0")
+            })
+        };
+        for (screen, icon) in SETTINGS_ICONS {
+            let states = screens::live(screen).unwrap().state_names();
+            assert!(!states.is_empty());
+            for state in states {
+                assert!(!missing(&mut s, screen, &state), "{screen}/{state}");
+            }
+            s.select(native(screen, "focus-0")).unwrap();
+            let (bitmap, index) = s.widget_bitmap("art.0").unwrap();
+            let art = boot::ui_kit::dialog::quick_icon(index as u16).art;
+            let dir = s.edit.ours.art_dir().unwrap();
+            let (_, _, expected) = boot::campaign_cards::read_png(&dir.join(format!("{icon}.png"))).unwrap();
+            assert_eq!(s.disc().unwrap().art(&art).unwrap().rgba, expected);
+            assert!(s.show_image(&bitmap, index, Some((1, 1, vec![0; 4]))));
+            assert_eq!(s.disc().unwrap().art(&art).unwrap().width, 1);
+            assert!(s.show_image(&bitmap, index, None));
+            assert_eq!(s.disc().unwrap().art(&art).unwrap().rgba, expected);
+        }
+        // Losing the package must expose the real missing image, including
+        // when the same disc and its decoded image cache are reused.
+        s.edit.ours.set_checkout(None);
+        s.set_disc(Some(&iso));
+        assert!(missing(&mut s, "browser.filters", "focus-0"));
         s.select(native("skulls", "focus-0")).unwrap();
         let shot = s.shot().unwrap();
         assert!(shot.from_disc && shot.skipped.is_empty());

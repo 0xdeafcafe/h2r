@@ -53,6 +53,9 @@ fn to_yaml(doc: &ScreenDoc) -> String {
 /// Where the checkout keeps our screens' files.
 pub const SCREENS_DIR: &str = "content/ui/screens";
 
+/// The package's appended images, beside the screen sources.
+pub const ART_DIR: &str = "content/ui/art";
+
 /// The edit target for the project's screen sources.
 pub const UI_MANIFEST: &str = "content/ui/package.toml";
 
@@ -381,6 +384,11 @@ impl Ours {
         self.checkout.clone()
     }
 
+    /// A check can be the first operation, before a screen doc is read.
+    pub fn art_dir(&mut self) -> Option<PathBuf> {
+        self.checkout().map(|root| root.join(ART_DIR))
+    }
+
     fn mtime(path: &Path) -> Option<SystemTime> {
         std::fs::metadata(path).and_then(|m| m.modified()).ok()
     }
@@ -616,16 +624,14 @@ impl Ours {
         Ok(n)
     }
 
-    /// At most once a [`POLL`]: reads again the files that changed on disk
-    /// since they were read. Whether anything shown changed.
-    pub fn poll(&mut self) -> bool {
+    /// Check screen files at most once per [`POLL`]. A due poll also
+    /// lets the preview check package images, even if no YAML changed.
+    pub fn poll(&mut self) -> Option<bool> {
         if self.polled.is_some_and(|t| t.elapsed() < POLL) {
-            return false;
+            return None;
         }
         self.polled = Some(Instant::now());
-        let Some(checkout) = self.checkout() else {
-            return false;
-        };
+        let checkout = self.checkout()?;
         let stale: Vec<String> = self
             .docs
             .keys()
@@ -648,7 +654,7 @@ impl Ours {
             self.docs.insert(screen, doc);
             shown = true;
         }
-        shown
+        Some(shown)
     }
 
     /// The edits as `ui.edits` reports them: each edited screen's file and

@@ -345,24 +345,26 @@ UI; `ui/ui_screens.rs` draws it.
   states"), retail as `Disc::render_retail` draws them. Thumbnails take
   the picture's CPU path (`render_view`, the same checks) on a fresh page
   so the one shown is not disturbed, are shrunk to fit 320 by 240 and
-  cached per pick until the disc changes. Only tiles on screen draw, top
+  cached until the source or art changes. Only visible tiles draw, top
   first, for about 12 ms a frame (`UiScreens::draw_thumbs`), then upload
   as `Rgba8Unorm` textures (as the picture's), those off screen dropped
   past 96. Clicking a tile is `Action::UiPick`, which shows the picture
   with a breadcrumb back to its folder (`Action::UiBrowse`). The
   agent API reaches the grid with `ui.select_folder` and its contact sheet
   with `ui.sheet` ([agent-api.md](agent-api/agent-api.md#ui-screens-folders)).
-- **The picture**: a native pick is `screens::live(name)` gone to its
-  state; its spec becomes a `View` (`view_of`) drawn by
-  `preview::render_view` from the editor's disc (`App::sync_ui_disc`: the
-  open source when it is a disc image) or the synthetic source. A retail
-  pick is `Disc::render_retail` (pane 0, in the screen's sample state:
-  docs/extensions/game/ui-builder.md "Retail screens in a believable state"), not
-  checked. The canvas goes to a `Rgba8Unorm` texture registered with the
-  renderer (not sRGB, as the viewport's), re-uploaded when the shot's
-  `rev` changes. The preview shows the selection prompt or a drawing
-  error. The inspector shows checks only for a rendered picture and widget
-  details on hover. **Main menu** stays available with a disc open.
+- **The picture** uses `screens::live(name)` at the selected state.
+  `preview::render_view` draws the resulting `View` with the disc from
+  `App::sync_ui_disc` or the synthetic source. Retail screens use
+  `Disc::render_retail` with pane 0 and sample data. The renderer uploads
+  the canvas to a linear `Rgba8Unorm` texture when the shot's `rev` changes.
+  The preview shows the selection prompt or drawing error. The inspector
+  shows checks for rendered native screens and widget details on hover.
+  **Main menu** stays available with a disc open.
+- **Package art** comes from the screen checkout's `content/ui/art`.
+  `UiScreens::sync_package_art` supplies those images to the disc used by
+  the preview, thumbnails, `ui.check` and `check.run`. It checks for changes
+  on source sync, screen reload and the preview's file poll.
+  Missing or unreadable required icons remain errors.
 - **Overlays**, clipped to the picture: widget rectangles
   (`Widget::pixels`), the rules' title-safe and reserved areas, and the
   findings' widgets (`layout::Issue::ids`) in red; a finding hovered in
