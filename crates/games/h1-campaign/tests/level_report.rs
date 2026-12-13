@@ -208,6 +208,17 @@ fn check_lifepod_collision(scenario: &tags::repo::LooseTag, valley: &tags::repo:
     let (Body::Tree(s), Body::Tree(b)) = (&scenario.body, &valley.body) else {
         panic!("expected scenario and BSP trees");
     };
+    let starts = child(s, &s.nodes[0], 0x100);
+    assert_eq!((starts.count, starts.size), (2, 0x34));
+    // Both players must start beyond the low rear edge of the hull.
+    for (row, expected) in starts.bytes.chunks_exact(0x34).zip([
+        [31.25, -100.90, 58.63, 1.65455],
+        [31.11, -99.98, 58.58, 1.69299],
+    ]) {
+        for (i, value) in expected.into_iter().enumerate() {
+            assert!((f32_at(row, 4 * i) - value).abs() < 0.01, "a30 hatch start field {i}");
+        }
+    }
     let scenery = child(s, &s.nodes[0], 0x50);
     let places = child(b, &b.nodes[0], 0x140);
     let defs = child(b, &b.nodes[0], 0x138);

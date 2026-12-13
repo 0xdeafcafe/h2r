@@ -55,6 +55,15 @@ keeps its hull because scripts use its name only as the parent of
 `objects_attach` calls. A second use as a child or a target rules it out.
 Bulk creation or destruction by substring rules out every named placement.
 
+The original starts at `pod_of_death` sit below the cabin floor. Halo 2
+rejects both at its standing clearance check. The hatch also catches
+the top of a standing Halo 2 biped.
+
+For a solid pod, `scenario::hatch_start`
+moves the two starts along the aisle to the open end. They retain their
+order, spacing and facing in every sandbox. The hull, bodies and script
+attachment points stay in place.
+
 Other named targets, conditional placements, explicit permutation requests,
 animated or movable objects,
 breakable surfaces and objects with vitality or switchable damage states
