@@ -523,6 +523,10 @@ pub struct PlayerInformation {
     pub minimum_stun_time: f32,
     /// `maximum_stun_time` (`+0x44`).
     pub maximum_stun_time: f32,
+    /// Seconds idle before the first-person graph may play a pose.
+    pub first_person_idle_time: (f32, f32),
+    /// Probability of skipping an eligible idle pose.
+    pub first_person_skip_fraction: f32,
 }
 
 /// The `matg` `player_control` block (`+0x104`, `0x88`): the full-speed ramp.
@@ -621,6 +625,8 @@ impl Globals {
             stun_jumping_penalty: p.f32("stun_jumping_penalty")?,
             minimum_stun_time: p.f32("minimum_stun_time")?,
             maximum_stun_time: p.f32("maximum_stun_time")?,
+            first_person_idle_time: p.range("first_person_idle_time")?,
+            first_person_skip_fraction: p.f32("first_person_skip_fraction")?,
         };
 
         let c = first(&root, "player_control")?;

@@ -97,6 +97,7 @@ Halo 2 has no byte for goes to the `bipd` engine extension. Field by field:
 | `unit` | stunned movement threshold, melee damage references (per hit, lunge, landing) | retail: Halo 2's `unit` has each (`stunned_movement_threshold` at `+0x128`) |
 | `hlmt +0x88` `new_damage_info` | maximum body and shield vitality, minimum stun damage, stun and recharge times, recharge fraction, shield damaged threshold, damage sections, recharge velocities | retail: Halo 2's `new_damage_info` (`hlmt +0x60`) has each under the same name; the flag bits Halo 2 lacks go to the `hlmt` extension (choice 2) |
 | `matg +0x158` `player_information` | stun movement penalty (`+0x34`), the jump's penalty (`+0x38`), stun time bounds; the walking, running and sneaking speeds are carried but not read on the player's path (root motion sets the speed) | the globals sheet's `matg` extension (choice 2) |
+| `matg +0x158` `player_information` | first-person idle time bounds (`+0x48`) and skip fraction (`+0x50`) | the sheet and the level's Halo 2 `block_130` at `+0x94` and `+0x9c` |
 | `matg +0x104` `player_control` | the full-speed ramp (`seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier`) | the globals sheet: Halo 2's `player_control` fields of the same names |
 | `matg +0x170` `falling_damage` | the jumping, soft and hard landing and distance damage references, distances and velocities | the globals sheet: distances and the three fall speeds in Halo 2's `+0x140` block (`harmful_falling_distance`, `maximum_falling_distance`, the floats at `+0x5c`), the six damage effects in the `matg` extension |
 | `matg +0xd4` `damage_table` | armour modifiers by damage group (two tables, the second for a game variant flag) | the globals sheet: Halo 2's `+0xd0` damage table (tables, groups, armour modifiers) |
@@ -184,8 +185,18 @@ duration, crouch transition velocity, the slope scales and angles, ground
 adhesion, airborne reaction time, gravity scale; `0x2fc`, beside `block_158`;
 `h3_convert::player_globals::movement`) for the match's table. It is the globals
 sheet (`h3_convert::player_globals`, key `halo3\globals\globals.matg`), a
-loose `matg` holding only the player numbers, which the `halo3` sandbox's `player_globals` row has each build copy into its globals; the `matg` has no generated
-reader yet, the system reads the sheet through `defs` until slice 9 asks.
+loose `matg` read through `defs`.
+
+In a mixed sandbox, the gameplay axis supplies the movement extension.
+The weapons axis supplies the first-person
+graph, arms and idle timing. `workspace::sandbox_source::SandboxSource`
+copies just the idle time bounds and skip fraction from that axis's
+`player_globals` sheet into the level's existing player information row.
+This applies even when the movement extension occupies a separate tag.
+
+The [Xbox pose transition](../../extensions/game/notes/2026-12-03-first-person-rig-facts.md)
+reads the level's row directly. A sandbox with no sheet keeps the level's
+timing.
 
 The converter writes each tag in Halo 3's format, which is the marker
 (`bipd·h3`, `hlmt·h3`, `jpt!·h3`, `matg·h3`). Flags are mapped by name:

@@ -651,6 +651,9 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
     let out = sheet.tags.iter().find(|t| &t.key.group.0 == b"matg").unwrap().to_store().unwrap();
     assert_eq!(out.tag.tree().unwrap().format, TagFormat::Halo3, "matg·h3");
     let m = defs::decode(Defs::builtin().group(FourCC(*b"matg")).unwrap(), &out.tag).unwrap();
+    let Some(Val::Block(info)) = m.at("block_130") else { panic!("player information") };
+    assert_eq!(info[0].at("first_person_idle_time"), Some(&Val::floats(&[15.0, 45.0])));
+    near(float_at(&info[0], "first_person_skip_fraction"), 0.75, "skip idle pose");
     near(float_at(&m, "h3_stun_movement_penalty"), 0.8, "stun movement penalty");
     near(float_at(&m, "h3_stun_jumping_penalty"), 1.0, "jumping penalty"); // retail, as h3_map's biped_tests read it
     near(float_at(&m, "h3_airborne_acceleration"), 1.05, "airborne acceleration");
@@ -688,6 +691,9 @@ pub(crate) fn matg_globals() -> Globals {
     float(&mut b, pi + 0x3c, 1.0);
     float(&mut b, pi + 0x40, 0.5);
     float(&mut b, pi + 0x44, 3.0);
+    float(&mut b, pi + 0x48, 12.5);
+    float(&mut b, pi + 0x4c, 37.0);
+    float(&mut b, pi + 0x50, 0.625);
     float(&mut b, pc + 0x20, 4.0);
     float(&mut b, pc + 0x24, 0.8);
     float(&mut b, pc + 0x28, 2.0);

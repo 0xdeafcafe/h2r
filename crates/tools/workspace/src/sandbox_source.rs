@@ -1132,29 +1132,46 @@ impl<S: TagSource> SandboxSource<S> {
         Ok(tag)
     }
 
-    /// The globals: the target's player globals sheet's extension (the
-    /// player information and the biped movement table a registered movement
-    /// step reads) copied in, the globals taking the sheet's format
-    /// ([`sheets::copy_extension`]). A sheet the store lacks is an error.
-    fn player_numbers(&mut self, tag: LooseTag) -> Result<LooseTag> {
+    fn player_sheet(&mut self, key: &TagKey) -> Result<tags::repo::Tree> {
+        let Some(LooseTag { body: Body::Tree(sheet), .. }) = self.inner.read(key)? else {
+            return Err(self.fail(key, "the player globals sheet is missing, run `h2 import halo3 --force` to convert it"));
+        };
+        Ok(sheet)
+    }
+
+    /// The idle timer follows the first-person graph and arms on the
+    /// weapons axis. Its reader takes the original matg even when the
+    /// movement extension lives in a separate tag.
+    fn player_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+        let target = self.resolved.get(&self.target).expect("checked in new");
+        let timing = facets::axis_sandbox(&self.resolved, target, "weapons").player_globals.clone();
+        let movement = target.player_globals.clone();
+        if let Some(key) = timing {
+            let sheet = self.player_sheet(&key)?;
+            let Body::Tree(tree) = &mut tag.body else {
+                return Err(self.fail(&tag.key, "the level globals are not a tree"));
+            };
+            sheets::copy_first_person_timing(tree, &sheet).map_err(|why| self.fail(&key, why))?;
+            if self.numbers_apart.is_none() && movement.as_ref() == Some(&key) {
+                return self.install_numbers(tag, &key, &sheet);
+            }
+        }
         if self.numbers_apart.is_some() {
             return Ok(tag);
         }
         self.copy_numbers(tag)
     }
 
-    /// `tag` (a globals) with the player globals sheet's extension copied in.
-    fn copy_numbers(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
+    fn copy_numbers(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let Some(key) = self.resolved.get(&self.target).and_then(|s| s.player_globals.clone()) else {
             return Ok(tag);
         };
-        let Some(LooseTag { body: Body::Tree(sheet), .. }) = self.inner.read(&key)? else {
-            return Err(self.fail(
-                &key,
-                "the player globals sheet is not in the store, and the match's movement step reads the \
-                 player information from it: run `h2 import halo3 --force` to convert it",
-            ));
-        };
+        let sheet = self.player_sheet(&key)?;
+        self.install_numbers(tag, &key, &sheet)
+    }
+
+    /// Only the gameplay axis supplies the movement extension.
+    fn install_numbers(&mut self, mut tag: LooseTag, key: &TagKey, sheet: &tags::repo::Tree) -> Result<LooseTag> {
         let Body::Tree(tree) = &mut tag.body else {
             return Ok(tag);
         };
@@ -1168,9 +1185,9 @@ impl<S: TagSource> SandboxSource<S> {
             self.target,
             sheet.nodes.first().map_or(0, |n| n.bytes.len()),
             sheet.format,
-            if sheets::child(&sheet, 0, sheets::H3_MOVEMENT as u32).is_some() { "present" } else { "absent" },
+            if sheets::child(sheet, 0, sheets::H3_MOVEMENT as u32).is_some() { "present" } else { "absent" },
         );
-        match sheets::copy_extension(tree, &sheet) {
+        match sheets::copy_extension(tree, sheet) {
             Ok(n) => self.applied.player_numbers += n,
             Err(why) => return Err(self.fail(&tag.key, why)),
         }

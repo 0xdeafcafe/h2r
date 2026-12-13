@@ -882,6 +882,10 @@ fn player_sheet() -> Tree {
     t.put(0, 0x2ac, &7.5f32.to_le_bytes());
     t.put(0, 0x2b0, &0.25f32.to_le_bytes());
     t.reference(0, 0x2c4, &k(b"jpt!", r"halo3\globals\falling"));
+    let info = t.block(0, 0x130, 1, 0x11c, 0);
+    t.put(info, 0x94, &15.0f32.to_le_bytes());
+    t.put(info, 0x98, &45.0f32.to_le_bytes());
+    t.put(info, 0x9c, &0.75f32.to_le_bytes());
     let m = t.block(0, 0x2fc, 1, 0x40, 0);
     t.put(m, 0, &4.5f32.to_le_bytes());
     t.0.format = tags::repo::TagFormat::Halo3;
@@ -955,6 +959,11 @@ fn a_sheet_without_player_numbers_is_a_named_error() {
 fn halo2_globals(key: &TagKey) -> LooseTag {
     let def = def_of(key.group).unwrap();
     let mut rec = default_record(def);
+    let mut info = default_record(def.child("block_130").unwrap());
+    info.set("walking_speed", Val::Float(2.5)).unwrap();
+    info.set("first_person_idle_time", Val::floats(&[10.0, 15.0])).unwrap();
+    info.set("first_person_skip_fraction", Val::Float(0.25)).unwrap();
+    rec.set("block_130", Val::Block(vec![info])).unwrap();
     let el = def.child("player_representations").expect("player representations");
     let unit = k(b"bipd", r"objects\characters\masterchief\masterchief_mp");
     let reps = (0..4)
@@ -1056,6 +1065,10 @@ fn a_retail_levels_player_numbers_go_in_a_tag_of_their_own() {
     let Body::Tree(o) = &original.body else { panic!("tree") };
     assert_eq!(g.nodes[0].bytes.len(), o.nodes[0].bytes.len(), "and their root its size");
 
+    let info = &g.nodes[child(g, 0, 0x130).unwrap()];
+    assert_eq!([0x94, 0x98, 0x9c].map(|at| f32_at(info, at)), [15.0, 45.0, 0.75]);
+    assert_eq!(f32_at(info, 0x24), 2.5, "timing leaves the level's walking speed alone");
+
     let numbers = src.read(&apart).unwrap().unwrap();
     assert_eq!(numbers.key, apart);
     assert_eq!(numbers.format(), tags::repo::TagFormat::Halo3);
@@ -1101,4 +1114,72 @@ fn a_grenade_slot_the_store_cannot_build_is_dropped_not_the_level() {
     assert_eq!(ref_at(slots, 0xc), Some(good), "a slot the store builds stays");
     assert_eq!(ref_at(slots, 0x1c + 0xc), None, "a slot it cannot build is emptied");
     assert!(!named(t).contains(&bad));
+}
+
+#[test]
+fn first_person_timing_rejects_stale_or_malformed_sheets_without_an_edit() {
+    let mut build = T::new(EXTENSION);
+    build.block(0, 0x130, 1, 0x11c, 0xab);
+    let before = build.0.clone();
+    assert!(copy_first_person_timing(&mut build.0, &retail_globals()).is_err());
+    for (at, bad) in [(0x94, -1.0), (0x98, 1.0), (0x98, f32::NAN), (0x9c, 1.5)] {
+        let mut sheet = player_sheet();
+        let src = child(&sheet, 0, 0x130).unwrap();
+        put_f32(&mut sheet.nodes[src], at, bad);
+        assert!(copy_first_person_timing(&mut build.0, &sheet).is_err());
+    }
+    assert_eq!(build.0, before);
+    copy_first_person_timing(&mut build.0, &player_sheet()).unwrap();
+    let row = &build.0.nodes[1].bytes;
+    assert!(row[..0x94].iter().chain(&row[0xa0..]).all(|&b| b == 0xab));
+}
+
+#[test]
+fn first_person_timing_follows_the_weapons_graph_independently_of_movement() {
+    use vfs::level_map::Mix;
+
+    let scnr = k(b"scnr", r"levels\test\test");
+    let matg = k(b"matg", r"globals\globals");
+    let sheet = k(b"matg", r"halo3\globals\globals");
+    let def = def_of(scnr.group).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(1)).unwrap();
+    let tags = vec![
+        encode(def, scnr.clone(), &rec, Region::Metadata).unwrap(),
+        halo2_globals(&matg),
+        LooseTag { key: sheet, body: Body::Tree(player_sheet()) },
+        T::new(4).loose(k(b"bipd", r"halo3\mp")),
+        T::new(4).loose(k(b"bipd", r"objects\characters\masterchief\masterchief_mp")),
+    ];
+    let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
+    let native = r"
+sandbox: aa
+name: A
+prefix: ''
+health: halo2
+hud: halo2
+player:
+  multiplayer: { group: bipd, path: 'objects\characters\masterchief\masterchief_mp' }
+  campaign: { group: bipd, path: 'objects\characters\masterchief\masterchief_mp' }
+";
+    let mut set = resolve(vec![
+        Sandbox::parse("aa.sandbox.yaml", native).unwrap(),
+        Sandbox::parse("cc.sandbox.yaml", HALO3_SANDBOX).unwrap(),
+    ], &held).unwrap();
+    for (weapons, gameplay, expected, format) in [
+        ("cc", "aa", [15.0, 45.0, 0.75], tags::repo::TagFormat::Halo2),
+        ("aa", "cc", [10.0, 15.0, 0.25], tags::repo::TagFormat::Halo3),
+    ] {
+        let mix = Mix {
+            weapons: weapons.into(), gameplay: gameplay.into(), hud: "aa".into(),
+            vehicles: "aa".into(), bipeds: "aa".into(), campaign: "aa".into(),
+        };
+        set.add_mix(&mix).unwrap();
+        let mut src = SandboxSource::new(Mem(tags.clone()), set.clone(), &mix.id(), scnr.clone(), matg.clone()).unwrap();
+        let out = src.read(&matg).unwrap().unwrap();
+        assert_eq!(out.format(), format);
+        let Body::Tree(t) = &out.body else { panic!("tree") };
+        let info = &t.nodes[child(t, 0, 0x130).unwrap()];
+        assert_eq!([0x94, 0x98, 0x9c].map(|at| f32_at(info, at)), expected);
+    }
 }
