@@ -443,6 +443,9 @@ pub enum Request {
     /// A hard landing: the game globals' falling damage effect at `scale`
     /// (0 to 1 between the harmful landing speeds).
     FallingDamage { scale: f32 },
+    /// The step drives airborne motion but leaves the terminal speed,
+    /// immunity and distance damage checks to the host after placement.
+    CheckTerminalFall,
     /// A fall past the terminal speed: the game globals' distance damage
     /// effect, whole.
     TerminalDamage,
@@ -457,6 +460,7 @@ impl Request {
             Request::Eject => "seat ejection",
             Request::Remove => "removal",
             Request::FallingDamage { .. } => "falling damage",
+            Request::CheckTerminalFall => "terminal fall check",
             Request::TerminalDamage => "terminal damage",
         }
     }

@@ -305,6 +305,7 @@ struct Host {
     motion: Option<Motion>,
     written: Option<Motion>,
     bipd: Option<Arc<Bipd>>,
+    requests: Vec<sim_objects::steps::Request>,
 }
 
 impl StepHost for Host {
@@ -317,6 +318,11 @@ impl StepHost for Host {
     fn set_motion(&mut self, _: u32, motion: &Motion) {
         self.written = Some(*motion);
     }
+    fn request(&mut self, object: u32, request: sim_objects::steps::Request) {
+        assert_eq!(object, 7);
+        assert!(self.written.is_some());
+        self.requests.push(request);
+    }
     fn biped(&mut self, _: u32) -> Option<Arc<Bipd>> {
         Some(self.bipd.clone().unwrap_or_else(bipd))
     }
@@ -325,7 +331,7 @@ impl StepHost for Host {
 fn host(motion: Option<Motion>) -> Host {
     let mut store = H3Store::new();
     store.create(7, TagFormat::Halo3);
-    Host { store, motion, written: None, bipd: None }
+    Host { store, motion, written: None, bipd: None, requests: Vec::new() }
 }
 
 #[test]
@@ -376,6 +382,33 @@ fn a_players_gravity_is_its_traits_and_the_worlds_is_scaled_by_it() {
     near(fall(Some(2.0)), 1.0 - 6.0 / 30.0, 1e-5);
     // No trait (a biped that is no player's): the definition's scale, 1 for the test `bipd`.
     near(fall(None), 1.0 - 3.0 / 30.0, 1e-5);
+}
+
+#[test]
+fn terminal_fall_check_only_runs_for_a_descending_airborne_step() {
+    use sim_objects::steps::Request;
+    for (vz, landing_speed, check) in [
+        (-26.83, None, true),
+        (-1.0, None, true),
+        (2.0, None, false),
+        (-2.0, Some(2.0), false),
+    ] {
+        let mut h = host(Some(Motion {
+            velocity: [0.0, 0.0, vz],
+            gravity: Some(3.2087),
+            landing_speed,
+            ..Motion::default()
+        }));
+        let o = h.store.objects.get_mut(&7).unwrap();
+        o.mode = Mode::Airborne;
+        o.grounded = false;
+        assert_eq!(Halo3Movement.step(Kind::Biped, 7, &mut h), Step::Ran);
+        if check {
+            assert_eq!(h.requests, [Request::CheckTerminalFall]);
+        } else {
+            assert!(h.requests.is_empty());
+        }
+    }
 }
 
 #[test]
