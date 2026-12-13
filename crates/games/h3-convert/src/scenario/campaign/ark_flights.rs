@@ -439,6 +439,16 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
     let keys = squads::required(&actors).unwrap();
     assert_eq!((keys.len(), keys.iter().filter(|k| k.group == FourCC(*b"char")).count()), (10, 6));
     written.extend(keys);
+    // Reject changed survivor timeouts and a misplaced live-count group,
+    // even if the original operand name has been left in the string table.
+    use h3_map::campaign::scripts::Kind as SourceKind;
+    p.scripts[598].root.args[38].args[2].kind = SourceKind::Literal(180);
+    assert!(read(&p).is_err());
+    p.scripts[598].root.args[38].args[2].kind = SourceKind::Literal(1800);
+    p.scripts[598].root.args[37].args[0].args[0].args[0].kind = SourceKind::Literal(0x4000_000d);
+    assert!(read(&p).is_err());
+    p.scripts[598].root.args[37].args[0].args[0].args[0].kind = SourceKind::Literal(0x4000_000c);
+    assert!(read(&p).is_ok());
     // Reject an early third squad even when all squad names are intact.
     p.scripts[598].root.args[15].args[0].kind = h3_map::campaign::scripts::Kind::Literal(0x0000_ffff);
     assert!(read(&p).is_err());
@@ -501,7 +511,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             .collect::<BTreeSet<_>>()
     );
     let scenario = fade::tests::decode(&candidate.root);
-    assert_eq!(scenario.scripts().len(), 12);
+    assert_eq!(scenario.scripts().len(), 14);
     let bytes = crate::tests::disc_halo2_executable();
     let exe = xbe::Xbe::parse(&bytes).unwrap();
     let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
@@ -514,6 +524,29 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
     for (mode, difficulty) in [(0, 1), (1, 1), (2, 1), (3, 0), (3, 1), (3, 2), (3, 3)] {
         let bind = |vm: &mut Vm<'_>| {
             vm.bindings.bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
+            vm.bindings.bind(33, Box::new(move |e, c| {
+                let tick = e.game_time();
+                Ok(Cell::from_bool(match c.arguments[0].short() {
+                    141 => tick >= 950,
+                    142 => tick >= 1100,
+                    204 => tick >= 1150,
+                    228 => tick >= 1200,
+                    267 | 238 => difficulty < 2,
+                    208 => tick >= 1250,
+                    209 => tick >= 1300,
+                    _ => true,
+                }))
+            }));
+            vm.bindings.bind(326, Box::new(move |e, c| {
+                let tick = e.game_time();
+                Ok(Cell::from_short(match c.arguments[0].0 {
+                    0 => 5, // cov_b1_ini
+                    0x4000_0002 if tick < 2800 => 2,
+                    0x4000_0002 if tick < 3000 || difficulty == 3 => 1,
+                    0x4000_0002 => 0,
+                    other => panic!("unexpected Ark living-count operand {other:#x}"),
+                }))
+            }));
             if mode == 0 {
                 vm.bindings.bind(203, Box::new(|_, _| Ok(Cell::from_bool(false))));
             }
@@ -544,12 +577,30 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
         let mut vm = Vm::new(&scenario, &catalog, &image);
         bind(&mut vm);
         assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
-        for tick in 0..=1300 {
+        let end = if mode != 3 { 1300 } else if difficulty == 3 { 4700 } else { 3100 };
+        for tick in 0..=end {
             host.time = tick;
             assert_eq!(vm.update(&mut host), Pass::Done);
             assert!(vm.faults().is_empty(), "{:?}", vm.faults());
             let mid = !restored_between_orders && host.counts.get(&290) == Some(&3);
-            if tick == 610 || mid {
+            if mode == 3 {
+                // The cave must dispatch independently with two live enemies.
+                // The first wait outlasts 1800 ticks, and has no deadline.
+                if tick == 1050 {
+                    assert_eq!(vm.global(6).unwrap().short(), 0);
+                }
+                if tick == 1225 {
+                    assert_eq!(vm.global(6).unwrap().short(), if difficulty < 2 { 27 } else { 25 });
+                }
+                if tick == 1400 {
+                    assert_eq!(vm.global(6).unwrap().short(), 40);
+                    assert!(vm.global(7).unwrap().boolean());
+                }
+                if tick < 3000 || difficulty == 3 && tick < 4600 {
+                    assert!(!vm.global(8).unwrap().boolean(), "premature clearance at {tick}");
+                }
+            }
+            if tick == 610 || mid || tick == 2900 {
                 if tick == 610 {
                     assert_eq!(vm.global(3).unwrap().boolean(), mode == 3);
                     assert!(!vm.global(4).unwrap().boolean());
@@ -565,11 +616,19 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
         for i in [3, 4] {
             assert_eq!(vm.global(i).unwrap().boolean(), mode == 3);
         }
-        // The truthy engine supplies the cave and route volumes. Only
-        // advancing playback can wake Bowl 1 and reach its checkpoint.
+        // Only advancing playback reaches the mission's cave dispatches.
+        assert_eq!(vm.global(6).unwrap().short(), if mode == 3 { 40 } else { 0 });
+        assert_eq!(vm.global(8).unwrap().boolean(), mode == 3);
         assert_eq!(vm.global(5).unwrap().short(), if mode == 3 { 40 } else { 0 });
         if mode == 3 {
-            assert_eq!(host.counts.get(&588), Some(&2));
+            assert_eq!(host.counts.get(&588), Some(&3));
+            let cave_save = host.log.iter().filter(|c| c.index == 588 && c.tick >= 1100)
+                .map(|c| c.tick).collect::<Vec<_>>();
+            assert_eq!(cave_save.len(), 1);
+            assert!(cave_save[0] <= 1102);
+            let active = host.log.iter().filter(|c| c.index == 352)
+                .take(8).map(|c| c.arguments[0]).collect::<Vec<_>>();
+            assert_eq!(active, [0, 3, 4, 5, 6, 2, 1, 7]);
             assert!(restored_between_orders);
             let mut expected = vec![0, 1, 2, 3, 4, 5];
             if difficulty >= 2 { expected.push(6); }
@@ -578,7 +637,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             assert_eq!(orders.iter().map(|c| c.arguments[0]).collect::<Vec<_>>(), expected);
             // The chapter and Bowl 1 run independently. A fast arrival
             // can reach the cave before the title thread requests its save.
-            // Identify both checkpoints by their own next command.
+            // Identify these two checkpoints by their own next commands.
             let mut saves = Vec::new();
             for op in [290, 751] {
                 let at = host.log.iter().position(|c| c.index == op).unwrap();

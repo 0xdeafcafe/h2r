@@ -194,6 +194,19 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
         [(139, 10, 10, None), (138, 10, 20, None), (140, 10, 30, Some(141)),
          (273, 10, 32, Some(141)), (215, 10, 35, Some(141)), (141, 10, 40, None)]
     );
+    assert_eq!((plan.bowl.second_dispatch.volume, plan.bowl.second_dispatch.interval), (142, 1));
+    assert_eq!(
+        plan.bowl.second_steps.iter().map(|s| (
+            s.gate.volume, s.gate.interval, s.value, s.alternative.as_ref().map(|v| v.1.volume)
+        )).collect::<Vec<_>>(),
+        [(142, 10, 10, None), (204, 10, 20, None), (228, 10, 25, None),
+         (267, 10, 26, Some(208)), (238, 10, 27, Some(208)),
+         (208, 10, 30, None), (209, 10, 40, None)]
+    );
+    let second = program.scripts.iter().position(|s| s.name == SECOND_THREADS[0]).unwrap();
+    let saved = program.scripts[second].root.args[1].name.take();
+    assert!(landing(map, mission, &program).is_err());
+    program.scripts[second].root.args[1].name = saved;
     // Accepting the cave OR a transport would bypass the actual landing.
     let main = program.scripts.iter().position(|s| s.name == THREADS[5]).unwrap();
     let gate = program.scripts[main].root.args.iter().position(|e|
@@ -209,7 +222,7 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
     assert!(landing(map, mission, &program).is_err());
 
     let scenario = fade::tests::decode(root);
-    assert_eq!(scenario.scripts().len(), THREADS.len() + BOWL_THREADS.len());
+    assert_eq!(scenario.scripts().len(), THREADS.len() + BOWL_THREADS.len() + SECOND_THREADS.len());
     assert_eq!(scenario.script(THREADS[5]).unwrap().kind(), 0);
     let bytes = crate::tests::disc_halo2_executable();
     let exe = xbe::Xbe::parse(&bytes).unwrap();
@@ -246,6 +259,7 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
                         273 => transport == Some(3) && tick >= 2170,
                         215 => transport == Some(3) && tick >= 2200,
                         141 => tick >= 2250,
+                        142 => false,
                         136 => true,
                         137 => tick >= if transport.is_some() { 320 } else { 1990 },
                         274 => tick >= 2160,

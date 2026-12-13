@@ -220,7 +220,7 @@ Each flight requires a successful relative animation start and live playback. Th
 
 The exit thread uses the dialogue delays, the current animation time and the authored exit clip. It removes the aircraft after playback ends. A missing dependency leaves both flights unscheduled and records the loss.
 
-`h3-map/src/campaign/scripts/ark/bowl.rs` reads Bowl 1 from the mission, encounter and player scripts. `h3-convert/src/scenario/campaign/ark/bowl.rs` appends the two dormant threads after the optional flights. From insertion zero the mission polls every tick for a player inside the cave and a real arrival from either Pelican. The source insertion comparison also releases the wait at index 2 or later and suppresses the wake above 2.
+`h3-map/src/campaign/scripts/ark/bowl.rs` reads both bowls from the mission, encounter and player scripts. `h3-convert/src/scenario/campaign/ark/bowl.rs` appends each pair of dormant threads after the optional flights. From insertion zero the mission polls every tick for a player inside the cave and a real arrival from either Pelican. The source insertion comparison also releases the wait at index 2 or later and suppresses the wake above 2.
 
 The player thread polls every ten ticks. Cave 0 or restored progress sets `s_b1_progression` to 10. Cave 1 sets 20, then left, down and middle set 30, 32 and 35. The rear volume satisfies each of those three alternatives and sets 40.
 
@@ -228,7 +228,15 @@ The encounter waits for Bowl 1 progress 10, then polls every five ticks for land
 
 `h3-map/src/campaign/squads_ark.rs` checks the calls, intervening one-tick sleeps, group ancestry, objective and placement commands. The eight Halo 2 squad rows retain 20 starts in BSP 0, including the three-of-five Grunt pool. The second sniper's separate row shares the first sniper's tick on Heroic and Legendary. The seven calls request 17 actors on Easy and Normal and 18 on the higher difficulties.
 
-The captain and Jackal patrols, wake and hold commands, turret boarding, allied migration and objective orders remain unlinked. The converter stops the encounter at the watchtower placement. The independent player route can still reach 40. That value alone does not clear combat or dispatch Bowl 2.
+After the initial orders the combat thread sleeps 30 ticks. It polls every 15 ticks for active combat in any initial squad, an empty first squad or progress above 30, with a 3,600-tick limit. The second sniper fireteam counts toward the same combat test.
+
+The rear route sets `b_b1_combat_started`, waits for control 40, then checks the live `gr_cov_b1` subtree including its snipers and watchtower. The wait for at most one survivor has no timeout. Only the final wait for zero has a 1,800-tick limit, polling every 30 ticks before setting `b_b1_finished`.
+
+The alternative before rear control requires live membership of `obj_b1_cov/front` and placement of `cov_b1_wave_1`. It remains unlinked, as do patrols, wake and hold commands, turret boarding, allied migration and objective orders.
+
+The mission independently polls `vol_b2_cave_0` each tick. Insertion 3 also releases the wait and higher indices suppress the wake. Bowl 2 requests a save and wakes its player thread even with surviving Bowl 1 defenders.
+
+The three cave volumes advance `s_b2_progression` through 10, 20 and 25. Middle and ramp base set 26 and 27, and the first ramp also satisfies both tests. The ramps set 30 and 40, with all gates polling every ten ticks. Bowl 2 combat, music and onward dispatch remain unlinked.
 
 The players start on foot. Pilot actors, passengers, seat transfers, shunts, the passenger kill volume, dialogue and localised chapter artwork remain outside the opening.
 

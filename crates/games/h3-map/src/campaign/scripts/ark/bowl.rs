@@ -1,4 +1,4 @@
-//! Bowl 1 starts independently of the landing site's player thread.
+//! The mission dispatches both bowls independently of the combat threads.
 use super::super::{Wait, player_wait};
 use super::*;
 
@@ -18,6 +18,10 @@ pub struct Bowl {
     pub steps: Vec<Objective>,
     /// Interval for the landing-zone progress test before the first save.
     pub save_period: i16,
+    /// Mission dispatch to the second encounter, independent of combat.
+    pub second_dispatch: Wait,
+    /// Seven source controls through the top ramp.
+    pub second_steps: Vec<Objective>,
 }
 
 fn at_least(expr: &Expr, global: usize, value: i16) -> bool {
@@ -163,9 +167,133 @@ pub(super) fn read<R: Read + Seek>(
             save: false,
         });
     }
+    let (second_dispatch, second_steps) = second(map, p, volumes, &continuation[3..], index)?;
     Ok(Bowl {
+        second_dispatch,
+        second_steps,
         dispatch,
         steps,
         save_period,
     })
+}
+
+/// Independent mission and route for the second bowl.
+pub const SECOND_THREADS: [&str; 2] = ["bowl_2", "b2_player_progression"];
+/// Named control for the second bowl's route.
+pub const SECOND_PROGRESS: &str = "s_b2_progression";
+
+fn second<R: Read + Seek>(
+    map: &H3Map<R>,
+    p: &Program,
+    volumes: &[super::super::Struct],
+    continuation: &[Expr],
+    index: usize,
+) -> Result<(Wait, Vec<Objective>)> {
+    let bad = || invalid("unexpected Ark Bowl 2 dispatch or player progression");
+    let [clock, dispatch, wake, ..] = continuation else {
+        return Err(bad());
+    };
+    let encounter = p.script(SECOND_THREADS[0], "dormant")?;
+    let player = p.script(SECOND_THREADS[1], "dormant")?;
+    let progress = p
+        .globals
+        .iter()
+        .position(|g| g.name == SECOND_PROGRESS)
+        .ok_or_else(bad)?;
+    let insertion = |e: &Expr, op: &str| {
+        e.builtin(op) && matches!(e.args.as_slice(),[a,b] if a.kind==Kind::Global(index)&&long(b,3))
+    };
+    let either = dispatch.arg(0)?;
+    if !control(clock, "campaign_metagame_time_pause", false)
+        || !either.builtin("or")
+        || either.args.len() != 2
+        || !insertion(either.arg(1)?, ">=")
+        || !wake.builtin("if")
+        || wake.args.len() != 2
+        || !insertion(wake.arg(0)?, "<=")
+        || !wake.arg(1)?.wakes(encounter)
+        || p.globals[progress].root.short() != Some(0)
+    {
+        return Err(bad());
+    }
+    let arrival = player_wait(map, volumes, dispatch, either.arg(0)?, "vol_b2_cave_0")?;
+    let [debug, save, run, ..] = p.scripts[encounter].root.args.as_slice() else {
+        return Err(bad());
+    };
+    if !debug.builtin("if")
+        || !debug.arg(0)?.named("b_debug")
+        || !debug.arg(1)?.builtin("print")
+        || !save.builtin("game_save")
+        || !save.args.is_empty()
+        || !run.wakes(player)
+    {
+        return Err(bad());
+    }
+    let mut route = p.scripts[player].root.args.as_slice();
+    let mut steps = Vec::new();
+    for (name, value) in [
+        ("vol_b2_cave_0", 10),
+        ("vol_b2_cave_1", 20),
+        ("vol_b2_cave_2", 25),
+        ("vol_b2_middle", 26),
+        ("vol_b2_ramp_base", 27),
+        ("vol_b2_ramp_0", 30),
+        ("vol_b2_ramp_1", 40),
+    ] {
+        let [gate, set, trace, rest @ ..] = route else {
+            return Err(bad());
+        };
+        if !set.builtin("set")
+            || !matches!(set.args.as_slice(),[lhs,rhs] if lhs.kind==Kind::Global(progress)&&rhs.short()==Some(value))
+            || !trace.builtin("if")
+            || !trace.arg(0)?.named("b_debug")
+            || !trace.arg(1)?.builtin("print")
+        {
+            return Err(bad());
+        }
+        let test = gate.arg(0)?;
+        let (first, alternative) = if matches!(value, 26 | 27) {
+            if !test.builtin("or") || test.args.len() != 2 {
+                return Err(bad());
+            }
+            let ramp = "vol_b2_ramp_0";
+            (
+                test.arg(0)?,
+                Some((
+                    ramp.to_string(),
+                    player_wait(map, volumes, gate, test.arg(1)?, ramp)?,
+                )),
+            )
+        } else {
+            (test, None)
+        };
+        let bound = player_wait(map, volumes, gate, first, name)?;
+        if value == 10 && bound.volume != arrival.volume {
+            return Err(bad());
+        }
+        steps.push(Objective {
+            name: name.into(),
+            gate: bound,
+            alternative,
+            value,
+            save: false,
+        });
+        route = rest;
+        if value == 10 {
+            let [music, rest @ ..] = route else {
+                return Err(bad());
+            };
+            if !music.builtin("set")
+                || !music.arg(0)?.named("b_070_music_01")
+                || !boolean(music.arg(1)?, true)
+            {
+                return Err(bad());
+            }
+            route = rest;
+        }
+    }
+    if !route.is_empty() {
+        return Err(bad());
+    }
+    Ok((arrival, steps))
 }

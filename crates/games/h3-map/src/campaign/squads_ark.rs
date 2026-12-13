@@ -1,4 +1,4 @@
-//! The initial seven direct orders after Bowl 1's first save.
+//! Initial orders and the combat gates after Bowl 1's first save.
 use super::super::scripts::{
     Program,
     ark::{BOWL_THREADS, landing},
@@ -153,5 +153,125 @@ pub fn read_ark_bowl<R: Read + Seek>(
             }
         }
     }
+    verify_combat(p, body, &actors.squads)?;
     Ok(actors)
+}
+
+// The combat thread has a front-task arm and a separate rear-control
+// arm. The latter expressly excludes the pre-rear reinforcement placement.
+fn verify_combat(p: &Program, body: &[Expr], squads: &[Squad]) -> Result<()> {
+    let bad = || invalid("unexpected Ark Bowl 1 combat or living-count waits");
+    let [
+        migrate,
+        tower0,
+        tower1,
+        pause,
+        combat,
+        allies,
+        pelican,
+        turrets,
+        start,
+        front,
+        wave,
+        one,
+        none,
+        finish,
+    ] = &body[26..]
+    else {
+        return Err(bad());
+    };
+    let global = |e: &Expr, name: &str| matches!(e.kind, Kind::Global(i) if p.globals.get(i).is_some_and(|g| g.name == name));
+    let short = |e: &Expr, op: &str, name: &str, v| {
+        e.builtin(op)
+            && matches!(e.args.as_slice(),[var,num] if global(var,name)&&num.short()==Some(v))
+    };
+    let set = |e: &Expr, name: &str| {
+        let [var, v] = e.args.as_slice() else {
+            return false;
+        };
+        let Kind::Global(i) = var.kind else {
+            return false;
+        };
+        e.builtin("set")
+            && global(var, name)
+            && p.globals[i].root.kind == Kind::Literal(0x00ff_ffff)
+            && v.kind == Kind::Literal(0x01ff_ffff)
+    };
+    let operand = |e: &Expr, op: &str, name: &str, word| {
+        builtin(e, op, "short", 1) && e.args[0].named(name) && e.args[0].kind == Kind::Literal(word)
+    };
+    let count = |e: &Expr, op: &str, name: &str, word, limit| {
+        e.builtin("<=")
+            && matches!(e.args.as_slice(),[query,rhs] if operand(query,op,name,word)&&rhs.short()==Some(limit))
+    };
+    let query = |s: &Squad| 0x2000_0000 | s.index as u32;
+    let active = combat.arg(0)?;
+    if !migrate.builtin("ai_migrate")
+        || !tower0.wakes(p.script("b1_stay_in_turret_0", "dormant")?)
+        || !tower1.wakes(p.script("b1_stay_in_turret_1", "dormant")?)
+        || !builtin(pause, "sleep", "void", 1)
+        || pause.arg(0)?.short() != Some(30)
+        || !builtin(combat, "sleep_until", "void", 3)
+        || combat.arg(1)?.short() != Some(15)
+        || combat.arg(2)?.kind != Kind::Literal(3600)
+        || !active.builtin("or")
+        || active.args.len() != 9
+    {
+        return Err(bad());
+    }
+    for (test, i) in active.args.iter().zip([0, 3, 4, 5, 2, 1, 6]) {
+        let s = &squads[i];
+        let [status, level] = test.args.as_slice() else {
+            return Err(bad());
+        };
+        if !test.builtin(">=")
+            || !operand(status, "ai_combat_status", &s.name, query(s))
+            || !level.named("ai_combat_status_active")
+            || !matches!(level.kind, Kind::External(_))
+        {
+            return Err(bad());
+        }
+    }
+    let progress = super::super::scripts::ark::PROGRESS;
+    let either = front.arg(0)?;
+    if !count(
+        active.arg(7)?,
+        "ai_living_count",
+        ORDER[0],
+        query(&squads[0]),
+        0,
+    ) || !short(active.arg(8)?, ">", progress, 30)
+        || !allies.builtin("ai_disregard")
+        || !pelican.builtin("ai_disregard")
+        || !turrets.builtin("ai_enter_squad_vehicles")
+        || !set(start, "b_b1_combat_started")
+        || !builtin(front, "sleep_until", "void", 2)
+        || front.arg(1)?.short() != Some(10)
+        || !either.builtin("or")
+        || either.args.len() != 2
+        || !count(
+            either.arg(0)?,
+            "ai_task_count",
+            "obj_b1_cov/front",
+            0xa005_0001,
+            0,
+        )
+        || !short(either.arg(1)?, ">=", progress, 40)
+        || !wave.builtin("if")
+        || wave.args.len() != 2
+        || !short(wave.arg(0)?, "<", progress, 40)
+        || !builtin(wave.arg(1)?, "ai_place", "void", 1)
+        || !wave.arg(1)?.arg(0)?.named("cov_b1_wave_1")
+        || wave.arg(1)?.arg(0)?.kind != Kind::Literal(0x2000_0064)
+        || !builtin(one, "sleep_until", "void", 1)
+        || !count(one.arg(0)?, "ai_living_count", "gr_cov_b1", 0x4000_000c, 1)
+        || !builtin(none, "sleep_until", "void", 3)
+        || !count(none.arg(0)?, "ai_living_count", "gr_cov_b1", 0x4000_000c, 0)
+        || none.arg(1)?.short() != Some(30)
+        || none.arg(2)?.kind != Kind::Literal(1800)
+        || !set(finish, "b_b1_finished")
+    {
+        return Err(bad());
+    }
+    Ok(())
 }

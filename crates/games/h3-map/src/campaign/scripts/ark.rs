@@ -2,7 +2,7 @@
 //! timeouts and the chapter checkpoint that precedes the first objective.
 mod bowl;
 pub mod flights;
-pub use bowl::{BOWL_THREADS, Bowl, PROGRESS};
+pub use bowl::{BOWL_THREADS, Bowl, PROGRESS, SECOND_PROGRESS, SECOND_THREADS};
 use super::{Expr, Kind, Mission, Objective, Program, Result, invalid, wait};
 use crate::{FourCc, H3Map};
 use std::io::{Read, Seek};
@@ -50,7 +50,7 @@ pub struct Landing {
     pub objective: u32,
     /// Ordered player volumes and assignments in lz_player_progression.
     pub steps: Vec<Objective>,
-    /// Independent mission continuation through the first Bowl 1 save.
+    /// Independent mission dispatch and route controls through the second ramp.
     pub bowl: Bowl,
 }
 
