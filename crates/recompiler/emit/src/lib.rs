@@ -444,6 +444,15 @@ impl Codegen {
     }
 }
 
+/// A `0`/`1` switch: unset, empty or `1` is on, `0` off.
+fn switch(name: &str, value: Option<&str>) -> Result<bool, String> {
+    match value {
+        Some("0") => Ok(false),
+        None | Some("") | Some("1") => Ok(true),
+        Some(v) => Err(format!("{name}={v}: expected 0 or 1")),
+    }
+}
+
 /// Emit every owner into `dir`, with [`Codegen::from_env`].
 pub fn write_module(owners: &[Owner], dir: &Path) -> io::Result<WriteReport> {
     let codegen = Codegen::from_env().map_err(io::Error::other)?;
@@ -874,7 +883,7 @@ mod tests {
             format!("{:?}", on.for_image(&x87_read)),
             "Codegen { accounting: true, fp: FpForms { sse: true, x87: false } }"
         );
-        let table = |c: Codegen| registry(&[], &[], &BTreeMap::new(), "", c);
+        let table = |c: Codegen| registry(&[], &[], &BTreeMap::new(), &BTreeMap::new(), "", c);
         let both = table(on.for_image(&unread));
         assert!(both.contains("H2GEN_FEATURE_DIRECT | H2GEN_FEATURE_SSE_FLAGS_UNREAD | H2GEN_FEATURE_X87_FLAGS_UNREAD"), "{both}");
         let sse = table(on.for_image(&x87_read));

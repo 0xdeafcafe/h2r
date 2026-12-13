@@ -52,6 +52,11 @@ pub struct Extension {
 
 /// A UV leaving 0 to 1 by more than this is a repeat, not rounding.
 const UV_SLACK: f32 = 1e-3;
+/// A bar is at least this wide (guest units), no taller than [`BAR_HEIGHT`],
+/// and starts or ends within [`BAR_NEAR`] of the canvas's side edge.
+const BAR_WIDTH: f32 = 384.0;
+const BAR_HEIGHT: f32 = 96.0;
+const BAR_NEAR: f32 = 24.0;
 /// Whether a quad's sampled coordinates leave 0 to 1 on one axis under a
 /// wrapping sampler: the bitmap repeats across the piece, so a strip must
 /// repeat it too and not hold its edge column.

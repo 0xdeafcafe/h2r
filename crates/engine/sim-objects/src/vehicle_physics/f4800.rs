@@ -52,6 +52,12 @@ pub mod addr {
     pub const SOLVE: u32 = 0x0020_56e0;
 }
 
+/// The game clock's pointer global (`[0x51e9c4]`: the time globals, their
+/// tick at `+0`, the tick's step at `+4`).
+pub const CLOCK: u32 = 0x0051_e9c4;
+
+use addr::*;
+
 #[allow(unused_assignments, unused_variables, unused_mut, clippy::all)]
 pub async fn f4800<H: Callout>(h: &mut H, entry: u32, object: u32, buffer: u32) {
     h.enter(entry.wrapping_sub(FRAME_BYTES));

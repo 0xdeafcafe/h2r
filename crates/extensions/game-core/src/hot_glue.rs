@@ -236,7 +236,7 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
     if reset {
         level_light::sky_light_package::release();
         if let Some(map) = &map {
-            let level = level_light::sky_light_package::Level { game: Some(crate::sandbox::game_word(map)), bound: true };
+            let level = level_light::sky_light_package::Level { game: Some(crate::sandbox::game_word(map).to_owned()), bound: true };
             level_light::sky_light_package::reapply(&level);
         }
     } else if let Some(map) = &map {

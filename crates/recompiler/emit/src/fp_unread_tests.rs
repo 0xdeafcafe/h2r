@@ -52,7 +52,7 @@ fn emit_image(code: &[u8], tag: &str) -> (FpForms, String) {
     let a = analyze::analyze(&x).unwrap();
     let facts = analyze::fpfacts::fp_facts(&x, &a).unwrap();
     let codegen = Codegen::accesses(true).for_image(&facts);
-    let owners = crate::plan_image(&a, &x, opt::Passes::ALL).unwrap();
+    let owners = crate::plan_image(&a, &x, opt::Passes::ALL, None).unwrap();
     let dir = std::env::temp_dir().join(format!("h2-fp-unread-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     crate::write_module_with(&owners, &dir, codegen).unwrap();
