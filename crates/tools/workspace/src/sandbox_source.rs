@@ -46,7 +46,9 @@
 //! A swap that has a target tag points the palette entry (or a new one) at
 //! it; one that drops removes the placement. An object a script names
 //! (`name_index` set) stays the level's own when the target's `keep` says
-//! `scripted`. A palette entry the swap left with no placement is removed and
+//! `scripted`. Campaign weapon replacements keep the scripted placement
+//! and replace the weapon in its existing slot, also used by squad starts.
+//! For other kinds, an entry the swap left with no placement is removed and
 //! the placements are numbered again, as is each `object_names` entry that
 //! named a placement. A role with no row, alias or `none` in the target is an
 //! error naming the role and the sandbox file; nothing falls back to another
@@ -590,6 +592,8 @@ impl<S: TagSource> SandboxSource<S> {
         ) else {
             return Ok(None);
         };
+        let campaign_weapons = kind.group == b"weap"
+            && matches!(rec.get("scenario_type"), Some(Val::Int(0)));
         let mut palette = palette;
         let mut placed = placed;
         // What each palette entry becomes, by its tag.
@@ -609,6 +613,18 @@ impl<S: TagSource> SandboxSource<S> {
                 }),
             };
             plan.push(plan_of);
+        }
+        // Squad and starting-location loadouts index this same palette, even
+        // slots with no ground placement. Never reorder or deduplicate it.
+        if campaign_weapons {
+            for (entry, action) in palette.iter_mut().zip(&plan) {
+                if let Some((Plan::To(to), _)) = action {
+                    if to.group != FourCC(*b"weap") {
+                        return Err(self.fail(key, format!("weapon palette requires a weapon, got {to}")));
+                    }
+                    set_palette_ref(entry, to);
+                }
+            }
         }
         let used_before: BTreeSet<usize> = placed
             .iter()
@@ -633,7 +649,10 @@ impl<S: TagSource> SandboxSource<S> {
                 kept_rows.push(p);
                 continue;
             }
-            if keep_scripted && name >= 0 {
+            // A named pickup can be created or destroyed by script. Its
+            // name belongs to the placement, independent of the weapon tag.
+            let replace_pickup = campaign_weapons && matches!(what, Plan::To(_));
+            if keep_scripted && name >= 0 && !replace_pickup {
                 self.applied.kept += 1;
                 kept_rows.push(p);
                 continue;
@@ -645,19 +664,21 @@ impl<S: TagSource> SandboxSource<S> {
                     gone.push(n);
                 }
                 Plan::To(to) => {
-                    let at = match palette
-                        .iter()
-                        .position(|e| palette_ref(e).is_some_and(|(_, k)| k == to))
-                    {
-                        Some(i) => i,
-                        None => {
-                            let mut fresh = palette[pi].clone();
-                            set_palette_ref(&mut fresh, &to);
-                            palette.push(fresh);
-                            palette.len() - 1
-                        }
-                    };
-                    set_placement_index(&mut p, at);
+                    if !campaign_weapons {
+                        let at = match palette
+                            .iter()
+                            .position(|e| palette_ref(e).is_some_and(|(_, k)| k == to))
+                        {
+                            Some(i) => i,
+                            None => {
+                                let mut fresh = palette[pi].clone();
+                                set_palette_ref(&mut fresh, &to);
+                                palette.push(fresh);
+                                palette.len() - 1
+                            }
+                        };
+                        set_placement_index(&mut p, at);
+                    }
                     if let Some(v) = &variant {
                         set_variant(&mut p, v).map_err(|e| {
                             self.fail(key, format!("{} placement {n}: {e}", kind.placements))
@@ -667,6 +688,11 @@ impl<S: TagSource> SandboxSource<S> {
                     kept_rows.push(p);
                 }
             }
+        }
+        if campaign_weapons {
+            rec.set(kind.palette, Val::Block(palette)).map_err(|e| self.fail(key, e))?;
+            rec.set(kind.placements, Val::Block(kept_rows)).map_err(|e| self.fail(key, e))?;
+            return Ok(Some(gone));
         }
         // A palette entry the swap emptied goes; the others keep their order.
         let used_after: BTreeSet<usize> = kept_rows
