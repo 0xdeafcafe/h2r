@@ -565,6 +565,7 @@ impl Models {
             &mut files,
             definition,
             p.opt_str("variant")?,
+            &checks::vehicle_components(ctx),
         );
         let mut findings = findings;
         findings.push(o.tag_memory_finding());
@@ -1314,8 +1315,9 @@ pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<super::checks::F
     let mut map = o.source.open().map_err(|e| e.to_string())?;
     let mut files = scenario_edit::scene::resource_files(&o.source);
     let mut found = Vec::new();
+    let components = checks::vehicle_components(ctx);
     for object in objects {
-        found.extend(checks::run(ctx, &mut map, &mut files, object, None));
+        found.extend(checks::run(ctx, &mut map, &mut files, object, None, &components));
     }
     found.push(o.tag_memory_finding());
     Ok(found
@@ -1340,7 +1342,48 @@ pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<super::checks::F
 
 /// `model.check`'s findings.
 mod checks {
+    use std::collections::HashSet;
+
     use super::*;
+
+    /// A vehicle can supply the entire visible model of a built-in component.
+    /// A biped, item collection or scenario pickup also using the tag requires
+    /// an independent model. Only inspect the typed ownership fields, since
+    /// scenario resource predictions reference both kinds.
+    pub(super) fn vehicle_components(ctx: &Context) -> HashSet<TagId> {
+        let mut mounted = HashSet::new();
+        let mut held = HashSet::new();
+        for owner in ctx.catalog.tags.values() {
+            let add = |ids: &mut HashSet<TagId>, at, stride, field| {
+                if let Some(data) = tag_data(ctx, owner.id) {
+                    ids.extend(elements(ctx, data, at, stride).into_iter().filter_map(|e| tag_ref(e, field)));
+                }
+            };
+            // tag-defs-data/defs/{unit,itmc,scnr}.txt
+            match &owner.group.0 {
+                b"vehi" => add(&mut mounted, 0x1c0, 8, 0), // unit.weapons
+                b"bipd" => add(&mut held, 0x1c0, 8, 0),
+                b"itmc" => add(&mut held, 0, 0x10, 4), // entries[].object
+                b"scnr" => {
+                    add(&mut held, 0x98, 0x28, 0); // weapons_palette
+                    add(&mut held, 0x120, 0x90, 0x58); // netgame_equipment[].item
+                }
+                _ => {}
+            }
+        }
+        mounted.retain(|id| !held.contains(id));
+        mounted
+    }
+
+    fn empty_first_person(ctx: &Context, object: TagId) -> bool {
+        let Some(data) = tag_data(ctx, object) else {
+            return false;
+        };
+        let rows = elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE);
+        // An unreadable block or a partially configured view still needs checks.
+        word(data, WEAP_FIRST_PERSON) == Some(rows.len() as u32)
+            && rows.iter().all(|e| tag_ref(e, 0).is_none() && tag_ref(e, 8).is_none())
+    }
 
     /// One finding: what, how bad, and where to fix it.
     pub struct Finding {
@@ -1411,6 +1454,7 @@ mod checks {
         files: &mut assets::ResourceFiles,
         object: TagId,
         variant: Option<&str>,
+        components: &HashSet<TagId>,
     ) -> Vec<Finding> {
         let mut out = Vec::new();
         if is_mode(ctx, object) {
@@ -1487,7 +1531,11 @@ mod checks {
             }
         };
         let mut render_markers = Vec::new();
-        if header.model.id == TagId::NULL {
+        let vehicle_only = tag.group == FourCC(*b"weap")
+            && header.model.id == TagId::NULL
+            && components.contains(&object)
+            && empty_first_person(ctx, object);
+        if header.model.id == TagId::NULL && !vehicle_only {
             out.push(
                 Finding::new(
                     "no_model",
@@ -1500,7 +1548,7 @@ mod checks {
             model_findings(ctx, map, files, object, &header, variant, &mut out, &mut render_markers);
         }
         if tag.group == FourCC(*b"weap") {
-            weapon_findings(ctx, map, files, object, &render_markers, &mut out);
+            weapon_findings(ctx, map, files, object, &render_markers, vehicle_only, &mut out);
         }
         out
     }
@@ -1619,6 +1667,9 @@ mod checks {
                 .iter()
                 .find(|r| r.name.is_some() && r.name == region.region);
             for (pi, perm) in region.permutations.iter().enumerate() {
+                if perm.hidden && model_region.is_some() {
+                    continue;
+                }
                 let section = model_region
                     .and_then(|r| r.permutations.iter().find(|p| p.name.is_some() && p.name == perm.name))
                     .and_then(|p| p.best_section());
@@ -1679,11 +1730,38 @@ mod checks {
         files: &mut assets::ResourceFiles,
         weap: TagId,
         markers: &[String],
+        vehicle_only: bool,
         out: &mut Vec<Finding>,
     ) {
         let Some(data) = tag_data(ctx, weap) else {
             return;
         };
+        if let Some(hud) = tag_ref(data, WEAP_HUD)
+            && ctx.catalog.get(hud).is_none()
+        {
+            out.push(
+                Finding::new("unresolved_link", "error", format!("hud names {}, which the map does not have", tag_id(hud)))
+                    .at(ctx, weap, "hud"),
+            );
+        }
+        // A barrel's marker is where its shots leave from.
+        for (i, b) in elements(ctx, data, WEAP_BARRELS, BARREL_SIZE).iter().enumerate() {
+            if let Some(marker) = string_at(ctx, b, BARREL_MARKER).filter(|s| !s.is_empty())
+                && !markers.contains(&marker)
+            {
+                out.push(
+                    Finding::new(
+                        "missing_marker",
+                        "error",
+                        format!("barrels[{i}] fires from marker {marker:?}, which the weapon's render model lacks"),
+                    )
+                    .at(ctx, weap, format!("barrels[{i}].optional_barrel_marker_name")),
+                );
+            }
+        }
+        if vehicle_only {
+            return;
+        }
         let entries = elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE);
         // The entries the globals' representations draw ([`weapon_entry`]).
         let players = (0..player_count(ctx)).map(|c| weapon_entry(c) + 1).max().unwrap_or(0);
@@ -1754,29 +1832,6 @@ mod checks {
                         .at(ctx, weap, anim_path),
                 ),
                 Some(_) => {}
-            }
-        }
-        if let Some(hud) = tag_ref(data, WEAP_HUD)
-            && ctx.catalog.get(hud).is_none()
-        {
-            out.push(
-                Finding::new("unresolved_link", "error", format!("hud names {}, which the map does not have", tag_id(hud)))
-                    .at(ctx, weap, "hud"),
-            );
-        }
-        // A barrel's marker is where its shots leave from.
-        for (i, b) in elements(ctx, data, WEAP_BARRELS, BARREL_SIZE).iter().enumerate() {
-            if let Some(marker) = string_at(ctx, b, BARREL_MARKER).filter(|s| !s.is_empty())
-                && !markers.contains(&marker)
-            {
-                out.push(
-                    Finding::new(
-                        "missing_marker",
-                        "error",
-                        format!("barrels[{i}] fires from marker {marker:?}, which the weapon's render model lacks"),
-                    )
-                    .at(ctx, weap, format!("barrels[{i}].optional_barrel_marker_name")),
-                );
             }
         }
         // Each player biped attaches a held weapon at its hand marker.
