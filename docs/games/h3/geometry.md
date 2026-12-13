@@ -129,7 +129,9 @@ The level step stores the materials as a sheet, `halo3\globals\materials` (`matg
 | breakable surface (`bsdt`), material effects (`foot`) | not converted, named: the alias's Halo 2 ones stand |
 | water drag and underwater proxies past the first | named |
 
-A build appends the sheet after all `M` native materials in the level's globals (`workspace::sandbox_globals::append_for_level`). Each new element starts as a copy of its Halo 2 alias under the Halo 3 name.
+A build appends the sheet after the `M` Halo 2 materials in the level's globals (`workspace::sandbox_globals::append_for_level`). Each new element starts as a copy of its Halo 2 alias under the Halo 3 name.
+
+For cinematic globals containing only `default_material`, such as `00a_introduction`, `MaterialRemap::prepare` preserves that row and copies rows 1 through `N - 1` from the loose shared globals, including their string and tag references. This gives the sheet its full alias table with `M = N`. Other short tables are errors.
 
 `SandboxSource::prepare_materials` checks that the first `N` names match the export in order. Map Pack levels such as Turf have an extra native material at index 182, `tough_inorganic_plastic_container`. When `M > N`, `MaterialRemap` moves Halo 3 global references from `N + k` to `M + k` in collision, model materials and damage, units, friction points, projectiles and material effects. Halo 1 and Halo 2 indices, local palettes, Halo 2 aliases and `-1` keep their values.
 

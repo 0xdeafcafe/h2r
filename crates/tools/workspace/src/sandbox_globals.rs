@@ -381,18 +381,46 @@ pub(crate) struct MaterialRemap {
 }
 
 impl MaterialRemap {
-    pub(crate) fn between(export: &Tree, level: &Tree) -> Result<Option<Self>, String> {
+    /// Cinematic globals can contain just the default material. Keep that
+    /// row (including the level's own effects) and supply the remaining
+    /// rows in export order before validating the full material prefix.
+    pub(crate) fn prepare(export: &Tree, level: &mut Tree) -> Result<Option<Self>, String> {
         use h1_convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS};
-        fn block(t: &Tree) -> Result<&Node, String> {
-            let node = child(t, 0, GLOBAL_MATERIALS as u32)
-                .and_then(|i| t.nodes.get(i))
-                .ok_or("the globals have no materials block")?;
-            if node.size as usize != SIZE || node.bytes.len() != node.count as usize * SIZE {
-                return Err("invalid globals materials block".into());
+        let (base, target) = (Self::block(export)?, Self::block(level)?);
+        if target.count == 1 && base.count > 1 && string_at(target, 0).as_deref() == Some("default_material") {
+            let mut node = target.clone();
+            node.bytes.extend_from_slice(&base.bytes[SIZE..]);
+            for (at, field) in &base.fields {
+                if (*at as usize) < SIZE {
+                    continue;
+                }
+                // Node and resource indices belong to the export tree.
+                if *at as usize >= base.bytes.len() || !matches!(field, Value::String(_) | Value::Ref(_)) {
+                    return Err(format!("invalid exported material field at {at:#x}"));
+                }
+                node.fields.push((*at, field.clone()));
             }
-            Ok(node)
+            node.count = base.count;
+            set_child(level, 0, GLOBAL_MATERIALS as u32, node);
+            prune(level);
         }
-        let (base, target) = (block(export)?, block(level)?);
+        Self::between(export, level)
+    }
+
+    fn block(t: &Tree) -> Result<&Node, String> {
+        use h1_convert::materials::{GLOBAL_MATERIAL_SIZE as SIZE, GLOBAL_MATERIALS};
+        let node = child(t, 0, GLOBAL_MATERIALS as u32)
+            .and_then(|i| t.nodes.get(i))
+            .ok_or("the globals have no materials block")?;
+        if node.size as usize != SIZE || node.bytes.len() != node.count as usize * SIZE {
+            return Err("invalid globals materials block".into());
+        }
+        Ok(node)
+    }
+
+    fn between(export: &Tree, level: &Tree) -> Result<Option<Self>, String> {
+        use h1_convert::materials::GLOBAL_MATERIAL_SIZE as SIZE;
+        let (base, target) = (Self::block(export)?, Self::block(level)?);
         let (exported, native) = (base.count as usize, target.count as usize);
         if exported == 0 || native < exported {
             return Err(format!("expected {exported} exported materials at the start of {native} level materials"));

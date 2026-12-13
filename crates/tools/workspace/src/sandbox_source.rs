@@ -1181,14 +1181,25 @@ impl<S: TagSource> SandboxSource<S> {
         let Some(LooseTag { body: Body::Tree(base), .. }) = export.read(&key)? else {
             return Err(self.fail(&key, "missing exported multiplayer globals"));
         };
-        let Some(LooseTag { body: Body::Tree(level), .. }) = self.inner.read(&key)? else {
+        let Some(mut tag) = self.inner.read(&key)? else {
             return Err(self.fail(&key, "missing level globals"));
         };
-        self.material_remap = sheets::MaterialRemap::between(&base, &level).map_err(|e| self.fail(&key, e))?;
-        if self.material_remap.is_some() {
-            self.read(&key)?;
-        }
+        let Body::Tree(level) = &mut tag.body else {
+            return Err(self.fail(&key, "level globals must be a tree"));
+        };
+        self.material_remap = sheets::MaterialRemap::prepare(&base, level).map_err(|e| self.fail(&key, e))?;
+        // Keep the prepared globals through the normal swaps and closure.
+        let built = self.build_globals(tag)?;
+        self.done.insert(key, built);
         Ok(())
+    }
+
+    fn build_globals(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let tag = self.swap_globals(tag)?;
+        let tag = self.globals_sheet(tag)?;
+        let tag = self.materials(tag)?;
+        let tag = self.damage_table(tag)?;
+        self.player_numbers(tag)
     }
 
     /// The globals: Halo 3's global materials appended after Halo 2's
@@ -1719,11 +1730,7 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         } else if key.group == FourCC(*b"char") {
             self.character_unit(tag)?
         } else if key == &self.globals && key.group == FourCC(*b"matg") {
-            let tag = self.swap_globals(tag)?;
-            let tag = self.globals_sheet(tag)?;
-            let tag = self.materials(tag)?;
-            let tag = self.damage_table(tag)?;
-            self.player_numbers(tag)?
+            self.build_globals(tag)?
         } else if self.elite_camera.as_ref().is_some_and(|(k, _)| k == key) {
             let tag = self.elite_biped(tag)?;
             self.fill(tag)?

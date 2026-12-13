@@ -584,6 +584,51 @@ mod materials {
         assert_eq!(materials(&g).count, 2);
     }
 
+    fn cinematic() -> Tree {
+        let mut g = T::new(0x284);
+        let m = g.block(0, GLOBAL_MATERIALS, 1, SIZE, 0);
+        string(&mut g, m, 0, "default_material");
+        g.put(m, x::FRICTION, &0.75f32.to_le_bytes());
+        g.reference(m, 0xac, &k(b"foot", "level\\default"));
+        g.0
+    }
+
+    #[test]
+    fn cinematic_keeps_its_default_and_completes_the_export_before_the_sheet() {
+        let mut level = cinematic();
+        let remap = MaterialRemap::prepare(&globals(), &mut level).unwrap();
+        assert!(remap.is_none());
+        assert_eq!(&level.nodes[0].bytes[GLOBAL_MATERIALS..GLOBAL_MATERIALS + 4], &2u32.to_le_bytes());
+        assert_eq!(append_for_level(&mut level, &sheet(2, "hard_metal_thin"), true, remap), Ok(1));
+        let m = materials(&level);
+        assert_eq!(m.count, 3);
+        assert_eq!(f32_at(m, x::FRICTION), 0.75);
+        assert_eq!(ref_at(m, 0xac), Some(k(b"foot", "level\\default")));
+        assert_eq!(string_at(m, SIZE).as_deref(), Some("hard_metal_thin"));
+        assert_eq!(f32_at(m, SIZE + x::FRICTION), 0.5);
+        assert_eq!(ref_at(m, SIZE + x::SWEETENERS), Some(k(b"snd!", "h2\\metal_small")));
+        assert_eq!(string_at(m, 2 * SIZE).as_deref(), Some("hard_metal_thin_hum_fence"));
+        assert_eq!(ref_at(m, 2 * SIZE + 0xac), Some(k(b"foot", "h2\\metal")));
+    }
+
+    #[test]
+    fn cinematic_completion_rejects_incompatible_or_malformed_materials() {
+        let mut level = cinematic();
+        let m = child(&level, 0, GLOBAL_MATERIALS as u32).unwrap();
+        level.nodes[m].fields[0].1 = Value::String("other".into());
+        assert!(MaterialRemap::prepare(&globals(), &mut level).is_err());
+        assert!(MaterialRemap::prepare(&map_pack(), &mut globals()).is_err());
+        let mut export = globals();
+        let m = child(&export, 0, GLOBAL_MATERIALS as u32).unwrap();
+        export.nodes[m].fields[0].1 = Value::String("other".into());
+        assert!(MaterialRemap::prepare(&export, &mut cinematic()).is_err());
+        export.nodes[m].fields[0].1 = Value::String("default_material".into());
+        export.nodes[m].fields.push(((SIZE + 8) as u32, Value::Block(0)));
+        assert!(MaterialRemap::prepare(&export, &mut cinematic()).is_err());
+        export.nodes[m].bytes.pop();
+        assert!(MaterialRemap::prepare(&export, &mut cinematic()).is_err());
+    }
+
     fn map_pack() -> Tree {
         let mut g = T::new(0x284);
         let m = g.block(0, GLOBAL_MATERIALS, 3, SIZE, 0);
