@@ -770,6 +770,41 @@ fn packed_campaign_pose_and_shader_words_are_inline() {
     }
 }
 
+#[test]
+fn new_mombasa_shader_constants_are_inline_in_both_layouts() {
+    let group = FourCC(*b"spas");
+    let defs = crate::defs::Defs::builtin()
+        .group(group)
+        .unwrap()
+        .schema_fields()
+        .unwrap();
+    let mem = Memory {
+        spaces: vec![(0x8000_0000, 0x8100_0000)],
+        ..Memory::default()
+    };
+    for root in [&Schema::builtin().groups[&group], &defs] {
+        let Field::Block(post) = &root.fields[&0x1c] else {
+            panic!("missing postprocess")
+        };
+        let Field::Block(imp) = &post.fields[&0] else {
+            panic!("missing implementations")
+        };
+        // 03b_newmombasa, decal_simple_double_multiply. PSConstant0[0]
+        // is zero and the next color starts two bytes into the word.
+        let mut row = vec![0; imp.size as usize];
+        let color = 6 + 0x28 + 4;
+        row[color..color + 4].copy_from_slice(&0x0080_8080u32.to_le_bytes());
+        assert_eq!(u32_at(&row, 0x30), 0x8080_0000);
+        assert_eq!(stray_with(imp, &row, (0, 0), &mem, true), None);
+        // The same bits in an unknown field must still fail extraction.
+        row[0x118..0x11c].copy_from_slice(&0x8080_0000u32.to_le_bytes());
+        assert_eq!(
+            stray_with(imp, &row, (0, 0), &mem, true),
+            Some((0x118, 0x8080_0000))
+        );
+    }
+}
+
 /// A stray pointer is the first word outside every field (any byte of a
 /// field covers its word, raw fields only with `raw_ok`) whose value points
 /// into the tag or a space: fields at odd offsets, overlapping, or wider

@@ -388,9 +388,11 @@ pub const ENGINE_DATA: &[(FourCC, &[u32], u32)] = &[
 /// containing them in both inferred and definition-derived layouts.
 pub(crate) fn mark_inline_words(group: FourCC, root: &mut Struct) {
     let (path, offsets, stride): (&[u32], &[u32], u32) = match &group.0 {
-        b"jmad" => (&[0xb4], &[0, 4], 0x18),    // both pairs of quaternion components
-        b"spas" => (&[0x1c, 0], &[0xb0], 0x132), // bytes 0xaa..0xae of the pixel shader
-        b"stem" => (&[0x58, 0], &[0], 0xa),      // LOD range and low half of layer mask
+        b"jmad" => (&[0xb4], &[0, 4], 0x18), // both pairs of quaternion components
+        // The inline pixel shader starts at +6. Its bytes 0x2a..0x2e
+        // straddle PSConstant0[0] and [1], and 0xaa..0xae are inline too.
+        b"spas" => (&[0x1c, 0], &[0x30, 0xb0], 0x132),
+        b"stem" => (&[0x58, 0], &[0], 0xa), // LOD range and low half of layer mask
         _ => return,
     };
     let mut element = root;
