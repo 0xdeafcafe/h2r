@@ -372,12 +372,13 @@ pub fn bake(scene: &Scene, grid: &Grid, sun: [f32; 3], want: Want, threads: usiz
 
 /// The world's opaque structure triangles tagged by material slot, each
 /// wound so its geometric normal agrees with its vertices' (so a back face
-/// is told by its winding). Placements and parts with no material are left
-/// out.
+/// is told by its winding): the structure's and the placed instances'
+/// (a base or a bridge is often a placement). Parts with no material are
+/// left out.
 pub fn world_triangles(world: &World) -> Vec<([[f32; 3]; 3], u32)> {
     let mut out = Vec::new();
     for d in &world.draws {
-        if !matches!(d.owner, Owner::Cluster(_)) || d.material == u16::MAX {
+        if !matches!(d.owner, Owner::Cluster(_) | Owner::Instance(_)) || d.material == u16::MAX {
             continue;
         }
         let first = d.first_index as usize;
