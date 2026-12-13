@@ -6,11 +6,20 @@ use map::build::Block;
 // Exercise a sibling chain with an existing statement before the waits.
 // Only the fixture defines a script. It is dormant until explicitly woken.
 fn encounter(body: impl FnOnce(&mut Syntax, usize) -> usize) -> Scenario {
+    encounter_with_tail(21, body)
+}
+
+fn encounter_with_tail(opcode: u16, body: impl FnOnce(&mut Syntax, usize) -> usize) -> Scenario {
     let mut nodes = Syntax::new();
-    let mut globals = Block::zeroed(3 * 40);
-    for (i, (name, ty)) in [("pitch", 7), ("debug", 5), ("g_cc_obj_control", 7)]
-        .into_iter()
-        .enumerate()
+    let mut globals = Block::zeroed(4 * 40);
+    for (i, (name, ty)) in [
+        ("pitch", 7),
+        ("debug", 5),
+        ("g_cc_obj_control", 7),
+        ("g_jw_obj_control", 7),
+    ]
+    .into_iter()
+    .enumerate()
     {
         let init = nodes.push(ty, ty, 9, u32::MAX, 0);
         super::super::name32(&mut globals, i * 40, name).unwrap();
@@ -44,7 +53,7 @@ fn encounter(body: impl FnOnce(&mut Syntax, usize) -> usize) -> Scenario {
     }
     let scenario = Scenario::decode(&root.bytes, 0).unwrap();
     let last = scenario.node(hs::Datum(datum(tail))).unwrap();
-    assert_eq!((last.opcode(), last.next()), (21, hs::Datum::NULL));
+    assert_eq!((last.opcode(), last.next()), (opcode, hs::Datum::NULL));
     assert_eq!(
         scenario.reachable(scenario.roots()).unwrap().len(),
         scenario.nodes().len()
@@ -200,4 +209,90 @@ fn disc_crater_save_waits_for_players_and_vm_restore_resumes_on_the_second_volum
     let polls: Vec<_> = host.log.iter().filter(|c| c.index == 33).collect();
     assert!(polls.len() > 1 && polls.iter().all(|c| c.arguments[0] == 0));
     assert_eq!(host.counts[&588], 1);
+}
+
+fn jungle_steps() -> Vec<JungleObjective> {
+    [
+        vec![("tv_jw_04", 42)],
+        vec![("tv_jw_05", 43)],
+        vec![("tv_jw_06a", 44), ("tv_jw_06b", 151)],
+        vec![("tv_jw_07", 45)],
+        vec![("tv_jw_08", 46)],
+    ]
+    .into_iter()
+    .enumerate()
+    .map(|(i, names)| JungleObjective {
+        expression: h3_map::TagId::new(i as u16, 2),
+        volumes: names
+            .into_iter()
+            .map(|(name, row)| (name.to_owned(), row))
+            .collect(),
+        interval: (i != 1).then_some(1),
+        value: 4 + i as i16,
+        save: matches!(i, 0 | 2 | 3),
+    })
+    .collect()
+}
+
+const DESTINATION: [&str; 6] = [
+    "tv_jw_06b",
+    "tv_jw_07",
+    "tv_jw_08",
+    "tv_jw_04",
+    "tv_jw_06a",
+    "tv_jw_05",
+];
+
+#[test]
+fn jungle_walk_after_placements_uses_destination_volumes_and_authored_save_order() {
+    let steps = jungle_steps();
+    let s = encounter_with_tail(4, |nodes, previous| {
+        after_placements(nodes, previous, &DESTINATION, &steps).unwrap()
+    });
+    let body = args(&s, s.node(s.scripts()[0].root()).unwrap());
+    assert_eq!(
+        body.iter().map(|n| n.opcode()).collect::<Vec<_>>(),
+        [4, 19, 21, 4, 588, 21, 4, 21, 4, 588, 21, 4, 588, 21, 4]
+    );
+    assert_eq!(args(&s, body[1])[0].data(), 1);
+    for (step, i) in [2, 5, 7, 10, 13].into_iter().enumerate() {
+        let wait = args(&s, body[i]);
+        if step == 1 {
+            assert_eq!(wait.len(), 1, "05 retains the engine's default interval");
+        } else {
+            assert_eq!((wait.len(), wait[1].data()), (2, 1));
+        }
+        let conditions = if step == 2 {
+            assert_eq!(wait[0].opcode(), 6);
+            args(&s, wait[0])
+        } else {
+            vec![wait[0]]
+        };
+        assert_eq!(conditions.len(), steps[step].volumes.len());
+        for (test, (name, _)) in conditions.iter().zip(&steps[step].volumes) {
+            let operands = args(&s, test);
+            assert_eq!((test.opcode(), operands[1].opcode()), (33, 28));
+            assert_eq!(DESTINATION[operands[0].data() as usize], name.as_str());
+        }
+        let assignment = args(&s, body[i + 1]);
+        assert_eq!(
+            (assignment[0].data(), assignment[1].data()),
+            (3, 4 + step as u32)
+        );
+    }
+}
+
+#[test]
+fn jungle_walk_ambiguous_alternate_or_changed_wait_leaves_the_chain_untouched() {
+    let mut nodes = Syntax::new();
+    let (_, head) = nodes.typed_call(0, "begin", 4);
+    let before = (nodes.0.clone(), nodes.1.clone());
+    let mut steps = jungle_steps();
+    assert!(after_placements(&mut nodes, head, &DESTINATION[1..], &steps).is_err());
+    let mut names = DESTINATION.to_vec();
+    names.push("tv_jw_06b");
+    assert!(after_placements(&mut nodes, head, &names, &steps).is_err());
+    steps[1].interval = Some(1);
+    assert!(after_placements(&mut nodes, head, &DESTINATION, &steps).is_err());
+    assert_eq!(before, (nodes.0, nodes.1));
 }

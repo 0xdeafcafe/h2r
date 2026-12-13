@@ -155,6 +155,10 @@ fn disc_sierra_117_composed_scenario() {
 }
 
 fn disc_scenario(composed: bool) -> hs::Scenario {
+    disc_encounters(composed, false)
+}
+
+fn disc_encounters(composed: bool, ground: bool) -> hs::Scenario {
     let path = crate::tests::iso_path().expect("set H3_ISO to the Halo 3 disc");
     let image = || std::fs::File::open(&path).map(std::io::BufReader::new);
     let entry = source::inventory(image().unwrap())
@@ -276,6 +280,15 @@ fn disc_scenario(composed: bool) -> hs::Scenario {
     // Exercise structure and tag-reference serialization independently of
     // asset availability. These are expected keys, not exports to the store.
     let allies = source::squads::read(&set.main, &mission).unwrap();
+    if ground {
+        let next = source::squads::read_jungle_walk(&set.main, &mission).unwrap();
+        let joined = squads::combine_ground(&allies, &next).unwrap();
+        let expected = squads::required(&joined).unwrap();
+        let mut linked = c.clone();
+        let bindings = squads::write(&mut linked, &joined, &expected).unwrap();
+        schedule_crater(&mut linked, &set.main, &mission, &bindings).unwrap();
+        return fade::tests::decode(&linked.root);
+    }
     let expected = squads::required(&allies).unwrap();
     assert_eq!(expected.iter().filter(|k| k.group == FourCC(*b"char")).count(), 5);
     assert_eq!(expected.iter().filter(|k| k.group == FourCC(*b"weap")).count(), 4);
@@ -484,4 +497,109 @@ fn campaign_profile_uses_the_direct_weapon_and_preserves_ammo_and_damage() {
         .is_err()
     );
     assert!(profile(row, &src, &|_| Err("missing".into()), &mut refs).is_err());
+}
+
+#[test]
+#[ignore = "runs Sierra's linked Jungle Walk branches against the Xbox Halo 2 executable"]
+fn disc_sierra_jungle_walk_reaches_08_by_either_path_and_restores_after_06() {
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
+
+    let scenario = disc_encounters(true, true);
+    let bytes = crate::tests::disc_halo2_executable();
+    let exe = xbe::Xbe::parse(&bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    assert_eq!(catalog.function(6).unwrap().evaluate(), 0x2081e0);
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+
+    for path in [44, 151] {
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        let mut host = RecordingEngine::new(Policy::Neutral);
+        host.keep = 1000;
+        vm.bindings
+            .bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
+        vm.bindings
+            .bind(468, Box::new(|_, _| Ok(Cell::from_short(1))));
+        // Hold Crater at its first wait. Only Jungle Walk can request
+        // saves in this run. Take one of the two routes through 06.
+        vm.bindings.bind(
+            33,
+            Box::new(move |_, call| {
+                Ok(Cell::from_bool(match call.arguments[0].short() {
+                    24 => false,
+                    35 | 39..=43 => true,
+                    44 => path == 44,
+                    151 => {
+                        assert_eq!(path, 151, "the first true condition short-circuits or");
+                        true
+                    }
+                    other => panic!("unexpected trigger {other} before save 06"),
+                }))
+            }),
+        );
+        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+        let mut changes = vec![];
+        for tick in 0..=90 {
+            host.time = tick;
+            assert_eq!(vm.update(&mut host), Pass::Done);
+            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            let control = vm.global(3).unwrap().short();
+            if control > changes.len() as i16 {
+                changes.push(tick);
+                assert_eq!(control, changes.len() as i16);
+            }
+            if control == 6 {
+                break;
+            }
+        }
+        assert_eq!(changes.len(), 6);
+        assert_eq!(changes[3] - changes[2], 2, "one-tick sleep then tv_jw_04");
+        assert_eq!(
+            changes[4] - changes[3],
+            30,
+            "authored default wait on tv_jw_05"
+        );
+        assert_eq!(host.counts[&588], 3);
+        let state = vm.export_state().encode();
+        let mut restored = Vm::new(&scenario, &catalog, &image);
+        restored
+            .import_state(VmState::decode(&state).unwrap())
+            .unwrap();
+        restored.bindings.bind(
+            33,
+            Box::new(|_, call| {
+                Ok(Cell::from_bool(match call.arguments[0].short() {
+                    24 => false,
+                    45 | 46 => true,
+                    other => panic!("unexpected trigger {other} after save 06"),
+                }))
+            }),
+        );
+        for expected in [7, 8, 8] {
+            host.time += 1;
+            assert_eq!(restored.update(&mut host), Pass::Done);
+            assert!(restored.faults().is_empty(), "{:?}", restored.faults());
+            assert_eq!(restored.global(3).unwrap().short(), expected);
+        }
+        let saves: Vec<_> = host
+            .log
+            .iter()
+            .filter(|c| c.index == 588)
+            .map(|c| c.tick)
+            .collect();
+        assert_eq!(
+            saves,
+            [changes[0] - 1, changes[3], changes[5], changes[5] + 1]
+        );
+        let squads: Vec<_> = host
+            .log
+            .iter()
+            .filter(|c| c.index == 290)
+            .map(|c| c.arguments[0])
+            .collect();
+        assert_eq!(squads, [0, 1, 2, 3, 5], "no re-placement on restore");
+    }
 }

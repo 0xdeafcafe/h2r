@@ -96,6 +96,10 @@ The importer exports the actor bodies and character definitions before it instal
 
 After `tv_jw_03`, `squads::combine_ground` links the upper Covenant group and its reinforcements. Two H2 squad rows represent the mutually exclusive Brute starts. The difficulty test selects one, places the common Grunts, and adds the extra Grunts on Heroic and Legendary.
 
+The ground encounter waits one tick after placement and continues through `tv_jw_08`. The wait at 05 uses the default interval. Either 06a or 06b advances the objective. Gates 04, 06 and 07 request saves.
+
+The script omits the dead Brute assignment, Phantom disregard, input scaling and segment markers.
+
 The importer commits the extended squad palette and script table together. A missing dependency keeps the crater branch and records the cause. The pilot and Grunt command scripts, Phantom flights, AI orders, ally migration, dialogue and music remain unlinked.
 
 The two disc scenario tests check loose tag references with expected keys only. They never install tags or run a mission.

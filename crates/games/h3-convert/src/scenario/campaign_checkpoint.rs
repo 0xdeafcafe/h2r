@@ -1,11 +1,11 @@
-//! Chief's Crater, from the first encounter wait through the wait after
-//! its regular save. These statements join the encounter's existing begin.
+//! Chief's Crater and Jungle Walk objective waits, assignments and saves.
+//! These statements join each encounter's existing begin.
 //! No new thread or explicit revert belongs to this part of the script.
 
 use super::fade::Syntax;
 use crate::campaign_scripts::{Lowered, Node, Op};
 use crate::{Result, invalid};
-use h3_map::campaign::scripts::{Objective, Wait};
+use h3_map::campaign::scripts::{JungleObjective, Objective, Wait};
 
 #[cfg(test)]
 #[path = "campaign_checkpoint_tests.rs"]
@@ -104,18 +104,46 @@ fn read<'a>(lowered: &Lowered<'a>) -> Result<Checkpoint<'a>> {
 
 // H2 Xbox descriptors. The wait reevaluates (players) on each poll.
 // Trigger indices come from the destination block's unique names.
-fn wait(nodes: &mut Syntax, gate: Gate<'_>) -> usize {
-    let (sleep, head) = nodes.typed_call(21, "sleep_until", 4);
+fn volume_test(nodes: &mut Syntax, (name, index): (&str, u16)) -> usize {
     let (test, args) = nodes.typed_call(33, "volume_test_objects", 5);
-    let name = nodes.token(gate.name);
-    let volume = nodes.push(13, 13, 9, name, u32::from(gate.volume));
+    let name = nodes.token(name);
+    let volume = nodes.push(13, 13, 9, name, u32::from(index));
     let (players, _) = nodes.typed_call(28, "players", 31);
-    let period = nodes.push(7, 7, 9, u32::MAX, gate.period as u32);
-    nodes.link(head, test);
     nodes.link(args, volume);
     nodes.link(volume, players);
-    nodes.link(test, period);
+    test
+}
+
+fn player_wait(
+    nodes: &mut Syntax,
+    first: (&str, u16),
+    second: Option<(&str, u16)>,
+    interval: Option<i16>,
+) -> usize {
+    let (sleep, head) = nodes.typed_call(21, "sleep_until", 4);
+    let test = if let Some(second) = second {
+        // A single wait with a short-circuit predicate. Sequential sleeps
+        // would require both paths to be visited.
+        let (either, args) = nodes.typed_call(6, "or", 5);
+        let left = volume_test(nodes, first);
+        let right = volume_test(nodes, second);
+        nodes.link(args, left);
+        nodes.link(left, right);
+        either
+    } else {
+        volume_test(nodes, first)
+    };
+    nodes.link(head, test);
+    // An omitted period is meaningful (Xbox sleep_until defaults to 30).
+    if let Some(interval) = interval {
+        let period = nodes.push(7, 7, 9, u32::MAX, interval as u32);
+        nodes.link(test, period);
+    }
     sleep
+}
+
+fn wait(nodes: &mut Syntax, gate: Gate<'_>) -> usize {
+    player_wait(nodes, (gate.name, gate.volume), None, Some(gate.period))
 }
 
 fn emit(nodes: &mut Syntax, previous: usize, body: Checkpoint<'_>) -> usize {
@@ -176,16 +204,86 @@ pub(super) fn objectives(
         if resumed.is_none_or(|w| w.expression != step.gate.expression) {
             previous = volume_wait(nodes, previous, names, &step.name, &step.gate)?;
         }
-        let set = assignment(nodes, global, slot, step.value);
-        nodes.link(previous, set);
-        previous = set;
-        if step.save {
-            let (save, _) = nodes.typed_call(588, "game_save", 4);
-            nodes.link(previous, save);
-            previous = save;
-        }
+        previous = objective(nodes, previous, global, slot, step.value, step.save);
     }
     Ok(previous)
+}
+
+fn objective(
+    nodes: &mut Syntax,
+    previous: usize,
+    global: &str,
+    slot: u32,
+    value: i16,
+    save: bool,
+) -> usize {
+    let set = assignment(nodes, global, slot, value);
+    nodes.link(previous, set);
+    if save {
+        let (save, _) = nodes.typed_call(588, "game_save", 4);
+        nodes.link(set, save);
+        save
+    } else {
+        set
+    }
+}
+
+fn volume_index(names: &[&str], name: &str) -> Result<u16> {
+    let mut hits = names.iter().enumerate().filter(|(_, n)| **n == name);
+    let (Some((index, _)), None) = (hits.next(), hits.next()) else {
+        return Err(invalid(format!(
+            "missing or duplicate scenario volume {name}"
+        )));
+    };
+    Ok(i16::try_from(index).map_err(|_| invalid("trigger index overflow"))? as u16)
+}
+
+/// The placement run ends at the authored one-tick sleep. Resolve the
+/// entire continuation before attaching it to the Jungle Walk thread.
+pub(super) fn after_placements(
+    nodes: &mut Syntax,
+    previous: usize,
+    names: &[&str],
+    steps: &[JungleObjective],
+) -> Result<usize> {
+    let expected = [
+        ("tv_jw_04", None, Some(1), true),
+        ("tv_jw_05", None, None, false),
+        ("tv_jw_06a", Some("tv_jw_06b"), Some(1), true),
+        ("tv_jw_07", None, Some(1), true),
+        ("tv_jw_08", None, Some(1), false),
+    ];
+    if steps.len() != expected.len() {
+        return Err(invalid("incomplete Jungle Walk continuation"));
+    }
+    let mut gates = Vec::with_capacity(steps.len());
+    for (i, (step, (first, second, interval, save))) in steps.iter().zip(expected).enumerate() {
+        let volumes = step.volumes.iter().map(|(name, _)| name.as_str());
+        if step.value != 4 + i as i16
+            || step.interval != interval
+            || step.save != save
+            || !volumes.eq(std::iter::once(first).chain(second))
+        {
+            return Err(invalid(format!("invalid Jungle Walk objective at {first}")));
+        }
+        let first = (first, volume_index(names, first)?);
+        let second = second
+            .map(|name| volume_index(names, name).map(|i| (name, i)))
+            .transpose()?;
+        gates.push((step, first, second));
+    }
+
+    let (sleep, args) = nodes.typed_call(19, "sleep", 4);
+    let one = nodes.push(7, 7, 9, u32::MAX, 1);
+    nodes.link(args, one);
+    nodes.link(previous, sleep);
+    let mut last = sleep;
+    for (step, first, second) in gates {
+        let wait = player_wait(nodes, first, second, step.interval);
+        nodes.link(last, wait);
+        last = objective(nodes, wait, "g_jw_obj_control", 3, step.value, step.save);
+    }
+    Ok(last)
 }
 
 pub(super) fn volume_wait(
@@ -195,13 +293,7 @@ pub(super) fn volume_wait(
     name: &str,
     source: &Wait,
 ) -> Result<usize> {
-    let mut hits = names.iter().enumerate().filter(|(_, n)| **n == name);
-    let (Some((index, _)), None) = (hits.next(), hits.next()) else {
-        return Err(invalid(format!(
-            "missing or duplicate scenario volume {name}"
-        )));
-    };
-    let volume = i16::try_from(index).map_err(|_| invalid("trigger index overflow"))? as u16;
+    let volume = volume_index(names, name)?;
     let sleep = wait(
         nodes,
         Gate {

@@ -338,7 +338,8 @@ pub(super) fn schedule(
         None,
     )?;
     if bindings.has_jungle_walk() {
-        super::squads::append_jungle_walk(&mut nodes, last, bindings)?;
+        let placed = super::squads::append_jungle_walk(&mut nodes, last, bindings)?;
+        super::checkpoint::after_placements(&mut nodes, placed, names, &route.after_placements)?;
     }
 
     scripts.bytes.resize(4 * 0x28, 0);
