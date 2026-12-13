@@ -119,12 +119,25 @@ impl native_render::cluster_light::ClusterSource for ConvertedClusters {
     }
 }
 
+/// Halo 1 0x93420 samples the centre and the four corners of
+/// the inscribed horizontal square. The refresh requests these extra points only for roots that
+/// keep their sample. Kind 6 is scenery in the assembled level.
+fn scenery_footprint(mem: &dyn GuestMemory, kind: u16) -> &'static [[f32; 3]] {
+    const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    if kind == 6 && ConvertedLevel.claims(mem) {
+        &[[-D, -D, 0.], [D, -D, 0.], [-D, D, 0.], [D, D, 0.]]
+    } else {
+        &[]
+    }
+}
+
 /// Registers Halo 1's render seams. The app calls it at startup; a later
 /// call (a second boot in one process) registers nothing more.
 pub fn register() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         live_cubes::register(Box::new(ConvertedLevel));
+        engine::render::level_light::register_footprint(scenery_footprint);
         native_render::cluster_light::register(Box::new(ConvertedClusters));
     });
 }
@@ -142,6 +155,21 @@ mod tests {
         GuestMemory::write(&mut mem, 0x004e_0344, &0x0050_0000u32.to_le_bytes()).unwrap();
         GuestMemory::write(&mut mem, 0x0050_0038, &marker.to_le_bytes()).unwrap();
         mem
+    }
+
+    #[test]
+    fn scenery_footprint_samples_only_a_converted_levels_scenery() {
+        let mem = level(HALO1_MARKER);
+        let points = scenery_footprint(&mem, 6);
+        assert_eq!(points.len(), 4);
+        for point in points {
+            assert!((point[0] * point[0] + point[1] * point[1] - 1.0).abs() < 1e-6);
+            assert_eq!(point[0].abs(), point[1].abs());
+            assert_eq!(point[2], 0.0);
+            assert!(points.contains(&point.map(|x| -x)));
+        }
+        assert!(scenery_footprint(&mem, 0).is_empty());
+        assert!(scenery_footprint(&level(0), 6).is_empty());
     }
 
     #[test]
