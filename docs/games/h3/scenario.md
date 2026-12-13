@@ -55,7 +55,24 @@ Lakebed A starts at either `tv_enc_lakebed_a_01` or `tv_enc_lakebed_a_02`. Any o
 
 The lock thread closes the Lakebed B entrance and retires Transition A placements when Factory Arm B loads. Loading Lakebed A closes the first large door and retires the Lakebed B placements. Activation then opens the second large door to 0.65.
 
-Room A reinforcements depend on the population of the Flood objective task. These reinforcements, the scripted Marine infection, swarm commands, AI placement in Room B, Factory Arm B and both lakebeds, task transfers, dialogue, music, navigation prompts and later insertion points remain unlinked. Continuous progression ends at `tv_la_09`.
+Room A reinforcements depend on the population of the Flood objective task. These reinforcements, the scripted Marine infection, swarm commands, AI placement in Room B, Factory Arm B and both lakebeds, task transfers, dialogue, music, navigation prompts and later insertion points remain unlinked.
+
+### Floodship completion
+
+Volume 18 carries the player from Lakebed A into the Floodship. The two ship sections retain structure 7 and share the crossing between structures 5 and 6. Cluster triggers 121 and 122 switch to the section that holds the full destination. The final lock closes machine 31 and retires the 50 Factory Arm B crates.
+
+For a route with the Floodship installed, `transition_floodship.rs` checks the last dispatch in `mission_floodvoi` and the direct calls through `end_mission`. `scenario/campaign/floodship.rs` links the following Halo 2 threads.
+
+| Trigger | Result |
+|---|---|
+| Player enters `tv_enc_floodship` | `enc_floodship` wakes `050_floodvoi_mission_won`, sets `g_fs_obj_control` to one and requests a checkpoint |
+| `device_group_get dg_cortana` is positive | Finish objectives through index one, fade to black, erase AI and run the retail exit through `cinematic_stop`, camera release and `game_won` |
+
+The converter checks the source control tag and the converted `sw_cortana` placement, palette and position group. The group starts at zero and can change once. The wait has no timeout. Restoring the checkpoint resumes the waiter.
+
+The script VM test supplies the group value and checks that mission completion occurs only after activation. Physical control interaction and loading the next map need an in-game check.
+
+The exit omits the H3 films, cinematic zone switch, beacon and light cleanup, telemetry, achievements and playtest questionnaire.
 
 ## Crow's Nest campaign opening
 
@@ -87,7 +104,40 @@ The direct start keeps the four player positions in the damaged elevator. The mi
 | `tv_cav_oc7` | Cut power to the entrance and shut it |
 | `tv_cav_oc8` | Set cavern control to 8 |
 
-The direct route skips the cinematic input lock, explosion, dialogue and AI vehicle boarding. The mounted shortcut and the next encounter remain unlinked. `disc_campaign_source_scenarios` checks the manual and scripted door paths, the player exclusion volume and a VM restore inside the cavern.
+The direct route skips the cinematic input lock, explosion, dialogue and AI vehicle boarding. The mounted shortcut and the encounter scripts after the cavern remain unlinked. `disc_campaign_source_scenarios` checks the manual and scripted door paths, the player exclusion volume and a VM restore inside the cavern.
+
+### Highway crossings
+
+`campaign::transition::opening_switches` binds the forward route from
+`ab` through `de`. The source prepares the next zone before committing
+it. The Halo 2 scenario already holds its descriptors. Only commit
+volumes change the active structure.
+
+| Crossing | Prepare volume | Commit volumes | Shared source BSP | Halo 2 slots |
+|---|---|---|---|---|
+| `ab` → `bc` | 97 | 0, 1 | 1 | 0 → 1 |
+| `bc` → `cd` | 98 | 2, 3 | 2 | 1 or 2 → 3 |
+| `cd` → `de` | 99 | 4 | 3 | 3 or 4 → 5 |
+
+Each destination has two collision slots. Cluster switches connect
+the pair in both directions. Entering `cd` retires the origin of the
+`bc` rows, in line with the source disabling those boxes. The automatic
+route excludes the reverse `ab` box, onward `ef` and the final `f` change.
+
+The source requests vehicle transfer at every crossing. The two zones
+share the same collision member, so the switch preserves world coordinates.
+`campaign_slots.rs` qualifies each original box with that member’s cluster
+range in the outgoing structure. The destination keeps the entire member.
+
+`players_seam/volumes.rs` tests the vehicle’s centre for a mounted
+player and the unit’s centre on foot. Any player can enter the box.
+A player outside the shared structure would lose collision, so the
+transfer waits until all controlled players occupy the shared member.
+Forced catch-up for separated vehicles remains unsupported.
+
+`disc_tsavo_forward_vehicle_transfers` checks the disc rows.
+`disc_tsavo_highway` checks both collision trees at the boxes, the
+lighting associations, navigation, stored geometry and switch indices.
 
 ## The Storm campaign opening
 
@@ -175,11 +225,17 @@ The summit polls all three combat groups every 30 ticks for up to 900 ticks. It 
 | Linked zone | Prepare and commit volumes | Action |
 |---|---|---|
 | `120_01_02_03` | 1 and 205 | After wave 7, request the arrival slot explicitly. Wait for the destination to become active, wake the entrance thread and save |
-| `120_03_05` | 204 and 216 | Close the entrance on activation. Independently, `control_room_trig` requests a save, sets control to 60 and opens the control room |
+| `120_03_05` | 204 and 216 | Close the entrance on activation. After activation, `control_room_trig` requests a save, sets control to 60 and opens the control room |
 
 The entrance thread waits for `ziggurat_final_trig` and the three door delays. The converter moves each linked door name into an unused Xbox name slot, checks both names for attached triggers and updates the machine placement.
 
-`disc_campaign_source_scenarios` varies population counts, difficulty and active slot in the VM. It checks both climb paths, normal clearance, timeouts, save restoration and the guarded entrance. Cinematics, localised objective text, dialogue audio, meteor events and the boss remain unlinked.
+`disc_campaign_source_scenarios` varies population counts, difficulty and active slot in the VM. It checks both climb paths, normal clearance, timeouts, save restoration and the guarded entrance. With the second destination linked, `squads_control.rs` checks the two scene squads, both item references and all three damage predicates on the disc. `campaign/halo/control.rs` binds the machines and waits for the active destination before moving each present player to the corresponding control room flag. The objective thread finishes objective zero and shows objective one after 30 ticks.
+
+The carrier moves through three position checks. Players must approach Johnson or cross `tv_boss_past_johnson`. Both equipment checks accept either authored variant or the volume and retain their 180 tick limits. The intermediate volume check has a 90 tick limit.
+
+The carrier must have a charged shield before each of three depletions below 0.2. A negative read means the carrier is missing. Neither a missing carrier nor a timeout advances the fight.
+
+After two resets and the third hit, the activation handoff restores `post_spark_fight` at the exit flags. The next Arbiter branch and escape are unlinked. The conversion omits cinematics, localised objective text, dialogue audio, character poses, scripted targeting, player damage effects and meteor events. Johnson’s scripted damage uses the H2 kill command. `disc_control_room_requires_three_real_depletions_and_both_recharges` checks two players, a missing carrier, an uncharged shield, both recharges and the exit handoff in the VM.
 
 ## The Covenant campaign opening
 

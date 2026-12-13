@@ -4,6 +4,7 @@
 
 use super::Converted;
 use crate::{Result, invalid};
+use collision_build::cell::{TOUCH, V, dot, plane_of, wide};
 use tags::collision::{Bsp, Child, Child2d, Leaf};
 
 pub(super) struct Cut {
@@ -40,79 +41,88 @@ pub(super) fn seam_leaves(c: &Converted, removed: &[bool]) -> Result<Vec<bool>> 
     Ok(touching)
 }
 
-/// Five world units of shared space beyond every crossing face. A player
-/// or vehicle can cross the seam before the cluster switch is serviced.
-/// Never shrink the box to meet a table limit.
-const MARGIN: f32 = 5.0;
+// Crossing does not switch the active slot until the player's root has
+// entered the other member. Keep five world units around each seam face.
+const MARGIN: f64 = 5.0;
 
-/// Retain entire leaves. The box selects cells, never clips their
-/// geometry. Testing the original box at each split may keep extra cells,
-/// but cannot lose a point whose BSP walk starts inside the box.
+// If x in a child cell is within MARGIN of a point p on the portal,
+// p lies inside that child's half-space expanded by MARGIN. Carry those
+// possible p through all ancestors. A tangent point or line suffices.
+// Only this temporary polygon is clipped, never a collision surface.
+fn clipped(poly: &[V], normal: V, d: f64, side: f64) -> Vec<V> {
+    let offset = MARGIN * dot(normal, normal).sqrt() + TOUCH;
+    let distance = |p| side * (dot(normal, p) - d) + offset;
+    let mut out = Vec::with_capacity(poly.len() + 1);
+    for i in 0..poly.len() {
+        let (a, b) = (poly[i], poly[(i + 1) % poly.len()]);
+        let (da, db) = (distance(a), distance(b));
+        if da >= 0.0 {
+            out.push(a);
+        }
+        if (da > 0.0 && db < 0.0) || (da < 0.0 && db > 0.0) {
+            let t = da / (da - db);
+            out.push(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * t));
+        }
+    }
+    out
+}
+
+// One box around all faces also covers distant terrain between crossings.
+// Union the leaves reached by each face and pin all original references
+// to shared 2D trees, including references outside the geometric margin.
 fn corridor(c: &Converted, keep: &[bool], removed: &[bool]) -> Result<Vec<bool>> {
     let src = &c.collision;
-    let mut lo = [f32::INFINITY; 3];
-    let mut hi = [f32::NEG_INFINITY; 3];
-    for (face, &paired) in removed.iter().enumerate() {
-        if paired {
-            for index in src.surface_ring(face) {
-                let v = src.vertices[index].point;
-                for axis in 0..3 {
-                    lo[axis] = lo[axis].min(v[axis] - MARGIN);
-                    hi[axis] = hi[axis].max(v[axis] + MARGIN);
-                }
-            }
-        }
-    }
-    if src.nodes.is_empty() || !lo.into_iter().chain(hi).all(f32::is_finite) {
+    if src.nodes.is_empty() || !removed.contains(&true) {
         return Err(invalid("partition corridor has no bounded seam"));
     }
-
-    // A shared 2D tree can name a seam face from a distant cell.
-    // Those references are required too, regardless of the box test.
     let mut live = seam_leaves(c, removed)?;
-    let mut seen = vec![false; src.nodes.len()];
-    let mut stack = vec![Child::Node(0)];
-    while let Some(child) = stack.pop() {
-        match child {
-            Child::None => {}
-            Child::Leaf(i) => live[i as usize] = true,
-            Child::Node(i) => {
-                if std::mem::replace(&mut seen[i as usize], true) {
-                    continue;
-                }
-                let n = src.nodes[i as usize];
-                let [x, y, z, d] = src.planes[n.plane as usize].0;
-                // Use the point walk's arithmetic at the two support
-                // corners. Include both halves on a tangent plane.
-                let distance = |max: bool| {
-                    let [a, b, c] = std::array::from_fn(|k| {
-                        if ([x, y, z][k] >= 0.) == max {
-                            hi[k]
-                        } else {
-                            lo[k]
+    let mut stack = Vec::new();
+    let mut visits = 0usize;
+    for (face, &paired) in removed.iter().enumerate() {
+        if !paired {
+            continue;
+        }
+        let poly: Vec<_> = src
+            .surface_ring(face)
+            .into_iter()
+            .map(|i| wide(src.vertices[i].point))
+            .collect();
+        if poly.len() < 3 {
+            return Err(invalid("partition corridor has a degenerate face"));
+        }
+        stack.push((Child::Node(0), poly));
+        while let Some((child, poly)) = stack.pop() {
+            visits += 1;
+            if visits > 1 << 23 {
+                return Err(invalid("partition corridor exceeds clipping budget"));
+            }
+            match child {
+                Child::None => {}
+                Child::Leaf(i) => live[i as usize] = true,
+                Child::Node(i) => {
+                    let n = src.nodes[i as usize];
+                    let (normal, d) =
+                        plane_of(src, n.plane as usize).map_err(|e| invalid(e.to_string()))?;
+                    for (child, side) in [(n.back, -1.), (n.front, 1.)] {
+                        if child != Child::None {
+                            let part = clipped(&poly, normal, d, side);
+                            if !part.is_empty() {
+                                stack.push((child, part));
+                            }
                         }
-                    });
-                    x * a + y * b + z * c - d
-                };
-                if distance(false) <= 0. {
-                    stack.push(n.back);
-                }
-                if distance(true) >= 0. {
-                    stack.push(n.front);
+                    }
                 }
             }
         }
     }
-    let mut present = vec![false; keep.len()];
+    let mut missing = keep.to_vec();
     for (&cluster, &selected) in c.leaf_clusters.iter().zip(&live) {
         if selected {
-            present[cluster as usize] = true;
+            missing[cluster as usize] = false;
         }
     }
-    if present != keep {
-        return Err(invalid(
-            "partition corridor does not match the crossing clusters",
-        ));
+    if missing.contains(&true) {
+        return Err(invalid("partition corridor omits a required cluster"));
     }
     Ok(live)
 }

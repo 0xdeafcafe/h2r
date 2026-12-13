@@ -165,13 +165,15 @@ class CampaignCheckpoint(unittest.TestCase):
         def exercise(load=True, save=True, doors=True, stall=7, requests=8,
                      lake_load=True, lake_save=True, lake_doors=True, lake_requests=7,
                      lake_stall=10, overlap=True, wrong_position=False,
-                     factory_stall=7, factory_save=True, lake_a_stall=9, late_save=True):
+                     factory_stall=7, factory_save=True, lake_a_stall=9, late_save=True,
+                     ship_load=True, ship_ranges=True, ship_save=True, ship_door=True, ship_wake=True):
             stage = 0
 
             def call(method, **args):
                 nonlocal stage
                 active = int(stage >= 1) + int(stage >= 14) + int(stage >= (20 if overlap else 23))
                 active += int(stage >= 35) + int(stage >= (42 if overlap else 44))
+                active += int(stage >= 55)
                 if method == "campaign.route":
                     waits = [(f"tv_wh_{n:02}", n + 2) for n in range(1, 13)]
                     waits += [("tv_wh_13a", 15), ("tv_wh_13b", 15), ("tv_enc_warehouse", 2)]
@@ -182,10 +184,15 @@ class CampaignCheckpoint(unittest.TestCase):
                     waits += [(f"tv_enc_lakebed_a_0{n}", 45) for n in (1,2)]
                     waits += [(f"tv_la_01{suffix}", 46) for suffix in "abc"]
                     waits += [(f"tv_la_{n:02}", 45+n) for n in range(2,10)]
+                    waits.append(("tv_enc_floodship", 56))
                     return dict(route=[dict(trigger=name, centre=[pos, 0, 0]) for name, pos in waits],
                                 switches=[dict(volume=i, centre=[[1, 14, 23, 35, 44][j], 0, 0],
                                                **{"from": j, "to": j + 1})
-                                          for i in range(3, 18) for j in [min(4, (i-3)//2)]])
+                                          for i in range(3, 18) for j in [min(4, (i-3)//2)]] + [
+                                    {"volume": 18, "centre": [55, 0, 0], "from": 5, "to": 6},
+                                    {"volume": 121, "centre": None, "from": 7, "to": 6, "clusters": [0, 3]},
+                                    {"volume": 122, "centre": None, "from": 6, "to": 7,
+                                     "clusters": [3, 5] if ship_ranges else [0, 3]}])
                 if method == "sim.state.set":
                     stage = args["pos"][0]
                 elif method == "session.wait":
@@ -195,6 +202,7 @@ class CampaignCheckpoint(unittest.TestCase):
                 elif method == "hs.globals":
                     wh = min(13, max(0, stage - 2))
                     return dict(globals=[
+                        dict(name="g_fs_obj_control", value=dict(number=int(stage >= 56 and ship_wake))),
                         dict(name="g_wh_obj_control", value=dict(number=11 if wh == 10 else wh)),
                         dict(name="g_ta_obj_control", value=dict(number=min(stall, max(0, stage - 15)))),
                         dict(name="g_fb_obj_control", value=dict(number=min(factory_stall, max(0, stage - 36)))),
@@ -213,20 +221,24 @@ class CampaignCheckpoint(unittest.TestCase):
                             saves.append(dict(seq=70, script="sc_la_mid_save01"))
                         if stage >= 51 and late_save:
                             saves.append(dict(seq=71, script="sc_la_mid_save02"))
+                        if stage >= 56:
+                            saves.append(dict(seq=72, script="enc_floodship"))
                         return dict(calls=saves)
                     positions = [0.75, 0.75, 0.75, 0, 0, 0, 1, 0, 0, 1, 0 if wrong_position else 0.85, 0]
-                    positions += [0, 0.85, 0, 0, 0.65]
-                    count = [0, 4, 7 if doors else 4, 12 if lake_doors else 9, 15, 17][active]
+                    positions += [0, 0.85, 0, 0, 0.65, 0 if ship_door else 1]
+                    count = [0, 4, 7 if doors else 4, 12 if lake_doors else 9, 15, 17, 18][active]
                     return dict(calls=[dict(seq=i, script="gs_lock_doors", args=["0x1234", str(positions[i])])
                                        for i in range(7 if active == 3 else 0, count)])
                 elif method == "campaign.checkpoint":
                     slot = int(save and stage >= 3 and not (lake_save and stage >= (21 if overlap else 24)))
                     if stage >= 37 and factory_save:
                         slot = 1
+                    if stage >= 56 and ship_save:
+                        slot = 0
                     return dict(slot=slot, valid=[True, True], saving=False, save_level=0)
                 elif method == "sim.bsps":
                     loaded = active if load and (active != 3 or lake_load) else 0
-                    return dict(count=6, active=active, loaded=loaded)
+                    return dict(count=8, active=active, loaded=0 if active == 6 and not ship_load else loaded)
                 elif method == "hs.faults":
                     return dict(faults=[])
                 else:
@@ -234,10 +246,20 @@ class CampaignCheckpoint(unittest.TestCase):
 
             with patch.object(Path, "write_text"), patch("builtins.print"):
                 checks["warehouse_route"](call, "halo3:halo3/050_floodvoi", Path("."))
-            self.assertEqual(stage, 54)
+            self.assertEqual(stage, 56)
 
         exercise()
         exercise(overlap=False)
+        with self.assertRaisesRegex(ValueError, "automatic change 5 to 6"):
+            exercise(ship_load=False)
+        with self.assertRaisesRegex(ValueError, "Floodship cluster switches"):
+            exercise(ship_ranges=False)
+        with self.assertRaisesRegex(ValueError, "Floodship checkpoint"):
+            exercise(ship_save=False)
+        with self.assertRaisesRegex(ValueError, "Floodship door"):
+            exercise(ship_door=False)
+        with self.assertRaisesRegex(ValueError, "tv_enc_floodship"):
+            exercise(ship_wake=False)
         with self.assertRaisesRegex(ValueError, "destination structure"):
             exercise(lake_load=False)
         with self.assertRaisesRegex(ValueError, "Lakebed B checkpoint"):

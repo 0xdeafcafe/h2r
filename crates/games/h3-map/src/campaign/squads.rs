@@ -729,3 +729,7 @@ fn read_zone_calls<R: Read + Seek>(
 #[cfg(test)]
 #[path = "squads_tests.rs"]
 mod tests;
+
+#[path = "squads_control.rs"]
+mod control;
+pub use control::{ControlRoom, read_control_room};

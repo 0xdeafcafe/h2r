@@ -88,6 +88,8 @@ It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type`
 | One rigid body (node -1; several for a static crate over 64 cells), flags 0, size class by bounding radius; motion 5 (Havok fixed) and mass 1000 (`CRATE_MASS`), or the Halo 3 dynamic bodies' motion and mass | `h1_objects::rebuild::fixed_body`, `physics_model` |
 | The `phmo` goes at the `coll`'s path, or at the Halo 3 physics model's path when that has phantoms or moves and is not at the `coll`'s (a man cannon and its short variant share a collision and push differently, `objects::crate_phmo_key`); the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
 
+Shielded machines use the same `new_damage_info` conversion as characters. The carrier owns the shield when an actor attaches to the machine. Halo’s control room reads the monitor carrier’s shield directly.
+
 Tsavo Highway's damaged elevator uses one moving body with 18 boxes for its floor, sides and frame. A single hull around the cabin blocks all four campaign starts. `disc_tsavo_elevator_keeps_its_floor_and_walls_and_all_four_starts_clear` checks the exported boxes against Halo 2's standing capsule at each start, including the 0.0701-unit lift in the spawn test at `0x23bb70`.
 
 A crate whose `hlmt` names no collision model has its shape only in its physics model; its `coll` is built from that ([Collision from the physics model](#collision-from-the-physics-model)) and it is a crate on it. Guardian's man cannons, lift, holy light and holograms are these. A crate whose `hlmt` names neither is a `scen` (seen, not touched; `objects::halo2_group`, `objects::CRATE_NO_COLLISION`).

@@ -354,6 +354,20 @@ pub const SUMMIT_ACTORS: [Character<'static>; 4] = [
     },
 ];
 
+const MONITOR_BIPED: &str = r"objects\characters\monitor\monitor";
+const JOHNSON_BOSS_BIPED: &str = r"objects\characters\marine\marine_johnson_boss";
+
+/// Halo's control room. Johnson's parent and boss have separate biped
+/// records, even though the source bipeds share the Marine model.
+pub const CONTROL_ROOM_ACTORS: [Character<'static>; 3] = [
+    MARINE_ACTOR,
+    Character::Actor {
+        biped: JOHNSON_BOSS_BIPED,
+        halo2_template: r"objects\characters\marine\marine",
+    },
+    Character::Actor { biped: MONITOR_BIPED, halo2_template: MONITOR_BIPED },
+];
+
 /// Additional Workertown Marine biped for the second encounter. The
 /// sergeant uses the same biped as the initial Marines.
 pub const WORKERTOWN_REINFORCEMENTS: [Character<'static>; 1] = [FEMALE_MARINE_ACTOR];
@@ -1027,7 +1041,22 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
         }
     }
     if let Some(b) = &src.numbers {
-        losses.extend(biped_numbers(&mut r, b)?);
+        // Halo 3's Guilty team is outside H2's team table. The H2
+        // Monitor belongs to the Sentinels, whose player allegiance the
+        // source control-room script breaks before creating the boss.
+        if b.default_team == 8 && template.key.path == MONITOR_BIPED
+            && src.key.path.ends_with(MONITOR_BIPED)
+        {
+            if r.at("unit.default_team") != Some(&Val::Enum(5)) {
+                return Err(invalid("the Halo 2 Monitor must belong to the Sentinel team"));
+            }
+            let mut monitor = b.clone();
+            monitor.default_team = 5;
+            losses.extend(biped_numbers(&mut r, &monitor)?);
+            losses.push("H3 Guilty team shares the H2 Monitor's Sentinel allegiance".into());
+        } else {
+            losses.extend(biped_numbers(&mut r, b)?);
+        }
     }
     for (path, key) in &src.melee {
         put(&mut r, *path, Val::Ref { group: FourCC(*b"jpt!").as_u32(), target: Target::Key(key.clone()) })?;

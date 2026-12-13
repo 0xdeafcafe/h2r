@@ -256,6 +256,7 @@ fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &m
         }
         b.put_f32(0x3c, radius(floats(v, "extents")?))
             .put_u16(0x40, int(v, "kill_trigger_volume_index")? as u16);
+        changes.qualify(targets.len(), &mut b)?;
         targets.push(b);
     }
     changes.install(root, &mut targets);
@@ -494,7 +495,16 @@ fn build<R: Read + Seek>(
     let mut changes = slots::Changes::default();
     changes.partition(rows(s, "trigger_volumes")?.len(), active, homes.as_deref().unwrap_or_default(), 0)?;
     if !steps.is_empty() {
-        slots::overlap(mission, opening, level, steps, partitions, &mut changes, &mut bsps)?;
+        slots::overlap(
+            mission,
+            opening,
+            level,
+            geometry,
+            steps,
+            partitions,
+            &mut changes,
+            &mut bsps,
+        )?;
         merge_palettes(&mut bsps)?;
     }
     write_world(&mut root, &mut refs, &src.path, &bsps, level.fog.as_ref())?;

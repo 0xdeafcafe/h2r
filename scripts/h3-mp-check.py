@@ -643,6 +643,7 @@ def warehouse_route(call, case, captures, opening_doors=()):
         controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
         control = controls.get("g_wh_obj_control")
         row = dict(trigger=label, transition=controls.get("g_ta_obj_control"),
+                   ship=controls.get("g_fs_obj_control"),
                    factory=controls.get("g_fb_obj_control"), lake_a=controls.get("g_la_obj_control"),
                    lakebed=controls.get("g_lb_obj_control"), player=state["player"].get("0"), at=state["at"],
                    bsp=call("sim.bsps"), control=control,
@@ -653,8 +654,8 @@ def warehouse_route(call, case, captures, opening_doors=()):
         destination.write_text(json.dumps(evidence, indent=2) + "\n")
         if not row["player"] or row["player"].get("health", 0) <= 0 or row["faults"]:
             raise ValueError(f"{label}: no live player or script faults during Warehouse check")
-        if (row["bsp"]["count"] != 6 or any(row[k] is None for k in
-                ("control", "transition", "lakebed", "factory", "lake_a"))):
+        if (row["bsp"]["count"] != 8 or any(row[k] is None for k in
+                ("control", "transition", "lakebed", "factory", "lake_a", "ship"))):
             raise ValueError(f"{label}: incomplete Warehouse route")
         return row
 
@@ -795,8 +796,30 @@ def warehouse_route(call, case, captures, opening_doors=()):
     for name in ("sc_la_mid_save01", "sc_la_mid_save02"):
         if len(calls("saves", name)) != 1:
             raise ValueError(f"{name} did not issue one safety-gated save")
+    # The two Floodship sections share one crossing. Do not move the
+    # player to a synthetic cluster trigger or advance the script by hand.
+    internal = sorted((s["volume"], s["from"], s["to"], s.get("clusters"))
+                      for s in route["switches"] if s["from"] in (6, 7))
+    if internal != [(121, 7, 6, [0, 3]), (122, 6, 7, [3, 5])]:
+        raise ValueError(f"unexpected Floodship cluster switches {internal}")
+    before_ship = row
+    row = crossing(row, 5, 6, [18])
+    row = advance(row, "ship", "tv_enc_floodship", 1)
+    if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
+        call("session.wait", until={"ticks": 215}, timeout_ms=180000)
+        row = sample("floodship_settled")
+    if row["bsp"]["active"] not in (6, 7) or row["bsp"]["loaded"] != row["bsp"]["active"]:
+        raise ValueError("Floodship lost its destination structure")
+    doors = calls("doors", "gs_lock_doors")
+    last = doors[max(doors)].get("args", [])
+    if (len(doors) != 18 or len(last) != 2
+            or str(last[0]).lower() in ("none", "0xffffffff", "-1")
+            or not math.isclose(float(last[1]), 0.0, abs_tol=1e-5)):
+        raise ValueError("missing final Floodship door closure")
+    if len(calls("saves", "enc_floodship")) != 1 or not checkpoint_written(before_ship, row):
+        raise ValueError("no new Floodship checkpoint confirmed")
     print(f"{case}  Warehouse 13, Transition A 7, Lakebed B 10, Factory Arm B 7, "
-          "Lakebed A 9, automatic switches through BSP 5", flush=True)
+          "Lakebed A 9, Floodship entry checkpoint and 18 door commands", flush=True)
 
 
 def main():
@@ -814,7 +837,7 @@ def main():
     parser.add_argument("--crows-nest-route", action="store_true",
                         help="check the Command Center, Cave A and Highway A via controlled placements")
     parser.add_argument("--warehouse-route", action="store_true",
-                        help="continue Workertown through Warehouse and Lakebed B via automatic BSP changes")
+                        help="continue Workertown through the Floodship checkpoint via automatic BSP changes")
     parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*")

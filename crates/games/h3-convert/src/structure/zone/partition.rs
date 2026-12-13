@@ -141,6 +141,7 @@ pub(super) fn plan_with_navigation(
     while let Some(first) = covered.iter().position(|&v| !v) {
         let mut full = mandatory.clone();
         let mut staged = partial.clone();
+        let mut clusters = common.clone();
         let mut corridor = false;
         let room = |home: &[bool], staged: &[Cost]| {
             fits(
@@ -167,6 +168,11 @@ pub(super) fn plan_with_navigation(
                     if !full[j] {
                         let removed = &seam.removed[j];
                         let cut = cut::select(c, &common[j], removed, true)?;
+                        // The margin can reach a nearby cluster without
+                        // making that member a second full home.
+                        for &cluster in &cut.clusters {
+                            clusters[j][cluster as usize] = true;
+                        }
                         staged[j] = cost(&cut.bsp, removed.iter().filter(|&&r| r).count());
                     }
                 }
@@ -182,10 +188,13 @@ pub(super) fn plan_with_navigation(
                 covered[i] = true;
             }
         }
-        let mut clusters = common.clone();
         for (mask, &whole) in clusters.iter_mut().zip(&full) {
             if whole {
                 mask.fill(true);
+            } else if !mask.contains(&false) {
+                return Err(invalid(
+                    "partition corridor spans every cluster of a partial member",
+                ));
             }
         }
         slots.push(Slot {
@@ -231,6 +240,9 @@ pub(super) fn apply(
             maps.push((0..c.collision.surfaces.len()).map(Some).collect());
         } else {
             let cut = cut::select(c, mask, &seam.removed[i], slot.corridor)?;
+            if cut.clusters.iter().any(|&cluster| !mask[cluster as usize]) {
+                return Err(invalid("partition slot omits a resident cluster"));
+            }
             for portal in &mut c.visibility.portals {
                 portal.plane = cut.planes[portal.plane as usize]
                     .ok_or_else(|| invalid("partition dropped a visibility plane"))?

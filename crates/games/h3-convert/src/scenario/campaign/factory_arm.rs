@@ -76,7 +76,7 @@ pub(super) fn append(
     plan: &Warehouse,
     slot: u32,
     lake_a: bool,
-) -> Result<()> {
+) -> Result<Option<usize>> {
     let entrance = checkpoint::volume_wait(
         nodes,
         previous,
@@ -97,7 +97,7 @@ pub(super) fn append(
     let index = dormant(scripts, "enc_factory_arm_b", begin)?;
     let wake = fade::wake(nodes, entrance, "enc_factory_arm_b", index);
     if !lake_a {
-        return Ok(());
+        return Ok(None);
     }
     let lake = &plan.lake_a;
     let entrance = any_entrance(
@@ -109,7 +109,7 @@ pub(super) fn append(
     )?;
     let (begin, head) = nodes.typed_call(0, "begin", 4);
     let index = dormant(scripts, "enc_lakebed_a", begin)?;
-    fade::wake(nodes, entrance, "enc_lakebed_a", index);
+    let lake_a_wake = fade::wake(nodes, entrance, "enc_lakebed_a", index);
     let gate = any_entrance(
         nodes,
         head,
@@ -132,5 +132,5 @@ pub(super) fn append(
             tail = safe_save(nodes, scripts, tail, save)?;
         }
     }
-    Ok(())
+    Ok(Some(lake_a_wake))
 }

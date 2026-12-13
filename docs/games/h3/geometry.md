@@ -210,7 +210,11 @@ Halo 2's main view draws the clusters its portal flood reaches from the camera's
 | a polygon clockwise from its plane's front is reversed (`Converted::rewound_portals`) | the flood clips front views in stored order, back views reversed |
 | at most 512 portals (`h1_convert::clusters::MAX_PORTALS`) | the flood's crossed set |
 
-An extra cluster has no collision leaf, so the camera is never in it, and no Halo 3 portal names it. It gets six link portals from its parent (`Converted::spill_parents`): the faces of the world bounds grown by `LINK_MARGIN` (16 units), facing out, parent first. The six planes are appended to the BSP's planes after the MOPP is built; no node or surface names them. A camera in the box is behind every face, so each seen face is a `Back` portal crossed from the parent; the extra cluster's own list is empty, so the flood stops there.
+An extra cluster has no collision leaf, so the camera is never in it, and no Halo 3 portal names it. A single structure gives it six link portals from its parent (`Converted::spill_parents`): the faces of the world bounds grown by `LINK_MARGIN` (16 units), facing out, parent first. The six planes are appended to the BSP's planes after the MOPP is built; no node or surface names them. A camera in the box is behind every face, so each seen face is a `Back` portal crossed from the parent; the extra cluster's own list is empty, so the flood stops there.
+
+A joined zone grows the enclosure to include every member. If six links per spill would exceed the 512 portal limit, `visibility::compact_link_faces` uses the four outward faces of a tetrahedron enclosing the expanded bounds. Every ray from inside still exits through a face.
+
+The two unused plane slots stay in each member so subsequent seam plane indices keep their offsets. The join preserves all source and seam portals and rejects zones that still exceed the limit.
 
 ### Active campaign zones
 
@@ -243,14 +247,18 @@ seam. If a full member and the crossing clusters exceed a table limit,
 `structure/zone/partition/cut.rs` selects whole collision cells from the
 neighbouring members. The render layout stays the same across slots.
 
-The shared box encloses all paired faces of each neighbour with five
-world units of clearance along every axis. The cut keeps every leaf
-the box can reach and every leaf referencing a paired face. Each leaf
-keeps its original split planes, polygon rings and navigation references.
+Each paired face has five world units of clearance. For each face the
+importer walks the source BSP and clips a temporary polygon against
+each split plane expanded by that distance. The surviving pieces select
+whole leaves, including cells that only touch the margin.
 
-The importer rejects a cut if the selected cells change the set of
-crossing clusters or the slot still exceeds a table limit. The original
-member remains complete in its home slot.
+The slot keeps the union of those leaves and every leaf referencing
+a paired face. Original split planes, polygon rings and navigation
+references stay intact. Nearby clusters reached by the margin are also
+marked resident, while their full member stays in its home slot.
+
+The importer rejects a cut if a crossing cluster is missing, a partial
+member would claim every cluster or the slot still exceeds a table limit.
 
 `campaign_slots.rs` appends cluster-qualified switch volumes after the
 source volumes. A switch uses the destination member’s cluster range.

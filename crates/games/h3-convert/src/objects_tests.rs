@@ -957,3 +957,21 @@ fn two_models_that_share_a_collision_but_push_differently_have_two_physics_model
     assert_eq!(crate_phmo_key(&coll, None), TagKey::new(FourCC(*b"phmo"), coll.path.clone()));
     assert_eq!(crate_phmo_key(&coll, Some(&own)), own);
 }
+
+#[test]
+#[ignore = "reads Halo's shielded monitor machine from the Halo 3 disc"]
+fn disc_monitor_machine_keeps_the_shield_on_its_own_model() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "120_halo").unwrap();
+    let id = set.main.find_tag(r"objects\characters\monitor\monitor_boss", h3_map::FourCc::new("mach").unwrap()).unwrap();
+    let source = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&crate::tests::disc_halo2_globals(), &source);
+    let object = convert_object(&mut set, id, "halo3\\", &globals).unwrap();
+    let model = object.tags.iter().find(|t| t.key.group.0 == *b"hlmt").unwrap();
+    let (count, row) = child(&model.root, 0x60).unwrap();
+    assert_eq!(count, 1);
+    assert_eq!(f32_at(&row.bytes, 0x28), 2_000_000_000.);
+    assert_eq!(f32_at(&row.bytes, 0x8c), 20.);
+    assert_eq!(string_at(row, 0x90), Some("energy_shield_invincible_monitor"));
+    model.to_store().unwrap();
+}

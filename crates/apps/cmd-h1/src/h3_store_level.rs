@@ -918,7 +918,13 @@ fn convert_and_enter<R: Read + Seek>(
         }
     }
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "120_halo") {
+        for key in arsenal::control_room_gear(Game::Halo3.prefix()) {
+            if !objects.written.contains_key(&key) {
+                return Err(format!("Halo control room requires the exported item {key}"));
+            }
+        }
         encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Summit)?;
+        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::ControlRoom)?;
         let written = objects.written.keys().cloned().collect();
         scenario::campaign::schedule_summit(
             &mut c, &set.main, &campaign.mission, &campaign.opening,
@@ -992,7 +998,7 @@ fn convert_and_enter<R: Read + Seek>(
             ).map_err(|e| format!("Warehouse encounter: {e}"))?;
         }
         objects.losses.push((losses_key(&path),
-            "Warehouse Room A command scripts, task-gated reinforcements, Room B, both Lakebeds and Factory Arm B AI, dialogue, music, insertion points, navigation prompts and progression beyond tv_la_09 are not linked".to_owned()));
+            "Warehouse Room A command scripts, task-gated reinforcements, Room B, both Lakebeds and Factory Arm B AI, dialogue, music, insertion points, navigation prompts and Floodship outro films are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store
@@ -1277,7 +1283,13 @@ fn item_step<R: Read + Seek>(
     let prefix = Game::Halo3.prefix();
     let mut losses = Vec::new();
     let library = library_objects(set, &["weap", "eqip", "vehi"]);
-    let profile_only = inputs.campaign.map(|_| arsenal::profile_only_weapons(src, prefix)).unwrap_or_default();
+    let unit_only = inputs.campaign.map(|_| {
+        let beam = (source.stem == "120_halo").then(|| {
+            let [beam, _, _] = arsenal::control_room_gear(prefix);
+            beam
+        });
+        arsenal::campaign_unit_weapons(src, prefix, beam)
+    }).unwrap_or_default();
     for (role, key, in_sandbox) in item_exports(rows, library) {
         let key = &key;
         if key.group == FourCC(*b"vehi") {
@@ -1311,7 +1323,7 @@ fn item_step<R: Read + Seek>(
             continue;
         }
         let unassigned = !in_sandbox && role == "unassigned";
-        let kind = if unassigned && profile_only.contains(key) {
+        let kind = if unassigned && unit_only.contains(key) {
             Some(arsenal::ItemKind::UnitWeapon)
         } else if unassigned && key.group == FourCC(*b"eqip") {
             Some(arsenal::ItemKind::Equipment(arsenal::EquipmentKind::Uncharged))
@@ -1893,7 +1905,9 @@ fn character_step<R: Read + Seek>(
         LevelKind::Campaign => {
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
             if source.stem == "120_halo" {
-                for actor in h3_convert::characters::SUMMIT_ACTORS {
+                for actor in h3_convert::characters::SUMMIT_ACTORS.into_iter()
+                    .chain(h3_convert::characters::CONTROL_ROOM_ACTORS)
+                {
                     unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
                 }
             } else if source.stem == "050_floodvoi" {
@@ -2012,6 +2026,7 @@ enum Encounter {
     WorkertownMarines,
     WorkertownInfection,
     Summit,
+    ControlRoom,
 }
 
 /// Export each encounter's complete character graph separately from its units.
@@ -2029,6 +2044,7 @@ fn encounter_characters<R: Read + Seek>(
         .cloned().collect();
     let export = match encounter {
         Encounter::Summit => h3_convert::characters::ai::summit,
+        Encounter::ControlRoom => h3_convert::characters::ai::control_room,
         Encounter::Crater => h3_convert::characters::ai::sierra,
         Encounter::Jungle => h3_convert::characters::ai::jungle_walk,
         Encounter::Workertown => h3_convert::characters::ai::workertown,

@@ -24,6 +24,7 @@ use tags::anim_keys::Kind;
 pub(super) struct Bindings<'a> {
     flights: &'a [Flight; 2],
     graph: TagId,
+    graph_path: &'a str,
     first: u32,
     frames: [u32; 2],
 }
@@ -198,6 +199,7 @@ pub fn schedule_ark_flights<R: Read + Seek>(
     let bindings = Bindings {
         flights: &flights,
         graph: candidate.refs.id(&out.key),
+        graph_path: &out.key.path,
         first,
         frames,
     };
@@ -281,7 +283,8 @@ impl Bindings<'_> {
             (203, "custom_animation_relative")
         };
         let (call, unit) = unit_call(n, f, slot, op, token, 5);
-        let graph = n.push(36, 36, 9, u32::MAX, u32::MAX);
+        let path = n.token(self.graph_path);
+        let graph = n.push(36, 36, 9, path, u32::MAX);
         let sid = n.token(&f.clips[clip]);
         let name = n.push(11, 11, 9, sid, 0);
         n.0.tag_id((graph * 20 + 16) as u32, self.graph)

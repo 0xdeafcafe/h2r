@@ -52,10 +52,7 @@ own numbers: the table is a biped's. A Halo 3 vehicle's behaviours run under
 (`movement::vehicle_game`, `vehicle_behaviour`, [vehicles.md](vehicles.md));
 under `halo2` or `halo1` it runs Halo 2's update on its converted fields.
 
-The marked bipeds are the multiplayer Spartan (`mp_masterchief`) and
-Elite (`mp_elite`); the converter sets the marker (another lane). Under
-`movement: halo2` they run Halo 2's update on their retail fields, the
-Halo 2 feel; under `halo3`, Halo 3's step.
+The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_elite`). Under `movement: halo2` they use Halo 2's update on their retail fields. Under `halo3` they use Halo 3's movement step.
 
 ## Campaign characters
 
@@ -72,6 +69,8 @@ Halo 2 feel; under `halo3`, Halo 3's step.
 The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
 
 `ai::summit` reads the human, Brute and Elite Flood combat forms and the Stalker from `120_halo`. The shielded Elite shares the Elite biped and keeps its promotion link. The unitless Pure Form supplies the Flood actor class for the Stalker. The converter records the missing Stalker class and transformations as a loss.
+
+`ai::control_room` reads the Monitor and Johnson from this mission. Johnson's boss biped uses the Marine model's `johnson_dead` variant at index 35 and inherits Johnson's style and vitality. The Monitor uses its own model, collision and animation graph. Its Halo 3 Guilty team uses the Halo 2 Monitor's Sentinel team, whose allegiance changes in the encounter.
 
 `ai::jungle_walk` exports the Grunt and Brute character graphs separately. The Halo 3 ranks without a matching Halo 2 character use the corresponding major or captain behaviour tables. The exporter reports the captain’s grenade restriction and missing Brute armour instances while retaining the base variants and their states.
 

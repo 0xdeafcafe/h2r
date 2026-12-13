@@ -286,3 +286,43 @@ fn disc_summit_characters() {
     assert!(units.remove(&actor));
     assert!(summit(&mut map, prefix, &units, &mut style_template).is_err());
 }
+
+#[test]
+#[ignore = "reads Halo's control-room characters from the supplied Halo 3 disc"]
+fn disc_control_room_characters() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/120_halo.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::CONTROL_ROOM_ACTORS
+        .into_iter().map(|actor| key(prefix, BIPD, actor.biped())).collect();
+    let output = control_room(&mut map, prefix, &units, &mut |k| {
+        assert_ne!(k.path, JOHNSON_BOSS);
+        style_template(k)
+    }).unwrap();
+    assert_eq!(output.tags.len(), 5);
+    let get = |path| {
+        let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, path)).unwrap();
+        defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
+    };
+    let johnson = get(JOHNSON_BOSS);
+    assert_eq!(johnson.at("variants[0].string_0"), Some(&Val::text("johnson_dead")));
+    assert_eq!(johnson.at("variants[0].variant_index"), Some(&Val::Int(35)));
+    assert!(matches!(johnson.at("parent"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, JOHNSON)));
+    assert!(matches!(johnson.at("unit"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, BIPD, crate::characters::JOHNSON_BOSS_BIPED)));
+    assert!(matches!(johnson.at("vitality"), Some(Val::Block(rows)) if rows.is_empty()));
+    assert_eq!(get(JOHNSON).at("vitality[0].body"), Some(&Val::Float(200.0)));
+    let monitor = get(MONITOR);
+    assert_eq!(monitor.at("general[0].actor_type"), Some(&Val::Int(12)));
+    assert_eq!(monitor.at("vitality[0].body"), Some(&Val::Float(2000.0)));
+    assert_eq!(monitor.at("vitality[0].shield"), Some(&Val::Float(20.0)));
+    assert!(matches!(monitor.at("unit"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, BIPD, crate::characters::MONITOR_BIPED)));
+    for actor in crate::characters::CONTROL_ROOM_ACTORS {
+        let unit = key(prefix, BIPD, actor.biped());
+        assert!(units.remove(&unit));
+        assert!(control_room(&mut map, prefix, &units, &mut style_template).is_err());
+        units.insert(unit);
+    }
+}

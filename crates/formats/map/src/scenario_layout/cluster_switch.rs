@@ -16,11 +16,14 @@ const LAST: usize = 0x42;
 // flood has 512 cluster marks). Both tags must match before switching.
 const INDEX: u16 = 0x01ff;
 const FIRST_TAG: u16 = 0xc600;
+// A box-qualified transfer also tests the authored oriented volume.
+// Its cluster span is the retained member in the *source* structure.
+const TRANSFER_TAG: u16 = 0xc800;
 const LAST_TAG: u16 = 0x5a00;
 
 /// Check the node word before reading the rest of a world-space volume.
 pub fn tagged(first: u16) -> bool {
-    first & !INDEX == FIRST_TAG
+    matches!(first & !INDEX, FIRST_TAG | TRANSFER_TAG)
 }
 
 /// Mark a dedicated switch volume with the destination's half-open range
@@ -36,6 +39,38 @@ pub fn mark(volume: &mut [u8], clusters: Range<usize>) -> bool {
     volume[KILL..KILL + 2].copy_from_slice(&u16::MAX.to_le_bytes());
     volume[LAST..LAST + 2].copy_from_slice(&(LAST_TAG | (clusters.end - 1) as u16).to_le_bytes());
     true
+}
+
+/// Add a vehicle transfer condition to an existing free-standing box.
+/// The node index has no meaning without a parent. Reject an attachment,
+/// a kill volume or a second qualification instead of overwriting it.
+#[must_use]
+pub fn mark_transfer(volume: &mut [u8], clusters: Range<usize>) -> bool {
+    if volume.len() != SIZE {
+        return false;
+    }
+    let word = |at: usize| u16::from_le_bytes([volume[at], volume[at + 1]]);
+    if word(OBJECT) != u16::MAX
+        || word(KILL) != u16::MAX
+        || !matches!(word(FIRST), 0 | u16::MAX)
+        || word(LAST) != 0
+    {
+        return false;
+    }
+    let first = clusters.start;
+    if !mark(volume, clusters) {
+        return false;
+    }
+    volume[FIRST..FIRST + 2].copy_from_slice(&(TRANSFER_TAG | first as u16).to_le_bytes());
+    true
+}
+
+/// A transfer tests a player's root vehicle against the original box in
+/// addition to checking that its shared collision member stays loaded.
+pub fn is_transfer(volume: &[u8]) -> bool {
+    volume.len() == SIZE
+        && u16::from_le_bytes([volume[FIRST], volume[FIRST + 1]]) & !INDEX == TRANSFER_TAG
+        && range(volume).is_some()
 }
 
 /// Only marked, unattached, non-kill trigger records can select clusters.
@@ -69,6 +104,28 @@ mod tests {
             malformed[at] = 0;
             assert_eq!(range(&malformed), None);
         }
+    }
+
+    #[test]
+    fn transfer_preserves_the_box_and_rejects_conflicting_qualifiers() {
+        let mut row = [0; SIZE];
+        row[OBJECT..OBJECT + 2].fill(0xff);
+        row[KILL..KILL + 2].fill(0xff);
+        row[12..KILL].fill(0x5a);
+        for at in [OBJECT, KILL, FIRST, LAST] {
+            let mut invalid = row;
+            invalid[at] = 1;
+            let original = invalid;
+            assert!(!mark_transfer(&mut invalid, 3..7));
+            assert_eq!(invalid, original);
+        }
+        assert!(mark_transfer(&mut row, 3..7));
+        assert!(is_transfer(&row));
+        assert_eq!(range(&row), Some(3..7));
+        assert_eq!(row[12..KILL], [0x5a; KILL - 12]);
+        assert!(!mark_transfer(&mut row, 4..8));
+        row[LAST + 1] = 0;
+        assert!(!is_transfer(&row));
     }
 
     #[test]

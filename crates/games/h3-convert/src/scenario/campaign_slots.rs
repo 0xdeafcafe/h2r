@@ -115,10 +115,23 @@ pub(super) struct Changes {
     automatic: Vec<Block>,
     internal: Vec<Block>,
     extra: Vec<Block>,
+    transfers: std::collections::BTreeMap<usize, Range<usize>>,
     pub(super) homes: Vec<Vec<u16>>,
 }
 
 impl Changes {
+    /// The box keeps its authored shape, name and source index. The
+    /// qualifier belongs to the origin's cluster layout, which can
+    /// differ from the landing slot's layout for the same member.
+    pub(super) fn qualify(&self, index: usize, volume: &mut Block) -> Result<()> {
+        if let Some(shared) = self.transfers.get(&index)
+            && !cluster_switch::mark_transfer(&mut volume.bytes, shared.clone())
+        {
+            return Err(invalid("cannot qualify vehicle transfer box"));
+        }
+        Ok(())
+    }
+
     pub(super) fn install(mut self, root: &mut Block, volumes: &mut Vec<Block>) {
         volumes.append(&mut self.extra);
         self.automatic.append(&mut self.internal);
@@ -253,10 +266,12 @@ fn entry_slot(group: &[ActiveSlot], retained: &[bool], volume: &Struct) -> Resul
 
 /// Bind each change to the previous zone's complete slot range. A
 /// non-partitioned geometry supplied directly uses a single slot.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn overlap(
     mission: &Mission,
     opening: &Opening,
     level: &Level<'_>,
+    original: Option<&Geometry>,
     steps: &[(&Switch, &Geometry)],
     partitions: &[&[ActiveSlot]],
     changes: &mut Changes,
@@ -305,11 +320,44 @@ pub(super) fn overlap(
             *home += base as u16;
         }
         changes.homes.push(homes);
-        for entry in &switch.commit {
-            if entry.volume >= count || entry.teleport_vehicles {
+        let vehicle = switch
+            .vehicle_member()
+            .map_err(|e| invalid(e.to_string()))?;
+        let shared = if let Some(bsp) = vehicle {
+            let origin = if index == 0 {
+                original
+            } else {
+                Some(steps[index - 1].1)
+            };
+            let member = origin
+                .and_then(|g| g.members.iter().find(|m| m.source.bsp_index == bsp))
+                .ok_or_else(|| invalid("missing vehicle transfer origin"))?;
+            if !target.members.iter().any(|m| {
+                m.source.bsp_index == bsp
+                    && m.checksum == member.checksum
+                    && m.clusters.len() == member.clusters.len()
+            }) {
                 return Err(invalid(
-                    "unsupported zone switch volume or vehicle transfer",
+                    "vehicle transfer changes the shared collision member",
                 ));
+            }
+            Some(member.clusters.clone())
+        } else {
+            None
+        };
+        for entry in &switch.commit {
+            if entry.volume >= count {
+                return Err(invalid("missing zone switch volume"));
+            }
+            if let Some(range) = &shared {
+                gate_bounds(&volumes[entry.volume])?;
+                if changes
+                    .transfers
+                    .insert(entry.volume, range.clone())
+                    .is_some()
+                {
+                    return Err(invalid("ambiguous vehicle transfer volume"));
+                }
             }
             let arrival = entry_slot(group, &retained, &volumes[entry.volume])?;
             for origin in previous.clone() {

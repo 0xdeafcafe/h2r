@@ -105,7 +105,7 @@ pub(super) fn read(
     program: &Program,
     route: &MissionRoute<'_>,
     startup: &[Expr],
-    [switch, retirement, lakebed, factory, lake_a]: [&Switch; 5],
+    [switch, retirement, lakebed, factory, lake_a, floodship]: [&Switch; 6],
 ) -> Result<Vec<LockPhase>> {
     let script = program.script("gs_lock_doors", "dormant")?;
     if !startup
@@ -154,6 +154,8 @@ pub(super) fn read(
         (factory.to, true, &[][..]),
         (lake_a.to, false, &["door_lg_ab01"][..]),
         (lake_a.to, true, &["door_lg_ab05"][..]),
+        (floodship.to, false, &["door_lg_ab05"][..]),
+        (floodship.to, true, &[][..]),
     ] {
         let [wait, debug, rest @ ..] = body else {
             return Err(invalid("truncated zone door commands"));
@@ -182,6 +184,7 @@ pub(super) fn read(
             (n, false) if n == lakebed.to => Some((retirement, "warehouse")),
             (n, false) if n == factory.to => Some((lakebed, "trans_a")),
             (n, false) if n == lake_a.to => Some((factory, "lakebed_b")),
+            (n, false) if n == floodship.to => Some((lake_a, "factory_arm_b")),
             _ => None,
         };
         if let Some((previous, area)) = release {
@@ -235,6 +238,7 @@ fn retire<'a>(
     let prefixes: &[&str] = match area {
         "workertown" | "warehouse" => &["bp", "sc", "cr"],
         "trans_a" | "lakebed_b" => &["sc", "cr"],
+        "factory_arm_b" => &["cr"],
         _ => return Err(invalid("unexpected retirement area")),
     };
     for prefix in prefixes {

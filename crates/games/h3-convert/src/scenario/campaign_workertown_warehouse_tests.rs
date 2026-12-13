@@ -14,7 +14,7 @@ pub(super) fn check<R: Read + Seek>(
     bytes: &[u8],
     actors: bool,
 ) {
-    for last in if actors { 1..=1 } else { 2..=5 } {
+    for last in if actors { 1..=1 } else { 2..=6 } {
         check_route(converted, level, map, mission, opening, bytes, actors, last);
     }
 }
@@ -85,7 +85,9 @@ fn check_route<R: Read + Seek>(
         for member in mission.zone_members(zone).unwrap() {
             if !installed.iter().any(|m| m.bsp_index == member.bsp_index) {
                 installed.push(member);
-                homes.push(zone as u16);
+                // Lakebed A owns the arrival slot. The newly loaded
+                // ship interior is fully resident on the second side.
+                homes.push(if zone == 6 { 7 } else { zone as u16 });
             }
         }
     }
@@ -110,7 +112,7 @@ fn check_route<R: Read + Seek>(
     c.root.fixups.extend(placements.fixups);
 
     // A descriptor alone must not activate downstream threads.
-    for zone in 2..=last {
+    for zone in 2..=last.min(5) {
         let path = format!(r"{}\zone_{zone}", c.key.path);
         let bsp = c.refs.id(&TagKey::new(FourCC(*b"sbsp"), &path));
         let light = c.refs.id(&TagKey::new(FourCC(*b"ltmp"), &path));
@@ -147,6 +149,8 @@ fn check_route<R: Read + Seek>(
     }
     if last == 5 {
         check_room_a(&c, map, mission, opening, &members, bytes);
+    } else if last == 6 {
+        install_ship(&mut c, map, mission, opening, &members);
     }
     schedule_warehouse(&mut c, map, mission, opening, &members).unwrap();
     let linked = c.root.clone();
@@ -154,7 +158,7 @@ fn check_route<R: Read + Seek>(
     assert_eq!(c.root, linked);
 
     if last >= 4 {
-        factory_route(&linked, bytes, last == 5);
+        factory_route(&linked, bytes, last);
         return;
     }
     let scenario = fade::tests::decode(&linked);
@@ -562,11 +566,107 @@ fn check_room_a<R: Read + Seek>(
     }
 }
 
-fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
+fn install_ship<R: Read + Seek>(
+    c: &mut Converted,
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    members: &[ZoneMember],
+) {
+    use crate::flocks::{TRIGGER_VOLUME, TRIGGER_VOLUMES};
+    use map::scenario_layout::cluster_switch;
+
+    fn table(root: &mut Block, offset: u32) -> (&mut u32, &mut Block) {
+        let fix = root.fixups.iter_mut().find(|f| f.offset == offset).unwrap();
+        let FixupKind::Block { count, child } = &mut fix.kind else {
+            panic!("missing table")
+        };
+        (count, child)
+    }
+    let reject = |broken: &mut Converted| {
+        let original = broken.root.clone();
+        assert!(schedule_warehouse(broken, map, mission, opening, members).is_err());
+        assert_eq!(broken.root, original);
+    };
+    for (slot, suffix) in [(6, "zone_6"), (7, "zone_6_slot_1")] {
+        let path = format!(r"{}\{suffix}", c.key.path);
+        let geometry = c.refs.id(&TagKey::new(FourCC(*b"sbsp"), &path));
+        let lighting = c.refs.id(&TagKey::new(FourCC(*b"ltmp"), &path));
+        let (count, rows) = table(&mut c.root, BSPS);
+        *count += 1;
+        rows.bytes.resize((slot + 1) * BSP, 0);
+        rows.tag_ref((slot * BSP + 0x10) as u32, geometry)
+            .tag_ref((slot * BSP + 0x18) as u32, lighting);
+        reject(c);
+    }
+    let (count, volumes) = table(&mut c.root, TRIGGER_VOLUMES);
+    assert_eq!(*count, 121);
+    for (name, span) in [("zone_6_member_5", 0..3), ("zone_6_member_6", 3..5)] {
+        let at = volumes.bytes.len();
+        *count += 1;
+        volumes.bytes.resize(at + TRIGGER_VOLUME, 0);
+        volumes.string_id(at as u32, name);
+        assert!(cluster_switch::mark(&mut volumes.bytes[at..], span));
+    }
+    for (volume, from, to) in [(18, 5, 6), (121, 7, 6), (122, 6, 7)] {
+        let (count, switches) = table(&mut c.root, 0x130);
+        let at = switches.bytes.len();
+        *count += 1;
+        switches.bytes.resize(at + 0xe, 0xff);
+        switches
+            .put_u16(at, volume)
+            .put_u16(at + 2, from)
+            .put_u16(at + 4, to);
+        if volume != 122 {
+            reject(c);
+        }
+    }
+    // Entry must land on the retained side, and both cluster switches
+    // must point towards the fully resident side of their own span.
+    for (row, dest) in [(15, 7), (16, 7), (17, 6)] {
+        let mut broken = c.clone();
+        table(&mut broken.root, 0x130)
+            .1
+            .put_u16(row * 0xe + 4, dest);
+        reject(&mut broken);
+    }
+    let mut broken = c.clone();
+    let triggers = table(&mut broken.root, TRIGGER_VOLUMES).1;
+    assert!(cluster_switch::mark(
+        &mut triggers.bytes[122 * TRIGGER_VOLUME..],
+        2..5
+    ));
+    reject(&mut broken);
+    for field in [0x10, 0x18] {
+        let mut broken = c.clone();
+        let refs = &mut table(&mut broken.root, BSPS).1.fixups;
+        let at = |slot: usize| (slot * BSP + field) as u32;
+        let wrong = refs
+            .iter()
+            .find(|f| f.offset == at(6))
+            .unwrap()
+            .kind
+            .clone();
+        refs.iter_mut().find(|f| f.offset == at(7)).unwrap().kind = wrong;
+        reject(&mut broken);
+    }
+}
+
+fn factory_route(root: &Block, bytes: &[u8], last: usize) {
+    let lake_a = last >= 5;
+    let ship = last == 6;
     let scenario = fade::tests::decode(root);
     assert_eq!(scenario.globals()[5].name().unwrap(), "g_fb_obj_control");
     assert_eq!(scenario.script("enc_factory_arm_b").unwrap().kind(), 1);
     assert_eq!(scenario.script("enc_lakebed_a").is_ok(), lake_a);
+    assert_eq!(scenario.script("enc_floodship").is_ok(), ship);
+    if ship {
+        assert_eq!(scenario.globals()[7].name().unwrap(), "g_fs_obj_control");
+        assert_eq!(
+            scenario.script("050_floodvoi_mission_won").unwrap().kind(),
+            1
+        );
+    }
     if lake_a {
         assert_eq!(scenario.globals()[6].name().unwrap(), "g_la_obj_control");
         assert_eq!(scenario.script("sc_la_mid_save01").unwrap().kind(), 1);
@@ -611,6 +711,7 @@ fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
                     v @ 77..=78 if lake_a => v == 77 + arm % 2 && time >= 78,
                     v @ 79..=81 if lake_a => v == 79 + arm && time >= 85,
                     v @ 82..=89 if lake_a => time >= 90 + 5 * i32::from(v - 82),
+                    90 if ship => false,
                     v => panic!("unexpected Factory volume {v}"),
                 }))
             }),
@@ -620,7 +721,7 @@ fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
         assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
         let mut fb_saves = Vec::new();
         let mut la_values = Vec::new();
-        for tick in 0..=140 {
+        for tick in 0..=if ship { 175 } else { 140 } {
             host.time = tick;
             let before = host.counts.get(&588).copied().unwrap_or(0);
             assert_eq!(vm.update(&mut host), Pass::Done);
@@ -651,14 +752,34 @@ fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
                 );
                 vm.bindings.bind(
                     33,
-                    Box::new(|e, call| {
+                    Box::new(move |e, call| {
                         Ok(Cell::from_bool(match call.arguments[0].short() {
                             30 | 45 | 59 => false,
+                            90 if ship => e.game_time() >= 155,
                             v @ 87..=89 => e.game_time() >= 90 + 5 * i32::from(v - 82),
                             v => panic!("replayed trigger {v}"),
                         }))
                     }),
                 );
+                if ship {
+                    // Restore while both the independent ship dispatch and
+                    // the lock thread are still waiting on Lakebed A.
+                    vm.bindings.bind(
+                        510,
+                        Box::new(|e, _| {
+                            Ok(Cell::from_short(match e.game_time() {
+                                160.. => 7,
+                                145.. => 6,
+                                _ => 5,
+                            }))
+                        }),
+                    );
+                    vm.bindings
+                        .bind(259, Box::new(|_, _| Ok(Cell::from_real(0.0))));
+                }
+            }
+            if ship && tick < 155 {
+                assert_eq!(vm.global(7).unwrap().short(), 0);
             }
             if tick == 128 {
                 assert_eq!((la, saves), (9, 8));
@@ -673,7 +794,14 @@ fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
             .collect();
         if lake_a {
             assert_eq!(la_values, (0..=9).collect::<Vec<_>>());
-            assert_eq!(requests, [130, 130]);
+            if ship {
+                assert_eq!(vm.global(7).unwrap().short(), 1);
+                assert_eq!(requests.len(), 3);
+                assert_eq!(&requests[..2], &[130, 130]);
+                assert!(requests[2] >= 155);
+            } else {
+                assert_eq!(requests, [130, 130]);
+            }
         } else {
             assert!(requests.is_empty());
         }
@@ -684,7 +812,16 @@ fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
             .collect();
         // One of the 26 Transition A scenery rows belongs only to
         // the outro BSP. The other 25 and all 29 crates are linked.
-        assert_eq!(actions.len(), if lake_a { 79 } else { 57 });
+        assert_eq!(
+            actions.len(),
+            if ship {
+                130
+            } else if lake_a {
+                79
+            } else {
+                57
+            }
+        );
         let door = |i: usize| {
             assert_eq!(actions[i].index, 258);
             f32::from_bits(actions[i].arguments[1])
@@ -695,6 +832,12 @@ fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
             assert_eq!(door(57), 0.);
             assert!(actions[58..78].iter().all(|c| c.index == 52));
             assert_eq!(door(78), 0.65);
+        }
+        if ship {
+            assert_eq!(door(79), 0.0);
+            assert_eq!(actions[79].arguments[0], actions[78].arguments[0]);
+            assert!(actions[79..].iter().all(|c| (145..160).contains(&c.tick)));
+            assert!(actions[80..].iter().all(|c| c.index == 52));
         }
     }
 }

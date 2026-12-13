@@ -292,3 +292,72 @@ fn campaign_writer_attaches_the_checked_graph_to_the_h2_structure() {
     c.checksum ^= 1;
     assert!(c.written(&halo2_globals()).is_err());
 }
+
+#[test]
+fn compact_spill_links_cover_the_zone_and_keep_later_seam_planes() {
+    let mut a = floor();
+    let mut b = floor();
+    b.collision.nodes[0].back = Child::Leaf(0);
+    b.collision.nodes[0].front = Child::None;
+    b.collision.surfaces[0].plane |= 0x8000;
+    b.bounds = [-100., 318., -27., 80., -7., 151.];
+    // 86 spills and one seam would need 517 portals with six per spill.
+    for c in [&mut a, &mut b] {
+        for _ in 0..43 {
+            c.spill_parents.push(0);
+            c.sections.push(Default::default());
+            c.acoustics.clusters.push([-1; 2]);
+            c.cluster_placements.push(Vec::new());
+        }
+        c.visibility = crate::visibility::build(
+            vec![],
+            vec![vec![]],
+            &c.spill_parents,
+            &mut c.collision,
+            c.bounds,
+        )
+        .unwrap()
+        .visibility;
+    }
+    let second = a.collision.planes.len();
+    let plane = b.collision.planes[0];
+    let portal = Portal {
+        clusters: [1, 0],
+        plane: second as u32,
+        centroid: [0.5, 0.5, 0.0],
+        radius: 1.0,
+        flags: 0,
+        vertices: b.collision.vertices.iter().map(|v| v.point).collect(),
+    };
+    let seam = seam::Seam {
+        removed: vec![vec![true], vec![true]],
+        portals: vec![portal],
+    };
+    let zone = combine(vec![a, b], vec![member(0), member(1)], seam).unwrap();
+    let c = zone.structure;
+    assert_eq!(c.collision.planes[second], plane);
+    assert_eq!(c.visibility.portals.len(), 4 * 86 + 1);
+    assert_eq!(c.visibility.portals.last().unwrap().plane, second as u32);
+    for (i, faces) in c.visibility.portals.chunks_exact(4).enumerate() {
+        let parent = (i / 43) as u16;
+        let mut edges = std::collections::BTreeSet::new();
+        for (j, face) in faces.iter().enumerate() {
+            assert_eq!(face.clusters, [parent, 2 + i as u16]);
+            assert!(c.visibility.clusters[parent as usize].contains(&((4 * i + j) as u16)));
+            assert!(c.visibility.clusters[2 + i].is_empty());
+            let [x, y, z, d] = c.collision.planes[face.plane as usize].0;
+            assert_eq!(face.vertices.len(), 3);
+            for k in 0..3 {
+                let p = face.vertices[k].map(f32::to_bits);
+                let q = face.vertices[(k + 1) % 3].map(f32::to_bits);
+                assert!(edges.insert((p, q)));
+            }
+            for corner in 0usize..8 {
+                let [a, b, h] = std::array::from_fn(|k| c.bounds[2 * k + ((corner >> k) & 1)]);
+                assert!(x * a + y * b + z * h < d - 1.);
+            }
+        }
+        assert_eq!(edges.len(), 12);
+        assert!(edges.iter().all(|&(p, q)| edges.contains(&(q, p))));
+    }
+}

@@ -36,7 +36,21 @@ pub fn schedule_summit<R: Read + Seek>(
         steps.push((step, &slot.geometry));
     }
     let doors = ascent::bind(&mut candidate.root, &climb, &steps)?;
-    let rows = squads::write_summit(&mut candidate, &plan.actors, written)?;
+    let room = (doors.len() == 2)
+        .then(|| h3_map::campaign::squads::ControlRoom::read(map, mission, &plan.program))
+        .transpose()?;
+    let combined;
+    let actors = if let Some(scene) = &room {
+        combined = squads::merge(&plan.actors, &scene.actors)?;
+        &combined
+    } else {
+        &plan.actors
+    };
+    let rows = squads::write_summit(&mut candidate, actors, written)?;
+    let room = room
+        .as_ref()
+        .map(|r| control::Room::bind(&mut candidate, r, &rows, written))
+        .transpose()?;
     link(
         &mut candidate.root,
         opening.script_pitch,
@@ -44,7 +58,11 @@ pub fn schedule_summit<R: Read + Seek>(
         &crash,
         &climb,
         &doors,
-        Some(Encounter { plan: &plan, rows }),
+        Some(Encounter {
+            plan: &plan,
+            rows,
+            room,
+        }),
     )?;
     for why in plan.losses.into_iter().chain([
         "summit smart-point scoring and meteor effects use side-specific start pools without effects".into(),
@@ -58,6 +76,7 @@ pub fn schedule_summit<R: Read + Seek>(
 
 pub(super) struct Encounter<'a> {
     pub(super) plan: &'a Summit,
+    pub(super) room: Option<control::Room>,
     pub(super) rows: squads::Bindings<'a>,
 }
 

@@ -302,7 +302,7 @@ fn location(
     // The room reader validates its one swarm with no BSP hint. The
     // Xbox row stores world coordinates without a source BSP field.
     let valid_bsp = if encounter == Encounter::Summit {
-        s.bsp == 2 && s.script == -1
+        matches!(s.bsp, 2 | 5) && s.script == -1
     } else if warehouse {
         s.bsp == 1 || (s.bsp == -1 && s.swarm_count > 0)
     } else {

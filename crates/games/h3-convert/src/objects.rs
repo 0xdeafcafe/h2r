@@ -1422,12 +1422,31 @@ pub fn convert_object_with<R: Read + Seek>(
     };
     let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
     let physics_id = physics.as_ref().map(|p| hlmt_refs.id(&p.0));
-    let hlmt_root = hlmt_root_animated(
+    // Some shielded devices are the actual damage target for an attached
+    // actor. Preserve their vitality and materials on the machine's model.
+    let shield = if group == b"mach" {
+        h3_map::biped::read_damage_information(&mut set.main, hlmt_id)?
+            .filter(|i| i.maximum_shield_vitality > 0.0)
+    } else {
+        None
+    };
+    let hlmt_root = hlmt_root_edited(
         &h1,
         mode_id,
         coll.as_ref().zip(coll_id).map(|(c, id)| (id, &c.1, c.2.as_slice())),
         physics_id,
         graph_id,
+        &[],
+        &mut |model| {
+            if let Some(info) = &shield {
+                let string = |id| set.main.string_id(id).unwrap_or("").to_owned();
+                let names: Vec<_> = info.sections.iter().map(|s| string(s.name)).collect();
+                let materials = crate::characters::DamageMaterials::of(info, &string, halo2)?;
+                let lost = crate::characters::damage_information(model, info, &names, &materials, &string)?;
+                losses.extend(lost.into_iter().map(|why| (hlmt_key.clone(), why)));
+            }
+            Ok(())
+        },
     )?;
 
     // What the object floats on, from its header's class: written into the

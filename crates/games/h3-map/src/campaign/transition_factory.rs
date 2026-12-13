@@ -35,7 +35,7 @@ pub struct LakebedA {
     pub saves: [SafeSave; 2],
 }
 
-fn next_switch(
+pub(super) fn next_switch(
     route: &MissionRoute<'_>,
     mission: &Mission,
     previous: &Switch,

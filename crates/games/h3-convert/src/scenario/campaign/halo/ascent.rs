@@ -34,7 +34,7 @@ fn child(root: &mut Block, offset: u32) -> Result<&mut Block> {
 
 // The source door names exceed the Xbox runtime name table. Exchange only
 // with an unbound row, and only when neither name is a moving trigger frame.
-fn bind_machine(root: &mut Block, index: usize, name: &str) -> Result<u32> {
+pub(super) fn bind_machine(root: &mut Block, index: usize, name: &str) -> Result<u32> {
     // Scheduling actors relinks the script graph on the converted scenario.
     // The original conversion already moved this name into the Xbox table.
     if index >= MAX_NAMES && require_machine(root, index, name).is_err() {
@@ -173,7 +173,7 @@ fn active(n: &mut Syntax, tail: usize, first: u32, interval: i16) -> usize {
     wait
 }
 
-fn position(n: &mut Syntax, tail: usize, name: &str, d: &Door, open: bool) {
+fn position(n: &mut Syntax, tail: usize, name: &str, d: &Door, open: bool) -> usize {
     let (cmd, head) = if open {
         n.typed_call(256, "device_set_position", 4)
     } else {
@@ -185,6 +185,7 @@ fn position(n: &mut Syntax, tail: usize, name: &str, d: &Door, open: bool) {
     n.link(tail, cmd);
     n.link(head, machine);
     n.link(machine, pos);
+    cmd
 }
 
 fn summit(n: &mut Syntax, head: usize, p: &Ascent) -> (usize, usize) {
@@ -276,14 +277,27 @@ pub(super) fn append(
             let entered = gate(n, onward, names, &plan.dispatch[2])?;
             fade::wake(n, entered, room, 11);
             let (control, head) = n.typed_call(0, "begin", 4);
-            let saved = save(n, head);
+            let encounter = combat.as_ref().and_then(|c| c.room.as_ref());
+            // The trigger overlaps the commit volume. Never teleport the
+            // players or create the carrier while the old geometry is live.
+            let ready = if encounter.is_some() {
+                active(n, head, next.first, 1)
+            } else {
+                head
+            };
+            let saved = save(n, ready);
             let set = checkpoint::objective(n, saved, GLOBALS[1], CONTROL, plan.control[2], false);
-            position(n, set, DOORS[1], next, true);
+            let opened = position(n, set, DOORS[1], next, true);
             scripts_out.push((room, 1, control));
             let (retire, head) = n.typed_call(0, "begin", 4);
             let active = active(n, head, next.first, plan.polls[1]);
             position(n, active, DOORS[0], first, false);
             scripts_out.push((management, 0, retire));
+            if let Some(scene) = encounter {
+                let index = scripts.bytes.len() / 0x28 + scripts_out.len();
+                let objectives = scene.emit(n, opened, next.name, index as u32, names)?;
+                scripts_out.push((control::OBJECTIVES, 1, objectives));
+            }
         }
     }
     let tail = if let Some(encounter) = combat {
@@ -374,6 +388,7 @@ pub(super) fn check<R: Read + Seek>(
     let encounter = combat::Encounter {
         plan: &summit,
         rows,
+        room: None,
     };
     link(
         &mut linked,

@@ -35,6 +35,9 @@ const H2_FLOOD_ELITE: &str = r"objects\characters\floodcombat_elite\ai\floodcomb
 const FLOOD_SHIELDED: &str = r"objects\characters\floodcombat_elite\ai\floodcombat_elite_shielded";
 const PURE_BASE: &str = r"objects\characters\flood_pureforms\ai\flood_pureform";
 const STALKER: &str = r"objects\characters\flood_stalker\ai\flood_pureform_stalker";
+const JOHNSON: &str = r"objects\characters\marine\ai\marine_johnson";
+const JOHNSON_BOSS: &str = r"objects\characters\marine\ai\marine_johnson_boss";
+const MONITOR: &str = r"objects\characters\monitor\ai\monitor";
 const GRUNT: &str = r"objects\characters\grunt\ai\grunt";
 const GRUNT_MAJOR: &str = r"objects\characters\grunt\ai\grunt_major";
 const GRUNT_ULTRA: &str = r"objects\characters\grunt\ai\grunt_ultra";
@@ -57,7 +60,7 @@ const ROLES: &[Role] = &[
     (MARINE, Some(GENERIC), None),
     (MARINE_FEMALE, Some(MARINE), None),
     (MARINE_SGT, Some(MARINE), None),
-    (r"objects\characters\marine\ai\marine_johnson", Some(MARINE), None),
+    (JOHNSON, Some(MARINE), None),
     (ELITE, Some(GENERIC), Some(MAJOR)),
     (MAJOR, Some(ELITE), None),
     (DERVISH, Some(ELITE), None),
@@ -92,6 +95,14 @@ const WORKERTOWN_ROLES: &[Role] = &[
     (FLOOD_BASE, Some(GENERIC), None),
     (FLOOD_HUMAN, Some(FLOOD_BASE), None),
     (FLOOD_BRUTE, Some(FLOOD_BASE), None),
+];
+
+const CONTROL_ROOM_ROLES: &[Role] = &[
+    (GENERIC, None, None),
+    (MARINE, Some(GENERIC), None),
+    (JOHNSON, Some(MARINE), None),
+    (JOHNSON_BOSS, Some(JOHNSON), None),
+    (MONITOR, Some(GENERIC), None),
 ];
 
 const SUMMIT_ROLES: &[Role] = &[
@@ -323,7 +334,17 @@ fn convert<R: Read + Seek>(
     };
     link(&mut root, "unit", biped)?;
     link(&mut root, "creature", creature)?;
-    let (_, style) = reference(map, src, "style", "styl")?.ok_or_else(|| invalid("no source style"))?;
+    let style = match reference(map, src, "style", "styl")? {
+        Some((_, path)) => path,
+        // The boss overrides Johnson's biped and variant. Its null style
+        // inherits through the verified parent, just like its empty vitality.
+        None if path == JOHNSON_BOSS && parent == Some(JOHNSON) => {
+            let (id, _) = reference(map, src, "parent", "char")?.ok_or_else(|| invalid("no Johnson parent"))?;
+            let actor = map.read_typed(id)?;
+            reference(map, &actor.root, "style", "styl")?.ok_or_else(|| invalid("no Johnson style"))?.1
+        }
+        None => return Err(invalid("no source style")),
+    };
     let Some(Val::Ref {
         target: Target::Key(h2_style),
         ..
@@ -409,6 +430,16 @@ pub fn workertown_infection<R: Read + Seek>(
     export(map, prefix, units, templates, "050_floodvoi", WORKERTOWN_SWARM)
 }
 
+/// Export the two control-room characters and their three ancestors.
+pub fn control_room<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "120_halo", CONTROL_ROOM_ROLES)
+}
+
 /// Export the complete promotion and parent graph for the Ziggurat waves.
 pub fn summit<R: Read + Seek>(
     map: &mut H3Map<R>,
@@ -441,6 +472,7 @@ fn export<R: Read + Seek>(
         // variant index and inherited properties under each original key.
         let base = match path {
             FLOOD_BASE | FLOOD_BRUTE | FLOOD_SHIELDED | PURE_BASE | STALKER => H2_FLOOD_ELITE,
+            JOHNSON_BOSS => JOHNSON,
             BRUTE_ULTRA => BRUTE_MAJOR,
             CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE => CAPTAIN,
             _ => path,

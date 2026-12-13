@@ -18,6 +18,50 @@ fn transitions_keep_shared_members_and_distinguish_replacement() {
 
 #[test]
 #[ignore = "reads the Xbox 360 Floodgate map from H3_ISO"]
+fn disc_flood_ship_handoff_retires_only_factory_arm_b_crates() {
+    let image = || crate::tests::image().expect("set H3_ISO");
+    let entry = crate::campaign::inventory(image())
+        .unwrap()
+        .into_iter()
+        .find(|e| e.info.map_id == 3050)
+        .unwrap();
+    let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
+    let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let mut program = Program::read(&mission.scenario.root).unwrap();
+    let plan = workertown_to_warehouse(&set.main, &mission, &program).unwrap();
+    let ship = &plan.floodship;
+    let switch = &ship.switch;
+    assert_eq!((switch.from, switch.to, switch.to_mask), (5, 6, 0xe0));
+    assert_eq!(
+        (switch.retained(), switch.added(), switch.removed()),
+        (0xa0, 0x40, 0x10)
+    );
+    let entries = |v: &[EntryVolume]| {
+        v.iter()
+            .map(|e| (e.row, e.volume, e.teleport_vehicles))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(entries(&switch.prepare), [(25, 28, false)]);
+    assert_eq!(entries(&switch.commit), [(15, 18, false)]);
+    assert_eq!((ship.dispatch.volume, ship.dispatch.interval), (90, 1));
+    assert_eq!(ship.control, 77);
+    let release = &plan.locks[12];
+    assert_eq!(release.retiring_folders, [13]);
+    let members = release.retiring_placements(&mission).unwrap();
+    let crates = (0..=31)
+        .chain(34..=36)
+        .chain(83..=93)
+        .chain([305, 369, 370, 371]);
+    assert_eq!(members, crates.map(|i| ("crates", i)).collect::<Vec<_>>());
+    assert!(plan.locks[13].doors.is_empty());
+    // Retiring a folder before disabling the outgoing triggers changes the script.
+    let lock = program.script("gs_lock_doors", "dormant").unwrap();
+    program.scripts[lock].root.args.swap(64, 65);
+    assert!(workertown_to_warehouse(&set.main, &mission, &program).is_err());
+}
+
+#[test]
+#[ignore = "reads the Xbox 360 Floodgate map from H3_ISO"]
 fn disc_workertown_to_warehouse() {
     let image = || crate::tests::image().expect("set H3_ISO");
     let entry = crate::campaign::inventory(image())
@@ -141,13 +185,13 @@ fn disc_workertown_to_warehouse() {
             .map(|s| (s.script, s.after, s.interval)),
         [(287, 2, 1), (288, 6, 1)]
     );
-    assert_eq!(plan.locks.len(), 12);
+    assert_eq!(plan.locks.len(), 14);
     for (i, phase) in plan.locks.iter().enumerate() {
         assert_eq!(
             (phase.zone, phase.fully_active, phase.interval),
             (i / 2, i % 2 == 1, 1)
         );
-        if !matches!(i, 4 | 6 | 8 | 10) {
+        if !matches!(i, 4 | 6 | 8 | 10 | 12) {
             assert!(phase.retiring_folders.is_empty());
         }
     }
@@ -244,7 +288,8 @@ fn disc_workertown_to_warehouse() {
             (4, false, 27, 24, 0.85),
             (4, false, 31, 48, 0.0),
             (5, false, 27, 24, 0.0),
-            (5, true, 31, 48, 0.65)
+            (5, true, 31, 48, 0.65),
+            (6, false, 31, 48, 0.0),
         ]
     );
     // The Factory save at five follows the navpoint wake. It is not
@@ -297,4 +342,41 @@ fn disc_workertown_to_warehouse() {
         .unwrap();
     gate.args[0].args[1].args[1].kind = Kind::Literal(0x0001_ffff);
     assert!(workertown_to_warehouse(&set.main, &mission, &program).is_err());
+}
+
+#[test]
+#[ignore = "reads the Tsavo Highway zone changes from H3_ISO"]
+fn disc_tsavo_forward_vehicle_transfers() {
+    let image = || crate::tests::image().expect("set H3_ISO");
+    let entry = crate::campaign::inventory(image())
+        .unwrap()
+        .into_iter()
+        .find(|e| e.info.map_id == 3030)
+        .unwrap();
+    let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
+    let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let opening = crate::campaign::mission_opening(&set.main, &mission).unwrap();
+    let mut steps = opening_switches(&set.main, &mission, &opening).unwrap();
+    assert_eq!(steps.len(), 3);
+    for (i, step) in steps.iter().enumerate() {
+        assert_eq!((step.from, step.to), (i, i + 1));
+        assert_eq!((step.from_mask, step.to_mask), (3 << i, 6 << i));
+        assert_eq!(step.vehicle_member().unwrap(), Some(i + 1));
+        assert_eq!(step.prepare.len(), 1);
+        assert_eq!(
+            (step.prepare[0].row, step.prepare[0].volume),
+            (9 + i, 97 + i)
+        );
+        let expected = [0..2, 2..4, 4..5];
+        assert!(
+            step.commit
+                .iter()
+                .map(|v| (v.row, v.volume))
+                .eq(expected[i].clone().map(|v| (v, v)))
+        );
+    }
+    steps[0].commit[0].teleport_vehicles = false;
+    assert!(steps[0].vehicle_member().is_err());
+    steps[1].from_mask = steps[1].to_mask;
+    assert!(steps[1].vehicle_member().is_err());
 }

@@ -227,7 +227,7 @@ pub fn compose_slots<R: Read + Seek>(
                     .collect::<Result<_>>()?;
             }
             if plan.corridor {
-                hash.update(b"seam-corridor/1");
+                hash.update(b"seam-corridor/2");
             }
             for mask in &plan.clusters {
                 hash.update(&(mask.len() as u32).to_le_bytes());
@@ -311,8 +311,8 @@ fn cross_instances(c: &mut Converted, cluster: usize, bounds: [[f32; 2]; 3], oth
 
 // A spill link is the outside of the whole playable world. Retaining a
 // member's smaller link box would let the camera get outside those faces.
-fn relink_spills(c: &mut Converted, bounds: [f32; 6]) -> Result<()> {
-    use crate::visibility::{LINK_FACES, build};
+fn relink_spills(c: &mut Converted, faces: &[crate::visibility::LinkFace]) -> Result<()> {
+    use crate::visibility::{LINK_FACES, build_with_faces};
     if c.spill_parents.is_empty() {
         return Ok(());
     }
@@ -341,15 +341,19 @@ fn relink_spills(c: &mut Converted, bounds: [f32; 6]) -> Result<()> {
     for indices in &mut old.clusters {
         indices.retain(|&i| (i as usize) < first);
     }
+    // Seam planes already address the concatenated member tables. Keep
+    // unused trailing plane slots so later members retain their offsets.
+    let spare = c.collision.planes.split_off(base + faces.len());
     c.collision.planes.truncate(base);
-    c.visibility = build(
+    c.visibility = build_with_faces(
         old.portals,
         old.clusters,
         &c.spill_parents,
         &mut c.collision,
-        bounds,
+        faces,
     )?
     .visibility;
+    c.collision.planes.extend(spare);
     Ok(())
 }
 
@@ -443,17 +447,36 @@ fn combine(
             return Err(invalid("zone members use incompatible atmosphere tables"));
         }
     }
+    let mut bounds = structures[0].bounds;
+    for c in &structures[1..] {
+        for (i, edge) in bounds.iter_mut().enumerate() {
+            *edge = if i % 2 == 0 {
+                edge.min(c.bounds[i])
+            } else {
+                edge.max(c.bounds[i])
+            };
+        }
+    }
+    let portal_count = |members: &[Converted]| {
+        members
+            .iter()
+            .map(|c| c.visibility.portals.len())
+            .sum::<usize>()
+            + seam.portals.len()
+    };
+    let faces = if portal_count(&structures) > MAX_PORTALS {
+        crate::visibility::compact_link_faces(bounds).to_vec()
+    } else {
+        crate::visibility::link_faces(bounds)
+    };
     for c in &mut structures {
         compact_definitions(c)?;
+        relink_spills(c, &faces)?;
     }
     let total = |f: fn(&Converted) -> usize| structures.iter().map(f).sum::<usize>();
     for (what, count, max) in [
         ("clusters", total(|c| c.sections.len()), 512),
-        (
-            "portals",
-            total(|c| c.visibility.portals.len()) + seam.portals.len(),
-            MAX_PORTALS,
-        ),
+        ("portals", portal_count(&structures), MAX_PORTALS),
         ("placements", total(|c| c.placements.len()), 65536),
         ("definitions", total(|c| c.definitions.len()), 32768),
         ("materials", total(|c| c.materials.len()), 65536),
@@ -468,16 +491,6 @@ fn combine(
         }
     }
     let mut spill = total(|c| c.source_clusters);
-    let mut bounds = structures[0].bounds;
-    for c in &structures[1..] {
-        for (i, edge) in bounds.iter_mut().enumerate() {
-            *edge = if i % 2 == 0 {
-                edge.min(c.bounds[i])
-            } else {
-                edge.max(c.bounds[i])
-            };
-        }
-    }
     let mut bsp = Bsp::default();
     let mut cm = 0;
     let mut mat = 0;
@@ -489,7 +502,6 @@ fn combine(
     let mut owners = Vec::new();
     let mut start = 0;
     for ((c, source), removed) in structures.iter_mut().zip(members).zip(seam.removed) {
-        relink_spills(c, bounds)?;
         // append() rebases the planes and leaves into the same order as
         // union(). Preserve that order when another tree joins the world.
         bsp.nodes = if owners.is_empty() {

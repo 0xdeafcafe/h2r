@@ -40,6 +40,56 @@ fn sample(c: &structure::Converted, w: &structure::Written, p: [f32; 3]) -> (boo
     (true, hit.filter(|&t| t > 0.0 && t <= 1.0))
 }
 
+// A handoff needs a physical point inside the authored box on a walkable
+// polygon in the shared BSP. Match the source cluster through the two
+// independent cluster numberings. A centre in empty air proves nothing.
+fn crossing_point(
+    volume: &Struct,
+    before: &structure::zone::Geometry,
+    after: &structure::zone::Geometry,
+    shared: usize,
+) -> Option<[f32; 3]> {
+    let field = |key| -> [f32; 3] { volume.floats(key).unwrap().try_into().unwrap() };
+    let [f, u, p, extents] = ["forward", "up", "position", "extents"].map(field);
+    let left = std::array::from_fn(|i| {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        u[j] * f[k] - u[k] * f[j]
+    });
+    let local = |g: &structure::zone::Geometry, at: [f32; 3]| -> Option<usize> {
+        let owner = g.members.iter().find(|m| m.source.bsp_index == shared)?;
+        let c = &g.structure;
+        let leaf = locate(&c.collision, at)?;
+        let cluster = usize::from(c.leaf_clusters[leaf]);
+        if !owner.clusters.contains(&cluster) {
+            return None;
+        }
+        Some(cluster - owner.clusters.start)
+    };
+    let nav = before.structure.pathfinding.as_ref()?;
+    for sector in 0..nav.sectors.len() {
+        let polygon = nav.sector_polygon(sector)?;
+        if polygon.len() < 3 {
+            continue;
+        }
+        let mut point: [f32; 3] = std::array::from_fn(|k| {
+            polygon.iter().map(|&v| nav.vertices[v][k]).sum::<f32>() / polygon.len() as f32
+        });
+        point[2] += 0.15;
+        if ![f, left, u].into_iter().zip(extents).all(|(axis, size)| {
+            let t = (0..3).map(|k| (point[k] - p[k]) * axis[k]).sum::<f32>();
+            t > 0. && t < size
+        }) {
+            continue;
+        }
+        if let Some(source) = local(before, point)
+            && local(after, point) == Some(source)
+        {
+            return Some(point);
+        }
+    }
+    None
+}
+
 fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
     let Some(path) = iso_path() else {
         eprintln!("skipped: no disc/halo3.iso (set H3_ISO)");
@@ -217,6 +267,124 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         }
         scenario.to_store().unwrap();
     }
+    if stem == "030_outskirts" {
+        use map::scenario_layout::cluster_switch;
+        let changes =
+            campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
+        assert_eq!(changes.len(), 3);
+        let triggers = root.block("trigger_volumes").unwrap();
+        for (i, change) in changes.iter().enumerate() {
+            let shared = change.vehicle_member().unwrap().unwrap();
+            let mut input = Vec::new();
+            for member in &change.members {
+                let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+                c.fogged = false;
+                input.push(c);
+            }
+            let triangles = input.iter().map(|s| s.triangles()).sum::<usize>();
+            let mut target =
+                structure::zone::compose_slots(&mut set.main, &mission, change.to, prefix, input)
+                    .unwrap_or_else(|e| panic!("Tsavo zone {}: {e}", change.to));
+            assert_eq!(target.len(), 2);
+            for (home, slot) in target.iter_mut().enumerate() {
+                assert_eq!(slot.full, [home == 0, home == 1]);
+                let zone = &mut slot.geometry;
+                assert_eq!(zone.seam_faces, [1, 68, 23][i]);
+                assert_eq!(zone.structure.triangles(), triangles);
+                assert!(zone.structure.collision.planes.len() <= 0x8000);
+                let nav = zone.structure.pathfinding.as_ref().unwrap();
+                assert!(
+                    nav.validate(Some(zone.structure.collision.surfaces.len()))
+                        .is_empty()
+                );
+                if i == 2 {
+                    assert_eq!(nav.links.len(), [56_625, 64_394][home]);
+                }
+                let bundle =
+                    crate::lighting::zone::convert_for_start(&mut set, zone, stem, prefix, shared)
+                        .unwrap_or_else(|e| {
+                            panic!("Tsavo slot {} lighting: {e}", slots.len() + home)
+                        });
+                assert_eq!(bundle.manifest.structure_checksum, zone.structure.checksum);
+                zone.structure.to_store(&globals).unwrap();
+            }
+            for entry in &change.commit {
+                let at = crossing_point(
+                    &triggers[entry.volume],
+                    &slots.last().unwrap().geometry,
+                    &target[0].geometry,
+                    shared,
+                )
+                .unwrap_or_else(|| panic!("no shared Tsavo collision at trigger {}", entry.volume));
+                eprintln!("Tsavo trigger {} on BSP {shared}: {at:?}", entry.volume);
+            }
+            slots.extend(target);
+        }
+        let scenario = crate::scenario::campaign::convert_route(
+            &set.main, &mission, &opening, &source, &level, &slots, &changes,
+        )
+        .unwrap();
+        let table = |off| {
+            let f = scenario
+                .root
+                .fixups
+                .iter()
+                .find(|f| f.offset == off)
+                .unwrap();
+            let map::build::FixupKind::Block { child, .. } = &f.kind else {
+                panic!()
+            };
+            child.bytes.as_slice()
+        };
+        let volumes = table(0x108)
+            .chunks_exact(cluster_switch::SIZE)
+            .collect::<Vec<_>>();
+        let rows = table(0x130)
+            .chunks_exact(14)
+            .map(|row| {
+                let word = |k: usize| u16::from_le_bytes([row[k], row[k + 1]]) as usize;
+                (word(0), word(2), word(4))
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            rows[..8],
+            [
+                (0, 0, 1),
+                (1, 0, 1),
+                (2, 1, 3),
+                (2, 2, 3),
+                (3, 1, 3),
+                (3, 2, 3),
+                (4, 3, 5),
+                (4, 4, 5),
+            ]
+        );
+        assert_eq!(rows.len(), 14);
+        assert_eq!(volumes.len(), triggers.len() + 6);
+        for (i, range) in [2..8, 2..8, 6..13, 6..13, 7..23].into_iter().enumerate() {
+            assert!(cluster_switch::is_transfer(volumes[i]));
+            assert_eq!(cluster_switch::range(volumes[i]), Some(range));
+            for (n, name) in ["forward", "up", "position", "extents"].iter().enumerate() {
+                for (axis, &value) in triggers[i].floats(name).unwrap().iter().enumerate() {
+                    let at = 0xc + n * 12 + axis * 4;
+                    assert_eq!(volumes[i][at..at + 4], value.to_le_bytes());
+                }
+            }
+        }
+        for (i, &(v, from, to)) in rows[8..].iter().enumerate() {
+            let base = 1 + (i / 2) * 2;
+            assert_eq!(
+                (v, from, to),
+                (triggers.len() + i, base + 1 - i % 2, base + i % 2)
+            );
+            assert!(!cluster_switch::is_transfer(volumes[v]));
+            let member = &slots[to].geometry.members[i % 2];
+            let span = member.clusters.start as u16..member.clusters.end as u16;
+            assert_eq!(cluster_switch::range(volumes[v]), Some(span));
+        }
+        scenario.to_store().unwrap();
+        slots.truncate(count);
+    }
     if stem == "120_halo" {
         let changes =
             campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
@@ -284,6 +452,26 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
                 );
             }
         }
+        let mut scenario = scenario;
+        let summit = campaign::squads::read_summit(&set.main, &mission, &opening).unwrap();
+        let room = campaign::squads::ControlRoom::read(&set.main, &mission, &summit.program).unwrap();
+        assert_eq!(room.flags, [[32, 31, 30, 29], [59, 60, 61, 62]]);
+        assert_eq!(room.actors.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [260, 259]);
+        let mut written = crate::scenario::campaign::squads::required(&summit.actors).unwrap();
+        written.extend(crate::scenario::campaign::squads::required(&room.actors).unwrap());
+        let gear = room.equipment.map(|path| structure::key(prefix, map::FourCC(*b"weap"), &path));
+        written.insert(gear[1].clone());
+        written.remove(&gear[0]);
+        let before = scenario.root.bytes.clone();
+        let schedule = |scenario: &mut _, written: &_| {
+            crate::scenario::campaign::schedule_summit(
+                scenario, &set.main, &mission, &opening, &changes, &slots, written,
+            )
+        };
+        assert!(schedule(&mut scenario, &written).is_err());
+        assert_eq!(scenario.root.bytes, before);
+        written.insert(gear[0].clone());
+        schedule(&mut scenario, &written).unwrap();
         scenario.to_store().unwrap();
         slots.truncate(count);
     }
@@ -398,84 +586,40 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         let program = campaign::scripts::Program::read(&mission.scenario.root).unwrap();
         let warehouse =
             campaign::transition::workertown_to_warehouse(&set.main, &mission, &program).unwrap();
-        let mut active = Vec::new();
-        for member in &warehouse.switch.members {
-            let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
-            c.fogged = false;
-            active.push(c);
-        }
-        let retiring = warehouse
-            .retirement
-            .members
-            .iter()
-            .map(|member| {
-                let index = warehouse
-                    .switch
-                    .members
-                    .iter()
-                    .position(|m| m == member)
-                    .unwrap();
-                active[index].clone()
-            })
-            .collect();
-        let mut next = structure::zone::compose_members(
-            &mut set.main,
-            &mission,
-            warehouse.retirement.to,
-            prefix,
-            retiring,
-        )
-        .unwrap();
-        crate::lighting::zone::convert_for_start(&mut set, &mut next, stem, prefix, 1).unwrap();
-        next.structure.to_store(&globals).unwrap();
-        let mut destination = structure::zone::compose_members(
-            &mut set.main,
-            &mission,
-            warehouse.switch.to,
-            prefix,
-            active,
-        )
-        .unwrap();
-        assert_eq!(destination.members.len(), 4);
-        assert!(destination.structure.pathfinding.is_some());
-        let lamp =
-            crate::lighting::zone::convert_for_start(&mut set, &mut destination, stem, prefix, 0)
-                .unwrap();
-        assert_eq!(
-            lamp.manifest.structure_checksum,
-            destination.structure.checksum
-        );
-        destination.structure.to_store(&globals).unwrap();
-        let mut zones = vec![destination, next];
-        for change in [&warehouse.lakebed.switch, &warehouse.factory.switch, &warehouse.lake_a.switch] {
+        let changes =
+            campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
+        assert_eq!(changes.len(), 6);
+        for (index, change) in changes.iter().enumerate() {
             let mut active = Vec::new();
             for member in &change.members {
                 let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
                 c.fogged = false;
                 active.push(c);
             }
-            let mut zone =
-                structure::zone::compose_members(&mut set.main, &mission, change.to, prefix, active)
+            let mut target =
+                structure::zone::compose_slots(&mut set.main, &mission, change.to, prefix, active)
                     .unwrap();
-            let first = change.members[0].bsp_index;
-            let lamp = crate::lighting::zone::convert_for_start(&mut set, &mut zone, stem, prefix, first)
+            assert_eq!(target.len(), if index == 5 { 2 } else { 1 });
+            if index == 0 {
+                assert_eq!(target[0].geometry.members.len(), 4);
+            }
+            for slot in &mut target {
+                let zone = &mut slot.geometry;
+                assert!(zone.structure.pathfinding.is_some());
+                let lamp = crate::lighting::zone::convert_for_start(
+                    &mut set, zone, stem, prefix, change.members[0].bsp_index,
+                )
                 .unwrap();
-            assert_eq!(lamp.manifest.structure_checksum, zone.structure.checksum);
-            zone.structure.to_store(&globals).unwrap();
-            zones.push(zone);
+                assert_eq!(lamp.manifest.structure_checksum, zone.structure.checksum);
+                zone.structure.to_store(&globals).unwrap();
+            }
+            slots.extend(target);
         }
-        let route = [
-            &warehouse.switch,
-            &warehouse.retirement,
-            &warehouse.lakebed.switch,
-            &warehouse.factory.switch,
-            &warehouse.lake_a.switch,
-        ];
-        let steps: Vec<_> = route.into_iter().zip(&zones).collect();
-        let mut scenario = crate::scenario::campaign::convert_overlap(
-            &set.main, &mission, &opening, &source, &level, None, &steps,
+        let mut scenario = crate::scenario::campaign::convert_route(
+            &set.main, &mission, &opening, &source, &level, &slots, &changes,
         )
         .unwrap();
+        slots.truncate(count);
         let switches = scenario
             .root
             .fixups
@@ -485,11 +629,22 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         let map::build::FixupKind::Block { count, child } = &switches.kind else {
             panic!()
         };
-        assert_eq!(*count, 15);
-        assert_eq!(child.bytes.len(), 15 * 14);
-        for (row, volume) in child.bytes.chunks_exact(14).zip(3u8..=17) {
+        assert_eq!(*count, 18);
+        assert_eq!(child.bytes.len(), 18 * 14);
+        let rows: std::collections::BTreeSet<_> = child
+            .bytes
+            .chunks_exact(14)
+            .map(|row| {
+                let word = |i: usize| u16::from_le_bytes([row[i], row[i + 1]]);
+                (word(0), word(2), word(4))
+            })
+            .collect();
+        for volume in 3..=17 {
             let from = ((volume - 3) / 2).min(4);
-            assert_eq!(row[..6], [volume, 0, from, 0, from + 1, 0]);
+            assert!(rows.contains(&(volume, from, from + 1)));
+        }
+        for row in [(18, 5, 6), (121, 7, 6), (122, 6, 7)] {
+            assert!(rows.contains(&row), "missing Floodship handoff {row:?}");
         }
         crate::scenario::campaign::schedule_warehouse(
             &mut scenario,

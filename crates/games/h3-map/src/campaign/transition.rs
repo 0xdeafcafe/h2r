@@ -12,8 +12,11 @@ use std::io::{Read, Seek};
 mod doors;
 #[path = "transition_factory.rs"]
 mod factory;
+#[path = "transition_floodship.rs"]
+mod floodship;
 pub use doors::{Door, LockPhase};
 pub use factory::{Factory, LakebedA, SafeSave};
+pub use floodship::Floodship;
 
 fn invalid(message: impl std::fmt::Display) -> Error {
     Error::Invalid(format!("campaign transition: {message}"))
@@ -54,6 +57,24 @@ impl Switch {
     /// Source structures that must survive activation of the next set.
     pub fn retained(&self) -> u32 {
         self.from_mask & self.to_mask
+    }
+    /// An in-place vehicle transfer needs one unambiguous, shared
+    /// collision member. Mixed transfer modes cannot share one handoff.
+    pub fn vehicle_member(&self) -> Result<Option<usize>> {
+        if !self.commit.iter().any(|v| v.teleport_vehicles) {
+            return Ok(None);
+        }
+        if self.retained().count_ones() != 1
+            || self.prepare.is_empty()
+            || !self
+                .prepare
+                .iter()
+                .chain(&self.commit)
+                .all(|v| v.teleport_vehicles)
+        {
+            return Err(invalid("ambiguous vehicle transfer"));
+        }
+        Ok(Some(self.retained().trailing_zeros() as usize))
     }
     /// Structures to load exactly once.
     pub fn added(&self) -> u32 {
@@ -125,7 +146,12 @@ pub fn opening_switches<R: Read + Seek>(
         "010_jungle" => &[
             "set_chief_crater", "set_jungle_walk", "set_transition_a", "set_grunt_camp",
         ],
-        "020_base" => &["020_06_00_cinematic", "020_00_01_encounter", "020_01_03_encounter"],
+        "020_base" => &[
+            "020_06_00_cinematic",
+            "020_00_01_encounter",
+            "020_01_03_encounter",
+        ],
+        "030_outskirts" => &["ab", "bc", "cd", "de"],
         "040_voi" => &["intro", "intro_faa"],
         "070_waste" => &["070_000", "070_000_005"],
         "110_hc" => &["set_intro_halls", "set_pelican_hill"],
@@ -142,6 +168,7 @@ pub fn opening_switches<R: Read + Seek>(
                 plan.lakebed.switch,
                 plan.factory.switch,
                 plan.lake_a.switch,
+                plan.floodship.switch,
             ]);
         }
         _ => return Ok(Vec::new()),
@@ -156,11 +183,36 @@ pub fn opening_switches<R: Read + Seek>(
     for &name in &path[1..] {
         let to = zone(mission, name)?;
         let step = route.automatic_switch(mission, from, to)?;
-        if step.retained() == 0
-            || step.prepare.is_empty()
-            || step.commit.iter().any(|v| v.teleport_vehicles)
-        {
+        if step.retained() == 0 || step.prepare.is_empty() {
             return Err(invalid(format!("unsupported transition to {name}")));
+        }
+        if stem == "030_outskirts" {
+            // The insertion scripts select individual destinations. The
+            // continuous drive uses the paired automatic boxes instead.
+            // The object-management script disables bc only after cd is
+            // active. Its old origin is already retired by that point.
+            if step.vehicle_member()?.is_none()
+                || step.removed().count_ones() != 1
+                || step.added().count_ones() != 1
+            {
+                return Err(invalid(format!("unexpected highway overlap at {name}")));
+            }
+            for (entries, label) in [
+                (&step.prepare, format!("begin_zone_set:{name}:*")),
+                (&step.commit, format!("zone_set:{name}:*")),
+            ] {
+                for entry in entries {
+                    let row = &fields(&mission.scenario.root)
+                        .block("zone_set_switch_trigger_volumes")?[entry.row];
+                    if map.string_id(entry.name_id) != Some(label.as_str())
+                        || fields(row).int("flags")? != 1
+                    {
+                        return Err(invalid(format!("unexpected highway trigger for {name}")));
+                    }
+                }
+            }
+        } else if step.commit.iter().any(|v| v.teleport_vehicles) {
+            return Err(invalid(format!("unsupported vehicle transition to {name}")));
         }
         steps.push(step);
         from = to;
@@ -186,7 +238,7 @@ pub struct Lakebed {
     pub objectives: Vec<Objective>,
 }
 
-/// Continuous Workertown play through the Lakebed A objectives.
+/// Continuous Workertown play through the Flood ship encounter.
 /// The optional Warehouse insertion is a different start, with teleports.
 /// Do not call it to advance these threads.
 #[derive(Debug)]
@@ -219,6 +271,8 @@ pub struct Warehouse {
     pub factory: Factory,
     /// Lakebed A and its two asynchronous checkpoint requests.
     pub lake_a: LakebedA,
+    /// Continuous arrival at the Flood ship and its Cortana control.
+    pub floodship: Floodship,
     /// Loading, retirement and activation operations in script order.
     pub locks: Vec<LockPhase>,
 }
@@ -279,7 +333,7 @@ fn dispatch<'a>(
     Err(invalid("unexpected continuous insertion guards"))
 }
 
-/// Bind the continuous path from the player start through Lakebed A,
+/// Bind the continuous path from the player start through the Flood ship,
 /// using the same program that the converter is lowering.
 pub fn workertown_to_warehouse<R: Read + Seek>(
     map: &H3Map<R>,
@@ -441,6 +495,8 @@ pub fn workertown_to_warehouse<R: Read + Seek>(
         }
     };
     let (factory, lake_a) = factory::read(map, mission, program, &route, main, index, &lakebed)?;
+    let switch_ship = factory::next_switch(&route, mission, &lake_a.switch, "set_flood_ship")?;
+    let floodship = floodship::read(map, mission, program, main, index, &lake_a, switch_ship)?;
     let locks = doors::read(
         mission,
         program,
@@ -452,6 +508,7 @@ pub fn workertown_to_warehouse<R: Read + Seek>(
             &lakebed.switch,
             &factory.switch,
             &lake_a.switch,
+            &floodship.switch,
         ],
     )?;
     Ok(Warehouse {
@@ -469,6 +526,7 @@ pub fn workertown_to_warehouse<R: Read + Seek>(
         lakebed,
         factory,
         lake_a,
+        floodship,
         locks,
     })
 }

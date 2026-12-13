@@ -81,9 +81,9 @@ pub struct RouteSwitch {
     pub volume: u16,
     pub from: i16,
     pub to: i16,
-    /// Only free-standing, unqualified boxes have a position-only target.
+    /// A free-standing box can also require a retained cluster range.
     pub centre: Option<[f32; 3]>,
-    /// Half-open range of destination clusters when the trigger requires one.
+    /// Half-open range in the active structure, when required.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clusters: Option<[u16; 2]>,
 }

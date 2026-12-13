@@ -11,6 +11,8 @@ use h3_map::campaign::{
 mod actors;
 #[path = "campaign/factory_arm.rs"]
 mod factory_arm;
+#[path = "campaign/floodship.rs"]
+mod floodship;
 #[path = "campaign/transition_doors.rs"]
 mod transition_doors;
 pub use actors::schedule_warehouse_actors;
@@ -71,61 +73,108 @@ fn destination_ready(
     };
     let current = key(0x10, FourCC(*b"sbsp"))?;
     let count = descriptors.bytes.len() / BSP;
+    // Each section up to Lakebed A uses one slot. The Flood ship has
+    // two, with the retained Lakebed side first. Do not link half a ship.
+    let ship = plan.floodship.switch.to;
+    let last = match count {
+        n if (2..=ship).contains(&n) => n - 1,
+        n if n == ship + 2 => ship,
+        _ => return Err(invalid("unsupported Floodgate section count")),
+    };
+    for slot in 1..count {
+        let at = slot * BSP;
+        let geometry = key(at + 0x10, FourCC(*b"sbsp"))?;
+        let lighting = key(at + 0x18, FourCC(*b"ltmp"))?;
+        let mut path = format!(r"{}\zone_{}", converted.key.path, slot.min(ship));
+        if slot > ship {
+            path.push_str("_slot_1");
+        }
+        if current == geometry || geometry.path != lighting.path || geometry.path != path {
+            return Err(invalid(
+                "expected a distinct destination BSP and its lighting",
+            ));
+        }
+    }
+    Ok(last)
+}
+
+fn check_switches(root: &Block, mission: &Mission, plan: &Warehouse, last: usize) -> Result<()> {
+    use crate::flocks::{TRIGGER_VOLUME, TRIGGER_VOLUMES};
+    use map::scenario_layout::cluster_switch;
+
+    let ship = &plan.floodship.switch;
     let route = [
         &plan.switch,
         &plan.retirement,
         &plan.lakebed.switch,
         &plan.factory.switch,
         &plan.lake_a.switch,
+        ship,
     ];
-    if !(2..=route.len() + 1).contains(&count)
-        || route
-            .iter()
-            .enumerate()
-            .any(|(i, s)| (s.from, s.to) != (i, i + 1))
+    if route
+        .iter()
+        .enumerate()
+        .any(|(i, s)| (s.from, s.to) != (i, i + 1))
     {
-        return Err(invalid("unsupported Floodgate section count"));
+        return Err(invalid("unexpected Floodgate route"));
     }
-    let last = count - 1;
-    // The campaign writer keeps the original volume indices and may
-    // append other triggers. All commit shapes of one switch share a name.
-    let switches = block(&converted.root, 0x130, 0xe)?;
+    // H2 has no prepare rows. Each source commit shape must change
+    // from its own predecessor into the retained side of the new zone.
+    let mut expected = BTreeSet::new();
     for step in route.into_iter().take(last) {
-        let at = step.to * BSP;
-        let geometry = key(at + 0x10, FourCC(*b"sbsp"))?;
-        let lighting = key(at + 0x18, FourCC(*b"ltmp"))?;
-        if current == geometry
-            || geometry.path != lighting.path
-            || geometry.path != format!(r"{}\zone_{}", converted.key.path, step.to)
-        {
-            return Err(invalid(
-                "expected a distinct destination BSP and its lighting",
-            ));
-        }
         for entry in &step.commit {
-            let volume =
-                i16::try_from(entry.volume).map_err(|_| invalid("Warehouse volume overflow"))?;
-            if !switches.bytes.chunks_exact(0xe).any(|row| {
-                row[..2] == volume.to_le_bytes()
-                    && row[2..4] == (step.from as u16).to_le_bytes()
-                    && row[4..6] == (step.to as u16).to_le_bytes()
-            }) {
-                return Err(invalid(format!(
-                    "missing Warehouse switch at volume {volume}"
-                )));
-            }
+            expected.insert((entry.volume, step.from, step.to));
         }
     }
-    // H2 has no prepare rows. Each commit row is qualified by the
-    // previous section and cannot reactivate after the source disable.
-    if switches.bytes.chunks_exact(0xe).any(|row| {
-        let from = u16::from_le_bytes([row[2], row[3]]);
-        let to = u16::from_le_bytes([row[4], row[5]]);
-        from.checked_add(1) != Some(to) || usize::from(to) > last
-    }) {
-        return Err(invalid("unexpected or reverse Floodgate section switch"));
+    if last == ship.to {
+        let volumes = block(root, TRIGGER_VOLUMES, TRIGGER_VOLUME)?;
+        let first = mission
+            .scenario
+            .root
+            .block("trigger_volumes")
+            .ok_or_else(|| invalid("missing Floodgate source triggers"))?
+            .len();
+        // BSP 7 is resident in both slots. Only the two sides of
+        // the crossing need generated switches, each towards its home.
+        if !ship.members.iter().map(|m| m.bsp_index).eq([5, 6, 7])
+            || (ship.retained(), ship.added()) != (0xa0, 0x40)
+        {
+            return Err(invalid("unexpected Flood ship membership"));
+        }
+        let mut start = 0u16;
+        for (i, member) in ship.members[..2].iter().enumerate() {
+            let volume = first + i;
+            let length = mission
+                .bsps
+                .get(member.bsp_index)
+                .and_then(|b| u16::try_from(b.clusters).ok())
+                .ok_or_else(|| invalid("missing Flood ship clusters"))?;
+            let end = start
+                .checked_add(length)
+                .ok_or_else(|| invalid("Flood ship cluster overflow"))?;
+            let range = volumes
+                .bytes
+                .chunks_exact(TRIGGER_VOLUME)
+                .nth(volume)
+                .and_then(cluster_switch::range);
+            if range != Some(start..end) {
+                return Err(invalid("missing Flood ship partition trigger"));
+            }
+            expected.insert((volume, ship.to + 1 - i, ship.to + i));
+            start = end;
+        }
     }
-    Ok(last)
+    let switches = block(root, 0x130, 0xe)?;
+    for row in switches.bytes.chunks_exact(0xe) {
+        let word = |at: usize| usize::from(u16::from_le_bytes([row[at], row[at + 1]]));
+        if !expected.remove(&(word(0), word(2), word(4))) {
+            return Err(invalid("unexpected or duplicate Floodgate switch"));
+        }
+    }
+    if !expected.is_empty() {
+        return Err(invalid(format!("missing Floodgate switches {expected:?}")));
+    }
+    Ok(())
 }
 
 /// Enable the encounter threads after installing the automatic switch
@@ -167,6 +216,7 @@ fn append(
     last: usize,
     room: Option<actors::Room<'_>>,
 ) -> Result<()> {
+    check_switches(root, mission, plan, last)?;
     let names = trigger_names(root)?;
     let prefix = startup(program, pitch, &names)?;
     let FixupKind::Data(strings) = field(root, 0x1b0)? else {
@@ -270,7 +320,7 @@ fn append(
             .put_u16(script + 0x22, 4)
             .put_u32(script + 0x24, fade::datum(begin));
         if factory {
-            factory_arm::append(
+            let lake_a_wake = factory_arm::append(
                 &mut nodes,
                 &mut scripts,
                 &names,
@@ -279,6 +329,18 @@ fn append(
                 slot + 3,
                 lake_a,
             )?;
+            if last == plan.floodship.switch.to {
+                let wake = lake_a_wake.ok_or_else(|| invalid("missing Lakebed A dispatch"))?;
+                floodship::append(
+                    root,
+                    &mut nodes,
+                    &mut scripts,
+                    &mut globals,
+                    &names,
+                    wake,
+                    &plan.floodship,
+                )?;
+            }
         }
     }
     let wake = transition_doors::append(

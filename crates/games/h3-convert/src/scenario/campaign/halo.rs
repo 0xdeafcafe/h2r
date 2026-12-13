@@ -6,6 +6,7 @@ use super::opening_threads::{
 use super::{Block, Geometry, H3Map, Mission, Result, Switch, checkpoint, fade, trigger_names};
 mod ascent;
 mod combat;
+mod control;
 use crate::campaign_scripts::lower_body;
 pub use combat::schedule_summit;
 use h3_map::campaign::scripts::{Program, halo::*};
