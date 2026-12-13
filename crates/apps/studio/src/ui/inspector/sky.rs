@@ -49,6 +49,7 @@ pub const SKY_FIELDS: &[&str] = &[
 pub struct SkyUi {
     /// The sky tag's field panel.
     panel: fields::PanelState,
+    editing: Option<(u64, map::TagId)>,
     /// The cloud rows (`ui::light_sky`).
     clouds: super::super::light_sky::SkyTagsUi,
 }
@@ -158,15 +159,29 @@ fn time_of_day(ui: &Ui, app: &mut App) -> Option<String> {
 /// The sky tag's fields that matter up front, edited as any tag field.
 fn sky_tag(ui: &Ui, app: &mut App, st: &mut SkyUi) {
     app.sync_tags();
-    let Some(sky) = crate::ui::sky::sky_tag(&app.tags) else {
-        theme::section(ui, "Sky tag");
-        controls::readout(ui, "The open scenario names no sky this map holds", None);
+    let skies = crate::ui::sky::sky_tags(&app.tags);
+    theme::section(ui, "Sky tag");
+    let Some(&first) = skies.first() else {
+        controls::note(ui, "This map has no editable sky tags.", None);
         return;
     };
-    let name = crate::app::tag_api::display_name(&app.tags, sky);
-    theme::section(ui, "Sky tag");
-    controls::readout(ui, &name, None);
-    ui.same_line();
+    let world = app.session.world_rev();
+    let mut sky = st.editing.filter(|(rev, id)| *rev == world && skies.contains(id))
+        .map_or(first, |(_, id)| id);
+    if skies.len() > 1 {
+        controls::note(ui, "Choose a tag to edit. The game shows the sky assigned to each area.", None);
+        for &id in &skies {
+            let path = crate::app::tag_api::display_name(&app.tags, id);
+            let label = controls::fit_text(ui, &path, (ui.content_region_avail()[0] - 16.).max(1.));
+            if controls::list_row(ui, &format!("{label}###sky-tag-{}", id.0), id == sky) {
+                sky = id;
+            }
+            ui.set_item_tooltip(&path);
+        }
+    }
+    st.editing = Some((world, sky));
+    let name = app.tags.tag(sky).map(|t| t.name.as_str()).unwrap_or_default();
+    controls::note(ui, name, Some(theme::TEXT));
     let open = controls::ghost(ui, "Open tag", "sky-open-tag");
     ui.set_item_tooltip("Every field of the sky tag, in the inspector");
     let mut actions = Vec::new();
