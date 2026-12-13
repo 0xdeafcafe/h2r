@@ -166,14 +166,16 @@ class CampaignCheckpoint(unittest.TestCase):
                      lake_load=True, lake_save=True, lake_doors=True, lake_requests=7,
                      lake_stall=10, overlap=True, wrong_position=False,
                      factory_stall=7, factory_save=True, lake_a_stall=9, late_save=True,
-                     ship_load=True, ship_ranges=True, ship_save=True, ship_door=True, ship_wake=True):
+                     ship_load=True, ship_ranges=True, ship_save=True, ship_door=True, ship_wake=True,
+                     ship_complete=True, ship_early=False):
             stage = 0
 
             def call(method, **args):
                 nonlocal stage
                 active = int(stage >= 1) + int(stage >= 14) + int(stage >= (20 if overlap else 23))
                 active += int(stage >= 35) + int(stage >= (42 if overlap else 44))
-                active += int(stage >= 55)
+                active += int(stage >= (51 if ship_early else 52 if overlap else 55))
+                active += int(stage >= 56 and ship_complete)
                 if method == "campaign.route":
                     waits = [(f"tv_wh_{n:02}", n + 2) for n in range(1, 13)]
                     waits += [("tv_wh_13a", 15), ("tv_wh_13b", 15), ("tv_enc_warehouse", 2)]
@@ -194,7 +196,13 @@ class CampaignCheckpoint(unittest.TestCase):
                                     {"volume": 122, "centre": None, "from": 6, "to": 7,
                                      "clusters": [3, 5] if ship_ranges else [0, 3]}])
                 if method == "sim.state.set":
-                    stage = args["pos"][0]
+                    if args["pos"] == [21.0, -80.0, 0.38]:
+                        stage = 55
+                    elif args["pos"] == [22.6468, -81.2, -4.10]:
+                        self.assertEqual(active, 6)
+                        stage = 56
+                    else:
+                        stage = args["pos"][0]
                 elif method == "session.wait":
                     return {}
                 elif method == "sim.view":
@@ -226,7 +234,7 @@ class CampaignCheckpoint(unittest.TestCase):
                         return dict(calls=saves)
                     positions = [0.75, 0.75, 0.75, 0, 0, 0, 1, 0, 0, 1, 0 if wrong_position else 0.85, 0]
                     positions += [0, 0.85, 0, 0, 0.65, 0 if ship_door else 1]
-                    count = [0, 4, 7 if doors else 4, 12 if lake_doors else 9, 15, 17, 18][active]
+                    count = [0, 4, 7 if doors else 4, 12 if lake_doors else 9, 15, 17, 18, 18][active]
                     return dict(calls=[dict(seq=i, script="gs_lock_doors", args=["0x1234", str(positions[i])])
                                        for i in range(7 if active == 3 else 0, count)])
                 elif method == "campaign.checkpoint":
@@ -251,7 +259,11 @@ class CampaignCheckpoint(unittest.TestCase):
         exercise()
         exercise(overlap=False)
         with self.assertRaisesRegex(ValueError, "automatic change 5 to 6"):
-            exercise(ship_load=False)
+            exercise(ship_load=False, overlap=False)
+        with self.assertRaisesRegex(ValueError, "complete ship"):
+            exercise(ship_complete=False)
+        with self.assertRaisesRegex(ValueError, "Lakebed A lost"):
+            exercise(ship_early=True)
         with self.assertRaisesRegex(ValueError, "Floodship cluster switches"):
             exercise(ship_ranges=False)
         with self.assertRaisesRegex(ValueError, "Floodship checkpoint"):
@@ -290,6 +302,73 @@ class CampaignCheckpoint(unittest.TestCase):
             exercise(stall=4)
         with self.assertRaisesRegex(ValueError, "eight Warehouse"):
             exercise(requests=7)
+
+    def test_floodgate_exit_requires_a_live_switch_press_and_the_ark(self):
+        def exercise(selected=True, positive=True, won=True, level="070_waste", biped="halo1",
+                     powered=False, pad=True, health=1, faults=False):
+            pressed = released = False
+
+            def call(method, **args):
+                nonlocal pressed, released
+                if method == "world.query":
+                    self.assertEqual(args["kind"], ["control"])
+                    self.assertEqual(args["tag"], "050_floodvoi_invisible_switch")
+                    return dict(total=1, objects=[dict(id="control.e1230003", pos=[.311, -103.582, -14.689])])
+                if method == "sim.state.set":
+                    self.assertFalse(pressed)
+                    self.assertEqual(args["player"], "player.0")
+                    return {}
+                if method == "session.wait":
+                    if "map" in args["until"]:
+                        self.assertTrue(released)
+                        self.assertEqual(args["until"]["map"], "070_waste")
+                        return dict(at=dict(mode="campaign", map=level))
+                    return {}
+                if method == "sim.interaction":
+                    return dict(record=dict(kind=3, object="0xe1230003" if selected else "0xe1240003"))
+                if method == "hs.calls":
+                    self.assertEqual(args["script"], "050_floodvoi_mission_won")
+                    if not pressed:
+                        return dict(calls=[dict(result=dict(type="real", value=float(powered)))], next=55)
+                    self.assertEqual(args["since"], 55)
+                    calls = [dict(builtin="device_group_get", seq=55, result=dict(type="real", value=float(positive)))]
+                    if won:
+                        calls.append(dict(builtin="game_won", seq=67))
+                    return dict(calls=calls)
+                if method == "hs.faults":
+                    return dict(faults=["fault"] if faults else [])
+                if method == "input.pad":
+                    self.assertEqual(args, dict(player=0, steps=[dict(buttons=["x"], ticks=45)]))
+                    pressed = True
+                    return dict(open=pad)
+                if method == "input.release":
+                    released = True
+                    return {}
+                if method == "render.capture":
+                    return dict(path="switch.png")
+                if method == "edit.tags":
+                    if args["group"] == "scnr":
+                        return dict(scenario=9, tags=[dict(tag=9, name=r"halo3\levels\solo\070_waste\070_waste")])
+                    return dict(tags=[dict(tag=3, name=biped + r"\characters\player")])
+                self.fail(method)
+
+            ark = dict(player=dict(health=health, ammo=[1]), frame=dict(path="ark.png"), unit=dict(definition=3))
+            exit_check = checks["floodgate_exit"]
+            with patch.object(Path, "write_text"), patch("shutil.copyfile"), patch("builtins.print"), \
+                    patch.dict(exit_check.__globals__, {"capture": Mock(return_value=ark)}):
+                try:
+                    exit_check(call, "halo1:halo3/050_floodvoi", Path("."))
+                finally:
+                    self.assertEqual(pressed, released)
+
+        exercise()
+        for args, error in [({"selected": False}, "cannot interact"), ({"powered": True}, "waiting at zero"),
+                            ({"pad": False}, "no open pad"), ({"positive": False}, "game_won"),
+                            ({"won": False}, "game_won"), ({"faults": True}, "game_won"),
+                            ({"level": "110_hc"}, "expected halo3/070_waste"),
+                            ({"health": 0}, "no live player"), ({"biped": "halo3"}, "expected halo1")]:
+            with self.subTest(args=args), self.assertRaisesRegex(ValueError, error):
+                exercise(**args)
 
     def test_workertown_requires_new_save_and_handles_the_second_wait(self):
         def exercise(write, saves, stall):

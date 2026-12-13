@@ -5,15 +5,19 @@ use super::*;
 /// Final playable section of Floodgate and its retail, non-playtest exit.
 #[derive(Debug)]
 pub struct Floodship {
+    /// Automatic change from Lakebed A into the ship.
     pub switch: Switch,
+    /// Player volume and polling interval that wake the ship encounter.
     pub dispatch: Wait,
     /// Original device-group datum. The scenario preserves group order.
     pub group: u32,
     /// Object name of the control that writes the group.
     pub control: usize,
+    /// Last objective completed on activation of the Cortana control.
     pub objective: u32,
     /// Sleeps in gs_disable_zone_volumes and the lead-in to fade_out.
     pub before_fade: [i16; 3],
+    /// Duration of the fade to black in simulation ticks.
     pub fade_ticks: i16,
     /// Sleeps after fade_out, after camera setup, and around the outro.
     pub after_fade: [i16; 4],

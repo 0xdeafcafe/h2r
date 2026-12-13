@@ -60,7 +60,11 @@ The verifier uses the automatic switch boxes from `campaign.route`. Overlapping 
 
 Factory Arm B adds seven objectives and seven save requests. Its last two triggers can activate Lakebed A before the Factory Arm thread completes. The verifier checks the door commands, a fresh Factory Arm checkpoint, nine Lakebed A objectives and both independent safety-gated save requests. It rejects script faults.
 
-The Floodship check validates both cluster ranges in the route and takes volume 18 from Lakebed A. It requires the last door to close and the Floodship thread to advance its objective and write a fresh checkpoint. The check stops before operating the Cortana switch.
+The last three Lakebed A objective centres overlap switch volume 18. The verifier accepts a forward transition there. Both the switch and the Floodship entry box have centres in solid rock, so the probe uses points above the collision floors on structures 5 and 6. It requires the automatic change into slot 7, the last door to close and a fresh Floodship checkpoint.
+
+Use `--floodgate-exit --captures DIR SOCKET halo3:halo3/050_floodvoi` with both Floodgate and The Ark installed. The verifier continues from the Warehouse route and positions the player facing the Cortana switch, verifies that the game selected that control and holds X through `input.pad`.
+
+The mission must read a positive device group after the press, call `game_won` and load `070_waste` on its own. The verifier checks the scenario, live player and sandbox and saves both frames and the script calls.
 
 Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe places the player near exported trigger centres, checks objective globals and live squads, and records save calls and checkpoint state. It skips a placement when overlapping triggers have already advanced that objective.
 

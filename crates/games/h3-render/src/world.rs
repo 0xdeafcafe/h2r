@@ -1161,8 +1161,10 @@ impl H3World {
         Self::with_reflections(device, queue, world, looks, map_image, bundle, ours, camera, fog, &Reflections::default())
     }
 
+    /// Install draws after [`split_reflections`] has grouped the same world's
+    /// opaque batches by their two local probes.
     #[allow(clippy::too_many_arguments)]
-    fn with_reflections(
+    pub fn with_reflections(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         world: &World,

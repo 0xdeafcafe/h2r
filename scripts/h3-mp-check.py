@@ -286,6 +286,18 @@ def check_loadout(path, campaign, player):
         raise ValueError("no starting weapon at spawn")
 
 
+def check_player_biped(call, unit, sandbox):
+    if not unit:
+        raise ValueError("no player biped")
+    bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
+    biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
+    source = (biped or "").lower().partition("\\")[0]
+    actual = source if source in ("halo1", "halo3") else "halo2"
+    if not biped or actual != sandbox:
+        raise ValueError(f"expected {sandbox} player, got {biped!r}")
+    return biped
+
+
 def run(call, case, captures=None, campaign=False, jump=False, first_person=False):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
@@ -319,14 +331,7 @@ def run(call, case, captures=None, campaign=False, jump=False, first_person=Fals
     else:
         units = call("sim.objects", kinds=["bipd"])["objects"]
         unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
-    if not unit:
-        raise ValueError("no player biped")
-    bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
-    biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
-    source = (biped or "").lower().partition("\\")[0]
-    actual = source if source in ("halo1", "halo3") else "halo2"
-    if not biped or actual != sandbox:
-        raise ValueError(f"expected {sandbox} player, got {biped!r}")
+    biped = check_player_biped(call, unit, sandbox)
     if info:
         info["player_biped"] = biped
         info["mode"] = kind
@@ -664,12 +669,12 @@ def warehouse_route(call, case, captures, opening_doors=()):
         call("session.wait", until={"ticks": 60}, timeout_ms=90000)
         return sample(label)
 
-    def crossing(row, start, end, volumes):
+    def crossing(row, start, end, volumes, landing=None):
         links = [s for s in route.get("switches", []) if (s["from"], s["to"]) == (start, end)]
         if sorted(s["volume"] for s in links) != volumes or any(s["centre"] is None for s in links):
             raise ValueError(f"missing automatic changes from {start} to {end}")
         if row["bsp"]["active"] == start:
-            row = place(f"switch_{start}_{end}", links[0]["centre"])
+            row = place(f"switch_{start}_{end}", landing or links[0]["centre"])
         if (row["bsp"]["active"], row["bsp"]["loaded"]) != (end, end):
             raise ValueError(f"automatic change {start} to {end} stalled")
         return row
@@ -789,10 +794,14 @@ def warehouse_route(call, case, captures, opening_doors=()):
             raise ValueError(f"missing Lakebed A trigger {name}")
     if row["lake_a"] == 0:
         row = place("tv_enc_lakebed_a_01", centres["tv_enc_lakebed_a_01"])
+    previous = 5
     for n in range(1, 10):
         row = advance(row, "lake_a", "tv_la_01a" if n == 1 else f"tv_la_{n:02}", n)
-        if (row["bsp"]["active"], row["bsp"]["loaded"]) != (5, 5):
+        # LA7, LA8 and LA9 overlap volume 18 on the Lakebed side of the seam.
+        active = row["bsp"]["active"]
+        if active < previous or active > (5 if n < 7 else 6) or row["bsp"]["loaded"] != active:
             raise ValueError("Lakebed A lost its destination structure")
+        previous = active
     for name in ("sc_la_mid_save01", "sc_la_mid_save02"):
         if len(calls("saves", name)) != 1:
             raise ValueError(f"{name} did not issue one safety-gated save")
@@ -802,14 +811,19 @@ def warehouse_route(call, case, captures, opening_doors=()):
                       for s in route["switches"] if s["from"] in (6, 7))
     if internal != [(121, 7, 6, [0, 3]), (122, 6, 7, [3, 5])]:
         raise ValueError(f"unexpected Floodship cluster switches {internal}")
+    # Both box centres are solid. Disc BSP 5 surface 4180 lies inside
+    # volume 18. BSP 6 surface 4636 lies in volume 90 and in both slots'
+    # shared corridor. The engine must switch to the complete ship there.
+    row = crossing(row, 5, 6, [18], [21.0, -80.0, 0.38])
     before_ship = row
-    row = crossing(row, 5, 6, [18])
+    if row["ship"] != 0:
+        raise ValueError("Floodship dispatched before the entrance")
+    if "tv_enc_floodship" not in centres:
+        raise ValueError("missing tv_enc_floodship")
+    centres["tv_enc_floodship"] = [22.6468, -81.2, -4.10]
     row = advance(row, "ship", "tv_enc_floodship", 1)
-    if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
-        call("session.wait", until={"ticks": 215}, timeout_ms=180000)
-        row = sample("floodship_settled")
-    if row["bsp"]["active"] not in (6, 7) or row["bsp"]["loaded"] != row["bsp"]["active"]:
-        raise ValueError("Floodship lost its destination structure")
+    if (row["bsp"]["active"], row["bsp"]["loaded"]) != (7, 7):
+        raise ValueError("Floodship did not load the complete ship")
     doors = calls("doors", "gs_lock_doors")
     last = doors[max(doors)].get("args", [])
     if (len(doors) != 18 or len(last) != 2
@@ -820,6 +834,81 @@ def warehouse_route(call, case, captures, opening_doors=()):
         raise ValueError("no new Floodship checkpoint confirmed")
     print(f"{case}  Warehouse 13, Transition A 7, Lakebed B 10, Factory Arm B 7, "
           "Lakebed A 9, Floodship entry checkpoint and 18 door commands", flush=True)
+
+
+def floodgate_exit(call, case, captures):
+    """Operate the live control and follow the game's own next-level request."""
+    sandbox = case.split(":")[0]
+    path = captures / (sandbox + "-floodgate-exit.json")
+    ending = "050_floodvoi_mission_won"
+    evidence = dict(case=case)
+
+    def save():
+        path.write_text(json.dumps(evidence, indent=2) + "\n")
+
+    # Disc BSP 6 surface 632 faces the beacon. Approach from its northeast
+    # edge at standing eye height and let the normal interaction search run.
+    controls = call("world.query", kind=["control"], tag="050_floodvoi_invisible_switch")
+    evidence["controls"] = controls
+    save()
+    if controls["total"] != 1:
+        raise ValueError("expected exactly one live Cortana switch")
+    switch = controls["objects"][0]
+    pos = [1.1, -102.9, -15.31]
+    eye = [pos[0], pos[1], pos[2] + 0.65]
+    distance = math.dist(eye, switch["pos"])
+    if not 0.1 < distance < 1.25:
+        raise ValueError("Cortana switch outside the approach")
+    facing = [(v - origin) / distance for v, origin in zip(switch["pos"], eye)]
+    call("sim.state.set", player="player.0", pos=pos, facing=facing)
+    call("session.wait", until={"ticks": 45}, timeout_ms=90000)
+    interaction = call("sim.interaction")
+    evidence["interaction"] = interaction
+    before = call("hs.calls", script=ending, builtin="device_group_get", limit=1)
+    evidence["before"] = before
+    save()
+    record = interaction.get("record") or {}
+    if record.get("kind") != 3 or "control." + record["object"][2:].lower() != switch["id"].lower():
+        raise ValueError("player cannot interact with the Cortana switch")
+    if not before["calls"] or before["calls"][0].get("result") != {"type": "real", "value": 0}:
+        raise ValueError("Cortana device group not waiting at zero")
+    shutil.copyfile(call("render.capture")["path"], captures / (sandbox + "-floodship.png"))
+    try:
+        pad = call("input.pad", player=0, steps=[dict(buttons=["x"], ticks=45)])
+        if not pad["open"]:
+            raise ValueError("player zero has no open pad")
+        # The script waits 53 ticks after activation. Read its calls before
+        # the end countdown expires and the next map clears the call ring.
+        call("session.wait", until={"ticks": 115}, timeout_ms=180000)
+    finally:
+        call("input.release", player=0)
+    calls = call("hs.calls", script=ending, since=before["next"])["calls"]
+    evidence["ending"] = calls
+    evidence["faults"] = call("hs.faults")["faults"]
+    save()
+    activated = [c for c in calls if c["builtin"] == "device_group_get"
+                 and (c.get("result") or {}).get("type") == "real"
+                 and c["result"]["value"] > 0]
+    won = [c for c in calls if c["builtin"] == "game_won"]
+    if not activated or len(won) != 1 or won[0]["seq"] <= activated[0]["seq"] or evidence["faults"]:
+        raise ValueError("Cortana switch did not lead to a clean game_won")
+    entered = call("session.wait", until={"phase": "gameplay", "map": "070_waste", "map_ticks": 150},
+                   timeout_ms=400000)["at"]
+    evidence["arrival"] = entered
+    save()
+    if entered["mode"] != "campaign":
+        raise ValueError("The Ark did not open in campaign mode")
+    scenario = check_scenario(call, "halo3/070_waste", entered["map"])
+    info = capture(call, sandbox + ":halo3/070_waste", scenario)
+    evidence["ark"] = info
+    save()
+    if info["player"].get("health", 0) <= 0:
+        raise ValueError("no live player after Floodgate")
+    check_loadout(scenario, True, info["player"])
+    info["player_biped"] = check_player_biped(call, info["unit"], sandbox)
+    shutil.copyfile(info["frame"]["path"], captures / (sandbox + "-ark-arrival.png"))
+    save()
+    print(f"{case}  Cortana switch activated, game_won and The Ark loaded with {sandbox}", flush=True)
 
 
 def main():
@@ -836,6 +925,8 @@ def main():
                         help="check Floodgate opening triggers and saves via controlled placements")
     parser.add_argument("--crows-nest-route", action="store_true",
                         help="check the Command Center, Cave A and Highway A via controlled placements")
+    parser.add_argument("--floodgate-exit", action="store_true",
+                        help="continue the Warehouse route, press the Cortana control and check The Ark loads")
     parser.add_argument("--warehouse-route", action="store_true",
                         help="continue Workertown through the Floodship checkpoint via automatic BSP changes")
     parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
@@ -855,6 +946,8 @@ def main():
                 c.partition(":")[2] not in ("halo3/020_base", "halo3_020_base") for c in args.cases):
             parser.error("--crows-nest-route needs --captures and explicit sandbox:halo3/020_base cases")
         args.campaign = True
+    if args.floodgate_exit:
+        args.warehouse_route = True
     if args.warehouse_route:
         args.workertown_route = True
     if args.workertown_route:
@@ -903,6 +996,8 @@ def main():
                 workertown_route(call, case, args.captures)
             if args.warehouse_route:
                 warehouse_route(call, case, args.captures, opening_doors)
+            if args.floodgate_exit:
+                floodgate_exit(call, case, args.captures)
             if args.ledges:
                 last_resort_ledges(call, args.captures)
             if args.launchers:
