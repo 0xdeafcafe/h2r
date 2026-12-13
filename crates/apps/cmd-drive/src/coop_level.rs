@@ -9,7 +9,7 @@
 use std::path::Path;
 
 use anyhow::{Result, bail};
-use content::campaign_list::{CampaignManifest, HALO2_ORDER, MANIFEST_FILE};
+use content::campaign_list::{CampaignManifest, HALO2_ORDER};
 
 /// The game a run plays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -75,32 +75,18 @@ pub fn picker_keys(manifests: &[CampaignManifest]) -> Vec<String> {
 }
 
 /// The campaigns installed under `<data>/campaigns`, as the game lists
-/// them. `with_builtin_halo1` adds Halo 1's built-in manifest when none is
-/// installed yet (`--extras` installs Halo 1 when the game starts).
-pub fn installed(data: &Path, with_builtin_halo1: bool) -> Vec<CampaignManifest> {
-    let mut out = Vec::new();
-    let mut dirs: Vec<_> = std::fs::read_dir(data.join("campaigns"))
-        .into_iter()
-        .flatten()
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .filter(|p| p.is_dir())
-        .collect();
-    dirs.sort();
-    for dir in dirs {
-        let Ok(text) = std::fs::read_to_string(dir.join(MANIFEST_FILE)) else {
-            continue;
-        };
-        let Ok(mut m) = CampaignManifest::parse(&text) else {
-            continue;
-        };
-        if dir.file_name().and_then(|n| n.to_str()) != Some(m.campaign.key.as_str()) {
-            continue;
-        }
-        if let Some(b) = CampaignManifest::builtin(&m.campaign.key) {
-            m.fill_from(&b);
-        }
-        out.push(m);
-    }
+/// them: the runtime's own resolver (`game_core::campaigns::installed`),
+/// which drops levels with no map in the store (or, for the disc's own,
+/// no `disc_has` map) and campaigns left with none. `with_builtin_halo1`
+/// adds Halo 1's built-in manifest when none is installed yet (`--extras`
+/// installs Halo 1 when the game starts, so its levels are not filtered
+/// here).
+pub fn installed(
+    data: &Path,
+    disc_has: &dyn Fn(&str) -> bool,
+    with_builtin_halo1: bool,
+) -> Vec<CampaignManifest> {
+    let (mut out, _skipped) = game_core::campaigns::installed(data, disc_has);
     if with_builtin_halo1
         && !out.iter().any(|m| m.campaign.key == Title::Halo1.key())
         && let Some(b) = CampaignManifest::builtin(Title::Halo1.key())

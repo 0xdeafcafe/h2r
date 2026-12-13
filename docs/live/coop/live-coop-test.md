@@ -245,6 +245,17 @@ its path but a guest did (picked a lobby mode, a campaign's difficulty,
 one of our Live rows), it says "you drove Charlie's window (it started a
 campaign or lobby itself); drive Alpha (host), the leftmost window".
 
+After the steps come two checks over the whole log
+(`coop_verdict::Verdict::checks`); a check that fails ends the report with
+a `FAILED:` line:
+
+| Check | Holds when |
+|---|---|
+| every game loaded the requested level | each game's last `coop-live: level loaded: campaign K stem S` line (logged at game start, `coop_live::loaded_level_line`) has K equal to the run's `# game` and, with a `# level`, S the requested map (or `<game>_<map>`, the file the game opens it by); a game with no such line fails it |
+| the simulations hashed alike at the same ticks | every guest's `coop-probe: sim hash at tick T: H` lines (the whole game-state block, every 60 ticks and at the first tick after a checkpoint save or revert or a BSP switch, `coop_probe::says_hash`) equal the host's at the same tick (the n-th time a tick came up, after a revert); the first tick that differs is named; no tick with both fails it |
+
+`Verdict::passed` is true when every step is seen and every check holds.
+
 It ends with the first step not seen ("stopped at step 9: ...", with its
 reason) and lines
 that look like trouble (`OUT OF SYNC`, `ping: no answer`, `returned 0 (refused)`,
@@ -361,8 +372,11 @@ Tests: `coop_test_cmd::tests::solo_start_holds_back_every_guest_and_leaves_the_h
 campaign (default: its first) and needs a game other than Halo 2.
 
 The level resolves against the campaigns installed in the host's data
-(`<root>/alpha/data/campaigns/<key>/campaign.toml`, as `campaigns::installed`
-reads them; `--extras` adds Halo 1's built-in manifest), in the order the
+(`<root>/alpha/data/campaigns/<key>/campaign.toml`, through the runtime's own
+`game_core::campaigns::installed`, so a level with no map in the store or on
+the disc, and a campaign left with none, are not offered; `--extras` adds
+Halo 1's built-in manifest, unfiltered because the game installs it on
+start), in the order the
 campaign picker lists them (`coop_level::picker_keys`: `order` below 20,
 then Halo 2, then the rest). A game that is not installed or a level it
 does not list stops the run before any window opens, naming what is

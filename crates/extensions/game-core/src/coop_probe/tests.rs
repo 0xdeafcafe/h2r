@@ -1224,3 +1224,16 @@ fn a_reverts_aftermath_says_whether_the_slot_was_taken() {
         "revert aftermath: reverted tick ?, refused ?, resaved ?"
     );
 }
+
+#[test]
+fn the_hash_line_names_the_tick_and_the_whole_block() {
+    assert_eq!(hash_line(120, 0xab), "sim hash at tick 120: 00000000000000ab");
+}
+
+#[test]
+fn a_hash_is_logged_every_sixty_ticks_and_after_an_event() {
+    assert!(says_hash(0, false));
+    assert!(says_hash(120, false));
+    assert!(!says_hash(61, false));
+    assert!(says_hash(61, true), "the tick after a checkpoint or BSP event");
+}

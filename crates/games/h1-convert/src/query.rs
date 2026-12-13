@@ -95,14 +95,28 @@ pub fn leaf_at<T: SolidTree + ?Sized>(t: &T, p: [f32; 3]) -> Option<usize> {
 /// length, or `None` when it stays in open space. A segment that starts in
 /// solid hits at 0.
 pub fn first_hit<T: SolidTree + ?Sized>(t: &T, a: [f32; 3], b: [f32; 3]) -> Option<f64> {
+    first_hit_normal(t, a, b).map(|(f, _)| f)
+}
+
+/// [`first_hit`] and the unit normal of the surface it meets, pointing out
+/// of the solid (up, for a floor). A segment that starts in solid reports
+/// the plane of the node that holds that start.
+pub fn first_hit_normal<T: SolidTree + ?Sized>(
+    t: &T,
+    a: [f32; 3],
+    b: [f32; 3],
+) -> Option<(f64, [f32; 3])> {
     let (a, b) = (a.map(f64::from), b.map(f64::from));
-    hit(t, root(t), a, b, 0.0, 1.0, t.node_count() + 1)
+    hit(t, root(t), a, b, 0.0, 1.0, t.node_count() + 1, [0.0; 3])
 }
 
 fn at(a: [f64; 3], b: [f64; 3], s: f64) -> [f64; 3] {
     std::array::from_fn(|i| a[i] + (b[i] - a[i]) * s)
 }
 
+/// `out` is the normal the solid's surface has if `k` is solid: the plane
+/// that bounds it, flipped when the solid is on its front side.
+#[allow(clippy::too_many_arguments)]
 fn hit<T: SolidTree + ?Sized>(
     t: &T,
     k: Kid,
@@ -111,28 +125,34 @@ fn hit<T: SolidTree + ?Sized>(
     t0: f64,
     t1: f64,
     depth: usize,
-) -> Option<f64> {
+    out: [f32; 3],
+) -> Option<(f64, [f32; 3])> {
     if depth == 0 {
         return None;
     }
     let n = match k {
-        Kid::Solid => return Some(t0),
+        Kid::Solid => return Some((t0, out)),
         Kid::Leaf(_) => return None,
         Kid::Node(n) => n,
     };
     let (plane, back, front) = t.node(n)?;
     let (d0, d1) = (dist(plane, at(a, b, t0)), dist(plane, at(a, b, t1)));
+    let normal = [plane[0], plane[1], plane[2]];
+    let flipped = normal.map(|c| -c);
+    // The solid behind the plane has the plane's normal; in front, its reverse.
+    let (back_out, front_out) = (normal, flipped);
     if d0 >= 0.0 && d1 >= 0.0 {
-        return hit(t, front, a, b, t0, t1, depth - 1);
+        return hit(t, front, a, b, t0, t1, depth - 1, front_out);
     }
     if d0 < 0.0 && d1 < 0.0 {
-        return hit(t, back, a, b, t0, t1, depth - 1);
+        return hit(t, back, a, b, t0, t1, depth - 1, back_out);
     }
     let mid = t0 + (t1 - t0) * (d0 / (d0 - d1));
-    let (near, far) = if d0 >= 0.0 {
-        (front, back)
+    let ((near, near_out), (far, far_out)) = if d0 >= 0.0 {
+        ((front, front_out), (back, back_out))
     } else {
-        (back, front)
+        ((back, back_out), (front, front_out))
     };
-    hit(t, near, a, b, t0, mid, depth - 1).or_else(|| hit(t, far, a, b, mid, t1, depth - 1))
+    hit(t, near, a, b, t0, mid, depth - 1, near_out)
+        .or_else(|| hit(t, far, a, b, mid, t1, depth - 1, far_out))
 }

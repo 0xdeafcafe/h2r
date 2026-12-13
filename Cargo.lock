@@ -1596,6 +1596,7 @@ dependencies = [
  "cmd-h1",
  "cmd-live",
  "content",
+ "game-core",
  "host-dirs",
  "libc",
  "live-hle",

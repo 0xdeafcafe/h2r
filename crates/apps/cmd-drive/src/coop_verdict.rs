@@ -373,6 +373,144 @@ pub struct Verdict {
     pub trouble: Vec<String>,
     /// The game and level the log's header names, when it does.
     pub run: Option<RunInfo>,
+    /// What the games loaded and what their simulations held, against what
+    /// the run asked for and each other ([`level_check`], [`hash_check`]).
+    pub checks: Vec<Check>,
+}
+
+/// A check over the whole log: held, and what it found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Check {
+    pub what: &'static str,
+    pub ok: bool,
+    pub note: String,
+}
+
+/// The line a game logs when a level loads: the campaign key and the level
+/// (`coop-live: level loaded: campaign halo1 stem a30 (scenario ...)`).
+const LEVEL_LOADED: &str = "level loaded: campaign ";
+/// The line a game logs every few ticks and after a checkpoint or BSP
+/// event: the simulation state's hash (`coop-probe: sim hash at tick 60: ..`).
+const SIM_HASH: &str = "sim hash at tick ";
+
+/// What a log's lines say each game loaded: its last `(campaign key, stem)`.
+fn loaded(lines: &[(&str, &str)], tag: &str) -> Option<(String, String)> {
+    lines
+        .iter()
+        .filter(|(t, _)| *t == tag)
+        .filter_map(|(_, text)| text.split_once(LEVEL_LOADED).map(|(_, r)| r))
+        .next_back()
+        .and_then(|rest| {
+            let (key, rest) = rest.split_once(" stem ")?;
+            let stem = rest.split_whitespace().next()?;
+            Some((key.to_owned(), stem.to_owned()))
+        })
+}
+
+/// Whether the level a game opened is the map the run asked for: the same
+/// name, or the file the game opens it by (`halo1_a30` for `a30`).
+fn stem_is(stem: &str, map: &str) -> bool {
+    let (stem, map) = (stem.to_ascii_lowercase(), map.to_ascii_lowercase());
+    stem == map || stem.ends_with(&format!("_{map}"))
+}
+
+/// Every game loaded the campaign and level the run asked for. A run with
+/// no `# level` asks for the game's own campaign (`halo2` for Halo 2) and
+/// any level of it. A game that logged no loaded level fails the check.
+fn level_check(lines: &[(&str, &str)], roles: &Roles, run: &RunInfo) -> Check {
+    let want_map = run
+        .level
+        .as_deref()
+        .and_then(|l| l.split_whitespace().next());
+    let mut bad = Vec::new();
+    for tag in std::iter::once(&roles.host).chain(&roles.guests).chain(&roles.late) {
+        match loaded(lines, tag) {
+            None => bad.push(format!("{tag} never logged a loaded level")),
+            Some((key, stem)) => {
+                let key_ok = key == run.game;
+                let map_ok = want_map.is_none_or(|m| stem_is(&stem, m));
+                if !key_ok || !map_ok {
+                    bad.push(format!("{tag} loaded {key} {stem}"));
+                }
+            }
+        }
+    }
+    let asked = match want_map {
+        Some(m) => format!("{} {m}", run.game),
+        None => run.game.clone(),
+    };
+    Check {
+        what: "every game loaded the requested level",
+        ok: bad.is_empty(),
+        note: if bad.is_empty() {
+            format!("all loaded {asked}")
+        } else {
+            format!("asked for {asked}: {}", bad.join("; "))
+        },
+    }
+}
+
+/// The simulation hashes each game logged: tick, and which time that tick
+/// came up (a revert replays ticks), to the hash.
+fn hashes(lines: &[(&str, &str)], tag: &str) -> std::collections::BTreeMap<(u32, u32), String> {
+    let mut seen: std::collections::BTreeMap<u32, u32> = Default::default();
+    let mut out = std::collections::BTreeMap::new();
+    for (_, text) in lines.iter().filter(|(t, _)| *t == tag) {
+        let Some((_, rest)) = text.split_once(SIM_HASH) else {
+            continue;
+        };
+        let Some((tick, hash)) = rest.split_once(": ") else {
+            continue;
+        };
+        let (Ok(tick), Some(hash)) = (tick.trim().parse::<u32>(), hash.split_whitespace().next())
+        else {
+            continue;
+        };
+        let nth = seen.entry(tick).or_default();
+        out.insert((tick, *nth), hash.to_owned());
+        *nth += 1;
+    }
+    out
+}
+
+/// The games in the lobby logged the same simulation hash at every tick
+/// they both logged one for; the first tick that differs is named.
+fn hash_check(lines: &[(&str, &str)], roles: &Roles) -> Check {
+    let what = "the simulations hashed alike at the same ticks";
+    let host = hashes(lines, &roles.host);
+    let mut compared = 0;
+    let mut first: Option<(u32, String)> = None;
+    for g in roles.guests.iter().chain(&roles.late) {
+        for (at, h) in hashes(lines, g) {
+            let Some(want) = host.get(&at) else {
+                continue;
+            };
+            compared += 1;
+            if want != &h && first.as_ref().is_none_or(|(t, _)| at.0 < *t) {
+                first = Some((
+                    at.0,
+                    format!("tick {}: {} {want}, {g} {h}", at.0, roles.host),
+                ));
+            }
+        }
+    }
+    match first {
+        Some((_, says)) => Check {
+            what,
+            ok: false,
+            note: format!("first difference at {says}"),
+        },
+        None if compared == 0 => Check {
+            what,
+            ok: false,
+            note: "no tick had a hash from the host and a guest to compare".into(),
+        },
+        None => Check {
+            what,
+            ok: true,
+            note: format!("{compared} hashes compared, none differ"),
+        },
+    }
 }
 
 /// The checklist `log` (a merged log) shows. `auto` says whether the run
@@ -504,12 +642,21 @@ pub fn verdict(log: &str, auto: bool) -> Option<Verdict> {
         .collect();
     let joins = joins(&lines, &roles);
     let solo = solo(&lines, &roles);
+    let run = RunInfo::read(log);
+    let mut checks = Vec::new();
+    if let Some(run) = &run {
+        checks.push(level_check(&lines, &roles, run));
+    }
+    if !roles.guests.is_empty() || !roles.late.is_empty() {
+        checks.push(hash_check(&lines, &roles));
+    }
     Some(Verdict {
         steps,
         joins,
         solo,
         trouble,
-        run: RunInfo::read(log),
+        run,
+        checks,
     })
 }
 
@@ -860,6 +1007,11 @@ fn why(
 }
 
 impl Verdict {
+    /// Every step seen and every check held.
+    pub fn passed(&self) -> bool {
+        self.stopped_at().is_none() && self.checks.iter().all(|c| c.ok)
+    }
+
     /// The first step not seen.
     pub fn stopped_at(&self) -> Option<&StepResult> {
         self.steps
@@ -884,6 +1036,9 @@ impl Verdict {
                 let _ = writeln!(s, "         {why}");
             }
         }
+        for c in &self.checks {
+            let _ = writeln!(s, "  [{}] {}: {}", if c.ok { "x" } else { " " }, c.what, c.note);
+        }
         match self.stopped_at() {
             Some(step) => {
                 let _ = writeln!(s, "stopped at step {}: {}", step.n, step.what);
@@ -892,6 +1047,9 @@ impl Verdict {
                 }
             }
             None => s.push_str("every step seen\n"),
+        }
+        if let Some(c) = self.checks.iter().find(|c| !c.ok) {
+            let _ = writeln!(s, "FAILED: {}: {}", c.what, c.note);
         }
         if !self.solo.is_empty() {
             s.push_str("solo start (live-coop-join.md 13.4):\n");
@@ -1838,5 +1996,86 @@ mod tests {
         ] {
             assert!(wanted(line), "{line}");
         }
+    }
+
+    fn with_run(game: &str, level: Option<&str>, lines: &[(&str, &str)]) -> String {
+        let run = RunInfo {
+            game: game.into(),
+            level: level.map(Into::into),
+        };
+        run.header() + &log(lines)
+    }
+
+    fn check<'a>(v: &'a Verdict, what: &str) -> &'a Check {
+        v.checks.iter().find(|c| c.what.contains(what)).unwrap()
+    }
+
+    #[test]
+    fn a_run_passes_the_level_check_when_every_game_loaded_the_requested_level() {
+        let text = with_run(
+            "halo1",
+            Some("a30 (Halo)"),
+            &[
+                ("Alpha", "coop-live: level loaded: campaign halo1 stem a30 (scenario levels\\a30\\halo1_a30)"),
+                ("Bravo", "coop-live: level loaded: campaign halo1 stem halo1_a30 (scenario x)"),
+            ],
+        );
+        let v = verdict(&text, false).unwrap();
+        let c = check(&v, "loaded the requested level");
+        assert!(c.ok, "{}", c.note);
+    }
+
+    #[test]
+    fn a_game_that_loaded_another_level_or_campaign_or_none_fails_the_level_check() {
+        let text = with_run(
+            "halo1",
+            Some("a30 (Halo)"),
+            &[
+                ("Alpha", "coop-live: level loaded: campaign halo1 stem a30 (scenario x)"),
+                ("Bravo", "coop-live: level loaded: campaign halo2 stem 01a_tutorial (scenario y)"),
+            ],
+        );
+        let v = verdict(&text, false).unwrap();
+        let c = check(&v, "loaded the requested level");
+        assert!(!c.ok && c.note.contains("Bravo loaded halo2 01a_tutorial"), "{}", c.note);
+        assert!(!v.passed());
+        assert!(v.render().contains("FAILED: every game loaded the requested level"));
+        let none = with_run("halo2", None, &[("Alpha", "coop-live: level loaded: campaign halo2 stem 03a_oldmombasa (scenario z)")]);
+        let c = verdict(&none, false).unwrap();
+        let c = check(&c, "loaded the requested level");
+        assert!(!c.ok && c.note.contains("Bravo never logged a loaded level"), "{}", c.note);
+    }
+
+    #[test]
+    fn the_hash_check_names_the_first_tick_the_games_differ_at() {
+        let hash = |t: u32, h: &str| format!("coop-probe: sim hash at tick {t}: {h}");
+        let (a60, a120, a180) = (hash(60, "aa"), hash(120, "bb"), hash(180, "cc"));
+        let (b60, b120, b180) = (hash(60, "aa"), hash(120, "xx"), hash(180, "yy"));
+        let text = log(&[
+            ("Alpha", a60.as_str()),
+            ("Alpha", a120.as_str()),
+            ("Alpha", a180.as_str()),
+            ("Bravo", b60.as_str()),
+            ("Bravo", b120.as_str()),
+            ("Bravo", b180.as_str()),
+        ]);
+        let v = verdict(&text, false).unwrap();
+        let c = check(&v, "hashed alike");
+        assert!(!c.ok && c.note.contains("tick 120: Alpha bb, Bravo xx"), "{}", c.note);
+        let same = log(&[("Alpha", a60.as_str()), ("Bravo", b60.as_str())]);
+        let c = verdict(&same, false).unwrap();
+        assert!(check(&c, "hashed alike").ok);
+        let nothing = verdict(&log(&[]), false).unwrap();
+        let c = check(&nothing, "hashed alike");
+        assert!(!c.ok && c.note.contains("no tick"), "{}", c.note);
+    }
+
+    #[test]
+    fn a_replayed_tick_after_a_revert_is_compared_with_the_same_replay() {
+        let h = |t: u32, x: &str| format!("coop-probe: sim hash at tick {t}: {x}");
+        let (one, two, three, four) = (h(60, "aa"), h(60, "bb"), h(60, "aa"), h(60, "bb"));
+        let text = log(&[("Alpha", one.as_str()), ("Alpha", two.as_str()), ("Bravo", three.as_str()), ("Bravo", four.as_str())]);
+        let v = verdict(&text, false).unwrap();
+        assert!(check(&v, "hashed alike").ok);
     }
 }
