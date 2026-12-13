@@ -205,6 +205,9 @@ pub struct BipedSource {
     pub markers: Vec<String>,
     /// The right and left hand markers named by the campaign biped.
     pub hand_markers: [Option<String>; 2],
+    /// The source actor's initial colours, keyed by its model variants.
+    /// Multiplayer players keep the template's profile colour slots.
+    pub actor_colours: Option<actor_variants::ActorColours>,
     /// The HUD step's `nhdt` for the player's `chdt` ([`SPARTAN_HUD`],
     /// `arsenal::hud_key`), which the biped names in its HUD interfaces;
     /// `None` when the map has no such `chdt` (the template's HUD stays,
@@ -865,8 +868,9 @@ pub fn convert_character<R: Read + Seek>(
     let class = crate::object_water::class_of(&set.main.read_tag(bipd)?);
     let (water, why) = crate::object_water::water(set, class, refs3.physics, hlmt, h.bounding_radius, h.bounding_offset);
     losses.extend(why.into_iter().map(|w| (bipd_key.clone(), format!("no buoyancy or a fallback: {w}"))));
-    let source = BipedSource {
+    let mut source = BipedSource {
         water,
+        actor_colours: None,
         key: bipd_key.clone(),
         hlmt: hlmt_key.clone(),
         mode: mode_key.clone(),
@@ -969,6 +973,11 @@ pub fn convert_character<R: Read + Seek>(
             }
         }
     };
+    if !variants.is_empty() {
+        source.actor_colours = Some(actor_variants::colours(&root, &|id| {
+            set.main.string_id(id).map(str::to_owned)
+        })?);
+    }
     let hlmt_root = hlmt_root_edited(
         &h1,
         mode_id,
@@ -1056,6 +1065,10 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     put(&mut r, "unit.obje.model", Val::Ref { group: FourCC(*b"hlmt").as_u32(), target: Target::Key(src.hlmt.clone()) })?;
     put(&mut r, "unit.obje.bounding_radius", Val::Float(src.bounding_radius))?;
     put(&mut r, "unit.obje.bounding_offset", Val::floats(&src.bounding_offset))?;
+    if let Some(colours) = &src.actor_colours {
+        put(&mut r, "unit.obje.default_variant", Val::text(&colours.default_variant))?;
+        put(&mut r, "unit.obje.change_colors", Val::Block(colours.channels.clone()))?;
+    }
     let pd = d.child("unit.obje.predicted_resources").expect("bipd predicted resources");
     let mut p = defs::default_record(pd);
     put(&mut p, "type", Val::Enum(2))?;

@@ -3,7 +3,7 @@
 //! An empty permutation with index -1 also occurs in retail Halo 2 actors.
 
 use crate::objects::{HlmtVariant, VARIANT_REGIONS, hlmt_variants};
-use crate::structure::{block, int};
+use crate::structure::{block, floats, int};
 use crate::{Result, invalid};
 use h1_assets::models::h1 as model;
 use h3_map::tag::Struct;
@@ -50,6 +50,57 @@ fn weight(row: &Struct, field: &str) -> Result<f32> {
     row.float(field)
         .filter(|f| f.is_finite() && *f >= 0.0)
         .ok_or_else(|| invalid(format!("invalid actor {field}")))
+}
+
+/// The default model variant and the biped's initial colour choices.
+/// Halo 2 matches each choice by variant name (0xbe3c7..0xbe44d).
+/// The order of the Brute's colours differs from its model's variant order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActorColours {
+    pub(super) default_variant: String,
+    pub(super) channels: Vec<Record>,
+}
+
+pub(crate) fn colours(root: &Struct, names: Names<'_>) -> Result<ActorColours> {
+    let def = Defs::builtin()
+        .group(FourCC(*b"bipd"))
+        .and_then(|d| d.child("unit.obje.change_colors"))
+        .expect("Halo 2 biped change colours");
+    let pd = def.child("initial_permutations").expect("initial colours");
+    let mut channels = Vec::new();
+    for channel in block(root, "change_colors")? {
+        let choices = block(channel, "initial_permutations")?;
+        // The Halo 2 chooser builds a 32-bit mask of eligible rows. Retail
+        // campaign bipeds have static choices and no colour functions.
+        let functions = block(channel, "functions")?;
+        if choices.len() > 32 || !functions.is_empty() {
+            return Err(crate::Error::Unsupported(format!(
+                "actor colour channel {} has {} choices and {} functions",
+                channels.len(), choices.len(), functions.len()
+            )));
+        }
+        let mut rows = Vec::with_capacity(choices.len());
+        for choice in choices {
+            let mut row = defs::default_record(pd);
+            set(&mut row, "variant_name", Val::text(&name(choice, "variant_name", names)?))?;
+            set(&mut row, "weight", Val::Float(weight(choice, "weight")?))?;
+            for field in ["color_lower_bound", "color_upper_bound"] {
+                let rgb = floats::<3>(choice, field)?;
+                if !rgb.iter().all(|v| v.is_finite()) {
+                    return Err(invalid(format!("non-finite actor {field}")));
+                }
+                set(&mut row, field, Val::floats(&rgb))?;
+            }
+            rows.push(row);
+        }
+        let mut target = defs::default_record(def);
+        set(&mut target, "initial_permutations", Val::Block(rows))?;
+        channels.push(target);
+    }
+    Ok(ActorColours {
+        default_variant: name(root, "default_model_variant", names)?,
+        channels,
+    })
 }
 
 // -1 with a name is meaningful too. Dervish's two unused variants name a

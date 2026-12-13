@@ -42,6 +42,7 @@ fn source() -> BipedSource {
         head_marker_node: None,
         markers: names(&["head", "right_hand", "left_hand"]),
         hand_markers: [None, None],
+        actor_colours: None,
         hud: Some(k(b"nhdt", "halo3\\ui\\chud\\spartan_h3_hud")),
         numbers: None,
         materials: (None, None),
@@ -102,6 +103,39 @@ fn spartan_biped_takes_its_model_over_the_template() {
     assert!(matches!(out.at("unit.camera_field_of_view"), Some(Val::Float(f)) if *f == 1.2));
     assert!(matches!(out.at("unit.camera_marker_name"), Some(Val::String(Str::Text(m))) if m == "head"));
     assert_eq!(losses, vec!["unit.left_hand_node: the model has no marker left_hand_halo2".to_owned()]);
+}
+
+#[test]
+fn actor_colours_keep_named_and_unrestricted_choices_over_the_template() {
+    let mut bytes = vec![0; 0x550];
+    word(&mut bytes, 0x30, 1);
+    block(&mut bytes, 0xd4, 2, 0x4e0);
+    block(&mut bytes, 0x4e0, 2, 0x510);
+    word(&mut bytes, 0x510 + 0x1c, 2);
+    float(&mut bytes, 0x510, 0.75);
+    float(&mut bytes, 0x530, 0.25);
+    for (i, v) in [0.2, 0.4, 0.6, 0.1, 0.9, 0.8].into_iter().enumerate() {
+        float(&mut bytes, 0x514 + 4 * i, v);
+    }
+    let root = read(&mut Mem(bytes), "bipd").root;
+    let mut src = source();
+    src.actor_colours = Some(actor_variants::colours(&root, &|id| match id {
+        1 => Some("minor".into()),
+        2 => Some("captain".into()),
+        _ => None,
+    }).unwrap());
+    let (tag, _) = spartan_biped(&template_tag(), &src).unwrap();
+    let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+    let out = defs::decode(d, &tag).unwrap();
+    assert_eq!(out.at("unit.obje.default_variant"), Some(&Val::text("minor")));
+    let Some(Val::Block(rows)) = out.at("unit.obje.change_colors[0].initial_permutations") else { panic!() };
+    assert_eq!(rows[0].get("variant_name"), Some(&Val::text("captain")));
+    assert_eq!(rows[0].get("weight"), Some(&Val::Float(0.75)));
+    assert_eq!(rows[0].get("color_lower_bound"), Some(&Val::floats(&[0.2, 0.4, 0.6])));
+    assert_eq!(rows[0].get("color_upper_bound"), Some(&Val::floats(&[0.1, 0.9, 0.8])));
+    assert_eq!(rows[1].get("variant_name"), Some(&Val::String(Str::Null)));
+    assert_eq!(out.at("unit.obje.change_colors[1].initial_permutations"), Some(&Val::Block(vec![])));
+    assert!(actor_variants::colours(&root, &|_| None).is_err());
 }
 
 #[test]
@@ -172,6 +206,28 @@ fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
             let Some(Val::Block(variants)) = model.at("variants") else { panic!("missing Brute variants") };
             assert_eq!(variants.len(), 12);
             assert_eq!(variants[11].get("name"), Some(&Val::text("captain_major")));
+            let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+            let out = defs::decode(d, &tag).unwrap();
+            assert_eq!(out.at("unit.obje.default_variant"), Some(&Val::text("minor")));
+            let Some(Val::Block(channels)) = out.at("unit.obje.change_colors") else { panic!() };
+            assert_eq!(channels.len(), 2);
+            let id = set.main.find_tag(unit.biped, h3_map::FourCc::new("bipd").unwrap()).unwrap();
+            let source = set.main.read_typed(id).unwrap();
+            for (channel, original) in channels.iter().zip(source.root.block("change_colors").unwrap()) {
+                let Some(Val::Block(rows)) = channel.get("initial_permutations") else { panic!() };
+                assert_eq!(rows.len(), variants.len());
+                for variant in variants {
+                    let rank = variant.get("name").unwrap();
+                    let row = rows.iter().find(|r| r.get("variant_name") == Some(rank)).unwrap();
+                    let choice = original.block("initial_permutations").unwrap().iter().find(|p| {
+                        let id = p.int("variant_name").unwrap() as u32;
+                        Val::text(set.main.string_id(id).unwrap()) == *rank
+                    }).unwrap();
+                    for field in ["color_lower_bound", "color_upper_bound"] {
+                        assert_eq!(row.get(field), Some(&Val::floats(choice.floats(field).unwrap())));
+                    }
+                }
+            }
             assert_eq!(losses.iter().filter(|(_, why)| why.contains("omitted with instanced meshes")).count(), 12);
         } else if unit.role == "jackal" {
             assert!(losses.iter().any(|(_, why)| why.contains("sandbox body uses the default variant")
