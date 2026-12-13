@@ -385,7 +385,7 @@ packages, or a converted Halo 1 map), then select the **Tags** tab beside **Scen
 ### Field names
 
 Hover a tag field to read its description in the tooltip and the detail
-row. The editor includes these labels. A field with no established name
+row. A field with no established name
 is labelled by its type and offset (`Value at +0x14`) and sits in the
 folded **Unnamed fields** group at the end of its element, which says
 what it holds; **Show unnamed fields** opens every group, and **Show
@@ -475,10 +475,8 @@ the map like any other edit. What to know:
 
 ### Announcer lines
 
-A voice is a document. The Browser's **Voices** kind lists the announcer
-and every game character, each with its minutes of speech and whether it
-is fine-tuned; double-click one, or find it in the **command bar** (type
-`voices` or `announcer`), to open it. It has two panes, **Setup** and
+Open the **command bar** (Cmd/Ctrl+K), search for a character or
+`announcer` and open the voice document. It has two panes, **Setup** and
 **Lines**. The announcer's **Lines** pane makes announcer lines from text.
 Type the line, give a clip id (such as `superbounce`) if it is for one,
 and press **Say it**. The voice says it, Studio trims the silence, brings
@@ -501,7 +499,7 @@ for bundled art.
 
 ### Lines in a game character's voice
 
-Open a character from the **Voices** kind. A voice with no dataset opens
+Find the character in the **command bar** and open the voice. A voice with no dataset opens
 on **Setup**, one that can say lines on **Lines**. **Lines** goes top to
 bottom: **Lines** (type or paste many lines, one per line, or import a
 text file; each row has an output name and the game sound it replaces),

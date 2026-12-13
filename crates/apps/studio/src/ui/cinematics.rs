@@ -148,28 +148,32 @@ pub fn draw(ui: &Ui, app: &App, actions: &mut Vec<Action>) -> Option<GameRequest
             events(ui, tool, row, actions);
         }
         theme::section(ui, "Camera points");
-        match tool.level.as_ref() {
-            Some(Ok(level)) if level.points.is_empty() => {
-                states::empty(ui, "This scenario has no camera points")
-            }
-            Some(Ok(level)) => {
-                for (i, p) in level.points.iter().enumerate() {
-                    let on = tool.point == Some(i);
-                    let mark = if level.edited(i) { " *" } else { "" };
-                    let label = format!("{}{mark}##cine-point-{i}", p.name);
-                    if ui.selectable_config(label).selected(on).build() {
-                        actions.push(Action::Cinematic(CinematicAction::SelectPoint(
-                            (!on).then_some(i),
-                        )));
-                    }
-                }
-            }
-            Some(Err(why)) => states::failed(ui, "The camera points could not be read", why),
-            None => {}
-        }
+        camera_points(ui, tool, actions);
         point(ui, tool, actions);
     });
     request
+}
+
+fn camera_points(ui: &Ui, tool: &CinematicsTool, actions: &mut Vec<Action>) {
+    match tool.level.as_ref() {
+        Some(Ok(level)) if level.points.is_empty() => {
+            states::empty(ui, "This scenario has no camera points")
+        }
+        Some(Ok(level)) => {
+            for (i, p) in level.points.iter().enumerate() {
+                let on = tool.point == Some(i);
+                let mark = if level.edited(i) { " *" } else { "" };
+                let label = format!("{}{mark}##cine-point-{i}", p.name);
+                if controls::list_row(ui, &label, on) {
+                    actions.push(Action::Cinematic(CinematicAction::SelectPoint(
+                        (!on).then_some(i),
+                    )));
+                }
+            }
+        }
+        Some(Err(why)) => states::failed(ui, "The camera points could not be read", why),
+        None => {}
+    }
 }
 
 /// Play, stop, the playhead, look-through and undo.
@@ -805,16 +809,26 @@ pub fn document(
                 stage(ui, app, r.stage);
             }
             let lanes = app.cinematic_tracks().map(document_tracks);
-            let app = &*app;
             let pane = |id: &str, at: [f32; 4], flags: WindowFlags, body: &mut dyn FnMut()| {
                 if !has_room(at) {
                     return;
                 }
-                theme::placed_pane(ui, id, [at[0], at[1]], [at[2], at[3]], flags, ChildFlags::NONE, || body());
+                let pad = if id == "##cine-transport" { [0.0; 2] } else { theme::space().window_padding };
+                let _inset = ui.push_style_var(StyleVar::WindowPadding(pad));
+                theme::placed_pane(ui, id, [at[0], at[1]], [at[2], at[3]], flags,
+                    ChildFlags::ALWAYS_USE_WINDOW_PADDING, body);
             };
             let plain = WindowFlags::empty();
             let fixed = WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE;
-            pane("##cine-outline", r.outline, plain, &mut || outline(ui, app, actions));
+            pane("##cine-outline", r.outline, plain, &mut || {
+                if theme::fold(ui, "Drafts", app.cinematic_drafts.active.is_some()) {
+                    super::cinematic_drafts::draw(ui, app, actions);
+                }
+                outline(ui, app, actions);
+                if theme::fold(ui, "Camera points", false) {
+                    camera_points(ui, &app.cinematics, actions);
+                }
+            });
             pane("##cine-inspector", r.inspector, plain, &mut || {
                 inspector(ui, app, lanes.as_deref().unwrap_or(&[]), actions)
             });
@@ -932,7 +946,6 @@ fn short(row: &Row) -> String {
 /// helper scripts.
 fn outline(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
-    ui.set_cursor_pos([0.0, 2.0]);
     if !states::panel(ui, app, Panel::Cinematics) {
         return;
     }
@@ -1154,18 +1167,15 @@ fn timeline_pane(ui: &Ui, app: &App, lanes: Option<&[Lane]>, actions: &mut Vec<A
     };
     super::cinematic_timeline::pump(ui, tool, actions);
     if row.timeline.open > 0 {
-        ui.text_colored(
-            theme::WARN,
-            format!(
-                "{} inferred: hatched blocks follow an untimed wait or a branch, so their ticks are lower bounds.",
-                row.timeline.open
-            ),
-        );
+        ui.text_colored(theme::WARN, "Hatched timings are approximate");
+        ui.set_item_tooltip("An untimed wait or branch comes first. The script may take longer.");
     } else {
-        ui.text_disabled("Every tick is scripted.");
+        ui.text_disabled("Scripted timing");
     }
-    ui.same_line();
-    ui.text_disabled("Teal underline: a recording whose stream reads (its channels edit as curves; the inspector says whether the game can seek).");
+    if ui.content_region_avail()[0] > 460.0 {
+        ui.same_line();
+        ui.text_colored(theme::TIMELINE_TEAL, "Teal underline · editable recording");
+    }
     match lanes {
         Some(t) => super::cinematic_timeline::canvas(ui, app, t, actions),
         None => timeline(ui, tool, row, actions),
@@ -1197,12 +1207,11 @@ fn facts_table(ui: &Ui, f: &Facts) {
 /// The picked key, item or shot: its properties, and its verbs.
 fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
     let tool = &app.cinematics;
-    ui.set_cursor_pos([0.0, 2.0]);
     let item = selected(app, lanes);
     let key = curves_ui::selection_visible(app, lanes).then(|| curves_ui::picked_key(app)).flatten();
     if item.is_none() && key.is_none() {
         theme::section(ui, "Selected");
-        ui.text_disabled("  Pick a shot, a call or a key on the timeline.");
+        ui.text_wrapped("Pick a shot, a call or a key on the timeline.");
     }
     if let Some(f) = &item {
         facts_table(ui, f);
@@ -1213,7 +1222,16 @@ fn inspector(ui: &Ui, app: &App, lanes: &[Lane], actions: &mut Vec<Action>) {
     }
     // The shot's cut style and travel, the call's nudges, the actor's
     // possession and the pinned props: the timeline's own verbs.
+    point(ui, tool, actions);
     super::cinematic_timeline::inspector(ui, app, tool, lanes, actions);
+    if let Some(row) = tool.row() {
+        if theme::fold(ui, "Shots and dialogue", false) {
+            set_piece(ui, tool, actions);
+        }
+        if theme::fold(ui, "Script events", false) {
+            events(ui, tool, row, actions);
+        }
+    }
     match &tool.game {
         Some(Ok(text)) => ui.text_colored(theme::OK, text),
         Some(Err(text)) => ui.text_colored(theme::ERROR, text),

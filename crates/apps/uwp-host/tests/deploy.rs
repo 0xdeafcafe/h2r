@@ -12,7 +12,7 @@ fn the_deploy_script_builds_the_portal_requests() {
         eprintln!("skipped: no jq");
         return;
     }
-    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../platform/xbox/tests/portal_test.sh");
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../ship/platform/xbox/tests/portal_test.sh");
     let o = Command::new("sh").arg(&script).output().unwrap();
     assert!(
         o.status.success(),

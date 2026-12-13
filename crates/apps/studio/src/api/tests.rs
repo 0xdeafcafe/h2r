@@ -27,6 +27,7 @@ mod game_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
+#[cfg(unix)] // fakes Codex with a Unix-permission script (codex_link::tests)
 mod new_asset_tests;
 mod review_tests;
 mod scope_tests;
@@ -770,6 +771,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             );
         }
         n if n.starts_with("make.") => asset_maker_tests::setup(api, app, t, n),
+        #[cfg(unix)]
         n if n.starts_with("codex.") || n.starts_with("asset.new") => new_asset_tests::setup(api, app, t, n),
         n if n.starts_with("ai.") => ai_tests::setup(app, t),
         m::DOC_CLOSE | m::PLAYLIST_LIST | m::PLAYLIST_GET | m::PLAYLIST_SET | m::PLAYLIST_ENTRY => {

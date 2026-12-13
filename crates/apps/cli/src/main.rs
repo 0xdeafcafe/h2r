@@ -77,7 +77,6 @@ use cmd_h1::h1_import;
 #[cfg(feature = "desktop")]
 use cmd_h1::h3_store_import;
 use cmd_host::host_cmd;
-#[cfg(all(unix, feature = "desktop"))]
 #[cfg(feature = "desktop")]
 use cmd_live::lighting;
 use cmd::live_accounts;
