@@ -199,6 +199,48 @@ fn builtin(g: &mut FakeGuest, evaluate: u32, arguments: &[Cell]) -> Cell {
 }
 
 #[test]
+fn custom_animation_list_checks_each_unit_before_starting() {
+    use guest_layout::entry::Regs;
+    use std::task::{Context, Poll, Waker};
+
+    let mut g = guest();
+    let eval = 0x002a_36e0;
+    let empty = engine(&mut g).object_list_new(&[]);
+    assert_eq!(builtin(&mut g, eval, &[Cell(empty), Cell::NONE, Cell(7), Cell(1)]), Cell(1));
+    // Slot zero is scenery. A stale handle and that scenery both skip
+    // the graph check. A live vehicle or biped must reject a missing graph.
+    g.put_u8(O_DATA + 3, 6).put_u8(O_DATA + 12 + 3, 1);
+    let list = engine(&mut g).object_list_new(&[0x8000_0000, 0x9001_0001]);
+    let call = EngineCall {
+        index: 205,
+        name: None,
+        evaluate: eval,
+        return_type: HsType::BOOLEAN,
+        parameters: &[],
+        arguments: &[Cell(list), Cell::NONE, Cell(7), Cell(1)],
+        thread: 0,
+    };
+    let Some(Outcome::Animate(request)) = builtins::run(&mut g, &call) else {
+        panic!("the whole list must reach the animation driver");
+    };
+    assert_eq!(
+        request,
+        Animation::StartList { objects: vec![0x9001_0001, 0x8000_0000], graph: u32::MAX, name: 7, boolean: 1 }
+    );
+    let cx = Cx::new(Mutex::new(g), Regs::default());
+    let finish = |request| {
+        let mut fut = std::pin::pin!(animation::run(&cx, 0, request));
+        fut.as_mut().poll(&mut Context::from_waker(Waker::noop()))
+    };
+    assert_eq!(finish(request), Poll::Ready(1));
+    cx.write(|m| m.set_u8(O_DATA + 3, 0)).unwrap();
+    for unit in [0x8001_0001, 0x8000_0000] {
+        let start = Animation::StartList { objects: vec![unit], graph: u32::MAX, name: 7, boolean: 1 };
+        assert_eq!(finish(start), Poll::Ready(0));
+    }
+}
+
+#[test]
 fn list_get_and_list_count_walk_the_chain_from_its_head() {
     let mut g = guest();
     let list = engine(&mut g).object_list_new(&[10, 20, 30]);

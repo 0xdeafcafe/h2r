@@ -15,11 +15,16 @@ pub(super) struct State {
     /// The flocks by name, and the (flock, on) writes.
     flocks: Vec<(u32, u32)>,
     running: Vec<(u32, bool)>,
+    animations: Vec<(Vec<u32>, u32, u32, u8)>,
     seated: bool,
     seat_asked: Vec<(u32, u32, u32)>,
 }
 
 impl CampaignHost for Mock {
+    fn animate_list(&mut self, objects: Vec<u32>, graph: u32, name: u32, boolean: u8) -> HostResult<bool> {
+        self.campaign.animations.push((objects, graph, name, boolean));
+        Ok(false)
+    }
     fn local_players(&mut self) -> HostResult<[u32; 4]> {
         Ok(self.campaign.local)
     }
@@ -47,6 +52,15 @@ impl CampaignHost for Mock {
         self.campaign.seat_asked.push((name, unit, vehicle));
         Ok(self.campaign.seated)
     }
+}
+
+#[test]
+fn custom_animation_list_preserves_order_and_forwards_the_result() {
+    let mut m = Mock::default();
+    m.lists.insert(7, vec![9, 2, 9]);
+    assert_eq!(call(&mut m, 0x002a_36e0, &[NONE, NONE, 3, 0]), 1);
+    assert_eq!(call(&mut m, 0x002a_36e0, &[7, 4, 3, 0x101]), 0);
+    assert_eq!(m.campaign.animations, [(vec![9, 2, 9], 4, 3, 1)]);
 }
 
 #[test]

@@ -79,6 +79,7 @@ fn campaign_level_scripts_and_ai_resolve() {
         s.target.builtins.iter().map(|(n, b)| (b.index, n.as_str())).collect();
     let mut h1iso = iso("H1_ISO", "halo1.iso");
     let d = h1_map::disc::Disc::open(&mut h1iso).unwrap();
+    let mut gaps = Vec::new();
     for level in &levels {
         let e = d.map(level).unwrap().clone();
         let h1 = h1_map::H1Map::from_reader(Cursor::new(h1iso.read(&e).unwrap()))
@@ -112,21 +113,20 @@ fn campaign_level_scripts_and_ai_resolve() {
         assert!(scripts.unindexed.is_empty(), "{level}: {:?}", scripts.unindexed);
         assert_eq!(scripts.references, scripts.references_resolved, "{level}");
         assert!(ai.squads > 0 && ai.zones > 0 && ai.squad_groups >= ai.zones, "{level}");
-        let mut gaps = Vec::new();
         let mut by_kind = std::collections::BTreeMap::<&str, usize>::new();
         for (&index, &n) in &scripts.builtin_calls {
             match runs(index, &h2c, &image) {
                 Some(k) => *by_kind.entry(k).or_default() += 1,
                 None => gaps.push(format!(
-                    "{} ({index}, {:#010x}) x{n}",
+                    "{level}: {} ({index}, {:#010x}) x{n}",
                     h2_names.get(&index).copied().unwrap_or("unnamed"),
                     h2c.function(index).map(|f| f.evaluate()).unwrap_or(0)
                 )),
             }
         }
         println!("{level}: {} Halo 2 builtins called, by runtime: {by_kind:?}", scripts.builtin_calls.len());
-        assert!(gaps.is_empty(), "{level}: builtins the runtime has no body for: {gaps:#?}");
     }
+    assert!(gaps.is_empty(), "builtins the runtime has no body for: {gaps:#?}");
 }
 
 /// The converted scenario, as the store holds it (`h1_convert::level::to_loose`
