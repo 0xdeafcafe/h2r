@@ -88,18 +88,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let all = map == "all";
     let root = data.unwrap_or_else(content::store::default_data_root);
     let scratch = scratch_dir();
-    // The store's levels are listed and built once, whatever the sandboxes;
-    // each distinct movement profile then gets its own pass over them.
-    let mut build_failures: Vec<String> = Vec::new();
-    let sources = if all {
-        let disc = disc.map(Ok).unwrap_or_else(super::default_disc)?;
+    let disc = if all { Some(disc.map(Ok).unwrap_or_else(super::default_disc)?) } else { disc };
+    if all {
         println!("h2 bots nav: sandboxes {}", sandboxes.join(", "));
-        let (sources, failures) = all_sources(&disc, &root, &scratch, STORE.get().copied())?;
-        build_failures = failures;
-        dedup_keys(sources)
-    } else {
-        vec![nav_source(disc.as_deref(), &root, &scratch, STORE.get().copied(), map, sandboxes[0])?]
-    };
+    }
+    let mut build_failures: Vec<String> = Vec::new();
     let mut failed: Vec<String> = Vec::new();
     // One build per distinct movement profile: each sandbox's links are
     // made for its own movement and land in files keyed by it, so the
@@ -107,7 +100,17 @@ pub fn run(args: Vec<String>) -> Result<()> {
     for (sandbox, profile) in distinct_profiles(&sandboxes) {
         bots::movement::set_active(profile);
         println!("h2 bots nav: sandbox {sandbox} ({})", profile_files(&profile));
-        let mut sources = Some(sources.clone());
+        let sources = if all {
+            let disc = disc.as_deref().context("no disc")?;
+            let (sources, failures) = all_sources(disc, &root, &scratch, STORE.get().copied())?;
+            if build_failures.is_empty() {
+                build_failures = failures;
+            }
+            dedup_keys(sources)
+        } else {
+            vec![nav_source(disc.as_deref(), &root, &scratch, STORE.get().copied(), map, sandbox)?]
+        };
+        let mut sources = Some(sources);
         let (worker, _) = Worker::new(out.clone(), Box::new(move || sources.take().unwrap_or_default()));
         let sum = worker
             .shared_cache(bots::autonav::shared_cache_dir())
