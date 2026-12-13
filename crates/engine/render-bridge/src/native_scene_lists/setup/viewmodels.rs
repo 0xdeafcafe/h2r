@@ -293,9 +293,18 @@ fn extract(
     let mut gun = hand_pose::current_grip(&camera, weapon_root.as_ref(), &grip);
     // Slot 1 follows the left controller with its own mirrored grip while the
     // left hand is tracked; otherwise it keeps the right gun's transform.
+    // The Jackal shield's state, once for the frame's scene: both eyes walk
+    // the rows this extract makes, so both draw the one pose, charge and flash.
+    let shield_state = hand_pose::shield::state();
+    let shield = shield_state.draw();
     let left_gun = left_weapon_row(&roots, owner, right).zip(gun.as_ref()).and_then(|(row, _)| {
         let grip = measured(Some(row.owner)).unwrap_or_default();
-        hand_pose::current_left_grip(&camera, Some(&row.root), &grip)
+        // A held Jackal shield rides the left controller whatever its grip asks.
+        if shield_state.held {
+            hand_pose::current_shield_grip(&camera, Some(&row.root), &grip)
+        } else {
+            hand_pose::current_left_grip(&camera, Some(&row.root), &grip)
+        }
     });
     let left_arm_delta = gun.as_ref().zip(left_gun.as_ref())
         .map(|(right, left)| hand_pose::inverse(&right.x).compose(&left.x));
@@ -512,6 +521,10 @@ fn extract(
                 continue;
             }
         }
+        // The left slot's shield is hidden while its field is down.
+        if kind == Kind::LeftWeapon && shield_state.held && shield.is_none() {
+            continue;
+        }
         let sides = set.and_then(|s| s.arm_sides.get(&model)).map_or(&[][..], Vec::as_slice);
         let (instance, lighting) = match last {
             Some((previous, id, lighting)) if previous == (model, handle) => (id, lighting),
@@ -529,6 +542,9 @@ fn extract(
                 );
                 if let (Some(lighting), Some(of)) = (object.lighting.as_mut(), shaders.get(&handle)) {
                     super::functions::give(m, scene.tags, of, lighting);
+                    if let (Kind::LeftWeapon, Some(draw)) = (kind, shield) {
+                        super::functions::drive(m, scene.tags, of, lighting, draw.parameter());
+                    }
                 }
                 if let Some(own) = own {
                     body_instance_posed = Some(own.nodes.len() == object.nodes.len());
@@ -758,6 +774,26 @@ mod tests {
         // Moving only the right hand leaves the left gun's X bit for bit.
         let _ = place(&right, &at(-0.5), &grip);
         assert_eq!(l.x, place(&left, &at(0.25), &grip.mirrored()).x);
+    }
+
+    #[test]
+    fn a_held_shield_follows_the_left_grip_whatever_its_grip_asks() {
+        use hand_pose::{DrawHands, Grip, GunHand, LeftGun};
+        let (camera, _, _, left) = dual_setup();
+        let hand = |y: f32| GunHand { offset: [0.3, y, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] };
+        hand_pose::set_gun_hand(Some(hand(-0.25)));
+        hand_pose::set_provider(Some(|| Some(DrawHands {
+            right: Some(GunHand { offset: [0.3, -0.25, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] }),
+            left: Some(GunHand { offset: [0.3, 0.25, -0.2], forward: [1., 0., 0.], up: [0., 0., 1.] }),
+        })));
+        let _ = hand_pose::current_grip(&camera, None, &Grip::default());
+        let with_right = Grip { left_gun: LeftGun::WithRight, ..Grip::default() };
+        assert!(hand_pose::current_left_grip(&camera, Some(&left.root), &with_right).is_none());
+        let shield = hand_pose::current_shield_grip(&camera, Some(&left.root), &with_right).unwrap();
+        let gun = hand_pose::current_left_grip(&camera, Some(&left.root), &Grip::default()).unwrap();
+        assert_eq!(shield.x, gun.x, "the left controller's pose, the one both eyes draw");
+        hand_pose::set_provider(None);
+        hand_pose::set_gun_hand(None);
     }
 
     #[test]

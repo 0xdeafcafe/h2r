@@ -6,6 +6,7 @@ mod defaults;
 mod edit;
 pub mod package;
 mod placement;
+pub mod shield;
 pub use defaults::{ALIASED_WEAPONS, MEASURED_WEAPONS, UNMEASURED_WEAPONS, measured_grip, set_packaged_grips, stock_grip, stock_or_typical, typical_grip};
 pub use edit::{Applied, Refusal, Request, Status, applied as grip_applied, pin as pin_grip, publish_map as publish_weapons, reset as reset_grip, set as set_grip, status as grip_status};
 pub use placement::{place, Anchors, ArmPolicy, Grip, Kind, LeftGun, Placement, Side};
@@ -432,6 +433,14 @@ pub fn pose_arms(camera: &Camera, placement: &mut Placement, nodes: &mut [NodeMa
     };
     placement.set_arm_ik(posed.left, posed.right);
     posed
+}
+
+/// Where the Jackal shield (the left slot's item, rooted at `weapon_root`)
+/// is drawn: the left controller, as a dual-wielded left gun is, whatever
+/// the item's authored `left_gun`. `None` while the left or right hand is
+/// untracked (the shield keeps the right gun's transform, as a left gun).
+pub fn current_shield_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Grip) -> Option<Placement> {
+    current_left_grip(camera, weapon_root, &Grip { left_gun: LeftGun::LeftHand, ..*grip })
 }
 
 #[cfg(test)]

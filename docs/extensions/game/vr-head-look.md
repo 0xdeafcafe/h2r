@@ -1419,6 +1419,19 @@ the shield is a region and damage section of the Jackal's model, not a weapon.
 | Drop | left Y (`Scene::drop`, the glue's edge): `Out::drop` gives the item and the hand's place; `Authority::expire` frees the hand |
 | Clear | death and a vehicle release the hold; a level clears the items and the salvage ledger; an item the sim no longer lists ends the hold; `State` is serde for the snapshot |
 
+The draw (render side, `native_render::hand_pose::shield` and the first
+person's extract, `render-bridge` `setup/viewmodels.rs`). The shield is the
+left weapon slot's item, so its model row is the dual-wield left gun's row:
+the same stage, no new pipeline.
+
+| Draw rule | Where |
+|---|---|
+| Feed | the sim lane registers `shield::set_feed(fn() -> ShieldState)`; `ShieldState` is `held`, `charge` (0..1), `down`, `hit_tick`, and `tick` (the tick it is of). Without a feed nothing is held |
+| Placement | a held shield is placed by `hand_pose::current_shield_grip`: the left controller with the item's mirrored grip, whatever its authored `left_gun`; with a lost hand it keeps the right gun's transform, as a left gun does. One extract makes the rows, so both eyes draw the one pose |
+| Hidden when down | `held && down` skips the left weapon's parts (`ShieldState::draw` is `None`) |
+| Charge | the energy shader's object function names (`functions::names`) are given `ShieldDraw::parameter` (`functions::drive`): the charge, raised towards 1 by the flash. Which function name the shader reads is the tag's; every name it asks reads the one value |
+| Hit flash | `FLASH_TICKS` (6) from `hit_tick`, linear from 1 to 0 |
+
 Static read of the Jackal model's damage info (`objects\characters\jackal\jackal.hlmt`,
 05a repository copy; `shield_hand::Section`). `hlmt +0x60` is one element
 (0xf8 bytes); its section block is at `+0xbc` (count) with 0x38-byte
@@ -1451,8 +1464,7 @@ Open before the glue can make an item (each needs the owner or a probe):
 Not done: the glue (reading deaths, making the item from
 `objects\weapons\melee\jackal_shield\jackal_shield`, the left-slot equip, the
 left Y edge, the shot hook that calls `block`, the `hand_authority::lend`
-registration), the shield draw at the left hand from the Jackal model's shield
-permutation, the hit flash and controller pulse, and the feature switch. The
+registration), the sim feed registration, the controller pulse, and the feature switch; the draw takes the left slot's item row, so a shield that is a region of the Jackal's model (not a weapon) needs its own row. The
 glue waits on the values above.
 
 Tests: `shield_hand::tests` (salvage once and with its charge, unread values,
@@ -1460,7 +1472,7 @@ take and keep after the grip, the refusals by name, far and walled off,
 block and pass by zone and by wrist turn, depletion with overflow and the
 recharge delays, drop and pickup keeping the depletion, tracking loss,
 a vanished item and death, determinism and the snapshot),
-`input_hands::hand_command::tests` (`a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped`).
+`shield::tests` (hidden when down, charge drives the parameter, the flash lasts its ticks), `functions::tests` (`a_driven_shield_reads_the_charge...`), `input_hands::hand_command::tests` (`a_worn_shield_outlives_the_grip_and_a_lost_hand_until_it_is_dropped`).
 
 ### Hands at rest
 
