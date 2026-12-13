@@ -260,15 +260,25 @@ to the same string table as the placed objects. It appends converted English
 lists after the globals' existing rows so the HUD's range stays valid.
 
 An imported campaign takes `player.campaign_seats` from its biped
-sandbox. Each row gives a missing seat label and a mode on the campaign
-player's own animation graph. `SandboxSource::campaign_seats` follows
-the biped's model to its graph and adds the label to the mode lookup
-in the built image. The mode shares its classes, transitions and clips
-with the named pose.
+sandbox. Each row maps a missing seat label to a mode on the player's
+animation graph. `SandboxSource::campaign_seats` reads the string IDs in
+the scenario's script syntax nodes and adds each requested alias to the
+graph in the built image. It shares the pose's classes, transitions and clips.
 
-A mode already present wins. A missing donor for a required alias
-fails the build. The script, seat and marker keep their original names
-and positions. This preserves the seat admission check at `0xc8200`.
+An existing mode wins. Only requested aliases require a source mode,
+and the build fails if one is missing. The script, seat and marker keep
+their names and positions, preserving the seat admission check at `0xc8200`.
+
+Some campaign graphs hold only the seats used by one mission.
+`sandbox_source::rider` checks the vehicles in the resolved scenario and
+looks up missing modes in other installed disc copies of the same graph.
+It requires the same tag format and an identical skeleton. The copy with
+the most matching modes supplies them first, with ties in variant order.
+
+The builder appends only the selected modes and the clips they reach,
+including linked clips, blend screens, sound and effect references and
+raw resources. The original animations keep their indices. A seat absent
+from every compatible copy still has no rider animation.
 
 `Mix::for_multiplayer` discards all campaign choices before computing
 the image key. Multiplayer characters follow Bipeds. `Mix::for_campaign`

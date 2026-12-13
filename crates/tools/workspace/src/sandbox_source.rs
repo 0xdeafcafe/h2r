@@ -57,6 +57,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
 
+mod rider;
 mod seat_modes;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
@@ -376,12 +377,34 @@ impl<S: TagSource> SandboxSource<S> {
     /// (0xc8200) requires a mode of that name on the rider's own graph.
     /// Keep the seat and the script intact, and share the rider's matching
     /// animations under the mission label in this image only.
-    pub(crate) fn campaign_seats(&mut self) -> Result<()> {
+    pub(crate) fn campaign_seats(&mut self, store: &std::path::Path) -> Result<()> {
         let sandbox = self.resolved.get(&self.target).expect("checked in new");
         if sandbox.campaign_seats.is_empty() {
             return Ok(());
         }
         let mut key = sandbox.player_campaign.clone();
+        let configured = sandbox.campaign_seats.clone();
+        // Read the palette after swapping roles. Named or scripted vehicles
+        // can still belong to the mission even under a different preset.
+        let scenario = self.read(&self.scenario.clone())?;
+        let Some(tree) = scenario.as_ref().and_then(LooseTag::tree) else { return Ok(()) };
+        let aliases = seat_modes::requested(tree, &configured);
+        let mut wanted = BTreeSet::new();
+        if level_store::key::Game::ALL.into_iter().any(|g| g.owns(&key)) {
+            let vehicles: BTreeSet<_> = tree.nodes.iter().flat_map(|n| &n.fields).filter_map(|(_, v)| match v {
+                Value::Ref(k) if k.group == FourCC(*b"vehi") => Some(k),
+                _ => None,
+            }).collect();
+            for vehicle in vehicles {
+                if let Some(tag) = self.inner.read(vehicle)? && let Some(t) = tag.tree() {
+                    wanted.extend(rider::seats(t).cloned());
+                }
+            }
+            wanted.extend(aliases.values().cloned());
+        }
+        if aliases.is_empty() && wanted.is_empty() {
+            return Ok(());
+        }
         for (offset, group) in [(0x34, *b"hlmt"), (0x10, *b"jmad")] {
             key = self.inner.read(&key)?
                 .and_then(|t| t.tree()?.nodes.first().and_then(|n| sheets::ref_at(n, offset)))
@@ -389,10 +412,13 @@ impl<S: TagSource> SandboxSource<S> {
                 .ok_or_else(|| self.fail(&key, format!("player.campaign_seats needs a {} reference", FourCC(group))))?;
         }
         let mut graph = self.inner.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
+        rider::complete(store, &mut graph, wanted).map_err(|e| self.fail(&key, e))?;
         let Body::Tree(tree) = &mut graph.body else {
             return Err(self.fail(&key, "expected a campaign animation graph"));
         };
-        seat_modes::add(tree, &sandbox.campaign_seats).map_err(|e| self.fail(&key, e))?;
+        if !aliases.is_empty() {
+            seat_modes::add(tree, &aliases).map_err(|e| self.fail(&key, e))?;
+        }
         self.done.insert(key, graph);
         Ok(())
     }

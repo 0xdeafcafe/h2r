@@ -112,9 +112,11 @@ fn campaign_seat_modes_follow_the_rider_even_under_other_gameplay() {
             ..mix("halo1", "halo1", "halo1", bipeds)
         }).unwrap().campaign_seats
     };
-    let aliases = seats("halo2", "halo1");
-    assert_eq!(aliases["pelican_p_l01"], "pelican_p_l05");
-    assert_eq!(aliases["pelican_p_r01"], "pelican_p_r05");
+    for rider in ["halo2", "halo3"] {
+        let aliases = seats(rider, "halo1");
+        assert_eq!(aliases["pelican_p_l01"], "pelican_p_l05");
+        assert_eq!(aliases["pelican_p_r01"], "pelican_p_r05");
+    }
     assert!(seats("halo1", "halo2").is_empty());
 }
 

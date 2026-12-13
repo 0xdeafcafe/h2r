@@ -8,6 +8,28 @@ use tags::repo::{Node, Tree, Value};
 const MODES: u32 = 0x34;
 const STRIDE: u32 = 0x14;
 
+/// The scenario's script syntax nodes carry string-ID fixups on their
+/// literal arguments. A campaign graph built for another mission may
+/// omit passenger poses altogether when its scripts never ask for them.
+pub(super) fn requested(
+    scenario: &Tree,
+    aliases: &BTreeMap<String, String>,
+) -> BTreeMap<String, String> {
+    const SYNTAX: u32 = 0x238;
+    let Some(nodes) = super::sheets::child(scenario, 0, SYNTAX).and_then(|i| scenario.nodes.get(i))
+    else {
+        return BTreeMap::new();
+    };
+    nodes
+        .fields
+        .iter()
+        .filter_map(|(_, value)| match value {
+            Value::String(name) => aliases.get(name).map(|mode| (name.clone(), mode.clone())),
+            _ => None,
+        })
+        .collect()
+}
+
 pub(super) fn add(tree: &mut Tree, aliases: &BTreeMap<String, String>) -> Result<(), String> {
     let (root, children) = tree.nodes.split_first_mut().ok_or("empty graph")?;
     let index = root
@@ -76,6 +98,34 @@ fn extend(modes: &mut Node, aliases: &BTreeMap<String, String>) -> Result<(), St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn campaign_seat_modes_only_require_the_passenger_poses_the_script_names() {
+        let aliases = BTreeMap::from([
+            ("front_left".into(), "rear_left".into()),
+            ("front_right".into(), "rear_right".into()),
+        ]);
+        let mut scenario = Tree::default();
+        assert!(requested(&scenario, &aliases).is_empty());
+        scenario.nodes.push(Node {
+            fields: vec![
+                (0x238, Value::Block(1)),
+                (0x14, Value::String("front_right".into())),
+            ],
+            ..Default::default()
+        });
+        scenario.nodes.push(Node {
+            fields: vec![
+                (0x10, Value::String("front_left".into())),
+                (0x24, Value::String("marker".into())),
+            ],
+            ..Default::default()
+        });
+        assert_eq!(
+            requested(&scenario, &aliases),
+            BTreeMap::from([("front_left".into(), "rear_left".into())])
+        );
+    }
 
     #[test]
     fn campaign_seat_modes_share_the_matching_side_and_keep_native_seats() {

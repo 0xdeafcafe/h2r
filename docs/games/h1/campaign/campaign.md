@@ -135,10 +135,17 @@ under a different movement model would take a different route. The vehicle
 uses its definition's physics through playback and scripted hover, independently
 of its passengers' sandbox ([physics.md](../physics.md#which-objects)).
 
-Halo 2's campaign player has Pelican passenger modes for row 05. Its
-`player.campaign_seats` aliases give row 01 the poses for the same side
-of row 05. The player boards the seat the mission requests. The player
-graph supplies the animations and the Pelican supplies the seat transform.
+The Halo 2 and Halo 3 campaign players have Pelican passenger modes for
+row 05. Each sandbox's `player.campaign_seats` aliases give row 01 the
+poses for the same side of row 05. The player boards the seat the mission
+requests. The player's graph supplies the animations and the Pelican
+supplies the seat transform.
+
+For driving, the Halo 3 Chief's Sierra 117 graph lacks the Warthog
+driver mode. A mixed campaign can take it from an installed version
+of that same animation graph, such as the one exported with Valhalla.
+The [seat lookup](../asset-store.md) keeps the Chief's own skeleton,
+combat animations and Pelican poses.
 
 **Kept Halo 1's in every sandbox:** cutscene casts (animated on Halo 1
 skeletons, so they need retargeting first; they play on eight of ten levels,

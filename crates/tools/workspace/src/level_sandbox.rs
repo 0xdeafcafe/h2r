@@ -70,7 +70,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 18;
+pub const SANDBOX_BUILD_VERSION: u32 = 19;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -616,10 +616,10 @@ pub fn build_file(
         level.globals.clone(),
     )
     .map_err(|e| fail(&e))?;
-    if level.game.is_some() && level.cache_type == CacheType::Campaign {
-        src.campaign_seats().map_err(|e| fail(&e))?;
-    }
     src.prepare_materials(store).map_err(|e| fail(&e))?;
+    if level.game.is_some() && level.cache_type == CacheType::Campaign {
+        src.campaign_seats(store).map_err(|e| fail(&e))?;
+    }
     let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
     let tags_built = report.tags;
     let closure_tags = closure.tags;
