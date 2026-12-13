@@ -1417,7 +1417,8 @@ fn the_vr_workspace_shots() {
 
     show(View::Headset, Tab::Performance);
     shot(&mut h, &mut app, &dir, "vr-0-no-game");
-    let on_vr = |h: &Headless| h.scene.find("###vr-status").is_ok() && h.scene.find("###start-vr-test").is_ok();
+    let on_vr = |h: &Headless| h.scene.find("###vr-status").is_ok() && h.scene.find("###vr-test-scene").is_ok();
+    assert!(h.scene.find("###start-vr-test").is_ok(), "the idle canvas offers a VR test");
     assert!(on_vr(&h), "the VR workspace is the bench: {:?}", h.scene.windows.iter().map(|w| &w.name).collect::<Vec<_>>());
 
     // A game with VR on and a headset on USB.
@@ -1498,6 +1499,7 @@ fn the_vr_workspace_shots() {
     fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
     shot(&mut h, &mut app, &dir, "vr-1-headset-performance");
     assert!(on_vr(&h), "still on the VR workspace after pairing");
+    assert!(h.scene.find("###start-vr-test").is_err(), "a paired game keeps its own scene");
     show(View::LeftEye, Tab::Hold);
     shot(&mut h, &mut app, &dir, "vr-2-left-eye-hold");
     app.pairing.picture = Some(still(&body));

@@ -33,14 +33,16 @@ impl super::PlayUi {
         self.play.vr.perf.touch(Instant::now());
         let current = self.play.is_paired() && self.play.vr.on();
         let Some(status) = self.play.vr.perf.latest().filter(|_| current).cloned() else {
-            ui.dummy([0.0, 6.0]);
             let line = if current {
                 "Waiting for the first sample…"
             } else {
-                "Frame timing appears when streaming begins."
+                "Streaming shows frame rate, latency and dropped frames here."
             };
-            controls::note(ui, line, None);
-            if self.play.vr.perf.recording().is_some() && controls::ghost(ui, "Stop recording numbers", "vr-perf-stop") {
+            let recording = self.play.vr.perf.recording().is_some();
+            let [w, h] = ui.content_region_avail();
+            let reserve = if recording { theme::control_h() + 12.0 } else { 0.0 };
+            controls::empty_view(ui, [w, (h - reserve).max(60.0)], "", "Frame timing", line, None);
+            if recording && controls::ghost(ui, "Stop recording numbers", "vr-perf-stop") {
                 self.play.vr.perf.stop_recording();
             }
             return;
