@@ -575,9 +575,9 @@ pub enum StepEvent {
     /// (`None` for none), the point, the direction, the scale, and whether
     /// the point is a metal one (a tread's or a hull's, not a tyre's).
     MaterialEffect { material: Option<&'static str>, position: [f32; 3], direction: [f32; 3], scale: f32, metal: bool },
-    /// The definition's effect (thrusters) at a point, facing `forward`,
-    /// at `scale`.
-    Effect { position: [f32; 3], forward: [f32; 3], scale: f32 },
+    /// The definition's effect (thrusters) where the incident ray
+    /// (`forward`) meets the surface facing `normal`, at `scale`.
+    Effect { position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32 },
     /// The blur permutation on or off.
     Blur { on: bool },
     /// The host's animation update for the object, after the step.

@@ -442,7 +442,7 @@ pub trait VehicleHost {
     }
 
     /// A registered step's effect ([`StepEvent::Effect`]): the definition's
-    /// effect (`+2a0`) spawned at `position` facing `forward` at `scale`,
+    /// effect (`+2a0`) spawned at `position` with incident `forward` and surface `normal`,
     /// as `f6060` spawns it at a hit (`1763a0`, `175fa0`). The default
     /// names the gap.
     fn step_effect(
@@ -451,6 +451,7 @@ pub trait VehicleHost {
         _object: u32,
         _position: [f32; 3],
         _forward: [f32; 3],
+        _normal: [f32; 3],
         _scale: f32,
     ) -> impl Future<Output = ()> + Send {
         logging::gap!((), "vehicle: this host spawns no registered step's effect (175fa0)");
@@ -632,8 +633,8 @@ async fn step_events<H: VehicleHost>(
             StepEvent::MaterialEffect { material, position, direction, scale, metal } => {
                 host.step_material_effect(body, object, material, position, direction, scale, metal).await
             }
-            StepEvent::Effect { position, forward, scale } => {
-                host.step_effect(body, object, position, forward, scale).await
+            StepEvent::Effect { position, forward, normal, scale } => {
+                host.step_effect(body, object, position, forward, normal, scale).await
             }
             StepEvent::Blur { on } => set_state(host, body, object, def, on).await,
             StepEvent::Pose { steering, speed, thrust, brake, suspension } => {

@@ -390,8 +390,8 @@ impl VehicleHost for Fake {
     ) {
         self.log(format!("step_material_effect {material:?} {position:?} {direction:?} {scale} {metal}"));
     }
-    async fn step_effect(&mut self, _: &mut ObjectRecord, _: u32, position: [f32; 3], forward: [f32; 3], scale: f32) {
-        self.log(format!("step_effect {position:?} {forward:?} {scale}"));
+    async fn step_effect(&mut self, _: &mut ObjectRecord, _: u32, position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32) {
+        self.log(format!("step_effect {position:?} {forward:?} {normal:?} {scale}"));
     }
     fn step_markers(&mut self, _: &mut ObjectRecord, _: u32, name: &str) -> Option<Vec<Marker>> {
         self.log(format!("step_markers {name}"));
@@ -819,7 +819,7 @@ impl crate::steps::MovementStep for Emit {
         }
         if self.thrusters {
             for m in host.markers(object, "hover thrusters").unwrap_or_default() {
-                host.event(object, &StepEvent::Effect { position: m.position, forward: m.forward, scale: 0.5 });
+                host.event(object, &StepEvent::Effect { position: m.position, forward: m.forward, normal: [0.0, 0.0, 1.0], scale: 0.5 });
             }
         }
         crate::steps::Step::Ran
@@ -850,7 +850,7 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
             scale: 0.75,
             metal: false,
         },
-        StepEvent::Effect { position: [4.0, 5.0, 6.0], forward: [1.0, 0.0, 0.0], scale: 0.125 },
+        StepEvent::Effect { position: [4.0, 5.0, 6.0], forward: [1.0, 0.0, 0.0], normal: [-1.0, 0.0, 0.0], scale: 0.125 },
     ];
     assert_eq!(emit(&mut host, &mut body, events, false), 1, "a step that ran answers 1");
     assert_eq!(
@@ -860,7 +860,7 @@ fn a_registered_steps_sounds_damage_and_effects_reach_the_host() {
             "step_sound Crash 1",
             "step_collision_damage 0.5",
             "step_material_effect Some(\"dirt\") [1.0, 2.0, 3.0] [0.0, 0.0, 1.0] 0.75 false",
-            "step_effect [4.0, 5.0, 6.0] [1.0, 0.0, 0.0] 0.125",
+            "step_effect [4.0, 5.0, 6.0] [1.0, 0.0, 0.0] [-1.0, 0.0, 0.0] 0.125",
         ],
         "in the order emitted, and nothing of Halo 2's update"
     );
@@ -876,8 +876,8 @@ fn a_registered_steps_markers_are_the_hosts() {
         host.calls,
         [
             "step_markers hover thrusters",
-            "step_effect [1.0, 0.0, 0.5] [0.0, 0.0, -1.0] 0.5",
-            "step_effect [1.0, 0.0, 0.5] [0.0, 0.0, -1.0] 0.5",
+            "step_effect [1.0, 0.0, 0.5] [0.0, 0.0, -1.0] [0.0, 0.0, 1.0] 0.5",
+            "step_effect [1.0, 0.0, 0.5] [0.0, 0.0, -1.0] [0.0, 0.0, 1.0] 0.5",
         ]
     );
 }

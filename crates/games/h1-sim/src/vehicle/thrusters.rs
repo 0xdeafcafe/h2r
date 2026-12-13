@@ -11,7 +11,7 @@
 //! | the direction | `0xb5350` | [`random_direction`]: the marker's forward turned about a random axis square to it by a random angle |
 //! | the ray | `0x1721b0`, flags `0x61` | one unit along the direction from the marker, against the structure ([`World::ray`]) |
 //! | the scale | `0x36e22..0x36e7d` | `-forward.z (1 - t)` times the power, at most 1; none at 0 or below |
-//! | the effect | `0x112070` (the host's) | at the hit; Halo 1's effect places its `incident`, `normal`, `reflected` and `midpoint` locations from the hit, the surface normal, the reflected direction and the midpoint, the event carries the hit and the normal |
+//! | the effect | `0x112070` (the host's) | at the hit; Halo 1's effect places its `incident`, `normal`, `reflected` and `midpoint` locations from the hit, the surface normal, the reflected direction and the midpoint, the event carries the hit, the incident ray and the normal |
 //!
 //! The plane's thrusters (`0x37080`, [`plane`]) take the same draws at
 //! its `hover thrusters` and `jet thrusters` markers.
@@ -230,7 +230,7 @@ pub fn thrusters(
             continue;
         }
         let scale = if x > 1.0 { 1.0 } else { st(x) };
-        events.push(StepEvent::Effect { position: hit.point, forward: hit.surface.normal, scale });
+        events.push(StepEvent::Effect { position: hit.point, forward: direction, normal: hit.surface.normal, scale });
     }
 }
 
@@ -276,7 +276,7 @@ pub fn plane(
         let delta = direction.map(|c| st(ld(c) * reach));
         let Some(hit) = world.ray(m.position, delta) else { continue };
         let scale = st(1.0 - ld(hit.t));
-        events.push(StepEvent::Effect { position: hit.point, forward: hit.surface.normal, scale });
+        events.push(StepEvent::Effect { position: hit.point, forward: direction, normal: hit.surface.normal, scale });
     }
 }
 

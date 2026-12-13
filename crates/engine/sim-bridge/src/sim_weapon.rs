@@ -30,10 +30,15 @@ use crate::sim_vehicle::{NONE, VehicleCalls, fault};
 /// The label of the entry.
 pub const LABEL: &str = "weapon: typed";
 
-/// The scratch block: the frame's mirror, and room for the callee's own
-/// below it.
-const FRAME: u32 = 0x60;
-const _: () = assert!(FRAME as usize >= FRAME_LEN);
+/// Keep the melee scratch below the caller's ESP, after the frame mirror.
+/// The chain's six 0x1c-byte locations, three vectors and descriptor fit
+/// here. Queued area calls run separately and reuse the same space.
+const STEP_CHAIN: u32 = 0x60;
+const STEP_VECTORS: u32 = STEP_CHAIN + 0xb0;
+const STEP_DESCRIPTOR: u32 = STEP_VECTORS + 0x30;
+const FRAME: u32 = STEP_DESCRIPTOR + 0x60;
+const _: () = assert!(STEP_CHAIN as usize >= FRAME_LEN);
+const _: () = assert!((FRAME - STEP_CHAIN) as usize >= sim_effects::damage::SIZE);
 
 const HEAT_SCALE: u32 = 0x0045_dbb4;
 const HEAT_WEIGHT: u32 = 0x0043_fde4;
@@ -85,7 +90,7 @@ const OVERHEAT_EFFECT: u32 = 0x000b_a7f0;
 /// (`sim_objects::projectile_detonate`'s `SPAWN` and `CHAIN_POINT`): the
 /// melee clang's effect ([`WeaponHost::step_effect_at`]).
 const EFFECT_SPAWN: u32 = 0x0017_5fa0;
-const CHAIN_POINT: u32 = 0x0017_63a0;
+const CHAIN_POINT: u32 = sim_objects::vehicle_effects::addr::CHAIN_POINT;
 const ONE_BITS: u32 = 0x3f80_0000;
 /// The damage data init and the area damage a melee blow's area lands through
 /// ([`WeaponHost::step_area_damage`]; the calls the projectile's burst makes).
@@ -318,10 +323,11 @@ impl WeaponHost for WeaponCalls {
         // `+4`, no object, marker or node, the chain point at `+1c`, the
         // two colours, full intensity and lift. Scratch above the frame
         // and the callees' own.
-        let (chain, vectors, descriptor) = (self.s(0x400), self.s(0x500), self.s(0x600));
-        let words: Vec<u32> = position.iter().chain(&forward).map(|v| v.to_bits()).collect();
-        self.0.put(vectors, &words);
-        let call = GuestCall::new(CHAIN_POINT).eax(chain).ecx(vectors).edx(vectors + 12).args([0]);
+        let (chain, vectors, descriptor) = (self.s(STEP_CHAIN), self.s(STEP_VECTORS), self.s(STEP_DESCRIPTOR));
+        // The midpoint has no world surface. Face the contact back toward
+        // the striker along the line between the two units.
+        let (words, call) = crate::sim_vehicle::effect_chain(chain, vectors, position, forward, forward.map(|v| -v));
+        self.0.put(vectors, words.as_flattened());
         self.0.on(body, "weapon clang chain point 1763a0", call).await;
         let mut d = [0u32; 0x18];
         d[1] = effect;
@@ -347,7 +353,7 @@ impl WeaponHost for WeaponCalls {
         // clears and fills the record, the owner, positions and directions
         // go over it (the layout of `sim_effects::damage::record`), then
         // `d6c80(record, except)`.
-        let record = self.s(0x700);
+        let record = self.s(STEP_CHAIN);
         let call = GuestCall::new(DAMAGE_INIT).edx(record).args([area.damage]);
         self.0.on(body, "weapon area damage init d6660", call).await;
         let bits = |v: [f32; 3]| v.map(f32::to_bits);

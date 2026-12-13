@@ -235,6 +235,21 @@ pub(crate) fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::M
     r.unwrap_or_else(|e| panic!("vehicle: {what} at {at:#x}: {e:?}"))
 }
 
+/// The six effect locations built by 0x1763a0. Its stack argument is a
+/// required pointer to the normal, read at 0x176459 and again at 0x17658a.
+/// Keep the three input vectors together in the caller's guest scratch.
+pub(crate) fn effect_chain(
+    chain: u32,
+    vectors: u32,
+    position: [f32; 3],
+    forward: [f32; 3],
+    normal: [f32; 3],
+) -> ([[u32; 3]; 3], GuestCall) {
+    let words = [position, forward, normal].map(|v| v.map(f32::to_bits));
+    let call = GuestCall::new(vehicle_effects::addr::CHAIN_POINT).eax(chain).ecx(vectors).edx(vectors + 12).args([vectors + 24]);
+    (words, call)
+}
+
 impl VehicleCalls {
     pub(crate) fn u32_at(&self, at: u32) -> u32 {
         fault("read", at, self.cx.read(|m| m.u32(at)))
@@ -793,9 +808,9 @@ impl VehicleHost for VehicleCalls {
         );
     }
 
-    async fn step_effect(&mut self, body: &mut ObjectRecord, _object: u32, position: [f32; 3], forward: [f32; 3], scale: f32) {
+    async fn step_effect(&mut self, body: &mut ObjectRecord, _object: u32, position: [f32; 3], forward: [f32; 3], normal: [f32; 3], scale: f32) {
         // `f6060`'s spawn at a hit (`vehicle_effects::type3`): the chain
-        // point `1763a0` from the point and the unit direction, then the
+        // point `1763a0` from the hit, ray and surface normal, then the
         // `0x60`-byte descriptor `175fa0` spawns: flags 4, the definition's
         // effect `+2a0` at `+4`, no object, marker or node, the chain point
         // at `+1c`, 6 at `+20`, the intensity at `+40` and `+44`, the two
@@ -807,9 +822,8 @@ impl VehicleHost for VehicleCalls {
             return;
         }
         let (chain, vectors, descriptor) = (self.s(STEP_CHAIN), self.s(STEP_VECTORS), self.s(STEP_DESCRIPTOR));
-        let words: Vec<u32> = position.iter().chain(&forward).map(|v| v.to_bits()).collect();
-        self.put(vectors, &words);
-        let call = GuestCall::new(vehicle_effects::addr::CHAIN_POINT).eax(chain).ecx(vectors).edx(vectors + 12).args([0]);
+        let (words, call) = effect_chain(chain, vectors, position, forward, normal);
+        self.put(vectors, words.as_flattened());
         self.on(body, "step effect chain point 1763a0", call).await;
         let mut d = [0u32; 0x18];
         d[0] = 4;
