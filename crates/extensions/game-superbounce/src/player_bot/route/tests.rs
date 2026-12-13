@@ -109,6 +109,15 @@ fn inside_a_trigger_volume_is_reached_far_from_its_floor() {
         "it walks to the floor, not the middle"
     );
     let mut r = Route::new(vec![leg], false, 1.5, 10);
+    // A single destination must enter the trigger, even if the caller
+    // chose a radius large enough to reach beyond its walls.
+    let mut direct = r.clone();
+    direct.direct = true;
+    direct.within = 12.0;
+    direct.step(1, Some([10.0, 10.0, -0.1]), false, false);
+    assert!(!direct.done());
+    direct.step(2, Some([1.0, 1.0, 8.0]), false, false);
+    assert_eq!(direct.handback(false), Some("arrived"));
     r.step(1, Some([1.0, 1.0, 8.0]), false, false);
     assert!(r.done());
     assert_eq!(r.status().reached, 1);

@@ -64,6 +64,9 @@ fn distance(a: [f32; 3], b: [f32; 3]) -> f32 {
 #[derive(Clone, Debug)]
 pub struct Route {
     legs: Vec<Leg>,
+    /// A single destination hands back control and must actually be
+    /// reached, even when the next floor is within the usual Z band.
+    pub(super) direct: bool,
     looped: bool,
     within: f32,
     /// Ticks without progress before a replan; twice that, a skip.
@@ -93,6 +96,7 @@ impl Route {
     pub fn new(legs: Vec<Leg>, looped: bool, within: f32, window: u32) -> Route {
         Route {
             done: legs.is_empty(),
+            direct: false,
             legs,
             looped,
             within,
@@ -122,6 +126,15 @@ impl Route {
         self.done
     }
 
+    /// Navigation-only routes and single destinations give back the seat.
+    pub(super) fn handback(&self, engage: bool) -> Option<&'static str> {
+        (self.done && (self.direct || !engage)).then_some(if self.skipped == 0 {
+            "arrived"
+        } else {
+            "stuck"
+        })
+    }
+
     fn note(&mut self, line: String) {
         if self.notes.len() == NOTES {
             self.notes.pop_front();
@@ -131,6 +144,12 @@ impl Route {
 
     /// Whether `p` has reached `leg`.
     pub fn reaches(&self, leg: &Leg, p: [f32; 3]) -> bool {
+        if self.direct {
+            return match leg.volume {
+                Some(volume) => volume.contains(p),
+                None => distance(p, leg.goal) <= self.within,
+            };
+        }
         if leg.volume.is_some_and(|b| b.contains(p)) {
             return true;
         }

@@ -68,6 +68,8 @@ pub use sound::{clear_shots, observe_shot};
 /// the loaded map's data ([`cache::current`]).
 pub struct Brain {
     pub mind: mind::Mind,
+    /// A controller for movement orders alone, local to this seat.
+    navigation: Option<mind::RoutePad>,
     /// Each match's mind starts with the warm-up (`mind::warmup`); off
     /// only for tests of what comes after it ([`Brain::without_warmup`]).
     warmup: bool,
@@ -208,6 +210,21 @@ impl Brain {
         self.mind.decisions.set_order(order);
     }
 
+    /// With engagement off, follow movement orders and wait when there
+    /// is no order. New brains engage by default.
+    pub fn set_engage(&mut self, engage: bool) {
+        if engage == self.navigation.is_none() {
+            return;
+        }
+        // A queued trigger or pickup press must not cross the switch.
+        pad_source::PadSource::reset_input(self);
+        self.navigation = (!engage).then(mind::RoutePad::default);
+        if !engage {
+            // Previously observed deaths and carrier threats bias paths.
+            self.mind.decisions.map = Default::default();
+        }
+    }
+
     fn reset_mind(&mut self) {
         let taunt = self.mind.emote.taunt;
         let glitches = self.mind.glitches;
@@ -215,6 +232,9 @@ impl Brain {
         let known = std::mem::take(&mut self.mind.known);
         let profile = self.name_profile();
         self.mind = mind::Mind::new(self.mind.skill, self.seed);
+        if let Some(route) = &mut self.navigation {
+            *route = Default::default();
+        }
         // A new match: the warm-up again (mind::warmup).
         if self.warmup {
             self.mind.warmup = mind::warmup::Warmup::Due;
@@ -240,6 +260,7 @@ impl Brain {
         fresh.warmup = mind::warmup::Warmup::Due;
         Brain {
             mind: fresh,
+            navigation: None,
             warmup: true,
             combat: stats::Recorder::default(),
             seed,
@@ -499,6 +520,14 @@ impl Brain {
         tick: u32,
     ) -> HostPadState {
         let p = &observation.perception;
+        if let Some(route) = &mut self.navigation {
+            // Skip the fight, supplies, radio reports and remembered
+            // threats altogether. The usual delayed input still applies.
+            let pad = tuning::with(self.tuning, || self.mind.navigate_order(p, map, route));
+            self.combat.decision(tick, p, self.mind.doing, pad, false);
+            self.spare_observations.push(observation);
+            return pad;
+        }
         self.mind.pair_word = observation.pair_word;
         self.mind.glass_mask = observation.glass_mask;
         self.mind.hear_deaths(p, &observation.kills, map);
@@ -610,6 +639,9 @@ impl pad_source::PadSource for Brain {
 
     fn reset_input(&mut self) {
         self.combat.release();
+        if let Some(route) = &mut self.navigation {
+            *route = Default::default();
+        }
         if let Some((tick, _)) = self.sampled.take() {
             self.mind.release(tick);
             self.discard_observations(false);
