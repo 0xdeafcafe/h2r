@@ -46,7 +46,7 @@ impl Apps {
     /// Offered for copying only. Studio never runs an install.
     pub fn command(&self) -> Option<&'static str> {
         if !self.game {
-            Some("adb -d install -r ship/platform/quest/app/build/native/h2quest-game.apk")
+            Some("ship/platform/quest/push-game.sh --install")
         } else if !self.files {
             Some("ship/platform/quest/push-game.sh")
         } else {
@@ -56,7 +56,7 @@ impl Apps {
 
     pub fn next(&self) -> &'static str {
         if !self.game {
-            "Install h2quest-game.apk from ship/platform/quest/app/build/native."
+            "Run push-game.sh --install to install the standalone app and its game files."
         } else if !self.files {
             "Close the game and run ship/platform/quest/push-game.sh."
         } else {
@@ -222,7 +222,7 @@ mod tests {
             only_viewer
                 .command()
                 .unwrap()
-                .ends_with("/h2quest-game.apk")
+                .ends_with("push-game.sh --install")
         );
 
         let app = parse("package:com.h2recomp.quest.game\nfiles=missing\n").unwrap();

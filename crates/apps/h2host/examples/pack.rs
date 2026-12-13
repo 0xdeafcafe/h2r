@@ -5,7 +5,7 @@
 //!         [--platform tvos|ios|xbox|quest] [--maps demo|all] [--gen DIR] [--no-module]
 //!
 //! * `<out>/disc/`: the selected disc files, copied
-//!   with their tree (files already the right size are kept);
+//!   with their tree (keep matching sizes except for the XBE);
 //! * `<out>/h2game.framework/`: the generated module, lifted, emitted and
 //!   compiled for the platform (`H2_EMIT_TARGET=tvos` or `ios`,
 //!   `boot::build`) in `--gen` (default `$TMPDIR/h2<platform>-gen`), with
@@ -109,7 +109,14 @@ fn disc(iso: &Path, dest: &Path, maps: Maps) -> Result<()> {
         std::fs::create_dir_all(to.parent().unwrap())?;
         files += 1;
         bytes += e.size as u64;
-        if std::fs::metadata(&to).is_ok_and(|m| m.len() == e.size as u64) {
+        // The executable identifies the module. A different disc revision
+        // can have an XBE of the same size. Always copy this small file.
+        if !e
+            .path
+            .trim_start_matches('/')
+            .eq_ignore_ascii_case("default.xbe")
+            && std::fs::metadata(&to).is_ok_and(|m| m.len() == e.size as u64)
+        {
             continue;
         }
         let tmp = to.with_extension("partial");

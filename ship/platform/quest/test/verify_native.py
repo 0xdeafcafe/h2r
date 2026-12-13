@@ -25,6 +25,14 @@ def require(ok, message):
         raise SystemExit(message)
 
 
+def xbe_hash(path):
+    # Same identity as recomp::fallback::fnv64 in the game stamp.
+    value = 0xCBF29CE484222325
+    for byte in path.read_bytes():
+        value = ((value ^ byte) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
+    return f"{value:016x}"
+
+
 def verify_elf(lib, ndk):
     """Reject desktop artifacts, invisible entry points and stray host paths."""
     name = lib.name
@@ -73,7 +81,10 @@ def main():
                 and stamp.rstrip().endswith(b" target aarch64-linux-android32"),
                 "Missing or mismatched Android stamp")
         for name in ["default.xbe", "maps/mainmenu.map", "maps/shared.map", "maps/single_player_shared.map"]:
-            require((args.pack / "disc" / name).stat().st_size > 0, f"Missing disc file {name}")
+            path = args.pack / "disc" / name
+            require(path.is_file() and path.stat().st_size > 0, f"Missing disc file {name}")
+        image = xbe_hash(args.pack / "disc/default.xbe")
+        require(stamp.startswith(f"xbe {image} ".encode()), "Game executable does not match the APK")
         for name in LIBS:
             lib = Path(scratch) / name
             with archive.open(f"lib/arm64-v8a/{name}") as source, lib.open("wb") as dest:

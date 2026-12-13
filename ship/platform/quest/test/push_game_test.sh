@@ -1,9 +1,17 @@
 #!/bin/sh
 # Host-only check of push-game.sh with a recording adb.
 set -eu
-push=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)/push-game.sh
+source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 scratch=$(mktemp -d "${TMPDIR:?}/quest-push.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
+push="$scratch/push-game.sh"
+cp "$source_dir/push-game.sh" "$push"
+mkdir "$scratch/test"
+echo 'import os, sys
+assert sys.argv[1:] == [os.path.join(os.environ["APK_DIR"], "h2quest-game.apk"), "--pack", os.path.join(os.environ["APK_DIR"], "game pack")]
+sys.exit(int(os.environ.get("FAIL") == "verify"))' > "$scratch/test/verify_native.py"
+export APK_DIR="$scratch"
+unset ANDROID_SERIAL
 pack="$scratch/game pack"
 mkdir -p "$pack/disc/maps" "$pack/bootcache"
 echo image > "$pack/disc/default.xbe"
@@ -15,6 +23,9 @@ cat > "$scratch/adb" <<'ADB'
 set -eu
 echo "$*" >> "$ADB_LOG"
 case "$1 $2" in
+    "-d get-serialno") echo test-serial ;;
+    "shell getprop") [ "$ANDROID_SERIAL" = test-serial ]; if [ "${FAIL:-}" = wrong ]; then echo Phone; else echo "Quest 3"; fi ;;
+    "install -r") [ "$ANDROID_SERIAL" = test-serial ] && [ "${FAIL:-}" != install ] ;;
     "shell pm") [ "${FAIL:-}" != missing ] && echo package:/data/app/base.apk ;;
     "shell pidof") [ "${FAIL:-}" = running ] || [ "${FAIL:-}" = first ] ;;
     "shell test") [ "${FAIL:-}" = running ] ;;
@@ -26,6 +37,17 @@ case "$1 $2" in
 esac
 ADB
 chmod +x "$scratch/adb"
+echo apk > "$scratch/h2quest-game.apk"
+for fail in wrong running verify install; do
+    : > "$ADB_LOG"
+    if FAIL=$fail "$push" --install "$pack" >/dev/null 2>&1; then exit 1; fi
+    if grep -q '^push ' "$ADB_LOG"; then exit 1; fi
+    if [ "$fail" != install ] && grep -q '^install ' "$ADB_LOG"; then exit 1; fi
+done
+: > "$ADB_LOG"
+"$push" --install "$pack" >/dev/null
+grep -Fqx "install -r $scratch/h2quest-game.apk" "$ADB_LOG"
+grep -Fqx "push --sync $pack/disc $pack/bootcache /sdcard/Android/data/com.h2recomp.quest.game/files/" "$ADB_LOG"
 for fail in missing running transfer stamp; do
     : > "$ADB_LOG"
     if FAIL=$fail "$push" "$pack" > /dev/null 2>&1; then

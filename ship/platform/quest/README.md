@@ -1,8 +1,8 @@
 # Quest apps
 
 **H2 Standalone** runs the game locally on a virtual screen. Build with
-`ship/platform/quest/build.sh --native disc/halo2.iso`, install
-`app/build/native/h2quest-game.apk`, then run `ship/platform/quest/push-game.sh`.
+`ship/platform/quest/build.sh --native disc/halo2.iso`, then install the APK and disc
+with `ship/platform/quest/push-game.sh --install`.
 The [standalone guide](../../../docs/apps/h2host/quest.md) covers the disc,
 controls and hardware checks. Both packages can stay installed.
 

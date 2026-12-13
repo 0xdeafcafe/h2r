@@ -1,9 +1,14 @@
 #!/bin/sh
-# Install the disc and its launch data after installing h2quest-game.apk.
+# Copy the disc and launch data. --install also installs the matching APK.
 # Set ANDROID_SERIAL if adb sees more than one device.
 set -eu
+install=no
+if [ "${1:-}" = --install ]; then
+    install=yes
+    shift
+fi
 if [ "$#" -gt 1 ]; then
-    echo "usage: push-game.sh [pack-directory]" >&2
+    echo "usage: push-game.sh [--install] [pack-directory]" >&2
     exit 2
 fi
 root=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -22,6 +27,27 @@ if command -v adb >/dev/null 2>&1; then
     adb=adb
 else
     adb=${ANDROID_HOME:-"$HOME/Library/Android/sdk"}/platform-tools/adb
+fi
+if [ "$install" = yes ]; then
+    # Pin every call to one headset, even if another device is plugged in
+    # between the APK install and the disc transfer.
+    if [ -z "${ANDROID_SERIAL:-}" ]; then
+        ANDROID_SERIAL=$("$adb" -d get-serialno)
+        [ -n "$ANDROID_SERIAL" ] && [ "$ANDROID_SERIAL" != unknown ] || exit 1
+        export ANDROID_SERIAL
+    fi
+    case "$("$adb" shell getprop ro.product.model)" in
+        *Quest*) ;;
+        *) echo "Select one authorised Quest headset for installation." >&2; exit 1 ;;
+    esac
+    if "$adb" shell pidof "$package" >/dev/null; then
+        echo "Close H2 Standalone before installing an update." >&2
+        exit 1
+    fi
+    apk="$(dirname "$pack")/h2quest-game.apk"
+    [ -s "$apk" ] || { echo "Missing standalone APK at $apk" >&2; exit 1; }
+    python3 "$root/test/verify_native.py" "$apk" --pack "$pack"
+    "$adb" install -r "$apk"
 fi
 if ! "$adb" shell pm path "$package" | grep -q '^package:'; then
     echo "Connect one authorized headset and install h2quest-game.apk first." >&2
