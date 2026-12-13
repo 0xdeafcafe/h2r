@@ -32,7 +32,7 @@ use std::sync::Arc;
 
 use h1_contract::physics::entry::Read;
 use h1_contract::physics::h2_materials;
-use sim_collision::{Fault, GuestRead};
+use sim_collision::{Bail, Fault, GuestRead};
 use sim_objects::movement::{Kind, MovementModel};
 use sim_objects::steps::{self, Marker, MovementStep, MovementSteps, Step, StepHost, StructureView};
 use sim_tags::TagBytes;
@@ -68,6 +68,33 @@ pub const NO_MOTION: &str = "the host reads no motion for the Halo 1 biped (docs
 /// A structure query could not read the collision data.
 pub const STRUCTURE_READ: &str =
     "a Halo 1 structure query could not read the collision data (docs/games/h1/physics.md, \"Collision queries\")";
+
+fn structure_gap(e: Error) -> &'static str {
+    match e {
+        Error::Gap(why) => why,
+        Error::Collision(bail) => match bail {
+            Bail::Fault => STRUCTURE_READ,
+            Bail::Float => "a Halo 1 structure query could not evaluate a floating-point operand",
+            Bail::Data => "a Halo 1 structure query encountered unsupported collision data",
+            Bail::Depth => "a Halo 1 structure query exceeded the BSP walk limit",
+            Bail::Env => "a Halo 1 structure query encountered an unsupported floating-point environment",
+            Bail::Budget => "a Halo 1 structure query exceeded the collision cache budget",
+            Bail::Alias => "a Halo 1 structure query encountered overlapping guest records",
+            Bail::Trap => "a Halo 1 structure query requires traced guest memory accesses",
+            Bail::Grow => "a Halo 1 structure query requires guest array growth",
+        },
+    }
+}
+
+#[test]
+fn structure_query_gaps_distinguish_read_faults_from_rejected_operations() {
+    assert_eq!(structure_gap(Error::Gap("material")), "material");
+    for reason in Bail::ALL {
+        let why = structure_gap(Error::Collision(reason));
+        assert_eq!(why == STRUCTURE_READ, reason == Bail::Fault);
+    }
+    assert_ne!(structure_gap(Bail::Float.into()), structure_gap(Bail::Data.into()));
+}
 
 /// Halo 1's movement: the vehicle step (`0x39450`) and the biped step
 /// (`0x4c980`) of a definition that names an `h1mv` entry.
@@ -208,10 +235,7 @@ fn vehicle_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str
         world.vehicle_limits = view.vehicle_limits;
         answer = Some(tick(&mut h1o, &read, &head, &control, &markers, &jet, &mut world));
         if let Some(e) = world.take_error() {
-            errors.push(match e {
-                Error::Gap(why) => why,
-                Error::Collision(_) => STRUCTURE_READ,
-            });
+            errors.push(structure_gap(e));
         }
     });
     // The state goes back whatever the step answered.
@@ -257,10 +281,7 @@ fn biped_tick(object: u32, host: &mut dyn StepHost) -> Result<(), &'static str> 
         world.vehicle_limits = view.vehicle_limits;
         answer = Some(crate::host::step_object(&mut h1o, &read, &mut frame, m.difficulty, &mut live, &mut world));
         if let Some(e) = world.take_error() {
-            errors.push(match e {
-                Error::Gap(why) => why,
-                Error::Collision(_) => STRUCTURE_READ,
-            });
+            errors.push(structure_gap(e));
         }
     });
     let state = match &h1o.body {

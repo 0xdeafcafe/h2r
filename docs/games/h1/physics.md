@@ -292,6 +292,17 @@ first pass already resolved both against the Halo 1 geometry.
 
 Halo 1's ray (`0x1721b0`), features-in-a-sphere (`0x171f10`), feature tests (`0x86720`, `0x864c0`) and water depth (`0x58020`) queries map to the structure BSP's vector test (`Bsp::vector_test`, front-facing surfaces), `sim_collision::queries::features::in_sphere` (Halo 1's structure walk `0x88110`: `0x87ea0`, `0x87e10`, `0x86f50`, `0xb0cb0`), `h1_sim::features` (the features `0x868f0` builds from it and the tests `0x86720`, `0x84f50`, `0x85fe0`, `0x85ea0`) and `sim_collision::queries::liquid::depth`; `h1_sim::structure::Structure` is the game's `World` over them. The world bounds come from the structure. Routine-by-routine table: [Collision queries](notes/2026-12-05-h1-physics-reference.md#collision-queries).
 
+Imported planes and placement matrices can contain finite components
+smaller than the collision fast path's nonzero minimum, 2⁻⁶³.
+`h1-sim/src/structure.rs` retries point and segment walks that return
+`Bail::Float` on finite inputs under the guest arithmetic model.
+`instances.rs` uses the same model for local rays and world planes.
+
+The queries use nearest-even rounding and masked exceptions. They consume
+only the values, so the SSE precision flag starts sticky to keep ordinary
+operands on the fast path. For both bipeds and vehicles, `seam.rs` reports
+the collision rejection reason and reserves read failures for memory faults.
+
 For mixed maps the structure includes static instanced geometry. The movement
 seam caches the placements per structure generation and decodes each nearby
 definition once. Rays and the sphere walk enter definition space, then the
