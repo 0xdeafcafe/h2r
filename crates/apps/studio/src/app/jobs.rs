@@ -18,7 +18,8 @@ use serde_json::{Value, json};
 use super::{App, problems::Problem};
 pub use catalog::{BAKE_LIGHTMAPS, CATALOG, INSTALL_CONTENT, JobSpec, Param, catalog_json};
 use log::Log;
-use task::{ChildJob, Job, StudioJob};
+pub(crate) use task::ChildJob;
+use task::{Job, StudioJob};
 
 const MAX_JOBS: usize = 50;
 /// A background bake's niceness and the program that applies it (the game's rebake, `rebake_job::NICE`).
@@ -324,6 +325,7 @@ impl App {
     /// Called by the frame and the headless API pump. Studio method jobs own
     /// the editor for their operation; child jobs only drain ready output.
     pub fn poll_jobs(&mut self) {
+        self.device_build.poll();
         let mut jobs = std::mem::take(&mut self.jobs);
         for entry in &mut jobs.entries {
             entry.poll(self);

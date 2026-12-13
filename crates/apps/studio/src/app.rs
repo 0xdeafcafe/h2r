@@ -873,6 +873,8 @@ pub struct App {
     quit: bool,
     /// Whether a newer Studio or game is on disk, and what waits on a restart.
     pub update: crate::update::Update,
+    /// The local device build, deployment or live debug session.
+    pub device_build: crate::device_build::DeviceBuild,
     /// The outliner's filter text.
     pub filter: String,
     /// Where edits go and what waits for it (`app::edit_target`).
@@ -1184,6 +1186,7 @@ impl App {
             started: std::time::Instant::now(),
             quit: false,
             update: Default::default(),
+            device_build: Default::default(),
             filter: String::new(),
             edits: EditState::default(),
             packages: Vec::new(),

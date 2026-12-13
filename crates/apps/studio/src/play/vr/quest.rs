@@ -43,12 +43,12 @@ impl Apps {
         }
     }
 
-    /// Offered for copying only. Studio never runs an install.
+    /// This status card only copies commands. Device builds can run them.
     pub fn command(&self) -> Option<&'static str> {
         if !self.game {
-            Some("ship/platform/quest/push-game.sh --install")
+            Some("just quest-install")
         } else if !self.files {
-            Some("ship/platform/quest/push-game.sh")
+            Some("just quest-data")
         } else {
             None
         }
@@ -56,9 +56,9 @@ impl Apps {
 
     pub fn next(&self) -> &'static str {
         if !self.game {
-            "Run push-game.sh --install to install the standalone app and its game files."
+            "Run just quest-install to install the standalone app and its game files."
         } else if !self.files {
-            "Close the game and run ship/platform/quest/push-game.sh."
+            "Close the game and run just quest-data."
         } else {
             if let Some(("failed", _)) = self.launch {
                 "Open H2 Standalone and check the error card. Reinstall the matching APK and game files if they differ."
@@ -222,12 +222,12 @@ mod tests {
             only_viewer
                 .command()
                 .unwrap()
-                .ends_with("push-game.sh --install")
+                .ends_with("just quest-install")
         );
 
         let app = parse("package:com.h2recomp.quest.game\nfiles=missing\n").unwrap();
         assert!(!app.viewer && app.game && !app.files);
-        assert_eq!(app.command(), Some("ship/platform/quest/push-game.sh"));
+        assert_eq!(app.command(), Some("just quest-data"));
         let complete =
             parse("package:com.h2recomp.quest.game\npackage:com.h2recomp.quest\nfiles=present\n")
                 .unwrap();

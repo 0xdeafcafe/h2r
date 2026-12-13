@@ -93,6 +93,8 @@ pub mod method {
     pub const JOB_START: &str = "job.start";
     pub const JOB_STOP: &str = "job.stop";
     pub const JOB_LOG: &str = "job.log";
+    /// Preview, run, inspect or cancel a local device recipe.
+    pub const DEVICE_BUILD: &str = "device.build";
 
     pub const SOURCE_OPEN: &str = "source.open";
     pub const SOURCE_MAPS: &str = "source.maps";
