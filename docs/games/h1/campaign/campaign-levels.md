@@ -21,6 +21,22 @@ exported gameplay keys before allocating a new scenario. For campaign,
 a new `sbsp` and `ltmp` in Halo 1 order so that BSP switches, AI zones
 and placements keep their indices.
 
+### Scenery across BSP switches
+
+`scenario::scenery_origin` assigns automatic, unnamed scenery to a BSP
+when the placement point falls inside exactly one structure's world bounds.
+The placement keeps its scenario index. Named objects, scripted placements,
+and points outside or shared by multiple bounds keep origin `-1` so that a
+switch cannot remove a script target or a shared prop.
+
+The Xbox placement passes at `0xd59f0` and `0xd5a70` use the origin at
+`+0x2c` with the default placement policy at `+0x30`. The BSP pass at
+`0xd57ea` checks that origin against the active structure. This leaves room
+in the object pool for the player and insertion Pelican on c10 while the
+second swamp and interior scenery stay unloaded. The level report test
+`converted_campaign_scenarios_read_through_the_tag_definitions` checks
+the six BSPs with `H1_LEVELS=c10`.
+
 ### Campaign gameplay tags
 
 `TagRepo::gameplay` selects campaign variants from the exported

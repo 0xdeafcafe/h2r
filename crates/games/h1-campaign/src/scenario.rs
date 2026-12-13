@@ -773,6 +773,7 @@ pub fn write(
         h1_map::phase::time("objects", || {
             place_objects(
                 h1,
+                structures,
                 set,
                 base,
                 &mut root,
@@ -1145,6 +1146,7 @@ pub fn write(
 /// placed ([`crate::Devices`]).
 fn place_objects(
     h1: &H1Map,
+    structures: &[crate::structure::Prepared],
     set: &mut TagSet,
     base: &h1_objects::base::Base,
     root: &mut Block,
@@ -1399,7 +1401,8 @@ fn place_objects(
             }
             b.put_u32(0x28, UNIQUE_ID_HIGH << 16 | unique);
             unique += 1;
-            b.put_u16(0x2c, 0xffff);
+            let origin = scenery_origin(k.h1_type, e, structures.iter().map(|s| s.bounds));
+            b.put_u16(0x2c, origin as u16);
             b.bytes[0x2e] = ty as u8;
             b.bytes[0x2f] = 1;
             b.put_u16(0x32, 0xffff);
@@ -1426,6 +1429,29 @@ fn place_objects(
         put_block(root, u32::from(at), usize::from(stride), placements);
     }
     Ok(placed)
+}
+
+/// H2's automatic pass (0xd59f0, 0xd5a70) keeps scenery with no origin
+/// resident across BSPs. On c10 that puts both swamps and every interior
+/// in the object pool before the insertion. Let the BSP pass (0xd57e4)
+/// create ordinary scenery when its structure loads. A named or scripted
+/// placement can be referenced from another BSP. Leave ambiguous origins
+/// global too, including scenery at a transition shared by two structures.
+fn scenery_origin(ty: i16, row: &[u8], bounds: impl Iterator<Item = [f32; 6]>) -> i16 {
+    if ty != 6 || i16_at(row, 2) != -1 || i16_at(row, 4) as u16 & h1::NOT_AUTOMATIC != 0 {
+        return -1;
+    }
+    let position = f32s::<3>(row, 8);
+    let mut matches = bounds.enumerate().filter(|(_, b)| {
+        position
+            .iter()
+            .enumerate()
+            .all(|(i, &x)| b[2 * i] <= x && x <= b[2 * i + 1])
+    });
+    match (matches.next(), matches.next()) {
+        (Some((index, _)), None) => i16::try_from(index).unwrap_or(-1),
+        _ => -1,
+    }
 }
 
 struct PlacementBlock {
@@ -2049,6 +2075,37 @@ pub fn write_simulation_table(set: &mut TagSet) -> usize {
         put_block(root, SIMULATION_TABLE, 4, list);
     }
     n
+}
+
+#[cfg(test)]
+mod scenery_tests {
+    use super::{h1, scenery_origin};
+
+    const WEST: [f32; 6] = [-2., 0., -1., 1., -1., 1.];
+    const EAST: [f32; 6] = [0., 2., -1., 1., -1., 1.];
+
+    fn origin(ty: i16, name: i16, flags: u16, x: f32) -> i16 {
+        let mut row = [0; h1::SCENERY.1];
+        row[2..4].copy_from_slice(&name.to_le_bytes());
+        row[4..6].copy_from_slice(&flags.to_le_bytes());
+        row[8..12].copy_from_slice(&x.to_le_bytes());
+        scenery_origin(ty, &row, [WEST, EAST].into_iter())
+    }
+
+    #[test]
+    fn only_unique_origins_stream_with_their_bsp() {
+        assert_eq!(origin(6, -1, 0, -1.), 0);
+        assert_eq!(origin(6, -1, 0, 1.), 1);
+        assert_eq!(origin(6, -1, 0, 0.), -1);
+        assert_eq!(origin(6, -1, 0, 3.), -1);
+    }
+
+    #[test]
+    fn named_scripted_and_mobile_placements_keep_their_scope() {
+        assert_eq!(origin(6, 0, 0, 1.), -1);
+        assert_eq!(origin(6, -1, h1::NOT_AUTOMATIC, 1.), -1);
+        assert_eq!(origin(1, -1, 0, 1.), -1);
+    }
 }
 
 #[cfg(test)]

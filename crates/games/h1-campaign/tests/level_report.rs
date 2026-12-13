@@ -170,6 +170,9 @@ fn converted_campaign_scenarios_read_through_the_tag_definitions() {
             .unwrap_or_else(|e| panic!("{level}: {e}"));
         let scenario = &loose.tags[0].tag;
         assert_eq!(scenario.key, loose.scenario, "{level}: the scenario comes first");
+        if level == "c10" {
+            check_swamp_scenery(scenario);
+        }
         let rec = tags::defs::decode(def, scenario)
             .unwrap_or_else(|e| panic!("{level}: {}: reading the tag: {e}", scenario.key));
         let back = tags::defs::encode(def, scenario.key.clone(), &rec, tags::repo::Region::Metadata)
@@ -181,4 +184,40 @@ fn converted_campaign_scenarios_read_through_the_tag_definitions() {
         );
         println!("{level}: {} reads ({} squads, {} zones)", scenario.key, ai.squads, ai.zones);
     }
+}
+
+/// Both exterior swamps fit individually. Loading them together with
+/// every interior leaves no room for the player and the insertion ship.
+fn check_swamp_scenery(scenario: &tags::repo::LooseTag) {
+    use tags::bytes::{i16_at, u32_at};
+    use tags::repo::{Body, Value};
+
+    let Body::Tree(tree) = &scenario.body else {
+        panic!("expected a scenario tree");
+    };
+    let scenery = tree.nodes[0]
+        .fields
+        .iter()
+        .find_map(|(at, field)| match field {
+            Value::Block(i) if *at == 0x50 => tree.nodes.get(*i as usize),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(scenery.count, 1523);
+    let mut resident = [0; 6];
+    for row in scenery.bytes.chunks_exact(scenery.size as usize) {
+        let origin = i16_at(row, 0x2c);
+        if i16_at(row, 2) != -1 || u32_at(row, 4) & 1 != 0 {
+            assert_eq!(origin, -1, "script target with a restricted origin");
+        }
+        if u32_at(row, 4) & 1 == 0 {
+            assert_eq!(&row[0x2e..=0x30], &[6, 1, 0]);
+            for (bsp, count) in resident.iter_mut().enumerate() {
+                if origin == -1 || origin == bsp as i16 {
+                    *count += 1;
+                }
+            }
+        }
+    }
+    assert_eq!(resident, [698, 175, 140, 141, 152, 727]);
 }
