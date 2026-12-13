@@ -71,10 +71,17 @@ pub struct Imports {
     pub picked: Option<String>,
     /// The last refusal, under the list.
     pub note: Option<String>,
-    /// The window opens the console on the last install's log (taken once).
-    pub show_console: bool,
+    /// Read the selected section only on request, never on the draw path.
+    pub log: Option<ImportLog>,
     /// The last read of the stores and when.
     read: Option<(Instant, Vec<GameRead>)>,
+}
+
+pub struct ImportLog {
+    pub game: StoreGame,
+    pub map: Option<String>,
+    pub path: Option<PathBuf>,
+    pub lines: Vec<String>,
 }
 
 /// One game's conversions as the store files say.
@@ -605,6 +612,15 @@ impl App {
             "last_install": last,
             "games": games,
         })
+    }
+
+    pub fn show_import_log(&mut self, game: StoreGame) {
+        let map = self.imports.picked.clone();
+        let (path, lines) = match self.imports_log_text(game) {
+            Ok((path, text)) => (Some(path), log_lines(&text, map.as_deref(), LOG_LINES)),
+            Err(why) => (None, vec![why]),
+        };
+        self.imports.log = Some(ImportLog { game, map, path, lines });
     }
 
     /// The text of `game`'s last import log, whole.

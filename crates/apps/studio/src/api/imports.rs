@@ -34,7 +34,7 @@ impl Provider for ImportsApi {
             ),
             def(
                 m::IMPORTS_CONVERT,
-                "Convert (or with `force` convert again) the source that holds `map` of `game`, or the source named `source` (a content.sources id or kind), or with neither the game's first source that is not up to date: the console job install-content, answered at once with its id (job.log has its lines, imports.list its progress). One conversion converts every map of its source that is new or stale; `force` converts them all again. REFUSED while another install runs, for a source up to date without `force`, or when the disc folder holds no source of the game",
+                "Convert (or with `force` convert again) the source that holds `map` of `game`, or the source named `source` (a content.sources id or kind), or with neither the game's first source that is not up to date: the background job install-content, answered at once with its id (job.log has its lines, imports.list its progress). One conversion converts every map of its source that is new or stale; `force` converts them all again. REFUSED while another install runs, for a source up to date without `force`, or when the disc folder holds no source of the game",
                 r#"{"game":"halo1|halo3","map?":"string","source?":"string","force?":"boolean"}"#,
                 r#"{"job":"integer","source":"string","game":"string","force":"boolean"}"#,
                 r#"{"game":"halo3","force":true}"#,
@@ -48,7 +48,7 @@ impl Provider for ImportsApi {
             ),
             def(
                 m::IMPORTS_VIEW,
-                "The Imports tab of the bottom drawer (Content > Imports): `open` brings it to the front or puts the drawer away, `game` picks its tab, `problems` limits its list to maps that need a look (not converted, or with errors), `query` fills its search, `map` picks the map whose gaps and log it shows, and `log` opens the console on the last install's log. Answers the tab's state",
+                "The Imports tab of the bottom drawer (Content > Imports): `open` brings it to the front or puts the drawer away, `game` picks its tab, `problems` limits its list to maps that need a look (not converted, or with errors), `query` fills its search, `map` picks the map whose gaps and log it shows, and `log` opens the selected conversion log in the detail pane. Answers the tab's state",
                 r#"{"open?":"boolean","game?":"halo1|halo3","problems?":"boolean","query?":"string","map?":"string|null","log?":"boolean"}"#,
                 r#"{"open":"boolean","game":"string","problems":"boolean","query":"string","map":"string|null"}"#,
                 r#"{"open":true,"game":"halo3"}"#,
@@ -129,7 +129,12 @@ fn open(app: &mut App, p: &P) -> Reply {
 
 fn view(app: &mut App, p: &P) -> Reply {
     if let Some(g) = opt_game(p)? {
-        app.imports.tab = h1_store::key::Game::ALL.iter().position(|x| *x == g).unwrap_or(0);
+        let tab = h1_store::key::Game::ALL.iter().position(|x| *x == g).unwrap_or(0);
+        if tab != app.imports.tab {
+            app.imports.tab = tab;
+            app.imports.picked = None;
+            app.imports.log = None;
+        }
     }
     if p.has("open") {
         let open = p.bool("open")?;
@@ -143,9 +148,13 @@ fn view(app: &mut App, p: &P) -> Reply {
     }
     if let Some(v) = p.0.get("map") {
         app.imports.picked = v.as_str().map(str::to_owned);
+        app.imports.log = None;
     }
     if p.bool("log")? {
-        app.imports.show_console = true;
+        app.imports_show(true, None);
+        app.show_import_log(h1_store::key::Game::ALL[app.imports.tab]);
+    } else if p.has("log") {
+        app.imports.log = None;
     }
     let game = h1_store::key::Game::ALL.get(app.imports.tab).map_or("halo1", |g| g.dir());
     Ok(json!({

@@ -643,14 +643,6 @@ impl Studio {
             self.console.select_job(job, None);
             self.show_drawer = Some(crate::app::frame::Drawer::Jobs);
         }
-        if std::mem::take(&mut app.imports.show_console) {
-            self.show_drawer = Some(if let Some(job) = app.jobs.last_install() {
-                self.console.select_job(job, None);
-                crate::app::frame::Drawer::Jobs
-            } else {
-                crate::app::frame::Drawer::Console
-            });
-        }
         if app.jobs.reveal.is_some() {
             self.show_drawer = Some(crate::app::frame::Drawer::Jobs);
         }

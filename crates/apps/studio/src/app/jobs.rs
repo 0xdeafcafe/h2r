@@ -135,10 +135,6 @@ impl Jobs {
         self.entries.iter().filter(|e| e.state == "running").count()
     }
 
-    pub fn last_install(&self) -> Option<u64> {
-        self.entries.iter().rev().find(|e| e.spec.key == INSTALL_CONTENT).map(|e| e.id)
-    }
-
     pub fn list(&self) -> Value {
         Value::Array(self.entries.iter().map(Entry::summary).collect())
     }
