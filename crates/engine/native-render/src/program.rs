@@ -5015,7 +5015,7 @@ impl ProgramSet {
         let mut set = state.set.lock().unwrap_or_else(|e| e.into_inner());
         set.follow(&sky);
         // The probe volume's header follows the dials each frame.
-        let header = crate::cluster_light::gi_header(self.volume.as_ref().map(|v| (v.grid.origin, v.grid.spacing, v.grid.dims)));
+        let header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| (v.grid.origin, v.grid.spacing, v.grid.dims)));
         let mut writes = vec![state.shared.clusters.header_write(&header)];
         if state.written.swap(set.generation(), Ordering::Relaxed) != set.generation() {
             writes.extend(state.shared.clusters.writes(&set));

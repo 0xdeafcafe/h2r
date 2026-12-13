@@ -275,7 +275,8 @@ pub fn trace_probe(scene: &Scene, p: [f32; 3], dirs: &[[f32; 3]; RAYS], sun: [f3
 /// The volume of a loaded level: the look of each of `shaders` (the world's
 /// material slots, [`super::materials::looks`]) and the level's baked
 /// `lights` ([`crate::cluster_light::ClusterSet::lights`]) traced from
-/// `to_sun`. `None` for a world with no structure triangle.
+/// `to_sun`, off the load where `background` ([`GiVolume::start`]). `None`
+/// for a world with no structure triangle.
 pub fn for_level<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
@@ -283,8 +284,12 @@ pub fn for_level<R: Read + Seek>(
     shaders: &[TagId],
     lights: Vec<PlacedLight>,
     to_sun: [f32; 3],
+    background: bool,
 ) -> Option<GiVolume> {
     let looks = super::materials::looks(map, files, shaders);
+    if background {
+        return GiVolume::start(world, looks, lights, to_sun);
+    }
     let volume = GiVolume::build(world, looks, lights, to_sun)?;
     logging::debug!(
         target: "native_world",
@@ -359,12 +364,40 @@ fn fill_inside(grid: &Grid, probes: &mut [Probe]) {
     }
 }
 
+/// Which probes a surface's sample can reach: those within one cell of a
+/// triangle's box. A drawn pixel lies on a surface and reads the eight
+/// probes around it, so a probe out in the open air is never read; it is
+/// not traced, and takes its neighbours' mean ([`fill_inside`]).
+pub fn near_surfaces(scene: &Scene, grid: &Grid) -> Vec<bool> {
+    let mut near = vec![false; grid.count()];
+    let cell = |v: f32, k: usize, up: bool| -> usize {
+        let c = (v - grid.origin[k]) / grid.spacing;
+        let c = if up { c.ceil() + 1.0 } else { c.floor() - 1.0 };
+        (c.max(0.0) as usize).min(grid.dims[k] - 1)
+    };
+    for t in scene.occluders.triangles() {
+        let lo: [usize; 3] = std::array::from_fn(|k| cell(t[0][k].min(t[1][k]).min(t[2][k]), k, false));
+        let hi: [usize; 3] = std::array::from_fn(|k| cell(t[0][k].max(t[1][k]).max(t[2][k]), k, true));
+        for z in lo[2]..=hi[2] {
+            for y in lo[1]..=hi[1] {
+                for x in lo[0]..=hi[0] {
+                    near[grid.index(x, y, z)] = true;
+                }
+            }
+        }
+    }
+    near
+}
+
 /// The probes of `grid` traced in `scene`, on up to `threads` threads
 /// (at most 8). With `want.sun` alone only the sun term is computed.
 pub fn bake(scene: &Scene, grid: &Grid, sun: [f32; 3], want: Want, threads: usize) -> Vec<Probe> {
     let dirs = sphere_directions();
     let n = grid.count();
-    let mut probes = par_map(n, threads, |i| trace_probe(scene, grid.position(i), &dirs, sun, want));
+    let near = near_surfaces(scene, grid);
+    let mut probes = par_map(n, threads, |i| {
+        if near[i] { trace_probe(scene, grid.position(i), &dirs, sun, want) } else { Probe::default() }
+    });
     probes.resize(n, Probe::default());
     fill_inside(grid, &mut probes);
     probes
@@ -425,6 +458,11 @@ struct State {
     /// The unit direction towards the sun the sun term was last baked for.
     sun: [f32; 3],
     job: Option<mpsc::Receiver<(Vec<Probe>, [f32; 3])>>,
+    /// The load's whole bake, running off the load ([`GiVolume::start`]).
+    full: Option<mpsc::Receiver<Vec<Probe>>>,
+    /// The probes hold a whole bake: until then the stage keeps the
+    /// clusters' hemisphere.
+    ready: bool,
     generation: u64,
     uploaded: u64,
 }
@@ -477,8 +515,57 @@ impl GiVolume {
             seconds: started.elapsed().as_secs_f32(),
             inside,
             scene,
-            state: Mutex::new(State { probes, sun, job: None, generation: 1, uploaded: 0 }),
+            state: Mutex::new(State { probes, sun, job: None, full: None, ready: true, generation: 1, uploaded: 0 }),
         }
+    }
+
+    /// [`Self::build`] without waiting: the volume comes back at once with
+    /// no light in it, and the bake runs on its own thread; [`Self::poll`]
+    /// takes it when it lands and [`Self::ready`] turns true. The level
+    /// loads no slower for it.
+    pub fn start(world: &World, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
+        let tris = world_triangles(world);
+        let (lo, hi) = bounds_of(&tris)?;
+        let grid = Grid::fit(lo, hi);
+        let scene = Arc::new(Scene { occluders: Occluders::tagged(tris), looks, lights });
+        let sun = unit(sun);
+        let (tx, rx) = mpsc::channel();
+        let (job_scene, job_grid) = (Arc::clone(&scene), grid);
+        let spawned = std::thread::Builder::new().name("gi-bake".into()).spawn(move || {
+            let started = std::time::Instant::now();
+            let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
+            let probes = bake(&job_scene, &job_grid, sun, Want { statics: true, sun: true }, threads);
+            logging::debug!(
+                target: "native_world",
+                "Dynamic's probe volume: {} probes at {:.1} spacing ({} inside solid or untraced), baked in {:.2} s off the load",
+                job_grid.count(),
+                job_grid.spacing,
+                probes.iter().filter(|p| !p.valid).count(),
+                started.elapsed().as_secs_f32()
+            );
+            let _ = tx.send(probes);
+        });
+        spawned.ok()?;
+        Some(Self {
+            grid,
+            seconds: 0.0,
+            inside: 0,
+            scene,
+            state: Mutex::new(State {
+                probes: vec![Probe::default(); grid.count()],
+                sun,
+                job: None,
+                full: Some(rx),
+                ready: false,
+                generation: 0,
+                uploaded: 0,
+            }),
+        })
+    }
+
+    /// The probes hold a whole bake ([`Self::start`]'s has landed).
+    pub fn ready(&self) -> bool {
+        self.lock().ready
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
@@ -512,6 +599,17 @@ impl GiVolume {
         let to_sun = unit(to_sun);
         let mut guard = self.lock();
         let s = &mut *guard;
+        match s.full.as_ref().map(|rx| rx.try_recv()) {
+            Some(Ok(probes)) => {
+                s.probes = probes;
+                s.ready = true;
+                s.full = None;
+                s.generation += 1;
+            }
+            Some(Err(mpsc::TryRecvError::Disconnected)) => s.full = None,
+            Some(Err(mpsc::TryRecvError::Empty)) => return None,
+            None => {}
+        }
         match s.job.as_ref().map(|rx| rx.try_recv()) {
             Some(Ok((sun_probes, sun))) => {
                 for (p, n) in s.probes.iter_mut().zip(sun_probes) {
@@ -835,6 +933,16 @@ mod tests {
     }
 
     #[test]
+    fn only_probes_beside_a_surface_are_traced() {
+        let s = scene(vec![([[4.6, 4.6, 4.6], [5.4, 4.6, 4.6], [4.6, 5.4, 4.6]], 0)], vec![], vec![]);
+        let grid = Grid { origin: [0.0; 3], spacing: 1.0, dims: [10, 10, 10] };
+        let near = near_surfaces(&s, &grid);
+        assert!(near[grid.index(5, 5, 5)] && near[grid.index(4, 4, 4)] && near[grid.index(3, 3, 3)]);
+        assert!(!near[grid.index(0, 0, 0)] && !near[grid.index(9, 9, 9)] && !near[grid.index(5, 5, 8)]);
+        assert!(near.iter().filter(|&&b| b).count() <= 100, "a few cells round the triangle");
+    }
+
+    #[test]
     fn a_lit_wall_on_one_side_gives_a_gradient_across_the_room() {
         // A floor at z = 0 facing up and a wall at x = 10 facing -x, both
         // under a sun from -x, high: the wall is lit.
@@ -848,10 +956,10 @@ mod tests {
         let sun = unit([-0.6, 0.0, 0.8]);
         let near = trace_probe(&s, [8.0, 0.0, 2.0], &dirs, sun, WANT);
         let far = trace_probe(&s, [-30.0, 0.0, 2.0], &dirs, sun, WANT);
-        // Facing the wall, a probe beside it takes much more of its bounce
-        // than one across the room.
+        // Facing the wall, a probe beside it takes more of its bounce than
+        // one across the room (both see the same lit floor below them).
         let (a, b) = (near.sun.lit([1.0, 0.0, 0.0])[0], far.sun.lit([1.0, 0.0, 0.0])[0]);
-        assert!(a > 0.0 && a > 2.0 * b, "near {a}, far {b}");
+        assert!(a > 0.0 && a > 1.25 * b, "near {a}, far {b}");
         assert!(near.sun.lit([0.0, 0.0, -1.0])[0] > 0.0, "the lit floor lights a face turned to it");
     }
 

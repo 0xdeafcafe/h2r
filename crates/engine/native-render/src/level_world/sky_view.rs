@@ -50,6 +50,13 @@ pub struct Occluders {
     nodes: Vec<Node>,
 }
 
+impl Occluders {
+    /// The triangles held, in no set order.
+    pub fn triangles(&self) -> impl Iterator<Item = &[[f32; 3]; 3]> {
+        self.tris.iter().map(|(t, _)| t)
+    }
+}
+
 fn bounds(tris: &[([[f32; 3]; 3], u32)]) -> ([f32; 3], [f32; 3]) {
     let mut lo = [f32::INFINITY; 3];
     let mut hi = [f32::NEG_INFINITY; 3];

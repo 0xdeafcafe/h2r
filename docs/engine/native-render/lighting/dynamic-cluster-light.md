@@ -119,6 +119,8 @@ its own wall's probe.
 | Step | Where |
 |---|---|
 | Probes on a grid over the structure's bounds: [`SPACING`] 1.5, widened until at most 65,536 probes and 128 along an axis | `level_world::gi_volume::Grid::fit` |
+| Only probes within one cell of a triangle's box trace; a drawn pixel reads the eight around it, so a probe in open air is never read | `gi_volume::near_surfaces` |
+| The whole bake runs on its own thread off the load; until it lands the stage keeps the clusters' hemisphere (the header's lattice is zero) | `GiVolume::start`, `GiVolume::ready` |
 | [`RAYS`] 64 Fibonacci-sphere rays a probe against the opaque world BVH (`sky_view::Occluders::nearest`: tag, distance, winding normal), on up to 8 threads | `gi_volume::{trace_probe, bake}` |
 | A probe whose hit rays are mostly back faces is inside solid; it takes the mean of its valid neighbours | `gi_volume::fill_inside` |
 | A hit's albedo and glow: the shader's base map mean (luminance held to 0.05 to 0.85), self-illumination map mean times colour times power | `level_world::materials` (shared with Studio's baker, `cmd-live`'s `lighting::gi::disc`) |
@@ -127,7 +129,7 @@ its own wall's probe.
 | One RGBA16F 3D texture, the nine slots (sky, four sun coefficients, four emissive) side by side along x; the group binds it at 30 and 31 | `gi_volume::{pack, GiGpu}`, `DYNAMIC_GI_BINDINGS` |
 | Lattice and dials, in the cluster buffer after the outdoor record (`GI_HEADER`, 512), rewritten every frame | `cluster_light::gi_header`, `ProgramSet::cluster_writes` |
 
-The structure's cluster-owned triangles trace; placements do not. A level
+The structure's triangles and the placed instances' trace. A level
 whose source supplies no albedo (Halo 1, Halo 3) has no volume, and its
 clusters keep the hemisphere (`foreign` materials skip the build in
 `native_world_glue`). The volume is per device

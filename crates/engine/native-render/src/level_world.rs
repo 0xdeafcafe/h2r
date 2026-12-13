@@ -553,7 +553,7 @@ impl GameWorld {
         // from the structure alone.
         let lights = crate::cluster_light::ClusterSet::new(&clusters.clusters).lights();
         let to_sun = sky_sun.as_ref().map_or(crate::sky_visibility::STAND_IN_SUN, |s| s.to_sun);
-        let volume = gi_volume::for_level(map, files, &world, &layer3.shaders, lights, to_sun).map(Arc::new);
+        let volume = gi_volume::for_level(map, files, &world, &layer3.shaders, lights, to_sun, true).map(Arc::new);
         Self { world, programs, images, layered, pages, sky_sun, clusters, volume, refused, parts, cutouts, layer3_cutouts }
     }
 

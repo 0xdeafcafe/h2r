@@ -2078,7 +2078,7 @@ fn load_ready(
         if foreign.is_empty() && h3_bundle.is_none() {
             let lights = published.as_ref().map(|c| c.lock().unwrap_or_else(|e| e.into_inner()).lights()).unwrap_or_default();
             let to_sun = light.sky_sun.as_ref().map_or(native_render::sky_visibility::STAND_IN_SUN, |s| s.to_sun);
-            match native_render::level_world::gi_volume::for_level(&mut map, &mut files, &world, &layer3.shaders, lights, to_sun) {
+            match native_render::level_world::gi_volume::for_level(&mut map, &mut files, &world, &layer3.shaders, lights, to_sun, true) {
                 Some(volume) => set.install_volume(&device, &queue, Arc::new(volume)),
                 None => logging::debug!(target: "native_world", "{} BSP {}: no structure triangle for Dynamic's probe volume", key.map, key.index),
             }

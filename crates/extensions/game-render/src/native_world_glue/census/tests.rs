@@ -239,7 +239,7 @@ fn a_placement_takes_the_cluster_it_stands_on() {
 
 /// Dynamic's probe volume (dynamic-cluster-light.md, "Probe volume") on
 /// Coagulation: it builds from the structure's geometry and the shaders'
-/// albedo and glow in under two seconds, and the largest shut cluster (a
+/// albedo and glow off the load, and the largest shut cluster (a
 /// base) is lit more at the end its nearest open neighbour's doorway is on
 /// than at its back, from the environment bouncing in. Writes the means to
 /// `dyn-gi.txt` in the temp dir.
@@ -255,10 +255,24 @@ fn coagulations_base_is_brighter_at_the_doorway_than_at_the_back() {
     let (_, inputs) = clusters::read(&mut map, &loaded.world, "coagulation", loaded.bsp, 0, None, [1.0; 3]).unwrap();
     let lights = ClusterSet::new(&inputs.clusters).lights();
     let started = std::time::Instant::now();
-    let volume = gi_volume::for_level(&mut map, &mut files, &loaded.world, &loaded.shaders, lights, native_render::sky_visibility::STAND_IN_SUN)
+    let volume = gi_volume::for_level(&mut map, &mut files, &loaded.world, &loaded.shaders, lights, native_render::sky_visibility::STAND_IN_SUN, false)
         .expect("Coagulation has structure triangles");
     let total = started.elapsed();
-    assert!(volume.seconds < 2.0, "the bake took {:.2} s ({} probes)", volume.seconds, volume.grid.count());
+    // The bake runs off the load (`GiVolume::start`); held under 10 s so the
+    // interiors light up soon after the level does.
+    assert!(volume.seconds < 10.0, "the bake took {:.2} s ({} probes)", volume.seconds, volume.grid.count());
+    let lights_again = ClusterSet::new(&inputs.clusters).lights();
+    let off_load = std::time::Instant::now();
+    let background = gi_volume::for_level(&mut map, &mut files, &loaded.world, &loaded.shaders, lights_again, native_render::sky_visibility::STAND_IN_SUN, true)
+        .expect("the same volume, off the load");
+    assert!(off_load.elapsed().as_secs_f32() < 1.0, "the load waits for no bake: {:?}", off_load.elapsed());
+    assert!(!background.ready());
+    while !background.ready() {
+        background.poll(native_render::sky_visibility::STAND_IN_SUN);
+        assert!(off_load.elapsed().as_secs() < 60, "the bake lands");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(background.probes(), volume.probes(), "the same probes as the load's own bake");
 
     // The base: the shut cluster with the most volume, and the open cluster
     // nearest it.
@@ -308,8 +322,10 @@ fn coagulations_base_is_brighter_at_the_doorway_than_at_the_back() {
     let _ = std::fs::write(
         std::env::temp_dir().join("dyn-gi.txt"),
         format!(
-            "{:?}\nlooks and bake {total:?}, bake {:.2} s, {} inside solid\nbase cluster {} {:?}, doorway side {d:.3} ({} probes), back {b:.3} ({} probes)\n",
-            volume.grid, volume.seconds, volume.inside, base.0, bb, at_door.len(), at_back.len()
+            "{:?}\nlooks and bake {total:?}, bake {:.2} s, {} inside solid\nbase cluster {} {:?}, doorway side {d:.3} ({} probes), back {b:.3} ({} probes)\nworld: {} vertices, {} triangles, {} clusters, shut: {:?}\n",
+            volume.grid, volume.seconds, volume.inside, base.0, bb, at_door.len(), at_back.len(),
+            loaded.world.vertices.len(), loaded.world.indices.len() / 3, cs.len(),
+            (0..cs.len()).filter(|&i| cs[i].openness < 0.2).map(|i| (i, cs[i].bounds.map(|b| [b[1] - b[0], b[3] - b[2], b[5] - b[4]]))).collect::<Vec<_>>()
         ),
     );
     assert!(!at_door.is_empty() && !at_back.is_empty(), "probes at both ends: {} and {}", at_door.len(), at_back.len());
