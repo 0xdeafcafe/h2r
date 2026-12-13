@@ -1,16 +1,19 @@
-//! Presented frames as PNGs: a whole-frame `render.capture` and
-//! `H2_BOOT_GFX`'s `frame-NNNNN.png` (docs/extensions/agent/agent-api-render-checks.md,
-//! `render.capture`; docs/runtime/switches.md).
+//! Presented frames as PNGs: a whole-frame `render.capture`, a
+//! `render.capture_clip` and `H2_BOOT_GFX`'s `frame-NNNNN.png`
+//! (docs/extensions/agent/agent-api-render-checks.md, `render.capture`;
+//! docs/extensions/agent/agent-api-render.md, `render.capture_clip`;
+//! docs/runtime/switches.md).
 //!
 //! At each sealed frame ([`crate::render_glue`]'s seal observer, present
 //! `n`), [`readback`] asks `game_render::render_agent::CAPTURE` whether present `n`
-//! is a capture's frame and whether `H2_BOOT_GFX` keeps it, and whether
+//! is a capture's frame, `game_render::render_agent::clip::CLIPS` whether
+//! it is a clip's, whether `H2_BOOT_GFX` keeps it, and whether
 //! the eye stream has a client
 //! ([`crate::head_eyes::wants`], docs/extensions/game/vr-head-look.md,
-//! "The eye stream"). Any of the three, the frame carries a
+//! "The eye stream"). Any of them, the frame carries a
 //! [`native_render::Readback`]: the frame owner reads the presenter's
 //! target back after presenting it, and on the render thread the one
-//! answer fans out to the PNG, the capture and
+//! answer fans out to the PNG, the capture, the clip and
 //! [`crate::head_eyes::frame`]. With nothing asked it is one relaxed
 //! load and no readback.
 
@@ -19,6 +22,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use game_render::render_agent::FrameCapture;
+use game_render::render_agent::clip::{CLIPS, ClipCapture};
 
 /// `H2_BOOT_GFX=<dir>`: the headless run renders on the GPU and writes
 /// presented frames under `dir`.
@@ -81,10 +85,15 @@ static SHOTS: OnceLock<Shots> = OnceLock::new();
 /// bound to a present with no sealed frame fails at once.
 static ATTACHED: AtomicU64 = AtomicU64::new(0);
 
-/// Turns on `H2_BOOT_GFX`'s frames, once; creates `dir`.
+/// Turns on `H2_BOOT_GFX`'s frames, once; creates `dir`. Clips
+/// (`render.capture_clip`) go in `clip-<id>` folders under it, one frame
+/// per guest present.
 pub fn install_shots(shots: Shots) -> anyhow::Result<()> {
     std::fs::create_dir_all(&shots.dir)
         .map_err(|e| anyhow::anyhow!("{DIR_ENV}: {}: {e}", shots.dir.display()))?;
+    let dir = shots.dir.canonicalize()
+        .map_err(|e| anyhow::anyhow!("{DIR_ENV}: {}: {e}", shots.dir.display()))?;
+    CLIPS.set_writer(dir, 1);
     anyhow::ensure!(
         SHOTS.set(shots).is_ok(),
         "{DIR_ENV} is installed once per process"
@@ -95,7 +104,7 @@ pub fn install_shots(shots: Shots) -> anyhow::Result<()> {
 /// The readback present `n`'s sealed frame carries, if anything wants
 /// it: a capture, `H2_BOOT_GFX`, or an eye stream client.
 pub fn readback(n: u64) -> Option<native_render::Readback> {
-    readback_for(&game_render::render_agent::CAPTURE, SHOTS.get(), crate::head_eyes::wants(), n)
+    readback_for(&game_render::render_agent::CAPTURE, &CLIPS, SHOTS.get(), crate::head_eyes::wants(), n)
 }
 
 /// Present `n` begins: a capture still waiting on present `n - 1`, which
@@ -113,12 +122,15 @@ fn present_for(capture: &FrameCapture, n: u64) {
 
 fn readback_for(
     capture: &'static FrameCapture,
+    clips: &'static ClipCapture,
     shots: Option<&Shots>,
     eyes: bool,
     n: u64,
 ) -> Option<native_render::Readback> {
     capture.sealed_present(n);
     let write = capture.wanted(n);
+    // This writer reads one frame per present: slot 0 of a clip's present.
+    let clip = clips.slots(n) > 0;
     let shot = shots.and_then(|s| s.due(n));
     // `vr.capture` is a third asker of the eye targets: its ask is taken
     // by the frame it is read back for, and the stream's client count
@@ -128,7 +140,7 @@ fn readback_for(
     // size and in RGBA ([`crate::vr_wide`]).
     let face = native_render::wide_face::wants_read();
     let eyes = eyes || ask.is_some() || face;
-    if write.is_none() && shot.is_none() && !eyes {
+    if write.is_none() && !clip && shot.is_none() && !eyes {
         return None;
     }
     ATTACHED.store(n, Ordering::Relaxed);
@@ -164,7 +176,7 @@ fn readback_for(
     // ([`crate::head_eyes::frame`]), so a client that left while the
     // frame was read costs nothing. A capture and `H2_BOOT_GFX` keep the
     // window's frame.
-    if write.is_none() && shot.is_none() {
+    if write.is_none() && !clip && shot.is_none() {
         let readback = native_render::Readback::eyes_in(want, eye_answer);
         return Some(match sink {
             Some(sink) => readback.with_eyes_sink(sink),
@@ -188,6 +200,12 @@ fn readback_for(
                 Err(e) => eprintln!("{DIR_ENV}: present {n}: {e}"),
             }
         }
+        if clip {
+            clips.write(n, 0, |path| match &png {
+                Ok(png) => std::fs::write(path, png).map_err(|e| e.to_string()),
+                Err(e) => Err(e.clone()),
+            });
+        }
         if let Some(write) = write {
             let written = png.and_then(|png| {
                 if let Some(dir) = write.path.parent() {
@@ -209,6 +227,13 @@ mod tests {
     use game_render::render_agent::{FrameProbe, Hosted};
     use agent_proto_render::FrameCaptureParams;
 
+    /// A clip capture no test arms.
+    static NO_CLIPS: ClipCapture = ClipCapture::new();
+    static NO_PROBE: FrameProbe = FrameProbe::new();
+    static NO_HOSTED: Hosted = Hosted::new();
+    /// A frame capture no test arms.
+    static NO_CAPTURE: FrameCapture = FrameCapture::new(&NO_PROBE, &NO_HOSTED);
+
     /// 2x2 RGBA: red, green, blue, white.
     const PIXELS: [u8; 16] = [
         255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
@@ -226,14 +251,14 @@ mod tests {
         let seq = CAPTURE.arm(&FrameCaptureParams::default(), &dir).unwrap();
 
         // Nothing is wanted before the tick's present: no readback.
-        assert!(readback_for(&CAPTURE, None, false, 6).is_none());
+        assert!(readback_for(&CAPTURE, &NO_CLIPS, None, false, 6).is_none());
         CAPTURE.present(6);
         CAPTURE.tick_ended(6);
         CAPTURE.present(7);
         assert!(CAPTURE.finish(seq).is_none(), "waits for the frame owner");
 
         let readback =
-            readback_for(&CAPTURE, None, false, 7).expect("present 7 is the capture's frame");
+            readback_for(&CAPTURE, &NO_CLIPS, None, false, 7).expect("present 7 is the capture's frame");
         readback.answer(Ok(((2, 2), PIXELS.to_vec())));
         let reply = CAPTURE.finish(seq).expect("answered").expect("a frame");
         let path = PathBuf::from(&reply.path);
@@ -259,7 +284,7 @@ mod tests {
         CAPTURE.present(20); // Empty swap, no sealed frame.
         CAPTURE.present(21);
         assert!(CAPTURE.wanted(20).is_none());
-        let readback = readback_for(&CAPTURE, None, false, 21).expect("the sealed loading frame");
+        let readback = readback_for(&CAPTURE, &NO_CLIPS, None, false, 21).expect("the sealed loading frame");
         readback.answer(Ok(((2, 2), PIXELS.to_vec())));
         let reply = CAPTURE.finish(seq).unwrap().unwrap();
         assert_eq!((reply.tick, reply.present), (0, 21));
@@ -278,7 +303,7 @@ mod tests {
         let seq = CAPTURE.arm(&FrameCaptureParams::default(), &dir).unwrap();
         CAPTURE.tick_ended(2);
         CAPTURE.present(3);
-        drop(readback_for(&CAPTURE, None, false, 3).unwrap());
+        drop(readback_for(&CAPTURE, &NO_CLIPS, None, false, 3).unwrap());
         let e = CAPTURE.finish(seq).unwrap().unwrap_err();
         assert!(e.message.contains("replaced"), "{}", e.message);
 
@@ -289,6 +314,36 @@ mod tests {
         present_for(&CAPTURE, 91);
         let e = CAPTURE.finish(seq).unwrap().unwrap_err();
         assert!(e.message.contains("sealed no frame"), "{}", e.message);
+    }
+
+    #[test]
+    fn an_armed_clip_reads_each_of_its_presents_back_in_order() {
+        use game_render::render_agent::clip::Start;
+        static CLIP: ClipCapture = ClipCapture::new();
+        let dir = std::env::temp_dir().join(format!("h2-frame-writer-clip-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        CLIP.set_writer(dir.clone(), 1);
+        let p = CLIP.start(Start { tick: 11, ticks: 2, fps: 30 }, Some(10)).unwrap();
+
+        // Before the clip's first tick: nothing to read.
+        CLIP.bind(40, Some(10));
+        assert!(readback_for(&NO_CAPTURE, &CLIP, None, false, 40).is_none());
+        for (present, tick) in [(41, 11), (42, 12)] {
+            CLIP.bind(present, Some(tick));
+            readback_for(&NO_CAPTURE, &CLIP, None, false, present)
+                .expect("a clip present is read back")
+                .answer(Ok(((2, 2), PIXELS.to_vec())));
+        }
+        CLIP.bind(43, Some(13));
+        assert!(readback_for(&NO_CAPTURE, &CLIP, None, false, 43).is_none(), "after the clip");
+
+        let done = CLIP.status(p.id).unwrap();
+        assert_eq!((done.written, done.frames), (2, 2));
+        for index in 0..2 {
+            let png = std::fs::read(p.path.join(format!("frame-{index:05}.png"))).unwrap();
+            assert!(png.starts_with(b"\x89PNG"));
+        }
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
@@ -313,12 +368,12 @@ mod tests {
         CAPTURE.present(2);
         // No capture armed, no `H2_BOOT_GFX`: without the eyes tap,
         // nothing wants the frame.
-        assert!(readback_for(&CAPTURE, None, false, 2).is_none());
+        assert!(readback_for(&CAPTURE, &NO_CLIPS, None, false, 2).is_none());
         // An eye stream client (`eyes`, as `head_eyes::wants()` passes
         // it) reads the same sealed frame. The answer reaches
         // `head_eyes::frame`, which gates on the real client count and
         // stops here: no encode, nothing to clean up.
-        let readback = readback_for(&CAPTURE, None, true, 2).expect("the eyes tap wants the frame");
+        let readback = readback_for(&CAPTURE, &NO_CLIPS, None, true, 2).expect("the eyes tap wants the frame");
         readback.answer(Ok(((2, 2), PIXELS.to_vec())));
     }
     #[test]
@@ -329,10 +384,10 @@ mod tests {
         CAPTURE.set_writer();
         CAPTURE.tick_ended(1);
         CAPTURE.present(2);
-        assert!(readback_for(&CAPTURE, None, false, 2).is_none(), "nothing armed, nothing read");
+        assert!(readback_for(&CAPTURE, &NO_CLIPS, None, false, 2).is_none(), "nothing armed, nothing read");
         let path = std::env::temp_dir().join(format!("h2-vr-eyes-{}.png", std::process::id()));
         let slot = crate::vr_capture::arm(crate::vr_capture::View::Eyes, path.clone()).unwrap();
-        let readback = readback_for(&CAPTURE, None, false, 2).expect("the armed capture wants the frame");
+        let readback = readback_for(&CAPTURE, &NO_CLIPS, None, false, 2).expect("the armed capture wants the frame");
         assert!(readback.wants_eyes() && !readback.wants_window(), "the eyes asker alone");
         readback.answer(Ok(((2, 2), PIXELS.to_vec())));
         let reply = slot.lock().unwrap().take().unwrap().unwrap();

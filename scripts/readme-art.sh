@@ -3,11 +3,13 @@
 # looping gameplay WebP. Uses HUD-less clips from readme-video.sh when
 # available, with readme-screenshots.sh JPEGs filling in missing levels.
 # Each mix-* clip (readme-video.sh's mix scenes) becomes its own 640x360
-# looping mix-*.webp instead, for the README's "Mix and match" section.
-# --mix-only writes just those and leaves the headers and montage alone.
+# looping mix-*.webp instead, for the README's "Mix and match" section,
+# and the daynight clip the 1280x720 daynight.webp at the README's top, a
+# day that loops on itself. --clips-only writes just those and leaves the
+# headers and montage alone.
 #
 #   scripts/readme-art.sh [--frames <dir>] [--src <dir>] [--dest <dir>] [--header <n>]
-#                         [--master <dir>] [--mix-only]
+#                         [--master <dir>] [--clips-only]
 #
 # Still sources default to docs/images/readme, frames to <src>/frames and
 # output to <src>. The header takes the first three levels by default.
@@ -42,6 +44,8 @@ BUDGET = 8_000_000
 MIX_SIZE = (640, 360)
 MIX_BUDGET = 2_500_000
 MIX_PREFIX = "mix-"
+DAYNIGHT = "daynight"
+DAYNIGHT_BUDGET = 9_000_000
 LEVEL_ORDER = ("oldmombasa", "deltaapproach", "ascension")
 FRAME_NAME = re.compile(r"frame-([0-9]+)\.png")
 
@@ -262,6 +266,12 @@ def make_mix(name, clip, scratch):
     write_webp(frames(), scratch / f"{name}.webp", MIX_BUDGET)
 
 
+def make_daynight(clip, scratch):
+    """The clock runs a whole day through the clip: it loops with no blend."""
+    frames = ((ImageOps.fit(load_rgb(path), SIZE, method=LANCZOS), 1) for path in clip)
+    write_webp(frames, scratch / f"{DAYNIGHT}.webp", DAYNIGHT_BUDGET)
+
+
 def make_masters(clips, dest):
     captures = [(name, frames, fps) for name, frames, fps in clips if len(frames) > 1]
     if not captures:
@@ -322,8 +332,8 @@ def main():
     parser.add_argument("--header", type=int, default=3, help="number of header panels (default: 3)")
     parser.add_argument("--master", type=Path, metavar="DIR",
                         help="also write individual and joined HEVC MP4s to DIR outside git")
-    parser.add_argument("--mix-only", action="store_true",
-                        help="write only the mix-*.webp clips")
+    parser.add_argument("--clips-only", action="store_true",
+                        help="write only the mix-*.webp clips and daynight.webp")
     args = parser.parse_args(sys.argv[2:])
     if args.header < 1:
         parser.error("--header must be positive")
@@ -350,19 +360,24 @@ def main():
 
     mixes = [(name, clip[::fps // FPS]) for name, clip, fps in clips
              if name.startswith(MIX_PREFIX) and len(clip) > 1]
+    daynight = [clip[::fps // FPS] for name, clip, fps in clips
+                if name == DAYNIGHT and len(clip) > 1]
     webp_clips = [clip[::fps // FPS] for name, clip, fps in clips
-                  if not name.startswith(MIX_PREFIX)]
+                  if not name.startswith(MIX_PREFIX) and name != DAYNIGHT]
     with tempfile.TemporaryDirectory(prefix="readme-art.", dir=os.environ.get("TMPDIR")) as directory:
         scratch = Path(directory)
         outputs = []
-        if not args.mix_only:
+        if not args.clips_only:
             make_headers(webp_clips[:args.header], scratch)
             make_gameplay(webp_clips, scratch)
             outputs = ["header.webp", "header@2x.webp", "gameplay.webp"]
-        elif not mixes:
-            parser.error(f"--mix-only found no mix-* frame folders in {frames_dir}")
+        elif not mixes and not daynight:
+            parser.error(f"--clips-only found no mix-* or daynight frame folders in {frames_dir}")
         for name, clip in mixes:
             make_mix(name, clip, scratch)
+        for clip in daynight:
+            make_daynight(clip, scratch)
+            outputs.append(f"{DAYNIGHT}.webp")
         dest.mkdir(parents=True, exist_ok=True)
         outputs.extend(f"{name}.webp" for name, _ in mixes)
         for name in outputs:

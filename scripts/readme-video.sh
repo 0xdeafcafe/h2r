@@ -26,10 +26,15 @@
 # only the scene's game.sandbox keys (docs/games/h1/asset-store.md, "Settings").
 #
 #   scene             level            settings
-#   mix-oldmombasa    03a_oldmombasa   game.sandbox=halo1
+#   mix-oldmombasa    03a_oldmombasa   game.sandbox=halo1, campaign=halo1
 #   mix-cartographer  b30              characters=halo2, campaign.weapons=halo3
 #   mix-guardian      halo3_guardian   hud=halo1, gameplay=halo1
 #   mix-coagulation   coagulation      vehicles=halo3, weapons=halo1
+#
+# daynight: the README's lead picture. Coagulation from the fixed view of
+# readme-screenshots.sh's coagulation.jpg, under Lighting Dynamic, with the
+# clock (render.sun: time and speed) running one whole day through the
+# clip, from 06:00 back to 06:00, so the loop has no seam.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,7 +42,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 mix_names=(mix-oldmombasa mix-cartographer mix-guardian mix-coagulation)
 mix_levels=(03a_oldmombasa b30 halo3_guardian coagulation)
 mix_sets=(
-  "game.sandbox=halo1"
+  "game.sandbox=halo1 game.sandbox.campaign=halo1"
   "game.sandbox.characters=halo2 game.sandbox.campaign.weapons=halo3"
   "game.sandbox.hud=halo1 game.sandbox.gameplay=halo1"
   "game.sandbox.vehicles=halo3 game.sandbox.weapons=halo1"
@@ -49,6 +54,20 @@ acts=("" "" "" "${scene_acts[@]}" "" "" "" "")
 drives=(pad pad pad "${scene_drives[@]}" pad pad pad pad)
 huds=(0 0 0 "${scene_huds[@]}" 1 1 1 1)
 sets=("" "" "" "${scene_names[@]/*/}" "${mix_sets[@]}")
+stores=(0 0 0 "${scene_names[@]/*/0}" 1 1 1 1)
+views=("" "" "" "${scene_names[@]/*/}" "" "" "" "")
+# The lead picture: the same view as coagulation.jpg, the player's own
+# graphics settings for a dynamic sky, and a day in the clip.
+coagulation_view='{"eye":[39,-57,5],"yaw":5.10,"pitch":-0.10,"fov":88}'
+names+=(daynight)
+levels+=(coagulation)
+preps+=("")
+acts+=(daynight)
+drives+=(none)
+huds+=(0)
+sets+=("graphics.lighting=dynamic graphics.shadows=ultra graphics.clouds=on graphics.ambient_occlusion=contact graphics.reflections=full graphics.sun_glare=on graphics.lod_distance=highest graphics.texture_filtering=16x graphics.anti_aliasing=edge")
+stores+=(0)
+views+=("$coagulation_view")
 clip_ticks=180
 
 usage() {
@@ -61,7 +80,8 @@ Usage: scripts/readme-video.sh --out-image <dir> [--disc <iso>] [--only <names>]
   --disc <iso>       your disc image (default: $H2_DISC, else disc/halo2.iso)
   --only <names>     comma-separated names (oldmombasa, deltaapproach, ascension,
                      clankers, firefight, forge, siege, superbounce,
-                     mix-oldmombasa, mix-cartographer, mix-guardian, mix-coagulation)
+                     mix-oldmombasa, mix-cartographer, mix-guardian, mix-coagulation,
+                     daynight)
   --dest <dir>       where to save frame folders (default: docs/images/readme/frames)
   --settle <s>       gameplay seconds before the move (default: 20)
   --size WxH        exact crop and output size, e.g. 3840x2160
@@ -125,7 +145,6 @@ command -v jq >/dev/null || fail "needs jq (brew install jq)"
 disc="$(cd "$(dirname "$disc")" && pwd)/$(basename "$disc")"
 image="$(cd "$image" && pwd)"
 settle_ticks="$(jq -n --argjson seconds "$settle" '($seconds * 30) | round')"
-clip_frames=$((clip_ticks * fps / 30))
 features="${H2_FEATURES:-}"
 
 mkdir -p "$dest"
@@ -183,25 +202,43 @@ agent_wait() {
   return 1
 }
 
+# act_daynight <socket> <clip ticks>: the clock runs one day (24 clock
+# hours) in the clip's ticks, so its last frame leads back into its first.
+# The clip starts about two seconds after this call, near 06:00.
+act_daynight() {
+  local speed
+  speed="$(jq -n --argjson ticks "$2" '24 / ($ticks / 30)')"
+  agent "$1" render.sun "$(jq -cn --argjson speed "$speed" \
+    '(6 - 2 * $speed) as $t | {time: (if $t < 0 then $t + 24 else $t end), speed: $speed}')" >/dev/null
+}
+
 capture() {
-  local name="$1" level="$2" prep="$3" act="$4" drive="$5" hud="$6" set="$7"
+  local name="$1" level="$2" prep="$3" act="$4" drive="$5" hud="$6" set="$7" clone="$8" view="$9"
   local gfx="$scratch/$1" socket="$1.sock" nav=0 kv
+  # A day takes the longest clip a capture allows (10 s).
+  local clip_ticks="$clip_ticks"
+  [[ "$name" == daynight ]] && clip_ticks=300
+  local clip_frames=$((clip_ticks * fps / 30))
   local -a options=(--no-mappack --no-halo1)
   local i ready map tick start_tick capture_tick params queued armed clip_id result recorded
   # A Clanker playing the seat needs the level's nav mesh, built on the way in.
   [[ "$drive" == bot ]] && nav=1
   serve_log="$scratch/$name.log"
   mkdir "$gfx"
-  if [[ -n "$set" ]]; then
-    # A mix scene: the imported stores, cloned, and only its sandbox keys.
+  if [[ "$clone" == 1 ]]; then
+    # A mix scene: the imported stores, cloned, with no import.
     [[ -d "$store/tags/halo1" && -d "$store/tags/halo3" ]] ||
       fail "$name: no Halo 1 and Halo 3 import in $store (pass --store)"
     cp -cR "$store" "$scratch/data-$name"
+    options=(--no-import --no-mappack)
+  fi
+  if [[ -n "$set" ]]; then
+    # Only the scene's own settings.
     mkdir "$scratch/settings-$name"
     for kv in $set; do
       "$h2" settings --data "$scratch/settings-$name" set "$kv" >/dev/null
     done
-    options=(--no-import --no-mappack --settings "$scratch/settings-$name")
+    options+=(--settings "$scratch/settings-$name")
   fi
   echo "$name: starting $level at ${scale}x, $fps fps${size:+, $size output}"
   (
@@ -234,8 +271,9 @@ capture() {
   agent_wait "$socket" "$(jq -cn --arg map "$map" --argjson ticks "$settle_ticks" \
     '{phase:"gameplay", $map, $ticks}')" >/dev/null
   if [[ "$hud" != 1 ]]; then agent "$socket" cheat.set '{"name":"hide_hud","value":true}' >/dev/null; fi
+  if [[ -n "$view" ]]; then agent "$socket" render.view "$view" >/dev/null; fi
   # What the scene stages starts here, so it is under way when the clip is.
-  if [[ -n "$act" ]]; then "act_$act" "$socket"; fi
+  if [[ -n "$act" ]]; then "act_$act" "$socket" "$clip_ticks"; fi
   tick="$(agent "$socket" status | jq -er '.at.tick')"
   start_tick=$((tick + 60))
   capture_tick="$start_tick"
@@ -288,6 +326,6 @@ capture() {
 for ((i = 0; i < ${#names[@]}; i++)); do
   if [[ -z "$only" || ",$only," == *",${names[i]},"* ]]; then
     capture "${names[i]}" "${levels[i]}" "${preps[i]}" "${acts[i]}" "${drives[i]}" "${huds[i]}" \
-      "${sets[i]}"
+      "${sets[i]}" "${stores[i]}" "${views[i]}"
   fi
 done
