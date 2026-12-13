@@ -393,8 +393,8 @@ weapon corner and score offset in HUD pixels. `hud_kit_core::layout`
 translates added fields as a group before compilation. Authored positions,
 relative spacing, hidden split modes, channels, grenade row origins and
 centre anchors survive the translation. The game reads back the active
-sensor table after the map swap. Studio uses the selected profile's
-reference centre.
+sensor table after the map swap. Studio places its sample motion sensor, shield and charge ring together
+at the selected profile’s reference centre.
 
 Studio’s HUD editor lists **Extra HUD fields**. Select a package HUD and
 a named state, then switch layouts to check the offsets. `base` has

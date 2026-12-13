@@ -974,6 +974,30 @@ fn world_mark(
     d
 }
 
+pub(crate) fn place_sensor(
+    retail: &mut hud_edit::Hud,
+    mode: Mode,
+    profile: crate::layout::Profile,
+) {
+    let ([x, y], [u, v]) = if mode == Mode::Full {
+        (profile.sensor, [41, -42])
+    } else {
+        (profile.split_sensor, [31, -31])
+    };
+    for widget in &mut retail.widgets {
+        if matches!(widget.name.as_str(), "motion_sensor" | "shield_meter") {
+            let (a, b) = widget.offset(mode);
+            widget.set_offset(
+                mode,
+                (
+                    a.saturating_add(x.saturating_sub(u)),
+                    b.saturating_add(y.saturating_sub(v)),
+                ),
+            );
+        }
+    }
+}
+
 /// The retail player HUD as a user in monitor mode sees it: the bitmap
 /// widgets `model::MONITOR_KEEPS` names alone (the motion tracker), as the
 /// runtime's gate leaves them (`hud_kit::retail_gate` in the game crate).
@@ -999,7 +1023,27 @@ pub fn shot(
     world: &[(&'static str, Pose)],
     st: &HudState,
 ) -> Result<Shot> {
+    shot_with_layout(src, hud, compiled, monitor, state, values, world, st, None)
+}
+
+/// Keep the synthetic tracker and shield behind the translated charge
+/// ring. A disc HUD already has its own placements.
+#[allow(clippy::too_many_arguments)]
+pub fn shot_with_layout(
+    src: &mut Source,
+    hud: &Hud,
+    compiled: &Compiled,
+    monitor: bool,
+    state: &str,
+    values: &Values,
+    world: &[(&'static str, Pose)],
+    st: &HudState,
+    layout: Option<crate::layout::Profile>,
+) -> Result<Shot> {
     let mut retail = hud_edit::model::read(&mut src.map, src.player)?;
+    if let (true, Some(profile)) = (src.synthetic, layout) {
+        place_sensor(&mut retail, st.mode, profile);
+    }
     if monitor {
         monitor_retail(&mut retail);
     }

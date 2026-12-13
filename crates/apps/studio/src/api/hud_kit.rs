@@ -636,8 +636,18 @@ fn render(app: &mut App, p: &P) -> Reply {
     }
     let compiled = hud_kit::compile::compile(&hud, &templates).map_err(failed)?;
     let st = preview::retail_states(mode, src.words).remove(0);
-    let shot = preview::shot(&mut src, &hud, &compiled, monitor, &state, &values, &world, &st)
-        .map_err(|e| failed(format!("{e:#}")))?;
+    let shot = preview::shot_with_layout(
+        &mut src,
+        &hud,
+        &compiled,
+        monitor,
+        &state,
+        &values,
+        &world,
+        &st,
+        Some(profile),
+    )
+    .map_err(|e| failed(format!("{e:#}")))?;
     let out = match p.opt_str("out")? {
         Some(o) => PathBuf::from(o),
         None => studio_proto::output_dir().join("hud").join(format!("{}-kit.png", hud.name)),
