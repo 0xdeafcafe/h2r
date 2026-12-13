@@ -14,6 +14,7 @@ import { ownedPads } from "../lib/pads";
 import { createEffect, on, onCleanup, onMount } from "solid-js";
 import { followVisibility } from "./workerFrames";
 import type { Opened } from "./disc";
+import { addedDiscs } from "./extraDiscs";
 import { LIFTER_MODULE, devicePixels, hasWebGpu, RUNTIME_GLUE, RUNTIME_MODULE, discImage, liftCacheWanted, outcomeName, parseStep, ticksText, type GameReply, type GameRequest } from "./liftedRun";
 import { accountsFromFile, gameLiveOptions } from "./gameLive";
 import { identity } from "../state/identity";
@@ -213,6 +214,7 @@ export function LiftedGame(props: {
       const q: GameRequest = {
         op: "start",
         disc: image,
+        extras: addedDiscs(),
         runtime: glue,
         runtimeWasm: runtime.sha256 ? abs(runtime.url) : undefined,
         lifter: abs(lifter.url),

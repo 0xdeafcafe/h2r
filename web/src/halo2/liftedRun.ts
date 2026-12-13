@@ -4,6 +4,7 @@
 // reads. Pure, so test/liftedRun.test.ts covers it without a browser.
 
 import type { Opened } from "./disc";
+import type { ExtraFiles } from "./extraDiscs";
 import { BUILD_STAGES, type BuildStage } from "./installState";
 import type { FrameInput } from "./pageInput";
 import type { RtcToPage, RtcToWorker } from "./rtcProxy";
@@ -37,6 +38,8 @@ export type GameRequest =
   | {
       op: "start";
       disc: File;
+      /** The other discs the visitor added (extraDiscs.ts), each its own read handle. */
+      extras?: ExtraFiles;
       runtime: string;
       runtimeWasm?: string;
       lifter: string;

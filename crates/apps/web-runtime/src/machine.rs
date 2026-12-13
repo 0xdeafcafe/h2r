@@ -149,6 +149,8 @@ pub struct WebMachine {
     seen: u64,
     presenter: Option<Box<dyn Presenter>>,
     storage: Option<Storage>,
+    /// The visitor's other discs (`crate::extra`), as the page gave them before init.
+    extras: crate::extra::ExtraDiscs,
     launches: Option<Launches>,
     finished: Option<(StepOutcome, String)>,
     spent: Phases,
@@ -226,6 +228,7 @@ impl WebMachine {
         .map_err(|e| format!("kernel: attach: {e:?}"))?;
         let mut web = Self::from_machine(machine, options, clock);
         web.storage = Some(store);
+        web.extras = crate::extra::take();
         crate::services::attach(&web, &xbe_bytes, options.live.as_ref())?;
         #[cfg(feature = "services")]
         web.set_launches(Box::new(crate::services::take_launch));
@@ -250,6 +253,7 @@ impl WebMachine {
             seen: 0,
             presenter: None,
             storage: None,
+            extras: crate::extra::ExtraDiscs::none(),
             launches: None,
             finished: None,
             spent: Phases::default(),
@@ -306,6 +310,11 @@ impl WebMachine {
     /// [`StepOutcome::Stopped`].
     pub fn set_launches(&mut self, launches: Launches) {
         self.launches = Some(launches);
+    }
+
+    /// The visitor's other discs the page gave (`crate::extra`).
+    pub fn extras(&self) -> &crate::extra::ExtraDiscs {
+        &self.extras
     }
 
     /// The signal the guest's swap raises; clone it into the D3D glue.
