@@ -328,7 +328,7 @@ pub(super) fn schedule(
     let (jungle, head) = nodes.call(BEGIN);
     let (save, _) = nodes.typed_call(588, "game_save", 4);
     nodes.link(head, save);
-    super::checkpoint::objectives(
+    let last = super::checkpoint::objectives(
         &mut nodes,
         save,
         &route.jungle,
@@ -337,6 +337,9 @@ pub(super) fn schedule(
         names,
         None,
     )?;
+    if bindings.has_jungle_walk() {
+        super::squads::append_jungle_walk(&mut nodes, last, bindings)?;
+    }
 
     scripts.bytes.resize(4 * 0x28, 0);
     scripts.put_u16(0x20, 1);

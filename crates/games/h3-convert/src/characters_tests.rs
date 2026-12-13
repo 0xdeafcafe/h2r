@@ -816,7 +816,7 @@ fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
         || std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle",
     ).unwrap();
     let globals = disc_halo2_globals();
-    for unit in CRATER_ACTORS {
+    for unit in CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS) {
         let name = unit.biped();
         let s = convert_character(&mut set, "halo3\\", &globals, unit, None, None)
             .unwrap_or_else(|e| panic!("{name}: {e}"));

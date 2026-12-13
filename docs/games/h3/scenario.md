@@ -94,7 +94,9 @@ The importer exports the actor bodies and character definitions before it instal
 
 `scenario/campaign_checkpoint.rs` polls `tv_cc_01`, sets `g_cc_obj_control` to one, requests a regular save and waits for `tv_cc_02`. The same thread advances through `tv_cc_11` and requests its second save at `tv_cc_10`. The game decides when to accept each save.
 
-The Jungle Walk branch stops before the first Phantom placements. Dialogue, navigation, music, ally migration and combat remain outside these threads.
+After `tv_jw_03`, `squads::combine_ground` links the upper Covenant group and its reinforcements. Two H2 squad rows represent the mutually exclusive Brute starts. The difficulty test selects one, places the common Grunts, and adds the extra Grunts on Heroic and Legendary.
+
+The importer commits the extended squad palette and script table together. A missing dependency keeps the crater branch and records the cause. The pilot and Grunt command scripts, Phantom flights, AI orders, ally migration, dialogue and music remain unlinked.
 
 The two disc scenario tests check loose tag references with expected keys only. They never install tags or run a mission.
 

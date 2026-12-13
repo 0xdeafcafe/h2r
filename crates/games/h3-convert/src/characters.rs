@@ -278,6 +278,19 @@ pub const CRATER_ACTORS: [Character<'static>; 4] = [
     },
 ];
 
+/// The first Jungle Walk infantry and the Heavy Grunts piloting the
+/// Phantoms. Keep these dependencies separate from the crater insertion.
+pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
+    Character::Actor {
+        biped: r"objects\characters\grunt\grunt",
+        halo2_template: r"objects\characters\grunt\grunt",
+    },
+    Character::Actor {
+        biped: r"objects\characters\brute\brute",
+        halo2_template: r"objects\characters\brute\brute",
+    },
+];
+
 /// The Spartan.
 pub const SPARTAN: Player = Player {
     biped: SPARTAN_BIPED,

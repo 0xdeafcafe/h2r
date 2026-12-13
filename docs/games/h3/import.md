@@ -234,6 +234,8 @@ For any selected zone, `Mission::zone_members` returns each source BSP index, it
 
 The reader checks all four starts against their teleport flags and the active BSP mask. It retains the authored yaw and pitch in radians and the separate short value of `g_player_start_pitch` used after teleport.
 
+`h3_map::campaign::squads::read_jungle_walk` resolves the four placement calls after `tv_jw_03`. It verifies the difficulty guard and keeps the original starting locations, command script indices, vehicle references and loadouts.
+
 `h3_map::campaign::squads::read` follows the three `ai_place` calls before the first crater gate. It checks the enclosing conditions and returns the source rows in script order.
 
 | Squad | Placement condition | Fireteams | Starting locations |

@@ -96,6 +96,25 @@ fn retains_indices_null_choices_and_zero_probabilities() {
 }
 
 #[test]
+fn an_instance_group_loss_keeps_the_underlying_region_and_rejects_dangling_links() {
+    let mut src = fixture();
+    let at = src.0.len();
+    src.0.resize(at + 0x18, 0);
+    source_block(&mut src.0, 0x70, 1, at);
+    word(&mut src.0, at, 3);
+    word(&mut src.0, FIRST + 44, 0);
+    let (variants, losses) = fixture_records(src).unwrap();
+    assert_eq!(losses.len(), 1);
+    assert!(losses[0].contains("zeta: instance group 0 (helmet)"));
+    assert_eq!(rows(&variants[0], "regions").len(), 1);
+    for dangling in [0, u32::MAX - 1] {
+        let mut src = fixture();
+        word(&mut src.0, FIRST + 44, dangling);
+        assert!(fixture_records(src).is_err());
+    }
+}
+
+#[test]
 fn rejects_corrupt_variant_links_or_weights() {
     for (at, byte) in [
         (FIRST + 4, 1),
@@ -141,6 +160,8 @@ fn disc_sierra_actor_variant_indices() {
             0,
         ),
         (r"dervish\dervish_ai", 3, &[(0, "default_arb")], 4),
+        (r"grunt\grunt", 5, &[(0, "minor"), (4, "heavy")], 0),
+        (r"brute\brute", 12, &[(7, "major"), (11, "captain_major")], 12),
     ];
     for &(name, count, expected, lost) in checks {
         let path = format!(r"objects\characters\{name}");

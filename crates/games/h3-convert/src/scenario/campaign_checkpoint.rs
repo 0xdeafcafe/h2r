@@ -171,7 +171,7 @@ pub(super) fn objectives(
     slot: u32,
     names: &[&str],
     resumed: Option<&Wait>,
-) -> Result<()> {
+) -> Result<usize> {
     for step in steps {
         if resumed.is_none_or(|w| w.expression != step.gate.expression) {
             previous = volume_wait(nodes, previous, names, &step.name, &step.gate)?;
@@ -185,7 +185,7 @@ pub(super) fn objectives(
             previous = save;
         }
     }
-    Ok(())
+    Ok(previous)
 }
 
 pub(super) fn volume_wait(

@@ -156,15 +156,25 @@ fn records(
     names: Names<'_>,
 ) -> Result<(Vec<Record>, Vec<String>)> {
     let rows = block(root, "variants")?;
+    let groups = block(root, "instance_groups")?;
     let mut variants = Vec::with_capacity(rows.len());
     let mut losses = Vec::new();
     for row in rows {
         let variant = name(row, "name", names)?;
-        if variant.is_empty() || int(row, "instance_group_index")? != -1 {
-            return Err(invalid(format!(
-                "unnamed actor variant or unsupported instance group at {}",
-                variants.len()
-            )));
+        if variant.is_empty() {
+            return Err(invalid(format!("unnamed actor variant at {}", variants.len())));
+        }
+        // mode omits instanced meshes. The ordinary geometry, variant
+        // order and region maps still apply to the Brute underneath.
+        let group = int(row, "instance_group_index")?;
+        if group != -1 {
+            let instance = groups.get(group as usize).ok_or_else(|| {
+                invalid(format!("variant {variant}: invalid instance group {group}"))
+            })?;
+            let label = name(instance, "name", names)?;
+            losses.push(format!(
+                "variant {variant}: instance group {group} ({label}) omitted with instanced meshes"
+            ));
         }
         let mut regions = Vec::new();
         let mut inverse = [-1i64; VARIANT_REGIONS];
