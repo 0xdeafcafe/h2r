@@ -68,7 +68,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 173;
+pub const CONVERTER: u32 = 174;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -980,8 +980,8 @@ fn compose_opening(
             c.with_context(|| format!("{stem}: BSP {n} did not convert for zone {zone}"))
         }).collect::<Result<Vec<_>>>()?;
         let composed = structure::zone::compose_slots(&mut set.main, mission, zone, prefix, source)?;
-        anyhow::ensure!(campaign.onward.is_empty() || composed.len() == 1,
-            "{stem}: transition zone {zone} needs multiple collision slots");
+        anyhow::ensure!(slots.len() + base + composed.len() <= 16,
+            "{stem}: zone {zone} exceeds the scenario's 16 structure slots");
         slots.extend(composed);
     }
     if base == 1 {
@@ -990,10 +990,11 @@ fn compose_opening(
     }
     for (i, slot) in slots.iter_mut().enumerate() {
         let index = base + i;
+        let entry = campaign.onward.iter().find(|s| s.to == slot.zone);
         let zone = &mut slot.geometry;
         // Select a retained member at each continuous crossing. The
         // insertion structure can be absent after the first retirement.
-        let start = if let Some(step) = index.checked_sub(1).and_then(|n| campaign.onward.get(n)) {
+        let start = if let Some(step) = entry {
             step.members.iter().find(|m| step.retained() & (1 << m.bsp_index) != 0)
                 .context("zone switch without shared structure")?.bsp_index
         } else {

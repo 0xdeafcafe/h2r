@@ -178,8 +178,9 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         sound_scenery: &|_| Err("sound conversion outside this test".into()),
     };
     let triangles = active.iter().map(|c| c.triangles()).sum::<usize>();
-    let slots = structure::zone::compose_slots(&mut set.main, &mission, zone_index, prefix, active)
-        .unwrap_or_else(|e| panic!("{stem} geometry: {e}"));
+    let mut slots =
+        structure::zone::compose_slots(&mut set.main, &mission, zone_index, prefix, active)
+            .unwrap_or_else(|e| panic!("{stem} geometry: {e}"));
     let count = match stem {
         "100_citadel" => 2,
         "120_halo" => 3,
@@ -207,7 +208,139 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
             panic!("switch rows")
         };
         assert_eq!(*rows as usize, count * (count - 1));
+        if stem == "100_citadel" {
+            crate::scenario::campaign::check_covenant_slots(
+                &scenario.root,
+                &opening,
+                root.block("trigger_volumes").unwrap().len(),
+            );
+        }
         scenario.to_store().unwrap();
+    }
+    if stem == "120_halo" {
+        let changes =
+            campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
+        assert_eq!(changes.len(), 2);
+        let mut origins = Vec::new();
+        let mut first = 0;
+        for (change, (prepare, commit, arrival)) in changes.iter().zip([(1, 205, 2), (204, 216, 3)])
+        {
+            assert_eq!(change.prepare[0].volume, prepare);
+            assert_eq!(change.commit[0].volume, commit);
+            let mut active = Vec::new();
+            for member in &change.members {
+                let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+                c.fogged = false;
+                active.push(c);
+            }
+            let mut target =
+                structure::zone::compose_slots(&mut set.main, &mission, change.to, prefix, active)
+                    .unwrap();
+            for slot in &mut target {
+                crate::lighting::zone::convert_for_start(
+                    &mut set,
+                    &mut slot.geometry,
+                    stem,
+                    prefix,
+                    arrival,
+                )
+                .unwrap();
+                slot.geometry.structure.to_store(&globals).unwrap();
+            }
+            let end = slots.len();
+            let range = end..end + target.len();
+            origins.push((first..end, commit, arrival, range));
+            first = end;
+            slots.extend(target);
+        }
+        let scenario = crate::scenario::campaign::convert_route(
+            &set.main, &mission, &opening, &source, &level, &slots, &changes,
+        )
+        .unwrap();
+        let field = scenario
+            .root
+            .fixups
+            .iter()
+            .find(|f| f.offset == 0x130)
+            .unwrap();
+        let map::build::FixupKind::Block { child, .. } = &field.kind else {
+            panic!()
+        };
+        let mut rows = child.bytes.chunks_exact(14);
+        for (previous, commit, member, range) in origins {
+            for from in previous {
+                let row = rows.next().unwrap();
+                let word = |i: usize| usize::from(u16::from_le_bytes([row[i], row[i + 1]]));
+                assert_eq!((word(0), word(2)), (commit, from));
+                let to = word(4);
+                assert!(range.contains(&to));
+                let slot = &slots[to];
+                assert!(
+                    slot.geometry
+                        .members
+                        .iter()
+                        .zip(&slot.full)
+                        .any(|(m, &full)| m.source.bsp_index == member && full)
+                );
+            }
+        }
+        scenario.to_store().unwrap();
+        slots.truncate(count);
+    }
+    if stem == "110_hc" {
+        let changes =
+            campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
+        let [change] = changes.as_slice() else {
+            panic!("expected Pelican Hill")
+        };
+        assert_eq!(change.retained(), 0x21);
+        let mut active = Vec::new();
+        for member in &change.members {
+            let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+            c.fogged = false;
+            active.push(c);
+        }
+        let mut target =
+            structure::zone::compose_slots(&mut set.main, &mission, change.to, prefix, active)
+                .unwrap();
+        assert_eq!(target.len(), 2);
+        assert_eq!(target[0].full, [true, false, true]);
+        assert_eq!(target[1].full, [false, true, true]);
+        for slot in &mut target {
+            crate::lighting::zone::convert_for_start(&mut set, &mut slot.geometry, stem, prefix, 0)
+                .unwrap();
+            slot.geometry.structure.to_store(&globals).unwrap();
+        }
+        slots.extend(target);
+        let scenario = crate::scenario::campaign::convert_route(
+            &set.main, &mission, &opening, &source, &level, &slots, &changes,
+        )
+        .unwrap();
+        let field = scenario
+            .root
+            .fixups
+            .iter()
+            .find(|f| f.offset == 0x130)
+            .unwrap();
+        let map::build::FixupKind::Block { count, child } = &field.kind else {
+            panic!()
+        };
+        assert_eq!(*count, 5);
+        let rows: Vec<_> = child.bytes.chunks_exact(14).collect();
+        for (volume, row) in (1u8..=3).zip(&rows) {
+            assert_eq!(row[..6], [volume, 0, 0, 0, 1, 0]);
+        }
+        assert_eq!(rows[3][2..6], [2, 0, 1, 0]);
+        assert_eq!(rows[4][2..6], [1, 0, 2, 0]);
+        scenario.to_store().unwrap();
+        slots.pop();
+        assert!(
+            crate::scenario::campaign::convert_route(
+                &set.main, &mission, &opening, &source, &level, &slots, &changes,
+            )
+            .is_err()
+        );
+        slots.truncate(1);
     }
     if matches!(stem, "020_base" | "040_voi" | "070_waste") {
         let changes =

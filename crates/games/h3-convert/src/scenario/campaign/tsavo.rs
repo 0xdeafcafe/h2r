@@ -1,43 +1,21 @@
 //! Direct start in Tsavo's damaged elevator. Leave the title, elevator,
 //! and cavern independently resumable on the Xbox script VM.
-use super::{
-    Block, FixupKind, H3Map, Mission, Result, checkpoint, fade, invalid, name32, trigger_names,
-};
+use super::opening_threads::{append_scripts, delay, require_object, save};
+use super::{Block, H3Map, Mission, Result, checkpoint, fade, invalid, name32, trigger_names};
 use crate::campaign_scripts::lower_body;
 use crate::scenario::object_type;
 use fade::Syntax;
 use h3_map::campaign::scripts::{Program, tsavo::*};
-use map::scenario_layout::{OBJECT_NAME_STRIDE, OBJECT_NAMES};
 use std::io::{Read, Seek};
 
 fn check_devices(root: &Block, plan: &Elevator) -> Result<()> {
-    let stride = OBJECT_NAME_STRIDE as usize;
-    let names = root
-        .fixups
-        .iter()
-        .find_map(|f| match &f.kind {
-            FixupKind::Block { count, child }
-                if f.offset == OBJECT_NAMES && *count as usize * stride == child.bytes.len() =>
-            {
-                Some(&child.bytes)
-            }
-            _ => None,
-        })
-        .ok_or_else(|| invalid("missing Tsavo object names"))?;
     for (i, (&slot, name)) in plan.devices.iter().zip(DEVICES).enumerate() {
         let ty = if i == 3 {
             object_type::CONTROL
         } else {
             object_type::MACHINE
         };
-        if !names.chunks_exact(stride).nth(slot).is_some_and(|row| {
-            row.starts_with(name.as_bytes())
-                && row[name.len()] == 0
-                && row[32..34] == u16::from(ty).to_le_bytes()
-                && row[34..36] != u16::MAX.to_le_bytes()
-        }) {
-            return Err(invalid(format!("unbound Tsavo device {name} at {slot}")));
-        }
+        require_object(root, slot, name, ty)?;
     }
     Ok(())
 }
@@ -48,10 +26,6 @@ fn unary(nodes: &mut Syntax, tail: usize, op: u16, name: &str, ty: u16, value: u
     nodes.link(tail, call);
     nodes.link(head, arg);
     call
-}
-
-fn delay(nodes: &mut Syntax, tail: usize, ticks: i16) -> usize {
-    unary(nodes, tail, 19, "sleep", 7, ticks as u32)
 }
 
 fn device(nodes: &mut Syntax, plan: &Elevator, i: usize) -> usize {
@@ -156,8 +130,7 @@ pub(super) fn write<R: Read + Seek>(
     for &ticks in &plan.gameplay[1] {
         tail = delay(&mut n, tail, ticks)
     }
-    let (save, _) = n.typed_call(588, "game_save", 4);
-    n.link(tail, save);
+    save(&mut n, tail);
 
     let (lift, head) = n.typed_call(0, "begin", 4);
     tail = fade::wake(&mut n, head, title, 0);
@@ -203,19 +176,14 @@ pub(super) fn write<R: Read + Seek>(
     let started = fade::wake(&mut n, inserted, elevator, 1);
     let entered = checkpoint::volume_wait(&mut n, started, &names, "tv_elev_oc2", &plan.dispatch)?;
     fade::wake(&mut n, entered, cavern, 2);
-    for (name, kind, entry) in [
-        (elevator, 1, lift),
-        (cavern, 1, passage),
-        (mission, 0, startup),
-    ] {
-        let at = scripts.bytes.len();
-        scripts.bytes.resize(at + 0x28, 0);
-        name32(&mut scripts, at, name)?;
-        scripts
-            .put_u16(at + 0x20, kind)
-            .put_u16(at + 0x22, 4)
-            .put_u32(at + 0x24, fade::datum(entry));
-    }
+    append_scripts(
+        &mut scripts,
+        vec![
+            (elevator, 1, lift),
+            (cavern, 1, passage),
+            (mission, 0, startup),
+        ],
+    )?;
     fade::install(root, n, scripts, globals);
     Ok(())
 }

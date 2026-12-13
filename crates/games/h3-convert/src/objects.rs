@@ -900,6 +900,9 @@ fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Resul
     set(&mut r, &format!("{obje}.bounding_radius"), Val::Float(h.bounding_radius))?;
     set(&mut r, &format!("{obje}.bounding_offset"), Val::floats(&h.bounding_offset))?;
     set(&mut r, &format!("{obje}.model"), Val::tag(FourCC(*b"hlmt"), hlmt))?;
+    if mode == TagId::NULL {
+        return Ok(r);
+    }
     let pd = d.child(&format!("{obje}.predicted_resources")).expect("obje predicted resources");
     let mut p = defs::default_record(pd);
     set(&mut p, "type", Val::Enum(2))?;
@@ -1247,6 +1250,16 @@ pub fn convert_object_with<R: Read + Seek>(
                 }
             }
         }
+    }
+    // A cinematic anchor is a named coordinate frame. Its source has
+    // neither a model nor predicted resources, so preserve that exact shape.
+    if h.model.is_none() && source.group.0 == *b"scen" && halo2_object_type(h.object_type) == Some(SCENERY_TYPE)
+        && set.main.tag_name(id) == Some(r"objects\cinematics\cinematic_anchor\cinematic_anchor")
+    {
+        let r = object_record(b"scen", &h, TagId::NULL, TagId::NULL)?;
+        let root = built(def(b"scen"), &r)?;
+        let tag = Out { key: source.clone(), root, raw: Vec::new(), refs: Refs::new() };
+        return Ok(Object { key: source, tags: vec![tag], materials: BTreeSet::new(), losses });
     }
     let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
     let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;

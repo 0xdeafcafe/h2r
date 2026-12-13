@@ -3,9 +3,8 @@
 //! See docs/games/h3/scenario.md, "Sierra 117 campaign opening".
 
 use super::{Block, Result, invalid, name32};
-use crate::campaign_scripts::{Lowered, Node, Op, lower, lower_body};
-use h3_map::campaign::scripts::{Kind, OpeningScripts, Program};
-use h3_map::tag::Struct;
+use crate::campaign_scripts::{Lowered, Node, Op, lower};
+use h3_map::campaign::scripts::OpeningScripts;
 
 #[cfg(test)]
 #[path = "campaign_fade_tests.rs"]
@@ -114,54 +113,6 @@ pub(super) fn handoff(title: &Node<'_>) -> Result<Transition> {
         duration: duration(ticks.op)?,
         after: after.iter().map(|n| sleep(n)).collect::<Result<_>>()?,
     })
-}
-
-// Resolve the actual direct call made by the opening, even where the same
-// map also contains other title helpers. A direct start skips the cinematic
-// and its setup. It runs only the called helper's display operations.
-pub(super) fn write_direct(
-    root: &mut Block,
-    pitch: i16,
-    stem: &str,
-    scenario: &Struct,
-) -> Result<()> {
-    let caller = match stem {
-        "070_waste" => "ins_landing_zone",
-        "100_citadel" => "beach_pelican_setup",
-        "110_hc" => "ins_intro_halls",
-        "120_halo" => "cin_halo_intro",
-        _ => return Err(invalid(format!("{stem} has no direct camera handoff"))),
-    };
-    let program = Program::read(scenario)?;
-    let mut owners = program.scripts.iter().filter(|s| s.name == caller);
-    let (Some(owner), None) = (owners.next(), owners.next()) else {
-        return Err(invalid(format!("expected one {caller} script")));
-    };
-    if owner.root.kind != Kind::Builtin || owner.root.name.as_deref() != Some("begin") {
-        return Err(invalid(format!("unexpected {caller} body")));
-    }
-    let mut calls = owner.root.args.iter().filter(|row| {
-        matches!(
-            row.name.as_deref(),
-            Some(TITLE | "cinematic_fade_to_title_slow" | "cinematic_fade_to_gameplay")
-        )
-    });
-    let (Some(call), None) = (calls.next(), calls.next()) else {
-        return Err(invalid(format!(
-            "expected one direct camera handoff in {caller}"
-        )));
-    };
-    let Kind::Call(slot) = call.kind else {
-        return Err(invalid(format!("invalid handoff call in {caller}")));
-    };
-    let helper = &program.scripts[slot];
-    if !call.args.is_empty() || helper.schedule != Some("static") {
-        return Err(invalid(format!("unsupported {} signature", helper.name)));
-    }
-    let timing = handoff(&lower_body(&helper.root, &[]))?;
-    let (nodes, script, global) = visual(pitch, &timing, &helper.name)?;
-    install(root, nodes, script, global);
-    Ok(())
 }
 
 pub(super) fn write(root: &mut Block, pitch: i16, source: &OpeningScripts) -> Result<()> {
@@ -277,6 +228,16 @@ pub(super) fn visual_with_tail(
     fade: &Transition,
     name: &str,
 ) -> Result<(Syntax, Block, Block, usize)> {
+    visual_with_wake(pitch, fade, name, None)
+}
+
+// Some openings wake the title before starting the camera transition.
+pub(super) fn visual_with_wake(
+    pitch: i16,
+    fade: &Transition,
+    name: &str,
+    first: Option<(&str, u32)>,
+) -> Result<(Syntax, Block, Block, usize)> {
     let mut nodes = Syntax::new();
     let init = nodes.push(7, 7, 9, NONE, pitch as u32);
     let mut global = Block::zeroed(0x28);
@@ -284,6 +245,9 @@ pub(super) fn visual_with_tail(
     global.put_u16(0x20, 7).put_u32(0x24, datum(init));
 
     let (begin, mut previous) = nodes.call(BEGIN);
+    if let Some((title, slot)) = first {
+        previous = wake(&mut nodes, previous, title, slot);
+    }
     let mut append = |kind, args: &[(u16, u32)]| {
         let (call, mut arg) = nodes.call(kind);
         nodes.link(previous, call);
@@ -353,6 +317,7 @@ pub(super) fn player_gate(nodes: &mut Syntax, allegiances: &[[u16; 2]]) -> Resul
                 1 => "player",
                 2 => "human",
                 3 => "covenant",
+                5 => "sentinel",
                 7 => "prophet",
                 _ => {
                     return Err(invalid(format!(

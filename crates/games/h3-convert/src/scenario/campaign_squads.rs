@@ -219,7 +219,7 @@ fn index(i: usize) -> Result<i16> {
 
 // Object placements already index the weapon palette. Reuse those entries
 // and extend the existing block in place, leaving its original slots intact.
-fn extend(
+pub(super) fn extend(
     root: &mut Block,
     refs: &mut Refs,
     at: u32,
@@ -287,11 +287,19 @@ fn location(
     s: &Start,
     slots: &BTreeMap<SourceSlot, i16>,
     encounter: Encounter,
+    warehouse: bool,
 ) -> Result<(Block, i16)> {
     // Jungle Walk and Workertown validate their placement commands in
     // the source reader. No H3 command script index enters the H2 row.
     let jungle = encounter == Encounter::JungleWalk;
-    if s.bsp != i16::from(jungle)
+    // The room reader validates its one swarm with no BSP hint. The
+    // Xbox row stores world coordinates without a source BSP field.
+    let valid_bsp = if warehouse {
+        s.bsp == 1 || (s.bsp == -1 && s.swarm_count > 0)
+    } else {
+        s.bsp == i16::from(jungle)
+    };
+    if !valid_bsp
         || s.reference_frame != -1
         || (!jungle && (s.place_on != 0 || s.seat != 0))
         || (encounter == Encounter::Crater && s.script != -1)
@@ -362,6 +370,26 @@ fn location(
     Ok((row, character))
 }
 
+// Preserve script placement order and share ancestors by source index.
+pub(super) fn merge(opening: &Allies, next: &Allies) -> Result<Allies> {
+    let mut all = opening.clone();
+    for g in &next.groups {
+        if let Some(prior) = all.groups.iter().find(|p| p.index == g.index) {
+            if prior.name != g.name || prior.parent != g.parent || prior.objective != g.objective {
+                return Err(invalid(format!(
+                    "conflicting campaign squad group {}",
+                    g.index
+                )));
+            }
+        } else {
+            all.groups.push(g.clone());
+        }
+    }
+    all.groups.sort_by_key(|g| g.index);
+    all.squads.extend_from_slice(&next.squads);
+    Ok(all)
+}
+
 /// Add the encounter to a converted Sierra opening once the caller has
 /// exported its direct dependencies. A failure leaves the scenario intact.
 pub fn write<'a>(
@@ -369,7 +397,7 @@ pub fn write<'a>(
     allies: &'a Allies,
     written: &BTreeSet<TagKey>,
 ) -> Result<Bindings<'a>> {
-    write_rows(scenario, allies, written, Encounter::Crater)
+    write_rows(scenario, allies, written, Encounter::Crater, None)
 }
 
 pub(super) fn write_workertown<'a>(
@@ -377,7 +405,28 @@ pub(super) fn write_workertown<'a>(
     workertown: &'a Workertown,
     written: &BTreeSet<TagKey>,
 ) -> Result<Bindings<'a>> {
-    write_rows(scenario, &workertown.actors, written, Encounter::Workertown)
+    write_rows(
+        scenario,
+        &workertown.actors,
+        written,
+        Encounter::Workertown,
+        None,
+    )
+}
+
+pub(super) fn write_floodgate<'a>(
+    scenario: &mut Converted,
+    actors: &'a Allies,
+    written: &BTreeSet<TagKey>,
+    warehouse_from: usize,
+) -> Result<Bindings<'a>> {
+    write_rows(
+        scenario,
+        actors,
+        written,
+        Encounter::Workertown,
+        Some(warehouse_from),
+    )
 }
 
 fn write_rows<'a>(
@@ -385,6 +434,7 @@ fn write_rows<'a>(
     allies: &'a Allies,
     written: &BTreeSet<TagKey>,
     opening: Encounter,
+    warehouse_from: Option<usize>,
 ) -> Result<Bindings<'a>> {
     let path = match opening {
         Encounter::Crater => r"levels\solo\010_jungle\010_jungle",
@@ -505,7 +555,13 @@ fn write_rows<'a>(
                             s.name
                         )));
                     }
-                    let (row, character) = location(team, start, &slots, encounter)?;
+                    let (row, character) = location(
+                        team,
+                        start,
+                        &slots,
+                        encounter,
+                        warehouse_from.is_some_and(|first| ordinal >= first),
+                    )?;
                     common_character = Some(match common_character {
                         Some(prior) if prior != character => -1,
                         _ => character,
@@ -513,7 +569,7 @@ fn write_rows<'a>(
                     locations.push(row);
                 }
                 // H2 keeps a location pool and a separate requested count.
-                // Only Workertown supplies unmasked alternative starts.
+                // Floodgate allows unmasked alternative starts.
                 let available = locations.len() - before;
                 let requested = team.count as usize;
                 desired += requested;

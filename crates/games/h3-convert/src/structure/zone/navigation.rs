@@ -2,6 +2,8 @@
 //! element. Collision already decided which surface indices survive.
 //! See docs/games/h3/geometry.md, "Active campaign zones".
 
+mod jumps;
+
 use std::collections::BTreeMap;
 
 use h3_map::tag::Struct;
@@ -65,6 +67,23 @@ fn door_hints(doors: &[Struct], hints: &[Struct], machines: usize) -> Result<BTr
         return Err(invalid("navigation door without a link hint"));
     }
     Ok(bindings)
+}
+
+// A door can occupy an edge of a BSP seam without being a cross-BSP
+// link. Require a single sector and no mapping in either direction. A
+// conflicting mapping has no unambiguous door owner after welding.
+fn check_seam_door(link: &Struct, index: usize, seams: &[Struct]) -> Result<()> {
+    if !seam_sector_matches(-1, int(link, "left_sector")?, int(link, "right_sector")?) {
+        return Err(invalid("navigation seam door must bound one sector"));
+    }
+    for seam in seams {
+        for edge in block(seam, "link_mappings")? {
+            if int(edge, "link_index")? == index as i64 {
+                return Err(invalid("navigation seam door also has a seam mapping"));
+            }
+        }
+    }
+    Ok(())
 }
 
 // H2 has no dynamic door table. Keep both polygon rings but give each
@@ -149,10 +168,10 @@ fn reference(raw: u32, sectors: usize, nodes: usize, pf: &PathfindingData) -> Re
 // The low half belongs to the source sector, the high half to the target.
 // Preserve the remainder of the chain, but don't synthesize a permanent
 // crossing where the static graph has no corresponding object projection.
-fn mobile_jumps(rows: &[Struct], sectors: &[Struct], vertices: usize) -> Result<Vec<bool>> {
+fn mobile_jumps(rows: &[Struct], sectors: &[Struct], vertices: usize, seams: &[bool]) -> Result<Vec<bool>> {
     let mut skipped = vec![false; rows.len()];
     for (i, row) in rows.iter().enumerate() {
-        if matches!(int(row, "hint_type")?, 1 | 6) && int(row, "hint_data_3")? as u32 != u32::MAX {
+        if !seams[i] && matches!(int(row, "hint_type")?, 1 | 6) && int(row, "hint_data_3")? as u32 != u32::MAX {
             skipped[i] = true;
         }
     }
@@ -317,6 +336,7 @@ fn append(
     pf: &mut PathfindingData,
     nav: &Struct,
     owner: &Member,
+    rails: &mut jumps::Rails,
     machine_count: usize,
     doors: &mut Vec<DoorLink>,
     lost: &mut BTreeMap<String, usize>,
@@ -348,7 +368,7 @@ fn append(
             return Err(invalid(format!("zone navigation has {count} {name}")));
         }
     }
-    for name in ["giant_pathfinding_data", "unknown_70", "jump_seams"] {
+    for name in ["giant_pathfinding_data", "unknown_70"] {
         if !block(nav, name)?.is_empty() {
             return Err(invalid(format!("unsupported navigation {name}")));
         }
@@ -369,12 +389,16 @@ fn append(
     let vertex = |v: u16| index(v.into(), vertices.len(), nv);
     let link = |l: u32| index(l, links.len(), nl);
     let mut bindings = door_hints(block(nav, "doors")?, hints, machine_count)?;
-    let mobile = mobile_jumps(hints, sectors, vertices.len())?;
+    let seams = rails.read(nav, ns, nv)?;
+    let mut mobile = mobile_jumps(hints, sectors, vertices.len(), &seams)?;
     let omitted = mobile.iter().filter(|&&v| v).count();
     if omitted > 0 {
         *lost
             .entry("navigation jumps on mobile sectors".into())
             .or_default() += omitted;
+    }
+    for (skip, seam) in mobile.iter_mut().zip(seams) {
+        *skip |= seam;
     }
     let ids = Hints::read(hints, pf.hints.len(), &mobile)?;
     for (i, h) in hints.iter().enumerate() {
@@ -444,7 +468,10 @@ fn append(
             let kind = int(&hints[hi as usize], "hint_type")?;
             match kind {
                 0 | 9 => {}
-                10 if int(l, "link_flags")? as u16 & SEAM == 0 => {
+                10 => {
+                    if int(l, "link_flags")? as u16 & SEAM != 0 {
+                        check_seam_door(l, i, block(nav, "seams")?)?;
+                    }
                     let machine = bindings
                         .remove(&hi)
                         .ok_or_else(|| invalid("duplicate navigation door hint"))?;
@@ -668,12 +695,13 @@ pub(super) fn convert(
     let mut doors = Vec::new();
     let mut slots: BTreeMap<Edge, Vec<(&Struct, u16)>> = BTreeMap::new();
     let mut ends = 0;
+    let mut rails = jumps::Rails::default();
     for ((root, row), owner) in roots.iter().zip(rows).zip(owners) {
         let [nav] = row else {
             return Err(invalid("zone requires one navigation graph per member"));
         };
         let base = pf.links.len();
-        append(&mut pf, nav, owner, machine_count, &mut doors, lost)?;
+        append(&mut pf, nav, owner, &mut rails, machine_count, &mut doors, lost)?;
         let ids = block(root, "seam_identifiers")?;
         for (key, link) in edge_map(root, nav, base)? {
             slots.entry(key).or_default().push((&ids[key.0], link));
@@ -696,6 +724,10 @@ pub(super) fn convert(
             }
             _ => return Err(invalid("ambiguous navigation seam slot")),
         }
+    }
+    let absent = rails.join(&mut pf)?;
+    if absent > 0 {
+        lost.insert("navigation jump seam ends left closed".into(), absent);
     }
     let joined = weld(&mut pf, &pairs, &mut doors)?;
     let closed = close_doors(&mut pf, &mut doors)?;
@@ -720,7 +752,7 @@ pub(super) fn convert(
 mod tests {
     use super::*;
 
-    fn pair() -> PathfindingData {
+    pub(super) fn pair() -> PathfindingData {
         let sectors = [0, 3]
             .map(|first_link| Sector {
                 flags: 25,
@@ -910,13 +942,39 @@ mod tests {
             row("sectors", &[5, -1, 0]),
             row("sectors", &[1, -1, 0]),
         ];
-        let mobile = mobile_jumps(&hints, &sectors, 4).unwrap();
+        let mobile = mobile_jumps(&hints, &sectors, 4, &[false; 2]).unwrap();
         assert_eq!(mobile, [true, false]);
         let ids = Hints::read(&hints, 7, &mobile).unwrap();
         assert_eq!(ids.chain(0).unwrap(), 7);
-        assert!(mobile_jumps(&hints, &sectors, 3).is_err());
+        assert!(mobile_jumps(&hints, &sectors, 3, &[false; 2]).is_err());
         sectors[1] = row("sectors", &[1, -1, 0]);
-        assert!(mobile_jumps(&hints, &sectors, 4).is_err());
+        assert!(mobile_jumps(&hints, &sectors, 4, &[false; 2]).is_err());
+    }
+
+    #[test]
+    fn seam_doors_must_be_unmapped_boundaries() {
+        use h3_map::tag::{Block, Value};
+        let link = |left, right| row("links", &[0, 1, SEAM as i64, 0, -1, -1, left, right]);
+        assert!(check_seam_door(&link(-1, 3), 7, &[]).is_ok());
+        assert!(check_seam_door(&link(3, -1), 7, &[]).is_ok());
+        assert!(check_seam_door(&link(2, 3), 7, &[]).is_err());
+        assert!(check_seam_door(&link(-1, -1), 7, &[]).is_err());
+
+        let mut seam = row("seams", &[]);
+        let h3_map::def::Kind::Block(def) = &seam.def.fields[0].kind else {
+            panic!()
+        };
+        let mapping = Struct {
+            def,
+            values: vec![Value::Int(7)],
+        };
+        seam.values.push(Value::Block(Block {
+            addr: 0,
+            extra: 0,
+            elements: vec![mapping],
+        }));
+        assert!(check_seam_door(&link(3, -1), 7, std::slice::from_ref(&seam)).is_err());
+        assert!(check_seam_door(&link(3, -1), 8, &[seam]).is_ok());
     }
 
     #[test]
@@ -953,6 +1011,7 @@ mod tests {
             ("020_base", "020_06_00_cinematic", 7, 5),
             ("030_outskirts", "ab", 1, 0),
             ("040_voi", "intro", 0, 0),
+            ("040_voi", "intro_faa", 1, 0),
             ("050_floodvoi", "set_workertown", 0, 0),
             ("070_waste", "070_000", 0, 5),
             ("100_citadel", "set_beach_cin", 30, 0),
@@ -1010,6 +1069,26 @@ mod tests {
                     assert_eq!(pf.links.len(), links + split - expected_welds, "{stem}");
                     assert_eq!(omitted, mobile, "{stem}");
                     assert_eq!(pf.refs.len(), offset, "{stem}");
+                    if zone == "intro_faa" {
+                        // The Factory Arm door follows a different, mapped
+                        // seam. Joining the latter compacts link indices.
+                        let d = doors
+                            .iter()
+                            .find(|d| d.bsp == 1 && d.source_link == 3740)
+                            .unwrap();
+                        assert_eq!((d.machine, d.other), (43, None));
+                        let boundary = pf.links[d.link as usize];
+                        assert_eq!(
+                            (boundary.left_sector, boundary.right_sector),
+                            (NONE, 1836 + 1024)
+                        );
+                        assert_eq!((boundary.hint, boundary.flags & SEAM), (NONE, 0));
+                        assert!(
+                            pf.sector_ring(boundary.right_sector as usize)
+                                .unwrap()
+                                .contains(&usize::from(d.link))
+                        );
+                    }
                 }
                 Ok((None, _)) => failures.push(format!("{stem} has no graph")),
                 Err(e) => failures.push(format!("{stem} {e}")),

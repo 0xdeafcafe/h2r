@@ -8,7 +8,7 @@ use std::io::{Read, Seek};
 #[path = "route.rs"]
 mod route;
 pub use route::{JungleRoute, Objective};
-pub(in crate::campaign) use route::objectives;
+pub(in crate::campaign) use route::{assignment, objectives};
 
 /// A sleep_until on a named player volume.
 #[derive(Debug)]

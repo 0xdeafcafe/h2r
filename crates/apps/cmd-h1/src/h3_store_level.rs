@@ -741,8 +741,8 @@ fn convert_and_enter<R: Read + Seek>(
         }
         // Collision partitions of one zone share their render layout. A
         // subsequent zone owns a different set of texture dependencies.
-        let group = if campaign.onward.is_empty() { campaign.slots.len() } else { 1 };
-        for (group_index, slots) in campaign.slots.chunks(group).enumerate() {
+        let mut first = 0;
+        for slots in campaign.slots.chunk_by(|a, b| a.zone == b.zone) {
             let geometry = &slots[0].geometry;
             let mut pack = h3_convert::textures::pack_zone(set, geometry, &methods)
                 .map_err(|e| format!("{stem}: zone texture pack: {e}"))?;
@@ -751,7 +751,7 @@ fn convert_and_enter<R: Read + Seek>(
             }
             for (i, slot) in slots.iter().enumerate() {
                 let current = &slot.geometry;
-                let index = group_index * group + i;
+                let index = first + i;
                 if current.structure.materials != geometry.structure.materials ||
                     !current.members.iter().map(|m| &m.source).eq(geometry.members.iter().map(|m| &m.source)) {
                     return Err(format!("{stem}: mismatched render members in collision slot {index}"));
@@ -760,6 +760,7 @@ fn convert_and_enter<R: Read + Seek>(
                 let path = level_packs::texture_pack::path_for(inputs.data, &stem, base + index as u16);
                 pack.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
             }
+            first += slots.len();
             let k = geometry.structure.ltmp.clone();
             objects.losses.extend(pack.losses.into_iter().map(|why| (k.clone(), format!("zone texture pack: {why}"))));
         }
@@ -842,21 +843,37 @@ fn convert_and_enter<R: Read + Seek>(
     };
     let mut c = match inputs.campaign {
         Some(c) if c.slots.is_empty() => scenario::campaign::convert_with_source(&set.main, &c.mission, &c.opening, &src, &level),
-        Some(c) if !c.onward.is_empty() => {
-            let (initial, targets) = if c.direct_opening() {
-                (None, &c.slots[..])
-            } else {
-                (Some(&c.slots[0].geometry), &c.slots[1..])
-            };
-            if c.onward.len() != targets.len() {
-                return Err(format!("{stem}: missing transition destination"));
-            }
-            let steps: Vec<_> = c.onward.iter().zip(targets.iter().map(|s| &s.geometry)).collect();
-            scenario::campaign::convert_overlap(&set.main, &c.mission, &c.opening, &src, &level, initial, &steps)
-        }
+        Some(c) if !c.onward.is_empty() => scenario::campaign::convert_route(
+            &set.main, &c.mission, &c.opening, &src, &level, &c.slots, &c.onward,
+        ),
         Some(c) => scenario::campaign::convert_slots(&set.main, &c.mission, &c.opening, &src, &level, &c.slots),
         None => scenario::convert(&src, &level),
     }.map_err(|e| e.to_string())?;
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "070_waste") {
+        let install = (|| -> Result<_, String> {
+            let written = objects.written.keys().cloned().collect();
+            let (candidate, graph) = scenario::campaign::schedule_ark_flights(
+                &c, set, &campaign.mission, &campaign.opening, &written,
+            ).map_err(|e| e.to_string())?;
+            let built = graph.to_store().map_err(|e| e.to_string())?;
+            let bytes = tags::repo::format::encode(&built.tag);
+            let out = store.put_built(source, CONVERTER, &built).map_err(|e| e.to_string())?;
+            step.items.add(&out);
+            note_variant(variants, &graph.key, &out);
+            objects.written.insert(graph.key, bytes);
+            Ok(candidate)
+        })();
+        match install {
+            Ok(candidate) => {
+                c = candidate;
+                objects.losses.push((losses_key(&path), "Ark Pelicans fly without pilots, riders, shunts or insertion dialogue".into()));
+            }
+            Err(why) => {
+                step.objects_failed += 1;
+                objects.losses.push((losses_key(&path), format!("Ark Pelican flights not scheduled: {why}")));
+            }
+        }
+    }
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "010_jungle") {
         let install = (|| -> Result<(), String> {
             use scenario::campaign::squads;
@@ -900,6 +917,7 @@ fn convert_and_enter<R: Read + Seek>(
             objects.losses.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
         }
     }
+    let mut warehouse_linked = false;
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi") {
         let install = (|| -> Result<(), String> {
             encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Workertown)?;
@@ -913,21 +931,41 @@ fn convert_and_enter<R: Read + Seek>(
                 }
             }
             let written = objects.written.keys().cloned().collect();
-            use scenario::campaign::WorkertownWaves::{Alley, Infection, Marines};
+            use scenario::campaign::WorkertownWaves::{Alley, Base, Infection, Marines};
             // Each branch is a strict superset of the preceding one. The
             // linker commits the squad palette and script table together.
-            for waves in [Infection, Marines, Alley] {
+            for waves in [Infection, Marines, Alley, Base] {
+                let warehouse_error = if let Some(switch) = campaign.onward.first() {
+                    match scenario::campaign::schedule_warehouse_actors(
+                        &mut c, &set.main, &campaign.mission, &campaign.opening,
+                        &switch.members, &written, waves,
+                    ) {
+                        Ok(()) => {
+                            warehouse_linked = true;
+                            return Ok(());
+                        }
+                        Err(why) => Some(why),
+                    }
+                } else {
+                    None
+                };
                 match scenario::campaign::schedule_workertown_waves(
                     &mut c, &set.main, &campaign.mission, &campaign.opening, &written, waves,
                 ) {
-                    Ok(()) => return Ok(()),
+                    Ok(()) => {
+                        if let Some(why) = warehouse_error {
+                            step.objects_failed += 1;
+                            objects.losses.push((losses_key(&path),
+                                format!("Warehouse Room A not scheduled: {why}")));
+                        }
+                        return Ok(());
+                    }
+                    Err(why) if waves == Base => return Err(why.to_string()),
                     Err(why) => objects.losses.push((losses_key(&path),
                         format!("Workertown {waves:?} waves not scheduled: {why}"))),
                 }
             }
-            scenario::campaign::schedule_workertown(
-                &mut c, &set.main, &campaign.mission, &campaign.opening, &written,
-            ).map_err(|e| e.to_string())
+            Err("no Workertown actor selection".to_owned())
         })();
         if let Err(why) = install {
             step.objects_failed += 1;
@@ -940,11 +978,13 @@ fn convert_and_enter<R: Read + Seek>(
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi")
         && let Some(switch) = campaign.onward.first()
     {
-        scenario::campaign::schedule_warehouse(
-            &mut c, &set.main, &campaign.mission, &campaign.opening, &switch.members,
-        ).map_err(|e| format!("Warehouse encounter: {e}"))?;
+        if !warehouse_linked {
+            scenario::campaign::schedule_warehouse(
+                &mut c, &set.main, &campaign.mission, &campaign.opening, &switch.members,
+            ).map_err(|e| format!("Warehouse encounter: {e}"))?;
+        }
         objects.losses.push((losses_key(&path),
-            "Warehouse and Lakebed B AI, dialogue, music, insertion unlocks, navigation prompts and progression beyond tv_lb_10 are not linked".to_owned()));
+            "Warehouse Room A command scripts, task-gated reinforcements, Room B, both Lakebeds and Factory Arm B AI, dialogue, music, insertion points, navigation prompts and progression beyond tv_la_09 are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store

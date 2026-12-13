@@ -235,14 +235,33 @@ The lighting pass uses the original member indices and checksums. The
 normal structure writer builds MOPPs from the joined geometry.
 
 When the collision tables exceed the Halo 2 index limits, the importer
-builds overlapping structure slots. Each member has full collision in one
-slot. Each slot retains every cluster touching a paired seam, including
+builds overlapping structure slots. Each member has full collision in at least one
+slot. Disconnected members stay resident in every slot.
+
+Each slot retains every cluster touching a paired seam, including
 the source planes, polygon rings and navigation references for those cells.
 The render layout stays the same across slots.
 
 `campaign_slots.rs` appends cluster-qualified switch volumes after the
 source volumes. A switch uses the destination member’s cluster range.
-Adjacent members in the same destination share a volume.
+Adjacent members in the same destination share a volume. A member
+with complete collision in every slot needs no switch of its own.
+
+Each zone occupies a contiguous group of structure slots. Authored
+entry volumes take priority over internal partition switches. Every
+partition of the previous zone can reach the landing slot.
+
+The importer
+first looks for a slot with full collision for all retained members. If
+the members span slots, a static commit volume can narrow that set.
+
+Its oriented box must touch at least one retained member. A single slot
+must hold all retained members whose cluster bounds intersect its world
+bounds. Invalid cluster bounds give no basis to exclude a member.
+
+The importer rejects ambiguous coverage or more than 16 slots in one scenario.
+Lighting and texture packs have the same absolute slot numbers as
+the scenario. A placement belongs to its first complete collision slot.
 
 The game uses
 the active root object’s location and waits for the team to regroup before
@@ -271,7 +290,7 @@ only when all input graphs are absent.
 | Surface refs and 2D nodes | Keep one ref per surviving collision surface. Rebase node and sector targets separately, preserving the high bit and null values. |
 | Compiled hints | Rebase intersection links (kind 0), jump and wall-jump vertices and landing sectors (1 and 6), hoist sectors, endpoints and directions (5), and their chains. |
 | Seam hints (9) | Require matching seam identifiers, slot tables, reversed endpoints and an unused side on each edge. Both rings share the joined link and vertex indices. |
-| Door hints (10) | Validate the scenario machine and retain its link mapping in `Geometry::door_links`. Split a crossing into two closed AI boundaries while keeping the player collision mesh intact. |
+| Door hints (10) | Validate the scenario machine and retain its link mapping in `Geometry::door_links`. Split a crossing into two closed AI boundaries while keeping the player collision mesh intact. A door marked as a seam stays on its original boundary only if it has one occupied side and no seam mapping. |
 | Geometry identity | Check the source checksums, surface and placement counts. Write the combined structure checksum. |
 
 `Converted::left_out` counts unjoined navigation seam ends and unsupported
@@ -284,7 +303,15 @@ The static graph retains those sectors, with each
 placement’s object reference set to none. This leaves actor lookup on
 instance surfaces and in-game traversal of hints unverified. AI door boundaries stay closed even when a machine moves. The
 converter reports jumps attached to mobile endpoints as losses and
-rejects unknown hint kinds and nonempty giant or jump seam tables.
+rejects unknown hint kinds and nonempty giant tables.
+
+A jump seam stores one take-off rail in each BSP. The importer checks
+the local hint chain and pairs rails by scenario user-jump index. When
+both sides are active, it splits the rails at the combined sector
+boundaries and writes a pair of ordinary Halo 2 jump hints for each
+overlap. A rail without its partner remains closed and contributes to
+the navigation loss count. The jump seam index never becomes a vertex
+or mobile-object reference.
 
 ## Interfaces
 

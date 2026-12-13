@@ -9,11 +9,19 @@ use h3_map::campaign::{Mission, Opening, ZoneMember, transition::Switch};
 
 #[path = "campaign_checkpoint.rs"]
 mod checkpoint;
+mod ark;
+mod ark_flights;
+pub use ark_flights::schedule_ark_flights;
+mod cortana;
+mod covenant;
+#[cfg(test)]
+pub(crate) use covenant::check_covenant_slots;
 mod crows_nest;
 #[path = "campaign_fade.rs"]
 mod fade;
 #[path = "campaign_objects.rs"]
 mod objects;
+mod halo;
 mod opening_threads;
 mod storm;
 mod tsavo;
@@ -22,7 +30,9 @@ pub mod squads;
 #[path = "campaign_workertown.rs"]
 mod workertown;
 pub use h3_map::campaign::squads::WorkertownWaves;
-pub use workertown::{schedule_warehouse, schedule_workertown, schedule_workertown_waves};
+pub use workertown::{
+    schedule_warehouse, schedule_warehouse_actors, schedule_workertown, schedule_workertown_waves,
+};
 
 const PROFILES: u32 = 0xf8;
 const PROFILE: usize = 0x44;
@@ -220,7 +230,7 @@ fn radius(extents: [f32; 3]) -> f32 {
     0.5 * extents.into_iter().map(|d| d * d).sum::<f32>().sqrt()
 }
 
-fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &mut Block, active: &[ActiveSlot], homes: &[u16]) -> Result<()> {
+fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &mut Block, changes: slots::Changes) -> Result<()> {
     let volumes = rows(scenario, "trigger_volumes")?;
     let kills = rows(scenario, "scenario_kill_triggers")?;
     let object_names = rows(scenario, "object_names")?;
@@ -247,7 +257,7 @@ fn volumes_and_flags<R: Read + Seek>(map: &H3Map<R>, scenario: &Struct, root: &m
             .put_u16(0x40, int(v, "kill_trigger_volume_index")? as u16);
         targets.push(b);
     }
-    slots::append(root, &mut targets, active, homes)?;
+    changes.install(root, &mut targets);
     put_block(root, flocks::TRIGGER_VOLUMES, flocks::TRIGGER_VOLUME, targets);
     let mut triggers = Vec::new();
     for (index, kill) in kills.iter().enumerate() {
@@ -295,7 +305,7 @@ pub fn convert_with_source<R: Read + Seek>(
     src: &Source,
     level: &Level<'_>,
 ) -> Result<Converted> {
-    build(map, mission, opening, src, level, None, &[], &[])
+    build(map, mission, opening, src, level, None, &[], &[], &[])
 }
 
 /// Build a single active H2 section from both original members. Supply the
@@ -309,7 +319,7 @@ pub fn convert_composed<R: Read + Seek>(
     level: &Level<'_>,
     geometry: &Geometry,
 ) -> Result<Converted> {
-    build(map, mission, opening, src, level, Some(geometry), &[], &[])
+    build(map, mission, opening, src, level, Some(geometry), &[], &[], &[])
 }
 
 /// Link every collision slot of one opening. Slot zero must own all starts.
@@ -322,7 +332,7 @@ pub fn convert_slots<R: Read + Seek>(
     active: &[ActiveSlot],
 ) -> Result<Converted> {
     let first = active.first().ok_or_else(|| invalid("missing campaign slots"))?;
-    build(map, mission, opening, src, level, Some(&first.geometry), active, &[])
+    build(map, mission, opening, src, level, Some(&first.geometry), active, &[], &[])
 }
 
 /// Keep the opening active until an authored switch into a joined zone
@@ -340,7 +350,35 @@ pub fn convert_overlap<R: Read + Seek>(
     if steps.is_empty() || initial.is_some() != (opening.members.len() > 1) {
         return Err(invalid("missing initial structure or transition destinations"));
     }
-    build(map, mission, opening, src, level, initial, &[], steps)
+    build(map, mission, opening, src, level, initial, &[], steps, &[])
+}
+
+/// Bind consecutive H2 collision partitions to the zones they represent.
+/// A direct one-member opening already occupies section zero in the library.
+pub fn convert_route<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    src: &Source,
+    level: &Level<'_>,
+    slots: &[ActiveSlot],
+    onward: &[Switch],
+) -> Result<Converted> {
+    let mut groups = slots.chunk_by(|a, b| a.zone == b.zone);
+    let initial = if opening.members.len() == 1 {
+        &[][..]
+    } else {
+        groups.next().ok_or_else(|| invalid("missing campaign opening partitions"))?
+    };
+    let targets: Vec<_> = groups.collect();
+    if onward.is_empty() || targets.len() != onward.len() {
+        return Err(invalid("campaign route missing destination partitions"));
+    }
+    let steps: Vec<_> = onward.iter().zip(targets.iter().map(|g| &g[0].geometry)).collect();
+    build(
+        map, mission, opening, src, level, initial.first().map(|s| &s.geometry),
+        initial, &steps, &targets,
+    )
 }
 
 fn composed_bsp(mission: &Mission, opening: &Opening, level: &Level<'_>, geometry: &Geometry, slot: usize) -> Result<BspRef> {
@@ -398,6 +436,7 @@ fn build<R: Read + Seek>(
     geometry: Option<&Geometry>,
     active: &[ActiveSlot],
     steps: &[(&Switch, &Geometry)],
+    partitions: &[&[ActiveSlot]],
 ) -> Result<Converted> {
     let s = &mission.scenario.root;
     let prefix = Game::Halo3.prefix();
@@ -451,8 +490,10 @@ fn build<R: Read + Seek>(
         0x1c,
         s.float("local_north").ok_or_else(|| invalid("missing local north"))?,
     );
+    let mut changes = slots::Changes::default();
+    changes.partition(rows(s, "trigger_volumes")?.len(), active, homes.as_deref().unwrap_or_default(), 0)?;
     if !steps.is_empty() {
-        slots::overlap(mission, opening, level, steps, &mut root, &mut bsps)?;
+        slots::overlap(mission, opening, level, steps, partitions, &mut changes, &mut bsps)?;
         merge_palettes(&mut bsps)?;
     }
     write_world(&mut root, &mut refs, &src.path, &bsps, level.fog.as_ref())?;
@@ -461,9 +502,6 @@ fn build<R: Read + Seek>(
         let scripts = h3_map::campaign::scripts::sierra_117_scripts(map, mission)?;
         fade::write(&mut root, opening.script_pitch, &scripts)?;
     } else {
-        if !matches!(map.header().name.as_str(), "020_base" | "030_outskirts" | "040_voi" | "050_floodvoi") {
-            fade::write_direct(&mut root, opening.script_pitch, &map.header().name, s)?;
-        }
         let flags = rows(s, "cutscene_flags")?;
         let zone = &mission.zones[opening.zone_index];
         write_named_starts(&mut root, opening, sections, &zone.name, |i| {
@@ -488,7 +526,8 @@ fn build<R: Read + Seek>(
         .map(|(r, p)| profile(r, p, level.items, &mut refs))
         .collect::<Result<Vec<_>>>()?;
     put_block(&mut root, PROFILES, PROFILE, profiles);
-    volumes_and_flags(map, s, &mut root, active, homes.as_deref().unwrap_or_default())?;
+    let target_homes = std::mem::take(&mut changes.homes);
+    volumes_and_flags(map, s, &mut root, changes)?;
     if map.header().name == "050_floodvoi" {
         workertown::write(&mut root, s, opening.script_pitch)?;
     }
@@ -500,12 +539,12 @@ fn build<R: Read + Seek>(
     // A placement is authored against a source BSP, not a zone. Bind it
     // to the first section that contains it, even after a retirement.
     let mut placement_members = opening.members.clone();
-    let mut placement_homes = vec![0; placement_members.len()];
-    for (index, (switch, _)) in steps.iter().enumerate() {
-        for m in &switch.members {
+    let mut placement_homes = homes.clone().unwrap_or_else(|| vec![0; placement_members.len()]);
+    for ((switch, _), owners) in steps.iter().zip(target_homes) {
+        for (m, home) in switch.members.iter().zip(owners) {
             if mask & (1 << m.bsp_index) == 0 {
                 placement_members.push(m.clone());
-                placement_homes.push((index + 1) as u16);
+                placement_homes.push(home);
             }
         }
         mask |= switch.to_mask;
@@ -522,6 +561,16 @@ fn build<R: Read + Seek>(
         tsavo::write(&mut root, map, mission, opening.script_pitch)?;
     } else if map.header().name == "040_voi" {
         storm::write(&mut root, map, mission, opening.script_pitch, steps)?;
+    } else if map.header().name == "070_waste" {
+        ark::write(&mut root, map, mission, opening.script_pitch)?;
+    } else if map.header().name == "110_hc" {
+        cortana::write(&mut root, map, mission, opening.script_pitch, steps)?;
+    } else if map.header().name == "120_halo" {
+        halo::write(&mut root, map, mission, opening.script_pitch, steps)?;
+    } else if map.header().name == "100_citadel" {
+        covenant::write(&mut root, map, mission, opening)?;
+    } else if !matches!(map.header().name.as_str(), "010_jungle" | "050_floodvoi") {
+        return Err(invalid(format!("no campaign opening for {}", map.header().name)));
     }
     Ok(Converted {
         key: level.key.clone(),

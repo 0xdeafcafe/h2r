@@ -17,7 +17,7 @@ use std::io::{Read, Seek};
 mod warehouse;
 #[path = "campaign_workertown_waves.rs"]
 mod waves;
-pub use warehouse::schedule_warehouse;
+pub use warehouse::{schedule_warehouse, schedule_warehouse_actors};
 #[cfg(test)]
 #[path = "campaign_workertown_warehouse_tests.rs"]
 mod warehouse_tests;
@@ -363,7 +363,7 @@ mod tests {
     use hs::vm::mock::{Policy, RecordingEngine};
     use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
 
-    fn child(b: &Block, at: u32) -> (u32, &Block) {
+    pub(super) fn child(b: &Block, at: u32) -> (u32, &Block) {
         b.fixups
             .iter()
             .find_map(|fix| match &fix.kind {

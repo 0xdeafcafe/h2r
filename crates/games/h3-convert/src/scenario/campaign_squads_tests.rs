@@ -141,7 +141,7 @@ fn workertown_preserves_swarm_size_and_pool_of_alternate_locations() {
     };
     team.starts.push(second);
     let written = required(&a).unwrap();
-    write_rows(&mut c, &a, &written, Encounter::Workertown).unwrap();
+    write_rows(&mut c, &a, &written, Encounter::Workertown, None).unwrap();
     let (_, squads) = child(&c.root, SQUADS);
     assert_eq!(half(squads, 0x24), 4);
     assert_eq!((half(squads, 0x2c), half(squads, 0x2e)), (1, 1));

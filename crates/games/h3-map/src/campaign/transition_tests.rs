@@ -83,16 +83,84 @@ fn disc_workertown_to_warehouse() {
         assert_eq!(step.value, n as i16);
         assert_eq!(step.save, matches!(n, 1 | 3 | 5 | 7 | 9 | 10));
     }
-    assert_eq!(plan.locks.len(), 8);
+    let factory = &plan.factory;
+    assert_eq!(
+        (
+            factory.switch.from,
+            factory.switch.to,
+            factory.switch.to_mask
+        ),
+        (3, 4, 0x98)
+    );
+    assert_eq!(
+        entries(&factory.switch.prepare),
+        [(21, 24), (22, 25), (27, 114)]
+    );
+    assert_eq!(entries(&factory.switch.commit), [(6, 9), (7, 10)]);
+    assert_eq!(
+        (
+            factory.encounter,
+            factory.control_global,
+            factory.dispatch.volume
+        ),
+        (283, 48, 69)
+    );
+    assert_eq!(factory.objectives.len(), 7);
+    for (step, n) in factory.objectives.iter().zip(1..=7) {
+        assert_eq!(
+            (step.gate.volume, step.gate.interval, step.value),
+            (69 + n, 1, n as i16)
+        );
+        assert!(step.save && step.alternative.is_none());
+    }
+    let lake_a = &plan.lake_a;
+    assert_eq!(
+        (lake_a.switch.from, lake_a.switch.to, lake_a.switch.to_mask),
+        (4, 5, 0xb0)
+    );
+    assert_eq!(entries(&lake_a.switch.prepare), [(23, 26), (24, 27)]);
+    assert_eq!(
+        entries(&lake_a.switch.commit),
+        (8..=14).map(|i| (i, i + 3)).collect::<Vec<_>>()
+    );
+    assert_eq!((lake_a.encounter, lake_a.control_global), (285, 49));
+    assert_eq!(lake_a.dispatch.each_ref().map(|w| w.volume), [77, 78]);
+    assert_eq!(lake_a.first.each_ref().map(|w| w.volume), [79, 80, 81]);
+    assert_eq!(lake_a.rest.len(), 8);
+    for (step, n) in lake_a.rest.iter().zip(2..=9) {
+        assert_eq!(
+            (step.gate.volume, step.gate.interval, step.value),
+            (80 + n, 1, n as i16)
+        );
+        assert!(!step.save && step.alternative.is_none());
+    }
+    assert_eq!(
+        lake_a
+            .saves
+            .each_ref()
+            .map(|s| (s.script, s.after, s.interval)),
+        [(287, 2, 1), (288, 6, 1)]
+    );
+    assert_eq!(plan.locks.len(), 12);
     for (i, phase) in plan.locks.iter().enumerate() {
         assert_eq!(
             (phase.zone, phase.fully_active, phase.interval),
             (i / 2, i % 2 == 1, 1)
         );
-        if !matches!(i, 4 | 6) {
+        if !matches!(i, 4 | 6 | 8 | 10) {
             assert!(phase.retiring_folders.is_empty());
         }
     }
+    assert_eq!(plan.locks[8].retiring_folders, [21, 22]);
+    assert_eq!(
+        plan.locks[8].retiring_placements(&mission).unwrap().len(),
+        55
+    );
+    assert_eq!(plan.locks[10].retiring_folders, [16, 17]);
+    assert_eq!(
+        plan.locks[10].retiring_placements(&mission).unwrap().len(),
+        22
+    );
     assert_eq!(plan.locks[6].retiring_folders, [25, 15, 12]);
     let warehouse = plan.locks[6].retiring_placements(&mission).unwrap();
     assert_eq!(warehouse.len(), 134);
@@ -171,9 +239,35 @@ fn disc_workertown_to_warehouse() {
             (3, false, 49, 6, 0.0),
             (3, true, 46, 12, 1.0),
             (3, true, 27, 24, 0.85),
-            (3, true, 31, 48, 0.0)
+            (3, true, 31, 48, 0.0),
+            (4, false, 46, 12, 0.0),
+            (4, false, 27, 24, 0.85),
+            (4, false, 31, 48, 0.0),
+            (5, false, 27, 24, 0.0),
+            (5, true, 31, 48, 0.65)
         ]
     );
+    // The Factory save at five follows the navpoint wake. It is not
+    // conditional on the result of that script.
+    let i = program.scripts[factory.encounter]
+        .root
+        .args
+        .iter()
+        .position(|e| e.id == factory.objectives[4].gate.expression)
+        .unwrap();
+    program.scripts[factory.encounter]
+        .root
+        .args
+        .swap(i + 3, i + 4);
+    assert!(workertown_to_warehouse(&set.main, &mission, &program).is_err());
+    program.scripts[factory.encounter]
+        .root
+        .args
+        .swap(i + 3, i + 4);
+    let save = lake_a.saves[1].script;
+    program.scripts[save].root.args.swap(0, 1);
+    assert!(workertown_to_warehouse(&set.main, &mission, &program).is_err());
+    program.scripts[save].root.args.swap(0, 1);
     // An entry save after the first objective is not the original entry save.
     let body = &mut program.scripts[lake.encounter].root.args;
     let entry = body.iter().position(|e| e.id == lake.entry_save).unwrap();

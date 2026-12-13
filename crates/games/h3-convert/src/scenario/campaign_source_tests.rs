@@ -19,16 +19,13 @@ fn check_handoff(root: &Block, stem: &str, pitch: i16) {
 
     // These expectations come from the named helper each retail insertion
     // calls. The writer reads the arguments from the source expression tree.
-    let (helper, release, duration, waits): (_, _, _, &[u32]) = match stem {
-        "100_citadel" => ("cinematic_fade_to_gameplay", 0, 15, &[1, 1, 15, 10]),
-        _ => ("cinematic_fade_to_title", 15, 15, &[15, 1, 1, 15]),
-    };
+    let (helper, release, duration, waits): (_, _, _, &[u32]) =
+        ("cinematic_fade_to_title", 15, 15, &[15, 1, 1, 15]);
     let scenario = fade::tests::decode(root);
     assert_eq!(scenario.scripts().len(), 1, "{stem}");
     let script = scenario.script(helper).unwrap();
     assert_eq!(script.kind(), 0);
-    // The VM log only contains engine calls. Check the final waits as
-    // well, including the extra ten ticks after Covenant's camera release.
+    // The VM log only contains engine calls. Check the final waits too.
     let get = |id| scenario.node(id).unwrap();
     let mut next = get(hs::Datum(get(script.root()).data())).next();
     let mut sleeps = Vec::new();
@@ -134,8 +131,12 @@ fn disc_campaign_source_scenarios() {
             "020_base" => crows_nest::check(&c.root, map, &mission, opening.script_pitch),
             "030_outskirts" => tsavo::check(&c.root, map, &mission, opening.script_pitch),
             "040_voi" => storm::check(&c.root, map, &mission, opening.script_pitch),
+            "110_hc" => cortana::check(&c.root, map, &mission, opening.script_pitch),
+            "120_halo" => halo::check(&c.root, map, &mission, opening.script_pitch),
             // Workertown runs its linked encounter and display together in its own test.
             "050_floodvoi" => {}
+            "070_waste" => ark::check(&c.root, map, &mission, opening.script_pitch),
+            "100_citadel" => covenant::check(&c.root, map, &mission, &opening),
             _ => check_handoff(&c.root, stem, opening.script_pitch),
         }
         let scenario = &mission.scenario.root;
@@ -168,6 +169,9 @@ fn disc_campaign_source_scenarios() {
             convert(map, &mission, &opening, &level).is_err(),
             "{stem} accepted incomplete BSPs"
         );
+        if stem == "070_waste" {
+            ark_flights::check(&c, &mut set, &mission, &opening);
+        }
         count += 1;
     }
     assert_eq!(count, 8);

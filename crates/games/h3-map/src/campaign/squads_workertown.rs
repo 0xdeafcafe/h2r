@@ -7,6 +7,9 @@ use crate::campaign::scripts::Program;
 #[path = "squads_waves.rs"]
 mod waves;
 pub use waves::{Wave, WorkertownWaves};
+#[path = "squads_warehouse.rs"]
+mod warehouse;
+pub use warehouse::{WarehouseRoom, read_warehouse_room};
 
 /// The actor placements reachable from the direct Workertown insertion.
 #[derive(Debug)]

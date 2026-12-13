@@ -1,63 +1,56 @@
 //! The Storm, insertion zero. The mission dispatches the factory independently
 //! of the intro's vehicle and section checkpoints.
+use super::insertion::{alliances, dispatch, poll, save, sleep};
 use super::{Expr, Kind, Mission, Program, Result, Wait, invalid, wait};
 use crate::campaign::transition::Switch;
 use crate::{FourCc, H3Map};
 use std::io::{Read, Seek};
 
+/// Mission startup script.
 pub const MISSION: &str = "mission_voi";
+/// Convoy introduction script.
 pub const INTRO: &str = "intro";
+/// Independent chapter title script.
 pub const TITLE: &str = "040_title1";
+/// Global that selects the mission insertion.
 pub const INDEX: &str = "g_insertion_index";
+/// Global that records encounter progress.
 pub const WAVE: &str = "wave";
+/// First factory encounter script.
 pub const FACTORY: &str = "factory_a_start";
+/// Player volume that starts the tank room.
 pub const ENTRY: &str = "vol_tank_room_a_start";
+/// First factory door.
 pub const DOOR: &str = "factory_a_entry";
 
+/// Source transition from the convoy to Factory A.
 #[derive(Debug)]
 pub struct FactoryA {
+    /// Directed team allegiances from the insertion script.
     pub alliances: Vec<[u16; 2]>,
+    /// Index of the helper that releases the camera and fades in.
     pub handoff: usize,
+    /// Delay in ticks before the opening handoff.
     pub insertion_delay: i16,
+    /// Title delays in source ticks.
     pub title_waits: Vec<i16>,
+    /// First automatic zone change after insertion.
     pub switch: Switch,
     /// These are distinct polls in two scripts.
     pub dispatch_interval: i16,
+    /// Polling interval for the separate checkpoint thread.
     pub save_interval: i16,
+    /// Player wait for the first factory wave.
     pub enter: Wait,
+    /// Index in the scenario object name table.
     pub door: usize,
+    /// Ticks between door position checks.
     pub door_interval: i16,
-}
-
-fn sleep(e: &Expr) -> Result<i16> {
-    if e.builtin("sleep")
-        && let [arg] = e.args.as_slice()
-        && let Some(n) = arg.short()
-        && n > 0
-    {
-        return Ok(n);
-    }
-    Err(invalid("invalid Storm delay"))
-}
-
-fn poll(e: &Expr) -> Result<i16> {
-    if e.builtin("sleep_until")
-        && let [_, arg] = e.args.as_slice()
-        && let Some(n) = arg.short()
-        && n > 0
-    {
-        return Ok(n);
-    }
-    Err(invalid("invalid Storm poll"))
 }
 
 fn active(e: &Expr) -> bool {
     e.builtin("=")
         && matches!(e.args.as_slice(),[zone,one] if zone.builtin("current_zone_set_fully_active") && zone.args.is_empty() && one.kind==Kind::Literal(1))
-}
-
-fn save(e: &Expr) -> bool {
-    e.builtin("game_save") && e.args.is_empty()
 }
 
 // Inline the four source player helpers only for this exact predicate. A
@@ -103,44 +96,6 @@ fn on_foot(p: &Program, gate: &Expr) -> Result<()> {
     Ok(())
 }
 
-fn dispatch(p: &Program, startup: &[Expr], index: usize, intro: usize, factory: usize) -> Result<i16> {
-    let start = p.script("start", "static")?;
-    let player_count = p.script("player_count", "static")?;
-    let mut windows = startup
-        .windows(5)
-        .filter(|w| w[0].builtin("if") && w[0].args.get(1).is_some_and(|a| a.kind == Kind::Call(start)));
-    let (Some([run, ready, first, gate, next]), None) = (windows.next(), windows.next()) else {
-        return Err(invalid("missing Storm startup dispatch"));
-    };
-    let check = |e: &Expr, op: &str, n| {
-        e.builtin(op)
-            && matches!(e.args.as_slice(),[var,num] if var.kind==Kind::Global(index) && num.short()==Some(n))
-    };
-    let branch = |e: &Expr, n, slot| {
-        e.builtin("if") && matches!(e.args.as_slice(),[c,w] if check(c,"<=",n) && w.wakes(slot))
-    };
-    let cond = run.arg(0)?;
-    let [edit, count] = cond.args.as_slice() else {
-        return Err(invalid("missing Storm player check"));
-    };
-    if !cond.builtin("and")
-        || !edit.builtin("not")
-        || !edit.arg(0)?.named("editor")
-        || !count.builtin(">")
-        || count.arg(0)?.kind != Kind::Call(player_count)
-        || count.arg(1)?.short() != Some(0)
-        || poll(ready)? != 1
-        || !check(ready.arg(0)?, ">=", 1)
-        || !branch(first, 1, intro)
-        || !gate.arg(0)?.builtin("or")
-        || !matches!(gate.arg(0)?.args.as_slice(),[zone,alt] if active(zone)&&check(alt,">=",2))
-        || !branch(next, 2, factory)
-    {
-        return Err(invalid("invalid Storm insertion or factory guards"));
-    }
-    poll(gate)
-}
-
 /// Read only the direct opening. A late insertion, a disabled switch or a
 /// different convoy predicate requires a different conversion.
 pub fn factory_a<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -> Result<FactoryA> {
@@ -160,27 +115,12 @@ pub fn factory_a<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program)
         .ok_or_else(|| invalid("missing volumes"))?;
     let body = |i: usize| p.scripts[i].root.args.as_slice();
     let startup = body(p.script(MISSION, "startup")?);
-    let start = p.script("start", "static")?;
     let insertion = p.script("ins_intro", "static")?;
     let intro = p.script(INTRO, "dormant")?;
     let factory = p.script(FACTORY, "dormant")?;
     let title = p.script(TITLE, "dormant")?;
     let handoff = p.script("cinematic_fade_to_title", "static")?;
     let gameplay = p.script("cinematic_title_to_gameplay_loc", "static")?;
-    let [_, branch] = body(start) else {
-        return Err(invalid("unexpected Storm start"));
-    };
-    let choice = branch.arg(0)?;
-    let insert = branch.arg(1)?;
-    if !branch.builtin("if")
-        || !choice.builtin("=")
-        || !choice.arg(0)?.builtin("game_insertion_point_get")
-        || choice.arg(1)?.short() != Some(0)
-        || !insert.builtin("begin")
-        || !matches!(insert.args.as_slice(),[call] if call.kind==Kind::Call(insertion))
-    {
-        return Err(invalid("missing Storm insertion zero"));
-    }
     let [_, _, _, zone, delay, set, ..] = body(insertion) else {
         return Err(invalid("truncated Storm insertion"));
     };
@@ -192,15 +132,12 @@ pub fn factory_a<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program)
     {
         return Err(invalid("invalid Storm starting zone or insertion"));
     }
-    let dispatch_interval = dispatch(p, startup, index, intro, factory)?;
-    let mut alliances = Vec::new();
-    for e in startup.iter().filter(|e| e.builtin("ai_allegiance")) {
-        let team = |e: &Expr| match e.kind {
-            Kind::Literal(raw) if e.ty == "team" => Ok((raw >> 16) as u16),
-            _ => Err(invalid("invalid Storm allegiance")),
-        };
-        alliances.push([team(e.arg(0)?)?, team(e.arg(1)?)?]);
+    let (gate, condition) = dispatch(p, startup, insertion, index, intro, factory)?;
+    if !active(condition) {
+        return Err(invalid("expected Storm active-zone dispatch"));
     }
+    let dispatch_interval = poll(gate)?;
+    let alliances = alliances(startup)?;
     let switch = p.mission_route(map, mission)?.automatic_switch(mission, 0, 1)?;
     if switch.to_mask != 3
         || mission.zones[1].name != "intro_faa"

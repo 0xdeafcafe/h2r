@@ -444,6 +444,9 @@ fn disc_cortana_light_beams_use_additive_detail() {
         let glow = shader.self_illum.unwrap();
         assert!(glow.detail && glow.maps.iter().all(Option::is_some), "{path}");
         if name != "cov_center_console" {
+            assert_eq!(glow.animation[2], [0.0, 1.0, 100.0], "{path}");
+            let scale_x = if name == "god_rays_blue" { 0.5 } else { 1.0 };
+            assert_eq!(glow.transforms[1], [scale_x, 1.0, 0.0, 0.0], "{path}");
             assert_eq!(glow.maps, [
                 Some(map_key(r"levels\solo\010_jungle\bitmaps\fx\god_rays")),
                 Some(map_key(r"levels\shared\bitmaps\nature\effects\light_beam_detail")),
@@ -809,9 +812,8 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     assert_eq!(stored(Family::Standard, &picks(&[("alpha_test", "simple")]), &net, Chart::None).shader.alpha_multiply, None);
 }
 
-/// A mapping function blob read as a ramp: kind 8 from its first to its
-/// second value; a constant, equal values, other kinds and a short blob
-/// are not (docs/games/h3/materials.md, "Animated parameters").
+/// Kind 8 and linear scalar transitions carry the endpoints of a ramp
+/// (docs/games/h3/materials.md, "Animated parameters").
 #[test]
 fn only_a_moving_linear_function_is_a_ramp() {
     let blob = |kind: u8, a: f32, b: f32| {
@@ -820,6 +822,17 @@ fn only_a_moving_linear_function_is_a_ramp() {
         v.extend_from_slice(&b.to_be_bytes());
         v
     };
+    let mut transition = blob(2, 1.0, 0.0);
+    transition.resize(0x2c, 0);
+    transition[0x1c..0x20].copy_from_slice(&12u32.to_be_bytes());
+    transition[0x28..].copy_from_slice(&1.0f32.to_be_bytes());
+    assert_eq!(ramp_of(&transition), Some((1.0, 0.0)));
+    assert_eq!(ramp_of(&transition[..0x2b]), None, "truncated transition");
+    transition[0x20] = 5;
+    assert_eq!(ramp_of(&transition), None, "nonlinear transition");
+    transition[0x20] = 0;
+    transition[0x28..].copy_from_slice(&0.5f32.to_be_bytes());
+    assert_eq!(ramp_of(&transition), None, "partial input interval");
     assert_eq!(ramp_of(&blob(8, 0.0, 10.0)), Some((0.0, 10.0)));
     assert_eq!(ramp_of(&blob(8, 1.0, -1.0)), Some((1.0, -1.0)));
     assert_eq!(ramp_of(&blob(8, 2.0, 2.0)), None, "equal values hold still");

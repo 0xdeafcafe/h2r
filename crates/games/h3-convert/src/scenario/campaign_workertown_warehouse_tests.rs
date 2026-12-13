@@ -14,7 +14,7 @@ pub(super) fn check<R: Read + Seek>(
     bytes: &[u8],
     actors: bool,
 ) {
-    for last in if actors { 1..=1 } else { 2..=3 } {
+    for last in if actors { 1..=1 } else { 2..=5 } {
         check_route(converted, level, map, mission, opening, bytes, actors, last);
     }
 }
@@ -71,12 +71,12 @@ fn check_route<R: Read + Seek>(
     let mut installed = members.clone();
     let mut homes = vec![0, 1, 1, 1];
     let mut mask = mission.zones[1].mask;
-    if lakebed {
-        mask |= mission.zones[3].mask;
-        for member in mission.zone_members(3).unwrap() {
+    for zone in 3..=last {
+        mask |= mission.zones[zone].mask;
+        for member in mission.zone_members(zone).unwrap() {
             if !installed.iter().any(|m| m.bsp_index == member.bsp_index) {
                 installed.push(member);
-                homes.push(3);
+                homes.push(zone as u16);
             }
         }
     }
@@ -124,9 +124,10 @@ fn check_route<R: Read + Seek>(
         let FixupKind::Block { count, child } = &mut fix.kind else {
             unreachable!()
         };
-        *count = (zone * 2) as u32;
-        child.bytes.resize(zone * 2 * 0xe, 0xff);
-        for i in 0..2 {
+        let n = if zone == 5 { 7 } else { 2 };
+        *count += n as u32;
+        child.bytes.resize(*count as usize * 0xe, 0xff);
+        for i in 0..n {
             let volume = (zone * 2 + 1 + i) as u16;
             let at = (i + (zone - 1) * 2) * 0xe;
             child
@@ -135,11 +136,18 @@ fn check_route<R: Read + Seek>(
                 .put_u16(at + 4, zone as u16);
         }
     }
+    if last == 5 {
+        check_room_a(&c, map, mission, opening, &members, bytes);
+    }
     schedule_warehouse(&mut c, map, mission, opening, &members).unwrap();
     let linked = c.root.clone();
     assert!(schedule_warehouse(&mut c, map, mission, opening, &members).is_err());
     assert_eq!(c.root, linked);
 
+    if last >= 4 {
+        factory_route(&linked, bytes, last == 5);
+        return;
+    }
     let scenario = fade::tests::decode(&linked);
     let wh = scenario.globals().len() - 2 - usize::from(lakebed);
     let ta = wh + 1;
@@ -388,5 +396,296 @@ fn check_route<R: Read + Seek>(
                 .count(),
             1
         );
+    }
+}
+
+fn check_room_a<R: Read + Seek>(
+    base: &Converted,
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    members: &[ZoneMember],
+    bytes: &[u8],
+) {
+    use super::tests::child;
+    use h3_map::campaign::{
+        squads::{read_warehouse_room, read_workertown_waves},
+        transition::workertown_to_warehouse,
+    };
+    let selection = WorkertownWaves::Infection;
+    let wt = read_workertown_waves(map, mission, opening, selection).unwrap();
+    let plan = workertown_to_warehouse(map, mission, &wt.program).unwrap();
+    let room = read_warehouse_room(map, mission, &wt.program, &plan).unwrap();
+    let mut written = squads::required(&wt.actors).unwrap();
+    written.extend(squads::required(&room.actors).unwrap());
+    let mut converted = base.clone();
+    let mut missing = written.clone();
+    missing.retain(|key| !key.path.ends_with("flood_infection"));
+    assert!(
+        schedule_warehouse_actors(
+            &mut converted,
+            map,
+            mission,
+            opening,
+            members,
+            &missing,
+            WorkertownWaves::Marines
+        )
+        .is_err()
+    );
+    assert_eq!(converted.root, base.root);
+    schedule_warehouse_actors(
+        &mut converted,
+        map,
+        mission,
+        opening,
+        members,
+        &written,
+        selection,
+    )
+    .unwrap();
+    converted.to_store().unwrap();
+
+    let (count, rows) = child(&converted.root, 0x160);
+    assert_eq!(count, 24);
+    let short = |row: &[u8], at: usize| i16::from_le_bytes(row[at..at + 2].try_into().unwrap());
+    for (i, squad) in room.actors.squads.iter().enumerate() {
+        let at = (15 + i) * 0x74;
+        let row = &rows.bytes[at..at + 0x74];
+        assert!(row.starts_with(squad.name.as_bytes()));
+        assert_eq!(short(row, 0x24), [0, 0, 4, 0, 4, 4, 4, 4, 4][i]);
+        let desired = squad.fireteams.iter().map(|t| t.count).sum::<i16>();
+        assert_eq!((short(row, 0x2c), short(row, 0x2e)), (desired, desired));
+        assert_eq!(short(row, 0x70), -1);
+        let (n, starts) = child(rows, (at + 0x48) as u32);
+        assert_eq!(
+            n as usize,
+            squad
+                .fireteams
+                .iter()
+                .map(|t| t.starts.len())
+                .sum::<usize>()
+        );
+        assert!(
+            starts
+                .bytes
+                .chunks_exact(0x64)
+                .all(|s| short(s, 0x60) == -1)
+        );
+    }
+
+    let scenario = fade::tests::decode(&converted.root);
+    assert_eq!(
+        scenario.script("sc_wh_ai_placement_room_a").unwrap().kind(),
+        1
+    );
+    let exe = xbe::Xbe::parse(bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    for difficulty in [1, 2] {
+        let mut host = RecordingEngine::new(Policy::Neutral);
+        host.keep = 2048;
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        vm.bindings
+            .bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
+        vm.bindings
+            .bind(510, Box::new(|_, _| Ok(Cell::from_short(1))));
+        vm.bindings.bind(
+            33,
+            Box::new(|engine, call| {
+                // Leave both the Workertown and the first Warehouse objective
+                // waits blocked while the independent encounter starts.
+                Ok(Cell::from_bool(
+                    call.arguments[0].short() == 44 && engine.game_time() >= 20,
+                ))
+            }),
+        );
+        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+        let mut start = None;
+        for tick in 0..=50 {
+            host.time = tick;
+            assert_eq!(vm.update(&mut host), Pass::Done);
+            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            if start.is_none()
+                && host
+                    .log
+                    .iter()
+                    .any(|c| c.index == 290 && c.arguments[0] == 15)
+            {
+                assert!(tick >= 20);
+                start = Some(tick);
+                // Restore in the first sleep. The encounter must resume
+                // without testing the entrance or placing the Marines again.
+                let saved = vm.export_state().encode();
+                vm = Vm::new(&scenario, &catalog, &image);
+                vm.import_state(VmState::decode(&saved).unwrap()).unwrap();
+                vm.bindings
+                    .bind(510, Box::new(|_, _| Ok(Cell::from_short(1))));
+                vm.bindings
+                    .bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
+                vm.bindings.bind(
+                    33,
+                    Box::new(|_, call| {
+                        assert_ne!(call.arguments[0].short(), 44);
+                        Ok(Cell::from_bool(false))
+                    }),
+                );
+            }
+        }
+        let first = start.expect("Warehouse Marines");
+        let actual: Vec<_> = host
+            .log
+            .iter()
+            .filter(|c| c.index == 290 && c.arguments[0] >= 15)
+            .map(|c| (c.arguments[0], c.tick - first))
+            .collect();
+        let mut expected = vec![(15, 0), (16, 0), (17, 1), (18, 2), (19, 2)];
+        if difficulty >= 2 {
+            expected.extend([(20, 2), (21, 2)]);
+        }
+        expected.extend([(22, 3), (23, 3)]);
+        assert_eq!(actual, expected);
+        assert_eq!(vm.global(3).unwrap().short(), 0);
+        assert!(!host.counts.contains_key(&588));
+    }
+}
+
+fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
+    let scenario = fade::tests::decode(root);
+    assert_eq!(scenario.globals()[5].name().unwrap(), "g_fb_obj_control");
+    assert_eq!(scenario.script("enc_factory_arm_b").unwrap().kind(), 1);
+    assert_eq!(scenario.script("enc_lakebed_a").is_ok(), lake_a);
+    if lake_a {
+        assert_eq!(scenario.globals()[6].name().unwrap(), "g_la_obj_control");
+        assert_eq!(scenario.script("sc_la_mid_save01").unwrap().kind(), 1);
+        assert_eq!(scenario.script("sc_la_mid_save02").unwrap().kind(), 1);
+    }
+    let exe = xbe::Xbe::parse(bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    for arm in 0..if lake_a { 3 } else { 1 } {
+        let mut host = RecordingEngine::new(Policy::Neutral);
+        host.keep = 4096;
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        vm.bindings
+            .bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
+        vm.bindings.bind(
+            510,
+            Box::new(move |e, _| {
+                Ok(Cell::from_short(match e.game_time() {
+                    77.. if lake_a => 5,
+                    40.. => 4,
+                    30.. => 3,
+                    25.. => 2,
+                    20.. => 1,
+                    _ => 0,
+                }))
+            }),
+        );
+        vm.bindings.bind(
+            33,
+            Box::new(move |e, call| {
+                let time = e.game_time();
+                Ok(Cell::from_bool(match call.arguments[0].short() {
+                    // Keep the first three encounters waiting independently.
+                    30 | 45 | 59 => false,
+                    44 => time >= 20,
+                    58 => time >= 30,
+                    69 => time >= 40,
+                    v @ 70..=76 => time >= 50 + 5 * i32::from(v - 70),
+                    v @ 77..=78 if lake_a => v == 77 + arm % 2 && time >= 78,
+                    v @ 79..=81 if lake_a => v == 79 + arm && time >= 85,
+                    v @ 82..=89 if lake_a => time >= 90 + 5 * i32::from(v - 82),
+                    v => panic!("unexpected Factory volume {v}"),
+                }))
+            }),
+        );
+        vm.bindings
+            .bind(585, Box::new(|_, _| Ok(Cell::from_bool(false))));
+        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+        let mut fb_saves = Vec::new();
+        let mut la_values = Vec::new();
+        for tick in 0..=140 {
+            host.time = tick;
+            let before = host.counts.get(&588).copied().unwrap_or(0);
+            assert_eq!(vm.update(&mut host), Pass::Done);
+            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            let saves = host.counts.get(&588).copied().unwrap_or(0);
+            let fb = vm.global(5).unwrap().short();
+            if fb > 0 && before != saves && tick < 85 {
+                fb_saves.push(fb);
+            }
+            if !lake_a {
+                continue;
+            }
+            let la = vm.global(6).unwrap().short();
+            if la_values.last() != Some(&la) {
+                la_values.push(la);
+            }
+            if tick == 115 {
+                // Both independent saves are pending. Restoring must
+                // leave the objective thread free to reach the last gate.
+                assert_eq!(saves, 8);
+                assert!(la >= 6);
+                let saved = vm.export_state().encode();
+                vm = Vm::new(&scenario, &catalog, &image);
+                vm.import_state(VmState::decode(&saved).unwrap()).unwrap();
+                vm.bindings.bind(
+                    585,
+                    Box::new(|e, _| Ok(Cell::from_bool(e.game_time() >= 130))),
+                );
+                vm.bindings.bind(
+                    33,
+                    Box::new(|e, call| {
+                        Ok(Cell::from_bool(match call.arguments[0].short() {
+                            30 | 45 | 59 => false,
+                            v @ 87..=89 => e.game_time() >= 90 + 5 * i32::from(v - 82),
+                            v => panic!("replayed trigger {v}"),
+                        }))
+                    }),
+                );
+            }
+            if tick == 128 {
+                assert_eq!((la, saves), (9, 8));
+            }
+        }
+        assert_eq!(fb_saves, [1, 2, 3, 4, 5, 6, 7]);
+        let requests: Vec<_> = host
+            .log
+            .iter()
+            .filter(|c| c.index == 588 && c.tick >= 85)
+            .map(|c| c.tick)
+            .collect();
+        if lake_a {
+            assert_eq!(la_values, (0..=9).collect::<Vec<_>>());
+            assert_eq!(requests, [130, 130]);
+        } else {
+            assert!(requests.is_empty());
+        }
+        let actions: Vec<_> = host
+            .log
+            .iter()
+            .filter(|c| c.tick >= 40 && matches!(c.index, 258 | 52))
+            .collect();
+        // One of the 26 Transition A scenery rows belongs only to
+        // the outro BSP. The other 25 and all 29 crates are linked.
+        assert_eq!(actions.len(), if lake_a { 81 } else { 57 });
+        let door = |i: usize| {
+            assert_eq!(actions[i].index, 258);
+            f32::from_bits(actions[i].arguments[1])
+        };
+        assert_eq!([door(0), door(1), door(2)], [0., 0.85, 0.]);
+        assert!(actions[3..57].iter().all(|c| c.index == 52));
+        if lake_a {
+            assert_eq!(door(57), 0.);
+            assert!(actions[58..80].iter().all(|c| c.index == 52));
+            assert_eq!(door(80), 0.65);
+        }
     }
 }

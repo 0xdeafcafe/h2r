@@ -37,6 +37,10 @@ A continuous Warehouse entry retains Workertown and adds structures 1, 2 and 7. 
 
 The mission wakes the Warehouse thread on its own encounter trigger. Warehouse sets control values 1 through 13, with either `tv_wh_13a` or `tv_wh_13b` satisfying the final wait. It requests saves at 1, 3, 5, 7, 9, 11, 12 and 13.
 
+At `tv_enc_warehouse`, `campaign/warehouse_actors.rs` wakes the first Room A placement thread independently of the objective waits. It shares Workertown’s character and equipment palettes, using the Marines’ default teams and explicit Flood team 4. The source places nine squads over four ticks on Heroic and Legendary. The other difficulties omit two infection swarms.
+
+The linker checks every required tag and installs the combined squad and script tables together. If a Room A dependency is absent, the loss report records the omission and Workertown can still run. The script test restores between the Marine and Flood arrivals.
+
 The same thread advances Transition A through seven player-volume waits. Both loading and activation door sequences use the active Halo 2 section, in source order.
 
 Lakebed B retains structure 2 and adds structures 3 and 4. Volumes 7 and 8 activate section 3. The second box overlaps the final Transition A gates. The mission independently wakes `enc_lakebed_b` at `tv_enc_lakebed_b`, which overlaps `tv_ta_06` and `tv_ta_07`.
@@ -45,7 +49,13 @@ Lakebed B requests a save on entry, then advances `g_lb_obj_control` from 1 to 1
 
 The lock thread retires Workertown placements on entering section 2 and Warehouse placements on entering section 3. It resolves source identifiers even for crates converted to scenery. At Lakebed B the two closing commands precede Warehouse cleanup. The three activation commands follow it.
 
-Warehouse and Lakebed B AI placement, task transfers, dialogue, music, navigation prompts and the Lakebed B insertion point remain unlinked. Continuous progression ends at `tv_lb_10`.
+Factory Arm B starts when the mission sees `tv_enc_factory_arm_b`. Each of its seven objectives requests a save. At five and seven, the source wakes a navigation prompt and a spawn thread respectively before the save. The converter checks those wakes and leaves those two threads unlinked.
+
+Lakebed A starts at either `tv_enc_lakebed_a_01` or `tv_enc_lakebed_a_02`. Any of the three `tv_la_01` volumes advances the first objective. Objectives two and six each wake a separate thread that polls `game_safe_to_save` before requesting a save. The VM test restores both pending requests while the encounter continues through objective nine.
+
+The lock thread closes the Lakebed B entrance and retires Transition A placements when Factory Arm B loads. Loading Lakebed A closes the first large door and retires the Lakebed B placements. Activation then opens the second large door to 0.65.
+
+Room A reinforcements depend on the population of the Flood objective task. These reinforcements, the scripted Marine infection, swarm commands, AI placement in Room B, Factory Arm B and both lakebeds, task transfers, dialogue, music, navigation prompts and later insertion points remain unlinked. Continuous progression ends at `tv_la_09`.
 
 ## Crow's Nest campaign opening
 
@@ -94,6 +104,95 @@ The direct route skips the cinematic input lock, explosion, dialogue and AI vehi
 Source volume 130 prepares `intro_faa` and volume 38 commits it. The section waits and factory thread require the linked destination and its switch row. The starting section alone retains the on-foot and title saves.
 
 The convoy command scripts wake `intro_move_hud` after unloading. The on-foot start omits the convoy, its first HUD prompt and the later combat saves. `disc_campaign_source_scenarios` exercises the separate threads and restores the Halo 2 VM while a co-op player is aboard.
+
+## The Ark campaign opening
+
+`h3-map/src/campaign/scripts/ark.rs` reads insertion zero and the landing-zone scripts. `h3-convert/src/scenario/campaign/ark.rs` uses the four pre-boarding positions in `070_000`. The mission waits for a player and releases the camera, input and movement before either Pelican wait.
+
+| Thread | Condition | Action |
+|---|---|---|
+| `landing_zone` | Either Pelican arrives, polled every 30 ticks, or 1,800 ticks pass | Wake `lz_player_progression` |
+| `md_lz_exit_pelican_0` | Pelican 0 arrives, polled every 10 ticks, or 1,800 ticks pass | Wake `070_chapter_installation` |
+| `070_chapter_installation` | Chapter and gameplay delays finish | Request a save and show objective slot 0 |
+
+The route checks `vol_lz_exit_intro`, `vol_lz_middle_explore`, `vol_lz_end` and `vol_lz_near_cave` in order. Each gate polls the players every 10 ticks and sets `s_lz_progression` to 10, 20, 30 or 40. Only visits during an active wait count.
+
+The on-foot path keeps the six directed player, human and Covenant alliances. Neither 1,800-tick timeout marks a Pelican as landed. Bowl 1 needs a genuine arrival and a player inside `vol_b1_cave_0`.
+
+`h3-map/src/campaign/scripts/ark/flights.rs` reads both pilot fireteams and their command scripts. `campaign/ark_flights.rs` creates named vehicles at the pilot starts and binds the vignette graph to the two model-free cinematic anchors. The graph and clip IDs are relocated when the Halo 2 map is built. The co-op clip names come from the source string IDs.
+
+Each flight requires a successful relative animation start and live playback. The 570- and 690-tick landing polls can set their individual flags only after the corresponding intro has advanced to its landing frame. Each flight waits for the end of the intro before looping idle.
+
+The exit thread uses the dialogue delays, the current animation time and the authored exit clip. It removes the aircraft after playback ends. A missing dependency leaves both flights unscheduled and records the loss.
+
+The players start on foot. Pilot actors, passengers, seat transfers, shunts, the passenger kill volume, dialogue and localised chapter artwork remain outside the opening.
+
+`disc_campaign_source_scenarios` runs the timeout path and tests each arrival signal separately. It rewinds the serialised Halo 2 VM to the chapter save request and compares the remaining route on every tick.
+
+## Cortana campaign opening
+
+The insertion uses the four Intro Halls flags and clears objectives before the fade. After the fade, the title, objective and Intro Halls encounter run independently. The title releases movement and requests a save. The objective script reveals slot 0 after 270 ticks.
+
+| Source condition | Halo 2 script action |
+|---|---|
+| Enter Intro Halls | Request a save and wait for either `tv_ih_01a` or `tv_ih_01b` |
+| Reach Intro Halls gates 2 through 5 | Advance `g_ih_obj_control` at each gate and request saves at 2 and 5 |
+| Enter `tv_enc_pelican_hill` | Wake Pelican Hill independently of Intro Halls and request its entry save |
+| Enter `tv_ph_01` or `tv_ph_02` | Set `g_ph_obj_control` to 1 and request a save |
+| Reach Pelican Hill gates 2 through 9 | Test `tv_ph_02` again, then advance in order and request a save at each gate |
+
+Pelican Hill requires the destination geometry and all three entry volumes (1, 2 and 3) in the switch table. Its mission trigger is a player volume and can fire while Intro Halls is active. The opening alone retains four save requests. Linking Pelican Hill adds ten.
+
+`disc_campaign_source_scenarios` checks both routes through each first gate and restores the Halo 2 VM with both encounters active. The arrival cinematic, localised text, AI, scripted object folders and subsequent encounter remain unlinked.
+
+## Halo campaign opening
+
+The opening zone `120_00_01_02` spans three collision slots. Player volumes dispatch the encounters independently of the slot holding the players. The insertion wakes `cin_halo_intro` before setting `g_insertion_index` to 1.
+
+The title wakes the first objective before the fade. The title requests a save after releasing movement. The objective script reveals slot 0 after 270 ticks.
+
+| Encounter | Trigger and action |
+|---|---|
+| Crash Site | Poll for intro completion every five ticks, set `halo_obj_control` to 10 and request a save |
+| Crash Site dialogue | Four player volumes advance control to 11, 14, 16 and 18 |
+| Drop Down | `120_02_drop_down_start` sets control to 20. Dialogue volumes advance it to 21, 23 and 25 |
+| Valley Floor | `120_03_valley_floor_start` sets control to 30. `120_03_flood_attack` requests a save |
+
+The fade sets a completion flag after its final wait. `disc_campaign_source_scenarios` restores the Halo 2 VM during the fade, after the Crash Site checkpoint and while Drop Down and Valley Floor are both active.
+
+### Ziggurat and control room
+
+Either Ziggurat entry volume requests a save and sets control to 40. The climb starts on either `third_right_trig` or `ziggurat_start_trig`. It requests saves at `third_right_pure_trig` and `second_left_pure_trig`, with the centre and corner gates in between.
+
+The summit volume sets control to 50 and stops any unfinished climb. Spark’s scene keeps its speaker timeout, fixed waits and checkpoint.
+
+The summit then waits for `wave_num` to equal 7. The disc combat script tests the left, centre, right and pure form counts before cleanup. Finale AI remains unlinked, so gameplay stops at wave 1.
+
+| Linked zone | Prepare and commit volumes | Action |
+|---|---|---|
+| `120_01_02_03` | 1 and 205 | After wave 7, request the arrival slot explicitly. Wait for the destination to become active, wake the entrance thread and save |
+| `120_03_05` | 204 and 216 | Close the entrance on activation. Independently, `control_room_trig` requests a save, sets control to 60 and opens the control room |
+
+The entrance thread waits for `ziggurat_final_trig` and the three door delays. The converter moves each linked door name into an unused Xbox name slot, checks both names for attached triggers and updates the machine placement.
+
+`disc_campaign_source_scenarios` supplies wave 7 and a slot change only in the VM fixture. It checks the full climb, a shortcut, save restoration and the guarded entrance. Cinematics, localised objective text, dialogue audio, meteor events and the boss remain unlinked.
+
+## The Covenant campaign opening
+
+`h3-map/src/campaign/scripts/covenant.rs` follows insertion zero through `ins_beach`, `intro_start` and `beach_pelican_setup`. `h3-convert/src/scenario/campaign/covenant.rs` uses the four pre-boarding flags as player starts. Source zone 1, `set_beach_cin`, covers three structures. Both Halo 2 collision slots belong to that zone. Slot zero owns the starts.
+
+| Script | Direct on-foot action |
+|---|---|
+| `mission_citadel` | Wait for players and the insertion index, then wake the introduction |
+| `intro_start` | Wake objective slot 0 and the camera handoff, then create the linked capital ship scenery and two named Warthogs |
+| `cinematic_fade_to_gameplay` | Release camera, input and movement, then request a normal save |
+| `beach_pelican_setup` | Wait 20 ticks, run the four authored random unload delays, wait 30 ticks and request an immediate save |
+
+The transport seats and flight scripts remain unlinked. The recurring beach save requires a live `beach_pelican`, a player in `vol_beach_saves` and a safe save. Path A requires the beach combat tasks to clear. Its vehicle save also requires a mounted player in `vol_beach_banshee_fight`.
+
+The separate HUD prompt waits for a player in `vol_patha_choppers` or both a live Path A Pelican and a mounted player. The localised HUD message and the later generator completion remain outside the opening.
+
+`disc_campaign_source_scenarios` checks the vehicle predicates and rewinds the VM and random seed to the first save request. `disc_the_covenant` repeats the script check on the two-slot scenario and checks that both collision switches use appended triggers.
 
 ## Sierra 117 campaign opening
 

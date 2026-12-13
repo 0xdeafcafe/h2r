@@ -20,21 +20,7 @@ pub fn combine(opening: &Allies, jungle: &Allies) -> Result<Allies> {
     if opening.squads.len() != 3 || jungle.squads.len() != 4 {
         return Err(invalid("expected three Crater and four Jungle Walk squads"));
     }
-    let mut all = opening.clone();
-    for g in &jungle.groups {
-        if let Some(prior) = all.groups.iter().find(|p| p.index == g.index) {
-            if prior.name != g.name || prior.parent != g.parent || prior.objective != g.objective {
-                return Err(invalid(format!(
-                    "conflicting Sierra squad group {}",
-                    g.index
-                )));
-            }
-        } else {
-            all.groups.push(g.clone());
-        }
-    }
-    all.groups.sort_by_key(|g| g.index);
-    all.squads.extend_from_slice(&jungle.squads);
+    let all = merge(opening, jungle)?;
     validate(&all.squads)?;
     dependencies(&all)?;
     Ok(all)

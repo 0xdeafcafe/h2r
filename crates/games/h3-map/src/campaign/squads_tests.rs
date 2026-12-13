@@ -336,7 +336,8 @@ fn disc_sierra_opening_allies() {
     let reader = Reader {
         map: &set.main,
         scenario: &mission.scenario.root,
-        opening: &opening,
+        members: &opening.members,
+        warehouse_swarms: false,
     };
     let mut row = reader.scenario.block("squads").unwrap()[1]
         .block("fire_teams")
@@ -349,4 +350,54 @@ fn disc_sierra_opening_allies() {
     let bsp = start.def.index("bsp_index").unwrap();
     start.values[bsp] = crate::tag::Value::Int(2);
     assert!(reader.start(0, &start).is_err());
+}
+
+#[test]
+#[ignore = "reads Floodgate from the Halo 3 disc ($H3_ISO)"]
+fn disc_warehouse_room_a() {
+    use crate::campaign::{scripts::Program, transition::workertown_to_warehouse};
+
+    let image = || crate::tests::image().expect("set H3_ISO to the Halo 3 Xbox 360 disc");
+    let entry = crate::campaign::inventory(image())
+        .unwrap()
+        .into_iter()
+        .find(|e| e.info.map_id == 3050)
+        .unwrap();
+    let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
+    let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let mut program = Program::read(&mission.scenario.root).unwrap();
+    let plan = workertown_to_warehouse(&set.main, &mission, &program).unwrap();
+    let room = read_warehouse_room(&set.main, &mission, &program, &plan).unwrap();
+    assert_eq!(room.pauses, [1, 1, 1]);
+    assert_eq!(room.actors.squads.len(), 9);
+    for (i, s) in room.actors.squads.iter().enumerate() {
+        assert_eq!(s.index, [9, 10, 15, 11, 19, 18, 32, 16, 17][i]);
+        assert_eq!(s.team, [0, 0, 4, 0, 4, 4, 4, 4, 4][i]);
+        assert_eq!(
+            s.condition,
+            if matches!(i, 5 | 6) {
+                Condition::HeroicOrHigher
+            } else {
+                Condition::Always
+            }
+        );
+        assert_eq!(
+            s.fireteams.iter().map(|ft| ft.count).sum::<i16>(),
+            [2, 2, 8, 1, 3, 2, 2, 8, 8][i]
+        );
+        assert_eq!(
+            s.fireteams.iter().map(|ft| ft.starts.len()).sum::<usize>(),
+            [7, 4, 8, 1, 3, 4, 5, 8, 8][i]
+        );
+    }
+
+    // A matching token with a different enum payload is not Heroic.
+    let idx = program
+        .script("sc_wh_ai_placement_room_a", "dormant")
+        .unwrap();
+    program.scripts[idx].root.args[9].args[0].args[1].kind = Kind::Literal(0x0001_ffff);
+    assert!(read_warehouse_room(&set.main, &mission, &program, &plan).is_err());
+    program.scripts[idx].root.args[9].args[0].args[1].kind = Kind::Literal(0x0002_ffff);
+    program.scripts[plan.encounter].root.args.remove(5);
+    assert!(read_warehouse_room(&set.main, &mission, &program, &plan).is_err());
 }

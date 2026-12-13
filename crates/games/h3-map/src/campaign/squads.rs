@@ -9,7 +9,10 @@ use std::io::{Read, Seek};
 
 #[path = "squads_workertown.rs"]
 mod workertown;
-pub use workertown::{Wave, Workertown, WorkertownWaves, read_workertown, read_workertown_waves};
+pub use workertown::{
+    WarehouseRoom, Wave, Workertown, WorkertownWaves, read_warehouse_room, read_workertown,
+    read_workertown_waves,
+};
 
 /// The source condition enclosing one ai_place call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -354,7 +357,8 @@ fn finite<const N: usize>(row: &Struct, field: &str) -> Result<[f32; N]> {
 struct Reader<'a, R> {
     map: &'a H3Map<R>,
     scenario: &'a Struct,
-    opening: &'a Opening,
+    members: &'a [super::ZoneMember],
+    warehouse_swarms: bool,
 }
 
 impl<R: Read + Seek> Reader<'_, R> {
@@ -452,19 +456,17 @@ impl<R: Read + Seek> Reader<'_, R> {
     fn start(&self, index: usize, row: &Struct) -> Result<Start> {
         let f = fields(row);
         let bsp = number(row, "bsp_index")?;
-        if !self
-            .opening
-            .members
-            .iter()
-            .any(|m| m.bsp_index == bsp as usize)
-        {
-            return Err(invalid(format!(
-                "start {index} lies outside the opening in BSP {bsp}"
-            )));
-        }
         let roll = f.f32("roll")?;
         let movement_distance = f.f32("initial_movement_distance")?;
         let swarm_count = number(row, "swarm_count")?;
+        // One Warehouse swarm uses world positions without a BSP hint.
+        // The room reader checks the exact squad, command and swarm size.
+        let world_swarm = self.warehouse_swarms && bsp == -1 && swarm_count > 0;
+        if !world_swarm && !self.members.iter().any(|m| m.bsp_index == bsp as usize) {
+            return Err(invalid(format!(
+                "start {index} lies outside its encounter in BSP {bsp}"
+            )));
+        }
         if !roll.is_finite()
             || number(row, "reference_frame_index")? != -1
             || !movement_distance.is_finite()
@@ -555,10 +557,10 @@ impl<R: Read + Seek> Reader<'_, R> {
         checked(zone, scenario.block("zones")?.len(), "zone")?;
         let trigger = number(row, "trigger_index")?;
         let triggers = scenario.block("triggers")?;
-        // Floodgate's script-placed squads carry a zero in this word
+        // The Ark and Floodgate script-placed squads carry a zero in this word
         // despite having no AI trigger table. Never bind that to row 0.
         let trigger =
-            if self.map.header().name == "050_floodvoi" && triggers.is_empty() && trigger == 0 {
+            if matches!(self.map.header().name.as_str(), "050_floodvoi" | "070_waste") && triggers.is_empty() && trigger == 0 {
                 -1
             } else {
                 checked(trigger, triggers.len(), "trigger")?;
@@ -667,16 +669,27 @@ pub fn read_jungle_walk<R: Read + Seek>(map: &H3Map<R>, mission: &Mission) -> Re
     read_calls(map, mission, &scripts.placement, calls)
 }
 
-fn read_calls<R: Read + Seek>(
+pub(super) fn read_calls<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
     opening: &Opening,
     calls: Vec<(usize, Condition, TagId)>,
 ) -> Result<Allies> {
+    read_zone_calls(map, mission, &opening.members, calls, false)
+}
+
+fn read_zone_calls<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    members: &[super::ZoneMember],
+    calls: Vec<(usize, Condition, TagId)>,
+    warehouse_swarms: bool,
+) -> Result<Allies> {
     let reader = Reader {
         map,
         scenario: &mission.scenario.root,
-        opening,
+        members,
+        warehouse_swarms,
     };
     let squads = calls
         .into_iter()

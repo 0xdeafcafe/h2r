@@ -33,7 +33,7 @@ pub struct JungleRoute {
 
 // Both encounter threads use the same direct diagnostic and assignment
 // after a gate. A save inside a conditional is not an unconditional save.
-fn assignment(body: &[Expr], name: &str, global: usize, expected: i16) -> Result<bool> {
+pub(in crate::campaign) fn assignment(body: &[Expr], name: &str, global: usize, expected: i16) -> Result<bool> {
     let Some([diagnostic, set]) = body.get(1..3) else {
         return Err(invalid(format!("truncated assignment after {name}")));
     };

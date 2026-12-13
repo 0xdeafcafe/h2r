@@ -7,8 +7,13 @@ use h3_map::campaign::{
     transition::{Warehouse, workertown_to_warehouse},
 };
 
+#[path = "campaign/warehouse_actors.rs"]
+mod actors;
+#[path = "campaign/factory_arm.rs"]
+mod factory_arm;
 #[path = "campaign/transition_doors.rs"]
 mod transition_doors;
+pub use actors::schedule_warehouse_actors;
 
 const ENTRANCE: &str = "tv_enc_warehouse";
 const WAREHOUSE: &str = "enc_warehouse";
@@ -48,14 +53,6 @@ fn destination_ready(
         r"levels\solo\050_floodvoi\050_floodvoi",
     );
     if converted.key != expected
-        || (
-            plan.switch.from,
-            plan.switch.to,
-            plan.retirement.from,
-            plan.retirement.to,
-            plan.lakebed.switch.from,
-            plan.lakebed.switch.to,
-        ) != (0, 1, 1, 2, 2, 3)
         || opening.zone_index != plan.switch.from
         || destination != plan.switch.members.as_slice()
     {
@@ -74,17 +71,26 @@ fn destination_ready(
     };
     let current = key(0x10, FourCC(*b"sbsp"))?;
     let count = descriptors.bytes.len() / BSP;
-    if !(2..=4).contains(&count) {
+    let route = [
+        &plan.switch,
+        &plan.retirement,
+        &plan.lakebed.switch,
+        &plan.factory.switch,
+        &plan.lake_a.switch,
+    ];
+    if !(2..=route.len() + 1).contains(&count)
+        || route
+            .iter()
+            .enumerate()
+            .any(|(i, s)| (s.from, s.to) != (i, i + 1))
+    {
         return Err(invalid("unsupported Floodgate section count"));
     }
     let last = count - 1;
     // The campaign writer keeps the original volume indices and may
-    // append other triggers. Each pair of shapes shares one source name.
+    // append other triggers. All commit shapes of one switch share a name.
     let switches = block(&converted.root, 0x130, 0xe)?;
-    for step in [&plan.switch, &plan.retirement, &plan.lakebed.switch]
-        .into_iter()
-        .take(last)
-    {
+    for step in route.into_iter().take(last) {
         let at = step.to * BSP;
         let geometry = key(at + 0x10, FourCC(*b"sbsp"))?;
         let lighting = key(at + 0x18, FourCC(*b"ltmp"))?;
@@ -146,6 +152,7 @@ pub fn schedule_warehouse<R: Read + Seek>(
         &plan,
         mission,
         last,
+        None,
     )?;
     converted.root = root;
     Ok(())
@@ -158,6 +165,7 @@ fn append(
     plan: &Warehouse,
     mission: &Mission,
     last: usize,
+    room: Option<actors::Room<'_>>,
 ) -> Result<()> {
     let names = trigger_names(root)?;
     let prefix = startup(program, pitch, &names)?;
@@ -181,9 +189,13 @@ fn append(
     }
     let slot = (globals.bytes.len() / 0x28) as u32;
     let lakebed = last >= plan.lakebed.switch.to;
+    let factory = last >= plan.factory.switch.to;
+    let lake_a = last >= plan.lake_a.switch.to;
     for name in [WH_CONTROL, TA_CONTROL]
         .into_iter()
         .chain(lakebed.then_some(LB_CONTROL))
+        .chain(factory.then_some(factory_arm::FB_CONTROL))
+        .chain(lake_a.then_some(factory_arm::LA_CONTROL))
     {
         let global = globals.bytes.len();
         let init = nodes.push(7, 7, 9, u32::MAX, 0);
@@ -197,7 +209,13 @@ fn append(
     let script = scripts.bytes.len();
     let gate = checkpoint::volume_wait(&mut nodes, prefix.tail, &names, ENTRANCE, &plan.dispatch)?;
     let warehouse_wake = fade::wake(&mut nodes, gate, WAREHOUSE, (script / 0x28) as u32);
+    // Reserve the encounter slot before appending its dormant placement thread.
+    scripts.bytes.resize(script + 0x28, 0);
     let (begin, head) = nodes.typed_call(0, "begin", 4);
+    let head = match room {
+        Some(room) => actors::append(&mut nodes, &mut scripts, head, room)?,
+        None => head,
+    };
     let exit = checkpoint::objectives(
         &mut nodes,
         head,
@@ -216,7 +234,6 @@ fn append(
         &names,
         None,
     )?;
-    scripts.bytes.resize(script + 0x28, 0);
     name32(&mut scripts, script, WAREHOUSE)?;
     scripts
         .put_u16(script + 0x20, 1)
@@ -233,7 +250,7 @@ fn append(
             "tv_enc_lakebed_b",
             &plan.lakebed.dispatch,
         )?;
-        fade::wake(&mut nodes, entrance, LAKEBED, (script / 0x28) as u32);
+        let lake_wake = fade::wake(&mut nodes, entrance, LAKEBED, (script / 0x28) as u32);
         let (begin, head) = nodes.typed_call(0, "begin", 4);
         let (entry, _) = nodes.typed_call(588, "game_save", 4);
         nodes.link(head, entry);
@@ -252,6 +269,17 @@ fn append(
             .put_u16(script + 0x20, 1)
             .put_u16(script + 0x22, 4)
             .put_u32(script + 0x24, fade::datum(begin));
+        if factory {
+            factory_arm::append(
+                &mut nodes,
+                &mut scripts,
+                &names,
+                lake_wake,
+                plan,
+                slot + 3,
+                lake_a,
+            )?;
+        }
     }
     let wake = transition_doors::append(
         root,

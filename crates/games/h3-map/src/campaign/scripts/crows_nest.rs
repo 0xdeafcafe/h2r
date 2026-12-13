@@ -5,40 +5,67 @@ use crate::campaign::transition::Switch;
 use crate::{FourCc, H3Map};
 use std::io::{Read, Seek};
 
+/// Mission startup script.
 pub const MISSION: &str = "mission_base";
+/// Dormant cinematic insertion script.
 pub const INSERTION: &str = "cin_base_insertion";
+/// First command centre encounter.
 pub const COMMAND: &str = "020_command_center_start";
+/// First cave encounter.
 pub const CAVE: &str = "020_01_cave_a";
+/// First highway encounter.
 pub const HIGHWAY: &str = "020_02_highway_a";
+/// Player trigger for the highway encounter.
 pub const HIGHWAY_VOLUME: &str = "highway_a_start_trig";
+/// Independent chapter title script.
 pub const TITLE: &str = "020_title1";
+/// Thread that announces the initial objective.
 pub const OFFER: &str = "obj_init_set";
+/// Global that records encounter progress.
 pub const CONTROL: &str = "base_obj_control";
+/// Global that selects the mission insertion.
 pub const INSERTION_INDEX: &str = "g_insertion_index";
+/// Command centre door closed at the end of the cinematic.
 pub const DOOR: &str = "command_center_cin_door";
+/// Player trigger for the cave encounter.
 pub const CAVE_VOLUME: &str = "cave_a_start_trig";
+/// Player trigger for the initial objective.
 pub const MARINES: &str = "command_center_intro_marines";
+/// Player trigger that resumes the cave thread.
 pub const RESUME: &str = "cave_a_marine_1";
 
 /// Calls validated in direct script order, including the opposite order
 /// of game_save and set in the two encounters.
 #[derive(Debug)]
 pub struct CommandCenter {
+    /// Directed team allegiances from the insertion script.
     pub alliances: Vec<[u16; 2]>,
+    /// Index of the helper that releases the camera and fades in.
     pub handoff: usize,
+    /// Index in the scenario object name table.
     pub door: usize,
+    /// Command centre progress value.
     pub command_control: i16,
+    /// Cave A progress value.
     pub cave_control: i16,
+    /// Mission wait for Cave A.
     pub cave: Wait,
+    /// Cave A player wait after its checkpoint.
     pub resume: Wait,
+    /// Mission wait for Highway A.
     pub highway: Wait,
+    /// Highway A progress value.
     pub highway_control: i16,
+    /// First automatic zone change after insertion.
     pub switch: Switch,
+    /// Title delays in source ticks.
     pub title_waits: Vec<i16>,
     /// The volume branch of obj_init_set. The other branch depends on
     /// Miranda's dialogue finishing, which the direct opening omits.
     pub objective: Wait,
+    /// Ticks before the objective is shown.
     pub objective_delay: i16,
+    /// Objective slot shown after the delay.
     pub objective_index: u32,
 }
 

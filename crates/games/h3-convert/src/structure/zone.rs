@@ -89,12 +89,16 @@ pub fn compose_members<R: Read + Seek>(
 /// source structure has a home slot holding all of its collision cells.
 #[derive(Debug)]
 pub struct ActiveSlot {
+    /// Source zone index. Each zone owns one contiguous set of H2 slots.
+    pub zone: usize,
     /// Ready to link with this slot's lighting.
     pub geometry: Geometry,
     /// Full member collision, indexed in source zone order.
     pub full: Vec<bool>,
     /// All collision clusters present, including the shared overlap.
     pub resident: Vec<Vec<bool>>,
+    /// World-space source cluster boxes, indexed before render spills.
+    pub cluster_bounds: Vec<[[f32; 2]; 3]>,
     /// Pairs of global clusters at authored crossings.
     pub crossings: Vec<[u16; 2]>,
 }
@@ -166,8 +170,11 @@ pub fn compose_slots<R: Read + Seek>(
             seam_faces: 0,
             door_links: Vec::new(),
         };
+        let (geometry, cluster_bounds) = link(geometry, &roots, mission)?;
         return Ok(vec![ActiveSlot {
-            geometry: link(geometry, &roots, mission)?,
+            zone,
+            geometry,
+            cluster_bounds,
             full: vec![true],
             resident,
             crossings: Vec::new(),
@@ -227,8 +234,11 @@ pub fn compose_slots<R: Read + Seek>(
         }
         geometry.structure.sbsp = key(prefix, FourCC(*b"sbsp"), &path);
         geometry.structure.ltmp = key(prefix, FourCC(*b"ltmp"), &path);
+        let (geometry, cluster_bounds) = link(geometry, &roots, mission)?;
         slots.push(ActiveSlot {
-            geometry: link(geometry, &roots, mission)?,
+            zone,
+            geometry,
+            cluster_bounds,
             full: plan.full,
             resident: plan.clusters,
             crossings: crossings.clone(),
@@ -241,7 +251,8 @@ fn link(
     mut geometry: Geometry,
     roots: &[&h3_map::tag::Struct],
     mission: &Mission,
-) -> Result<Geometry> {
+) -> Result<(Geometry, Vec<[[f32; 2]; 3]>)> {
+    let mut cluster_bounds = Vec::with_capacity(geometry.structure.source_clusters);
     for (side, root) in roots.iter().enumerate() {
         // The source cluster lists only cover placements in their own
         // structure. Include instances on the other side within reach.
@@ -252,6 +263,7 @@ fn link(
                 super::floats(cluster, "bounds_y")?,
                 super::floats(cluster, "bounds_z")?,
             ];
+            cluster_bounds.push(bounds);
             for (other, member) in geometry.members.iter().enumerate() {
                 if side != other {
                     cross_instances(
@@ -271,7 +283,7 @@ fn link(
         geometry.structure.checksum,
         &mut geometry.structure.left_out,
     )?;
-    Ok(geometry)
+    Ok((geometry, cluster_bounds))
 }
 
 fn cross_instances(c: &mut Converted, cluster: usize, bounds: [[f32; 2]; 3], other: Range<usize>) {

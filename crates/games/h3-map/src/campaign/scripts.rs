@@ -3,7 +3,12 @@
 use super::{Error, Mission, Opening, Result, Struct, TagId, expression, fields, value};
 use std::collections::{BTreeMap, HashSet};
 
+pub mod ark;
+pub mod cortana;
+pub mod covenant;
 pub mod crows_nest;
+pub mod halo;
+mod insertion;
 mod opening;
 mod progression;
 pub mod storm;

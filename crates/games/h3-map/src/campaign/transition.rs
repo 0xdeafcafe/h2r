@@ -10,7 +10,10 @@ use std::io::{Read, Seek};
 
 #[path = "transition_doors.rs"]
 mod doors;
+#[path = "transition_factory.rs"]
+mod factory;
 pub use doors::{Door, LockPhase};
+pub use factory::{Factory, LakebedA, SafeSave};
 
 fn invalid(message: impl std::fmt::Display) -> Error {
     Error::Invalid(format!("campaign transition: {message}"))
@@ -125,13 +128,21 @@ pub fn opening_switches<R: Read + Seek>(
         "020_base" => &["020_06_00_cinematic", "020_00_01_encounter", "020_01_03_encounter"],
         "040_voi" => &["intro", "intro_faa"],
         "070_waste" => &["070_000", "070_000_005"],
+        "110_hc" => &["set_intro_halls", "set_pelican_hill"],
+        "120_halo" => &["120_00_01_02", "120_01_02_03", "120_03_05"],
         "050_floodvoi" => {
             let program = Program::read(&mission.scenario.root)?;
             let plan = workertown_to_warehouse(map, mission, &program)?;
             if plan.switch.from != opening.zone_index || plan.switch.from_mask != 1 {
                 return Err(invalid("expected the Workertown insertion"));
             }
-            return Ok(vec![plan.switch, plan.retirement, plan.lakebed.switch]);
+            return Ok(vec![
+                plan.switch,
+                plan.retirement,
+                plan.lakebed.switch,
+                plan.factory.switch,
+                plan.lake_a.switch,
+            ]);
         }
         _ => return Ok(Vec::new()),
     };
@@ -161,15 +172,21 @@ pub fn opening_switches<R: Read + Seek>(
 /// Its entry save runs before the first objective gate.
 #[derive(Debug)]
 pub struct Lakebed {
+    /// Automatic switch into Lakebed B.
     pub switch: Switch,
+    /// Dormant encounter script index.
     pub encounter: usize,
+    /// Player wait that wakes the encounter.
     pub dispatch: Wait,
+    /// Index of the encounter progress global.
     pub control_global: usize,
+    /// Source datum of the entry save request.
     pub entry_save: TagId,
+    /// Player waits and progress assignments in script order.
     pub objectives: Vec<Objective>,
 }
 
-/// Continuous Workertown play through the Lakebed B objectives.
+/// Continuous Workertown play through the Lakebed A objectives.
 /// The optional Warehouse insertion is a different start, with teleports.
 /// Do not call it to advance these threads.
 #[derive(Debug)]
@@ -180,19 +197,28 @@ pub struct Warehouse {
     pub retirement: Switch,
     /// The mission startup and the dormant encounter it wakes.
     pub startup: usize,
+    /// Dormant encounter script index.
     pub encounter: usize,
     /// The mission thread's independent player-volume wait for insertion one.
     pub dispatch: Wait,
     /// Last checkpoint request and last unsaved control change in Workertown.
     pub last_save: Objective,
+    /// Final control change before retirement.
     pub last_gate: Objective,
     /// Warehouse control global and the path through either final exit.
     pub control_global: usize,
+    /// Ordered Warehouse objectives including the two alternative exits.
     pub warehouse: Vec<Objective>,
     /// Transition A runs in the same encounter thread with its own global.
     pub transition_global: usize,
+    /// Gates evaluated after Warehouse in the same thread.
     pub transition: Vec<Objective>,
+    /// Independent encounter that continues beyond Transition A.
     pub lakebed: Lakebed,
+    /// Factory Arm B, reached independently of the final Lakebed B objective.
+    pub factory: Factory,
+    /// Lakebed A and its two asynchronous checkpoint requests.
+    pub lake_a: LakebedA,
     /// Loading, retirement and activation operations in script order.
     pub locks: Vec<LockPhase>,
 }
@@ -253,7 +279,7 @@ fn dispatch<'a>(
     Err(invalid("unexpected continuous insertion guards"))
 }
 
-/// Bind the continuous path from the player start through Lakebed B,
+/// Bind the continuous path from the player start through Lakebed A,
 /// using the same program that the converter is lowering.
 pub fn workertown_to_warehouse<R: Read + Seek>(
     map: &H3Map<R>,
@@ -414,14 +440,19 @@ pub fn workertown_to_warehouse<R: Read + Seek>(
             objectives,
         }
     };
+    let (factory, lake_a) = factory::read(map, mission, program, &route, main, index, &lakebed)?;
     let locks = doors::read(
         mission,
         program,
         &route,
         main,
-        &switch,
-        &retirement,
-        &lakebed.switch,
+        [
+            &switch,
+            &retirement,
+            &lakebed.switch,
+            &factory.switch,
+            &lake_a.switch,
+        ],
     )?;
     Ok(Warehouse {
         switch,
@@ -436,6 +467,8 @@ pub fn workertown_to_warehouse<R: Read + Seek>(
         transition_global,
         transition,
         lakebed,
+        factory,
+        lake_a,
         locks,
     })
 }

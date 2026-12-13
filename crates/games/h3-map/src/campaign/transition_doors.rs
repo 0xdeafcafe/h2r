@@ -9,9 +9,11 @@ pub struct Door {
     pub expression: TagId,
     /// Object name and index in the scenario object_names table.
     pub name: String,
+    /// Name index in the source scenario.
     pub object_name: usize,
     /// Corresponding machine placement and its manual BSP mask.
     pub machine: usize,
+    /// Manual structure mask on the source machine.
     pub mask: u32,
     /// Normalized value passed to the setter.
     pub position: f32,
@@ -21,10 +23,15 @@ pub struct Door {
 /// A phase with no commands still represents an authored synchronization.
 #[derive(Debug)]
 pub struct LockPhase {
+    /// Zone index the readiness test observes.
     pub zone: usize,
+    /// Require full activation instead of a loading indication.
     pub fully_active: bool,
+    /// Ticks between readiness checks.
     pub interval: i16,
+    /// Commands issued once the readiness test succeeds.
     pub doors: Vec<Door>,
+    /// Source folders cleared after the door commands.
     pub retiring_folders: Vec<usize>,
 }
 
@@ -98,9 +105,7 @@ pub(super) fn read(
     program: &Program,
     route: &MissionRoute<'_>,
     startup: &[Expr],
-    switch: &Switch,
-    retirement: &Switch,
-    lakebed: &Switch,
+    [switch, retirement, lakebed, factory, lake_a]: [&Switch; 5],
 ) -> Result<Vec<LockPhase>> {
     let script = program.script("gs_lock_doors", "dormant")?;
     if !startup
@@ -141,6 +146,14 @@ pub(super) fn read(
             true,
             &["door_sm_lb01", "door_lg_ab01", "door_lg_ab05"][..],
         ),
+        (
+            factory.to,
+            false,
+            &["door_sm_lb01", "door_lg_ab01", "door_lg_ab05"][..],
+        ),
+        (factory.to, true, &[][..]),
+        (lake_a.to, false, &["door_lg_ab01"][..]),
+        (lake_a.to, true, &["door_lg_ab05"][..]),
     ] {
         let [wait, debug, rest @ ..] = body else {
             return Err(invalid("truncated zone door commands"));
@@ -167,6 +180,8 @@ pub(super) fn read(
         let release = match (zone, active) {
             (n, false) if n == retirement.to => Some((switch, "workertown")),
             (n, false) if n == lakebed.to => Some((retirement, "warehouse")),
+            (n, false) if n == factory.to => Some((lakebed, "trans_a")),
+            (n, false) if n == lake_a.to => Some((factory, "lakebed_b")),
             _ => None,
         };
         if let Some((previous, area)) = release {
@@ -191,7 +206,7 @@ fn retire<'a>(
     area: &str,
     mut body: &'a [Expr],
 ) -> Result<(Vec<usize>, &'a [Expr])> {
-    // Both commit shapes share one enabling ID. A single disable must
+    // The commit shapes share one enabling ID. A single disable must
     // cover the entire list, not just the first matching trigger volume.
     for entries in [&switch.commit, &switch.prepare] {
         let (call, rest) = body
@@ -217,7 +232,12 @@ fn retire<'a>(
     }
     let mut folders = Vec::new();
     let rows = fields(&mission.scenario.root).block("editor_folders")?;
-    for prefix in ["bp", "sc", "cr"] {
+    let prefixes: &[&str] = match area {
+        "workertown" | "warehouse" => &["bp", "sc", "cr"],
+        "trans_a" | "lakebed_b" => &["sc", "cr"],
+        _ => return Err(invalid("unexpected retirement area")),
+    };
+    for prefix in prefixes {
         let name = format!("{prefix}_{area}");
         let (call, rest) = body
             .split_first()

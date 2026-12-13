@@ -233,6 +233,8 @@ h2 import halo3 --map 010_jungle
 
 A single opening BSP keeps its original tags and uses slot zero for its lightmap, texture and water packs. Floodgate also builds Warehouse in slot one with the original Workertown structure included in the join. The third slot retains structures 1, 2 and 7 when Workertown retires. Lakebed B uses structures 2, 3 and 4 in the fourth slot.
 
+Factory Arm B keeps structures 3 and 4 and brings back structure 7. Lakebed A retains 4 and 7 and loads structure 5. All seven Lakebed A commit volumes switch from Factory Arm B.
+
 Each distinct zone gets its own texture, lighting and water packs.
 
 `h3_map::campaign::transition::opening_switches` binds named, overlapping
@@ -250,9 +252,14 @@ before remapping indices for each destination.
 | Crow’s Nest | `020_00_01_encounter` | `020_01_03_encounter` | 155 or 207 |
 | The Storm | `intro` | `intro_faa` | 38 |
 | The Ark | `070_000` | `070_000_005` | 1 |
+| Halo | `120_00_01_02` | `120_01_02_03` | 205 |
+| Halo | `120_01_02_03` | `120_03_05` | 216 |
+| Cortana | `set_intro_halls` | `set_pelican_hill` | 1, 2 or 3 |
 | Floodgate | `set_workertown` | `set_warehouse` | 3 or 4 |
 | Floodgate | `set_warehouse` | `set_trans_a` | 5 or 6 |
 | Floodgate | `set_trans_a` | `set_lakebed_b` | 7 or 8 |
+| Floodgate | `set_lakebed_b` | `set_factory_arm_b` | 9 or 10 |
+| Floodgate | `set_factory_arm_b` | `set_lakebed_a` | 11 through 17 |
 
 A zone with multiple members requires a successful [geometry join](geometry.md#active-campaign-zones) and matching lighting before the importer can publish the level. Each source keeps its baked lighting. If live suns differ, the player’s starting BSP determines the shared sun and the importer reports the differences.
 
