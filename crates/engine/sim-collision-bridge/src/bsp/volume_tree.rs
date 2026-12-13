@@ -12,8 +12,8 @@
 //! at most 256) and its 2D references (BSP `+0x1c`) whose plane word equals
 //! a recorded entry are walked with the plane-tree walk `0x1de220`, after
 //! the projection axis, the side and the centre's 2D position are stored in
-//! the context (`+0x21c`, `+0x21e`, `+0x220`, `+0x224`). A set stop byte
-//! (`+0x21f`) ends the walk once a leaf is listed.
+//! the context (`+0x21c`, `+0x21e`, `+0x220`, `+0x224`). Leaf-only modes
+//! (`+0x21f`) skip 2D references after recording the leaf index.
 //!
 //! The body replays retail register, stack and flag effect for effect, with
 //! one change: a leaf's first 2D reference is read through
@@ -222,11 +222,12 @@ fn node(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     call(c, g, ENTRY, AFTER_FIRST)
 }
 
-/// The stop byte: AL from `+0x21f`; true when it is set and the result
-/// lists a leaf (EAX, ECX or EDX hold the result and its count as retail's).
+/// Only the object locator can stop after listing the first leaf. The
+/// cluster lookup needs every leaf, including duplicates, in walk order.
 fn stopped(c: &mut CpuAbi, g: &impl Memory, second: bool) -> Fault<bool> {
-    c.eax = low8(c.eax, g.u8(w(c.esi, 0x21f))?);
-    if c.eax & 0xff == 0 {
+    let mode = g.u8(w(c.esi, 0x21f))?;
+    c.eax = low8(c.eax, mode);
+    if mode == 0 || mode == super::volume_search::ALL_LEAVES_ONLY {
         return Ok(false);
     }
     let count = if second {

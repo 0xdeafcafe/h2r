@@ -49,7 +49,9 @@ const CLUSTER_TEST: u32 = 0x0016_a0a0;
 /// One object's test.
 const OBJECT_TEST: u32 = 0x0016_a280;
 
-const AFTER_SEARCH: u32 = 0x0016_a4c3;
+/// EBX holds flags & 1 across the search. With it clear, only the private
+/// result's leaf list is live in after_instances, for cluster enumeration.
+pub(crate) const AFTER_SEARCH: u32 = 0x0016_a4c3;
 const AFTER_INSTANCES: u32 = 0x0016_a4eb;
 const AFTER_CLUSTER_TEST: u32 = 0x0016_a62b;
 const AFTER_OBJECT_TEST: u32 = 0x0016_a6fc;
