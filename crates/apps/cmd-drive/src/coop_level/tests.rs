@@ -1,4 +1,5 @@
 use super::*;
+use content::campaign_list::MANIFEST_FILE;
 
 fn manifest(key: &str, order: Option<i32>, maps: &[(&str, &str)]) -> CampaignManifest {
     let mut text = format!("format = 1\n\n[campaign]\nkey = \"{key}\"\nname = \"{key}\"\n");
