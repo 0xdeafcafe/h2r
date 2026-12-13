@@ -22,7 +22,9 @@ impl Query {
         let entry = c.esp.wrapping_add(super::FRAME + 16);
         if g.u32(entry).ok()? != sphere_contact::AFTER_VOLUME
             || g.u32(entry.wrapping_add(0x20)).ok()? != entry.wrapping_add(0x24 + 0x168)
-            || !det::guest_env(c.mxcsr)
+            // The filter can reject an object before the sphere math.
+            // Only skip the call if neither path can newly raise PE.
+            || !det::fast_env(c.mxcsr)
             || !det::host_fast_env()
         {
             return None;
@@ -94,7 +96,7 @@ mod tests {
             .unwrap();
         let c = CpuAbi {
             esp: ENTRY - super::super::FRAME - 16,
-            mxcsr: 0x1f80,
+            mxcsr: 0x1fa0,
             ecx: HANDLE,
             ..CpuAbi::default()
         };
@@ -129,12 +131,23 @@ mod tests {
         }
         c.mxcsr |= 0x2000;
         assert!(Query::read(&c, &g).is_none());
-        c.mxcsr = 0x1f80;
+        c.mxcsr = 0x1fa0;
         g.set_u32(ENTRY + 0x20, ENTRY + 0x180).unwrap();
         assert!(Query::read(&c, &g).is_none());
         g.set_u32(ENTRY + 0x20, ENTRY + 0x24 + 0x168).unwrap();
         g.set_u32(ENTRY, 0x1234).unwrap();
         assert!(Query::read(&c, &g).is_none());
+    }
+
+    #[test]
+    fn object_clip_leaves_precision_changes_to_the_filtered_call() {
+        let (mut c, mut g) = setup();
+        // 2.1f squared rounds. A filtered-out object would never do it.
+        g.set_u32(BODY + 0x40, 2.1f32.to_bits()).unwrap();
+        assert!(Query::read(&c, &g).unwrap().disjoint(&g, HANDLE));
+        c.mxcsr &= !0x20;
+        assert!(Query::read(&c, &g).is_none());
+        assert_eq!(c.mxcsr, 0x1f80);
     }
 
     #[test]
