@@ -101,7 +101,7 @@ fn page_tables() {
             kind: Kind::Settings,
             from: "open",
             inputs: &[A, B],
-            effects: vec![Open(picker), Close],
+            effects: vec![Open(picker), Hook],
             after: "TOOL SETTINGS | focus 0 Rotation snap = 15 degrees",
         },
         Case {
@@ -160,7 +160,7 @@ fn page_tables() {
             kind: Kind::MapLimits,
             from: "open",
             inputs: &[A, Down, A, B],
-            effects: vec![Nothing, Focus(1), Nothing, Close],
+            effects: vec![Nothing, Focus(1), Nothing, Hook],
             after: "MAP LIMITS | focus 1 Scenery = 4 / 16",
         },
         // A variant's row opens its dialog.
@@ -198,7 +198,7 @@ fn page_tables() {
             kind: Kind::Controls,
             from: "open",
             inputs: &[A, Down, B],
-            effects: vec![Nothing, Focus(1), Close],
+            effects: vec![Nothing, Focus(1), Hook],
             after: "CONTROLS | focus 1 Fly = Left stick",
         },
     ] {
@@ -734,8 +734,29 @@ fn lb_and_rb_move_between_tabs() {
     take_request();
     // No other screen takes the bumpers.
     let settings = super::screen(Kind::Settings).class();
-    assert!(settings.behaviour().hook.is_none());
+    let hook = settings.behaviour().hook.expect("settings handles Back");
+    assert_eq!(hook(BUTTON_EVENT, WHITE), Button::Pass);
+    assert_eq!(hook(BUTTON_EVENT, BLACK), Button::Pass);
     publish(Facts::default());
+}
+
+#[test]
+fn back_requests_one_close_on_each_root_list() {
+    use crate::list_class::{BUTTON_EVENT, Button};
+    use crate::ui_kit::input::{BACK_BUTTON, B_BUTTON};
+    for kind in Kind::ALL {
+        if !matches!(kind.look(), sheet::Look::List | sheet::Look::Floating) {
+            continue;
+        }
+        let screen = Arc::new(ForgeScreen::new(kind));
+        let class = screen.class();
+        let hook = class.behaviour().hook.expect("root list handles Back");
+        for button in [B_BUTTON, BACK_BUTTON] {
+            assert_eq!(hook(BUTTON_EVENT, button), Button::Handled, "{kind:?}");
+            assert!(screen.take_close_after_pick(), "{kind:?}");
+            assert!(!screen.take_close_after_pick(), "{kind:?}");
+        }
+    }
 }
 
 /// The strip shows the open tab bright and in capitals, the others muted,

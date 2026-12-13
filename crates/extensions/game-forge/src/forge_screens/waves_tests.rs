@@ -29,7 +29,7 @@ fn squad_at(round: u8, wave: u8, squad: u8) -> At {
 #[test]
 fn page_tables() {
     use Input::{A, B, Down, Left, Right};
-    use ListEffect::{Action, Close, Focus, None as Nothing, Open};
+    use ListEffect::{Action, Focus, Hook, None as Nothing, Open};
     publish_sample();
     let picker = crate::ui_kit::picker::NAME;
     struct Case {
@@ -70,7 +70,7 @@ fn page_tables() {
             kind: Kind::Waves,
             from: "last",
             inputs: &[A, B],
-            effects: vec![Open(Kind::Question.screen()), Close],
+            effects: vec![Open(Kind::Question.screen()), Hook],
             after: "YARD | focus 10 Reset waves",
         },
         Case {
@@ -120,7 +120,7 @@ fn page_tables() {
             kind: Kind::Squad,
             from: "open",
             inputs: &[Left, Right, A, Down, A, B],
-            effects: vec![Nothing, Nothing, Open(picker), Focus(1), Open(picker), Close],
+            effects: vec![Nothing, Nothing, Open(picker), Focus(1), Open(picker), Hook],
             after: "SQUAD 1 | focus 1 For each player = 1",
         },
         Case {
