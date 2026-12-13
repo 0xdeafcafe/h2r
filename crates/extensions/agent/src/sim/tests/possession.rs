@@ -182,3 +182,15 @@ fn possession_refuses_an_actor_replaced_before_the_handoff() {
     assert!(status["possessed"].is_null());
     assert_eq!(status["targets"], json!([]));
 }
+
+#[test]
+fn possession_never_redirects_a_remote_player() {
+    let (h, q) = with_calls();
+    let (mut g, own, unit, _) = elite();
+    let player = state::player(&g.g, 0).unwrap();
+    player.set_local_user(&mut g.g, -1).unwrap();
+    let reply = h.err(&mut g, wire::POSSESS, json!({"unit":format!("{unit:08x}")}));
+    assert_eq!(reply["code"], code::INVALID_REQUEST);
+    assert!(calls::lock(&q).drain().is_empty());
+    assert_eq!(state::unit_handle(&g.g, 0).unwrap(), own);
+}

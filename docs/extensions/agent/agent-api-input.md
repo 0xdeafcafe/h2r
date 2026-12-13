@@ -480,15 +480,17 @@ possesses a cutscene's actor and records a take with them
   Flight recovers after six ticks, dodges and retreats after fifteen, and
   charges and leaps after thirty. Unknown bipeds keep normal player controls.
   See `crates/extensions/agent/src/sim/possess/abilities.rs`.
-- **Possess.** The engine's own handoff, `player_set_unit_index`
+- **Possess.** Only a local player can take control. The engine runs
+  `player_set_unit_index`
   (`0x14cad0`, `sim::calls::Call::Possess`), at the start of the next
-  tick; the answer waits for it. From then the player's input drives the
+  tick. The answer waits for it. From then the player's input drives the
   unit and the player camera follows it. The player's own unit stays where
   it stands, unowned (`own`). A second possession keeps that `own`.
   `actor` is the unit's AI actor, which the possession does not detach.
 - **Release.** The same handoff back to `own`. `GONE` when `own` died
   meanwhile: the player keeps the possessed unit.
-- **Capture.** A ticker samples the unit after every tick: throttle
+- **Capture.** Capture stops at a map change, even when the new map reuses
+  the handle. A ticker samples the unit after every tick: throttle
   (`+0x1b0`), control flags (`+0x148`), facing, aiming and looking vectors
   (`+0x150`, `+0x15c`, `+0x180`) and the weapon indices (`+0x212`,
   `+0x213`). Without `name` or `unit` it captures the possessed unit, else
