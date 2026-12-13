@@ -5,19 +5,19 @@
 # Every stage plays each candidate as arm B against the original baseline,
 # arm A, over the batch's five maps; every (map, seed) is played twice, both
 # arms in every seat, and the two legs are averaged into one pair.
-#   stage 0  A/A: the baseline against itself, 12 pairs. The run fails if the
+#   stage 0  A/A: the baseline against itself, 60 pairs. The run fails if the
 #            mean's 95% interval leaves out 0, or a report has no nav mesh.
-#   stage 1  the 8 candidates below, 12 pairs each; the top 4 by paired mean stay
-#   stage 2  18 fresh pairs; the top 2 stay
-#   stage 3  24 fresh pairs; the top 1 is the finalist
+#   stage 1  the 8 candidates below, 60 pairs each; the top 4 by paired mean stay
+#   stage 2  90 fresh pairs; the top 2 stay
+#   stage 3  120 fresh pairs; the top 1 is the finalist
 #   confirm  the finalist against the original baseline on confirm_maps (maps
-#            the search never played), 24 pairs. It is promoted, and written
+#            the search never played), 300 pairs. It is promoted, and written
 #            as params, only when the paired lower bound is over min_lower and
 #            its stuck_s did not regress (the paired difference's upper bound
 #            is within max_stuck_regression_s). Otherwise the original
 #            baseline is written and the report says so.
 # All seeds come from one pool drawn from `seed`, so no stage repeats another's.
-# About 580 matches in all (see the first line the sweep prints).
+# About 2,880 matches in all, ~11 h at six at once (see the first line the sweep prints).
 out = "results/tune-bots"
 batch = "tune-bots-batch.toml"
 target = "bot"
@@ -27,11 +27,11 @@ seed = 1
 kd_weight = 0.0
 min_lower = 0.0
 max_stuck_regression_s = 2.0
-aa_seeds = 12
-stage_seeds = [12, 18, 24]
+aa_seeds = 60
+stage_seeds = [60, 90, 120]
 stage_keep = [4, 2, 1]
 confirm_maps = ["warlock", "turf", "waterworks"]
-confirm_seeds = 24
+confirm_seeds = 300
 
 # What the baseline is, over the batch's own tuning (default: nothing).
 # [bot_base]
