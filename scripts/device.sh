@@ -24,7 +24,11 @@ case "$target" in
 esac
 
 case "$action" in
-  build|install)
+  setup)
+    [ "$target" = quest ] || h2_die "setup requires Quest"
+    h2_args "" "$@" ;;
+  build|install|kit)
+    if [ "$action" = kit ] && [ "$target" != quest ]; then h2_die "kit requires standalone Quest"; fi
     allowed=
     if [ "$action" = install ]; then allowed=$selector; fi
     case "$target" in
@@ -76,11 +80,15 @@ fi
 
 if [[ "$target" == quest* ]]; then
   dir=ship/platform/quest
-  if [ "$action" != build ]; then
-    if ! command -v adb >/dev/null; then
-      export PATH="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools:$PATH"
-    fi
-    command -v adb >/dev/null || h2_die "install Android SDK platform-tools for adb"
+  # shellcheck source=ship/platform/quest/setup.sh
+  . "$dir/setup.sh"
+  case "$action" in
+    setup) quest_setup game; echo "Quest tools ready"; exit 0 ;;
+    build|install|kit)
+      if [ "$target" = quest ]; then quest_setup game; else quest_setup viewer; fi ;;
+    *) quest_setup adb ;;
+  esac
+  if [ "$action" != build ] && [ "$action" != kit ]; then
     serial=${device:-${ANDROID_SERIAL:-}}
     if [ -z "$serial" ]; then
       serial=$(adb -d get-serialno) || h2_die "connect one authorised Quest over USB or use device=SERIAL"
@@ -101,6 +109,7 @@ if [[ "$target" == quest* ]]; then
   if [ "$action" != run ]; then
     if [ "$target" = quest ]; then
       "$dir/build.sh" --native "$iso" --maps "$maps"
+      if [ "$action" = kit ]; then exec "$dir/kit.sh"; fi
       [ "$action" = install ] || exit 0
       "$dir/push-game.sh" --install
     else

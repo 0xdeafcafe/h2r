@@ -138,9 +138,15 @@ The guest thread copies only these offers into `h2data/disk/Partition1/TDATA/4D5
 Profiles and saves stay separate. The optional disc is unnecessary for
 levels on the main game disc.
 
-**Quest.** `just quest-install` sends the signed APK and the extracted
-game files separately. Close H2 Standalone and use `just quest-data`
+**Quest.** On a Mac with Homebrew, `make quest-install` also installs
+`just` if needed. `just quest-setup` installs missing build tools without
+a headset. The build recipes run setup automatically.
+
+`just quest-install` sends the signed APK and extracted game files
+separately. Close H2 Standalone and use `just quest-data`
 to resume an interrupted copy. The streaming viewer uses no disc.
+`just quest-kit` prepares a [private installer](../h2host/quest.md#install-from-another-mac)
+for use without a build toolchain on the receiving Mac.
 
 ## Prerequisites by target
 
