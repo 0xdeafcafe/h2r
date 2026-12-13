@@ -31,7 +31,9 @@ items. All dimensions are in logical points.
 
 Use `controls::action_group` to wrap a row of commands. A standalone
 command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
-Both share the focus ring and disabled appearance. The primary action
+Both share the focus ring and disabled appearance.
+
+The primary action
 has a filled face. Destructive commands use an explicit verb in red.
 Use `controls::action_off` for a disabled command with a reason.
 

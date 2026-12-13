@@ -131,6 +131,10 @@ To edit part of the texture, paint the region on the bitmap preview. Adjust
 **Brush diameter** and **Feather** to control the transition. Erase any area you want
 to protect, describe the replacement and press **Edit painted area**.
 
+**Undo mask** and **Redo mask** step through brush strokes, erasures and
+**Clear mask** on this image. Changing the target image resets the mask
+and its history.
+
 Variations use the current image as their starting point. Extend keeps
 the subject in the centre and generates a border within the slot. Make
 tileable edits the wrap seams. Inspect the result repeated three by three
