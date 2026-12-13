@@ -277,6 +277,7 @@ impl Session {
         let ReadMap {
             doc,
             camera,
+            fitted_aspect: _,
             status,
             new_scene,
         } = read;

@@ -141,6 +141,10 @@ poses for the same side of row 05. The player boards the seat the mission
 requests. The player's graph supplies the animations and the Pelican
 supplies the seat transform.
 
+The cryotube uses the `CT-driver` seat, converted to `c_turret_ap_d`.
+The Halo 3 Chief supplies the `turret_g` animations for that seat.
+The script and seat marker stay on the original vehicle.
+
 For driving, the Halo 3 Chief's Sierra 117 graph lacks the Warthog
 driver mode. A mixed campaign can take it from an installed version
 of that same animation graph, such as the one exported with Valhalla.
