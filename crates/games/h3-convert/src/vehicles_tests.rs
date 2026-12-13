@@ -1699,3 +1699,21 @@ fn a_piece_halo_3_names_none_of_keeps_the_template_s_and_says_so() {
     assert!(key_ref(&r, "seats[0].unit_hud_interface[0].hud_interface").is_some());
     assert!(losses.iter().any(|l| l.contains("seat 0 (mongoose_d) HUD") && l.contains("template's stay")), "{losses:?}");
 }
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO) and the Halo 2 disc ($H2_DISC)"]
+fn disc_last_resort_gauss_vehicle_keeps_its_source_identity() {
+    let path = iso_path().expect("set H3_ISO");
+    let mut set =
+        h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "zanzibar").unwrap();
+    let globals = crate::materials::globals(&disc_halo2_globals(), &crate::materials::read_globals(&mut set.main).unwrap());
+    let name = r"objects\vehicles\warthog\warthog_gauss";
+    let id = set.main.find_tag(name, group()).expect("Last Resort Gauss Warthog");
+    let converted = convert_vehicle(&mut set, id, "halo3\\", &globals, &mut synthetic).unwrap();
+    assert_eq!(converted.object.key.path, format!("halo3\\{name}"));
+    let vehicle = defs::decode(vehi_def(), &converted.vehicles[0]).unwrap();
+    assert!(matches!(vehicle.at("seats"), Some(Val::Block(seats)) if !seats.is_empty()));
+    for tag in &converted.object.tags {
+        tag.to_store().unwrap_or_else(|e| panic!("{}: {e}", tag.key));
+    }
+}

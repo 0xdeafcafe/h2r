@@ -404,6 +404,21 @@ fn the_equipment_roles_convert_as_halo_3_s_own_kinds() {
     }
 }
 
+#[test]
+fn multiplayer_cover_keeps_its_own_tag_and_deployable_role() {
+    let rows = Rows::read(&content()).unwrap();
+    let cover = Object {
+        group: "eqip".into(),
+        path: r"objects\equipment\instantcover_equipment\instantcover_equipment_mp".into(),
+    };
+    assert_eq!(rows.deployable(&cover), Some(arsenal::Deployable::InstantCover));
+    let key = cover.key(Game::Halo3.prefix());
+    let exports = item_exports(&rows, BTreeSet::from([cover]));
+    let mut matches = exports.iter().filter(|(_, k, _)| *k == key);
+    assert_eq!(matches.next(), Some(&("equipment.instant.cover", key.clone(), false)));
+    assert!(matches.next().is_none());
+}
+
 /// A placed deployable has no Halo 2 tag (the halo2 and halo1 rows are
 /// `none`), so its placement names the collection the item step wrote,
 /// `halo3\multiplayer\equipment\<leaf>`, holding the converted `eqip`;

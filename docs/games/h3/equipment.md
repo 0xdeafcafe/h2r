@@ -28,7 +28,7 @@ Halo 2 has no equipment a unit carries and uses: its `eqip` is a powerup or a gr
 | `equipment.grav.lift` | `gravlift_equipment` | 5 | yes |
 | `equipment.flare` | `superflare_equipment` | 6 | yes |
 | `equipment.jammer` | `jammer_equipment` | 7 | yes |
-| `equipment.instant.cover` | `instantcover_equipment` | 8 | yes |
+| `equipment.instant.cover` | `instantcover_equipment` and `instantcover_equipment_mp` | 8 | yes |
 | `equipment.custom.powerup` | `powerup_yellow` | 9 | no: picked up |
 
 The role decides the kind, as it decides a grenade's type ([weapons.md](weapons.md#equipment)); the tag decides the numbers. The step claims a definition whose format is Halo 3's and whose `h3_equipment_kind` is set; a Halo 3 grenade or red or blue powerup has kind 0 and is left to Halo 2's pickup.

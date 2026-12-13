@@ -1649,3 +1649,21 @@ fn disc_control_room_gear_preserves_the_beam_and_both_laser_tags() {
         }
     }
 }
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_guardian_multiplayer_cover_keeps_its_spawner() {
+    let mut set = guardian_set().expect("set H3_ISO");
+    let materials = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&crate::tests::disc_halo2_globals(), &materials);
+    let id = find(&set, "eqip", "instantcover_equipment_mp");
+    let kind = ItemKind::Equipment(EquipmentKind::Deployable(Deployable::InstantCover));
+    let cover = convert_item(&mut set, id, "halo3\\", &globals, kind).unwrap();
+    let body = record(&cover, b"eqip", &cover.key.path);
+    assert_eq!(body.at("h3_equipment_kind"), Some(&Val::Int(8)));
+    assert!(matches!(body.at("h3_spawned_object"), Some(Val::Ref { target: Target::Id(_), .. })), "{:?}", cover.losses);
+    assert!(cover.tags.iter().any(|t| t.key == collection_key("halo3\\", &cover.key)));
+    for tag in &cover.tags {
+        tag.to_store().unwrap_or_else(|e| panic!("{}: {e}", tag.key));
+    }
+}

@@ -64,6 +64,7 @@ use crate::{Error, Result, invalid, model};
 /// [`CHOPPER_EXTENSION`]).
 pub const VEHICLES: &[(&str, &str)] = &[
     ("objects\\vehicles\\warthog\\warthog", "objects\\vehicles\\warthog\\warthog"),
+    ("objects\\vehicles\\warthog\\warthog_gauss", "objects\\vehicles\\warthog\\warthog"),
     ("objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun", "objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun"),
     ("objects\\vehicles\\warthog\\turrets\\gauss\\gauss", "objects\\vehicles\\warthog\\turrets\\gauss\\gauss"),
     ("objects\\vehicles\\warthog\\turrets\\troop\\troop", "objects\\vehicles\\warthog\\turrets\\chaingun\\chaingun"),
