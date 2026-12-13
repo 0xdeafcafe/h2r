@@ -1607,7 +1607,11 @@ mod tests {
         h.step(&mut app, &Step::Key(Key::K, 1)).unwrap();
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(&mut app, 2).unwrap();
-        h.scene.find("win:###palette").unwrap();
+        let (panel, _) = h.scene.find("win:###palette").unwrap();
+        let (field, _) = h.scene.find("##palette-query").unwrap();
+        let (close, _) = h.scene.find("##palette-close").unwrap();
+        assert!(field[0] > panel[0] && field[1] > panel[1]);
+        assert!(close[0] > field[2] && close[2] < panel[2]);
         h.step(&mut app, &Step::Type(">Redo".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1633,6 +1637,18 @@ mod tests {
         // between the sections).
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
+        let (form, _) = h.scene.find("win:###palette").unwrap();
+        let (run, _) = h.scene.find("###palette-run").unwrap();
+        let (back, _) = h.scene.find("###palette-back").unwrap();
+        assert!(run[2] < back[0] && back[3] < form[3]);
+        h.step(&mut app, &Step::Click("###palette-back".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find("##open-query").is_ok());
+        assert!(h.scene.find("###palette-run").is_err());
+        // Returning keeps the query and selection. Enter reopens the same form.
+        h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.scene.find("###palette-run").unwrap();
         h.step(&mut app, &Step::Type("home".into())).unwrap();
         h.step(&mut app, &Step::Key(Key::Enter, 1)).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -1714,6 +1730,18 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
+        let (scope, _) = h.scene.find("###tag-scope").unwrap();
+        let (menu, _) = h.scene.find("###tag-more").unwrap();
+        assert!(scope[2] < menu[0] && scope[1] < menu[3] && menu[1] < scope[3]);
+        if let Ok((fold, _)) = h.scene.find("##tag-aside-hide") {
+            assert!(scope[2] < fold[0] && fold[2] < menu[0]);
+            h.step(&mut app, &click("##tag-aside-hide")).unwrap();
+            h.frames(&mut app, 2).unwrap();
+            assert!(app.frame.widths.links_hidden);
+            h.step(&mut app, &click("##tag-aside-show")).unwrap();
+            h.frames(&mut app, 2).unwrap();
+            assert!(!app.frame.widths.links_hidden);
+        }
         h.step(&mut app, &click("Flags")).unwrap();
         h.step(&mut app, &click("Quiet##b1")).unwrap();
         h.frames(&mut app, 2).unwrap();
@@ -2463,6 +2491,17 @@ mod tests {
         app.dispatch(Action::Select(None));
         h.frames(&mut app, 4).unwrap();
         assert!(h.scene.find("bench-scenario>##position-0").is_err());
+        let details = "bench-scenario>##outliner-level-details";
+        let filter = "bench-scenario>##outliner-filter";
+        let top = h.scene.find(filter).unwrap().0[1];
+        let bottom = h.scene.find(details).unwrap().0[3];
+        assert!((0.0..10.0).contains(&(top - bottom)), "level facts start folded");
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert!(h.scene.find(filter).unwrap().0[1] > top + 50.0);
+        h.step(&mut app, &Step::Click(details.into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(h.scene.find(filter).unwrap().0[1], top);
         let row = "placement-hierarchy>###Scenery-0";
         h.step(&mut app, &Step::Click(row.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();

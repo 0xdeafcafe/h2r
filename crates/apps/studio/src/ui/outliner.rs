@@ -24,7 +24,9 @@ impl super::Studio {
         if let Some(c) = app.compare() {
             super::compare_banner(ui, c);
         }
-        if app.session.scenario().is_some() {
+        // Keep the placement filter in reach. Reading the level card, script
+        // table and cinematic rows is only useful while the details are open.
+        if app.session.scenario().is_some() && theme::fold(ui, "Level details##outliner-level-details", false) {
             self.map_header(ui, app, gpu);
             level_facts(ui, app);
         }
@@ -74,8 +76,6 @@ impl super::Studio {
         theme::kv(ui, "Scenario", &facts.scenario_path);
         theme::kv(ui, "Size", &format!("{:.1} MB", f64::from(facts.size) / (1024.0 * 1024.0)));
         theme::kv(ui, "Checksum", &format!("{:08X}", facts.checksum));
-        let bsps = app.bsp_groups().len();
-        theme::kv(ui, "BSPs", &bsps.to_string());
         if !facts.game_types.is_empty() {
             theme::kv(ui, "Game types", &facts.game_types.join(", "));
         }
@@ -98,8 +98,7 @@ fn level_facts(ui: &Ui, app: &mut App) {
     } else {
         "Size unavailable".into()
     };
-    let bsps = groups.len();
-    let _ = bsps;
+    theme::kv(ui, "BSPs", &groups.len().to_string());
     ui.text_disabled(format!("{size}   ·   {faces} faces"));
     let count = |n: Option<usize>, noun: &str| match n {
         Some(1) => format!("1 {noun}"),

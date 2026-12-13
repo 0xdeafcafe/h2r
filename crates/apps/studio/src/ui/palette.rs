@@ -3,7 +3,7 @@
 //! panel with one input over a filter strip and the open context, then
 //! results in sections, each with a dim header and its count, and a
 //! preview of the selected result at the right: by kind a tag's picture or
-//! sound, a voice, an item or a level, over its quick actions (`Quick`,
+//! sound, a voice, an item or a level, below its quick actions (`Quick`,
 //! each with keys in [`keys`]). A tag row reads name, folder
 //! ([`identity`]) and type. With a tag open its fields come first
 //! (`fields::find` through `command.list`), then commands, tags and the
@@ -49,15 +49,11 @@ const ROWS: usize = 15;
 /// The panel's widest and tallest, in points (capped by the viewport).
 const PANEL_W: f32 = 980.0;
 const PANEL_H: f32 = 540.0;
-/// Space for the footer.
-const FOOTER_H: f32 = 34.0;
 /// The list's share of the panel's width; the preview takes the rest.
 const LIST_SHARE: f32 = 0.58;
 /// How long the selection holds still before its preview is read, so
 /// typing and arrowing never wait on one.
 const SETTLE: f32 = 0.15;
-/// The action row under the preview, rule included.
-const ACTIONS_H: f32 = 44.0;
 /// Maps a tag's "used by" line names before `+N`.
 const MAPS_SHOWN: usize = 6;
 
@@ -466,6 +462,12 @@ impl PaletteUi {
         api.end_command_bar();
     }
 
+    fn back_to_results(&mut self) {
+        self.form = None;
+        self.focus.ask();
+        self.error = None;
+    }
+
     pub fn draw(&mut self, ui: &Ui, app: &mut App, api: &mut Api, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         self.card.draw(ui, app, gpu, pictures);
         let request = app.dialogs.take_want("command-bar");
@@ -493,9 +495,20 @@ impl PaletteUi {
             api.begin_command_bar();
             ui.open_popup(POPUP);
         }
+        if opening.is_none() && !ui.is_popup_open(POPUP) {
+            app.dialogs.show("command-bar", false);
+            api.end_command_bar();
+            return;
+        }
         let [vw, vh] = ui.main_viewport().work_size();
         let [vx, vy] = ui.main_viewport().work_pos();
-        let size = [PANEL_W.min(vw * 0.92), PANEL_H.min(vh * 0.8)];
+        // Short forms need only their title, the arguments and the action row.
+        let height = self.form.as_ref().map_or(PANEL_H, |inputs| {
+            let space = theme::Density::Comfortable.space();
+            let row = space.control_h + ui.text_line_height() + 2.0 * space.item_spacing[1];
+            (row * inputs.len() as f32 + 128.0).min(PANEL_H)
+        });
+        let size = [PANEL_W.min(vw * 0.92), height.min(vh * 0.8)];
         // SAFETY: plain next-window requests on the UI thread, read by the
         // modal begun next (condition 1 is Always).
         unsafe {
@@ -507,17 +520,8 @@ impl PaletteUi {
             );
             sys::igSetNextWindowSize(sys::ImVec2 { x: size[0], y: size[1] }, 1);
         }
-        let Some(_popup) = ui
-            .begin_modal_popup_config(POPUP)
-            .flags(
-                WindowFlags::NO_TITLE_BAR
-                    | WindowFlags::NO_RESIZE
-                    | WindowFlags::NO_SCROLLBAR
-                    | WindowFlags::NO_SAVED_SETTINGS
-                    | WindowFlags::NO_MOVE,
-            )
-            .begin()
-        else {
+        let flags = WindowFlags::NO_TITLE_BAR | WindowFlags::NO_RESIZE | WindowFlags::NO_MOVE;
+        let Some(_popup) = theme::dialog_surface(ui, POPUP, None, flags) else {
             app.dialogs.show("command-bar", false);
             api.end_command_bar();
             return;
@@ -540,12 +544,7 @@ impl PaletteUi {
         };
         match verdict(pressed, self.form.is_some()) {
             Verdict::Close => return self.close(ui, api),
-            Verdict::Back => {
-                self.form = None;
-                self.focus.ask();
-                self.error = None;
-                return;
-            }
+            Verdict::Back => return self.back_to_results(),
             Verdict::Stay => {}
         }
 
@@ -560,14 +559,25 @@ impl PaletteUi {
             let entry = &self.entries[at];
             let fields = fields(entry);
             let focus = std::mem::take(&mut self.focus.want);
-            if draw_fields(ui, width, entry, fields, inputs, focus) || enter {
+            let (run, back) = draw_fields(ui, width, entry, fields, inputs, focus);
+            if back {
+                return self.back_to_results();
+            }
+            if run || enter {
                 match arguments(fields, inputs) {
                     Ok(params) => self.run(ui, app, api, params),
                     Err(error) => self.error = Some(error),
                 }
             }
         } else {
-            self.search_field(ui, app, api, width, opening.is_some());
+            let field_w = (width - theme::control_h() - ui.clone_style().item_spacing()[0]).max(1.0);
+            self.search_field(ui, app, api, field_w, opening.is_some());
+            let offset = (ui.item_rect_size()[1] - theme::control_h()) * 0.5;
+            ui.same_line();
+            ui.set_cursor_pos([ui.cursor_pos()[0], ui.cursor_pos()[1] + offset]);
+            if theme::icon_button(ui, icon::CLOSE, "palette-close", "Close (Esc)", false) {
+                return self.close(ui, api);
+            }
             self.strip(ui, app);
             let previous = self.cursor;
             let key = |k| ui.is_key_pressed_with_repeat(k, true);
@@ -597,7 +607,6 @@ impl PaletteUi {
                 .filter(|k| ui.is_key_pressed_with_repeat(*k, false))
                 .find_map(|k| keys::shortcut(command, shift, k));
             let clicked = self.body(ui, app, gpu, pictures, width, moved);
-            self.footer(ui, app);
             // A key asking for an action this row has not got falls through
             // to Enter when it was Enter.
             let keyed = shortcut.and_then(|s| self.keyed(app, s));
@@ -611,6 +620,8 @@ impl PaletteUi {
             ui.separator();
             let _color = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::ERROR);
             ui.text_wrapped(error);
+        } else if self.form.is_none() {
+            self.footer(ui, app);
         }
     }
 
@@ -669,33 +680,30 @@ impl PaletteUi {
         let [x, _] = ui.cursor_screen_pos();
         let right = x + ui.content_region_avail_width();
         let on = Filter::of(&self.query);
-        for (i, filter) in Filter::ALL.into_iter().enumerate() {
-            if i > 0 {
-                ui.same_line_with_spacing(0.0, 4.0);
+        controls::action_group(ui, |row| {
+            for (i, filter) in Filter::ALL.into_iter().enumerate() {
+                let label = filter.label(matches!(self.mode, Mode::Open));
+                let width = controls::filter_chip_width(ui, None, label);
+                if row.item(width, |ui| {
+                    controls::filter_chip(ui, None, label, &format!("palette-filter-{i}"), filter == on)
+                }) {
+                    self.query = filter.apply(&self.query);
+                    self.stale = true;
+                    self.focus.ask();
+                }
             }
-            let label = filter.label(matches!(self.mode, Mode::Open));
-            let width = ui.calc_text_size(label)[0] + 12.0;
-            if ui
-                .selectable_config(format!("{label}###palette-filter-{i}"))
-                .size([width, ui.text_line_height()])
-                .selected(filter == on)
-                .close_popups(false)
-                .build()
-            {
-                self.query = filter.apply(&self.query);
-                self.stale = true;
-                self.focus.ask();
-            }
+        });
+        // Paint context in the last chip row's spare space without advancing
+        // the cursor or creating a blank row in a narrow palette.
+        let room = right - ui.item_rect_max()[0] - 12.0;
+        if room > 0.0 {
+            let front = app.front_doc().map(|doc| app.doc_title(doc));
+            let context = context(app.loaded_map(), front.as_deref());
+            let shown = identity::elide_front(&context, room, |s| ui.calc_text_size(s)[0]);
+            let width = ui.calc_text_size(&shown)[0];
+            let y = ui.item_rect_min()[1] + (ui.item_rect_size()[1] - ui.text_line_height()) * 0.5;
+            ui.get_window_draw_list().add_text([right - width, y], theme::DIM, &shown);
         }
-        let front = app.front_doc().map(|doc| app.doc_title(doc));
-        let context = context(app.loaded_map(), front.as_deref());
-        ui.same_line_with_spacing(0.0, 12.0);
-        let [cx, cy] = ui.cursor_screen_pos();
-        let room = right - cx;
-        let shown = identity::elide_front(&context, room, |s| ui.calc_text_size(s)[0]);
-        let width = ui.calc_text_size(&shown)[0];
-        ui.get_window_draw_list().add_text([right - width, cy], theme::DIM, &shown);
-        ui.new_line();
     }
 
     /// The action a shortcut asks of the selected tag, if it has it.
@@ -760,7 +768,12 @@ impl PaletteUi {
     fn body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, width: f32, reveal: bool) -> bool {
         let spacing = ui.clone_style().item_spacing()[0];
         let list_w = ((width - spacing) * LIST_SHARE).floor();
-        let height = (ui.content_region_avail()[1] - FOOTER_H).max(theme::row_h() * 3.0);
+        let height = (ui.content_region_avail()[1] - footer_height(ui)).max(theme::row_h());
+        if self.items.is_empty() {
+            self.held = (String::new(), 0.0);
+            self.loading.clear();
+            return self.list(ui, app.loaded_map(), width, height, reveal);
+        }
         let activated = self.list(ui, app.loaded_map(), list_w, height, reveal);
         ui.same_line();
         // The selection holds still before its preview is read.
@@ -779,11 +792,15 @@ impl PaletteUi {
             crate::perf::keep_drawing("command preview delay");
         }
         theme::inset_pane(ui, "##palette-preview", [width - list_w - spacing, height], || {
-            let body = (ui.content_region_avail()[1] - ACTIONS_H).max(theme::row_h() * 2.0);
-            theme::fixed_pane(ui, "##palette-preview-body", [0.0, body], || {
+            // Give wrapped actions their actual height, including optional
+            // sound and clipboard controls. The preview scrolls below them.
+            self.quick = self.actions(ui, app, settled);
+            if self.selected().is_some() {
+                ui.separator();
+            }
+            theme::fixed_pane(ui, "##palette-preview-body", [0.0, ui.content_region_avail()[1].max(theme::row_h())], || {
                 self.preview(ui, app, gpu, pictures, settled);
             });
-            self.quick = self.actions(ui, app, settled);
         });
         activated
     }
@@ -796,7 +813,6 @@ impl PaletteUi {
         let id = text(entry, "id");
         let kind = text(entry, "kind");
         let off = (!entry["enabled"].as_bool().unwrap_or(true)).then_some("Not available right now");
-        ui.separator();
         let mut quick = None;
         controls::action_group(ui, |row| {
             let mut button = |label: &str, key: &str, off: Option<&str>, what: Quick| {
@@ -916,7 +932,17 @@ impl PaletteUi {
     fn footer(&self, ui: &Ui, app: &App) {
         ui.separator();
         let command = keys::COMMAND;
-        let mut hints: Vec<(String, &str)> = vec![("Enter".into(), "open")];
+        let verb = match self.selected().map(|i| text(&self.entries[i], "kind")) {
+            Some("command" | "method") => "run",
+            Some("object" | "placement" | "field") => "go to",
+            None => "show more",
+            _ => "open",
+        };
+        let mut hints: Vec<(String, &str)> = vec![("Esc".into(), "close")];
+        if !self.items.is_empty() {
+            hints.insert(0, ("Enter".into(), verb));
+            hints.push(("Tab".into(), "section"));
+        }
         let tag = self.selected().and_then(|at| tag_parts(text(&self.entries[at], "id")));
         if let Some((_, group, _)) = tag {
             hints.push((format!("{command}+Enter"), "new tab"));
@@ -926,13 +952,15 @@ impl PaletteUi {
                 let verb = if app.audition.state().playing { "stop" } else { "play" };
                 hints.push((format!("{command}+Y"), verb));
             }
-        } else {
+        } else if !self.items.is_empty() {
             hints.push(("Up/Down".into(), "move"));
         }
-        hints.push(("Tab".into(), "section"));
-        hints.push(("Esc".into(), "close"));
+        let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         for (i, (key, what)) in hints.iter().enumerate() {
             if i > 0 {
+                if ui.item_rect_max()[0] + 12.0 + theme::key_hint_width(ui, key, what) > right {
+                    break;
+                }
                 ui.same_line_with_spacing(0.0, 12.0);
             }
             theme::key_hint(ui, key, what);
@@ -1318,6 +1346,11 @@ fn more_row(ui: &Ui, i: usize, selected: bool, hidden: usize) -> bool {
     clicked
 }
 
+/// The child-to-rule gap, the rule's trailing gap and one row.
+fn footer_height(ui: &Ui) -> f32 {
+    theme::control_h() + ui.clone_style().item_spacing()[1] * 2.0 + 1.0
+}
+
 fn draw_fields(
     ui: &Ui,
     width: f32,
@@ -1325,46 +1358,54 @@ fn draw_fields(
     fields: &[Value],
     inputs: &mut [String],
     focus: bool,
-) -> bool {
-    ui.text(text(entry, "label"));
+) -> (bool, bool) {
+    ui.text_wrapped(text(entry, "label"));
     ui.separator();
     let line = ui.frame_height_with_spacing() + ui.text_line_height_with_spacing();
-    let height = (line * fields.len() as f32).min(ui.main_viewport().work_size()[1] * 0.45);
+    let height = (line * fields.len() as f32).min((ui.content_region_avail()[1] - 2.0 * footer_height(ui)).max(line));
     theme::fixed_pane(ui, "##command-args", [width, height], || {
-            for (i, (field_def, input)) in fields.iter().zip(inputs).enumerate() {
-                let name = text(field_def, "name");
-                let shape = text(field_def, "shape");
-                let optional = if field_def["required"] == true {
-                    ""
-                } else {
-                    " (optional)"
-                };
-                ui.text(format!("{name}{optional}"));
-                if focus && i == 0 {
-                    ui.set_keyboard_focus_here();
-                }
-                let example = &field_def["example"];
-                let hint = if example.is_null() {
-                    shape.to_owned()
-                } else {
-                    format!(
-                        "{shape}   e.g. {}",
-                        example
-                            .as_str()
-                            .map(str::to_owned)
-                            .unwrap_or_else(|| example.to_string())
-                    )
-                };
-                ui.set_next_item_width(-1.0);
-                ui.input_text(format!("##arg-{name}"), input)
-                    .hint(hint)
-                    .build();
+        for (i, (field_def, input)) in fields.iter().zip(inputs).enumerate() {
+            let name = text(field_def, "name");
+            let shape = text(field_def, "shape");
+            let optional = if field_def["required"] == true {
+                ""
+            } else {
+                " (optional)"
+            };
+            ui.text(format!("{name}{optional}"));
+            if focus && i == 0 {
+                ui.set_keyboard_focus_here();
             }
-        });
-    let clicked = ui.button("Run");
-    ui.same_line();
-    ui.text_disabled("Tab  Next argument     Enter  Run     Esc  Back");
-    clicked
+            let example = &field_def["example"];
+            let hint = if example.is_null() {
+                shape.to_owned()
+            } else {
+                format!(
+                    "{shape}   e.g. {}",
+                    example
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| example.to_string())
+                )
+            };
+            ui.set_next_item_width(-1.0);
+            ui.input_text(format!("##arg-{name}"), input)
+                .hint(hint)
+                .build();
+        }
+    });
+    controls::action_group(ui, |row| {
+        let run = row.primary_action_off("Run", "palette-run", None);
+        ui.set_item_tooltip("Run (Enter)");
+        let back = row.ghost("Back", "palette-back");
+        ui.set_item_tooltip("Back to results (Esc)");
+        if fields.len() > 1 {
+            row.item(theme::key_hint_width(ui, "Tab", "next argument"), |ui| {
+                theme::key_hint(ui, "Tab", "next argument");
+            });
+        }
+        (run, back)
+    })
 }
 
 /// Text and enum fields accept unquoted text. Structured values and
