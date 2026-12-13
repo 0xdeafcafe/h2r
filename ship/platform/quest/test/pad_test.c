@@ -25,6 +25,20 @@ static bool step(struct pad_state *st, struct pad_in in, int64_t ms,
     return pad_step(st, &in, ms * MS, out);
 }
 
+// The capacitive touch rides beside the buttons: a finger resting on a
+// control sets its bit and nothing else (no button, no edge).
+static void touch_bits(void) {
+    struct pad_state st = {0};
+    struct h2_pad p;
+    step(&st, (struct pad_in){.ltt = true, .lth = true}, 0, &p);
+    CHECK(p.touch == (PAD_TOUCH_LTRIGGER | PAD_TOUCH_LTHUMB));
+    CHECK(p.b == 0 && p.edge == 0);
+    step(&st, (struct pad_in){.rth = true}, 16, &p);
+    CHECK(p.touch == PAD_TOUCH_RTHUMB);
+    step(&st, (struct pad_in){0}, 32, &p);
+    CHECK(p.touch == 0);
+}
+
 static void grip_hysteresis(void) {
     CHECK(!pad_hysteresis(false, 0.59f));
     CHECK(pad_hysteresis(false, 0.6f));
@@ -190,6 +204,7 @@ static void json_shape(void) {
                                   .v = {1, 2, 3}, .w = {4, 5, 6}, .ok = 0};
     s.pad.b = PAD_A | PAD_START;
     s.pad.lx = -1; s.pad.ry = 0.5f; s.pad.rt = 1; s.pad.lg = 0.25f;
+    s.pad.touch = PAD_TOUCH_LTRIGGER | PAD_TOUCH_RTRIGGER;
     char body[2048];
     int n = pose_json(&s, body, sizeof body);
     CHECK(n > 0 && (size_t)n == strlen(body));
@@ -200,7 +215,7 @@ static void json_shape(void) {
     CHECK(strstr(body, "\"v\":[1.0000,2.0000,3.0000],\"w\":[4.0000,5.0000,6.0000]") != NULL);
     CHECK(strstr(body, "\"pad\":{\"b\":65,\"edge\":65,\"lx\":-1.0000,\"ly\":0.0000,"
                        "\"rx\":0.0000,\"ry\":0.5000,\"lt\":0.0000,\"rt\":1.0000,"
-                       "\"lg\":0.2500,\"rg\":0.0000}}") != NULL);
+                       "\"lg\":0.2500,\"rg\":0.0000,\"touch\":5}}") != NULL);
     CHECK(strstr(body, "\"time\":123456789012,\"id\":7,\"epoch\":2") != NULL);
     // braces and brackets balance, and the body ends with the pad
     int depth = 0, sq = 0;
@@ -319,6 +334,7 @@ int main(void) {
     immersive_menu_pointer();
     pointers();
     grip_hysteresis();
+    touch_bits();
     buttons_and_edges();
     triggers_as_buttons();
     menu_tap_hold_chord();

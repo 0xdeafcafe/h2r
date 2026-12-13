@@ -32,6 +32,20 @@ use crate::hands::HELD_FOR;
 use input::host::{HostButton, HostPad, HostPadId, HostPadState};
 use input::layouts::{Action, Button, Layout};
 
+/// The bit layout of `pad.touch`: a finger resting on a control, pressed or
+/// not (OpenXR `trigger/touch`, `thumbstick/touch`, `thumbrest/touch` and
+/// each face button's `touch`; `ship/platform/quest/app/src/main/cpp/xr.c`).
+pub mod touch {
+    /// The left index finger on the left trigger.
+    pub const LEFT_TRIGGER: u8 = 1;
+    /// The left thumb on the stick, the thumb rest or X or Y.
+    pub const LEFT_THUMB: u8 = 2;
+    /// The right index finger on the right trigger.
+    pub const RIGHT_TRIGGER: u8 = 4;
+    /// The right thumb on the stick, the thumb rest or A or B.
+    pub const RIGHT_THUMB: u8 = 8;
+}
+
 /// The bit layout of `pad.b` and `pad.edge` (one bit per Touch button;
 /// the headset app packs them, `ship/platform/quest/app/src/main/cpp/h2quest.h`).
 pub mod bit {
@@ -191,6 +205,10 @@ pub struct PadSample {
     pub rt: f32,
     pub lg: f32,
     pub rg: f32,
+    /// The fingers resting on a control without pressing it, one bit each
+    /// (the `touch` module): the capacitive state the headset app sends
+    /// beside the pad's analog values. 0 from a headset app that sends none.
+    pub touch: u8,
 }
 
 impl PadSample {
@@ -845,6 +863,43 @@ mod tests {
             // The grips are analog rows; their bits are for the chord and the hands.
             let grip = w.bit == bit::LEFT_GRIP || w.bit == bit::RIGHT_GRIP;
             assert!(grip || BINDINGS.iter().any(|r| r.bit() == w.bit), "{} has no binding row", w.touch);
+        }
+    }
+
+    /// The capacitive touch, from the OpenXR binding to the bit the host decodes
+    /// (the middle-finger gesture reads it).
+    #[test]
+    fn the_capacitive_touch_reaches_the_bits_the_host_decodes() {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../ship/platform/quest/app/src/main/cpp/");
+        let read = |f: &str| std::fs::read_to_string(format!("{dir}{f}")).unwrap();
+        let squash = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+        let (xr, pose_c, pose_h) = (squash(&read("xr.c")), squash(&read("pose.c")), read("pose.h"));
+        for bind in [
+            r#"BIND(g_trigger_touch, "/user/hand/%s/input/trigger/touch", side[h]);"#,
+            r#"BIND(g_thumb_touch, "/user/hand/%s/input/thumbstick/touch", side[h]);"#,
+            r#"BIND(g_thumb_touch, "/user/hand/%s/input/thumbrest/touch", side[h]);"#,
+            r#"BIND(g_thumb_touch, "/user/hand/left/input/x/touch");"#,
+            r#"BIND(g_thumb_touch, "/user/hand/left/input/y/touch");"#,
+            "in.ltt = bool_of(g_trigger_touch, L);",
+            "in.lth = bool_of(g_thumb_touch, L);",
+        ] {
+            assert!(xr.contains(bind), "xr.c: {bind}");
+        }
+        assert!(pose_c.contains(r#"\"touch\":%u}}"#), "pose.c posts touch");
+        for (name, bit) in [
+            ("PAD_TOUCH_LTRIGGER", touch::LEFT_TRIGGER),
+            ("PAD_TOUCH_LTHUMB", touch::LEFT_THUMB),
+            ("PAD_TOUCH_RTRIGGER", touch::RIGHT_TRIGGER),
+            ("PAD_TOUCH_RTHUMB", touch::RIGHT_THUMB),
+        ] {
+            let shift: u32 = pose_h
+                .lines()
+                .find_map(|l| {
+                    let rest = l.trim_start().strip_prefix(name)?.trim_start().strip_prefix('=')?;
+                    rest.split("<<").nth(1)?.trim().split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()
+                })
+                .unwrap_or_else(|| panic!("pose.h has no {name}"));
+            assert_eq!(1u32 << shift, u32::from(bit), "{name}");
         }
     }
 

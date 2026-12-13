@@ -797,7 +797,7 @@ Touch controllers ([vr-head-look.md, "Hands and pad"](../game/vr-head-look.md#ha
 hands (left first) in the recentred frame, each `{grip:{q,p}, aim:{q,p}, v, w, ok}`,
 null when silent for a second; `extrapolated`, the same carried forward to now
 by `v` and `w` (age capped at 50 ms); `pad` (the newest posted pad: `b`, `edge`,
-`lx ly rx ry`, `lt rt`, `lg rg`), `pad_age_ms`, `pad_live`; and `rumble`, the
+`lx ly rx ry`, `lt rt`, `lg rg`, `touch`: the fingers resting on controls, `input::backend::headset::touch`), `pad_age_ms`, `pad_live`; and `rumble`, the
 motors `[left, right]` the game last set, the right one raised for a few ticks
 by a hand pulse (a Grunt grab or release, `Headset::pulse_right`).
 

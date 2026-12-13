@@ -1392,6 +1392,11 @@ pub mod tests {
         assert_eq!(hands[1].ok, 3);
         let pad = pose.pad.expect("pad");
         assert_eq!((pad.b, pad.edge, pad.rt), (1, 2, 1.0));
+        assert_eq!(pad.touch, 0, "a headset app that sends no touch reads none");
+        // The capacitive touch rides the pad (the middle-finger gesture's).
+        let touched = body.replace(r#""rg":0.9}"#, r#""rg":0.9,"touch":3}"#);
+        let pad = parse_immersive(touched.as_bytes()).expect("parses with touch").pad.expect("pad");
+        assert_eq!(pad.touch, input_hands::headset::touch::LEFT_TRIGGER | input_hands::headset::touch::LEFT_THUMB);
         // Old headsets post neither.
         let plain = parse_immersive(BODY.as_bytes()).unwrap();
         assert_eq!((plain.hands, plain.pad), (None, None));
