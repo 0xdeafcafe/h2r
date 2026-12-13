@@ -779,6 +779,12 @@ impl App {
     /// it logged, or why it did nothing. An action that would drop unsaved
     /// edits is refused unless `discard`, never held for a prompt.
     pub fn perform(&mut self, action: Action, discard: bool) -> Result<Vec<String>, Refused> {
+        if !discard && matches!(action, Action::Quit | Action::RestartStudio) {
+            let drafts = self.unsaved_drafts();
+            if !drafts.is_empty() {
+                return Err(Refused::Failed(format!("Unsaved drafts in {}", drafts.join(", "))));
+            }
+        }
         if let Some(tool) = action.discards(self) {
             if !discard {
                 return Err(Refused::Unsaved(tool));

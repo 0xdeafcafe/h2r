@@ -1999,6 +1999,32 @@ impl Studio {
             ui.open_popup(UNSAVED);
         }
         if let Some(_m) = controls::auto_dialog(ui, UNSAVED, None) {
+            if let Some(drafts) = app.pending_drafts() {
+                let restart = matches!(app.pending(), Some(Action::RestartStudio));
+                let width = controls::dialog_width(ui, 420.0);
+                ui.text("These drafts have unsaved changes.");
+                theme::bounded_list(ui, "##quit-drafts", width, theme::row_h(), drafts.len(), 8, || {
+                    for name in drafts {
+                        controls::note(ui, name, Some(theme::TEXT));
+                    }
+                });
+                let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+                ui.text_disabled("Cancel to save them in their editors.");
+                drop(wrap);
+                let label = if restart { "Discard and restart" } else { "Discard and quit" };
+                let (cancel, discard) = controls::action_group(ui, |row| {
+                    (row.ghost("Cancel", "quit-drafts-cancel"), row.button(label, theme::ButtonKind::Danger))
+                });
+                if cancel || ui.is_key_pressed(Key::Escape) {
+                    app.resolve(Answer::Cancel);
+                } else if discard {
+                    app.resolve(Answer::Discard);
+                }
+                if app.pending().is_none() {
+                    ui.close_current_popup();
+                }
+                return;
+            }
             let what = match app.pending() {
                 Some(Action::Quit) => "quitting",
                 Some(Action::RestartStudio) => "restarting",
