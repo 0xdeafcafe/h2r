@@ -18,6 +18,10 @@ It is the Simulation tab of the Physics panel, beside Shapes, opened from
 
 In **Shapes**, search by physics model path and select a shape. Check the selected shape above the fields and use **Apply** or **Revert**.
 
+Each field keeps its draft as you switch models or shapes on the same
+map. If the field changes elsewhere, **Revert** loads the current value
+before you edit it again. Changing maps clears unapplied drafts.
+
 The full `phmo` name stays visible while you edit. The panel shares the
 shape controls and undo path with Modeling (`ui/modeling/physics.rs`).
 Simulation reads the running game, so a tag edit that needs a reload
