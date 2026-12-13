@@ -1621,9 +1621,10 @@ mod ai_control;
 /// a `SEAT_NAME` hook: Halo 2's engine matches the seat's label string ID
 /// exactly, so the converter writes the label the rebuilt vehicle carries,
 /// not the script's Halo 1 spelling. A plain `string_id` argument of any
-/// other builtin stays a plain string hook.
+/// other builtin stays a plain string hook. Exiting requests the seat's
+/// authored exit action through mode zero.
 #[test]
-fn seat_names_are_hooked_with_their_label_role() {
+fn seat_calls_preserve_label_roles_and_request_animated_exit() {
     const UNIT: u16 = 14;
     const VEHICLE: u16 = 15;
     let mut types = h1_types();
@@ -1639,6 +1640,7 @@ fn seat_names_are_hooked_with_their_label_role() {
             ),
             f("unit_set_seat", VOID, ORDINARY, &[UNIT, STRING]),
             f("objects_attach", VOID, ORDINARY, &[OBJECT, STRING]),
+            f("unit_exit_vehicle", VOID, ORDINARY, &[UNIT]),
         ],
         types.clone(),
         ["startup", "dormant", "continuous", "static", "stub"]
@@ -1669,6 +1671,15 @@ fn seat_names_are_hooked_with_their_label_role() {
                 special: false,
             },
         ),
+        (
+            "unit_exit_vehicle",
+            H2Builtin {
+                index: 227,
+                return_type: VOID,
+                parameters: vec![h2_unit, SHORT],
+                special: false,
+            },
+        ),
     ] {
         h2.builtins.insert(name.into(), b);
     }
@@ -1683,7 +1694,9 @@ fn seat_names_are_hooked_with_their_label_role() {
     let obj = b.atom(OBJECT, OBJECT, "obj", u32::MAX);
     let marker = b.atom(STRING, STRING, "head", 0);
     let attach = b.call(3, VOID, "objects_attach", &[obj, marker]);
-    let root = b.call(0, VOID, "begin", &[enter, set_seat, attach]);
+    let rider = b.atom(UNIT, UNIT, "chief", u32::MAX);
+    let exit = b.call(4, VOID, "unit_exit_vehicle", &[rider]);
+    let root = b.call(0, VOID, "begin", &[enter, set_seat, attach, exit]);
     let t = read(&scenario(&b, &[("main", 0, VOID, root)], &[])).unwrap();
     let table = Table::build(&c, &h2);
     let out = compile(&t, &c, &table, &h2, Missing::Stub, &[]).unwrap();
@@ -1698,6 +1711,24 @@ fn seat_names_are_hooked_with_their_label_role() {
     assert_eq!(by_type(crate::scripts::compile::SEAT_POSE), ["alert"]);
     // The marker string of another builtin keeps the plain string role.
     assert_eq!(by_type("string"), ["head"]);
+    // Verify both the compiled short and the hook used when installing the map.
+    let s = hs::Scenario::decode(&out.scenario_bytes(BASE), BASE).unwrap();
+    let exit = s
+        .nodes()
+        .iter()
+        .find(|n| !n.atom() && n.opcode() == 227)
+        .unwrap();
+    let head = s.node(Datum(exit.data())).unwrap();
+    let rider = s.node(head.next()).unwrap();
+    let mode = s.node(rider.next()).unwrap();
+    assert_eq!(rider.value_type(), h2_unit);
+    assert_eq!(
+        (mode.value_type(), mode.data(), mode.next()),
+        (SHORT, 0, Datum::NULL)
+    );
+    assert!(out.hooks.iter().any(|h| {
+        usize::from(h.slot) == rider.next().slot() && h.token == "unit_exit_vehicle:0"
+    }));
 }
 
 /// Halo 2's `unit_add_equipment` takes a fourth boolean Halo 1's

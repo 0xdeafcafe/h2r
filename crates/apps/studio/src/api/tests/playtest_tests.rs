@@ -646,6 +646,29 @@ fn playtest_compare_and_difference_layers_over_a_fake_sim() {
 }
 
 #[test]
+fn live_simulation_rejects_invalid_runs_before_launch() {
+    let mut api = Api::new();
+    let mut app = App::new();
+    let m = m::PLAYTEST_SIMULATION;
+    let idle = api.call(&mut app, m, json!({})).unwrap();
+    assert_eq!(idle["state"], "idle");
+    assert_eq!(idle["busy"], false);
+    for bad in [
+        json!({"action":"run","speed":3}),
+        json!({"action":"run","kind":"chains","chain":7}),
+        json!({"action":"run","kind":"drops","chain":3}),
+        json!({"action":"run","seats":0}),
+        json!({"action":"run","page_size":0}),
+        json!({"action":"run","kind":"monster","page_size":437}),
+        json!({"speed":2}),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, m, bad)), code::INVALID_PARAMS);
+    }
+    assert_eq!(code_of(api.call(&mut app, m, json!({"action":"save"}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m, json!({"action":"run","speed":4,"kind":"chains"}))), code::NO_DOCUMENT);
+}
+
+#[test]
 fn map_review_uses_the_draft_and_refuses_a_jump_after_an_edit() {
     let t = Temp::new("map-review");
     let mut app = app(&t);

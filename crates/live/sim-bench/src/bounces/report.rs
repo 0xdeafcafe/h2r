@@ -161,7 +161,8 @@ pub struct SiteSummary {
     /// Points run twice on a variant, and how many came out otherwise.
     pub replays: u32,
     pub replay_mismatches: u32,
-    /// Points run with the word 0, and how many bounced anyway.
+    /// Word-zero comparisons and how many reached the launch threshold.
+    /// These launches are diagnostic only, outside the bounce totals.
     pub unprimed: u32,
     pub unprimed_bounced: u32,
     pub variants: Vec<VariantLine>,
@@ -375,7 +376,8 @@ fn summarize_site(
             }
             Kind::Unprimed if of_group(t) => {
                 s.unprimed += 1;
-                s.unprimed_bounced += u32::from(t.outcome == Outcome::Bounced);
+                s.unprimed_bounced +=
+                    u32::from(t.outcome != Outcome::SetupFailed && t.launch >= run.bounce_vz);
             }
             _ => {}
         }

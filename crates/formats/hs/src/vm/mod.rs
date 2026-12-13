@@ -196,6 +196,7 @@ pub struct Vm<'a> {
     scenario: &'a Scenario,
     catalog: &'a Catalog,
     image: &'a VmImage,
+    marked_slots: Vec<bool>,
     pub bindings: Bindings,
     limits: VmLimits,
     pool: Pool,
@@ -238,6 +239,7 @@ impl<'a> Vm<'a> {
             scenario,
             catalog,
             image,
+            marked_slots: crate::marked::claimed_slots(catalog.functions().len()),
             bindings: Bindings::default(),
             pool: Pool::new(limits.thread_slots),
             globals: vec![Cell::ZERO; EXTERNAL_GLOBALS + scenario.globals.len()],
@@ -1104,7 +1106,7 @@ impl<'a> Vm<'a> {
         } else {
             v
         };
-        e.global_written(word, ty, stored);
+        e.global_written(word, ty, stored, &mut self.globals[EXTERNAL_GLOBALS..]);
         if word & 0x8000 != 0 {
             e.external_global_write(word & 0x7fff, ty, stored);
         }

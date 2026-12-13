@@ -54,8 +54,9 @@ record size (`+0xe`), callbacks, and a null-terminated ancestry list from `+0x84
 
 The abstract descriptors are object `0x004678e8`, unit `0x004679b0`, item
 `0x00467c08` and device `0x00468248`, with body sizes `0x12c`, `0x348`, `0x16c`
-and `0x1cc`. The body sizes are runtime object sizes, not tag sizes. The
-placement columns tell a level viewer where each type's placements sit in
+and `0x1cc`. These sizes describe the runtime object bodies.
+
+The placement columns tell a level viewer where each type's placements sit in
 `scnr`. Placement records are not decoded here. The disc has no `lifi` tags, so
 `lifi` has no reviewed layout.
 
@@ -144,7 +145,7 @@ because their stride is either unproven or only an upper bound.
 | `item` | none | ten string IDs `0xcc..0xf0`; foot `0xf4`; snd! `0xfc`; block `0x104` (8); jpt! `0x10c`; effe `0x11c`/`0x124` |
 | `weap` | `0x208` `cone_angle`, `0x20c` `cone_range`, `0x210` `pull_angle`, `0x214` `pull_range`, `0x218` `bend_angle` (all f32; read by `0x001a50a0`, named for those reads; [aim-assist.md](../../extensions/game/aim-assist.md)) | 28 references (effe, jpt!, snd!, nhdt, vehi, weap); blocks `0x2a8` (`0x10`), `0x2b8` (8), `0x2c0`, `0x2c8` (`0x40`), `0x2d0` (`0xec`) |
 | `eqip` | none | u16 `0x12c`/`0x12e`; snd! `0x134` |
-| `devi` | none | snd! `0xdc`/`0xe4`; effe or snd! `0xec`/`0xf4`/`0x110`; effe `0xfc`/`0x104` |
+| `devi` | [Device trigger](../../engine/sim-objects/devices.md) `0x00107980` accepts `effe` or `snd!` in all seven slots. Object preload validates both classes before resolving the render model. | Disc instances use `snd!` at `0xdc`/`0xe4`, either at `0xec`/`0xf4`/`0x110`, and `effe` at `0xfc`/`0x104`. |
 | `mach` | u16 `0x11c` (`0x001153ee`), `0x11e` (`0x001151c5`), f32 `0x120` (`0x0011596e`) | none |
 | `ctrl` | u16 `0x11c` (`0x0011baa3`), `0x11e` (`0x0011b9fd`), f32 `0x120` (`0x0011bace`) | string ID `0x124`; three references `0x128`/`0x130`/`0x138`, null on the disc |
 | `proj` | none | 14 references (effe, jpt!, snd!) `0xe8..0x15c`; block `0x19c` (`0x58`) |

@@ -732,51 +732,7 @@ fn convert_and_enter<R: Read + Seek>(
         }
     }
 
-    // The placeholder shaders: the structure's and the objects' material
-    // keys, each a copy of Halo 2's invalid shader.
-    let invalid = TagKey::new(FourCC(*b"shad"), PLACEHOLDER);
-    let shader = TagSource::read(store.repo(), &invalid)
-        .map_err(|e| format!("{invalid}: {e}"))?
-        .ok_or_else(|| format!("the store has no {invalid}, the placeholder material: run h2 tags extract"))?;
-    let tree = shader.tree().ok_or_else(|| format!("{invalid}: an alias, not a tree"))?;
-    let mut templates: Vec<TagKey> = Vec::new();
-    for n in &tree.nodes {
-        for (_, v) in &n.fields {
-            if let Value::Ref(k) = v
-                && !Game::Halo3.owns(k)
-                && !templates.contains(k)
-            {
-                templates.push(k.clone());
-            }
-        }
-    }
-    for k in &material_keys {
-        if k.group == h3_tags::shader::GROUP {
-            let built = halo3_shader(&mut set.main, k);
-            match built.and_then(|(b, lost)| {
-                let out = store.put_built(source, CONVERTER, &b).map_err(|e| format!("{k}: {e}"))?;
-                Ok((out, lost))
-            }) {
-                Ok((out, lost)) => {
-                    step.native_shaders.add(&out);
-                    note_variant(variants, k, &out);
-                    step.native_losses.extend(lost.into_iter().map(|why| (k.clone(), why)));
-                }
-                Err(why) => step.native_losses.push((k.clone(), format!("not stored: {why}"))),
-            }
-            continue;
-        }
-        let built = Built {
-            tag: LooseTag { key: k.clone(), body: shader.body.clone() },
-            raws: Vec::new(),
-            templates: templates.clone(),
-        };
-        let out = store
-            .put_built(source, CONVERTER, &built)
-            .map_err(|e| format!("{k}: {e}"))?;
-        step.shaders.add(&out);
-        note_variant(variants, k, &out);
-    }
+    store_materials(store, source, set, &material_keys, variants, step)?;
 
     let collections = if inputs.campaign.is_some() {
         None
@@ -1005,6 +961,89 @@ fn convert_and_enter<R: Read + Seek>(
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+fn store_materials<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    material_keys: &BTreeSet<TagKey>,
+    variants: &mut BTreeMap<TagKey, String>,
+    step: &mut LevelStep,
+) -> Result<(), String> {
+    // The placeholder shaders: the structure's and the objects' material
+    // keys, each a copy of Halo 2's invalid shader.
+    let invalid = TagKey::new(FourCC(*b"shad"), PLACEHOLDER);
+    let shader = TagSource::read(store.repo(), &invalid)
+        .map_err(|e| format!("{invalid}: {e}"))?
+        .ok_or_else(|| format!("the store has no {invalid}, the placeholder material: run h2 tags extract"))?;
+    let tree = shader.tree().ok_or_else(|| format!("{invalid}: an alias, not a tree"))?;
+    let mut templates: Vec<TagKey> = Vec::new();
+    for n in &tree.nodes {
+        for (_, v) in &n.fields {
+            if let Value::Ref(k) = v
+                && !Game::Halo3.owns(k)
+                && !templates.contains(k)
+            {
+                templates.push(k.clone());
+            }
+        }
+    }
+    for k in material_keys {
+        if k.group == h3_tags::shader::GROUP {
+            let built = halo3_shader(&mut set.main, k);
+            match built.and_then(|(b, lost)| {
+                let out = store.put_built(source, CONVERTER, &b).map_err(|e| format!("{k}: {e}"))?;
+                Ok((out, lost))
+            }) {
+                Ok((out, lost)) => {
+                    step.native_shaders.add(&out);
+                    note_variant(variants, k, &out);
+                    step.native_losses.extend(lost.into_iter().map(|why| (k.clone(), why)));
+                }
+                Err(why) => step.native_losses.push((k.clone(), format!("not stored: {why}"))),
+            }
+            continue;
+        }
+        let built = Built {
+            tag: LooseTag { key: k.clone(), body: shader.body.clone() },
+            raws: Vec::new(),
+            templates: templates.clone(),
+        };
+        let out = store
+            .put_built(source, CONVERTER, &built)
+            .map_err(|e| format!("{k}: {e}"))?;
+        step.shaders.add(&out);
+        note_variant(variants, k, &out);
+    }
+
+    Ok(())
+}
+
+/// Import the campaign cast as shared assets. Each source owns every
+/// resource index. Its scenario, structure and map list entry are unused.
+pub(crate) fn ai_characters<R: Read + Seek>(
+    store: &mut Store,
+    source: &Source,
+    set: &mut MapSet<R>,
+    units: &[h3_convert::characters::AiUnit],
+    globals: &[String],
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+    sounds: &BTreeSet<TagKey>,
+    step: &mut LevelStep,
+) -> Result<(), String> {
+    let mut out = Objects::default();
+    let mut variants = BTreeMap::new();
+    for unit in units {
+        // Each failure is recorded under that role's biped. Continue with
+        // independent roles and their materials even on a partial disc.
+        let _ = unit_step(
+            store, source, set, globals, &mut out, &mut variants, step,
+            unit.role, unit.actor(), sounds, particles,
+        );
+    }
+    step.losses.extend(out.losses);
+    store_materials(store, source, set, &out.materials, &mut variants, step)
 }
 
 /// The render method paths of the native shaders among `keys` (group
@@ -1852,8 +1891,8 @@ fn unit_step<R: Read + Seek>(
         let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(sounds, set, id);
         convert_character(set, prefix, halo2, unit, Some(&mut store_sound), particles)
     }))
-        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
-        .map_err(|e| e.to_string());
+    .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
+    .map_err(|e| e.to_string());
     let result = done.and_then(|c| {
         // The bipd uses a Halo 2 behaviour template: read it first, so
         // a store without it puts none of the chain.

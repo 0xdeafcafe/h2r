@@ -378,6 +378,7 @@ fn progress_rises_per_difficulty_and_profile_and_persists() {
             last_map: Some("b30".into()),
             difficulty: Some(2),
             checkpoint: true,
+            ..Default::default()
         })
     );
     // An unreadable file is reported and never overwritten.
@@ -419,16 +420,19 @@ game = "halo2"
     assert!(has_installed_store_campaign(&dir), "no other campaign required");
     store_level_in(&dir, "halo1", "a30", "campaign", "disc", r"levels\a30\a30");
     let (ms, _) = installed(&dir, &|m| m == "01a_tutorial");
-    assert_eq!(ms[0].levels[0].scenario.as_deref(), Some(jungle));
+    let authored = ms.iter().find(|m| m.campaign.key == "halo3").unwrap();
+    assert_eq!(authored.campaign.name, "Campaign");
+    assert_eq!(authored.levels[0].scenario.as_deref(), Some(jungle));
     let built = build_installed(&dir, &ms, &[1], &[]).unwrap();
-    let levels = &built[0].levels;
+    let campaign = built.iter().find(|c| c.key == "halo3").unwrap();
+    let levels = &campaign.levels;
     assert_eq!(levels.len(), 3);
     assert_eq!(levels[0].map, "010_jungle");
     assert_eq!(levels[0].scenario, r"halo3\levels\solo\010_jungle\halo3_010_jungle");
     assert_eq!(levels[1].scenario, r"levels\a30\halo1_a30");
     assert_eq!(levels[2].scenario, r"scenarios\solo\01a_tutorial\01a_tutorial");
     let r = crate::level_boot::campaign_request(&built, "halo3_010_jungle", Default::default()).unwrap();
-    assert_eq!((r.campaign, r.map), (built[0].campaign_id, levels[0].map_id));
+    assert_eq!((r.campaign, r.map), (campaign.campaign_id, levels[0].map_id));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -822,4 +826,171 @@ fn each_campaign_s_picture_is_its_first_level_s() {
         "Halo 2's first level; ours borrows retail l2's"
     );
     assert!(first_pictures(&globals(4, 3, false)).is_empty());
+}
+
+#[test]
+fn retail_picker_reads_profiles_without_changing_unlocks_or_inventing_settings() {
+    use crate::skulls::{SLOT_NAME, SLOT_SIGNED_IN, SLOT_STRIDE, SLOTS};
+    let root = std::env::temp_dir().join(format!("h2-retail-resume-{}", std::process::id()));
+    let path = root.join("campaigns/progress.toml");
+    let dir = root.join("disk/Partition1/UDATA/4D530064/0123456789AB");
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = crate::campaign_menu::tests::state();
+    s.progress = Progress::load(path.clone()).0;
+    let mut m = globals(2, 1, true).0;
+    m.put(UI_LEVEL_LIST + cl::UI_LEVEL_NAMES as u32, b"A\0\0\0")
+        .put_u32(SLOTS, SLOT_SIGNED_IN)
+        .put(SLOTS + SLOT_NAME, b"C\0\0\0")
+        .put_u32(SLOTS + 0x1c, 2)
+        .put_u32(SLOTS + 0x1f8, 0)
+        .put_u32(0x0051_ea14, 0x10000)
+        .put_u32(0x10000 + 0xbef8, 1)
+        .put(0x10000 + 0xbefc, b"U:\\0123456789AB\\\0");
+    let finished = SLOTS + 0x18 + 0xec;
+    m.put(finished, &[0xff; 16]).put_u32(finished + 4, 0x65);
+    let mut bytes = [0u8; 0x25c];
+    bytes[0x130] = 1;
+    bytes[0x144] = 1;
+    bytes[0x148] = 0x65;
+    bytes[0x25a] = 2;
+    let file = dir.join("auxilary.bin");
+    std::fs::write(&file, bytes).unwrap();
+    s.refresh_saves(&m);
+    let old = s.saved_run("C", RETAIL_CAMPAIGN).unwrap();
+    assert_eq!(old.level, "A");
+    assert_eq!(old.difficulty, Some(2));
+    assert!(old.checkpoint);
+    assert_eq!((old.skulls, old.sandbox), (None, None));
+    assert_eq!(s.retail_finished("C"), Some([-1, 0x65, -1, -1]));
+    assert_eq!(s.retail_info().missions.len(), 2);
+    assert!(!path.exists());
+    s.progress.retail_checkpoint(
+        "C",
+        0x65,
+        2,
+        RunSettings {
+            skulls: Some(vec!["skulls.iron".into()]),
+            sandbox: Some("native".into()),
+        },
+    );
+    s.progress = Progress::load(path).0;
+    s.refresh_saves(&m);
+    let saved = s.saved_run("C", RETAIL_CAMPAIGN).unwrap();
+    assert_eq!(saved.skulls.unwrap(), ["skulls.iron"]);
+    assert_eq!(saved.sandbox.as_deref(), Some("native"));
+    assert_eq!(s.saved_run("D", RETAIL_CAMPAIGN), None);
+    assert_eq!(s.progress.get("C", RETAIL_KEY).unwrap().finished, [-1; 4]);
+    assert_eq!(m.u32(finished + 4), Ok(0x65));
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    // A replaced native save takes precedence over stale optional details.
+    bytes[0x25a] = 3;
+    std::fs::write(&file, bytes).unwrap();
+    s.refresh_saves(&m);
+    let replaced = s.saved_run("C", RETAIL_CAMPAIGN).unwrap();
+    assert_eq!(replaced.difficulty, Some(3));
+    assert_eq!((replaced.skulls, replaced.sandbox), (None, None));
+    m.put_u32(SLOTS + 0x1c, 0);
+    s.refresh_saves(&m);
+    assert_eq!(s.saved_run("C", RETAIL_CAMPAIGN), None);
+    m.put_u32(SLOTS + SLOT_STRIDE, SLOT_SIGNED_IN)
+        .put(SLOTS + SLOT_STRIDE + SLOT_NAME, b"D\0\0\0")
+        .put(finished + SLOT_STRIDE, &[0xff; 16])
+        .put_u32(finished + SLOT_STRIDE + 8, 0x66);
+    s.refresh_saves(&m);
+    assert_eq!(s.retail_info().finished, Some([-1, 0x65, 0x66, -1]));
+    m.put_u32(SLOTS, 0);
+    s.refresh_saves(&m);
+    assert_eq!(s.retail_finished("C"), None);
+    assert_eq!(s.retail_info().finished, Some([-1, -1, 0x66, -1]));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn saved_runs_keep_unknowns_distinct_from_empty_choices_across_reloads() {
+    let root = std::env::temp_dir().join(format!("h2-run-settings-{}", std::process::id()));
+    let path = root.join(PROGRESS_FILE);
+    std::fs::create_dir_all(&root).unwrap();
+    let mut s = crate::campaign_menu::tests::state();
+    let game = &s.built[0];
+    let id = game.campaign_id;
+    let level = &game.levels[1];
+    std::fs::write(
+        &path,
+        format!(
+            "[C.{}]\nlast = {}\nfinished = [-1,-1,-1,-1]\n",
+            game.key, level.map_id
+        ),
+    )
+    .unwrap();
+    s.progress = Progress::load(path.clone()).0;
+    let old = s.saved_run("C", id).unwrap();
+    assert_eq!(
+        (old.difficulty, old.skulls, old.sandbox),
+        (None, None, None)
+    );
+    s.progress.record_launch(
+        "C",
+        &game.key,
+        level,
+        1,
+        false,
+        &RunSettings {
+            skulls: Some(vec![]),
+            sandbox: Some("native".into()),
+        },
+    );
+    s.progress = Progress::load(path.clone()).0;
+    assert_eq!(s.saved_run("C", id).unwrap().skulls, Some(vec![]));
+    s.progress.record_checkpoint(
+        "C",
+        &game.key,
+        Some(&RunSettings {
+            skulls: Some(vec!["skulls.blind".into()]),
+            sandbox: Some("halo1".into()),
+        }),
+    );
+    s.progress = Progress::load(path).0;
+    let saved = s.saved_run("C", id).unwrap();
+    assert!(saved.checkpoint);
+    assert_eq!(saved.skulls.unwrap(), ["skulls.blind"]);
+    assert_eq!(saved.sandbox.as_deref(), Some("halo1"));
+    assert_eq!(s.saved_run("D", id), None);
+    assert_eq!(s.saved_run("C", s.built[1].campaign_id), None);
+    s.built[0].levels[1].map_id = 0x3700;
+    assert_eq!(s.saved_run("C", id).unwrap().map, 0x3700);
+    s.built[0].levels.remove(1);
+    assert_eq!(s.saved_run("C", id), None);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn campaign_store_without_a_manifest_lists_only_installed_missions() {
+    let dir = std::env::temp_dir().join(format!("campaign-store-only-{}", std::process::id()));
+    crate::new_maps::tests::store_level(&dir, "b30", "campaign", r"levels\b30\b30");
+    assert!(has_installed_store_campaign(&dir));
+    let (ms, _) = installed(&dir, &|_| false);
+    assert_eq!(ms.len(), 1);
+    let built = build_installed(&dir, &ms, &[1], &[0x65]).unwrap();
+    assert_eq!(built[0].levels.len(), 1);
+    assert_eq!(built[0].levels[0].scenario, r"levels\b30\halo1_b30");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn campaign_halo3_discovers_sierra_without_registering_guardian_or_shared_assets() {
+    use crate::new_maps::tests::store_level_in;
+    let dir = std::env::temp_dir().join(format!("campaign-sierra-{}", std::process::id()));
+    store_level_in(&dir, "halo3", "guardian", "multiplayer", "disc", r"halo3\levels\multi\guardian\guardian");
+    assert!(!has_installed_store_campaign(&dir));
+    store_level_in(&dir, "halo3", "010_jungle", "campaign", "disc", r"halo3\levels\solo\010_jungle\010_jungle");
+    let (ms, _) = installed(&dir, &|_| false);
+    assert_eq!(ms.len(), 1);
+    assert_eq!(ms[0].campaign.name, "Halo 3");
+    let built = build_installed(&dir, &ms, &[1], &[0x65]).unwrap();
+    assert_eq!(built[0].levels.len(), 1);
+    assert_eq!(built[0].levels[0].names[0], "Sierra 117");
+    let request = crate::level_boot::campaign_request(&built, "halo3_010_jungle", Default::default()).unwrap();
+    assert_eq!(request.campaign, built[0].campaign_id);
+    assert_eq!(request.map, built[0].levels[0].map_id);
+    std::fs::remove_dir_all(dir).unwrap();
 }

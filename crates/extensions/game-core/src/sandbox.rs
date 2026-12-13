@@ -4,7 +4,7 @@
 //!
 //! | Piece | Who sets it | Who reads it |
 //! |---|---|---|
-//! | the sandbox in force ([`set`]; the four `game.sandbox.<axis>` settings, [`install`]) | the "Sandbox" rows (`crate::h1_options`), `--set game.sandbox=<id>` (sets every axis) | the vfs level backend, at each open of a level; `sandbox.apply` (boot's `sandbox_apply`), which builds the running level for it and reloads it |
+//! | the sandbox in force ([`set`], [`install`]) | the sandbox rows (`crate::h1_options`) and `--set game.sandbox=<id>` | the vfs level backend, at each open of a level; `sandbox.apply` (boot's `sandbox_apply`), which builds the running level for it and reloads it |
 //! | the data partition's level paths ([`level_paths`]) | `crate::new_maps`, one content offer per store multiplayer level | the vfs level backend over the data partition |
 //! | what each loaded level was built for ([`record`], [`loaded`]) | the boot's level builds, as each image is served | `crate::health` (its `health`), `crate::hud` (its `hud`), `crate::loaded_map` (its `formats`) |
 //! | the store's levels ([`store_levels`]) | `h2 import halo1` (`<data>/tags/halo1/levels/`), `h2 import halo3` (`<data>/tags/halo3/levels/`) | `crate::level_boot` (`--level`), `crate::new_maps`, `crate::campaigns` |
@@ -77,8 +77,10 @@ pub fn get() -> String {
 /// Whether the sandbox `id`'s Gameplay axis is the level's own game
 /// ([`NATIVE`]): each vehicle then runs the game of its format
 /// (`sim_objects::movement::vehicle_game`). A malformed id is not.
-pub fn gameplay_is_native(id: &str) -> bool {
-    vfs::level_map::Mix::parse(id).is_ok_and(|m| m.gameplay == NATIVE)
+pub fn gameplay_is_native(id: &str, campaign: bool) -> bool {
+    vfs::level_map::Mix::parse(id).is_ok_and(|m| {
+        if campaign { m.for_campaign().gameplay == NATIVE } else { m.gameplay == NATIVE }
+    })
 }
 
 /// The sandboxes the set offers, as the boot resolved them against the
@@ -99,8 +101,8 @@ pub fn offered() -> Option<Vec<String>> {
     OFFERED.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// Whether a Sandbox row lists the choice named `id`: [`NATIVE`] and
-/// `custom` always (they name no sandbox of their own), another id when
+/// Whether a Sandbox row lists the choice named `id`: [`NATIVE`], `custom`
+/// and `sandbox` always (they name no sandbox of their own), another id when
 /// the set offers it ([`set_offered`]), every id before a boot has said.
 pub fn offers(id: &str) -> bool {
     offers_in(offered().as_deref(), id)
@@ -108,7 +110,7 @@ pub fn offers(id: &str) -> bool {
 
 /// [`offers`] over the ids `offered`.
 fn offers_in(offered: Option<&[String]>, id: &str) -> bool {
-    if id == NATIVE || id == "custom" {
+    if matches!(id, NATIVE | "custom" | "sandbox") {
         return true;
     }
     offered.is_none_or(|ids| ids.iter().any(|o| o == id))
@@ -155,7 +157,7 @@ fn syncing(f: impl FnOnce()) -> bool {
     true
 }
 
-/// The preset the four axes name: their common id, or `custom`.
+/// The preset the multiplayer axes name: their common id, or `custom`.
 fn preset_of(store: &settings::Store) -> i64 {
     use crate::setting_defs::{SANDBOX_AXES, SANDBOX_CUSTOM};
     let at = |d: &settings::Def| match store.get(d.key) {
@@ -166,46 +168,47 @@ fn preset_of(store: &settings::Store) -> i64 {
     if SANDBOX_AXES.iter().all(|d| at(d) == first) { first } else { SANDBOX_CUSTOM }
 }
 
+/// Axes a locked run preset can set, including the campaign sandbox.
+fn run_preset_axes() -> impl Iterator<Item = &'static settings::Def> {
+    use crate::setting_defs::{GAME_SANDBOX_CAMPAIGN, SANDBOX_AXES};
+    SANDBOX_AXES.into_iter().chain([&GAME_SANDBOX_CAMPAIGN])
+}
+
 /// The preset `store` holds when something other than the default names it
-/// and no axis is set by anything: a named preset (not `custom`) the four
-/// axes have not been set to match.
+/// and its axes and the campaign sandbox are at their defaults.
 fn preset_alone(store: &settings::Store) -> Option<i64> {
-    use crate::setting_defs::{GAME_SANDBOX, SANDBOX_ALL, SANDBOX_CUSTOM};
+    use crate::setting_defs::{GAME_SANDBOX, SANDBOX_CUSTOM};
     use settings::{Source, Value};
     let preset = store.state(GAME_SANDBOX.key)?;
     let Value::Int(v) = preset.value else { return None };
     let named = !matches!(preset.source, Source::Default);
-    let axes_default = SANDBOX_ALL
-        .iter()
+    let axes_default = run_preset_axes()
         .all(|d| store.state(d.key).is_some_and(|s| matches!(s.source, Source::Default)));
     (named && axes_default && v != SANDBOX_CUSTOM).then_some(v)
 }
 
-/// The sandbox id `store` names at boot, before [`install`] runs: the
-/// preset a settings file names alone is the axes' mix, as `install` will
-/// put it in force.
-pub fn boot_id_of(store: &settings::Store) -> String {
-    use crate::setting_defs::{SANDBOX_AXES, sandbox_id};
-    if let Some(v) = preset_alone(store) {
-        for d in SANDBOX_AXES {
-            let _ = store.run_as(d.key, settings::Value::Int(v));
-        }
+/// Keep the original Gameplay command line working for both modes when
+/// campaign Gameplay has no explicit setting. Never copy profile values.
+fn apply_gameplay_flag(store: &settings::Store) {
+    use crate::setting_defs::{GAME_SANDBOX_CAMPAIGN_GAMEPLAY, GAME_SANDBOX_GAMEPLAY};
+    use settings::Source;
+
+    let campaign = GAME_SANDBOX_CAMPAIGN_GAMEPLAY.key;
+    let mp = GAME_SANDBOX_GAMEPLAY.key;
+    if let Some(old) = store.state(mp)
+        && matches!(old.source, Source::Flag(_))
+        && store.state(campaign).is_some_and(|s| s.source == Source::Default)
+    {
+        let _ = store.force(campaign, old.value, mp);
     }
-    sandbox_id(store)
 }
 
-/// Puts the sandbox in force from `store`'s six axes (`game.sandbox.hud`,
-/// `.weapons`, `.vehicles`, `.bipeds`, `.gameplay`, `.campaign`) now, and again each time one
-/// changes, and keeps the `game.sandbox` preset in step with them: choosing
-/// a preset other than `custom` sets every axis to it, changing an axis
-/// sets the preset to the axes' common value or `custom`. Once, at boot.
-///
-/// A preset or an axis the run decided (`--set game.sandbox=halo1`, locked)
-/// is carried to the others for the run, not written to the settings file.
-pub fn install(store: &std::sync::Arc<settings::Store>) {
-    use crate::setting_defs::{GAME_SANDBOX, SANDBOX_ALL, SANDBOX_AXES, SANDBOX_CUSTOM, sandbox_id};
+/// Applies the startup preset to the axes it covers for this run.
+fn apply_start_preset(store: &settings::Store) -> bool {
+    use crate::setting_defs::{GAME_SANDBOX, SANDBOX_AXES, SANDBOX_CUSTOM};
     use settings::Value;
 
+    apply_gameplay_flag(store);
     // The run's own start: a locked preset sets the axes it names, a locked
     // axis the preset.
     let preset = store.state(GAME_SANDBOX.key);
@@ -213,20 +216,38 @@ pub fn install(store: &std::sync::Arc<settings::Store>) {
     let axes_locked = SANDBOX_AXES.iter().any(|d| store.state(d.key).is_some_and(|s| s.locked));
     if preset_locked && !axes_locked {
         if let Some(Value::Int(v)) = preset.map(|s| s.value).filter(|v| *v != Value::Int(SANDBOX_CUSTOM)) {
-            // Every axis, the campaign's too: the flag names the whole run.
-            for d in SANDBOX_ALL {
-                let _ = store.run_as(d.key, Value::Int(v));
+            for d in run_preset_axes() {
+                if !store.state(d.key).is_some_and(|s| s.locked) {
+                    let _ = store.run_as(d.key, Value::Int(v));
+                }
             }
         }
+        return true;
     } else if let Some(v) = preset_alone(store) {
-        // A preset the file, the environment or the run named alone (`h2
-        // settings set game.sandbox halo3` writes no axis): it is the run's
-        // choice, not the default axes' mix. Carried to the four axes for
-        // the run; the file is not touched.
+        // A preset saved by itself supplies the multiplayer axes for the run.
         for d in SANDBOX_AXES {
             let _ = store.run_as(d.key, Value::Int(v));
         }
-    } else {
+        return true;
+    }
+    false
+}
+
+/// The sandbox id `store` names at boot, using the same preset rules as [`install`].
+pub fn boot_id_of(store: &settings::Store) -> String {
+    apply_start_preset(store);
+    crate::setting_defs::sandbox_id(store)
+}
+
+/// Puts the sandbox in force at boot and whenever an axis changes. The
+/// `game.sandbox` preset stays in step with its multiplayer axes. A locked
+/// preset also supplies the campaign sandbox for that run. The individual
+/// campaign choices keep their own settings in both cases.
+pub fn install(store: &std::sync::Arc<settings::Store>) {
+    use crate::setting_defs::{GAME_SANDBOX, SANDBOX_ALL, SANDBOX_AXES, SANDBOX_CUSTOM, sandbox_id};
+    use settings::Value;
+
+    if !apply_start_preset(store) {
         let _ = store.run_as(GAME_SANDBOX.key, Value::Int(preset_of(store)));
     }
     set(&sandbox_id(store));
@@ -257,7 +278,7 @@ pub fn install(store: &std::sync::Arc<settings::Store>) {
                     return;
                 };
                 set(&sandbox_id(&store));
-                // The campaign's axis is not the preset's.
+                // Campaign choices never set the multiplayer preset.
                 if !covered {
                     return;
                 }
@@ -487,12 +508,15 @@ mod tests {
 
     #[test]
     fn the_gameplay_axis_is_native_for_native_and_a_mix_naming_it() {
-        assert!(gameplay_is_native(NATIVE));
-        assert!(!gameplay_is_native("halo3"));
+        assert!(gameplay_is_native(NATIVE, false));
+        assert!(!gameplay_is_native("halo3", false));
         let mix = |g: &str| format!("mix:hud=halo1,weapons=halo1,vehicles=halo3,bipeds=halo1,gameplay={g},campaign=halo1");
-        assert!(gameplay_is_native(&mix(NATIVE)));
-        assert!(!gameplay_is_native(&mix("halo2")));
-        assert!(!gameplay_is_native(""));
+        assert!(gameplay_is_native(&mix(NATIVE), false));
+        assert!(!gameplay_is_native(&mix("halo2"), false));
+        assert!(!gameplay_is_native("", false));
+        let id = format!("{},campaign_gameplay=native", mix("halo2"));
+        assert!(gameplay_is_native(&id, true));
+        assert!(!gameplay_is_native(&id, false));
     }
 
     #[test]
@@ -530,7 +554,7 @@ mod tests {
         let s = installed();
         assert_eq!(get(), NATIVE);
         put(&s, &GAME_SANDBOX, SANDBOX_HALO1);
-        assert_eq!(get(), "mix:hud=halo1,weapons=halo1,vehicles=halo1,bipeds=halo1,gameplay=halo1,campaign=native");
+        assert_eq!(get(), "mix:hud=halo1,weapons=halo1,vehicles=halo1,bipeds=halo1,gameplay=halo1,campaign=native,campaign_gameplay=native");
         for d in SANDBOX_AXES {
             assert_eq!(int(&s, d), SANDBOX_HALO1, "{}", d.key);
         }
@@ -554,7 +578,7 @@ mod tests {
         put(&s, &GAME_SANDBOX, SANDBOX_CUSTOM);
         assert_eq!(get(), "mix:hud=native,weapons=native,vehicles=halo2,bipeds=native,gameplay=native,campaign=native");
         // The axes agreeing again is that preset, and the plain id.
-        for d in SANDBOX_ALL {
+        for d in run_preset_axes() {
             put(&s, d, SANDBOX_HALO3);
         }
         assert_eq!(int(&s, &GAME_SANDBOX), SANDBOX_HALO3);
@@ -562,7 +586,7 @@ mod tests {
         // The campaign's axis alone leaves the preset where it was.
         put(&s, &GAME_SANDBOX_CAMPAIGN, SANDBOX_HALO1);
         assert_eq!(int(&s, &GAME_SANDBOX), SANDBOX_HALO3);
-        assert_eq!(get(), "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=halo1");
+        assert_eq!(get(), "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=halo1,campaign_gameplay=halo1");
         put(&s, &GAME_SANDBOX_CAMPAIGN, SANDBOX_HALO3);
         // From a preset, one axis away is custom, the others stay.
         put(&s, &GAME_SANDBOX_HUD, SANDBOX_HALO1);
@@ -582,6 +606,40 @@ mod tests {
         install(&s);
         assert_eq!(get(), "halo1");
         assert_eq!(sandbox_id(&s), "halo1");
+        assert_eq!(game_sandbox(&s), "halo1");
+        set(NATIVE);
+    }
+
+    #[test]
+    fn ai_characters_update_the_active_mix_independently() {
+        use crate::setting_defs::*;
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let s = installed();
+        put(&s, &GAME_SANDBOX_CAMPAIGN, SANDBOX_HALO1);
+        assert!(get().ends_with("gameplay=native,campaign=halo1,campaign_gameplay=halo1"));
+        put(&s, &GAME_SANDBOX_CHARACTERS, SANDBOX_HALO3);
+        assert!(get().ends_with("gameplay=native,campaign=halo1,characters=halo3,campaign_gameplay=halo1"));
+        assert_eq!(game_sandbox(&s), "native");
+        put(&s, &GAME_SANDBOX, SANDBOX_HALO2);
+        assert!(get().ends_with("gameplay=halo2,campaign=halo1,characters=halo3,campaign_gameplay=halo1"));
+        put(&s, &GAME_SANDBOX_CHARACTERS, SANDBOX_FOLLOW);
+        assert!(get().ends_with("gameplay=halo2,campaign=halo1,campaign_gameplay=halo1"));
+        set(NATIVE);
+    }
+
+    #[test]
+    fn ai_characters_flags_combine_with_the_run_preset() {
+        use crate::setting_defs::*;
+        let _g = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let flags = ["game.sandbox=halo1", "game.sandbox.characters=halo2"]
+            .map(|arg| settings::Flag::parse_set(arg).unwrap());
+        let (s, problems) = settings::Store::load(ALL, None, &|_| None, &flags);
+        assert!(problems.is_empty(), "{problems:?}");
+        let s = std::sync::Arc::new(s);
+        let expected = "mix:hud=halo1,weapons=halo1,vehicles=halo1,bipeds=halo1,gameplay=halo1,campaign=halo1,characters=halo2";
+        assert_eq!(boot_id_of(&s), expected);
+        install(&s);
+        assert_eq!(get(), expected);
         assert_eq!(game_sandbox(&s), "halo1");
         set(NATIVE);
     }
@@ -619,10 +677,10 @@ mod tests {
         assert!(p.is_empty(), "{p:?}");
         // What the boot reads before the registrations.
         // The preset leaves the campaign's axis where it was.
-        assert_eq!(boot_id_of(&s), "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=native");
+        assert_eq!(boot_id_of(&s), "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=native,campaign_gameplay=native");
         let s = std::sync::Arc::new(s);
         install(&s);
-        assert_eq!(get(), "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=native");
+        assert_eq!(get(), "mix:hud=halo3,weapons=halo3,vehicles=halo3,bipeds=halo3,gameplay=halo3,campaign=native,campaign_gameplay=native");
         assert_eq!(int(&s, &GAME_SANDBOX), SANDBOX_HALO3);
         for d in SANDBOX_AXES {
             assert_eq!(int(&s, d), SANDBOX_HALO3, "{}", d.key);
@@ -683,14 +741,15 @@ mod offer_tests {
     use super::offers_in;
 
     #[test]
-    fn a_sandbox_row_lists_native_custom_and_the_offered_sandboxes() {
+    fn a_sandbox_row_lists_special_choices_and_the_offered_sandboxes() {
         let set = ["halo2".to_owned(), "halo1".to_owned()];
-        for id in ["native", "custom", "halo1", "halo2"] {
+        for id in ["native", "custom", "sandbox", "halo1", "halo2"] {
             assert!(offers_in(Some(&set), id), "{id}");
         }
         assert!(!offers_in(Some(&set), "halo3"), "no halo3 sandbox in the set");
         assert!(!offers_in(Some(&[]), "halo2"), "no store level served: only the level's own");
         assert!(offers_in(Some(&[]), "native"));
+        assert!(offers_in(Some(&[]), "sandbox"));
         assert!(offers_in(None, "halo3"), "before a boot has said, every choice");
     }
 }

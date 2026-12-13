@@ -55,7 +55,7 @@ fn the_trick_is_the_chains_count_and_a_monster_is_a_front_flip() {
     use Trick::*;
     assert_eq!(trick_for(0, false), None);
     assert_eq!(trick_for(0, true), None);
-    let by_count: Vec<_> = (1..=8).map(|n| trick_for(n, false).unwrap()).collect();
+    let by_count: Vec<_> = (1..=10).map(|n| trick_for(n, false).unwrap()).collect();
     assert_eq!(
         by_count,
         [
@@ -65,8 +65,10 @@ fn the_trick_is_the_chains_count_and_a_monster_is_a_front_flip() {
             Superman,
             Backflip,
             DoubleBackflip,
-            DoubleBackflip,
-            DoubleBackflip
+            HeelClicker,
+            ThreeSixty,
+            Flair,
+            Flair
         ]
     );
     for n in 1..=8 {
@@ -231,7 +233,10 @@ fn every_chain_count_shows_its_trick_and_a_monster_the_front_flip() {
         (4, false, Trick::Superman),
         (5, false, Trick::Backflip),
         (6, false, Trick::DoubleBackflip),
-        (9, false, Trick::DoubleBackflip),
+        (7, false, Trick::HeelClicker),
+        (8, false, Trick::ThreeSixty),
+        (9, false, Trick::Flair),
+        (20, false, Trick::Flair),
         (2, true, Trick::FrontFlip),
     ] {
         let mut r = riding();
@@ -366,6 +371,69 @@ fn a_forced_trick_plays_from_its_start_on_the_ground() {
     assert_eq!(sample(&steps[0]).mounted, 1.0);
     assert_eq!(sample(steps.last().unwrap()).trick, None);
     assert_eq!(sample(steps.last().unwrap()).mounted, 0.0);
+}
+
+#[test]
+fn a_harder_landing_squashes_more_and_the_bounce_rings_out() {
+    assert_eq!(impact_of(0.0), SOFT_IMPACT);
+    assert_eq!(impact_of(-100.0), 1.0);
+    assert_eq!(impact_of(f32::NAN), SOFT_IMPACT);
+    assert!(impact_of(-10.0) > impact_of(-5.0));
+    assert!(chain_snap(5) > chain_snap(1));
+    assert_eq!(chain_snap(40), 1.0);
+
+    let landing = |fall: f32| {
+        let mut r = Rider::new();
+        run(
+            &mut r,
+            &[tick(true, -fall); (AIR_TICKS + MOUNT_TICKS + 2) as usize],
+        );
+        let steps = run(&mut r, &[tick(false, 12.0); LAUNCH_TICKS as usize]);
+        (r, sample(steps.last().unwrap()).squash)
+    };
+    let (_, soft) = landing(3.0);
+    let (mut r, hard) = landing(20.0);
+    assert!(0.0 < soft && soft < hard, "{soft} {hard}");
+    assert_eq!(hard, 1.0);
+
+    // The bounce: stretched on its tick, through a smaller crouch, to rest.
+    let mut ticks = vec![bounce(12.0, 2, false)];
+    ticks.extend([tick(true, 11.0); REBOUND.len() + 3]);
+    let squash: Vec<_> = run(&mut r, &ticks)
+        .iter()
+        .map(|s| sample(s).squash)
+        .collect();
+    assert_eq!(squash[0], -1.0);
+    assert!(squash.iter().any(|v| *v > 0.0), "{squash:?}");
+    assert!(squash.iter().all(|v| v.abs() <= 1.0));
+    assert_eq!(*squash.last().unwrap(), 0.0);
+}
+
+#[test]
+fn a_landing_with_no_bounce_stands_back_up() {
+    let mut r = riding();
+    let steps = run(&mut r, &[tick(false, 0.0); 30]);
+    assert!(sample(&steps[1]).squash > 0.0);
+    assert_eq!(sample(steps.last().unwrap()).squash, 0.0);
+    assert_eq!(sample(steps.last().unwrap()).lean, 0.0);
+}
+
+#[test]
+fn the_rider_leans_with_the_flight_and_stands_upright_to_land() {
+    // Rising from the start: a turn upward out of a fall is a touchdown.
+    let mut r = Rider::new();
+    let up = run(&mut r, &[tick(true, 2.0 * LEAN_VZ); 12]);
+    assert_eq!(sample(up.last().unwrap()).lean, 1.0);
+    // No faster than a step a tick.
+    let lean: Vec<_> = up.iter().map(|s| sample(s).lean).collect();
+    assert!(
+        lean.windows(2).all(|w| w[1] - w[0] <= LEAN_STEP + 1e-6),
+        "{lean:?}"
+    );
+    let down = run(&mut r, &[tick(true, -2.0 * LEAN_VZ); 12]);
+    assert_eq!(sample(down.last().unwrap()).lean, -1.0);
+    let landed = run(&mut r, &[tick(false, 0.0); 2]);
+    assert_eq!(sample(&landed[1]).lean, 0.0);
 }
 
 #[test]

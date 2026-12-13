@@ -141,7 +141,7 @@ gate that closed, `first_person_gather_<why>` in `render.scene`
 
 | `<why>` | Gate |
 |---|---|
-| `observer_unit` | the observer record `[0x00510c6c]` selects a unit |
+| `observer_unit` | the scripted camera at `[0x00510c6c]` is active in mode 4 and the gather accepts its target unit at `+0x3c` into `0x004c1bd0` |
 | `view_unit_word` | `[0x004b72c0]` is not -1 |
 | `no_user` | the view's user `[0x004b9ed8]` is -1 |
 | `camera_kind_<kind>`, `camera_blend` | the user's camera is not the first person's (`0x0023c110`), or its blend is not `[0x0045dbd8]` (`0x00155760` not 0) |

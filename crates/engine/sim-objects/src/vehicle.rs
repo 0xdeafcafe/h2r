@@ -532,7 +532,7 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
             throttle: b.unit_field(crate::UnitPart::THROTTLE),
             facing: b.unit_field(crate::UnitPart::DESIRED_FACING),
             aim: b.unit_field(crate::UnitPart::DESIRED_AIM),
-            crouch: b.unit_field(crate::UnitPart::FLAGS) & CROUCH_REQUEST != 0,
+            crouch: b.unit_field(crate::UnitPart::CONTROL_FLAGS) & CROUCH_REQUEST != 0,
             jump: b.unit_field(crate::UnitPart::CONTROL_FLAGS) & JUMP_REQUEST != 0,
             ai: !b.unit_field(crate::UnitPart::ACTOR).is_none(),
             hover: b.part_field(VehiclePart::STATE) & HOVER != 0,
@@ -554,12 +554,21 @@ impl<H: VehicleHost> crate::steps::StepHost for StepView<'_, H> {
     }
 }
 
-/// The unit's crouch request (unit flags bit 23) and jump request (control
-/// flags bit 1), as the biped's registered step reads them.
-const CROUCH_REQUEST: u32 = 1 << 23;
+/// Vehicle inputs come from the control packet (+0x148), including
+/// playback and the driver's forwarded low half-word. A biped's crouch
+/// state (+0x134 bit 23) is never set by a vehicle recording.
+const CROUCH_REQUEST: u32 = 1;
+const JUMP_REQUEST: u32 = 1 << 1;
 /// [`VehiclePart::STATE`] bit 2: the hover hold ([`crate::steps::Control::hover`]).
 const HOVER: u8 = 1 << 2;
-const JUMP_REQUEST: u32 = 1 << 1;
+
+/// A recording owns the vehicle's controls from 0x1fb48d until 0x1fb696
+/// (unit +0x134 bit 22). A scripted hover can outlive that playback.
+/// Both depend on the placed vehicle's physics even when the match has
+/// selected another movement model. The flags travel in saved game state.
+pub fn scripted_motion(unit_flags: u32, state: u8) -> bool {
+    unit_flags & (1 << 22) != 0 || state & HOVER != 0
+}
 
 /// One tick of `object` through the registered step of `model`: the
 /// update's `eax` when it ran (`al` 1; Halo 2's update does not run),
@@ -748,7 +757,8 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let datum = body.field(ObjectCore::DEFINITION).raw();
     let format = host.definition_format(datum);
     let model = host.movement_model();
-    let game = crate::movement::vehicle_game(model, host.own_game(), format);
+    let scripted = scripted_motion(body.unit_field(crate::UnitPart::FLAGS), body.part_field(VehiclePart::STATE));
+    let game = crate::movement::vehicle_game(model, host.own_game() || scripted, format);
     let steps = host.movement_steps();
     let claim = steps.claim(game, crate::movement::Kind::Vehicle, format);
     match crate::movement::route(game, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {

@@ -733,6 +733,49 @@ fn begin_random_runs_every_branch_once() {
 }
 
 #[test]
+fn marked_discard_slot_passes_converted_arguments_and_continues() {
+    use crate::marked::{MarkedCalls, MarkedOperation};
+    struct TestCall;
+    impl MarkedCalls for TestCall {
+        fn token(&self) -> &'static str {
+            "marked_test_call"
+        }
+        fn claims_slot(&self, slot: u16) -> bool {
+            slot == op::PRINT
+        }
+        fn operation(&self, marker: u32) -> Option<MarkedOperation> {
+            (marker == 42).then_some(MarkedOperation { slot: op::PRINT, parameters: &[SHORT, SHORT] })
+        }
+    }
+    crate::marked::register(&TestCall);
+    let mut b = B::default();
+    let (a, c) = (b.short(17), b.short(23));
+    let marked = b.call(op::PRINT, VOID, &[a, c]);
+    let head = Datum(b.nodes[marked.slot()].data).slot();
+    b.nodes[head].string_offset = b.strings.len() as u32;
+    b.strings.extend_from_slice(TestCall.token().as_bytes());
+    b.strings.push(0);
+    b.nodes[head].data = 42;
+    let message = b.string("ordinary");
+    let plain = b.call(op::PRINT, VOID, &[message]);
+    let head = Datum(b.nodes[plain.slot()].data).slot();
+    b.nodes[head].string_offset = b.strings.len() as u32;
+    b.strings.extend_from_slice(b"print\0");
+    let after = log(&mut b, 99);
+    let root = b.call(op::BEGIN, VOID, &[marked, plain, after]);
+    b.script("main", 0, VOID, root);
+    let (s, catalog, image) = (b.build(), catalog(), image());
+    let mut vm = Vm::new(&s, &catalog, &image);
+    let mut run = Run::new(Policy::Neutral);
+    run.go(&mut vm, 1);
+    assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+    assert_eq!(run.engine.log.len(), 2);
+    assert_eq!(run.engine.log[0].index, op::PRINT);
+    assert_eq!(run.engine.log[0].arguments, [17, 23]);
+    assert_eq!(run.logs(), [(0, 99)]);
+}
+
+#[test]
 fn pin_not_print_and_overrides() {
     let mut b = B::default();
     let (x, lo, hi) = (b.real(5.0), b.real(0.0), b.real(2.0));

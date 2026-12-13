@@ -31,7 +31,7 @@ The caller supplies the converted BSPs in zone order and resolves direct loose t
 |---|---|
 | `+0x100` starts | Position, yaw, remapped BSP section and campaign player type for each original slot. The multiplayer type and spawn fields stay empty. |
 | `+0xf8` profiles | Source order and names, starting damage, direct `weap` references, loaded and total rounds and grenade counts. Solo and cooperative profiles remain distinct. |
-| `+0x1d8` scripting data | A point set for the four authored poses retains pitch alongside yaw. The player start record holds only yaw. |
+| `+0x1d8` scripting data | The Xbox record occupies `0x80` bytes. A point set for the four authored poses retains pitch alongside yaw. The player start record holds only yaw. |
 | `+0x1c0` globals and `+0x238` syntax | The `g_player_start_pitch` short occupies slot zero. The linked encounter adds `debug`, `g_cc_obj_control` and `g_jw_obj_control`. The insertion script still needs to apply pitch after teleport. |
 | `+0x1b0` string data and `+0x1b8` scripts | The linked startup wakes the crater encounter, which wakes the display transition. |
 | `+0x108` volumes, `+0x230` kill triggers and `+0x1e0` flags | Original indices, names, coordinate frames and flag angles. |
@@ -178,6 +178,8 @@ A vehicle whose Halo 2 tag no retail collection holds alone (the Covenant turret
 
 A `char` describes an AI unit and its behaviour. A squad references the character palette through fireteam defaults or individual starting locations. Sierra’s [opening squads](#opening-ally-squads) use the mission’s converted character definitions.
 
+The `characters` rows of `halo3.sandbox.yaml` supply [converted bipeds](animation.md#campaign-units) to other campaigns. Their existing squads keep their AI.
+
 Multiplayer keeps the palette references and squad counts in `CharacterUse`. The converter reports each unplaced character under its own key through `scenario::character_loss`. Creature flocks use a separate palette.
 
 ### Creatures and flocks
@@ -270,7 +272,7 @@ Not by design, so still errors: `game_engine_flags` of an object (it is placed i
 
 The store keeps one main file per key. A menu copy may be a stub, so the builder selects the multiplayer variants of the exported Halo 2 tags with `TagRepo::gameplay_manifest`. The scenario entry records its own converted variants. Those take priority when the builder resolves a reference.
 
-The build starts from the scenario and globals. It includes the sound gestalt because a sound header names rows by index. External resources in shared caches keep their offsets (`tag_writers::sounds::gestalt`).
+The build starts from the scenario and globals. It includes the sound gestalt because a sound header names rows by index. External resources in shared caches keep their offsets (`h1_assets::sounds::gestalt`).
 
 ### Fog and the structure
 

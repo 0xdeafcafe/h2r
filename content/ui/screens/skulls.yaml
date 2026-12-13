@@ -13,14 +13,14 @@ states:
 widgets:
   title:
     component: title
-    text: "SKULLS"
+    text: "MISSION SETUP"
   description:
     component: description
     at: [39, -30]
     size: [221, 103]
   legend:
     component: legend
-    prompts: [[A, "START"], [B, "BACK"]]
+    prompts: [[A, "SELECT"], [B, "BACK"]]
   art.0:
     component: art
     at: [-259, 177]

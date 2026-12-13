@@ -115,7 +115,7 @@ fn permutations(
             let state = int(s, "state")? as u16;
             let flags = int(s, "property_flags")? as u8;
             if flags & !crate::vehicles::STATE_FLAGS_KEPT != 0 || state > 4 {
-                return Err(invalid(format!(
+                return Err(crate::Error::Unsupported(format!(
                     "variant {variant}: unsupported state {state}, flags {flags:#x}"
                 )));
             }

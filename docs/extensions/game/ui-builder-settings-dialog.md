@@ -533,8 +533,8 @@ The glue (`list_class` events, `TEXT_SET`, tints) keeps its runner tests
   call ends). Typed text and server answers are events.
 
 The tables (`ui_kit/page/tests.rs`, `live_hle::signin` tests) cover every
-row of the list above, plus the skulls pages (Start Level's A runs the
-action, X and Start don't, A opens the picker on a collected skull and
+row of the list above, plus the skulls pages (Review Mission opens confirmation,
+A on Start Level runs the action, X and Start don't, A opens the picker on a collected skull and
 does nothing on a locked one, left and right do nothing, each row kind's
 legend the same on both pages), the co-op screens (Start starts or readies, Invite a Friend opens
 the friends list), the account menu, and every screen taking every input

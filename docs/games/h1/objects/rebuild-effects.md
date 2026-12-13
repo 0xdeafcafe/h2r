@@ -26,10 +26,10 @@ The Halo 2 `effe` fields checked on retail and Halo 1's `effe` layout (root, eve
 | Part | From |
 |---|---|
 | locations | Halo 1's location names as the Halo 2 names that place them (**Effect locations**, below), as string IDs |
-| events | skip fraction, delay and duration bounds |
+| events | loop start index, skip fraction, delay and duration bounds, with simultaneous marker bursts grouped as below |
 | parts | creation medium (D: Halo 1's 1 is "air only", Halo 2's 1 skips the part underwater), location, flags, velocity, cone, angular velocity, radius modifier, scale words, `type_group`, reference |
 | part references | sounds via `h1_assets::sounds` (`Converter::sound`, once per sound); projectiles and `garb` via the object converter; lights and decals (below); `jpt!` via `Converter::damage` (a projectile's own primary damage part is left to the projectile, `Converter::effect_after_detonation`); `pctl` into the event's particle systems (`effect_particle_systems`, [Particles](#particles-and-contrails-prt3-cont)); any other group is a named error |
-| everything else | definition default (flags, loop event, root unknown words zero; no beams or accelerations) |
+| everything else | definition default (flags and root unknown words zero; no beams or accelerations) |
 
 **Effect locations.** Halo 2 places a part only when its location resolves
 (E `0x00178360`; a part with no location record is skipped, `0x0017a380`).
@@ -211,7 +211,9 @@ the Halo 2 name `arsenal::MATERIALS` gives it, the first Halo 1 material
 winning where two share a name, with the base's index of that name. Halo 1
 has no `default_material` or coarse classes (`soft`, `tough`, `hard`), so
 none is written. Every rebuilt biped and vehicle naming a Halo 1 `foot`
-names the converted one (`obje +0x54`, `FOOT_FIELD`). Halo 1's "metal (hollow)" and "metal (thin)" are both Halo 2's `hard_metal_thin`; where their sounds or effects differ the second's has no element and the report names it (`arsenal::folded_foot_losses`). V (`every_foot_converts`):
+names the converted one (`obje +0x54`, `FOOT_FIELD`).
+
+Halo 1's "metal (hollow)" and "metal (thin)" are both Halo 2's `hard_metal_thin`; where their sounds or effects differ the second's has no element and the report names it (`arsenal::folded_foot_losses`). V (`every_foot_converts`):
 137 Halo 1 feet, every index naming its string on the base, 183 rebuilt
 units pointing at theirs (its element counts are to be read again with kinds
 8 to 10 kept). The engine picks an
@@ -221,7 +223,9 @@ which then find nothing; only a run shows whether steps play.
 
 ### Lens flares, debris and light fixtures (`lens`, `garb`, `lifi`)
 
-Lens flares: `h1_convert::lens::rebuild` writes Halo 1's first `0x30` bytes and reflections, paired by value sets, with the cosines recomputed and the bitmap converted; flags, scaling sources, colour bounds, animation and rotation are not carried. A light's flare is set by `Converter::light`, a sky light's by `h1_convert::sky::Sky::flares`; shader flares have no Halo 2 home and are left out. Debris: Halo 1's `garb` stays garbage (D), written by `convert_flares::garbage` and thrown through an `obje` part. Light fixtures: the converted `mach` carries Halo 1's lights as attachments at Halo 1's markers; the placement's own colour, intensity and cone angles are not carried (D). Layouts, engine addresses, counts and proof: [reference](notes/2026-12-05-rebuild-effects-reference.md#lens-flares-debris-and-light-fixtures-lens-garb-lifi).
+Lens flares: `h1_convert::lens::rebuild` writes Halo 1's first `0x30` bytes and reflections, paired by value sets, with the cosines recomputed and the bitmap converted; flags, scaling sources, colour bounds, animation and rotation are not carried. A light's flare is set by `Converter::light`, a sky light's by `h1_convert::sky::Sky::flares`; shader flares have no Halo 2 home and are left out.
+
+Debris: Halo 1's `garb` stays garbage (D), written by `convert_flares::garbage` and thrown through an `obje` part. Light fixtures: the converted `mach` carries Halo 1's lights as attachments at Halo 1's markers; the placement's own colour, intensity and cone angles are not carried (D). Layouts, engine addresses, counts and proof: [reference](notes/2026-12-05-rebuild-effects-reference.md#lens-flares-debris-and-light-fixtures-lens-garb-lifi).
 
 ## Weapons, equipment, projectiles and damage (`h1_objects::arsenal`)
 
@@ -239,32 +243,27 @@ Building one starts from the definition default, then:
 | Globals grenades (`h1_convert::globals::set_grenades`) | each Halo 2 grenade type of `matg +0x100` takes Halo 1's maximum and its converted equipment and projectile (Halo 1's `matg +0x128`), in campaign and multiplayer converters |
 | References | converted Halo 1 tags for the model chain, first-person model and animations (two elements, as retail's Chief and Arbiter), projectiles, and every damage slot of a projectile (impact; detonation: Halo 1's attached detonation damage or the first `jpt!` its detonation effect names). A slot with nothing converted stays null; the counterpart (`Converter::counterpart`, the first `TEMPLATES` row the base holds) supplies only the Halo 2 side of the weapon's HUD pair. Slots named by the retail tags they hold (`arsenal::WEAPON_OVERHEATED`, `WEAPON_MELEE_DAMAGE`, `WEAPON_MELEE_RESPONSE`, `PROJECTILE_DETONATION_STARTED`, `PROJECTILE_AIRBORNE_DETONATION`, `PROJECTILE_DETONATION`, `PROJECTILE_SUPER_DETONATION`, `PROJECTILE_FLYBY_SOUND`) and material effects take Halo 1's converted tags, or none ([role-audit.md](role-audit.md)) |
 
-**What a shot and a reload play.** Each barrel's `firing_effects`
-(`barrels.firing_effects`, `0x34`) are its Halo 1 trigger's (`+0x108`, `0x84`:
-`h1::FiringEffect`), one element per Halo 1 element; the firing, misfire and
-empty effects (Halo 1 `+0x24`, `+0x34`, `+0x44`) convert with
-`Converter::effect` (their `snd!` parts with `h1_assets::sounds`) into
-`firing_effect`, `misfire_effect`, `empty_effect`
-(`arsenal::FIRING_EFFECT_REFS`); one named as a bare `snd!` (the plasma
-rifle's empty effect) converts as a sound, which retail's slots also hold.
+**What a shot and a reload play.** Each barrel's `firing_effects` (`0x34`) holds one entry per
+Halo 1 trigger entry (`+0x108`, stride `0x84`, `h1::FiringEffect`), including both shot count bounds at `+0`.
+`arsenal::FIRING_EFFECT_REFS` maps Halo 1 `+0x24/+0x34/+0x44` to `firing_effect`, `misfire_effect` and
+`empty_effect`. `Converter::effect` converts each `effe` with its `snd!` parts, and bare sounds such as
+the plasma rifle's empty effect stay sounds (`h1_assets::sounds`).
 
-Each magazine's reloading effect (Halo 1 `+0x38`) lands at magazine `+0x34`;
-a weapon with no Halo 1 effect there plays none. V (`weapon_sounds_disc`):
-Halo 1 firing effects hold `effe` or `snd!` only at `+0x24/+0x34/+0x44` and
-`jpt!` only at `+0x54/+0x64/+0x74` on every map, as retail's slots do; on
-Blood Gulch every built firing and reloading effect is Halo 1's by path and
-plays Halo 1's sounds.
+`particles::effect_for_conversion` groups adjacent, unconditional object marker events with zero
+delay and duration, preserving part and particle order. Loops and point effects keep their boundaries.
+Halo 2 plays events in sequence (E `0x1792b0`) and a new shot can restart a live effect (E `0x17b160`,
+`0x177310`). On b30 the assault rifle fires every two ticks, so its four simultaneous events share one
+emitter tick to start the sound and both views' flashes together
+(`b30_firing_sound_and_first_person_flashes_share_the_first_tick`).
 
-The weapon's own effects and sounds (ready,
-overheated, detonation, light, pickup, zoom, collision) and the chambering
-effect are Halo 1's too, or empty ([objects.md](objects.md), "Weapon effects and
-sounds"); the first-person graphs carry Halo 1's animation sounds
-([models.md](models.md), "Animation sounds"). The shot counts (`+0` of both
-elements) are not carried: every retail element holds i16 1, 1
-([notes](../notes/rebuild.md), "Weapon firing effects"). The HUD (`+0x2b0`)
-is Halo 1's `wphi` converted (`Converter::weapon_hud`,
-[hud.md](../../h1-runtime/hud.md)); the counterpart's `nhdt` is the Halo 2
-HUD in its HUD pair.
+A magazine's reloading effect moves from `+0x38` to `+0x34` and stays empty if absent.
+`weapon_sounds_disc` checks the effect and sound slots and the damage slots (`jpt!` at
+`+0x54/+0x64/+0x74`) on every map, plus firing and reload paths and sounds on Blood Gulch.
+
+The ready, overheated, detonation, light, pickup, zoom, collision and chambering effects and
+sounds come from Halo 1 where present ([objects.md](objects.md), "Weapon effects and sounds").
+The first-person graphs carry its [animation sounds](models.md). The HUD pair at `+0x2b0` combines
+the [converted `wphi`](../../h1-runtime/hud.md) (`Converter::weapon_hud`) and the counterpart's `nhdt`.
 
 Named fields checked against Coagulation's counterparts, and the proof counts: [reference](notes/2026-12-05-rebuild-effects-reference.md#weapons-equipment-projectiles-and-damage-h1_objectsarsenal).
 
@@ -357,9 +356,9 @@ writes the `prt3` frame property as the particle's own random word (input 2,
 `0x00248df0`) over the sequence, with the no-blend flag `0x20` and input 2 in
 the input mask. Flags `0x400` and `0x800` mirror at random on either axis
 (`0x0010e9f9`, `0x0010ea10`) on any blend: `prt3` flags `0x2` and `0x4`.
-Frame animation past the first frame is not carried (D). V (a10): `smoke h
-fp` (flags `0x204`) and `smoke impact` (`0xb4`) are on bitmaps whose one
-sequence holds 18 sprites of different sizes; every puff drew the first.
+Only the first frame plays (D).
+
+V (a10) `smoke h fp` (flags `0x204`) and `smoke impact` (`0xb4`) each use a sequence of 18 sprites of different sizes.
 
 ### Particle fade
 
@@ -369,9 +368,8 @@ age) over the fade-out time `+0x44` while that is under it (`0x0005a2ba`;
 a time of 0 does not fade). The converter writes it as the `prt3`'s alpha
 property: input 0, the age over the life, through
 a linear key through the breakpoints (`particles::alpha_fade`,
-`fade_curve`). The emitter's tint alpha multiplies it. A life cut short of
-the lifespan ends part way. An overlapping fade-in and fade-out is joined by
-lines between its breakpoints (D).
+`fade_curve`). The emitter's tint alpha multiplies the curve, which ends early if the particle dies early.
+Overlapping fades join at their breakpoints (D).
 
 V (a10): `smoke impact` (the assault rifle's `impact stone`, 8 to 12 a hit)
 has lifespan 1 to 2, fade-in 0 and fade-out 3.5, so it starts at 0.43 of its
@@ -416,7 +414,6 @@ the views: 1 keeps the first-person system only, 2 the other only, 0 and 3
 both. V (a10): the assault rifle's `fire bullet` has `flash h ar` with 2,
 its first-person `flash h ar center` with 1 and `smoke h fp` with 3. An effect
 at points (impacts) has no first-person location and keeps one system.
-
 
 ### Particle systems' scale
 
@@ -587,7 +584,7 @@ Proof: `physics_tests` in `particles.rs`;
 | Whether a flare draws at all and how bright | unconfirmed in a run | `h1_convert::lens` |
 | Light fixture placement colour, intensity, cone angles | not carried (D) | [fixtures](#lens-flares-debris-and-light-fixtures-lens-garb-lifi) |
 | Debris (`garb`) stays garbage: no `bloc` or `PRTM` conversion | by design (D); falling and settling unconfirmed | `convert_flares::garbage` |
-| Weapon: firing mode and magazine's other unnamed words, shot counts | at definition default | `arsenal` |
+| Weapon: firing mode and magazine's other unnamed words | at definition default | `arsenal` |
 | Grenade throws and bounces, powerups with Halo 1 times, first-person arms on Halo 1's nodes | unconfirmed in a run | `arsenal::responses`, `set_grenades` |
 | Weapons lie detached in the world while their unit is seated | open (live play test 2026-12-05) | weapon attach to the seated unit |
 | `cont` field meanings | named by position only | `cont.txt` |

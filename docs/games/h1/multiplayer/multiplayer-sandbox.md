@@ -23,7 +23,22 @@ installation, then stores references by key. Race flags are race checkpoints
 
 **The Chief is the cyborg (Built, `h1_convert::globals`).** A profile's species byte picks multiplayer representation element 2 (the Chief) or 3 (the Elite) of `matg +0x138`. The sandbox's `player.multiplayer` row makes element 2 the converted cyborg (`globals::set_player_unit` with `Players::MultiplayerChief` in a converter build); `Players::Campaign` does elements 0 and 1. Engine read and disc survey: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-player-is-the-cyborg).
 
-**The Elite (Built: `workspace::sandbox`, the `player.elite` row).** A profile that picks the Elite spawns as Halo 1's campaign Elite (element 3), the AI biped `halo1\characters\elite\elite`, and draws Elite first-person arms skinned to Halo 1's node names. Halo 1 has no player Elite; the sandbox's row names the campaign one, with Halo 1's render model, collision, animation graph and movement: its `h1mv` entry (named by the biped, `h1_objects::to_store`) runs under `movement: halo1`, and the weapons it holds play Halo 1's elite animations. The biped comes from a campaign import (it is in the store with any Halo 1 campaign level); a store without it drops the Elite by name and element 3 is the cyborg.
+**The Elite (Built: `workspace::sandbox`, the `player.elite` row).** A profile that picks the Elite spawns as Halo 1's campaign Elite (element 3), the AI biped `halo1\characters\elite\elite`, and draws Elite first-person arms skinned to Halo 1's node names. Halo 1 has no player Elite; the sandbox's row names the campaign one, with Halo 1's render model, collision, animation graph and movement: its `h1mv` entry (named by the biped, `h1_objects::to_store`) runs under `movement: halo1`, and the weapons it holds play Halo 1's elite animations.
+
+**Multiplayer-only imports.** With the Halo 1 Xbox disc supplied, even
+`--only bloodgulch` takes the biped and arms from the first campaign map
+in disc order that contains the Elite. `h1_store_import::elite_hands`
+converts the biped through `h1_objects::to_store` and follows its loose
+references to convert the assets it needs. This includes the shield's
+generated `shad` alongside its `stem` and `spas`. The importer fits the
+arms to each map's cyborg skeleton and keeps the multiplayer map's own
+copies of shared objects and effects. The donor contributes no level
+entry, scenario, BSP or lightmap.
+
+A later PC or Custom Edition import without the disc can reuse a stored
+Elite from the same level converter when both the body and arms resolve
+and the cyborg bind pose matches. A missing donor or incomplete dependency
+set fails the multiplayer import with a named error.
 
 What an AI biped needs to be a player's:
 
@@ -41,7 +56,6 @@ Gaps (a unit whose graph lacks a mode holds or enters nothing and the lookup mis
 | Warthog passenger, Scorpion driver and riders, `c_turret_ap_d` | the graph names `warthog_d`, `warthog_g`, `ghost_d`, `banshee_d`, `guntower_d`, `wraith_driver`, `s_driver`, `s_gunner`, `s_rider`, `w_rider` only; no `warthog_p`, `scorpion_d`, `scorpion_p_*` | the same graph, [note](notes/2026-12-06-elite-player.md#seats) |
 | Left-hand grip | Halo 1 graphs do not pin the left hand to the weapon; the `left_hand_elite` copy of each weapon's grip (`h1_assets::models::mode::GRIP_MARKERS`) serves Halo 2's Elite and the Halo 2 sandbox | none |
 | Hit areas | the Elite keeps the damage sections its Halo 2 counterpart gave it, not the cyborg's player sections (`biped_hits`) | `h1_objects::convert` |
-| MP-only stores | an import of only multiplayer maps has no campaign Elite; unlike the arms, which a disc donor supplies, the biped is not donated | `elite_hands` |
 
 Halo 2's own `elite_mp` is the Elite of a standalone converter build (below); its graph holds every Halo 1 weapon and seat.
 
@@ -106,6 +120,12 @@ scenery. "Collision" (above) has how.
 **Object and scenery textures (Built, `textures::ModelTemplate`).** Each Halo 1 model shader gets a Halo 2 `shad` copy on `tex_bump` with Halo 1's base and detail maps. A `soso` with a reflection is rebuilt on `tex_bump_env` with half its multipurpose map's red as the reflection mask, since the stem's lighting pass doubles it (`h1bitmaps::mask::red_into_alpha`, `halo2_reflection_mask`); detail maps tile by the shader's own scale; a base with alpha is alpha-tested (`tex_bump_alpha_test_single_pass`) with a flat bump cut out where the base is, since the stem's depth and shadow passes kill by the bump's alpha. The object converter and the tag store bind these derived maps by one rule (`h1_convert::shad::bindings`), so a level built from the store draws them too. A glass (`sgla`) draws on `one_alpha_env` with its diffuse map (`+0x158`) as the picture and its reflection map (`+0xac`) as the cube. Map offsets, the mask evidence and the tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#object-and-scenery-textures).
 
 **Additive chicago chains and plasma `sotr`.** An additive `schi` or `scex` whose maps multiply is rebuilt on `two_add_clouds`, a plasma `sotr` (seven stages over four maps) on `plasma_alpha`, and every additive transparent shader fades as Halo 1's fade mode says (`shad::Tint`). Stage programs, the disc inventory, brightness maths and tests: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#additive-chicago-chains-the-view-angle-fade-and-plasma-sotr).
+
+An additive `sotr` whose only stage multiplies two 2D textures also uses
+`two_add_clouds` (`shad::generic_product`). On a10's command display the
+atlas shapes the indicators and trajectories, and `static blue-v` supplies
+the noise. Its object-driven slide stays still. Without that template,
+`one_add_illum` draws the atlas tinted by the noise texture's mean colour.
 
 A model material with a null base uses the matching H1 shader rebuild ([role-audit.md](../objects/role-audit.md)); an unsupported material fails conversion with the map and source shader name. A material never names no shader (NONE): the draw reads past the tag table. Evidence: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#materials-with-no-base-and-the-none-shader).
 

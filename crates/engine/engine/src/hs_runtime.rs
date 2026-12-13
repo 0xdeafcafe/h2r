@@ -947,6 +947,37 @@ fn store_cell(m: &mut dyn GuestMemory, at: u32, ty: HsType, value: Cell) -> Resu
     }
 }
 
+/// A store hook can answer a script request by writing other scalar
+/// globals. The VM reads them in the same expression and mirrors its
+/// cells at the end of the segment, before the next pull from the guest.
+/// Track just the writes, without rescanning every global on every set.
+struct StoreMemory<'a> {
+    guest: &'a mut dyn GuestMemory,
+    first_value: u32,
+    scenario: &'a mut [Cell],
+}
+
+impl GuestMemory for StoreMemory<'_> {
+    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), MemFault> {
+        self.guest.read(addr, buf)
+    }
+
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), MemFault> {
+        self.guest.write(addr, data)?;
+        // Datum records are eight bytes with four value bytes at +4.
+        // A short or byte store must preserve the VM cell's high bits.
+        let offset = addr.wrapping_sub(self.first_value) as usize;
+        if offset % 8 == 0 && matches!(data.len(), 1 | 2 | 4)
+            && let Some(cell) = self.scenario.get_mut(offset / 8)
+        {
+            let mut bytes = cell.0.to_le_bytes();
+            bytes[..data.len()].copy_from_slice(data);
+            cell.0 = u32::from_le_bytes(bytes);
+        }
+        Ok(())
+    }
+}
+
 /// Write the VM's scenario globals into the guest's cells.
 pub fn sync_globals(m: &mut dyn GuestMemory, vm: &Vm<'_>, strings: u32) -> Result<(), MemFault> {
     for (i, g) in vm.scenario().globals().iter().enumerate() {
@@ -1246,14 +1277,19 @@ impl Engine for GuestEngine<'_> {
             Ok(())
         })
     }
-    fn global_written(&mut self, word: u16, ty: HsType, value: Cell) {
+    fn global_written(&mut self, word: u16, ty: HsType, value: Cell, scenario: &mut [Cell]) {
         self.at(|m| {
             if let Some(at) = cell_address(m, word)? {
                 store_cell(m, at + 4, ty, value)?;
             }
             let hooks = STORED.lock().unwrap_or_else(|e| e.into_inner()).clone();
-            for hook in hooks {
-                hook(m, word)?;
+            if !hooks.is_empty() {
+                let pool = m.u32(GLOBALS)?;
+                let first_value = m.u32(pool + layout::DATA)? + EXTERNALS * 8 + 4;
+                let mut memory = StoreMemory { guest: m, first_value, scenario };
+                for hook in hooks {
+                    hook(&mut memory, word)?;
+                }
             }
             Ok(())
         })

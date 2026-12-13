@@ -1281,6 +1281,19 @@ fn a_filled_fire_slot_keeps_its_animation() {
     assert!(overlays.is_empty());
 }
 
+#[test]
+fn a_device_position_clip_drives_the_machine_overlay() {
+    let (img, at) = synthetic_graph();
+    let mut g = h1::Graph::read(&img, at).unwrap();
+    g.animations[1].name = "device position".into();
+    let (_, report) = jmad::convert_graph(&g, None).unwrap();
+    let key = ("any".into(), "any".into(), "any".into());
+    assert_eq!(report.names[1].1, "device:position");
+    assert_eq!(report.overlays[&key], [("position".to_owned(), 1)]);
+    assert_eq!(report.tree["device"]["any"]["any"], report.overlays[&key]);
+    assert!(report.tree["any"]["any"]["any"].is_empty());
+}
+
 /// Unclassified graphs keep the original label-derived action tree.
 #[test]
 fn a_third_person_graph_keeps_its_overlays_as_actions() {

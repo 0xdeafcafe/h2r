@@ -175,22 +175,24 @@ roles:
   vehicle.chopper:           { group: vehi, path: 'halo3\objects\vehicles\brute_chopper\brute_chopper' }
   vehicle.hornet:            { group: vehi, path: 'halo3\objects\vehicles\hornet\hornet' }
 characters:
-  # Halo 3's characters are not converted: a level's AI spawns are dropped
-  # under this sandbox (multiplayer levels have none).
-  elite:               none
-  grunt:               none
-  jackal:              none
-  hunter:              none
-  marine:              none
-  crewman:             none
-  flood.combat.elite:  none
-  flood.combat.human:  none
-  flood.carrier:       none
-  flood.infection:     none
-  sentinel:            none
-  monitor:             none
-  brute:               none
-  bugger:              none
+  # Keep the campaign's Halo 2 char. The Elite uses Guardian's player
+  # biped and converted Arbiter graph. Other units come from 020_base
+  # (h3_convert::characters::AI_UNITS) over matching Halo 2 templates.
+  elite:               { biped: 'halo3\objects\characters\elite\mp_elite\mp_elite' }
+  grunt:               { biped: 'halo3\objects\characters\grunt\grunt' }
+  jackal:              { biped: 'halo3\objects\characters\jackal\jackal' }
+  hunter:              { biped: 'halo3\objects\characters\hunter\hunter' }
+  marine:              { biped: 'halo3\objects\characters\marine\marine' }
+  crewman:             { biped: 'halo3\objects\characters\marine\crewman\crewman' }
+  brute:               { biped: 'halo3\objects\characters\brute\brute' }
+  bugger:              { biped: 'halo3\objects\characters\bugger\bugger' }
+  # No converted counterpart. Keep the level's original character and unit.
+  flood.combat.elite:  keep
+  flood.combat.human:  keep
+  flood.carrier:       keep
+  flood.infection:     keep
+  sentinel:            keep
+  monitor:             keep
 aliases:
   # Halo 2's and Halo 1's weapons Halo 3 has no multiplayer counterpart for.
   # Halo 1's fuel rod (its `plasma cannon` role) is Halo 3's fuel rod.

@@ -1,10 +1,43 @@
 //! Build the weapon interface from the native nhdt definition.
+use h1_contract::hud::{RETICLE_LEFT, RETICLE_RIGHT};
 use map::{FourCC, build::Block};
 use tags::defs::{self, Defs, Record, StructDef, Val};
 use tags::weapon_hud as input;
 
-use super::{TextWidget, WeaponEntry, WeaponEntryKind, Widget};
+use super::{
+    Anchor, TextWidget, WeaponEntry, WeaponEntryKind, Widget, crosshair_type, weapon_word_c,
+};
 use crate::{Error, Result};
+
+// The unit's two occupied hands set HUD +0x31 (0xcb49a, 0x139a0d),
+// word A bit 5. Show on that alone: the gate ORs the four show words.
+const DUAL: u8 = 0x20;
+const PANEL_STEP: i16 = 48;
+const WARNING_STEP: i16 = 24;
+
+fn dual_state(mut state: [u8; 20], hand: u16) -> [u8; 20] {
+    state[..8].fill(0);
+    state[0] = DUAL;
+    state[12] = ((weapon_word_c::PRIMARY | weapon_word_c::OFF_HAND | weapon_word_c::BACKPACK)
+        & !hand) as u8;
+    state
+}
+
+// Seated widgets show on ANY_PASS, dormant widgets have no show words.
+// Neither gets a second panel. Range and elevation belong to the scope.
+fn personal(state: &[u8; 20], selector: u8) -> bool {
+    state[0] & super::ANY_PASS as u8 == 0
+        && state[..8] != [0; 8]
+        && !matches!(selector, input::RANGE | input::ELEVATION)
+}
+
+fn second_row(anchor: Anchor, y: i16, step: i16) -> i16 {
+    if matches!(anchor, Anchor::BottomLeft | Anchor::BottomRight) {
+        y.saturating_sub(step)
+    } else {
+        y.saturating_add(step)
+    }
+}
 
 pub(crate) struct Interface {
     def: &'static StructDef,
@@ -87,7 +120,45 @@ impl Interface {
         }
     }
 
-    pub(crate) fn bitmap(&mut self, e: &WeaponEntry, w: Widget) -> Result<()> {
+    pub(crate) fn bitmap(&mut self, e: &WeaponEntry, mut w: Widget) -> Result<()> {
+        if !personal(&w.state, w.inputs[0]) {
+            return self.bitmap_row(e, &w);
+        }
+        let step = match e.kind {
+            WeaponEntryKind::Crosshair(crosshair_type::AIM, flags)
+                if flags & super::OVERLAY_WHEN_ZOOMED == 0 =>
+            {
+                // Keep the complete sprite when single wielding. In dual
+                // mode the runtime crops each hand's selected frame. Its
+                // inner edge stays on the same aim point at every scale.
+                let state = w.state;
+                w.state[8] |= DUAL;
+                self.bitmap_row(e, &w)?;
+                for (hand, special, x) in [
+                    (weapon_word_c::PRIMARY, RETICLE_RIGHT, 0.0),
+                    (weapon_word_c::OFF_HAND, RETICLE_LEFT, 1.0),
+                ] {
+                    w.state = dual_state(state, hand);
+                    w.special = special;
+                    w.registration[0] = x;
+                    self.bitmap_row(e, &w)?;
+                }
+                return Ok(());
+            }
+            WeaponEntryKind::Crosshair(..)
+            | WeaponEntryKind::Warning(crosshair_type::NO_GRENADES, ..) => {
+                return self.bitmap_row(e, &w);
+            }
+            WeaponEntryKind::Warning(..) => WARNING_STEP,
+            _ => PANEL_STEP,
+        };
+        self.bitmap_row(e, &w)?;
+        w.state = dual_state(w.state, weapon_word_c::OFF_HAND);
+        w.offset.1 = second_row(w.anchor, w.offset.1, step);
+        self.bitmap_row(e, &w)
+    }
+
+    fn bitmap_row(&mut self, e: &WeaponEntry, w: &Widget) -> Result<()> {
         let def = self
             .def
             .child("bitmap_widgets")
@@ -104,7 +175,7 @@ impl Interface {
         let half_size = crosshair && e.split_flags & 2 == 0;
         set(&mut r, "h1_half_size", Val::Int(i64::from(half_size)))?;
         set(&mut r, "h1_frame_period", Val::Int(e.frame_period.into()))?;
-        // A digit widget's place (`tags::hud_digit`); 0 for the rest.
+        // A digit's place or a dual reticle's half.
         set(&mut r, "special", Val::Int(w.special.into()))?;
         for mode in ["full", "half", "quarter"] {
             set(
@@ -152,7 +223,17 @@ impl Interface {
         Ok(())
     }
 
-    pub(crate) fn text(&mut self, e: &WeaponEntry, w: TextWidget) -> Result<()> {
+    pub(crate) fn text(&mut self, e: &WeaponEntry, mut w: TextWidget) -> Result<()> {
+        self.text_row(e, &w)?;
+        if personal(&w.state, w.inputs[0]) {
+            w.state = dual_state(w.state, weapon_word_c::OFF_HAND);
+            w.offset.1 = second_row(w.anchor, w.offset.1, PANEL_STEP);
+            self.text_row(e, &w)?;
+        }
+        Ok(())
+    }
+
+    fn text_row(&mut self, e: &WeaponEntry, w: &TextWidget) -> Result<()> {
         let def = self.def.child("text_widgets").expect("nhdt text widgets");
         let mut r = header(def, &w.name, w.inputs, w.state, e.screen)?;
         set(&mut r, "anchor", Val::Enum(w.anchor as u32))?;

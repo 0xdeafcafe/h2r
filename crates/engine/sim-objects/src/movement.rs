@@ -27,7 +27,8 @@
 //!
 //! A vehicle asks with the game [`vehicle_game`] picks: the match's model,
 //! or, when the sandbox's Gameplay is the level's own game
-//! ([`start`]'s `own_game`), the game of the definition's format. That game
+//! ([`start`]'s `own_game`) or a recording or scripted hover controls the
+//! vehicle ([`crate::vehicle::scripted_motion`]), the definition's game. It
 //! picks both the registered step and the vehicle behaviours
 //! ([`crate::vehicle_behaviour`]):
 //!

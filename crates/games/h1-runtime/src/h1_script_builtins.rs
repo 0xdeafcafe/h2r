@@ -53,9 +53,9 @@ struct State {
     countdown: Mutex<Countdown>,
 }
 
-fn converted_campaign(m: &dyn GuestMemory) -> bool {
-    crate::health::loaded_map_name(m)
-        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_str()))
+pub(crate) fn converted_campaign(m: &dyn GuestMemory) -> bool {
+    crate::health::read_map_name(m, &mut [0; 32])
+        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_ref()))
 }
 
 fn cinematic_active(m: &dyn GuestMemory) -> Result<bool, MemFault> {

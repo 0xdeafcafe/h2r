@@ -2189,13 +2189,9 @@ impl hooks::Feature for SimMetrics {
 const PRIMED_WORD: u32 = 0xffff_fffd;
 
 /// Sets `unit`'s level pair word to -3 (`havok.pair.set`'s write). False
-/// when it has no single pair against the level, or the write faulted.
+/// when it has no pair against the level or the write faulted.
 fn drill_arm(m: &mut dyn guest_layout::GuestMemory, unit: u32) -> bool {
-    use live_telemetry::havok_agents as hk;
-    let Ok(Some(entry)) = hk::fixed_pair(&*m, unit) else {
-        return false;
-    };
-    matches!(hk::set_pair_word(m, unit, entry, PRIMED_WORD), Ok(Some(_)))
+    live_telemetry::havok_agents::set_fixed_pair_words(m, unit, PRIMED_WORD).unwrap_or(false)
 }
 
 /// The 32-bit seed for a match seed.

@@ -558,9 +558,10 @@ pub fn export(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut docs = Vec::new();
     for name in crate::ui_kit::screens::NAMES {
         let doc = match super::baked(name)
-            .filter(|d| d.settings.is_some() || !d.props.is_empty() || d.cards.is_some() || d.floating.is_some()) {
+            .filter(|d| d.settings.is_some() || !d.props.is_empty() || d.cards.is_some()
+                || d.floating.is_some() || d.screen == crate::skulls_screen::start::SCREEN) {
             // A settings dialog, a page of property rows, a card row and
-            // a floating menu are built from their docs: the doc stays.
+            // a floating menu and the mission confirmation use their authored layouts.
             Some(d) => (*d).clone(),
             None => {
                 let states = crate::ui_kit::screens::raw_states(name)

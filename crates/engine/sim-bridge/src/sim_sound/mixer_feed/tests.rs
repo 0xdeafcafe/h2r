@@ -1087,7 +1087,7 @@ fn a_cache_request_reads_the_sounds_clip_ahead_and_plays_nothing() {
 
 mod pad {
     use super::*;
-    use sim_sound::class::{UI, WEAPON_FIRE};
+    use sim_sound::class::{GAME_EVENT, UI, WEAPON_FIRE};
 
     const UNIT: u32 = 0x1234_0007;
     const FOOTSTEP: u8 = 18;
@@ -1120,6 +1120,36 @@ mod pad {
     #[test]
     fn an_owned_weapon_shot_stays_on_main() {
         assert_eq!(output(WEAPON_FIRE, Some(UNIT), 1), ("main", audio::VoiceOutput::Main));
+    }
+
+    #[test]
+    fn menu_intro_and_loop_stay_on_main_but_event_cues_reach_the_pad() {
+        assert_eq!(output(GAME_EVENT, None, 1), ("side", audio::VoiceOutput::Side));
+        for exclusive in [true, false] {
+            let (mut h, fake, mixer) = host();
+            h.set_pad(Some(exclusive));
+            let run = vec![500i16; (RATE / 10) as usize];
+            for (i, previous) in [(0, None), (1, Some(handle(1)))] {
+                let tick = i as u32 * 6;
+                let id = handle(i as u32 + 1);
+                fake.set(clip_key(TAG, 0, i), Answer::Chunks(vec![run.clone(); 2]));
+                let mut e = on_track(started(id, (0, i), tick), previous);
+                if let TableEvent::Started { class, .. } = &mut e {
+                    *class = GAME_EVENT;
+                }
+                fixture_event(&mut h, &e);
+                if let Some(handle) = previous {
+                    h.event(&TableEvent::Ended { handle, reason: Reason::PlayedOut, tick });
+                }
+                h.frame(&scene(tick));
+                assert_eq!(h.voices()[0].output, "main");
+                let mut main = vec![0.0; (RATE / 5 * 2) as usize];
+                let mut side = vec![0.0; main.len()];
+                lock(&mixer).render_split(&mut main, Some(&mut side));
+                assert!(main.iter().any(|&v| v != 0.0));
+                assert!(side.iter().all(|&v| v == 0.0));
+            }
+        }
     }
 
     #[test]

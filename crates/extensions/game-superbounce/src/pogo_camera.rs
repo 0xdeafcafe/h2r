@@ -30,6 +30,11 @@
 //!   of the last tick instead ([`body_eye`]), and the frame is counted
 //!   (`pogo.state`'s `fallback_frames`), so a degenerate first-person
 //!   view never reaches the screen.
+//! - **Framing and impact** ([`Feel`], from the followed rider). The
+//!   camera drops back by up to [`PULL`] of the boom for a trick, more for
+//!   one that turns the whole rider, still short of any wall; and a
+//!   landing knocks it down toward the eye's height, recovering at
+//!   [`DIP_RECOVER`] ([`Kick`]).
 //! - **No first-person draw.** While the chase camera draws, the
 //!   first-person arms and weapon (`points::FIRST_PERSON_RENDER`) are not
 //!   drawn over it, as the Blind skull leaves them out.
@@ -43,24 +48,104 @@ use engine::render_loop::views::VIEW_STRIDE;
 use hooks::Flow;
 use superbounce::Vec3;
 
+use crate::pogo::{Sample, Trick};
+use crate::pogo_pose::trick_weight;
 use crate::spectator_view::{Pose, draw_world_view, retail_view};
 
 /// The boom's length behind the eye, along the aim (world units; 1 is
 /// 3.048 m).
-pub const BOOM: f32 = 0.95;
+pub const BOOM: f32 = 1.85;
 /// How far the camera is lifted above the boom's end.
-pub const RISE: f32 = 0.22;
+pub const RISE: f32 = 0.13;
 /// The eye above a standing biped's origin, for the tick's test.
 pub const EYE: f32 = 0.62;
 /// The least of the boom the camera keeps, against a wall at the
 /// player's back.
-pub const NEAREST: f32 = 0.12;
+pub const NEAREST: f32 = 0.06;
 /// The camera stops this share of the way short of what blocks it.
 pub const MARGIN: f32 = 0.9;
 /// Halvings of the boom in the search for the wall.
 pub const SEARCH: u32 = 6;
 /// The boom's share a second it grows back by once the wall is gone.
 pub const EASE_OUT: f32 = 1.6;
+/// The most the boom drops back for a trick, as a share of itself.
+pub const PULL: f32 = 0.45;
+/// The longest the boom gets.
+pub const MAX_REACH: f32 = 1.0 + PULL;
+/// The share of [`PULL`] a trick that turns no one over or round takes.
+pub const SMALL_PULL: f32 = 0.4;
+/// The boom's share a second the camera drops back and returns at.
+pub const REACH_RATE: f32 = 1.2;
+/// How far the hardest landing knocks the camera down, world units.
+pub const DIP: f32 = 0.09;
+/// World units a second the camera comes back up.
+pub const DIP_RECOVER: f32 = 0.3;
+
+/// What the followed rider asks of the camera, as of a tick.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Feel {
+    /// The boom's length, 1 to [`MAX_REACH`].
+    pub reach: f32,
+    /// How far down the camera is knocked.
+    pub dip: f32,
+}
+
+impl Feel {
+    pub const STILL: Feel = Feel {
+        reach: 1.0,
+        dip: 0.0,
+    };
+
+    pub fn of(s: &Sample) -> Feel {
+        let mounted = s.mounted.clamp(0.0, 1.0);
+        let pull = s.trick.map_or(0.0, |(t, p)| {
+            let big = t.flips() != 0.0 || t.spins() != 0.0 || t == Trick::Superman;
+            trick_weight(p) * if big { PULL } else { PULL * SMALL_PULL }
+        });
+        Feel {
+            reach: 1.0 + pull * mounted,
+            dip: s.squash.clamp(0.0, 1.0) * DIP * mounted,
+        }
+    }
+}
+
+/// [`Feel`] eased between frames: the reach both ways at [`REACH_RATE`],
+/// the dip down at once and back at [`DIP_RECOVER`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Kick {
+    pub now: Feel,
+}
+
+impl Kick {
+    pub const fn new() -> Kick {
+        Kick { now: Feel::STILL }
+    }
+
+    /// One frame, `dt` seconds after the last, toward `goal`.
+    pub fn step(&mut self, goal: Feel, dt: f32) -> Feel {
+        let dt = if dt.is_finite() {
+            dt.clamp(0.0, 0.25)
+        } else {
+            0.0
+        };
+        if goal.reach.is_finite() {
+            let goal = goal.reach.clamp(1.0, MAX_REACH);
+            let step = REACH_RATE * dt;
+            self.now.reach += (goal - self.now.reach).clamp(-step, step);
+        }
+        if goal.dip.is_finite() {
+            let goal = goal.dip.clamp(0.0, DIP);
+            self.now.dip = goal.max(self.now.dip - DIP_RECOVER * dt);
+        }
+        self.now
+    }
+}
+
+impl Default for Kick {
+    fn default() -> Self {
+        Kick::new()
+    }
+}
 
 /// The camera's offset from the eye for an aim: back along it by
 /// [`BOOM`], and up by [`RISE`].
@@ -103,20 +188,45 @@ pub fn pull_in(pivot: Vec3, offset: Vec3, clear: &dyn Fn(Vec3, Vec3) -> bool) ->
 /// The eye's pose moved back by `share` of its boom. The camera looks
 /// the way the eye does.
 pub fn chase(eye: Pose, share: f32) -> Pose {
-    let o = offset(eye.yaw, eye.pitch);
     let share = if share.is_finite() {
-        share.clamp(0.0, 1.0)
+        share.min(1.0)
     } else {
         0.0
     };
+    back(eye, share, 0.0)
+}
+
+/// The eye's pose moved back by `booms` of the boom (up to [`MAX_REACH`])
+/// and knocked down by `dip`, which takes from the camera's height over
+/// the eye and never more: the camera stays where the wall test looked.
+pub fn back(eye: Pose, booms: f32, dip: f32) -> Pose {
+    let o = offset(eye.yaw, eye.pitch);
+    let booms = if booms.is_finite() {
+        booms.clamp(0.0, MAX_REACH)
+    } else {
+        0.0
+    };
+    let dip = if dip.is_finite() { dip.max(0.0) } else { 0.0 };
+    let rise = o[2] * booms;
     Pose {
         position: [
-            eye.position[0] + o[0] * share,
-            eye.position[1] + o[1] * share,
-            eye.position[2] + o[2] * share,
+            eye.position[0] + o[0] * booms,
+            eye.position[1] + o[1] * booms,
+            eye.position[2] + rise - dip.min(rise.max(0.0)),
         ],
         ..eye
     }
+}
+
+/// Look a little below the eye so the pegs stay in frame when a wall
+/// shortens the boom. Only the private view turns. Keep the tested camera
+/// position, ease the tilt in on mount and fade it out near vertical aim.
+fn frame_rider(mut view: Pose, booms: f32) -> Pose {
+    const BELOW: f32 = 0.24;
+    let tilt = BELOW.atan2(BOOM * booms).min(15.0_f32.to_radians());
+    view.pitch = (view.pitch - tilt * view.pitch.cos() * (booms * 2.0).clamp(0.0, 1.0))
+        .max(-crate::spectator_view::PITCH_LIMIT);
+    view
 }
 
 /// The boom's share, eased between frames: toward a wall at once, away
@@ -167,8 +277,8 @@ impl Default for Boom {
 
 /// A local player holds a stick, as of the last tick.
 static ON: AtomicBool = AtomicBool::new(false);
-/// The boom's share the level leaves room for, as of the last tick (f32
-/// bits).
+/// The booms (up to [`MAX_REACH`]) the level leaves room for, as of the
+/// last tick (f32 bits).
 static ROOM: AtomicU32 = AtomicU32::new(0x3f80_0000);
 /// The last frame drew the chase camera.
 static DRAWN: AtomicBool = AtomicBool::new(false);
@@ -179,6 +289,14 @@ static BOOM_NOW: Mutex<(Boom, Option<Instant>)> = Mutex::new((Boom::new(), None)
 static BODY: Mutex<Option<Pose>> = Mutex::new(None);
 /// Frames whose eye was the body's ([`BODY`]).
 static FALLBACK: AtomicU64 = AtomicU64::new(0);
+/// What the followed rider asks, as of the last tick, and the frames' ease
+/// toward it.
+static FEEL: Mutex<(Feel, Kick)> = Mutex::new((Feel::STILL, Kick::new()));
+
+/// The followed rider's [`Feel`], from [`crate::pogo_ride::on_tick`].
+pub fn feel(goal: Feel) {
+    lock(&FEEL).0 = goal;
+}
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -194,6 +312,9 @@ pub struct View {
     pub drawn: bool,
     /// The boom's share the level leaves room for.
     pub room: f32,
+    /// The boom's length for the rider's trick, 1 without one, and the
+    /// landing's knock, eased.
+    pub feel: Feel,
     /// The boom's share now, eased.
     pub share: f32,
     /// Frames placed from the body's eye because the game's view did not
@@ -205,8 +326,9 @@ pub fn view() -> View {
     View {
         on: ON.load(Ordering::Relaxed),
         drawn: DRAWN.load(Ordering::Relaxed),
-        room: f32::from_bits(ROOM.load(Ordering::Relaxed)),
+        room: f32::from_bits(ROOM.load(Ordering::Relaxed)).min(1.0),
         share: lock(&BOOM_NOW).0.share(),
+        feel: lock(&FEEL).1.now,
         fallback_frames: FALLBACK.load(Ordering::Relaxed),
     }
 }
@@ -217,6 +339,7 @@ pub fn reset() {
     DRAWN.store(false, Ordering::Relaxed);
     ROOM.store(1.0f32.to_bits(), Ordering::Relaxed);
     *lock(&BOOM_NOW) = (Boom::new(), None);
+    *lock(&FEEL) = (Feel::STILL, Kick::new());
     *lock(&BODY) = None;
     FALLBACK.store(0, Ordering::Relaxed);
 }
@@ -240,13 +363,19 @@ pub fn on_tick(
         if ON.swap(false, Ordering::Relaxed) {
             DRAWN.store(false, Ordering::Relaxed);
             *lock(&BOOM_NOW) = (Boom::new(), None);
+            *lock(&FEEL) = (Feel::STILL, Kick::new());
             *lock(&BODY) = None;
         }
         return;
     }
     let body = position.zip(aim).and_then(|(p, a)| body_eye(p, a));
     *lock(&BODY) = body;
-    let room = body.map_or(1.0, |e| pull_in(e.position, offset(e.yaw, e.pitch), clear));
+    // Tested out to the longest boom; with no body to test from, the
+    // ordinary one.
+    let room = body.map_or(1.0, |e| {
+        let far = offset(e.yaw, e.pitch).map(|v| v * MAX_REACH);
+        (pull_in(e.position, far, clear) * MAX_REACH).max(NEAREST)
+    });
     ROOM.store(room.to_bits(), Ordering::Relaxed);
     ON.store(true, Ordering::Relaxed);
 }
@@ -297,15 +426,22 @@ fn resolve(guest: &dyn GuestMemory, views: &[u32]) -> Option<Pose> {
             body.pose()
         }
     };
-    let share = {
+    let room = f32::from_bits(ROOM.load(Ordering::Relaxed));
+    let (share, dt) = {
         let mut boom = lock(&BOOM_NOW);
         let now = Instant::now();
         let dt = boom.1.map_or(0.0, |t| now.duration_since(t).as_secs_f32());
         boom.1 = Some(now);
-        boom.0
-            .step(f32::from_bits(ROOM.load(Ordering::Relaxed)), dt)
+        (boom.0.step(room.min(1.0), dt), dt)
     };
-    Some(chase(eye, share))
+    let feel = {
+        let mut feel = lock(&FEEL);
+        let goal = feel.0;
+        feel.1.step(goal, dt)
+    };
+    // The reach never carries the camera past the room.
+    let booms = (share * feel.reach).min(room);
+    Some(frame_rider(back(eye, booms, feel.dip), booms))
 }
 
 /// The hook that draws the world from the chase camera.
@@ -408,6 +544,30 @@ mod tests {
     }
 
     #[test]
+    fn level_aim_leaves_room_for_the_pegs_in_a_fifty_degree_vertical_view() {
+        let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
+        let view = chase(eye, 1.0);
+        let bottom = view.position[2] + view.position[0] * 25.0_f32.to_radians().tan();
+        assert!(bottom < -0.05, "floor clipped at {bottom}");
+    }
+
+    #[test]
+    fn a_shortened_boom_frames_the_pegs_without_moving_through_the_wall() {
+        let eye = body_eye([0.0; 3], [1.0, 0.0, 0.0]).unwrap();
+        assert_eq!(frame_rider(eye, 0.0), eye);
+        // The wall beside the Ascension return shortens the boom to 53%.
+        for booms in [0.53, 0.8, 1.0, MAX_REACH] {
+            let pose = back(eye, booms, 0.0);
+            let view = frame_rider(pose, booms);
+            assert_eq!(view.position, pose.position);
+            assert_eq!(view.yaw, eye.yaw);
+            let bottom = view.position[2]
+                - (-view.position[0]) * (25.0_f32.to_radians() - view.pitch).tan();
+            assert!(bottom < -0.05, "{booms} clipped the tip at {bottom}");
+        }
+    }
+
+    #[test]
     fn open_ground_gives_the_whole_boom() {
         assert_eq!(pull_in([0.0; 3], offset(0.0, 0.0), &|_, _| true), 1.0);
     }
@@ -465,6 +625,72 @@ mod tests {
         let was = b.share();
         assert_eq!(b.step(f32::NAN, 0.1), was);
         assert_eq!(b.step(1.0, f32::NAN), was);
+    }
+
+    #[test]
+    fn a_trick_drops_the_camera_back_and_a_landing_knocks_it_down() {
+        let mut s = Sample {
+            style: pogo::Style::Unsc,
+            phase: crate::pogo::Phase::Ride,
+            mounted: 1.0,
+            compress: 0.0,
+            flare: 0.0,
+            tuck: 1.0,
+            squash: -1.0,
+            lean: 0.0,
+            trick: None,
+        };
+        // A stretch knocks nothing.
+        assert_eq!(Feel::of(&s), Feel::STILL);
+        s.squash = 1.0;
+        assert_eq!(Feel::of(&s).dip, DIP);
+        s.trick = Some((Trick::Backflip, 0.5));
+        assert_eq!(Feel::of(&s).reach, MAX_REACH);
+        s.trick = Some((Trick::NoHander, 0.5));
+        let small = Feel::of(&s).reach;
+        assert!(1.0 < small && small < MAX_REACH);
+        s.mounted = 0.0;
+        assert_eq!(Feel::of(&s), Feel::STILL);
+
+        let mut k = Kick::new();
+        let goal = Feel {
+            reach: MAX_REACH,
+            dip: DIP,
+        };
+        let a = k.step(goal, 0.1);
+        assert_eq!(a.dip, DIP);
+        assert!((a.reach - 1.0 - REACH_RATE * 0.1).abs() < 1e-6);
+        for _ in 0..60 {
+            k.step(goal, 1.0 / 60.0);
+        }
+        assert!((k.now.reach - MAX_REACH).abs() < 1e-6);
+        // Back up and in at their own rates.
+        let b = k.step(Feel::STILL, 0.1);
+        assert!((b.dip - (DIP - DIP_RECOVER * 0.1)).abs() < 1e-6);
+        assert!((b.reach - (MAX_REACH - REACH_RATE * 0.1)).abs() < 1e-6);
+        // Not numbers: where it was.
+        let bad = Feel {
+            reach: f32::NAN,
+            dip: f32::NAN,
+        };
+        assert_eq!(k.step(bad, 0.1), b);
+    }
+
+    #[test]
+    fn the_knock_takes_only_the_height_over_the_eye() {
+        let eye = Pose {
+            position: [0.0, 0.0, 1.0],
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        let z = |dip| back(eye, 1.0, dip).position[2];
+        assert!((z(0.0) - z(DIP) - DIP).abs() < 1e-6);
+        assert_eq!(z(100.0), 1.0);
+        // Looking up, the camera is under the eye already: left there.
+        let up = Pose { pitch: 1.0, ..eye };
+        assert_eq!(back(up, 1.0, DIP), back(up, 1.0, 0.0));
+        // Past the longest boom: the longest.
+        assert_eq!(back(eye, 9.0, 0.0), back(eye, MAX_REACH, 0.0));
     }
 
     /// A player's view at `at`, looking along +X from (1, 2, 3).

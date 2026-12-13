@@ -127,7 +127,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_CONTROL,
-        "Pause, step or resume through the editor's game link. Step (1 to 600 ticks) runs the own game at rest without a pause (cinematic.step), else a game paused with pause (session.step). Needs the window or --serve",
+        "Pause without moving the camera, step or resume through the editor's game link. Step (1 to 600 ticks) runs the own game at rest without a pause (cinematic.step), else a game paused with pause (session.step). Needs the window or --serve",
         r#"{"action":"pause|resume|step","ticks?":"integer 1..600 (step)"}"#,
         r#"{"requested":"boolean","via?":"cinematic.step|session.step","ticks?":"integer"}"#,
         r#"{"action":"step","ticks":1}"#,
@@ -466,7 +466,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
         m::GAME_CONTROL => {
             let req = match (p.str("action")?, p.get("ticks")) {
-                ("pause", None) => Request::Pause,
+                ("pause", None) => Request::PauseTicks,
                 ("resume", None) => Request::Resume,
                 ("step", _) => {
                     let ticks = p.opt_u64("ticks")?.unwrap_or(1);
@@ -560,6 +560,9 @@ fn launch(app: &mut App, p: &P) -> Reply {
 /// panel's Play buttons call it too.
 pub(crate) fn launch_variant(app: &mut App, variant: Option<&str>) -> Reply {
     use crate::play::mode::Mode;
+    // Consume both before any refusal. Only a simulation supplies seats.
+    let seats = app.pairing.bots_next.take();
+    let speed = app.pairing.sim_speed_next.take().unwrap_or(1);
     let document = app.session.map_name().map(str::to_owned)
         .ok_or_else(|| err(code::REFUSED, "open a scenario first"))?;
     if level_kind(app) == Some(map::CacheType::Campaign) {
@@ -577,7 +580,17 @@ pub(crate) fn launch_variant(app: &mut App, variant: Option<&str>) -> Reply {
         None => app.pairing.modes.launch_mode(&document),
     };
     let text = mode.variant_text().map_err(|why| err(code::REFUSED, why))?;
-    enqueue(app, Request::Launch(text))?;
+    let request = if let Some(count) = seats {
+        let bots = boot::editor_bots::Request::new(count, Default::default())
+            .map_err(|why| err(code::INVALID_PARAMS, why))?;
+        if !matches!(speed, 1 | 2 | 4) {
+            return Err(err(code::INVALID_PARAMS, "simulation speed must be 1, 2 or 4"));
+        }
+        Request::LaunchSimulation { variant: text, bots, speed }
+    } else {
+        Request::Launch(text)
+    };
+    enqueue(app, request)?;
     app.pairing.modes.set(&document, mode.clone());
     Ok(json!({"mode": "launch", "variant": mode.id(), "requested": true}))
 }

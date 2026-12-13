@@ -742,9 +742,11 @@ pub const SANDBOX_NATIVE: i64 = 0;
 pub const SANDBOX_HALO1: i64 = 1;
 pub const SANDBOX_HALO2: i64 = 2;
 pub const SANDBOX_HALO3: i64 = 3;
-/// [`GAME_SANDBOX`] only: the four axes differ ([`GAME_SANDBOX_HUD`] and
+/// [`GAME_SANDBOX`] only: the five axes differ ([`GAME_SANDBOX_HUD`] and
 /// the rest); multiplayer only.
 pub const SANDBOX_CUSTOM: i64 = 4;
+/// Take this campaign choice from the campaign sandbox.
+pub const SANDBOX_FOLLOW: i64 = 5;
 
 const AXIS_CHOICES: &[Choice] = &[
     Choice {
@@ -781,8 +783,20 @@ const PRESET_CHOICES: &[Choice] = &[
     },
 ];
 
+const CAMPAIGN_CHOICES: &[Choice] = &[
+    Choice {
+        value: SANDBOX_FOLLOW,
+        name: "sandbox",
+        label: "Follow Sandbox",
+    },
+    AXIS_CHOICES[0],
+    AXIS_CHOICES[1],
+    AXIS_CHOICES[2],
+    AXIS_CHOICES[3],
+];
+
 /// The sandbox a level loads in, as a preset: `native` (its own game's), a
-/// sandbox id of the set (`halo1`, `halo2`, `halo3`), or `custom` (the four
+/// sandbox id of the set (`halo1`, `halo2`, `halo3`), or `custom` (the five
 /// axes differ). Choosing a preset sets every axis to it; changing an axis
 /// sets the preset to the axes' common value, or `custom`
 /// (`crate::sandbox::install`). The id in force is the axes' mix
@@ -879,8 +893,68 @@ sandbox_axis!(
     GAME_SANDBOX_CAMPAIGN,
     "game.sandbox.campaign",
     "Sandbox",
-    "Which game's sandbox a campaign level plays with, for every part but gameplay. Independent of the multiplayer preset.",
+    "Which game's sandbox a campaign level uses for every option set to Follow Sandbox.",
     "the campaign's Skulls page"
+);
+
+macro_rules! campaign_axis {
+    ($name:ident, $key:literal, $label:literal, $source:literal) => {
+        pub static $name: Def = Def {
+            key: $key,
+            label: $label,
+            help: concat!(
+                "Choose which game's ", $source, " a campaign uses. Follow Sandbox uses the ",
+                "campaign Sandbox choice. Native uses the level's own game. Applies at the next level load."
+            ),
+            kind: Kind::Choice(CAMPAIGN_CHOICES),
+            default: Value::Int(SANDBOX_FOLLOW),
+            env: None,
+            flag: None,
+            aliases: &[],
+            parse_env: None,
+            apply: Apply::Live,
+            scope: Scope::Sim,
+            tier: Tier::User,
+            menu: None,
+        };
+    };
+}
+
+campaign_axis!(
+    GAME_SANDBOX_CHARACTERS,
+    "game.sandbox.characters",
+    "AI Characters",
+    "AI characters"
+);
+campaign_axis!(
+    GAME_SANDBOX_CAMPAIGN_HUD,
+    "game.sandbox.campaign.hud",
+    "HUD",
+    "HUD"
+);
+campaign_axis!(
+    GAME_SANDBOX_CAMPAIGN_WEAPONS,
+    "game.sandbox.campaign.weapons",
+    "Weapons",
+    "weapons and equipment"
+);
+campaign_axis!(
+    GAME_SANDBOX_CAMPAIGN_VEHICLES,
+    "game.sandbox.campaign.vehicles",
+    "Vehicles",
+    "vehicles"
+);
+campaign_axis!(
+    GAME_SANDBOX_CAMPAIGN_BIPEDS,
+    "game.sandbox.campaign.bipeds",
+    "Player Bipeds",
+    "player units"
+);
+campaign_axis!(
+    GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
+    "game.sandbox.campaign.gameplay",
+    "Gameplay",
+    "movement, damage and health rules"
 );
 
 /// The five axes the `game.sandbox` preset covers, in id order
@@ -893,29 +967,31 @@ pub static SANDBOX_AXES: [&Def; 5] = [
     &GAME_SANDBOX_GAMEPLAY,
 ];
 
-/// Every axis of the mix: [`SANDBOX_AXES`] and the campaign's, which the
-/// preset does not set (`--set game.sandbox=<id>` does, for one run).
-pub static SANDBOX_ALL: [&Def; 6] = [
+/// Every setting in mixed sandbox id order, including the campaign choices.
+pub static SANDBOX_ALL: [&Def; 12] = [
     &GAME_SANDBOX_HUD,
     &GAME_SANDBOX_WEAPONS,
     &GAME_SANDBOX_VEHICLES,
     &GAME_SANDBOX_BIPEDS,
     &GAME_SANDBOX_GAMEPLAY,
     &GAME_SANDBOX_CAMPAIGN,
+    &GAME_SANDBOX_CHARACTERS,
+    &GAME_SANDBOX_CAMPAIGN_HUD,
+    &GAME_SANDBOX_CAMPAIGN_WEAPONS,
+    &GAME_SANDBOX_CAMPAIGN_VEHICLES,
+    &GAME_SANDBOX_CAMPAIGN_BIPEDS,
+    &GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
 ];
 
 fn choice_name(def: &Def, store: &Store) -> &'static str {
     let Kind::Choice(choices) = def.kind else {
         unreachable!("a choice")
     };
-    let v = match store.get(def.key) {
-        Some(Value::Int(v)) => v,
-        _ => SANDBOX_NATIVE,
-    };
+    let v = store.get(def.key).unwrap_or(def.default);
     choices
         .iter()
-        .find(|c| c.value == v)
-        .map_or("native", |c| c.name)
+        .find(|c| Value::Int(c.value) == v)
+        .map_or(choices[0].name, |c| c.name)
 }
 
 /// The preset [`GAME_SANDBOX`] names in `store`: `native`, `halo1`,
@@ -924,15 +1000,33 @@ pub fn game_sandbox(store: &Store) -> &'static str {
     choice_name(&GAME_SANDBOX, store)
 }
 
-/// The six axes of `store`, as a mix.
+/// Resolve Follow Sandbox against the campaign preset before serializing the mix.
 pub fn sandbox_mix(store: &Store) -> vfs::level_map::Mix {
+    let campaign = choice_name(&GAME_SANDBOX_CAMPAIGN, store);
+    let gameplay = choice_name(&GAME_SANDBOX_GAMEPLAY, store);
+    let effective = |def: &Def| match choice_name(def, store) {
+        "sandbox" => campaign,
+        id => id,
+    };
+    let different = |def: &Def, base: &str| {
+        let id = effective(def);
+        (id != base).then(|| id.to_owned())
+    };
     vfs::level_map::Mix {
         hud: choice_name(&GAME_SANDBOX_HUD, store).to_owned(),
         weapons: choice_name(&GAME_SANDBOX_WEAPONS, store).to_owned(),
         vehicles: choice_name(&GAME_SANDBOX_VEHICLES, store).to_owned(),
         bipeds: choice_name(&GAME_SANDBOX_BIPEDS, store).to_owned(),
-        gameplay: choice_name(&GAME_SANDBOX_GAMEPLAY, store).to_owned(),
-        campaign: choice_name(&GAME_SANDBOX_CAMPAIGN, store).to_owned(),
+        gameplay: gameplay.to_owned(),
+        campaign: campaign.to_owned(),
+        characters: effective(&GAME_SANDBOX_CHARACTERS).to_owned(),
+        campaign_overrides: vfs::level_map::CampaignOverrides {
+            hud: different(&GAME_SANDBOX_CAMPAIGN_HUD, campaign),
+            weapons: different(&GAME_SANDBOX_CAMPAIGN_WEAPONS, campaign),
+            vehicles: different(&GAME_SANDBOX_CAMPAIGN_VEHICLES, campaign),
+            bipeds: different(&GAME_SANDBOX_CAMPAIGN_BIPEDS, campaign),
+            gameplay: different(&GAME_SANDBOX_CAMPAIGN_GAMEPLAY, gameplay),
+        },
     }
 }
 
@@ -1196,6 +1290,12 @@ pub static ALL: &[&Def] = &[
     &GAME_SANDBOX_BIPEDS,
     &GAME_SANDBOX_GAMEPLAY,
     &GAME_SANDBOX_CAMPAIGN,
+    &GAME_SANDBOX_CHARACTERS,
+    &GAME_SANDBOX_CAMPAIGN_HUD,
+    &GAME_SANDBOX_CAMPAIGN_WEAPONS,
+    &GAME_SANDBOX_CAMPAIGN_VEHICLES,
+    &GAME_SANDBOX_CAMPAIGN_BIPEDS,
+    &GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
     &SUPERBOUNCE_TUTORIAL_SEEN,
     &SUPERBOUNCE_FALL_ASSIST,
     &PLAYER_BOT,
@@ -1822,9 +1922,11 @@ mod tests {
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(sandbox_id(&s), "native");
         for d in SANDBOX_ALL {
-            assert_eq!(d.default, Value::Int(SANDBOX_NATIVE), "{}", d.key);
             assert_eq!(d.apply, Apply::Live, "{}", d.key);
             assert_eq!((d.scope, d.tier, d.menu), (GAME_SANDBOX.scope, GAME_SANDBOX.tier, None));
+        }
+        for d in SANDBOX_AXES.into_iter().chain([&GAME_SANDBOX_CAMPAIGN]) {
+            assert_eq!(d.default, Value::Int(SANDBOX_NATIVE), "{}", d.key);
         }
         let keys: Vec<&str> = SANDBOX_ALL.iter().map(|d| d.key).collect();
         assert_eq!(
@@ -1836,9 +1938,15 @@ mod tests {
                 "game.sandbox.bipeds",
                 "game.sandbox.gameplay",
                 "game.sandbox.campaign",
+                "game.sandbox.characters",
+                "game.sandbox.campaign.hud",
+                "game.sandbox.campaign.weapons",
+                "game.sandbox.campaign.vehicles",
+                "game.sandbox.campaign.bipeds",
+                "game.sandbox.campaign.gameplay",
             ]
         );
-        assert_eq!(SANDBOX_AXES.len(), 5, "the preset covers all but the campaign");
+        assert_eq!(SANDBOX_AXES.len(), 5, "the multiplayer preset covers five axes");
         assert_eq!(GAME_SANDBOX.parse("custom").unwrap(), Value::Int(SANDBOX_CUSTOM));
         assert!(GAME_SANDBOX_HUD.parse("custom").is_err(), "an axis has no custom");
         // The axes are saved in the file and read back (their keys have a
@@ -1848,6 +1956,98 @@ mod tests {
         let (s, p) = with_env(&data, &[]);
         assert!(p.is_empty(), "{p:?}");
         assert_eq!(sandbox_id(&s), "mix:hud=halo1,weapons=native,vehicles=halo3,bipeds=native,gameplay=native,campaign=native");
+    }
+
+    #[test]
+    fn campaign_axes_follow_the_campaign_preset_and_persist_separately() {
+        let data = tmp("campaign-axes");
+        let (s, problems) = with_env(&data, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        for d in &SANDBOX_ALL[6..] {
+            assert_eq!(choice_name(d, &s), "sandbox", "{}", d.key);
+        }
+        s.set(GAME_SANDBOX_GAMEPLAY.key, Value::Int(SANDBOX_HALO2)).unwrap();
+        s.set(GAME_SANDBOX_CAMPAIGN.key, Value::Int(SANDBOX_HALO3)).unwrap();
+        let base = sandbox_mix(&s);
+        assert_eq!(base.for_campaign().id(), "halo3");
+        for (d, value) in [
+            (&GAME_SANDBOX_CAMPAIGN_HUD, SANDBOX_HALO1),
+            (&GAME_SANDBOX_CAMPAIGN_WEAPONS, SANDBOX_NATIVE),
+            (&GAME_SANDBOX_CAMPAIGN_VEHICLES, SANDBOX_HALO2),
+            (&GAME_SANDBOX_CAMPAIGN_BIPEDS, SANDBOX_HALO1),
+            (&GAME_SANDBOX_CAMPAIGN_GAMEPLAY, SANDBOX_NATIVE),
+        ] {
+            s.set(d.key, Value::Int(value)).unwrap();
+        }
+        let (saved, problems) = with_env(&data, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        let mix = sandbox_mix(&saved);
+        assert_eq!(mix.for_multiplayer(), base.for_multiplayer());
+        let run = mix.for_campaign();
+        assert_eq!(run.hud, "halo1");
+        assert_eq!(run.weapons, "native");
+        assert_eq!(run.vehicles, "halo2");
+        assert_eq!(run.bipeds, "halo1");
+        assert_eq!(run.gameplay, "native");
+        assert_eq!(run.characters, "halo3");
+        assert_eq!(vfs::level_map::Mix::parse(&run.id()).unwrap().for_campaign(), run);
+    }
+
+    #[test]
+    fn legacy_gameplay_flag_supplies_only_an_unset_campaign_choice() {
+        let data = tmp("campaign-gameplay-flag");
+        let path = settings::path_in(&data);
+        let flags = |args: &[&str]| {
+            let args: Vec<_> = args.iter().map(|s| Flag::parse_set(s).unwrap()).collect();
+            let (s, problems) = Store::load(ALL, Some(&path), &|_| None, &args);
+            assert!(problems.is_empty(), "{problems:?}");
+            let id = crate::sandbox::boot_id_of(&s);
+            assert_eq!(crate::sandbox::boot_id_of(&s), id);
+            vfs::level_map::Mix::parse(&id).unwrap()
+        };
+        let old = "game.sandbox.gameplay=halo2";
+        let legacy = flags(&[old]);
+        assert_eq!(legacy.gameplay, "halo2");
+        assert_eq!(legacy.for_campaign().gameplay, "halo2");
+        assert_eq!(legacy.for_campaign().hud, "native");
+        let custom = flags(&[old, "game.sandbox.campaign.gameplay=halo1"]);
+        assert_eq!(custom.gameplay, "halo2");
+        assert_eq!(custom.for_campaign().gameplay, "halo1");
+        assert!(!path.exists(), "a run flag must not write the profile");
+        settings::write_value(&path, &GAME_SANDBOX_GAMEPLAY, Value::Int(SANDBOX_HALO1)).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        assert_eq!(flags(&[]).for_campaign().gameplay, "native");
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        settings::write_value(&path, &GAME_SANDBOX_CAMPAIGN_GAMEPLAY, Value::Int(SANDBOX_FOLLOW)).unwrap();
+        assert_eq!(flags(&[old]).for_campaign().gameplay, "native");
+    }
+
+    #[test]
+    fn ai_characters_use_stable_setting_and_mix_ids() {
+        let data = tmp("sandbox-characters");
+        let (s, problems) = with_env(&data, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(choice_name(&GAME_SANDBOX_CHARACTERS, &s), "sandbox");
+        assert_eq!(sandbox_mix(&s).characters, "native");
+        s.set(GAME_SANDBOX_CAMPAIGN.key, Value::Int(SANDBOX_HALO3)).unwrap();
+        s.set(GAME_SANDBOX_CAMPAIGN_GAMEPLAY.key, Value::Int(SANDBOX_NATIVE)).unwrap();
+        let legacy = "mix:hud=native,weapons=native,vehicles=native,bipeds=native,gameplay=native,campaign=halo3";
+        assert_eq!(sandbox_mix(&s).characters, "halo3");
+        assert_eq!(sandbox_id(&s), legacy);
+        s.set(GAME_SANDBOX_CHARACTERS.key, Value::Int(SANDBOX_HALO3)).unwrap();
+        assert_eq!(sandbox_id(&s), legacy, "an explicit choice matching the campaign has the same id");
+        s.set(GAME_SANDBOX_CHARACTERS.key, Value::Int(SANDBOX_HALO2)).unwrap();
+
+        let (saved, problems) = with_env(&data, &[]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(choice_name(&GAME_SANDBOX_CHARACTERS, &saved), "halo2");
+        assert_eq!(sandbox_id(&saved), format!("{legacy},characters=halo2"));
+
+        let flag = settings::Flag::parse_set("game.sandbox.characters=native").unwrap();
+        let (run, problems) = load(&data, &[flag]);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(sandbox_id(&run), format!("{legacy},characters=native"));
+        assert_eq!(sandbox_mix(&run).gameplay, "native");
     }
 
     #[test]

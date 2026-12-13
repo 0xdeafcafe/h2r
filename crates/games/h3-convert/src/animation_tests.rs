@@ -684,6 +684,40 @@ fn idles(g: &Graph) -> Vec<(i16, i16)> {
 }
 
 #[test]
+fn ai_rig_requires_matching_nodes_and_an_idle_that_drives_the_model() {
+    use crate::characters::check_ai_graph;
+    use crate::model::{Node, RenderModel};
+
+    let mut g = child_graph(vec![entry(-1, 0)]);
+    let mut m = RenderModel::default();
+    m.nodes = g.nodes.iter().map(|n| Node {
+        name: n.name.clone(),
+        parent: n.parent,
+        first_child: n.first_child,
+        next_sibling: n.next_sibling,
+        translation: [0.0; 3],
+        rotation: [0.0, 0.0, 0.0, 1.0],
+        distance_from_parent: 0.0,
+    }).collect();
+    check_ai_graph(&m, &g).unwrap();
+    m.nodes.swap(1, 2);
+    assert!(check_ai_graph(&m, &g).is_err());
+    m.nodes.swap(1, 2);
+    m.nodes[1].parent = 0;
+    assert!(check_ai_graph(&m, &g).is_err());
+    m.nodes[1].parent = g.nodes[1].parent;
+    for bad in [entry(0, 0), entry(-1, -1), entry(-1, 1)] {
+        g.modes = vec![mode_of(vec![bad])];
+        assert!(check_ai_graph(&m, &g).is_err());
+    }
+    g.modes = vec![mode_of(vec![entry(-1, 0)])];
+    g.modes[0].label = "any".into();
+    check_ai_graph(&m, &g).unwrap();
+    g.animations[0].clip = Clip::rest(2, m.nodes.len());
+    assert!(check_ai_graph(&m, &g).is_err());
+}
+
+#[test]
 fn an_inherited_entry_resolves_to_an_appended_clip_with_nodes_remapped_by_name() {
     let mut g = child_graph(vec![entry(-1, 0), entry(0, 1), entry(0, 1), entry(0, 2)]);
     let id = h3_map::TagId(1);

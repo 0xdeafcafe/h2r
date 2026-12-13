@@ -318,25 +318,16 @@ pub fn target_of(req_sandbox: &str, level: &LevelRef, set: &Resolved) -> Result<
     };
     if Mix::is_mix(req_sandbox) {
         let mix = Mix::parse(req_sandbox).map_err(|e| format!("level {}: {e}", level.stem))?;
-        let part = |id: &str| if id == NATIVE { native() } else { Ok(id.to_owned()) };
-        let mix = Mix {
-            hud: part(&mix.hud)?,
-            weapons: part(&mix.weapons)?,
-            vehicles: part(&mix.vehicles)?,
-            bipeds: part(&mix.bipeds)?,
-            gameplay: part(&mix.gameplay)?,
-            campaign: part(&mix.campaign)?,
-        };
-        // A campaign level takes the campaign's sandbox on every axis but
-        // gameplay; a multiplayer level ignores `campaign` (its id carries
-        // the hud's, so the mixes that differ only there are one image).
+        // Discard the other mode's choices before resolving the image key.
         let mix = if level.cache_type == CacheType::Campaign {
             mix.for_campaign()
         } else {
-            Mix {
-                campaign: mix.hud.clone(),
-                ..mix
-            }
+            mix.for_multiplayer()
+        };
+        let mix = if mix.axes().iter().any(|(_, id)| *id == NATIVE) {
+            mix.resolve_native(&native()?)
+        } else {
+            mix
         };
         return set
             .compose(&mix)
@@ -625,6 +616,9 @@ pub fn build_file(
         level.globals.clone(),
     )
     .map_err(|e| fail(&e))?;
+    if level.game.is_some() && level.cache_type == CacheType::Campaign {
+        src.campaign_seats().map_err(|e| fail(&e))?;
+    }
     src.prepare_materials(store).map_err(|e| fail(&e))?;
     let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
     let tags_built = report.tags;
@@ -861,15 +855,7 @@ fn retail_native(store: &Path, set: &Resolved, level: &str, sandbox: &str) -> Re
     let id = if Mix::is_mix(sandbox) {
         let mix = Mix::parse(sandbox).map_err(|e| err(&stem, e))?;
         let native = halo2_id(set).unwrap_or_default();
-        let one = |id: &str| if id == NATIVE { native.clone() } else { id.to_owned() };
-        let mix = Mix {
-            hud: one(&mix.hud),
-            weapons: one(&mix.weapons),
-            vehicles: one(&mix.vehicles),
-            bipeds: one(&mix.bipeds),
-            gameplay: one(&mix.gameplay),
-            campaign: one(&mix.campaign),
-        };
+        let mix = mix.for_campaign().resolve_native(&native);
         match mix.single() {
             Some(id) => id.to_owned(),
             None => return Ok(false),

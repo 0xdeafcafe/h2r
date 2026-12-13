@@ -119,6 +119,7 @@ connection to hold `session.claim`.
 | `unit.possess`, `unit.release`, `unit.capture.start`, `unit.capture.stop` | act | [`unit`](agent-api-input.md#unit-possess-and-capture) |
 | `hs.threads`, `hs.globals`, `hs.player_actions` | read | [HaloScript state](agent-api-input.md#haloscript-state) |
 | `hs.calls` | read | [`hs.calls`](agent-api-input.md#hscalls) |
+| `hs.faults` | read | [Errors retained by the current script VM](agent-api-input.md#hsfaults) |
 | `hs.eval` | read | [`hs.eval`](agent-api-input.md#hseval) |
 | `input.pad`, `release`, `record`, `replay`, `stop` | act | [`input`](agent-api-input.md#input-act-like-a-player) |
 | `input.state`, `input.host` | read | [`input`](agent-api-input.md#input-act-like-a-player) |

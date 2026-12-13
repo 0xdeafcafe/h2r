@@ -15,6 +15,11 @@ pub fn install(agent: &Agent) {
     agent.add_game_method("hs.threads", Access::Read, |_, ctx| ctx.with_guest(|m| threads(m)));
     agent.add_game_method("hs.player_actions", Access::Read, |_, ctx| ctx.with_guest(|m| player_actions(m)));
     agent.add_game_method("hs.globals", Access::Read, |_, ctx| ctx.with_guest(|m| globals(m)));
+    agent.add_game_method("hs.faults", Access::Read, |params, _| {
+        let script = name_filter(&params, "script")?;
+        engine::hs_runtime::inspect(|vm| faults(vm, script.as_deref()))
+            .ok_or_else(|| unavailable("no map's scripts are loaded"))
+    });
     agent.add_game_method("hs.calls", Access::Read, |params, _| {
         let query = CallQuery::parse(&params)?;
         let (named, next) = engine::hs_runtime::recent_calls(query.since)
@@ -22,6 +27,41 @@ pub fn install(agent: &Agent) {
         Ok(calls(named, next, &query))
     });
     crate::hs_eval::install(agent);
+}
+
+fn name_filter(params: &Value, key: &str) -> Result<Option<String>, RpcError> {
+    match params.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(RpcError::new(code::INVALID_PARAMS, format!("{key}: a name"))),
+    }
+}
+
+/// Faults stay available to the game and other readers. The VM records
+/// the failing thread and expression but does not timestamp a fault.
+fn faults(vm: &hs::vm::Vm<'_>, filter: Option<&str>) -> Value {
+    let mut rows = Vec::new();
+    for fault in vm.faults() {
+        let script = fault
+            .script
+            .and_then(|i| vm.scenario().scripts().get(usize::from(i)))
+            .and_then(|s| s.name().ok());
+        if let Some(want) = filter
+            && !script.is_some_and(|s| s.eq_ignore_ascii_case(want))
+        {
+            continue;
+        }
+        let expression = (fault.expression != hs::Datum::NULL)
+            .then(|| format!("{:#010x}", fault.expression.0));
+        rows.push(json!({
+            "thread": fault.thread,
+            "script": script,
+            "script_index": fault.script,
+            "expression": expression,
+            "error": fault.error.to_string(),
+        }));
+    }
+    json!({"faults":rows})
 }
 
 /// The calls `hs.calls` answers by default, and at most.
@@ -44,11 +84,6 @@ struct CallQuery {
 impl CallQuery {
     fn parse(params: &Value) -> Result<Self, RpcError> {
         let bad = |what: &str| RpcError::new(code::INVALID_PARAMS, what.to_owned());
-        let text = |key: &str| match params.get(key) {
-            None | Some(Value::Null) => Ok(None),
-            Some(Value::String(s)) => Ok(Some(s.clone())),
-            Some(_) => Err(bad(&format!("{key}: a name"))),
-        };
         let since = match params.get("since") {
             None | Some(Value::Null) => 0,
             Some(v) => v.as_u64().ok_or_else(|| bad("since: a call's seq, 0 or more"))?,
@@ -60,7 +95,12 @@ impl CallQuery {
                 _ => return Err(bad(&format!("limit: 1 to {CALLS_MAX}"))),
             },
         };
-        Ok(Self { since, limit, script: text("script")?, builtin: text("builtin")? })
+        Ok(Self {
+            since,
+            limit,
+            script: name_filter(params, "script")?,
+            builtin: name_filter(params, "builtin")?,
+        })
     }
 }
 
@@ -199,6 +239,40 @@ fn globals(m: &dyn GuestMemory) -> Result<Value, RpcError> {
 mod tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
+
+    #[test]
+    fn faults_keep_initializer_and_woken_script_errors_across_reads() {
+        use hs::fixture::{Exe, Tables};
+        use hs::vm::mock::{Policy, RecordingEngine};
+        use hs::vm::{Vm, VmImage};
+
+        let mut tables = Tables::new();
+        let bad = tables.global(99, "missing", 7);
+        tables.global_definition("timer", 7, bad);
+        tables.script("bridge", 1, 7, bad);
+        let scenario = tables.scenario();
+        let catalog = Exe::default().catalog();
+        let image = VmImage::without_stubs();
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        let mut engine = RecordingEngine::new(Policy::Neutral);
+        vm.initialize(&mut engine).unwrap();
+        assert_eq!(faults(&vm, Some("bridge")), json!({"faults":[]}));
+        let thread = vm.script_thread(0).unwrap();
+        vm.wake_script(0).unwrap();
+        vm.update(&mut engine);
+
+        let all = faults(&vm, None);
+        assert_eq!(all["faults"].as_array().unwrap().len(), 2);
+        assert_eq!(all["faults"][0]["script"], Value::Null);
+        assert_eq!(all["faults"][0]["script_index"], Value::Null);
+        let script = name_filter(&json!({"script":"BRIDGE"}), "script").unwrap();
+        assert_eq!(faults(&vm, script.as_deref()), json!({"faults":[{
+            "thread":thread,"script":"bridge","script_index":0,"expression":null,
+            "error":"global index 0x0063 out of range"
+        }]}));
+        assert_eq!(faults(&vm, None), all);
+        assert!(name_filter(&json!({"script":3}), "script").is_err());
+    }
 
     #[test]
     fn player_actions_distinguish_a_press_from_a_script_claim() {

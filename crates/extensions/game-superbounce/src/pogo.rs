@@ -18,6 +18,12 @@
 //! - **Bounce.** The verdict springs the piston out with a flare at the
 //!   foot and picks the trick of the flight by the chain's count
 //!   ([`trick_for`]).
+//! - **Impact.** A touchdown's fall speed ([`impact_of`]) squashes the
+//!   rider, and the bounce throws them up into a stretch that rings out
+//!   ([`REBOUND`]); a longer chain stretches further.
+//! - **Lean.** In flight the rider and the stick lean with the vertical
+//!   speed: nose forward on the way up, the foot reaching down and forward
+//!   on the way down.
 //! - **No bounce.** On the ground the rider dismounts over
 //!   [`DISMOUNT_TICKS`]; still in the air it rides on.
 //! - **The trick** is timed from the vertical speed: it is centred on the
@@ -32,7 +38,7 @@ use pogo::Style;
 
 use crate::superbounce_assist::GRAVITY;
 use crate::bounce_model::SLOTS;
-use crate::superbounce_charge::{LAUNCH_TICKS, touchdown};
+use crate::superbounce_charge::{LAUNCH_TICKS, TOUCHDOWN_VZ, touchdown};
 
 /// Ticks a second.
 pub const TICK_RATE: f32 = 30.0;
@@ -60,6 +66,34 @@ pub const TRICK_SHARE: f32 = 0.7;
 /// Seconds a forced trick takes with no flight to time it from
 /// (`pogo.test` on the ground).
 pub const TEST_SECONDS: f32 = 1.2;
+/// The fall speed (units/s) of the hardest landing: full squash.
+pub const HARD_VZ: f32 = 14.0;
+/// The squash of the softest touchdown.
+pub const SOFT_IMPACT: f32 = 0.25;
+/// The vertical speed (units/s) of a full lean.
+pub const LEAN_VZ: f32 = 10.0;
+/// The share of a full lean the rider moves by in a tick.
+pub const LEAN_STEP: f32 = 0.2;
+/// The squash a tick from a bounce on, as a share of its strength:
+/// negative is stretched. It rings out, and is zero after the last.
+pub const REBOUND: [f32; 9] = [-1.0, -0.85, -0.5, -0.1, 0.25, 0.3, 0.15, -0.08, -0.04];
+
+/// How hard a touchdown falling at `vz` lands, [`SOFT_IMPACT`] to 1.
+pub fn impact_of(vz: f32) -> f32 {
+    let soft = -TOUCHDOWN_VZ;
+    let share = ((-vz - soft) / (HARD_VZ - soft)).clamp(0.0, 1.0);
+    if share.is_finite() {
+        SOFT_IMPACT + (1.0 - SOFT_IMPACT) * share
+    } else {
+        SOFT_IMPACT
+    }
+}
+
+/// The least a bounce at chain count `chain` throws the rider: a longer
+/// chain snaps harder, whatever the fall.
+pub fn chain_snap(chain: u32) -> f32 {
+    (0.3 + 0.1 * chain.min(7) as f32).min(1.0)
+}
 
 /// A trick.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -71,10 +105,13 @@ pub enum Trick {
     Backflip,
     DoubleBackflip,
     FrontFlip,
+    HeelClicker,
+    ThreeSixty,
+    Flair,
 }
 
 impl Trick {
-    pub const ALL: [Trick; 7] = [
+    pub const ALL: [Trick; 10] = [
         Trick::NoHander,
         Trick::CanCan,
         Trick::BarSpin,
@@ -82,6 +119,9 @@ impl Trick {
         Trick::Backflip,
         Trick::DoubleBackflip,
         Trick::FrontFlip,
+        Trick::HeelClicker,
+        Trick::ThreeSixty,
+        Trick::Flair,
     ];
 
     /// The trick's id on the agent API and in the pose keys.
@@ -94,6 +134,9 @@ impl Trick {
             Trick::Backflip => "backflip",
             Trick::DoubleBackflip => "double_backflip",
             Trick::FrontFlip => "front_flip",
+            Trick::HeelClicker => "heel_clicker",
+            Trick::ThreeSixty => "three_sixty",
+            Trick::Flair => "flair",
         }
     }
 
@@ -111,6 +154,9 @@ impl Trick {
             Trick::Backflip => "Backflip",
             Trick::DoubleBackflip => "Double Backflip",
             Trick::FrontFlip => "Front Flip",
+            Trick::HeelClicker => "Heel Clicker",
+            Trick::ThreeSixty => "360",
+            Trick::Flair => "Flair",
         }
     }
 
@@ -118,11 +164,12 @@ impl Trick {
     /// several seconds, and a flip that slow reads as a float.
     pub fn longest(self) -> f32 {
         match self {
-            Trick::NoHander | Trick::CanCan => 1.0,
+            Trick::NoHander | Trick::CanCan | Trick::HeelClicker => 1.0,
             Trick::BarSpin => 0.9,
             Trick::Superman => 1.3,
             Trick::Backflip | Trick::FrontFlip => 1.1,
-            Trick::DoubleBackflip => 1.5,
+            Trick::ThreeSixty => 1.2,
+            Trick::DoubleBackflip | Trick::Flair => 1.5,
         }
     }
 
@@ -130,17 +177,27 @@ impl Trick {
     /// the trick, backward positive.
     pub fn flips(self) -> f32 {
         match self {
-            Trick::Backflip => 1.0,
+            Trick::Backflip | Trick::Flair => 1.0,
             Trick::DoubleBackflip => 2.0,
             Trick::FrontFlip => -1.0,
+            _ => 0.0,
+        }
+    }
+
+    /// Whole turns the rider and the stick make about the up axis over the
+    /// trick, leftward positive.
+    pub fn spins(self) -> f32 {
+        match self {
+            Trick::ThreeSixty | Trick::Flair => 1.0,
             _ => 0.0,
         }
     }
 }
 
 /// The trick of the flight after a bounce at chain count `chain`: one a
-/// count up to six, the sixth's for every count over it, and the Front
-/// Flip for a Monster Bounce whatever the count. `None` for no bounce.
+/// count up to nine, the ninth's (the Flair) for every count over it, and
+/// the Front Flip for a Monster Bounce whatever the count. `None` for no
+/// bounce.
 pub fn trick_for(chain: u32, monster: bool) -> Option<Trick> {
     if chain == 0 {
         return None;
@@ -154,7 +211,10 @@ pub fn trick_for(chain: u32, monster: bool) -> Option<Trick> {
         3 => Trick::BarSpin,
         4 => Trick::Superman,
         5 => Trick::Backflip,
-        _ => Trick::DoubleBackflip,
+        6 => Trick::DoubleBackflip,
+        7 => Trick::HeelClicker,
+        8 => Trick::ThreeSixty,
+        _ => Trick::Flair,
     })
 }
 
@@ -255,6 +315,12 @@ pub struct Sample {
     /// 0 legs out, 1 knees tucked: the flight's own pose, which a trick
     /// is drawn over.
     pub tuck: f32,
+    /// The landing and the bounce in the rider's body: 1 crouched under the
+    /// hardest landing, -1 stretched by the hardest bounce.
+    pub squash: f32,
+    /// The lean with the flight: 1 nose forward (rising fast), -1 the foot
+    /// reaching forward (falling fast).
+    pub lean: f32,
     /// The trick and how far through it, 0 to 1.
     pub trick: Option<(Trick, f32)>,
 }
@@ -304,6 +370,12 @@ pub struct Rider {
     compress: f32,
     flare: f32,
     tuck: f32,
+    squash: f32,
+    lean: f32,
+    /// The strength of the last touchdown, then of its bounce.
+    impact: f32,
+    /// Ticks since the bounce, while its [`REBOUND`] rings.
+    rebound: Option<usize>,
     /// The tick before: airborne and vertical speed.
     prev: Option<(bool, f32)>,
     flight: Option<Flight>,
@@ -334,6 +406,10 @@ impl Rider {
             compress: 0.0,
             flare: 0.0,
             tuck: 0.0,
+            squash: 0.0,
+            lean: 0.0,
+            impact: 0.0,
+            rebound: None,
             prev: None,
             flight: None,
             forced: None,
@@ -371,9 +447,10 @@ impl Rider {
             };
         };
         let vz = if t.vz.is_finite() { t.vz } else { 0.0 };
-        let landed = self
-            .prev
-            .is_some_and(|(was_airborne, was_vz)| touchdown(was_airborne, was_vz, t.airborne, vz));
+        // The fall speed of this tick's touchdown.
+        let landed = self.prev.and_then(|(was_airborne, was_vz)| {
+            touchdown(was_airborne, was_vz, t.airborne, vz).then_some(was_vz)
+        });
         self.prev = Some((t.airborne, vz));
         self.air = if t.airborne { self.air + 1 } else { 0 };
         self.ticks += 1;
@@ -383,6 +460,8 @@ impl Rider {
             // The verdict: whatever the phase, a bounce is a bounce.
             self.enter(Phase::Spring);
             self.flare = 1.0;
+            self.impact = self.impact.max(chain_snap(b.chain));
+            self.rebound = Some(0);
             self.flight = trick_for(b.chain, b.monster).and_then(|trick| {
                 trick_seconds(trick, vz).map(|seconds| Flight { trick, seconds })
             });
@@ -395,8 +474,10 @@ impl Rider {
                     }
                 }
                 Phase::Mount | Phase::Ride => {
-                    if landed {
+                    if let Some(fall) = landed {
                         self.enter(Phase::Compress);
+                        self.impact = impact_of(fall);
+                        self.rebound = None;
                         self.flight = None;
                         cue = Some(Cue::Compress);
                     } else if !t.airborne {
@@ -456,6 +537,24 @@ impl Rider {
             },
         );
         self.tuck = toward(self.tuck, tuck, 1.0 / TUCK_TICKS as f32);
+        self.squash = match self.rebound {
+            // The ring of the bounce.
+            Some(n) => {
+                self.rebound = (n + 1 < REBOUND.len()).then_some(n + 1);
+                REBOUND[n] * self.impact
+            }
+            None if self.phase == Phase::Compress => toward(self.squash, self.impact, 0.5),
+            None => toward(self.squash, 0.0, 1.0 / DISMOUNT_TICKS as f32),
+        };
+        let (lean, step) = match self.phase {
+            Phase::Mount | Phase::Ride | Phase::Spring => {
+                ((vz / LEAN_VZ).clamp(-1.0, 1.0), LEAN_STEP)
+            }
+            // Upright before the foot takes the weight.
+            Phase::Compress => (0.0, 0.5),
+            Phase::Carried | Phase::Dismount => (0.0, LEAN_STEP),
+        };
+        self.lean = toward(self.lean, lean, step);
         if self.phase != Phase::Spring || self.ticks > 0 {
             self.flare = toward(self.flare, 0.0, 1.0 / FLARE_TICKS as f32);
         }
@@ -485,6 +584,8 @@ impl Rider {
                 compress: self.compress,
                 flare: self.flare,
                 tuck: self.tuck,
+                squash: self.squash,
+                lean: self.lean,
                 trick,
             }),
             cue,

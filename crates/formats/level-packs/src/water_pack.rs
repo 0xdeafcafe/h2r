@@ -36,7 +36,7 @@ use crate::relight::sun_directory;
 /// The first four bytes of a pack.
 pub const MAGIC: [u8; 4] = *b"H2WP";
 /// The layout this code writes and reads.
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 /// The oldest layout still read: its looks hold [`param::COUNT_V3`] values,
 /// the slope layers none.
 pub const OLDEST: u32 = 3;
@@ -117,8 +117,14 @@ pub mod param {
     pub const LAYER_FLOATS: usize = 7;
     /// The values a version 3 pack's look held.
     pub const COUNT_V3: usize = 59;
-    /// The values a look holds.
-    pub const COUNT: usize = LAYER + LAYERS * LAYER_FLOATS;
+    pub const COUNT_V4: usize = LAYER + LAYERS * LAYER_FLOATS;
+    /// Optional screen-space reflection tints and opacities (RGBA).
+    /// Both opacities zero leave the ordinary Fresnel calculation in place.
+    pub const FACING: usize = COUNT_V4;
+    pub const GRAZING: usize = FACING + 4;
+    /// Texture level bias for the slope array. Zero uses the pixel footprint.
+    pub const SLOPE_LOD_BIAS: usize = GRAZING + 4;
+    pub const COUNT: usize = SLOPE_LOD_BIAS + 1;
 }
 
 /// A look's maps, by index into [`Look::maps`].
@@ -533,7 +539,7 @@ impl Pack {
             let name = String::from_utf8(take(len)?.to_vec()).map_err(|_| invalid("a look name that is not UTF-8"))?;
             let options = Options::from_bytes(take(8)?)?;
             let mut params = [0.0; param::COUNT];
-            let held = if version == OLDEST { param::COUNT_V3 } else { param::COUNT };
+            let held = match version { 3 => param::COUNT_V3, 4 => param::COUNT_V4, _ => param::COUNT };
             for p in &mut params[..held] {
                 *p = f32_of(take(4)?);
             }
@@ -697,9 +703,20 @@ mod tests {
         p.looks[0].params[param::LAYER + param::LAYER_FLOATS * 3 + 6] = 0.25;
         let back = Pack::parse(&p.to_bytes().unwrap()).unwrap();
         assert!(back.looks[0].options.cube_reflection);
-        assert_eq!(back.looks[0].params[param::COUNT - 1], 0.25);
+        assert_eq!(back.looks[0].params[param::COUNT_V4 - 1], 0.25);
         assert!(!Pack::parse(&sample().to_bytes().unwrap()).unwrap().looks[0].options.cube_reflection);
         assert!(Options::from_bytes(&[0, 0, 0, 0, 0, 0, 0, 2]).is_err());
+    }
+
+    #[test]
+    fn version_four_preserves_layers_without_a_reflection_ramp() {
+        let mut p = sample();
+        p.looks[0].params[param::COUNT_V4 - 1] = 0.75;
+        let mut b = p.to_bytes().unwrap();
+        b[4..8].copy_from_slice(&4u32.to_le_bytes());
+        let from = 24 + 2 + p.looks[0].name.len() + 8 + param::COUNT_V4 * 4;
+        b.drain(from..from + (param::COUNT - param::COUNT_V4) * 4);
+        assert_eq!(Pack::parse(&b).unwrap(), p);
     }
 
     /// A version 3 pack (59 values a look) is read with its slope layers

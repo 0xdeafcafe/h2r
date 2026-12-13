@@ -15,6 +15,8 @@ An `impl.` name is an implementation switch
 
 | Switch | What |
 |---|---|
+| `game.sandbox.campaign` | Campaign preset. Choose `native` (default), `halo1`, `halo2` or `halo3` in Mission Setup → Sandbox ([sandbox settings](../games/h1/asset-store.md#settings)). |
+| `game.sandbox.campaign.hud`, `game.sandbox.campaign.gameplay`, `game.sandbox.campaign.bipeds`, `game.sandbox.characters`, `game.sandbox.campaign.weapons`, `game.sandbox.campaign.vehicles` | Campaign choices for HUD, Gameplay, Player, AI Characters, Weapons and Vehicles. Each accepts `sandbox` (Follow Sandbox, default), `native`, `halo1`, `halo2` or `halo3`. |
 | sandbox `movement` (`halo1`, `halo2`, `halo3`) | not an environment variable: a field of the `*.sandbox.yaml` file, carried in the image entry and read at each game start into the match's movement model (`crates/engine/sim-objects/src/movement.rs`; [h1-physics.md](../games/h1/physics.md), "Which objects"). A rules capability may override it before the first tick. The Sandbox page's Gameplay axis sets it; there is no separate physics setting |
 | Every setting in `crates/extensions/game-core/src/setting_defs.rs` | the Settings menu's values; each has its env name there (`H2_FOV`, `H2_PAD_*`, `H2_VOICE_*`, `H2_TOUCH_*`, `H2_STEAM_*`...) |
 | `H2_BAKE_PRESSURE` | A file holding a running game's frame times, which `h2 lighting lightmaps --gpu-share low` or `menu` waits on while the game is over budget (`light_bake::pace`; [gpu-lightmaps.md](../engine/native-render/lighting/gpu-lightmaps.md#who-bakes)). Unset, a paced bake keeps its duty cycle and waits on nothing. Not a player switch. |

@@ -68,7 +68,7 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-pub const CONVERTER: u32 = 166;
+pub const CONVERTER: u32 = 167;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -492,6 +492,11 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         };
         import_map(r, &shared, &mut store, &mut glyphs, &mut run, source, say)
     });
+    if let Some(report) = maps.iter_mut().find(|m| m.failed.is_none() && m.level.entered && !m.skipped) {
+        let (repo, gameplay) = Gameplay::read(&root, LevelKind::Campaign, say)?;
+        *store.repo() = repo;
+        shared_cast(r.iso, &list, &mut store, &gameplay, &mut run, report, say)?;
+    }
     glyphs.finish(say)?;
     // The lightmap bundles and texture packs of every map, in parallel.
     finish_deferred(r, &mut store, &mut run, &mut maps, say)?;
@@ -557,6 +562,83 @@ fn indexed_set(
     }
     set.resources.clone_from(bitmaps);
     Ok(set)
+}
+
+/// Resolve the shared roster by tag path. Prefer a single complete set of
+/// resources, then collect any remaining roles from other available sets.
+/// The order of the disc listing breaks ties, independent of selected levels.
+fn cast_sources(mut candidates: Vec<(&str, Vec<usize>)>) -> Vec<(&str, Vec<usize>)> {
+    let mut groups = Vec::new();
+    while let Some((i, _)) = candidates.iter().enumerate()
+        .min_by_key(|(_, (_, roles))| std::cmp::Reverse(roles.len()))
+    {
+        let (stem, roles) = candidates.remove(i);
+        if roles.is_empty() {
+            break;
+        }
+        for (_, remaining) in &mut candidates {
+            remaining.retain(|role| !roles.contains(role));
+        }
+        groups.push((stem, roles));
+    }
+    groups
+}
+
+/// Export loose character dependencies once per import. No source level,
+/// scenario, BSP or campaign menu record is created here.
+fn shared_cast(
+    iso: &Path,
+    list: &[disc::DiscMap],
+    store: &mut Store,
+    gameplay: &Gameplay,
+    run: &mut Run,
+    report: &mut MapReport,
+    say: &mut dyn FnMut(String),
+) -> Result<()> {
+    use h3_convert::characters::AI_UNITS;
+    let group = h3_map::FourCc::new("bipd").expect("biped group");
+    let mut candidates = Vec::new();
+    for file in list.iter().filter(|m| matches!(m.kind, Ok(h3_map::MapType::Campaign))) {
+        let path = format!("maps/{}.map", file.stem);
+        let map = match disc::open_map(BufReader::new(File::open(iso)?), &path) {
+            Ok(map) => map,
+            Err(e) => {
+                say(format!("  character index: {path}: {e}"));
+                continue;
+            }
+        };
+        let roles: Vec<_> = AI_UNITS.iter().enumerate()
+            .filter_map(|(i, unit)| map.find_tag(unit.biped, group).map(|_| i))
+            .collect();
+        let complete = roles.len() == AI_UNITS.len();
+        candidates.push((file.stem.as_str(), roles));
+        if complete {
+            break;
+        }
+    }
+    let sources = cast_sources(candidates);
+    for (i, unit) in AI_UNITS.iter().enumerate() {
+        if !sources.iter().any(|(_, roles)| roles.contains(&i)) {
+            say(format!("  campaign characters: missing bipd {}", unit.biped));
+        }
+    }
+    for (stem, roles) in sources {
+        let units: Vec<_> = roles.iter().map(|&i| AI_UNITS[i]).collect();
+        say(format!("  shared campaign characters: {stem} ({} roles)", units.len()));
+        let mut set = indexed_set(iso, stem, &mut run.bitmaps, say)?;
+        let source = source_of(stem, LevelKind::Campaign);
+        let materials = h3_convert::materials::read_globals(&mut set.main)
+            .map_err(|e| anyhow!("{stem}: global materials: {e}"))?;
+        let names = h3_convert::materials::globals(&gameplay.globals, &materials);
+        let mut variants = BTreeMap::new();
+        bitmaps(store, &source, &mut set, report, &mut run.memo, &mut variants)?;
+        sounds(store, &source, &mut set, report, &mut variants, &mut run.sound_memo);
+        h3_store_level::ai_characters(
+            store, &source, &mut set, &units, &names, gameplay.particle_shaders.as_deref(),
+            &report.sounds.stored, &mut report.level,
+        ).map_err(|e| anyhow!("{stem}: campaign characters: {e}"))?;
+    }
+    Ok(())
 }
 
 /// What one import carries from map to map.

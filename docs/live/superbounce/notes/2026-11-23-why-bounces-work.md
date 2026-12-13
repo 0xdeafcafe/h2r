@@ -10,7 +10,9 @@ Commit `94583b978`. Retail 1.0 `default.xbe` through `$H2_DISC`, read with
 `h2 disasm`. The game is the fast-tier image at
 `/Volumes/Builds/h2recomp/image` (`H2_OPT=2`, `H2_TIER=fast`), run headless
 with `h2 serve` on Ascension and stepped one tick at a time through the
-agent API. The trial data is the 60-site Ascension search
+agent API.
+
+The trial data is the 60-site Ascension search
 (`h2 sim bounces full.toml`, 130,388 trials). No build and no new
 instrumentation. Scripts, traces and disassembly are under
 `$RUSH_KEEP/sb-why/` (the coordinator's session keep), not in the
@@ -42,7 +44,9 @@ Then two contacts face each other across the edge: the polygon the axis
 goes through pushes the body out through its nearest edge, and the
 polygon on the other side of that edge pushes it back. They are 0.11 to
 0.27 deep and cannot both be satisfied. The solver answers with two equal
-impulses of 23,000 to 134,000. The contact that pushes the way the body
+impulses of 23,000 to 134,000.
+
+The contact that pushes the way the body
 drifts has its normal at right angles to the velocity, so it leans up by
 `drift speed / fall speed`; the other is level. The sideways parts
 cancel and the lean leaves 18.5 to 22 units/s upward.
@@ -314,7 +318,9 @@ landed within 0.0012 of the row asked for.
 their base to it (`s001` fall, `s006` hop, `s053` fall, `s049` fall) or
 to an early end (`s040` fall). A lost variant removes a third of a
 site's trials and no information, since the variants agree. The verdict
-is over points, not trials. The releases are 1, 2 and 3 ticks late,
+is over points, not trials.
+
+The releases are 1, 2 and 3 ticks late,
 which fits a seat that waits for up to three still rows before it arms.
 The stepped runs here do not use the hold and neither confirm nor refute
 that cause.
@@ -428,3 +434,114 @@ returns to the menu; `game.load {"scenario":"ascension"}` starts another.
 - 60 frames a second: the threshold is a speed and the sweep is one
   tick long, so a 60 Hz tick would change every window here. Not
   measured.
+
+## 2026-12-12 Ascension drop controls
+
+**Trace.** Lab job 0064, commit `97cb0b69b2` before rebase, clang
+image `db548bbb22f53df3`, `H2_OPT=2`, Ascension, local multiplayer,
+30 Hz. The [drop and control calls](../superbounce-landings.md#exploratory-ascension-test)
+ran on `player.0` through the game agent. The Superbounce HUD was off.
+
+These runs measure contact physics and verifier decisions. They do not
+test a walking prime or the presentation of a medal.
+
+Each height uses the same point (−10.457, 3.976, −3.20) and a carry
+of 0.38 units/s in +Y. Each control reached the same contact position
+as its primed trial. Speeds are world units per second.
+
+| Height | Speed in | Peak exit with −3 | Peak exit with 0 | Launches with −3 |
+| --- | ---: | ---: | ---: | ---: |
+| 3.40 | 5.239 | −0.003 | −0.003 | 0 |
+| 3.45 | 5.378 | 13.595 | −0.030 | 1 |
+| 3.50 | 5.378 | 13.475 | −0.038 | 1 |
+
+At 3.45 the trace shows −5.239, −5.378 and +13.595 on ticks 39–41.
+The body rose to Z 19.077 on tick 138. The word remained −3 through
+the return, but tick 237 gave only +0.777.
+
+Both launches stopped at one link with `no_bounce` against a goal of three. All three zero-word
+trials ended with `not_primed`.
+
+With the prime set and carry zero, none of the three heights launched.
+The middle trial passed through the floor. The other two ended in
+`no_bounce` and `too_slow`, respectively.
+
+**Trace.** A separate Monster search on the same point used
+`chain: 1`, prime set, carry 0.38, heights [3.36, 3.40, 3.45, 3.50, 3.56],
+`across` [−0.08, −0.04, 0, 0.04, 0.08] and `along` [−0.10, 0, 0.10].
+The grid varied the point of contact along and across the strip.
+
+| Height | On-target launches | Highest on-target launch |
+| --- | ---: | ---: |
+| 3.36 | 0/15 | none |
+| 3.40 | 0/15 | none |
+| 3.45 | 9/15 | 13.597 |
+| 3.50 | 9/15 | 13.477 |
+| 3.56 | 0/15 | none |
+
+There were 18 on-target launches in 75 drops, with no Monster.
+Three further exits above 13 units/s fell outside the target strip
+(trials 30, 35 and 40, at Y 3.859). Counting upward speeds alone
+would have credited 21 launches to that strip.
+
+## 2026-12-13 Ascension chain and rider
+
+**Trace.** Studio `--serve`, Ascension, solo Superbounce, `player.0`,
+30 Hz, clang at `H2_OPT=2`. The debug binaries were built from
+`8db76448b0` with the return steering in `a62b616db2` and Studio's
+`game.pogo` method in the working tree. The run used
+`H2_GUEST_LIVE_IN=warn` after a debug entry check stopped the first boot.
+
+Open the Ascension copy built by `h2 pogo kit ascension --out FILE`
+in Studio. Start `game.start {"script":"superbounce"}`, switch to the
+stick and confirm the local rider in `game.pogo`. On that game's agent
+socket, run the drop below and read status until the job finishes.
+
+```sh
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,4,-3.2],"drift":[0,1]}],"heights":[3.45],"across":[-0.024],"chain":6,"carry":0.38,"prime":"set","trace":0,"save":false}'
+h2 agent superbounce.verify_status '{"wait_ticks":300}'
+h2 agent superbounce.state
+```
+
+The point is the Y 4.000 seam. The −0.024 offset keeps the initial drop
+at Y 3.976 before the carry correction.
+
+Only the initial approach has a
+forced word and carry. Returns use stick input. The word stayed −3 at
+every contact.
+
+| Trial tick | Pre-contact Y | Incoming Z speed | Exit Z speed | Award |
+| ---: | ---: | ---: | ---: | --- |
+| 41 | 3.93879 | −5.378 | +13.595 | Superbounce |
+| 237 | 3.96832 | −13.518 | +11.829 | Double Bounce |
+| 408 | 3.96817 | −11.809 | +12.496 | Triple Bounce |
+| 589 | 3.95946 | −12.531 | +12.357 | Quad Bounce |
+| 767 | 3.95851 | −12.254 | +0.140 | None |
+
+The six-launch goal ended with `no_bounce` after four awards.
+A separate three-launch goal completed at tick 408. Neither produced a
+Monster. Both runs use a local player with a test prime.
+
+With the original point at Y 3.976 and zero offset, the same steering
+earned a double. Studio `game.control` paused and stepped that flight.
+Matching `game.snapshot` and `game.pogo` ticks show the spring at 433,
+No-Hander at 527, another spring at 629 and Can-Can at 711.
+Heel Clicker, 360 and Flair were separate `game.pogo` previews.
+
+### 2026-12-13 hosted return
+
+With the game at `b95d354192`, open the same kitted map. In Studio, run
+`playtest.simulation` with `{"action":"run","kind":"chains","scope":"all","seats":2,"speed":4,"page_size":2,"chain":4}`.
+Stop the sweep with `{"action":"stop"}` once both bots are in the game.
+
+On its agent socket repeat the single-point drop above with `"seats":1`
+and `"chain":4`. The verifier used one hosted bot. Return movement came
+from its stick. The debug run requested 4× pacing and kept 30 Hz physics.
+
+The bot completed the four launches at ticks 41, 237, 408 and 589.
+Vertical speeds were +13.595, +11.825, +12.519 and +12.197. None earned
+Monster.
+
+With `"seats":2` and a second point at `[-9.457,4,-3.2]` with
+the same drift, the first bot steered toward the other point and missed
+the return. A second available target changes the route.

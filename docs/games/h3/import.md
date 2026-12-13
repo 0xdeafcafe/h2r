@@ -8,6 +8,28 @@ A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its 
 
 This page is the hub: the pipeline, the slices and what is left. Each fact has one owner page; this page links to it. Evidence and measurements sit in `notes/2026-12-05-<page>-evidence.md` beside each design page ([notes](notes/)).
 
+## Campaign characters
+
+Guardian supplies the multiplayer Elite. A run converting any level looks
+up the biped paths in `h3_convert::characters::AI_UNITS` across the disc's
+campaign tag indices. A complete source takes priority.
+
+On the retail disc
+one pass through `020_base` supplies all seven roles. Split sources contribute
+only missing roles. Each set supplies its bitmaps, sounds, material indices
+and model shaders. Only explicitly requested levels get a scenario, BSP or
+menu entry.
+
+The crewman's damage record names
+`soft_tough_armor_hum_kevlar`, absent from its source material list.
+`h3_convert::materials::index` uses the Halo 2 human armour entry when
+there is no exact match.
+
+`cmd_h1::h3_store_level::ai_characters` writes each converted unit over
+the corresponding Halo 2 biped template. Its model and animation graph
+must agree on the skeleton. The [AI Characters setting](../h1/asset-store.md#settings)
+selects these bodies without replacing the mission’s squads.
+
 ## Pipeline
 
 ```mermaid

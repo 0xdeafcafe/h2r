@@ -18,7 +18,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use map::FourCC;
 use sha2::{Digest, Sha256};
 use tags::repo::store::Stored;
 use tags::repo::{Body, LooseTag, TagFormat, TagKey, TagRepo, closure};
@@ -418,7 +417,7 @@ impl Store {
         level_store::read_revision(game, root)
     }
 
-    /// The index lines of a key, main file first.
+    /// The index lines of a key, main file first when indexed.
     pub fn entries(&self, key: &TagKey) -> &[IndexEntry] {
         self.index.get(key).map_or(&[], Vec::as_slice)
     }
@@ -657,12 +656,7 @@ impl Store {
 
     pub(crate) fn classify(&self, key: &TagKey, source: &Source, inputs: InputsHash) -> Result<Action> {
         let entries = self.entries(key);
-        let main = entries.iter().find(|e| e.variant.is_none());
-        if let Some(m) = main
-            && !level_own(key)
-            && m.source == SourceKind::Disc
-            && source.kind.is_pc_file()
-        {
+        if source.kind.is_pc_file() && level_store::index::disc_holds(key, entries) {
             return Ok(match self.disc_copy(key, source.level) {
                 Some(v) => Action::Reuse { variant: Some(v) },
                 None => Action::DiscWins,

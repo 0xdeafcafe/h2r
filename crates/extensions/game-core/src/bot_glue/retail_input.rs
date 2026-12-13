@@ -367,6 +367,19 @@ impl Builder {
         let exec = SecondExecutor::new(main, runs_in_private);
         exec.runtime().edit_dispatch(|d| {
             d.prefer_generated();
+            // The native cone replaces its guest body. With the touch player's
+            // after-hook attached, the whole chain is refused in private RAM.
+            // Install just the same native kernel for this exact plan, keeping
+            // the live player's aim window out of the phantom's control update.
+            let cone = hooks::points::AIM_ASSIST_PARAMS.base;
+            if !d.has_generated(cone)
+                && d.override_name(cone) == Some("plan:AIM_ASSIST_PARAMS[aim-assist,sim-native]")
+            {
+                d.register_override(cone, "phantom: native aim cone", |cpu, ctx, _| {
+                    let target = engine::sim_seats::aim::arm::enter(cpu, &mut ctx.memory());
+                    Ok(runtime::TransferAbi::ret(target))
+                });
+            }
             // Weapon and animation lookups predict resources after choosing an
             // animation. Queuing I/O here would post a job to a private queue
             // with no worker. The prediction returns void and takes no stack
@@ -1351,6 +1364,36 @@ mod stage_tests {
         assert!(runs_in_private(0x14a280, "plan:COLLISION_POINT_TO_LEAF[sim-native]"));
         assert!(!runs_in_private(0x1557c0, "camera origin"));
         assert!(!runs_in_private(0x186ab0, "builder"));
+    }
+
+    #[test]
+    fn private_cone_runs_only_the_known_native_plan_without_the_touch_hook() {
+        let point = &hooks::points::AIM_ASSIST_PARAMS;
+        for extra in [false, true] {
+            let mut features = vec!["aim-assist", "sim-native"];
+            if extra {
+                features.push("other");
+            }
+            let name = hooks::plan::override_name(point, features);
+            let mut d = Dispatch::default();
+            d.register_override(point.base, name, |_, _, _| panic!("ran the live aim hooks"));
+            let main = Runtime::new(guest(), d);
+            let mut builder = Builder::on(&main, WORK, Path::View, Stage::Rust);
+            builder.exec.snapshot(&main);
+            let mut cpu = CpuAbi {
+                esp: WORK + 0xfff0,
+                ecx: u32::MAX, // No unit. The native cone clears AL and returns with ret 4.
+                eax: 0x1234,
+                ..CpuAbi::xbox_thread()
+            };
+            let result = builder.exec.call(&mut cpu, point.base, &[0]);
+            if extra {
+                assert!(matches!(result, Err(ExecutorError::Refused(r)) if r.target == point.base));
+            } else {
+                result.unwrap();
+                assert_eq!((cpu.eax, cpu.esp), (0x1200, WORK + 0xfff0));
+            }
+        }
     }
 
     #[test]

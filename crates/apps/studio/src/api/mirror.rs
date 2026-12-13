@@ -385,7 +385,7 @@ fn camera(app: &mut App, p: &P) -> Reply {
 /// `game.control`'s request, answered with the tick it starts from.
 fn control(app: &mut App, p: &P) -> Reply {
     let req = match (p.str("op")?, p.get("ticks")) {
-        ("pause", None) => Request::Pause,
+        ("pause", None) => Request::PauseTicks,
         ("resume", None) => Request::Resume,
         ("step", _) => {
             let ticks = p.opt_u64("ticks")?.unwrap_or(1);

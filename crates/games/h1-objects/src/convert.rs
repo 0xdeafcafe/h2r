@@ -591,7 +591,11 @@ impl Tree {
         if let Some(reason) = &self.model_shader_error {
             return Err(Error::Invalid(reason.clone()));
         }
-        crate::player_damage::install(set, &self.player_damage_scales)?;
+        // Store scenarios hold only loose references. Their globals are
+        // selected during assembly, so no in-place matrix exists here.
+        if set.pinned.is_some() {
+            crate::player_damage::install(set, &self.player_damage_scales)?;
+        }
         let first = set.slots.len();
         let ids: Vec<TagId> = (0..self.tags.len())
             .map(|k| {
@@ -1546,7 +1550,7 @@ impl<'a> Converter<'a> {
         tag: &Tag,
         primary_detonation_part: Option<usize>,
     ) -> Result<TagId> {
-        let e = h1::Effect::read(self.h1, tag)?;
+        let (e, particles) = crate::particles::effect_for_conversion(self.h1, tag)?;
         let mut rep = Self::report(tag, "none: rebuilt from tags::defs");
         let mut targets = Vec::new();
         for (index, p) in e.events.iter().flat_map(|ev| &ev.parts).enumerate() {
@@ -1587,7 +1591,7 @@ impl<'a> Converter<'a> {
         let mut next = targets.into_iter();
         let root = crate::rebuild::effect(&e, &mut |_| next.next().flatten())?;
         let (root, roles) =
-            crate::provenance::capture(|| self.effect_particle_systems(tag, root, &mut rep));
+            crate::provenance::capture(|| self.effect_particle_systems(tag, &e, &particles, root, &mut rep));
         let root = root?;
         self.tree.reports.push(rep);
         let name = if primary_detonation_part.is_some() {

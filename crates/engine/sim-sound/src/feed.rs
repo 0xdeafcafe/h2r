@@ -44,17 +44,18 @@ pub enum Pad {
     Pad,
 }
 
-/// Where a sound goes, from its class and owner alone (no names). Only with
+/// Where a one-shot goes, from its class and owner (no names). Only with
 /// one local player: with more, every pad would hear every player's sounds.
 ///
 /// | Sound | Output |
 /// |---|---|
+/// | music or cinematic music | main |
 /// | owned by the local player, class not weapon fire or a projectile's | pad |
 /// | not owned, class game event or ui, not the announcer's | pad |
 /// | anything else | main |
 pub fn pad_output(class: u8, owner_is_announcer: bool, owned_by_local: bool, local_players: u8) -> Pad {
-    use crate::class::{GAME_EVENT, PROJECTILE_DETONATION, PROJECTILE_FLYBY, PROJECTILE_IMPACT, UI, WEAPON_FIRE};
-    if local_players != 1 {
+    use crate::class::{CINEMATIC_MUSIC, GAME_EVENT, MUSIC, PROJECTILE_DETONATION, PROJECTILE_FLYBY, PROJECTILE_IMPACT, UI, WEAPON_FIRE};
+    if local_players != 1 || matches!(class, MUSIC | CINEMATIC_MUSIC) {
         return Pad::Main;
     }
     if owned_by_local {
@@ -367,9 +368,9 @@ mod pad_tests {
     use crate::class::*;
 
     #[test]
-    fn an_owned_sound_goes_to_the_pad_except_gunfire_and_projectiles() {
+    fn local_effects_go_to_the_pad_but_music_gunfire_and_projectiles_stay_on_main() {
         assert_eq!(pad_output(18, false, true, 1), Pad::Pad);
-        for class in [WEAPON_FIRE, PROJECTILE_IMPACT, PROJECTILE_DETONATION, PROJECTILE_FLYBY] {
+        for class in [MUSIC, CINEMATIC_MUSIC, WEAPON_FIRE, PROJECTILE_IMPACT, PROJECTILE_DETONATION, PROJECTILE_FLYBY] {
             assert_eq!(pad_output(class, false, true, 1), Pad::Main, "class {class}");
         }
     }

@@ -100,7 +100,9 @@ Thread datum `0x418` bytes (array `0x004f9384`, 320 slots, `0x00208ff0`):
 `0x002097c0` creates a thread. Dormant scripts start at -2, everything else at
 0.
 
-A watched cutscene ends in a revert. Each campaign map's
+### A watched cutscene ends in a revert
+
+Each campaign map's
 `cinematic_skip_start` asks for a save of level 4
 (`game_save_cinematic_skip`, `0x002ac3a0`) and answers `(not
 (game_reverted))`; `cinematic_skip_stop` calls `game_revert` (`0x002a9a10`)
@@ -108,14 +110,20 @@ unless the game has just reverted. The revert puts the threads back as
 they were at the save, so after the cutscene its dormant scripts (score,
 foley, lines) read -2 again in `hs.threads`, and `game_reverted` sends the
 startup script past the cutscene. `hs.calls` keeps what ran before the
-revert. A skipped cutscene takes the same revert early: a press of A
+revert.
+
+A skipped cutscene takes the same revert early. A press of A
 while the skip byte (`[0x510c50]+6`) is set asks the main loop for it
 (`0x14d74b`, `0x12bad0`; `cinematic.skip` and `game.skip_cutscenes` ask
-the same way, [agent-api-input.md](../../extensions/agent/agent-api-input.md#cinematic-play-a-cutscene)). The VM allocates slots the way `datum_new` does: lowest free slot from the
+the same way, [agent-api-input.md](../../extensions/agent/agent-api-input.md#cinematic-play-a-cutscene)).
+
+### Thread allocation
+
+The VM allocates slots the way `datum_new` does: lowest free slot from the
 scan start, then the high-water slot. Scheduling order is slot order.
 
-The guest never calls it: its four callers
-are replaced (`hs_runtime`): new-map initialisation (`0x002090a0`), the
+`hs_runtime` replaces all four callers of `0x002097c0`, covering
+new-map initialisation (`0x002090a0`), the
 console evaluation (`0x002093d0`, category 2, `evaluate_console`), the value
 evaluation (`0x00209490`, category 3, `evaluate_immediate`) and the command
 script thread (`0x00209520` creates it, category 4; `0x00209580` runs it when
@@ -217,6 +225,16 @@ pops two and clears first entry. The test reads node `+2` whatever the node's
 kind, so a script-call frame for script index 21 matches too. The VM keeps
 that.
 
+**Marked calls.** A converted script can share a descriptor with a retail
+builtin. Before map load, `hs::marked::register` declares the slots a game
+uses. Validation and dispatch both check the function name, slot and marker
+word through `Scenario::marked_operation`.
+
+A match supplies the argument
+types for evaluation, tracing and the parked guest frame. Even a discard
+stub then reaches the engine. An ordinary call in that slot keeps its
+original signature and binding.
+
 **Retail-discarded builtins.** 306 of the 911 descriptors are stubs, and the
 VM reproduces them. 297 are `mov ecx,[esp+8]; xor eax,eax; call 0x00209ae0;
 ret 0Ch`, which returns 0 *without evaluating its arguments*. Nine evaluate
@@ -309,7 +327,15 @@ the random seed `[[0x4e7408]]`, object type and name, new object lists
 (`0x0020a2e0`, `0x0020a490` by width through the variable table at
 `0x00473468`), and the object marking a stored object global does. Retail
 hooks on `0x0020a490` (`HS_GLOBAL_STORED`) run from the VM's write-back
-through `hs_runtime::on_global_stored`. `object_list_from_ai`
+through `hs_runtime::on_global_stored`.
+
+A store hook can set a scalar result that the next expression reads in
+the same tick. `GuestEngine::global_written` gives hooks a `StoreMemory`
+view that mirrors writes to scenario value cells into the VM immediately.
+A byte or short write keeps the high bits of the cell. This lets an AI
+command query read its result before the segment ends.
+
+`object_list_from_ai`
 (`0x00272ea0`) walks the AI squad, squad-group, actor and member tables in
 Rust (`hs_runtime/ai.rs`) and puts each actor's unit and linked object chain
 in a new list. A string external global is the guest pointer

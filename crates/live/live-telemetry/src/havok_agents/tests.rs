@@ -258,6 +258,77 @@ fn the_light_pair_word_reads_the_levels_pair_without_decoding_caches() {
 }
 
 #[test]
+fn live_prime_covers_structure_and_instance_in_either_order() {
+    const PRIMED: u32 = 0xffff_fffd;
+    let (mut m, datum) = scene();
+    let structure = PAIRS + 0x20;
+    let instance = PAIRS + 0x30;
+    let moving = PAIRS + 0x40;
+    list(&mut m, ISLAND + ISLAND_PAIRS, PAIRS, 5);
+    // Opposite dispatch order from the structure. Only one peer is fixed.
+    for (entry, peer, island) in [
+        (instance, LEVEL + 0x100, FIXED),
+        (moving, LEVEL + 0x200, ISLAND),
+    ] {
+        m.put_u32(entry, ENTITY + HANDLE_IN_ENTITY);
+        m.put_u32(entry + 4, peer + HANDLE_IN_ENTITY);
+        m.put_u32(entry + 8, EMPTY);
+        m.put_u32(peer + 0x24, 1);
+        m.put_u32(peer + 0x2c, peer);
+        m.put_u32(peer + ENTITY_ISLAND, island);
+    }
+    // The single-entry API still requires an unambiguous address.
+    assert_eq!(fixed_pair(&m, datum).unwrap(), None);
+    for (a, b, expected) in [
+        (PRIMED, PRIMED, PRIMED),
+        (PRIMED, 0, 0),
+        (0, PRIMED, 0),
+        (u32::MAX, 0, u32::MAX),
+    ] {
+        m.put_u32(structure + PAIR_WORD, a);
+        m.put_u32(instance + PAIR_WORD, b);
+        assert_eq!(fixed_pair_word(&m, datum).unwrap(), Some(expected));
+    }
+
+    // Neither operation needs a decodable narrow-phase cache.
+    m.put_u16(AGENT + 4, 1);
+    for word in [PRIMED, PRIMED, 0] {
+        if word == 0 {
+            // A rebuilt instance can already read zero while the structure
+            // still needs clearing. The summary alone cannot skip the write.
+            m.put_u32(instance + 8, LEAF);
+            m.put_u32(instance + PAIR_WORD, 0);
+            assert_eq!(fixed_pair_word(&m, datum).unwrap(), Some(0));
+        }
+        assert!(set_fixed_pair_words(&mut m, datum, word).unwrap());
+        assert_eq!(fixed_pair_word(&m, datum).unwrap(), Some(word));
+        let batch = level_pairs(&m, &[datum]).unwrap();
+        let pairs: Vec<_> = batch[0].pairs.iter().map(|p| (p.entry, p.word)).collect();
+        assert_eq!(pairs, [(structure, word), (instance, word)]);
+        for entry in [PAIRS, PAIRS + 0x10, moving] {
+            assert_eq!(m.u32(entry + PAIR_WORD).unwrap(), 0);
+        }
+    }
+}
+
+#[test]
+fn live_prime_requires_a_pair_and_a_complete_walk() {
+    let (mut m, datum) = scene();
+    let entry = PAIRS + 0x20;
+    list(&mut m, ISLAND + ISLAND_PAIRS, PAIRS, 2);
+    assert_eq!(fixed_pair_word(&m, datum).unwrap(), None);
+    assert!(!set_fixed_pair_words(&mut m, datum, 0).unwrap());
+
+    // The first pair is valid but the next one's peer handle is invalid.
+    list(&mut m, ISLAND + ISLAND_PAIRS, PAIRS, 4);
+    m.put_u32(PAIRS + 0x30, ENTITY + HANDLE_IN_ENTITY);
+    m.put_u32(PAIRS + 0x38, EMPTY);
+    assert!(fixed_pair_word(&m, datum).is_err());
+    assert!(set_fixed_pair_words(&mut m, datum, 0).is_err());
+    assert_eq!(m.u32(entry + PAIR_WORD).unwrap(), u32::MAX);
+}
+
+#[test]
 fn level_pairs_reads_every_objects_level_pairs_in_one_walk() {
     let (mut m, datum) = scene();
     let entry = PAIRS + 0x20;

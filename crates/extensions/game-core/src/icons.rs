@@ -39,6 +39,16 @@ use font::icons::{
 use input::active::{ActiveDevice, DeviceKind};
 use input::bindings::{Bindings, Control, Input, MENU_KEYS, MouseButton};
 
+// 0x22dcbc turns a bound stick press into an animated token. 0x22e1ed
+// expands it to one of three frames before either text path sees it.
+fn stick_press(unit: u16) -> Option<u16> {
+    match unit {
+        0xe12c..=0xe12e => Some(0xe110),
+        0xe12f..=0xe131 => Some(0xe111),
+        _ => None,
+    }
+}
+
 /// Whether a menu owns the pad (`input::pointer::menu_up`; tests inject
 /// one).
 pub type MenuFlag = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -285,8 +295,13 @@ impl Icons {
         {
             return menu;
         }
-        let shown = shown_unit(set, unit, &self.keys);
-        if alias_bit(shown).is_some_and(|bit| !self.available.has(bit)) {
+        let button = if set == IconSet::Keyboard {
+            stick_press(unit).unwrap_or(unit)
+        } else {
+            unit
+        };
+        let shown = shown_unit(set, button, &self.keys);
+        if shown == button || alias_bit(shown).is_some_and(|bit| !self.available.has(bit)) {
             unit
         } else {
             shown
@@ -423,7 +438,7 @@ pub fn install(rt: &runtime::Runtime, icons: Arc<Icons>) -> anyhow::Result<()> {
                 let slot = cpu.esp.wrapping_add(arg);
                 let value = ctx.memory().u32(slot)?;
                 let unit = value as u16;
-                if (first..=last).contains(&unit) {
+                if (first..=last).contains(&unit) || stick_press(unit).is_some() {
                     let shown = icons.shown(unit);
                     if shown != unit {
                         ctx.memory()
@@ -500,6 +515,36 @@ mod tests {
             key_labels(&none)[&Button::RightStick],
             KeyIcon::Key("-".into())
         );
+    }
+
+    #[test]
+    fn animated_stick_presses_follow_the_click_binding_on_keyboard() {
+        let active = ActiveDevice::default();
+        let icons = Icons::with_parts(
+            options("auto", true),
+            Some(&Bindings::default()),
+            Some(active.clone()),
+        );
+        active.set(DeviceKind::Keyboard);
+        for frame in 0..3 {
+            assert_eq!(icons.shown(0xe12c + frame), 0xe250); // CTRL
+            assert_eq!(icons.shown(0xe12f + frame), 0xe251); // right mouse
+        }
+        assert_eq!(icons.shown(0xe10e), 0xe24e); // WASD
+        assert_eq!(icons.shown(0xe10f), 0xe24f); // mouse movement
+        assert_eq!(icons.shown(0xe12b), 0xe12b);
+        assert_eq!(icons.shown(0xe132), 0xe132);
+
+        icons.available.keep(!alias_bit(0xe250).unwrap());
+        assert_eq!(
+            icons.shown(0xe12d),
+            0xe12d,
+            "missing cap keeps the actual frame"
+        );
+        active.set(DeviceKind::Xbox);
+        for frame in 0xe12c..=0xe131 {
+            assert_eq!(icons.shown(frame), frame);
+        }
     }
 
     #[test]

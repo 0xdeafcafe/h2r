@@ -910,7 +910,25 @@ fn every_retail_weapon_hud_element_is_placed() {
                             copies = usize::from(n.digits);
                         }
                     }
-                    for _ in 0..copies {
+                    // Check every emitted layout against this same source
+                    // entry, including both cropped halves of an aim sprite.
+                    let layouts = match e.kind {
+                        _ if e.hidden => 1,
+                        Kind::Crosshair(crosshair_type::AIM, flags)
+                            if flags & h1hud::OVERLAY_WHEN_ZOOMED == 0 =>
+                        {
+                            3
+                        }
+                        Kind::Crosshair(..) | Kind::Warning(crosshair_type::NO_GRENADES, ..) => 1,
+                        Kind::Number(h1hud::WeaponState::Other(6 | 7), _, false) => 1,
+                        Kind::Number(..) | Kind::Static(..) | Kind::Overlay(..)
+                            if e.colour == 0 =>
+                        {
+                            1
+                        }
+                        _ => 2,
+                    };
+                    for _ in 0..copies * layouts {
                         let text = matches!(e.kind, Kind::Number(..)) && !digits;
                         let row = if text { texts.next() } else { bitmaps.next() }
                             .unwrap_or_else(|| panic!("unplaced {desc}"));

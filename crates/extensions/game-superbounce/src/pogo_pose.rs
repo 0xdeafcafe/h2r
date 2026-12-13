@@ -26,12 +26,19 @@
 //! piston's travel and slides the piston up the frame by the same, so the
 //! foot stays where it is. **Tuck** brings the pegs up toward the pelvis.
 //!
+//! **Squash** moves the pelvis against the stick and bends or opens the
+//! back, the feet and hands staying where they are: the rider absorbs a
+//! landing and stretches out of a bounce. **Lean** turns the whole of the
+//! rider and the stick about the left axis through the pelvis joint.
+//!
 //! **Tricks** change the mounted layout by a weight that eases in over
 //! the first [`TRICK_EASE`] of the trick and out over the last, so each
 //! starts and ends on the mounted pose. The flips turn the whole of it
 //! about the left axis through the pelvis joint, a whole number of turns.
 //! In the Bar Spin the frame turns once about the shaft while the hands
-//! lift clear and the feet hop off the pegs.
+//! lift clear and the feet hop off the pegs. The 360 and the Flair turn
+//! the whole of it about the up axis through the pelvis joint. The Heel
+//! Clicker brings the heels together over the handlebar.
 //!
 //! **Mount and dismount** blend every row from the game's to the mounted
 //! one by the sample's `mounted`, eased.
@@ -54,6 +61,22 @@ pub const LEFT: usize = 0;
 pub const RIGHT: usize = 1;
 /// The share of a trick its weight eases in over, and out over.
 pub const TRICK_EASE: f32 = 0.15;
+/// How far the pelvis drops toward the stick at full squash.
+pub const SQUASH_DROP: f32 = 0.045;
+/// How far the pelvis rises off it at full stretch.
+pub const STRETCH_RISE: f32 = 0.022;
+/// The back's extra bend at each spine segment at full squash, degrees,
+/// and the head's lift against it.
+pub const SQUASH_SPINE: f32 = 8.0;
+pub const SQUASH_HEAD: f32 = -6.0;
+/// The back's arch at each spine segment at full stretch, degrees.
+pub const STRETCH_SPINE: f32 = 5.0;
+/// The pitch of the rider and the stick at full lean, degrees.
+pub const LEAN_PITCH: f32 = 14.0;
+/// The Heel Clicker's left foot joint, from the pelvis joint.
+const HEEL_CLICK: V3 = [0.17, 0.015, 0.06];
+/// And the arch of its back at each spine segment, degrees.
+const HEEL_CLICK_SPINE: f32 = -6.0;
 /// The node rows a stick has: the frame and the piston.
 pub const STICK_NODES: usize = 2;
 
@@ -554,6 +577,9 @@ struct Plan {
     wrist: [V3; 2],
     /// The whole pose's pitch about the pelvis joint, radians.
     flip: f32,
+    /// The whole pose's turn about the up axis through the pelvis joint,
+    /// radians.
+    whirl: f32,
 }
 
 /// The shaft's line in the stick's space: its Y.
@@ -599,7 +625,25 @@ fn plan(keys: &Keys, rig: &Rig, sample: &Sample) -> Plan {
             )
         }),
         flip: 0.0,
+        whirl: 0.0,
     };
+    // Against the stick, laid out above: the limbs take it up.
+    let squash = if sample.squash.is_finite() {
+        sample.squash.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    if squash > 0.0 {
+        p.pelvis[2] -= squash * SQUASH_DROP;
+        p.spine_pitch += squash * SQUASH_SPINE.to_radians();
+        p.head_pitch += squash * SQUASH_HEAD.to_radians();
+    } else {
+        p.pelvis[2] -= squash * STRETCH_RISE;
+        p.spine_pitch += squash * STRETCH_SPINE.to_radians();
+    }
+    if sample.lean.is_finite() {
+        p.flip = sample.lean.clamp(-1.0, 1.0) * LEAN_PITCH.to_radians();
+    }
     let Some((trick, progress)) = sample.trick else {
         return p;
     };
@@ -633,9 +677,20 @@ fn plan(keys: &Keys, rig: &Rig, sample: &Sample) -> Plan {
                 p.ankle[side] = lerp(p.ankle[side], add(p.pelvis, mirror(s.foot, side)), w);
             }
         }
-        Trick::Backflip | Trick::DoubleBackflip | Trick::FrontFlip => {
+        Trick::HeelClicker => {
+            for side in [LEFT, RIGHT] {
+                p.ankle[side] = lerp(p.ankle[side], add(p.pelvis, mirror(HEEL_CLICK, side)), w);
+            }
+            p.spine_pitch += w * HEEL_CLICK_SPINE.to_radians();
+        }
+        Trick::Backflip
+        | Trick::DoubleBackflip
+        | Trick::FrontFlip
+        | Trick::ThreeSixty
+        | Trick::Flair => {
             // Backward is the head going back: a negative pitch.
-            p.flip = -std::f32::consts::TAU * trick.flips() * ease(progress);
+            p.flip -= std::f32::consts::TAU * trick.flips() * ease(progress);
+            p.whirl = std::f32::consts::TAU * trick.spins() * ease(progress);
         }
     }
     p
@@ -812,10 +867,10 @@ pub fn pose(
         let pelvis = &biped[roles.pelvis];
         let yaw = rz(body_yaw(pelvis, &sk.bones[roles.pelvis].rest)?);
         let plan = plan(keys, rig, sample);
-        let flip = ry(plan.flip);
+        let flip = m_mul(rz(plan.whirl), ry(plan.flip));
         let turn = m_mul(yaw, flip);
-        // A body-frame point in the world: flipped about the pelvis
-        // joint, turned to the body's yaw, at the game's pelvis.
+        // A body-frame point in the world: flipped and spun about the
+        // pelvis joint, turned to the body's yaw, at the game's pelvis.
         let place = |v: V3| {
             add(
                 pelvis.position,

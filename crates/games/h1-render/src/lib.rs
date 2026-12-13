@@ -47,7 +47,13 @@ pub struct PresetRipples {
 /// round the compass and whose repeats climb, so the layers cross and
 /// never scroll as one sheet, the look Halo 1's four-layer water has.
 pub fn preset_water_ripples() -> PresetRipples {
-    let ripple = |contribution, angle, velocity, repeats| water_ripples::Ripple { contribution, angle, velocity, repeats };
+    let ripple = |contribution, angle, velocity, repeats| water_ripples::Ripple {
+        contribution,
+        angle,
+        velocity,
+        repeats,
+        offset: [0.0; 2],
+    };
     PresetRipples {
         root: [0.35, 0.03, 2.0],
         ripples: vec![ripple(0.6, 1.9, 0.035, 1), ripple(0.45, 3.6, 0.05, 2), ripple(0.3, 5.1, 0.07, 3), ripple(0.2, 0.8, 0.11, 5)],
@@ -174,7 +180,9 @@ mod tests {
             }
         }
         // The converted shader's vectors carry them unchanged.
-        assert!(p.ripples.iter().all(|r| water_ripples::Ripple::from_vector(r.vector()) == *r));
+        let mut vectors = Vec::new();
+        water_ripples::Ripple::append_layers(&p.ripples, &mut vectors);
+        assert_eq!(water_ripples::Ripple::layers(p.ripples.len(), &vectors), p.ripples);
     }
 
     #[test]

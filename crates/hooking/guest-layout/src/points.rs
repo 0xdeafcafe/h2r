@@ -2101,6 +2101,7 @@ points! { ALL;
     /// record +0x5c, keep state)`, `ret 0x1c`. One screen quad a glyph
     /// through the layout `0x0013f0e0`.
     STRING_DRAW @ 0x0001_f070: [fn(clip: eax, rect: ecx, end: stack 0, leading: stack 1, units: stack 2, scale: stack 3, extra_a: stack 4, extra_b: stack 5, keep: stack 6) ret 28], Optional; "docs/engine/native-render/ui/native-hud-overlay.md";
+    HUD_TRAINING_DRAW @ 0x001e_6fe0: [fn(user: eax) ret 0], Optional; "docs/games/h1/campaign/text.md";
     HUD_SENSOR_DRAW @ 0x001a_2823: [fn(screen: eax, user: ecx) ret 0], Optional; "docs/games/h1-runtime/hud.md";
     /// One motion sensor blip's draw into the sensor's target, called by
     /// `0x001a2197` (return `0x001a2219`): its position (two `f32`), shade,

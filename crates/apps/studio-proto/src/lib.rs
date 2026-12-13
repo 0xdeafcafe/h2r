@@ -565,6 +565,7 @@ pub mod method {
     pub const HISTORY_SWITCH: &str = "history.switch";
     pub const MAP_REVIEW: &str = "map.review";
     pub const PLAYTEST_STATIC: &str = "playtest.static";
+    pub const PLAYTEST_SIMULATION: &str = "playtest.simulation";
     pub const PLAYTEST_RUN: &str = "playtest.run";
     pub const PLAYTEST_STATUS: &str = "playtest.status";
     pub const PLAYTEST_RESULT: &str = "playtest.result";
@@ -666,6 +667,7 @@ pub mod method {
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";
+    pub const GAME_POGO: &str = "game.pogo";
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
     pub const GAME_PLACEMENT: &str = "game.placement";

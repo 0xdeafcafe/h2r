@@ -68,14 +68,15 @@ pub fn decide(m: &dyn GuestMemory, esp: u32) -> Option<u32> {
     if !picks_secondary(ret) {
         return None;
     }
-    if !crate::variant_ext::in_game(&crate::layout_glue::ReadGm(m)).superbounce() {
+    let variant = crate::variant_ext::in_game(&crate::layout_glue::ReadGm(m));
+    if !variant.superbounce() {
         return None;
     }
     let map = crate::health::loaded_map_name(m).ok()?;
     secondary(
         ret,
         true,
-        crate::superbounce_options::read(m),
+        crate::rules_header::superbounce_options(variant.script()?),
         pogo::placed::get(&map),
     )
 }
@@ -224,6 +225,47 @@ mod tests {
         // A secondary call in a guest with no game in it is retail's.
         m.put_u32(STACK, SECONDARY_RETURNS[1]);
         assert_eq!(decide(&m, STACK), None);
+    }
+
+    #[test]
+    fn spawn_reads_the_active_script_and_the_loaded_maps_sticks() {
+        use crate::superbounce_options::{POGO, POGO_STYLE};
+        use ::rules::ir::OptionValue;
+
+        const STACK: u32 = 0x1000;
+        const GAME: u32 = 0x2000;
+        const MAP: &str = "pogo_loadout_test";
+        let ir = ::rules::compile(::rules::builtin::SUPERBOUNCE).unwrap();
+        let mut ext = crate::community_variants::listed_named("Superbounce").unwrap().ext();
+        let mut m = FakeGuest::new();
+        m.put_u32(crate::skulls_custom::GAME_GLOBALS, GAME)
+            .put_u32(
+                GAME + crate::skulls_custom::GLOBALS_MODE,
+                crate::skulls_mp::MODE_MULTIPLAYER,
+            )
+            .put(GAME + crate::variant_ext::BLOCK, &ext.encode())
+            .put(crate::health::CACHE_MAP_NAME, MAP.as_bytes())
+            .put_u32(STACK, SECONDARY_RETURNS[1]);
+        assert_eq!(decide(&m, STACK), None);
+        pogo::placed::set(MAP, placed());
+        assert_eq!(decide(&m, STACK), Some(STICKS[0]));
+        for style in Style::ALL {
+            ext.script.options = ir
+                .pack_options(&[(POGO_STYLE.into(), OptionValue::Name(style.id().into()))])
+                .unwrap();
+            m.put(GAME + crate::variant_ext::BLOCK, &ext.encode());
+            for ret in SECONDARY_RETURNS {
+                m.put_u32(STACK, ret);
+                assert_eq!(decide(&m, STACK), Some(STICKS[style.index()]));
+            }
+            m.put_u32(STACK, 0x0019_f063);
+            assert_eq!(decide(&m, STACK), None);
+        }
+        ext.script.options = ir.pack_options(&[(POGO.into(), OptionValue::Bool(false))]).unwrap();
+        m.put(GAME + crate::variant_ext::BLOCK, &ext.encode())
+            .put_u32(STACK, SECONDARY_RETURNS[1]);
+        assert_eq!(decide(&m, STACK), None);
+        pogo::placed::clear(MAP);
     }
 
     #[test]

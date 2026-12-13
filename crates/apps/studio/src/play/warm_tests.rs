@@ -79,6 +79,25 @@ fn stop_with_the_setting_off_ends_the_game() {
 }
 
 #[test]
+fn stop_does_not_keep_an_accelerated_game_for_normal_play() {
+    let (_t, game, mut app, mut play) = playing("warm-accelerated");
+    play.rest_tried = Some("example".into());
+    app.pairing.sim_speed = 4;
+    app.pairing.bots_seated = true;
+    play.request(Request::Stop);
+    play.update(&mut app);
+    assert_eq!(app.pairing.play_state, PlayState::Idle);
+    assert!(game.calls(SIM_MOUNT).is_empty());
+    // The invented game has no child process to reap.
+    play.child_gone(&mut app);
+    assert_eq!(app.pairing.sim_speed, 1);
+    assert!(!app.pairing.bots_seated);
+    app.pairing.live_world = true;
+    play.drive_rest(&mut app, Instant::now());
+    assert_eq!(app.pairing.requests, [Request::StartAtRest]);
+}
+
+#[test]
 fn the_next_play_unpauses_the_warm_game_at_the_camera() {
     let (_t, game, mut app, mut play) = warm_paused("warm-play");
     app.session.camera_mut().target = [3.0, 4.0, 5.0];
@@ -443,6 +462,29 @@ fn the_draft_and_the_game_share_one_camera() {
     // Flying over the game's picture moves the one camera.
     moves_the_game(&mut play, &mut app, &views, [6.0, 6.0, 1.0]);
     assert_ne!(*app.session.camera(), edit);
+}
+
+/// Stepping an animation needs the player's camera and the mounted simulation.
+#[test]
+fn pogo_tick_pause_keeps_the_player_camera_and_steps_the_own_game() {
+    let (_t, game, mut app, mut play) = playing("pogo-ticks");
+    until(&mut play, &mut app, "the gate offered", |p, _| p.rests());
+    app.pairing.view.choose(camera::Mode::Player, None);
+    play.publish(&mut app);
+    let mut api = crate::api::Api::new();
+    let control = studio_proto::method::GAME_CONTROL;
+    api.call(&mut app, control, json!({"action":"pause"})).unwrap();
+    until(&mut play, &mut app, "session pause", |p, _| p.paused);
+    assert!(game.agent.is_paused());
+    assert!(!game.agent.is_unmounted());
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    api.call(&mut app, control, json!({"action":"step","ticks":3})).unwrap();
+    until(&mut play, &mut app, "step", |_, a| {
+        a.log().iter().any(|line| line.status.text() == "game: step")
+    });
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+    api.call(&mut app, control, json!({"action":"resume"})).unwrap();
+    until(&mut play, &mut app, "resumed", |p, _| !p.paused);
 }
 
 /// Pause freezes the simulation in place and leaves the player's view for

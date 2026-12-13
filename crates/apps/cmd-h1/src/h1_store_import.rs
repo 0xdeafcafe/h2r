@@ -60,7 +60,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 29;
+pub const LEVEL_CONVERTER: u32 = 34;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -688,7 +688,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     } else {
         Arc::new(Vec::new())
     };
-    let mut shared_arms = None;
+    let mut shared_elite = None;
     let stems: Vec<&str> = wanted.iter().map(|s| s.stem.as_str()).collect();
     let menu = menu_cards(disc.as_mut(), &stems, &mut say);
     let index = disc.as_ref().map(DiscIndex::from);
@@ -765,7 +765,7 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             opened: &opened,
             h1_path: h1_path.as_deref(),
             disc: disc.as_mut(),
-            shared_arms: &mut shared_arms,
+            shared_elite: &mut shared_elite,
             menu: &menu,
             h2_disc: r.h2_disc,
             scripting: &mut scripting,
@@ -893,7 +893,7 @@ struct Cx<'a> {
     opened: &'a Opened,
     h1_path: Option<&'a Path>,
     disc: Option<&'a mut DiscSource>,
-    shared_arms: &'a mut Option<elite_hands::SharedArms>,
+    shared_elite: &'a mut Option<elite_hands::SharedElite>,
     /// Halo 1's menu names and descriptions by stem ([`menu_cards`]).
     menu: &'a BTreeMap<String, h1_convert::ui::Card>,
     h2_disc: &'a Path,
@@ -1223,9 +1223,9 @@ impl<'a> Cx<'a> {
             }
         }
         if self.source.level == LevelKind::Multiplayer
-            && let Err(e) = self.elite_hands(counts, variants)
+            && let Err(e) = self.elite_player(counts, variants)
         {
-            return self.refuse(&stem, Some(&scenario_key), format!("Elite first-person arms: {e:#}"));
+            return self.refuse(&stem, Some(&scenario_key), format!("Elite player: {e:#}"));
         }
         let set = match catch_unwind(AssertUnwindSafe(|| self.level_set(&scenario))) {
             Ok(Ok(s)) => s,
@@ -1386,6 +1386,7 @@ fn level_made(k: &TagKey, held: bool) -> bool {
                 | b"shad"
                 | b"stem"
                 | b"spas"
+                | b"vrtx"
                 | b"hmt "
                 | b"itmc"
                 | b"vehc"

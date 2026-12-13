@@ -39,6 +39,13 @@ pub fn register(calls: &'static dyn MarkedCalls) {
     }
 }
 
+/// Slots to inspect at dispatch. Registrations precede map load, so ordinary
+/// builtins need neither the registry lock nor a script string lookup.
+pub(crate) fn claimed_slots(count: usize) -> Vec<bool> {
+    let all = REGISTRY.read().unwrap_or_else(|e| e.into_inner());
+    (0..count).map(|i| all.iter().any(|c| c.claims_slot(i as u16))).collect()
+}
+
 /// The registered marked calls whose token is `name`.
 pub fn find(name: &str) -> Option<&'static dyn MarkedCalls> {
     let all = REGISTRY.read().unwrap_or_else(|e| e.into_inner());
