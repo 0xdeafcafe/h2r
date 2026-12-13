@@ -66,9 +66,9 @@ A track sound that does not convert is left null; a detail whose sound does not 
 
 A loop sound is whole permutations with no loop points; which follows which is the engine's choice. Guardian's loops carry flag bit 0 and each permutation is a whole number of 64-frame blocks, so ADPCM takes no padding and the seam is the permutation's own end (the disc test checks none pads).
 
-The export indexes populated sample resources on the disc alongside bitmap pages (`disc::resource_index`). An empty zone slot can use an indexed sound with the same path, codec, pitch ranges, permutations and chunk layout. A resource owned by another tag or a damaged local segment is an error.
+The export indexes populated sample resources on the disc alongside bitmap pages (`disc::resource_index`). `sound::samples` consults this index for a blank zone slot or a sound that owns an explicitly empty segment. The latter has the sound resource type, flags 2 and all six `play` fields set to −1, including both size indices. A conflicting owner or damaged local segment stays on the local validation path.
 
-The error list distinguishes a missing sample resource from a populated resource with an incompatible codec or permutation layout. Neither supplies audio to a built map.
+The index requires the same sound path, codec, pitch ranges, permutations and chunk layout. Each chunk must fit the assembled resource and all matching copies must agree byte for byte. Missing samples, incompatible layouts and conflicting bytes have separate errors. `disc_campaign_empty_sound_segments_require_exact_indexed_samples` checks the campaign rows and compares the jail door sound to a direct disc read.
 
 ## Sound scenery
 

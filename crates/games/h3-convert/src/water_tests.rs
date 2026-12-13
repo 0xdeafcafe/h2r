@@ -359,6 +359,48 @@ fn disc_campaign_water_respects_painted_foam_and_disabled_bank_alpha() {
     }
 }
 
+/// Verify both ends of the river conversion. Looking up the method alone
+/// cannot catch a dropped BSP surface or an unreadable painted shape map.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_sierra_river_surfaces_round_trip_with_their_painted_maps() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle").unwrap();
+    let names = crate::structure::bsp_names(&mut set).unwrap();
+    let mut pages = Pages::default();
+    let mut decoded = std::collections::BTreeSet::new();
+    for (bsp, river) in [("010", "010"), ("030", "060"), ("040", "060"), ("050", "060"), ("060", "060")] {
+        let suffix = format!(r"\010_bsp_{bsp}");
+        let index = names.iter().position(|name| name.ends_with(&suffix)).unwrap();
+        let c = crate::structure::convert(&mut set, index, "halo3\\").unwrap();
+        let method = format!(r"levels\solo\010_jungle\shaders\water\water_river_{river}");
+        assert!(c.water.iter().any(|w| w.method == method && !w.surface.triangles.is_empty()), "{suffix}: no {method}");
+        let (packed, losses) = pack(&mut set.main, c.checksum, &c.water);
+        let back = wp::Pack::parse(&packed.to_bytes().unwrap()).unwrap();
+        assert_eq!(back.structure_checksum, c.checksum);
+        assert_eq!(back.surfaces.len(), c.water.len(), "{suffix}: {losses:?}");
+        for (source, surface) in c.water.iter().zip(&back.surfaces) {
+            let look = &back.looks[usize::from(surface.look)];
+            assert_eq!(look.name, source.method, "{suffix}");
+            assert_eq!(surface.triangles, source.surface.triangles);
+            assert_eq!(surface.vertices, source.surface.vertices);
+        }
+        let look = back.looks.iter().find(|l| l.name == method).unwrap();
+        assert_eq!((look.options.global_shape, look.options.foam), (1, 2));
+        let shape = format!(r"levels\solo\010_jungle\bitmaps\water\water_{river}_river_shape");
+        let foam = r"levels\shared\bitmaps\nature\water\wave_foam";
+        for (slot, name) in [(map::SHAPE, shape.as_str()), (map::FOAM, foam), (map::FOAM_DETAIL, foam)] {
+            let binding = look.maps[slot];
+            assert_eq!((binding.layout, binding.key), (Layout::Flat, map_key(name)), "{suffix}: {name}");
+            if decoded.insert(binding.key) {
+                let (texture, _, _) = crate::textures::texture(&mut set, &mut pages, name).unwrap();
+                assert_eq!(texture.key, binding.key);
+                assert!(!texture.levels.is_empty(), "{name}");
+            }
+        }
+    }
+}
+
 /// `watercolor=pure` reads `water_color_pure` and no coefficient;
 /// `bankalpha=paint` reads no influence depth but keeps the colour map,
 /// for its alpha (the `shaders\water` options' `rmop` parameters:

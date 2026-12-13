@@ -1362,3 +1362,102 @@ fn disc_the_sound_index_resolves_blank_rows_only_with_matching_layout() {
     }
     assert!(!recovered.is_empty(), "Guardian has blank sound rows with populated exports elsewhere");
 }
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_campaign_empty_sound_segments_require_exact_indexed_samples() {
+    use crate::sound::{Gestalt, resource_bytes, samples};
+    let snd = crate::FourCc::new("snd!").unwrap();
+    let empty = Segment::parse([0xff; 16]);
+    for (stem, expected, missing) in [
+        ("020_base", 3, 6),
+        ("030_outskirts", 21, 3),
+        ("040_voi", 1, 3),
+        ("050_floodvoi", 188, 0),
+        ("070_waste", 16, 0),
+        ("100_citadel", 2, 0),
+        ("110_hc", 1, 2),
+        ("120_halo", 37, 2),
+    ] {
+        let mut set = disc_indexed_set(stem).expect("set H3_ISO");
+        let mut zone = set.main.zone().unwrap();
+        let mut play = set.main.play().unwrap();
+        let gestalt = Gestalt::read(&mut set.main).unwrap();
+        let mut counts = (0, 0);
+        let mut checked_door = false;
+        for i in 0..zone.resources.len() {
+            let e = zone.resources[i];
+            let id = e.parent;
+            if e.is_empty()
+                || e.segment < 0
+                || play.segments[e.segment as usize] != empty
+                || set.main.tag_group(id).ok() != Some(snd)
+            {
+                continue;
+            }
+            let name = set.main.tag_name(id).unwrap().to_owned();
+            let tag = set.main.read_typed(id).unwrap();
+            let sound = gestalt.sound(&set.main, &tag, &name).unwrap();
+            assert_eq!(sound.resource & 0xffff, i as u32);
+            let bytes = match samples(&mut set, &zone, &play, id, &sound) {
+                Ok(bytes) => bytes,
+                Err(Error::NoSamples(e)) if e.contains("no populated entry") => {
+                    counts.1 += 1;
+                    continue;
+                }
+                Err(e) => panic!("{stem} {name}: {e}"),
+            };
+            counts.0 += 1;
+            for p in sound.ranges.iter().flat_map(|r| &r.permutations) {
+                assert!(
+                    !sound.permutation_bytes(&bytes, p).unwrap().is_empty(),
+                    "{name}"
+                );
+            }
+            if stem == "020_base"
+                && name == r"sound\device_machines\doors_lifts\dam_jail_close\dam_jail_close"
+            {
+                // Compare the exported bytes against a direct read without
+                // an index. Production resolution never selects a level.
+                let mut direct = disc_set("010_jungle").unwrap();
+                let owner = direct.main.find_tag(&name, snd).unwrap();
+                let z = direct.main.zone().unwrap();
+                let p = direct.main.play().unwrap();
+                let g = Gestalt::read(&mut direct.main).unwrap();
+                let tag = direct.main.read_typed(owner).unwrap();
+                let source = g.sound(&direct.main, &tag, &name).unwrap();
+                checked_door = true;
+                assert_eq!(bytes.len(), 36_864);
+                assert_eq!(
+                    bytes,
+                    resource_bytes(&mut direct, &z, &p, owner, source.resource).unwrap()
+                );
+
+                // A conflicting owner, invalid type or partial segment is
+                // never an invitation to bypass local resource validation.
+                zone.resources[i].parent = crate::TagId(u32::MAX);
+                assert!(matches!(
+                    samples(&mut set, &zone, &play, id, &sound),
+                    Err(Error::Invalid(_))
+                ));
+                zone.resources[i] = e;
+                zone.resources[i].type_index = 0xfe;
+                assert!(matches!(
+                    samples(&mut set, &zone, &play, id, &sound),
+                    Err(Error::Invalid(_))
+                ));
+                zone.resources[i] = e;
+                let mut raw = empty.raw;
+                raw[15] = 0;
+                play.segments[e.segment as usize] = Segment::parse(raw);
+                assert!(matches!(
+                    samples(&mut set, &zone, &play, id, &sound),
+                    Err(Error::Invalid(_))
+                ));
+                play.segments[e.segment as usize] = empty;
+            }
+        }
+        assert_eq!(counts, (expected, missing), "{stem}");
+        assert_eq!(checked_door, stem == "020_base");
+    }
+}
