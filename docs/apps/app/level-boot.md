@@ -27,6 +27,12 @@ A level the disc does not list opens from its tags when `H2_MAP_DIR` holds
 `<name>.map` or the tag store (`<data>/tags`) has a manifest for it
 (`level_boot::tags_request`; ids unset, as for a level the globals do not name).
 
+For a direct start, `level_boot::launch_levels` reads each cache header
+in its bounded disc region. Studio reuses this list for the document
+name, cache aliases and override filename. `resolve_from` validates the
+selected tag index and looks up IDs in that map and the main menu. The
+public `game.levels` list validates every candidate.
+
 ### A name the disc and the store both have
 
 A store level (`<data>/tags/<game>/levels/<stem>.toml`, from `h2 import

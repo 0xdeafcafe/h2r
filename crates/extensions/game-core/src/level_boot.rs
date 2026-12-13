@@ -381,25 +381,40 @@ pub fn ids_for(levels: &[(u32, u32, String)], scenario: &str) -> Option<(u32, u3
     levels.iter().find(|(_, _, p)| p.eq_ignore_ascii_case(scenario)).map(|(c, m, _)| (*c, *m))
 }
 
-/// The disc's campaign and multiplayer maps.
+/// The disc's campaign and multiplayer maps, including a full parse for
+/// the public game.levels list. Direct starts need only the headers to
+/// choose a level and validate the chosen index in `level_ids`.
 pub fn disc_levels(disc: &Path) -> Result<Vec<DiscLevel>> {
+    read_levels(disc, true)
+}
+
+/// The launch catalogue for one resolution, shared across document aliases.
+pub fn launch_levels(disc: &Path) -> Result<Vec<DiscLevel>> {
+    read_levels(disc, false)
+}
+
+fn read_levels(disc: &Path, validate_all: bool) -> Result<Vec<DiscLevel>> {
     let mut out = Vec::new();
-    for_each_map(disc, |stem, map| {
-        let kind = match map.header().cache_type {
+    for_each_map(disc, |stem, file, at, len| {
+        let Ok(header) = map::Header::read_region(file, at, len) else {
+            return true;
+        };
+        let kind = match header.cache_type {
             map::CacheType::Campaign => Kind::Campaign,
             map::CacheType::Multiplayer => Kind::Multiplayer,
             _ => return true,
         };
-        out.push(DiscLevel { name: stem.to_string(), scenario: map.header().scenario_path.clone(), kind });
+        if !validate_all || map::Map::from_region(std::io::BufReader::new(file), at, len).is_ok() {
+            out.push(DiscLevel { name: stem.to_string(), scenario: header.scenario_path, kind });
+        }
         true
     })?;
     Ok(out)
 }
 
-type DiscMap = map::Map<std::io::BufReader<std::fs::File>>;
-
-/// Calls `f` with each `.map` on the disc that parses, until it returns false.
-fn for_each_map(disc: &Path, mut f: impl FnMut(&str, &mut DiscMap) -> bool) -> Result<()> {
+/// Visit bounded map regions in disc order. The caller decides which
+/// files need tag and string tables, and returns false to stop.
+fn for_each_map(disc: &Path, mut f: impl FnMut(&str, &mut std::fs::File, u64, u64) -> bool) -> Result<()> {
     if disc.is_dir() {
         for entry in std::fs::read_dir(disc).with_context(|| format!("listing {}", disc.display()))? {
             let entry = entry?;
@@ -415,11 +430,9 @@ fn for_each_map(disc: &Path, mut f: impl FnMut(&str, &mut DiscMap) -> bool) -> R
                 let Some(stem) = path.file_stem().and_then(|name| name.to_str()) else {
                     continue;
                 };
-                let file = std::fs::File::open(&path).with_context(|| format!("opening {}", path.display()))?;
-                let Ok(mut map) = map::Map::from_reader(std::io::BufReader::new(file)) else {
-                    continue;
-                };
-                if !f(stem, &mut map) {
+                let mut file = std::fs::File::open(&path).with_context(|| format!("opening {}", path.display()))?;
+                let len = file.metadata()?.len();
+                if !f(stem, &mut file, 0, len) {
                     return Ok(());
                 }
             }
@@ -429,14 +442,14 @@ fn for_each_map(disc: &Path, mut f: impl FnMut(&str, &mut DiscMap) -> bool) -> R
     let open = || std::fs::File::open(disc).with_context(|| format!("opening {}", disc.display()));
     let mut iso = xiso::Xiso::open(std::io::BufReader::new(open()?)).context("reading the disc")?;
     let base = iso.partition_offset();
+    let mut file = open()?;
+    let size = file.metadata()?.len();
     for e in iso.entries()?.iter().filter(|e| !e.is_dir && e.path.to_ascii_lowercase().ends_with(".map")) {
         let stem = e.path.rsplit('/').next().unwrap_or(&e.path);
         let stem = &stem[..stem.len() - 4];
         let at = base + u64::from(e.sector) * xiso::SECTOR;
-        let Ok(mut m) = map::Map::from_region(std::io::BufReader::new(open()?), at, e.size.into()) else {
-            continue;
-        };
-        if !f(stem, &mut m) {
+        let len = u64::from(e.size);
+        if at <= size && len <= size - at && !f(stem, &mut file, at, len) {
             break;
         }
     }
@@ -445,11 +458,20 @@ fn for_each_map(disc: &Path, mut f: impl FnMut(&str, &mut DiscMap) -> bool) -> R
 
 /// The campaign and map ids for `level`: from its own globals, else the
 /// main menu's.
-fn level_ids(disc: &Path, level: &DiscLevel) -> Option<(u32, u32)> {
+fn level_ids(disc: &Path, level: &DiscLevel) -> Result<Option<(u32, u32)>> {
     let mut found = None;
-    let _ = for_each_map(disc, |stem, m| {
-        if !(stem.eq_ignore_ascii_case(&level.name) || stem.eq_ignore_ascii_case("mainmenu")) {
+    let mut validated = false;
+    for_each_map(disc, |stem, file, at, len| {
+        let selected = stem.eq_ignore_ascii_case(&level.name);
+        if !selected && !stem.eq_ignore_ascii_case("mainmenu") {
             return true;
+        }
+        let Ok(mut m) = map::Map::from_region(std::io::BufReader::new(file), at, len) else {
+            return true;
+        };
+        validated |= selected && m.header().scenario_path == level.scenario;
+        if found.is_some() {
+            return !validated;
         }
         let Some(id) = m.globals().map(|t| t.id) else {
             return true;
@@ -468,9 +490,12 @@ fn level_ids(disc: &Path, level: &DiscLevel) -> Option<(u32, u32)> {
                 .find(|(_, p)| p.eq_ignore_ascii_case(&level.scenario))
                 .map(|(m, _)| (u32::MAX, *m)),
         };
-        found.is_none()
-    });
-    found
+        found.is_none() || !validated
+    })?;
+    if !validated {
+        bail!("cannot read the selected map {} on {}", level.name, disc.display());
+    }
+    Ok(found)
 }
 
 /// Resolves `name` against the disc's campaign and multiplayer maps.
@@ -578,8 +603,19 @@ fn store_level_request(level: &crate::sandbox::StoreLevel, difficulty: Difficult
 /// game in it (`halo1_beavercreek`, [`crate::sandbox::StoreLevel::map`]), so
 /// the VFS never serves a Halo 2 map for it.
 pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty: Difficulty) -> Result<Request> {
-    let levels = disc_levels(disc)?;
-    let level = match choose(&levels, data_root, name)? {
+    resolve_from(disc, &launch_levels(disc)?, data_root, name, difficulty)
+}
+
+/// Resolve another spelling against the same disc headers. The store and
+/// the selected map are still read from their sources.
+pub fn resolve_from(
+    disc: &Path,
+    levels: &[DiscLevel],
+    data_root: Option<&Path>,
+    name: &str,
+    difficulty: Difficulty,
+) -> Result<Request> {
+    let level = match choose(levels, data_root, name)? {
         Choice::Disc(l) => l,
         Choice::Store(level) => {
             // The qualified filename selects the same start record as
@@ -619,7 +655,7 @@ pub fn resolve_in(disc: &Path, data_root: Option<&Path>, name: &str, difficulty:
     if level.scenario.len() >= OPT_PATH_LEN as usize {
         bail!("{}: scenario path {:?} is longer than the game options hold", level.name, level.scenario);
     }
-    let (campaign, map) = level_ids(disc, level).unwrap_or_else(|| {
+    let (campaign, map) = level_ids(disc, level)?.unwrap_or_else(|| {
         logging::warn!(
             target: "level_boot", "the globals' level list does not name {}; campaign and map ids left unset",
             level.scenario
@@ -1511,11 +1547,21 @@ mod tests {
         assert!(levels.iter().all(|level| level.scenario == "test" && level.kind == Kind::Multiplayer));
         assert!(levels.iter().any(|level| level.name == "one"));
         let mut visits = 0;
-        for_each_map(&disc, |_, _| {
+        for_each_map(&disc, |_, _, _, _| {
             visits += 1;
             false
         }).unwrap();
         assert_eq!(visits, 1);
+
+        // Reading headers must not make a corrupt selected map launchable.
+        map[0x81c] = 0;
+        std::fs::write(maps.join("broken.map"), map).unwrap();
+        let headers = launch_levels(&disc).unwrap();
+        assert_eq!(headers.len(), 3);
+        assert_eq!(disc_levels(&disc).unwrap().len(), 2);
+        let start = |name| resolve_from(&disc, &headers, None, name, Difficulty::Normal);
+        assert_eq!(start("ONE").unwrap().scenario, "test");
+        assert!(start("broken").unwrap_err().to_string().contains("broken"));
         std::fs::remove_dir_all(&disc).unwrap();
     }
 

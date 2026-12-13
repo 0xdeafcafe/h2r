@@ -212,10 +212,8 @@ pub(crate) fn source_disc(source: &editor_core::MapSource) -> Option<PathBuf> {
 /// A disc level keeps its filename. Otherwise use the scenario basename
 /// the game opens. Store levels include the game prefix in this basename
 /// (`halo3_guardian`, from `sandbox::StoreLevel::open_scenario`).
-fn served_stem(level: &boot::level_boot::Request, disc: &Path) -> String {
-    let on_disc = boot::level_boot::disc_levels(disc)
-        .is_ok_and(|levels| levels.iter().any(|l| l.name.eq_ignore_ascii_case(&level.name)));
-    if on_disc {
+fn served_stem(level: &boot::level_boot::Request, levels: &[boot::level_boot::DiscLevel]) -> String {
+    if levels.iter().any(|l| l.name.eq_ignore_ascii_case(&level.name)) {
         return level.name.clone();
     }
     match level.scenario.rsplit('\\').next() {
@@ -252,7 +250,7 @@ pub(super) fn document_level(
     session: &scenario_edit::Session,
     disc: &Path,
     data: &Path,
-) -> Result<Result<boot::level_boot::Request, String>, String> {
+) -> Result<Result<(boot::level_boot::Request, String), String>, String> {
     let document = session.map_name().ok_or("open a scenario first")?;
     let (cache, scenario) = session.source_identity().ok_or("no map source")?;
     find_launch_level(disc, data, document, cache, scenario)
@@ -271,14 +269,13 @@ pub(super) fn prepare_map(
 ) -> Result<(String, bool), String> {
     let document = session.map_name().ok_or("open a scenario first")?;
     let (level, stem) = match document_level(session, disc, data)? {
-        Ok(mut level) => {
+        Ok((mut level, stem)) => {
             if let Some(text) = variant {
                 level.set_variant(text).map_err(|e| e.to_string())?;
             }
             if super::setup::preview::from_store(session, disc, data, &level.name, sandbox.id())? {
                 return Ok((level.name, true));
             }
-            let stem = served_stem(&level, disc);
             place_copy(session, &stem, dir, ready)?;
             (level, stem)
         }
@@ -373,7 +370,7 @@ fn resolve_launch_level(
     cache: &str,
     scenario: &str,
 ) -> Result<boot::level_boot::Request, String> {
-    find_launch_level(disc, data, document, cache, scenario)?
+    find_launch_level(disc, data, document, cache, scenario)?.map(|(level, _)| level)
 }
 
 /// [`resolve_launch_level`], with a level that is not the disc's or an
@@ -385,8 +382,8 @@ fn find_launch_level(
     document: &str,
     cache: &str,
     scenario: &str,
-) -> Result<Result<boot::level_boot::Request, String>, String> {
-    let levels = boot::level_boot::disc_levels(disc)
+) -> Result<Result<(boot::level_boot::Request, String), String>, String> {
+    let levels = boot::level_boot::launch_levels(disc)
         .map_err(|e| format!("cannot read the disc at {}: {e:#}", disc.display()))?;
     if levels.is_empty() {
         return Err(format!(
@@ -402,7 +399,7 @@ fn find_launch_level(
         if name.is_empty() || names[..i].iter().any(|seen| seen.eq_ignore_ascii_case(name)) {
             continue;
         }
-        match boot::level_boot::resolve_in(disc, Some(data), name, Default::default()) {
+        match boot::level_boot::resolve_from(disc, &levels, Some(data), name, Default::default()) {
             Ok(request) => {
                 if let Some(other) = &level
                     && !request.name.eq_ignore_ascii_case(&other.name)
@@ -431,7 +428,10 @@ fn find_launch_level(
             Err(_) => {}
         }
     }
-    Ok(level.ok_or_else(|| {
+    Ok(level.map(|level| {
+        let stem = served_stem(&level, &levels);
+        (level, stem)
+    }).ok_or_else(|| {
         format!(
             "cannot launch {document} from the disc or an installed campaign ({reason}). \
              Choose a level from the game's map list or open a map from the disc."
