@@ -676,7 +676,7 @@ fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut 
         None => {}
     }
     let pick = ui.begin_disabled_with_cond(!dialogs);
-    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Choose...##scripts-doc", icon::FOLDER_OPEN))
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Choose…##scripts-doc", icon::FOLDER_OPEN))
         && let Some(p) = rfd::FileDialog::new()
             .set_title("Script documentation (hs_doc)")
             .add_filter("Text", &["txt"])

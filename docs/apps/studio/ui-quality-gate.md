@@ -21,6 +21,10 @@ Panel (32) x Scenario (4)          Workspace (tool + scope)
                        layout_check::check  ->  findings
 ```
 
+`studio_commands_use_the_shared_controls` also checks the field editors,
+native panels and web shell for direct ImGui button and checkbox calls.
+This covers commands inside popups that the fixtures leave closed.
+
 ## Fixtures
 
 | Scenario | App state | Long label |
