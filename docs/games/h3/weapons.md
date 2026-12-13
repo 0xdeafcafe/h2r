@@ -83,7 +83,7 @@ A part naming a `lens`, and a `ligh`'s `lens_flare`, name the Halo 2 `lens` at t
 | Halo 3 `lens` | Halo 2 `lens` |
 |---|---|
 | `+0`, `+4` angles (radians; both 0 is "no angle test") | `falloff_angle`, `cutoff_angle` and their cosines; both 0 is written as pi, Halo 2's omni |
-| `+8` occlusion radius, `+0xc` offset direction (0, 2) | `occlusion_radius`, `kind_14` |
+| `+8` occlusion radius, `+0xc` offset direction (0, 2) | `occlusion_radius`, `occlusion_offset_direction` |
 | `+0x18`, `+0x1c` near and far fade distance | the same |
 | `+0x20` bitmap | `bitmap` |
 | reflection `+0` flags, `+4` bitmap index, `+8` rotation offset (degrees), `+0xc` radius bounds, `+0x14` brightness bounds, `+0x20` tint | the same fields; flag bits 0 to 3 only; position 0 (at the light); scales 1 |

@@ -10,18 +10,17 @@ group lens 0x64 align 4
   0x8 f32 falloff_cosine -- V cos(+0x0)
   0xc f32 cutoff_cosine -- V cos(+0x4)
   0x10 f32 occlusion_radius -- V world units, as Halo 1's +0x10; name D
-  0x14 u16 kind_14 -- V 0, 1 or 2, as Halo 1's +0x14
-  0x16 u16 flag_16 -- E 0x0002dcf6: nonzero submits a second flare record (kind 4)
+  0x14 enum16 occlusion_offset_direction values=toward_viewer|marker_forward|none -- V 0, 1 or 2, as Halo 1's +0x14
+  0x16 enum16 occlusion_inner_radius_scale values=none|half|quarter|eighth|sixteenth|one_thirty_second|one_sixty_fourth -- E 0x0002dcf6: nonzero submits a second flare record (kind 4)
   0x18 f32 near_fade_distance -- E 0x0002dc19: equal to +0x1c switches the distance test off; name D
   0x1c f32 far_fade_distance -- E 0x0002dc6f: no flare past this distance from the camera
   0x20 tagref bitmap groups=bitm -- V class
   0x28 u16 flags -- E 0x0002dc0d/0x0002dc11: bit 3 or bit 2 drops the flare (by the caller's kind); 0x0002e33c tests bit 6
-  0x2a u16 flags_2a -- E 0x0002dbf8: bit 0 drops a flare of no brightness
+  0x2a flags16 brightness_flags bits=skip_if_dark -- E 0x0002dbf8: bit 0 drops a flare of no brightness
   0x2c enum16 rotation_function values=none|rotation_a|rotation_b|rotation_translation|translation
   0x2e unknown 0x2
   0x30 f32 rotation_function_scale unit=degrees
-  0x34 f32 scale_34 -- V 0.2 to 4 (1 on most), as Halo 1's +0xa0
-  0x38 f32 scale_38 -- V 0.2 to 8 (1 on most), as Halo 1's +0xa4
+  0x34 f32[2] corona_scale axes=x|y -- V Halo 1 +0xa0 and +0xa4, usually 1 on both axes
   0x3c enum16 falloff_function values=linear|late|very_late|early|very_early|cosine|zero|one
   0x3e unknown 0x2
   0x40 block reflections 0x30 align 4 -- V stride (sizes tile as 0x64 + n*0x30 + function data)

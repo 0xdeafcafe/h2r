@@ -503,9 +503,12 @@ distributions. Both write nothing.
 | Offset | Field | Evidence |
 |---|---|---|
 | +0/+4 f32 | `angles` radians | V: +8/+0xc equal their cosines on every record (2,570/2,570) |
+| +0x14, +0x16 | `occlusion_offset_direction`, `occlusion_inner_radius_scale` | V direction 0 to 2, E a nonzero scale submits a second record |
 | +0x20 | `bitmap` (`bitm`) | V, all 1,286 resolve |
-| +0x40 | `reflections`, stride 0x30 (`flags` u16 +0, `index` u32 +4; rest raw) | V stride (size = 0x64 + n*0x30 + function data) |
-| +0x4c, +0x54, +0x5c | function blocks, stride 8 | V |
+| +0x2a | `brightness_flags` | E bit 0 skips a dark flare |
+| +0x34, +0x38 | `corona_scale` (x, y) | V paired with Halo 1 at +0xa0 and +0xa4 |
+| +0x40 | `reflections`, stride 0x30 (`flags` u16 +0, `bitmap_index` u32 +4, `tint_colour` RGB +0x24) | V stride (size = 0x64 + n*0x30 + function data) |
+| +0x4c, +0x54, +0x5c | brightness, colour and rotation animation blocks, stride 8 | V |
 
 Typed definition: `crates/formats/tag-defs-data/defs/lens.txt` (all 160 distinct
 records round-trip). **E**: four paths submit a flare through

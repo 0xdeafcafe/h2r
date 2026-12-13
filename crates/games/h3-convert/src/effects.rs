@@ -561,11 +561,11 @@ pub fn lens(s: &Struct, bitmap: Option<&TagKey>) -> Result<Lens> {
     set(&mut r, "falloff_cosine", Val::Float(angles[0].cos()))?;
     set(&mut r, "cutoff_cosine", Val::Float(angles[1].cos()))?;
     set(&mut r, "occlusion_radius", Val::Float(s.float("occlusion_radius").unwrap_or(0.0)))?;
-    set(&mut r, "kind_14", Val::Int(s.int("occlusion_offset_direction").unwrap_or(0)))?;
+    let direction = s.int("occlusion_offset_direction").unwrap_or(0);
+    set(&mut r, "occlusion_offset_direction", Val::Enum(direction as u32))?;
     set(&mut r, "near_fade_distance", Val::Float(s.float("near_fade_distance").unwrap_or(0.0)))?;
     set(&mut r, "far_fade_distance", Val::Float(s.float("far_fade_distance").unwrap_or(0.0)))?;
-    set(&mut r, "scale_34", Val::Float(1.0))?;
-    set(&mut r, "scale_38", Val::Float(1.0))?;
+    set(&mut r, "corona_scale", Val::floats(&[1.0, 1.0]))?;
     if let Some(k) = bitmap {
         set(&mut r, "bitmap", Val::tag(FourCC(*b"bitm"), refs.id(k)))?;
     } else {
