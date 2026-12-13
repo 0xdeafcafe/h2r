@@ -111,7 +111,7 @@ hands up to the runner.
 ## Interfaces
 
 The contract is `crates/recompiler/wasmgen-abi/src/lib.rs`, version
-`wasmgen_abi::VERSION` (5); the runtime port builds against the same crate.
+`wasmgen_abi::VERSION` (6); the runtime port builds against the same crate.
 
 | Part | Contract |
 |---|---|

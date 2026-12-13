@@ -249,12 +249,12 @@ fn unmasking_with_an_interrupt_queued_wakes_the_context() {
 
 #[test]
 fn objects_with_older_context_or_memory_layouts_are_rejected() {
-    assert_eq!(runtime::cpu::ABI_VERSION, 3);
+    assert_eq!(runtime::cpu::ABI_VERSION, 4);
     unsafe extern "C" fn never(_: *mut CpuAbi, _: *mut ExecCtxOpaque, _: u32) -> TransferAbi {
         unreachable!()
     }
     let mut d = Dispatch::default();
-    for version in [1, 2] {
+    for version in [1, 2, 3] {
         // SAFETY: rejected before the handler could ever be called.
         assert!(unsafe { d.register_generated(LOOP, version, never) }.is_err());
         assert!(!d.has_generated(LOOP));
