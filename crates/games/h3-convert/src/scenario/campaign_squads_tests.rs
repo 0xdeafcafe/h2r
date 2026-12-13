@@ -168,3 +168,12 @@ fn no_unit_or_other_game_substitution_and_no_partial_writes() {
     a.squads[0].fireteams[1].loadout.character = Some(entry(8, "marine"));
     assert!(required(&a).is_err());
 }
+
+#[test]
+fn arbiter_squad_is_solo_only_and_marines_stop_after_two_players() {
+    assert!(placed(Condition::Always, 4));
+    assert!(placed(Condition::Solo, 1));
+    assert!(!placed(Condition::Solo, 2));
+    assert!(placed(Condition::AtMostPlayers(2), 2));
+    assert!(!placed(Condition::AtMostPlayers(2), 3));
+}

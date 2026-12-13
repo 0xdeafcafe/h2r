@@ -734,21 +734,27 @@ pub fn write(
         .collect();
     put_block(&mut root, ATMOSPHERE, h1_assets::sky::atmosphere::LEN, atmosphere);
 
-    let starts: Vec<Block> = mp
+    let mut points: Vec<([f32; 3], f32)> = mp
         .starting_locations
         .iter()
-        .map(|s| {
+        .map(|s| (s.position, s.facing))
+        .collect();
+    if points.is_empty() {
+        return Err(invalid("the Halo 1 level has no player starting location"));
+    }
+    // Co-op seats each need a start (docs/live/coop/live-coop.md, "Halo 1").
+    pad_start_points(&mut points, MIN_STARTS);
+    let starts: Vec<Block> = points
+        .iter()
+        .map(|(position, facing)| {
             let mut b = Block::zeroed(STARTING_LOCATION);
-            for (k, v) in s.position.iter().enumerate() {
+            for (k, v) in position.iter().enumerate() {
                 b.put_f32(4 * k, *v);
             }
-            b.put_f32(0xc, s.facing);
+            b.put_f32(0xc, *facing);
             b
         })
         .collect();
-    if starts.is_empty() {
-        return Err(invalid("the Halo 1 level has no player starting location"));
-    }
     rep.starts = starts.len();
     put_block(&mut root, STARTING_LOCATIONS, STARTING_LOCATION, starts);
 
@@ -2049,6 +2055,80 @@ pub fn write_simulation_table(set: &mut TagSet) -> usize {
         put_block(root, SIMULATION_TABLE, 4, list);
     }
     n
+}
+
+/// The fewest player starts a converted level carries: one per co-op seat
+/// of a four-player session.
+pub const MIN_STARTS: usize = 4;
+
+/// Pads `points` (position, facing) to `min` entries by copying start 0
+/// at offsets on a ring around it, the same facing and height, so a
+/// player placed there is on the floor start 0 stands on. The ring grows
+/// one step each lap of 8 so copies never stack. Halo 1 world units are
+/// about three metres; the first ring is 0.6 apart, a body's width.
+pub fn pad_start_points(points: &mut Vec<([f32; 3], f32)>, min: usize) {
+    let Some(&(origin, facing)) = points.first() else {
+        return;
+    };
+    let mut k = 0usize;
+    while points.len() < min {
+        let lap = (k / 8) as f32;
+        let angle = (k % 8) as f32 * std::f32::consts::FRAC_PI_4 + facing;
+        let radius = 0.6 * (1.0 + lap);
+        points.push((
+            [
+                origin[0] + radius * angle.cos(),
+                origin[1] + radius * angle.sin(),
+                origin[2],
+            ],
+            facing,
+        ));
+        k += 1;
+    }
+}
+
+#[cfg(test)]
+mod start_pad_tests {
+    use super::*;
+
+    #[test]
+    fn a_single_start_pads_to_four_around_it() {
+        let mut p = vec![([10.0, 20.0, 3.0], 1.25)];
+        pad_start_points(&mut p, MIN_STARTS);
+        assert_eq!(p.len(), 4);
+        for (i, (pos, f)) in p.iter().enumerate().skip(1) {
+            assert_eq!(*f, 1.25);
+            assert_eq!(pos[2], 3.0);
+            let d = ((pos[0] - 10.0).powi(2) + (pos[1] - 20.0).powi(2)).sqrt();
+            assert!((d - 0.6).abs() < 1e-4, "copy {i} at {d}");
+            for (j, (q, _)) in p.iter().enumerate().take(i) {
+                assert!(
+                    (pos[0] - q[0]).abs() + (pos[1] - q[1]).abs() > 0.1,
+                    "copies {i} and {j} stack"
+                );
+            }
+        }
+        assert_eq!(p[0], ([10.0, 20.0, 3.0], 1.25));
+    }
+
+    #[test]
+    fn enough_starts_are_left_alone_and_a_big_pad_does_not_stack() {
+        let mut p = vec![([0.0; 3], 0.0); 5];
+        pad_start_points(&mut p, MIN_STARTS);
+        assert_eq!(p.len(), 5);
+        let mut p = vec![([0.0; 3], 0.0)];
+        pad_start_points(&mut p, 20);
+        assert_eq!(p.len(), 20);
+        for i in 1..p.len() {
+            for j in 1..i {
+                let (a, b) = (p[i].0, p[j].0);
+                assert!((a[0] - b[0]).abs() + (a[1] - b[1]).abs() > 0.1);
+            }
+        }
+        let mut none: Vec<([f32; 3], f32)> = Vec::new();
+        pad_start_points(&mut none, MIN_STARTS);
+        assert!(none.is_empty());
+    }
 }
 
 #[cfg(test)]

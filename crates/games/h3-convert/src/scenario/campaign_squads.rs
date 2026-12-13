@@ -10,6 +10,17 @@ const WEAPONS: u32 = 0x98;
 const CHAR: FourCC = FourCC(*b"char");
 const WEAP: FourCC = FourCC(*b"weap");
 
+/// Whether a source placement runs with `players` co-op players (1 is solo).
+/// The Arbiter squad is solo only: in co-op seat 1 plays him.
+pub fn placed(condition: h3_map::campaign::squads::Condition, players: u32) -> bool {
+    use h3_map::campaign::squads::Condition;
+    match condition {
+        Condition::Always => true,
+        Condition::Solo => players <= 1,
+        Condition::AtMostPlayers(max) => players <= max,
+    }
+}
+
 /// Original script operands to H2 block indices. The selected source rows
 /// retain the placement predicates, objectives, activities and roll that
 /// have no direct field in the H2 squad and starting location pair.
