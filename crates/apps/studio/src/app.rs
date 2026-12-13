@@ -793,6 +793,13 @@ impl Action {
     }
 }
 
+/// Tool saves have a shared command. Independent drafts are saved by
+/// their own editors and can only be discarded together on exit.
+enum Unsaved {
+    Tool(ToolKind),
+    Drafts(Vec<String>),
+}
+
 /// The answer to the unsaved-changes prompt.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Answer {
@@ -852,7 +859,7 @@ pub struct App {
     pub loads: loading::Loads,
     /// The action held behind the unsaved-changes prompt, and the tool
     /// whose edits it would drop.
-    pending: Option<(Action, ToolKind)>,
+    pending: Option<(Action, Unsaved)>,
     /// The runtime data root (`--data`); `None` is the default one.
     data_root: Option<PathBuf>,
     /// The bots' nav mesh and spots loading for the open map
@@ -1368,7 +1375,7 @@ impl App {
 
     /// Any tool has unsaved edits.
     pub fn is_dirty(&self) -> bool {
-        ToolKind::ALL.into_iter().any(|t| self.tool_dirty(t))
+        ToolKind::ALL.into_iter().any(|t| self.tool_dirty(t)) || !self.unsaved_drafts().is_empty()
     }
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
@@ -1394,7 +1401,58 @@ impl App {
     }
     /// The tool whose edits the waiting action would drop.
     pub fn pending_tool(&self) -> Option<ToolKind> {
-        self.pending.as_ref().map(|(_, t)| *t)
+        match &self.pending {
+            Some((_, Unsaved::Tool(tool))) => Some(*tool),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn pending_drafts(&self) -> Option<&[String]> {
+        match &self.pending {
+            Some((_, Unsaved::Drafts(names))) => Some(names),
+            _ => None,
+        }
+    }
+
+    /// Drafts can outlive their tabs. Ask about all of them, including
+    /// documents outside the current map or the selected editor.
+    fn unsaved_drafts(&self) -> Vec<String> {
+        let mut names: Vec<_> = self.pixels.unsaved().map(|tag| format!("Pixels · {tag}")).collect();
+        if let Some(font) = &self.font_edit.open && font.unsaved() {
+            names.push(format!("Font · {}", font.name));
+        }
+        for (i, source) in self.source_assets.iter().enumerate() {
+            if let Some(source) = source && self.doc_dirty(Doc::SourceAsset(i)) {
+                names.push(format!("VR pose · {}", source.title()));
+            }
+        }
+        names.extend(self.unsaved_animations().map(|name| format!("Animation · {name}")));
+        if self.shader_overrides.has_drafts() {
+            names.push("Shader overrides".into());
+        }
+        if self.rules.dirty() {
+            names.push("Rules script".into());
+        }
+        if self.doc_dirty(Doc::Forge) {
+            names.push("Forge variant".into());
+        }
+        if self.game_setup.variants.dirty() {
+            names.push("Game variant".into());
+        }
+        if self.game_setup.skulls.dirty() {
+            names.push("Skull set".into());
+        }
+        let campaign = &self.game_setup.campaign;
+        if campaign.dirty() && campaign != &game_setup::campaign::CampaignEditor::default() {
+            names.push("Campaign".into());
+        }
+        if self.firefight_dirty() {
+            names.push("Firefight layout".into());
+        }
+        if self.game_setup.siege.dirty() {
+            names.push("Siege layout".into());
+        }
+        names
     }
     /// The active tool can undo or redo: the document `Self::undo_target`
     /// names (a tag tab in front, the bitmap on the Textures canvas), else
@@ -1607,8 +1665,15 @@ impl App {
     /// and [`Self::pending`] asks the user ([`Self::resolve`]).
     pub fn dispatch(&mut self, action: Action) {
         if let Some(tool) = action.discards(self) {
-            self.pending = Some((action, tool));
+            self.pending = Some((action, Unsaved::Tool(tool)));
             return;
+        }
+        if matches!(action, Action::Quit | Action::RestartStudio) {
+            let names = self.unsaved_drafts();
+            if !names.is_empty() {
+                self.pending = Some((action, Unsaved::Drafts(names)));
+                return;
+            }
         }
         self.run(action);
     }
@@ -1617,15 +1682,26 @@ impl App {
     /// discarded the action runs, or asks again about the next tool with
     /// unsaved edits (quitting).
     pub fn resolve(&mut self, answer: Answer) {
-        let Some((action, tool)) = self.pending.take() else {
+        let Some((action, owner)) = self.pending.take() else {
             return;
+        };
+        let tool = match owner {
+            Unsaved::Tool(tool) => tool,
+            Unsaved::Drafts(names) => {
+                if answer == Answer::Discard && action.discards(self).is_none() && names == self.unsaved_drafts() {
+                    self.run(action);
+                } else if answer != Answer::Cancel {
+                    self.dispatch(action);
+                }
+                return;
+            }
         };
         if matches!(answer, Answer::Save)
             && self.edits.uses_target()
             && tool == ToolKind::Playlists
             && self.edit_target().is_none()
         {
-            self.pending = Some((action, tool));
+            self.pending = Some((action, Unsaved::Tool(tool)));
             self.hold_prompt_save();
             return;
         }
@@ -1654,7 +1730,7 @@ impl App {
         }
         if self.tool_dirty(tool) {
             // The save failed (the log says why): ask again.
-            self.pending = Some((action, tool));
+            self.pending = Some((action, Unsaved::Tool(tool)));
         } else {
             self.dispatch(action);
         }
@@ -2708,7 +2784,13 @@ impl App {
         };
         let open = loading::Open::Map { name: name.to_owned() };
         match located {
-            Ok(source) => self.start_open(open, loading::Prep::Source(source)),
+            Ok(source) => {
+                // A loose map or a Map Pack can share a retail name.
+                let archive = (matches!(self.source(), Some(MapSource::Disc(_)))
+                    && !self.is_mappack_map(name))
+                    .then(|| content::store::tags_root(&self.data_root()));
+                self.start_open(open, loading::Prep::Source { source, archive });
+            }
             Err(e) => self.open_failed(open, e),
         }
     }
@@ -2773,7 +2855,7 @@ impl App {
                 self.info(format!("the edits are lines in {id}"));
                 // Level geometry is no edit line: it goes in as a map patch
                 // (docs/apps/studio/bsp-editing.md, "Saving").
-                if self.modeling.session.has_changes() || !self.modeling.level_collision.is_empty() {
+                if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
                     self.run_bsp(bsp_edit::BspAction::Save { package: Some(id) });
                 }
             }

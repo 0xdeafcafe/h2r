@@ -105,6 +105,9 @@ pub const WINDOW_PADDING: [f32; 2] = [10.0, 8.0];
 /// The padding of every floating surface: a popup, a menu list, a combo's
 /// list, a context menu and a tooltip.
 pub const POPUP_PADDING: [f32; 2] = [10.0, 8.0];
+/// Dialog bodies line up with the title and clear the pinned header.
+pub(crate) const DIALOG_PADDING: [f32; 2] = [16.0, 14.0];
+pub(crate) const DIALOG_HEADER_H: f32 = 40.0;
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
@@ -250,12 +253,12 @@ const fn rgba(r: u8, g: u8, b: u8, a: f32) -> [f32; 4] {
 
 // Surfaces, dark to light: BG (the canvas: the clear, the bars and the
 // gutter between panes) < INPUT (wells, only ever inside a pane) < PANEL
-// (work) < POPUP < RAISED (things to press). Surface tokens use equal sRGB channels.
+// (work) < POPUP < RAISED (things to press). Cool chrome frames neutral working surfaces.
 // docs/apps/studio/frame.md, "Surfaces and controls".
 
 /// The canvas: the swapchain clear, the empty dock space, the menu bar,
 /// the bar, the chain row, the drawer row and the gutter between panes.
-pub const BG: [f32; 4] = grey(25);
+pub const BG: [f32; 4] = rgb(18, 21, 26);
 /// The menu bar, the bar, the chain row and the drawer row: the canvas.
 pub const CHROME: [f32; 4] = BG;
 /// Where a film or screenshot is shown: near black, as a player's.
@@ -287,11 +290,11 @@ pub const RAISED_HOVER: [f32; 4] = grey(60);
 pub const RAISED_PRESS: [f32; 4] = grey(42);
 /// The pane's primary verb ([`ButtonKind::Primary`]): a brighter raised
 /// face, its hover and its press.
-pub const PRIMARY: [f32; 4] = grey(66);
-pub const PRIMARY_HOVER: [f32; 4] = grey(78);
-pub const PRIMARY_PRESS: [f32; 4] = grey(54);
+pub const PRIMARY: [f32; 4] = rgb(43, 94, 148);
+pub const PRIMARY_HOVER: [f32; 4] = rgb(49, 105, 165);
+pub const PRIMARY_PRESS: [f32; 4] = rgb(35, 77, 123);
 /// Popups, menu lists, tooltips, toasts and the palette.
-pub const POPUP: [f32; 4] = grey(44);
+pub const POPUP: [f32; 4] = rgb(39, 44, 52);
 /// Section lines inside a pane, table lines.
 pub const RULE: [f32; 4] = grey(52);
 /// A popup's border, the scrollbar grab at rest.
@@ -328,8 +331,6 @@ pub const MODAL_DIM: [f32; 4] = rgba(16, 16, 16, 0.45);
 /// The colour of a floating thing's shadow rings (each ring sets its own
 /// alpha, [`float_shadows`]) and of a raised control's 1 pt drop edge.
 pub const SHADOW: [f32; 4] = grey(11);
-/// The rule along the bottom of the drawer and status row.
-pub const STATUS_STRIP: [f32; 4] = ACCENT;
 
 /// [`BG`] as a swapchain clear colour. Dear ImGui's wgpu renderer runs in
 /// `GammaMode::Srgb` on an sRGB target (the exact sRGB curve), so the
@@ -583,9 +584,10 @@ pub const ERROR_SOFT: [f32; 4] = rgb(66, 49, 45);
 pub const INFO_SOFT: [f32; 4] = rgb(52, 56, 61);
 /// The bar row under the menu (the global bar and the chain row).
 pub const BAR: f32 = 32.0;
+pub const SEARCH_SCOPE: &str = "Search tags, maps, fields and commands";
 pub const BAR_BG: [f32; 4] = CHROME;
 /// The drawer row at the foot of the frame.
-pub const DRAWER_ROW: f32 = 30.0;
+pub const DRAWER_ROW: f32 = 36.0;
 /// The bar's, the chain row's and the drawer row's padding at their left
 /// and right ends.
 pub const BAR_PAD_X: f32 = 10.0;
@@ -1077,7 +1079,9 @@ pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
 pub(crate) fn section_gap(ui: &Ui) {
     let style = ui.clone_style();
     let spacing = style.item_spacing()[1];
-    if ui.cursor_pos()[1] <= style.window_padding()[1] + spacing {
+    // The content origin already includes the title bar and the actual
+    // inset of this window. GetCursorPos also includes the scroll offset.
+    if ui.cursor_pos()[1] <= ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
         return;
     }
     let h = space().section_gap - 2.0 * spacing;
@@ -1118,15 +1122,10 @@ pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
     panel_body_with(ui, id, ChildFlags::NONE, body);
 }
 
-/// [`panel_body`] with child flags (a body that pads itself).
+/// [`panel_body`] with additional child flags.
 pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
-    let height = ui
-        .content_region_avail()[1]
-        .max(ui.text_line_height_with_spacing() * 4.0);
-    ui.child_window(id)
-        .size([0.0, height])
-        .child_flags(flags)
-        .build(ui, body);
+    let height = panel_height(ui, 0.0);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, body);
 }
 
 /// A short list fits its contents, up to the caller's next-window size constraints.
@@ -1137,9 +1136,7 @@ pub fn content_height_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] that leaves `reserve` points of the panel under it (a
 /// chat's input box), never less than four lines for the body itself.
 pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
-    let height = (ui.content_region_avail()[1] - reserve)
-        .max(ui.text_line_height_with_spacing() * 4.0);
-    ui.child_window(id).size([0.0, height]).build(ui, body);
+    inset_pane(ui, id, [0.0, panel_height(ui, reserve)], body);
 }
 
 /// A pane of a fixed `size` at screen position `at`, laid out by the
@@ -1163,13 +1160,13 @@ pub fn placed_pane(
 /// is left), the height left in the panel, never less than four lines,
 /// with window `flags`.
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
-    let height = ui
-        .content_region_avail()[1]
-        .max(ui.text_line_height_with_spacing() * 4.0);
-    ui.child_window(id)
-        .size([width, height])
-        .flags(flags)
-        .build(ui, body);
+    let height = panel_height(ui, 0.0);
+    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, body);
+}
+
+fn panel_height(ui: &Ui, reserve: f32) -> f32 {
+    let four_lines = ui.text_line_height_with_spacing() * 4.0;
+    (ui.content_region_avail()[1] - reserve).max(four_lines + 2.0 * space().window_padding[1])
 }
 
 /// A child that takes `flags` and no size of its own (a popover that fits
@@ -1195,10 +1192,24 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 /// A control column owns one density-aware inset. Nested lists and canvases
 /// use fixed_pane so the edges line up without a second inset.
 pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, body);
+}
+
+fn inset_pane_with(
+    ui: &Ui,
+    id: &str,
+    size: [f32; 2],
+    flags: WindowFlags,
+    child_flags: ChildFlags,
+    body: impl FnOnce(),
+) {
+    // A strip can have zero padding. Borderless children also drop the
+    // inherited padding unless they explicitly request it.
     let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(space().window_padding));
     ui.child_window(id)
         .size(size)
-        .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+        .flags(flags)
+        .child_flags(child_flags | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
         .build(ui, body);
 }
 
@@ -1492,7 +1503,7 @@ pub(crate) fn face_colours(face: Face, s: Press) -> (Option<[f32; 4]>, Option<[f
         }
         Face::Primary => {
             let fill = if s.held { PRIMARY_PRESS } else if s.hovered { PRIMARY_HOVER } else { PRIMARY };
-            (Some(fill), Some(if s.hovered || s.held { BOX_HOVER } else { CONTROL_BORDER_HOVER }))
+            (Some(fill), Some(if s.hovered || s.held { ACCENT } else { rgb(74, 131, 187) }))
         }
         Face::Well => {
             let fill = match (s.held, s.selected, s.hovered) {
@@ -1615,20 +1626,44 @@ fn button_size(ui: &Ui, label: &str, kind: ButtonKind) -> (f32, f32) {
 /// A button, `control_h` high (26, or 22 compact), its width the text's and its padding. `label` may
 /// carry a `##` id.
 pub fn button(ui: &Ui, label: &str, kind: ButtonKind) -> bool {
-    let text = shown(label);
-    let _font = button_font(kind).map(|f| ui.push_font(f));
-    let (width, pad) = button_size(ui, label, kind);
-    let h = control_h();
-    let (clicked, hovered, held) = press_box(ui, label, [width, h]);
-    let colour = button_ink(kind, hovered, held);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + width, y + h], button_face(kind), Press { selected: false, hovered, held });
-    let label_ink = if kind == ButtonKind::Primary && style_alpha() < 1.0 { FAINT } else { ink(colour) };
-    dl.add_text([x + pad, text_top(ui, y, h)], label_ink, text);
-    drop(dl);
-    nav_ring(ui);
-    clicked
+    kind.draw(ui, label)
+}
+
+impl ButtonKind {
+    /// Draw a labelled command, preserving the caller's ImGui ID suffix.
+    pub fn draw(self, ui: &Ui, label: impl AsRef<str>) -> bool {
+        self.draw_sized(ui, label, 0.0)
+    }
+
+    /// A fixed width for aligned keys and pickers. Zero measures the label.
+    pub fn draw_sized(self, ui: &Ui, label: impl AsRef<str>, width: f32) -> bool {
+        let label = label.as_ref();
+        let text = shown(label);
+        let _font = button_font(self).map(|f| ui.push_font(f));
+        let (natural, pad) = button_size(ui, label, self);
+        let w = if width > 0.0 { width } else { natural };
+        let h = control_h();
+        let (clicked, hovered, held) = press_box(ui, label, [w, h]);
+        let [x, y] = ui.item_rect_min();
+        let dl = paint();
+        let disabled = style_alpha() < 1.0;
+        let face = if disabled && self == Self::Primary { Face::Raised } else { button_face(self) };
+        paint_face(&dl, [x, y], [x + w, y + h], face, Press { selected: false, hovered, held });
+        let colour = if disabled { ink(DIM) } else { ink(button_ink(self, hovered, held)) };
+        if width > 0.0 {
+            let fitted = fit(ui, text, (w - pad * 2.0).max(1.0));
+            let left = x + ((w - ui.calc_text_size(&fitted)[0]) * 0.5).round();
+            dl.add_text([left, text_top(ui, y, h)], colour, &fitted);
+            if hovered && fitted != text {
+                ui.set_item_tooltip(text);
+            }
+        } else {
+            dl.add_text([x + pad, text_top(ui, y, h)], colour, text);
+        }
+        drop(dl);
+        nav_ring(ui);
+        clicked
+    }
 }
 
 /// The surface a button of `kind` draws: a ghost is bare, a primary verb
@@ -1645,6 +1680,7 @@ fn button_face(kind: ButtonKind) -> Face {
 fn button_ink(kind: ButtonKind, hovered: bool, held: bool) -> [f32; 4] {
     match kind {
         ButtonKind::Ghost if !hovered && !held => DIM,
+        ButtonKind::Danger => ERROR,
         _ => TEXT,
     }
 }
@@ -1751,7 +1787,7 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     let cx = x + w - cap - 4.0;
     if wide {
         let start = x + 8.0 + glyph_w + 6.0;
-        let hint = ["Search tags, maps and commands", "Search tags and commands", "Search"]
+        let hint = [SEARCH_SCOPE, "Search Studio", "Search"]
             .into_iter()
             .find(|text| ui.calc_text_size(text)[0] <= cx - start - 6.0)
             .unwrap_or("");
@@ -2934,6 +2970,11 @@ fn kv_row(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
     clicked
 }
 
+/// Width of a complete key hint, excluding the gap to its neighbour.
+pub fn key_hint_width(ui: &Ui, key: &str, what: &str) -> f32 {
+    caption_width(ui, key) + 10.0 + 4.0 + ui.calc_text_size(what)[0]
+}
+
 /// A key hint: the key on a raised cap (h 18, caption font), the word
 /// faint 4 pt after it. Hints sit 12 pt apart
 /// (`same_line_with_spacing(0.0, 12.0)` between them).
@@ -3184,6 +3225,10 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
 
 /// An icon tile of a tile menu (`ui::controls::rich_tiles`): its size.
 pub(crate) const MENU_TILE_W: f32 = 104.0;
+/// Section accents in the app bar. Selection and error colours keep their own roles.
+pub(crate) const RIBBON_INKS: [[f32; 4]; 4] = [
+    ACCENT, rgb(130, 208, 199), rgb(195, 173, 235), rgb(228, 191, 153),
+];
 pub(crate) const MENU_TILE_H: f32 = 76.0;
 pub(crate) const MENU_TILE_GAP: f32 = 6.0;
 
@@ -3284,6 +3329,57 @@ pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
         ui.set_cursor_pos_x(ui.cursor_pos()[0] + room - width);
     }
     ui.text_colored(colour, text);
+}
+
+/// Guards drop in declaration order. Restore the body first, then end
+/// the modal before popping the title styles in the parent window.
+#[must_use]
+pub(crate) struct DialogSurface<'ui> {
+    _controls: dear_imgui_rs::ColorStackToken<'ui>,
+    _density: DensityGuard,
+    _body: dear_imgui_rs::FontStackToken<'ui>,
+    _modal: dear_imgui_rs::ModalPopupToken<'ui>,
+    _frame: [dear_imgui_rs::StyleStackToken<'ui>; 4],
+    _colours: [dear_imgui_rs::ColorStackToken<'ui>; 3],
+    _title: dear_imgui_rs::FontStackToken<'ui>,
+}
+
+/// A draggable, pinned title over the scrolling body. A modal that
+/// requires an explicit decision omits the title's dismiss button.
+pub(crate) fn dialog_surface<'ui>(
+    ui: &'ui Ui,
+    id: &'ui str,
+    open: Option<&'ui mut bool>,
+    flags: WindowFlags,
+) -> Option<DialogSurface<'ui>> {
+    use dear_imgui_rs::StyleVar;
+
+    // ImGui reads window rounding and border (not the popup settings)
+    // for modals. The title uses frame padding and the font at Begin.
+    let regular = ui.current_font();
+    let _title = ui.push_font_with_size(BOLD_FONT.with(Cell::get), TITLE_SIZE);
+    let _bar = ui.push_style_color(StyleColor::TitleBg, CHROME);
+    let _active = ui.push_style_color(StyleColor::TitleBgActive, CHROME);
+    let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
+    let _radius = ui.push_style_var(StyleVar::WindowRounding(POPUP_R));
+    let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
+    let _inset = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
+    let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - TITLE_SIZE) * 0.5]));
+    let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS);
+    let _modal = match open {
+        Some(open) => popup.opened(open),
+        None => popup,
+    }.begin()?;
+
+    Some(DialogSurface {
+        _body: ui.push_font(regular),
+        _density: density(ui, Density::Comfortable),
+        _controls: ui.push_style_color(StyleColor::Border, CONTROL_BORDER),
+        _modal,
+        _frame: [_header, _inset, _border, _radius],
+        _colours: [_edge, _active, _bar],
+        _title,
+    })
 }
 
 /// The popup look pushed while it lives: the popup fill, the strong
@@ -3520,7 +3616,6 @@ mod tests {
     fn surfaces_step_from_dark_to_light() {
         let lum = |c: [f32; 4]| c[0] + c[1] + c[2];
         assert_eq!(CHROME, BG);
-        assert_eq!(STATUS_STRIP, ACCENT);
         assert_eq!(BAR_BG, BG);
         let order = [BG, INPUT, PANEL, POPUP, RAISED, RAISED_HOVER];
         for pair in order.windows(2) {
@@ -3587,14 +3682,13 @@ mod tests {
     }
 
     #[test]
-    fn chrome_and_unselected_controls_stay_neutral() {
+    fn working_surfaces_and_secondary_controls_stay_neutral() {
         let neutrals = [
-            ("BG", BG), ("PANEL", PANEL), ("INPUT", INPUT), ("RAISED", RAISED),
-            ("RAISED_HOVER", RAISED_HOVER), ("RAISED_PRESS", RAISED_PRESS), ("POPUP", POPUP),
+            ("PANEL", PANEL), ("INPUT", INPUT), ("RAISED", RAISED),
+            ("RAISED_HOVER", RAISED_HOVER), ("RAISED_PRESS", RAISED_PRESS),
             ("RULE", RULE), ("RULE_STRONG", RULE_STRONG), ("CONTROL_BORDER", CONTROL_BORDER),
             ("BOX_HOVER", BOX_HOVER), ("TEXT", TEXT), ("DIM", DIM), ("FAINT", FAINT),
             ("HOVER", HOVER), ("PRESS", PRESS), ("CONTROL_BORDER_HOVER", CONTROL_BORDER_HOVER),
-            ("PRIMARY", PRIMARY), ("PRIMARY_HOVER", PRIMARY_HOVER), ("PRIMARY_PRESS", PRIMARY_PRESS),
             ("VIEWPORT_BG", VIEWPORT_BG), ("SHADOW", SHADOW),
             ("SCRIM", SCRIM), ("MODAL_DIM", MODAL_DIM),
         ];
@@ -3602,6 +3696,17 @@ mod tests {
             let [r, g, b] = bytes(c);
             assert_eq!([r, g, b], [r; 3], "{name} must be neutral");
         }
+    }
+
+    #[test]
+    fn primary_actions_are_distinct_and_legible_on_every_surface() {
+        for fill in [PRIMARY, PRIMARY_HOVER, PRIMARY_PRESS] {
+            assert!(contrast(TEXT, fill) >= 4.5);
+            let [r, g, b] = bytes(fill);
+            assert!(r < g && g < b && b - r > 64);
+        }
+        assert!(contrast(PRIMARY, PANEL) > 2.0);
+        assert!(contrast(POPUP, CHROME) > 1.25);
     }
 
     #[test]
@@ -3641,7 +3746,7 @@ mod tests {
             assert_eq!(sp.row_h + if d == Density::Comfortable { 4.0 } else { 2.0 }, pitch, "{d:?}");
         }
         assert_eq!(current_density(), Density::Comfortable);
-        assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 30.0));
+        assert_eq!((BAR, STRIP_H, DRAWER_ROW), (32.0, 34.0, 36.0));
         assert_eq!(STRIP_INSET_Y, 4.0);
     }
 
@@ -3649,9 +3754,8 @@ mod tests {
     #[test]
     fn pane_stands_off_the_canvas() {
         let ([pr, pg, pb], [br, bg, bb]) = (bytes(PANEL), bytes(BG));
-        for (channel, d) in [("r", pr - br), ("g", pg - bg), ("b", pb - bb)] {
-            assert!((9..=11).contains(&d), "PANEL - BG in {channel} is {d}");
-        }
+        // The canvas has a cool tint, the content surface is neutral.
+        assert_eq!([pr - br, pg - bg, pb - bb], [17, 14, 9]);
     }
 
     /// Every primitive draws in a real frame without a draw-list or scope

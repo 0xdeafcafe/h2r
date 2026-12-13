@@ -261,24 +261,12 @@ rest. What it shows follows what the tree has selected
 
 | The tree has | The side shows |
 |---|---|
-| nothing selected | **Continue**: the last level opened as a large picture with its name, when it was opened and **Open**; below it **Recent**, up to five more levels as the Open level picker's cards. With no level opened yet the empty state stands |
+| nothing selected | A prompt to choose a tag or folder. Home holds **Continue** and **Recent**. |
 | a folder (a click on its row) | the folder's **gallery**: a card for each tag under it, its own first |
 | a tag (a click on its row, a double-click on a gallery card) | the tag's editor; with Alt, its fields |
 
 A folder's gallery gives way once another tag is in front, or a tag is
 clicked. Search results have no folders and so no gallery.
-
-```text
- +-- tree ------+-- Continue ------------------------------------+
- | objects  214 |  +--------------------------------------+      |
- | scenarios 33 |  |      picture of the last level       |      |
- | ...          |  +--------------------------------------+      |
- |              |  Lockout                                       |
- |              |  Multiplayer, opened 3 h ago     [ Open ]      |
- |              |  Recent                                        |
- |              |  [Zanzibar] [Ascension] [Midship] ...          |
- +--------------+------------------------------------------------+
-```
 
 **Levels.** `RecentLevels` keeps the last 12 levels opened, newest first and
 once each, in `<data root>/studio/recent-levels.json`. `App::run_action`
@@ -311,7 +299,7 @@ file, so an unsaved edit is not in it.
 
 A click on a card selects its tag; a double-click opens it. `tags.side`
 ([agent-api-workspace.md](agent-api/agent-api-workspace.md)) answers the
-view, the Continue levels and the cards with each picture's state.
+view, Home’s recent levels and the cards with each picture's state.
 
 ### The windows and the panel
 

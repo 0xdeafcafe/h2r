@@ -90,8 +90,8 @@ pub fn edited_bytes(source: &MapSource, scenario: &Scenario) -> Result<Vec<u8>> 
 /// Save `scenario` (read from `source`) as package `form.dir` for map
 /// `map` under `maps`. `replace` names the package directory being edited:
 /// saving to it replaces its layer and manifest; any other existing
-/// directory is refused. A `derived` (new) map's base is `source.bytes`,
-/// its whole unedited file, which the package carries as its first layer
+/// directory is refused. A `derived` (new) map's base is its whole unedited
+/// source from memory or the store, carried as the first layer
 /// (`[base] derived = true`); the edits are the second.
 pub fn save_package(
     maps: &Path,
@@ -171,6 +171,7 @@ fn write(
     };
     let base = match (&source.bytes, derived) {
         (Some(b), true) => b.to_vec(),
+        (None, true) if source.is_store() => source.read_base()?,
         (None, true) => return Err(bad("a new map's package needs its map file")),
         (_, false) => source.read_base()?,
     };

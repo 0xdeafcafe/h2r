@@ -80,6 +80,31 @@ pub(super) fn draw(
         films::SHOT => viewer(ui, app, gpu, st, pictures, fonts, Path::new(rest)),
         _ => browser(ui, app, gpu, pictures, fonts),
     }
+    confirm_watch(ui, app);
+}
+
+fn confirm_watch(ui: &Ui, app: &mut App) {
+    const ASK: &str = "Stop the running game?###film-stop-game";
+    let Some((path, session)) = app.films.confirm_watch.clone() else { return };
+    if !ui.is_popup_open(ASK) {
+        ui.open_popup(ASK);
+    }
+    let Some(_dialog) = controls::auto_dialog(ui, ASK, None) else { return };
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 390.0));
+    ui.text(format!("Watch {name}?"));
+    ui.text_disabled("Studio will stop the current game and start the film. You will lose the live session.");
+    drop(wrap);
+    let (cancel, watch) = controls::action_group(ui, |row| {
+        (row.ghost("Cancel", "film-cancel"), row.button("Stop game and watch", theme::ButtonKind::Danger))
+    });
+    if cancel || ui.is_key_pressed(Key::Escape) {
+        app.films.confirm_watch = None;
+        ui.close_current_popup();
+    } else if watch {
+        app.request_film(&path, Some(session));
+        ui.close_current_popup();
+    }
 }
 
 // ---- Shared pieces ----

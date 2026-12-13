@@ -315,16 +315,20 @@ hidden again once a script stops feeding it. It is multiplayer only.
 | Element | Kind | Shows |
 |---|---|---|
 | `so.banner` | banner | the objective line, started again by the kit when the text changes (a phase change); a text the banner cannot take (`banner_fault`) is left out |
-| `so.clock` | text, `hud` font, right-justified, top right | `m:ss` of the countdown, rounded up; the help flash from 30 s down |
-| `so.line` | text, `hud` font, right-justified, top right under the clock | the objective line as resting text |
-| `so.meter` | meter, the retail strip, under the grenade row's next pill | `value` of `of`; not drawn for an `of` of 0 or less |
+| `so.clock` | right-aligned HUD text below the reticle in fullscreen, along the top in split screen | `m:ss` of the countdown, rounded up; the help flash from 30 s down |
+| `so.line` | right-aligned HUD text below the clock, clear of the Siege score block | the objective line as resting text |
+| `so.meter` | retail strip under the first grenade pill, clear of the Theater timeline | `value` of `of`; not drawn for an `of` of 0 or less |
 | `so.nav.1` to `so.nav.3` | navpoint | the first three marked zones, each with its distance in metres from the viewer's unit; the point is the zone's middle |
 
-The banner and the clock have half and quarter places; the line, gauge and
-navpoints are fullscreen only (fullscreen first). The HUD's `never_with`
-lists the HUDs that use the grenade row's next pill. Its states are `idle`,
+The banner and clock stay visible in split screen. The objective line,
+gauge and navpoints appear in fullscreen only. The kit previews `idle`,
 `phase`, `capturing`, `defending`, `last-30` and `widest`
-(`script_objective::views`), each checked by the layout and `hud.render`.
+(`script_objective::views`) through `hud.kit.render`.
+
+The CTF, King of the Hill and Oddball readouts use 21-pixel rows beside
+the tracker. The bottom row starts 68 pixels above the frame's bottom,
+leaving seven pixels above the timed banner even at full line height
+(`crates/engine/hud-kit-core/src/views/objective.rs`).
 
 ## Interfaces
 

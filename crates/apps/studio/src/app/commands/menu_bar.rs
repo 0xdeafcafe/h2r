@@ -70,7 +70,7 @@ impl WindowItem {
 /// A command of the global bar's workspace menus (`ui::bar`): what it is
 /// called, which menu holds it, its icon and what it does in one line.
 /// The bar's rich menus and the command bar ([`entries`]) read the same
-/// rows, so a title is never spelled two ways.
+/// rows. A tile can abbreviate a long command title.
 pub(crate) struct BarItem {
     pub id: &'static str,
     pub menu: &'static str,
@@ -87,24 +87,24 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
     use crate::theme::icon as i;
     &[
         bar("maps", "Content", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one"),
-        bar("game-modes", "Content", i::SWORDS, "Game types & modes...", "Every mode, its rules, variants and map editors"),
-        bar("firefight", "Content", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map"),
-        bar("siege", "Content", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map"),
-        bar("rules-script", "Content", i::TERMINAL, "Game type scripts", "Write a .rules game type script and check it"),
-        bar("game-variants", "Content", i::SLIDERS, "Game variants", "Make a game variant: pick a type, set its rules, save it"),
+        bar("game-modes", "Rules", i::SWORDS, "Browse rules...", "Choose a script or set up its map"),
+        bar("firefight", "Rules", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map"),
+        bar("siege", "Rules", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map"),
+        bar("rules-script", "Rules", i::TERMINAL, "Script editor", "Write and check a .rules file"),
+        bar("game-variants", "Rules", i::SLIDERS, "Game variants", "Make a game variant: pick a type, set its rules, save it"),
         bar("forge", "Content", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant: place, move, save"),
-        bar("playlists", "Content", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
-        bar("skulls", "Content", i::SHIELD, "Skulls", "Skull sets: which skulls are on and our skulls' effects"),
-        bar("campaigns", "Content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels"),
+        bar("playlists", "Rules", i::LOG, "Playlists", "Which maps and variants a playlist rotates"),
+        bar("skulls", "Rules", i::SHIELD, "Skulls", "Skull sets: which skulls are on and our skulls' effects"),
+        bar("campaigns", "Rules", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels"),
         bar("text", "Content", i::SCROLL, "Strings", "Search and edit the maps' strings and labels"),
         bar("games", "Content", i::DISC, "Games", "The discs and games installed in your disc folder"),
-        bar("films", "Content", i::IMAGE, "Films & Screenshots", "Watch recorded games and browse your screenshots"),
-        bar("all", "Content", i::FOLDER_OPEN, "All", "Every tag of every kind, with no filter"),
+        bar("films", "Content", i::PLAY, "Films & Screenshots", "Watch recorded games and browse your screenshots"),
+        bar("all", "Content", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library"),
         bar("tags", "Content", i::TREE, "Tags", "Browse every tag in the store, across all maps"),
         bar("map-tags", "Content", i::LAYERS, "Scenario tags", "The open level's tags and what uses each one"),
         bar("lightmaps", "Content", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, the shading views, and Bake"),
         bar("imports", "Content", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps"),
-        bar("sky", "Content", i::SPARKLES, "Sky", "Turn the level's own skybox on in 3D and move its bodies"),
+        bar("sky", "Content", i::MOUNTAIN, "Sky", "Turn the level's own skybox on in 3D and move its bodies"),
         bar("water", "Content", i::PALETTE, "Water", "Drag out water on the open level, then pull its height"),
         bar("fonts", "Content", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph"),
         bar("engine-vr", "Engine", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset"),
@@ -113,31 +113,43 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("engine-session", "Engine", i::RUN, "Session", "The running game: its link, state and timing"),
         bar("engine-rendering", "Engine", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each"),
         bar("engine-objects", "Engine", i::BOX, "Objects", "The objects alive in the running game"),
-        bar("engine-physics", "Engine", i::BOX, "Physics", "Edit shapes, step game ticks and track bodies and contacts"),
+        bar("engine-physics", "Engine", i::MOVE, "Physics", "Edit shapes, step game ticks and track bodies and contacts"),
         bar("map-review", "Engine", i::ALERT, "Map Review", "Check starts, geometry, navigation and dark areas"),
-        bar("engine-simulations", "Engine", i::RUN, "Playtests and Simulations", "Launch in a game type, simulate superbounce, check readiness"),
+        bar("engine-simulations", "Engine", i::PLAY, "Playtests and Simulations", "Launch in a game type, simulate superbounce, check readiness"),
         bar("engine-benchmarking", "Engine", i::COG, "Benchmarking", "The game's frame timing and render pass groups"),
-        bar("engine-patches", "Engine", i::ALERT, "Patches", "The edits the running engine has not taken yet"),
+        bar("engine-patches", "Engine", i::DIFF, "Patches", "The edits the running engine has not taken yet"),
     ]
 };
 
-/// The Content menu's groups, in order: each heading and the ids of its
-/// rows (a [`BAR_ITEMS`] id, or the File menu's `new-map`). The bar draws
-/// them with a heading each and `shell.menus` lists each row's `group`.
-pub(crate) const CONTENT_GROUPS: &[(&str, &[&str])] = &[
-    ("Scenario", &["maps", "new-map", "map-tags", "sky", "water", "lightmaps"]),
-    ("Game types & modes", &["game-modes", "firefight", "siege", "forge"]),
-    ("Rules & variants", &["rules-script", "game-variants", "playlists", "skulls", "campaigns"]),
-    ("Library", &["tags", "all", "text", "fonts", "films", "games"]),
-    ("Imports", &["imports"]),
+/// Group order is shared by the bar and shell.menus. Context actions
+/// remain available by id without duplicating them in the ribbon.
+pub(crate) type Groups = &'static [(&'static str, &'static [&'static str])];
+pub(crate) const CONTENT_GROUPS: Groups = &[
+    ("Scenario", &["maps", "new-map", "map-tags", "forge"]),
+    ("Environment", &["sky", "water", "lightmaps"]),
+    ("Library", &["tags", "new-asset", "text", "fonts", "films"]),
+    ("Sources", &["games", "imports"]),
+];
+pub(crate) const RULES_GROUPS: Groups = &[
+    ("Scripts", &["game-modes", "rules-script"]),
+    ("Settings and rotation", &["game-variants", "playlists", "skulls", "campaigns"]),
+];
+pub(crate) const ENGINE_GROUPS: Groups = &[
+    ("Interface", &["engine-ui", "engine-hud", "engine-vr"]),
+    ("Live game", &["engine-session", "engine-rendering", "engine-objects", "engine-patches"]),
+    ("Test and measure", &["engine-physics", "engine-simulations", "map-review", "engine-benchmarking"]),
 ];
 
-/// The Content group holding menu row `id`.
 pub(crate) fn content_group(id: &str) -> Option<&'static str> {
-    CONTENT_GROUPS.iter().find(|(_, ids)| ids.contains(&id)).map(|(group, _)| *group)
+    match id {
+        "all" => Some("Library"),
+        "firefight" | "siege" => Some("Scripts"),
+        _ => [CONTENT_GROUPS, RULES_GROUPS, ENGINE_GROUPS].into_iter().flatten()
+            .find(|(_, ids)| ids.contains(&id)).map(|(group, _)| *group),
+    }
 }
 
-/// The Account menu's Codex rows: each runs the `codex.*` method of the
+/// The New picture dialog's Codex rows: each runs the `codex.*` method of the
 /// same name. `(id, label, method)`.
 pub(crate) const ACCOUNT_METHODS: &[(&str, &str, &str)] = &[
     ("codex-status", "Codex status", "codex.status"),
@@ -146,7 +158,7 @@ pub(crate) const ACCOUNT_METHODS: &[(&str, &str, &str)] = &[
     ("codex-test", "Codex: Test", "codex.test"),
 ];
 
-/// The method Account row `id` runs.
+/// The method picture row `id` runs.
 pub(crate) fn account_method(id: &str) -> Option<&'static str> {
     ACCOUNT_METHODS.iter().find(|row| row.0 == id).map(|row| row.2)
 }
@@ -166,7 +178,7 @@ pub(crate) struct WindowMenus {
 /// `live.*` methods, and `shell.menu` answers with the status.
 pub(crate) const ACCOUNT: &str = "account";
 
-/// The Account menu's Codex section: it is the `codex.*` methods too.
+/// The New picture dialog's Codex section: it is the `codex.*` methods too.
 pub(crate) const CODEX: &str = "codex";
 
 /// Every menu item an agent can name: its id, the menu that holds it, its
@@ -196,23 +208,24 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
         }));
     }
     for item in &mut out {
-        if item["id"] == "new-map" {
-            item["group"] = json!(content_group("new-map"));
+        if item["id"] == "new-map" || item["id"] == "new-asset" {
+            item["group"] = json!(content_group(item["id"].as_str().unwrap()));
+            item["bar_menu"] = json!("Content");
         }
     }
     for (id, label, method) in ACCOUNT_METHODS {
         out.push(json!({
-            "id": id, "menu": "Account", "label": label, "shortcut": "",
+            "id": id, "menu": "Content", "group": "New picture", "label": label, "shortcut": "",
             "kind": "method", "enabled": true, "methods": [method],
         }));
     }
     out.push(json!({
-        "id": CODEX, "menu": "Account", "label": "Codex", "shortcut": "",
+        "id": CODEX, "menu": "Content", "group": "New picture", "label": "Codex", "shortcut": "",
         "kind": "method", "enabled": true,
         "methods": ["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"],
     }));
     out.push(json!({
-        "id": ACCOUNT, "menu": "Account", "label": "Account", "shortcut": "",
+        "id": ACCOUNT, "menu": "Account", "label": "Live", "shortcut": "",
         "kind": "method", "enabled": true, "methods": ["live.status", "live.sign_in", "live.sign_out"],
     }));
     // The menus in the order the bar draws them; the items of a menu keep theirs.
@@ -223,7 +236,7 @@ pub(crate) fn listing(app: &App) -> Vec<serde_json::Value> {
 /// The menus as the bar orders them: the window's own, then Content, Engine
 /// and Account. A menu named for two (`View / Game`) sits with the first.
 pub(crate) const MENU_ORDER: &[&str] =
-    &["Studio", "File", "Edit", "View", "Game", "Window", "Help", "Content", "Engine", "Account"];
+    &["Studio", "File", "Edit", "View", "Game", "Window", "Help", "Content", "Rules", "Engine", "Account"];
 
 /// Where a menu sits in [`MENU_ORDER`]; one the bar does not name goes last.
 pub(crate) fn menu_rank(menu: &str) -> usize {
@@ -262,7 +275,7 @@ pub(crate) fn list(app: &App, p: &P) -> Reply {
         .into_iter()
         .filter(|r| {
             let has = |k: &str, w: &str| r[k].as_str().is_some_and(|s| s.to_lowercase().contains(w));
-            menu.as_deref().is_none_or(|m| has("menu", m))
+            menu.as_deref().is_none_or(|m| has("menu", m) || has("bar_menu", m))
                 && word.as_deref().is_none_or(|w| has("id", w) || has("label", w))
         })
         .collect();
@@ -404,6 +417,17 @@ mod tests {
     use super::*;
     use std::collections::HashSet;
 
+    #[test]
+    fn pictures_belong_to_content_and_live_only_lists_the_account() {
+        let app = App::new();
+        let rows = listing(&app);
+        let find = |id: &str| rows.iter().find(|r| r["id"] == id).unwrap();
+        assert_eq!(find("new-asset")["bar_menu"], "Content");
+        assert_eq!(find("codex")["menu"], "Content");
+        assert_eq!(find("game-modes")["menu"], "Rules");
+        assert_eq!(rows.iter().filter(|r| r["menu"] == "Account").count(), 1);
+    }
+
     /// Every bar command has a unique id, an icon and a one-line
     /// explainer of 60 characters or fewer.
     #[test]
@@ -438,19 +462,29 @@ mod tests {
         let listed: HashSet<String> = listing(&app).iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect();
         for item in BAR_ITEMS {
             assert!(listed.contains(item.id), "{} has no shell.menus id", item.id);
-            let groups = CONTENT_GROUPS.iter().filter(|(_, ids)| ids.contains(&item.id)).count();
-            assert_eq!(groups, usize::from(item.menu == "Content"), "{}: one group for each Content row", item.id);
+            let groups = [CONTENT_GROUPS, RULES_GROUPS, ENGINE_GROUPS].into_iter().flatten()
+                .filter(|(_, ids)| ids.contains(&item.id)).count();
+            let context = matches!(item.id, "all" | "firefight" | "siege");
+            assert_eq!(groups, usize::from(!context), "{}", item.id);
+            assert!(content_group(item.id).is_some());
         }
-        for (_, ids) in CONTENT_GROUPS {
-            for id in *ids {
-                assert!(listed.contains(*id), "{id}");
+        for (menu, groups) in [("Content", CONTENT_GROUPS), ("Rules", RULES_GROUPS), ("Engine", ENGINE_GROUPS)] {
+            for (name, ids) in groups {
+                assert!(!ids.is_empty());
+                for id in *ids {
+                    assert!(listed.contains(*id), "{id}");
+                    assert_eq!(content_group(id), Some(*name));
+                    if !matches!(*id, "new-map" | "new-asset") {
+                        assert_eq!(bar_item(id).menu, menu);
+                    }
+                }
             }
         }
         for (id, _, method) in ACCOUNT_METHODS {
             assert!(listed.contains(*id) && account_method(id) == Some(*method), "{id}");
         }
         let heads: Vec<&str> = CONTENT_GROUPS.iter().map(|g| g.0).collect();
-        assert_eq!(heads, ["Scenario", "Game types & modes", "Rules & variants", "Library", "Imports"]);
+        assert_eq!(heads, ["Scenario", "Environment", "Library", "Sources"]);
     }
 
     /// The rows of the open scenario are off with none open, and say why in
@@ -468,7 +502,7 @@ mod tests {
     }
 
     /// Firefight and Siege are always listed and on: with no multiplayer
-    /// map open they open the Game types & modes window on the mode, which
+    /// map open they open the Rules browser on the mode, which
     /// says how to get one.
     #[test]
     fn firefight_and_siege_are_listed_and_on_without_a_map() {
@@ -477,9 +511,9 @@ mod tests {
         for id in ["game-modes", "firefight", "siege"] {
             let row = rows.iter().find(|r| r["id"] == id).unwrap_or_else(|| panic!("{id}"));
             assert_eq!(row["enabled"], true, "{id}");
-            assert_eq!(row["group"], "Game types & modes", "{id}");
+            assert_eq!(row["group"], "Scripts", "{id}");
         }
-        assert_eq!(bar_item("rules-script").title, "Game type scripts");
+        assert_eq!(bar_item("rules-script").title, "Script editor");
         let Some(BarTarget::Action(action)) = bar_target(&app, "siege") else { panic!("siege runs an action") };
         app.dispatch(action);
         assert!(app.game_setup.hub);

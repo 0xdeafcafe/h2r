@@ -458,7 +458,7 @@ fn over_disc<B: vfs::Backend + 'static, R: vfs::Rewrite + 'static>(
     match cfg.levels.clone() {
         Some(l) => over_levels(
             cfg,
-            vfs::level_map::LevelMapBackend::new(dvd, l.root, l.builds, l.active),
+            vfs::level_map::LevelMapBackend::new(dvd, l.root, l.builds, l.active).with_preview(l.preview),
             fonts,
             maps,
         ),

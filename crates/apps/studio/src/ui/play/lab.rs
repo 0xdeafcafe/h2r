@@ -1,5 +1,4 @@
 //! **Pair over lab**: a game on a paired lab Mac, for the Game link popup
-//! and the VR header's connection list
 //! (docs/apps/studio/game-view.md, "Pair over lab").
 
 use dear_imgui_rs::Ui;
@@ -101,7 +100,7 @@ impl super::PlayUi {
             if self.play.lab_read_only() {
                 ui.text_colored(theme::DIM, "Player · read only");
             }
-            if ui.button("Disconnect game##lab-disconnect") {
+            if crate::theme::ButtonKind::Secondary.draw(ui, "Disconnect game##lab-disconnect") {
                 self.play.request(crate::play::pair::Request::Unpair);
             }
             return;

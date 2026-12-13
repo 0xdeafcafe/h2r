@@ -381,6 +381,9 @@ pub struct Frame {
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The Home page is in front of the open documents.
     pub home: bool,
+    /// Devices uses the full Home area, leaving the current scope, chain
+    /// and editor in place for Return to editor.
+    pub devices: bool,
     /// The global tag browser can be in front while a map stays open.
     pub repository: bool,
     pub chain: Chain,
@@ -593,20 +596,22 @@ impl Split {
 pub enum Drawer {
     Console,
     Problems,
-    /// The edits waiting for the game and the generation jobs.
+    /// Studio tasks and their saved output.
     Jobs,
+    Patches,
     /// The Halo 1 and Halo 3 conversions (docs/apps/studio/imports.md).
     Imports,
 }
 
 impl Drawer {
-    pub const ALL: [Drawer; 4] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Imports];
+    pub const ALL: [Drawer; 5] = [Drawer::Console, Drawer::Problems, Drawer::Jobs, Drawer::Patches, Drawer::Imports];
 
     pub fn id(self) -> &'static str {
         match self {
             Drawer::Console => "console",
             Drawer::Problems => "problems",
             Drawer::Jobs => "jobs",
+            Drawer::Patches => "patches",
             Drawer::Imports => "imports",
         }
     }
@@ -616,6 +621,7 @@ impl Drawer {
             Drawer::Console => "Console",
             Drawer::Problems => "Problems",
             Drawer::Jobs => "Jobs",
+            Drawer::Patches => "Pending edits",
             Drawer::Imports => "Imports",
         }
     }

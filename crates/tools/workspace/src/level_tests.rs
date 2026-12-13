@@ -282,7 +282,7 @@ fn an_image_over_the_tag_memory_bound_is_refused_naming_the_tags() {
         path: A.into(),
     });
     let built = |memory_size: u32| BuiltMap {
-        bytes: Vec::new(),
+        bytes: Vec::<u8>::new(),
         report: report.clone(),
         layout: BuildLayout {
             memory_size,

@@ -184,22 +184,16 @@ impl Sky {
                 } else {
                     templates
                 };
-                // Only the bitmaps the rebuilt shader draws
-                // ([`SkyTemplates::drawn`]): a dome's star detail has no
-                // stage, and nothing would name it. A picture drawn
-                // through its opaque copy
-                // (`sky_shaders::H1SkyShader::opaque_picture`)
-                // is drawn as that copy, not itself.
+                // Include the authored detail layers for generated domes.
+                // A picture drawn opaque uses its converted copy below.
                 let drawn: std::collections::HashSet<h1_map::TagId> = self
                     .shaders
                     .iter()
                     .flatten()
                     .filter(|s| set.converted(SHAD, &s.name).is_none())
-                    .filter_map(|s| Some((s, recipe(s)?)))
-                    .flat_map(|(s, r)| {
+                    .flat_map(|s| {
                         let picture = s.opaque_picture();
-                        templates
-                            .drawn(r)
+                        s.drawn(templates)
                             .into_iter()
                             .filter(move |k| Some(*k) != picture)
                             .filter_map(|k| s.maps.get(k).map(|m| m.bitmap))
@@ -241,7 +235,13 @@ impl Sky {
                                         id.map(|&id| (id, m.scale, m.lod_offset))
                                     })
                                     .collect();
-                                match recipe(s).and_then(|r| templates.copy(r, &maps, r.scroll(s))) {
+                                let tree = if let Some(dome) = &s.dome {
+                                    let stem = dome.install(set)?;
+                                    Some(dome.instance(stem, &maps)?)
+                                } else {
+                                    recipe(s).and_then(|r| templates.copy(r, &maps, r.scroll(s)))
+                                };
+                                match tree {
                                     Some(tree) => {
                                         let id =
                                             set.add_tag(SHAD, &s.name, TagPayload::Built(tree))?;

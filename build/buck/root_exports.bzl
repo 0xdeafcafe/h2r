@@ -244,6 +244,7 @@ def root_exports():
             "content/modes/firefight/last-stand.firefight.json",
             "content/modes/firefight/maps/beavercreek/basin.firefight.json",
             "content/modes/firefight/outbreak.firefight.json",
+            "content/modes/hud-layouts.yaml",
             "content/modes/huds/assault.hud.yaml",
             "content/modes/huds/base.hud.yaml",
             "content/modes/huds/ctf.hud.yaml",

@@ -41,9 +41,14 @@ the game image first when it is out of date for this `h2` or the disc, as
 `h2 play` does (`theater_cmd::run`, `boot::tier::prepare`), so the film
 stays in Starting for that build.
 
-The film replaces a game
-Studio started. A game Studio only connected to is left running. The
-player's picture arrives through `render.picture` like any game's. Studio
+Before a film replaces a game Studio started, **Stop game and watch**
+asks for confirmation. Cancel keeps the current session. If another game
+starts before playback, the confirmation expires.
+
+Replaying or changing films needs no extra confirmation. Disconnect from a game started outside
+Studio before opening a film.
+
+The player's picture arrives through `render.picture` like any game's. Studio
 reads `theater.state` every 200 ms (`play::film::POLL`) into
 `app.films.player`.
 
@@ -86,13 +91,14 @@ either kind of file on the window does the same.
 |---|---|---|
 | `films.list` | `search?`, `sort?`, `root?` | `{roots, films: [row]}` |
 | `screenshots.list` | `search?`, `sort?`, `root?` | `{roots, screenshots: [row]}` |
-| `film.open` | `path` | the player (`Player::json`) |
+| `film.open` | `path`, `replace?` | the player (`Player::json`) |
 | `film.control` | `op`: play, pause, seek `{tick \| seconds}`, speed `{speed}`, step `{ticks?}`, camera `{mode, player?, look?, movement?}`, screenshot, state, close | the player |
 
 The fields are in [agent-api-extensions.md](agent-api/agent-api-extensions.md).
-`film.open` and every op except `state` and `close` are `REFUSED` when there
-is no window or `--serve`, or when the film is not playing. `film.open`
-also refuses a retired film, with the reason. A row's `retired` holds it.
+`film.open` requires a window or `--serve`. It refuses a retired film
+with the reason in the row’s `retired` field. Replacing a running Studio
+game requires `replace: true`. Commands other than `state` and `close`
+require a playing film.
 
 ## Rules and limits
 

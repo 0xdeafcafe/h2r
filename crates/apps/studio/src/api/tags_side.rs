@@ -1,6 +1,6 @@
 //! `tags.side` (docs/apps/studio/editor-tags.md, "The side"): what fills the
 //! Tags home beside the library tree. It reads the same state the panel
-//! draws (`app::tags_side`): which of Continue, a folder's gallery or a
+//! draws (`app::tags_side`): which of the empty Inspector, a folder's gallery or a
 //! tag's own preview is up, the levels Continue offers, and the gallery's
 //! cards with the state of each picture. It starts no picture: the window
 //! asks for the ones on view.
@@ -14,9 +14,9 @@ use crate::app::tags_side::{self, CardKind, Opened, RECENT_SHOWN, SideView};
 
 const SIDE: MethodDef = def(
     m::TAGS_SIDE,
-    "What fills the Tags home beside the library tree (docs/apps/studio/editor-tags.md, \"The side\"). `view` is `continue` (nothing selected), `folder` (a folder of the tree was clicked) or `tag` (a tag is in front: its own preview, unchanged). `folder` picks a folder as a click on the tree would, `clear` drops it. `continue` is `{level, recent}`: the level last opened (its `title`, `line`, `opened_at`, `opened_ago`, whether it has a `picture`, `current`) and up to five more, newest first, each with how to open it; levels whose source is gone are left out. `gallery` (a folder is up) is `{folder, count, cards}`: the tags under the folder, its own first, each with `kind` (`bitmap`, `model`, `waveform` or `glyph`), `picture` (`unasked`, `pending`, `ready`, `failed`) and, when ready, `key`: the map checksum and tag id the picture is kept under (memory and `<cache dir>/studio/tag-thumbs`). The gallery here lists every tag under the folder; the window lists the tree's filtered ones. Needs the Index for a gallery (NOT_YET while it builds)",
+    "What fills the Tags home beside the library tree (docs/apps/studio/editor-tags.md, \"The side\"). `view` is `empty` (nothing selected), `folder` (a folder of the tree was clicked) or `tag` (a tag is in front: its own preview, unchanged). `folder` picks a folder as a click on the tree would, `clear` drops it. Home’s `continue` is `{level, recent}`: the level last opened (its `title`, `line`, `opened_at`, `opened_ago`, whether it has a `picture`, `current`) and up to five more, newest first, each with how to open it; levels whose source is gone are left out. `gallery` (a folder is up) is `{folder, count, cards}`: the tags under the folder, its own first, each with `kind` (`bitmap`, `model`, `waveform` or `glyph`), `picture` (`unasked`, `pending`, `ready`, `failed`) and, when ready, `key`: the map checksum and tag id the picture is kept under (memory and `<cache dir>/studio/tag-thumbs`). The gallery here lists every tag under the folder; the window lists the tree's filtered ones. Needs the Index for a gallery (NOT_YET while it builds)",
     r#"{"folder?":"string (a folder path, `\\`-joined)","clear?":"boolean","limit?":"integer (cards; default 200)"}"#,
-    r#"{"view":"continue|folder|tag","folder":"string|null","tag":"string|null","continue":"{level:Level|null,recent:[Level]}","gallery":"{folder,count,pending,cards:[{address,name,group,kind,picture,key?}]}|null"}"#,
+    r#"{"view":"empty|folder|tag","folder":"string|null","tag":"string|null","continue":"{level:Level|null,recent:[Level]}","gallery":"{folder,count,pending,cards:[{address,name,group,kind,picture,key?}]}|null"}"#,
     r#"{"folder":"objects\\weapons"}"#,
 );
 

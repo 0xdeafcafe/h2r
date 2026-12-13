@@ -119,6 +119,9 @@ fn set(app: &mut App, p: &P) -> Reply {
         dock = Dock::preset(preset);
     }
     if let Some((panel, to)) = moved {
+        if panel == Panel::Imports || matches!(to, Ok(Drop::Tab(Panel::Imports) | Drop::Edge(Panel::Imports, _))) {
+            return Err(err(code::REFUSED, "Imports stays in the bottom drawer. Use open or close to show or hide it."));
+        }
         match to {
             Ok(drop) => {
                 if !dock.dock(panel, drop) {
@@ -148,6 +151,9 @@ fn set(app: &mut App, p: &P) -> Reply {
     }
     if let Some(tab) = open.and_then(Panel::tool) {
         app.choose_level_tab(tab);
+    }
+    if open.and_then(Panel::drawer).is_some() {
+        app.frame.home = false;
     }
     app.dock_changed();
     Ok(get(app))

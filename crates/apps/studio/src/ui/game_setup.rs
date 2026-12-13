@@ -1,6 +1,6 @@
 //! Game setup's pages and tools (docs/apps/studio/game-setup.md): the
 //! Skulls and Campaigns pages of the Game setup document on the Engine
-//! bench, the Game types & modes window, and the Firefight and Siege
+//! bench, the Rules browser, and the Firefight and Siege
 //! editors of the Map home. Every
 //! control sends an [`Action::GameSetup`]; the agent API's `skulls.*`,
 //! `campaign.*`, `firefight.*` and `siege.*` make the same edits.
@@ -15,7 +15,7 @@ use crate::app::game_setup::firefight::{self as ff, FirefightEdit, Supply, Suppl
 use crate::app::game_setup::siege::{self, Side, SiegeEdit};
 use crate::app::game_setup::skulls::{Card, Listed, SkullsEdit, cards};
 use crate::app::game_setup::game_variants::{Picker, VariantsEdit, VariantsPage};
-use crate::app::game_setup::{Check, MapMode, OpenLevel, Saved, SetupAction, SetupPage};
+use crate::app::game_setup::{Check, MapMode, Saved, SetupAction, SetupPage};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::ui::controls;
@@ -103,10 +103,10 @@ fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, dirty: bool, r
 /// to every game type and mode (Firefight and Siege are map editors, not
 /// pages here).
 pub fn page_switch(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
-    if controls::ghost(ui, &format!("{} All game types & modes...", icon::SWORDS), "setup-hub") {
+    if controls::ghost(ui, &format!("{} Browse rules...", icon::SWORDS), "setup-hub") {
         send(actions, SetupAction::Hub(true));
     }
-    ui.set_item_tooltip("Firefight, Siege, Forge, the game type scripts and the variants in one place");
+    ui.set_item_tooltip("Browse rule scripts and their map settings");
     let labels: Vec<&str> = SetupPage::ALL.iter().map(|p| p.label()).collect();
     let on = SetupPage::ALL.iter().position(|p| *p == app.game_setup.page).unwrap_or(0);
     if let Some(i) = controls::segmented(ui, &labels, "setup-page", on) {
@@ -462,7 +462,7 @@ pub fn campaign_inspector(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
 
 // ---- Game types & modes ----
 
-const HUB_POPUP: &str = "Game types & modes###game-modes-hub";
+const HUB_POPUP: &str = "Browse rules###game-modes-hub";
 
 /// A readiness list, a row a check: a mark, the label and the note.
 fn checklist(ui: &Ui, id: &str, checks: &[Check]) {
@@ -524,124 +524,113 @@ fn mode_head(ui: &Ui, app: &App, mode: MapMode, dirty: bool, refusal: Option<Str
     flipped
 }
 
-/// The Game types & modes window (Content > Game types & modes): the
-/// modes made on a map, each with its editor, its state on the open map
-/// and its playtest, or why the open level cannot take it and how to open
-/// one that can; then the rules and the variants, which work on any map.
+/// Scripts are available even without a map. Only the selected rule's
+/// placement tools depend on the open scenario.
 pub fn modes_hub(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mut want = app.game_setup.hub;
-    if !want && !ui.is_popup_open(HUB_POPUP) {
-        return;
-    }
-    let blocker = app.map_mode_blocker();
-    let level = app.map_mode_level();
-    let map = app.session.map_name().map(str::to_owned);
-    // Each mode's state on the open map, read only when it can take one.
-    let states: Vec<(MapMode, Option<(String, String)>, bool)> = if blocker.is_none() {
-        let ff = app.firefight_tool().source.clone();
-        let ff_dirty = app.firefight_dirty();
-        let sg = app.siege_tool();
-        let s = (sg.source.clone(), sg.dirty());
-        vec![(MapMode::Firefight, ff, ff_dirty), (MapMode::Siege, s.0, s.1)]
-    } else {
-        MapMode::ALL.iter().map(|m| (*m, None, false)).collect()
-    };
-    let focus = app.game_setup.hub_focus;
-    let mut close = false;
-    controls::dialog(ui, HUB_POPUP, &mut want, [560.0, 420.0], [760.0, 760.0], || {
+    controls::dialog(ui, HUB_POPUP, &mut want, [610.0, 424.0], [780.0, 560.0], || {
         let width = ui.content_region_avail()[0];
-        theme::section(ui, "Modes made on a map");
-        let open_line = match (&map, level) {
-            (Some(m), OpenLevel::Multiplayer) => format!("{m} is open: a multiplayer map"),
-            (Some(m), OpenLevel::Campaign) => format!("{m} is open: a campaign mission"),
-            (Some(m), _) => format!("{m} is open"),
-            (None, _) => "No map is open".to_owned(),
-        };
-        ui.text_colored(theme::DIM, open_line);
-        for (mode, source, dirty) in &states {
-            let pointed = focus == Some(*mode);
-            ui.separator();
-            {
-                let glyph = match mode {
-                    MapMode::Firefight => icon::USERS,
-                    MapMode::Siege => icon::FLAG,
-                };
-                ui.text_colored(if pointed { theme::ACCENT } else { theme::TEXT }, format!("{glyph}  {}", mode.label()));
-                ui.same_line();
-                match blocker {
-                    None => theme::badge(ui, theme::OK, "Ready on this map"),
-                    Some(_) => theme::badge(ui, theme::WARN, "Needs a multiplayer map"),
+        theme::search(ui, "##rule-filter", "Search rules", &mut app.game_setup.rule_filter, width);
+        let entries = super::play::launch_entries(&app.game_setup.rule_filter);
+        if entries.is_empty() {
+            states::empty(ui, "No matching rules");
+            return false;
+        }
+        let across = width >= 520.0;
+        let list_w = if across { (width * 0.4).floor() } else { width };
+        let mut at = entries.iter().position(|e| e.label == app.game_setup.rule_pick).unwrap_or_else(|| {
+            // The detail and its actions must keep referring to the visible selection
+            // when the filter is cleared.
+            app.game_setup.rule_pick.clone_from(&entries[0].label);
+            0
+        });
+        {
+            let _panel = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::PANEL);
+            theme::inset_pane(ui, "##rule-list", [list_w, if across { 0.0 } else { 140.0 }], || {
+                for (i, entry) in entries.iter().enumerate() {
+                    if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(i == at).build() {
+                        app.game_setup.rule_pick.clone_from(&entry.label);
+                        at = i;
+                    }
                 }
+            });
+        }
+        if across {
+            ui.same_line();
+        }
+        let entry = &entries[at];
+        let mut close = false;
+        theme::inset_pane(ui, "##rule-details", [0.0, if across { 0.0 } else { 280.0 }], || {
+            ui.text_colored(theme::ACCENT, icon::TERMINAL);
+            ui.same_line();
+            theme::group_header(ui, &entry.label);
+            let layout = MapMode::of(&entry.label.to_ascii_lowercase());
+            if let Some(mode) = layout {
                 ui.text_wrapped(mode.pitch());
-                ui.text_colored(theme::DIM, format!("Edits: {}", mode.authors()));
-                match blocker {
-                    Some(why) => {
-                        ui.text_colored(if pointed { theme::WARN } else { theme::DIM }, why);
-                        if theme::button(ui, &format!("{} Open a map...###mode-pick-{}", icon::MAP, mode.word()), ButtonKind::Primary) {
-                            actions.push(Action::Row(crate::ui::content_rows::Row::Maps));
-                            close = true;
-                        }
+            }
+            let starter = entry.mode.starter();
+            if let Some((_, src)) = starter.as_deref().and_then(crate::app::rules_edit::find_starter) {
+                let count = |prefix: &str| src.lines().filter(|l| l.trim_start().starts_with(prefix)).count();
+                controls::readout(ui, &format!("{} options · {} event handlers", count("option "), count("on ")), None);
+            }
+            let busy = app.rules.dirty() || app.rules.conflict.is_some();
+            if busy {
+                ui.text_wrapped("Save or resolve your open script before replacing it.");
+                if controls::action(ui, "Return to script", "hub-current") {
+                    actions.push(Action::Row(crate::ui::content_rows::Row::RulesScript));
+                    close = true;
+                }
+            } else if let Some(name) = starter
+                && controls::primary_action_off(ui, "Edit script", "hub-edit-script", None)
+            {
+                match app.rules.open_starter(&name) {
+                    Ok(()) => {
+                        app.sync_tool_tabs(false);
+                        actions.push(Action::Row(crate::ui::content_rows::Row::RulesScript));
+                        close = true;
                     }
-                    None => {
-                        let saved = match (source, dirty) {
-                            (_, true) => "Unsaved changes".to_owned(),
-                            (Some((p, _)), false) => format!("Saved in {p}"),
-                            (None, false) => "No variant saved for this map".to_owned(),
-                        };
-                        ui.text_colored(theme::DIM, saved);
-                        controls::action_group(ui, |row| {
-                            if row.button(&format!("{} Open editor###mode-open-{}", icon::PENCIL_RULER, mode.word()), ButtonKind::Primary) {
-                                send(actions, SetupAction::OpenMode(*mode));
-                                close = true;
-                            }
-                            if row.button(&format!("{} {}###mode-play-{}", icon::PLAY, mode.playtest_label(), mode.word()), ButtonKind::Secondary) {
-                                // In its editor, where the result shows.
-                                send(actions, SetupAction::OpenMode(*mode));
-                                send(actions, SetupAction::Playtest(*mode));
-                                close = true;
-                            }
-                            row.ui().set_item_tooltip(controls::tooltip(mode.playtest_note()));
-                        });
-                    }
+                    Err(why) => app.error(why),
                 }
             }
-        }
-        ui.separator();
-        let row = |id: &str, glyph: &'static str, title: &str, explain: &str, off: Option<&str>| {
-            let item = controls::MenuItem::new((), format!("hub-{id}"), glyph, title, explain).off(off);
-            controls::rich_row(ui, &item, width)
-        };
-        let no_forge = (!app.session.is_open()).then_some("Open a level first: Forge edits it as a map variant");
-        if row("forge", icon::PENCIL_RULER, "Forge", "Place, move and save objects as a map variant of the open map", no_forge) {
-            actions.push(Action::OpenForge);
-            close = true;
-        }
-        theme::section(ui, "Shared rules: any map");
-        if row("rules", icon::TERMINAL, "Game type scripts", "Slayer, CTF, Siege and the rest as .rules scripts: write and check them", None) {
-            actions.push(Action::Row(crate::ui::content_rows::Row::RulesScript));
-            close = true;
-        }
-        theme::section(ui, "Variants and lists: any map");
-        let pages = [
-            ("variants", icon::SLIDERS, "Game variants", "A game type's settings, saved as a .h2variant", Some(SetupPage::Variants)),
-            ("playlists", icon::LOG, "Playlists", "Which maps and variants a playlist rotates", None),
-            ("skulls", icon::SHIELD, "Skulls", "Skull sets: which skulls are on and their effects", Some(SetupPage::Skulls)),
-            ("campaigns", icon::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", Some(SetupPage::Campaigns)),
-        ];
-        for (id, glyph, title, explain, page) in pages {
-            if row(id, glyph, title, explain, None) {
-                match page {
-                    Some(p) => send(actions, SetupAction::Page(p)),
-                    None => actions.push(Action::Row(crate::ui::content_rows::Row::Playlists)),
+            let Some(mode) = layout else { return };
+            theme::section(ui, "Map setup");
+            ui.text_wrapped(mode.authors());
+            if app.map_mode_blocker().is_some() {
+                if controls::action(ui, "Open multiplayer map...", "hub-map") {
+                    actions.push(Action::Row(crate::ui::content_rows::Row::Maps));
+                    close = true;
                 }
-                close = true;
+                return;
             }
-        }
-        ui.spacing();
-        close | controls::ghost(ui, "Close", "game-modes-close")
+            let (source, dirty) = match mode {
+                MapMode::Firefight => (app.firefight_tool().source.clone(), app.firefight_dirty()),
+                MapMode::Siege => {
+                    let t = app.siege_tool();
+                    (t.source.clone(), t.dirty())
+                }
+            };
+            if dirty {
+                ui.text_colored(theme::WARN, "Unsaved changes");
+            } else if let Some((package, _)) = source {
+                controls::readout(ui, &format!("Saved in {package}"), None);
+            }
+            controls::action_group(ui, |row| {
+                if row.button("Edit layout###hub-layout", ButtonKind::Secondary) {
+                    send(actions, SetupAction::OpenMode(mode));
+                    close = true;
+                }
+                if row.button(&format!("{}###hub-test", mode.playtest_label()), ButtonKind::Secondary) {
+                    send(actions, SetupAction::OpenMode(mode));
+                    send(actions, SetupAction::Playtest(mode));
+                    close = true;
+                }
+                row.ui().set_item_tooltip(controls::tooltip(mode.playtest_note()));
+            });
+        });
+        close
     });
-    if want != app.game_setup.hub || close {
-        send(actions, SetupAction::Hub(want && !close));
+    if want != app.game_setup.hub {
+        send(actions, SetupAction::Hub(want));
     }
 }
 
@@ -1479,7 +1468,7 @@ pub fn variants_form(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             if row.ghost("Open script", "variants-open-script") {
                 send(actions, SetupAction::OpenScript(starter.clone()));
             }
-            row.ui().set_item_tooltip("Show the script in the Game types editor");
+            row.ui().set_item_tooltip("Show the script in the Rules editor");
         }
     });
     let label_w = 230.0;

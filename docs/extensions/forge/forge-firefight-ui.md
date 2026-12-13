@@ -87,7 +87,7 @@ Each piece copies one retail screen or HUD element, by tag.
 | Contextual prompt | the pickup prompt line, top left | HUD kit `Prompt` |
 | Refusals and confirmations | the pickup notification list | HUD kit `Message` |
 | First-use teaching | the training box | HUD kit `Training` |
-| Budget, a wave test's enemies left | a grenade pill with its LCD count | HUD kit `Icon` (`Art::GrenadePill`) and `Text` (`Font::Lcd`) |
+| Budget, a wave test's enemies left | The kit preview centres the four-digit budget across the pill body and cap. The live strip owns the budget in play. The enemy count keeps the two-digit pill. | HUD kit `Icon` (`Art::GrenadePill`) and `Text` (`Font::Lcd`) |
 | Budget fill, Firefight's enemies left | the energy sword's battery strip | HUD kit `Meter` (`Art::StripMeter`) |
 | Firefight's score, lives and bonus clock | the HUD's own text lines, above the score plate | HUD kit `Text` (`Font::Hud`) |
 | Firefight's set, rounds, waves and skulls | Halo 3: ODST's Firefight HUD for what is shown (a numeral, a circle a round, a bar a wave, a picture a skull); the pictures are strokes of ours drawn as the HUD draws a letter | HUD kit `Text` and `Gauge` (`font::skulls`) |

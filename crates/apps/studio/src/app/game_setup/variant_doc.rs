@@ -177,6 +177,9 @@ pub fn read(doc: &ForgeDoc) -> Parts {
 /// compares it with the installed map's).
 pub fn base_hash(app: &App) -> Result<Sha256, String> {
     let source = app.session.source().ok_or("no map is open")?;
+    if let Some(hash) = source.base().store_hash() {
+        return hash.parse().map_err(|e| format!("reading the store image hash: {e}"));
+    }
     let bytes = source.read_base().map_err(|e| format!("reading the open map: {e}"))?;
     Ok(Sha256::of(&bytes))
 }

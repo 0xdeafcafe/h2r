@@ -1,19 +1,27 @@
 # Studio Chat
 
-Status: Built. The Chat is Studio's one conversation: a Rush session on the user's own Claude or Codex sign-in that drives the whole app through the Chat's socket, which refuses only the owner's verdicts.
+Status: Built. Studio draws native conversations with Claude and Codex. Rush keeps the history. Each agent uses the Studio Chat socket, which reserves review decisions for the owner.
 Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`, the sign-in card, `pump`), `crates/apps/studio/src/app/chat_session.rs` (command lines, sign-in state, binding, first message, session id, `script_edit_message`, the outbox), `crates/apps/studio/src/ui/script_ai.rs` (Ask AI), `crates/apps/studio/src/ui/console/ask.rs` (Ask Agent's box and request card), `crates/apps/studio/src/app/agent_edit.rs` (Agent requests: gate, attribution, comparison, grouping, rollback), `crates/apps/studio/src/api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`, `chat_refusal`), `api/server.rs` (`Listener::chat`). Tests: the `chat_` tests in `ui/console/chat.rs` and `app/chat_session.rs`, `app/agent_edit_tests.rs`, the tests in `ui/console/ask.rs`, and `crates/apps/studio/src/api/tests/chat_scope_tests.rs`.
 Switch: none. The environment Studio gives the session is under Interfaces; Studio reads none of it.
 
-The Chat shows the user's Rush session inside Studio as the real Rush view, cut down: `rush open <id> --hosted --bare` runs in its own PTY with the Console's Decline backend and painting ([studio-console.md](studio-console.md)). The bare view (Rush v0.1.0-beta.41 and later) draws a one-line strip with the session's name and state, one row per agent the session started (`ctrl+6` shows them all, a click opens one to answer it), then the conversation and its box.
+Open **Console → Agent** and choose Claude or Codex for a new conversation,
+or select a previous Studio session. Opening an empty history sends no
+prompt. Studio remembers the selected session in the workspace. Closing
+the view leaves the Rush host running.
 
-Studio starts the session once, keeps its id in the workspace and binds it to this window's Chat socket. Studio keeps no key: the account is the one signed in to Rush. Closing the view ends the `rush open` child only; Studio never runs `rush session stop`.
-
-| Where | Action |
+| Control | Action |
 |---|---|
-| View > Chat | Open the Console drawer on the Chat, or close the Chat's view. Closed by default. The command bar's Chat panel opens it too. |
-| Console: Shell, Chat | Switch the Console between the shell and the Chat. The tabs show only while the Chat is open. |
-| Console: New chat | Start a new Rush session and keep its id. The old session keeps running in Rush. |
-| Console: Close chat | Close the view. The session keeps running in Rush. |
+| History | Reopen a session for this checkout, data directory and Chat socket. Each entry shows the provider, state, time and short id. |
+| New chat | Pick Claude or Codex. Finish a draft, send or active edit request before switching. |
+| Send or Enter | Send the message through Rush. The native transcript shows the last 80 entries, including tool failures. |
+| Rush view | Answer questions and permissions, inspect subagents or read the complete conversation. **Messages** returns to the native transcript. |
+| History → Close chat | Return to Terminal. The Rush session remains available. |
+
+`ui/console/chat/native.rs` reads a snapshot on a worker while the view
+is visible. Studio filters Rush sessions by the checkout and a digest of
+the tool socket and data directory. A response for a previous session
+cannot populate another session's view. Studio stores no transcript or
+provider key.
 
 ## Ask Agent
 
@@ -68,7 +76,7 @@ A squad's edits are steps of the map's own undo (`encounters.edit`): they are ga
 ## Sign-in
 
 ```text
-┌ Console ─ Shell | Chat ───────────────────── New chat  Close chat ┐
+┌ Console ─ Terminal | Agent ──────────── ────────────────────────── ┐
 │ Sign in to Claude or Codex in Rush                                │
 │ The Chat runs on your own Claude or Codex account, signed in      │
 │ through Rush, and drives Studio for you. Studio keeps no key.     │
@@ -80,7 +88,7 @@ A squad's edits are steps of the map's own undo (`encounters.edit`): they are ga
 |---|---|
 | No `rush` found | The card, why, an **Install Rush** link (`chat_session::INSTALL_URL`), `brew install 0xdeafcafe/tap/rush`, and Check again. |
 | Neither Claude nor Codex signed in to Rush | The card. **Sign in to Claude** runs `rush spawn claude auth login` in the PTY; **Sign in to Codex** runs `rush spawn codex login`. When the sign-in exits, or on **Done**, the check runs again. |
-| One or both signed in | The session opens (How it works). With one, the session runs on it (`--agent`); with both, the user's Rush profile picks. |
+| One or both signed in | The session opens (How it works). An explicit choice requires that account. For an automatic request with no selection, Studio uses the sole signed-in agent or the user's Rush profile when both are available. |
 
 Rush 0.1.0-beta.41 has no sign-in or account command of its own (`rush --help`, `rush session help`). Rush runs each agent's own sign-in and status through `rush spawn <agent>`, the command its shims use, and its own messages name the same commands (`claude auth login`, `codex login`). The check runs on every open, so a lapsed sign-in shows the card again.
 
@@ -103,17 +111,20 @@ sequenceDiagram
         end
         opt new chat, or not found
             S->>S: write <data>/studio/chat/start.md
-            S->>R: rush session start --cwd <dir> [--agent a] --session-id <id> --name Studio --prompt-file start.md --meta studio=chat --env ... --json
+            S->>R: rush session start --cwd <dir> [--agent a] --session-id <id> --name Studio --prompt-file start.md --meta studio=chat --meta studioBinding=<digest> --env ... --json
             R->>H: start the host (own process session)
         end
-        S->>R: PTY: rush open <short id> --hosted --bare
+        S->>R: rush session read <short id> --last 80 --json
+        opt Rush view
+            S->>R: PTY: rush open <short id> --hosted --bare
+        end
     end
     Note over S,R: Close chat drops the PTY: rush open gets SIGHUP; H keeps running
 ```
 
 1. `Chat::draw` builds a `Plan` (`ui/console/chat.rs`): the `rush` executable (`rush_bin::search_dirs`: `/opt/homebrew/bin`, `~/.local/bin`, PATH, `/usr/local/bin`, `~/.cargo/bin`, so the Rush a shell runs wins over another install on the app's PATH), the id, the working folder, the binding and the first message's path. No `rush` is the install card.
 2. `check` runs on a thread so a slow `rush` never holds a frame. It first runs `rush --version` once (`rush_bin::check_output`). A Rush older than 0.1.0-beta.41 (no `--bare`) or a version it cannot read stops there: the Chat tab says the version found, the path and `brew upgrade rush`, and `--bare` is never dropped. `accounts` reads the two status runs (`Harness::signed_in`: Claude's JSON `loggedIn`; Codex's `Logged in` line and exit 0). Neither is the sign-in card. Otherwise `prepare`: a stored id that Rush knows is opened as it is (`rush open` shows a stopped session and resumes it with the next message). A new id, or one Rush has forgotten, is started under the same id, never with `--resume`.
-3. The view is a `terminal::Program::Command`: the same `Terminal`, `Session`, Decline backend and painter as the Shell, without the shell's `h2` completion. A sign-in runs the same way.
+3. The optional Rush view is a `terminal::Program::Command`: the same `Terminal`, `Session`, Decline backend and painter as the Shell, without the shell's `h2` completion. A sign-in runs the same way.
 4. `Chat::close` drops the `Terminal`. `Session`'s drop sends SIGHUP to the PTY's foreground group and kills `rush open`. The Rush host was started in its own process session by `rush session start`, so it keeps running.
 
 `rush open` and `rush session info` take Rush's short id: the first eight hex digits of the UUID (`chat_session::short_id`). `rush session start` takes the whole UUID.
@@ -167,7 +178,9 @@ The socket is the fence for the session Studio starts. It is not a fence against
 | `rush spawn claude auth status --json`, `rush spawn codex login status` | `Harness::status_args` |
 | `rush spawn claude auth login`, `rush spawn codex login` (in the PTY) | `Harness::sign_in_args` |
 | `rush session info <short id> --json` | `chat_session::info_args` |
-| `rush session start --cwd <dir> [--agent claude\|codex] --session-id <uuid> --name Studio --prompt-file <data>/studio/chat/start.md --meta studio=chat --env K=V ... --json` | `chat_session::start_args` |
+| `rush session start --cwd <dir> [--agent claude\|codex] --session-id <uuid> --name Studio --prompt-file <data>/studio/chat/start.md --meta studio=chat --meta studioBinding=<digest> --env K=V ... --json` | `chat_session::start_args` |
+| `rush session list --meta studio=chat --json` | `chat::native::read` |
+| `rush session read <short id> --last 80 --json` | `chat::native::read` |
 | `rush open <short id> --hosted --bare` | `chat_session::open_args` |
 | `rush session send <short id>` (message on stdin) | `chat_session::send_args` |
 

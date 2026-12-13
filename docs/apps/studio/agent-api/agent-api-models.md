@@ -166,7 +166,21 @@ several tags is `INVALID_PARAMS` with the candidates.
   its `tag.set` path when one field is the fix (null otherwise). The
   answer also gives `counts`, `tag_memory`, `pogo` and `editable` (false
   when Studio added the kit: the kit's tags are fixed in
-  `crates/tools/content-kit`, not with `tag.set`). The codes:
+  `crates/tools/content-kit`, not with `tag.set`).
+
+  Vehicle components can use the vehicle's model. Studio recognizes a
+  component in `vehi.unit.weapons` or a `char.weapons` entry with the
+  `fixed` class and `gun` animation name. An imported level may retain
+  that AI profile without the vehicle.
+
+  The component's own model and first-person links must all be null.
+  A biped, item collection, scenario weapon palette, netgame equipment
+  or multiplayer starting slot requires independent models. HUD links
+  and barrel markers still get checked.
+
+  Both the check and preview
+  honor an existing region's [hidden permutation](../../../formats/tags/objects.md).
+  Named choices still require a section.
 
   | Code | Severity | Finding |
   |---|---|---|

@@ -399,3 +399,46 @@ fn level_map_drops_closed_images_past_the_newest_two() {
     assert_eq!(r.backend.read_at(&path("l1"), 0, &mut buf).unwrap(), LEN);
     assert_eq!(buf, data[1], "a dropped level loads again");
 }
+
+#[test]
+fn studio_pins_the_open_layout_and_streams_raw_ranges_on_both_paths() {
+    use vfs::level_map::{LevelPaths, LevelServe};
+    for imported in [false, true] {
+        let mut r = rig();
+        let data = bytes(0x21, LEN);
+        let hash = tags::repo::hex(&tags::repo::sha256(&data));
+        let img = image(&r.dir.0, &r.dir.0, "studio", &data);
+        if imported {
+            r.give("level", "native", Ok(Some(img)));
+        } else {
+            let maps = r.dir.0.join("maps");
+            std::fs::create_dir_all(&maps).unwrap();
+            std::fs::rename(img.skeleton, maps.join("level.skel")).unwrap();
+            std::fs::rename(img.extents, maps.join("level.extents")).unwrap();
+        }
+        let mut serve = LevelServe {
+            root: r.dir.0.clone(),
+            builds: SharedBuilds(r.fake.clone()),
+            active: r.active.clone(),
+            paths: LevelPaths::default(),
+            preview: None,
+        };
+        assert!(serve.pin_preview("level", &"ab".repeat(32), imported).is_err());
+        assert!(serve.preview.is_none());
+        serve.pin_preview("level", &hash, imported).unwrap();
+        r.give("level", "native", Err("must not rebuild a pinned document".into()));
+        r.backend = r.backend.with_preview(serve.preview.clone());
+        assert_eq!(r.read(LEN), data);
+        assert!(!r.backend.map_changed("maps\\level.map"));
+        assert!(matches!(r.backend.file_source("maps\\level.map"), Some(FileSource::Stream(_))));
+        let path = "offer\\level.map";
+        serve.paths.register(path, "level");
+        let mut offer = LevelMapBackend::on_paths(
+            Disc(path.into(), r.disc), serve.root, serve.builds, serve.active, serve.paths,
+        ).with_preview(serve.preview);
+        let mut range = [0; 64];
+        let at = RAW.0 - 16;
+        assert_eq!(offer.read_at(path, at, &mut range).unwrap(), range.len());
+        assert_eq!(range, &data[at as usize..at as usize + range.len()]);
+    }
+}

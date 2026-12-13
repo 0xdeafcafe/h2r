@@ -50,10 +50,11 @@ pub const TICK: f32 = 1.0 / 30.0;
 /// move landed on; a steeper one is a wall.
 pub const FLOOR: f32 = 0.866_025_4;
 
-/// The two unit-part bits the control record carries that the step reads:
-/// the jump request (the control flags' bit 1, `e4680`) and the crouch
-/// request (the unit flags' bit 23, `dd7d0`).
+/// The control flags' jump request (`e4680`).
 const JUMP_REQUEST: u32 = 1 << 1;
+/// `e0241` and `e055b` use control bit 3 to override the tag's idle turn threshold.
+const PRECISE_FACING: u32 = 1 << 3;
+/// The unit flags' crouch request (`dd7d0`).
 const CROUCH_REQUEST: u32 = 1 << 23;
 
 /// The captures that want each slide hit's source: [`Classifying`] holds one
@@ -266,7 +267,7 @@ const ROUNDS: usize = 32;
 /// A sphere of `radius` at `start` swept by `delta` against the level's
 /// structure and objects: where its centre stops (`fraction` of `delta`) and
 /// the unit normal of the surface it touches. It advances by the gap to the
-/// nearest surface ([`BipedHost::step_surface_near`] within `radius + LOOK`)
+/// nearest surface ([`BipedHost::step_surface_near`] up to `radius + LOOK`)
 /// until the gap closes, so the surface a ray along the centre misses (an
 /// edge, a corner) stops it. A sphere that touches a surface it is not
 /// moving into goes on. `None` for a clear move.
@@ -280,7 +281,13 @@ pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f
     let mut approaching = None;
     for _ in 0..ROUNDS {
         let center = add(start, scale(dir, t));
-        let Some(point) = host.step_surface_near(center, radius + LOOK).await else {
+        // In the remaining travel the sphere can close at most len - t
+        // of a gap, including on a diagonal. Keep TOUCH at the endpoint
+        // and a second TOUCH of slack so a tangent still gives the volume
+        // query a nonzero push to cast against. Distant faces otherwise
+        // enter the mean push and the BSP edge walk on every short step.
+        let reach = radius + (len - t + 2.0 * TOUCH).min(LOOK);
+        let Some(point) = host.step_surface_near(center, reach, radius + LOOK, dir).await else {
             approaching = None;
             if t >= len {
                 return None;
@@ -358,7 +365,7 @@ pub async fn contacts_of<H: BipedHost>(host: &mut H, pill: &Pill, margin: f32) -
     if out.is_empty() && host.step_sweeps() {
         // The ray under the foot missed: the sphere may still rest on an
         // edge or a corner.
-        if let Some(point) = host.step_surface_near(pill.bottom, reach).await {
+        if let Some(point) = host.step_surface_near(pill.bottom, reach, reach, [0.0; 3]).await {
             let off = sub(pill.bottom, point);
             let dist = length(off);
             if dist > 1e-6 && dist - pill.radius <= margin {
@@ -585,6 +592,7 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         up: core(host, object, ObjectCore::UP),
         throttle: unit(host, object, UnitPart::THROTTLE),
         desired_facing: unit(host, object, UnitPart::DESIRED_FACING),
+        precise_facing: control & PRECISE_FACING != 0,
         desired_aim: unit(host, object, UnitPart::DESIRED_AIM),
         aim: unit(host, object, UnitPart::AIM),
         ground_normal: kept_normal(host, object),
@@ -1214,6 +1222,17 @@ mod tests {
     }
 
     #[test]
+    fn precise_facing_follows_control_bit_three() {
+        let (mut f, o) = standing(0.0);
+        let prepared = Prepared::default();
+        // A body turn with the other control flags left in place.
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, 0x0800_8008);
+        assert!(motion(&f, o, &prepared).precise_facing);
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, 0x0800_8000);
+        assert!(!motion(&f, o, &prepared).precise_facing);
+    }
+
+    #[test]
     fn the_motion_is_read_from_the_body() {
         let (mut f, o) = standing(0.0);
         set_core(&mut f, o, ObjectCore::VELOCITY, [1.0, 2.0, 3.0]);
@@ -1799,6 +1818,35 @@ mod tests {
         f.floor = Some(-100.0);
         f.boxes = sweeps.then_some(boxes);
         block_on(slide(&mut f, &Pill::upright(origin, 1.5, RADIUS), delta))
+    }
+
+    #[test]
+    fn a_short_sweep_bounds_its_query_and_still_meets_an_endpoint_corner() {
+        let mut f = Fake::default();
+        let step = 0.035;
+        // A centre ray misses the corner. At the endpoint it lies within
+        // TOUCH of the pill, so the volume probe must still see it.
+        let lateral = RADIUS * 0.6;
+        let x = step + ((RADIUS + TOUCH * 0.5).powi(2) - lateral * lateral).sqrt();
+        f.boxes = Some(vec![([x, lateral, -1.0], [2.0, 2.0, 1.0])]);
+        let hit = block_on(sweep_sphere(&mut f, [0.0; 3], [step, 0.0, 0.0], RADIUS)).unwrap();
+        assert!(hit.fraction > 0.9 && hit.fraction <= 1.0);
+        assert!(hit.normal[0] < -0.7 && hit.normal[1] < -0.5);
+        near(f.sphere_radii[0], RADIUS + step + 2.0 * TOUCH, 1e-6);
+        assert!(f.ray_reaches.iter().all(|&reach| reach == RADIUS + LOOK));
+        assert!(f.sphere_radii.windows(2).all(|pair| pair[0] >= pair[1]));
+    }
+
+    #[test]
+    fn a_long_sweep_caps_the_search_and_checks_the_last_short_step() {
+        let mut f = Fake::default();
+        f.boxes = Some(Vec::new());
+        let delta = [2.0 * LOOK + 0.01, 0.0, 0.0];
+        assert!(block_on(sweep_sphere(&mut f, [0.0; 3], delta, RADIUS)).is_none());
+        assert_eq!(f.sphere_radii.len(), 4);
+        near(f.sphere_radii[0], RADIUS + LOOK, 1e-6);
+        near(f.sphere_radii[2], RADIUS + 0.01 + 2.0 * TOUCH, 1e-6);
+        near(f.sphere_radii[3], RADIUS + 2.0 * TOUCH, 1e-6);
     }
 
     #[test]

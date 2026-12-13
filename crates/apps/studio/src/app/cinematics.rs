@@ -625,12 +625,11 @@ pub fn read<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>) -> Result<L
 }
 
 /// The first authored multiplayer camera, with the editor's default lens.
-pub(super) fn opening_camera(source: &scenario_edit::MapSource) -> Option<Camera> {
-    let mut map = source.open().ok()?;
+pub(super) fn opening_camera(map: &mut map::Map<scenario_edit::save::MapReader>) -> Option<Camera> {
     if map.header().cache_type != map::CacheType::Multiplayer {
         return None;
     }
-    let level = read(&mut map).ok()?;
+    let level = read(map).ok()?;
     let point = level.points.first()?;
     camera_at(point.position, point.orientation)
 }

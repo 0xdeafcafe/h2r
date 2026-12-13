@@ -284,8 +284,12 @@ pub fn plan<R: Read + Seek>(
     _templates: &Templates,
     materials: &[(usize, String)],
 ) -> Result<Retexture> {
-    plan_with(h1, shad::Library::read(base), materials, |library| {
-        library.load_detail_program(base)
+    plan_with(h1, shad::Library::read(base), materials, |library, shader| {
+        if shader.extras.illumination.is_some() {
+            library.load_lighting(base, shader.layout)
+        } else {
+            library.load_detail_program(base)
+        }
     })
 }
 
@@ -293,13 +297,14 @@ fn plan_with(
     h1: &H1Map,
     library: shad::Library,
     materials: &[(usize, String)],
-    mut detail: impl FnMut(&mut shad::Library) -> Result<()>,
+    mut load_program: impl FnMut(&mut shad::Library, &shad::H1Shader) -> Result<()>,
 ) -> Result<Retexture> {
     let mut out = Retexture {
         library,
         ..Retexture::default()
     };
     let mut converted = HashMap::<(h1_map::TagId, Option<u32>), usize>::new();
+    let mut half_alpha = HashMap::new();
     let mut done: HashMap<(usize, String), ()> = HashMap::new();
     for (i, name) in materials {
         if done.insert((*i, name.clone()), ()).is_some() {
@@ -330,8 +335,10 @@ fn plan_with(
             return Err(fail(s.layout.stem));
         }
         let chosen = &s;
-        if shad::uses_detail_program(chosen.layout, &chosen.extras) {
-            detail(&mut out.library)?;
+        if shad::uses_detail_program(chosen.layout, &chosen.extras)
+            || chosen.extras.illumination.is_some()
+        {
+            load_program(&mut out.library, chosen)?;
         }
         let mut maps = Vec::new();
         let mut swapped = Vec::new();
@@ -341,7 +348,27 @@ fn plan_with(
             let gain = (*role == shad::Role::Mask)
                 .then_some(chosen.extras.brightest_mask)
                 .flatten();
-            let k = bitmap_index(h1, &mut out, &mut converted, m.bitmap, gain)?;
+            // The level emits this shader in place of the asset pass.
+            // Keep the same reflection mask as bind_to_store, separate
+            // from any ordinary use of that bitmap (including the mask).
+            let k = if chosen.extras.illumination.is_some()
+                && chosen.layout.stem == shad::TEX_BUMP_ENV.stem
+                && *role == shad::Role::Base
+            {
+                if let Some(&k) = half_alpha.get(&m.bitmap) {
+                    k
+                } else {
+                    let bitmap = h1.tag(m.bitmap)?;
+                    let image = h1_assets::bitmaps::mask::convert_half_alpha(h1, bitmap)
+                        .map_err(|e| fail(&e.to_string()))?;
+                    let k = out.bitmaps.len();
+                    out.bitmaps.push((format!("{}_reflection_half", bitmap.name), image));
+                    half_alpha.insert(m.bitmap, k);
+                    k
+                }
+            } else {
+                bitmap_index(h1, &mut out, &mut converted, m.bitmap, gain)?
+            };
             maps.push((*role, k, m.scale, shad::h1_lod_offset(h1, m.bitmap)));
             swapped.push((role_name(*role), out.bitmaps[k].0.clone()));
         }
@@ -639,7 +666,7 @@ pub fn stored_bsp(
 ) -> Result<Retexture> {
     plan_materials(h1, globals, materials, collision, |all| {
         // The exported library includes the compiled detail program.
-        plan_with(h1, library.clone(), all, |_| Ok(()))
+        plan_with(h1, library.clone(), all, |_, _| Ok(()))
     })
 }
 
@@ -776,7 +803,7 @@ impl Retexture {
                             )
                         })
                         .collect();
-                    let tree = self.library.build_surface(set, c.layout, &maps, &c.extras)?;
+                    let tree = self.library.build_surface(set, &c.h1_shader, c.layout, &maps, &c.extras)?;
                     let id = set.add_tag(SHAD, &c.h1_shader, TagPayload::Built(tree))?;
                     set.record_conversion(SHAD, &c.h1_shader, id);
                     id

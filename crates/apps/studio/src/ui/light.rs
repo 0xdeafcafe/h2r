@@ -17,7 +17,7 @@
 //! frame: the tool needs no game. Each save (the clouds' and the world's
 //! into their tag sources, the sky light's into its item) shows the files
 //! it would change and writes them on **Write**.
-use dear_imgui_rs::{Ui, WindowFlags};
+use dear_imgui_rs::{Key, Ui};
 
 use super::controls::{self, Mark, ToolItem};
 use crate::app::App;
@@ -517,19 +517,19 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
     if std::mem::take(&mut st.opening) {
         ui.open_popup(SAVE_TITLE);
     }
-    let Some(_popup) = ui
-        .begin_modal_popup_config(SAVE_TITLE)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let mut shown = true;
+    let Some(_popup) = controls::auto_dialog(ui, SAVE_TITLE, Some(&mut shown)) else {
+        if !shown {
+            st.plan = None;
+        }
         return;
     };
-    let mut close = false;
+    let mut close = ui.is_key_pressed(Key::Escape);
     match &st.plan {
         None => close = true,
         Some((_, Err(why))) => {
             ui.text_wrapped(why);
-            close = controls::action(ui, "Close", "light-save-close");
+            close |= controls::action(ui, "Close", "light-save-close");
         }
         Some((which, Ok(plan))) => {
             ui.text(format!("Map {}", plan.map));
@@ -551,7 +551,9 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
                 ui.text(line);
             }
             ui.separator();
-            if controls::action(ui, "Write", "light-save-write") {
+            close |= controls::ghost(ui, "Cancel", "light-save-cancel");
+            ui.same_line();
+            if controls::primary_action_off(ui, "Write", "light-save-write", None) && !close {
                 let written = match which {
                     Saving::SkyLight => look::write(plan),
                     Saving::Clouds => sky_tags::write(plan).map(|()| clouds::wrote(app)),
@@ -567,8 +569,6 @@ fn save_dialog(ui: &Ui, app: &mut App, st: &mut LightUi) {
                 });
                 close = true;
             }
-            ui.same_line();
-            close |= controls::ghost(ui, "Cancel", "light-save-cancel");
         }
     }
     if close {

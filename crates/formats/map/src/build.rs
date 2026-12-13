@@ -751,7 +751,7 @@ impl TagSet {
                 "the set's file prefix is in its source: build it streamed",
             ));
         }
-        let (out, mut header, mut layout) = Builder::new(self)?.run()?;
+        let (out, mut header, mut layout) = Builder::new(self)?.run(false)?;
         let mut file = out.bytes;
         let mut checksum = XorChecksum::default();
         checksum.update(&file[HEADER..]);
@@ -759,6 +759,27 @@ impl TagSet {
         put(&mut header, 0x2d0, layout.checksum);
         file[..HEADER].copy_from_slice(&header);
         Ok((file, layout))
+    }
+
+    /// Lay out a fresh level without copying its raw resources into the
+    /// output. The returned parts tile the same file as [`Self::build`].
+    /// Pinned sets have an existing prefix and use [`Self::build_streamed`].
+    pub fn build_resources(self) -> Result<ResourceBuild> {
+        if self.pinned.is_some() {
+            return Err(Error::Invalid("a resource build needs an unpinned set"));
+        }
+        let (out, mut header, layout) = Builder::new(&self)?.run(true)?;
+        debug_assert!(out.patches.is_empty());
+        let mut build = ResourceBuild { layout, structural: out.bytes, raw: self.raw };
+        let mut checksum = XorChecksum::default();
+        for part in build.parts() {
+            let skip = HEADER.saturating_sub(part.offset as usize);
+            checksum.update(&part.bytes[skip..]);
+        }
+        build.layout.checksum = checksum.finish();
+        put(&mut header, 0x2d0, build.layout.checksum);
+        build.structural[..HEADER].copy_from_slice(&header);
+        Ok(build)
     }
 
     /// Build the map, leaving what a streamed set keeps in its source
@@ -772,7 +793,7 @@ impl TagSet {
         &self,
         source: &mut R,
     ) -> Result<(StreamedBuild, BuildLayout)> {
-        let (out, mut header, mut layout) = Builder::new(self)?.run()?;
+        let (out, mut header, mut layout) = Builder::new(self)?.run(false)?;
         let hole = out.hole as u64;
         let base = HEADER as u64 + hole;
         if hole > 0 && source.seek(std::io::SeekFrom::End(0))? < base {
@@ -1489,7 +1510,7 @@ impl<'a> Builder<'a> {
 
     /// Lay the file out: what follows the header, the header without its
     /// checksum, and the layout (checksum 0). The callers checksum the body.
-    fn run(self) -> Result<(Out, Vec<u8>, BuildLayout)> {
+    fn run(self, separate_raw: bool) -> Result<(Out, Vec<u8>, BuildLayout)> {
         let set = self.set;
         let pin = set.pinned.as_ref();
         let in_bsp: std::collections::HashSet<TagId> = set
@@ -1571,7 +1592,13 @@ impl<'a> Builder<'a> {
                 return Err(Error::Invalid("raw resource beyond a 30-bit offset"));
             }
             file.resize(at as usize, 0);
-            file.extend_from_slice(&r.bytes);
+            if separate_raw {
+                // Keep alignment padding in the structural bytes. Nothing
+                // rewrites a fresh set's raw ranges after placement.
+                file.hole += r.bytes.len();
+            } else {
+                file.extend_from_slice(&r.bytes);
+            }
             raw_offsets.push(at as u32);
         }
         let resolve_pre = Resolve {
@@ -2119,9 +2146,57 @@ fn lay_patch(buf: &mut [u8], at: u64, run: u64, bytes: &[u8]) {
     }
 }
 
+/// A fresh level with the original resource buffers and a compact
+/// structural image (including alignment gaps), in [`Self::parts`] order.
+#[derive(Debug)]
+pub struct ResourceBuild {
+    /// Addresses and checksum of the complete logical file.
+    pub layout: BuildLayout,
+    structural: Vec<u8>,
+    raw: Vec<RawBlob>,
+}
+
+/// A nonempty piece of a [`ResourceBuild`] in file order.
+#[derive(Clone, Copy, Debug)]
+pub struct ResourcePart<'a> {
+    /// Logical file offset.
+    pub offset: u64,
+    /// Bytes borrowed from the structure or a resource.
+    pub bytes: &'a [u8],
+    /// A whole raw buffer. All other parts belong to the structural image.
+    pub raw: bool,
+}
+
+impl ResourceBuild {
+    /// Each byte exactly once. Empty resources have offsets in the layout
+    /// but take no space and do not split a structural range.
+    pub fn parts(&self) -> impl Iterator<Item = ResourcePart<'_>> {
+        let mut structural = self.structural.as_slice();
+        let mut end = 0;
+        self.layout.raw.iter().copied().zip(self.raw.iter().map(|r| r.bytes.as_slice()))
+            .filter(|(_, bytes)| !bytes.is_empty())
+            .chain([(self.layout.file_size, &[][..])])
+            .flat_map(move |(at, bytes)| {
+                let offset = u64::from(at);
+                let (gap, rest) = structural.split_at((offset - end) as usize);
+                structural = rest;
+                let before = ResourcePart { offset: end, bytes: gap, raw: false };
+                end = offset + bytes.len() as u64;
+                [before, ResourcePart { offset, bytes, raw: true }]
+            })
+            .filter(|part| !part.bytes.is_empty())
+    }
+
+    /// Take the non-resource bytes in the order [`Self::parts`] visits them.
+    pub fn into_structural(self) -> Vec<u8> {
+        self.structural
+    }
+}
+
 /// The file as the builder lays it out: `bytes` is the header and what
-/// follows it, except that a streamed set's prefix (`hole` bytes from
-/// `0x800`) stays in the source, where a write becomes a patch.
+/// follows it, except for `hole` bytes. A streamed set leaves its prefix
+/// from `0x800` in the source, where a write becomes a patch. A fresh
+/// resource build skips only the raw buffers and never patches the prefix.
 struct Out {
     bytes: Vec<u8>,
     hole: usize,

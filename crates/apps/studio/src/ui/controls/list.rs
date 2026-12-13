@@ -72,6 +72,42 @@ mod tests {
     use crate::theme::Density;
 
     #[test]
+    fn panel_columns_and_bodies_inset_controls_even_in_a_flush_host() {
+        let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([800.0, 700.0], 1.0) else {
+            return;
+        };
+        let mut checked = 0;
+        h.draw(|ui| {
+            for (i, density) in [Density::Comfortable, Density::Compact].into_iter().enumerate() {
+                let _density = theme::density(ui, density);
+                let _flush = ui.push_style_var(StyleVar::WindowPadding([0.0; 2]));
+                ui.window(format!("Host###insets-{i}"))
+                    .position([10.0, 10.0 + 300.0 * i as f32], dear_imgui_rs::Condition::Always)
+                    .size([640.0, 280.0], dear_imgui_rs::Condition::Always)
+                    .build(|| {
+                        let mut check = || {
+                            let [x, y] = ui.window_pos();
+                            let [w, h] = ui.window_size();
+                            let [px, py] = density.space().window_padding;
+                            assert_eq!(ui.cursor_screen_pos(), [x + px, y + py]);
+                            assert_eq!(ui.content_region_avail(), [w - 2.0 * px, h - 2.0 * py]);
+                            list_row(ui, "Select", false);
+                            assert_eq!(ui.item_rect_min(), [x + px, y + py]);
+                            assert_eq!(ui.item_rect_max()[0], x + w - px);
+                            checked += 1;
+                        };
+                        theme::panel_pane(ui, "##column", 290.0, dear_imgui_rs::WindowFlags::empty(), &mut check);
+                        ui.same_line();
+                        theme::panel_body(ui, "##body", &mut check);
+                    });
+            }
+        })
+        .unwrap();
+        assert_eq!(checked, 4);
+    }
+
+    #[test]
     fn inset_panes_keep_headers_and_targets_on_one_pitch_in_both_densities() {
         let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let Ok(mut h) = Headless::new([800.0, 700.0], 1.0) else {

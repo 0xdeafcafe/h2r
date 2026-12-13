@@ -38,13 +38,16 @@ See [Which objects](../h1/physics.md#which-objects) for the shared rules.
 | Shields and damage | the same `MovementModel` and the victim's data pick Halo 3's maths; the weapon's `jpt!` extension supplies Halo 3's damage fields (choice 3) |
 | Vehicles, weapons, projectiles, items from Halo 3 | Halo 2's update ([vehicles.md](vehicles.md)); not this system |
 
-The step reads "the object's numbers, else the match's": a biped whose `bipd` lacks Halo 3's data runs the step on its own record with the match's movement table laid over it (`sim_objects::steps::MovementTable::applied_to`; the object keeps its shape, look and everything the step does not read), so `bipeds=halo2` with `gameplay=halo3` moves Halo 2's Spartan with Halo 3's movement. The engine seam knows only the table and the claim of the model's
-step (`BipedHost::step_match_movement`, `movement::Data::globals`); the host
-reads the table from the globals tag the step claims. Vehicles keep their
-own numbers: the table is a biped's. A Halo 3 vehicle's behaviours run under
-`gameplay=halo3`, or under the level's own Gameplay by its format
-(`movement::vehicle_game`, `vehicle_behaviour`, [vehicles.md](vehicles.md));
-under `halo2` or `halo1` it runs Halo 2's update on its converted fields.
+If a biped lacks Halo 3 movement data, `MovementTable::applied_to` overlays
+the match’s movement values on its record. With `bipeds=halo2` and
+`gameplay=halo3`, the Spartan keeps Halo 2’s appearance and collision shape
+and moves like a Halo 3 Spartan. The host reads the selected globals tag
+through `BipedHost::step_match_movement` and `movement::Data::globals`.
+
+Vehicles keep their own values. Halo 3 vehicles use their own behaviours with
+`gameplay=halo3` or native Gameplay on a Halo 3 level. Halo 1 and Halo 2 Gameplay
+run Halo 2’s update on the converted fields. See `movement::vehicle_game`,
+`vehicle_behaviour` and [vehicles.md](vehicles.md).
 
 The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_elite`). Under `movement: halo2` they use Halo 2's update on their retail fields. Under `halo3` they use Halo 3's movement step.
 
@@ -430,7 +433,8 @@ dd360 (Halo 2 update)
 | a step that moves the biped itself | `Motion::placed` (Halo 1's biped move collides with the structure through the lent `StructureView`, `BipedHost::step_structure`): `finish` writes `position` and `velocity` and slides no pill; `MovementStep::owns_facing` skips Halo 2's facing update before the step |
 | gravity | the world's gravity `[[0x51e9c4]]` (wu/s squared), times the step's scale |
 | the pill | `sim_collision::pill` from the `bipd` radius and standing/crouching heights, feet at the origin |
-| Static obstacles | `sim_bridge::sim_biped::movement_flags` clears bit 18 of the ground probe for the pill’s physical queries. A structure instance with no walkable sector still blocks movement. The separate object clip adds its solid object types. Navigation retains the sector filter. |
+| Static contacts | `sim_bridge::sim_biped::movement_flags` clears bit 18 so instances without a walkable sector still block the pill. Navigation retains the sector filter. `sim_biped/surface.rs` checks oblique contacts with a perpendicular ray, preserving real edges and using the floor normal across coplanar triangles. A ray along the floor checks for a wall in the direction of travel. |
+| sphere search radius | Each sweep looks ahead by at most the remaining travel plus twice `TOUCH`, capped at `LOOK`. This keeps the margin for grazing a corner at the endpoint while excluding distant surfaces from the contact query on short steps. The reverse ray keeps its full `radius + LOOK` reach so a diagonal between floor and wall can reach either plane. |
 | contacts and the slide | the step's ray and sphere queries (`1697c0`, `16a8e0`) ignore the biped and its first attached child (`BipedCalls::held_child`: the weapon in its hand keeps its collision model, and a move into it was stopped every tick); a move's contacts take only the part of the velocity that runs into them (`finish`), so a pressed biped keeps its walk; the ground probe looks `step_host::GROUND_MARGIN` (0.02) under the feet, past where a sweep rests a pill (`TOUCH`, `pill::SKIN`); a move with no ground and none kept is airborne under the step (`h3_sim::biped::step_mode`), not an unported answer that hands the tick to Halo 2's physics; exact `step_hulls` when the host has them, and against the level's structure and objects a sphere sweep (`step_host::sweep_sphere`: each pill sphere advanced by its gap to the nearest surface, from `BipedHost::step_surface_near`, the guest sphere contact query `0x16a8e0`: an edge or a corner stops it); the ray (`0x1697c0`) from each sphere's centre along the move runs as well, because `0x16a8e0` does not see the level's instanced geometry (Guardian's floors and walls are instances: a biped spawned on one fell 70 units to the structure BSP's floor, only under the `halo3` sandbox, since Halo 2's Havok owns the biped otherwise). A host with no sweep (`step_sweeps` false) is on those rays alone |
 | the `H3` store | `h3_sim::register` registers the store with `sim_objects::steps`. The biped host borrows it on demand. `BipedCalls::flush` returns it before each callout and at entry end, even when the object table is clean. Nested fall damage (`d7b80`) can then update the same biped’s stun state. The world saves and hashes the store through a proxy. |
 | player information | `BipedHost::step_player_info`: `tag_store::h3_globals` finds the Halo 3 `matg` (cached for the map), and the host reads `run_forward`, `airborne_acceleration`, `stun_movement_penalty` and `stun_jumping_penalty` from its extension area (`matg.txt` `0x28c`, `0x2ac`, `0x2b0`, `0x2b8`). `step_host::prepare` carries them into `Motion::{air_acceleration, stun_penalty, jump_penalty}` (the penalties for a player only) and uses `run_forward` as the speed of a biped no animation drives. The same read takes Halo 2's `player_control` block (`matg +0xf0`, first element's `full_speed_multiplier` at `+0x2c`, retail 1) into `Motion::full_speed_multiplier` |

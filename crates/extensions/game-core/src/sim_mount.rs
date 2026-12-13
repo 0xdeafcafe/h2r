@@ -95,18 +95,6 @@ pub fn defers_bot_nav(editor: bool, hold: bool, bots_asked: bool) -> bool {
     editor && hold && !bots_asked
 }
 
-/// The tick count the frame runs: the engine's own when mounted, none
-/// when not, except one when the agent's queued calls wait for a turn
-/// (`agent::sim::calls::rest_tick_wanted`): that tick makes the calls and
-/// runs no simulation.
-pub fn frame_ticks(asked: u32, mounted: bool, calls_wait: bool) -> u32 {
-    match (mounted, calls_wait) {
-        (true, _) => asked,
-        (false, true) => asked.min(1),
-        (false, false) => 0,
-    }
-}
-
 /// What a frame runs of a burst: its ticks and the ticks left after them,
 /// `None` when none are left. `per_frame` is the frame's most.
 pub fn burst_take(left: u32, per_frame: u32) -> Option<(u32, u32)> {
@@ -273,9 +261,6 @@ impl Feature for SimMount {
                 m.write(elapsed, &seconds.to_le_bytes())
                     .map_err(|_| format!("cannot write the burst's elapsed time at {elapsed:#x}"))
             });
-            // A burst's ticks simulate even when calls are queued; only a
-            // calls-only turn of a held game runs none.
-            agent::sim::calls::set_ticking(matches!(frame, Frame::Burst(_)));
             match frame {
                 Frame::Real => return Ok(hooks::Flow::Continue),
                 Frame::Burst(n) => {
@@ -288,12 +273,12 @@ impl Feature for SimMount {
             if asked == 0 {
                 return Ok(hooks::Flow::Continue);
             }
-            let mut eax = asked;
+            // The agent runs held edits after this gate. They never change
+            // the tick budget, even if the last edit is cancelled.
             let result = {
                 let mut memory = c.ctx.memory();
-                answer_none(&mut *memory, &mut eax, elapsed)
+                answer_none(&mut *memory, &mut c.cpu.eax, elapsed)
             };
-            c.cpu.eax = frame_ticks(asked, false, agent::sim::calls::rest_tick_wanted());
             if let Err(why) = result {
                 logging::warn!(target: "sim_mount", "{why}");
             }
@@ -340,11 +325,12 @@ mod tests {
     /// engine's count stands.
     #[test]
     fn unmounted_the_frame_ticks_nothing() {
-        assert_eq!(frame_ticks(3, true, true), 3);
-        assert_eq!(frame_ticks(3, false, false), 0);
-        // Queued calls get one tick's turn, which runs no simulation.
-        assert_eq!(frame_ticks(3, false, true), 1);
-        assert_eq!(frame_ticks(0, false, true), 0);
+        let mut t = Transport::new();
+        assert_eq!(t.frame(3, ok), Frame::Real);
+        t.set_mounted(false);
+        assert_eq!(t.frame(3, ok), Frame::Rest);
+        assert_eq!(t.frame(0, ok), Frame::Rest);
+        assert_eq!(t.gate_state().ran, 3);
         let mut mem = FlatMemory::new(0x8000, 0x100);
         mem.write(0x8010, &(1.0f32 / 30.0).to_le_bytes()).unwrap();
         let mut eax = 2;
@@ -353,6 +339,17 @@ mod tests {
         let mut b = [0u8; 4];
         mem.read(0x8010, &mut b).unwrap();
         assert_eq!(f32::from_le_bytes(b), 0.0);
+    }
+
+    #[test]
+    fn held_edits_observe_the_final_tick_budget() {
+        use agent::sim::calls;
+        let mut registry = hooks::Registry::new(hooks::Switches::defaults());
+        registry.add(&calls::CallsFeature(calls::shared())).unwrap();
+        registry.add(&SimMount).unwrap();
+        let plan = registry.build(&hooks::Base).unwrap_or_else(|errors| panic!("{errors:?}"));
+        let gate = &plan.chains[&guest_layout::points::GAME_UPDATE_TICKS.base];
+        assert_eq!(gate.before.iter().map(|h| h.feature).collect::<Vec<_>>(), [ID, calls::FEATURE]);
     }
 
     fn held(left: u32) -> Transport {

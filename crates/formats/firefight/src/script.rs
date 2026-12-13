@@ -70,6 +70,17 @@ pub enum ScriptRefusal {
     State(#[from] StateError),
 }
 
+/// One editable script with the same wave tables as the runtime. Keeping
+/// the public rule name lets an author start from any wave set.
+pub fn editable_source(def: &Def) -> Result<String, ScriptRefusal> {
+    crate::validate::definition(def)?;
+    let data = wave_module(def)?;
+    let directive = format!("use \"{WAVE_MODULE}\"");
+    let (before, after) = SOURCE.split_once(&directive)
+        .ok_or_else(|| ScriptRefusal::Source(format!("missing {directive}")))?;
+    Ok(format!("{before}{data}{after}"))
+}
+
 /// Loads the handwritten director with a validated wave set as its data.
 pub fn load(def: &Def) -> Result<Ir, ScriptRefusal> {
     crate::validate::definition(def)?;

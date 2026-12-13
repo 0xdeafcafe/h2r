@@ -444,7 +444,7 @@ share it.
 | Scale | Scale handles show in Scale (Shift+S) only |
 | Readout | While dragging, a chip by the cursor gives the change: **Move 1.52 wu (+1.50, +0.00, -0.25)**, **Turn +30.0°** or **Scale ×1.20**, and **· snap 0.5 wu** when snapping (`gizmo_look::readout`) |
 | Snapping | Moves snap to the grid step and turns to the angle step (15° by default), each with its toolbar toggle. Holding Ctrl or Cmd while dragging turns each the other way (`gizmo_look::snap_now`) |
-| Axes | **World** or **Local** sits in the toolbar beside Rotate; a click or Alt+X switches it |
+| Axes | Click **World axes** or **Local axes** beside Rotate, or press Alt+X to switch |
 | Sliding | In slide mode a Move drag follows the surface under the pointer ([below](#snap-to-ground-and-move-along-the-ground)) |
 
 The selection's widget marks what the gizmo moves:

@@ -285,12 +285,40 @@ pub struct Disc {
     map: RefCell<map::Map<BufReader<File>>>,
     files: RefCell<assets::ResourceFiles>,
     images: RefCell<HashMap<(TagId, i16), Option<Image>>>,
+    /// Unsaved Studio edits survive a package refresh. Removing an edit
+    /// exposes the package image or the decoded disc image again.
+    edits: RefCell<HashMap<(TagId, i16), Image>>,
     level_pictures: OnceCell<BTreeMap<String, u32>>,
     /// Every screen of `mainmenu.map` by screen id, decoded on first use.
     screens: RefCell<Option<HashMap<i16, tui::Screen>>>,
     /// The screens modals open over, made and drawn once, or why one
     /// could not be.
     openers: RefCell<HashMap<Opener, std::result::Result<Drawn, String>>>,
+}
+
+/// Populate only this bitmap's appended slots. Evict a cached miss as
+/// well as an old picture when a file is added, replaced or removed.
+fn replace_bitmap_images(
+    images: &mut HashMap<(TagId, i16), Option<Image>>,
+    bitmap: TagId,
+    art: &crate::ui_art::Art,
+    dir: Option<&Path>,
+) -> usize {
+    let mut drawn = 0;
+    for id in art.ids {
+        let Some(index) = art.image(id) else { continue };
+        let key = (bitmap, index);
+        images.remove(&key);
+        let Some(dir) = dir else { continue };
+        let Ok((width, height, rgba)) =
+            crate::campaign_cards::read_png(&dir.join(format!("{id}.png")))
+        else {
+            continue;
+        };
+        images.insert(key, Some(Image { width, height, rgba }));
+        drawn += 1;
+    }
+    drawn
 }
 
 /// The screen ids of `shared.map`'s screen tags, sorted: what a game's UI
@@ -402,6 +430,7 @@ impl Disc {
             map: RefCell::new(m),
             files: RefCell::new(res),
             images: RefCell::new(HashMap::new()),
+            edits: RefCell::new(HashMap::new()),
             level_pictures: OnceCell::new(),
             screens: RefCell::new(None),
             openers: RefCell::new(HashMap::new()),
@@ -411,6 +440,9 @@ impl Disc {
     /// Image `index` of the bitmap tag `r`, decoded once.
     pub fn image(&self, r: tui::TagRef, index: i16) -> Option<Image> {
         let id = r.id?;
+        if let Some(i) = self.edits.borrow().get(&(id, index)) {
+            return Some(i.clone());
+        }
         if let Some(i) = self.images.borrow().get(&(id, index)) {
             return i.clone();
         }
@@ -718,7 +750,7 @@ impl Disc {
 
     /// Draws `img` for image `index` of the bitmap at `path` (a tag path
     /// of `mainmenu.map`, case blind) from now on: an edit made in
-    /// Studio and not yet saved. `None` reads the disc's pixels again.
+    /// Studio and not yet saved. `None` restores the source pixels.
     /// False when the disc has no such bitmap.
     pub fn set_image(&self, path: &str, index: i16, img: Option<Image>) -> bool {
         let id = {
@@ -738,10 +770,10 @@ impl Disc {
         };
         match img {
             Some(img) => {
-                self.images.borrow_mut().insert((id, index), Some(img));
+                self.edits.borrow_mut().insert((id, index), img);
             }
             None => {
-                self.images.borrow_mut().remove(&(id, index));
+                self.edits.borrow_mut().remove(&(id, index));
             }
         }
         // Openers are drawn once and kept: draw them again with the new
@@ -756,43 +788,34 @@ impl Disc {
     /// screen points at it. An id without a PNG, or a bitmap the disc
     /// does not have, is left out. Returns how many images it drew.
     pub fn add_package_art(&self, dir: &Path) -> usize {
+        self.replace_package_art(Some(dir))
+    }
+
+    /// Replace the appended image slots, leaving retail art and unsaved
+    /// edits alone. A deleted or invalid PNG must not leave cached pixels.
+    pub fn replace_package_art(&self, dir: Option<&Path>) -> usize {
+        let mut images = self.images.borrow_mut();
         let mut drawn = 0;
         for art in crate::ui_art::ALL {
-            let Some(path) = self.bitmap_path(art.bitmap) else {
+            let Some(bitmap) = self.bitmap_id(art.bitmap) else {
                 continue;
             };
-            for id in art.ids {
-                let Some(index) = art.image(id) else {
-                    continue;
-                };
-                let Ok((width, height, rgba)) =
-                    crate::campaign_cards::read_png(&dir.join(format!("{id}.png")))
-                else {
-                    continue;
-                };
-                let img = Image {
-                    width,
-                    height,
-                    rgba,
-                };
-                if self.set_image(&path, index, Some(img)) {
-                    drawn += 1;
-                }
-            }
+            drawn += replace_bitmap_images(&mut images, bitmap, art, dir);
         }
+        self.openers.borrow_mut().clear();
         drawn
     }
 
-    /// The tag path of the bitmap `name` names: its path, or a bare name
-    /// the one bitmap of the map ends with (as a package item's `tag`).
-    fn bitmap_path(&self, name: &str) -> Option<String> {
+    /// Resolve the package's full tag path or unique bare bitmap name once
+    /// per bitmap, regardless of how many PNGs it appends.
+    fn bitmap_id(&self, name: &str) -> Option<TagId> {
         let map = self.map.borrow();
         let mut found = map.tags().iter().filter_map(|t| {
             let n = t.name.as_deref()?;
             let tail = n.rsplit('\\').next().unwrap_or(n);
             (t.group == tui::BITMAP
                 && (n.eq_ignore_ascii_case(name) || tail.eq_ignore_ascii_case(name)))
-            .then(|| n.to_owned())
+            .then_some(t.id)
         });
         let first = found.next()?;
         found.next().is_none().then_some(first)
@@ -2791,6 +2814,22 @@ pub fn write_sheet(from: &From<'_>, dir: &Path) -> Result<std::path::PathBuf> {
 #[cfg(test)]
 mod edit_tests {
     use super::*;
+
+    #[test]
+    fn package_icons_replace_cached_misses_and_leave_when_missing() {
+        let art = &crate::ui_art::MP_GAMES2;
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/ui/art");
+        let bitmap = TagId(7);
+        let key = (bitmap, art.image("icon-filters").unwrap());
+        let retail = (bitmap, 0);
+        let mut images = HashMap::from([(key, None), (retail, None)]);
+        assert_eq!(replace_bitmap_images(&mut images, bitmap, art, Some(&dir)), art.ids.len());
+        let icon = images[&key].as_ref().unwrap();
+        assert_eq!((icon.width, icon.height), (40, 40));
+        assert_eq!(replace_bitmap_images(&mut images, bitmap, art, Some(&dir.join("missing"))), 0);
+        assert!(!images.contains_key(&key));
+        assert!(images.contains_key(&retail));
+    }
 
     #[test]
     fn retail_widgets_name_their_tag_fields() {

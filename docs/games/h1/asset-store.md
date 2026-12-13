@@ -57,7 +57,7 @@ A level's map name, campaign or multiplayer, is its game's folder and its stem: 
 
 `SandboxLevels::stem_of` resolves it to the qualified stem (`halo3/zanzibar`); `level_store::key::split_map_name` splits it. A campaign level's start record holds its scenario's folders and that name (`levels\a30\halo1_a30`, `StoreLevel::open_scenario`), so the game opens `maps\halo1_a30.map`; its campaign manifest still lists it by `a30` (`campaigns::build_installed`). The bare stem and the scenario's own basename still resolve to the level (`--level a30`).
 
-A level entry's `[info]` holds what the game's own data says of the level for the map list: names and descriptions by list language, and its teams per game type (`level_store::LevelInfo`); a picture is `preview.png` (Halo 1's cards) or `preview.jpg` (Halo 3's) in the level's folder (`level_store::preview_path`); a Halo 3 level also keeps it as a bitmap tag its map carries (`level_store::picture`). Halo 3's: [level-info.md](../h3/level-info.md).
+A level entry's `[info]` holds what the game's own data says of the level for the map list: names and descriptions by list language, team counts by game type and any [campaign rally points](../h3/level-info.md#campaign-rally-points) (`level_store::LevelInfo`); a picture is `preview.png` (Halo 1's cards) or `preview.jpg` (Halo 3's) in the level's folder (`level_store::preview_path`); a Halo 3 level also keeps it as a bitmap tag its map carries (`level_store::picture`). Halo 3's: [level-info.md](../h3/level-info.md).
 
 ## Per asset, per level, per build
 
@@ -192,7 +192,7 @@ tag path of the store (`crates/tools/workspace/src/sandbox.rs`).
 | `content/halo1/sandboxes/halo1.sandbox.yaml` | Halo 1's (offered when the store has `halo1\` tags) |
 | `content/halo3/sandboxes/halo3.sandbox.yaml` | Halo 3's (offered when the store has `halo3\` tags and its player bipeds, the Spartan and the Elite; [weapons.md](../h3/weapons.md)) |
 
-A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
+A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, [`weapon_list`](multiplayer/multiplayer-sandbox.md#starting-weapons-built), `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
 
 The resolver checks player dependencies separately for each mode. Multiplayer needs `player.multiplayer` and the configured `player.arms`. Campaign needs `player.campaign` and uses `player.campaign_arms` when the sandbox defines separate hands, or `player.arms` otherwise. An absent player model blocks only its own mode.
 
@@ -217,7 +217,7 @@ from the defaults in the table.
 | Axis | Rows taken |
 |---|---|
 | `hud` | `hud`, `player.alarms`, `scoreboard`, the announcer part of `globals`; the HUD of each player unit, Elite and weapon, by the role ladder (see below) |
-| `weapons` | roles `weapon.*` and `equipment.*`, `starting`, `player.arms`, `player.campaign_arms`, the grenade part of `globals` |
+| `weapons` | roles `weapon.*` and `equipment.*`, `weapon_list`, `starting`, `player.arms`, `player.campaign_arms`, the grenade part of `globals` |
 | `vehicles` | roles `vehicle.*` |
 | `bipeds` | `player` units, the falling-damage and water-sound parts of `globals` |
 | `gameplay` | `health`, the model of the player's health: Halo 1's, or shields with recharging health; `player_globals`, the numbers the movement step reads from the globals; `movement`, whose game's biped and vehicle step and vehicle behaviours the match runs (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none; `native` runs each vehicle by its own format, [physics.md](physics.md#which-objects)); `materials`, Halo 3's ported global materials |
@@ -302,7 +302,7 @@ flowchart TD
   C -- no --> D[SandboxSource over TagRepo: edited matg and scnr, all else passes through]
   D --> E[closure from globals and scenario]
   E --> F[to_tag_set, gestalt, simulation table]
-  F --> G[TagSet::build, split into image + extents]
+  F --> G[TagSet::build_resources, package overlay and extents]
   G --> S
 ```
 
@@ -317,8 +317,9 @@ scenario and globals, implicit sound and picture keys
   -> SandboxSource resolves roles and follows tag references
   -> build::from_source lays out a fresh TagSet
   -> settle places sound, locale and sky data
-  -> TagSet::build writes the scenario map
-  -> apply_map_items settles multiplayer packages before the image is stored
+  -> TagSet::build_resources keeps raw buffers separate from the structural image
+  -> apply_map_items settles campaign and multiplayer packages over that view
+  -> resources::image stores the skeleton and raw extents
 ```
 
 A level's explicit variants take priority. Imported scenarios use the exported `shared` or `single_player_shared` gameplay variants. For each game the sandbox uses, `level_sandbox::sandbox_variants` resolves shared tags by key and mode, including items absent from a level of the same game. Scenarios, BSPs and lightmaps stay local.

@@ -50,8 +50,8 @@ pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
         match &explained {
             Ok(e) => face(ui, app, e),
             Err(why) => {
-                theme::section(ui, format!("FACE  {rest}"));
-                controls::readout(ui, why, Some(theme::WARN));
+                theme::group_header(ui, &format!("Face {rest}"));
+                controls::note(ui, why, Some(theme::WARN));
             }
         }
         rail(ui, app);
@@ -61,31 +61,30 @@ pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
 fn face(ui: &Ui, app: &mut App, e: &Explained) {
     let f = &e.face;
     let short = e.address.strip_prefix("game:face/").unwrap_or(&e.address);
-    theme::section(ui, format!("FACE  {short}"));
-    controls::readout(ui, "Draft: explained from the open level's sbsp, with no game", None);
+    theme::group_header(ui, &format!("Face {short} · Draft geometry"));
     let material = e.material.map_or("none".to_owned(), |m| m.to_string());
-    controls::readout(
+    controls::note(
         ui,
         &format!(
-            "AREA  {:.3}   NORMAL  {}   MATERIAL  {material}   SHADER  not read",
+            "Area {:.3}   Normal {}   Material {material}",
             f.area,
             v3(f.face_normal)
         ),
         None,
     );
-    controls::readout(
+    controls::note(
         ui,
         &format!(
-            "LIGHTMAP  {} to {}   {:.3} of the page a unit",
+            "Lightmap {} to {}   {:.3} of the page per unit",
             v2(e.lightmap_rect[0]),
             v2(e.lightmap_rect[1]),
             f.lightmap_uv_per_unit
         ),
         None,
     );
-    theme::section(ui, "VERTICES");
+    theme::group_header(ui, "Vertices");
     for k in 0..3 {
-        controls::readout(
+        controls::note(
             ui,
             &format!(
                 "v{k}  {}   n {}   uv {}   lm {}",
@@ -97,9 +96,9 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
             None,
         );
     }
-    theme::section(ui, "NEIGHBOURS");
+    theme::group_header(ui, "Neighbours");
     for (n, address) in &e.neighbours {
-        controls::readout(
+        controls::note(
             ui,
             &format!(
                 "edge {}  {}  angle {:.1} degrees  uv gap {:.3}  lightmap gap {:.3}",
@@ -118,13 +117,14 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
             }
         }
     }
-    theme::section(ui, format!("FINDINGS  {}", e.findings.len()));
     if e.findings.is_empty() {
         controls::readout(ui, "No seam on this face", None);
+        return;
     }
+    theme::group_header(ui, &format!("Findings ({})", e.findings.len()));
     for finding in &e.findings {
         let tone = (inspect::severity(finding.kind) == "warning").then_some(theme::WARN);
-        controls::readout(ui, &format!("{}  {}", finding.kind.name(), finding.why), tone);
+        controls::note(ui, &format!("{}  {}", finding.kind.name(), finding.why), tone);
     }
 }
 
@@ -134,7 +134,7 @@ fn rail(ui: &Ui, app: &mut App) {
     if rail.is_empty() {
         return;
     }
-    theme::section(ui, "OTHER HITS");
+    theme::group_header(ui, "Other hits");
     for (i, a) in rail.into_iter().enumerate() {
         if i > 0 {
             ui.same_line();
@@ -148,7 +148,7 @@ fn rail(ui: &Ui, app: &mut App) {
 /// The strip: the speed and the step size. The speed is the game's, so it
 /// is off with no game; the game refuses it unless it is Studio's own.
 fn strip(ui: &Ui, app: &mut App) {
-    theme::section(ui, "STRIP");
+    theme::group_header(ui, "Time");
     let paired = app.pairing.published.is_some();
     let labels: Vec<&str> = SPEEDS.iter().map(|s| s.0).collect();
     let off: Vec<Option<&str>> = labels.iter().map(|_| (!paired).then_some("No game is paired")).collect();
@@ -165,7 +165,7 @@ fn strip(ui: &Ui, app: &mut App) {
         app.pairing.inspect.step = i;
     }
     ui.same_line();
-    controls::readout(ui, "ticks a Step", None);
+    controls::readout(ui, "ticks per step", None);
     if let Some(note) = &app.pairing.inspect.note {
         controls::readout(ui, note, Some(theme::WARN));
     }

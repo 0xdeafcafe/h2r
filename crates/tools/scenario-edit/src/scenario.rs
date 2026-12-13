@@ -841,24 +841,22 @@ impl Scenario {
             .collect()
     }
 
-    /// Whether flag `index` is one of three or more corners of one hill:
-    /// the same hill type and identifier (docs/formats/game-markers/gametype-markers.md,
-    /// "A hill is one flag or its corners").
-    pub fn is_hill_corner(&self, index: usize) -> bool {
+    /// The rules host numbers built-in hills by flag type (11 through 18).
+    /// A retail ring can include flags with several raw identifiers.
+    pub(crate) fn hill_members(&self, index: usize) -> impl Iterator<Item = usize> + '_ {
         let flags = BlockKind::NetgameFlags;
-        let key = |i: usize| {
-            let ty = self.get(flags, i, "type").ok()?.as_int()?;
-            let id = self.get(flags, i, "identifier").ok()?.as_int()?;
-            (11..=18).contains(&ty).then_some((ty, id))
-        };
-        let Some(mine) = key(index) else {
-            return false;
-        };
-        (0..self.block(flags).len()).filter(|&i| key(i) == Some(mine)).count() >= 3
+        let ty = move |i| self.get(flags, i, "type").ok()?.as_int();
+        let mine = ty(index).filter(|n| (11..=18).contains(n));
+        (0..self.block(flags).len()).filter(move |&i| mine.is_some() && ty(i) == mine)
+    }
+
+    /// Three or more flags of a hill type make one ring.
+    pub fn is_hill_corner(&self, index: usize) -> bool {
+        self.hill_members(index).nth(2).is_some()
     }
 
     /// The netgame flags that share flag `index`'s identifier and type
-    /// family, in block order, `index` among them: a hill's corners, a
+    /// family, in block order, `index` among them: a
     /// territory's flags, or a teleporter channel's senders and receivers
     /// (types 7 and 8 are one family). Empty for no such flag.
     pub fn flag_group(&self, index: usize) -> Vec<usize> {

@@ -9,23 +9,24 @@ elements:
     kind: banner
     longest: "Phase 3 of 3: take the final site"
     at: {anchor: top-left, full: [0, 0], half: [0, 0], quarter: [0, 0]}
+  # Reserve the two rows above the tallest score block (base.bounce-time at -142).
   - id: so.clock
     kind: text
     font: hud
     justify: end
     longest: "99:59"
-    at: {anchor: top-right, full: [-30, 66], half: [-30, 66], quarter: [-30, 66]}
+    at: {anchor: bottom-right, full: [-30, -184], half: [-185, -204], quarter: [-98, -204]}
   - id: so.line
     kind: text
     font: hud
     justify: end
     longest: "Phase 3 of 3: take the final site"
-    at: {anchor: top-right, full: [-30, 87]}
-  # The capture gauge is the retail strip, under the grenade row's next pill.
+    at: {anchor: bottom-right, full: [-30, -163]}
+  # The capture gauge sits under the first pill, two 53 px steps back from the next.
   - id: so.meter
     kind: meter
     art: {type: strip-meter}
-    at: {anchor: top-left, full: [0, 21], origin: next-grenade-pill}
+    at: {anchor: top-left, full: [-106, 21], origin: next-grenade-pill}
   - id: so.nav.1
     kind: navpoint
     longest: "999"

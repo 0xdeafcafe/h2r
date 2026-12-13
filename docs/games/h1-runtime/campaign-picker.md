@@ -134,7 +134,11 @@ the lookup of the following level extends the same way.
 The level select's pictures are mainmenu's
 `ui\code_global_bitmaps\campaign0` to `campaign19`, one per list slot: 220x207
 linear `ARGB8888` (rows padded to 896 bytes, LOD `0x2d480`). The last five
-belong to free slots and are not reused.
+belong to free slots.
+
+Level Select and Review Mission use the mission card
+first, then its explicitly named picture. A partial import without either
+uses the campaign's picker cover when available. Locked rows hide all three.
 
 | When | What |
 |---|---|

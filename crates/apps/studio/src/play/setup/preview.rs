@@ -216,6 +216,9 @@ fn inside(path: &Path, root: &Path) -> bool {
 /// the store under `data`.
 fn stock_source(session: &scenario_edit::Session, disc: &Path, data: &Path, level: &str) -> bool {
     let Some(source) = session.source() else { return false };
+    if let Some(stem) = source.store_name() {
+        return stem.eq_ignore_ascii_case(level) && session.maps_dir().parent() == Some(data);
+    }
     let Some(checksum) = source.open().ok().map(|m| m.header().checksum) else {
         return false;
     };

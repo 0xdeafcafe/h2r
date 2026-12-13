@@ -12,6 +12,7 @@
 //! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped and optional matching `char`, `keep` for the mission’s cast, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
+//! | `weapon_list` | player alternatives for AI roles, only in the multiplayer globals' weapon list |
 //! | `player`, `starting`, `keep`, `health`, `hud`, `movement` | the globals' player units and (optionally) their first-person arms, the multiplayer Elite and its arms (its HUD is the role ladder's, [`crate::facets`]), and HUD alarms, the multiplayer item list, what the swap leaves alone, and the health model, HUD and (optionally, Halo 2's when absent) movement model of a build for this sandbox |
 //! | `globals` | (optionally) the globals sheet whose sounds, grenades and falling damage a build copies over the level's globals ([`crate::sandbox_globals`]) |
 //! | `scoreboard` | (optionally) the scoreboard HUD (`nhdt`) a build names in the multiplayer globals ([`crate::sandbox_source`]) |
@@ -131,6 +132,8 @@ struct Doc {
     character_units: BTreeMap<String, String>,
     #[serde(default)]
     aliases: BTreeMap<String, String>,
+    #[serde(default)]
+    weapon_list: BTreeMap<String, String>,
     #[serde(default)]
     starting: Vec<String>,
     #[serde(default)]
@@ -381,6 +384,9 @@ pub struct Sandbox {
     /// Additional unit keys used to recognise variants in the source game.
     pub character_units: BTreeMap<TagKey, String>,
     pub aliases: BTreeMap<String, String>,
+    /// Role substitutions for variant starts in multiplayer globals. The
+    /// same roles keep their original tags in the scenario and collections.
+    pub weapon_list: BTreeMap<String, String>,
     pub starting: Vec<String>,
     pub keep: Vec<String>,
     /// Per facet of the catalogue (`unit.hud`), the models (`hud` words)
@@ -597,6 +603,17 @@ impl Sandbox {
                 return Err(row_err(&row, format!("{to:?} is not a role of this file")));
             }
         }
+        for (from, to) in &doc.weapon_list {
+            let row = format!("weapon_list.{from}");
+            for role in [from, to] {
+                if !matches!(roles.get(role), Some(Row::Tag(p)) if p.key.group == FourCC(*b"weap")) {
+                    return Err(row_err(&row, format!("{role:?} is not a weapon role with a tag")));
+                }
+            }
+            if doc.weapon_list.contains_key(to) {
+                return Err(row_err(&row, format!("{to:?} must point directly to a player weapon")));
+            }
+        }
         for s in &doc.starting {
             if !matches!(roles.get(s), Some(Row::Tag(_))) {
                 return Err(row_err("starting", format!("{s:?} is not a role with a tag")));
@@ -650,6 +667,7 @@ impl Sandbox {
             characters,
             character_units,
             aliases: doc.aliases,
+            weapon_list: doc.weapon_list,
             starting: doc.starting,
             keep: doc.keep,
             homes: doc.homes,
@@ -1116,6 +1134,7 @@ impl Resolved {
             characters,
             character_units: cast.character_units.clone(),
             aliases,
+            weapon_list: weapons.weapon_list.clone(),
             starting,
             keep,
             // The ladder reads each axis's own sandbox (`crate::facets`).
@@ -1236,6 +1255,18 @@ impl Resolved {
     /// names what the game may spawn, not what the level places, so a
     /// vehicle the store lacks is one the level cannot offer.
     pub fn list_entry(&self, target: &str, key: &TagKey) -> Result<Swap, Error> {
+        // Resolve before the same-sandbox shortcut and even if the store
+        // lacks the AI tag. Only the player choice needs to be installed.
+        let sandbox = self.target(target)?;
+        if let Some((_, role)) = self.items.get(key)
+            && let Some(player) = sandbox.weapon_list.get(sandbox.aliases.get(role).unwrap_or(role))
+        {
+            return Ok(match sandbox.roles.get(player) {
+                Some(Row::Tag(p)) => Swap::Replace { key: p.key.clone(), variant: p.variant.clone() },
+                // Parsing checked the role. Resolution drops missing tags.
+                _ => Swap::Drop,
+            });
+        }
         match self.object(target, key, false) {
             Err(Error::NoRow { role, file }) => {
                 let row = format!("roles.{role}");

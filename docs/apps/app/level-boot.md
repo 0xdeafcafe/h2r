@@ -27,6 +27,12 @@ A level the disc does not list opens from its tags when `H2_MAP_DIR` holds
 `<name>.map` or the tag store (`<data>/tags`) has a manifest for it
 (`level_boot::tags_request`; ids unset, as for a level the globals do not name).
 
+For a direct start, `level_boot::launch_levels` reads each cache header
+in its bounded disc region. Studio reuses this list for the document
+name, cache aliases and override filename. `resolve_from` validates the
+selected tag index and looks up IDs in that map and the main menu. The
+public `game.levels` list validates every candidate.
+
 ### A name the disc and the store both have
 
 A store level (`<data>/tags/<game>/levels/<stem>.toml`, from `h2 import
@@ -40,7 +46,8 @@ but a bare `--level` name is a stem, a map name or a scenario basename, so
 |---|---|
 | `halo1/beavercreek`, `halo3/guardian` | the level of that game's store folder (`halo1\beavercreek` and a `.map` suffix work too) |
 | `halo2/beavercreek` | the disc's map |
-| `beavercreek`, held by the disc and the store | an error naming `--level halo2/beavercreek` and `--level halo1/beavercreek`; nothing is picked |
+| `--editor` with a disc filename | the disc map, even when an imported level shares its stem. Imported documents use names such as `halo3_zanzibar` |
+| `beavercreek`, held by the disc and the store in a manual launch | an error naming `--level halo2/beavercreek` and `--level halo1/beavercreek`; nothing is picked |
 | `bloodgulch`, held by one of them | that one, as before |
 
 A qualified name the source lacks stops with the names its folder has.
@@ -158,7 +165,9 @@ The widget needs a signed-in local player. While the menu game (mode 3) has no p
 
 The widget logs each step on target `level_boot`, all prefixed `widget:`: `armed` at install, one `shell root request at 0x1484df` line per root request (latch state, window, slot, loader), `opening the loading widget`, `campaign start reached` or `campaign start left to the menu` (latch and selected campaign and map), and `a loading screen closed` with the latch. A run that stays on the menu without `opening the loading widget` never had an armed latch at a root request; one that opened it and then shows `closed before the campaign start` lost the widget to another loading screen or screen request.
 
-A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. New options in this path use a default local player. Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
+A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. A rendered campaign in `h2 play` outside the retail selector signs in and builds campaign players at this call so Start can open the pause menu. Recorded options keep their own players. Other launches on this path use a default local player.
+
+Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
 
 `level-boot-menu` installs the first-request handler through the hook plan.
 Frame timing observes the same map transition entry and measures both the
@@ -186,7 +195,9 @@ builds the variant with the game's own defaults for a game type
 (`0x19d220`, game type 0, Slayer: what `0x1489b5` starts from before the
 built-in's tag pairs), and adds the one default player through
 `0x138640`, which marks players differently for mode 2 and so runs after
-the mode is written. It is queued through `0x18e790` like the campaign
+the mode is written. Each default-player call keeps the options address
+in ESI and passes it as the second stack argument, matching the retail
+calls at `0x18f1a9` and `0x18f23d`. It is queued through `0x18e790` like the campaign
 request, rather than started directly.
 
 Studio can supply a portable variant record for an editor-mode

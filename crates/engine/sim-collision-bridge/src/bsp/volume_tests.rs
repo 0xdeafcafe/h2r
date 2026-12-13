@@ -78,6 +78,11 @@ fn drive(g: &mut Guest, caller: u32, batch: bool) -> (CpuAbi, Vec<u16>, usize) {
     g.set_u32(c.esp, caller).unwrap();
     g.set_u32(c.esp + 4, CENTRE).unwrap();
     g.set_u32(c.esp + 8, 1.0f32.to_bits()).unwrap();
+    drive_search(g, c, caller, batch)
+}
+
+fn drive_search(g: &mut Guest, mut c: CpuAbi, caller: u32, batch: bool) -> (CpuAbi, Vec<u16>, usize) {
+    let sp = c.esp;
     let mut roots = Vec::new();
     let mut batches = Vec::new();
     let mut entries = 0;
@@ -86,7 +91,7 @@ fn drive(g: &mut Guest, caller: u32, batch: bool) -> (CpuAbi, Vec<u16>, usize) {
         let pc = t.target_pc;
         c.eip = pc;
         t = if pc == caller {
-            assert_eq!(c.esp, STACK - 0x100 + 12);
+            assert_eq!(c.esp, sp + 12);
             assert!(batches.is_empty());
             return (c, roots, entries);
         } else if pc == volume_search::ENTRY || volume_search::SITES.contains(&pc) {
@@ -231,6 +236,61 @@ fn full_volume_query_keeps_the_first_256_leaves_in_walk_order() {
         assert_eq!(g.u32(RESULT + 0xc10 + 4 * i).unwrap(), i);
     }
     assert_eq!(g.u32(RESULT + 0x1010).unwrap(), u32::MAX);
+}
+
+#[test]
+fn cluster_queries_keep_the_full_leaf_order_without_any_plane_walks() {
+    use crate::queries::volume_query;
+
+    // The same return address with an external result still requires the
+    // full search. Only the caller's private scratch can be elided.
+    let mut direct = guest(FIRST);
+    assert_eq!(search(&mut direct, volume_query::AFTER_SEARCH).1, [WIDE_ROOT]);
+
+    // Enter the actual caller, including its stack result and flags in EBX.
+    // Count calls to the plane walk independently of the recorded leaves.
+    let run = |flags, left, many| {
+        let mut g = guest(FIRST);
+        if many {
+            wide_tree(&mut g);
+        } else {
+            child(&mut g, NODES + 2, left);
+        }
+        g.set_u32(0x004e_0340, BSP).unwrap();
+        g.set_u32(STACK, EXIT).unwrap();
+        g.set_u32(STACK + 4, flags).unwrap();
+        g.set_u32(STACK + 8, CENTRE).unwrap();
+        g.set_u32(STACK + 12, 1.0f32.to_bits()).unwrap();
+        g.set_u32(STACK + 0x20, RESULT).unwrap();
+        let mut c = CpuAbi { esp: STACK, mxcsr: 0x1f80, ..CpuAbi::default() };
+        c.x87.control = 0x027f;
+        c.x87.tag = 0xffff;
+        let t = volume_query::run(&mut c, &mut g, 0x0016_a440).unwrap();
+        assert_eq!(t.target_pc, volume_search::ENTRY);
+        let scratch = c.esi;
+        let (c, roots, entries) = drive_search(&mut g, c, t.resume_pc, true);
+        assert_eq!((c.esi, c.ebx), (scratch, flags & 1));
+        assert_eq!(entries > 1, many);
+        let n = g.u32(scratch + 0xc0c).unwrap();
+        let leaves = (0..n)
+            .map(|i| g.u32(scratch + 0xc10 + 4 * i).unwrap())
+            .collect::<Vec<_>>();
+        (leaves, roots)
+    };
+    // Duplicate, distinct and solid first children. The second child is
+    // always the open leaf with the matching wide reference.
+    for left in [0x80_0000, 0x80_0003, 0xff_ffff] {
+        let (expected, roots) = run(9, left, false);
+        assert_eq!(roots, [WIDE_ROOT]);
+        for flags in [4, 8, 12] {
+            let (leaves, roots) = run(flags, left, false);
+            assert_eq!(leaves, expected);
+            assert!(roots.is_empty());
+        }
+    }
+    let (leaves, roots) = run(8, 0, true);
+    assert_eq!(leaves, (0..256).collect::<Vec<_>>());
+    assert!(roots.is_empty());
 }
 
 #[test]

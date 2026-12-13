@@ -271,6 +271,12 @@ pub fn starters() -> Vec<(String, &'static str)> {
         .chain(rules::builtin::LISTED)
         .map(|b| (format!("{} (built in)", b.name), b.source))
         .collect();
+    static FIREFIGHT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let director = FIREFIGHT.get_or_init(|| {
+        firefight::script::editable_source(&firefight::builtin::definitions()[0])
+            .expect("the built-in Firefight wave set supplies the director's tables")
+    });
+    out.push(("Firefight (built in)".into(), director.as_str()));
     out.extend(
         rules::builtin::examples()
             .iter()

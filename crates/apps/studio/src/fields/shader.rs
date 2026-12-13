@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use dear_imgui_rs::{
-    ColorButtonFlags, InputTextMultilineFlags, ListClipper, Ui, WindowFlags,
+    ColorButtonFlags, InputTextMultilineFlags, ListClipper, Ui,
 };
 use dear_imgui_wgpu::ExternalTextureId;
 use map::{FourCC, TagId};
@@ -41,6 +41,7 @@ use crate::app::shader_override as ovr;
 use crate::app::{Action, NavAction, TagAction, TagDoc, tag_api};
 use crate::theme::{self, icon};
 use crate::viewport::Gpu;
+use crate::ui::controls;
 
 mod in_use;
 
@@ -191,11 +192,7 @@ fn clock(ui: &Ui, st: &mut ShaderUi, read: &ShaderRead) {
     } else {
         st.time = st.time.clamp(0.0, length);
     }
-    if ui.button(if st.playing {
-        "Pause##shader-clock"
-    } else {
-        "Play##shader-clock"
-    }) {
+    if controls::action(ui, if st.playing { "Pause" } else { "Play" }, "shader-clock") {
         st.playing = !st.playing;
     }
     ui.same_line();
@@ -347,9 +344,7 @@ fn override_box(
     let Some(_node) = crate::theme::tree_node(ui, &id, "Override (WGSL)", dear_imgui_rs::TreeNodeFlags::empty()) else {
         return;
     };
-    ui.text_disabled(
-        "Changes how our renderer draws: saved in the override directory and sent to the paired game; never written into the map.",
-    );
+    controls::note(ui, "Push writes a renderer override for the paired game. The map stays unchanged.", None);
     let draft = app.shader_overrides.draft(&o.key);
     let Some(start) = draft.or(o.linked.as_deref().ok()) else {
         if let Err(why) = o.linked {
@@ -370,42 +365,58 @@ fn override_box(
         actions.push(Action::ShaderOverride(ovr::OverrideAction::Edit(o.key, text.clone())));
     }
     let checked = ovr::check(&text);
-    match &checked {
-        Ok(()) => ui.text_disabled("Parses; the game checks its interface against the program."),
-        Err(e) => ui.text_colored(
-            theme::WARN,
-            format!("{} {}", icon::ALERT, ovr::describe(e)),
-        ),
+    if let Err(e) = &checked {
+        controls::note(ui, &ovr::describe(e), Some(theme::WARN));
     }
     ui.text("Game program");
-    ui.same_line();
+    ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
     ui.input_text(format!("##{id}-program"), program)
-        .hint("16 hex digits (render.programs)")
+        .hint("16 hex digits from render.programs")
         .build();
-    let id_ok = ovr::parse_program(program.trim());
-    if ui.button(format!("Push##{id}")) {
-        match id_ok {
-            Some(p) if checked.is_ok() => {
-                actions.push(Action::ShaderOverride(ovr::OverrideAction::Push(o.key, p)));
-            }
-            _ => {}
-        }
-    }
-    if ui.is_item_hovered() {
-        ui.tooltip_text(match (&checked, id_ok) {
-            (Err(_), _) => "The text does not parse",
-            (_, None) => "Name the game's program: its 16 hex digits",
-            _ => "Write the override file and tell the paired game to read it",
-        });
-    }
+    let parsed = ovr::parse_program(program.trim());
+    let edited = draft.is_some() || text != start;
+    let paired = app.pairing.link.as_ref().is_some_and(|link| link.paired);
     let pushed = app.shader_overrides.pushed_for(&o.key);
-    ui.same_line();
-    if ui.button(format!("Revert##{id}")) && !pushed.is_empty() {
-        actions.push(Action::ShaderOverride(ovr::OverrideAction::Revert(o.key)));
+    let conflict = parsed.and_then(|p| app.shader_overrides.pushed(p)).is_some_and(|other| other.key != o.key);
+    let push_off = push_reason(edited, checked.is_ok(), parsed.is_some(), conflict, paired);
+    let revert_off = if pushed.is_empty() {
+        Some("No override has been pushed from this pass")
+    } else if pushed.iter().all(|(_, item)| item.state == ovr::State::Reverting) {
+        Some("Waiting for the game to remove the override")
+    } else {
+        (!paired).then_some("Connect to the game to remove the override")
+    };
+    if let Some(why) = push_off && checked.is_ok() {
+        controls::note(ui, why, None);
     }
-    ui.same_line();
-    if ui.button(format!("Discard edits##{id}")) {
-        actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(o.key)));
+    let confirm = format!("Discard shader edits?###discard-{}-{}", o.key.tag.0, o.key.pass);
+    controls::action_group(ui, |row| {
+        if row.primary_action_off("Push", &format!("{id}-push"), push_off)
+            && let Some(p) = parsed
+        {
+            actions.push(Action::ShaderOverride(ovr::OverrideAction::Push(o.key, p)));
+        }
+        if row.action_off("Revert", &format!("{id}-revert"), revert_off) {
+            actions.push(Action::ShaderOverride(ovr::OverrideAction::Revert(o.key)));
+        }
+        if row.action_off("Discard edits…", &format!("{id}-discard"), (!edited).then_some("No draft to discard")) {
+            ui.open_popup(&confirm);
+        }
+    });
+    if let Some(_modal) = controls::auto_dialog(ui, &confirm, None) {
+        let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 360.0));
+        ui.text(format!("Discard the WGSL draft for pass {}?", o.key.pass));
+        ui.text_disabled("This cannot be undone. Any override already pushed stays in the game.");
+        drop(wrap);
+        let (cancel, discard) = controls::action_group(ui, |row| {
+            (row.ghost("Cancel", "shader-discard-cancel"), row.button("Discard draft", theme::ButtonKind::Danger))
+        });
+        if cancel || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+            ui.close_current_popup();
+        } else if discard {
+            actions.push(Action::ShaderOverride(ovr::OverrideAction::Discard(o.key)));
+            ui.close_current_popup();
+        }
     }
     for (p, pushed) in pushed {
         let line = format!("{}: {}", ovr::program_text(p), pushed.state.id());
@@ -413,6 +424,20 @@ fn override_box(
             Some(why) => ui.text_colored(theme::WARN, format!("{} {line} ({why})", icon::ALERT)),
             None => ui.text_disabled(line),
         }
+    }
+}
+
+fn push_reason(edited: bool, valid: bool, program: bool, conflict: bool, paired: bool) -> Option<&'static str> {
+    if !edited {
+        Some("Edit the WGSL to create a draft")
+    } else if !valid {
+        Some("Fix the WGSL error before pushing")
+    } else if !program {
+        Some("Enter a program ID with 16 hexadecimal digits")
+    } else if conflict {
+        Some("Revert the other pass’s override for this program first")
+    } else {
+        (!paired).then_some("Connect to a running game to push this draft")
     }
 }
 
@@ -794,15 +819,13 @@ fn bitmap_picker(
     if std::mem::take(&mut pick.opening) {
         ui.open_popup(&title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(&title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let width = crate::ui::controls::dialog_width(ui, PICK_WIDTH);
+    let mut shown = true;
+    let Some(_modal) = crate::ui::controls::auto_dialog(ui, &title, Some(&mut shown)) else {
         return;
     };
     let doc = app.shown_tags();
-    ui.set_next_item_width(PICK_WIDTH);
+    ui.set_next_item_width(width);
     ui.input_text("##shader-pick-search", &mut pick.query)
         .hint("Search")
         .build();
@@ -821,7 +844,7 @@ fn bitmap_picker(
     theme::bounded_list(
         ui,
         "##shader-pick-list",
-        PICK_WIDTH,
+        width,
         height,
         list.len() + 1,
         PICK_ROWS,
@@ -861,7 +884,7 @@ fn bitmap_picker(
         },
     );
     ui.separator();
-    let cancel = ui.button("Cancel##shader-pick-cancel");
+    let cancel = theme::button(ui, "Cancel##shader-pick-cancel", theme::ButtonKind::Ghost);
     if let Some(v) = chosen {
         let path = SlotKind::Bitmap.path(pick.slot);
         match tag_api::set_field(doc, read.tag, &path, &v) {
@@ -891,11 +914,9 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
     if std::mem::take(&mut pick.opening) {
         ui.open_popup(title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let width = crate::ui::controls::dialog_width(ui, PICK_WIDTH);
+    let mut shown = true;
+    let Some(_modal) = crate::ui::controls::auto_dialog(ui, title, Some(&mut shown)) else {
         return;
     };
     let mut chosen = None;
@@ -914,7 +935,7 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
         ui.separator();
         ui.text_disabled("In use:");
         let height = ui.text_line_height_with_spacing();
-        theme::bounded_list(ui, "##shader-in-use-list", PICK_WIDTH, height, users.len(), PICK_ROWS.min(8), || {
+        theme::bounded_list(ui, "##shader-in-use-list", width, height, users.len(), PICK_ROWS.min(8), || {
             for (i, u) in users.iter().enumerate() {
                 let slots: Vec<String> = u.materials.iter().map(u16::to_string).collect();
                 let label = format!(
@@ -934,7 +955,7 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
     }
     ui.separator();
     ui.text_disabled("Or an object's model:");
-    ui.set_next_item_width(PICK_WIDTH);
+    ui.set_next_item_width(width);
     ui.input_text("##shader-shape-search", &mut pick.query)
         .hint("Search")
         .build();
@@ -943,7 +964,7 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
     groups.extend(COLLECTIONS);
     let list = picker::tags(doc, &groups, None, &pick.query);
     let height = ui.text_line_height_with_spacing();
-    theme::bounded_list(ui, "##shader-shape-list", PICK_WIDTH, height, list.len(), PICK_ROWS, || {
+    theme::bounded_list(ui, "##shader-shape-list", width, height, list.len(), PICK_ROWS, || {
         for i in ListClipper::new(list.len()).items_height(height).begin(ui).iter() {
             let t = list[i];
             let label = format!("{}##shape-o{i}", doc.tag_label(t.id.0));
@@ -957,7 +978,7 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
         }
     });
     ui.separator();
-    let cancel = ui.button("Cancel##shader-shape-cancel");
+    let cancel = theme::button(ui, "Cancel##shader-shape-cancel", theme::ButtonKind::Ghost);
     if let Some(s) = chosen {
         st.shape = s;
         ui.close_current_popup();
@@ -973,6 +994,16 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shader_push_needs_a_valid_draft_program_and_link() {
+        assert!(push_reason(false, true, true, false, true).unwrap().contains("draft"));
+        assert!(push_reason(true, false, true, false, true).unwrap().contains("WGSL"));
+        assert!(push_reason(true, true, false, false, true).unwrap().contains("16"));
+        assert!(push_reason(true, true, true, true, true).unwrap().contains("Revert"));
+        assert!(push_reason(true, true, true, false, false).unwrap().contains("Connect"));
+        assert_eq!(push_reason(true, true, true, false, true), None);
+    }
 
     #[test]
     fn coverage_words_name_the_materials_or_the_test_shape() {

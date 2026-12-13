@@ -993,6 +993,10 @@ of the next tick, makes the calls, then runs the tick itself, as our
 skulls do. The answer comes after that tick. A snapshot is refused while
 calls are queued.
 
+With simulation unmounted, the frame boundary drains queued calls and
+delivers answers without advancing the simulation. This works while the
+game renders the editor view. A session pause alone keeps calls queued.
+
 - **Teleport** (`sim.state.set` with `pos`, `yaw`/`pitch` or `facing`) is
   HaloScript `object_teleport`'s body (`0x29ffb0`) for a player's unit,
   with our position in place of a cutscene flag's. The position goes to

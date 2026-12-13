@@ -1,4 +1,4 @@
-//! File → Device builds, also available from Home. The job belongs to App
+//! The Devices workspace. The job belongs to App
 //! so changing pages never interrupts the build or loses its output.
 use std::path::PathBuf;
 
@@ -44,6 +44,15 @@ pub(super) struct Panel {
 impl Panel {
     pub(super) fn open(&mut self) {
         self.checkout = Some(device_build::checkout());
+        self.error = None;
+    }
+
+    pub(super) fn select(&mut self, target: Target) {
+        self.platform = PLATFORMS
+            .iter()
+            .position(|&t| t == target)
+            .expect("target has a card");
+        self.action = 0;
         self.error = None;
     }
 

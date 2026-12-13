@@ -549,6 +549,12 @@ variant is loaded once per process.
   others at 55%; the frame (flag bit 0) on every row, lit on the focused
   one; text with a drop shadow, button glyphs in the font's own colours.
 
+`Disc::replace_package_art` overlays the UI package's PNGs at the bitmap
+indices assigned by `ui_art::ALL`. For example, `mp_games2` has eleven
+retail images and the package's first icon is image 11. An unsaved
+`Disc::set_image` edit takes precedence until cleared. Refreshing the
+package drops cached images for missing files and keeps unsaved edits.
+
 ### Font ids
 
 A text block's font index (`+0xa`, read at `0x2537d7`; flag

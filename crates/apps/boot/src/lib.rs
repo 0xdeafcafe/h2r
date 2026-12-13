@@ -832,6 +832,13 @@ fn run_configured(
         Ok(())
     };
     let maps = map_override::dir();
+    if let Some(dir) = maps.as_deref()
+        && let Some(preview) = workspace::serve::StorePreview::read(dir)?
+    {
+        let levels = cfg.levels.as_mut().context("Studio needs the imported level store")?;
+        levels.pin_preview(&preview.stem, &preview.hash, preview.imported)
+            .map_err(anyhow::Error::msg)?;
+    }
     campaign_cache::configure(
         &mut features, &loaded.runtime, &mut cfg, &store_campaign, store_multiplayer, maps.as_deref(),
     )?;

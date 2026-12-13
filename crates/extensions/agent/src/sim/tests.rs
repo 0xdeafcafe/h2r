@@ -19,6 +19,7 @@ use crate::{Agent, GameStatus, Reader};
 
 mod authorization;
 mod overhead;
+mod possession;
 
 const PLAYERS_HDR: u32 = 0x8000_0000;
 const OBJECTS_HDR: u32 = 0x8010_0000;
@@ -711,6 +712,7 @@ struct FakeTags;
 const WEAP_TAG: u32 = 0xe100_0010;
 const VEHI_TAG: u32 = 0xe200_0020;
 const SND_TAG: u32 = 0xe400_0040;
+const ELITE_TAG: u32 = 0xe500_0050;
 
 impl super::calls::Tags for FakeTags {
     fn string_id(&mut self, name: &str) -> Option<u32> {
@@ -729,6 +731,7 @@ impl super::calls::Tags for FakeTags {
             (0xe200_0021, "mode", HOG),
             (0xe300_0030, "shad", "shaders\\metal"),
             (SND_TAG, "snd!", "sound\\pogo\\spring"),
+            (ELITE_TAG, "bipd", r"objects\characters\elite\elite"),
         ];
         let (group, name) = match tag.split_once(':') {
             Some((g, n)) => (Some(g), n),

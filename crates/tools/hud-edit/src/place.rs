@@ -95,9 +95,9 @@ pub const RULES: &[Rule] = &[
         cite: "0x22a85b, 0x22a98e..0x22a9b6",
     },
     Rule {
-        what: "Widget effects (+0x58, text +0x4c) move, scale and fade widgets at run time; the preview ignores them",
+        what: "The first widget effect moves bitmaps and text, and scales bitmaps. The preview reports unsupported transforms in widget notes",
         proof: Proof::Engine,
-        cite: "0x22bcaf (not modelled)",
+        cite: "0x22bcaf, 0x13b390, 0x13bb40",
     },
     Rule {
         what: "Shown or hidden by the state gate: shown when any show word meets the state, unless a hide word does",

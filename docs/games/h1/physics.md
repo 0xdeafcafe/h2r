@@ -203,6 +203,16 @@ Order is Halo 1's biped update (`0x0004c980`, **E**): a seated biped takes the p
 
 `h1_sim::biped::step` runs this order on the biped's words: the host's (`Frame`: pose, unit control, animation bytes) and its own (`BipedState`, saved in the store). The ported stages and the host's own systems are a `Stages` the caller hands in: live, `h1_sim::biped::Walk` (every ported stage) in front of `h1_sim::host::Live` (the host's systems); the unit tests' `Gaps` answers each stage with a named gap (`SEATED`, `PHYSICS`, `AFTER`, `ANIMATION`), and a step that meets one changes nothing and answers `Unported`.
 
+For a grounded AI with an explicit facing request, `step_host::motion`
+passes control bit 3 as `Motion::precise_facing`. The Halo 1 host sets
+control bit 5 and uses the biped's moving turn rate even at zero throttle.
+A stationary turn would otherwise wait for animation yaw that the host
+does not supply.
+
+This lets a command that checks body alignment complete
+when the actor faces its target. The player's turn and ordinary idle
+requests keep their own controls.
+
 The physics stage is `h1_sim::biped::Walk`, a `Stages` that runs the head of `0x4b9d0` (`drive::block`: the pill `0x487e0`, the slope words, the speed variance, the move request, the root motion, the flying and player speeds, the crouch) and the target part of `0x49600` (`walk::target`: the set target, the air change held to the air acceleration, the walk projected on the ground plane with the slope falloff and cutoff and the climber's frame, the acceleration limit, the push into the ground, gravity) and the rest of `0x49600` (`walk::step`): the collide part (`collide::collide`, `0x172bf0`, which gathers with `0x171f10` and slides in `0x170c10`), the edge walk over the ground surface's ring, the ground pick, the riding part (`walk::riding`: the record owner underfoot and the machine that lets the biped ride, read through `World::object`, which the structure world answers with none), the out part with a player's head probe. Then `0x4b9d0`'s writeback (`drive::writeback`, `0x4c4b0` to `0x4c96d`): the riding unit's 60-tick timer, position, velocity, ground surface and plane, the flags, then `biped::land`: the landing `0x47520` (the action word and its length from the `bipd`'s landing times and speeds), the stand `0x4b330` (the landing counter, a held jump), the ride through `+0x44c` in unit mode 3 (`Stages::ride`), the object underfoot `0x4b720` (`Stages::bumped`, `Stages::actor_bumps`, the bump possession cheat's `Stages::possess`) and the fall `0x4b820` (`Stages::falling_damage`, `Stages::terminal_damage`, the removal below the world), and the rest bits. A root motion turn that passes the desired facing takes it and calls `Stages::root_snap` (`0x40880`). `0x4bc90` is a branch inside `0x4b9d0`'s request part, not a routine. `H1Store::step_walk` builds `Walk` from the biped's `bipd` and unit words (`drive::Tag`); `h1_sim::host::frame` fills the `Frame` from the host's `Motion` (position, velocity times a tick, forward, up, throttle, desired facing, the unit's aim, crouch, jump and melee requests, the animation state, stun, player and its speed, the animation's root motion, the game time) and `h1_sim::host::motion` writes back position (`Motion::placed`: the step moved the biped itself), velocity, forward, up, crouch, the ground normal and the melee action's timing when the step ran.
 
 For a hard landing, `0x4b820` clears the damage packet at `0x4b8d1`,
@@ -275,7 +285,10 @@ Halo 1 fits the biped to the ground in its own structure walk.
 `Halo1Movement::needs_biped_ground` opts out of the host's extra standing
 contacts and support velocity queries. The host still builds the biped's
 pill and clips the placed move against solid objects in
-`sim-objects/src/biped/step_host.rs`.
+`sim-objects/src/biped/step_host.rs`. For that second pass,
+`sim-bridge/src/sim_biped.rs` queries the cluster object lists without
+adding the structure and its static instances to the contact set. The
+first pass already resolved both against the Halo 1 geometry.
 
 Halo 1's ray (`0x1721b0`), features-in-a-sphere (`0x171f10`), feature tests (`0x86720`, `0x864c0`) and water depth (`0x58020`) queries map to the structure BSP's vector test (`Bsp::vector_test`, front-facing surfaces), `sim_collision::queries::features::in_sphere` (Halo 1's structure walk `0x88110`: `0x87ea0`, `0x87e10`, `0x86f50`, `0xb0cb0`), `h1_sim::features` (the features `0x868f0` builds from it and the tests `0x86720`, `0x84f50`, `0x85fe0`, `0x85ea0`) and `sim_collision::queries::liquid::depth`; `h1_sim::structure::Structure` is the game's `World` over them. The world bounds come from the structure. Routine-by-routine table: [Collision queries](notes/2026-12-05-h1-physics-reference.md#collision-queries).
 
@@ -306,7 +319,7 @@ palette or a referenced row without a mapped type raises a named gap.
 | Concern | Owner |
 |---|---|
 | Vehicle with `phys` against structure (ground, walls, ceilings) | the Halo 1 step, stage 3 |
-| Scripted seat or prop without `phys` | Havok keeps structure contacts. `h1_sim::seam::tick` reads the host pose and runs animation without writing a pose or corrective velocity. This lets `unit_open` move the cryotube door while its rider stays seated. |
+| Scripted seat or prop without `phys` | Havok keeps structure contacts. `h1_sim::seam::tick` reads the host pose and runs animation without writing a pose or corrective velocity. Stationary seats have keyframed bodies. The cryotube lid follows `unit_open` while the base stays anchored. |
 | Biped against structure | the Halo 1 step, stages 5 and 6 |
 | Two Halo 1 vehicles with positive `phys` radii | `Halo1Vehicles` rejects the contact. Neither vehicle runs the object pair pass. |
 | Other vehicle pairs, vehicle against crate, scenery or biped | Havok contacts on the converted `phmo` body |

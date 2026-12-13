@@ -39,7 +39,7 @@ Studio writes a package):
 | Way in | A map that is not custom |
 |---|---|
 | `App::light_bake_start` (Bake, the Lightmaps window, `lighting.bake`, the queue, this page's scheduler) | REFUSED with the reason |
-| the `bake-lightmaps` console job (`job.start`) | REFUSED before any job or log; it needs `map` |
+| the `bake-lightmaps` background job (`job.start`) | REFUSED before any job or log; it needs `map` |
 | `lighting.bake {ask}`, `lighting.view {confirm}` | REFUSED; no confirm is armed |
 | Generate lightmaps (`light_queue`) | its list and `All custom maps` hold custom maps only; a queue naming any other map is REFUSED whole |
 | this page's scheduler (`light_bake_auto_tick`) | nothing scanned, dirty, asked or started; `lighting.bake.status` `phase` `not_custom` with `refused` |
@@ -157,7 +157,7 @@ the bake sees is the saved state: a scenario edit counts once it is saved
 (`App::light_bake_saved`), as the bake process loads the map with the packages
 over the disc.
 
-**Priority.** Studio runs the `bake-lightmaps` console job through
+**Priority.** Studio runs the `bake-lightmaps` background job through
 `JobRunner::ask`. A first bake or a stale bundle gets the full GPU share.
 For edited pages Studio passes `--gpu-share low` and `--memory low` and runs
 the process under `nice -n 10`.

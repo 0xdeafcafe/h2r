@@ -70,7 +70,7 @@ value has a number box, and what is not in use is not drawn. Code:
 | Badges | Shown only when true. **Collision behind** (its tooltip is the collision line) and **Needs rebake** (the count), with the Bake icon that opens Environment |
 | Tools | `ui::modeling::tools::panel`, the same panel the Inspector's Modeling section and the model editor draw. The select mode, the kind badge, Undo and Redo are each drawn once |
 | Last operation | The card's bars and dials adjust Extrude, Inset, Bevel and the rest after they are applied ([modeling.md](../../tools/mesh-edit/modeling.md)) |
-| Collision box | An icon tool. The box wraps the selection; pointing at the tool draws it in the World in collision's colour (`BspAreas::box_preview`). The bin beside it shows while there are added boxes |
+| Collision box | An icon tool. The box wraps the selection; pointing at the tool draws it in the World in collision's colour (`BspAreas::box_preview`). Undo removes the last box. The bin clears all added boxes in one undo step |
 | UV layout | A fold, closed at first: a well of what a drag does (move, turn, scale), then island, pin, unpin and the three projections as icons, over the layout |
 
 | Control (Geometry tool) | Action | API |

@@ -4,7 +4,7 @@ Status: Built (headless and API; the window's painting in a windowed Studio is n
 
 ```mermaid
 flowchart LR
-  E[File > New picture..., command bar, Account > Codex] --> K[pick a kind]
+  E[Content > New picture..., File, command bar] --> K[pick a kind]
   K --> P[say what it shows]
   P --> Z[size, art brief, package]
   Z -->|Make picture| G[image job at the size, Codex by default]
@@ -24,15 +24,24 @@ A model is not made here: Codex draws pictures, not meshes. `asset.kinds` says s
 
 ## The window
 
+Choose **Codex** for image generation or **Claude · vector** for a drawing
+from text. Claude Code reads the prompt on stdin in print mode with tools
+disabled. Studio validates the SVG shapes and renders them locally at the
+chosen dimensions (`imagegen/claude.rs`). Edits and reference pictures
+require a provider that accepts images.
+
+The choice applies to this picture. It leaves other image jobs and the
+Live account alone. Each result retains the provider that made it.
+
 | Part | Does |
 |---|---|
 | What to make | Texture, Icon, Decal or Sprite, with a line on what it is for |
 | What it shows | the words, and an optional name (made from the first words) |
 | Size | Small (half), Normal (the kind's size) or Large (double), each side 64 to 2048; the pixels are written under it |
 | Art brief | none, or one `reference.brief` cut (a searchable picker of the briefs on this machine and the checked-in ones); it opens the prompt and its stamp goes in the provenance |
-| Keep it in | the local package, a searchable picker when there is more than one |
-| Destination | under the package, the tag and source file Keep writes, checked before the picture is made: a package that adds the tag already, or holds a file of that name, turns Make picture off with the reason |
-| Make picture | starts the image job; while it runs a bar fills toward a minute with the seconds beside it |
+| Destination | choose a local package or create one inline. With no package selected, you can still generate and preview a picture. **Keep** requires a destination. |
+| Output | under the package, the tag and source file Keep writes, checked before the picture is made: a package that adds the tag already, or holds a file of that name, turns Make picture off with the reason |
+| Make picture | starts the image job and shows the provider and elapsed seconds |
 | The picture | a texture is shown twice over each way, so a seam shows; **Keep**, **Try again** (a new picture from the words as edited) and **Open the picture**. A failure is said in words with its fix. Keep takes the name in the name field, so a name in use is changed there without drawing again. Once kept: the tag, the package, that a build and a load show it, and **Show the package folder** |
 
 The window is a centred dialog that sizes to its content; on a small window the fields and the preview shrink. `asset.new.open` shows it (with fields filled), `asset.new.close` closes it; a picture being made goes on.
@@ -47,7 +56,20 @@ The window is a centred dialog that sizes to its content; on a small window the 
 | Check | `check_target`: the tag path, the package, an item that adds the tag and a source file already there, writing nothing. `asset.new.result` reports it as `conflict` |
 | Keep | `App::new_asset_keep`: `import.bitmap` of the fitted picture into a local package (`<folder>\<name>` unless `tag`), then `<name>.provenance.json` beside the item's source: prompt, prompt as sent and as revised, generator, brief |
 
-The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; `asset.new.keep` without `package` keeps into that package, else the edit target as it is then. The window offers the local packages and has a default.
+The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; `asset.new.keep` without `package` keeps into that package, else the edit target as it is then.
+
+The **Destination** panel in New picture, New tag and Make
+(`src/ui/new_asset/destination.rs`) starts with the draft’s local package
+or the active edit target. Otherwise, choose a package from the list.
+Long lists have a search field. If the chosen package disappears, Studio
+asks for a destination again and keeps the draft.
+
+**New package** reveals the name field. It opens automatically when there
+are no local packages. **Create package** creates an empty package and
+selects it for this draft. The workspace edit target stays unchanged.
+**Make picture** and **Try again** need a selected package before they
+can start a generation. **Keep** or **Create tag** writes the asset in a
+separate step.
 
 ## Rules
 
@@ -61,7 +83,11 @@ The name is the first four words of the prompt (lowercase, `_`), or the one give
 
 ## New tag
 
-The New tag dialog (`src/ui/new_tag.rs`) makes a tag with every field at its default: type, path, then **Create**, which opens it in the editor. It names the package it goes to (with none chosen, the package picker comes after Create). `App::new_tag_check` (`src/app/assets/creation.rs`) checks the path, the open maps, the tag repository and the package as the path is typed; Create is off with the reason while one refuses.
+Choose a type, path and destination in New tag (`src/ui/new_tag.rs`).
+**Create tag** writes the defaults and opens the tag in the editor.
+`App::new_tag_check` (`src/app/assets/creation.rs`) checks the path, open
+maps, tag repository and selected package as the inputs change. A refusal
+keeps the dialog open with the reason and the draft intact.
 
 ## Methods
 

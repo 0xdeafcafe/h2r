@@ -22,6 +22,7 @@ use agent_proto::theater::{CameraMode, SeekSource, State};
 use serde_json::{Value, json};
 
 use crate::app::map_pack::Picture;
+use crate::play::session::Stamp;
 
 pub mod png_meta;
 #[cfg(test)]
@@ -660,7 +661,7 @@ pub fn now_ms() -> u64 {
 pub enum FilmOp {
     /// Start the session on this film: the game replays it from its game
     /// start, on the film's map.
-    Open(PathBuf),
+    Open(PathBuf, Option<Stamp>),
     Play,
     Pause,
     Seek(u64),
@@ -687,7 +688,7 @@ impl FilmOp {
             FilmOp::Step(_) => t::STEP,
             FilmOp::Camera(_) => t::CAMERA,
             FilmOp::Screenshot => t::SCREENSHOT,
-            FilmOp::Open(_) | FilmOp::Close => return None,
+            FilmOp::Open(..) | FilmOp::Close => return None,
         })
     }
 
@@ -964,6 +965,10 @@ pub struct Films {
     pub selected: Option<PathBuf>,
     /// A delete waiting for its confirmation.
     pub confirm_delete: Option<PathBuf>,
+    /// The game the owner is being asked to stop for this film.
+    pub(crate) confirm_watch: Option<(PathBuf, Stamp)>,
+    /// The session actually launched for a film. Its own replay needs no prompt.
+    pub(crate) film_session: Option<Stamp>,
     pub player: Player,
     /// "Open level here": the camera to place once the map is open.
     pub pending_camera: Option<(String, Pose)>,
@@ -1183,8 +1188,22 @@ impl crate::app::App {
         });
     }
 
-    /// The player on the film `path`, and its session started.
+    /// Replaying a film does not replace an editing session.
+    pub(crate) fn film_replacement(&self) -> Result<Option<Stamp>, &'static str> {
+        let resolver = &self.pairing.resolver;
+        let Some(stamp) = resolver.stamp() else { return Ok(None) };
+        resolver.may_stop()?;
+        Ok((self.films.film_session != Some(stamp)).then_some(stamp))
+    }
+
     pub fn open_film(&mut self, path: &Path) {
+        self.request_film(path, None);
+    }
+
+    /// A click, a double-click and a file opened from Finder all enter here.
+    /// The API checks for explicit replacement before calling this method.
+    pub(crate) fn request_film(&mut self, path: &Path, approved: Option<Stamp>) {
+        self.films.confirm_watch = None;
         self.frame.peek = None;
         self.frame.home = false;
         let root = path.parent().and_then(Path::parent).unwrap_or(Path::new("")).to_owned();
@@ -1193,17 +1212,38 @@ impl crate::app::App {
         // A film this machine's game cannot replay is not started (a
         // double-click, a dropped file, the command line): the browser
         // shows it selected, with the reason.
-        if let Some(why) = &row.retired {
+        if let Some(why) = row.retired.as_ref().or(row.problem.as_ref()) {
             self.films.notice = Some(why.clone());
             self.open_films();
             self.films.selected = Some(path.to_owned());
             return;
         }
+        match self.film_replacement() {
+            Err(why) => {
+                self.films.notice = Some(why.to_owned());
+                self.open_films();
+                return;
+            }
+            Ok(Some(stamp)) if approved != Some(stamp) => {
+                self.films.confirm_watch = Some((path.to_owned(), stamp));
+                // A file opened from outside the library needs a host for
+                // the dialog. Keep a screenshot or player already in front.
+                if !self.frame.chain.current().is_some_and(|link| matches!(
+                    &link.address, crate::app::graph::Address::Other { kind, .. }
+                        if matches!(kind.as_str(), LIBRARY | SHOT | FILM)
+                )) {
+                    self.open_films();
+                }
+                return;
+            }
+            _ => {}
+        }
         let player = &mut self.films.player;
         *player = Player { view_size: player.view_size, ..Player::default() };
         player.film = Some(row);
         player.phase = Phase::Starting;
-        self.pairing.requests.push(crate::play::pair::Request::Film(FilmOp::Open(path.to_owned())));
+        let session = self.pairing.resolver.stamp();
+        self.pairing.requests.push(crate::play::pair::Request::Film(FilmOp::Open(path.to_owned(), session)));
         self.frame.chain.open(crate::app::frame::Link {
             address: crate::app::graph::Address::Other { kind: FILM.into(), rest: path.display().to_string() },
             lens: "primary".into(),

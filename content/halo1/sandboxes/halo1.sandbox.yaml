@@ -140,6 +140,10 @@ aliases:
   equipment.grenade.spike:   equipment.grenade.plasma
   equipment.grenade.firebomb: equipment.grenade.plasma
   equipment.custom.powerup:  equipment.over.shield
+# The sword is an AI-only tag. Keep it for actors, but offer a player
+# weapon with first-person assets in the variant's starting weapon list.
+weapon_list:
+  weapon.energy.sword: weapon.plasma.rifle
 starting: [weapon.rifle.automatic, weapon.pistol]
 keep:
   - scripted               # objects a script names stay the level's own

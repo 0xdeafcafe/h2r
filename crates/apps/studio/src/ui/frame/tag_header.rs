@@ -140,7 +140,7 @@ fn delivery(
     match (target, issue) {
         (_, Some(Kind::Mismatch | Kind::Refused)) => (
             "Blocked",
-            "The game refused an edit. See Jobs for the details.",
+            "The game refused an edit. See Pending edits for details.",
         ),
         (_, Some(Kind::Reload)) => (
             "Reload needed",
@@ -400,8 +400,8 @@ impl Studio {
                         self.play.edit_switch(ui, view);
                     }
                 }
-                if ui.selectable_config("Show pending edits in Jobs").build() {
-                    app.frame.drawer = Some(Drawer::Jobs);
+                if ui.selectable_config("Show pending edits").build() {
+                    app.frame.drawer = Some(Drawer::Patches);
                 }
             }
         }

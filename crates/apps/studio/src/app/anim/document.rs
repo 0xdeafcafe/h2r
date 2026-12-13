@@ -142,6 +142,15 @@ impl App {
         Ok(graph.tag)
     }
 
+    /// A new or duplicated clip also needs saving before its first key edit.
+    pub(crate) fn unsaved_animations(&self) -> impl Iterator<Item = &str> {
+        self.anim.docs.iter().enumerate().filter_map(|(i, doc)| {
+            let status = self.anim_doc_status(i as u64 + 1).ok()?;
+            (status.edited || (!status.source_clip && status.saved.is_none()))
+                .then_some(doc.summary.name.as_str())
+        })
+    }
+
     /// Authored documents for this graph, in creation order.
     pub fn anim_docs(&self, id: TagId) -> Vec<u64> {
         let graph = self.anim_graph_key(id);

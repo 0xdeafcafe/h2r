@@ -115,13 +115,6 @@ pub(super) fn draw(
                 (false, None) => v.name.clone(),
             });
             st.show(ui, gpu, &format!("concepts/{id}/{}/clay", v.name), &v.clay.path);
-            if pick.is_some() && ui.button(format!("Clear pick##concept-clear-pick-{}", v.name)) {
-                actions.push(Action::Concept(ConceptAction::Pick {
-                    set: id.to_owned(),
-                    view: v.name.clone(),
-                    cell: None,
-                }));
-            }
             for cell in set.cells.iter().filter(|c| c.view == v.name) {
                 ui.table_next_column();
                 let at = cell.address();
@@ -140,6 +133,13 @@ pub(super) fn draw(
                         ""
                     }
                 ));
+                if is_pick && crate::theme::ButtonKind::Ghost.draw(ui, format!("Clear pick##concept-clear-pick-{}", v.name)) {
+                    actions.push(Action::Concept(ConceptAction::Pick {
+                        set: id.to_owned(),
+                        view: v.name.clone(),
+                        cell: None,
+                    }));
+                }
                 if let Some(why) = &cell.reason {
                     ui.text_wrapped(why);
                 }
@@ -147,14 +147,14 @@ pub(super) fn draw(
                     let dispatch = set.dispatch_id(&at);
                     settled.push(dispatch.clone());
                     ui.text_colored(theme::WARN, "Billing unknown: was this call billed?");
-                    if ui.button(format!("Charged##concept-charged-{at}")) {
+                    if crate::theme::ButtonKind::Secondary.draw(ui, format!("Charged##concept-charged-{at}")) {
                         actions.push(Action::Concept(ConceptAction::Settle {
                             dispatch: dispatch.clone(),
                             outcome: Outcome::Charged,
                         }));
                     }
                     ui.same_line();
-                    if ui.button(format!("Not billed##concept-released-{at}")) {
+                    if crate::theme::ButtonKind::Secondary.draw(ui, format!("Not billed##concept-released-{at}")) {
                         actions.push(Action::Concept(ConceptAction::Settle { dispatch, outcome: Outcome::Released }));
                     }
                 }
@@ -169,19 +169,19 @@ pub(super) fn draw(
                     continue;
                 }
                 if is_key {
-                    if ui.button(format!("Clear key##concept-clear-key-{at}")) {
+                    if crate::theme::ButtonKind::Danger.draw(ui, format!("Clear key##concept-clear-key-{at}")) {
                         actions.push(Action::Concept(ConceptAction::Key { set: id.to_owned(), cell: None }));
                     }
                     continue;
                 }
-                if ui.button(format!("{} Key##concept-key-{at}", icon::CHECK)) {
+                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Key##concept-key-{at}", icon::CHECK)) {
                     actions.push(Action::Concept(ConceptAction::Key { set: id.to_owned(), cell: Some(at.clone()) }));
                 }
                 // A pick overrides the key in another view, so it waits
                 // for a key.
                 if key_view.is_some() && key_view.as_deref() != Some(v.name.as_str()) && !is_pick {
                     ui.same_line();
-                    if ui.button(format!("Pick##concept-pick-{at}")) {
+                    if crate::theme::ButtonKind::Primary.draw(ui, format!("Pick##concept-pick-{at}")) {
                         actions.push(Action::Concept(ConceptAction::Pick {
                             set: id.to_owned(),
                             view: v.name.clone(),
@@ -196,7 +196,7 @@ pub(super) fn draw(
                     } else {
                         format!("Keep##concept-keep-{at}")
                     };
-                    if ui.button(label) {
+                    if crate::theme::ButtonKind::Secondary.draw(ui, label) {
                         actions.push(Action::Concept(ConceptAction::Keep {
                             set: id.to_owned(),
                             cell: at.clone(),
@@ -213,11 +213,11 @@ pub(super) fn draw(
         theme::section(ui, "Paid holds to settle");
         for r in others {
             ui.text(format!("{} · {} · ${:.3} held", r.id, r.provider, r.usd));
-            if ui.button(format!("Charged##concept-hold-charged-{}", r.id)) {
+            if crate::theme::ButtonKind::Secondary.draw(ui, format!("Charged##concept-hold-charged-{}", r.id)) {
                 actions.push(Action::Concept(ConceptAction::Settle { dispatch: r.id.clone(), outcome: Outcome::Charged }));
             }
             ui.same_line();
-            if ui.button(format!("Not billed##concept-hold-released-{}", r.id)) {
+            if crate::theme::ButtonKind::Secondary.draw(ui, format!("Not billed##concept-hold-released-{}", r.id)) {
                 actions.push(Action::Concept(ConceptAction::Settle { dispatch: r.id.clone(), outcome: Outcome::Released }));
             }
         }

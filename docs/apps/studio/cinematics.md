@@ -144,14 +144,14 @@ has no known place: the next seek holds it and loads. Snapshots are the
 game's ([snapshots.md](../../runtime/snapshot/snapshots.md)); each is a
 whole machine, so only six are kept.
 
-**Stop** loads the start taken before the first seek: the camera, the
+**Stop scene** loads the start taken before the first seek: the camera, the
 letterbox and the objects are as they were. The game's `cinematic.restore
 {loaded: true}` ends its scrub state and stops no script, so a script that
 played before the first seek goes on. A start that will not load is an
 error that keeps the start (the panel says to Stop again; the API answers
 `REFUSED`). In the panel Stop runs on the seek thread without holding the
 frame: it ends the job running, drops the waiting ones and answers when the
-game has been put back. **Play** in the game puts a scrub back first, then
+game has been put back. **Play in game** puts a scrub back first, then
 plays the scene from its top and, in a held game, lets the simulation run
 for the cutscene until Stop holds it again.
 

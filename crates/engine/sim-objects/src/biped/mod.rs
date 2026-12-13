@@ -382,10 +382,13 @@ pub trait BipedHost {
     }
 
     /// The nearest point of the level's structure and objects within
-    /// `radius` of `center`, `None` when there is none. The sphere sweep of
-    /// [`step_host`] is built on it.
-    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
-        let _ = (center, radius);
+    /// `radius` of `center`, `None` when there is none. For a mean push
+    /// between two faces the ray to either can be longer than the radius.
+    /// `ray_reach` bounds that ray independently. The sphere sweep of
+    /// [`step_host`] supplies its direction so a second approaching face
+    /// can stop a move tangent to the nearest one. A resting query passes zero.
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, ray_reach: f32, _direction: [f32; 3]) -> Option<[f32; 3]> {
+        let _ = (center, radius, ray_reach);
         None
     }
 
@@ -535,6 +538,8 @@ pub(crate) mod fake {
         pub(crate) stores: crate::steps::HeldStores,
         /// The rays asked of `step_ray`.
         pub(crate) rays: Vec<([f32; 3], [f32; 3])>,
+        pub(crate) sphere_radii: Vec<f32>,
+        pub(crate) ray_reaches: Vec<f32>,
         /// The boxes (`[min, max]`) the fake's sphere queries answer from;
         /// `None` is a host that cannot sweep.
         pub(crate) boxes: Option<Vec<([f32; 3], [f32; 3])>>,
@@ -828,7 +833,9 @@ pub(crate) mod fake {
         fn step_sweeps(&self) -> bool {
             self.boxes.is_some()
         }
-        async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+        async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, ray_reach: f32, _direction: [f32; 3]) -> Option<[f32; 3]> {
+            self.sphere_radii.push(radius);
+            self.ray_reaches.push(ray_reach);
             let mut best: Option<([f32; 3], f32)> = None;
             for (lo, hi) in self.boxes.as_deref()? {
                 let p = [0, 1, 2].map(|i| center[i].clamp(lo[i], hi[i]));

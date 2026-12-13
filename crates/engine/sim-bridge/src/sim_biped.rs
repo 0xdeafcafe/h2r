@@ -235,6 +235,11 @@ const ONLY_IN_WORLD: u32 = 1 << 18;
 /// here, by its own collision model (as Halo 1's biped is stopped by it).
 const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 10) | (1 << 15) | (1 << 16);
 
+/// Both the ray (1697c0) and volume (16a440) search the base BSP with
+/// bit 0, its instances with bit 2 and object lists with bit 3.
+const STRUCTURE_AND_INSTANCES: u32 = 1 | 4;
+const OBJECT_LISTS: u32 = 8;
+
 /// The ground probe's in-world bit also excludes structure instances
 /// without a pathfinding reference (1689b0). A pill must still hit those
 /// surfaces, including steep rocks that have no walkable sector. Only
@@ -242,7 +247,10 @@ const SOLID_TYPES: u32 = (1 << 4) | (1 << 5) | (1 << 10) | (1 << 15) | (1 << 16)
 fn movement_flags(probe: u32, object_clip: bool) -> u32 {
     let flags = probe & !ONLY_IN_WORLD;
     if object_clip {
-        flags | SOLID_TYPES
+        // The movement step already placed the pill against the level
+        // and static instances. Mixing them into this second sweep both
+        // repeats their contacts and can hide the object behind a floor hit.
+        (flags & !STRUCTURE_AND_INSTANCES) | OBJECT_LISTS | SOLID_TYPES
     } else {
         flags
     }
@@ -258,6 +266,19 @@ fn damage_send(packet: u32, object: u32, setup_ecx: u32) -> GuestCall {
 /// ([`BipedCalls::new`]). An entry takes it and puts its own back at its
 /// end, so an entry that runs inside another's callout imports its own.
 static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
+
+/// Each vector occupies a 16-byte slot. Zero the padding and any output
+/// record in the same write, before the guest can observe the frame.
+fn vector_frame<const BYTES: usize>(vectors: &[[f32; 3]]) -> [u8; BYTES] {
+    let mut bytes = [0; BYTES];
+    for (i, vector) in vectors.iter().enumerate() {
+        let slot = &mut bytes[i * 16..][..16];
+        for (word, value) in slot.chunks_exact_mut(4).zip(vector) {
+            word.copy_from_slice(&value.to_le_bytes());
+        }
+    }
+    bytes
+}
 
 impl BipedCalls {
     /// Derive physical step queries from the ground probe at `e30c0`.
@@ -360,6 +381,17 @@ impl BipedCalls {
         self.cx
             .read(|m| self.table.refresh(m, h))
             .unwrap_or_else(|e| panic!("biped: the slot of {raw:08x} is unreadable after a callout: {e:?}"));
+    }
+
+    /// Run the same collision query for both the contact plane and the
+    /// hit source. The result is scratch, read before the next callout.
+    async fn cast_step_ray(&mut self, start: [f32; 3], delta: [f32; 3], label: &str) -> Option<u32> {
+        let s = self.scratch(0x80);
+        self.put(s.at(0), &vector_frame::<0x80>(&[start, delta]));
+        let hit = s.at(0x20);
+        let args = [self.ray_flags(), s.at(0), s.at(0x10), self.object, self.held_child(), hit];
+        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args(args));
+        (self.go(label, g).await.eax as u8 != 0).then_some(hit)
     }
 
     /// A link of object `raw`, none when the table holds no such object.
@@ -501,6 +533,8 @@ impl FrameHost for BipedCalls {
         self.frame_words(s.at(0x68))
     }
 }
+
+mod surface;
 
 impl BipedHost for BipedCalls {
     fn table(&self) -> &ObjectTable {
@@ -840,37 +874,18 @@ impl BipedHost for BipedCalls {
         // start and delta at `+0` and `+10`, the hit record (`+4` the
         // fraction, `+28` the plane) at `+20`. The biped is the object it
         // ignores.
-        let s = self.scratch(0x80);
-        let words: Vec<u8> = start.iter().chain(&[0.0]).chain(&delta).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
-        self.put(s.at(0), &words);
-        self.put(s.at(0x20), &[0; 0x60]);
-        let flags = self.ray_flags();
-        let ignore = self.object;
-        let held = self.held_child();
-        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, held, s.at(0x20)]));
-        if self.go("biped step ray 1697c0", g).await.eax as u8 == 0 {
-            return None;
-        }
-        let at = s.at(0x20);
-        let f = |off: u32| f32::from_bits(self.read32(at + off));
-        Some(biped::step_host::RayHit { fraction: f(4), normal: [f(0x28), f(0x2c), f(0x30)] })
+        let at = self.cast_step_ray(start, delta, "biped step ray 1697c0").await?;
+        let (fraction, normal) = self.cx.read(|m| (m.f32(at + 4), m.vec3(at + 0x28)));
+        Some(biped::step_host::RayHit {
+            fraction: fraction.unwrap_or_else(|e| panic!("biped: read hit fraction at {at:#x}: {e:?}")),
+            normal: normal.unwrap_or_else(|e| panic!("biped: read hit normal at {at:#x}: {e:?}")),
+        })
     }
 
     async fn step_source(&mut self, start: [f32; 3], delta: [f32; 3]) -> Option<biped::step_host::HitSource> {
         // `1697c0` as `step_ray`; the record's word `+0` is 1 for a structure
         // hit and 4 for an object's, whose handle is at `+40`.
-        let s = self.scratch(0x80);
-        let words: Vec<u8> = start.iter().chain(&[0.0]).chain(&delta).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
-        self.put(s.at(0), &words);
-        self.put(s.at(0x20), &[0; 0x60]);
-        let flags = self.ray_flags();
-        let ignore = self.object;
-        let held = self.held_child();
-        let g = s.below(GuestCall::new(points::SIM_COLLISION_QUERY.base).args([flags, s.at(0), s.at(0x10), ignore, held, s.at(0x20)]));
-        if self.go("biped step source 1697c0", g).await.eax as u8 == 0 {
-            return None;
-        }
-        let at = s.at(0x20);
+        let at = self.cast_step_ray(start, delta, "biped step source 1697c0").await?;
         Some(match self.read32(at) {
             4 => biped::step_host::HitSource::Object(self.read32(at + 0x40)),
             _ => biped::step_host::HitSource::Structure,
@@ -885,7 +900,7 @@ impl BipedHost for BipedCalls {
         self.solid = on;
     }
 
-    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, ray_reach: f32, direction: [f32; 3]) -> Option<[f32; 3]> {
         // The sphere contact query `16a8e0` (a guest callout, as the light
         // link's: `entry/live_in/table.rs` has it): flags, the centre, the
         // radius, the object it ignores, none, a point out at `+10` and a
@@ -901,9 +916,7 @@ impl BipedHost for BipedCalls {
         // until its top sphere met it (riverworld, lockout). The surface is
         // found by a ray (`1697c0`) from the centre against that push.
         let s = self.scratch(0x20);
-        let words: Vec<u8> = center.iter().chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
-        self.put(s.at(0), &words);
-        self.put(s.at(0x10), &[0; 0x10]);
+        self.put(s.at(0), &vector_frame::<0x20>(&[center]));
         let flags = self.ray_flags();
         let ignore = self.object;
         let held = self.held_child();
@@ -912,16 +925,9 @@ impl BipedHost for BipedCalls {
             return None;
         }
         let at = s.at(0x10);
-        let mean = [0, 4, 8].map(|off| f32::from_bits(self.read32(at + off)));
+        let mean = self.cx.read(|m| m.vec3(at)).unwrap_or_else(|e| panic!("biped: read sphere push at {at:#x}: {e:?}"));
         let push = [mean[0] - center[0], mean[1] - center[1], mean[2] - center[2]];
-        let len = (push[0] * push[0] + push[1] * push[1] + push[2] * push[2]).sqrt();
-        if !(len > 1e-6) {
-            // No surface the sphere reaches pushes it.
-            return None;
-        }
-        let back = push.map(|x| -x / len * radius);
-        let hit = self.step_ray(center, back).await?;
-        Some([0, 1, 2].map(|i| center[i] + back[i] * hit.fraction))
+        surface::nearest(center, push, ray_reach, direction, self).await
     }
 
     async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
@@ -1036,8 +1042,7 @@ impl BipedHost for BipedCalls {
         // edx the up; stdcall `(object, 0, 0)`), as the teleport calls it: it
         // tells the character physics component of the move.
         let s = self.scratch(0x30);
-        let words: Vec<u8> = position.iter().chain(&[0.0]).chain(&forward).chain(&[0.0]).chain(&up).chain(&[0.0]).flat_map(|f| f.to_le_bytes()).collect();
-        self.put(s.at(0), &words);
+        self.put(s.at(0), &vector_frame::<0x30>(&[position, forward, up]));
         let g = s.below(GuestCall::new(OBJECT_SET_POSITION).eax(s.at(0)).ecx(s.at(0x10)).edx(s.at(0x20)).args([object, 0, 0]));
         self.go("biped place b75a0", g).await;
     }
@@ -1394,6 +1399,25 @@ mod ramp_gap_tests {
 mod solid_type_tests {
     use super::{ONLY_IN_WORLD, SOLID_TYPES, movement_flags};
 
+    #[test]
+    fn step_call_frames_keep_vector_bits_padding_and_clear_results() {
+        let vectors = [[-0.0, 1.0, -2.5], [3.0, f32::from_bits(0x7fc0_0007), 0.25], [0.0, 0.0, 1.0]];
+        let check = |bytes: &[u8], n| {
+            let mut expected = Vec::new();
+            for v in &vectors[..n] {
+                for f in v {
+                    expected.extend_from_slice(&f.to_le_bytes());
+                }
+                expected.extend_from_slice(&[0; 4]);
+            }
+            expected.resize(bytes.len(), 0);
+            assert_eq!(bytes, expected);
+        };
+        check(&super::vector_frame::<0x80>(&vectors[..2]), 2);
+        check(&super::vector_frame::<0x20>(&vectors[..1]), 1);
+        check(&super::vector_frame::<0x30>(&vectors), 3);
+    }
+
     /// A query's type bit for an object type (`1 << (4 + type)`).
     const fn bit(object_type: u32) -> u32 {
         1 << (4 + object_type)
@@ -1409,6 +1433,15 @@ mod solid_type_tests {
         for ty in [2, 3, 4, 5] {
             assert_eq!(movement_flags(0, true) & bit(ty), 0, "type {ty} stays out");
         }
+    }
+
+    #[test]
+    fn object_clip_excludes_level_surfaces_but_keeps_the_object_list() {
+        let solid = movement_flags(0x0084_000d, true);
+        assert_eq!(solid, 0x0080_0008 | SOLID_TYPES);
+        assert_eq!(movement_flags(0, true), 8 | SOLID_TYPES);
+        // A step that delegates placement still needs the entire level.
+        assert_eq!(movement_flags(0x0084_000d, false), 0x0080_000d);
     }
 
     #[test]

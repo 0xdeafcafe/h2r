@@ -15,7 +15,7 @@
 use crate::ui::controls;
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, Ui, WindowFlags};
+use dear_imgui_rs::{Key, Ui};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::effects::function::{Function, FunctionType, Set, Tables};
@@ -346,11 +346,8 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
     if opening {
         ui.open_popup(&title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(&title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let mut shown = true;
+    let Some(_modal) = controls::auto_dialog(ui, &title, Some(&mut shown)) else {
         return;
     };
     if editor(ui, doc, &mut open, actions) {
@@ -437,7 +434,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
     // The type row and the ranged switch.
     ui.text_disabled("Type");
     ui.same_line();
-    if ui.button_with_size(format!("{}##type", type_name(f.kind)), [150.0, 0.0]) {
+    if crate::theme::ButtonKind::Secondary.draw_sized(ui, format!("{}##type", type_name(f.kind)), 150.0) {
         open.pick = Some(Pick::Type);
         open.problem = None;
     }
@@ -490,7 +487,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
         handles(ui, open, actions, start, read_only, &f, 1);
     }
     ui.separator();
-    done |= ui.button("Close##curve");
+    done |= theme::button(ui, "Close##curve", theme::ButtonKind::Ghost);
     done
 }
 
@@ -786,9 +783,10 @@ fn selector(
     ui.text_disabled(label);
     ui.same_line();
     let off = ui.begin_disabled_with_cond(read_only);
-    if ui.button_with_size(
+    if crate::theme::ButtonKind::Secondary.draw_sized(
+        ui,
         format!("{}##{label}-{set}", name(f.sub_types[set])),
-        [150.0, 0.0],
+        150.0,
     ) {
         open.pick = Some(Pick::Selector { set });
         open.problem = None;
@@ -860,7 +858,7 @@ fn choices(
         }
     }
     ui.separator();
-    if ui.button("Cancel##pick-cancel") {
+    if theme::button(ui, "Cancel##pick-cancel", theme::ButtonKind::Ghost) {
         open.pick = None;
         open.problem = None;
     }

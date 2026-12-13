@@ -24,7 +24,9 @@ impl super::Studio {
         if let Some(c) = app.compare() {
             super::compare_banner(ui, c);
         }
-        if app.session.scenario().is_some() {
+        // Keep the placement filter in reach. Reading the level card, script
+        // table and cinematic rows is only useful while the details are open.
+        if app.session.scenario().is_some() && theme::fold(ui, "Level details##outliner-level-details", false) {
             self.map_header(ui, app, gpu);
             level_facts(ui, app);
         }
@@ -74,8 +76,6 @@ impl super::Studio {
         theme::kv(ui, "Scenario", &facts.scenario_path);
         theme::kv(ui, "Size", &format!("{:.1} MB", f64::from(facts.size) / (1024.0 * 1024.0)));
         theme::kv(ui, "Checksum", &format!("{:08X}", facts.checksum));
-        let bsps = app.bsp_groups().len();
-        theme::kv(ui, "BSPs", &bsps.to_string());
         if !facts.game_types.is_empty() {
             theme::kv(ui, "Game types", &facts.game_types.join(", "));
         }
@@ -98,8 +98,7 @@ fn level_facts(ui: &Ui, app: &mut App) {
     } else {
         "Size unavailable".into()
     };
-    let bsps = groups.len();
-    let _ = bsps;
+    theme::kv(ui, "BSPs", &groups.len().to_string());
     ui.text_disabled(format!("{size}   ·   {faces} faces"));
     let count = |n: Option<usize>, noun: &str| match n {
         Some(1) => format!("1 {noun}"),
@@ -136,15 +135,42 @@ pub(super) fn table_height(ui: &Ui, rows: usize) -> f32 {
     theme::row_h().max(row) + rows as f32 * row + 2.0 * pad
 }
 
-pub(super) fn instance_table(ui: &Ui, count: usize) -> Option<impl Drop + '_> {
+/// Fit a block label before its count. The tree reserves 20 pt for its
+/// chevron, 4 after the glyph and 4 at the trailing edge.
+pub(super) fn block_heading(ui: &Ui, label: &str, count: &str, glyph: &str) -> String {
+    let suffix = format!("  ({count})");
+    let available = ui.content_region_avail()[0] - 28.0 - ui.calc_text_size(glyph)[0];
+    let room = available - ui.calc_text_size(&suffix)[0];
+    if room < ui.calc_text_size(theme::ELLIPSIS)[0] {
+        return format!("({count})");
+    }
+    format!("{}{suffix}", theme::fit(ui, label, room))
+}
+
+/// Keep the name and index readable. Teams apply only to blocks with a
+/// team field. At narrow widths the type travels with the name on hover.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Columns {
+    pub ty: bool,
+    pub team: bool,
+}
+
+impl Columns {
+    pub fn for_width(width: f32, team: bool) -> Self {
+        Self { ty: width >= if team { 270.0 } else { 218.0 }, team }
+    }
+}
+
+pub(super) fn instance_table(ui: &Ui, count: usize, cols: Columns) -> Option<impl Drop + '_> {
     let height = table_height(ui, count.min(6));
-    let table = ui.begin_table_with_sizing("##instances", 3, TableFlags::SCROLL_Y, [0.0, height], 0.0)?;
-    for (heading, width) in [
-        ("Name", TableColumnWidth::Stretch(1.3)),
-        ("Type", TableColumnWidth::Stretch(1.0)),
-        ("Team", TableColumnWidth::Fixed(ui.calc_text_size("Neutral")[0])),
-    ] {
-        ui.table_setup_column(heading, TableColumnFlags::NONE, Some(width));
+    let n = 1 + usize::from(cols.ty) + usize::from(cols.team);
+    let table = ui.begin_table_with_sizing("##instances", n, TableFlags::SCROLL_Y, [0.0, height], 0.0)?;
+    ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.3)));
+    if cols.ty {
+        ui.table_setup_column("Type", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+    }
+    if cols.team {
+        ui.table_setup_column("Team", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(ui.calc_text_size("Neutral")[0])));
     }
     ui.table_setup_scroll_freeze(0, 1);
     theme::table_head(ui, &[]);
@@ -298,6 +324,34 @@ pub fn click(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_narrow_block_keeps_its_whole_match_count() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([640.0, 480.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        let ui = ctx.frame();
+        ui.window("Outliner")
+            .size([170.0, 220.0], dear_imgui_rs::Condition::Always)
+            .build(|| {
+                let glyph = theme::type_glyph::placement(BlockKind::NetgameEquipment).0;
+                let label = block_heading(ui, "Netgame equipment", "19 of 75", glyph);
+                assert!(label.ends_with("(19 of 75)"));
+                assert!(ui.calc_text_size(&label)[0] + 28.0 + ui.calc_text_size(glyph)[0] <= ui.content_region_avail()[0]);
+            });
+        let _ = ctx.render_legacy();
+    }
+
+    #[test]
+    fn a_narrow_instance_table_preserves_names_and_applicable_teams() {
+        assert_eq!(Columns::for_width(162.0, false), Columns { ty: false, team: false });
+        assert_eq!(Columns::for_width(162.0, true), Columns { ty: false, team: true });
+        assert_eq!(Columns::for_width(232.0, false), Columns { ty: true, team: false });
+        assert_eq!(Columns::for_width(232.0, true), Columns { ty: false, team: true });
+        assert_eq!(Columns::for_width(270.0, true), Columns { ty: true, team: true });
+    }
 
     #[test]
     fn objective_instances_show_the_maps_flag_type_and_team() {

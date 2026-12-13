@@ -1618,6 +1618,105 @@ fn huds_that_declare_each_other_are_not_compared_by_own() {
     assert_eq!(own(&[&a, &b, &plain("c")]), 2);
 }
 
+/// The first navpoint is projected at an arbitrary sample for the sheet.
+/// Draw a label across it and check the rectangles really do intersect.
+#[test]
+fn navpoint_samples_draw_without_claiming_fixed_layout_space() {
+    let nav = Element::channel("mark", Kind::Navpoint { longest: "999" });
+    let label = Element::text(
+        "label",
+        Font::Hud,
+        Justify::Start,
+        "Label",
+        Place::new(Anchor::TopLeft, (370, 87)),
+    );
+    let both = case(vec![nav.clone(), label.clone()], &[]);
+    let r = findings(&both);
+    let mark = r.shots[0].element("mark").unwrap();
+    let text = r.shots[0].element("label").unwrap();
+    assert!(mark.drawn && text.drawn);
+    assert!(mark.rect.unwrap().intersect(&text.rect.unwrap()).is_some());
+    assert!(r.of(Check::Own).next().is_none());
+    assert!(r.of(Check::Fit).next().is_none());
+
+    let marker = case(vec![nav], &[]);
+    let mut overlay = case(vec![label], &[]);
+    overlay.hud.name = "overlay";
+    let r = check::all(&mut synthetic(), &[&marker, &overlay], &[Mode::Full]).unwrap();
+    assert!(r.of(Check::Own).next().is_none());
+}
+
+#[test]
+fn script_objective_clears_the_tallest_base_score_block() {
+    use crate::views::{objective::Base, script_objective::ScriptObjective};
+
+    let r = check::together(&mut synthetic(), &[&Base, &ScriptObjective], &[Mode::Full]).unwrap();
+    let conflicts: Vec<_> = r.of(Check::Own).map(ToString::to_string).collect();
+    assert!(conflicts.is_empty(), "{conflicts:?}");
+}
+
+/// Reproduce the reported layout even if the shipped rows move. The
+/// second Assault label is a real local collision in either check.
+#[test]
+fn the_sheet_separates_assault_and_oddball_but_an_explicit_mix_checks_both() {
+    use crate::views::objective::{assault, oddball};
+
+    let row = |id| Element::text(id, Font::Hud, Justify::Start, "Text", bl(101, -26));
+    let mut bomb = case(vec![row(assault::BOMB), row("other")], &[]);
+    bomb.hud.name = assault::NAME;
+    let mut ball = case(vec![row(oddball::TIME)], &[]);
+    ball.hud.name = oddball::NAME;
+    let ds: &[&dyn Describe] = &[&bomb, &ball];
+    let mut src = synthetic();
+    let sheet = check::all(&mut src, ds, &[Mode::Full]).unwrap();
+    let mixed = check::together(&mut src, ds, &[Mode::Full]).unwrap();
+    assert_eq!(sheet.shots.len(), 2);
+    assert_eq!(mixed.shots.len(), sheet.shots.len());
+    assert!(sheet.of(Check::Own).any(|f| f.state.is_some()));
+    assert!(sheet.of(Check::Own).all(|f| f.state.is_some()));
+    assert!(mixed.of(Check::Own).any(|f| f.state.is_none()));
+    // The only difference is the cross-game comparison.
+    let local = |r: &check::Report| {
+        r.findings
+            .iter()
+            .filter(|f| f.check != Check::Own || f.state.is_some())
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(local(&sheet), local(&mixed));
+}
+
+/// Put a text at exactly the same location in each layer. Only pairs
+/// which belong to separate built-in games are allowed to share it.
+#[test]
+fn sheet_checks_readouts_script_layers_and_unclassified_overlays() {
+    use crate::views::{
+        firefight, forge, forge_readout, objective, script_objective, superbounce,
+        superbounce_readout, theater,
+    };
+
+    let mut src = synthetic();
+    let mut overlaps = |a, b| {
+        let layer = |name| Apart { name, never: &[] };
+        let r = check::all(&mut src, &[&layer(a), &layer(b)], &[Mode::Full]).unwrap();
+        r.of(Check::Own).count() != 0
+    };
+    assert!(!overlaps(objective::ctf::NAME, objective::assault::NAME));
+    assert!(!overlaps(firefight::NAME, objective::siege::NAME));
+    assert!(!overlaps(forge_readout::NAME, objective::oddball::NAME));
+    assert!(!overlaps(objective::koth::NAME, superbounce_readout::NAME));
+    assert!(!overlaps(
+        script_objective::NAME,
+        objective::territories::NAME
+    ));
+    assert!(overlaps(forge::NAME, forge_readout::NAME));
+    assert!(overlaps(superbounce_readout::NAME, superbounce::NAME));
+    assert!(overlaps(objective::siege::NAME, script_objective::NAME));
+    assert!(overlaps(objective::base::NAME, objective::ctf::NAME));
+    assert!(overlaps(theater::NAME, script_objective::NAME));
+    assert!(overlaps("custom", objective::assault::NAME));
+}
+
 /// The world check refuses a team colour on a widget or a channel that is
 /// not a world mark, and on a team the game does not have; a line in a
 /// team colour passes.

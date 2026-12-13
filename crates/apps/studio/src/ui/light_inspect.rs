@@ -16,27 +16,34 @@ pub fn draw(ui: &Ui, app: &mut App) {
     let t = &mut app.pairing.light_tools.inspect;
     t.wanted = true;
     let armed = t.armed;
-    if controls::action(ui, if armed { "Click a light in the World" } else { "Pick in World" }, "light-pick-arm") {
-        let t = &mut app.pairing.light_tools.inspect;
-        t.armed = !armed;
-        // The click is the Inspect tool's.
-        app.pairing.inspect.on |= !armed;
-    }
-    ui.set_item_tooltip("Click in the World to list the lights at that point; the strongest shows");
-    ui.same_line();
-    if controls::ghost(ui, "Pick at centre", "light-pick-centre") {
-        app.pairing.light_tools.inspect.pick([0.5, 0.5], true);
-    }
-    ui.set_item_tooltip("The lights that lit the point under the crosshair");
+    controls::action_group(ui, |actions| {
+        let pick = if armed { "Cancel pick" } else { "Pick in World" };
+        if actions.action_off(pick, "light-pick-arm", None) {
+            app.pairing.light_tools.inspect.armed = !armed;
+            // The click is the Inspect tool's.
+            app.pairing.inspect.on |= !armed;
+        }
+        ui.set_item_tooltip("Click in the World to show the strongest light at that point");
+        if actions.ghost("Pick at centre", "light-pick-centre") {
+            app.pairing.light_tools.inspect.pick([0.5, 0.5], true);
+        }
+        ui.set_item_tooltip("The lights that lit the point under the crosshair");
+    });
 
     let t = &app.pairing.light_tools.inspect;
-    let lights: Vec<LightInfo> = t.lights.clone().unwrap_or_default();
+    let lights = t.lights.as_deref().unwrap_or_default();
+    let empty = t.lights.is_some() && lights.is_empty();
     let shown = t.shown();
     let note = t.note.clone();
-    let head = shown.as_ref().map_or_else(|| format!("{} lights", lights.len()), LightInfo::line);
+    let head = shown.as_ref().map_or_else(
+        || "Choose a light".to_owned(),
+        |l| if l.index == usize::MAX { "Picked in World".to_owned() } else { format!("Light #{}", l.index) },
+    );
     let mut chose = None;
-    if let Some(_list) = controls::menu(ui, &format!("Light: {head}"), "light-list", "The game's live lights (sim.lights), then its glow lights") {
-        for l in &lights {
+    if !lights.is_empty()
+        && let Some(_list) = controls::menu(ui, &head, "light-list", "Live lights, followed by glow lights")
+    {
+        for l in lights {
             let on = shown.as_ref().is_some_and(|s| s.index == l.index);
             if ui.selectable_config(format!("{}##light-{}", l.line(), l.index)).selected(on).build() {
                 chose = Some(l.index);
@@ -50,7 +57,9 @@ pub fn draw(ui: &Ui, app: &mut App) {
         controls::note(ui, note, Some(theme::WARN));
     }
     let Some(l) = shown else {
-        controls::note(ui, "No light chosen: pick one in the World or from the list", None);
+        if empty && note.is_none() && !armed {
+            controls::note(ui, "No lights in this frame.", None);
+        }
         return;
     };
     details(ui, &l);

@@ -29,7 +29,7 @@ pub enum Check {
     /// No element's opaque pixels meet a retail widget's at any HUD state
     /// of the sheet, and no widget element covers a reserved rectangle.
     Retail,
-    /// No two elements of any registered HUDs overlap, texts included.
+    /// No two elements that can show together overlap, texts included.
     Own,
     /// Every state has a value for every element and for nothing else.
     OneLayout,
@@ -586,7 +586,7 @@ fn per_shot(
                 for o in s
                     .elements
                     .iter()
-                    .filter(|o| d.shown && o.shown)
+                    .filter(|o| d.shown && o.shown && !d.projected && !o.projected)
                     .filter(|o| o.id != d.id && !over(d.id, o.id) && !over(o.id, d.id))
                 {
                     if let Some(x) = claims(o).iter().find_map(|c| c.intersect(&res)) {
@@ -710,10 +710,10 @@ fn per_shot(
     // another by design, as a count on its pill, is not compared with it).
     for (i, a) in s.elements.iter().enumerate() {
         for b in &s.elements[i + 1..] {
-            // A world mark lies in the world, under the HUD.
+            // The preview chooses a sample position for projected marks.
             if (a.channel && b.channel)
-                || a.world.is_some()
-                || b.world.is_some()
+                || a.projected
+                || b.projected
                 || over(a.id, b.id)
                 || over(b.id, a.id)
             {
@@ -750,9 +750,64 @@ fn per_shot(
     }
 }
 
-/// Checks every HUD of `ds`, and that no two of them overlap.
+/// The game represented by a built-in sample. A missing entry is an
+/// overlay (base scores, Theater) or an unknown HUD: check it with all
+/// games. This is preview metadata only. `never_with` also lets the runtime
+/// share widget slots, which would be unsafe for custom mixed scripts.
+fn sample_game(name: &str) -> Option<&str> {
+    use crate::views::{
+        firefight, forge, forge_readout, objective, script_objective, superbounce,
+        superbounce_readout,
+    };
+    use objective::{assault, ctf, koth, oddball, siege, territories};
+
+    match name {
+        forge::NAME | forge_readout::NAME => Some(forge::NAME),
+        superbounce::NAME | superbounce_readout::NAME => Some(superbounce::NAME),
+        // siege.rules drives both the siege.* slots and hud.objective.
+        siege::NAME | script_objective::NAME => Some(siege::NAME),
+        // ctf.rules selects either its flag or its bomb slots per game.
+        ctf::NAME
+        | assault::NAME
+        | oddball::NAME
+        | koth::NAME
+        | territories::NAME
+        | firefight::NAME => Some(name),
+        _ => None,
+    }
+}
+
+/// Check the registered examples as a sheet of separate games. For an
+/// explicit set of HUDs used together by a custom script, use [`together`].
 pub fn all(src: &mut Source, ds: &[&dyn Describe], modes: &[Mode]) -> Result<Report> {
+    check_set(src, ds, modes, |a, b| {
+        match (sample_game(a), sample_game(b)) {
+            (Some(a), Some(b)) => a == b,
+            _ => true,
+        }
+    })
+}
+
+/// Check a single composition, including scripts that mix objective slots
+/// from different built-in games. Runtime `never_with` still applies.
+pub fn together(src: &mut Source, ds: &[&dyn Describe], modes: &[Mode]) -> Result<Report> {
+    check_set(src, ds, modes, |_, _| true)
+}
+
+fn check_set(
+    src: &mut Source,
+    ds: &[&dyn Describe],
+    modes: &[Mode],
+    compare: fn(&str, &str) -> bool,
+) -> Result<Report> {
+    struct Claims {
+        hud: &'static str,
+        never: &'static [&'static str],
+        areas: Vec<(Mode, &'static str, bool, Rect)>,
+    }
+
     let mut out = Report::default();
+    let mut claims = Vec::new();
     for d in ds {
         let r = hud(src, *d, modes)?;
         for f in r.findings {
@@ -762,53 +817,60 @@ pub fn all(src: &mut Source, ds: &[&dyn Describe], modes: &[Mode]) -> Result<Rep
             out.skip(c, why);
         }
         out.notes.extend(r.notes);
+        // A reserved rectangle usually repeats in every state. Keep each
+        // distinct claim once, including text that exceeds its reservation.
+        if let Some(first) = r.shots.first() {
+            let mut areas = Vec::new();
+            for s in &r.shots {
+                for e in s.elements.iter().filter(|e| !e.projected) {
+                    for rect in e.reserved.into_iter().chain(e.rect) {
+                        let area = (s.mode, e.id, e.channel, rect);
+                        if !areas.contains(&area) {
+                            areas.push(area);
+                        }
+                    }
+                }
+            }
+            claims.push(Claims {
+                hud: first.hud,
+                never: d.never_with(),
+                areas,
+            });
+        }
         out.shots.extend(r.shots);
     }
-    // HUDs that declare they never show together (`Describe::never_with`)
-    // are not compared: a declaration by either one is enough.
-    let never: Vec<(&'static str, &'static [&'static str])> =
-        ds.iter().map(|d| (d.hud().name, d.never_with())).collect();
-    let apart = |a: &str, b: &str| {
-        never
-            .iter()
-            .any(|(n, with)| (*n == a && with.contains(&b)) || (*n == b && with.contains(&a)))
-    };
-    // Across HUDs: the areas each claims in any state, per mode.
-    let mut claimed: Vec<(&'static str, Mode, &'static str, bool, Rect)> = Vec::new();
-    for s in &out.shots {
-        for d in &s.elements {
-            for c in d.reserved.into_iter().chain(d.rect) {
-                claimed.push((s.hud, s.mode, d.id, d.channel, c));
-            }
-        }
-    }
-    let mut found = Vec::new();
-    for (i, a) in claimed.iter().enumerate() {
-        for b in &claimed[i + 1..] {
-            if a.0 == b.0 || a.1 != b.1 || (a.3 && b.3) || apart(a.0, b.0) {
+    for (i, a) in claims.iter().enumerate() {
+        for b in &claims[i + 1..] {
+            if a.hud == b.hud
+                || a.never.contains(&b.hud)
+                || b.never.contains(&a.hud)
+                || !compare(a.hud, b.hud)
+            {
                 continue;
             }
-            if let Some(x) = a.4.intersect(&b.4) {
-                found.push(Finding {
-                    check: Check::Own,
-                    hud: a.0,
-                    state: None,
-                    mode: Some(a.1),
-                    elements: vec![format!("{}:{}", a.0, a.2), format!("{}:{}", b.0, b.2)],
-                    text: format!(
-                        "{} of {} and {} of {} overlap ({})",
-                        a.2,
-                        a.0,
-                        b.2,
-                        b.0,
-                        show(&x)
-                    ),
-                });
+            for &(mode, id, channel, rect) in &a.areas {
+                for &(other_mode, other, other_channel, other_rect) in &b.areas {
+                    if mode != other_mode || (channel && other_channel) {
+                        continue;
+                    }
+                    if let Some(x) = rect.intersect(&other_rect) {
+                        out.push(Finding {
+                            check: Check::Own,
+                            hud: a.hud,
+                            state: None,
+                            mode: Some(mode),
+                            elements: vec![format!("{}:{id}", a.hud), format!("{}:{other}", b.hud)],
+                            text: format!(
+                                "{id} of {} and {other} of {} overlap ({})",
+                                a.hud,
+                                b.hud,
+                                show(&x)
+                            ),
+                        });
+                    }
+                }
             }
         }
-    }
-    for f in found {
-        out.push(f);
     }
     Ok(out)
 }

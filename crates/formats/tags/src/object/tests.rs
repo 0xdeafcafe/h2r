@@ -252,6 +252,22 @@ fn the_chosen_variant_lists_the_objects_it_attaches() {
 }
 
 #[test]
+fn only_a_null_permutation_with_a_negative_one_index_hides_the_region() {
+    let mut f = fixture();
+    let region = u32_at(f.ctx.meta.slice(variant(&f, 0), 0x38).unwrap(), 0x18);
+    let perm = u32_at(f.ctx.meta.slice(region, 0x14).unwrap(), 0xc);
+    let hidden = |f: &Fixture| {
+        f.ctx.resolve_model(HLMT, StringId(0)).unwrap().regions[0].permutations[0].hidden
+    };
+    f.poke(perm + 4, 0xff);
+    assert!(!hidden(&f), "a named choice still needs a section");
+    f.poke(perm, 0);
+    assert!(hidden(&f));
+    f.poke(perm + 4, 0);
+    assert!(!hidden(&f), "a null name alone cannot excuse a missing section");
+}
+
+#[test]
 fn variant_lookup_follows_the_engine() {
     let mut f = fixture();
     f.poke(f.scen + 0x30, 0);

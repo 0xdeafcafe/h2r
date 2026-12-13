@@ -158,30 +158,30 @@ impl Cx<'_, '_> {
         ui.separator();
         theme::number_f32(ui, "##math-scale", &mut d.scale, 72.0, 0.01, 3);
         ui.same_line();
-        if ui.button("Scale##math-scale-go") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Scale##math-scale-go") {
             d.run(&Op::Scale(d.scale));
         }
         ui.set_item_tooltip("Multiply the numbers; bounds and a rect grow about their centre");
         ui.same_line();
         theme::number_f32(ui, "##math-offset", &mut d.offset, 72.0, 0.01, 3);
         ui.same_line();
-        if ui.button("Offset##math-offset-go") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Offset##math-offset-go") {
             d.run(&Op::Offset(d.offset));
         }
         ui.set_item_tooltip("Add to the numbers: bounds and a rect move, a colour's alpha stays");
-        if ui.button("Normalise##math-normalise") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Normalise##math-normalise") {
             d.run(&Op::Normalise);
         }
         ui.set_item_tooltip("Vectors to length 1, colours into 0 to 1, angles into half a turn either side");
         if matches!(d.kind, ViewAs::Bounds | ViewAs::Rect) {
             ui.same_line();
-            if ui.button("Swap min/max##math-swap") {
+            if crate::theme::ButtonKind::Secondary.draw(ui, "Swap min/max##math-swap") {
                 d.run(&Op::SwapMinMax);
             }
             ui.set_item_tooltip("Put each min under its max; a rect's negative size positive");
         }
         ui.same_line();
-        if ui.button("Reset##math-reset") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Reset##math-reset") {
             d.reset();
         }
         ui.set_item_tooltip("Back to the field's values");
@@ -194,7 +194,7 @@ impl Cx<'_, '_> {
             ui.set_next_item_width(each);
             ui.input_text(format!("##math-expr{i}"), &mut d.exprs[i]).hint(names[i].clone()).build();
         }
-        if ui.button("Run expressions##math-expr-go") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Run expressions##math-expr-go") {
             let op = Op::Expr(d.exprs.clone());
             d.run(&op);
         }
@@ -205,7 +205,7 @@ impl Cx<'_, '_> {
         ui.separator();
         {
             let _off = ui.begin_disabled_with_cond(locked || !d.changed());
-            if ui.button("Apply##math-apply") {
+            if crate::theme::ButtonKind::Primary.draw(ui, "Apply##math-apply") {
                 apply = true;
             }
         }
@@ -213,7 +213,7 @@ impl Cx<'_, '_> {
             ui.set_item_tooltip("This tag cannot be written here");
         }
         ui.same_line();
-        if ui.button("Close##math-close") {
+        if crate::theme::ButtonKind::Ghost.draw(ui, "Close##math-close") {
             ui.close_current_popup();
         }
         if apply {

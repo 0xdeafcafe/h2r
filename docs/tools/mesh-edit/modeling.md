@@ -27,7 +27,7 @@ selected vertices, each side at least 0.1 world units, drawn in the
 World in collision's colour while the tool is pointed at) and
 `geometry.collision.add_box` (two corners) add a closed box solid to the
 picked target's structure (`ModelAction::AddCollisionBox`), onto the boxes added
-before; `geometry.collision.clear` drops them. `Modeling::level_collision`
+before; `geometry.collision.clear` drops them. `GeometrySession::collision_boxes`
 holds the edit (`App::set_level_collision`), the save writes it, and Play
 sends it to a paired game (realtime-edits.md, "The editor"). Converted
 map overlays, lightmap relighting for mesh edits and markers are
@@ -1133,7 +1133,10 @@ takes its raw pointer), which the save inserts with
 `MapEditor::append_raw`, and each level collision edit's patches and
 grown blocks (`LevelEdit::writes`).
 
-Use Clear to remove collision boxes. With **Allow unverified geometry writes** off, or
+Each added box and each clear is one geometry undo step. Undo the last
+addition to remove just that box. Clear removes all boxes in the structure.
+
+With **Allow unverified geometry writes** off, or
 an edit the format cannot hold (a bucket-lit structure section or a sky
 model's strips grown, a part or material the section does not have, a map
 whose metadata does not end the file), the save is refused with the reason

@@ -4,24 +4,39 @@ Status: Built to the game's seams. The workspace, the headset stream, the body v
 Code: `crates/apps/studio/src/ui/play/vr_editor.rs` (the workspace: header, canvas, inspector), `ui/play/vr_inspector.rs` (Hold, Body, Controls, Settings, Test pose), `ui/play/vr_perf.rs` (Performance), `ui/play/vr_scene.rs` (Scene and Start), `ui/controls/pane.rs` (its controls), `src/play/vr_editor.rs` (the calls and state), `src/play/vr_keys.rs` (the key map), `src/play/vr_bench.rs` (`Orbit`, the body camera), `src/api/vr_editor.rs` (`vr.editor.*`); `settings.list {screen}` in `crates/extensions/agent/src/menu.rs`. Tests: `studio::ui::play::vr_editor::tests`, `studio::play::vr_keys::tests`, `studio::play::vr_editor::tests`, `studio::play::vr_editor_tests`, `studio::headless::frame_shots::the_vr_workspace_shots`, `agent::menu::tests::settings_list_takes_a_screen_and_answers_it_in_menu_order`.
 Switch: none.
 
-**Engine → VR** opens the workspace ([game-view.md](game-view.md#enable-vr) has its parts): a header with the scene (the Maps picker's level cards, with **Content stage** beside the search), **Start VR test**, the headset's status pill, **● Rec** and **Screenshot**; one picture on the left with its **View**; an inspector on the right with worded tabs and the **Test pose** fold. The header wraps when the status and capture actions do not fit; the inspector section picker replaces its tabs when they do not fit. The canvas keeps 480 points where the available width permits. It sits on the Game panel's pieces: the one game session, the VR bench and the grip inspector. It adds no second way to reach the game.
+**Engine → VR** opens the [VR workspace](game-view.md#enable-vr). **Scene**
+opens the Maps picker with **Content stage** beside the search. **Headset**,
+**● Rec** and **Screenshot** wrap onto another line when needed.
+
+The canvas keeps 480 points where space permits. The inspector switches
+to a section menu when its tabs no longer fit. Below 580 points the
+inspector sits under the canvas.
 
 ```
- VR  Scene ▾  [Start VR test]            (● Headset · USB · 72 Hz ▾)  ● Rec ▾  Screenshot ▾
+ VR  Next scene…  [Stop]            (● Headset · USB · 72 Hz ▾)  ● Rec ▾  Screenshot ▾
  ──────────────────────────────────────────────────────────────────────────────────────────
- View  Headset | Left eye | Body | Wide        │ Performance  Hold  Body  Controls  Settings
+ View  Lens | Left eye | Body | Wide           │ Performance  Hold  Camera  Controls  Settings
  ┌──────────────────────────────────────────┐ │ the open tab
  │ one picture, fitted                      │ │
  └──────────────────────────────────────────┘ │
  one muted line: what it is, or what is wrong  │ ▸ Test pose
 ```
 
-Every value is a labelled row with its number beside the bar, a switch, a segmented control or a menu, as the other custom editors are ([design-standards.md](design-standards.md#rule-1-no-number-boxes)). With no game paired, the picture and each tab that needs one say so in one line; the empty picture offers the step it waits for (**Start VR test**, or **Turn VR on**).
+Every value is a labelled row with its number beside the bar, a switch, a segmented control or a menu, as the other custom editors are ([design-standards.md](design-standards.md#rule-1-no-number-boxes)). The global game menu shows the session state and offers **Pair over lab**.
+
+Offline, the canvas offers **Start VR test** and shows the reason if
+the scene is unavailable. Progress and retry appear in the same place.
+**Headset** offers the local USB check.
+
+With a game connected, **Next scene** changes the next test. Only a
+game started by Studio has **Stop**. **Turn VR on** enables streaming
+for the current writable session. If the game cannot share its eyes,
+**Show wide view** selects the flat picture.
 
 | Part | Shows | Edits | Game calls |
 |---|---|---|---|
-| Headset, Left eye | the left eye, cut to the lens's centre or whole | the Studio preview rate (1 to 10 frames a second) on **Settings** | `vr.capture {view: "eyes"}` after each answer, into one file |
-| Body | the player from outside, in the game's picture | drag to walk round, the wheel to come closer; **Round**, **Away**, **Eye height** and **Reset camera** on the **Body** tab | the body camera's `render.view` ([game-view.md](game-view.md#vr-bench)) |
+| Lens, Left eye | the left eye, cut to the lens's centre or whole | the Studio preview rate (1 to 10 frames a second) on **Settings** | `vr.capture {view: "eyes"}` after each answer, into one file |
+| Body | the player from outside, in the game's picture | drag to walk round, the wheel to come closer; **Round**, **Away**, **Eye height** and **Reset camera** on the **Camera** tab | the body camera's `render.view` ([game-view.md](game-view.md#vr-bench)) |
 | Hold | the weapon in the player's hands | a weapon menu (`content/vr/grips`); the hold's A/B sets and rows; the right hand's contact in centimetres; Undo; Save | `sim.give`, `vr.tuning.set`, `vr.grip.set`, and the grip tag's own file ([game-view.md](game-view.md#the-grip-edit)) |
 | Controls | each action and the Touch input that drives it | click a binding, press the button on the controller; **Reset** on a changed row; Reset all; Save | `vr.hands` while listening; `vr.bindings.set` when the game offers it |
 | Settings | a Pause menu button, then the rows of Settings > Video, grouped Picture, Comfort, Input (VR) and Video (the flat picture's) | segments for a few choices, a menu for many, a row for a range (sent when let go) | `settings.list {screen: "video"}`, `settings.set {key, value}` |
@@ -29,7 +44,7 @@ Every value is a labelled row with its number beside the bar, a switch, a segmen
 
 ## Quest apps on USB
 
-Open the status menu and choose **Check Quest apps** to inspect the headset
+Open **Headset** and choose **Check Quest apps** to inspect the headset
 on this computer's USB port, even with no game running. Studio keeps the
 last result and its age until another check or a new game connection.
 Lab sessions hide this local check. Streaming and pairing work independently.
@@ -80,7 +95,7 @@ The map is `content/vr/bindings.yaml`; a save keeps its other lines and comments
 
 The game keeps the headset's last samples in a ring while a headset posts. **Save the last minutes** writes it to a file (`vr.record.save`), lists the recordings and picks the new one.
 
-In **● Rec**, choosing a recording selects it as the bench motion source; the same selection appears on **Body**. Selection and speed are held while a replay is running; stop it to change them. Saving is available after the game reports samples.
+In **● Rec**, choosing a recording selects it as the bench motion source; the same selection appears on **Camera**. Selection and speed are held while a replay is running; stop it to change them. Saving is available after the game reports samples.
 
 **Replay** feeds a file through the game's pose path at the chosen speed; the headset, body and hold views follow it, and **Stop** reads the hand ray's aim error ([agent-api-input.md](../../extensions/agent/agent-api-input.md#recording-and-replay-the-owners-headset-motion-through-the-real-game-code)).
 

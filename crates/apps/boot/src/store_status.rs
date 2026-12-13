@@ -113,6 +113,7 @@ fn serve_levels(
         builds: levels.shared(),
         active: game::sandbox::active(),
         paths: game::sandbox::level_paths(),
+        preview: None,
     })
 }
 
@@ -147,17 +148,14 @@ pub fn nav_source(data: &Path, map: &str, stem: &str) -> anyhow::Result<Box<dyn 
         .with_context(|| format!("opening rebuilt level {map} for bot navigation"))
 }
 
-/// The Halo 2 map file of the store level `level` (a map name or a stem,
-/// `halo3_guardian`, `halo3/guardian`) as the game would load it: the same
-/// image [`level_serve`]'s backend gives for the level's own game
-/// (`vfs::level_map::NATIVE`), built when the store has none, read whole.
-/// What Studio opens a Halo 1 or Halo 3 store level from. `Err` is one line
-/// saying why the level cannot be built.
-pub fn level_map_bytes(
+/// Open a native sandbox level for Studio through the same seekable
+/// store file as the game. The skeleton and extent table are shared by
+/// all readers. Raw files are opened only as their ranges are requested.
+pub fn level_store_file(
     data_root: &Path,
     packages: &[workspace::Loaded],
     level: &str,
-) -> Result<Vec<u8>, String> {
+) -> Result<tags::repo::StoreFile, String> {
     use vfs::level_map::LevelBuilds as _;
     let store = root(data_root);
     if !store.is_dir() {
@@ -174,30 +172,7 @@ pub fn level_map_bytes(
     let image = levels
         .image(level, vfs::level_map::NATIVE)?
         .ok_or_else(|| format!("{level} is the disc's own map, not an imported level"))?;
-    read_image(&image, &store.join("raw"), level)
-}
-
-/// A level image read whole.
-fn read_image(image: &vfs::store_map::LevelImage, raw_root: &Path, name: &str) -> Result<Vec<u8>, String> {
-    use tags::repo::skeleton::{Extents, Skeleton};
-    let skeleton = std::fs::read(&image.skeleton)
-        .map_err(|e| format!("{}: {e}", image.skeleton.display()))
-        .and_then(|b| Skeleton::decode(&b).map_err(|e| e.to_string()))?;
-    let extents = std::fs::read_to_string(&image.extents)
-        .map_err(|e| format!("{}: {e}", image.extents.display()))
-        .and_then(|t| Extents::parse(&t).map_err(|e| e.to_string()))?;
-    let mut file = tags::repo::StoreFile::from_parts(name, skeleton, extents, raw_root.to_path_buf())
-        .map_err(|e| e.to_string())?;
-    let mut bytes = vec![0u8; file.len() as usize];
-    let mut at = 0usize;
-    while at < bytes.len() {
-        let n = file.read_at(at as u64, &mut bytes[at..]).map_err(|e| e.to_string())?;
-        if n == 0 {
-            return Err(format!("{name}: the built map is shorter than its table says"));
-        }
-        at += n;
-    }
-    Ok(bytes)
+    vfs::store_map::open_image(level, &image, store.join("raw"))
 }
 
 /// The levels step of `h2 import`'s "Finishing": scans the store once and

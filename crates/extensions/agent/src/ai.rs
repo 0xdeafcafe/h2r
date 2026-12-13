@@ -9,6 +9,7 @@ use crate::{Access, Agent};
 
 const ACTIVE_BSP: u32 = 0x004e0348;
 const PROP_REFS: u32 = 0x00502418;
+const COMMAND_SCRIPTS: u32 = 0x00502408;
 // The retail behavior descriptors and their parallel name table. Slots
 // 0..=130 have names. The names themselves come from the loaded image.
 const BEHAVIOR_NAMES: u32 = 0x0046f0c8;
@@ -20,6 +21,48 @@ guest_layout::record! {
     struct PropRef: 0x3c {
         object @ 0x20: u32,
     }
+}
+
+guest_layout::record! {
+    // AI scheduler record. The command verbs in sim-script's cs_commands
+    // reuse the operands, so decode only the ones owned by the current kind.
+    struct Command: 0xd4 {
+        kind @ 0x04: u16,
+        radius @ 0x08: f32,
+        direction @ 0x0c: f32,
+        point @ 0x28: u32,
+        script @ 0x34: u16,
+    }
+}
+
+fn active_command(m: &dyn GuestMemory, actor: Actor) -> Result<Value, MemFault> {
+    let id = guest_layout::handle::DatumHandle(m.u32(actor.addr + 0x858)?);
+    if id.is_none() {
+        return Ok(Value::Null);
+    }
+    let Some(commands) = Datums::<Command>::from_global(m, COMMAND_SCRIPTS)? else {
+        return Ok(Value::Null);
+    };
+    let Some(command) = commands.get(m, id)? else {
+        return Ok(Value::Null);
+    };
+    let kind = command.kind(m)?;
+    let mut result = json!({
+        "datum": format!("{:08x}", id.raw()),
+        "script": command.script(m)?,
+        "kind": kind,
+        "origin": m.vec3(actor.addr + 0x238)?,
+        "facing": m.vec3(actor.addr + 0x290)?,
+    });
+    match kind {
+        1 => {
+            result["point"] = json!(command.point(m)?);
+            result["radius"] = json!(command.radius(m)?);
+        }
+        4 => result["direction"] = json!(command.direction(m)?),
+        _ => {}
+    }
+    Ok(result)
 }
 
 /// Count live actors without reading their bodies or behavior records.
@@ -115,6 +158,7 @@ fn snapshot(m: &dyn GuestMemory, movement: bool) -> Result<Vec<Value>, MemFault>
             "sector": (cached && (0..count).contains(&sector)).then_some(sector),
         });
         if movement {
+            row["command"] = active_command(m, a)?;
             row["movement"] = match unit {
                 Some(id) => match objects::get(m, id)? {
                     Some((objects::BIPED, body)) => crate::probe::move_state(m, body.addr, id.raw())
@@ -150,6 +194,32 @@ mod tests {
     use guest_layout::{testing::FakeGuest, view::fake};
 
     #[test]
+    fn movement_reports_the_current_command_without_reusing_stale_operands() {
+        let mut m = FakeGuest::new();
+        let pool = fake::datums::<Actor>(&mut m, 0x10000, 4);
+        let (_, actor) = fake::push(&mut m, &pool);
+        let scripts = fake::datums::<Command>(&mut m, 0x20000, 4);
+        let (id, command) = fake::push(&mut m, &scripts);
+        m.put_u32(COMMAND_SCRIPTS, scripts.array.addr)
+            .put_u32(actor.addr + 0x858, id.raw())
+            .put_u16(command.addr + 0x34, 13)
+            .put_u16(command.addr + 4, 1)
+            .put_u32(command.addr + 0x28, 123)
+            .put_f32(command.addr + 8, 0.25);
+        let go = active_command(&m, actor).unwrap();
+        assert_eq!(go["script"], 13);
+        assert_eq!(go["point"], 123);
+        assert_eq!(go["radius"], 0.25);
+        assert!(go.get("direction").is_none());
+        m.put_u16(command.addr + 4, 4).put_f32(command.addr + 12, 90.0);
+        let turn = active_command(&m, actor).unwrap();
+        assert_eq!(turn["direction"], 90.0);
+        assert!(turn.get("point").is_none());
+        m.put_u32(actor.addr + 0x858, id.raw() ^ 0x10000);
+        assert!(active_command(&m, actor).unwrap().is_null());
+    }
+
+    #[test]
     fn movement_is_opt_in_and_follows_only_the_live_biped() {
         assert!(!movement_requested(&Value::Null).unwrap());
         assert!(!movement_requested(&json!({})).unwrap());
@@ -170,6 +240,7 @@ mod tests {
             .put_u32(guest_layout::points::OBJECTS.base, objects.array.addr)
             .put_u32(ACTIVE_BSP, 0)
             .put_u32(PROP_REFS, 0)
+            .put_u32(a.addr + 0x858, u32::MAX)
             .put_u16(a.addr + 0x190, 4)
             .put_u32(a.addr + 0x18, unit.raw())
             .put_u16(0x30000 + sim_objects::ObjectCore::ANIMATION_MANAGER.offset, u16::MAX)

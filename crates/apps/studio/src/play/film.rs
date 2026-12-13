@@ -39,7 +39,15 @@ impl Play {
 
     pub(super) fn film_request(&mut self, app: &mut App, op: FilmOp) {
         match op {
-            FilmOp::Open(path) => {
+            FilmOp::Open(path, expected) => {
+                // Another launch can win between the dialog and this frame.
+                // A confirmation never follows it to the new game.
+                if expected != app.pairing.resolver.stamp() || (expected.is_none() && self.child.is_some()) {
+                    let why = "The game session changed. Open the film again.";
+                    app.films.player.phase = Phase::Ended(Some(why.into()));
+                    app.error(why);
+                    return;
+                }
                 if let Err(why) = self.start_film(app, &path) {
                     app.films.player.phase = Phase::Ended(Some(why.clone()));
                     app.error(format!("Film: {why}"));
@@ -91,6 +99,7 @@ impl Play {
         launch.size = app.films.player.view_size.or(self.world_size);
         self.run_launch(app, launch)?;
         self.film = Some(path.to_owned());
+        app.films.film_session = app.pairing.resolver.stamp();
         self.film_poll = Some(Instant::now() + POLL);
         app.films.player.phase = Phase::Starting;
         app.films.player.note = None;
@@ -116,6 +125,7 @@ impl Play {
             return;
         }
         self.film_poll = None;
+        app.films.film_session = None;
         let player = &mut app.films.player;
         if player.phase != Phase::Idle {
             let why = app.pairing.start_failure.clone();

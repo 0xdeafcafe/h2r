@@ -14,6 +14,33 @@ fn matches_path(path: &str, query: &str) -> bool {
     query.split_whitespace().all(|part| path.contains(&part.to_ascii_lowercase()))
 }
 
+type Field = (TagId, ShapeType, usize, usize);
+
+/// Only fields with a pending change occupy a slot. The original value
+/// distinguishes an unrelated tag write from a change to this field.
+#[derive(Default)]
+struct Drafts(Vec<(Field, ShapeEdit, ShapeEdit)>);
+
+impl Drafts {
+    fn read(&mut self, key: Field, source: &ShapeEdit) -> (ShapeEdit, bool) {
+        self.0.retain(|(k, _, value)| *k != key || value != source);
+        match self.0.iter().find(|(k, _, _)| *k == key) {
+            Some((_, original, value)) => (value.clone(), original != source),
+            None => (source.clone(), false),
+        }
+    }
+
+    fn update(&mut self, key: Field, source: &ShapeEdit, value: ShapeEdit) {
+        if &value == source {
+            self.0.retain(|(k, _, _)| *k != key);
+        } else if let Some((_, _, old)) = self.0.iter_mut().find(|(k, _, _)| *k == key) {
+            *old = value;
+        } else {
+            self.0.push((key, source.clone(), value));
+        }
+    }
+}
+
 #[derive(Default)]
 pub(in crate::ui) struct Panel {
     query: String,
@@ -21,7 +48,7 @@ pub(in crate::ui) struct Panel {
     tag: Option<TagId>,
     shape: usize,
     field: usize,
-    draft: Option<(Revision, ShapeEdit)>,
+    drafts: Drafts,
     loaded: Option<(Revision, TagId, Result<PhysicsModel, String>)>,
 }
 
@@ -89,7 +116,6 @@ impl Panel {
             self.tag = Some(picked);
             self.shape = 0;
             self.field = 0;
-            self.draft = None;
         }
 
         let revision = (app.session.world_rev(), app.tags.rev());
@@ -136,7 +162,6 @@ impl Panel {
         }) {
             self.shape = i;
             self.field = 0;
-            self.draft = None;
         }
         let (kind, index) = shapes[self.shape];
         ui.text(format!("{kind:?} {index}"));
@@ -204,24 +229,17 @@ impl Panel {
             let mut v = self.field as u32;
             if controls::count_bar(ui, "phmo-field", "Vertex", &mut v, 0, (fields.len() - 1) as u32, 160.0) && v as usize != self.field {
                 self.field = v as usize;
-                self.draft = None;
             }
         } else {
             let names: Vec<&str> = fields.iter().map(|(name, _)| name.as_str()).collect();
             if let Some(i) = controls::segmented(ui, &names, "phmo-field", self.field) {
                 self.field = i;
-                self.draft = None;
             }
         }
         let source = &fields[self.field].1;
-        // Include the map revision so an edit buffer never survives a map
-        // change even if both maps use the same datum and shape index.
-        if self.draft.as_ref().is_none_or(|(r, _)| *r != revision) {
-            self.draft = Some((revision, source.clone()));
-        }
-        let Some((_, edit)) = self.draft.as_mut() else {
-            return;
-        };
+        let key = (picked, kind, index, self.field);
+        let (mut value, stale) = self.drafts.read(key, source);
+        let edit = &mut value;
         match edit {
             ShapeEdit::Radius(value) => {
                 let bar = ValueBar { label: "Radius", lo: 0.0, hi: super::super::props::window(*value, 0.5), decimals: 3, unit: "wu" };
@@ -242,7 +260,11 @@ impl Panel {
         }
         let changed = *edit != *source;
         let unchanged = (!changed).then_some("Nothing changed");
-        if controls::primary_action_off(ui, "Apply shape edit", "phmo-apply", unchanged) {
+        let conflict = stale.then_some("This field changed elsewhere. Revert to load the current value.");
+        if let Some(why) = conflict {
+            controls::note(ui, why, Some(theme::WARN));
+        }
+        if controls::primary_action_off(ui, "Apply shape edit", "phmo-apply", conflict.or(unchanged)) {
             actions.push(Action::Tag(TagAction::SetPhysicsShape {
                 tag: picked,
                 kind,
@@ -252,14 +274,31 @@ impl Panel {
         }
         controls::same_line_if_fits(ui, "Revert");
         if controls::action_off(ui, "Revert", "phmo-revert", unchanged) {
-            self.draft = None;
+            value = source.clone();
         }
+        self.drafts.update(key, source, value);
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::matches_path;
+    use super::*;
+
+    #[test]
+    fn shape_drafts_survive_selection_and_detect_conflicting_writes() {
+        let mut drafts = Drafts::default();
+        let key = (TagId(3), ShapeType::Sphere, 0, 0);
+        let old = ShapeEdit::Radius(1.);
+        let new = ShapeEdit::Radius(2.);
+        drafts.update(key, &old, new.clone());
+        for other in [(TagId(4), key.1, 0, 0), (key.0, key.1, 1, 0), (key.0, key.1, 0, 1)] {
+            assert_eq!(drafts.read(other, &old), (old.clone(), false));
+        }
+        assert_eq!(drafts.read(key, &old), (new.clone(), false));
+        assert_eq!(drafts.read(key, &ShapeEdit::Radius(3.)), (new.clone(), true));
+        assert_eq!(drafts.read(key, &new), (new, false));
+        assert!(drafts.0.is_empty());
+    }
 
     #[test]
     fn physics_model_search_matches_all_path_terms_case_insensitively() {

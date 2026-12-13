@@ -7,16 +7,14 @@
 //!   a corner of a hill with corners; the host reads the area first, so
 //!   the other corners would draw a second hill.
 //! - `markers.area.no_floor` (warning): a hill, territory or site whose
-//!   area holds no floor at its marker: a straight look down from the
-//!   top of the area meets nothing, or meets it outside the area's
-//!   heights.
+//!   centre and interior samples all miss the floor inside the zone.
 //! - `markers.area.overlap` (warning): two zones of one kind whose areas
 //!   share ground and height, so a player stands in both.
 //!
 //! A spawn or marker under the floor or off the map is not checked yet.
 use scenario_edit::geometry::Ray;
 use scenario_edit::marker_view::Placed;
-use scenario_edit::marker_view::game_markers::{Area, Kind};
+use scenario_edit::marker_view::game_markers::{Area, Kind, Place};
 
 use super::checks::{Finding, Severity};
 use crate::App;
@@ -53,7 +51,11 @@ pub fn overlap(a: ([f32; 3], &Area), b: ([f32; 3], &Area)) -> bool {
             .collect();
         out.extend((0..n).map(|i| {
             let (p, q) = (outline[i], outline[(i + 1) % n]);
-            [x.0[0] + (p[0] + q[0]) / 2.0, x.0[1] + (p[1] + q[1]) / 2.0, z]
+            [
+                x.0[0] + (p[0] + q[0]) / 2.0,
+                x.0[1] + (p[1] + q[1]) / 2.0,
+                z,
+            ]
         }));
         out.push([x.0[0], x.0[1], z]);
         out
@@ -73,6 +75,26 @@ fn zones(placed: &[Placed]) -> Vec<(&Placed, &Area)> {
         .collect()
 }
 
+/// A hill's centre can be over a courtyard or a gap between platforms.
+/// Try the common case first. Only on a miss, sample two rings inside
+/// the outline. Reject samples in the cutout of a concave path.
+fn has_floor(place: &Place, area: &Area, hit: impl Fn(&Ray) -> Option<[f32; 3]>) -> bool {
+    let probe = |x, y| {
+        let origin = place.point([x, y, area.above + 0.01]);
+        let ray = Ray {
+            origin,
+            dir: [0.0, 0.0, -1.0],
+        };
+        hit(&ray).is_some_and(|p| area.contains([0.0; 3], [x, y, p[2] - place.at[2]]))
+    };
+    if probe(0.0, 0.0) {
+        return true;
+    }
+    area.outline()
+        .iter()
+        .any(|&[x, y]| probe(x * 0.5, y * 0.5) || probe(x * 0.9, y * 0.9))
+}
+
 /// `check.run`'s markers row ([`super::checks::CHECKS`]).
 pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String> {
     // No map, no markers: nothing to find.
@@ -89,7 +111,12 @@ pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String
             continue;
         }
         if let Err(e) = area.validate() {
-            out.push(finding("markers.area.invalid", Severity::Error, &id, e.to_string()));
+            out.push(finding(
+                "markers.area.invalid",
+                Severity::Error,
+                &id,
+                e.to_string(),
+            ));
         }
         if scenario.is_hill_corner(i) && i < scenario.block(flags).len() {
             out.push(finding(
@@ -106,32 +133,18 @@ pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String
         if !wanted(&p.id) {
             continue;
         }
-        let at = p.place.at;
-        let ray = Ray {
-            origin: [at[0], at[1], at[2] + area.above + 0.01],
-            dir: [0.0, 0.0, -1.0],
-        };
-        match app.session.surface_hit(&ray) {
-            Some(hit) if hit[2] >= at[2] - area.below && hit[2] <= at[2] + area.above => {}
-            Some(hit) => out.push(finding(
+        if !has_floor(&p.place, area, |ray| app.session.surface_hit(ray)) {
+            out.push(finding(
                 "markers.area.no_floor",
                 Severity::Warning,
                 &p.id,
                 format!(
-                    "The floor under the {} is at {:.2} and its area reaches {:.2} under to {:.2} over {:.2}.",
+                    "No floor found inside the {} between heights {:.2} and {:.2}.",
                     p.marker.kind.name(),
-                    hit[2],
-                    area.below,
-                    area.above,
-                    at[2],
+                    p.place.at[2] - area.below,
+                    p.place.at[2] + area.above,
                 ),
-            )),
-            None => out.push(finding(
-                "markers.area.no_floor",
-                Severity::Warning,
-                &p.id,
-                format!("Nothing is under the {}: its area holds no floor.", p.marker.kind.name()),
-            )),
+            ));
         }
     }
     for (i, (a, area_a)) in zones.iter().enumerate() {
@@ -163,6 +176,22 @@ pub fn check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>, String
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hill_can_span_a_gap_but_still_needs_ground_inside_its_volume() {
+        let place = Place::facing([1.0, 2.0, 5.0], 0.0);
+        let area = Area::radius(3.0);
+        let floor = |height| {
+            has_floor(&place, &area, |ray| {
+                let [x, y, _] = ray.origin;
+                ((x - 1.0).abs() > 2.0).then_some([x, y, height])
+            })
+        };
+        assert!(floor(5.0));
+        assert!(!floor(5.0 - area.below - 0.1));
+        assert!(!floor(5.0 + area.above + 0.1));
+        assert!(!has_floor(&place, &area, |_| None));
+    }
 
     #[test]
     fn two_circles_overlap_when_they_share_ground_and_height() {

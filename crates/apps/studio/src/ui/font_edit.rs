@@ -38,6 +38,7 @@ fn status(app: &mut App, r: Result<String, String>) {
 pub(super) fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     app.sync_fonts();
     head(ui, app);
+    confirm_switch(ui, app);
     if app.font_edit.open.is_none() {
         ui.text_disabled(match &app.font_edit.list {
             Ok(l) if l.is_empty() => "This folder holds no fonts.",
@@ -97,8 +98,14 @@ fn head(ui: &Ui, app: &mut App) {
         }
     }
     if let Some(name) = pick {
-        let r = app.font_edit.open_font(&name, true).map(|()| format!("{name} open"));
-        status(app, r);
+        match app.font_edit.open_font(&name, false) {
+            Ok(()) => status(app, Ok(format!("{name} open"))),
+            Err(_) if app.font_edit.open.as_ref().is_some_and(|font| font.unsaved()) => {
+                app.font_edit.status = None;
+                app.font_edit.switching = Some(name);
+            }
+            Err(e) => status(app, Err(e)),
+        }
     }
     let (can_undo, can_redo) = app.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
     ui.same_line();
@@ -129,9 +136,9 @@ fn head(ui: &Ui, app: &mut App) {
             o.rows.len(),
             h.kerning.len(),
         ));
-        if o.edited() {
+        if o.unsaved() {
             ui.same_line();
-            controls::mark_badge(ui, Mark::Font(icon::PENCIL_RULER), "Edited", theme::ACCENT);
+            controls::mark_badge(ui, Mark::Font(icon::PENCIL_RULER), "Unsaved", theme::ACCENT);
         }
     }
     match &app.font_edit.status {
@@ -477,6 +484,44 @@ fn import(ui: &Ui, app: &mut App) {
             Ok::<_, String>(format!("{n} glyphs slanted"))
         })();
         status(app, r);
+    }
+}
+
+fn confirm_switch(ui: &Ui, app: &mut App) {
+    const SWITCH: &str = "Unsaved font###font-switch";
+    let fe = &mut app.font_edit;
+    let Some(next) = fe.switching.clone() else { return };
+    if !ui.is_popup_open(SWITCH) {
+        ui.open_popup(SWITCH);
+    }
+    let Some(_modal) = controls::auto_dialog(ui, SWITCH, None) else { return };
+    let width = controls::dialog_width(ui, 380.0);
+    let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
+    let current = fe.open.as_ref().map_or("This font", |font| &font.name);
+    ui.text(format!("Save changes to {current} before opening {next}?"));
+    if let Some(Err(error)) = &fe.status {
+        ui.text_colored(theme::ERROR, error);
+    }
+    drop(wrap);
+    ui.set_next_item_width(width);
+    ui.input_text("##switch-font-file", &mut fe.save_path).hint("Output file").build();
+    let path = fe.save_path.trim();
+    let (cancel, discard, save) = controls::action_group(ui, |row| {
+        (row.ghost("Cancel", "font-switch-cancel"),
+         row.button("Discard and open", theme::ButtonKind::Danger),
+         row.primary_action_off("Save and open", "font-switch-save", path.is_empty().then_some("Enter an output file")))
+    });
+    if cancel || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
+        fe.switching = None;
+        ui.close_current_popup();
+    } else if discard || save {
+        if save && let Some(font) = &mut fe.open && let Err(error) = font.save(std::path::Path::new(path)) {
+            fe.status = Some(Err(error));
+            return;
+        }
+        fe.switching = None;
+        fe.status = Some(fe.open_font(&next, discard).map(|()| format!("{next} open")));
+        ui.close_current_popup();
     }
 }
 

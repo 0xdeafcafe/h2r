@@ -29,7 +29,7 @@ impl Provider for ContentApi {
             ),
             def(
                 m::CONTENT_INSTALL,
-                "Install a source of the disc folder (`id` from content.sources, or a kind when the folder holds one of it) with the installer h2 ark runs, as the console job install-content; answered at once with the job's id (job.log has its lines, content.sources its progress). REFUSED while another install runs, for an unsupported source, for one installed and up to date, or for one the folder does not hold",
+                "Install a source of the disc folder (`id` from content.sources, or a kind when the folder holds one of it) with the installer h2 ark runs, as the background job install-content; answered at once with the job's id (job.log has its lines, content.sources its progress). REFUSED while another install runs, for an unsupported source, for one installed and up to date, or for one the folder does not hold",
                 r#"{"source":"string"}"#,
                 r#"{"job":"integer","source":"string"}"#,
                 r#"{"source":"ce"}"#,

@@ -630,8 +630,8 @@ impl Sim {
 
     /// A host write may happen now: the session takes writes and the game
     /// ticks, or its simulation is unmounted (at rest nothing runs between
-    /// frames, as paused, and queued calls get a turn of their own:
-    /// [`calls::rest_tick_wanted`]).
+    /// frames, as paused, and [`calls::CallsFeature`] drains queued calls
+    /// at the frame's zero-tick boundary).
     fn host_write(&mut self, ctx: &mut GameCtx<'_>) -> Result<SessionView, RpcError> {
         let session = self.session(ctx);
         if let Err(why) = session.kind.writes() {
