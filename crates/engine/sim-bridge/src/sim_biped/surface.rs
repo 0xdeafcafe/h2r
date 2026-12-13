@@ -3,6 +3,16 @@ use sim_objects::biped::step_host::RayHit;
 
 type Vec3 = [f32; 3];
 
+pub(super) trait Rays {
+    fn cast(&mut self, start: Vec3, delta: Vec3) -> impl Future<Output = Option<RayHit>> + Send;
+}
+
+impl Rays for super::BipedCalls {
+    async fn cast(&mut self, start: Vec3, delta: Vec3) -> Option<RayHit> {
+        super::BipedHost::step_ray(self, start, delta).await
+    }
+}
+
 fn dot(a: Vec3, b: Vec3) -> f32 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -15,9 +25,9 @@ pub(super) async fn nearest(
     center: Vec3,
     back: Vec3,
     direction: Vec3,
-    mut ray: impl AsyncFnMut(Vec3) -> Option<RayHit>,
+    rays: &mut impl Rays,
 ) -> Option<Vec3> {
-    let hit = ray(back).await?;
+    let hit = rays.cast(center, back).await?;
     let at = |delta: Vec3, t: f32| [0, 1, 2].map(|i| center[i] + t * delta[i]);
     let original = Some(at(back, hit.fraction));
     let n = hit.normal;
@@ -32,7 +42,7 @@ pub(super) async fn nearest(
     }
     let reach = dot(back, back).sqrt();
     let down = n.map(|v| -v * reach);
-    let Some(floor) = ray(down).await else {
+    let Some(floor) = rays.cast(center, down).await else {
         return original;
     };
     let depth = reach * floor.fraction;
@@ -45,7 +55,7 @@ pub(super) async fn nearest(
     // the center ray along the move does not reach the wall.
     if dot(direction, tangent) > 0.0 {
         let across = tangent.map(|v| v * (reach / side));
-        if let Some(wall) = ray(across).await {
+        if let Some(wall) = rays.cast(center, across).await {
             if dot(direction, wall.normal) < 0.0
                 && (dot(direction, n) >= -1e-4 || wall.fraction < floor.fraction)
             {
@@ -67,23 +77,33 @@ mod tests {
     const UP: Vec3 = [0.0, 0.0, 1.0];
     const FLOOR: f32 = 47.99994;
 
-    fn probe(direction: Vec3, edge: bool, wall: bool) -> Vec3 {
-        let back = [0.0, -0.51524 * 0.425, -0.85704 * 0.425];
-        let mut future = std::pin::pin!(nearest(CENTER, back, direction, async |delta| {
-            if delta[2] < 0.0 && (!edge || delta[1] < 0.0) {
+    struct Scene {
+        edge: bool,
+        wall: bool,
+    }
+
+    impl Rays for Scene {
+        async fn cast(&mut self, _: Vec3, delta: Vec3) -> Option<RayHit> {
+            if delta[2] < 0.0 && (!self.edge || delta[1] < 0.0) {
                 return Some(RayHit {
                     fraction: (FLOOR - CENTER[2]) / delta[2],
                     normal: UP,
                 });
             }
-            if wall && delta[1] < 0.0 {
+            if self.wall && delta[1] < 0.0 {
                 return Some(RayHit {
                     fraction: -0.19 / delta[1],
                     normal: [0.0, 1.0, 0.0],
                 });
             }
             None
-        }));
+        }
+    }
+
+    fn probe(direction: Vec3, edge: bool, wall: bool) -> Vec3 {
+        let back = [0.0, -0.51524 * 0.425, -0.85704 * 0.425];
+        let mut future =
+            std::pin::pin!(nearest(CENTER, back, direction, &mut Scene { edge, wall }));
         let Poll::Ready(Some(point)) = future
             .as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))

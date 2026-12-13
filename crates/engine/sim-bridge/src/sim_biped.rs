@@ -930,7 +930,7 @@ impl BipedHost for BipedCalls {
             return None;
         }
         let back = push.map(|x| -x / len * radius);
-        surface::nearest(center, back, direction, async |delta| self.step_ray(center, delta).await).await
+        surface::nearest(center, back, direction, self).await
     }
 
     async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
