@@ -22,6 +22,9 @@
 //! stage (`h3_scatter`); one that authors it leaves the fog to Halo 2's
 //! screen pass (docs/games/h3/materials.md, "The atmosphere").
 
+mod reflections;
+pub use reflections::{Reflections, split_reflections};
+use reflections::Group;
 use std::collections::HashMap;
 
 use level_packs::lightmap_bundle::{AltExposure, Bundle, Exposure, ShLevel, StreamData, StreamShape, f16_pack, f16_unpack, stream_atlas};
@@ -753,7 +756,10 @@ pub(crate) fn batch_group(
 pub const BATCH_FLOATS: usize = COOK + 12;
 
 /// Three rows of static_sh reflection parameters, set by object draws only.
-pub(crate) const COOK: usize = SCROLL + 24;
+pub(crate) const COOK: usize = PHONG + 16;
+
+/// Four rows of masked two-lobe Phong parameters, populated for structure parts.
+const PHONG: usize = SCROLL + 24;
 
 /// Where the block's `scroll` starts (`standard.wgsl`'s `scroll`): six
 /// vectors (from, to, period, 0), the translation x and y of a waterfall's
@@ -1063,7 +1069,7 @@ pub struct H3World {
     /// Each drawn material's own group (uniform, maps, SH layers): its
     /// batches' and its transparent parts'. Index 0 reads the level's own
     /// bundle, index 1 ours (empty when ours is not baked).
-    material_groups: [HashMap<u16, wgpu::BindGroup>; 2],
+    material_groups: [HashMap<Group, wgpu::BindGroup>; 2],
     /// The materials whose self-illumination colours move with time: their
     /// batch blocks, written each frame ([`H3World::frame_write`]).
     lives: Vec<crate::colour_fns::Live>,
@@ -1072,7 +1078,7 @@ pub struct H3World {
     /// frame ([`H3World::frame_write`], [`crate::camera_atmosphere`]).
     cameras: Vec<(wgpu::Buffer, Vec<h3_tags::shader::Atmosphere>)>,
     /// Per world batch, its material when the material is a look here.
-    batch_materials: Vec<Option<u16>>,
+    batch_materials: Vec<Option<Group>>,
     pipelines: HashMap<Built, wgpu::RenderPipeline>,
     /// The camera block ([`Camera::bytes`]): `start` until [`H3World::drive`]
     /// gives the level its luminance feedback, then the feedback's.
@@ -1152,22 +1158,43 @@ impl H3World {
         camera: Camera,
         fog: LevelFog,
     ) -> Option<Self> {
-        let mut drawn: Vec<u16> = world
-            .batches
-            .iter()
-            .map(|b| b.material)
-            .chain(world.transparents.iter().map(|t| t.material))
-            .filter(|m| looks.contains_key(m))
-            .collect();
-        drawn.sort_unstable();
-        drawn.dedup();
+        Self::with_reflections(device, queue, world, looks, map_image, bundle, ours, camera, fog, &Reflections::default())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn with_reflections(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        world: &World,
+        looks: HashMap<u16, H3Look>,
+        map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
+        bundle: Option<&Bundle>,
+        ours: Option<&Bundle>,
+        camera: Camera,
+        fog: LevelFog,
+        reflections: &Reflections,
+    ) -> Option<Self> {
+        let mut drawn = std::collections::BTreeMap::new();
+        let batch_materials = world.batches.iter().enumerate().map(|(i, b)| {
+            let material = b.material;
+            looks.get(&material)?;
+            let pair = reflections.pair(i);
+            let group = (material, pair.map(|p| p.keys));
+            drawn.insert(group, pair);
+            Some(group)
+        }).collect();
+        for t in &world.transparents {
+            if looks.contains_key(&t.material) {
+                drawn.insert((t.material, None), None);
+            }
+        }
         if drawn.is_empty() {
             return None;
         }
         if bundle.is_none() {
             logging::warn_once!(target: "native_render", "halo 3 materials have no lightmap bundle: they draw in white light");
         }
-        for m in &drawn {
+        for (m, _) in drawn.keys() {
             let mode = looks[m].shader.blend_mode;
             if blend_state(mode).is_err() {
                 logging::warn_once!(target: "native_render", "halo 3 blend mode {} is not one default.xex's blend setter blends: drawn opaque", mode.0);
@@ -1227,7 +1254,7 @@ impl H3World {
                 None
             };
             let mut pages: HashMap<u32, Page> = HashMap::new();
-            for &m in &drawn {
+            for (&(m, keys), &pair) in &drawn {
                 let s = &looks[&m].shader;
                 let page = if s.per_vertex { atlas.clone() } else { s.page.and_then(|p| {
                     if !pages.contains_key(&p) {
@@ -1243,8 +1270,14 @@ impl H3World {
                 if reads_change_colours(s) {
                     logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
                 }
-                let (group, live, buffer) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, None, |curves, bumps| {
+                let (group, live, buffer) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, keys, |curves, bumps| {
                     let mut u = batch_uniform(s, lit, curves, bumps);
+                    if let Some(phong) = s.phong {
+                        u[PHONG..COOK].copy_from_slice(phong.rows().as_flattened());
+                        if let (Some(tint), Some(pair)) = (phong.dynamic, pair) {
+                            reflections::put(&mut u, tint, pair);
+                        }
+                    }
                     put_atmosphere(&mut u, &surface_atmosphere(s, fog));
                     u
                 });
@@ -1254,7 +1287,7 @@ impl H3World {
                 if fog == LevelFog::Halo3 && !s.camera_atmospheres.is_empty() {
                     cameras.push((buffer, s.camera_atmospheres.clone()));
                 }
-                material_groups.insert(m, group);
+                material_groups.insert((m, keys), group);
             }
             (material_groups, lives, cameras)
         };
@@ -1269,7 +1302,6 @@ impl H3World {
             None => HashMap::new(),
         };
         let material_groups = [own, ours];
-        let batch_materials = world.batches.iter().map(|b| looks.contains_key(&b.material).then_some(b.material)).collect();
         Some(Self { looks, layouts, frame, frame_groups, material_groups, lives, cameras, batch_materials, pipelines: HashMap::new(), camera: camera_buffer, start: camera, driver: None, wraps, lights })
     }
 
@@ -1315,16 +1347,16 @@ impl H3World {
     /// when the pipelines are made.
     fn bound(
         &self,
-        material: u16,
+        key: Group,
         color: wgpu::TextureFormat,
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
-        let s = &self.looks.get(&material)?.shader;
+        let s = &self.looks.get(&key.0)?.shader;
         let pipeline = self.pipelines.get(&(s.family, s.blend_mode, color, depth, stencil.clone()))?;
         let ours = crate::bundles::now(!self.material_groups[1].is_empty()) == crate::bundles::Pick::Ours;
-        let group = if ours { self.material_groups[1].get(&material) } else { None };
-        Some((pipeline, &self.frame_groups[wrap_index()], group.or_else(|| self.material_groups[0].get(&material))?))
+        let group = if ours { self.material_groups[1].get(&key) } else { None };
+        Some((pipeline, &self.frame_groups[wrap_index()], group.or_else(|| self.material_groups[0].get(&key))?))
     }
 
     /// The view block's buffer, offset and bytes for `view` (Halo 1's
@@ -1362,7 +1394,7 @@ impl H3World {
                 .iter()
                 .filter_map(|&(owner, part)| {
                     let t = world.transparent(owner, part).filter(|t| matches!(t.owner, native_render::world::Owner::Cluster(_)))?;
-                    let (pipeline, _, group) = self.bound(t.material, color, depth, &stencil)?;
+                    let (pipeline, _, group) = self.bound((t.material, None), color, depth, &stencil)?;
                     Some(TransparentDraw {
                         pipeline: pipeline.clone(),
                         frame: frame.clone(),
@@ -1442,8 +1474,9 @@ impl ShaderFamily for H3World {
         depth: wgpu::TextureFormat,
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
-        (self.batch_materials.get(index).copied().flatten()? == material).then_some(())?;
-        self.bound(material, color, depth, stencil)
+        let key = self.batch_materials.get(index).copied().flatten()?;
+        (key.0 == material).then_some(())?;
+        self.bound(key, color, depth, stencil)
     }
 
     /// What a world packet drawing `material`'s batches reports to the
@@ -1516,8 +1549,9 @@ pub fn install(
     bundle: Option<&Bundle>,
     ours: Option<&Bundle>,
     fog: LevelFog,
+    reflections: &Reflections,
 ) {
-    let mut family = H3World::new(device, queue, world, looks, map_image, bundle, ours, Camera::of(bundle), fog);
+    let mut family = H3World::with_reflections(device, queue, world, looks, map_image, bundle, ours, Camera::of(bundle), fog, reflections);
     if let Some(h) = &mut family {
         h.drive(bundle);
     }

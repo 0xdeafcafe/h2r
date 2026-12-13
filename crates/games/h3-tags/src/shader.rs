@@ -45,6 +45,7 @@
 //! | `0x3b0` | parallax ([`Parallax`], flag bit 1): the height map's transform (4 `f32`), its key (`u64`), `height_scale` (`f32`), `u32` mode (1 `simple`, 2 `interpolated`) |
 //! | `0x550` | a terrain's environment map ([`TerrainEnv`], extras bit 2): the cube's key (`u64`), `env_tint_color` (3 `f32`), then each layer's `environment_specular_contribution`, `fresnel_curve_steepness` and `specular_tint` (5 `f32` each, 4 layers) |
 //! | `0x550` | a standard material's [`CookTorrance`] (extras bit 7, mutually exclusive with bit 2): three four-float rows and optional dynamic cube tint and roughness scale at `0x580` (bit 8) |
+//! | `0x550` | a standard material's [`TwoLobePhong`] (extras bit 9, mutually exclusive with bits 2 and 7): four four-float rows and optional dynamic cube tint and roughness scale at `0x590` (bit 10) |
 //! | `0x5b8` | foliage sway (extras bit 3): `animation_amplitude_horizontal` (`f32`), the wind's amplitude in world units |
 //! | `0x5c0` | the halogram's overlay (extras bit 4, [`Overlay`]): `u32` kind, `overlay_tint` (4 `f32`), `overlay_intensity` (`f32`), then the multiply, overlay and detail maps' keys (3 x `u64`) and transforms (3 x 4 `f32`) |
 //! | `0x620` | the halogram's warp (extras bit 5, [`Warp`]): the map's transform (4 `f32`), its key (`u64`), `warp_amount_x`, `warp_amount_y` (2 `f32`), 8 zero bytes |
@@ -116,6 +117,9 @@ const TERRAIN_ENV: usize = 0x550;
 // Standard and terrain are different material families. Their parameters
 // share the same slot so the root length and camera table stay fixed.
 const COOK: usize = TERRAIN_ENV;
+const PHONG: usize = TERRAIN_ENV;
+const PHONG_FLAG: u32 = 1 << 9;
+const PHONG_DYNAMIC: u32 = 1 << 10;
 /// A foliage material's `animation_amplitude_horizontal` (extras bit 3).
 const SWAY: usize = 0x5b8;
 /// A halogram's overlay (extras bit 4).
@@ -700,6 +704,49 @@ impl CookTorrance {
     }
 }
 
+/// A standard material's two-lobe Phong response masked by diffuse alpha.
+/// The two specular colours and exponents describe normal and grazing incidence.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TwoLobePhong {
+    pub coefficient: f32,
+    pub area: f32,
+    pub analytical: f32,
+    pub environment: f32,
+    pub normal_tint: [f32; 3],
+    pub normal_power: f32,
+    pub glancing_tint: [f32; 3],
+    pub glancing_power: f32,
+    pub fresnel_steepness: f32,
+    pub albedo_blend: f32,
+    pub anti_shadow: f32,
+    /// Dynamic environment tint (RGB) and roughness scale.
+    pub dynamic: Option<[f32; 4]>,
+}
+
+impl TwoLobePhong {
+    /// Rows common to the tag and the shader uniform.
+    pub fn rows(self) -> [[f32; 4]; 4] {
+        let [r, g, b] = self.normal_tint;
+        let [x, y, z] = self.glancing_tint;
+        [
+            [
+                self.coefficient,
+                self.area,
+                self.analytical,
+                self.environment,
+            ],
+            [r, g, b, self.normal_power],
+            [x, y, z, self.glancing_power],
+            [
+                self.fresnel_steepness,
+                self.albedo_blend,
+                self.anti_shadow,
+                0.0,
+            ],
+        ]
+    }
+}
+
 /// A terrain's `environment_map` (`per_pixel` or `dynamic`): the cube, and
 /// what the family reflects it by (docs/games/h3/materials.md, "The terrain
 /// family").
@@ -910,6 +957,8 @@ pub struct Halo3Shader {
     pub env: Option<TerrainEnv>,
     /// Constant-parameter Cook–Torrance reflection on standard materials.
     pub cook: Option<CookTorrance>,
+    /// Charted standard material with two-lobe Phong reflection.
+    pub phong: Option<TwoLobePhong>,
     /// A foliage material's wind sway: its `animation_amplitude_horizontal`
     /// (world units); the vertex stage moves each vertex by it
     /// (docs/games/h3/materials.md, "Foliage").
@@ -958,6 +1007,7 @@ impl Default for Halo3Shader {
             parallax: None,
             env: None,
             cook: None,
+            phong: None,
             sway: None,
             colour_fns: [None; 3],
             overlay: None,
@@ -1018,7 +1068,12 @@ impl Halo3Shader {
         }
         let glow = Glow::from_raw(u32::from_le_bytes(b[GLOW..GLOW + 4].try_into().ok()?))?;
         let extras = u32::from_le_bytes(b[EXTRAS..EXTRAS + 4].try_into().ok()?);
-        if extras & 128 != 0 && (family != Family::Standard || extras & 4 != 0) {
+        // The terrain cube and both standard BRDFs share the same bytes.
+        if (extras & (4 | 128 | PHONG_FLAG)).count_ones() > 1
+            || (extras & (128 | PHONG_FLAG) != 0 && family != Family::Standard)
+            || (extras & PHONG_DYNAMIC != 0 && extras & PHONG_FLAG == 0)
+            || (extras & 256 != 0 && extras & 128 == 0)
+        {
             return None;
         }
         Some(Self {
@@ -1088,9 +1143,37 @@ impl Halo3Shader {
                 let [coefficient, roughness, area, analytical] = vec4_at(b, COOK);
                 let [r, g, b0, albedo_blend] = vec4_at(b, COOK + 16);
                 let [x, y, z, environment] = vec4_at(b, COOK + 32);
-                CookTorrance { coefficient, roughness, area, analytical, tint: [r, g, b0],
-                    albedo_blend, fresnel: [x, y, z], environment,
-                    dynamic: (extras & 256 != 0).then(|| vec4_at(b, COOK + 48)) }
+                CookTorrance {
+                    coefficient,
+                    roughness,
+                    area,
+                    analytical,
+                    tint: [r, g, b0],
+                    albedo_blend,
+                    fresnel: [x, y, z],
+                    environment,
+                    dynamic: (extras & 256 != 0).then(|| vec4_at(b, COOK + 48)),
+                }
+            }),
+            phong: (extras & PHONG_FLAG != 0).then(|| {
+                let [coefficient, area, analytical, environment] = vec4_at(b, PHONG);
+                let [r, g, blue, normal_power] = vec4_at(b, PHONG + 16);
+                let [x, y, z, glancing_power] = vec4_at(b, PHONG + 32);
+                let [fresnel_steepness, albedo_blend, anti_shadow, _] = vec4_at(b, PHONG + 48);
+                TwoLobePhong {
+                    coefficient,
+                    area,
+                    analytical,
+                    environment,
+                    normal_tint: [r, g, blue],
+                    normal_power,
+                    glancing_tint: [x, y, z],
+                    glancing_power,
+                    fresnel_steepness,
+                    albedo_blend,
+                    anti_shadow,
+                    dynamic: (extras & PHONG_DYNAMIC != 0).then(|| vec4_at(b, PHONG + 64)),
+                }
             }),
             sway: (extras & 8 != 0).then(|| f32_at(b, SWAY)),
             colour_fns: std::array::from_fn(|k| ColourFn::get(&b[COLOUR_FNS + COLOUR_FN_SIZE * k..COLOUR_FNS + COLOUR_FN_SIZE * (k + 1)])),
@@ -1273,6 +1356,18 @@ impl Halo3Shader {
             if let Some(row) = cook.dynamic {
                 extras |= 256;
                 floats(&mut b, COOK + 48, &row);
+            }
+        }
+        if let Some(phong) = self.phong.filter(|_| {
+            self.family == Family::Standard && self.env.is_none() && self.cook.is_none()
+        }) {
+            extras |= PHONG_FLAG;
+            for (i, row) in phong.rows().iter().enumerate() {
+                floats(&mut b, PHONG + 16 * i, row);
+            }
+            if let Some(row) = phong.dynamic {
+                extras |= PHONG_DYNAMIC;
+                floats(&mut b, PHONG + 64, &row);
             }
         }
         if let Some(a) = self.sway {
@@ -1724,6 +1819,45 @@ mod tests {
         // A material with none of them stores none.
         let plain = Halo3Shader::parse(&Halo3Shader::default().to_bytes()).unwrap();
         assert_eq!((plain.detail_bump, plain.parallax, plain.colour_fns), (None, None, [None; 3]));
+    }
+
+    #[test]
+    fn phong_keeps_both_lobes_separate_from_other_materials_and_sway() {
+        for dynamic in [None, Some([0.4, 0.3, 0.2, 2.0])] {
+            let phong = TwoLobePhong {
+                coefficient: 0.25,
+                area: 0.4,
+                analytical: 1.0,
+                environment: 0.5,
+                normal_tint: [0.25, 0.75, 0.5],
+                normal_power: 100.0,
+                glancing_tint: [0.1, 0.2, 0.4],
+                glancing_power: 10.0,
+                fresnel_steepness: 5.0,
+                albedo_blend: 0.75,
+                anti_shadow: 0.15,
+                dynamic,
+            };
+            let s = Halo3Shader {
+                phong: Some(phong),
+                sway: Some(0.2),
+                ..Default::default()
+            };
+            let bytes = s.to_bytes();
+            let back = Halo3Shader::parse(&bytes).unwrap();
+            assert_eq!(back.phong, Some(phong));
+            assert_eq!(back.sway, s.sway);
+            assert_eq!((back.env, back.cook), (None, None));
+            assert_eq!(back.map_keys().count(), 0);
+            for collision in [4, 128] {
+                let mut corrupt = bytes.clone();
+                corrupt[EXTRAS] |= collision;
+                assert!(Halo3Shader::parse(&corrupt).is_none());
+            }
+        }
+        let mut orphan = Halo3Shader::default().to_bytes();
+        orphan[EXTRAS..EXTRAS + 4].copy_from_slice(&PHONG_DYNAMIC.to_le_bytes());
+        assert!(Halo3Shader::parse(&orphan).is_none());
     }
 
     #[test]

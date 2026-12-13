@@ -72,6 +72,110 @@ fn a_chart_key_names_its_page_and_splits_back() {
 }
 
 #[test]
+fn two_lobe_phong_requires_charted_opaque_materials_with_a_complete_dynamic_probe() {
+    let mut params = Params {
+        floats: vec![
+            ("specular_coefficient".into(), [0.2; 4]),
+            ("area_specular_contribution".into(), [0.4; 4]),
+            ("analytical_specular_contribution".into(), [0.5; 4]),
+            ("environment_map_specular_contribution".into(), [0.6; 4]),
+            ("normal_specular_tint".into(), [0.1, 0.25, 0.75, 1.0]),
+            ("normal_specular_power".into(), [100.0; 4]),
+            ("glancing_specular_tint".into(), [0.8, 0.2, 0.3, 1.0]),
+            ("glancing_specular_power".into(), [10.0; 4]),
+            ("fresnel_curve_steepness".into(), [5.0; 4]),
+            ("albedo_specular_tint_blend".into(), [0.3; 4]),
+            ("analytical_anti_shadow_control".into(), [0.15; 4]),
+            ("env_tint_color".into(), [0.5, 0.7, 0.9, 1.0]),
+            ("env_roughness_scale".into(), [2.0; 4]),
+        ],
+        ..Default::default()
+    };
+    let p = picks(&[]);
+    for chart in [Chart::Vertex, Chart::Page(0)] {
+        let shader = stored(Family::Standard, &p, &params, chart).shader;
+        let phong = shader.phong.unwrap();
+        assert_eq!(
+            phong.rows(),
+            [
+                [0.2, 0.4, 0.5, 0.6],
+                [0.1, 0.25, 0.75, 100.0],
+                [0.8, 0.2, 0.3, 10.0],
+                [5.0, 0.3, 0.15, 0.0],
+            ]
+        );
+        assert_eq!(phong.dynamic, Some([0.5, 0.7, 0.9, 2.0]));
+        assert_eq!(shader.cook, None);
+    }
+    assert!(
+        stored(Family::Standard, &p, &params, Chart::None)
+            .shader
+            .phong
+            .is_none()
+    );
+    for option in [
+        ("specular_mask", "none"),
+        ("environment_mapping", "per_pixel"),
+        ("material_model", "cook_torrance"),
+        ("blend_mode", "alpha_blend"),
+    ] {
+        assert!(params.phong(&picks(&[option])).is_none());
+    }
+    params.floats.last_mut().unwrap().1[0] = f32::NAN;
+    assert!(params.phong(&p).is_none());
+    params.floats.pop();
+    assert!(params.phong(&p).is_none());
+}
+
+#[test]
+#[ignore = "reads the owner's Halo 3 disc"]
+fn disc_valhalla_dam_phong_materials() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("no Halo 3 disc");
+        return;
+    };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new),
+        "riverworld",
+    )
+    .unwrap();
+    for (index, diffuse, strengths, power, anti_shadow) in [
+        (9101, 0.65, [1.0, 0.0, 1.0, 0.5], 10.0, 0.15),
+        (9129, 0.5, [1.0, 0.2, 1.0, 0.5], 10.0, 0.15),
+        (9131, 0.5, [0.1, 0.0, 1.0, 0.5], 10.0, 0.1),
+        (9134, 1.0, [0.1, 0.0, 1.0, 1.0], 100.0, 0.15),
+        (9137, 1.0, [0.1, 0.0, 1.0, 1.0], 100.0, 0.15),
+    ] {
+        let id = set.main.tag_id(index).unwrap();
+        let m = read(&mut set.main, id).unwrap();
+        assert_eq!(m.picks, picks(&[("bump_mapping", "detail")]), "{index}");
+        let s = stored(
+            family(&m.picks).unwrap(),
+            &m.picks,
+            &m.params,
+            Chart::Page(0),
+        )
+        .shader;
+        let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+        assert_eq!(back.layers[0].diffuse_coefficient, diffuse);
+        assert!(back.detail_bump.is_some());
+        let phong = back.phong.unwrap_or_else(|| panic!("missing {index}"));
+        assert_eq!(phong.rows()[0], strengths, "{index}");
+        assert_eq!(phong.rows()[3], [5.0, 0.0, anti_shadow, 0.0]);
+        assert_eq!((phong.normal_power, phong.glancing_power), (power, 10.0));
+        assert_eq!(
+            phong.normal_tint[..],
+            m.params.float("normal_specular_tint").unwrap()[..3]
+        );
+        assert_eq!(
+            phong.glancing_tint[..],
+            m.params.float("glancing_specular_tint").unwrap()[..3]
+        );
+        assert_eq!(phong.dynamic, Some([1.0; 4]));
+    }
+}
+
+#[test]
 fn cook_torrance_only_uses_supported_constant_object_materials() {
     let mut params = Params {
         floats: vec![

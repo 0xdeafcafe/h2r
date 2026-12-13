@@ -68,8 +68,8 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Revision 175 links summit encounters and resolves Ark departure scripts.
-pub const CONVERTER: u32 = 175;
+/// Revision 176 retains two-lobe lighting and the local reflection parameters.
+pub const CONVERTER: u32 = 176;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the

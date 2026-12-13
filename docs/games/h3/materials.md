@@ -198,11 +198,21 @@ The shader applies no gamma: the texture fetch does, by each image's curve. The 
 
 A surface can draw near black in this family and be right: `guardian_outside_panel_b` has `albedo_color` (0.031, 0.047, 0.027), so its diffuse is dark, and its retail look is its specular and environment map, both left out.
 
+### Two-lobe highlights on structure panels
+
+For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping and a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
+
+`h3-render/src/two_lobe_phong.wgsl` mixes the lobes by the view angle. The analytical term uses the dominant light and the green-channel energy remaining after its removal. The area term evaluates the lightmap along the reflection vector.
+
+`world::split_reflections` selects the nearest two valid probes at each opaque part’s bounding-box centre. It splits batches where the pair changes, preserving draw order and lightmap pages. The pixel blends the two cube samples by distance to the probe positions.
+
+This selection approximates the retail probe selector. A missing probe set leaves the analytical and area terms intact. The terrain reflection and object Cook–Torrance paths keep their own uniforms.
+
 | What the family leaves out | Drawn instead |
 |---|---|
-| Two-lobe Phong, textured Cook–Torrance and other specular masks | nothing |
+| Other Phong variants, textured Cook–Torrance and other specular masks | nothing |
 | Constant object Cook–Torrance area tables | [Residual probe approximation](#object-lighting) |
-| Standard environment maps outside the constant dynamic object branch | nothing |
+| Standard environment maps outside these charted panels and constant dynamic objects | nothing |
 | Simple (dynamic) lights' gel and specular | the diffuse arm alone ([dynamic-lighting.md](dynamic-lighting.md)) |
 
 Culling is off, depth tests `LessEqual`, as Halo 1's world families; an opaque material writes depth, a blended one does not ("Blend modes").
@@ -525,7 +535,7 @@ The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group pe
 | Albedo pass (albedo, normal targets) | `rmsh`, `rmtr`, `rmhg` | each option set's albedo entry point |
 | SH lightmap lighting | `rmsh`, `rmtr` | static_per_pixel ([lighting.md](lighting.md)) |
 | Per-object SH (10 constants + dominant) | objects, instances | static_sh (diffuse drawn from the probe at retail's first ray, "Object lighting") |
-| Two-lobe Phong, Fresnel, area specular | `rmsh` (56 level), `rmtr` diffuse_plus_specular | static_per_pixel |
+| Other Phong variants and area specular | Other `rmsh` masks and `rmtr` diffuse_plus_specular | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
 | Simple lights loop | every lit family | dynamic_light (diffuse drawn, [dynamic-lighting.md](dynamic-lighting.md); gel and specular not) |
 | Glass's specular and dynamic cube map | `rmsh` glass (3) | static_per_pixel |

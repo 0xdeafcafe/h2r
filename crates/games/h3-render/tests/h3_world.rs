@@ -602,10 +602,10 @@ fn h3_world_the_uniform_block_carries_the_material() {
     assert_eq!((t[70], t[71]), (2.0, 0.25));
     // The change colours: white, alpha 1, past the block's other fields.
     use h3_render::world::{ANIM, ATMOSPHERE, BATCH_FLOATS, CHANGE_COLOURS, DECAL, ENV, EXT, EXT_XFORMS, GLOW};
-    assert_eq!((BATCH_FLOATS, ANIM), (284, GLOW + 16), "the animated parameters follow the glow");
+    assert_eq!((BATCH_FLOATS, ANIM), (312, GLOW + 16), "the animated parameters follow the glow");
     assert_eq!((EXT, EXT_XFORMS), (ANIM + 20, ANIM + 24), "detail bump and parallax follow the animated parameters");
     assert_eq!((ATMOSPHERE + 28, GLOW), (160, 160), "the glow's vectors follow the atmosphere");
-    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 124][..], "no glow, nothing animated, no detail bump or parallax, no scrolling layers");
+    assert_eq!(&u[GLOW..BATCH_FLOATS], &[0.0; 152][..], "no glow, nothing animated, no detail bump or parallax, no scrolling layers");
     // A foliage material's sway: the amplitude, drawn.
     let leaf = Halo3Shader { sway: Some(0.04), ..s.clone() };
     let l = batch_uniform(&leaf, true, curves, [false; 4]);
@@ -879,7 +879,7 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
     let world = b.finish();
     let mut set = ProgramSet::new(&ctx.device, &ctx.queue, &world, HashMap::new(), &mut |_| None, &mut |_| None);
     let mut images = |key: u64| m.get(&key).map(|&(c, curve)| (Image::solid(c), curve));
-    h3_render::world::install(&mut set, &ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None, None, LevelFog::Halo2);
+    h3_render::world::install(&mut set, &ctx.device, &ctx.queue, &world, HashMap::from([(3, H3Look { tag: TagId(1), shader })]), &mut images, None, None, LevelFog::Halo2, &Default::default());
     let mut gpu = GpuWorld::with_programs(&ctx.device, &ctx.queue, world, set);
     let half = SIZE as f32 / 2.0;
     let mut constants = [[0.0; 4]; VIEW_CONSTANTS];

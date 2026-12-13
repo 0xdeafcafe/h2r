@@ -190,9 +190,9 @@ pub fn approximations_of(group: FourCc, picks: &[(String, String)]) -> Vec<&'sta
 
 /// What [`Family::Standard`] does not draw of the materials it covers.
 pub const STANDARD_LOSSES: &[&str] = &[
-    "specular (two_lobe_phong, textured cook_torrance, masks other than diffuse alpha)",
+    "specular outside charted dynamic two_lobe_phong and constant object cook_torrance with diffuse alpha masks",
     "constant object cook_torrance area tables (drawn from the residual probe)",
-    "environment_mapping outside dynamic constant object cook_torrance",
+    "environment_mapping outside dynamic charted two_lobe_phong and constant object cook_torrance",
     "simple (dynamic) lights",
 ];
 
@@ -451,6 +451,48 @@ impl Params {
         self.floats.iter().find(|(n, _)| n == name).map(|(_, v)| *v)
     }
 
+    // The charted opaque branch masks the specular lobes with base alpha.
+    // Keep the authored anti-shadow control even when it is nonzero.
+    fn phong(&self, picks: &[(String, String)]) -> Option<h3_tags::shader::TwoLobePhong> {
+        let has = |name: &str, option: &str| picks.iter().any(|(k, v)| k == name && v == option);
+        if !has("material_model", "two_lobe_phong")
+            || !has("specular_mask", "specular_mask_from_diffuse")
+            || !has("environment_mapping", "dynamic")
+            || !has("blend_mode", "opaque")
+            || self.blend_mode != BlendMode::OPAQUE
+        {
+            return None;
+        }
+        let scalar = |name| self.float(name).map(|v| v[0]);
+        let rgb = |name| self.float(name).map(|[r, g, b, _]| [r, g, b]);
+        let [r, g, b] = rgb("env_tint_color")?;
+        let dynamic = [r, g, b, scalar("env_roughness_scale")?];
+        let p = h3_tags::shader::TwoLobePhong {
+            coefficient: scalar("specular_coefficient")?,
+            area: scalar("area_specular_contribution")?,
+            analytical: scalar("analytical_specular_contribution")?,
+            environment: scalar("environment_map_specular_contribution")?,
+            normal_tint: rgb("normal_specular_tint")?,
+            normal_power: scalar("normal_specular_power")?,
+            glancing_tint: rgb("glancing_specular_tint")?,
+            glancing_power: scalar("glancing_specular_power")?,
+            fresnel_steepness: scalar("fresnel_curve_steepness")?,
+            albedo_blend: scalar("albedo_specular_tint_blend")?,
+            anti_shadow: scalar("analytical_anti_shadow_control")?,
+            dynamic: Some(dynamic),
+        };
+        (p.rows()
+            .into_iter()
+            .flatten()
+            .chain(dynamic)
+            .all(|x| x.is_finite() && x >= 0.0)
+            && p.normal_power > 0.0
+            && p.glancing_power > 0.0
+            && p.albedo_blend <= 1.0
+            && p.anti_shadow <= 1.0)
+            .then_some(p)
+    }
+
     // static_sh, the constant material branch. The textured branch takes
     // its strengths and slope from material_texture instead of these slots.
     fn cook(&self, picks: &[(String, String)]) -> Option<h3_tags::shader::CookTorrance> {
@@ -555,6 +597,8 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
         Family::Standard | Family::Halogram => {
             if family == Family::Standard && chart == Chart::None {
                 shader.cook = params.cook(picks);
+            } else if family == Family::Standard {
+                shader.phong = params.phong(picks);
             }
             let bump = picks.iter().any(|(c, o)| c == "bump_mapping" && (o == "standard" || o == "detail"));
             if let Some(c) = params.float("albedo_color") {
