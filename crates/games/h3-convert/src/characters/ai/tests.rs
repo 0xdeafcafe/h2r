@@ -35,22 +35,22 @@ fn properties_translate_the_source_offsets_and_leave_empty_blocks_inherited() {
     let h2 = Defs::builtin().group(CHAR).unwrap();
     let src = source(7, 123.0);
     let mut lost = Vec::new();
-    let general = properties(&src, h2.child("general").unwrap(), "general", None, &mut lost).unwrap();
+    let general = properties(GENERIC, &src, h2.child("general").unwrap(), "general", None, &mut lost).unwrap();
     assert_eq!(general[0].at("flags"), Some(&Val::Int(4)));
     assert_eq!(general[0].at("actor_type"), Some(&Val::Int(7)));
     assert_eq!(general[0].at("scariness"), Some(&Val::Float(4.0)));
     assert!(lost.iter().any(|s| s.contains("0x280")));
-    let vitality = properties(&src, h2.child("vitality").unwrap(), "vitality", None, &mut lost).unwrap();
+    let vitality = properties(GENERIC, &src, h2.child("vitality").unwrap(), "vitality", None, &mut lost).unwrap();
     assert_eq!(vitality[0].at("body"), Some(&Val::Float(123.0)));
     assert_eq!(vitality[0].at("stun_time_bounds"), Some(&Val::floats(&[2.0, 3.0])));
     assert!(
-        properties(&src, h2.child("look").unwrap(), "look", None, &mut lost)
+        properties(GENERIC, &src, h2.child("look").unwrap(), "look", None, &mut lost)
             .unwrap()
             .is_empty()
     );
     let bad = source(20, f32::NAN);
     for field in ["general", "vitality"] {
-        assert!(properties(&bad, h2.child(field).unwrap(), field, None, &mut lost).is_err());
+        assert!(properties(GENERIC, &bad, h2.child(field).unwrap(), field, None, &mut lost).is_err());
     }
 }
 
@@ -180,6 +180,18 @@ fn disc_sierra_jungle_walk_characters() {
     assert!(output.losses.iter().any(|(k, loss)| {
         *k == key(prefix, CHAR, NO_GRENADE) && loss.contains("grenade restriction")
     }));
+    assert!(grunt_camp(&mut map, prefix, &units, &mut style_template).is_err());
+    let jackal = crate::characters::JACKAL_ACTOR;
+    units.insert(key(prefix, BIPD, jackal.biped()));
+    let camp = grunt_camp(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(camp.tags.len(), 16);
+    let role = |path| {
+        let tag = camp.tags.iter().find(|t| t.key == key(prefix, CHAR, path)).unwrap();
+        defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
+    };
+    assert!(matches!(role(CAMP_CAPTAIN).at("major"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, NO_GRENADE)));
+    assert_eq!(role(JACKAL_SNIPER).at("variants[0].variant_index"), Some(&Val::Int(2)));
     units.remove(&key(prefix, BIPD, r"objects\characters\brute\brute"));
     let error = jungle_walk(&mut map, prefix, &units, &mut style_template).unwrap_err();
     assert!(error.to_string().contains("missing converted unit"));
@@ -258,4 +270,95 @@ fn disc_workertown_reinforcements_and_infection_use_independent_units() {
     assert!(matches!(root.at("unit"), Some(Val::Ref { target: Target::Null, .. })));
     assert!(matches!(root.at("creature"), Some(Val::Ref { target: Target::Key(k), .. }) if *k == creature));
     assert_eq!(root.at("general[0].actor_type"), Some(&Val::Int(10)));
+}
+
+
+#[test]
+#[ignore = "reads the summit characters from Halo ($H3_ISO)"]
+fn disc_summit_characters() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/120_halo.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::SUMMIT_ACTORS
+        .into_iter().map(|actor| key(prefix, BIPD, actor.biped())).collect();
+    let output = summit(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(output.tags.len(), 8);
+    let get = |path| {
+        let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, path)).unwrap();
+        defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
+    };
+    assert_eq!(get(PURE_BASE).at("general[0].actor_type"), Some(&Val::Int(9)));
+    assert_eq!(get(STALKER).at("general[0].actor_type"), Some(&Val::Int(9)));
+    assert!(matches!(get(PURE_BASE).at("unit"), Some(Val::Ref { target: Target::Null, .. })));
+    assert!(matches!(get(H2_FLOOD_ELITE).at("major"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, FLOOD_SHIELDED)));
+    let actor = key(prefix, BIPD, r"objects\characters\flood_stalker\flood_stalker");
+    assert!(matches!(get(STALKER).at("unit"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == actor));
+    assert!(units.remove(&actor));
+    assert!(summit(&mut map, prefix, &units, &mut style_template).is_err());
+}
+
+#[test]
+#[ignore = "reads Halo's control-room characters from the supplied Halo 3 disc"]
+fn disc_control_room_characters() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/120_halo.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::CONTROL_ROOM_ACTORS
+        .into_iter().map(|actor| key(prefix, BIPD, actor.biped())).collect();
+    let output = control_room(&mut map, prefix, &units, &mut |k| {
+        assert_ne!(k.path, JOHNSON_BOSS);
+        style_template(k)
+    }).unwrap();
+    assert_eq!(output.tags.len(), 5);
+    let get = |path| {
+        let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, path)).unwrap();
+        defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
+    };
+    let johnson = get(JOHNSON_BOSS);
+    assert_eq!(johnson.at("variants[0].string_0"), Some(&Val::text("johnson_dead")));
+    assert_eq!(johnson.at("variants[0].variant_index"), Some(&Val::Int(35)));
+    assert!(matches!(johnson.at("parent"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, JOHNSON)));
+    assert!(matches!(johnson.at("unit"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, BIPD, crate::characters::JOHNSON_BOSS_BIPED)));
+    assert!(matches!(johnson.at("vitality"), Some(Val::Block(rows)) if rows.is_empty()));
+    assert_eq!(get(JOHNSON).at("vitality[0].body"), Some(&Val::Float(200.0)));
+    let monitor = get(MONITOR);
+    assert_eq!(monitor.at("general[0].actor_type"), Some(&Val::Int(12)));
+    assert_eq!(monitor.at("vitality[0].body"), Some(&Val::Float(2000.0)));
+    assert_eq!(monitor.at("vitality[0].shield"), Some(&Val::Float(20.0)));
+    assert!(matches!(monitor.at("unit"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, BIPD, crate::characters::MONITOR_BIPED)));
+    for actor in crate::characters::CONTROL_ROOM_ACTORS {
+        let unit = key(prefix, BIPD, actor.biped());
+        assert!(units.remove(&unit));
+        assert!(control_room(&mut map, prefix, &units, &mut style_template).is_err());
+        units.insert(unit);
+    }
+}
+
+#[test]
+#[ignore = "reads the carrier and lakebed cast from Floodgate ($H3_ISO)"]
+fn disc_floodgate_carrier_and_lakebed() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/050_floodvoi.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::WORKERTOWN_ACTORS.into_iter()
+        .chain(crate::characters::FLOODGATE_ACTORS)
+        .map(|actor| key(prefix, BIPD, actor.biped())).collect();
+    let carrier = warehouse_carrier(&mut map, prefix, &units, &mut style_template).unwrap();
+    let tag = carrier.tags.iter().find(|t| t.key == key(prefix, CHAR, CARRIER)).unwrap();
+    let root = defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap();
+    let unit = key(prefix, BIPD, r"objects\characters\floodcarrier\floodcarrier");
+    assert_eq!(root.at("general[0].actor_type"), Some(&Val::Int(11)));
+    assert!(matches!(root.at("unit"), Some(Val::Ref { target: Target::Key(k), .. }) if *k == unit));
+    assert!(units.remove(&unit));
+    assert!(warehouse_carrier(&mut map, prefix, &units, &mut style_template).is_err());
+    let graph = lakebed(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(graph.tags.len(), 8);
+    for path in [STALKER, PURE_BASE, H2_FLOOD_ELITE, FLOOD_SHIELDED] {
+        assert!(graph.tags.iter().any(|tag| tag.key == key(prefix, CHAR, path)));
+    }
 }

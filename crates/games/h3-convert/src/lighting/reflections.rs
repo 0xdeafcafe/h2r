@@ -59,6 +59,59 @@ mod tests {
 
     #[test]
     #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+    fn disc_valhalla_dam_reflections_keep_the_authored_lod_range() {
+        let Some(path) = crate::tests::iso_path() else {
+            return;
+        };
+        let mut set = h3_map::disc::open_set(
+            || std::fs::File::open(&path).map(std::io::BufReader::new),
+            "riverworld",
+        )
+        .unwrap();
+        let id = set.main.singleton(FourCc::new("scnr").unwrap()).unwrap();
+        let scnr = set.main.read_typed(id).unwrap();
+        let probes = read(&mut set, &scnr.root, 0).unwrap();
+        let group = group(&set, &scnr.root.block("structure_bsps").unwrap()[0])
+            .unwrap()
+            .unwrap();
+        let mut pages = Pages::default();
+        // Six RGBA faces per mip, independently decoded from bitmap 6100
+        // pair 14. Level 0 is optional. Levels 1 and 2 share the required
+        // allocation at a different interleave shift from the base.
+        for (index, hashes) in [
+            (28, [
+                "4abc6bb641805a36ac48d8da41e698e0ea442bed4ea439a6fafc50b0eac45816",
+                "8e49fe0c747398b5527f0d99a849bc7d949831ec1b876415f7b06c9e3f736326",
+                "98638a58135e3f591a4b60e6a842ef685a73a6ed48808742dc7027cdb1579e1d",
+            ]),
+            (29, [
+                "dd4a149b56fafa07c89785803a27a1bfea660d45f1212fb443ee0631a52f5e44",
+                "69c92d1a70e65196ef64cfb04aa2b1a09c9b8d103d1f65d5ec136805541ab686",
+                "daf1a4fa4720d96e5d9ac49f60eafc85b3ef2f221f384a9f8ce449d92b9f14bc",
+            ]),
+        ] {
+            let (t, format, layers) = crate::water::texture_at(
+                &mut set,
+                &mut pages,
+                &group,
+                level_packs::water_pack::Layout::Cube,
+                index,
+            )
+            .unwrap();
+            assert_eq!((format, layers), (Format::Dxt5, 6));
+            assert_eq!(t.key, frame_key(map_key(&group), index as u32));
+            assert!(probes.iter().any(|p| p.cluster == 24 && p.key == t.key));
+            assert_eq!((t.width, t.height), (128, 6 * 128));
+            // A request for LOD 3.84 clamps to the last uploaded level (2).
+            assert_eq!(t.levels.len(), 3);
+            for (mip, expected) in hashes.into_iter().enumerate() {
+                assert_eq!(Sha256::of(&t.levels[mip]).to_string(), expected, "cube {index} mip {mip}");
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
     fn disc_reflection_probes_use_cluster_bitmap_indices() {
         let Some(path) = crate::tests::iso_path() else {
             return;

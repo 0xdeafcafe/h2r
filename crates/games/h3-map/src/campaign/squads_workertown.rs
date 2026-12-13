@@ -7,6 +7,12 @@ use crate::campaign::scripts::Program;
 #[path = "squads_waves.rs"]
 mod waves;
 pub use waves::{Wave, WorkertownWaves};
+#[path = "squads_warehouse.rs"]
+mod warehouse;
+#[path = "squads_floodgate.rs"]
+mod floodgate;
+pub use floodgate::{CombatWaves, read_floodgate_combat, FloodWave, PureStep, PureWaves, read_floodgate_wave, read_lakebed_pure};
+pub use warehouse::{WarehouseRoom, read_warehouse_room};
 
 /// The actor placements reachable from the direct Workertown insertion.
 #[derive(Debug)]

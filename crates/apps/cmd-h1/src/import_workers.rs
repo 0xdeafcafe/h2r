@@ -9,6 +9,22 @@ use std::thread;
 // Structure and map conversion recurse deeper than a default worker stack.
 const STACK: usize = 64 << 20;
 
+/// A single independent batch can overlap store work. Keep the writer
+/// on the caller's thread and join before making its receipts visible.
+/// The batch may run an ordered queue with only one item, so it needs
+/// the same stack as any map worker.
+pub(crate) fn alongside<T: Send, U>(
+    batch: impl FnOnce() -> T + Send,
+    writer: impl FnOnce() -> U,
+) -> std::io::Result<(T, U)> {
+    thread::scope(|scope| {
+        let worker = thread::Builder::new().stack_size(STACK).spawn_scoped(scope, batch)?;
+        let written = writer();
+        let done = worker.join().unwrap_or_else(|e| std::panic::resume_unwind(e));
+        Ok((done, written))
+    })
+}
+
 pub(crate) fn ordered<T: Send, U: Send, E>(
     items: impl IntoIterator<Item = T>,
     limit: usize,
@@ -84,6 +100,26 @@ pub(crate) fn ordered_init<T: Send, U: Send, S, E>(
 mod tests {
     use super::*;
     use std::cell::Cell;
+
+    #[test]
+    fn independent_batch_overlaps_the_writer_and_joins_on_a_refusal() {
+        let (tx, rx) = mpsc::sync_channel(0);
+        let (ack, received) = mpsc::sync_channel(0);
+        let caller = thread::current().id();
+        let (done, written) = alongside(
+            move || {
+                tx.send(thread::current().id()).unwrap();
+                received.recv().unwrap()
+            },
+            || {
+                assert_ne!(caller, rx.recv().unwrap());
+                ack.send(42).unwrap();
+                Err::<(), _>("refused")
+            },
+        ).unwrap();
+        assert_eq!(done, 42);
+        assert_eq!(written, Err("refused"));
+    }
 
     #[test]
     fn serial_reader_persists_between_jobs_and_an_empty_batch_opens_nothing() {

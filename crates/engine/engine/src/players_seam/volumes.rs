@@ -25,30 +25,55 @@ fn node_pose(object: &ObjectRecord, node: i16) -> [u32; 13] {
     std::array::from_fn(|i| u32::from_le_bytes(data[i * 4..i * 4 + 4].try_into().unwrap()))
 }
 
-/// Only the first controlled player requests a switch. Wait until the
-/// entire team occupies the destination's fully resident cluster range.
-/// A passenger uses the vehicle's location. Reject stale links, cycles
-/// and locations still being rebuilt after a switch or revert.
-fn team_inside(st: &Stores<'_>, unit: u32, active: u16, clusters: Range<u16>) -> bool {
-    let mut units = st.players.iter().map(|(_, p)| p.unit()).filter(|&u| u != NONE);
-    if active == u16::MAX || units.next() != Some(unit) {
-        return false;
+/// Resolve each player's top-level vehicle (or the unit on foot). A
+/// separated player on outgoing collision cannot survive a change of
+/// structure. Wait for that player to reach the shared member too, even
+/// though only one player has to touch a transfer box. The ordinary
+/// partition trigger has no box and only the first player can request it.
+fn crossing_root(
+    st: &Stores<'_>,
+    unit: u32,
+    active: u16,
+    clusters: Range<u16>,
+    transfer: bool,
+) -> Option<u32> {
+    if active == u16::MAX {
+        return None;
     }
-    std::iter::once(unit).chain(units).all(|mut raw| {
-        for _ in 0..st.objects.capacity() {
-            let Some(object) = st.objects.by_raw(raw) else {
-                return false;
-            };
+    let mut leader = true;
+    let mut root = None;
+    for controlled in st
+        .players
+        .iter()
+        .map(|(_, p)| p.unit())
+        .filter(|&u| u != NONE)
+    {
+        if leader && !transfer && controlled != unit {
+            return None;
+        }
+        leader = false;
+        let mut raw = controlled;
+        let mut remaining = st.objects.capacity();
+        loop {
+            remaining = remaining.checked_sub(1)?;
+            let object = st.objects.by_raw(raw)?;
             if let Some(parent) = object.field(ObjectCore::PARENT).get() {
                 raw = parent;
                 continue;
             }
             let [_, _, _, _, lo, hi, a, b] = object.field(ObjectCore::LOCATION);
-            return u16::from_le_bytes([a, b]) == active
-                && clusters.contains(&u16::from_le_bytes([lo, hi]));
+            if u16::from_le_bytes([a, b]) != active
+                || !clusters.contains(&u16::from_le_bytes([lo, hi]))
+            {
+                return None;
+            }
+            if controlled == unit {
+                root = Some(raw);
+            }
+            break;
         }
-        false
-    })
+    }
+    root
 }
 
 /// Test the player's unit against a scenario BSP switch volume.
@@ -56,6 +81,7 @@ pub fn inside(m: &dyn GuestMemory, st: &Stores<'_>, id: u32, unit: u32) -> Resul
     let scenario = m.u32(SCENARIO)?;
     let record = m.u32(scenario.wrapping_add(0x10c))?.wrapping_add(id.wrapping_mul(0x44));
     let name = m.u16(record.wrapping_add(4))? as i16;
+    let mut subject = unit;
     let attachment = if name == -1 {
         if cluster_switch::tagged(m.u16(record.wrapping_add(cluster_switch::FIRST as u32))?) {
             let mut row = [0; cluster_switch::SIZE];
@@ -63,7 +89,17 @@ pub fn inside(m: &dyn GuestMemory, st: &Stores<'_>, id: u32, unit: u32) -> Resul
             let Some(clusters) = cluster_switch::range(&row) else {
                 return Ok(false);
             };
-            return Ok(m.u8(BSP_PENDING)? == 0 && team_inside(st, unit, m.u16(BSP_INDEX)?, clusters));
+            if m.u8(BSP_PENDING)? != 0 {
+                return Ok(false);
+            }
+            let transfer = cluster_switch::is_transfer(&row);
+            let Some(root) = crossing_root(st, unit, m.u16(BSP_INDEX)?, clusters, transfer) else {
+                return Ok(false);
+            };
+            if !transfer {
+                return Ok(true);
+            }
+            subject = root;
         }
         None
     } else {
@@ -102,7 +138,10 @@ pub fn inside(m: &dyn GuestMemory, st: &Stores<'_>, id: u32, unit: u32) -> Resul
     if f32::from_bits(matrix[0]) == 0.0 {
         return Ok(false);
     }
-    let center = st.object(unit).expect("trigger volume test requires a live unit").field(ObjectCore::BOUND_CENTER);
+    let center = st
+        .object(subject)
+        .expect("trigger volume test requires a live unit")
+        .field(ObjectCore::BOUND_CENTER);
     let extents = words(m, record.wrapping_add(0x30))?.map(f32::from_bits);
     Ok(volumes::contains(matrix, extents, center, f32::from_bits(one)))
 }

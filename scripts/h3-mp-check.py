@@ -209,6 +209,75 @@ def check_jump(report, sandbox):
     return rise
 
 
+# Two level landings from the supplied Xbox 360 collision surface rings
+# on Last Resort. The approach is 1.38 world units from the lip in each.
+# Source and target surface indices are 2194/2297 and 2347/2365.
+LEDGES = (
+    ("south", [6.09411, -23.57999, 8.84023], 90, 9.877526),
+    ("southwest", [-6.43277, -23.57999, 8.84023], 90, 9.877526),
+)
+
+
+def check_ledge(report, start, yaw, target, jumping):
+    rows = report["ticks"]
+    if report["model"] != "halo3" or len(rows) != 104:
+        raise ValueError("wrong movement model or incomplete ledge trace")
+    angle = math.radians(yaw)
+    dx, dy = math.cos(angle), math.sin(angle)
+    def local(row):
+        x, y, z = (v - s for v, s in zip(row["position"], start))
+        if not all(math.isfinite(v) for v in (x, y, z)):
+            raise ValueError("non-finite ledge position")
+        return dx*x + dy*y, dx*y - dy*x, z
+
+    if any(math.dist(local(r), (0, 0, 0)) > 0.07 for r in rows[16:20]):
+        raise ValueError("did not settle at measured approach")
+    points = [local(r) for r in rows]
+    rise = max(z for _, _, z in points)
+    forward = points[-1][0]
+    if not 0.03 < points[25][0] < 0.26 or abs(points[25][1]) > 0.07:
+        raise ValueError("missing six-tick approach to ledge")
+    if jumping:
+        if not h3_jump_landed(rows[25:]):
+            raise ValueError("no grounded jump and landing")
+        for row, (x, y, z) in zip(rows[-8:], points[-8:]):
+            if (not row["store"]["h3"]["grounded"] or abs(start[2] + z - target) > 0.05
+                    or not 1.45 < x < 4.40 or abs(y) > 0.65):
+                raise ValueError(f"missed landing, end distance {forward:.3f}, rise {rise:.3f}")
+    elif not 0.45 < forward < 1.38 or rise > 0.15:
+        raise ValueError(f"walk control did not stop at ledge, distance {forward:.3f}, rise {rise:.3f}")
+    return forward, rise
+
+
+def last_resort_ledges(call, captures):
+    # The preceding walk probe can leave velocity on the biped. Exact
+    # teleport preserves it, so settle on neutral input before positioning.
+    call("probe.move", player=0, ticks=40, steps=[{"ticks": 40}])
+    failures = []
+    for name, start, yaw, height in LEDGES:
+        for jumping in (False, True):
+            step = "jump" if jumping else "walk"
+            call("sim.state.set", player="player.0", pos=[*start[:2], start[2] + 0.025],
+                 exact=True, yaw=yaw, pitch=0)
+            steps = [
+                {"ticks": 20}, {"ticks": 6, "left": [0, 1]},
+                {"ticks": 2, "left": [0, 1], "buttons": ["a"] if jumping else []},
+                {"ticks": 38, "left": [0, 1]}, {"ticks": 38},
+            ]
+            report = call("probe.move", player=0, ticks=sum(s["ticks"] for s in steps), steps=steps)
+            if captures:
+                path = captures / f"last-resort-{name}-{step}"
+                path.with_suffix(".json").write_text(json.dumps(report) + "\n")
+                shutil.copyfile(call("render.capture")["path"], path.with_suffix(".png"))
+            try:
+                forward, rise = check_ledge(report, start, yaw, height, jumping)
+                print(f"Last Resort {name} {step}  forward={forward:.3f} rise={rise:.3f}", flush=True)
+            except ValueError as error:
+                failures.append(f"{name} {step} {error}")
+    if failures:
+        raise ValueError(", ".join(failures))
+
+
 def check_loadout(path, campaign, player):
     # The command centre starts with both profile item references null.
     unarmed = campaign and path.lower() == r"halo3\levels\solo\020_base\020_base"
@@ -216,6 +285,18 @@ def check_loadout(path, campaign, player):
         raise ValueError("unexpected starting loadout in the Crow's Nest command centre")
     if not unarmed and not player.get("ammo"):
         raise ValueError("no starting weapon at spawn")
+
+
+def check_player_biped(call, unit, sandbox):
+    if not unit:
+        raise ValueError("no player biped")
+    bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
+    biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
+    source = (biped or "").lower().partition("\\")[0]
+    actual = source if source in ("halo1", "halo3") else "halo2"
+    if not biped or actual != sandbox:
+        raise ValueError(f"expected {sandbox} player, got {biped!r}")
+    return biped
 
 
 def run(call, case, captures=None, campaign=False, jump=False, first_person=False):
@@ -251,14 +332,7 @@ def run(call, case, captures=None, campaign=False, jump=False, first_person=Fals
     else:
         units = call("sim.objects", kinds=["bipd"])["objects"]
         unit = next((u for u in units if int(u["id"], 16) == int(player["unit"], 16)), None)
-    if not unit:
-        raise ValueError("no player biped")
-    bipeds = call("edit.tags", group="bipd", limit=512)["tags"]
-    biped = next((t["name"] for t in bipeds if t["tag"] == unit["definition"]), None)
-    source = (biped or "").lower().partition("\\")[0]
-    actual = source if source in ("halo1", "halo3") else "halo2"
-    if not biped or actual != sandbox:
-        raise ValueError(f"expected {sandbox} player, got {biped!r}")
+    biped = check_player_biped(call, unit, sandbox)
     if info:
         info["player_biped"] = biped
         info["mode"] = kind
@@ -560,7 +634,7 @@ def crows_nest_route(call, case, captures):
     print(f"{case}  Highway A control 30, BSP 1 and checkpoint confirmed", flush=True)
 
 
-def warehouse_route(call, case, captures):
+def warehouse_route(call, case, captures, opening_doors=()):
     """Use loaded trigger shapes. Never issue a manual BSP change or save."""
     route = call("campaign.route")
     centres = {item["trigger"]: item["centre"] for item in route["route"]}
@@ -568,11 +642,16 @@ def warehouse_route(call, case, captures):
     evidence = dict(case=case, method="controlled placements at automatic changes and script waits",
                     route=route, samples=[])
 
+    evidence["opening_doors"] = opening_doors
+
     def sample(label):
         state = call("sim.view", roots=["player", "at"])
         controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
         control = controls.get("g_wh_obj_control")
-        row = dict(trigger=label, transition=controls.get("g_ta_obj_control"), player=state["player"].get("0"), at=state["at"],
+        row = dict(trigger=label, transition=controls.get("g_ta_obj_control"),
+                   ship=controls.get("g_fs_obj_control"),
+                   factory=controls.get("g_fb_obj_control"), lake_a=controls.get("g_la_obj_control"),
+                   lakebed=controls.get("g_lb_obj_control"), player=state["player"].get("0"), at=state["at"],
                    bsp=call("sim.bsps"), control=control,
                    saves=call("hs.calls", builtin="game_save")["calls"],
                    doors=call("hs.calls", builtin="device_set_position_immediate")["calls"],
@@ -581,7 +660,8 @@ def warehouse_route(call, case, captures):
         destination.write_text(json.dumps(evidence, indent=2) + "\n")
         if not row["player"] or row["player"].get("health", 0) <= 0 or row["faults"]:
             raise ValueError(f"{label}: no live player or script faults during Warehouse check")
-        if control is None or row["bsp"]["count"] != 3:
+        if (row["bsp"]["count"] != 8 or any(row[k] is None for k in
+                ("control", "transition", "lakebed", "factory", "lake_a", "ship"))):
             raise ValueError(f"{label}: incomplete Warehouse route")
         return row
 
@@ -590,12 +670,12 @@ def warehouse_route(call, case, captures):
         call("session.wait", until={"ticks": 60}, timeout_ms=90000)
         return sample(label)
 
-    def crossing(row, start, end, volumes):
+    def crossing(row, start, end, volumes, landing=None):
         links = [s for s in route.get("switches", []) if (s["from"], s["to"]) == (start, end)]
         if sorted(s["volume"] for s in links) != volumes or any(s["centre"] is None for s in links):
             raise ValueError(f"missing automatic changes from {start} to {end}")
         if row["bsp"]["active"] == start:
-            row = place(f"switch_{start}_{end}", links[0]["centre"])
+            row = place(f"switch_{start}_{end}", landing or links[0]["centre"])
         if (row["bsp"]["active"], row["bsp"]["loaded"]) != (end, end):
             raise ValueError(f"automatic change {start} to {end} stalled")
         return row
@@ -612,7 +692,15 @@ def warehouse_route(call, case, captures):
         row = sample("warehouse_settled")
     if row["control"] < 1 or not checkpoint_written(before, row):
         raise ValueError("no new Warehouse checkpoint confirmed")
-    if len(row["doors"]) < 4:
+    # The trace ring is bounded and earlier phases can expire between
+    # placements. Use sequence IDs to count each recorded command once.
+    def calls(key, script):
+        records = [c for sample in evidence["samples"] for c in sample[key]]
+        if key == "doors":
+            records.extend(opening_doors)
+        return {c["seq"]: c for c in records if c.get("script") == script}
+
+    if len(calls("doors", "gs_lock_doors")) < 4:
         raise ValueError("Warehouse door commands incomplete")
     def advance(row, key, name, target):
         # Shared trigger space may advance two gates on one placement.
@@ -634,34 +722,356 @@ def warehouse_route(call, case, captures):
             raise ValueError("missing the alternate Warehouse exit")
         row = advance(row, "control", f"tv_wh_{n:02}" + ("a" if n == 13 else ""), n)
     initial_calls = {c["seq"] for c in before["saves"]}
-    requests = {c["seq"] for r in evidence["samples"] for c in r["saves"]} - initial_calls
+    requests = set(calls("saves", "enc_warehouse")) - initial_calls
     if len(requests) < 8:
         raise ValueError(f"only {len(requests)} of eight Warehouse save requests")
     row = crossing(row, 1, 2, [5, 6])
-    if len(row["doors"]) < 7:
+    if len(calls("doors", "gs_lock_doors")) < 7:
         raise ValueError("retirement door commands incomplete")
+    before_lake = row
+    previous = 2
     for n in range(1, 8):
         row = advance(row, "transition", f"tv_ta_{n:02}", n)
-        if (row["bsp"]["active"], row["bsp"]["loaded"]) != (2, 2):
+        # The second commit box overlaps TA5 through TA7. The encounter
+        # wake and the automatic section switch are independent.
+        active = row["bsp"]["active"]
+        if active not in (2, 3) or row["bsp"]["loaded"] != active or active < previous:
             raise ValueError("Transition A lost its destination structure")
-    print(f"{case}  Warehouse 13, Transition A 7, automatic switches loaded through BSP 2", flush=True)
+        previous = active
+    row = crossing(row, 2, 3, [7, 8])
+    doors = calls("doors", "gs_lock_doors")
+    if len(doors) < 12:
+        raise ValueError("Lakebed B door commands incomplete")
+    for seq, value in zip(sorted(doors)[-5:], (0, 0, 1, 0.85, 0)):
+        args = doors[seq].get("args", [])
+        if (len(args) != 2 or str(args[0]).lower() in ("none", "0xffffffff", "-1")
+                or not math.isclose(float(args[1]), value, abs_tol=1e-5)):
+            raise ValueError(f"Lakebed B door command {seq} has invalid operands {args}")
+    if "tv_enc_lakebed_b" not in centres:
+        raise ValueError("missing Lakebed B encounter trigger")
+    if not calls("saves", "enc_lakebed_b"):
+        row = place("tv_enc_lakebed_b", centres["tv_enc_lakebed_b"])
+    if not calls("saves", "enc_lakebed_b"):
+        raise ValueError("missing Lakebed B entry save")
+    for n in range(1, 11):
+        row = advance(row, "lakebed", f"tv_lb_{n:02}", n)
+        if (row["bsp"]["active"], row["bsp"]["loaded"]) != (3, 3):
+            raise ValueError("Lakebed B lost its destination structure")
+    if len(calls("saves", "enc_lakebed_b")) != 7:
+        raise ValueError("expected seven Lakebed B save requests")
+    if not any(checkpoint_written(before_lake, r) for r in evidence["samples"]
+               if any(c.get("script") == "enc_lakebed_b" for c in r["saves"])):
+        raise ValueError("no new Lakebed B checkpoint confirmed")
+    row = crossing(row, 3, 4, [9, 10])
+    if "tv_enc_factory_arm_b" not in centres:
+        raise ValueError("missing Factory Arm B entrance")
+    if row["factory"] == 0:
+        row = place("tv_enc_factory_arm_b", centres["tv_enc_factory_arm_b"])
+    before_factory = row
+    previous = 4
+    for n in range(1, 8):
+        row = advance(row, "factory", f"tv_fb_{n:02}", n)
+        # The centre of FB6 and FB7 also lies in commit volume 12.
+        active = row["bsp"]["active"]
+        if active not in (4, 5) or row["bsp"]["loaded"] != active or active < previous:
+            raise ValueError("Factory Arm B lost its destination structure")
+        previous = active
+    if len(calls("saves", "enc_factory_arm_b")) != 7:
+        raise ValueError("expected seven Factory Arm B save requests")
+    if not any(checkpoint_written(before_factory, r) for r in evidence["samples"]
+               if any(c.get("script") == "enc_factory_arm_b" for c in r["saves"])):
+        raise ValueError("no new Factory Arm B checkpoint confirmed")
+    row = crossing(row, 4, 5, list(range(11, 18)))
+    doors = calls("doors", "gs_lock_doors")
+    if len(doors) < 17:
+        raise ValueError("Factory Arm B and Lakebed A door commands incomplete")
+    for seq, value in zip(sorted(doors)[-5:], (0, 0.85, 0, 0, 0.65)):
+        args = doors[seq].get("args", [])
+        if (len(args) != 2 or str(args[0]).lower() in ("none", "0xffffffff", "-1")
+                or not math.isclose(float(args[1]), value, abs_tol=1e-5)):
+            raise ValueError(f"Factory Arm B or Lakebed A door command {seq} has invalid operands {args}")
+    for name in ("tv_enc_lakebed_a_01", "tv_enc_lakebed_a_02", "tv_la_01a", "tv_la_01b", "tv_la_01c"):
+        if name not in centres:
+            raise ValueError(f"missing Lakebed A trigger {name}")
+    if row["lake_a"] == 0:
+        row = place("tv_enc_lakebed_a_01", centres["tv_enc_lakebed_a_01"])
+    previous = 5
+    for n in range(1, 10):
+        row = advance(row, "lake_a", "tv_la_01a" if n == 1 else f"tv_la_{n:02}", n)
+        # LA7, LA8 and LA9 overlap volume 18 on the Lakebed side of the seam.
+        active = row["bsp"]["active"]
+        if active < previous or active > (5 if n < 7 else 6) or row["bsp"]["loaded"] != active:
+            raise ValueError("Lakebed A lost its destination structure")
+        previous = active
+    for name in ("sc_la_mid_save01", "sc_la_mid_save02"):
+        if len(calls("saves", name)) != 1:
+            raise ValueError(f"{name} did not issue one safety-gated save")
+    # The two Floodship sections share one crossing. Do not move the
+    # player to a synthetic cluster trigger or advance the script by hand.
+    internal = sorted((s["volume"], s["from"], s["to"], s.get("clusters"))
+                      for s in route["switches"] if s["from"] in (6, 7))
+    if internal != [(121, 7, 6, [0, 3]), (122, 6, 7, [3, 5])]:
+        raise ValueError(f"unexpected Floodship cluster switches {internal}")
+    # Both box centres are solid. Disc BSP 5 surface 4180 lies inside
+    # volume 18. BSP 6 surface 4636 lies in volume 90 and in both slots'
+    # shared corridor. The engine must switch to the complete ship there.
+    row = crossing(row, 5, 6, [18], [21.0, -80.0, 0.38])
+    before_ship = row
+    if row["ship"] != 0:
+        raise ValueError("Floodship dispatched before the entrance")
+    if "tv_enc_floodship" not in centres:
+        raise ValueError("missing tv_enc_floodship")
+    centres["tv_enc_floodship"] = [22.6468, -81.2, -4.10]
+    row = advance(row, "ship", "tv_enc_floodship", 1)
+    if (row["bsp"]["active"], row["bsp"]["loaded"]) != (7, 7):
+        raise ValueError("Floodship did not load the complete ship")
+    doors = calls("doors", "gs_lock_doors")
+    last = doors[max(doors)].get("args", [])
+    if (len(doors) != 18 or len(last) != 2
+            or str(last[0]).lower() in ("none", "0xffffffff", "-1")
+            or not math.isclose(float(last[1]), 0.0, abs_tol=1e-5)):
+        raise ValueError("missing final Floodship door closure")
+    if len(calls("saves", "enc_floodship")) != 1 or not checkpoint_written(before_ship, row):
+        raise ValueError("no new Floodship checkpoint confirmed")
+    print(f"{case}  Warehouse 13, Transition A 7, Lakebed B 10, Factory Arm B 7, "
+          "Lakebed A 9, Floodship entry checkpoint and 18 door commands", flush=True)
+
+
+def retained_crossings(call, case, captures, mission, counts):
+    """Record the surface below each placement before and after the engine switches."""
+    route = call("campaign.route")
+    destination = captures / (case.split(":")[0] + f"-{mission}-route.json")
+    evidence = dict(case=case, method="controlled placements over shared floors", route=route, samples=[])
+
+    def save():
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+
+    def active():
+        bsp = call("sim.bsps")
+        if bsp["count"] not in counts or bsp["active"] != bsp["loaded"]:
+            raise ValueError(f"unsettled {mission} structures: {bsp}")
+        return bsp["active"]
+
+    def floor(pos):
+        # A ray through both collision trees must reach the same surface
+        # height. Surface indices can change when the next zone loads.
+        start = [pos[0], pos[1], pos[2] + 0.5]
+        hit = call("collision.trace", start=start, delta=[0, 0, -1], flags=1)
+        if not hit["hit_type"] or not 0 <= hit["fraction"] <= 1:
+            raise ValueError(f"missing {mission} floor below {pos}")
+        return start[2] - hit["fraction"]
+
+    def crossing(label, pos, targets):
+        sample = dict(label=label, pos=pos, start=active())
+        evidence["samples"].append(sample)
+        save()
+        if sample["start"] not in targets:
+            raise ValueError(f"{label}: unexpected origin")
+        sample["before"] = floor(pos)
+        call("sim.state.set", player="player.0", pos=pos)
+        call("session.wait", until={"ticks": 60}, timeout_ms=90000)
+        sample["end"] = active()
+        sample["player"] = player = call("sim.view", roots=["player"])["player"].get("0")
+        sample["faults"] = call("hs.faults")["faults"]
+        save()
+        if sample["end"] not in targets[sample["start"]]:
+            raise ValueError(f"{label}: wrong destination partition")
+        sample["after"] = floor(pos)
+        save()
+        if abs(sample["before"] - sample["after"]) > 0.01:
+            raise ValueError(f"{label}: floor changed under player")
+        if (sample["faults"] or not player or player["health"] <= 0 or player["physics"]["airborne"]
+                or math.dist(player["pos"], [pos[0], pos[1], sample["after"]]) > 0.35):
+            raise ValueError(f"{label}: failed to settle on retained ground")
+        frame = call("render.capture")["path"]
+        shutil.copyfile(frame, captures / (case.split(":")[0] + f"-{mission}-" + label + ".png"))
+        return sample, save
+
+    save()
+    return route, crossing
+
+
+def grunt_camp(call, crossing, alternate):
+    # Sector centres from BSP 3 which do not cross any automatic change.
+    # The last alternative also lies in 06a, after 06c has already fired.
+    gates = [
+        ("tv_enc_grunt_camp", [-50.190, 94.486, 9.502], None),
+        ("tv_gc_ini_01", [-49.537, 93.264, 4.980], None),
+        ("tv_gc_01", [-55.498, 73.628, 2.209], 1),
+        ("tv_gc_03", [-46.272, 63.224, 1.860], 3) if alternate else
+        ("tv_gc_02", [-36.652, 84.864, 3.241], 2),
+        ("tv_gc_05", [-34.644, 63.211, 0.873], 5) if alternate else
+        ("tv_gc_04", [-32.331, 71.170, 0.552], 4),
+        ("tv_gc_06c", [-47.786, 58.816, 4.531], 6) if alternate else
+        ("tv_gc_06a", [-22.001, 53.748, 7.766], 6),
+        ("tv_gc_07b", [-29.563, 52.782, 4.319], 7) if alternate else
+        ("tv_gc_07a", [-46.158, 58.879, 4.198], 7),
+    ]
+    for label, pos, expected in gates:
+        row, save = crossing(label, pos, {3: (3,)})
+        row["control"] = next((g["value"]["number"] for g in call("hs.globals")["globals"]
+                               if g["name"] == "g_gc_obj_control"), None)
+        row["saves"] = call("hs.calls", builtin="game_save")["calls"]
+        row["checkpoint"] = call("campaign.checkpoint")
+        row["camp_actors"] = {s["name"]: s["actors"] for s in call("sim.ai.squads")["squads"]
+                              if s["name"].startswith("sq_gc_")}
+        save()
+        if row["control"] is None or (expected is not None and row["control"] != expected):
+            raise ValueError(f"{label}: unexpected camp objective {row['control']}")
+        if label == "tv_enc_grunt_camp":
+            for squad in ("sq_gc_grunt_01", "sq_gc_grunt_02", "sq_gc_grunt_03"):
+                if not row["camp_actors"].get(squad):
+                    raise ValueError(f"{label}: no living actors in {squad}")
+
+
+def sierra_dam(call, case, captures, alternate, *, camp=False):
+    """Probe either set of late automatic triggers from the opening spawn."""
+    route, crossing = retained_crossings(call, case, captures,
+                                         "sierra-alt" if alternate else "sierra-dam", (9,))
+    # Disc navigation sector centres, raised 0.15. Each sector belongs to
+    # a structure shared by both sides of the corresponding switch.
+    gates = [
+        (2, [-41.373, 151.308, 10.082]),
+        (4, [-79.523, 93.657, 7.458]),
+        (7, [-41.736, 90.660, 10.368]),
+        (11, [-65.070, 51.374, 4.960]),
+        (13, [-53.587, 34.413, 6.938]),
+        (17, [-7.823, 65.666, 1.914]),
+        (162, [48.483, 46.053, 4.327]) if alternate else (19, [40.718, 49.594, -2.962]),
+        (22, [84.500, 16.319, -15.455]) if alternate else (21, [79.885, 50.546, -13.942]),
+    ]
+    expected = [(volume, origin, origin + 1)
+                for origin, volumes in enumerate(((2,), (4,), (7,), (11,), (13,), (17,), (19, 162), (21, 22)))
+                for volume in volumes]
+    changes = [(s["volume"], s["from"], s["to"]) for s in route["switches"]]
+    if sorted(changes) != sorted(expected):
+        raise ValueError(f"unexpected Sierra switches: {changes}")
+    for origin, (volume, pos) in enumerate(gates):
+        crossing(f"volume-{volume}", pos, {origin: (origin + 1,)})
+        if camp and volume == 7:
+            grunt_camp(call, crossing, alternate)
+    print(f"{case}  Sierra 117 ground checks reached the dam via volume {gates[-1][0]}", flush=True)
+
+
+def covenant_route(call, case, captures):
+    """Test the two automatic changes on retained ground, without selecting a BSP."""
+    route, crossing = retained_crossings(call, case, captures, "covenant", range(6, 17))
+    changes = sorted((s["volume"], s["from"], s["to"]) for s in route["switches"]
+                     if s["volume"] in (1, 170, 213))
+    if changes != [(1, 2, 4), (1, 3, 4), (170, 0, 2), (170, 1, 3), (213, 0, 2), (213, 1, 3)]:
+        raise ValueError("incomplete beach or tower changes")
+    upper = [s["to"] for s in route["switches"] if s["volume"] == 171 and s["from"] == 4]
+    if len(upper) != 1 or not 5 <= upper[0] < call("sim.bsps")["count"]:
+        raise ValueError("missing upper tower destination")
+    # Use 0.15 above sector 229 on BSP 0, then enter the shared collision
+    # strip (cluster 2, sector 1535 of BSP 2) before approaching sector 0.
+    # A direct jump to the tower can miss the internal partition switch.
+    crossing("beach", [-202.407, 107.969, 13.597], {0: (2,)})
+    crossing("approach", [-192.959, 36.17, 43.700], {2: (2, 3)})
+    crossing("tower", [-183.787, 21.537, 26.201], {2: (4,), 3: (4,)})
+    print(f"{case}  Beach and first tower activated with retained ground", flush=True)
+
+
+def floodgate_exit(call, case, captures):
+    """Operate the live control and follow the game's own next-level request."""
+    sandbox = case.split(":")[0]
+    path = captures / (sandbox + "-floodgate-exit.json")
+    ending = "050_floodvoi_mission_won"
+    evidence = dict(case=case)
+
+    def save():
+        path.write_text(json.dumps(evidence, indent=2) + "\n")
+
+    # Disc BSP 6 surface 632 faces the beacon. Approach from its northeast
+    # edge at standing eye height and let the normal interaction search run.
+    controls = call("world.query", kind=["control"], tag="050_floodvoi_invisible_switch")
+    evidence["controls"] = controls
+    save()
+    if controls["total"] != 1:
+        raise ValueError("expected exactly one live Cortana switch")
+    switch = controls["objects"][0]
+    pos = [1.1, -102.9, -15.31]
+    eye = [pos[0], pos[1], pos[2] + 0.65]
+    distance = math.dist(eye, switch["pos"])
+    if not 0.1 < distance < 1.25:
+        raise ValueError("Cortana switch outside the approach")
+    facing = [(v - origin) / distance for v, origin in zip(switch["pos"], eye)]
+    call("sim.state.set", player="player.0", pos=pos, facing=facing)
+    call("session.wait", until={"ticks": 45}, timeout_ms=90000)
+    interaction = call("sim.interaction")
+    evidence["interaction"] = interaction
+    before = call("hs.calls", script=ending, builtin="device_group_get", limit=1)
+    evidence["before"] = before
+    save()
+    record = interaction.get("record") or {}
+    if record.get("kind") != 3 or "control." + record["object"][2:].lower() != switch["id"].lower():
+        raise ValueError("player cannot interact with the Cortana switch")
+    if not before["calls"] or before["calls"][0].get("result") != {"type": "real", "value": 0}:
+        raise ValueError("Cortana device group not waiting at zero")
+    shutil.copyfile(call("render.capture")["path"], captures / (sandbox + "-floodship.png"))
+    try:
+        pad = call("input.pad", player=0, steps=[dict(buttons=["x"], ticks=45)])
+        if not pad["open"]:
+            raise ValueError("player zero has no open pad")
+        # The script waits 53 ticks after activation. Read its calls before
+        # the end countdown expires and the next map clears the call ring.
+        call("session.wait", until={"ticks": 115}, timeout_ms=180000)
+    finally:
+        call("input.release", player=0)
+    calls = call("hs.calls", script=ending, since=before["next"])["calls"]
+    evidence["ending"] = calls
+    evidence["faults"] = call("hs.faults")["faults"]
+    save()
+    activated = [c for c in calls if c["builtin"] == "device_group_get"
+                 and (c.get("result") or {}).get("type") == "real"
+                 and c["result"]["value"] > 0]
+    won = [c for c in calls if c["builtin"] == "game_won"]
+    if not activated or len(won) != 1 or won[0]["seq"] <= activated[0]["seq"] or evidence["faults"]:
+        raise ValueError("Cortana switch did not lead to a clean game_won")
+    entered = call("session.wait", until={"phase": "gameplay", "map": "070_waste", "map_ticks": 150},
+                   timeout_ms=400000)["at"]
+    evidence["arrival"] = entered
+    save()
+    if entered["mode"] != "campaign":
+        raise ValueError("The Ark did not open in campaign mode")
+    scenario = check_scenario(call, "halo3/070_waste", entered["map"])
+    info = capture(call, sandbox + ":halo3/070_waste", scenario)
+    evidence["ark"] = info
+    save()
+    if info["player"].get("health", 0) <= 0:
+        raise ValueError("no live player after Floodgate")
+    check_loadout(scenario, True, info["player"])
+    info["player_biped"] = check_player_biped(call, info["unit"], sandbox)
+    shutil.copyfile(info["frame"]["path"], captures / (sandbox + "-ark-arrival.png"))
+    save()
+    print(f"{case}  Cortana switch activated, game_won and The Ark loaded with {sandbox}", flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
     parser.add_argument("--captures", type=Path, help="save spawn frames and camera data here")
+    parser.add_argument("--ledges", action="store_true", help="compare walking and jumping onto two Last Resort ledges")
     parser.add_argument("--jump", action="store_true", help="measure standing jump height and landing at spawn")
     parser.add_argument("--first-person", action="store_true", help="check Halo 3 spawn draws and transform scales")
     parser.add_argument("--campaign", action="store_true", help="check campaign mode instead of Slayer")
-    parser.add_argument("--sierra-route", action="store_true",
+    sierra = parser.add_mutually_exclusive_group()
+    sierra.add_argument("--sierra-dam", choices=("main", "alternate"),
+                        help="probe automatic changes from the crater to the dam over retained ground")
+    parser.add_argument("--grunt-camp", action="store_true",
+                        help="exercise the camp actors and controls on the chosen --sierra-dam route")
+    sierra.add_argument("--sierra-route", action="store_true",
                         help="probe Sierra's scripted gates via controlled teleports, saving the observations")
     parser.add_argument("--workertown-route", action="store_true",
                         help="check Floodgate opening triggers and saves via controlled placements")
     parser.add_argument("--crows-nest-route", action="store_true",
                         help="check the Command Center, Cave A and Highway A via controlled placements")
+    parser.add_argument("--covenant-route", action="store_true",
+                        help="check the beach and first tower changes on The Covenant")
+    parser.add_argument("--floodgate-exit", action="store_true",
+                        help="continue the Warehouse route, press the Cortana control and check The Ark loads")
     parser.add_argument("--warehouse-route", action="store_true",
-                        help="continue Workertown through the automatic BSP switches and Warehouse save")
+                        help="continue Workertown through the Floodship checkpoint via automatic BSP changes")
     parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*")
@@ -669,16 +1079,25 @@ def main():
     if args.first_person and (not args.captures or not args.cases or
                              any(not c.startswith("halo3:") for c in args.cases)):
         parser.error("--first-person requires --captures and explicit Halo 3 sandbox cases")
-    if args.sierra_route:
+    if args.grunt_camp and not args.sierra_dam:
+        parser.error("--grunt-camp needs --sierra-dam main or alternate")
+    if args.sierra_route or args.sierra_dam:
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
-            parser.error("--sierra-route needs --captures and explicit sandbox:halo3/010_jungle cases")
+            parser.error("a Sierra probe needs --captures and explicit sandbox:halo3/010_jungle cases")
         args.campaign = True
     if args.crows_nest_route:
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/020_base", "halo3_020_base") for c in args.cases):
             parser.error("--crows-nest-route needs --captures and explicit sandbox:halo3/020_base cases")
         args.campaign = True
+    if args.covenant_route:
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in ("halo3/100_citadel", "halo3_100_citadel") for c in args.cases):
+            parser.error("--covenant-route needs --captures and explicit sandbox:halo3/100_citadel cases")
+        args.campaign = True
+    if args.floodgate_exit:
+        args.warehouse_route = True
     if args.warehouse_route:
         args.workertown_route = True
     if args.workertown_route:
@@ -686,6 +1105,11 @@ def main():
                 c.partition(":")[2] not in ("halo3/050_floodvoi", "halo3_050_floodvoi") for c in args.cases):
             parser.error("--workertown-route needs --captures and explicit sandbox:halo3/050_floodvoi cases")
         args.campaign = True
+    if args.ledges:
+        if args.campaign or args.launchers or any(c not in ("halo3:halo3/zanzibar", "halo3:halo3_zanzibar") for c in args.cases):
+            parser.error("--ledges needs the Halo 3 sandbox on Last Resort")
+        if not args.cases:
+            args.cases = ["halo3:halo3/zanzibar"]
     if args.campaign and not args.cases:
         parser.error("--campaign requires an explicit sandbox:level")
     if args.launchers:
@@ -712,14 +1136,24 @@ def main():
     for case in args.cases or CASES:
         try:
             z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
+            if args.covenant_route:
+                covenant_route(call, case, args.captures)
+            if args.sierra_dam:
+                sierra_dam(call, case, args.captures, args.sierra_dam == "alternate", camp=args.grunt_camp)
             if args.sierra_route:
                 sierra_route(call, case, args.captures)
             if args.crows_nest_route:
                 crows_nest_route(call, case, args.captures)
+            if args.warehouse_route:
+                opening_doors = call("hs.calls", builtin="device_set_position_immediate")["calls"]
             if args.workertown_route:
                 workertown_route(call, case, args.captures)
             if args.warehouse_route:
-                warehouse_route(call, case, args.captures)
+                warehouse_route(call, case, args.captures, opening_doors)
+            if args.floodgate_exit:
+                floodgate_exit(call, case, args.captures)
+            if args.ledges:
+                last_resort_ledges(call, args.captures)
             if args.launchers:
                 guardian_launchers(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)

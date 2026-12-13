@@ -2,6 +2,10 @@
 //! element. Collision already decided which surface indices survive.
 //! See docs/games/h3/geometry.md, "Active campaign zones".
 
+mod components;
+mod detached;
+mod jumps;
+
 use std::collections::BTreeMap;
 
 use h3_map::tag::Struct;
@@ -65,6 +69,23 @@ fn door_hints(doors: &[Struct], hints: &[Struct], machines: usize) -> Result<BTr
         return Err(invalid("navigation door without a link hint"));
     }
     Ok(bindings)
+}
+
+// A door can occupy an edge of a BSP seam without being a cross-BSP
+// link. Require a single sector and no mapping in either direction. A
+// conflicting mapping has no unambiguous door owner after welding.
+fn check_seam_door(link: &Struct, index: usize, seams: &[Struct]) -> Result<()> {
+    if !seam_sector_matches(-1, int(link, "left_sector")?, int(link, "right_sector")?) {
+        return Err(invalid("navigation seam door must bound one sector"));
+    }
+    for seam in seams {
+        for edge in block(seam, "link_mappings")? {
+            if int(edge, "link_index")? == index as i64 {
+                return Err(invalid("navigation seam door also has a seam mapping"));
+            }
+        }
+    }
+    Ok(())
 }
 
 // H2 has no dynamic door table. Keep both polygon rings but give each
@@ -149,10 +170,10 @@ fn reference(raw: u32, sectors: usize, nodes: usize, pf: &PathfindingData) -> Re
 // The low half belongs to the source sector, the high half to the target.
 // Preserve the remainder of the chain, but don't synthesize a permanent
 // crossing where the static graph has no corresponding object projection.
-fn mobile_jumps(rows: &[Struct], sectors: &[Struct], vertices: usize) -> Result<Vec<bool>> {
+fn mobile_jumps(rows: &[Struct], sectors: &[Struct], vertices: usize, seams: &[bool]) -> Result<Vec<bool>> {
     let mut skipped = vec![false; rows.len()];
     for (i, row) in rows.iter().enumerate() {
-        if matches!(int(row, "hint_type")?, 1 | 6) && int(row, "hint_data_3")? as u32 != u32::MAX {
+        if !seams[i] && matches!(int(row, "hint_type")?, 1 | 6) && int(row, "hint_data_3")? as u32 != u32::MAX {
             skipped[i] = true;
         }
     }
@@ -313,10 +334,55 @@ fn hint(
     Ok(out)
 }
 
+// The intermediate H2 graph must fit before welding. A two-sided
+// door adds another boundary after welding. Count the latter only when
+// needed, keeping the common case independent of individual link rows.
+pub(super) fn needs_partition(roots: &[&Struct]) -> Result<bool> {
+    let mut links = 0;
+    let mut possible_splits = 0;
+    for root in roots {
+        for nav in block(root, "pathfinding_data")? {
+            links += block(nav, "links")?.len();
+            if !block(nav, "doors")?.is_empty() {
+                // Each binding consumes a unique hint, even when several
+                // links share the same scenario machine.
+                possible_splits += block(nav, "pathfinding_hints")?.len();
+            }
+        }
+    }
+    if links > NONE as usize {
+        return Ok(true);
+    }
+    if links + possible_splits <= NONE as usize {
+        return Ok(false);
+    }
+    for root in roots {
+        for nav in block(root, "pathfinding_data")? {
+            if block(nav, "doors")?.is_empty() {
+                continue;
+            }
+            let hints = block(nav, "pathfinding_hints")?;
+            for l in block(nav, "links")? {
+                let hi = optional(int(l, "hint_index")? as u16, hints.len(), 0)?;
+                if hi != NONE
+                    && int(&hints[hi as usize], "hint_type")? == 10
+                    && int(l, "left_sector")? as u16 != NONE
+                    && int(l, "right_sector")? as u16 != NONE
+                {
+                    links += 1;
+                }
+            }
+        }
+    }
+    Ok(links > NONE as usize)
+}
+
 fn append(
     pf: &mut PathfindingData,
     nav: &Struct,
     owner: &Member,
+    projection: &components::Projection,
+    rails: &mut jumps::Rails,
     machine_count: usize,
     doors: &mut Vec<DoorLink>,
     lost: &mut BTreeMap<String, usize>,
@@ -339,8 +405,8 @@ fn append(
         ));
     }
     for (name, count) in [
-        ("sectors", sectors.len() + pf.sectors.len()),
-        ("links", links.len() + pf.links.len()),
+        ("sectors", projection.sectors.len + pf.sectors.len()),
+        ("links", projection.links.len + pf.links.len()),
         ("vertices", vertices.len() + pf.vertices.len()),
         ("hints", hints.len()),
     ] {
@@ -348,10 +414,14 @@ fn append(
             return Err(invalid(format!("zone navigation has {count} {name}")));
         }
     }
-    for name in ["giant_pathfinding_data", "unknown_70", "jump_seams"] {
-        if !block(nav, name)?.is_empty() {
-            return Err(invalid(format!("unsupported navigation {name}")));
-        }
+    if !block(nav, "giant_pathfinding_data")?.is_empty() {
+        return Err(invalid("unsupported navigation giant_pathfinding_data"));
+    }
+    if let Some(root) = detached::read(nav)? {
+        // The ordinary nodes, sectors and links survive. H2 has no
+        // independent start reference for this extra projection.
+        projection.reference(root.0, pf)?;
+        *lost.entry(detached::UNBOUND.into()).or_default() += 1;
     }
     // H3 per-object BSP surface projections are not H2's contiguous
     // sector ranges. Preserve the world graph without dangling object IDs.
@@ -365,16 +435,20 @@ fn append(
             .or_default() += objects.len();
     }
     let (ns, nl, nv) = (pf.sectors.len(), pf.links.len(), pf.vertices.len());
-    let sector = |s: u16| index(s.into(), sectors.len(), ns);
+    let sector = |s: u16| projection.sectors.rebase(s.into(), ns);
     let vertex = |v: u16| index(v.into(), vertices.len(), nv);
-    let link = |l: u32| index(l, links.len(), nl);
+    let link = |l: u32| projection.links.rebase(l, nl);
     let mut bindings = door_hints(block(nav, "doors")?, hints, machine_count)?;
-    let mobile = mobile_jumps(hints, sectors, vertices.len())?;
+    let seams = rails.read(nav, ns, nv)?;
+    let mut mobile = mobile_jumps(hints, sectors, vertices.len(), &seams)?;
     let omitted = mobile.iter().filter(|&&v| v).count();
     if omitted > 0 {
         *lost
             .entry("navigation jumps on mobile sectors".into())
             .or_default() += omitted;
+    }
+    for (skip, seam) in mobile.iter_mut().zip(seams) {
+        *skip |= seam;
     }
     let ids = Hints::read(hints, pf.hints.len(), &mobile)?;
     for (i, h) in hints.iter().enumerate() {
@@ -396,12 +470,7 @@ fn append(
         )?);
     }
     for (r, target) in refs.iter().zip(&owner.surfaces) {
-        let value = reference(
-            int(r, "node_ref_or_sector_ref")? as u32,
-            sectors.len(),
-            nodes.len(),
-            pf,
-        )?;
+        let value = projection.reference(int(r, "node_ref_or_sector_ref")? as u32, pf)?;
         if let Some(i) = target {
             if usize::from(*i) != pf.refs.len() {
                 return Err(invalid("navigation surface order mismatch"));
@@ -412,21 +481,21 @@ fn append(
     // References are member-relative until all children have been read.
     let rows = nodes
         .iter()
-        .map(|n| {
+        .enumerate()
+        .filter(|(i, _)| projection.nodes.kept(*i))
+        .map(|(_, n)| {
             Ok(Bsp2dNode {
                 plane: floats(n, "plane")?,
-                positive: reference(int(n, "left_child")? as u32, sectors.len(), nodes.len(), pf)?,
-                negative: reference(
-                    int(n, "right_child")? as u32,
-                    sectors.len(),
-                    nodes.len(),
-                    pf,
-                )?,
+                positive: projection.reference(int(n, "left_child")? as u32, pf)?,
+                negative: projection.reference(int(n, "right_child")? as u32, pf)?,
             })
         })
         .collect::<Result<Vec<_>>>()?;
     pf.bsp2d_nodes.extend(rows);
-    for s in sectors {
+    for (i, s) in sectors.iter().enumerate() {
+        if !projection.sectors.kept(i) {
+            continue;
+        }
         if bindings.contains_key(&(int(s, "hint_index")? as u16)) {
             return Err(invalid("navigation door on a sector"));
         }
@@ -437,6 +506,9 @@ fn append(
         });
     }
     for (i, l) in links.iter().enumerate() {
+        if !projection.links.kept(i) {
+            continue;
+        }
         let hi = optional(int(l, "hint_index")? as u16, hints.len(), 0)?;
         let hint = if hi == NONE {
             NONE
@@ -444,7 +516,10 @@ fn append(
             let kind = int(&hints[hi as usize], "hint_type")?;
             match kind {
                 0 | 9 => {}
-                10 if int(l, "link_flags")? as u16 & SEAM == 0 => {
+                10 => {
+                    if int(l, "link_flags")? as u16 & SEAM != 0 {
+                        check_seam_door(l, i, block(nav, "seams")?)?;
+                    }
                     let machine = bindings
                         .remove(&hi)
                         .ok_or_else(|| invalid("duplicate navigation door hint"))?;
@@ -452,7 +527,7 @@ fn append(
                         bsp: owner.source.bsp_index,
                         source_link: i as u16,
                         machine,
-                        link: (nl + i) as u16,
+                        link: link(i as u32)?,
                         other: None,
                     });
                 }
@@ -465,10 +540,18 @@ fn append(
             vertex2: vertex(int(l, "vertex_2")? as u16)?,
             flags: int(l, "link_flags")? as u16 & !SEAM,
             hint,
-            forward_link: optional(int(l, "forward_link")? as u16, links.len(), nl)?,
-            reverse_link: optional(int(l, "reverse_link")? as u16, links.len(), nl)?,
-            left_sector: optional(int(l, "left_sector")? as u16, sectors.len(), ns)?,
-            right_sector: optional(int(l, "right_sector")? as u16, sectors.len(), ns)?,
+            forward_link: projection
+                .links
+                .optional(int(l, "forward_link")? as u16, nl)?,
+            reverse_link: projection
+                .links
+                .optional(int(l, "reverse_link")? as u16, nl)?,
+            left_sector: projection
+                .sectors
+                .optional(int(l, "left_sector")? as u16, ns)?,
+            right_sector: projection
+                .sectors
+                .optional(int(l, "right_sector")? as u16, ns)?,
         });
     }
     if !bindings.is_empty() {
@@ -496,7 +579,12 @@ fn seam_sector_matches(sector: i64, left: i64, right: i64) -> bool {
 
 // Both members must name the same seam slot from the link's own hint
 // and from the seam's table. A seam on an inactive member stays closed.
-fn edge_map(root: &Struct, nav: &Struct, base: usize) -> Result<BTreeMap<Edge, u16>> {
+fn edge_map(
+    root: &Struct,
+    nav: &Struct,
+    base: usize,
+    retained: &components::Rows,
+) -> Result<BTreeMap<Edge, u16>> {
     let mut edges = BTreeMap::new();
     let links = block(nav, "links")?;
     let hints = block(nav, "pathfinding_hints")?;
@@ -533,7 +621,9 @@ fn edge_map(root: &Struct, nav: &Struct, base: usize) -> Result<BTreeMap<Edge, u
                 int(link, "right_sector")?,
             )
             || int(h, "hint_data_3")? != 0
-            || edges.insert(key, (base + i) as u16).is_some()
+            || edges
+                .insert(key, retained.rebase(i as u32, base)?)
+                .is_some()
         {
             return Err(invalid("navigation seam does not agree with link"));
         }
@@ -639,11 +729,15 @@ fn weld(pf: &mut PathfindingData, pairs: &[(u16, u16)], doors: &mut [DoorLink]) 
 pub(super) fn convert(
     roots: &[&Struct],
     owners: &[Member],
+    full: Option<&[bool]>,
     machine_count: usize,
     checksum: u32,
     lost: &mut BTreeMap<String, usize>,
 ) -> Result<(Option<PathfindingData>, Vec<DoorLink>)> {
-    if roots.is_empty() || roots.len() != owners.len() {
+    if roots.is_empty()
+        || roots.len() != owners.len()
+        || full.is_some_and(|mask| mask.len() != roots.len())
+    {
         return Err(invalid("navigation member count mismatch"));
     }
     let rows = roots
@@ -668,14 +762,25 @@ pub(super) fn convert(
     let mut doors = Vec::new();
     let mut slots: BTreeMap<Edge, Vec<(&Struct, u16)>> = BTreeMap::new();
     let mut ends = 0;
-    for ((root, row), owner) in roots.iter().zip(rows).zip(owners) {
+    let mut rails = jumps::Rails::default();
+    for (i, ((root, row), owner)) in roots.iter().zip(rows).zip(owners).enumerate() {
         let [nav] = row else {
             return Err(invalid("zone requires one navigation graph per member"));
         };
         let base = pf.links.len();
-        append(&mut pf, nav, owner, machine_count, &mut doors, lost)?;
+        let projection = components::Projection::read(nav, full.is_none_or(|mask| mask[i]))?;
+        append(
+            &mut pf,
+            nav,
+            owner,
+            &projection,
+            &mut rails,
+            machine_count,
+            &mut doors,
+            lost,
+        )?;
         let ids = block(root, "seam_identifiers")?;
-        for (key, link) in edge_map(root, nav, base)? {
+        for (key, link) in edge_map(root, nav, base, &projection.links)? {
             slots.entry(key).or_default().push((&ids[key.0], link));
             ends += 1;
         }
@@ -696,6 +801,10 @@ pub(super) fn convert(
             }
             _ => return Err(invalid("ambiguous navigation seam slot")),
         }
+    }
+    let absent = rails.join(&mut pf)?;
+    if absent > 0 {
+        lost.insert("navigation jump seam ends left closed".into(), absent);
     }
     let joined = weld(&mut pf, &pairs, &mut doors)?;
     let closed = close_doors(&mut pf, &mut doors)?;
@@ -720,7 +829,7 @@ pub(super) fn convert(
 mod tests {
     use super::*;
 
-    fn pair() -> PathfindingData {
+    pub(super) fn pair() -> PathfindingData {
         let sectors = [0, 3]
             .map(|first_link| Sector {
                 flags: 25,
@@ -910,13 +1019,39 @@ mod tests {
             row("sectors", &[5, -1, 0]),
             row("sectors", &[1, -1, 0]),
         ];
-        let mobile = mobile_jumps(&hints, &sectors, 4).unwrap();
+        let mobile = mobile_jumps(&hints, &sectors, 4, &[false; 2]).unwrap();
         assert_eq!(mobile, [true, false]);
         let ids = Hints::read(&hints, 7, &mobile).unwrap();
         assert_eq!(ids.chain(0).unwrap(), 7);
-        assert!(mobile_jumps(&hints, &sectors, 3).is_err());
+        assert!(mobile_jumps(&hints, &sectors, 3, &[false; 2]).is_err());
         sectors[1] = row("sectors", &[1, -1, 0]);
-        assert!(mobile_jumps(&hints, &sectors, 4).is_err());
+        assert!(mobile_jumps(&hints, &sectors, 4, &[false; 2]).is_err());
+    }
+
+    #[test]
+    fn seam_doors_must_be_unmapped_boundaries() {
+        use h3_map::tag::{Block, Value};
+        let link = |left, right| row("links", &[0, 1, SEAM as i64, 0, -1, -1, left, right]);
+        assert!(check_seam_door(&link(-1, 3), 7, &[]).is_ok());
+        assert!(check_seam_door(&link(3, -1), 7, &[]).is_ok());
+        assert!(check_seam_door(&link(2, 3), 7, &[]).is_err());
+        assert!(check_seam_door(&link(-1, -1), 7, &[]).is_err());
+
+        let mut seam = row("seams", &[]);
+        let h3_map::def::Kind::Block(def) = &seam.def.fields[0].kind else {
+            panic!()
+        };
+        let mapping = Struct {
+            def,
+            values: vec![Value::Int(7)],
+        };
+        seam.values.push(Value::Block(Block {
+            addr: 0,
+            extra: 0,
+            elements: vec![mapping],
+        }));
+        assert!(check_seam_door(&link(3, -1), 7, std::slice::from_ref(&seam)).is_err());
+        assert!(check_seam_door(&link(3, -1), 8, &[seam]).is_ok());
     }
 
     #[test]
@@ -937,6 +1072,179 @@ mod tests {
         }
     }
 
+    fn graph_fixture<R: std::io::Read + std::io::Seek>(
+        map: &mut h3_map::H3Map<R>,
+        mission: &h3_map::campaign::Mission,
+        index: usize,
+    ) -> (Vec<Struct>, Vec<Member>, usize, usize, usize) {
+        let mut owners = Vec::new();
+        let mut roots = Vec::new();
+        let (mut offset, mut placements, mut links) = (0, 0, 0);
+        for source in mission.zone_members(index).unwrap() {
+            let bsp = map.read_typed(source.bsp).unwrap().root;
+            let nav = &block(&bsp, "pathfinding_data").unwrap()[0];
+            let end = offset + block(nav, "bsp2d_refs").unwrap().len();
+            let next = placements + mission.bsps[source.bsp_index].instances as usize;
+            links += block(nav, "links").unwrap().len();
+            owners.push(Member {
+                source,
+                checksum: int(nav, "structure_checksum").unwrap() as u32,
+                placements: placements..next,
+                clusters: 0..0,
+                materials: 0..0,
+                surfaces: (offset..end)
+                    .map(|i| Some(u16::try_from(i).unwrap()))
+                    .collect(),
+            });
+            offset = end;
+            placements = next;
+            roots.push(bsp);
+        }
+        let machines = block(&mission.scenario.root, "machines").unwrap().len();
+        (roots, owners, machines, offset, links)
+    }
+
+    #[test]
+    #[ignore = "reads the first tower navigation from the Halo 3 disc ($H3_ISO)"]
+    fn disc_citadel_auxiliary_navigation_survives_the_tower_join() {
+        use h3_map::{Value, campaign, disc};
+        use std::collections::BTreeSet;
+        let Some(path) = crate::tests::iso_path() else {
+            return;
+        };
+        let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+        let inventory = campaign::inventory(open().unwrap()).unwrap();
+        let stem = "100_citadel";
+        let entry = inventory.iter().find(|m| m.info.scenario == stem).unwrap();
+        let mut set = disc::open_set(open, stem).unwrap();
+        let mission = campaign::read_mission(&mut set.main, entry).unwrap();
+        let (source, owners, machines, surfaces, _) = graph_fixture(&mut set.main, &mission, 4);
+        assert_eq!(owners[3].source.bsp_index, 9);
+        let nav = &block(&source[3], "pathfinding_data").unwrap()[0];
+        assert_eq!(detached::read(nav).unwrap(), Some(Ref::node(27)));
+        let partial = components::Projection::read(nav, false).unwrap();
+        assert!((0..28).all(|i| partial.nodes.kept(i)));
+        assert!((4283..4289).all(|i| partial.sectors.kept(i)));
+
+        let roots = source.iter().collect::<Vec<_>>();
+        let mut lost = BTreeMap::new();
+        let (pf, _) = convert(&roots, &owners, None, machines, 0, &mut lost).unwrap();
+        let pf = pf.unwrap();
+        assert_eq!(lost[detached::UNBOUND], 1);
+        assert_eq!(pf.sectors.len(), 6235);
+        assert_eq!(pf.refs.len(), surfaces);
+        assert!(pf.validate(Some(surfaces)).is_empty());
+
+        // Every node and leaf survives reindexing. No collision lookup
+        // is redirected to this otherwise unbound projection.
+        let base = pf.bsp2d_nodes.len() as u32 - 12_441;
+        let mut work = vec![Ref::node(base + 27)];
+        let mut seen = BTreeSet::new();
+        while let Some(r) = work.pop() {
+            if r == Ref::NONE || !seen.insert(r.0) {
+                continue;
+            }
+            if let RefTarget::Node(i) = r.target() {
+                let n = pf.bsp2d_nodes[i as usize];
+                work.extend([n.positive, n.negative]);
+            }
+        }
+        assert_eq!(seen.len(), 34);
+        assert!((6229..6235).all(|i| seen.contains(&i)));
+        assert!(pf.refs.iter().all(|r| !seen.contains(&r.0)));
+
+        fn rows<'a>(nav: &'a mut Struct, name: &str) -> &'a mut [Struct] {
+            let index = nav.def.index(name).unwrap();
+            let Value::Block(b) = &mut nav.values[index] else {
+                panic!("expected navigation block")
+            };
+            &mut b.elements
+        }
+        // Reject a corrupt root, an incoming terrain reference into the
+        // tree, a cycle, an external first link and a sector with a hint.
+        let first = int(&block(nav, "sectors").unwrap()[0], "first_link").unwrap();
+        for (name, i, field, value) in [
+            ("auxiliary_bsp2d_refs", 0, "node_ref_or_sector_ref", -1),
+            ("bsp2d_refs", 0, "node_ref_or_sector_ref", i32::MIN as i64),
+            ("bsp2d_nodes", 27, "left_child", i32::MIN as i64 + 27),
+            ("sectors", 4283, "first_link", first),
+            ("sectors", 4283, "hint_index", 0),
+        ] {
+            let mut bad = nav.clone();
+            let row = &mut rows(&mut bad, name)[i];
+            row.values[row.def.index(field).unwrap()] = Value::Int(value);
+            assert!(detached::read(&bad).is_err(), "{name}[{i}].{field}");
+        }
+    }
+
+    // Keep every source surface in this test, even those omitted by the
+    // collision partition. Every projected row must address a retained
+    // sector or a complete 2D subtree in both directions.
+    #[test]
+    #[ignore = "reads Tsavo and Floodgate graphs from the Halo 3 disc ($H3_ISO)"]
+    fn disc_partitioned_campaign_graphs() {
+        use h3_map::{campaign, disc};
+        let Some(path) = crate::tests::iso_path() else {
+            return;
+        };
+        let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+        let inventory = campaign::inventory(open().unwrap()).unwrap();
+        for (stem, zone, expected, splits) in [
+            (
+                "030_outskirts",
+                "de",
+                [(15_401, 56_625), (17_382, 64_394)],
+                0,
+            ),
+            (
+                "050_floodvoi",
+                "set_flood_ship",
+                [(17_347, 64_360), (14_427, 54_124)],
+                40,
+            ),
+        ] {
+            let entry = inventory.iter().find(|m| m.info.scenario == stem).unwrap();
+            let mut set = disc::open_set(open, stem).unwrap();
+            let mission = campaign::read_mission(&mut set.main, entry).unwrap();
+            let index = mission.zones.iter().position(|z| z.name == zone).unwrap();
+            let (source, owners, machines, surfaces, links) =
+                graph_fixture(&mut set.main, &mission, index);
+            let roots = source.iter().collect::<Vec<_>>();
+            assert!(links > NONE as usize && needs_partition(&roots).unwrap());
+            let mut bindings = None;
+            for (home, counts) in expected.into_iter().enumerate() {
+                // The detached third BSP of Floodgate is always resident.
+                let full: Vec<_> = (0..owners.len()).map(|i| i == home || i >= 2).collect();
+                let (pf, doors) = convert(
+                    &roots,
+                    &owners,
+                    Some(&full),
+                    machines,
+                    0,
+                    &mut BTreeMap::new(),
+                )
+                .unwrap();
+                let pf = pf.unwrap();
+                assert_eq!(
+                    (pf.sectors.len(), pf.links.len()),
+                    counts,
+                    "{stem} slot {home}"
+                );
+                assert_eq!(pf.refs.len(), surfaces);
+                assert_eq!(doors.iter().filter(|d| d.other.is_some()).count(), splits);
+                let source_ids: Vec<_> = doors
+                    .iter()
+                    .map(|d| (d.bsp, d.source_link, d.machine))
+                    .collect();
+                assert_eq!(
+                    bindings.get_or_insert_with(|| source_ids.clone()),
+                    &source_ids
+                );
+                assert!(pf.validate(Some(surfaces)).is_empty());
+            }
+        }
+    }
+
     // Exercise the retail graph independently of render conversion, seam
     // face removal or script lowering. Preserve the source surface order.
     #[test]
@@ -953,6 +1261,7 @@ mod tests {
             ("020_base", "020_06_00_cinematic", 7, 5),
             ("030_outskirts", "ab", 1, 0),
             ("040_voi", "intro", 0, 0),
+            ("040_voi", "intro_faa", 1, 0),
             ("050_floodvoi", "set_workertown", 0, 0),
             ("070_waste", "070_000", 0, 5),
             ("100_citadel", "set_beach_cin", 30, 0),
@@ -963,34 +1272,13 @@ mod tests {
             let mut set = disc::open_set(open, stem).unwrap();
             let mission = campaign::read_mission(&mut set.main, entry).unwrap();
             let index = mission.zones.iter().position(|z| z.name == zone).unwrap();
-            let mut owners = Vec::new();
-            let mut roots = Vec::new();
-            let (mut offset, mut placements, mut links) = (0, 0, 0);
-            for source in mission.zone_members(index).unwrap() {
-                let bsp = set.main.read_typed(source.bsp).unwrap().root;
-                let nav = &block(&bsp, "pathfinding_data").unwrap()[0];
-                let end = offset + block(nav, "bsp2d_refs").unwrap().len();
-                let next = placements + mission.bsps[source.bsp_index].instances as usize;
-                links += block(nav, "links").unwrap().len();
-                owners.push(Member {
-                    source,
-                    checksum: int(nav, "structure_checksum").unwrap() as u32,
-                    placements: placements..next,
-                    clusters: 0..0,
-                    materials: 0..0,
-                    surfaces: (offset..end)
-                        .map(|i| Some(u16::try_from(i).unwrap()))
-                        .collect(),
-                });
-                offset = end;
-                placements = next;
-                roots.push(bsp);
-            }
-            let machines = block(&mission.scenario.root, "machines").unwrap().len();
+            let (roots, owners, machines, offset, links) =
+                graph_fixture(&mut set.main, &mission, index);
             let mut lost = BTreeMap::new();
             match convert(
                 &roots.iter().collect::<Vec<_>>(),
                 &owners,
+                None,
                 machines,
                 0,
                 &mut lost,
@@ -1010,6 +1298,26 @@ mod tests {
                     assert_eq!(pf.links.len(), links + split - expected_welds, "{stem}");
                     assert_eq!(omitted, mobile, "{stem}");
                     assert_eq!(pf.refs.len(), offset, "{stem}");
+                    if zone == "intro_faa" {
+                        // The Factory Arm door follows a different, mapped
+                        // seam. Joining the latter compacts link indices.
+                        let d = doors
+                            .iter()
+                            .find(|d| d.bsp == 1 && d.source_link == 3740)
+                            .unwrap();
+                        assert_eq!((d.machine, d.other), (43, None));
+                        let boundary = pf.links[d.link as usize];
+                        assert_eq!(
+                            (boundary.left_sector, boundary.right_sector),
+                            (NONE, 1836 + 1024)
+                        );
+                        assert_eq!((boundary.hint, boundary.flags & SEAM), (NONE, 0));
+                        assert!(
+                            pf.sector_ring(boundary.right_sector as usize)
+                                .unwrap()
+                                .contains(&usize::from(d.link))
+                        );
+                    }
                 }
                 Ok((None, _)) => failures.push(format!("{stem} has no graph")),
                 Err(e) => failures.push(format!("{stem} {e}")),

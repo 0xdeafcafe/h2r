@@ -72,6 +72,110 @@ fn a_chart_key_names_its_page_and_splits_back() {
 }
 
 #[test]
+fn two_lobe_phong_requires_charted_opaque_materials_with_a_complete_dynamic_probe() {
+    let mut params = Params {
+        floats: vec![
+            ("specular_coefficient".into(), [0.2; 4]),
+            ("area_specular_contribution".into(), [0.4; 4]),
+            ("analytical_specular_contribution".into(), [0.5; 4]),
+            ("environment_map_specular_contribution".into(), [0.6; 4]),
+            ("normal_specular_tint".into(), [0.1, 0.25, 0.75, 1.0]),
+            ("normal_specular_power".into(), [100.0; 4]),
+            ("glancing_specular_tint".into(), [0.8, 0.2, 0.3, 1.0]),
+            ("glancing_specular_power".into(), [10.0; 4]),
+            ("fresnel_curve_steepness".into(), [5.0; 4]),
+            ("albedo_specular_tint_blend".into(), [0.3; 4]),
+            ("analytical_anti_shadow_control".into(), [0.15; 4]),
+            ("env_tint_color".into(), [0.5, 0.7, 0.9, 1.0]),
+            ("env_roughness_scale".into(), [2.0; 4]),
+        ],
+        ..Default::default()
+    };
+    let p = picks(&[]);
+    for chart in [Chart::Vertex, Chart::Page(0)] {
+        let shader = stored(Family::Standard, &p, &params, chart).shader;
+        let phong = shader.phong.unwrap();
+        assert_eq!(
+            phong.rows(),
+            [
+                [0.2, 0.4, 0.5, 0.6],
+                [0.1, 0.25, 0.75, 100.0],
+                [0.8, 0.2, 0.3, 10.0],
+                [5.0, 0.3, 0.15, 0.0],
+            ]
+        );
+        assert_eq!(phong.dynamic, Some([0.5, 0.7, 0.9, 2.0]));
+        assert_eq!(shader.cook, None);
+    }
+    assert!(
+        stored(Family::Standard, &p, &params, Chart::None)
+            .shader
+            .phong
+            .is_none()
+    );
+    for option in [
+        ("specular_mask", "none"),
+        ("environment_mapping", "per_pixel"),
+        ("material_model", "cook_torrance"),
+        ("blend_mode", "alpha_blend"),
+    ] {
+        assert!(params.phong(&picks(&[option])).is_none());
+    }
+    params.floats.last_mut().unwrap().1[0] = f32::NAN;
+    assert!(params.phong(&p).is_none());
+    params.floats.pop();
+    assert!(params.phong(&p).is_none());
+}
+
+#[test]
+#[ignore = "reads the owner's Halo 3 disc"]
+fn disc_valhalla_dam_phong_materials() {
+    let Some(path) = crate::tests::iso_path() else {
+        eprintln!("no Halo 3 disc");
+        return;
+    };
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new),
+        "riverworld",
+    )
+    .unwrap();
+    for (index, diffuse, strengths, power, anti_shadow) in [
+        (9101, 0.65, [1.0, 0.0, 1.0, 0.5], 10.0, 0.15),
+        (9129, 0.5, [1.0, 0.2, 1.0, 0.5], 10.0, 0.15),
+        (9131, 0.5, [0.1, 0.0, 1.0, 0.5], 10.0, 0.1),
+        (9134, 1.0, [0.1, 0.0, 1.0, 1.0], 100.0, 0.15),
+        (9137, 1.0, [0.1, 0.0, 1.0, 1.0], 100.0, 0.15),
+    ] {
+        let id = set.main.tag_id(index).unwrap();
+        let m = read(&mut set.main, id).unwrap();
+        assert_eq!(m.picks, picks(&[("bump_mapping", "detail")]), "{index}");
+        let s = stored(
+            family(&m.picks).unwrap(),
+            &m.picks,
+            &m.params,
+            Chart::Page(0),
+        )
+        .shader;
+        let back = Halo3Shader::parse(&s.to_bytes()).unwrap();
+        assert_eq!(back.layers[0].diffuse_coefficient, diffuse);
+        assert!(back.detail_bump.is_some());
+        let phong = back.phong.unwrap_or_else(|| panic!("missing {index}"));
+        assert_eq!(phong.rows()[0], strengths, "{index}");
+        assert_eq!(phong.rows()[3], [5.0, 0.0, anti_shadow, 0.0]);
+        assert_eq!((phong.normal_power, phong.glancing_power), (power, 10.0));
+        assert_eq!(
+            phong.normal_tint[..],
+            m.params.float("normal_specular_tint").unwrap()[..3]
+        );
+        assert_eq!(
+            phong.glancing_tint[..],
+            m.params.float("glancing_specular_tint").unwrap()[..3]
+        );
+        assert_eq!(phong.dynamic, Some([1.0; 4]));
+    }
+}
+
+#[test]
 fn cook_torrance_only_uses_supported_constant_object_materials() {
     let mut params = Params {
         floats: vec![
@@ -214,6 +318,10 @@ fn a_stored_self_illumination_names_its_maps_and_values() {
     assert_eq!(simple.bitmaps.last().map(String::as_str), Some("a\\glow"));
     let detail = stored(Family::Standard, &picks(&[("self_illumination", "illum_detail")]), &params, Chart::None);
     assert!(detail.shader.self_illum.as_ref().is_some_and(|s| s.detail && s.maps[1].is_some()));
+    let beam = halogram_picks(&[("self_illumination", "illum_detail")]);
+    assert_eq!(family_for(RMHG, &beam), Ok(Family::Halogram));
+    let light = stored(Family::Halogram, &beam, &params, Chart::None);
+    assert_eq!(light.shader.self_illum, detail.shader.self_illum);
     // The bitmaps follow map_keys, the self-illumination's last.
     let keys: Vec<u64> = detail.shader.map_keys().collect();
     assert_eq!(keys, detail.bitmaps.iter().map(|p| h3_tags::shader::map_key(p)).collect::<Vec<_>>());
@@ -419,6 +527,41 @@ fn a_stored_terrain_names_its_blend_map_and_each_layer() {
     let diffuse = stored(Family::Terrain, &terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE]), &params, Chart::None);
     assert_eq!(diffuse.shader.layers.len(), 4);
     assert_eq!(diffuse.shader.layers[3].diffuse_coefficient, 1.0, "a diffuse_only material lights at 1");
+}
+
+#[test]
+#[ignore = "reads the Halo 3 campaign disc ($H3_ISO)"]
+fn disc_cortana_light_beams_use_additive_detail() {
+    use h3_tags::shader::{BlendMode, map_key};
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    let mut set = h3_map::disc::open_set(
+        || std::fs::File::open(&path).map(std::io::BufReader::new), "110_hc",
+    ).unwrap();
+    let mut pages = h3_map::bitmap::Pages::default();
+    for name in ["god_rays", "god_rays_blue", "cov_center_console"] {
+        let path = format!(r"objects\levels\solo\110_hc\shaders\{name}");
+        let id = find(&set.main, &path).unwrap();
+        assert_eq!(native_of(&mut set.main, id), Ok((Family::Halogram, BlendMode::ADDITIVE)), "{path}");
+        let rm = read(&mut set.main, id).unwrap();
+        let output = stored(Family::Halogram, &rm.picks, &rm.params, Chart::None);
+        let shader = Halo3Shader::parse(&output.shader.to_bytes()).unwrap();
+        let glow = shader.self_illum.unwrap();
+        assert!(glow.detail && glow.maps.iter().all(Option::is_some), "{path}");
+        if name != "cov_center_console" {
+            assert_eq!(glow.animation[2], [0.0, 1.0, 100.0], "{path}");
+            let scale_x = if name == "god_rays_blue" { 0.5 } else { 1.0 };
+            assert_eq!(glow.transforms[1], [scale_x, 1.0, 0.0, 0.0], "{path}");
+            assert_eq!(glow.maps, [
+                Some(map_key(r"levels\solo\010_jungle\bitmaps\fx\god_rays")),
+                Some(map_key(r"levels\shared\bitmaps\nature\effects\light_beam_detail")),
+            ]);
+        }
+        for key in glow.maps.into_iter().flatten() {
+            let image = output.bitmaps.iter().find(|p| map_key(p) == key).unwrap();
+            crate::textures::texture(&mut set, &mut pages, image)
+                .unwrap_or_else(|e| panic!("{path}: {image}: {e}"));
+        }
+    }
 }
 
 fn halogram_picks(over: &[(&str, &str)]) -> Picks {
@@ -773,9 +916,8 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     assert_eq!(stored(Family::Standard, &picks(&[("alpha_test", "simple")]), &net, Chart::None).shader.alpha_multiply, None);
 }
 
-/// A mapping function blob read as a ramp: kind 8 from its first to its
-/// second value; a constant, equal values, other kinds and a short blob
-/// are not (docs/games/h3/materials.md, "Animated parameters").
+/// Kind 8 and linear scalar transitions carry the endpoints of a ramp
+/// (docs/games/h3/materials.md, "Animated parameters").
 #[test]
 fn only_a_moving_linear_function_is_a_ramp() {
     let blob = |kind: u8, a: f32, b: f32| {
@@ -784,6 +926,17 @@ fn only_a_moving_linear_function_is_a_ramp() {
         v.extend_from_slice(&b.to_be_bytes());
         v
     };
+    let mut transition = blob(2, 1.0, 0.0);
+    transition.resize(0x2c, 0);
+    transition[0x1c..0x20].copy_from_slice(&12u32.to_be_bytes());
+    transition[0x28..].copy_from_slice(&1.0f32.to_be_bytes());
+    assert_eq!(ramp_of(&transition), Some((1.0, 0.0)));
+    assert_eq!(ramp_of(&transition[..0x2b]), None, "truncated transition");
+    transition[0x20] = 5;
+    assert_eq!(ramp_of(&transition), None, "nonlinear transition");
+    transition[0x20] = 0;
+    transition[0x28..].copy_from_slice(&0.5f32.to_be_bytes());
+    assert_eq!(ramp_of(&transition), None, "partial input interval");
     assert_eq!(ramp_of(&blob(8, 0.0, 10.0)), Some((0.0, 10.0)));
     assert_eq!(ramp_of(&blob(8, 1.0, -1.0)), Some((1.0, -1.0)));
     assert_eq!(ramp_of(&blob(8, 2.0, 2.0)), None, "equal values hold still");

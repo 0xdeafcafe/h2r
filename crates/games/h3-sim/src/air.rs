@@ -136,13 +136,6 @@ pub fn solve(m: &Motion, a: Vec3, speed: f32, gravity: f32) -> Vec3 {
     [v[0] + change[0], v[1] + change[1], (-DT).mul_add(gravity, z)]
 }
 
-/// The animation's wanted motion in the air, per second: zero while the
-/// unit's airborne bit is set (`0x820e1a74` skips the animation velocity),
-/// the root motion's otherwise.
-pub fn animation_velocity(m: &Motion) -> Vec3 {
-    if m.unit_airborne { [0.0; 3] } else { ground::animation_velocity(m) }
-}
-
 /// Why an airborne tick is not ported.
 pub const NO_GRAVITY: &str = "the host gives the Halo 3 airborne step no gravity (docs/games/h3/bipeds.md, slice 7)";
 
@@ -155,7 +148,10 @@ pub fn tick(n: &Numbers, m: &mut Motion) -> Result<(), &'static str> {
     // The animation velocity already carries the speed scale
     // ([`ground::animation_velocity`]) and the solve times it again
     // (`0x820e7b98`).
-    let v = solve(m, animation_velocity(m), ground::speed_scale(m), g);
+    // The airborne branch (caller +127) still steers toward the animation.
+    // The suppressor at 0x820e1a74 reads a separate action flag (+111).
+    // A normal jump sets the former and leaves the latter clear.
+    let v = solve(m, ground::animation_velocity(m), ground::speed_scale(m), g);
     m.crouch += ground::crouch_step(n, m.crouch, m.crouch_held);
     m.velocity = v;
     Ok(())

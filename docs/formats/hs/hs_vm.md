@@ -460,6 +460,7 @@ Ported evaluators (each read against `h2 disasm`):
 | | `0x2a9400`, `0x2a9430` | `player0_looking_up`, `player0_looking_down` (the pitch `0x187f30`, `fpatan(z, fsqrt(x*x + y*y))` over the first player's unit body `+0x18c`, against the threshold global `[0x54e880]` (15 degrees, 0.2618 rad: `0x3777d0` copies `[0x45dcdc]` at start-up); down compares `0 - pitch`) |
 | | `0x2a6200`, `0x2a6270` | `flock_start`, `flock_stop` (`0x2958a0` finds the used flock whose definition name matches; its byte `+0xe` is set or cleared; answers whether one was found) |
 | | `0x2a36e0` | `custom_animation_list` (`0x11a9a0`) submits one chain to the animation driver. It checks each handle immediately before use, skips stale handles and non-units, and stops on the first failed start. Empty lists succeed. |
+| | `0x2a37a0` | `unit_is_playing_custom_animation` checks the live unit channel through `0x11b930`. A missing unit, graph or animation returns false. |
 | | `0x2a3600`, `0x2a3670`, `0x2a3db0` | `custom_animation_relative`, `custom_animation_relative_loop` (the leaf `0x11b520` with the relative object as its `all` word), `vehicle_test_seat` (`0x11ab60`: the unit's parent and seat word against the vehicle's seats, `0xc8a40`) |
 
 An evaluator a feature hooks or the Halo 1 campaign rebinds to its own

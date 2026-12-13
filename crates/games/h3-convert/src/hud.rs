@@ -1121,6 +1121,26 @@ pub fn plan_scoreboard(chud: &Chud) -> Plan {
     plan
 }
 
+/// Centre each score's Halo 2 digit ink alongside its own scaled ramp.
+/// The source text's +4 vertical offset registers Halo 3's font box.
+/// Applying that offset to the bottom of Halo 2's ink puts the score
+/// below its row. Keep the authored placement if that meter is absent.
+pub fn align_score_rows(plan: &mut Plan, height: impl Fn(&Piece) -> Option<u32>) {
+    use retail::{OTHER_PLAYER_SCORE, OTHER_PLAYER_SCORE_TEXT, PLAYER_SCORE, PLAYER_SCORE_TEXT};
+
+    let (top, bottom) = h1hud::TEXT_DIGIT_INK;
+    let ink_centre = (f32::from(top) + f32::from(bottom)) * 0.5;
+    for (bar, text) in [(&PLAYER_SCORE, &PLAYER_SCORE_TEXT), (&OTHER_PLAYER_SCORE, &OTHER_PLAYER_SCORE_TEXT)] {
+        let Some(meter) = plan.pieces.iter().find(|p| p.role == Role::Retail(bar)) else { continue };
+        let Some(h) = height(meter).filter(|&h| h > 0) else { continue };
+        let centre = f32::from(meter.offset.1) + (0.5 - meter.registration[1]) * h as f32 * meter.scale[1];
+        let anchor = meter.anchor;
+        for score in plan.pieces.iter_mut().filter(|p| p.role == Role::Retail(text) && p.anchor == anchor) {
+            score.offset.1 = (centre - ink_centre).round() as i16;
+        }
+    }
+}
+
 // ---- colours ----
 
 /// The shader of a sprite baked in its Halo 3 colours ([`tinted`]):

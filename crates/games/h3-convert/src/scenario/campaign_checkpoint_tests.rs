@@ -11,12 +11,13 @@ fn encounter(body: impl FnOnce(&mut Syntax, usize) -> usize) -> Scenario {
 
 fn encounter_with_tail(opcode: u16, body: impl FnOnce(&mut Syntax, usize) -> usize) -> Scenario {
     let mut nodes = Syntax::new();
-    let mut globals = Block::zeroed(4 * 40);
+    let mut globals = Block::zeroed(5 * 40);
     for (i, (name, ty)) in [
         ("pitch", 7),
         ("debug", 5),
         ("g_cc_obj_control", 7),
         ("g_jw_obj_control", 7),
+        ("g_gc_obj_control", 7),
     ]
     .into_iter()
     .enumerate()
@@ -295,4 +296,70 @@ fn jungle_walk_ambiguous_alternate_or_changed_wait_leaves_the_chain_untouched() 
     steps[1].interval = Some(1);
     assert!(after_placements(&mut nodes, head, &DESTINATION, &steps).is_err());
     assert_eq!(before, (nodes.0, nodes.1));
+}
+
+#[test]
+#[ignore = "uses the Halo 3 and Halo 2 discs"]
+fn disc_grunt_camp_branches_save_each_control_once() {
+    use h3_map::campaign;
+    use hs::vm::mock::{Policy, RecordingEngine};
+    use hs::vm::{Cell, Pass, Vm, VmImage};
+
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let entry = campaign::inventory(open().unwrap()).unwrap().into_iter()
+        .find(|m| m.info.map_id == 3010).unwrap();
+    let mut set = h3_map::disc::open_set(open, &entry.info.scenario).unwrap();
+    let mission = campaign::read_mission(&mut set.main, &entry).unwrap();
+    let source = campaign::scripts::sierra_117_scripts(&set.main, &mission).unwrap();
+    let camp = source.jungle_route(&set.main, &mission).unwrap().camp;
+    // Destination indices differ from every disc operand.
+    let volumes = [
+        "other", "tv_gc_ini_01", "tv_gc_01", "tv_gc_02", "tv_gc_03", "tv_gc_04",
+        "tv_gc_05", "tv_gc_06a", "tv_gc_06b", "tv_gc_06c", "tv_gc_07a", "tv_gc_07b",
+    ];
+    let scenario = encounter_with_tail(588, |n, head| {
+        camp::continue_camp(n, head, &volumes, &camp, 12).unwrap()
+    });
+    let bytes = crate::tests::disc_halo2_executable();
+    let xbe = xbe::Xbe::parse(&bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&xbe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    assert_eq!(catalog.function(352).unwrap().evaluate(), 0x2a61b0);
+    let image = VmImage::from_xbe(&xbe, &catalog).unwrap();
+    for (alarm, arm, ledge) in [(false, 0, 7), (true, 1, 8), (false, 1, 9)] {
+        let mut vm = Vm::new(&scenario, &catalog, &image);
+        let mut host = RecordingEngine::new(Policy::Neutral);
+        vm.bindings.bind(33, Box::new(move |e, call| {
+            let v = call.arguments[0].short();
+            let t = e.game_time();
+            Ok(Cell::from_bool(match v {
+                1 => true,
+                2 => !alarm && t >= 10,
+                3 | 4 => v == 3 + arm && t >= 20,
+                5 | 6 => v == 5 + arm && t >= 30,
+                7..=9 => v == ledge && t >= 40,
+                10 | 11 => v == 10 + arm && t >= 50,
+                _ => panic!("unexpected destination trigger {v}"),
+            }))
+        }));
+        vm.bindings.bind(352, Box::new(move |e, call| {
+            assert_eq!(call.arguments[0].long(), 0x4000_000c);
+            Ok(Cell::from_short(if alarm && e.game_time() >= 10 { 4 } else { 3 }))
+        }));
+        assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+        assert!(vm.wake_script(0).unwrap());
+        let mut controls = Vec::new();
+        for time in 1..=70 {
+            host.time = time;
+            assert_eq!(vm.update(&mut host), Pass::Done);
+            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            if host.counts.get(&588).copied().unwrap_or(0) as usize > controls.len() {
+                controls.push(vm.global(camp::SLOT as usize).unwrap().short());
+            }
+        }
+        assert_eq!(host.counts[&588], 5);
+        assert_eq!(controls, [1, 2 + arm, 4 + arm, 6, 7]);
+    }
 }

@@ -18,14 +18,11 @@ Research: [notes/2026-12-06-h3-bipeds-research.md](notes/2026-12-06-h3-bipeds-re
                                                                                  └─ victim bipd·h3 ─► h3_sim::hit (aftermath)
 ```
 
-Halo 3 bipeds move by Halo 3's own maths, ported by hand to Rust from
-Halo 3's Xbox 360 `default.xex` and run as a system of the native sim,
-and take shields and damage by Halo 2's own damage on Halo 3's numbers.
-No Halo 3 code is lifted or recompiled. The one rule: a biped whose `bipd`
-carries the Halo 3 marker reads only Halo 3's numbers for movement,
-shields and damage, on any map, whenever the match's movement model is
-`halo3`. Everything else about it (input, seats, animation, network, HUD) is
-Halo 2's.
+The native simulation runs Halo 3 movement in Rust using equations
+derived from the Xbox 360 `default.xex`. When the movement model is
+`halo3`, a biped marked for Halo 3 uses its own movement, shield and
+damage values on any map. Halo 2 handles damage calculations, input,
+seats, animation, networking and HUD display.
 
 ## Which objects
 
@@ -55,10 +52,7 @@ own numbers: the table is a biped's. A Halo 3 vehicle's behaviours run under
 (`movement::vehicle_game`, `vehicle_behaviour`, [vehicles.md](vehicles.md));
 under `halo2` or `halo1` it runs Halo 2's update on its converted fields.
 
-The marked bipeds are the multiplayer Spartan (`mp_masterchief`) and
-Elite (`mp_elite`); the converter sets the marker (another lane). Under
-`movement: halo2` they run Halo 2's update on their retail fields, the
-Halo 2 feel; under `halo3`, Halo 3's step.
+The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_elite`). Under `movement: halo2` they use Halo 2's update on their retail fields. Under `halo3` they use Halo 3's movement step.
 
 ## Campaign characters
 
@@ -74,7 +68,14 @@ Halo 2 feel; under `halo3`, Halo 3's step.
 
 The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
 
-`ai::jungle_walk` exports the Grunt and Brute character graphs separately. The Halo 3 ranks without a matching Halo 2 character use the corresponding major or captain behaviour tables. The exporter reports the captain’s grenade restriction and missing Brute armour instances while retaining the base variants and their states.
+`ai::warehouse_carrier` and `ai::lakebed` read Floodgate's carrier, combat forms and Stalker from `050_floodvoi`. The carrier has its own biped and inherits from `ai\generic`. Each graph requires the matching exported units from this mission. The carrier and lakebed graphs can succeed independently.
+
+`ai::summit` reads the human, Brute and Elite Flood combat forms and the Stalker from `120_halo`. The shielded Elite shares the Elite biped and keeps its promotion link. The unitless Pure Form supplies the Flood actor class for the Stalker. The converter records the missing Stalker class and transformations as a loss.
+
+`ai::control_room` reads the Monitor and Johnson from this mission. Johnson's boss biped uses the Marine model's `johnson_dead` variant at index 35 and inherits Johnson's style and vitality. The Monitor uses its own model, collision and animation graph, with a single rigid body and no joints for its one solid shell. Its Halo 3 Guilty team maps to the Halo 2 Monitor's Sentinel team, whose allegiance changes in the encounter.
+
+`ai::storm` reads both Marine models and the Jackal, Grunt and Brute promotion graphs from `040_voi`.
+`ai::grunt_camp` extends the Grunt and Brute graphs from `ai::jungle_walk` with a captain that promotes to the existing major and with the Jackal, its major and its sniper variant. Path A reuses this graph and the Marine sergeant from Chief’s Crater. Ranks without matching Halo 2 characters use the corresponding major or captain behaviour tables. The exporter reports the captain’s grenade restriction and missing Brute armour instances while retaining the base variants and their states.
 
 Halo 2 supplies styles and the other behaviour tables, including combat. The conversion reports losses for unmapped settings, including hero and revival behaviour, multiple voice choices and activity objects. The character tags alone do not activate squads.
 

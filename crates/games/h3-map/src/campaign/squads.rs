@@ -1,4 +1,4 @@
-//! Source squads placed in Sierra 117 and Floodgate. This module
+//! Source squads placed in Sierra 117, Floodgate and Halo. This module
 //! checks the actual call predicates, then follows the selected source
 //! blocks and their tag references. It does not schedule or spawn AI.
 
@@ -7,9 +7,33 @@ use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, refer
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
+#[path = "squads_grunt.rs"]
+mod grunt;
+pub use grunt::{GRUNT_CAMP, read_grunt_camp};
+
+#[path = "squads_path_a.rs"]
+mod path_a;
+pub use path_a::{PATH_A, read_path_a};
+
+#[path = "squads_storm.rs"]
+mod storm;
+#[path = "squads_storm_convoy.rs"]
+pub mod convoy;
+pub use storm::{Storm, read_storm};
+
+#[path = "squads_summit.rs"]
+mod summit;
+pub use summit::{Summit, SummitAction, SummitGate, read_summit};
+
+#[path = "squads_tower.rs"]
+pub mod tower;
+
 #[path = "squads_workertown.rs"]
 mod workertown;
-pub use workertown::{Wave, Workertown, WorkertownWaves, read_workertown, read_workertown_waves};
+pub use workertown::{
+    CombatWaves, read_floodgate_combat, FloodWave, PureStep, PureWaves, WarehouseRoom, Wave, Workertown, WorkertownWaves,
+    read_floodgate_wave, read_lakebed_pure, read_warehouse_room, read_workertown, read_workertown_waves,
+};
 
 /// The source condition enclosing one ai_place call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -182,6 +206,15 @@ fn builtin(e: &Expr, name: &str, ty: &str, arity: usize) -> bool {
         && e.args.len() == arity
 }
 
+fn heroic(test: &Expr) -> bool {
+    builtin(test, ">=", "boolean", 2)
+        && builtin(&test.args[0], "game_difficulty_get", "game_difficulty", 0)
+        && test.args[1].ty == "game_difficulty"
+        && test.args[1].name.as_deref() == Some("heroic")
+        && test.args[1].kind == Kind::Literal(0x0002_ffff)
+        && test.args[1].args.is_empty()
+}
+
 fn placement(statement: &Expr) -> Result<(Condition, &Expr)> {
     let (condition, call) = if builtin(statement, "if", "void", 2) {
         let test = &statement.args[0];
@@ -195,12 +228,7 @@ fn placement(statement: &Expr) -> Result<(Condition, &Expr)> {
             && let Kind::Literal(max) = test.args[1].kind
         {
             Condition::AtMostPlayers(max)
-        } else if builtin(test, ">=", "boolean", 2)
-            && builtin(&test.args[0], "game_difficulty_get", "game_difficulty", 0)
-            && test.args[1].ty == "game_difficulty"
-            && test.args[1].name.as_deref() == Some("heroic")
-            && test.args[1].kind == Kind::Literal(0x0002_ffff)
-            && test.args[1].args.is_empty()
+        } else if heroic(test)
         {
             Condition::HeroicOrHigher
         } else {
@@ -354,7 +382,8 @@ fn finite<const N: usize>(row: &Struct, field: &str) -> Result<[f32; N]> {
 struct Reader<'a, R> {
     map: &'a H3Map<R>,
     scenario: &'a Struct,
-    opening: &'a Opening,
+    members: &'a [super::ZoneMember],
+    floodgate_world_starts: bool,
 }
 
 impl<R: Read + Seek> Reader<'_, R> {
@@ -443,7 +472,16 @@ impl<R: Read + Seek> Reader<'_, R> {
         if name(row, "placement_script_name")? != expected {
             return Err(invalid(format!("placement script {index} name mismatch")));
         }
-        if !fields(row).block("points")?.is_empty() || number(row, "point_set_index")? != -1 {
+        // The Storm tank-room teams keep a point-set selection with
+        // activity none and no waypoints. There is no patrol to execute.
+        let point_set = number(row, "point_set_index")?;
+        let inactive = self.map.header().name == "040_voi" && point_set == 2
+            && number(row, "activity")? == 0
+            && matches!(self.string(row, "activity_name")?.as_str(), "" | "stand");
+        let camp = self.map.header().name == "010_jungle"
+            && self.members.iter().map(|m| m.bsp_index).eq([2, 3, 4])
+            && grunt::patrol(row)?;
+        if !camp && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
             return Err(invalid("unexpected patrol route in fireteam or start"));
         }
         Ok(index)
@@ -452,19 +490,17 @@ impl<R: Read + Seek> Reader<'_, R> {
     fn start(&self, index: usize, row: &Struct) -> Result<Start> {
         let f = fields(row);
         let bsp = number(row, "bsp_index")?;
-        if !self
-            .opening
-            .members
-            .iter()
-            .any(|m| m.bsp_index == bsp as usize)
-        {
-            return Err(invalid(format!(
-                "start {index} lies outside the opening in BSP {bsp}"
-            )));
-        }
         let roll = f.f32("roll")?;
         let movement_distance = f.f32("initial_movement_distance")?;
         let swarm_count = number(row, "swarm_count")?;
+        // Room A's swarm and Lakebed A's first stalker lack a BSP hint.
+        // Both readers check the precise squad, BSP and swarm size after decoding.
+        let world_start = self.floodgate_world_starts && bsp == -1;
+        if !world_start && !self.members.iter().any(|m| m.bsp_index == bsp as usize) {
+            return Err(invalid(format!(
+                "start {index} lies outside its encounter in BSP {bsp}"
+            )));
+        }
         if !roll.is_finite()
             || number(row, "reference_frame_index")? != -1
             || !movement_distance.is_finite()
@@ -555,15 +591,17 @@ impl<R: Read + Seek> Reader<'_, R> {
         checked(zone, scenario.block("zones")?.len(), "zone")?;
         let trigger = number(row, "trigger_index")?;
         let triggers = scenario.block("triggers")?;
-        // Floodgate's script-placed squads carry a zero in this word
-        // despite having no AI trigger table. Never bind that to row 0.
-        let trigger =
-            if self.map.header().name == "050_floodvoi" && triggers.is_empty() && trigger == 0 {
-                -1
-            } else {
-                checked(trigger, triggers.len(), "trigger")?;
-                trigger
-            };
+        // Script-placed squads on these missions use zero even when
+        // there is no AI trigger table. Never bind it to row zero.
+        let trigger = if matches!(self.map.header().name.as_str(), "040_voi" | "050_floodvoi" | "070_waste" | "100_citadel" | "120_halo")
+            && triggers.is_empty()
+            && trigger == 0
+        {
+            -1
+        } else {
+            checked(trigger, triggers.len(), "trigger")?;
+            trigger
+        };
         let objective = number(row, "initial_objective_index")?;
         let task = number(row, "initial_task_index")?;
         let objectives = scenario.block("ai_objectives")?;
@@ -667,16 +705,27 @@ pub fn read_jungle_walk<R: Read + Seek>(map: &H3Map<R>, mission: &Mission) -> Re
     read_calls(map, mission, &scripts.placement, calls)
 }
 
-fn read_calls<R: Read + Seek>(
+pub(super) fn read_calls<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
     opening: &Opening,
     calls: Vec<(usize, Condition, TagId)>,
 ) -> Result<Allies> {
+    read_zone_calls(map, mission, &opening.members, calls, false)
+}
+
+fn read_zone_calls<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    members: &[super::ZoneMember],
+    calls: Vec<(usize, Condition, TagId)>,
+    floodgate_world_starts: bool,
+) -> Result<Allies> {
     let reader = Reader {
         map,
         scenario: &mission.scenario.root,
-        opening,
+        members,
+        floodgate_world_starts,
     };
     let squads = calls
         .into_iter()
@@ -710,3 +759,7 @@ fn read_calls<R: Read + Seek>(
 #[cfg(test)]
 #[path = "squads_tests.rs"]
 mod tests;
+
+#[path = "squads_control.rs"]
+mod control;
+pub use control::{ControlRoom, read_control_room};

@@ -177,6 +177,39 @@ fn disc_sierra_jungle_walk_squads() {
         .unwrap();
     let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
     let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let path = read_path_a(&set.main, &mission).unwrap();
+    assert!(path.squads.iter().map(|s| s.index).eq([45, 47, 49, 50, 44, 46, 51, 48]));
+    assert!(path.squads.iter().filter(|s| s.condition == Condition::HeroicOrHigher)
+        .map(|s| s.index).eq([47, 49, 50, 48]));
+    let teams = path.squads.iter().flat_map(|s| &s.fireteams);
+    assert!(teams.map(|t| (t.count, t.starts.len())).eq([
+        (1,2), (3,3), (3,4), (1,2), (1,2), (1,1), (1,2), (3,4), (2,2), (3,4),
+    ]));
+    let marine = &path.squads[4].fireteams[0];
+    assert_eq!(marine.activity_name, "kneel");
+    assert_eq!(marine.starts[0].name, "slam");
+    assert!(marine.loadout.primary.is_none());
+    let mut pa = crate::campaign::scripts::Program::read(&mission.scenario.root).unwrap();
+    let slot = pa.script("enc_path_a", "dormant").unwrap();
+    pa.scripts[slot].root.args[31].args[0].kind = Kind::Global(113);
+    assert!(path_a::calls(&pa).is_err());
+    pa.scripts[slot].root.args[31].args[0].kind = Kind::Global(114);
+    assert!(path_a::calls(&pa).is_ok());
+    pa.scripts[slot].root.args[16].args[0].args[1].kind = Kind::Literal(0x0001_ffff);
+    assert!(path_a::calls(&pa).is_err());
+    let camp = read_grunt_camp(&set.main, &mission).unwrap();
+    assert!(camp.squads.iter().map(|s| s.index)
+        .eq([25,30,31,32,27,35,28,33,40,36,37,38,39]));
+    assert!(camp.squads.iter().all(|s|s.objective==8));
+    assert!(camp.groups.iter().map(|g| (g.index, g.parent))
+        .eq([(0,-1),(6,0),(17,6),(18,17),(19,17),(20,19)]));
+    let captain=&camp.squads[6].fireteams[0];
+    assert_eq!(captain.count,1);
+    assert!(captain.starts.iter().map(|s|s.place_on).eq([15,12]));
+    let mut program=crate::campaign::scripts::Program::read(&mission.scenario.root).unwrap();
+    let slot=program.script("ai_gc_cov_reinforcements","dormant").unwrap();
+    program.scripts[slot].root.args[2].args[0].args[0].args[0].kind=Kind::Literal(0x4000_0013);
+    assert!(grunt::calls(&program).is_err());
     let source = read_jungle_walk(&set.main, &mission).unwrap();
     assert_eq!(
         source
@@ -336,7 +369,8 @@ fn disc_sierra_opening_allies() {
     let reader = Reader {
         map: &set.main,
         scenario: &mission.scenario.root,
-        opening: &opening,
+        members: &opening.members,
+        floodgate_world_starts: false,
     };
     let mut row = reader.scenario.block("squads").unwrap()[1]
         .block("fire_teams")
@@ -349,4 +383,138 @@ fn disc_sierra_opening_allies() {
     let bsp = start.def.index("bsp_index").unwrap();
     start.values[bsp] = crate::tag::Value::Int(2);
     assert!(reader.start(0, &start).is_err());
+}
+
+#[test]
+#[ignore = "reads Floodgate from the Halo 3 disc ($H3_ISO)"]
+fn disc_warehouse_room_a() {
+    use crate::campaign::{scripts::Program, transition::workertown_to_warehouse};
+
+    let image = || crate::tests::image().expect("set H3_ISO to the Halo 3 Xbox 360 disc");
+    let entry = crate::campaign::inventory(image())
+        .unwrap()
+        .into_iter()
+        .find(|e| e.info.map_id == 3050)
+        .unwrap();
+    let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
+    let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let mut program = Program::read(&mission.scenario.root).unwrap();
+    let plan = workertown_to_warehouse(&set.main, &mission, &program).unwrap();
+    let room = read_warehouse_room(&set.main, &mission, &program, &plan).unwrap();
+    assert_eq!(room.pauses, [1, 1, 1]);
+    assert_eq!(room.actors.squads.len(), 9);
+    for (i, s) in room.actors.squads.iter().enumerate() {
+        assert_eq!(s.index, [9, 10, 15, 11, 19, 18, 32, 16, 17][i]);
+        assert_eq!(s.team, [0, 0, 4, 0, 4, 4, 4, 4, 4][i]);
+        assert_eq!(
+            s.condition,
+            if matches!(i, 5 | 6) {
+                Condition::HeroicOrHigher
+            } else {
+                Condition::Always
+            }
+        );
+        assert_eq!(
+            s.fireteams.iter().map(|ft| ft.count).sum::<i16>(),
+            [2, 2, 8, 1, 3, 2, 2, 8, 8][i]
+        );
+        assert_eq!(
+            s.fireteams.iter().map(|ft| ft.starts.len()).sum::<usize>(),
+            [7, 4, 8, 1, 3, 4, 5, 8, 8][i]
+        );
+    }
+
+    use FloodWave::*;
+    for (wave, ids, desired, starts) in [
+        (RoomB, &[62, 63, 67][..], 4, 7),
+        (Transition, &[87, 88][..], 8, 12),
+        (LakeB, &[23, 90, 91, 29][..], 14, 58),
+        (Factory, &[73, 74, 81, 75, 82][..], 15, 28),
+        (LakeA, &[89, 39, 40, 41, 42, 49, 50, 51][..], 25, 61),
+    ] {
+        let actors = read_floodgate_wave(&set.main, &mission, &program, &plan, wave).unwrap();
+        assert!(actors.squads.iter().map(|s|s.index).eq(ids.iter().copied()));
+        let teams = actors.squads.iter().flat_map(|s|&s.fireteams);
+        assert_eq!(teams.clone().map(|t|t.count).sum::<i16>(),desired);
+        assert_eq!(teams.map(|t|t.starts.len()).sum::<usize>(),starts);
+    }
+    let combat = read_floodgate_combat(&set.main, &mission, &program, &plan, &room.actors).unwrap();
+    assert!(combat.actors.squads.iter().map(|s| s.index)
+        .eq([76,77,78,79,80,70,71,72]));
+    assert!(combat.transfer.iter().copied().eq([15,16,17,76,77,78,79,80]));
+    let teams = combat.actors.squads.iter().flat_map(|s| &s.fireteams);
+    assert_eq!(teams.clone().map(|t| t.count).sum::<i16>(), 27);
+    assert_eq!(teams.map(|t| t.starts.len()).sum::<usize>(), 53);
+    let mut repeat = room.actors.clone();
+    repeat.squads.push(room.actors.squads[2].clone());
+    assert!(read_floodgate_combat(&set.main, &mission, &program, &plan, &repeat).is_err());
+    let at = program.script("sc_la_combat_spawn", "dormant").unwrap();
+    program.scripts[at].root.args[1].args[0].args[0].args[0].kind = Kind::Literal(0xa000_000a);
+    assert!(read_floodgate_combat(&set.main, &mission, &program, &plan, &room.actors).is_err());
+    program.scripts[at].root.args[1].args[0].args[0].args[0].kind = Kind::Literal(0xa001_000a);
+    let at = plan.lake_a.encounter;
+    program.scripts[at].root.args.swap(1, 6);
+    assert!(read_floodgate_combat(&set.main, &mission, &program, &plan, &room.actors).is_err());
+    program.scripts[at].root.args.swap(1, 6);
+    let mut mission = mission;
+    let pure = read_lakebed_pure(&set.main, &mission, &program, &plan).unwrap();
+    assert_eq!(pure.group, 34);
+    assert!(pure.actors.squads.iter().map(|s| s.index).eq([43,45,46,47,48]));
+    assert!(pure.steps.iter().map(|s| (s.control,s.period,s.limit,s.rows.len()))
+        .eq([(2,1,6,1),(4,1,6,1),(5,1,6,3)]));
+    // Refuse both a capacity cap and a changed filter, even when all
+    // script operands and group names still match.
+    fn row<'a>(r: &'a mut Struct, field: &str, i: usize) -> &'a mut Struct {
+        let slot = r.def.index(field).unwrap();
+        let crate::tag::Value::Block(b) = &mut r.values[slot] else { panic!("expected {field}") };
+        &mut b.elements[i]
+    }
+    for (task, field, change) in [
+        (0, "filter", crate::tag::Value::Enum(25)),
+        (31, "capacity", crate::tag::Value::Ints(vec![0, 1])),
+    ] {
+        let edit = |mission: &mut crate::campaign::Mission, value| {
+            let objective = row(&mut mission.scenario.root, "ai_objectives", 10);
+            let t = row(objective, "tasks", task);
+            let slot = t.def.index(field).unwrap();
+            std::mem::replace(&mut t.values[slot], value)
+        };
+        let original = edit(&mut mission, change);
+        assert!(read_lakebed_pure(&set.main, &mission, &program, &plan).is_err());
+        edit(&mut mission, original);
+    }
+    let at = program.script("sc_la_flood_spawn","dormant").unwrap();
+    // A changed task operand cannot be repaired from its unchanged token.
+    let operand = &mut program.scripts[at].root.args[15].args[0].args[0].args[0];
+    operand.kind = Kind::Literal(0xa001_000a);
+    assert!(read_lakebed_pure(&set.main, &mission, &program, &plan).is_err());
+    program.scripts[at].root.args[15].args[0].args[0].args[0].kind = Kind::Literal(0xa000_000a);
+    let transfer = &mut program.scripts[plan.lake_a.encounter].root.args[1].args[1];
+    transfer.kind = Kind::Literal(0x794);
+    assert!(read_lakebed_pure(&set.main, &mission, &program, &plan).is_err());
+    program.scripts[plan.lake_a.encounter].root.args[1].args[1].kind = Kind::Literal(0x7b8);
+
+    // Reject a different control operand, a moved sleep, and a changed
+    // task datum even if the script and task names still match.
+    let room_b = program.script(RoomB.script().unwrap(), "dormant").unwrap();
+    program.scripts[room_b].root.args[0].args[0].args[0].kind = Kind::Global(plan.transition_global);
+    assert!(read_floodgate_wave(&set.main, &mission, &program, &plan, RoomB).is_err());
+    let lake_b = program.script(LakeB.script().unwrap(), "dormant").unwrap();
+    program.scripts[lake_b].root.args.swap(1, 2);
+    assert!(read_floodgate_wave(&set.main, &mission, &program, &plan, LakeB).is_err());
+    let factory = program.script(Factory.script().unwrap(), "dormant").unwrap();
+    program.scripts[factory].root.args[7].args[0].args[1].args[0].args[0].kind = Kind::Literal(0xa000_0006);
+    assert!(read_floodgate_wave(&set.main, &mission, &program, &plan, Factory).is_err());
+    program.scripts[plan.factory.encounter].root.args.pop();
+    assert!(read_floodgate_wave(&set.main, &mission, &program, &plan, LakeA).is_err());
+
+    // A matching token with a different enum payload is not Heroic.
+    let idx = program
+        .script("sc_wh_ai_placement_room_a", "dormant")
+        .unwrap();
+    program.scripts[idx].root.args[9].args[0].args[1].kind = Kind::Literal(0x0001_ffff);
+    assert!(read_warehouse_room(&set.main, &mission, &program, &plan).is_err());
+    program.scripts[idx].root.args[9].args[0].args[1].kind = Kind::Literal(0x0002_ffff);
+    program.scripts[plan.encounter].root.args.remove(5);
+    assert!(read_warehouse_room(&set.main, &mission, &program, &plan).is_err());
 }

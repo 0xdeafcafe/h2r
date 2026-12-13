@@ -49,6 +49,7 @@ use tags::defs::{self, Defs, Record, Target, Val};
 use tags::repo::TagKey;
 
 use crate::devices;
+pub(crate) mod pylons;
 use crate::model::{self, RenderModel};
 use crate::structure::{block, int, key};
 use crate::{Error, Result, collision, invalid};
@@ -75,6 +76,7 @@ pub mod hlmt {
     pub const PHYSICS: usize = 0x30;
     pub const LEN: usize = 0x40;
     pub const REDUCE_TO_L1: usize = 0x4c;
+    pub const NEW_DAMAGE_INFO: usize = 0x88;
 }
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
@@ -900,6 +902,9 @@ fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Resul
     set(&mut r, &format!("{obje}.bounding_radius"), Val::Float(h.bounding_radius))?;
     set(&mut r, &format!("{obje}.bounding_offset"), Val::floats(&h.bounding_offset))?;
     set(&mut r, &format!("{obje}.model"), Val::tag(FourCC(*b"hlmt"), hlmt))?;
+    if mode == TagId::NULL {
+        return Ok(r);
+    }
     let pd = d.child(&format!("{obje}.predicted_resources")).expect("obje predicted resources");
     let mut p = defs::default_record(pd);
     set(&mut p, "type", Val::Enum(2))?;
@@ -1248,9 +1253,21 @@ pub fn convert_object_with<R: Read + Seek>(
             }
         }
     }
+    // A cinematic anchor is a named coordinate frame. Its source has
+    // neither a model nor predicted resources, so preserve that exact shape.
+    if h.model.is_none() && source.group.0 == *b"scen" && halo2_object_type(h.object_type) == Some(SCENERY_TYPE)
+        && set.main.tag_name(id) == Some(r"objects\cinematics\cinematic_anchor\cinematic_anchor")
+    {
+        let r = object_record(b"scen", &h, TagId::NULL, TagId::NULL)?;
+        let root = built(def(b"scen"), &r)?;
+        let tag = Out { key: source.clone(), root, raw: Vec::new(), refs: Refs::new() };
+        return Ok(Object { key: source, tags: vec![tag], materials: BTreeSet::new(), losses });
+    }
     let hlmt_id = h.model.ok_or_else(|| invalid(format!("{what}: no model (hlmt)")))?;
     let hlmt_key = h3_key(&set.main, hlmt_id, prefix)?;
-    let refs3 = ModelRefs::read(&set.main.read_tag(hlmt_id)?, &hlmt_key.to_string())?;
+    let header = set.main.read_tag(hlmt_id)?;
+    let refs3 = ModelRefs::read(&header, &hlmt_key.to_string())?;
+    let has_damage = header.len() >= hlmt::NEW_DAMAGE_INFO + 4 && be32(&header, hlmt::NEW_DAMAGE_INFO) != 0;
     let shaped = refs3.collision.is_some() || refs3.physics.is_some();
     // How its physics model's bodies move: a crate carries the motion and
     // mass of its Halo 3 dynamic bodies ([`crate_physics_moving`]); keyframed
@@ -1409,12 +1426,31 @@ pub fn convert_object_with<R: Read + Seek>(
     };
     let coll_id = coll.as_ref().map(|c| hlmt_refs.id(&c.0));
     let physics_id = physics.as_ref().map(|p| hlmt_refs.id(&p.0));
-    let hlmt_root = hlmt_root_animated(
+    // A campaign shield can belong to scenery or a crate as well as a
+    // device. Keep the source material and vitality on the damage target.
+    let shield = if has_damage && matches!(group, b"mach" | b"scen" | b"bloc") {
+        h3_map::biped::read_damage_information(&mut set.main, hlmt_id)?
+            .filter(|i| i.maximum_shield_vitality > 0.0)
+    } else {
+        None
+    };
+    let hlmt_root = hlmt_root_edited(
         &h1,
         mode_id,
         coll.as_ref().zip(coll_id).map(|(c, id)| (id, &c.1, c.2.as_slice())),
         physics_id,
         graph_id,
+        &[],
+        &mut |model| {
+            if let Some(info) = &shield {
+                let string = |id| set.main.string_id(id).unwrap_or("").to_owned();
+                let names: Vec<_> = info.sections.iter().map(|s| string(s.name)).collect();
+                let materials = crate::characters::DamageMaterials::of(info, &string, halo2)?;
+                let lost = crate::characters::damage_information(model, info, &names, &materials, &string)?;
+                losses.extend(lost.into_iter().map(|why| (hlmt_key.clone(), why)));
+            }
+            Ok(())
+        },
     )?;
 
     // What the object floats on, from its header's class: written into the
@@ -1501,6 +1537,9 @@ pub fn convert_object_with<R: Read + Seek>(
     let mut materials: BTreeSet<TagKey> = m.materials.iter().map(|x| x.key.clone()).collect();
     materials.extend(device_materials);
     tags.push(mode);
+    if set.main.header().name == "110_hc" {
+        pylons::extend(&mut tags, prefix, &source)?;
+    }
     Ok(Object { key, tags, materials, losses })
 }
 

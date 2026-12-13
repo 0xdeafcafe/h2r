@@ -149,7 +149,9 @@ structure's own bitmap group. A composed zone rebases the cluster,
 preserving the source image key and position.
 
 `h3_convert::textures` exports each group image under `frame_key` using
-the same six-face stack and generated mip levels as terrain and water.
+six faces per level. Interleaved cubes retain the exact mip range of the
+source image. Each cube has its own texture view, so the sampler clamps
+the requested LOD separately for each end of a blend.
 [Object materials](materials.md#object-lighting) bind the current
 structure's cubes from this pack. A lightmaps-only import writes the
 probe table and leaves the texture pack unchanged.

@@ -18,6 +18,16 @@ byte of rounding per channel. Held models and campaign use their own colours.
 
 The PNG and JSON preserve the spawn view and pre-interpolation transforms even on failure. Check the image separately for grip alignment, projection and lighting.
 
+Use `--ledges --captures DIR SOCKET` to compare a walk and a forward jump
+on the two south ledges on Last Resort. Both rise 1.037 world units.
+Each trial starts 1.38 units from the lip and uses six ticks of forward
+movement before the jump input or its walking control.
+
+Only the initial position and facing are set. The walk must stop at the lip.
+
+The jump must finish on the upper surface and remain grounded there for
+eight ticks. Both traces and final views are saved for each ledge.
+
 Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height.
 
 For Halo 3, the movement probe’s `store.h3` must show a grounded start, an airborne transition with `since_jump = 0` and a grounded finish. The guest flag alone does not report this motor’s jump state. The capture includes the 80-tick trajectory even when the check fails.
@@ -44,15 +54,19 @@ four save requests and a new checkpoint.
 
 Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. Controlled placements exercise 14 volume waits, 13 objective updates and five save requests. The check requires a newly valid checkpoint. It does not measure continuous traversal.
 
-Use `--warehouse-route` to continue the same probe through Warehouse. The
-verifier gets the automatic switch boxes from `campaign.route` and places
-the player at their centres. It checks the active and loaded section,
-the 13 Warehouse and seven Transition A objectives, eight save requests,
-a new checkpoint write, door calls and script faults.
+Use `--warehouse-route` to continue the same probe through the Floodship entry checkpoint. The verifier checks 13 Warehouse objectives, seven Transition A objectives and ten Lakebed B objectives. It requires eight Warehouse save requests, seven Lakebed B save requests and a new checkpoint write in each encounter.
 
-Overlapping volumes
-can advance multiple objectives on one placement. The game must initiate
-both structure changes itself.
+The verifier uses the automatic switch boxes from `campaign.route`. Overlapping triggers can advance multiple objectives on one placement. The game initiates all six section changes. Volume 8 can activate section 3 before the last Transition A objective.
+
+Factory Arm B adds seven objectives and seven save requests. Its last two triggers can activate Lakebed A before the Factory Arm thread completes. The verifier checks the door commands, a fresh Factory Arm checkpoint, nine Lakebed A objectives and both independent safety-gated save requests. It rejects script faults.
+
+The last three Lakebed A objective centres overlap switch volume 18. The verifier accepts a forward transition there. Both the switch and the Floodship entry box have centres in solid rock, so the probe uses points above the collision floors on structures 5 and 6. It requires the automatic change into slot 7, the last door to close and a fresh Floodship checkpoint.
+
+Use `--floodgate-exit --captures DIR SOCKET halo3:halo3/050_floodvoi` with both Floodgate and The Ark installed. The verifier continues from the Warehouse route and positions the player facing the Cortana switch, verifies that the game selected that control and holds X through `input.pad`.
+
+The mission must read a positive device group after the press, call `game_won` and load `070_waste` on its own. The verifier checks the scenario, live player and sandbox and saves both frames and the script calls.
+
+Use `--covenant-route --captures DIR SOCKET halo3:halo3/100_citadel` to check the beach and first tower. The verifier checks the six source switch rows, then places the player over the collision floors in volumes 170 and 1 with a stop in the shared cluster between them. It compares the structure floor height before and after each automatic change, checks for a grounded live player and records all three views. These placements test the handoffs separately from walking between them or operating the lift.
 
 Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe places the player near exported trigger centres, checks objective globals and live squads, and records save calls and checkpoint state. It skips a placement when overlapping triggers have already advanced that objective.
 

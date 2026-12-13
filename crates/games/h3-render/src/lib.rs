@@ -35,7 +35,7 @@ pub mod world;
 /// with supported object reflections ([`reference::cook_torrance`]).
 /// Its vertex stage runs the atmosphere routine ([`ATMOSPHERE`]).
 pub const STANDARD: &str = concat!(
-    include_str!("atmosphere.wgsl"), "\n", include_str!("cook_torrance.wgsl"), "\n", include_str!("standard.wgsl")
+    include_str!("atmosphere.wgsl"), "\n", include_str!("cook_torrance.wgsl"), "\n", include_str!("two_lobe_phong.wgsl"), "\n", include_str!("standard.wgsl")
 );
 
 /// Halo 3's atmosphere (`atmosphere.wgsl`): its constants and `h3_scatter`,

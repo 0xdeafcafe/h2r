@@ -8,9 +8,19 @@ use super::scripts::{
 use super::{Error, FourCc, H3Map, Mission, Result, TagId, ZoneMember, fields};
 use std::io::{Read, Seek};
 
+#[path = "transition_citadel.rs"]
+mod citadel;
 #[path = "transition_doors.rs"]
 mod doors;
-pub use doors::Door;
+#[path = "transition_ending.rs"]
+pub(in crate::campaign) mod ending;
+#[path = "transition_factory.rs"]
+mod factory;
+#[path = "transition_floodship.rs"]
+mod floodship;
+pub use doors::{Door, LockPhase};
+pub use factory::{Factory, LakebedA, SafeSave};
+pub use floodship::Floodship;
 
 fn invalid(message: impl std::fmt::Display) -> Error {
     Error::Invalid(format!("campaign transition: {message}"))
@@ -32,7 +42,7 @@ pub struct EntryVolume {
 
 /// A directed, automatic transition between two sets of resident BSPs.
 /// Neither preparing the second set nor a script wake releases the first.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Switch {
     /// Currently active zone and its exact BSP mask.
     pub from: usize,
@@ -51,6 +61,24 @@ impl Switch {
     /// Source structures that must survive activation of the next set.
     pub fn retained(&self) -> u32 {
         self.from_mask & self.to_mask
+    }
+    /// An in-place vehicle transfer needs one unambiguous, shared
+    /// collision member. Mixed transfer modes cannot share one handoff.
+    pub fn vehicle_member(&self) -> Result<Option<usize>> {
+        if !self.commit.iter().any(|v| v.teleport_vehicles) {
+            return Ok(None);
+        }
+        if self.retained().count_ones() != 1
+            || self.prepare.is_empty()
+            || !self
+                .prepare
+                .iter()
+                .chain(&self.commit)
+                .all(|v| v.teleport_vehicles)
+        {
+            return Err(invalid("ambiguous vehicle transfer"));
+        }
+        Ok(Some(self.retained().trailing_zeros() as usize))
     }
     /// Structures to load exactly once.
     pub fn added(&self) -> u32 {
@@ -118,38 +146,111 @@ pub fn opening_switches<R: Read + Seek>(
     opening: &super::Opening,
 ) -> Result<Vec<Switch>> {
     let stem = map.header().name.as_str();
-    let goal = match stem {
-        "010_jungle" => ("set_chief_crater", "set_jungle_walk"),
-        "020_base" => ("020_06_00_cinematic", "020_00_01_encounter"),
-        "040_voi" => ("intro", "intro_faa"),
+    let path: &[&str] = match stem {
+        "100_citadel" => {
+            let program = Program::read(&mission.scenario.root)?;
+            return citadel::read(map, mission, opening, &program);
+        }
+        "010_jungle" => &[
+            "set_chief_crater", "set_jungle_walk", "set_transition_a", "set_grunt_camp",
+            "set_path_a", "set_substation", "set_path_b",
+            // ins_brute_ambush selects set_path_c. The similarly named
+            // set_brute_ambush has no commit box on the continuous route.
+            "set_path_c", "set_dam",
+        ],
+        "020_base" => &[
+            "020_06_00_cinematic",
+            "020_00_01_encounter",
+            "020_01_03_encounter",
+        ],
+        "030_outskirts" => &["ab", "bc", "cd", "de"],
+        "040_voi" => &["intro", "intro_faa", "faa_lakea"],
+        "070_waste" => &["070_000", "070_000_005"],
+        "110_hc" => &super::scripts::cortana::ZONES,
+        "120_halo" => &["120_00_01_02", "120_01_02_03", "120_03_05"],
         "050_floodvoi" => {
             let program = Program::read(&mission.scenario.root)?;
             let plan = workertown_to_warehouse(map, mission, &program)?;
             if plan.switch.from != opening.zone_index || plan.switch.from_mask != 1 {
                 return Err(invalid("expected the Workertown insertion"));
             }
-            return Ok(vec![plan.switch, plan.retirement]);
+            return Ok(vec![
+                plan.switch,
+                plan.retirement,
+                plan.lakebed.switch,
+                plan.factory.switch,
+                plan.lake_a.switch,
+                plan.floodship.switch,
+            ]);
         }
         _ => return Ok(Vec::new()),
     };
-    let from = zone(mission, goal.0)?;
-    let to = zone(mission, goal.1)?;
+    let mut from = zone(mission, path[0])?;
     if from != opening.zone_index || mission.zone_members(from)? != opening.members {
         return Err(invalid(format!("unexpected {stem} insertion")));
     }
     let program = Program::read(&mission.scenario.root)?;
     let route = program.mission_route(map, mission)?;
-    let step = route.automatic_switch(mission, from, to)?;
-    if step.retained() == 0
-        || step.prepare.is_empty()
-        || step.commit.iter().any(|v| v.teleport_vehicles)
-    {
-        return Err(invalid(format!("unsupported transition to {}", goal.1)));
+    let mut steps = Vec::with_capacity(path.len() - 1);
+    for &name in &path[1..] {
+        let to = zone(mission, name)?;
+        let step = route.automatic_switch(mission, from, to)?;
+        if step.retained() == 0 || step.prepare.is_empty() {
+            return Err(invalid(format!("unsupported transition to {name}")));
+        }
+        if stem == "030_outskirts" {
+            // The insertion scripts select individual destinations. The
+            // continuous drive uses the paired automatic boxes instead.
+            // The object-management script disables bc only after cd is
+            // active. Its old origin is already retired by that point.
+            if step.vehicle_member()?.is_none()
+                || step.removed().count_ones() != 1
+                || step.added().count_ones() != 1
+            {
+                return Err(invalid(format!("unexpected highway overlap at {name}")));
+            }
+            for (entries, label) in [
+                (&step.prepare, format!("begin_zone_set:{name}:*")),
+                (&step.commit, format!("zone_set:{name}:*")),
+            ] {
+                for entry in entries {
+                    let row = &fields(&mission.scenario.root)
+                        .block("zone_set_switch_trigger_volumes")?[entry.row];
+                    if map.string_id(entry.name_id) != Some(label.as_str())
+                        || fields(row).int("flags")? != 1
+                    {
+                        return Err(invalid(format!("unexpected highway trigger for {name}")));
+                    }
+                }
+            }
+        } else if step.commit.iter().any(|v| v.teleport_vehicles) {
+            return Err(invalid(format!("unsupported vehicle transition to {name}")));
+        }
+        steps.push(step);
+        from = to;
     }
-    Ok(vec![step])
+    Ok(steps)
 }
 
-/// Continuous Workertown play through the first Warehouse save and resume.
+/// Lakebed B is a separate encounter, woken by the mission thread.
+/// Its entry save runs before the first objective gate.
+#[derive(Debug)]
+pub struct Lakebed {
+    /// Automatic switch into Lakebed B.
+    pub switch: Switch,
+    /// Dormant encounter script index.
+    pub encounter: usize,
+    /// Player wait that wakes the encounter.
+    pub dispatch: Wait,
+    /// Index of the encounter progress global.
+    pub control_global: usize,
+    /// Source datum of the entry save request.
+    pub entry_save: TagId,
+    /// Player waits and progress assignments in script order.
+    pub objectives: Vec<Objective>,
+}
+
+/// Continuous Workertown play through the Flood ship encounter.
 /// The optional Warehouse insertion is a different start, with teleports.
 /// Do not call it to advance these threads.
 #[derive(Debug)]
@@ -160,22 +261,32 @@ pub struct Warehouse {
     pub retirement: Switch,
     /// The mission startup and the dormant encounter it wakes.
     pub startup: usize,
+    /// Dormant encounter script index.
     pub encounter: usize,
     /// The mission thread's independent player-volume wait for insertion one.
     pub dispatch: Wait,
     /// Last checkpoint request and last unsaved control change in Workertown.
     pub last_save: Objective,
+    /// Final control change before retirement.
     pub last_gate: Objective,
     /// Warehouse control global and the path through either final exit.
     pub control_global: usize,
+    /// Ordered Warehouse objectives including the two alternative exits.
     pub warehouse: Vec<Objective>,
     /// Transition A runs in the same encounter thread with its own global.
     pub transition_global: usize,
+    /// Gates evaluated after Warehouse in the same thread.
     pub transition: Vec<Objective>,
-    /// Door commands at loading and activation, in script order.
-    pub doors: Vec<Door>,
-    /// Source folder indices explicitly destroyed when set_trans_a begins loading.
-    pub retiring_folders: Vec<usize>,
+    /// Independent encounter that continues beyond Transition A.
+    pub lakebed: Lakebed,
+    /// Factory Arm B, reached independently of the final Lakebed B objective.
+    pub factory: Factory,
+    /// Lakebed A and its two asynchronous checkpoint requests.
+    pub lake_a: LakebedA,
+    /// Continuous arrival at the Flood ship and its Cortana control.
+    pub floodship: Floodship,
+    /// Loading, retirement and activation operations in script order.
+    pub locks: Vec<LockPhase>,
 }
 
 fn zone(mission: &Mission, name: &str) -> Result<usize> {
@@ -199,44 +310,43 @@ fn control(program: &Program, name: &str) -> Result<usize> {
 }
 
 // A static insertion index of one leaves precisely the player-volume
-// disjunct for Warehouse. Check both sides of the wake guard, including
+// disjunct for subsequent encounters. Check both sides of the wake guard, including
 // its binding to the same global as the preceding encounter.
 fn dispatch<'a>(
     body: &'a [Expr],
     insertion: usize,
     previous: usize,
     next: usize,
+    threshold: i16,
 ) -> Result<(&'a Expr, &'a Expr)> {
     let mut stages = body
         .windows(3)
         .filter(|rows| rows[2].builtin("if") && rows[2].args.get(1).is_some_and(|e| e.wakes(next)));
     let (Some([first, gate, branch]), None) = (stages.next(), stages.next()) else {
-        return Err(invalid("missing or ambiguous Warehouse dispatch"));
+        return Err(invalid("missing or ambiguous encounter dispatch"));
     };
     let compare = |e: &Expr, op: &str, index: i16| {
         e.builtin(op)
             && matches!(e.args.as_slice(), [lhs,rhs] if lhs.kind == Kind::Global(insertion) && rhs.short()==Some(index))
     };
     if first.builtin("if")
-        && matches!(first.args.as_slice(),[test,wake] if compare(test,"<=",1) && wake.wakes(previous))
+        && matches!(first.args.as_slice(),[test,wake] if compare(test,"<=",threshold - 1) && wake.wakes(previous))
         && gate.builtin("sleep_until")
         && gate.args.len() == 2
         && let [test, _] = gate.args.as_slice()
         && test.builtin("or")
         && let [volume, alternative] = test.args.as_slice()
-        && compare(alternative, ">=", 2)
+        && compare(alternative, ">=", threshold)
         && branch.args.len() == 2
-        && compare(&branch.args[0], "<=", 2)
+        && compare(&branch.args[0], "<=", threshold)
     {
         return Ok((gate, volume));
     }
-    Err(invalid(
-        "unexpected Workertown to Warehouse insertion guards",
-    ))
+    Err(invalid("unexpected continuous insertion guards"))
 }
 
-/// Bind the continuous path from the player start through the Warehouse
-/// entry, using the same program that the converter is lowering.
+/// Bind the continuous path from the player start through the Flood ship,
+/// using the same program that the converter is lowering.
 pub fn workertown_to_warehouse<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
@@ -272,9 +382,9 @@ pub fn workertown_to_warehouse<R: Read + Seek>(
         return Err(invalid("truncated Workertown insertion"));
     };
     let index = set.global_set("g_insertion_index")?;
-    let (gate, condition) = dispatch(main, index, outgoing, encounter)?;
+    let (gate, condition) = dispatch(main, index, outgoing, encounter, 2)?;
     let volumes = scenario.block("trigger_volumes")?;
-    let dispatch = player_wait(map, volumes, gate, condition, "tv_enc_warehouse")?;
+    let warehouse_dispatch = player_wait(map, volumes, gate, condition, "tv_enc_warehouse")?;
 
     let wt_body = &program.scripts[outgoing].root.args;
     let start = wt_body
@@ -346,22 +456,90 @@ pub fn workertown_to_warehouse<R: Read + Seek>(
     {
         return Err(invalid("unexpected Warehouse checkpoint or exit order"));
     }
-    let (doors, retiring_folders) =
-        doors::read(mission, program, &route, main, &switch, &retirement)?;
+    let lakebed = {
+        // The final Transition A gates overlap the dispatch volume. Never
+        // serialize the mission wake behind g_ta_obj_control reaching 7.
+        let switch = route.automatic_switch(mission, trans, zone(mission, "set_lakebed_b")?)?;
+        if switch.retained() == 0
+            || switch.added() == 0
+            || switch.removed() == 0
+            || switch.prepare.is_empty()
+            || switch.commit.iter().any(|v| v.teleport_vehicles)
+        {
+            return Err(invalid("unexpected Lakebed B overlap"));
+        }
+        let next = program.script("enc_lakebed_b", "dormant")?;
+        let (gate, condition) = dispatch(main, index, encounter, next, 3)?;
+        let dispatch = player_wait(map, volumes, gate, condition, "tv_enc_lakebed_b")?;
+        let control_global = control(program, "g_lb_obj_control")?;
+        let body = &program.scripts[next].root.args;
+        let first = body
+            .iter()
+            .position(|e| e.builtin("sleep_until"))
+            .ok_or_else(|| invalid("missing Lakebed B wait"))?;
+        let entry = body[..first]
+            .last()
+            .filter(|e| e.builtin("game_save") && e.args.is_empty())
+            .ok_or_else(|| invalid("missing direct Lakebed B entry save"))?;
+        let objectives = objectives(map, volumes, &body[first..], "lb", 1..=10, control_global)?;
+        if objectives.iter().any(|s| s.alternative.is_some())
+            || !objectives
+                .iter()
+                .filter(|s| s.save)
+                .map(|s| s.value)
+                .eq([1, 3, 5, 7, 9, 10])
+            || body
+                .iter()
+                .flat_map(Expr::walk)
+                .filter(|e| e.checkpoint_call().is_some())
+                .count()
+                != 7
+        {
+            return Err(invalid("unexpected Lakebed B checkpoint order"));
+        }
+        Lakebed {
+            switch,
+            encounter: next,
+            dispatch,
+            control_global,
+            entry_save: entry.id,
+            objectives,
+        }
+    };
+    let (factory, lake_a) = factory::read(map, mission, program, &route, main, index, &lakebed)?;
+    let switch_ship = factory::next_switch(&route, mission, &lake_a.switch, "set_flood_ship")?;
+    let floodship = floodship::read(map, mission, program, main, index, &lake_a, switch_ship)?;
+    let locks = doors::read(
+        mission,
+        program,
+        &route,
+        main,
+        [
+            &switch,
+            &retirement,
+            &lakebed.switch,
+            &factory.switch,
+            &lake_a.switch,
+            &floodship.switch,
+        ],
+    )?;
     Ok(Warehouse {
         switch,
         retirement,
         startup,
         encounter,
-        dispatch,
+        dispatch: warehouse_dispatch,
         last_save,
         last_gate,
         control_global,
         warehouse,
         transition_global,
         transition,
-        doors,
-        retiring_folders,
+        lakebed,
+        factory,
+        lake_a,
+        floodship,
+        locks,
     })
 }
 

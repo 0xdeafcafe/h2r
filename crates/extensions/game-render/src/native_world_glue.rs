@@ -1894,6 +1894,9 @@ fn load_ready(
         missing_opaque.entry(draw.owner).or_default().push(draw.part);
     }
     let mut world = keep_draws(world, &accepts);
+    let reflections = h3_render::world::split_reflections(
+        &mut world, &h3_looks, h3_bundle.as_deref(), h3_pack.as_deref(),
+    );
     // Each native material's later shader levels: a batch of their own
     // over its draws, which a game view draws the parts the guest puts at
     // that level through (`GpuWorld::select_unculled_at`).
@@ -1955,7 +1958,7 @@ fn load_ready(
         }
         let water_atmosphere = h3_render::water::level_atmosphere(&h3_looks, h3_fog);
         let bc = h3_render::world::takes_bc(&device);
-        h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k, bc)), h3_bundle.as_deref(), None, h3_fog);
+        h3_render::world::install(&mut set, &device, &queue, &world, h3_looks, &mut |k| h3_pack.as_deref().and_then(|p| h3_render::world::pack_image(p, k, bc)), h3_bundle.as_deref(), None, h3_fog, &reflections);
         // The level's waves are simulation state: the bodies of the last
         // level go, and this one's are registered for the sim's depth test.
         native_render::water::sim::bodies().clear();
