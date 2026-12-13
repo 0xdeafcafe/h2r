@@ -979,7 +979,7 @@ fn rebuilt_vehicle_is_the_definition_with_seats_and_the_turret_role() {
     );
     // References a fresh vehicle must not point at tag 0: the two the
     // schema could not see are null references, not zero words.
-    for r in ["suspension_sound", "foot_ref_294"] {
+    for r in ["suspension_sound", "vehicle_material_effects"] {
         assert_eq!(
             got.at(r),
             Some(&Val::Ref {
@@ -1729,7 +1729,7 @@ fn rebuilt_biped_uses_source_shapes_tracks_weapons_and_hud() {
         let p = format!("{BIPD_SPHERES}[{i}]");
         assert!(close(f(&format!("{p}.radius")), 0.2 * k));
         assert!(close(f(&format!("{p}.translation+0x8")), 0.2 * k));
-        assert_eq!(f(&format!("{p}.transform_user_data")), 0.0, "the child pointer");
+        assert_eq!(f(&format!("{p}.transform_child_pointer")), 0.0, "the child pointer");
     }
     // Halo 1's Elite model names its hands `... hand elite`: the unit holds
     // its weapon there, and a model with the plain name keeps that one.

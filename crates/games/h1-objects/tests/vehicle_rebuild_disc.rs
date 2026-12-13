@@ -374,7 +374,7 @@ fn every_vehicle_rebuilds_from_its_definition() {
                         "{name}: {block}"
                     );
                 }
-                assert_eq!(word(&r, "unknown_25c"), 30f32.to_bits());
+                assert_eq!(word(&r, "crouch_transition_rate"), 30f32.to_bits());
                 for field in [
                     "vehicle_size",
                     "seat_entrance_acceleration_scale",

@@ -2993,7 +2993,7 @@ impl<'a> Converter<'a> {
             .extend(crate::rebuild::seat_gaps(&tag.name, &u.seats, &seats, weapons.len()));
         let mut references = Vec::new();
         for (path, at) in [("suspension_sound", 0x3b0), ("crash_sound", 0x3c0),
-                           ("foot_ref_294", 0x3d0), ("special_effect", 0x3e0),
+                           ("vehicle_material_effects", 0x3d0), ("special_effect", 0x3e0),
                            ("unit.integrated_light_toggle", 0x188), ("unit.melee_damage", 0x288)] {
             let Some(id) = h1::reference(self.h1, b, at) else { continue };
             let t = self.h1_tag(id)?;

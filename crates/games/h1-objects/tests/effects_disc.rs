@@ -1232,7 +1232,7 @@ fn every_foot_converts() {
                 let b = &tree.tags[id.0 as usize & 0xffff].1;
                 let Some(n) = named else { continue };
                 let r = defs::from_built(def(&b.group.0), &b.root).unwrap();
-                let field = if t.group == Group::new(b"vehi") { "foot_ref_294" } else { h1_objects::convert::FOOT_FIELD };
+                let field = if t.group == Group::new(b"vehi") { "vehicle_material_effects" } else { h1_objects::convert::FOOT_FIELD };
                 let (_, f) = target(&r, field);
                 let want = got.iter().find(|g| g.0.id == *n).map(|g| g.1);
                 assert_eq!(f, want, "{level} {}: material effects", t.name);

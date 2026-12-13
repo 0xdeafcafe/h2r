@@ -9,7 +9,7 @@ struct unit 0x1c8
   0xcc f32 camera_field_of_view doc="Sets the field of view of the unit camera in radians." -- V radians: 70 degrees on every Halo 2 biped and turret with a Halo 1 counterpart, and equal to Halo 1's unit +0x1a0 on the cyborg, marine, elite, grunt and jackal pairs (h1-objects tests/unit_rebuild_disc.rs); name D
   0xd0 f32 camera_spring_stiffness doc="Controls the stiffness of the unit's camera movement."
   0xd4 string camera_marker_name doc="Locates the camera on the unit's model."
-  0xd8 unknown 0x4
+  0xd8 u32 camera_submerged_marker_id reserved=1 -- camera marker string ID, zero without a relocation on Xbox
   0xdc f32 pitch_auto_level unit=degrees
   0xe0 f32[2] pitch_range unit=degrees
   0xe8 block camera_tracks 0x8 align 4 doc="Lists tracks for the unit camera."
@@ -47,7 +47,7 @@ struct unit 0x1c8
   0x184 tagref flurry_melee_damage doc="Names the damage effect for a melee flurry."
   0x18c tagref obstacle_smash_damage doc="Names the damage effect for smashing an obstacle."
   0x194 enum16 radar_blip_size values=medium|small|large doc="Selects the size of the unit's marker on the motion sensor."
-  0x196 unknown 0x2
+  0x196 pad 0x2 -- zero on Xbox between blip size and postures
   0x198 block postures 0x10 align 4 doc="Lists the postures available to the unit."
     0x0 string name
     0x4 f32[3] pill_offset
@@ -55,9 +55,8 @@ struct unit 0x1c8
     0x0 tagref hud_interface
   0x1a8 block dialogue_variants 0xc align 4 doc="Lists the unit's dialogue variants."
     0x0 i16 dialogue_variant_index doc="Selects the dialogue variant associated with this entry."
-    0x2 unknown 0x2
-    0x4 unknown 0x4
-    0x8 unknown 0x4
+    0x2 pad 0x2
+    0x4 u32[2] dialogue_reference reserved=1 -- every Xbox dialogue variant has a null group and datum
   0x1b0 f32 grenade_velocity
   0x1b4 enum16 grenade_type values=human_fragmentation|covenant_plasma
   0x1b6 i16 grenade_count
@@ -72,52 +71,44 @@ struct unit 0x1c8
 # A Halo 2 bipd ends at 0x314.
 group bipd 0x39c retail=0x314
   0x0 struct unit unit -- the unit layer
-  0x1c8 block block_1c8 0xb4 align 4
-    0x0 unknown 0x4
-    0x4 string string_4
-    0x8 string string_8
-    0xc string string_c
-    0x10 unknown 0x4
-    0x14 unknown 0x4
-    0x18 unknown 0x4
-    0x1c unknown 0x4
-    0x20 unknown 0x4
-    0x24 unknown 0x4
-    0x28 unknown 0x4
-    0x2c unknown 0x4
-    0x30 unknown 0x4
-    0x34 unknown 0x4
-    0x38 unknown 0x4
-    0x3c unknown 0x4
-    0x40 unknown 0x4
-    0x44 unknown 0x4
-    0x48 unknown 0x4
-    0x4c unknown 0x4
-    0x50 unknown 0x4
-    0x54 unknown 0x4
-    0x58 unknown 0x4
-    0x5c unknown 0x4
-    0x60 unknown 0x4
-    0x64 unknown 0x4
-    0x68 unknown 0x4
-    0x6c unknown 0x4
-    0x70 unknown 0x4
-    0x74 unknown 0x4
-    0x78 unknown 0x4
-    0x7c unknown 0x4
-    0x80 unknown 0x4
-    0x84 unknown 0x4
-    0x88 unknown 0x4
-    0x8c unknown 0x4
-    0x90 unknown 0x4
-    0x94 unknown 0x4
-    0x98 unknown 0x4
-    0x9c unknown 0x4
-    0xa0 unknown 0x4
-    0xa4 unknown 0x4
-    0xa8 unknown 0x4
-    0xac unknown 0x4
-    0xb0 unknown 0x4
+  0x1c8 block seats 0xb4 align 4 doc="Describes the seats available to riders."
+    0x0 flags32 flags bits=invisible|locked|driver|gunner|third_person_camera|allows_weapons|third_person_on_enter|first_person_camera_slaved_to_gun|allow_vehicle_communication_animations|not_valid_without_driver|allow_ai_noncombatants|boarding_seat|ai_firing_disabled_by_maximum_acceleration|boarding_enters_seat|boarding_need_any_passenger|controls_open_and_close|invalid_for_player|invalid_for_non_player|gunner_player_only|invisible_under_major_damage -- E bit 6 (the aim is not clamped) tested by 0x000c48f0; bit 11 (the primary seat, whose occupant's team is the unit's) by the team update 0x000c6990
+    0x4 string label doc="Identifies the seat to scripts that select a rider position." -- V the seat's label: scripts select seats by it (the scenario's seat-mapping masks select the seats whose label starts with the script's text, h1scripts::seats, checked on 05a)
+    0x8 string seat_marker_name doc="Names the model marker occupied by the rider." -- E the control frame 0x000d1080 of a seated unit takes the marker from here
+    0xc string entry_marker_name doc="Names the marker used to enter this seat."
+    0x10 u32 boarding_grenade_marker_id reserved=1 -- null in every Hunter seat, no string relocation
+    0x14 u32 boarding_grenade_string_id reserved=1 -- null in every Hunter seat, no string relocation
+    0x18 u32 boarding_melee_string_id reserved=1 -- null in every Hunter seat, no string relocation
+    0x1c f32 seat_hit_reaction_scale doc="Scales a hit reaction for the occupant of this seat."
+    0x20 f32 turnover_time
+    0x24 f32[3] acceleration_range -- E the control frame 0x000d1080 of a seated unit takes five floats from here
+    0x30 f32 seat_action_acceleration_scale doc="Scales acceleration for actions performed from this seat." -- E the fourth of those five floats (0x000d1080)
+    0x34 f32 seat_attachment_acceleration_scale doc="Scales acceleration applied to the attached rider." -- E the fifth of those five floats (0x000d1080)
+    0x38 f32 ai_threat_rating doc="Sets the threat rating AI assigns to this seat."
+    0x3c enum16 ai_seat_role values=none|passenger|gunner|small_cargo|large_cargo|driver doc="Classifies the seat for AI occupants."
+    0x3e i16 boarding_target_seat doc="Identifies the seat targeted during boarding."
+    0x40 f32 listener_blend doc="Sets how far the sound listener interpolates toward the seat."
+    0x44 f32[2] yaw_rate_bounds
+    0x4c f32[2] pitch_rate_bounds
+    0x54 f32 low_speed_reference doc="Sets the low endpoint of the seat's speed reference."
+    0x58 f32 high_speed_reference doc="Sets the high endpoint of the seat's speed reference."
+    0x5c f32 speed_response_exponent doc="Shapes the response between the seat's reference speeds."
+    0x60 u32 camera_marker_name_id reserved=1 -- null in every Hunter seat, no string relocation
+    0x64 u32 camera_submerged_marker_name_id reserved=1 -- null in every Hunter seat, no string relocation
+    0x68 f32 pitch_auto_level unit=degrees
+    0x6c f32[2] pitch_range unit=degrees
+    0x74 u32[2] camera_tracks_descriptor reserved=1 -- empty block in every Hunter seat, no block relocation
+    0x7c u32[2] unit_hud_interface_descriptor reserved=1 -- empty block in every Hunter seat, no block relocation
+    0x84 u32 enter_seat_string_id reserved=1 -- null in every Hunter seat, no string relocation
+    0x88 f32[2] yaw unit=degrees
+    0x90 u32[2] built_in_gunner_reference reserved=1 -- char with a null datum in every Hunter seat
+    0x98 f32 entry_radius
+    0x9c f32 entry_marker_cone_angle unit=degrees
+    0xa0 f32 entry_marker_facing_angle unit=degrees
+    0xa4 f32 maximum_relative_velocity
+    0xa8 u32 invisible_seat_region_id reserved=1 -- null in every Hunter seat, no string relocation
+    0xac i32 invisible_seat_region_index
+    0xb0 u32 seat_storage_tail reserved=1 -- the inferred stride includes four bytes beyond the single 0xb0 Hunter seat, variable across maps
   0x1d0 f32 boost_peak_power
   0x1d4 f32 boost_rise_power
   0x1d8 f32 boost_peak_time
@@ -149,7 +140,7 @@ group bipd 0x39c retail=0x314
   0x240 flags32 lock_on_flags bits=locked_by_human_targeting|locked_by_plasma_targeting|always_locked_by_plasma_targeting
   0x244 f32 lock_on_distance
   0x248 i16 physics_control_node_index
-  0x24a unknown 0x2
+  0x24a pad 0x2
   0x24c f32 cosine_stationary_turning_threshold
   0x250 f32 crouch_transition_velocity
   0x254 i16 pelvis_node_index
@@ -166,7 +157,7 @@ group bipd 0x39c retail=0x314
   0x280 i16 living_global_material_index
   0x282 i16 dead_global_material_index
   0x284 block dead_sphere_shapes 0x80 align 16
-    0x0 unknown 0x4
+    0x0 u32 shape_name_id reserved=1 -- shape header name, zero with no string relocation on Xbox
     0x4 i16 material_index
     0x6 flags16 flags
     0x8 f32 relative_mass_scale
@@ -185,8 +176,8 @@ group bipd 0x39c retail=0x314
     0x30 u32 transform_runtime_code_pointer runtime=1
     0x34 i16 transform_size
     0x36 i16 transform_count
-    0x38 unknown 0x4
-    0x3c u32 transform_user_data
+    0x38 u32 transform_user_data reserved=1 -- Havok transform header, zero on disc
+    0x3c u32 transform_child_pointer reserved=1 -- E 0x1c2390 installs the child sphere
     0x40 f32[3] rotation_i
     0x4c f32 w_rotation_i
     0x50 f32[3] rotation_j
@@ -196,7 +187,7 @@ group bipd 0x39c retail=0x314
     0x70 f32[3] translation
     0x7c f32 w_translation
   0x28c block pill_shapes 0x50 align 16
-    0x0 unknown 0x4
+    0x0 u32 shape_name_id reserved=1 -- shape header name, zero with no string relocation on Xbox
     0x4 i16 material_index
     0x6 flags16 flags
     0x8 f32 relative_mass_scale
@@ -217,7 +208,7 @@ group bipd 0x39c retail=0x314
     0x40 f32[3] top
     0x4c f32 w_top
   0x294 block sphere_shapes 0x80 align 16
-    0x0 unknown 0x4
+    0x0 u32 shape_name_id reserved=1 -- shape header name, zero with no string relocation on Xbox
     0x4 i16 material_index
     0x6 flags16 flags
     0x8 f32 relative_mass_scale
@@ -236,8 +227,8 @@ group bipd 0x39c retail=0x314
     0x30 u32 transform_runtime_code_pointer runtime=1
     0x34 i16 transform_size
     0x36 i16 transform_count
-    0x38 unknown 0x4
-    0x3c u32 transform_user_data
+    0x38 u32 transform_user_data reserved=1 -- Havok transform header, zero on disc
+    0x3c u32 transform_child_pointer reserved=1 -- E 0x1c2390 installs the child sphere
     0x40 f32[3] rotation_i
     0x4c f32 w_rotation_i
     0x50 f32[3] rotation_j
@@ -274,7 +265,7 @@ group bipd 0x39c retail=0x314
   0x300 tagref reanimation_character
   0x308 tagref death_spawn_character
   0x310 i16 death_spawn_count
-  0x312 unknown 0x2
+  0x312 pad 0x2
   0x314 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail bipd ends at 0x314
   0x318 flags32 h3_flags_2 bits=suppress_ground_planes_on_bipeds beside=height_standing -- D engine extension: Halo 3 bipd +0x38c (biped_flags_2) bit 7, kept from bit 0; bits 0..6 are physics_flags
   0x31c f32 climb_inflection_angle unit=degrees beside=sine_uphill_cutoff_angle -- D engine extension: Halo 3 bipd +0x400, radians
@@ -301,6 +292,32 @@ group bipd 0x39c retail=0x314
   0x380 f32[3] water_box_max unit=world_units beside=height_standing -- D engine extension: the box's far corner (phmo +0x3c.. or the inscribed cube)
   0x38c f32[3] water_center_of_mass unit=world_units beside=height_standing -- D engine extension: phmo rigid_bodies +0x60 of the heaviest body, or the bounding sphere's offset
   0x398 f32 water_mass beside=height_standing -- D engine extension: phmo rigid_bodies +0x5c of the heaviest body, or 1 (a mass cancels out of the buoyancy step)
+# Four inline multispheres occupy 0x60..0x2a0. The first keeps its
+# flat names for the vehicle writer. Each has a 0x10 header and eight
+# centre/radius vectors. Xbox vehicles with two sets use 8 then 4 spheres.
+struct vehicle_multisphere 0x90
+  0x0 u32 runtime_code_pointer reserved=1
+  0x4 i16 size reserved=1
+  0x6 i16 count reserved=1
+  0x8 u32 user_data reserved=1
+  0xc u32 number_of_spheres
+  0x10 f32[3] sphere_0 axes=x|y|z
+  0x1c f32 sphere_radius_0
+  0x20 f32[3] sphere_1 axes=x|y|z
+  0x2c f32 sphere_radius_1
+  0x30 f32[3] sphere_2 axes=x|y|z
+  0x3c f32 sphere_radius_2
+  0x40 f32[3] sphere_3 axes=x|y|z
+  0x4c f32 sphere_radius_3
+  0x50 f32[3] sphere_4 axes=x|y|z
+  0x5c f32 sphere_radius_4
+  0x60 f32[3] sphere_5 axes=x|y|z
+  0x6c f32 sphere_radius_5
+  0x70 f32[3] sphere_6 axes=x|y|z
+  0x7c f32 sphere_radius_6
+  0x80 f32[3] sphere_7 axes=x|y|z
+  0x8c f32 sphere_radius_7
+
 # vehi 0x300..0x3d8 is an engine extension: Halo 3's Hornet and Chopper
 # behaviours and water values that Halo 2's vehicle types have no field for, written by
 # h3-convert and applied by the native vehicle update
@@ -378,13 +395,13 @@ group vehi 0x3d8 retail=0x300
   0x23c f32 minimum_flipping_angular_velocity
   0x240 f32 maximum_flipping_angular_velocity
   0x244 enum16 vehicle_size values=small|large
-  0x246 unknown 0x2
+  0x246 pad 0x2
   0x248 f32 fixed_weapon_yaw doc="Sets the horizontal orientation of a fixed weapon."
   0x24c f32 fixed_weapon_pitch doc="Sets the vertical orientation of a fixed weapon."
   0x250 f32 damping_cusp_angle doc="Sets the angle at the cusp of the damping curve."
   0x254 f32 damping_exponent doc="Shapes the damping curve beyond its cusp."
   0x258 f32 crouch_transition_time doc="Sets the duration of the vehicle's crouch transition."
-  0x25c unknown 0x4
+  0x25c f32 crouch_transition_rate reserved=1 -- V paired with +0x258 on all Xbox vehicles, 1 for one second and 1000 for an instant transition
   0x260 f32 engine_moment
   0x264 f32 engine_maximum_angular_velocity
   0x268 block gears 0x44 align 4 doc="Describes torque and shift thresholds for each gear."
@@ -412,9 +429,9 @@ group vehi 0x3d8 retail=0x300
   0x280 f32 thrust_multiplier doc="Scales the vehicle's thrust."
   0x284 tagref suspension_sound groups=snd! doc="Names the sound associated with suspension movement." -- V objects.md (snd! 0x284); group word snd! or none and the datum null on every retail vehicle, so the schema could not see it
   0x28c tagref crash_sound doc="Names the sound used for a vehicle crash."
-  0x294 tagref foot_ref_294 groups=foot -- V objects.md (foot 0x294); group word foot and the datum null on every retail vehicle
+  0x294 tagref vehicle_material_effects groups=foot -- V objects.md (foot 0x294); group word foot and the datum null on every retail vehicle
   0x29c tagref special_effect
-  0x2a4 tagref ref_2a4
+  0x2a4 tagref plasma_vent_effect -- V the sole populated reference names the Wraith plasma vent
   0x2ac flags32 vehicle_physics_flags doc="Holds status flags for the vehicle physics parameters."
   0x2b0 f32 ground_friction
   0x2b4 f32 ground_depth
@@ -422,10 +439,7 @@ group vehi 0x3d8 retail=0x300
   0x2bc f32 ground_moving_friction
   0x2c0 f32 ground_maximum_slope_0
   0x2c4 f32 ground_maximum_slope_1
-  0x2c8 unknown 0x4
-  0x2cc unknown 0x4
-  0x2d0 unknown 0x4
-  0x2d4 unknown 0x4
+  0x2c8 pad 0x10 -- zero on Xbox, vehicle physics padding after the two slopes
   0x2d8 f32 anti_gravity_bank_lift
   0x2dc f32 steering_bank_reaction_scale
   0x2e0 f32 gravity_scale
@@ -440,10 +454,7 @@ group vehi 0x3d8 retail=0x300
     0x18 f32 antigrav_normal_k1
     0x1c f32 antigrav_normal_k0
     0x20 f32 radius
-    0x24 unknown 0x4
-    0x28 unknown 0x4
-    0x2c unknown 0x4
-    0x30 unknown 0x2
+    0x24 pad 0xe -- zero on Xbox before the resolved damage region
     0x32 i16 damage_region_index doc="Identifies the region whose damage affects this lift point."
     0x34 string damage_source_region_name
     0x38 f32 intact_lift_error doc="Sets the lift-point error for an intact region."
@@ -458,28 +469,23 @@ group vehi 0x3d8 retail=0x300
     0xc f32 radius
     0x10 f32 damaged_contact_radius doc="Sets the size of the ground contact when damaged."
     0x14 enum16 contact_friction_type values=point|forward doc="Selects the friction model for this contact."
-    0x16 unknown 0x2
+    0x16 pad 0x2
     0x18 f32 slip_velocity_difference doc="Sets the velocity difference used by moving friction."
     0x1c f32 braking_slide_friction doc="Sets moving friction while the handbrake is applied."
     0x20 f32 handbrake_friction doc="Sets friction during handbraking."
     0x24 f32 braking_slip_velocity doc="Sets the velocity difference for moving friction during handbraking."
-    0x28 unknown 0x4
-    0x2c unknown 0x4
-    0x30 unknown 0x4
-    0x34 unknown 0x4
-    0x38 unknown 0x4
+    0x28 pad 0x14 -- zero on Xbox between braking and material
     0x3c string collision_global_material_name
     0x40 i16 collision_material_index doc="Selects the global collision material for this contact."
     0x42 enum16 destroyed_model_state values=default|minor_damage|medium_damage|major_damage|destroyed doc="Selects the model state associated with destruction of this contact."
     0x44 string region_name
-    0x48 i16 region_index
-    0x4a unknown 0x2
+    0x48 i32 region_index -- V the upper half sign-extends every resolved index, including -1
   0x2f8 block phantom_shapes 0x2a0 align 16
     0x0 u32 runtime_code_pointer runtime=1
     0x4 i16 size
     0x6 i16 count
-    0x8 unknown 0x4
-    0xc u32 user_data
+    0x8 u32 user_data reserved=1 -- Havok list shape header
+    0xc u32 child_shapes_pointer reserved=1 -- V points to inline storage at +0x18 for populated lists
     0x10 i32 child_shapes_size
     0x14 u32 child_shapes_capacity
     0x18 enum16 shape_type_0 values=sphere|pill|box|triangle|polyhedron|multi_sphere|phantom|_|_|_|_|_|_|_|list|mopp
@@ -496,8 +502,7 @@ group vehi 0x3d8 retail=0x300
     0x34 i32 collision_filter_3
     0x38 u32 multisphere_count
     0x3c flags32 flags bits=has_axis_aligned_bounding_box_phantom
-    0x40 unknown 0x4
-    0x44 unknown 0x4
+    0x40 pad 0x8 -- zero on Xbox between phantom flags and bounds
     0x48 f32 x0
     0x4c f32 x1
     0x50 f32 y0
@@ -525,114 +530,9 @@ group vehi 0x3d8 retail=0x300
     0xdc f32 w_sphere_6
     0xe0 f32[3] sphere_7
     0xec f32 w_sphere_7
-    0xf0 unknown 0x4
-    0xf4 unknown 0x4
-    0xf8 unknown 0x4
-    0xfc unknown 0x4
-    0x100 unknown 0x4
-    0x104 unknown 0x4
-    0x108 unknown 0x4
-    0x10c unknown 0x4
-    0x110 unknown 0x4
-    0x114 unknown 0x4
-    0x118 unknown 0x4
-    0x11c unknown 0x4
-    0x120 unknown 0x4
-    0x124 unknown 0x4
-    0x128 unknown 0x4
-    0x12c unknown 0x4
-    0x130 unknown 0x4
-    0x134 unknown 0x4
-    0x138 unknown 0x4
-    0x13c unknown 0x4
-    0x140 unknown 0x4
-    0x144 unknown 0x4
-    0x148 unknown 0x4
-    0x14c unknown 0x4
-    0x150 unknown 0x4
-    0x154 unknown 0x4
-    0x158 unknown 0x4
-    0x15c unknown 0x4
-    0x160 unknown 0x4
-    0x164 unknown 0x4
-    0x168 unknown 0x4
-    0x16c unknown 0x4
-    0x170 unknown 0x4
-    0x174 unknown 0x4
-    0x178 unknown 0x4
-    0x17c unknown 0x4
-    0x180 unknown 0x4
-    0x184 unknown 0x4
-    0x188 unknown 0x4
-    0x18c unknown 0x4
-    0x190 unknown 0x4
-    0x194 unknown 0x4
-    0x198 unknown 0x4
-    0x19c unknown 0x4
-    0x1a0 unknown 0x4
-    0x1a4 unknown 0x4
-    0x1a8 unknown 0x4
-    0x1ac unknown 0x4
-    0x1b0 unknown 0x4
-    0x1b4 unknown 0x4
-    0x1b8 unknown 0x4
-    0x1bc unknown 0x4
-    0x1c0 unknown 0x4
-    0x1c4 unknown 0x4
-    0x1c8 unknown 0x4
-    0x1cc unknown 0x4
-    0x1d0 unknown 0x4
-    0x1d4 unknown 0x4
-    0x1d8 unknown 0x4
-    0x1dc unknown 0x4
-    0x1e0 unknown 0x4
-    0x1e4 unknown 0x4
-    0x1e8 unknown 0x4
-    0x1ec unknown 0x4
-    0x1f0 unknown 0x4
-    0x1f4 unknown 0x4
-    0x1f8 unknown 0x4
-    0x1fc unknown 0x4
-    0x200 unknown 0x4
-    0x204 unknown 0x4
-    0x208 unknown 0x4
-    0x20c unknown 0x4
-    0x210 unknown 0x4
-    0x214 unknown 0x4
-    0x218 unknown 0x4
-    0x21c unknown 0x4
-    0x220 unknown 0x4
-    0x224 unknown 0x4
-    0x228 unknown 0x4
-    0x22c unknown 0x4
-    0x230 unknown 0x4
-    0x234 unknown 0x4
-    0x238 unknown 0x4
-    0x23c unknown 0x4
-    0x240 unknown 0x4
-    0x244 unknown 0x4
-    0x248 unknown 0x4
-    0x24c unknown 0x4
-    0x250 unknown 0x4
-    0x254 unknown 0x4
-    0x258 unknown 0x4
-    0x25c unknown 0x4
-    0x260 unknown 0x4
-    0x264 unknown 0x4
-    0x268 unknown 0x4
-    0x26c unknown 0x4
-    0x270 unknown 0x4
-    0x274 unknown 0x4
-    0x278 unknown 0x4
-    0x27c unknown 0x4
-    0x280 unknown 0x4
-    0x284 unknown 0x4
-    0x288 unknown 0x4
-    0x28c unknown 0x4
-    0x290 unknown 0x4
-    0x294 unknown 0x4
-    0x298 unknown 0x4
-    0x29c unknown 0x4
+    0xf0 struct multisphere_1 vehicle_multisphere
+    0x180 struct multisphere_2 vehicle_multisphere
+    0x210 struct multisphere_3 vehicle_multisphere
   0x300 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail vehi ends at 0x300
   0x304 flags32 h3_behaviours bits=vtol|chopper beside=vehicle_type -- D engine extension: which Halo 3 behaviours the native vehicle update adds on top of the type physics (sim_objects::vehicle_physics::h3_extension)
   0x308 string vtol_left_lift_marker beside=thrust_multiplier -- D engine extension: Halo 3 vtol_type +0xc (docs/games/h3/notes/2026-12-06-hornet-chopper-research.md)

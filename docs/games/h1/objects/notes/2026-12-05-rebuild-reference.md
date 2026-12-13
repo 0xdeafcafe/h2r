@@ -51,7 +51,7 @@ vehicles byte-identical with no pinned values):
 |---|---|
 | `vehi +0x1f0` `vehicle_type` (`enum16`: tank, jeep, type_2, dropship, hover, flier, turret) | E: [objects.md](../objects.md) (vehicle type). V: 0 scorpion, 1 warthog, 3 pelican, phantom, gravity throne, 4 ghost, wraith, spectre, creep, 5 banshee, 6 turrets; none holds 2 |
 | `vehi +0x1c8` seat `label` | V: the scenario's seat-mapping masks select seats by it (`h1_campaign::scripts::seats`, on 05a) |
-| `vehi +0x284` `suspension_sound`, `+0x294` `foot_ref_294` | V: objects.md lists `snd!` and `foot` here; the group word is `snd!`/none and `foot` with a null datum on every retail vehicle, so the schema could not see them. A fresh tag's zero span names tag 0 |
+| `vehi +0x284` `suspension_sound`, `+0x294` `vehicle_material_effects` | V: objects.md lists `snd!` and `foot` here; the group word is `snd!`/none and `foot` with a null datum on every retail vehicle, so the schema could not see them. A fresh tag's zero span names tag 0 |
 
 ### Vehicles with no template proof
 
