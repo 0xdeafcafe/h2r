@@ -163,9 +163,18 @@ Sections 5 and 6 describe the join and action path.
     `--bots`) starts the worker at its first mount (Play) instead of at
     boot: the grids starved the level's own load
     ([the boot timeline](../../apps/studio/notes/2026-12-07-game-boot-timeline.md)).
-- **By hand**: `h2 bots nav <map|all> [--force] [--disc ISO] [--data DIR]`
+- **By hand**: `h2 bots nav <map|all> [--sandboxes LIST|all] [--force] [--disc ISO] [--data DIR]`
   runs the same worker in the foreground over the disc. `all` builds
-  the disc's stale multiplayer maps and uses the shared cache.
+  the stale multiplayer maps of the disc and of the imported store
+  (`<data>/tags/halo1` and `halo3`, each level as the game builds its map,
+  named `halo1_<stem>` or `halo3_<stem>`, so a level never shares a mesh
+  file with a disc map of its stem) and uses the shared cache. A named
+  imported level builds as `h2 bots nav halo3_guardian`.
+  `--sandboxes` (`native`, `halo1`, `halo2`, `halo3`, a comma list or
+  `all`) checks the ids and covers each sandbox's maps; a mesh is keyed by
+  its map's name alone, so a map shared by sandboxes is built once.
+  `h2 sim run` calls the same step for its map and sandbox
+  (`bots_nav::ensure`) before it boots.
   `--force` and a named map or map file bypass the shared cache and
   rebuild the mesh. A current local grid can still be reused. Use an
   empty data directory to time both build phases.

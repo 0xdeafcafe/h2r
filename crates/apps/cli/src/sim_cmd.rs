@@ -555,7 +555,11 @@ fn run_one(args: Vec<String>) -> Result<()> {
     // the shared cache when a build is there; a failed build stops it.
     #[cfg(feature = "desktop")]
     if !m.bots.is_empty() {
-        crate::bots_nav::ensure(&disc, &data, &m.config.map)?;
+        crate::store_nav::register();
+        crate::bots_nav::ensure(&disc, &data, &m.config.map, m.config.sandbox.as_deref())?;
+    }
+    if let Some(id) = &m.config.sandbox {
+        write_sandbox(&data, id)?;
     }
     let matched = boot::sim_glue::Sim::new(file, m, Some(report.clone()));
     let r = boot::run_sim(&xbe, &lib, &sim_options(disc, data), matched, upload);
@@ -826,6 +830,24 @@ fn keep_bounce_files(run: &RunDir) -> Result<usize> {
         }
     }
     Ok(kept)
+}
+
+/// `game.sandbox` of the match's `sandbox` key, written into the run's own
+/// `settings.toml` before it boots (the boot reads it for the sandbox the
+/// level loads in, `game::sandbox::boot_id_of`). A bad id is an error.
+fn write_sandbox(data: &Path, id: &str) -> Result<()> {
+    use boot::setting_defs as defs;
+    let id = sim_bench::config::parse_sandbox(id).map_err(anyhow::Error::msg)?;
+    let value = match id {
+        "native" => defs::SANDBOX_NATIVE,
+        "halo1" => defs::SANDBOX_HALO1,
+        "halo2" => defs::SANDBOX_HALO2,
+        _ => defs::SANDBOX_HALO3,
+    };
+    std::fs::create_dir_all(data)?;
+    settings::write_value(&settings::path_in(data), &defs::GAME_SANDBOX, settings::Value::Int(value))
+        .map_err(anyhow::Error::msg)
+        .context("writing game.sandbox into the run's settings")
 }
 
 /// A run's own data directory, its `bots/` linked to the shared one.
@@ -2207,10 +2229,32 @@ fn finish_batch(b: &sim_bench::config::Batch, failed: usize, started: Instant) -
     );
     print!("{table}");
     println!("\n{}", b.out.join("compare.json").display());
+    let verdict = batch_verdict(b);
+    std::fs::write(b.out.join("verdict.txt"), &verdict)?;
+    print!("\n{verdict}");
     if failed > 0 {
         bail!("{failed} sim runs failed; see the run logs");
     }
     Ok(())
+}
+
+/// The verdict on a batch's runs (`sim_bench::verdict`): nav missing, a bot
+/// stuck for over a fifth of the match, or a bot that did nothing.
+fn batch_verdict(b: &sim_bench::config::Batch) -> String {
+    let mut reports = Vec::new();
+    let mut missing = Vec::new();
+    for r in &b.runs {
+        let path = RunDir::new(&b.out, &r.id).report();
+        match std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|t| serde_json::from_str::<sim_bench::metrics::Report>(&t).ok())
+        {
+            Some(report) => reports.push((r.id.clone(), report)),
+            None => missing.push(r.id.clone()),
+        }
+    }
+    let flags = sim_bench::verdict::judge(&reports);
+    sim_bench::verdict::text(b.runs.len(), &flags, &missing)
 }
 
 /// Reads `<dir>/runs/*/report.json` and compares them, arms in
@@ -2256,6 +2300,23 @@ mod tests {
     }
 
     use super::*;
+
+    /// The match's sandbox lands in the run's settings, where the boot
+    /// reads it, and a bad id writes nothing.
+    #[test]
+    fn a_matchs_sandbox_is_written_as_game_sandbox() {
+        let dir = std::env::temp_dir().join(format!("h2-sim-sandbox-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for id in ["halo1", "halo2", "halo3"] {
+            write_sandbox(&dir, id).unwrap();
+            let text = std::fs::read_to_string(settings::path_in(&dir)).unwrap();
+            assert!(text.contains("[game]") && text.contains(&format!("sandbox = \"{id}\"")), "{text}");
+        }
+        write_sandbox(&dir, "native").unwrap();
+        let e = write_sandbox(&dir, "halo4").unwrap_err();
+        assert!(e.to_string().contains("unknown sandbox"), "{e}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn a_child_gets_its_own_files() {

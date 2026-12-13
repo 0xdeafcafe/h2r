@@ -28,6 +28,7 @@ pub mod spatial;
 pub mod sweep;
 pub mod train;
 pub mod tune;
+pub mod verdict;
 
 /// The environment variable that turns sim mode on: the match file's path.
 pub const ENV: &str = "H2_SIM";

@@ -1,0 +1,26 @@
+# A sim batch (docs/live/sim-bench/sim-parallel.md, "Every map, every
+# sandbox"): `h2 sim batch` this file after `h2 bots nav all --sandboxes all`.
+# Each map is played under each of the four sandboxes, four bots free for
+# all for two minutes, one seed: maps x 4 runs. The batch summary ends with
+# a verdict: runs whose nav was missing, whose bots were stuck for over a
+# fifth of the match, or that did nothing.
+#
+# The halo1_ and halo3_ names are imported levels (`h2 import halo1`,
+# `h2 import halo3`); a name the store does not hold fails its run with the
+# map named. Edit the list to the levels your store has.
+out = "results/all-maps-all-sandboxes"
+match = "ffa-4-bots.toml"
+seeds = [1]
+sandboxes = ["native", "halo1", "halo2", "halo3"]
+maps = [
+    # The disc's multiplayer maps.
+    "ascension", "beavercreek", "burial_mounds", "coagulation", "colossus",
+    "cyclotron", "foundation", "headlong", "lockout", "midship", "waterworks", "zanzibar",
+    # Imported Halo 1 levels.
+    "halo1_bloodgulch", "halo1_dangercanyon", "halo1_beavercreek", "halo1_hangemhigh",
+    # Imported Halo 3 levels.
+    "halo3_guardian", "halo3_construct", "halo3_isolation", "halo3_valhalla",
+]
+
+[a]
+name = "clankers"
