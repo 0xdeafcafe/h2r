@@ -159,11 +159,83 @@ fn a_mesh_transform_is_one_batch_with_raw_and_bounds() {
     assert!(batch.get("evict").is_none());
     assert!(raw.calls("edit.raw.append").is_empty());
     until(&mut play, &mut app, "nothing pending", |_, a| a.pairing.pending.is_empty());
+    // An unrelated field diff must not run the mesh encoder again.
+    let mut pending = Vec::new();
+    assert!(play.raw_pending(&mut app, &mut pending).is_none());
+    assert!(pending.is_empty());
+    // A BSP switch can change residency with no geometry revision.
+    let loaded = app.tags.live_datums.replace(Arc::new(HashSet::new()));
+    assert!(play.raw_pending(&mut app, &mut pending).unwrap().is_empty());
+    assert!(pending.iter().any(|row| row["doc"] == "geometry" && row["effect"] == "reload"));
+    app.tags.live_datums = loaded;
     for _ in 0..5 {
         play.push_edits(&mut app);
         play.update(&mut app);
     }
     assert_eq!(raw.calls("edit.batch").len(), 1);
+}
+
+#[test]
+fn undo_while_waiting_for_the_mesh_receipt_still_sends_the_restore() {
+    let (_t, _game, raw, mut app, mut play, mut api) = paired("raw-undo-in-flight");
+    play.apply_edits(&mut app, Apply::Send).unwrap();
+    lift_corner(&mut api, &mut app);
+    play.push_edits(&mut app);
+    assert!(play.edits.raw.busy());
+    // Leave the first answer on the socket until the document has changed.
+    let done = call(&mut api, &mut app, m::DOC_UNDO, json!({"doc": "map"}));
+    assert_eq!(done["done"], true);
+    until(&mut play, &mut app, "the restore after the edit", |p, a| {
+        raw.calls("edit.batch").len() == 2 && idle(p) && a.pairing.pending.is_empty()
+    });
+    assert!(play.edits.raw.base.is_empty());
+}
+
+#[test]
+fn a_partial_batch_cannot_settle_the_document() {
+    let n = BATCH_RAW_BYTES + 1;
+    let owner = Owner::Pixels { tag: 1, image: 0, lod: 0 };
+    let run = Run { at: 0, now: vec![1; n], was: vec![0; n], file: vec![0; n] };
+    let plan = Plan {
+        raw: vec![(owner, run)],
+        settles: Some(Settled { rev: 1, tag_layout: 0, loaded: None }),
+        ..Default::default()
+    };
+    let (_, ack) = next_batch(plan);
+    assert_eq!(ack.raw[0].2.len(), BATCH_RAW_BYTES);
+    assert!(ack.settled.is_none());
+}
+
+#[test]
+fn raw_diff_merges_new_changed_and_undone_bytes_and_skips_frozen_ranges() {
+    let a = Owner::Pixels { tag: 1, image: 0, lod: 0 };
+    let b = Owner::Pixels { tag: 2, image: 0, lod: 0 };
+    let mut base = RawBaseline::default();
+    base.raw.extend([
+        ((a, 1), (11, 1)),
+        ((a, 2), (12, 2)),
+        ((a, 3), (13, 3)),
+        ((a, 4), (14, 4)),
+        ((b, 0), (15, 5)),
+    ]);
+    let mut want = Want::default();
+    want.raw.extend([
+        ((a, 0), (20, 0)),
+        ((a, 1), (21, 1)),
+        ((a, 3), (13, 3)),
+        ((b, 1), (26, 6)),
+    ]);
+    want.frozen.ranges.push((a, 4..5));
+    let diff = plan(&base, &BTreeMap::new(), &mut want);
+    assert_eq!(diff.raw, vec![
+        (a, Run { at: 0, now: vec![20, 21, 2], was: vec![0, 11, 12], file: vec![0, 1, 2] }),
+        (b, Run { at: 0, now: vec![5, 26], was: vec![15, 6], file: vec![5, 6] }),
+    ]);
+    base.apply(next_batch(diff).1);
+    assert!(plan(&base, &BTreeMap::new(), &mut want).is_empty());
+    assert_eq!(base.raw[&(a, 4)], (14, 4));
+    assert!(!base.raw.contains_key(&(a, 2)));
+    assert!(!base.raw.contains_key(&(b, 0)));
 }
 
 /// Undo sends the bytes the game held before the edit: each raw entry and
