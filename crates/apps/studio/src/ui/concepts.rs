@@ -115,13 +115,6 @@ pub(super) fn draw(
                 (false, None) => v.name.clone(),
             });
             st.show(ui, gpu, &format!("concepts/{id}/{}/clay", v.name), &v.clay.path);
-            if pick.is_some() && crate::theme::ButtonKind::Ghost.draw(ui, format!("Clear pick##concept-clear-pick-{}", v.name)) {
-                actions.push(Action::Concept(ConceptAction::Pick {
-                    set: id.to_owned(),
-                    view: v.name.clone(),
-                    cell: None,
-                }));
-            }
             for cell in set.cells.iter().filter(|c| c.view == v.name) {
                 ui.table_next_column();
                 let at = cell.address();
@@ -140,6 +133,13 @@ pub(super) fn draw(
                         ""
                     }
                 ));
+                if is_pick && crate::theme::ButtonKind::Ghost.draw(ui, format!("Clear pick##concept-clear-pick-{}", v.name)) {
+                    actions.push(Action::Concept(ConceptAction::Pick {
+                        set: id.to_owned(),
+                        view: v.name.clone(),
+                        cell: None,
+                    }));
+                }
                 if let Some(why) = &cell.reason {
                     ui.text_wrapped(why);
                 }

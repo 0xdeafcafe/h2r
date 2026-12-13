@@ -75,7 +75,10 @@ pub fn keys(
     if ticks == 0 {
         return None;
     }
-    ui.text_disabled(format!("keys  {}  (click adds, drag moves, right click removes)", l.keys.len()));
+    let remove = if l.keys.len() > 1 { "Right-click to remove a key." } else { "Keep at least one key." };
+    let count = l.keys.len();
+    let noun = if count == 1 { "key" } else { "keys" };
+    crate::ui::controls::note(ui, &format!("{count} {noun} · Click to add, drag to move. {remove}"), None);
     let origin = ui.cursor_screen_pos();
     ui.invisible_button("##lipsync-keys", [width, KEYS_HEIGHT]);
     let hovered = ui.is_item_hovered();

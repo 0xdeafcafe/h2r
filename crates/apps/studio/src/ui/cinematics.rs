@@ -190,20 +190,20 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
     } else {
         (!paired).then_some("Start a game to play the cutscene")
     };
-    if super::controls::action_off(ui, "Play", "cine-play", play_off)
+    if super::controls::action_off(ui, "Play in game", "cine-play", play_off)
         && let Some(r) = row
     {
         actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
     }
     let mut request = None;
     if !paired {
-        ui.same_line();
+        controls::same_line_if_fits(ui, "Start game");
         if super::controls::action(ui, "Start game", "cine-start") {
             request = Some(GameRequest::Start);
         }
     }
-    ui.same_line();
-    if super::controls::action_off(ui, "Stop", "cine-stop", (!paired).then_some("Connect a game to stop playback")) {
+    controls::same_line_if_fits(ui, "Stop scene");
+    if super::controls::action_off(ui, "Stop scene", "cine-stop", (!paired).then_some("No game is connected")) {
         actions.push(Action::Cinematic(CinematicAction::Stop));
     }
     if !narrow { ui.same_line(); }
@@ -529,7 +529,7 @@ pub fn has_room(region: [f32; 4]) -> bool {
 
 /// How much of the transport strip fits at `width`: 0 everything, 1 the
 /// zoom and snap controls go to the View menu, 2 the game's verbs and the
-/// readout go too, 3 only Start and Play stay on the strip.
+/// readout go too, 3 only Start and Preview stay on the strip.
 pub fn transport_tier(width: f32) -> u8 {
     match width {
         w if w >= 900.0 => 0,
@@ -1021,7 +1021,7 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
         }
         ui.same_line();
     }
-    if controls::action_off(ui, if playing { "Pause" } else { "Play" }, "doc-play", off) {
+    if controls::action_off(ui, if playing { "Pause" } else { "Preview" }, "doc-play", off) {
         actions.push(Action::Cinematic(CinematicAction::Preview(!playing)));
     }
     if tier <= 2 {
@@ -1073,7 +1073,7 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
             actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
         }
         ui.same_line();
-        if controls::action_off(ui, "Stop game", "doc-game-stop", (!paired).then_some("Connect a game to stop playback")) {
+        if controls::action_off(ui, "Stop scene", "doc-game-stop", (!paired).then_some("No game is connected")) {
             actions.push(Action::Cinematic(CinematicAction::Stop));
         }
     }
@@ -1106,7 +1106,7 @@ fn transport_bar(ui: &Ui, app: &App, canvas: f32, actions: &mut Vec<Action>) -> 
             {
                 actions.push(Action::Cinematic(CinematicAction::Play(r.name.clone())));
             }
-            if ui.menu_item_enabled_selected_no_shortcut("Stop game##doc-game-stop-m", false, paired) {
+            if ui.menu_item_enabled_selected_no_shortcut("Stop scene##doc-game-stop-m", false, paired) {
                 actions.push(Action::Cinematic(CinematicAction::Stop));
             }
         }

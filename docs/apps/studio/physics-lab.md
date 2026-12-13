@@ -23,6 +23,10 @@ shape controls and undo path with Modeling (`ui/modeling/physics.rs`).
 Simulation reads the running game, so a tag edit that needs a reload
 will first appear there after the game loads it.
 
+**Nearby only** centres the search on the selected object, or the
+player if the selection has no object. Choose **Around selection** to
+move an active search to a different object.
+
 ## What is read
 
 A cycle starts at most every 100 ms, one at a time, through the Play pump. It
