@@ -274,6 +274,46 @@ fn object_type_must_match_the_class() {
 }
 
 #[test]
+fn machine_transition_effects_and_sounds_resolve_the_render_model() {
+    const MACHINE: TagId = TagId(0x9999_0009);
+    const SOUND: TagId = TagId(0xaaaa_000a);
+    let mut f = fixture();
+    // Share the scenery's object header and model, with a machine extension.
+    let bytes = std::sync::Arc::make_mut(&mut f.ctx.meta.bytes);
+    let start = bytes.len();
+    bytes.extend_from_within(..0xbc);
+    bytes.resize(start + 0x134, 0);
+    let machine = BASE + start as u32;
+    f.poke(machine, 7);
+    for (id, group, location) in [
+        (MACHINE, FourCC(*b"mach"), Some((machine, 0x134))),
+        (SOUND, FourCC(*b"snd!"), None),
+    ] {
+        f.ctx.catalog.tags.insert(
+            id.0,
+            CatalogTag {
+                id,
+                group,
+                name: None,
+                location,
+            },
+        );
+    }
+    for (class, id) in [(b"effe", EFFE), (b"snd!", SOUND)] {
+        for offset in [0xdc, 0xe4, 0xec, 0xf4, 0xfc, 0x104, 0x110] {
+            f.poke(machine + offset, fourcc(class));
+            f.poke(machine + offset + 4, id.0);
+        }
+        let model = f.ctx.resolve_object(MACHINE).unwrap().model.unwrap();
+        assert_eq!(model.render_model.unwrap().id, MODE);
+    }
+    // Even a valid tag of another class cannot act as an open trigger.
+    f.poke(machine + 0xdc, fourcc(b"mode"));
+    f.poke(machine + 0xe0, MODE.0);
+    assert!(f.ctx.resolve_object(MACHINE).is_err());
+}
+
+#[test]
 fn live_references_are_class_checked_and_salted() {
     let mut f = fixture();
     f.poke(f.scen + 0x34, fourcc(b"mode"));
