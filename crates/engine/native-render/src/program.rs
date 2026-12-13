@@ -4974,6 +4974,10 @@ impl ProgramSet {
     pub fn install_volume(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, volume: Arc<crate::level_world::gi_volume::GiVolume>) {
         let gpu = crate::level_world::gi_volume::GiGpu::of(device, queue, &volume);
         crate::cluster_light::registered(device).set_volume(gpu);
+        // Each interior cluster's record names its grid in the atlas.
+        if let Some(state) = &self.clusters {
+            state.set.lock().unwrap_or_else(|e| e.into_inner()).set_boxes(&volume.layout.records());
+        }
         self.volume = Some(volume);
     }
 
@@ -5015,7 +5019,7 @@ impl ProgramSet {
         let mut set = state.set.lock().unwrap_or_else(|e| e.into_inner());
         set.follow(&sky);
         // The probe volume's header follows the dials each frame.
-        let header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| (v.grid.origin, v.grid.spacing, v.grid.dims)));
+        let header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| v.layout.atlas));
         let mut writes = vec![state.shared.clusters.header_write(&header)];
         if state.written.swap(set.generation(), Ordering::Relaxed) != set.generation() {
             writes.extend(state.shared.clusters.writes(&set));

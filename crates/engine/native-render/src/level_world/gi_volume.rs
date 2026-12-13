@@ -57,6 +57,20 @@ const LIFT: f32 = 0.05;
 const LIGHT_REACH: f32 = 30.0;
 /// Neighbour passes that fill the probes inside solid.
 const FILL_PASSES: usize = 4;
+/// A cluster gets a grid only where it is shut enough for the hemisphere to
+/// be wrong: below this openness (portal openness or measured sky view).
+pub const INTERIOR_OPENNESS: f32 = 0.8;
+/// A cluster grid's spacing wanted, world units.
+pub const CLUSTER_SPACING: f32 = 0.4;
+/// How far a cluster's bounds are grown before its grid is laid, so a
+/// doorway's outside floor is inside the grid.
+pub const CLUSTER_MARGIN: f32 = 1.0;
+/// The most probes along one axis of a cluster grid.
+pub const CLUSTER_AXIS: usize = 40;
+/// The most probes in a level; over it every cluster's spacing widens.
+pub const LEVEL_PROBES: usize = 120_000;
+/// The most grids stacked in the atlas (z), a limit of the 3D texture.
+pub const ATLAS_DEPTH: usize = 1024;
 /// The cosine of the angle the sun moves before the sun bounce is baked
 /// again (3 degrees).
 pub const SUN_MOVED_COS: f32 = 0.998_629_5;
@@ -137,14 +151,20 @@ impl Grid {
     /// The lattice over the box `lo..hi`: [`SPACING`], widened until it
     /// holds at most [`MAX_PROBES`] and [`MAX_AXIS`] along an axis.
     pub fn fit(lo: [f32; 3], hi: [f32; 3]) -> Self {
-        let mut spacing = SPACING;
+        Self::fit_in(lo, hi, SPACING, MAX_AXIS, MAX_PROBES)
+    }
+
+    /// The lattice over `lo..hi` at `spacing` or wider, with at most
+    /// `max_axis` probes along an axis and `max_total` in all.
+    pub fn fit_in(lo: [f32; 3], hi: [f32; 3], spacing: f32, max_axis: usize, max_total: usize) -> Self {
+        let mut spacing = spacing;
         loop {
             let dims: [usize; 3] = std::array::from_fn(|k| {
                 let extent = (hi[k] - lo[k]).max(0.0);
                 ((extent / spacing).ceil() as usize).saturating_add(1)
             });
             let count = dims[0].saturating_mul(dims[1]).saturating_mul(dims[2]);
-            if dims.iter().all(|&d| d <= MAX_AXIS) && count <= MAX_PROBES {
+            if dims.iter().all(|&d| d <= max_axis) && count <= max_total {
                 return Self { origin: lo, spacing, dims };
             }
             spacing *= 1.08;
@@ -173,6 +193,118 @@ impl Grid {
     /// The texture's size in texels: the slots side by side along x.
     pub fn texture_size(&self) -> [usize; 3] {
         [self.dims[0] * SLOTS, self.dims[1], self.dims[2]]
+    }
+}
+
+/// One interior cluster's grid and its place in the atlas.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClusterBox {
+    /// The cluster's index.
+    pub cluster: u32,
+    pub grid: Grid,
+    /// The grid's first z slice in the atlas.
+    pub z: usize,
+    /// The index of the grid's first probe among the volume's probes.
+    pub first: usize,
+}
+
+/// The cluster grids and how they pack into the one atlas texture: the
+/// grids stack along z, each at x and y 0, and the nine slots lie along x
+/// `atlas[0]` probes apart, so a trilinear fetch clamped inside its grid
+/// never reaches another grid or slot.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Layout {
+    pub boxes: Vec<ClusterBox>,
+    /// The atlas in probes: the widest grid, the deepest, and the grids'
+    /// depths summed.
+    pub atlas: [usize; 3],
+    /// The probes in all.
+    pub total: usize,
+}
+
+impl Layout {
+    /// The grids stacked in order.
+    pub fn from_grids(grids: Vec<(u32, Grid)>) -> Self {
+        let (mut z, mut first) = (0usize, 0usize);
+        let mut atlas = [1usize, 1, 1];
+        let boxes = grids
+            .into_iter()
+            .map(|(cluster, grid)| {
+                let b = ClusterBox { cluster, grid, z, first };
+                z += grid.dims[2];
+                first += grid.count();
+                atlas[0] = atlas[0].max(grid.dims[0]);
+                atlas[1] = atlas[1].max(grid.dims[1]);
+                b
+            })
+            .collect();
+        atlas[2] = z.max(1);
+        Self { boxes, atlas, total: first }
+    }
+
+    /// A grid for each of `clusters` (index and axis bounds, min x, max x,
+    /// min y, max y, min z, max z): the bounds grown by [`CLUSTER_MARGIN`],
+    /// at [`CLUSTER_SPACING`] and wider only where an axis would pass
+    /// [`CLUSTER_AXIS`]; the spacing of every cluster widens together while
+    /// the level holds over [`LEVEL_PROBES`] or the atlas is deeper than
+    /// [`ATLAS_DEPTH`]. A cluster with unusable bounds has none.
+    pub fn plan(clusters: &[(u32, [f32; 6])]) -> Self {
+        let usable: Vec<&(u32, [f32; 6])> = clusters.iter().filter(|(_, b)| b.iter().all(|v| v.is_finite())).collect();
+        let mut spacing = CLUSTER_SPACING;
+        loop {
+            let grids: Vec<(u32, Grid)> = usable
+                .iter()
+                .map(|(c, b)| {
+                    let m = CLUSTER_MARGIN;
+                    (*c, Grid::fit_in([b[0] - m, b[2] - m, b[4] - m], [b[1] + m, b[3] + m, b[5] + m], spacing, CLUSTER_AXIS, usize::MAX))
+                })
+                .collect();
+            let total: usize = grids.iter().map(|(_, g)| g.count()).sum();
+            let depth: usize = grids.iter().map(|(_, g)| g.dims[2]).sum();
+            if (total <= LEVEL_PROBES && depth <= ATLAS_DEPTH) || spacing > 64.0 {
+                return Self::from_grids(grids);
+            }
+            spacing *= 1.08;
+        }
+    }
+
+    /// The texture's size in texels.
+    pub fn texture_size(&self) -> [usize; 3] {
+        [self.atlas[0] * SLOTS, self.atlas[1], self.atlas[2]]
+    }
+
+    /// Cluster `cluster`'s grid.
+    pub fn box_of(&self, cluster: u32) -> Option<&ClusterBox> {
+        self.boxes.iter().find(|b| b.cluster == cluster)
+    }
+
+    /// The texel of slot `slot` of probe `(x, y, z)` of `b`.
+    pub fn texel(&self, b: &ClusterBox, slot: usize, x: usize, y: usize, z: usize) -> [usize; 3] {
+        [slot * self.atlas[0] + x, y, b.z + z]
+    }
+
+    /// The texture coordinate the stage fetches slot `slot` at for the grid
+    /// coordinate `g` (probe units, probe 0 at 0) of `b`, clamped inside the
+    /// grid: the twin of `xps_gi_slot`.
+    pub fn uvw(&self, b: &ClusterBox, g: [f32; 3], slot: usize) -> [f32; 3] {
+        let c: [f32; 3] = std::array::from_fn(|k| (g[k] + 0.5).clamp(0.5, b.grid.dims[k] as f32 - 0.5));
+        [
+            (c[0] + (slot * self.atlas[0]) as f32) / (self.atlas[0] * SLOTS) as f32,
+            c[1] / self.atlas[1] as f32,
+            (c[2] + b.z as f32) / self.atlas[2] as f32,
+        ]
+    }
+
+    /// Each grid's two cluster-record rows: its origin and spacing, then its
+    /// size in probes and its first atlas slice.
+    pub fn records(&self) -> Vec<(u32, [[f32; 4]; 2])> {
+        self.boxes
+            .iter()
+            .map(|b| {
+                let (o, d) = (b.grid.origin, b.grid.dims);
+                (b.cluster, [[o[0], o[1], o[2], b.grid.spacing], [d[0] as f32, d[1] as f32, d[2] as f32, b.z as f32]])
+            })
+            .collect()
     }
 }
 
@@ -276,26 +408,28 @@ pub fn trace_probe(scene: &Scene, p: [f32; 3], dirs: &[[f32; 3]; RAYS], sun: [f3
 /// material slots, [`super::materials::looks`]) and the level's baked
 /// `lights` ([`crate::cluster_light::ClusterSet::lights`]) traced from
 /// `to_sun`, off the load where `background` ([`GiVolume::start`]). `None`
-/// for a world with no structure triangle.
+/// for a world with no structure triangle or no interior cluster
+/// (`interiors`: [`crate::cluster_light::ClusterSet::interiors`]).
 pub fn for_level<R: Read + Seek>(
     map: &mut Map<R>,
     files: &mut ResourceFiles,
     world: &World,
     shaders: &[TagId],
+    interiors: Vec<(u32, [f32; 6])>,
     lights: Vec<PlacedLight>,
     to_sun: [f32; 3],
     background: bool,
 ) -> Option<GiVolume> {
     let looks = super::materials::looks(map, files, shaders);
     if background {
-        return GiVolume::start(world, looks, lights, to_sun);
+        return GiVolume::start(world, interiors, looks, lights, to_sun);
     }
-    let volume = GiVolume::build(world, looks, lights, to_sun)?;
+    let volume = GiVolume::build(world, interiors, looks, lights, to_sun)?;
     logging::debug!(
         target: "native_world",
-        "Dynamic's probe volume: {} probes at {:.1} spacing ({} inside solid), baked in {:.2} s",
-        volume.grid.count(),
-        volume.grid.spacing,
+        "Dynamic's probe volume: {} probes in {} cluster grids ({} inside solid or untraced), baked in {:.2} s",
+        volume.layout.total,
+        volume.layout.boxes.len(),
         volume.inside,
         volume.seconds
     );
@@ -376,8 +510,14 @@ pub fn near_surfaces(scene: &Scene, grid: &Grid) -> Vec<bool> {
         (c.max(0.0) as usize).min(grid.dims[k] - 1)
     };
     for t in scene.occluders.triangles() {
-        let lo: [usize; 3] = std::array::from_fn(|k| cell(t[0][k].min(t[1][k]).min(t[2][k]), k, false));
-        let hi: [usize; 3] = std::array::from_fn(|k| cell(t[0][k].max(t[1][k]).max(t[2][k]), k, true));
+        let tlo: [f32; 3] = std::array::from_fn(|k| t[0][k].min(t[1][k]).min(t[2][k]));
+        let thi: [f32; 3] = std::array::from_fn(|k| t[0][k].max(t[1][k]).max(t[2][k]));
+        // A triangle clear of the grid marks nothing (the cells clamp).
+        if (0..3).any(|k| thi[k] < grid.origin[k] - grid.spacing || tlo[k] > grid.origin[k] + (grid.dims[k] as f32 + 1.0) * grid.spacing) {
+            continue;
+        }
+        let lo: [usize; 3] = std::array::from_fn(|k| cell(tlo[k], k, false));
+        let hi: [usize; 3] = std::array::from_fn(|k| cell(thi[k], k, true));
         for z in lo[2]..=hi[2] {
             for y in lo[1]..=hi[1] {
                 for x in lo[0]..=hi[0] {
@@ -391,7 +531,7 @@ pub fn near_surfaces(scene: &Scene, grid: &Grid) -> Vec<bool> {
 
 /// The probes of `grid` traced in `scene`, on up to `threads` threads
 /// (at most 8). With `want.sun` alone only the sun term is computed.
-pub fn bake(scene: &Scene, grid: &Grid, sun: [f32; 3], want: Want, threads: usize) -> Vec<Probe> {
+pub fn bake_grid(scene: &Scene, grid: &Grid, sun: [f32; 3], want: Want, threads: usize) -> Vec<Probe> {
     let dirs = sphere_directions();
     let n = grid.count();
     let near = near_surfaces(scene, grid);
@@ -401,6 +541,16 @@ pub fn bake(scene: &Scene, grid: &Grid, sun: [f32; 3], want: Want, threads: usiz
     probes.resize(n, Probe::default());
     fill_inside(grid, &mut probes);
     probes
+}
+
+/// Every cluster grid of `layout` traced, probes in the layout's order
+/// ([`ClusterBox::first`]).
+pub fn bake(scene: &Scene, layout: &Layout, sun: [f32; 3], want: Want, threads: usize) -> Vec<Probe> {
+    let mut all = Vec::with_capacity(layout.total);
+    for b in &layout.boxes {
+        all.extend(bake_grid(scene, &b.grid, sun, want, threads));
+    }
+    all
 }
 
 /// The world's opaque structure triangles tagged by material slot, each
@@ -469,7 +619,8 @@ struct State {
 
 /// A level's probe volume, baked at load.
 pub struct GiVolume {
-    pub grid: Grid,
+    /// The cluster grids and the atlas they pack into.
+    pub layout: Layout,
     /// How long the load's bake took, seconds.
     pub seconds: f32,
     /// How many probes were inside solid.
@@ -480,66 +631,69 @@ pub struct GiVolume {
 
 impl std::fmt::Debug for GiVolume {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("GiVolume").field("grid", &self.grid).field("seconds", &self.seconds).field("inside", &self.inside).finish()
+        f.debug_struct("GiVolume").field("boxes", &self.layout.boxes.len()).field("probes", &self.layout.total).field("seconds", &self.seconds).field("inside", &self.inside).finish()
     }
 }
 
 impl GiVolume {
-    /// A volume over `world`'s structure: the materials' `looks` by slot,
-    /// the placed `lights` (any; the baked ones count), `sun` the
-    /// direction towards the sun. `None` for a world with no triangle.
-    pub fn build(world: &World, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
-        let tris = world_triangles(world);
-        let (lo, hi) = bounds_of(&tris)?;
-        Some(Self::from_triangles(tris, lo, hi, looks, lights, sun))
+    /// A volume over `world`'s structure with a grid in each of `interiors`
+    /// (cluster index and bounds): the materials' `looks` by slot, the placed
+    /// `lights` (any; the baked ones count), `sun` the direction towards the
+    /// sun. `None` for a world with no triangle or no grid.
+    pub fn build(world: &World, interiors: Vec<(u32, [f32; 6])>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
+        Self::from_triangles(world_triangles(world), interiors, looks, lights, sun)
     }
 
-    /// [`Self::build`] over triangles, in the box `lo..hi`.
+    /// [`Self::build`] over triangles.
     pub fn from_triangles(
         tris: Vec<([[f32; 3]; 3], u32)>,
-        lo: [f32; 3],
-        hi: [f32; 3],
+        interiors: Vec<(u32, [f32; 6])>,
         looks: Vec<MaterialLook>,
         lights: Vec<PlacedLight>,
         sun: [f32; 3],
-    ) -> Self {
+    ) -> Option<Self> {
         let started = std::time::Instant::now();
-        let grid = Grid::fit(lo, hi);
+        let layout = Layout::plan(&interiors);
+        if tris.is_empty() || layout.boxes.is_empty() {
+            return None;
+        }
         let scene = Arc::new(Scene { occluders: Occluders::tagged(tris), looks, lights });
         let sun = unit(sun);
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-        let probes = bake(&scene, &grid, sun, Want { statics: true, sun: true }, threads);
+        let probes = bake(&scene, &layout, sun, Want { statics: true, sun: true }, threads);
         let inside = probes.iter().filter(|p| !p.valid).count();
-        Self {
-            grid,
+        Some(Self {
+            layout,
             seconds: started.elapsed().as_secs_f32(),
             inside,
             scene,
             state: Mutex::new(State { probes, sun, job: None, full: None, ready: true, generation: 1, uploaded: 0 }),
-        }
+        })
     }
 
     /// [`Self::build`] without waiting: the volume comes back at once with
     /// no light in it, and the bake runs on its own thread; [`Self::poll`]
     /// takes it when it lands and [`Self::ready`] turns true. The level
     /// loads no slower for it.
-    pub fn start(world: &World, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
+    pub fn start(world: &World, interiors: Vec<(u32, [f32; 6])>, looks: Vec<MaterialLook>, lights: Vec<PlacedLight>, sun: [f32; 3]) -> Option<Self> {
         let tris = world_triangles(world);
-        let (lo, hi) = bounds_of(&tris)?;
-        let grid = Grid::fit(lo, hi);
+        let layout = Layout::plan(&interiors);
+        if tris.is_empty() || layout.boxes.is_empty() {
+            return None;
+        }
         let scene = Arc::new(Scene { occluders: Occluders::tagged(tris), looks, lights });
         let sun = unit(sun);
         let (tx, rx) = mpsc::channel();
-        let (job_scene, job_grid) = (Arc::clone(&scene), grid);
+        let (job_scene, job_layout) = (Arc::clone(&scene), layout.clone());
         let spawned = std::thread::Builder::new().name("gi-bake".into()).spawn(move || {
             let started = std::time::Instant::now();
             let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-            let probes = bake(&job_scene, &job_grid, sun, Want { statics: true, sun: true }, threads);
+            let probes = bake(&job_scene, &job_layout, sun, Want { statics: true, sun: true }, threads);
             logging::debug!(
                 target: "native_world",
-                "Dynamic's probe volume: {} probes at {:.1} spacing ({} inside solid or untraced), baked in {:.2} s off the load",
-                job_grid.count(),
-                job_grid.spacing,
+                "Dynamic's probe volume: {} probes in {} cluster grids ({} inside solid or untraced), baked in {:.2} s off the load",
+                job_layout.total,
+                job_layout.boxes.len(),
                 probes.iter().filter(|p| !p.valid).count(),
                 started.elapsed().as_secs_f32()
             );
@@ -547,12 +701,8 @@ impl GiVolume {
         });
         spawned.ok()?;
         Some(Self {
-            grid,
-            seconds: 0.0,
-            inside: 0,
-            scene,
             state: Mutex::new(State {
-                probes: vec![Probe::default(); grid.count()],
+                probes: vec![Probe::default(); layout.total],
                 sun,
                 job: None,
                 full: Some(rx),
@@ -560,6 +710,10 @@ impl GiVolume {
                 generation: 0,
                 uploaded: 0,
             }),
+            layout,
+            seconds: 0.0,
+            inside: 0,
+            scene,
         })
     }
 
@@ -582,12 +736,12 @@ impl GiVolume {
         self.lock().sun
     }
 
-    /// The texture's bytes as they stand (RGBA16F, [`Grid::texture_size`]),
+    /// The texture's bytes as they stand (RGBA16F, [`Layout::texture_size`]),
     /// marked uploaded.
     pub fn take_texture(&self) -> Vec<u8> {
         let mut s = self.lock();
         s.uploaded = s.generation;
-        pack(&self.grid, &s.probes)
+        pack(&self.layout, &s.probes)
     }
 
     /// The per-frame step for `to_sun`, the live direction towards the sun:
@@ -625,11 +779,11 @@ impl GiVolume {
         if s.job.is_none() && dot(to_sun, s.sun) < SUN_MOVED_COS {
             let (tx, rx) = mpsc::channel();
             let scene = Arc::clone(&self.scene);
-            let grid = self.grid;
+            let layout = self.layout.clone();
             // The old sun stands until the new one arrives; a failed spawn
             // leaves it standing.
             let spawned = std::thread::Builder::new().name("gi-sun-bounce".into()).spawn(move || {
-                let probes = bake(&scene, &grid, to_sun, Want { statics: false, sun: true }, 2);
+                let probes = bake(&scene, &layout, to_sun, Want { statics: false, sun: true }, 2);
                 let _ = tx.send((probes, to_sun));
             });
             if spawned.is_ok() {
@@ -640,17 +794,28 @@ impl GiVolume {
             return None;
         }
         s.uploaded = s.generation;
-        Some(pack(&self.grid, &s.probes))
+        Some(pack(&self.layout, &s.probes))
     }
 
-    /// The light a surface at `p` of unit normal `n` takes from the volume,
-    /// the CPU twin of the stage's read: the sample point is lifted half a
-    /// cell along `n`, and the probes around it are blended trilinearly.
-    /// `sky` is the open sky's colour, `sun` the sun's colour times its
-    /// strength, `bounce` and `emissive` the gains on those terms.
-    pub fn irradiance(&self, p: [f32; 3], n: [f32; 3], sky: [f32; 3], sun: [f32; 3], bounce: f32, emissive: f32) -> [f32; 3] {
+    /// The light a surface of cluster `cluster` at `p` of unit normal `n`
+    /// takes from the volume, the CPU twin of the stage's read: the sample
+    /// point is lifted half a cell along `n`, and the probes around it in the
+    /// cluster's grid are blended trilinearly. `sky` is the open sky's
+    /// colour, `sun` the sun's colour times its strength, `bounce` and
+    /// `emissive` the gains on those terms. `None` for a cluster with no grid.
+    #[allow(clippy::too_many_arguments)]
+    pub fn irradiance(&self, cluster: u32, p: [f32; 3], n: [f32; 3], sky: [f32; 3], sun: [f32; 3], bounce: f32, emissive: f32) -> Option<[f32; 3]> {
+        let b = self.layout.box_of(cluster)?;
         let s = self.lock();
-        irradiance_at(&self.grid, &s.probes, p, n, sky, sun, bounce, emissive)
+        let probes = s.probes.get(b.first..b.first + b.grid.count())?;
+        Some(irradiance_at(&b.grid, probes, p, n, sky, sun, bounce, emissive))
+    }
+
+    /// The probes of cluster `cluster`'s grid as they stand.
+    pub fn cluster_probes(&self, cluster: u32) -> Option<(Grid, Vec<Probe>)> {
+        let b = self.layout.box_of(cluster)?;
+        let s = self.lock();
+        Some((b.grid, s.probes.get(b.first..b.first + b.grid.count())?.to_vec()))
     }
 }
 
@@ -714,27 +879,29 @@ pub fn f16_bits(v: f32) -> u16 {
     sign | ((e as u16) << 10) | ((man >> 13) as u16)
 }
 
-/// The probes as the texture's bytes: texel `(slot * dims.x + x, y, z)` of
-/// probe `(x, y, z)`; slot 0 the sky's L1, slots 1 to 4 the sun bounce's
-/// coefficients (RGB), slots 5 to 8 the emissive's.
-pub fn pack(grid: &Grid, probes: &[Probe]) -> Vec<u8> {
-    let [w, h, d] = grid.texture_size();
+/// The probes as the atlas texture's bytes: slot `k` of probe `(x, y, z)` of
+/// a grid is the texel [`Layout::texel`]; slot 0 holds the sky's L1, slots 1
+/// to 4 the sun bounce's coefficients (RGB), slots 5 to 8 the emissive's.
+pub fn pack(layout: &Layout, probes: &[Probe]) -> Vec<u8> {
+    let [w, h, d] = layout.texture_size();
     let mut out = vec![0u8; w * h * d * 8];
-    let mut put = |x: usize, y: usize, z: usize, v: [f32; 4]| {
-        let at = ((z * h + y) * w + x) * 8;
+    let mut put = |t: [usize; 3], v: [f32; 4]| {
+        let at = ((t[2] * h + t[1]) * w + t[0]) * 8;
         for (i, c) in v.iter().enumerate() {
             out[at + 2 * i..at + 2 * i + 2].copy_from_slice(&f16_bits(*c).to_le_bytes());
         }
     };
-    let dx = grid.dims[0];
-    for z in 0..grid.dims[2] {
-        for y in 0..grid.dims[1] {
-            for x in 0..dx {
-                let Some(p) = probes.get(grid.index(x, y, z)) else { continue };
-                put(x, y, z, p.sky);
-                for i in 0..4 {
-                    put((1 + i) * dx + x, y, z, [p.sun.0[i][0], p.sun.0[i][1], p.sun.0[i][2], 0.0]);
-                    put((5 + i) * dx + x, y, z, [p.emissive.0[i][0], p.emissive.0[i][1], p.emissive.0[i][2], 0.0]);
+    for b in &layout.boxes {
+        let [dx, dy, dz] = b.grid.dims;
+        for z in 0..dz {
+            for y in 0..dy {
+                for x in 0..dx {
+                    let Some(p) = probes.get(b.first + b.grid.index(x, y, z)) else { continue };
+                    put(layout.texel(b, 0, x, y, z), p.sky);
+                    for i in 0..4 {
+                        put(layout.texel(b, 1 + i, x, y, z), [p.sun.0[i][0], p.sun.0[i][1], p.sun.0[i][2], 0.0]);
+                        put(layout.texel(b, 5 + i, x, y, z), [p.emissive.0[i][0], p.emissive.0[i][1], p.emissive.0[i][2], 0.0]);
+                    }
                 }
             }
         }
@@ -789,7 +956,7 @@ impl GiGpu {
         ]
     }
 
-    /// A texture of `size` texels ([`Grid::texture_size`]), zero until
+    /// A texture of `size` texels ([`Layout::texture_size`]), zero until
     /// written (a new texture reads as zero).
     pub fn new(device: &wgpu::Device, size: [usize; 3]) -> Self {
         let size = size.map(|v| v.max(1) as u32);
@@ -818,7 +985,7 @@ impl GiGpu {
 
     /// The texture of `volume`, filled.
     pub fn of(device: &wgpu::Device, queue: &wgpu::Queue, volume: &GiVolume) -> Self {
-        let this = Self::new(device, volume.grid.texture_size());
+        let this = Self::new(device, volume.layout.texture_size());
         this.write(queue, &volume.take_texture());
         this
     }
@@ -1040,13 +1207,13 @@ mod tests {
 
     #[test]
     fn the_texture_puts_each_term_in_its_own_slot() {
-        let grid = Grid { origin: [0.0; 3], spacing: 1.0, dims: [2, 1, 1] };
+        let layout = Layout::from_grids(vec![(7, Grid { origin: [0.0; 3], spacing: 1.0, dims: [2, 1, 1] })]);
         let mut p = Probe { valid: true, ..Default::default() };
         p.sky = [1.0, 0.0, 0.0, 0.0];
         p.sun.0[2] = [2.0, 0.0, 0.0];
         p.emissive.0[3] = [0.0, 0.5, 0.0];
-        let bytes = pack(&grid, &[p, Probe::default()]);
-        let [w, h, d] = grid.texture_size();
+        let bytes = pack(&layout, &[p, Probe::default()]);
+        let [w, h, d] = layout.texture_size();
         assert_eq!(bytes.len(), w * h * d * 8);
         let half = |x: usize, c: usize| u16::from_le_bytes([bytes[x * 8 + 2 * c], bytes[x * 8 + 2 * c + 1]]);
         assert_eq!(half(0, 0), 0x3c00, "slot 0, probe 0: the sky");
@@ -1056,28 +1223,100 @@ mod tests {
     }
 
     #[test]
+    fn each_clusters_grid_is_laid_over_its_bounds_and_capped() {
+        // A room 8 by 6 by 3 units: bounds grown a unit each way, 0.4 apart.
+        let room = (3u32, [0.0, 8.0, 0.0, 6.0, 0.0, 3.0]);
+        let layout = Layout::plan(&[room]);
+        let b = layout.boxes[0];
+        assert_eq!(b.cluster, 3);
+        assert_eq!(b.grid.spacing, CLUSTER_SPACING);
+        assert_eq!(b.grid.origin, [-1.0, -1.0, -1.0]);
+        assert_eq!(b.grid.dims, [macro_dim(10.0), macro_dim(8.0), macro_dim(5.0)]);
+        // A hall too long for 40 probes at 0.4 has its own spacing widened.
+        let hall = Layout::plan(&[(0, [0.0, 40.0, 0.0, 4.0, 0.0, 3.0])]);
+        let g = hall.boxes[0].grid;
+        assert!(g.dims.iter().all(|&d| d <= CLUSTER_AXIS), "{:?}", g.dims);
+        // Many rooms over the level's cap widen the spacing of all of them.
+        let many: Vec<(u32, [f32; 6])> = (0..40).map(|i| (i, [0.0, 12.0, 0.0, 12.0, 0.0, 6.0])).collect();
+        let layout = Layout::plan(&many);
+        assert!(layout.total <= LEVEL_PROBES, "{}", layout.total);
+        assert!(layout.boxes.iter().all(|b| b.grid.spacing > CLUSTER_SPACING));
+        assert!(layout.boxes.windows(2).all(|w| w[0].grid.spacing == w[1].grid.spacing), "level-wide");
+        assert_eq!(Layout::plan(&[(1, [f32::NAN, 1.0, 0.0, 1.0, 0.0, 1.0])]).boxes.len(), 0, "unusable bounds have no grid");
+    }
+
+    fn macro_dim(extent: f32) -> usize {
+        (extent / CLUSTER_SPACING).ceil() as usize + 1
+    }
+
+    #[test]
+    fn the_atlas_stacks_grids_and_a_probe_reads_back_at_its_texel() {
+        let a = Grid { origin: [0.0; 3], spacing: 1.0, dims: [3, 2, 2] };
+        let b = Grid { origin: [10.0; 3], spacing: 0.5, dims: [2, 4, 3] };
+        let layout = Layout::from_grids(vec![(5, a), (9, b)]);
+        assert_eq!(layout.atlas, [3, 4, 5], "widest, deepest, depths summed");
+        assert_eq!((layout.boxes[1].z, layout.boxes[1].first), (2, 12));
+        assert_eq!(layout.total, 12 + 24);
+        // A probe of the second grid, written with a mark and found where the
+        // stage's fetch lands.
+        let mut probes = vec![Probe::default(); layout.total];
+        let (x, y, z) = (1usize, 3usize, 2usize);
+        let hit = &layout.boxes[1];
+        probes[hit.first + hit.grid.index(x, y, z)].emissive.0[1] = [4.0, 0.0, 0.0];
+        let bytes = pack(&layout, &probes);
+        let [w, h, d] = layout.texture_size();
+        let slot = 5 + 1;
+        let t = layout.texel(hit, slot, x, y, z);
+        let at = ((t[2] * h + t[1]) * w + t[0]) * 8;
+        assert_eq!(u16::from_le_bytes([bytes[at], bytes[at + 1]]), 0x4400, "4.0 at the probe's texel");
+        // The stage's coordinate for that probe's grid position is that texel's centre.
+        let uvw = layout.uvw(hit, [x as f32, y as f32, z as f32], slot);
+        let size = [w as f32, h as f32, d as f32];
+        for k in 0..3 {
+            assert!((uvw[k] * size[k] - 0.5 - t[k] as f32).abs() < 1e-4, "axis {k}: {uvw:?} vs {t:?}");
+        }
+        // Past the grid's edge the fetch stays inside the grid, never in the
+        // grid beside it or the next slot.
+        let past = layout.uvw(&layout.boxes[0], [-5.0, 9.0, 9.0], 0);
+        assert!((past[0] * size[0] - 0.5).abs() < 1e-4, "x clamps to probe 0 of slot 0");
+        assert!(past[2] * size[2] <= 2.0 - 0.5 + 1e-4, "z clamps inside the first grid's two slices");
+        assert!(past[1] * size[1] <= 2.0, "y clamps to the grid's own rows");
+        let rec = layout.records();
+        assert_eq!(rec[1], (9, [[10.0, 10.0, 10.0, 0.5], [2.0, 4.0, 3.0, 2.0]]));
+    }
+
+    #[test]
+    fn a_triangle_clear_of_a_grid_marks_none_of_its_cells() {
+        let far = scene(vec![([[100.0, 0.0, 0.0], [101.0, 0.0, 0.0], [100.0, 1.0, 0.0]], 0)], vec![], vec![]);
+        let grid = Grid { origin: [0.0; 3], spacing: 1.0, dims: [4, 4, 4] };
+        assert!(near_surfaces(&far, &grid).iter().all(|&n| !n));
+    }
+
+    #[test]
     fn the_sun_bounce_follows_the_sun_without_a_reload() {
         // A lit floor under a sun straight up; the volume's sun term is
         // rebaked in the background once the sun is more than 3 degrees off.
         let tris = quad(0.0, 20.0, true);
         let looks = vec![MaterialLook { albedo: [0.5; 3], emission: [0.0; 3] }];
-        let v = GiVolume::from_triangles(tris, [-4.0, -4.0, 1.0], [4.0, 4.0, 3.0], looks, vec![], [0.0, 0.0, 1.0]);
+        let v = GiVolume::from_triangles(tris, vec![(0, [-4.0, 4.0, -4.0, 4.0, 1.0, 3.0])], looks, vec![], [0.0, 0.0, 1.0]).unwrap();
         assert!(v.poll([0.0, 0.0, 1.0]).is_some(), "the first poll hands the texture over");
         assert!(v.poll([0.0, 0.0, 1.0]).is_none(), "nothing changed: nothing to upload");
-        let before = v.probes()[0].sun;
+        let b = v.layout.boxes[0];
+        let at = b.first + b.grid.index(5, 5, 4);
+        let before = v.probes()[at].sun;
         // A grazing sun: the floor gets far less light.
         let low = unit([1.0, 0.0, 0.05]);
         let mut changed = None;
-        for _ in 0..400 {
-            if let Some(b) = v.poll(low) {
-                changed = Some(b);
+        for _ in 0..1000 {
+            if let Some(bytes) = v.poll(low) {
+                changed = Some(bytes);
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
         assert!(changed.is_some(), "the background bake lands");
         assert!(dot(v.baked_sun(), low) > 0.99);
-        let after = v.probes()[0].sun;
+        let after = v.probes()[at].sun;
         assert_ne!(before, after);
         assert!(after.lit([0.0, 0.0, -1.0])[0] < before.lit([0.0, 0.0, -1.0])[0], "a low sun lights the floor less");
     }

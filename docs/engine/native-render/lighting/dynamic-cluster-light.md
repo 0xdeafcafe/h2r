@@ -118,20 +118,23 @@ its own wall's probe.
 
 | Step | Where |
 |---|---|
-| Probes on a grid over the structure's bounds: [`SPACING`] 1.5, widened until at most 65,536 probes and 128 along an axis | `level_world::gi_volume::Grid::fit` |
-| Only probes within one cell of a triangle's box trace; a drawn pixel reads the eight around it, so a probe in open air is never read | `gi_volume::near_surfaces` |
-| The whole bake runs on its own thread off the load; until it lands the stage keeps the clusters' hemisphere (the header's lattice is zero) | `GiVolume::start`, `GiVolume::ready` |
-| [`RAYS`] 64 Fibonacci-sphere rays a probe against the opaque world BVH (`sky_view::Occluders::nearest`: tag, distance, winding normal), on up to 8 threads | `gi_volume::{trace_probe, bake}` |
+| Only a cluster with openness under 0.8 gets a grid; outdoors keeps the hemisphere and the sun | `ClusterSet::interiors`, `gi_volume::INTERIOR_OPENNESS` |
+| Each interior's bounds grow 1 unit and fill with probes 0.4 apart; an axis over 40 widens that grid's own spacing; the level's total is capped near 120,000 by widening every spacing together | `gi_volume::{Grid::fit_in, Layout::plan}` |
+| Only probes within one cell of a triangle trace; a drawn pixel reads the eight around it, so a probe in open air is never read | `gi_volume::near_surfaces` |
+| The structure's triangles and the placed instances' trace, 64 Fibonacci-sphere rays a probe against the opaque BVH (`Occluders::nearest`: tag, distance, winding normal), on up to 8 threads | `gi_volume::{trace_probe, bake}` |
 | A probe whose hit rays are mostly back faces is inside solid; it takes the mean of its valid neighbours | `gi_volume::fill_inside` |
-| A hit's albedo and glow: the shader's base map mean (luminance held to 0.05 to 0.85), self-illumination map mean times colour times power | `level_world::materials` (shared with Studio's baker, `cmd-live`'s `lighting::gi::disc`) |
-| Placed lights (`ClusterSet::lights`, the source's baked ones) light the surfaces the rays hit, with a shadow ray | `trace_probe` |
+| A hit's albedo and glow: the shader's base map mean (luminance held to 0.05 to 0.85), self-illumination map mean times colour times power | `level_world::materials` (shared with `cmd-live`'s `lighting::gi::disc`) |
+| Placed lights (`ClusterSet::lights`) light the surfaces the rays hit, with a shadow ray | `trace_probe` |
+| The bake runs on its own thread off the load; until it lands the header's flag is zero and the stage keeps the hemisphere | `GiVolume::start`, `GiVolume::ready` |
 | The sun bounce is baked again in the background when the sun moves 3 degrees; the texture is rewritten when it lands | `GiVolume::poll`, `ProgramSet::volume_frame` |
-| One RGBA16F 3D texture, the nine slots (sky, four sun coefficients, four emissive) side by side along x; the group binds it at 30 and 31 | `gi_volume::{pack, GiGpu}`, `DYNAMIC_GI_BINDINGS` |
-| Lattice and dials, in the cluster buffer after the outdoor record (`GI_HEADER`, 512), rewritten every frame | `cluster_light::gi_header`, `ProgramSet::cluster_writes` |
+| One RGBA16F 3D atlas: each grid has nine slots (sky, four sun coefficients, four emissive) side by side along x; grids stack along z | `gi_volume::{Layout, pack, GiGpu}`, `DYNAMIC_GI_BINDINGS` |
+| A cluster's record has 14 rows (224 bytes); rows 12 and 13 hold its box: origin and spacing, then dims and first atlas slice (dims.x 0 means no grid) | `cluster_light::ClusterSet::set_boxes`, `DYNAMIC_CLUSTER_STRIDE` |
+| The dials and the atlas size sit in a header record after the outdoor record (`GI_HEADER`, 512), rewritten every frame | `cluster_light::gi_header`, `ProgramSet::cluster_writes` |
 
-The structure's triangles and the placed instances' trace. A level
-whose source supplies no albedo (Halo 1, Halo 3) has no volume, and its
-clusters keep the hemisphere (`foreign` materials skip the build in
+The draw's cluster picks its box; the fetch is trilinear and clamped inside
+the box, so one grid never bleeds into the next. A cluster without a box
+uses the hemisphere. A level whose source supplies no albedo (Halo 1,
+Halo 3) has no volume (`foreign` materials skip the build in
 `native_world_glue`). The volume is per device
 (`cluster_light::Shared::set_volume`); installing a new one bumps
 `volume_generation`, and `ProgramSet::refilter` binds the lit groups again.

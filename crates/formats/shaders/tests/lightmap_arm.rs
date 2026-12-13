@@ -1303,6 +1303,8 @@ fn the_dynamic_stage_reads_the_probe_volume_in_both_variants() {
         assert!(ps.body.contains(&format!("@group(1) @binding({smp}) var xps_gi_smp: sampler")));
         assert!(ps.body.contains("fn xps_gi_slot(") && ps.body.contains("textureSampleLevel(xps_gi, xps_gi_smp"));
         assert!(ps.body.contains("xps_dl_clusters[512u]"), "the header record");
+        assert!(ps.body.contains("k.box1.x > 0.5") && ps.body.contains("k.box0.xyz"), "the cluster's own grid");
+        assert!(ps.body.contains("box0: vec4f") && ps.body.contains("box1: vec4f"));
         for taken in psh::LIGHTMAP_ARM_BINDINGS.into_iter().chain(psh::SKY_VISIBILITY_BINDINGS).chain(psh::DYNAMIC_LIGHT_BINDINGS).chain(psh::DYNAMIC_BRANCH_BINDINGS).chain([psh::LIGHTMAP_REMAP_BINDING]) {
             assert!(!psh::DYNAMIC_GI_BINDINGS.contains(&taken), "binding {taken} is taken");
         }
@@ -1328,7 +1330,7 @@ fn the_dynamic_variant_binds_no_lightmap_page() {
         assert!(!ps.body.contains(name), "{name}");
     }
     assert!(ps.body.contains("@group(1) @binding(28) var<storage, read> xps_dl_clusters"));
-    assert_eq!(psh::DYNAMIC_CLUSTER_STRIDE, 12 * 16);
+    assert_eq!(psh::DYNAMIC_CLUSTER_STRIDE, 14 * 16);
 }
 
 #[test]
