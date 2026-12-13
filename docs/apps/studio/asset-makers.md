@@ -61,7 +61,7 @@ Contract: standard-library Python, same params give the same bytes, output `out.
 |---|---|
 | Make one like this | the image open in the Image editor, optional words, three candidates |
 | Make with code | the script's name and path, **Ask the Chat to write it** and **Run**; both are off until the name and path will do |
-| Keep it in | one local package and tag path for both routes |
+| Destination | Choose a local package or create one [inline](new-asset.md#the-window), then enter a tag path. Both routes share this destination. Only **Keep** writes the asset. |
 | Candidates, Script output | what Keep writes (tag and source file) or why it cannot (`check_target`, [new-asset.md](new-asset.md#how-it-works)), then **Keep** |
 
 ## Who may Keep

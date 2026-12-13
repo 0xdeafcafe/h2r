@@ -5,21 +5,15 @@
 //! the same calls `make.*` runs. Keep is the owner's click here.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use dear_imgui_rs::{Condition, Ui};
 use serde_json::Value;
 
 use super::controls;
-use super::new_asset::pick_dialog;
 use crate::app::App;
 use crate::app::asset_maker::check_code_name;
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
-
-/// How often the local packages are listed again.
-const LIST_EVERY: Duration = Duration::from_secs(2);
-const PACKAGE_POPUP: &str = "Package###make-package-dialog";
 
 pub fn window(ui: &Ui, app: &mut App) {
     // A run finished or an edited script seen, even with the window shut.
@@ -32,6 +26,7 @@ pub fn window(ui: &Ui, app: &mut App) {
     app.imagegen.poll();
     let mut open = true;
     let view = ui.main_viewport().work_size();
+    let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(theme::space().window_padding));
     ui.window("Make###asset-make")
         .size([520.0_f32.min(view[0] * 0.9), 640.0_f32.min(view[1] * 0.9)], Condition::FirstUseEver)
         .opened(&mut open)
@@ -67,7 +62,6 @@ fn body(ui: &Ui, app: &mut App) {
     theme::section(ui, "Make with code");
     code_source(ui, app, like.as_ref());
 
-    theme::section(ui, "Keep it in");
     target(ui, app);
 
     like_set(ui, app);
@@ -80,37 +74,19 @@ fn body(ui: &Ui, app: &mut App) {
 
 /// The package and the tag both routes keep into.
 fn target(ui: &Ui, app: &mut App) {
-    let stale = app.maker.ui.packages.as_ref().is_none_or(|(at, _)| at.elapsed() > LIST_EVERY);
-    if stale {
-        app.maker.ui.packages = Some((Instant::now(), app.new_asset_packages()));
-    }
-    let packages = app.maker.ui.packages.as_ref().map(|(_, p)| p.clone()).unwrap_or_default();
-    if packages.is_empty() {
-        app.maker.ui.package.clear();
-        ui.text_disabled("No local package yet: make one in the Package menu");
-    } else {
-        if !packages.contains(&app.maker.ui.package) {
-            app.maker.ui.package = app.edit_target().filter(|t| packages.contains(t)).unwrap_or_else(|| packages[0].clone());
-        }
-        let current = app.maker.ui.package.clone();
-        if controls::picker(ui, &current, "make-package") {
-            app.maker.ui.package_query.clear();
-            ui.open_popup(PACKAGE_POPUP);
-        }
-        ui.set_item_tooltip("The local package Keep writes into");
-        let rows: Vec<(String, String)> = packages.iter().map(|p| (p.clone(), p.clone())).collect();
-        if let Some(p) = pick_dialog(ui, PACKAGE_POPUP, "make-package-pick", &mut app.maker.ui.package_query, &rows, &current) {
-            app.maker.ui.package = p;
-        }
-    }
+    let mut destination = std::mem::take(&mut app.maker.ui.destination);
+    let mut package = app.maker.ui.package.clone();
+    destination.draw(ui, app, ui.content_region_avail()[0].max(1.0), &mut package);
+    app.maker.ui.destination = destination;
+    app.maker.ui.package = package;
     text(ui, "##make-tag", "tag path, such as ui\\icons\\badge", &mut app.maker.ui.tag);
 }
 
 /// What Keep would write for `made`, under the result it belongs to. `Some`
 /// is why Keep is off.
 fn keep_off(ui: &Ui, app: &mut App, made: Made) -> Option<String> {
-    if app.maker.ui.package.is_empty() {
-        return Some("Make a package first".to_owned());
+    if let Some(reason) = app.maker.ui.destination.blocked(&app.maker.ui.package) {
+        return Some(reason.to_owned());
     }
     if app.maker.ui.tag.trim().is_empty() {
         controls::readout(ui, "Give a tag path to keep it", Some(theme::FAINT));
@@ -120,7 +96,7 @@ fn keep_off(ui: &Ui, app: &mut App, made: Made) -> Option<String> {
     let m = &mut app.maker.ui;
     match m.check.get(&data, &m.package, made, &m.tag) {
         Ok(t) => {
-            controls::readout(ui, &format!("Keep writes {} and {} into {}", t.tag, t.file, m.package), None);
+            controls::note(ui, &format!("Keep adds {} and {}", t.tag, t.file), None);
             None
         }
         Err(why) => {
