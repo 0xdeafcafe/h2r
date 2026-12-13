@@ -26,7 +26,7 @@ impl Op {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, Debug)]
 pub(crate) struct State {
     pub snapshot: Option<wire::Targets>,
     pub error: Option<String>,
