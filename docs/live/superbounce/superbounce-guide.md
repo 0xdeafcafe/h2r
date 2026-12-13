@@ -8,7 +8,7 @@ A pipper and a box on the seam the player is going for, drawn on the
 geometry so the line-up is seen and not guessed, and before the jump a
 cue on the box that says what to do to get there. They are world marks
 of the readout HUD, built in the HUD kit
-([hud-kit.md](superbounce-guide.md#the-approach-guide)); the rules are
+([HUD kit](../../tools/hud-kit/hud-kit-readout-interfaces.md#the-approach-guide)); the rules are
 `crates/extensions/game-superbounce/src/superbounce_guide.rs`, pure, run by the mode
 each tick (`superbounce_guide::guide_with_phase`, into the state's
 `guide`; the state's `phase` also feeds the readout when the guide is
@@ -44,13 +44,17 @@ on the last tick whose next would be at or under the height the seam
 stops the body at (`Seam::contact`): that tick's row is the **last free
 row**, its place is the pipper's and its fall speed is the touchdown
 speed. A test steps a drop from each of the fall model's heights and
-gets the model's row and speed. On the ground the flight is the jump
+gets the model's row and speed.
+
+On the ground the flight is the jump
 pressed on the takeoff's line, and only while the cue counts to it
 (`Takeoff::leaves_at`): the run carried to the line and 5 ticks on, 3.08
 units/s up (`bots::bounce_route::JUMP_VZ`), the stick held that keeps
 the run going. Otherwise there is no pipper and no ticks on the ground:
 the floor underfoot is not the seam's, so a jump from anywhere else says
-nothing. The flight is the body's origin (object `+0x64`), the frame of
+nothing.
+
+The flight is the body's origin (object `+0x64`), the frame of
 the spots' heights; the bounding sphere's centre rides over it by the
 lift the mode reads (about 0.4, `CENTRE_LIFT` when it cannot be read).
 `Seam::contact` gives the height the centre is stopped at, and the
@@ -111,10 +115,23 @@ point's distance to the floor polygon's nearest edge.
 
 On the ground the call stops at lined up: the landing is the jump's from
 the line at the player's own speed, and its phase moves with every step.
-There is no touchdown-speed cutoff and no percentage. The readout's bar
-is full while the drop is in the 3.35 to 3.60 window and fades over the
-next unit outside it; its info row says `Drop 10.5 m  Edge 0.06 m`. **Depth**, above, remains the takeoff solver's
-heuristic and the agent API's legacy chance, not the airborne HUD call.
+The airborne box uses the phase verdict. The depth estimate above feeds
+the takeoff solver and the agent API's legacy chance.
+
+The [readout](../../tools/hud-kit/hud-kit-readout-interfaces.md#the-superbounce-readout)
+bar fills at a drop of 3.35–3.60 world units and fades over the next
+unit on either side. In a primed fall the bottom row shows drop and
+edge distance. Outside that window it says how much higher or lower to
+start. A live chain skips this advice because the next seam has its own
+speed requirement.
+
+After a miss, read `short`, `long`, `left` or `right` relative to travel.
+A height correction gives the change for the next attempt.
+
+After a bounce, launch speed takes the row for one second before reachable seams
+can appear. From two bounces onward, `x2`, `x3` and so on count the live
+chain. The Pogo Stick's trick and camera motion are visual effects.
+Only a confirmed launch advances the chain.
 
 Fullscreen, while the guide is on a seam the [lock-on](superbounce-landings.md#lock-on)'s
 brackets are not drawn (`superbounce_world::lock_shown`): the guide's
@@ -293,10 +310,10 @@ unless a variant turns it off:
 |---|---|---|
 | `targets` | `common`, `likely` or `all`; `likely` | picks the [targets](superbounce.md#targets)' classes a game starts with (the player can switch them in the game); it has no off |
 | `velocity` | bool, on | no speed row |
-| `alignment` | bool, on | no fall row: no bar, no steer line |
-| `miss_info` | bool, on | no miss row |
+| `alignment` | bool, on | hides the bar, steer line and airborne drop or edge advice |
+| `miss_info` | bool, on | hides miss advice, launch speed and the live chain count |
 | `medals` | bool, on | no medal line in the notification list and no announcer line; the chain, the score and the recorded events are unchanged ([Medals](superbounce-ghosts-medals.md#medals)) |
-| `second_bounce` | bool, on | no ranked seams after a bounce ([The second bounce](superbounce-game-type.md#the-second-bounce)): the navpoints, the last row and the fall row are as on any other fall |
+| `second_bounce` | bool, on | no ranked seams after a bounce ([The second bounce](superbounce-game-type.md#the-second-bounce)): launch speed and chain count still follow `miss_info` |
 | `approach_guide` | bool, on | no pipper, box, ticks or drift arrow, no jump cue, and no percentage on the box or the fall row ([The approach guide](#the-approach-guide)); the lock-on's brackets are drawn on a fall as in split screen |
 | `charge_segments` | bool, on | no segments round the motion tracker ([hud-kit.md](../../tools/hud-kit/hud-kit.md), "The charge segments"); priming is the arming bar, the prompt line and the notifications |
 | `pogo` | bool, on | no Pogo Stick: the secondary weapon is the variant's own ([pogo-stick.md](pogo-stick.md)) |
@@ -308,8 +325,9 @@ variant's extension block (`variant_ext::in_game`), its script
 reference, the script's IR (`rules::header::superbounce_options`,
 `Ir::option_value`). A script that declares none of them takes the defaults.
 `superbounce.state` returns the HUD's as `options`, and `pogo.state` the
-stick's two. The stick's are also read by the spawn's weapon pick, from
-guest memory alone ([pogo-stick.md](pogo-stick.md#the-loadout)).
+stick's two. At spawn, `pogo_loadout::decide` reads the active script's
+options directly and selects the corresponding stick from the loaded
+map's kit ([The loadout](pogo-stick.md#the-loadout)).
 
 ### Hold X: the fall assist
 

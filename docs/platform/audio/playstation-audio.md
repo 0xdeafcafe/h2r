@@ -128,25 +128,13 @@ small HLE: see the design below.
 
 ### Telling which sound is playing
 
-DirectSound sees buffers and stream packets, not tags. Two ways to label
-them were considered.
-
-1. **A guest hook where the engine picks a tag.** The sound core is
-   `0x2185d0`..`0x2229d0` (`docs/retail/engine-map/README.md`), and named entry points
-   exist (`sound_cache_initialize` `0x2185d0`, looping sounds `0x21a0c0`,
-   `sound_impulse_start` `0x2a9e00` for scripts), but nobody has traced
-   where an impulse becomes a stream packet. A hook would need that trace,
-   a per-voice side table and the tag datum's name lookup. It would cost too
-   much here.
-2. **The data's identity (built).** Halo 2 hands DirectSound the encoded
-   permutation bytes it loaded from the map: `SetBufferData` at `0x22158d`
-   points into its own arena, and stream packets come out of the sound
-   cache (`docs/platform/dsound/dsound.md`, "Guest objects"). A sound's opening bytes
-   identify it. `dsound::padroute::SoundIndex` maps a fingerprint (FNV-1a
-   of the first `PREFIX_BYTES` = 576 bytes, 16 mono Xbox ADPCM blocks, or
-   of all the bytes of a shorter permutation, plus its length) to the tag
-   names that start that way. `PadRouter` resolves each fingerprint once
-   against the route table.
+DirectSound sees buffers and stream packets. Halo 2 hands it encoded
+permutations from the map. `SetBufferData` at `0x22158d` points into its
+arena and stream packets come from the [sound cache](../dsound/dsound.md).
+`dsound::padroute::SoundIndex` matches each sound by length and FNV-1a
+of its first 576 bytes (16 mono Xbox ADPCM blocks), or all bytes of a
+shorter permutation. `PadRouter` resolves each fingerprint against the
+route table once.
 
 How labels follow a voice (`padroute::next_output`):
 
@@ -169,15 +157,20 @@ shows it; tracing `Process` with `H2_TRACE` on one level answers it.
 
 The sound table's own sounds (the mixer feed, `sim_bridge::sim_sound::mixer_feed`)
 reach the speaker by the sound's data, not its name. `sim_sound::feed::pad_output`
-takes the tag's sound class (tag `+2`), whether the announcer owns the sound,
+handles one-shots using the tag's sound class (tag `+2`), whether the announcer owns the sound,
 whether the local player owns it and how many local players there are:
 
 | Sound | Output |
 |---|---|
 | more or fewer than one local player | main |
+| loop track (including its intro), music (32) or cinematic music (38) | main |
 | owned by the local player, class not weapon fire (4) or a projectile's (0, 1, 2) | pad |
 | not owned, class game event (50) or ui (51), not the announcer's | pad |
 | anything else | main |
+
+Main-menu music uses the same game-event class as short cues. The mixer
+keeps every segment with a loop track on the main output, including when
+the speaker is exclusive. A streamed one-shot can still reach the controller.
 
 A sound is owned by the local player when the object it was started on (the
 request's record `+0x50`, flag bit 3) is the player's unit or has it in its
@@ -204,6 +197,11 @@ reports each table sound's `output` (`main`, `both`, `side`).
 
 ### Settings
 
+`h2 play --no-gamepads` skips the controller speaker output and the DualSense
+HID thread for the mute button and LED. It locks **Controller Speaker** and
+**Mute Button** off for the run, even if the environment enables them.
+The saved settings and main audio output stay unchanged.
+
 In the style of `docs/formats/settings/settings-menu.md` (environment beats file, file beats
 default; unknown keys are errors). `dsound::padroute::PadSpeakerConfig`:
 
@@ -221,23 +219,15 @@ exclude = ["*music*"]
 enabled, `game::sound_feed::connect` gives the feed `Some(exclusive)`. `routes`
 and `exclude` apply only to DirectSound voices the guest plays itself.
 
-`routes` defaults to `padroute::DEFAULT_ROUTES`: the player's own sounds
-(shields, reloads, the empty click, skulls, round-start cues, the player
-character's pain, death, boarding, melee, jumps and landings, and
-first-person weapon handling: melee, raising, inspection poses, dry fire,
-grenade throws, zoom, overheating). Walking and running footsteps and
-gunfire stay on the main output. Shields are the HUD's warnings, under a
-`ui` folder: an enemy's shield (a Jackal's, an Elite's) is a character,
-weapon or material sound and stays on the main output. Routing goes by
-sound name, with one rule on top: a voice the game positions in 3D (a
-`DSBCAPS_CTRL3D` buffer, or a stream whose output buffer is one) is never
-routed, whatever it is called. Clankers' attached sounds stay positioned
-and play on the main output. See [Hiding the views](../../live/bots/bots.md#43-hiding-the-views-traced).
-Use `h2 tags <map>` with the `snd!` group to check which tag names a glob
-matches. Globs ignore case and treat `/` as `\`.
-In the settings menu this belongs with the restart-only audio settings
-(device) and the live ones (routes, exclusive). On and off is already in the
-game's own Controls screen (below).
+`padroute::DEFAULT_ROUTES` covers HUD shield warnings, reload and empty
+clicks, skulls, round starts, pain, death, boarding, melee, jumps,
+landings and first-person handling. DirectSound footsteps, gunfire and
+enemy shields stay on the main output.
+
+3D buffers (`DSBCAPS_CTRL3D`) and streams feeding them stay on main,
+including [sounds attached to bots](../../live/bots/bots.md#43-hiding-the-views-traced).
+Check glob matches with `h2 tags <map> 'snd!'`. Matching ignores case
+and treats `/` as `\`.
 
 ### The sound index (built)
 

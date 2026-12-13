@@ -4,9 +4,11 @@
 
 use std::f32::consts::{FRAC_PI_2, PI};
 
+use hud_kit_core::views::superbounce::Medal;
 use hud_kit_core::views::superbounce_readout::{
     FALL, INFO, SPEED, STEER, TAG, TARGET_1, TARGET_2, arrow,
 };
+use superbounce::rule::{DROP_MAX, DROP_MIN};
 use superbounce::{Kind, Vec3};
 
 use super::*;
@@ -318,7 +320,7 @@ fn a_miss_carries_the_numbers_of_its_first_failed_test() {
     );
     // Missed: the origin's distance to the seam's edge, in metres.
     let off = landing(LandingResult::Missed, 500, [10.3, 0.0, 2.1]);
-    let Some(Miss::Missed { by }) = miss(&off, &spots, None) else {
+    let Some(Miss::Missed { by, side: None }) = miss(&off, &spots, None) else {
         panic!();
     };
     assert!(close(by, 0.3 * M), "{by}");
@@ -358,6 +360,140 @@ fn a_miss_carries_the_numbers_of_its_first_failed_test() {
     );
 }
 
+#[test]
+fn a_landing_off_the_seam_says_which_way() {
+    let edge = seam().edge;
+    // The edge runs along y at x = 10; the player travels toward +x.
+    let ahead = [3.0, 0.0];
+    assert_eq!(side([9.7, 0.0], edge, ahead), Some(Side::Short));
+    assert_eq!(side([10.3, 0.0], edge, ahead), Some(Side::Long));
+    // Past the edge's end at +y, which is left of the travel.
+    assert_eq!(side([10.0, 1.4], edge, ahead), Some(Side::Left));
+    assert_eq!(side([10.0, -1.4], edge, ahead), Some(Side::Right));
+    assert_eq!(side([9.7, 0.0], edge, [0.0, 0.1]), None);
+    assert_eq!(side([9.7, 0.0], edge, [f32::NAN, 0.0]), None);
+}
+
+#[test]
+fn the_drop_window_and_the_way_of_travel_refine_a_miss() {
+    let spots = [seam()];
+    let l = landing(LandingResult::NoBounce, 500, [9.7, 0.0, 2.1]);
+    let refined = |m, drop| refine(m, &l, &spots, Some(-6.0), Some([3.0, 0.0]), drop);
+    let no_bounce = Miss::NoBounce { had: 17.0 };
+    let slow = Miss::TooSlow {
+        had: 9.0,
+        need: 16.0,
+    };
+    let Miss::TooHigh { had, by } = refined(no_bounce, Some(DROP_MAX + 0.5)) else {
+        panic!();
+    };
+    assert!(had == 17.0 && close(by, 0.5 * M), "{by}");
+    for m in [no_bounce, slow] {
+        let Miss::TooLow { by, .. } = refined(m, Some(DROP_MIN - 0.5)) else {
+            panic!("{m:?}");
+        };
+        assert!(close(by, 0.5 * M), "{by}");
+    }
+    // Inside the window, too slow from over it, or with no drop known: as
+    // the tracker said.
+    assert_eq!(refined(no_bounce, Some(3.45)), no_bounce);
+    assert_eq!(refined(no_bounce, None), no_bounce);
+    assert_eq!(refined(slow, Some(DROP_MAX + 0.5)), slow);
+    let missed = Miss::Missed {
+        by: 0.9,
+        side: None,
+    };
+    assert_eq!(
+        refined(missed, None),
+        Miss::Missed {
+            by: 0.9,
+            side: Some(Side::Short)
+        }
+    );
+    // The history keeps both for the tick before touchdown.
+    let mut h = History::default();
+    h.push(499, -6.0);
+    h.note(Some([3.0, 0.0]), Some(3.0));
+    assert_eq!(h.across_before(500), Some([3.0, 0.0]));
+    assert_eq!(h.drop_before(500), Some(3.0));
+    assert_eq!(h.drop_before(501), None);
+}
+
+/// A state with `awards` (seq, user, medals), slot 2's chain at `chain`.
+fn awarded(awards: &[(u64, Option<u8>, &[Medal])], chain: u32, live: bool) -> State {
+    let mut s = on();
+    s.medals.recent = awards
+        .iter()
+        .map(|(seq, user, medals)| crate::bounce_model::Award {
+            seq: *seq,
+            slot: if *user == Some(0) { 2 } else { 3 },
+            user: *user,
+            tick: 100,
+            chain,
+            medals: medals.to_vec(),
+            spot: None,
+            strips: None,
+        })
+        .collect();
+    s.medals.players = vec![(
+        2,
+        crate::bounce_model::Record {
+            chain,
+            live,
+            ..Default::default()
+        },
+    )];
+    s
+}
+
+#[test]
+fn a_bounce_says_its_launch_for_a_moment() {
+    let mut h = History::default();
+    h.push(98, -9.0);
+    h.push(99, 12.0);
+    h.push(100, 17.0);
+    let mut cheer = Cheer::default();
+    let monster: &[Medal] = &[Medal::Superbounce, Medal::Monster];
+    let first = awarded(&[(1, Some(0), monster)], 1, true);
+    assert_eq!(cheer.step(&first, 1, &h), None, "the first state");
+    assert_eq!(cheer.step(&on(), 2, &h), None, "a new game");
+    let l = cheer.step(&first, 3, &h).unwrap();
+    assert!(l.monster && close(l.speed, 17.0 * M), "{l:?}");
+    // Another player's award leaves it; it goes after a second.
+    let other = awarded(
+        &[(1, Some(0), monster), (2, None, &[Medal::Superbounce])],
+        1,
+        true,
+    );
+    assert_eq!(cheer.step(&other, 4, &h), Some(l));
+    assert_eq!(cheer.step(&other, 3 + LAUNCH_SHOWN_TICKS, &h), None);
+    // A Bounced has no launch.
+    let fell = awarded(&[(3, Some(0), &[Medal::Bounced])], 1, false);
+    assert_eq!(cheer.step(&fell, 40, &h), None);
+}
+
+#[test]
+fn a_live_chain_is_counted_and_its_fall_is_not_judged_by_the_window() {
+    let medals: &[Medal] = &[Medal::Superbounce];
+    let mut s = awarded(&[(1, Some(0), medals)], 3, true);
+    s.airborne = true;
+    s.word = Some(crate::superbounce_mode::PRIMED_WORD as u32);
+    s.phase = Some(phase(5.0));
+    assert_eq!(live_chain(&s), Some(3));
+    assert_eq!(view(&s, Options::DEFAULT, None).chain, Some(3));
+    assert_eq!(air(&s).unwrap().off, 0.0);
+    let off = Options {
+        miss_info: false,
+        ..Options::DEFAULT
+    };
+    assert_eq!(view(&s, off, None).chain, None);
+    s.medals.players[0].1.live = false;
+    assert_eq!(live_chain(&s), None);
+    assert!(close(air(&s).unwrap().off, (5.0 - DROP_MAX) * M));
+    assert!(close(off_window(3.0), (3.0 - DROP_MIN) * M));
+    assert_eq!(off_window(3.45), 0.0);
+}
+
 /// The mode's state with a body: the miss line's clock runs only while
 /// the player is alive.
 fn alive() -> State {
@@ -370,11 +506,17 @@ fn alive() -> State {
 fn missed_line(l: &Landing) -> Option<Miss> {
     match l.result {
         LandingResult::Bounce => None,
-        _ => Some(Miss::Missed { by: 0.3 }),
+        _ => Some(Miss::Missed {
+            by: 0.3,
+            side: None,
+        }),
     }
 }
 
-const MISSED: Option<Miss> = Some(Miss::Missed { by: 0.3 });
+const MISSED: Option<Miss> = Some(Miss::Missed {
+    by: 0.3,
+    side: None,
+});
 
 /// A state and an `Info` with the miss line up, at the readout's tick 2.
 fn with_line() -> (State, Info) {
@@ -660,7 +802,8 @@ fn the_targets_row_shows_the_kinds_in_effect_and_their_count() {
         values.get(rd::KINDS).unwrap().text,
         "Targets: Likely (4)  \u{e105}\u{e105}"
     );
-    assert_eq!(values.get(INFO).unwrap().text, "Not primed");
+    let guidance = "Not primed: crouch under a lip";
+    assert_eq!(values.get(INFO).unwrap().text, guidance);
     // A switch in the state does not take the miss line.
     let switched = State {
         switched: Some(TargetMode::Common),
@@ -668,7 +811,7 @@ fn the_targets_row_shows_the_kinds_in_effect_and_their_count() {
     };
     let v = view(&switched, Options::DEFAULT, Some(Miss::NotPrimed));
     assert_eq!(v.kinds, None);
-    assert_eq!(rd::values(&v).get(INFO).unwrap().text, "Not primed");
+    assert_eq!(rd::values(&v).get(INFO).unwrap().text, guidance);
     // Common on a map with none proven: the row says 0.
     let none = kinds_row(&s, TargetMode::Common, 0, rd::FLASHLIGHT, None).unwrap();
     assert_eq!(
@@ -1038,7 +1181,10 @@ fn miss_line(l: &Landing) -> Option<Miss> {
             had: l.at[2],
             need: 16.5,
         }),
-        _ => Some(Miss::Missed { by: 0.3 }),
+        _ => Some(Miss::Missed {
+            by: 0.3,
+            side: None,
+        }),
     }
 }
 

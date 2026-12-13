@@ -58,8 +58,157 @@ fn bar(n: u32, max: u32) -> String {
     "#".repeat(w)
 }
 
+/// Count completed tries with an award. The route's judgement and the medal
+/// chain can disagree, and a single try can earn several awards.
+fn practice_rows(
+    run: &crate::app::playtest::Run,
+    batch: &crate::app::playtest::PracticeBatch,
+    o: &mut Vec<Row>,
+) {
+    let p = &batch.totals;
+    let s = &p.stats;
+    let h = &s.habits;
+    o.push(row(
+        Tone::Plain,
+        format!(
+            "Headless practice · reports {}/{} · sites proven {}/{} tried",
+            batch.matches,
+            run.total(),
+            batch.sites_proven(),
+            batch.sites_tried()
+        ),
+    ));
+    for (job, reason) in run.failed() {
+        o.push(row(
+            Tone::Warn,
+            format!("Seed {} failed · {reason}", job.seed),
+        ));
+    }
+    if batch.matches == 0 {
+        return;
+    }
+    if let Some(rate) = p.bounce_rate() {
+        o.push(row(
+            Tone::Plain,
+            format!(
+                "{} of {} attempts bounced ({:.1}%) · {} without an award · seeds with a bounce {}/{}",
+                s.bounced_tries, s.attempts, rate * 100.0, s.attempts.saturating_sub(s.bounced_tries),
+                p.seeds_bounced, p.seeds_tried,
+            ),
+        ));
+    } else {
+        o.push(row(
+            Tone::Warn,
+            "No completed attempts. Bounce rate unavailable.",
+        ));
+    }
+    let mut lengths: Vec<_> = s.chains.iter().collect();
+    lengths.sort_by_key(|(length, _)| length.parse::<u32>().unwrap_or_default());
+    let distribution = lengths
+        .iter()
+        .map(|(len, n)| format!("{len}× ({n})"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    o.push(row(
+        Tone::Plain,
+        format!(
+            "Bounce awards {} · longest chain {} · Bounced deaths {}",
+            s.chain_bounces, s.best_chain, s.bounced_deaths
+        ),
+    ));
+    if !distribution.is_empty() {
+        o.push(row(
+            Tone::Dim,
+            format!("Chain length (count) · {distribution}"),
+        ));
+    }
+    let links = p.link_rate().map_or_else(
+        || "none tried".to_owned(),
+        |rate| {
+            format!(
+                "{} of {} made ({:.1}%)",
+                h.chain_links_made,
+                h.chain_links_tried,
+                rate * 100.0
+            )
+        },
+    );
+    o.push(row(
+        Tone::Plain,
+        format!(
+            "Follow-up links · {} planned · {links}",
+            h.chain_links_planned
+        ),
+    ));
+    o.push(row(
+        Tone::Plain,
+        format!(
+            "Monster awards {} · attempts aimed at Monster sites {}",
+            h.monster_bounces, h.monster_tries
+        ),
+    ));
+    if let Some(l) = s.launch {
+        o.push(row(
+            Tone::Plain,
+            format!(
+                "Launches {} · best {:.2} units · mean {:.2} units",
+                l.n, l.best, l.mean
+            ),
+        ));
+    }
+    o.push(row(
+        Tone::Dim,
+        format!(
+            "Tries where bots reported a launch · {}",
+            s.practice_bounces
+        ),
+    ));
+    let mut failures: Vec<_> = s.why.iter().collect();
+    failures.sort_by_key(|(_, n)| std::cmp::Reverse(**n));
+    for (reason, n) in failures {
+        o.push(row(
+            Tone::Warn,
+            format!("Route failure · {} ({n})", reason.replace('_', " ")),
+        ));
+    }
+    for ([x, y, z], site) in &batch.sites {
+        let stats = &site.stats;
+        let tally = site.bounce_rate().map_or_else(
+            || "no completed attempts".to_owned(),
+            |rate| {
+                format!(
+                    "{}/{} bounced ({:.1}%) · seeds with a bounce {}/{}",
+                    stats.bounced_tries,
+                    stats.attempts,
+                    rate * 100.0,
+                    site.seeds_bounced,
+                    site.seeds_tried
+                )
+            },
+        );
+        let why = stats
+            .why
+            .iter()
+            .max_by_key(|(_, n)| **n)
+            .map(|(reason, n)| format!(" · {} ({n})", reason.replace('_', " ")))
+            .unwrap_or_default();
+        o.push(row(
+            if stats.attempts > 0 && stats.bounced_tries == 0 {
+                Tone::Warn
+            } else {
+                Tone::Plain
+            },
+            format!(
+                "({x:.2}, {y:.2}, {z:.2}) · {tally} · best chain {} · Monster awards {}{why}",
+                stats.best_chain, stats.habits.monster_bounces
+            ),
+        ));
+    }
+}
+
 /// The panel's lines for the result on show.
 pub fn rows(shown: &Shown) -> Vec<Row> {
+    let practice = shown.game_type == crate::app::playtest::SUPERBOUNCE;
     let mut o = vec![row(
         Tone::Plain,
         format!(
@@ -84,10 +233,19 @@ pub fn rows(shown: &Shown) -> Vec<Row> {
     if shown.coarse {
         o.push(row(
             Tone::Warn,
-            "Coarse: under eight seeds, so the spread is not worth trusting.",
+            if practice {
+                "Fewer than eight seeds have completed attempts. Treat the rate as preliminary."
+            } else {
+                "Coarse: under eight seeds, so the spread is not worth trusting."
+            },
         ));
     }
-    if shown.partial {
+    if practice && let Some(run) = shown.current_run()
+        && let Some(batch) = run.practice()
+    {
+        practice_rows(run, batch, &mut o);
+    }
+    if shown.partial && !practice {
         o.push(row(
             Tone::Dim,
             "Matches are still playing; the layers fill as they end.",
@@ -124,7 +282,9 @@ pub fn rows(shown: &Shown) -> Vec<Row> {
         o.push(row(Tone::Warn, format!("No difference to show: {why}")));
     }
     let Some(m) = &shown.measures else {
-        o.push(row(Tone::Dim, "No match has ended yet."));
+        if !practice {
+            o.push(row(Tone::Dim, "No match has ended yet."));
+        }
         return o;
     };
     o.push(row(
@@ -259,12 +419,101 @@ fn measure_rows(m: &Measures, o: &mut Vec<Row>) {
     }
 }
 
-/// The filter changes only which Map Review findings are visible.
-#[derive(Default)]
+/// Use the same runner as the socket API. The panel only keeps form
+/// inputs, the displayed tab and the ID of the run it started.
 pub(super) struct PlaytestUi {
+    seeds: i64,
+    minutes: i64,
+    bots: i64,
+    request: Option<(&'static str, serde_json::Value)>,
+    watching: Option<String>,
+    last: Option<std::time::Instant>,
+    show_level: bool,
     review_filter: review::Filter,
     shapes: super::modeling::physics::Panel,
     editing_shapes: bool,
+}
+
+impl Default for PlaytestUi {
+    fn default() -> Self {
+        Self {
+            seeds: 8,
+            minutes: 2,
+            bots: 4,
+            request: None,
+            watching: None,
+            last: None,
+            show_level: false,
+            review_filter: Default::default(),
+            shapes: Default::default(),
+            editing_shapes: false,
+        }
+    }
+}
+
+impl PlaytestUi {
+    pub(super) fn service(&mut self, app: &mut App, api: &mut crate::api::Api) {
+        use studio_proto::method as m;
+        use serde_json::json;
+        let (method, params) = if let Some(request) = self.request.take() {
+            request
+        } else if let Some(id) = &self.watching {
+            if self.last.is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(600)) {
+                return;
+            }
+            // A newer API run supersedes this one. Never select an old
+            // result again just because the timer expired.
+            if app.playtest.run != *id {
+                self.watching = None;
+                return;
+            }
+            (m::PLAYTEST_STATUS, json!({"run":id}))
+        } else {
+            return;
+        };
+        self.last = Some(std::time::Instant::now());
+        match api.call(app, method, params) {
+            Ok(v) if method == m::PLAYTEST_RUN => {
+                self.show_level = false;
+                self.watching = v["run"].as_str().map(str::to_owned);
+            }
+            Ok(v) if v["state"] == "running" => {}
+            Ok(_) => self.watching = None,
+            Err(e) => {
+                self.watching = None;
+                app.error(e.message);
+            }
+        }
+    }
+
+    fn practice(&mut self, ui: &Ui, shown: &Shown) {
+        use crate::app::playtest::{BOTS, MAX_MINUTES, MAX_SEEDS, SUPERBOUNCE};
+        use studio_proto::method as m;
+        use serde_json::json;
+        theme::group_header(ui, "Headless practice");
+        ui.text_disabled("Play full bot matches on the saved level.");
+        let running = shown.state == "running";
+        {
+            let _off = ui.begin_disabled_with_cond(running);
+            for (label, id, value, min, max) in [
+                ("Seeds", "##practice-seeds", &mut self.seeds, 1, MAX_SEEDS),
+                ("Minutes", "##practice-minutes", &mut self.minutes, 1, MAX_MINUTES),
+                ("Bots", "##practice-bots", &mut self.bots, *BOTS.start(), *BOTS.end()),
+            ] {
+                ui.align_text_to_frame_padding();
+                ui.text_disabled(label);
+                ui.same_line();
+                theme::number_i64(ui, id, value, 70.0, 0.1, i64::from(min), i64::from(max));
+                *value = (*value).clamp(i64::from(min), i64::from(max));
+            }
+            if theme::button(ui, "Run practice##practice-start", ButtonKind::Secondary) {
+                self.request = Some((m::PLAYTEST_RUN, json!({
+                    "game_types":[SUPERBOUNCE], "seeds":self.seeds,
+                    "minutes":self.minutes, "bots":self.bots,
+                })));
+            }
+        }
+    }
 }
 
 /// What a click in the level check asks for, run once the body is drawn.
@@ -335,7 +584,7 @@ pub fn checked_ago(secs: u64) -> String {
 /// The level check: a summary line, a card per game type and the
 /// findings grouped by kind. It runs on its own after each edit
 /// ([`App::poll_readiness`]).
-fn static_checks(ui: &Ui, app: &mut App) {
+fn static_checks(ui: &Ui, app: &mut App, st: &mut PlaytestUi) {
     if app.session.map_name().is_none() {
         states::empty(ui, "Open a level to check it is ready to play.");
         return;
@@ -359,6 +608,7 @@ fn static_checks(ui: &Ui, app: &mut App) {
             let mut sims = Vec::new();
             super::simulation::section(ui, sim, session, &mut sims);
             clicks.extend(sims.into_iter().map(Click::Sim));
+            st.practice(ui, &app.playtest);
         }
         Some(Err(error)) => states::failed(ui, "The level check failed", error),
         None if loading => states::loading_step(ui, "Loading the bots' walkable floor"),
@@ -644,8 +894,23 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Ve
     if review::draw(ui, app, &mut st.review_filter) {
         return;
     }
-    if !app.playtest.is_shown() {
-        static_checks(ui, app);
+    if app.playtest.is_shown() {
+        let mut tab = usize::from(!st.show_level);
+        if theme::segmented(ui, "playtest-view", &["Level and simulations", "Match results"], &mut tab) {
+            st.show_level = tab == 0;
+        }
+        if st.watching.as_deref() == Some(app.playtest.run.as_str()) && app.playtest.state == "running" {
+            if let Some(run) = app.playtest.current_run() {
+                ui.text_disabled(format!("{} / {} matches", run.done(), run.total()));
+                ui.same_line();
+            }
+            if theme::button(ui, "Stop practice", ButtonKind::Danger) {
+                st.request = Some((studio_proto::method::PLAYTEST_CANCEL, serde_json::json!({"run":app.playtest.run})));
+            }
+        }
+    }
+    if !app.playtest.is_shown() || st.show_level {
+        static_checks(ui, app, st);
         return;
     }
     let mut layers = app.layers.clone();
@@ -680,6 +945,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Ve
         return;
     }
     theme::panel_body(ui, "##playtest-rows", || {
+        let _wrap = (app.playtest.game_type == crate::app::playtest::SUPERBOUNCE)
+            .then(|| ui.push_text_wrap_pos(0.0));
         for r in rows(&app.playtest) {
             match r.tone {
                 Tone::Plain => ui.text(&r.text),

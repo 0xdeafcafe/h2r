@@ -120,12 +120,14 @@ What it reports:
   0.3 for a crease and a seam (the traced shape) or 0.15 for two
   creases.
 
-Strips along one line (drift to 5°, edge across to 1 cm, height to
-10 cm) that share an end vertex or overlap (to 1 cm) are merged into
-one spot, so a floor split into pieces gives one edge, from the first
-edge's start vertex to the last's end vertex. No gap is bridged, so the
-merged edge's ends are still vertices. Its aim is the better-scored
-strip's.
+Strips along one line are merged into one spot (`bounce.rs`,
+`merge_bounces`): drifting the same way (to 5°), ends on the line (to
+1 cm across, 10 cm in height) and sharing an end vertex or overlapping
+(to 1 cm). Each line is seeded by its longest edge and the others are
+measured against that seed, so a floor split into pieces gives one
+edge, up a slope too, while a curve of short edges stays in pieces. No
+gap is bridged, so the merged edge's ends are still vertices. Its aim is
+the better-scored strip's.
 
 **The sim's answer first.** Where the map's learned file
 ([bounce-search.md](../bots/training/bounce-search.md)) has a `learned` or `partial`
@@ -232,7 +234,9 @@ their scans need the map pack's `.map` files (`deltatap.map`), and no
 Halopedia's "monster bounces" are a thin seam over
 many grid lines, or a V of converging lines. A spot whose target line
 has at least 2 other concave creases running into it, each ending on
-the line and not parallel to it (`bounce.rs`, `converging`), scores at
+the line and not parallel to it (`bounce.rs`, `converging`; a joint
+that three surfaces or a doubled one make more than once counts once),
+scores at
 least 0.85, 0.05 more for each further one to 0.95: ranked with the Vs.
 Coplanar seams ending on the line are not counted, as a floor's
 triangulation ends them on every joint; so a thin seam crossed by grid
@@ -240,7 +244,8 @@ lines is not told apart from its tessellation. The vertices where
 many such lines meet are [busy points](#busy-points), spots of their
 own.
 
-Creases and Vs are merged along their line like slots, and ranked with
+Creases and Vs are merged along their line like slots, each shape with
+its own, and ranked with
 the slots and busy points by score: no cap of their own. They are not strips to the
 crouch rules: a candidate neither keeps a crouch spot "by a strip" nor
 scores one up. `--explain` lists every concave crease within its radius
@@ -273,7 +278,9 @@ A busy point needs at least 4 edges and 2 points to be a spot
 edges (a triangulated grid's vertex), five over two planes, or four over
 three. A plain flat four-edge grid corner scores 0.1 and is left out, so
 a floor's every vertex does not flood the list; there is no cap by
-count. Busy points are candidates like creases: the sim's training flies
+count. A busy vertex that is also a converging V's tip is the tip
+alone, at the better of the two scores (`bounce.rs`,
+`fold_busy_tips`). Busy points are candidates like creases: the sim's training flies
 them, and play, the HUD and the assist leave them out until a game run
 proves one.
 
@@ -397,7 +404,12 @@ So the scan tests the capsule itself. Candidate origins sit on a
 world-aligned 4 cm lattice over walkable floor, only within a radius
 (horizontally) of something that isn't walkable floor and reaches up to
 standing height plus a radius over it. At each, the origin is where the
-lower sphere rests on the floor (`r / nz − r` above it, plus 0.01). The
+lower sphere rests on the floor (`r / nz − r` above it, plus 0.01). A
+lattice point on an edge two floor polygons share, or on floor laid
+twice (floors within 5 mm), is one sample, on the floor the capsule
+rests highest on.
+
+The
 capsule's segment runs from the origin plus `r` to the origin plus its
 height minus `r`, as the engine builds it ([crouch height
 term](#the-crouch-height-term-code)); its top is at 0.725 standing, the

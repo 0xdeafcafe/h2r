@@ -635,6 +635,36 @@ fn every_studio_start_boots_in_editor_mode() {
 }
 
 #[test]
+fn simulation_pacing_and_seats_belong_to_one_queued_launch() {
+    use crate::api::game_link::launch_variant;
+
+    let t = Temp::new("sim-pacing");
+    let mut app = editor(&t);
+    Play::new().update(&mut app);
+    assert_eq!(app.pairing.sim_speed, 1);
+    launch_variant(&mut app, Some("slayer")).unwrap();
+    for speed in [None, Some(2), Some(4)] {
+        app.pairing.bots_next = Some(3);
+        app.pairing.sim_speed_next = speed;
+        launch_variant(&mut app, Some(mode::SUPERBOUNCE)).unwrap();
+        assert_eq!(app.pairing.bots_next, None);
+        assert_eq!(app.pairing.sim_speed_next, None);
+        assert_eq!(app.pairing.sim_speed, 1, "no child has started");
+        let Some(Request::LaunchSimulation { bots, speed: queued, variant: Some(_) }) = app.pairing.requests.pop() else {
+            panic!("expected a simulation launch");
+        };
+        assert_eq!(bots.count, 3);
+        assert_eq!(queued, speed.unwrap_or(1));
+    }
+    app.pairing.bots_next = Some(3);
+    app.pairing.sim_speed_next = Some(4);
+    assert!(launch_variant(&mut app, Some("no-such-type")).is_err());
+    launch_variant(&mut app, Some(mode::SUPERBOUNCE)).unwrap();
+    assert!(matches!(app.pairing.requests.as_slice(), [Request::Launch(_), Request::Launch(_)]));
+    assert_eq!(app.pairing.sim_speed_next, None);
+}
+
+#[test]
 fn play_writes_the_edited_map_for_the_override() {
     let t = Temp::new("prepare");
     let disc = t.0.join("disc");

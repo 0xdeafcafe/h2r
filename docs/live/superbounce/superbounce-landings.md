@@ -17,7 +17,8 @@ one catch) is built in `crates/live/superbounce`. The state is built:
 `superbounce_mode::State` carries `charge`, `verb`,
 `nav_target`, `landing`, `last_landing`, `off_spot`, `still_ticks` and
 `standing_fits` (Code: `crates/extensions/game-superbounce/src/superbounce_charge.rs`
-for the tracker and the landing classifier,
+for the tracker, `crates/extensions/game-core/src/bounce_model/landing.rs`
+for the shared landing classifier,
 `superbounce_capsule.rs` for the capsule test, `superbounce_assist.rs`'s
 `predict` for the predicted landing), and `superbounce.state` returns
 them ([agent-api.md](../../extensions/agent/agent-api-world.md#superbounce-the-superbounce-game-type)).
@@ -25,6 +26,11 @@ The world overlay ("Crouch spots in the world", "Floor marks" and
 "Lock-on") is built in `superbounce_world.rs`.
 
 ### Charge
+
+The HUD, medals and verifier read the same level pairs, including
+instanced geometry (`havok_agents::fixed_pair_word`). Priming requires
+at least one pair and −3 on every pair. Otherwise the first other word
+wins, or the reading is absent if there is no pair or the read fails.
 
 The pair word has no amount. It is 0 through a crouch, forced or not,
 and −3 from the first tick of the stand-up out of a forced crouch, where
@@ -105,7 +111,9 @@ are far deeper than the one that is known to prime, the note).
 
 ### Crouch spots: the stricter rule
 
-The scan keeps a forced-crouch region by the rules of
+At one grid point, floors within 0.005 units of each other count once.
+The scan keeps the higher resting origin where polygons meet or overlap.
+It keeps a forced-crouch region by the rules of
 [Crouch](superbounce-spots.md#crouch), then cuts the spots by these, in this order
 (`crouch.rs`, `select`):
 
@@ -209,14 +217,23 @@ under them.
   (`superbounce_charge::Predicted`).
 - **What happened.** A touchdown is a tick whose previous tick was
   airborne and falling at 1 unit/s or more and which has stopped falling
-  (over −0.5), launched, or landed; the origin tested is the previous
+  (−0.5 or higher), launched, or landed; the origin tested is the previous
   tick's, before the contact moves it. The launch is the best vertical
   speed of the touchdown tick and the 3 after
   (`superbounce_charge::LAUNCH_TICKS`, `Pending`): the push can show a
   tick or two after the contact, with the touchdown tick itself near 0.
   The landing is judged and filed when that window closes
   (`superbounce_charge::judge`), so the HUD, the steps and the medals
-  only ever see the settled verdict. Within 0.5 of a strip it is
+  only ever see the settled verdict.
+
+  The nearest edge within 0.5 units gets the touchdown.
+  `bounce_model::landing::landing_spot_falling` discounts up to one tick
+  of fall above the edge. At 15 units/s that alone is 0.5 units.
+  The same correction applies to the medal's strip count, a pending
+  touchdown followed by a fall through, the HUD and the off-spot lookup.
+  It leaves the horizontal catch and the recorded origin unchanged.
+
+  By a strip the result is
   `bounce` when the launch reaches 3.5 units/s
   (`superbounce_charge::BOUNCE_VZ`), else the first of `not primed` (the
   word was not −3 on the tick before), `missed` (the origin was outside
@@ -359,7 +376,9 @@ its line 6, counted from 0, as the game reads them: the HUD's font, with
 the icon sets' and bot mark's glyphs in it. The first frame that draws
 packs its printable ASCII and button glyphs (U+E100 to U+E111) into a
 512-wide atlas (`gfx::world_lines::LabelFont`, built in
-`superbounce_font::atlas`) and publishes it. The window uploads the
+`superbounce_font::atlas`) and publishes it.
+
+The window uploads the
 atlas once per font and draws each glyph as a textured quad in the same
 draw as the lines, laid out as the engine lays text out (kerning,
 `x_offset`, `y_offset` from the ascent). A plain glyph takes the label's
@@ -399,48 +418,38 @@ Each of these is a lab run through the agent API
   limit.
 - **Each kept crouch spot, and each strip.** `superbounce.verify`
   ([Verifying spots](#verifying-spots)).
-- **The landing report.** The recorded jump with the word at −3, at 0,
-  from a lower take-off and 0.3 to the side: `bounce`, `not primed`,
-  `too slow` and `missed` in turn. `superbounce.verify {"kind":"drop"}`
-  with `prime` `set` and `none` gives the same verdicts from a fall.
-
-No game was run for this section.
+- **The landing report.** Compare the recorded jump with an unprimed
+  attempt, a lower takeoff and a landing 0.3 units to the side. Check
+  `last_landing.result` against the recorded word, position and speeds.
+  For controlled drops use the [Ascension test](#exploratory-ascension-test).
 
 ## Verifying spots
 
-`superbounce.verify` tries the loaded map's scanned spots in the running
-game and says which work
-([agent-api.md](../../extensions/agent/agent-api-world.md#superbounce-the-superbounce-game-type)).
-It is `crates/extensions/game-superbounce/src/superbounce_verify.rs`: the plan in
-`plan.rs`, a trial tick by tick in `trial.rs`, the verdicts in
-`summary.rs`.
+[`superbounce.verify`](../../extensions/agent/agent-api-world.md#superbounce-the-superbounce-game-type)
+plans one batch of up to 32,768 crouch, drop or route trials.
+`crates/extensions/game-superbounce/src/superbounce_verify.rs` runs it
+tick by tick. The planner, trials and verdicts live in `plan.rs`,
+`trial.rs`, `trial/drop.rs` and `summary.rs` beside it.
 
-**A batch.** One call plans a batch of one kind (`crouch`, `drop` or
-`route`) over the scan's spots of that kind, best score first (the order
-`dry_run` lists, which `spots` indexes count in; failed spots are left out
-unless named or `max_spots` is given), or over explicit `points`. An
-agent ticker then runs the trials a tick at a time, on one seat or, with
-`seats: N`, on N bots at once (`plan::assign` deals each spot's trials to
-one seat, or deals the trials round robin when spots are fewer than
-seats; an idle seat takes from the longest queue, `plan::steal_from`), because a batch runs far longer than a deferred answer may
-wait. `superbounce.verify_status` reports progress and, at the end, a
-verdict and one line a spot; `superbounce.verify_cancel` stops it. A
-batch needs the mode on (a game whose script requires
-`hud.superbounce`) and its scan ready (`superbounce.state`'s
-`scan.status`), except over
-explicit points. A new map, or the game ending, fails a running batch.
+**Choosing spots.** Wait for `superbounce.state` to report a ready scan,
+or pass explicit `points`. Use `dry_run:true` to inspect scan indices by
+descending score. The default takes up to 12 non-failed spots.
 
-**The seat.** `player.0` (the default) is driven through the first
-controller's pad: the fall assist's input tap replaces the whole pad
-while a trial runs, so it needs the `superbounce-assist` feature. A
-brain-driven bot (by name, handle or its `player.<n>`) is driven by
-holding its pad (`bots::phantom::Phantoms::hold_pad`): its brain's own
-pad is ignored until the trial lets go. Trials start by teleport (the
-game's own, through the agent's calls queue) and clear or set the level
-pair word directly (`live_telemetry::havok_agents::set_pair_word`); they
-do not use snapshots, which `state.save` refuses in a game that is not
-quiescent. A teleport keeps the pair word and the velocity, so each
-trial clears the word after it lands and settles before it moves.
+Explicit indices, `near` or an explicit `max_spots` include failed spots.
+With `nearest_only:true`, each `near` point selects the closest unused
+stand within 0.1 units, in request order.
+
+**Seats.** The default seat `player.0` uses the first controller's whole
+pad through `superbounce-assist`. A named bot's pad overrides its brain.
+For crouch and drop, `seats` requests up to 15 bots, capped automatically
+at the number of distinct spots. `plan::assign` keeps each spot's trials
+on one bot so bodies do not collide at the target. If a bot fails to
+join within 900 ticks, others take its spots as whole groups.
+
+**Progress.** Keep the returned `job` and check `superbounce.verify_status`.
+`brief:true` omits the trial list on either call. A map change or game
+end fails the batch. `superbounce.verify_cancel` releases the seats.
+Pass `job` on cancel or save to reject a stale request.
 
 **Crouch trials** follow the recipe: crouch, walk in, let go, walk out.
 Each starts outside the lip on the approach side: `distance` out from
@@ -465,20 +474,43 @@ it got to `stand`, and the ticks from letting go to the prime and where.
 A trial that did not prime fails as `not_under` (never within 0.2 of
 `stand`), `not_crouched`, `not_forced` or `forced_no_word`.
 
-**Drop trials** fall onto a strip with the word set. Each is a point in
-the slot, `across` the spot's target line toward the drift (default
-−0.1 to 0.1 in 0.05 steps, centred on the seam) and `along` it (default 0), and a `height` over the
-strip's stand height (default 1.5, 2.5 and 3.5). The seat is teleported
-onto the point, settles with the word written (`prime`: `set` −3, `none`
-0, `keep` left alone), is lifted straight up, and falls; the word is
-written again each tick there is a pair. Contact is the first tick the
-vertical speed is back over −0.5 after falling faster than −1; the speed
-in is the tick before's, the speed out the best of the contact tick and
-the three after. The landing is classified as the HUD's are
-(`superbounce_charge::classify`): `bounce` (out at 3.5 units/s or more),
-`not_primed`, `missed`, `too_slow` or `no_bounce`; `no_touchdown` when
-it never lands within `fall_ticks` (120). `prime` `none` is the control:
-a strip that launches with it is not a superbounce.
+**Drop trials** start from the edge midpoint, offset `across` toward the
+drift (−0.1 to 0.1 in 0.05 steps) and `along` the edge (0), at heights
+3.40, 3.45 and 3.50 above the stand. The verifier stops the body, places it
+near the target, checks it has settled and lifts it.
+
+During setup and the first descent, `set` primes the level pairs with −3,
+`none` clears every pair even when the summary reads 0, and `keep`
+leaves them alone. A write covers all fixed pairs (`havok_agents::set_fixed_pair_words`). A missing or wrong requested
+word before contact is a setup failure.
+
+Set `drift_stick` for pad input or `carry` for speed along the drift
+(default 0.38 units/s). Use `carry: 0` for a vertical control.
+
+A carried drop starts back by its expected travel. Obstruction or
+contact releases the velocity control. The verifier records the speed
+and origin just before contact and the peak upward speed through the
+next three ticks, as in [Landings](#landings).
+
+**Proof and chains.** A first launch needs a primed touchdown in the
+target's catch, attribution to that edge among the batch's spots and a
+bounce from the medal chain. A fast exit alone cannot prove a spot.
+
+`chain` asks for up to six consecutive launches, including the first.
+The same rider aims for another reachable strip or returns to the same seam.
+Each flight gets `fall_ticks` (120 by default, 600 for chains).
+
+On returns `superbounce_verify/trial/drop.rs` steers with the stick alone.
+It lines up behind the strip and pushes across with 12 ticks left if in reach.
+The initial carry and prime are never reapplied.
+
+`ok` records the first launch even if the return fails. `launches` gives
+each confirmed touchdown tick, origin, speed and Monster flag (over 16
+units/s). `stop` explains the ending. With `follow_rise: true`, the last ascent
+stays on screen until vertical speed falls to zero or 600 ticks pass.
+
+Compare `best_chain`, `chains` (at least two), `monsters`, `peak` and `stops`.
+`highlight` gives one measured path, even if all trials missed.
 
 **Route trials** order a bot's whole bounce route (`bots.bounce_to`) to a
 point `ROUTE_RISE` (6) units straight up from each strip's stand, or to
@@ -487,18 +519,21 @@ A route works when it ends `done` with a touchdown that launched; the
 trial carries the route's log, its touchdown and where it stopped.
 Routes write nothing to the verified file.
 
-**The verdict.** A spot one trial worked for is `proven`; one whose
-trials all ran and none worked is `failed`; else `untried` (the batch
-ended first, or only the setup failed: a refused teleport, the seat
-gone). The best crouch trial is the quickest prime, the best drop the
-biggest launch. Each spot's line reads like `crouch #3 (-10.91, 0.72,
--1.16): primed 4/9, best offset (0.06, -0.03) yaw -121 from 0.30 out;
-failed: forced_no_word 5`.
+**The verdict.** One success proves a spot. A completed grid with at
+least one valid attempt and no success gives `failed`. An incomplete
+grid without a success or setup failures alone give `untried`.
 
-**The verified file.** A batch of the scan's spots that ends (not
-cancelled) merges its proven and failed spots into
-`<data>/bots/<map>.verified` (`superbounce::verified`; written by
-`bots::spots::store_verified`):
+The best trial uses the quickest prime or strongest first launch among
+successful attempts.
+A faster return can raise `peak` while the saved result still describes
+the first landing.
+
+**The verified file.** Completed scan batches merge eligible verdicts
+into `<data>/bots/<map>.verified` through `bots::spots::store_verified`.
+`save:false` defers writing until `superbounce.verify_save`. Cancelled
+or failed batches, routes, explicit points and `prime:"none"` controls
+cannot write verdicts. A failed retest can appear in the report while
+the spot keeps its earlier proof.
 
 ```text
 # superbounce verified v1
@@ -510,14 +545,55 @@ A line is the kind, the verdict and the spot's `stand` as the scan gave
 it, then `key=value` fields: `dx`, `dy` (a crouch's working start, a
 drop's landing point, from `stand`), `yaw` (the working way in, degrees),
 `height` (the working drop height), `trials`, `ok` and `best` (the
-biggest launch seen). An entry is about the spot of its kind within 0.3
-of its point sideways and 0.5 up or down. The scan's readers apply it:
+first launch speed for the best drop). Entries match spots of the same
+kind within 0.3 units sideways and 0.5 vertically. The scan's readers apply it:
 the mode's spots (failed ones hidden, "The superbounce game type"),
 `superbounce.spots` (`status`), and the bots, which route by proven spots
 first, never by failed ones, start a walking prime where the working
 trial started and along its way in, and aim a drop at the working
-landing point from the working height ([bots.md](../bots/bots.md)). A person can
-edit the file; a later batch replaces the entries it tried.
+landing point from the working height ([bots.md](../bots/bots.md)).
 
-No game has run a batch yet: the defaults (the grid, the speeds, the
-tick counts) are first guesses to tune on the lab.
+### Exploratory Ascension test
+
+Use a private game on Ascension with a live `player.0`. These calls
+take over the pad and teleport the player. The explicit point keeps the
+[seam](superbounce-spots.md#the-landing-point) fixed even if the scan
+changes. It needs no scan and writes no verdict.
+
+Compare [single-drop controls](notes/2026-11-23-why-bounces-work.md#2026-12-12-ascension-drop-controls)
+with the [four-launch route](notes/2026-11-23-why-bounces-work.md#2026-12-13-ascension-chain-and-rider).
+
+Check the dry run for one point and three heights. The middle trial
+(index 1) records the contact and the return.
+
+```sh
+h2 agent superbounce.state
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,3.976,-3.20],"drift":[0,1]}],"heights":[3.40,3.45,3.50],"across":[0],"carry":0.38,"prime":"set","chain":3,"dry_run":true,"save":false}'
+```
+
+Try a three-launch goal with a small carry. Run the status call again
+while `state` is `running`. Record the final report before starting the
+next batch, as status follows the newest job.
+
+```sh
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,3.976,-3.20],"drift":[0,1]}],"heights":[3.40,3.45,3.50],"across":[0],"carry":0.38,"prime":"set","chain":3,"trace":1,"save":false}'
+h2 agent superbounce.verify_status '{"wait_ticks":290}'
+```
+
+Run each control separately to completion. First remove the prime, then
+restore it and remove the carry. Keep the seat, target and grid fixed.
+
+```sh
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,3.976,-3.20],"drift":[0,1]}],"heights":[3.40,3.45,3.50],"across":[0],"carry":0.38,"prime":"none","chain":3,"trace":1,"save":false}'
+h2 agent superbounce.verify_status '{"wait_ticks":290}'
+```
+
+```sh
+h2 agent superbounce.verify '{"kind":"drop","points":[{"stand":[-10.457,3.976,-3.20],"drift":[0,1]}],"heights":[3.40,3.45,3.50],"across":[0],"carry":0,"prime":"set","chain":3,"trace":1,"save":false}'
+h2 agent superbounce.verify_status '{"wait_ticks":290}'
+```
+
+Compare `word_before`, `landed_at`, `speed_in`, `vz_out` and `landing`
+before interpreting `launches` and `stop`. Separate setup failures from
+misses. A zero-word control cannot prove the seam. With just one target
+the return aims back at that spot.

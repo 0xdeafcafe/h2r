@@ -81,11 +81,12 @@ origin, whether its biped is airborne (biped flags bit 0, as
 it holds (the unit's throttle, turned into world axes by the aim's yaw,
 for the [flight model](superbounce-guide.md#the-flight-model)), its
 aim (the vector, and as a yaw: the first-person camera looks along it),
-its flashlight action and the word of its
-one pair against the level (pair `+0x0c`,
+its flashlight action and the words of its fixed pairs against the level
+(pair `+0x0c`,
 `live_telemetry::havok_agents::fixed_pair_word`, which checks handles and
-islands and decodes no collision-agent cache). A word of −3 is primed. It
-publishes that with the nearest bounce spot; the HUD, the lines and
+islands and decodes no collision-agent cache). A nonempty set of pairs all reading −3 is primed.
+
+The mode publishes that with the nearest bounce spot; the HUD, the lines and
 `superbounce.state` ([agent-api.md](../../extensions/agent/agent-api-world.md#superbounce-the-superbounce-game-type))
 all read it.
 
@@ -136,14 +137,53 @@ the kit ([hud-kit.md](../../tools/hud-kit/hud-kit.md#the-superbounce-readout);
 |---|---|---|
 | targets | the scan is ready and the map has a spot | the kinds of seam the [targets](#targets) are on, how many of them, and the flashlight's glyph twice, the double tap that switches them: `Targets: Likely (4)  (W)(W)`; it flashes for two seconds after a switch |
 | speed | moving | an arrow for the way of travel against the aim and the horizontal speed in metres a second, `(arrow) 7.2 m/s`; while falling, the fall speed after it |
-| fall | airborne and falling toward a strip (the state's `landing`) | a bar, the touchdown speed the fall gives over the speed the strip needs, full when fast enough; beside it `On seam` when the landing with the stick held as it is ([the flight model](superbounce-guide.md#the-flight-model)) is caught and drifting the seam's way, `(arrow) Drift` when it is caught and is not, `Out of reach` (no arrow, the bar kept) when it is off the seam and the stick cannot bring it in (the prediction's `Course::Miss`), else an arrow for the way to push and how far the landing is from the seam's [landing point](superbounce-spots.md#the-landing-point), `(arrow) 0.40 m`; no percentage follows |
-| miss | after a landing by a strip that did not bounce: held three seconds, then until the next real fall toward a strip (falling at 1 unit/s or faster with a landing predicted), five seconds at most; a bounce takes it down at once. A hop, a jump or a step off a kerb in those three seconds leaves it, as does a landing with no line to give. Between lives its clock stops, so it stays through the respawn countdown | `Not primed`, `Missed seam by 0.31 m` (the origin's distance to the edge), `Too slow: 12.4 of 16.5 m/s` (the speed in and the strip's need), `No bounce: on seam at 17.2 m/s`, or `Fell through at 17.2 m/s`, which outranks the others: it replaces any line, and only a bounce replaces it. In the hold another miss replaces the line only with a higher speed in |
+| fall | airborne and falling toward a strip (the state's `landing`) | a bar, full while the drop from the apex is in the [bounce rule](superbounce.md#the-bounce-rule-code-trace)'s drop window (3.35 to 3.60 units) and empty a unit outside it; beside it `On seam` when the landing with the stick held as it is ([the flight model](superbounce-guide.md#the-flight-model)) is caught and drifting the seam's way, `(arrow) Drift` when it is caught and is not, `Out of reach` (no arrow, the bar kept) when it is off the seam and the stick cannot bring it in (the prediction's `Course::Miss`), else an arrow for the way to push and how far the landing is from the seam's [landing point](superbounce-spots.md#the-landing-point), `(arrow) 0.40 m`; no percentage follows |
+| info | one line, the first of the rows below that has something to say | |
+
+The info row, first match first
+(`hud_kit_core::views::superbounce_readout::info_text`):
+
+| Line | Shows when | Says |
+|---|---|---|
+| launch | for a second after a bounce | `Launch 38.2 m/s`, the highest vertical speed of the launch, or `Monster! 52.1 m/s` for a Monster Bounce |
+| ranked seams | in the flight after a bounce, with a seam it [reaches](#the-second-bounce) | `1 (arrow) 12 m  2 (arrow) 30 m` |
+| air | in a primed fall | `Drop 10.5 m  Edge 0.06 m`: the drop from the apex and the landing's distance to the nearest edge of its floor. With the drop outside the window, the change that puts it inside, `Drop 12.6 m  1.6 m too high`; not in a live chain's flight, whose next bounce goes by the speed the seam needs |
+| miss | after a landing by a strip that did not bounce (below) | why |
+| chain | a [chain](superbounce-ghosts-medals.md#medals) of two or more is live | `Chain x3` |
+
+While a chain of two or more is live its count also follows the launch
+(`Monster! 52.1 m/s  x3`) and leads the ranked seams (`x3  1 (arrow) 12 m`).
+The launch, the count and the miss lines are the `miss_info` option's.
+
+A miss line says what to change where the last ticks of the fall tell it
+(`superbounce_readout::refine`):
+
+- `Not primed: crouch under a lip`.
+- `Landed 0.31 m short` (or `long`, `left`, `right`, by the way of travel):
+  the origin's distance to the seam's edge. Under 0.2 units a second
+  across, `Missed seam by 0.31 m`.
+- `Too high: drop 1.6 m less`: on the seam with no bounce, the drop from
+  the apex over the window.
+- `Too low: drop 0.4 m more`: on the seam, no bounce or too slow, the drop
+  under the window.
+- `Too slow: 12.4 of 16.5 m/s`: the speed in and the strip's need.
+- `No bounce: on seam at 17.2 m/s`: the drop in the window or not known.
+- `Fell through at 17.2 m/s`, which outranks the others: it replaces any
+  line, and only a bounce replaces it.
+
+A miss line is held three seconds, then until the next real fall toward a
+strip (falling at 1 unit/s or faster with a landing predicted), five
+seconds at most; a bounce takes it down at once. A hop, a jump or a step
+off a kerb in those three seconds leaves it, as does a landing with no
+line to give. In the hold another miss replaces the line only with a
+higher speed in. Between lives its clock stops, so it stays through the
+respawn countdown.
 
 Nothing of the mode's HUD is in the middle of the screen but the arming
 bar, at Assault's place, and the game's navpoints, which are where their
 spots are. The readout's three navpoints are the seam
-[targets](#targets). Each row but the targets row is an
-[option](superbounce-guide.md#the-huds-options) of the variant: the targets row answers the
+[targets](#targets). What the rows say is the variant's
+[options](superbounce-guide.md#the-huds-options), but for the targets row, which answers the
 player's own press.
 
 ```sh

@@ -49,11 +49,14 @@ tick, on the game thread. `Builder::action` does this
 3. **Six guest calls**, the table below.
 4. **Read back** the 0x5c-byte action and the four history blocks.
 
-The executor refuses every HLE override and kernel import except those
-`retail_input::runs_in_private` allows: the unit's eye point `0xcafc0`,
-which the camera origin (call 3) reaches through `0x23bc90` and which has
-only the simulation's Rust body. A refusal fails the seat's build: its
-pad is never answered, the phantom stands still, and the log says
+The private executor admits the eye point at `0xcafc0` and standalone
+`sim-native` replacements (`retail_input::runs_in_private`). When
+`AIM_ASSIST_PARAMS` has both the touch player's hook and the native body
+and no generated body, `Builder::on` runs only the native calculation
+against the private snapshot. It leaves the local player's settings out.
+
+An unknown combination still fails the seat's action build. The phantom
+stands still and the log says
 `missed action ... second executor refused plan:<name>`.
 
 | # | Entry | What it does | Reads | Writes | Shape |

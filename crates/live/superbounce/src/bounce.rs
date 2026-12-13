@@ -162,6 +162,7 @@ pub(crate) fn bounces(faces: &[Face]) -> Vec<Spot> {
     }
     // Each V is three targets: its arms and its tip or bottom line.
     let mut out = crate::vee::parts(out);
+    fold_busy_tips(&mut out);
     out.sort_by(|a, b| b.score.total_cmp(&a.score));
     out.truncate(MAX_BOUNCES);
     out
@@ -176,7 +177,14 @@ fn converging(joints: &[Joint], line: [Vec3; 2]) -> usize {
         return 0;
     };
     let l = len(sub(line[1], line[0]));
-    joints
+    // Three surfaces on one edge (or a surface laid twice) make the same
+    // joint more than once: count each stretch once.
+    let close = |p: Vec3, q: Vec3| len(sub(p, q)) <= JOIN_TOL;
+    let same = |x: &Joint, y: &Joint| {
+        (close(x.a, y.a) && close(x.b, y.b)) || (close(x.a, y.b) && close(x.b, y.a))
+    };
+    let mut counted: Vec<&Joint> = Vec::new();
+    for j in joints
         .iter()
         .filter(|j| matches!(j.join, Join::Crease(_)))
         .filter(|j| {
@@ -190,7 +198,12 @@ fn converging(joints: &[Joint], line: [Vec3; 2]) -> usize {
                         && point_line(p, line[0], line[1]) <= JOIN_TOL
                 })
         })
-        .count()
+    {
+        if !counted.iter().any(|k| same(k, j)) {
+            counted.push(j);
+        }
+    }
+    counted.len()
 }
 
 /// The bounce side of `--explain`: every concave joint within `r` of `at`
@@ -615,58 +628,132 @@ fn strip(faces: &[Face], p: &Joint, q: &Joint) -> Option<Spot> {
     })
 }
 
-/// Bounce spots on one line: the same drift (to 5°), the same target
-/// line across (to [`JOIN_TOL`]) and height (to 10 cm), and sharing an end
-/// vertex or overlapping along it (to [`JOIN_TOL`]) are one spot. The
-/// merged edge runs from the first's start vertex to the last's end
-/// vertex, so it stays a collision edge's ends; no gap is bridged. Its
-/// aim is the better-scored spot's.
-fn merge_bounces(spots: Vec<Spot>) -> Vec<Spot> {
-    const ANGLE: f32 = 5.0 * std::f32::consts::PI / 180.0;
-    const ACROSS: f32 = JOIN_TOL;
+/// Bounce spots of one shape on one line are one spot: drifting the same
+/// way (to 5°), the other's ends on the line's edge extended (to
+/// [`JOIN_TOL`] across and 10 cm in height), and sharing an end vertex or
+/// overlapping along it (to [`JOIN_TOL`]). Each line is seeded by its
+/// longest edge, and every other is measured against that seed, so a
+/// curve of short edges does not chain into one chord. The merged edge's
+/// ends are the pieces' own vertices; no gap is bridged. Its aim is the
+/// better-scored spot's.
+fn merge_bounces(mut spots: Vec<Spot>) -> Vec<Spot> {
+    const PARALLEL_DRIFT: f32 = 0.996_195; // cos 5°
     const HEIGHT: f32 = 0.1;
-    const JOIN: f32 = JOIN_TOL;
     // Along the crease: the drift turned a quarter.
-    let along = |s: &Spot, p: Vec3| dot2([-s.drift[1], s.drift[0]], [p[0], p[1]]);
-    let mut keyed: Vec<_> = spots
-        .into_iter()
-        .map(|mut s| {
-            // Orient each edge low to high along the crease.
-            if along(&s, s.edge[0]) > along(&s, s.edge[1]) {
-                s.edge.swap(0, 1);
-            }
-            let (d, m) = (s.drift, mid(s.edge));
-            let key = (
-                (d[1].atan2(d[0]) / ANGLE).round() as i64,
-                (dot2(d, [m[0], m[1]]) / ACROSS).round() as i64,
-                (m[2] / HEIGHT).round() as i64,
-            );
-            (key, along(&s, s.edge[0]), s)
-        })
-        .collect();
-    keyed.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
-    let mut out: Vec<((i64, i64, i64), Spot)> = Vec::new();
-    for (key, _, s) in keyed {
-        if let Some((last_key, last)) = out.last_mut()
-            && *last_key == key
-            && along(&*last, s.edge[0]) <= along(&*last, last.edge[1]) + JOIN
-        {
-            let (l0, l1) = (along(&*last, last.edge[0]), along(&*last, last.edge[1]));
-            let (s0, s1) = (along(&*last, s.edge[0]), along(&*last, s.edge[1]));
-            let (wl, ws) = ((l1 - l0).max(1e-3), (s1 - s0).max(1e-3));
-            if s1 > l1 {
-                last.edge[1] = s.edge[1];
-            }
-            if s.score > last.score {
-                last.stand = s.stand;
-            }
-            last.launch = (last.launch * wl + s.launch * ws) / (wl + ws);
-            last.score = last.score.max(s.score);
+    let along = |drift: [f32; 2], p: Vec3| dot2([-drift[1], drift[0]], [p[0], p[1]]);
+    let mut grid = Grid::new(crate::scan::CELL);
+    for (i, s) in spots.iter_mut().enumerate() {
+        // Orient each edge low to high along the crease.
+        if along(s.drift, s.edge[0]) > along(s.drift, s.edge[1]) {
+            s.edge.swap(0, 1);
+        }
+        let [a, b] = s.edge;
+        grid.insert(
+            i as u32,
+            [a[0].min(b[0]), a[1].min(b[1])],
+            [a[0].max(b[0]), a[1].max(b[1])],
+        );
+    }
+    let mut order: Vec<usize> = (0..spots.len()).collect();
+    order.sort_by(|&i, &k| {
+        let (a, b) = (spots[i].edge, spots[k].edge);
+        len(sub(b[1], b[0]))
+            .total_cmp(&len(sub(a[1], a[0])))
+            .then(i.cmp(&k))
+    });
+    let mut used = vec![false; spots.len()];
+    let mut out = Vec::new();
+    let mut near = Vec::new();
+    for seed_at in order {
+        if used[seed_at] {
             continue;
         }
-        out.push((key, s));
+        used[seed_at] = true;
+        let seed = spots[seed_at];
+        let [a, b] = seed.edge;
+        let d = sub2(xy(b), xy(a));
+        let l2 = dot2(d, d);
+        // Whether `p` is on the seed's line, extended.
+        let on_line = |p: Vec3| {
+            if l2 <= 1e-12 {
+                return false;
+            }
+            let t = dot2(sub2(xy(p), xy(a)), d) / l2;
+            let off = len2(sub2(xy(p), [a[0] + d[0] * t, a[1] + d[1] * t]));
+            off <= JOIN_TOL && (p[2] - a[2] - (b[2] - a[2]) * t).abs() <= HEIGHT
+        };
+        let mut line = seed;
+        loop {
+            let [p, q] = line.edge;
+            grid.query(
+                [p[0].min(q[0]) - JOIN_TOL, p[1].min(q[1]) - JOIN_TOL],
+                [p[0].max(q[0]) + JOIN_TOL, p[1].max(q[1]) + JOIN_TOL],
+                &mut near,
+            );
+            let mut grew = false;
+            for &k in &near {
+                let k = k as usize;
+                let s = spots[k];
+                if used[k]
+                    || s.shape != seed.shape
+                    || dot2(s.drift, seed.drift) < PARALLEL_DRIFT
+                    || !s.edge.into_iter().all(&on_line)
+                {
+                    continue;
+                }
+                let (l0, l1) = (
+                    along(seed.drift, line.edge[0]),
+                    along(seed.drift, line.edge[1]),
+                );
+                let (s0, s1) = (along(seed.drift, s.edge[0]), along(seed.drift, s.edge[1]));
+                if s0 > l1 + JOIN_TOL || s1 < l0 - JOIN_TOL {
+                    continue;
+                }
+                used[k] = true;
+                grew = true;
+                let (wl, ws) = ((l1 - l0).max(1e-3), (s1 - s0).max(1e-3));
+                if s0 < l0 {
+                    line.edge[0] = s.edge[0];
+                }
+                if s1 > l1 {
+                    line.edge[1] = s.edge[1];
+                }
+                if s.score > line.score {
+                    line.stand = s.stand;
+                }
+                line.launch = (line.launch * wl + s.launch * ws) / (wl + ws);
+                line.score = line.score.max(s.score);
+            }
+            if !grew {
+                break;
+            }
+        }
+        out.push(line);
     }
-    out.into_iter().map(|(_, s)| s).collect()
+    out
+}
+
+/// A V's tip is often a busy vertex too: one target, so the busy spot is
+/// dropped and the tip keeps the better score of the two.
+fn fold_busy_tips(spots: &mut Vec<Spot>) {
+    let same = |a: Vec3, b: Vec3| len(sub(a, b)) <= JOIN_TOL;
+    let busy: Vec<(Vec3, f32)> = spots
+        .iter()
+        .filter(|s| s.shape == Shape::Busy)
+        .map(|s| (s.edge[0], s.score))
+        .collect();
+    let mut tips = Vec::new();
+    for s in spots.iter_mut() {
+        if s.shape == Shape::Vee && same(s.edge[0], s.edge[1]) {
+            for &(at, score) in &busy {
+                if same(at, s.edge[0]) {
+                    s.score = s.score.max(score);
+                }
+            }
+            tips.push(s.edge[0]);
+        }
+    }
+    spots.retain(|s| s.shape != Shape::Busy || !tips.iter().any(|&t| same(t, s.edge[0])));
 }
 
 fn mid([a, b]: [Vec3; 2]) -> Vec3 {
@@ -709,5 +796,72 @@ mod tests {
         ];
         assert_eq!(converging(&joints, line), 2);
         assert_eq!(converging(&joints[..2], line), 1);
+    }
+
+    #[test]
+    fn a_joint_laid_twice_is_one_converging_line() {
+        let line = [[0.0, 0.0, 0.0], [4.0, 0.0, 0.0]];
+        let one = crease([1.0, 0.0, 0.0], [1.5, 1.0, 0.1]);
+        let back = crease([1.5, 1.0, 0.1], [1.0, 0.0, 0.0]);
+        assert_eq!(converging(&[one, one, back], line), 1);
+    }
+
+    fn piece(a: Vec3, b: Vec3, shape: Shape, score: f32) -> Spot {
+        Spot {
+            kind: Kind::Bounce,
+            edge: [a, b],
+            stand: mid([a, b]),
+            launch: 6.0,
+            drift: [0.0, 1.0],
+            score,
+            shape,
+            ..Spot::default()
+        }
+    }
+
+    #[test]
+    fn pieces_of_one_line_merge_whatever_their_rounding_or_slope() {
+        // Either side of a half centimetre.
+        let out = merge_bounces(vec![
+            piece([1.0, 0.0049, 0.0], [0.0, 0.0049, 0.0], Shape::Crease, 0.4),
+            piece([2.0, 0.0051, 0.0], [1.0, 0.0051, 0.0], Shape::Crease, 0.5),
+        ]);
+        assert_eq!(out.len(), 1, "{out:?}");
+        let xs = out[0].edge.map(|p| p[0]);
+        assert!(xs.contains(&0.0) && xs.contains(&2.0), "{out:?}");
+        assert_eq!(out[0].score, 0.5);
+        // A line up a slope, its pieces' middles 0.5 apart in height.
+        let out = merge_bounces(vec![
+            piece([0.0, 0.0, 0.0], [1.0, 0.0, 0.5], Shape::Crease, 0.4),
+            piece([1.0, 0.0, 0.5], [2.0, 0.0, 1.0], Shape::Crease, 0.4),
+        ]);
+        assert_eq!(out.len(), 1, "{out:?}");
+    }
+
+    #[test]
+    fn gaps_steps_and_other_shapes_stay_apart() {
+        let first = piece([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], Shape::Crease, 0.4);
+        for other in [
+            piece([1.1, 0.0, 0.0], [2.0, 0.0, 0.0], Shape::Crease, 0.4),
+            piece([1.0, 0.0, 0.3], [2.0, 0.0, 0.3], Shape::Crease, 0.4),
+            piece([1.0, 0.05, 0.0], [2.0, 0.05, 0.0], Shape::Crease, 0.4),
+            piece([1.0, 0.0, 0.0], [2.0, 0.0, 0.0], Shape::Vee, 0.9),
+        ] {
+            assert_eq!(merge_bounces(vec![first, other]).len(), 2, "{other:?}");
+        }
+    }
+
+    #[test]
+    fn a_busy_vertex_at_a_v_s_tip_is_one_spot() {
+        let tip = [1.0, 2.0, 0.0];
+        let mut out = vec![
+            piece(tip, tip, Shape::Vee, 0.5),
+            piece(tip, tip, Shape::Busy, 0.55),
+            piece([5.0, 0.0, 0.0], [5.0, 0.0, 0.0], Shape::Busy, 0.2),
+        ];
+        fold_busy_tips(&mut out);
+        assert_eq!(out.len(), 2, "{out:?}");
+        assert_eq!((out[0].shape, out[0].score), (Shape::Vee, 0.55));
+        assert_eq!(out[1].shape, Shape::Busy);
     }
 }

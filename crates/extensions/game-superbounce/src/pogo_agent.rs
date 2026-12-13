@@ -28,6 +28,8 @@ pub fn rider_reply(r: &Ridden) -> wire::Rider {
         compress: f64::from(s.compress),
         flare: f64::from(s.flare),
         tuck: f64::from(s.tuck),
+        squash: f64::from(s.squash),
+        lean: f64::from(s.lean),
         trick: s.trick.map(|(t, p)| wire::Trick {
             id: t.id().into(),
             name: t.name().into(),
@@ -60,6 +62,8 @@ pub fn state_reply() -> wire::State {
             drawn: camera.drawn,
             room: f64::from(camera.room),
             share: f64::from(camera.share),
+            reach: f64::from(camera.feel.reach),
+            dip: f64::from(camera.feel.dip),
             fallback_frames: camera.fallback_frames,
         },
         tricks: Trick::ALL.iter().map(|t| t.id().to_owned()).collect(),
@@ -116,6 +120,8 @@ mod tests {
                 compress: 0.0,
                 flare: 0.25,
                 tuck: 1.0,
+                squash: 0.0,
+                lean: 0.0,
                 trick,
             },
         }

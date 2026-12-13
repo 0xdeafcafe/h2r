@@ -263,6 +263,29 @@ async fn game_view(
     Ok(cx.write(game::after_record)?)
 }
 
+/// The object copy is still private here. A pose write outside it faults,
+/// including when the guest still holds an older copy of the same object.
+struct PosePool<'a>(sim_objects::PoolMemMut<'a>);
+
+impl guest_layout::GuestMemory for PosePool<'_> {
+    fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::Fault> {
+        guest_layout::Mem::read_bytes(&self.0, addr, buf)
+    }
+
+    fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), guest_layout::Fault> {
+        guest_layout::MemMut::write_bytes(&mut self.0, addr, data)
+    }
+}
+
+fn pose_world(
+    rt: &runtime::Runtime,
+    guest: &dyn guest_layout::GuestMemory,
+    world: &mut sim_bridge::frame_world::FrameWorld,
+) {
+    let _t = ledger::time(Ft::RowsStart);
+    render_rows::run_poses(rt, guest, &mut PosePool(sim_objects::PoolMemMut::new(&mut world.objects)));
+}
+
 fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAbi, GuestFault> {
     let float = Float {
         mxcsr: cpu.mxcsr,
@@ -288,7 +311,9 @@ fn game_views(cpu: &mut CpuAbi, ctx: &mut ExecCtx, at: u32) -> Result<TransferAb
             let t = ledger::time(Ft::Import);
             sim_bridge::frame_world::FrameWorld::import(&cx).await?;
             drop(t);
-            let world = sim_bridge::frame_world::FrameWorld::copy_timed();
+            let mut world = sim_bridge::frame_world::FrameWorld::copy_timed();
+            let frame = std::sync::Arc::get_mut(&mut world).expect("fresh frame copy");
+            cx.read(|guest| pose_world(&rt, guest, frame));
             let _world = world.install();
             let t = ledger::time(Ft::ViewRecords);
             let call = cx.write(|m| {
@@ -390,6 +415,75 @@ pub fn install(b: &mut Builder) {
 #[cfg(test)]
 mod order {
     use super::{MAIN_STEPS, Step};
+
+    #[test]
+    fn native_extraction_reads_the_posed_frame_and_leaves_the_tick_alone() {
+        use guest_layout::{Object, testing::FakeGuest};
+        use sim_bridge::frame_world::FrameWorld;
+        use std::sync::Arc;
+
+        const BODY: u32 = 0x20000;
+        const OFFSET: usize = 0x200;
+        const POSITION: usize = OFFSET + 0x28;
+        let mut body = vec![0; OFFSET + frame_scene::NODE_MATRIX_SIZE];
+        let size = Object::NODES_SIZE.offset as usize;
+        body[size..size + 2].copy_from_slice(&(frame_scene::NODE_MATRIX_SIZE as u16).to_le_bytes());
+        let offset = Object::NODES_OFFSET.offset as usize;
+        body[offset..offset + 2].copy_from_slice(&(OFFSET as u16).to_le_bytes());
+        let mut tick = sim_objects::ObjectTable::default();
+        let handle = tick
+            .alloc(sim_objects::ObjectRecord {
+                body_addr: BODY,
+                body_size: body.len() as u16,
+                body,
+                ..Default::default()
+            })
+            .unwrap();
+        let mut registry = hooks::Registry::new(hooks::Switches::defaults());
+        registry
+            .add(&hooks::from_fn("pose-test", |b| {
+                b.render_poses("move one node", move |_, pool| {
+                    assert!(pool.set_f32(0x1000, 1.0).is_err());
+                    let (_, body) =
+                        guest_layout::view::objects::get(pool, guest_layout::DatumHandle(handle.raw()))
+                            .unwrap()
+                            .unwrap();
+                    pool.set_f32(body.addr + POSITION as u32, 7.0).unwrap();
+                });
+                Ok(())
+            }))
+            .unwrap();
+        let plan = registry.build(&hooks::Base).unwrap();
+        let mut dispatch = runtime::Dispatch::default();
+        dispatch.set_plan_data(Arc::new(plan.render_rows));
+        let rt = runtime::Runtime::new(runtime::Guest::new(), dispatch);
+        let mut frame = FrameWorld {
+            objects: tick.frame_copy(),
+            players: Default::default(),
+        };
+        let guest = FakeGuest::new();
+        super::pose_world(&rt, &guest, &mut frame);
+        let _installed = Arc::new(frame).install();
+        for _ in 0..2 {
+            crate::sim_view::with_sim_owned(&guest, |mem| {
+                struct Read<'a>(&'a dyn guest_layout::GuestMemory);
+                impl scene_extract::GuestRead for Read<'_> {
+                    fn read_u32(&self, addr: u32) -> Option<u32> {
+                        self.0.u32(addr).ok()
+                    }
+                    fn with_sim_objects(&self, f: &mut dyn FnMut(&dyn guest_layout::Mem)) -> bool {
+                        crate::sim_view::with_objects_of(self.0, f)
+                    }
+                }
+                let drawn = scene_extract::layout::objects::read_object_unlit(&Read(mem), handle.raw()).unwrap();
+                assert_eq!(drawn.nodes[0].position[0], 7.0);
+            });
+        }
+        assert_eq!(
+            tick.get(handle).unwrap().body[POSITION..POSITION + 4],
+            0.0f32.to_le_bytes()
+        );
+    }
 
     fn at(step: Step) -> usize {
         MAIN_STEPS.iter().position(|&s| s == step).unwrap()

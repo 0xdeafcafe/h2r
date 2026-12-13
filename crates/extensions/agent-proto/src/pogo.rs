@@ -19,7 +19,7 @@ pub mod method {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Trick {
     /// `no_hander`, `can_can`, `bar_spin`, `superman`, `backflip`,
-    /// `double_backflip` or `front_flip`.
+    /// `double_backflip`, `front_flip`, `heel_clicker`, `three_sixty` or `flair`.
     pub id: String,
     /// The trick's name, as a person reads it.
     pub name: String,
@@ -49,6 +49,12 @@ pub struct Rider {
     pub flare: f64,
     /// 0 legs out, 1 knees tucked.
     pub tuck: f64,
+    /// Positive compression, negative extension on rebound.
+    #[serde(default)]
+    pub squash: f64,
+    /// Signed flight lean, -1 through 1.
+    #[serde(default)]
+    pub lean: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trick: Option<Trick>,
     /// The pose is drawn over the game's own (anything but carried with
@@ -68,6 +74,10 @@ pub struct Camera {
     pub room: f64,
     /// The share of the boom now, eased.
     pub share: f64,
+    #[serde(default)]
+    pub reach: f64,
+    #[serde(default)]
+    pub dip: f64,
     /// Frames drawn from the body's eye and aim because the game's own
     /// view did not read as a camera, since the game started.
     #[serde(default)]

@@ -179,6 +179,15 @@ pub fn on_tick(
         .map(|p| read(m, placed.as_ref(), p))
         .collect();
     let (ridden, cues) = step(&mut lock(&RIDERS), &reads, awards);
+    // The chase camera's framing and knock, from the player it follows.
+    crate::pogo_camera::feel(
+        ridden
+            .iter()
+            .find(|r| r.local)
+            .map_or(crate::pogo_camera::Feel::STILL, |r| {
+                crate::pogo_camera::Feel::of(&r.sample)
+            }),
+    );
     *lock(&RIDDEN) = ridden;
     cues
 }

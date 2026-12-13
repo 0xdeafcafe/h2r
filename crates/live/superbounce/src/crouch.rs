@@ -35,6 +35,10 @@ const HIT_EPS: f32 = 0.005;
 const SUPPORT_NZ: f32 = 0.3;
 /// Neighbouring samples are on the same floor within this height.
 const STEP_Z: f32 = 0.15;
+/// Two samples on one lattice point whose floors are this close in height
+/// are one place: the point is on an edge two floor polygons share, or on
+/// floor laid twice.
+const SAME_FLOOR: f32 = 0.005;
 /// Samples tested at most, over the whole map.
 const MAX_SAMPLES: usize = 8_000_000;
 /// A spot's band, measured across its edge, is at least this wide. The
@@ -267,7 +271,8 @@ fn sample<'a>(faces: &'a [Face<'a>]) -> (Scene<'a>, Vec<Sample>) {
         obstacles: grid_of(faces, &obstacles),
         floors: grid_of(faces, &floors),
     };
-    let mut samples = Vec::new();
+    let mut samples: Vec<Sample> = Vec::new();
+    let mut taken: HashMap<(i32, i32), Vec<usize>> = HashMap::new();
     let mut near = Vec::new();
     let mut hits = Vec::new();
     for &fi in &floors {
@@ -297,15 +302,31 @@ fn sample<'a>(faces: &'a [Face<'a>]) -> (Scene<'a>, Vec<Sample>) {
             let Some((floor_z, origin)) = scene.origin(fi, p) else {
                 continue;
             };
+            // Counted once, on the floor the capsule rests highest on.
+            let cell = taken.entry(ij).or_default();
+            let twin = cell
+                .iter()
+                .copied()
+                .find(|&k| (samples[k].floor_z - floor_z).abs() <= SAME_FLOOR);
+            if twin.is_some_and(|k| samples[k].origin[2] >= origin[2]) {
+                continue;
+            }
             let (stand_hit, crouch_hit) = scene.capsules(origin, &mut hits);
-            samples.push(Sample {
+            let sample = Sample {
                 ij,
                 floor: fi,
                 floor_z,
                 origin,
                 stand_hit,
                 crouch_hit,
-            });
+            };
+            match twin {
+                Some(k) => samples[k] = sample,
+                None => {
+                    cell.push(samples.len());
+                    samples.push(sample);
+                }
+            }
         }
         if samples.len() > MAX_SAMPLES {
             break;
@@ -1076,5 +1097,47 @@ fn spot(
         out: way_out(stand),
         lip: Lip::new(&scene.lip(origin)),
         ..Spot::default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Poly;
+    use crate::geom::Bounds;
+
+    fn rect(x: [f32; 2], z: f32, up: f32) -> Poly {
+        Poly {
+            verts: vec![
+                [x[0], 0.0, z],
+                [x[1], 0.0, z],
+                [x[1], 0.4, z],
+                [x[0], 0.4, z],
+            ],
+            normal: [0.0, 0.0, up],
+        }
+    }
+
+    #[test]
+    fn a_point_on_a_shared_floor_edge_is_sampled_once() {
+        // Two floors meeting at x 0.4, the first laid twice, under a
+        // ceiling that makes them worth sampling.
+        let polys = [
+            rect([0.0, 0.4], 0.0, 1.0),
+            rect([0.0, 0.4], 0.0, 1.0),
+            rect([0.4, 0.8], 0.0, 1.0),
+            rect([0.0, 0.8], 0.6, -1.0),
+        ];
+        let faces: Vec<Face> = polys
+            .iter()
+            .map(|poly| Face {
+                poly,
+                b: Bounds::of(&poly.verts),
+            })
+            .collect();
+        let (_, samples) = sample(&faces);
+        let points: HashSet<(i32, i32)> = samples.iter().map(|s| s.ij).collect();
+        assert!(points.contains(&(lattice(0.4), lattice(0.2))));
+        assert_eq!(points.len(), samples.len());
     }
 }

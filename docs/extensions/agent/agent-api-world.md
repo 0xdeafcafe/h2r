@@ -157,6 +157,7 @@ entries: `particle_name`, `location` (the chain slot), `environment`
 (`+0xe`), `not_for_view` (`+0x10`), `view_filter` (`+0x12`) and how the
 location walk `0x178c80` filters that slot's chain (`locations`,
 `flagged_locations`, `accepted_locations`, `refused_locations`).
+
 `marker_lookups` is a ring (the last 96, oldest first) of the lookups effect
 creation made, from `0x178360` and the first-person lookup `0x1662c1`
 (`engine::sim_anim::markers::seen`): an `object` row is `b8d30` on `object`
@@ -167,6 +168,7 @@ a `first_person` row is `0x1662c1`'s call of the wrapper `1d90b0`, with
 `first_person` row for an effect means that lookup returned before the
 wrapper (not first person, no first-person data for the weapon). The ring is
 filled by every effect created, so read it right after the burst.
+
 `location_changes` is a ring (the last 128, oldest first) of what happened
 to effect locations: `made` rows are `0x1785c0` (the record's `record_node`
 word as the lookup wrote it, the `flag` argument that sets bit 15 of the
@@ -178,6 +180,7 @@ foreign handle makes that unlink free another effect's locations, a freed
 chain walks at most 16 handles and stops at a repeat).
 `unlink` and `delete` rows name the `effect` handle and the guest `caller`
 (0 for the effects row), so a repeated unlink of one effect shows who asks.
+
 A `freed` row whose `caller` has bit 31 set ends a chain walk at a handle
 whose element was reused (its salt differs); the handle is not the freed
 effect's. `freed` rows name the handle and who freed it: `caller` `001773a0` is the
@@ -188,6 +191,7 @@ whose element's salt is 0 or differs from the handle's, so the `nodes` read
 there are another location's (or a freed one's), not the effect's.
 A flagged first-person record should be made with its remapped node and
 flag true; a `freed` row names whoever removed a location afterwards.
+
 Each effect also carries `creation_lookups`, the `object` rows whose
 `effect_element` is that effect's element address (the `ebp` of `0x178360`),
 so an effect's own lookups can be read beside its locations; each location
@@ -225,7 +229,9 @@ optional text looked up in the map's strings. It returns:
 `h2 agent memory.tags` returns where the loaded map's tag memory sits in the
 physical arena and how much room lies after it
 (`crates/extensions/agent/src/tag_memory.rs`). It takes no parameters and
-reads a few guest words; run it after a level has loaded. The loader
+reads a few guest words; run it after a level has loaded.
+
+The loader
 `0x1228f0` takes the header's `+0x1c`, rounded up to a page, at the arena's
 low cursor; the game carves from the high cursor; `0x12c1e0` gives the pages
 between them to one pool ([map-format.md](../../formats/map/map-format.md#growing-the-metadata)).
@@ -272,8 +278,9 @@ and vehicle changes.
 range, otherwise null; `location_cached` distinguishes a pending refresh
 from a completed lookup. The observer only reads this cache. Retail
 `0x0026c180` refreshes it, and `0x00297e15` passes its sector to the mesh
-walk at `0x0026c590`, which bounds it against the mesh's sector count. The
-behaviour ID comes from the top of the four-frame stack used at
+walk at `0x0026c590`, which bounds it against the mesh's sector count.
+
+The behaviour ID comes from the top of the four-frame stack used at
 `0x001a813d`; its label from the loaded executable's parallel name table
 at `0x0046f0c8`. Combat status is the signed value the `ai_combat_status`
 builtin reads per actor (`0x00276070`). `focus_object` follows the
@@ -442,6 +449,7 @@ velocity it gave. A type-`0x17` wrapper reports `kind: "other"` in
 ### `havok.agents`
 
 `object` is required. The reply has `object`, a stamp (`at`) and `agents`.
+
 Each entry is a pair with an allocated agent on any rigid body of that
 object. A live object with no such pair returns an empty list. A
 malformed selector is `INVALID_PARAMS`; an absent object or a player
@@ -487,10 +495,13 @@ pair's word (pair `+0x0c`, [havok-runtime.md](../../engine/sim-havok/havok-runti
 at a tick boundary. `entry` is the pair's `entry` from `havok.agents` for
 the same object; without it, the write goes to the object's one pair
 against a fixed body (the level). `word` is eight hex digits, as
-`pair_word` prints them. It writes only a pair `havok.agents` would list
+`pair_word` prints them.
+
+It writes only a pair `havok.agents` would list
 for that object at that tick; another `entry`, or no single level pair,
-is `GONE`, and so is an absent object or a player between lives. The reply has `object`, `entry`, `before` and
-`after`. It needs the same claim and host-write session as `world.poke`
+is `GONE`, and so is an absent object or a player between lives.
+
+The reply has `object`, `entry`, `before` and `after`. It needs the same claim and host-write session as `world.poke`
 (`agent::havok::install_writes`; writer `set_pair_word` in
 `crates/live/live-telemetry/src/havok_agents.rs`). It exists to test
 whether the word a forced crouch leaves behind is what makes a superbounce
@@ -513,8 +524,8 @@ with `INVALID_PARAMS`) answers from the state the
 | Field | Meaning |
 |---|---|
 | `active` | the mode is on: the game's script requires `hud.superbounce` (Superbounce, Bounce Practice) and `superbounce.set` has not forced it off, or an editor's game has it forced on. Everything below is empty or `idle` while it is off |
-| `primed` | the local player's level pair word is -3 |
-| `word`, `word_signed` | the pair word as eight hex digits and as a signed number; absent without a level pair (between lives) |
+| `primed` | at least one fixed level pair exists and every such pair reads −3 |
+| `word`, `word_signed` | first fixed-pair word other than −3, otherwise −3, in hex and signed form. Absent without a pair or on a read fault. Zero alone does not show that all pairs are clear |
 | `position` | the local player's position, world units |
 | `nearest` | the bounce spot nearest the player: `distance` to its edge, `launch` (units/s), `fall` (units) and its `edge` |
 | `scan` | `status` (`idle`, `scanning`, `ready`, `failed`), `map`, `error`, and the `bounce` and `crouch` spot counts |
@@ -535,6 +546,10 @@ with `INVALID_PARAMS`) answers from the state the
 | `off_spot` | the local player's last 16 bounces no marked strip accounts for (none within 0.5, or outside the catch of the one there is), oldest first; absent when none: the touchdown's `tick`, the origin `at`, the `edge` of the scanned bounce spot within 0.5 (absent with none), `speed_in` and `launch` ([superbounce.md](../../live/superbounce/superbounce-landings.md#landings)) |
 | `standing_fits` | whether the standing capsule fits at the player's origin, as `world.object`'s `physics.standing_fits`; absent before the scan is ready |
 | `medals` | every player's medals this game, bots included ([superbounce.md](../../live/superbounce/superbounce.md#medals)): `players`, a row for each slot that has a chain or a medal (`player` the slot, `chain` its last chain's count, `live` whether its next bounce adds to it, `counts` each medal id's total), and `recent`, the last 8 awards, oldest first (`player`, `tick`, `chain`, `medals`: the ids, lowest first; and for a bounce `strips`, how many bounce strips were within 0.5 of its touchdown). The ids are `superbounce`, `double-bounce`, `triple-bounce`, `quad-bounce`, `chain-bounce`, `bouncetacular`, `bounced` and `monster-bounce` |
+
+For `last_landing`, `off_spot` and the medal's `strips`, the 0.5-unit
+radius discounts up to one tick of downward travel above the edge.
+The horizontal catch and reported origin stay unchanged.
 
 ```sh
 printf '%s\n' 'superbounce.state' | h2 agent -
@@ -561,7 +576,9 @@ local player with a unit, by the chain's rule
 files it as a Monster Bounce. The chain is left at `N` and live,
 as after a real bounce; a Bounced ends it. The award reaches the HUD (its
 medal line and notification) and `superbounce.state`'s `medals` as a real
-one does. The answer is `{"player", "chain", "medals", "line"}`: the slot,
+one does.
+
+The answer is `{"player", "chain", "medals", "line"}`: the slot,
 the count, the ids filed and the HUD's line (the highest medal's glyph and
 words). It refuses with the mode off, with no local player, with `chain`
 0, with both or neither of `chain` and `bounced`, or with `monster` and
@@ -623,72 +640,86 @@ h2 agent superbounce.assist_test '{"hold":true}'
 h2 agent superbounce.assist
 ```
 
-`superbounce.verify {kind, ...}` (access: act) starts a batch of trials of
-the loaded map's spots in the game, run tick by tick on one seat by an
-agent ticker (`Agent::add_ticker`), and answers at once with the plan
-([superbounce.md](../../live/superbounce/superbounce.md#verifying-spots);
-`crates/extensions/game-superbounce/src/superbounce_verify.rs`; wire types
-`agent_proto::superbounce::Verify*`). One batch runs at a time. It needs
-the mode on and its scan ready, except over explicit `points`; the
-`player.<n>` seat needs the `superbounce-assist` feature's pad tap, and
-every kind but `route` needs the `agent-calls` feature's teleport
-(`UNAVAILABLE` otherwise). Every param but `kind` is optional:
+`superbounce.verify {kind, ...}` (act) returns a plan immediately. The
+game runs one batch at a time, up to 32,768 trials. A scan needs the mode
+on and `superbounce.state`'s `scan.status` ready. Explicit `points` skip
+the scan.
+
+Crouch and drop trials require `agent-calls` for teleports.
+See [Verifying spots](../../live/superbounce/superbounce-landings.md#verifying-spots)
+and the [Ascension test](../../live/superbounce/superbounce-landings.md#exploratory-ascension-test).
+The implementation is `crates/extensions/game-superbounce/src/superbounce_verify.rs`
+and the wire types are `agent_proto::superbounce::Verify*`.
 
 | Param | Meaning |
 |---|---|
-| `kind` | `crouch` (crouch outside the lip, walk in, let go under it, walk out: does the word turn −3?), `drop` (a fall onto a strip with the word set: does it launch?) or `route` (a bot's whole `bots.bounce_to` route) |
-| `spots` | the scan's spots of that kind by index, best score first (the order `dry_run` lists); default the first `max_spots` (12) that have not failed |
-| `points` | explicit spots instead: `{stand, out?, edge?, drift?, need?}` (a drop's hit is the one catch either side of `edge`, [superbounce.md, "The target: the collision edge"](../../live/superbounce/superbounce.md#the-target-the-collision-edge)); never saved |
-| `seat` | `player.<n>` (default `player.0`, driven through the first controller's pad) or a brain-driven bot by gamertag, handle or `player.<n>` (driven by holding its pad); `route` needs a bot |
-| `seats` | run on this many bots at once (1 to 15), a Spartan a spot (spots share the seats evenly, a seat that finishes takes trials from the longest queue; with fewer spots than seats the trials are dealt round robin). The bots the game already seats are used first; the rest are seated as `bots.add` does (it needs a game this console hosts, `UNAVAILABLE` otherwise) and taken off when the batch ends. A bot seated for it that does not join in 900 ticks gives its trials to the others. Not with `seat`, not with `route`. `dry_run` seats none |
-| `near` | the scan's spots of that kind whose stand is within 0.1 of one of these `[x, y, z]` points, in the scan's order; a way to name spots by place. Not with `spots` or `points`; a point that matches none is refused |
-| `turns`, `distances`, `offsets` | crouch: approach turns in degrees from straight in (default `[0,25,-25]`), starts outside the lip along it (default `[0.3,0.6]`), and X/Y offsets (default `[[0,0]]`) |
-| `across`, `along`, `heights` | drop: offsets across the spot's target line toward the drift (default `[-0.1,-0.05,0,0.05,0.1]`), along it (`[0]`), and heights over the strip (`[1.5,2.5,3.5]`) |
-| `prime` | drop: `set` (−3, default), `none` (0, the control) or `keep` |
-| `drift_stick` | drop: the stick along the drift while falling, 0 to 1 (default 0) |
-| `settle_ticks`, `hold_ticks`, `out_ticks`, `fall_ticks`, `route_ticks` | 20, 15, 30, 120, 3600 |
-| `to`, `mode`, `repeat` | route: the target (default 6 up from each strip's stand), `help` or `fun` (default), and the routes a spot (3) |
-| `trace` | keep the per-tick trace of this trial index (`phase`, `pos`, `vz`, `airborne`, `request`, `crouch_button`, `crouch`, `standing_fits`, `word`) |
-| `save` | write the map's verified file at the end (default true; never for `points` or `route`) |
-| `dry_run` | plan and list, run nothing |
+| `kind` (required) | `crouch` tests a walking prime, `drop` tests a landing, `route` runs a bot's full `bots.bounce_to` route |
+| `spots`, `max_spots` | Scan indices by descending score. Without indices, take the first 12 non-failed spots. An explicit limit includes failed spots |
+| `near`, `nearest_only` | Select stands within 0.1 world units of any supplied `[x,y,z]`, in scan order. With `nearest_only:true`, take the closest unused match per point in input order. The request skips unmatched points and fails if none match |
+| `points` | Explicit `{stand,out?,edge?,drift?,need?}` objects. Choose only one of `spots`, `near` and `points` |
+| `seat` | Default `player.0` uses the first pad and needs `superbounce-assist`. Select a brain-driven bot by name, handle or `player.<n>`. Routes require one bot |
+| `seats` | Instead of `seat`, request 1–15 bots for crouch or drop, capped at the number of distinct spots. Each spot stays on one bot. Existing bots come first. Adding temporary bots requires a local host. The batch removes those it added when it ends |
+| `turns`, `distances`, `offsets` | Crouch approach in degrees `[0,25,-25]`, distances out `[0.3,0.6]`, XY offsets `[[0,0]]` |
+| `across`, `along`, `heights` | Drop grid in world units from the edge midpoint toward the drift `[-0.1,-0.05,0,0.05,0.1]`, along the edge `[0]`, and above stand height `[3.40,3.45,3.50]` |
+| `prime` | First fall only. `set` requests −3 (default), `none` requests 0 for a control, `keep` leaves the word alone |
+| `carry`, `drift_stick` | First fall only. Signed speed along the drift (−3 to 3 units/s) or stick input along it (0 to 1). Default carry is 0.38. Specifying a stick disables the default carry. Use `carry: 0` for vertical drops |
+| `follow_rise` | Include the final ascent in the measured path until the apex or 600 ticks. Defaults to false |
+| `chain` | Drop only. Follow 1–6 consecutive launches on the same body, including the first (default 1) |
+| `settle_ticks`, `hold_ticks`, `out_ticks`, `fall_ticks`, `route_ticks` | Defaults 20, 15, 30, 120 and 3600. For `chain` above 1 the fall budget defaults to 600 ticks per flight |
+| `to`, `mode`, `repeat` | Route target (default 6 units above the stand), `help` or `fun` (default), attempts per spot (3) |
+| `trace` | Trial index to record tick by tick (`t`, `phase`, `pos`, `vz`, `airborne`, `request`, `crouch_button`, `crouch`, `standing_fits`, `word`) |
+| `save` | Write verdicts on completion (default true). Explicit points, routes and `prime:"none"` drops cannot save |
+| `dry_run`, `brief` | Plan only (`job:0`, no bots added), or omit the start reply's `trials` list. Both default to false |
 
-The answer is `{job, kind, seat, map, spots, trials, estimated_ticks,
-dry_run}`: each spot's `index`, `kind`, `stand`, `status` and `score`, and
-each trial's `spot`, `start`, `yaw`, `distance`, `offset` and `height`, and
-`seats`, the names of the seats the trials run on.
+The reply gives `job`, `kind`, `map`, `seat`, `seats`, `spots`, `total`,
+`estimated_ticks`, `dry_run` and, unless brief, `trials`. Each spot has
+`kind`, `stand`, `status`, `score` and a scan `index` when applicable.
+A trial's `spot` indexes the reply's `spots` array. It also gives
+`start`, `offset` and, where applicable, `yaw`, `distance` and `height`.
 
-`superbounce.verify_status {wait_ticks?, brief?}` (access: read) reports
-on the newest batch: `state` (`none`, `running`, `done`, `failed`,
-`cancelled`), `job`, `kind`, `seat`, `map`, `done` and `total` trials,
-`current` (the first running trial and its phase), `seats` (each seat's
-`name`, its `trial`, `spot` and `phase` now, `done` and `queued` trials;
-the phase reads `joining` while a bot seated for the batch has no player,
-`never joined` after it gave up), `spots`, `results` (each spot's
-`trials` done, `planned`, `running` (a seat is on it now), `ok`, `status`
-`proven`, `failed` or `untried`, its `best` trial and `why` the others
-failed, by count), `trials` (left out with
-`brief`), `trace`, `lines` (one a spot), `saved` (the verified file
-written) and `error`. With `wait_ticks` (at most 290) it answers when the
-batch ends or that many ticks pass. A crouch trial carries
-`crouched_first`, `under`, `forced`, `primed_tick`, `primed_at` and
-`closest`; a drop `contact_tick`, `speed_in`, `vz_out`, `landed_at`,
-`word_before` and `landing`; a route `route`, `steps` and its
-touchdown. `superbounce.verify_cancel` (access: act; no params) stops the
-batch, lets go of every seat and answers with the report; a cancelled batch
-writes nothing. `superbounce.verify_save` (access: act; no params) writes a
-finished batch's verdicts to the map's verified file when it was started
-with `save: false` (refused while it runs, after a cancel, and for points
-and routes) and answers with the brief report, `saved` set. Studio's
-Simulations section drives these ([playtest.md](../../apps/studio/playtest.md),
-"The superbounce simulation").
+`superbounce.verify_status {wait_ticks?, brief?}` (read) reports the
+latest `job`. It waits up to 290 ticks or until the batch ends, default
+zero. Check `state` (`none`, `running`, `done`, `failed`, `cancelled`),
+`done` against `total`, `current`, `seats` (each seat's `name`, `trial`, `spot`, `phase`,
+`done` and `queued` counts), `lines`,
+`trace`, `saved` (file path) and `error`.
+
+Set `brief` independently on start and status. Brief status omits
+`trials` and retains the spot results and any highlight.
+
+- `results` gives each spot's `planned`, `running`, `trials`, `ok`,
+  `status` (`proven`, `failed`, `untried`), `best` and failure counts
+  `why`. For successful drops, `best_chain` is the longest run, `chains`
+  counts runs of two or more, `monsters` counts Monster launches, `peak`
+  is the highest launch speed in units/s and `stops` groups endings.
+- Optional `highlight` gives one completed drop's `trial`, `spot`,
+  `positions` sampled each game tick from release, `launches` and `stop`.
+  Longest chain wins, then highest peak, then lowest trial index.
+  A path with no launches can show a miss.
+
+Full `trials` include crouch evidence (`crouched_first`, `under`, `forced`,
+`primed_tick`, `primed_at`, `closest`) or a bot's `route`, `steps` and
+touchdown. A drop's `contact_tick`, `speed_in`, `vz_out`, `landed_at`,
+`word_before`, `landing` and `ok` describe the first attempt.
+
+Each confirmed launch in `launches` gives `tick` from release, `at`, `speed` in units/s
+and `monster`. `stop` says how the run ended, for example `complete`,
+`grounded`, `through` or `timeout`. A short chain can still have `ok:true`.
+
+Both actions below accept an optional `job`. Pass the start reply's ID
+to guard against acting on a replacement batch. A mismatch is refused.
+Omitting it targets the latest batch.
+
+- `superbounce.verify_cancel {job?, brief?}` releases the seats and
+  returns the report. A cancelled batch writes nothing.
+- `superbounce.verify_save {job?}` writes eligible verdicts after `done`,
+  including a batch run with `save:false`, and returns a brief report.
+  Check `saved` for a file path. A failed retest preserves prior proof.
 
 ```sh
-h2 agent superbounce.verify '{"kind":"crouch","dry_run":true}'
-h2 agent superbounce.verify '{"kind":"crouch","spots":[0,1,2],"trace":0}'
+h2 agent superbounce.verify '{"kind":"crouch","dry_run":true,"save":false}'
+h2 agent superbounce.verify '{"kind":"drop","seats":3,"chain":2,"brief":true,"save":false}'
 h2 agent superbounce.verify_status '{"wait_ticks":290,"brief":true}'
-h2 agent superbounce.verify '{"kind":"drop","prime":"none","spots":[0]}'
-h2 agent superbounce.verify '{"kind":"drop","seats":15,"save":false}'
-h2 agent superbounce.verify_save
 ```
 
 `superbounce.view` (access: read; no parameters) says what the bounce
@@ -763,6 +794,7 @@ missing, damaged or other-version one leaves the scan as it was, and
 `spots_file` says so. The mode keeps its own scan of the loaded BSP, so a
 changed `.spots` reaches the bots and a changed `.verified` or `.learned`
 reaches everything. The call runs on the game thread at a tick boundary.
+
 The answer is `map`, `dir`, `spots_file` (`read`, `absent` or
 `unread: <why>`), `before` and `after` (the scan as the bots keep it with
 the files applied: `total`, `crouch`, `slot`, `crease`, `vee`, `busy`,
@@ -778,8 +810,9 @@ seam needs (`superbounce::speed::BOUNCE_SPEED`, above 0), the catch
 (`superbounce::CATCH`, world units, 0 up to but not including 1) and the
 launch gained per unit/s over the threshold (`speed::EXCESS_GAIN`, 0 or
 more). A key left out stays as it is and `null` clears its override. Every
-key is checked before any is applied, and an unknown key is refused. The
-model reads each constant through one accessor
+key is checked before any is applied, and an unknown key is refused.
+
+The model reads each constant through one accessor
 (`superbounce::speed::bounce_speed`, `excess_gain` and
 `superbounce::catch`, over `superbounce::tune`), so an override reaches
 the scan's `need`, the launch, the landing verdict, the assist and the
@@ -807,9 +840,12 @@ doing ([pogo-stick.md](../../live/superbounce/pogo-stick.md);
 | `option`, `style` | the script's `pogo` and `pogo_style` options as the variant set them: whether a spawn is given a stick, and which look (`unsc`, `covenant`, `forerunner`) |
 | `map` | the loaded map's name; absent without one |
 | `weapons` | the three sticks' weapon tags in the loaded map, in the order `unsc`, `covenant`, `forerunner`; empty when the map does not carry the kit (the `pogo` feature off, or the map refused), and then no stick is given |
-| `riders` | every player holding a stick, the local players first: `player` (the slot), `local`, `unit` and `weapon` (object handles for `world.object`), `style`, `phase` (`carried`, `mount`, `ride`, `compress`, `spring`, `dismount`), `mounted` (0 in the hands to 1 on the stick), `compress` (0 the piston out to 1 in), `flare` (1 on a bounce's tick, fading), `tuck`, `trick` (absent without one: `id`, `name`, `progress` 0 to 1, half at the apex) and `posed` (the riding pose is drawn over the game's own) |
-| `camera` | the chase camera: `on` (a local player holds a stick), `drawn` (the last frame was drawn from it; false headless, in split screen and under Forge's or Theater's camera), `room` (the share of the boom the level leaves room for), `share` (the boom's share now, eased) and `fallback_frames` (frames placed from the body's eye and aim because the game's own view did not read as a camera, since the game started) |
-| `tricks` | the ids `pogo.test` takes |
+| `riders` | Stick holders, local first. Each has `player` (slot), `local`, `unit` and `weapon` (object handles), `style`, `phase` (`carried`, `mount`, `ride`, `compress`, `spring`, `dismount`) and `posed` (riding pose applied) |
+| Rider pose | `mounted` (hands to stick), `compress` (piston travel), `flare` (fades from 1 on a bounce) and `tuck` (legs out to knees tucked) range from 0 to 1. `squash` is positive on impact and negative on rebound. `lean` runs from −1 (foot forward on descent) to 1 (nose forward on ascent) |
+| Rider `trick` | Absent between tricks. Gives `id`, `name` and `progress` from 0 to 1 |
+| `camera` | `on` means a local player holds a stick. `drawn` describes the last frame and stays false headless, in split screen or under another host camera. `fallback_frames` counts frames using the body's eye and aim |
+| Camera motion | `room` and `share` give available and eased fractions of the normal boom. `reach` is the eased trick multiplier (1–1.45), limited by clearance when drawn. `dip` is the landing kick down in world units (0–0.09) |
+| `tricks` | IDs accepted by `pogo.test` include `no_hander`, `can_can`, `bar_spin`, `superman`, `backflip`, `double_backflip`, `front_flip`, `heel_clicker`, `three_sixty` and `flair` |
 
 `pogo.test {"trick": "<id>"}` (access: act) shows a trick from its start
 on the first local player's stick, whatever that player is doing: on the

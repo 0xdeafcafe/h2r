@@ -8,7 +8,7 @@ use superbounce::{Kind, Spot, Status, Vec3};
 /// With no `spots` or `points`: this many of the scan's, best first.
 pub const MAX_SPOTS: usize = 12;
 /// The most trials a batch may plan.
-pub const MAX_TRIALS: usize = 400;
+pub const MAX_TRIALS: usize = agent_proto::superbounce::VERIFY_MAX_TRIALS;
 /// Crouch: the approach turns (degrees from straight in, against the way
 /// out) and the distances outside the lip a trial starts at.
 pub const TURNS: [f32; 3] = [0.0, 25.0, -25.0];
@@ -18,7 +18,7 @@ pub const DISTANCES: [f32; 2] = [0.3, 0.6];
 /// heights fallen from.
 pub const ACROSS: [f32; 5] = [-0.1, -0.05, 0.0, 0.05, 0.1];
 pub const ALONG: [f32; 1] = [0.0];
-pub const HEIGHTS: [f32; 3] = [1.5, 2.5, 3.5];
+pub const HEIGHTS: [f32; 3] = [3.40, 3.45, 3.50];
 /// Tick defaults ([`VerifyParams`]'s fields of those names).
 pub const SETTLE_TICKS: u32 = 20;
 pub const HOLD_TICKS: u32 = 15;
@@ -114,10 +114,13 @@ pub struct Config {
     pub kind: TrialKind,
     pub prime: Prime,
     pub drift_stick: f32,
+    pub carry: f32,
+    pub follow_rise: bool,
     pub settle: u32,
     pub hold: u32,
     pub out: u32,
     pub fall: u32,
+    pub chain: u32,
     pub route: u32,
     pub mode: bots::bounce_route::Mode,
     pub trace: Option<usize>,
@@ -343,22 +346,70 @@ pub fn plan(p: &VerifyParams, scanned: &[Spot]) -> Result<Plan, String> {
         return Err("to: three finite numbers".into());
     }
     let repeat = ticks(p.repeat, REPEAT, "repeat", MAX_REPEAT)?;
+    if p.chain.is_some() && kind != TrialKind::Drop {
+        return Err("chain requires a drop trial".into());
+    }
+    if p.follow_rise && kind != TrialKind::Drop {
+        return Err("follow_rise requires a drop trial".into());
+    }
+    let carry = p
+        .carry
+        .unwrap_or(if kind == TrialKind::Drop && p.drift_stick.is_none() {
+            0.38
+        } else {
+            0.0
+        });
+    if !carry.is_finite()
+        || carry.abs() > sim_bench::drops::MAX_CARRY
+        || (p.carry.is_some() && (kind != TrialKind::Drop || drift_stick != 0.0))
+    {
+        return Err("carry: a drop with no drift_stick, speed between -3 and 3".into());
+    }
     let config = Config {
+        carry,
+        follow_rise: p.follow_rise,
+        chain: ticks(
+            p.chain,
+            1,
+            "chain",
+            agent_proto::superbounce::VERIFY_MAX_CHAIN,
+        )?,
         kind,
         prime,
         drift_stick,
         settle: ticks(p.settle_ticks, SETTLE_TICKS, "settle_ticks", MAX_SETTLE)?,
         hold: ticks(p.hold_ticks, HOLD_TICKS, "hold_ticks", MAX_HOLD)?,
         out: ticks(p.out_ticks, OUT_TICKS, "out_ticks", MAX_OUT)?,
-        fall: ticks(p.fall_ticks, FALL_TICKS, "fall_ticks", MAX_FALL)?,
+        fall: ticks(
+            p.fall_ticks,
+            if p.chain.unwrap_or(1) > 1 {
+                MAX_FALL
+            } else {
+                FALL_TICKS
+            },
+            "fall_ticks",
+            MAX_FALL,
+        )?,
         route: ticks(p.route_ticks, ROUTE_TICKS, "route_ticks", MAX_ROUTE)?,
         mode,
         trace: p.trace,
-        save: p.save.unwrap_or(true) && p.points.is_none() && kind != TrialKind::Route,
+        save: p.save.unwrap_or(true)
+            && (kind != TrialKind::Drop || prime != Prime::None)
+            && p.points.is_none()
+            && kind != TrialKind::Route,
         points: p.points.is_some(),
     };
     let targets = targets(p, scanned, kind)?;
-    let mut trials = Vec::new();
+    let grid = |dimensions: &[usize]| {
+        let n = dimensions
+            .iter()
+            .fold(targets.len(), |n, d| n.saturating_mul(*d));
+        if n > MAX_TRIALS {
+            return Err(format!("{n} trials: at most {MAX_TRIALS} per batch"));
+        }
+        Ok(Vec::with_capacity(n))
+    };
+    let mut trials;
     match kind {
         TrialKind::Crouch => {
             let turns = list(&p.turns, &TURNS, "turns", -90.0, 90.0)?;
@@ -372,6 +423,7 @@ pub fn plan(p: &VerifyParams, scanned: &[Spot]) -> Result<Plan, String> {
             {
                 return Err("offsets: at least one, each within 1 unit".into());
             }
+            trials = grid(&[turns.len(), distances.len(), offsets.len()])?;
             for (i, t) in targets.iter().enumerate() {
                 for &turn_by in &turns {
                     for &d in &distances {
@@ -386,17 +438,24 @@ pub fn plan(p: &VerifyParams, scanned: &[Spot]) -> Result<Plan, String> {
             let across = list(&p.across, &ACROSS, "across", -1.0, 1.0)?;
             let along = list(&p.along, &ALONG, "along", -3.0, 3.0)?;
             let heights = list(&p.heights, &HEIGHTS, "heights", 0.2, 20.0)?;
+            trials = grid(&[across.len(), along.len(), heights.len()])?;
             for (i, t) in targets.iter().enumerate() {
                 for &h in &heights {
                     for &a in &along {
                         for &c in &across {
-                            trials.push(drop_trial(i, &t.spot, c, a, h));
+                            let mut trial = drop_trial(i, &t.spot, c, a, h);
+                            let travel =
+                                sim_bench::drops::carry_travel(trial.drift.map(|d| d * carry), h);
+                            trial.start[0] -= travel[0];
+                            trial.start[1] -= travel[1];
+                            trials.push(trial);
                         }
                     }
                 }
             }
         }
         TrialKind::Route => {
+            trials = grid(&[repeat as usize])?;
             for (i, t) in targets.iter().enumerate() {
                 let s = t.spot.stand;
                 let to = p.to.unwrap_or([s[0], s[1], s[2] + ROUTE_RISE]);
@@ -417,12 +476,6 @@ pub fn plan(p: &VerifyParams, scanned: &[Spot]) -> Result<Plan, String> {
             }
         }
     }
-    if trials.len() > MAX_TRIALS {
-        return Err(format!(
-            "{} trials: at most {MAX_TRIALS} a batch; ask for fewer spots or a smaller grid",
-            trials.len()
-        ));
-    }
     if let Some(t) = config.trace
         && t >= trials.len()
     {
@@ -437,6 +490,12 @@ pub fn plan(p: &VerifyParams, scanned: &[Spot]) -> Result<Plan, String> {
 
 fn targets(p: &VerifyParams, scanned: &[Spot], kind: TrialKind) -> Result<Vec<Target>, String> {
     let spot_kind = kind.spot_kind();
+    if p.nearest_only && p.near.is_none() {
+        return Err("nearest_only requires near".into());
+    }
+    if p.near.is_some() && p.points.is_some() {
+        return Err("near and points are alternatives".into());
+    }
     if let Some(points) = &p.points {
         if p.spots.is_some() {
             return Err("spots and points: one or the other".into());
@@ -462,6 +521,32 @@ fn targets(p: &VerifyParams, scanned: &[Spot], kind: TrialKind) -> Result<Vec<Ta
         }
         if near.is_empty() || !near.iter().flatten().all(|v| v.is_finite()) {
             return Err("near: at least one point, each of three finite numbers".into());
+        }
+        if p.nearest_only {
+            let mut used = vec![false; all.len()];
+            let picked: Vec<_> = near
+                .iter()
+                .filter_map(|at| {
+                    let (i, spot) = all
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, s)| !used[*i] && within(s.stand, *at, NEAR))
+                        .min_by(|(_, a), (_, b)| {
+                            let distance =
+                                |s: &Spot| crate::bounce_model::landing::distance(s.stand, *at);
+                            distance(a).total_cmp(&distance(b))
+                        })?;
+                    used[i] = true;
+                    Some(Target {
+                        index: Some(i),
+                        spot: *spot,
+                    })
+                })
+                .collect();
+            if picked.is_empty() {
+                return Err("near: no matching spots in the game's scan".into());
+            }
+            return Ok(picked);
         }
         let picked: Vec<Target> = all
             .iter()
@@ -529,41 +614,19 @@ fn within(a: Vec3, b: Vec3, r: f32) -> bool {
 /// The most seats a batch runs on: the bots a game seats (`bots::phantom::MAX_PHANTOMS`).
 pub const MAX_SEATS: u32 = bots::phantom::MAX_PHANTOMS as u32;
 
-/// The trials each of `seats` seats runs, as indices into `trials`, in
-/// plan order. With at least as many spots as seats, each spot's trials
-/// stay on one seat (a Spartan a spot) and spots go to the seat with the
-/// fewest trials so far; with fewer spots than seats the trials are dealt
-/// round robin, so every seat has work.
+/// Keep each strip on a single seat. Two bodies on the same strip
+/// can knock each other off the target before the deciding tick.
 pub fn assign(trials: &[Trial], seats: usize) -> Vec<Vec<usize>> {
     let seats = seats.max(1);
     let mut out = vec![Vec::new(); seats];
     let spots = trials.iter().map(|t| t.spot).max().map_or(0, |m| m + 1);
-    if spots >= seats {
-        let mut spot_seat: Vec<Option<usize>> = vec![None; spots];
-        for (i, t) in trials.iter().enumerate() {
-            let seat = *spot_seat[t.spot].get_or_insert_with(|| {
-                (0..seats).min_by_key(|s| out[*s].len()).unwrap_or(0)
-            });
-            out[seat].push(i);
-        }
-    } else {
-        for i in 0..trials.len() {
-            out[i % seats].push(i);
-        }
+    let mut spot_seat = vec![None; spots];
+    for (i, t) in trials.iter().enumerate() {
+        let seat = *spot_seat[t.spot]
+            .get_or_insert_with(|| (0..seats).min_by_key(|s| out[*s].len()).unwrap_or(0));
+        out[seat].push(i);
     }
     out
-}
-
-/// A seat with nothing queued takes the last trial of the longest other
-/// queue (`queued`: trials not yet started, a seat each), so the batch
-/// ends together. Returns the seat to take from.
-pub fn steal_from(queued: &[usize], me: usize) -> Option<usize> {
-    queued
-        .iter()
-        .enumerate()
-        .filter(|(i, n)| *i != me && **n > 0)
-        .max_by_key(|(_, n)| **n)
-        .map(|(i, _)| i)
 }
 
 /// A crouch trial: the way in turned `turn_by` degrees off straight in
@@ -641,7 +704,9 @@ pub fn estimate(plan: &Plan) -> u64 {
         TrialKind::Crouch => {
             2 + c.settle + CROUCH_FIRST_MAX + IN_TICKS + c.hold + RELEASE_TICKS + c.out
         }
-        TrialKind::Drop => 4 + c.settle + c.fall + AFTER_TICKS,
+        TrialKind::Drop => {
+            4 + c.settle + c.chain * (c.fall + AFTER_TICKS) + u32::from(c.follow_rise) * MAX_FALL
+        }
         TrialKind::Route => c.route,
     };
     u64::from(each) * plan.trials.len() as u64

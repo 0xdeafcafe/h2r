@@ -1173,7 +1173,7 @@ pub const OFF_SPOT_MAX: usize = 16;
 /// marked or not) when no marked strip was near.
 fn keep_off_spot(mut o: OffSpot, all: &[Spot]) -> Vec<OffSpot> {
     if o.edge.is_none() {
-        o.edge = crate::superbounce_charge::landing_spot(all, o.at).map(|i| all[i].edge);
+        o.edge = crate::bounce_model::landing::landing_spot_falling(all, o.at, -o.speed_in).map(|i| all[i].edge);
     }
     let mut kept = lock(&OFF_SPOT);
     kept.push(o);

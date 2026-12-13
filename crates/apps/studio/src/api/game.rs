@@ -33,13 +33,20 @@ use crate::play::picture::State;
 #[derive(Default)]
 pub struct Game;
 
-const METHODS_DEFS: [(&str, &str, &str, &str, &str); 6] = [
+const METHODS_DEFS: [(&str, &str, &str, &str, &str); 7] = [
     (
         m::GAME_STATUS,
         "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, the picture's state, size, rate, age, dropped frames and tick lag, and how the own game last exited with the restarts after it. Reading it takes the newest frame. Needs the window or --serve for the link fields",
         "{}",
         r#"{"session":"{instance,origin:launched|connected,endpoint,pid,rights:{stop,replace_map,edit_at_start},access:edit|view,state,map,tick,placement}|null","state":"off|connecting|reconnecting|connected|lost","why":"string|null","socket":"string|null","map":"string|null","phase":"string|null","paused":"boolean|null","tick":"integer|null","matches":"same|different|unknown","open_map":"string|null","live_edits":"boolean","edits_blocked":"string|null","games":"integer","ask":"send|load|null","prompt":"integer|null","playtest_busy":"boolean","link":"{state,text,why,issues,unavailable?,elapsed_ms?}|null","camera":"player|free|editor","placement":"docked|window","launched":"{state,map?,socket?,editor?,forge?,walkthrough?}","h2":"{path,skipped:[string]}|null (the h2 Studio runs for jobs, and the dangling h2 links it passed over)","picture":"{state,why?,transport:surface|ring,fell_back,size,asked_fps,frames,dropped,dropped_per_s,measuring,fps,age_ms,tick,tick_lag,events,stream}|null","exited":"{code,signal,why,log,restarts}|null (how Studio's own game last ended when Studio did not end it)","restarts":"integer (times in a row the game at rest was started again on its own)"}"#,
         "null",
+    ),
+    (
+        m::GAME_POGO,
+        "Inspect the paired game's Pogo rider, camera and tricks. While running, give a trick id to preview it on Studio's own local rider without awarding a bounce. Use game.control to step and game.snapshot to inspect the corresponding frames.",
+        r#"{"trick?":"id from tricks"}"#,
+        r#"{"at":"object","active?":"boolean","riders?":"[rider]","camera?":"object","tricks?":"[string]","player?":"integer","trick?":"string","name?":"string"}"#,
+        "{}",
     ),
     (
         m::GAME_SNAPSHOT,
@@ -89,6 +96,7 @@ impl Provider for Game {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         match method {
             m::GAME_STATUS => Some(Ok(status(app))),
+            m::GAME_POGO => Some(pogo(app, &P(params))),
             m::GAME_SNAPSHOT => Some(snapshot(app, &P(params))),
             m::GAME_START => Some(start(app, &P(params))),
             m::GAME_STOP => Some(stop(app)),
@@ -244,6 +252,27 @@ fn camera(app: &mut App, p: &P) -> Reply {
     });
     app.pairing.view.choose(mode, place);
     Ok(json!({"mode": mode.name()}))
+}
+
+/// The procedural rider is composed in the live frame. A sampled
+/// animation graph alone cannot show the pose, pegs and chase camera.
+fn pogo(app: &mut App, p: &P) -> Reply {
+    let trick = p.opt_str("trick")?;
+    let (endpoint, paused) = super::preview::paired(app)?;
+    let (method, params) = if let Some(trick) = trick {
+        if !app.pairing.resolver.current().is_some_and(|s|
+            s.origin == crate::play::session::Origin::Launched && s.endpoint == endpoint
+        ) {
+            return Err(err(code::REFUSED, "preview tricks only in a game Studio started"));
+        }
+        if paused {
+            return Err(err(code::REFUSED, "resume the game before previewing a trick"));
+        }
+        (agent_proto::pogo::TEST, json!({"trick": trick}))
+    } else {
+        (agent_proto::pogo::STATE, Value::Null)
+    };
+    super::cinematics::call_at_boundary(&endpoint, method, params)
 }
 
 /// `game.snapshot`.

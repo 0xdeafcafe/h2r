@@ -381,7 +381,7 @@ impl Job {
         let (s, c) = yaw.sin_cos();
         let submitted = match (crate::superbounce_verify::calls(), handle) {
             (Some(q), Some(player)) => calls::submit(
-                q,
+                &q,
                 Call::Teleport {
                     player,
                     pos: None,
@@ -480,9 +480,7 @@ fn goto(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
              can't be driven",
         ));
     }
-    if p.face.is_some()
-        && crate::superbounce_verify::calls().is_none_or(|q| !calls::lock(q).armed())
-    {
+    if p.face.is_some() && !crate::superbounce_verify::calls_armed() {
         return Err(unavailable(
             "face needs the game's teleport, which isn't reachable (the agent-calls feature is off)",
         ));
