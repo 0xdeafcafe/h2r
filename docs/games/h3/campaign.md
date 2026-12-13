@@ -236,7 +236,13 @@ The alternative before rear control requires live membership of `obj_b1_cov/fron
 
 The mission independently polls `vol_b2_cave_0` each tick. Insertion 3 also releases the wait and higher indices suppress the wake. Bowl 2 requests a save and wakes its player thread even with surviving Bowl 1 defenders.
 
-The three cave volumes advance `s_b2_progression` through 10, 20 and 25. Middle and ramp base set 26 and 27, and the first ramp also satisfies both tests. The ramps set 30 and 40, with all gates polling every ten ticks. Bowl 2 combat, music and onward dispatch remain unlinked.
+The three cave volumes advance `s_b2_progression` through 10, 20 and 25. Middle and ramp base set 26 and 27, and the first ramp also satisfies both tests. The ramps set 30 and 40, with all gates polling every ten ticks.
+
+`h3-map/src/campaign/squads_ark_second.rs` binds Bowl 2's direct infantry orders. The encounter places three snipers at the cave save. Three ticks later, separate Halo 2 squads place four Grunts from nine starts and the Captain from his single start. Two Jackals follow one tick later.
+
+The pack starts combat when either fireteam reaches active status, both fireteams are empty or the player reaches control 40. After another tick the encounter protects the named sniper platform `b2_bfg` and blinds the Jackals. A separate thread resets the action tests and restores sight on combat, control 26, primary input or grenade input.
+
+The next population gate needs passengers from the Phantom. The aircraft, passenger scripts, reinforcements, allied migration, Hunters, music and onward dispatch remain unlinked.
 
 The players start on foot. Pilot actors, passengers, seat transfers, shunts, the passenger kill volume, dialogue and localised chapter artwork remain outside the opening.
 
@@ -362,7 +368,13 @@ The carrier moves through three position checks. Players must approach Johnson o
 
 The carrier must have a charged shield before each of three depletions below 0.2. A negative read means the carrier is missing. Neither a missing carrier nor a timeout advances the fight.
 
-After two resets and the third hit, the activation handoff restores `post_spark_fight` at the exit flags. The next Arbiter branch and escape are unlinked. The conversion omits cinematics, localised objective text, dialogue audio, character poses, scripted targeting, player damage effects and meteor events. Johnson’s scripted damage uses the H2 kill command. `disc_control_room_requires_three_real_depletions_and_both_recharges` checks two players, a missing carrier, an uncharged shield, both recharges and the exit handoff in the VM.
+After two resets and the third hit, the activation handoff restores `post_spark_fight` at the exit flags. `squads_escape.rs` checks the activation branch and mission dispatch. `campaign/halo/control/escape.rs` restores the team allegiances and closes the control room. Solo places the protected Arbiter at `arbiter_trench/actor` in BSP 3. The other start in BSP 7 belongs to the trench. Co-op powers door 03 immediately.
+
+After 120 ticks the revival thread runs alongside the mission wait. Solo powers door 03 after the fixed waits of 120, 10 and 10 ticks. The activation tail supplies `cin_johnson_dead` for the opening route. The live count checks squad 218 (`343_spark_combat`) independently of boss squad 260, without spawning a second Monitor.
+
+When the count reaches zero, the escape requests a save and sets `halo_obj_control` to 70. It waits for the room door to close before opening and locking doors 01 and 02, scheduling the objective change from one to two after 30 ticks and commanding door 03 to open. Power cuts only at full travel. The next zone triggers, hallway encounters and Arbiter orders are unlinked.
+
+The conversion omits cinematics, localised objective text, dialogue audio and its durations, character poses, scripted targeting, player damage effects and meteor events. Johnson’s scripted damage uses the H2 kill command. `disc_control_room_requires_three_real_depletions_and_both_recharges` checks solo and co-op, a missing carrier, an uncharged shield, both recharges, the exit handoff and VM restoration during the escape waits.
 
 ## The Covenant campaign opening
 
@@ -464,6 +476,12 @@ Substation wakes independently on `tv_enc_substation`. Its ten triggers from `tv
 
 Before the airlift, the objective has an exclusive Phantom task and an unrestricted infantry root. The latter includes the live Covenant ground squads and nested Jackals. The first ground reinforcements wait for control 2, then for at most six infantry or control 4.
 
+Path B starts at `tv_enc_path_b` in the retained seventh zone set. The entry saves and wakes the two Jackal pools. Seven player triggers advance `g_pb_obj_control`, with saves after objectives 1, 3, 5 and 7.
+
+`campaign_squads_path_b.rs` shares the Grunt Camp random selection code. Each draw consumes one attempt. The first group draws 1, 1, 3 or 5 times from Easy through Legendary and skips 02–04 below Heroic. The second draws 4, 4, 5 or 6 times.
+
+Jackals 06, 07 and 13 use separate lower and upper difficulty starts. Jackal 14 participates in the second draw at every difficulty but has a start only on Heroic and Legendary. The two counters are separate script globals so a checkpoint retains the progress of each draw.
+
 The sleeper’s perception commands, Brute slam, tactical orders, Substation flights and their dependent waves, target preferences, grenade permission, crates, later encounters and Pelican extraction remain unlinked.
 
 Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`.
@@ -473,6 +491,8 @@ The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes i
 The `--sierra-route` check uses the navigation sector inside Jungle Walk 02 because the centre of the volume can refuse the player. It records the requested position and the script control after each placement.
 
 Add `--grunt-camp` to check the initial three Grunt squads and both objective forks on the way. The check records the live actors, save calls and checkpoint state after each placement.
+
+Use `--path-b` to include Substation and both Jackal pools. The route checks for surviving members of each pool at entry, follows the first six controls before volume 17, then checks the seventh on the far side.
 
 Use `--substation` with either dam route to include Grunt Camp, both Path A waves and the Substation ground squads. The final two pairs of Substation volumes overlap on walkable ground. Each pair must reach its second control in one placement.
 

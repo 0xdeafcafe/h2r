@@ -62,6 +62,14 @@ Use `--tsavo-route --captures DIR SOCKET halo3:halo3/030_outskirts` for Tsavo Hi
 
 The seventh cavern gate enters the first Highway switch box. The probe follows the automatic changes through `de`, including both intervening cluster switches. Each placement checks the floor against the source height, the live floor on arrival, player contact and script faults. The route JSON and frames cover on-foot placements.
 
+If `PLAYER_PLACE_NEAR` refuses sector 2104 at `tv_cav_oc7`, the probe records
+the floor, player, loaded and active BSPs and script faults in the route JSON.
+It can try sectors 1629 and 694 while the same living player remains grounded
+at the last sample, the original BSP stays active and scripts have no faults.
+All three points lie in the seventh gate and commit volume 1, outside the eighth
+gate. Each successful placement must meet the same automatic transfer,
+objective and floor checks.
+
 Continuous driving, combat and onward progression are separate checks.
 
 Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. Controlled placements exercise 14 volume waits, 13 objective updates and five save requests. The check requires a newly valid checkpoint. It does not measure continuous traversal.
@@ -99,8 +107,10 @@ point. The AI sector can still be empty until a navigation query runs.
 
 On the Halo 3 sandbox the Jungle Walk 03 sample resolves the live Brute’s
 `world.ai` character through `edit.tags`. Both difficulty branches require
-one Captain Major from the source encounter. The character table and
-actor data stay in the route capture even if the rank check fails.
+one Captain Major from the source encounter. The probe reads the same
+unit through `object.markers` and checks armor, body and helmet against
+the source model’s permutations (1, 0, 1). It saves the character table,
+actor data and model readings before checking each result.
 
 At the Jungle Walk 03 trigger, the probe traces two world units down
 through the structure, then includes instances. Both rays must hit.

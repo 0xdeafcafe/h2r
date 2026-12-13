@@ -170,6 +170,15 @@ fn disc_sierra_opening_dependencies_and_checkpoint_continuation() {
         assert_eq!(gate.value as usize, i + 1);
         assert_eq!((gate.save, gate.interval), (i != 2, None));
     }
+    assert_eq!(route.path_b_entrance.expression.index(), 17148);
+    assert_eq!((route.path_b_entrance.volume, route.path_b_entrance.interval), (85, 1));
+    assert_eq!(route.path_b.len(), 7);
+    for (i, volume) in [86, 132, 133, 134, 135, 136, 159].into_iter().enumerate() {
+        let gate = &route.path_b[i];
+        assert_eq!(gate.volumes, [(format!("tv_pb_{:02}", i + 1), volume)]);
+        assert_eq!(gate.value as usize, i + 1);
+        assert_eq!((gate.save, gate.interval), (i % 2 == 0, None));
+    }
     assert_eq!(route.camp.entrance.expression.index(), 17085);
     assert_eq!(route.camp.entrance.interval, 1);
     assert_eq!(route.camp.initial.volume, 122);

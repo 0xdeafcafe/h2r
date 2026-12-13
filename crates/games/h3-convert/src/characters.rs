@@ -411,13 +411,15 @@ const JOHNSON_BOSS_BIPED: &str = r"objects\characters\marine\marine_johnson_boss
 
 /// Halo's control room. Johnson's parent and boss have separate biped
 /// records, even though the source bipeds share the Marine model.
-pub const CONTROL_ROOM_ACTORS: [Character<'static>; 3] = [
+pub const CONTROL_ROOM_ACTORS: [Character<'static>; 5] = [
     MARINE_ACTOR,
     Character::Actor {
         biped: JOHNSON_BOSS_BIPED,
         halo2_template: r"objects\characters\marine\marine",
     },
     Character::Actor { biped: MONITOR_BIPED, halo2_template: MONITOR_BIPED },
+    ELITE_ACTOR,
+    ARBITER_ACTOR,
 ];
 
 /// Additional Workertown Marine biped for the second encounter. The

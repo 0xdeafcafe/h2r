@@ -68,7 +68,7 @@ The converter checks each parent and promotion link, including the Elite’s pro
 
 `ai::summit` reads the human, Brute and Elite Flood combat forms and the Stalker from `120_halo`. The shielded Elite shares the Elite biped and keeps its promotion link. The unitless Pure Form supplies the Flood actor class for the Stalker. The converter records the missing Stalker class and transformations as a loss.
 
-`ai::control_room` reads the Monitor and Johnson from this mission. Johnson's boss biped uses the Marine model's `johnson_dead` variant at index 35 and inherits Johnson's style and vitality. The Monitor uses its own model, collision and animation graph, with a single rigid body and no joints for its one solid shell. Its Halo 3 Guilty team maps to the Halo 2 Monitor's Sentinel team, whose allegiance changes in the encounter.
+`ai::control_room` reads Johnson, the Arbiter, the Elite promotion pair and both Monitor roles, including `monitor_combat` with its Monitor parent and model variant one. Johnson's boss biped uses the Marine model's `johnson_dead` variant at index 35 and inherits Johnson's style and vitality. The Monitor uses its own model, collision and animation graph, with a single rigid body and no joints for its one solid shell. Its Halo 3 Guilty team maps to the Halo 2 Monitor's Sentinel team, whose allegiance changes in the encounter.
 
 The Jackal keeps its minor, shieldless, sniper and major variants in source order. The minor and major shields start with their authored permutations. Halo 2 cannot express the unshielded condition on the inactive permutation. The importer reports and omits that visual transition so it cannot hide a shield at spawn.
 

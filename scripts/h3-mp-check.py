@@ -509,9 +509,21 @@ def check_jungle_rank(squads, actors, characters):
     """Use the spawned actor's char datum, not the squad default inherited by a start."""
     indices = {s["index"] for s in squads if s["name"] in ("sq_jw_u_cov_01", "sq_jw_u_cov_01_heroic")}
     expected = r"halo3\objects\characters\brute\ai\brute_captain_major_no_grenade"
-    ranks = [characters.get(a["character"]) for a in actors if a["squad"] in indices]
+    captains = [a for a in actors if a["squad"] in indices]
+    ranks = [characters.get(a["character"]) for a in captains]
     if ranks != [expected]:
         raise ValueError(f"Jungle Walk expected one Captain Major, got {ranks}")
+    return captains[0]
+
+
+def check_captain_appearance(unit, markers):
+    """The source Captain Major has major armor and helmet, plus the default body."""
+    handle = unit.rsplit(".", 1)[-1].removeprefix("0x")
+    node = markers.get("node_array", {})
+    regions = node.get("region_bytes", [])
+    if (markers.get("owner") != handle or not node.get("readable") or len(regions) < 6
+            or (regions[0], regions[1], regions[5]) != (1, 0, 1)):
+        raise ValueError(f"Captain Major {unit} lacks its armor, body or helmet permutations: {regions}")
 
 
 def check_jungle_support(readings):
@@ -608,7 +620,13 @@ def sierra_route(call, case, captures, *, revert=False):
         if "ai" in row:
             check_sierra_teams(squads, row["ai"]["actors"], evidence["alliances"])
         if "support" in row:
-            check_jungle_rank(squads, row["ai"]["actors"], row["characters"])
+            captain = check_jungle_rank(squads, row["ai"]["actors"], row["characters"])
+            unit = captain["unit"]
+            if not unit:
+                raise ValueError("Jungle Walk Captain Major has no live unit")
+            row["captain_model"] = call("object.markers", object=unit.rsplit(".", 1)[-1])
+            destination.write_text(json.dumps(evidence, indent=2) + "\n")
+            check_captain_appearance(unit, row["captain_model"])
             check_jungle_support(row["support"])
         if not row["player"] or row["player"].get("health", 0) <= 0:
             raise ValueError(f"{trigger}: player died during route probe")
@@ -1036,14 +1054,43 @@ def retained_crossings(call, case, captures, mission, counts):
             raise ValueError(f"missing {mission} floor below {pos}")
         return start[2] - hit["fraction"]
 
-    def crossing(label, pos, targets):
+    def crossing(label, pos, targets, *, sector=None, alternatives=()):
+        prior = evidence["samples"][-1]["player"] if alternatives else None
         sample = dict(label=label, pos=pos, start=active())
         evidence["samples"].append(sample)
         save()
         if sample["start"] not in targets:
             raise ValueError(f"{label}: unexpected origin")
-        sample["before"] = floor(pos)
-        call("sim.state.set", player="player.0", pos=pos)
+        for i, (sector, pos) in enumerate(((sector, pos), *alternatives)):
+            if sector is not None:
+                sample.update(sector=sector, pos=pos)
+            if alternatives:
+                sample.pop("before", None)
+                save()
+            sample["before"] = floor(pos)
+            if alternatives:
+                save()
+            try:
+                call("sim.state.set", player="player.0", pos=pos)
+                break
+            except RuntimeError as error:
+                if not alternatives or "placement (PLAYER_PLACE_NEAR 0x14e970) refused:" not in str(error):
+                    raise
+                # A placement refusal can mean the player lost their unit.
+                # Never retry into a new life, a new partition or a failed script.
+                bsp = call("sim.bsps")
+                player = call("sim.view", roots=["player"])["player"].get("0")
+                faults = call("hs.faults")["faults"]
+                sample.setdefault("refused", []).append(dict(
+                    sector=sector, pos=pos, before=sample["before"], error=str(error),
+                    bsp=bsp, player=player, faults=faults))
+                save()
+                if (i == len(alternatives) or faults or bsp["count"] not in counts
+                        or bsp["active"] != sample["start"] or bsp["loaded"] != sample["start"]
+                        or not player or not player.get("unit") or player["unit"] != prior.get("unit")
+                        or player["health"] <= 0 or player["physics"]["airborne"]
+                        or math.dist(player["pos"], prior["pos"]) > 0.35):
+                    raise
         call("session.wait", until={"ticks": 60}, timeout_ms=90000)
         sample["end"] = active()
         sample["player"] = player = call("sim.view", roots=["player"])["player"].get("0")
@@ -1056,6 +1103,7 @@ def retained_crossings(call, case, captures, mission, counts):
         if abs(sample["before"] - sample["after"]) > 0.01:
             raise ValueError(f"{label}: floor changed under player")
         if (sample["faults"] or not player or player["health"] <= 0 or player["physics"]["airborne"]
+                or ("refused" in sample and player.get("unit") != prior["unit"])
                 or math.dist(player["pos"], [pos[0], pos[1], sample["after"]]) > 0.35):
             raise ValueError(f"{label}: failed to settle on retained ground")
         frame = call("render.capture")["path"]
@@ -1127,11 +1175,32 @@ SUBSTATION = [
 ]
 
 
+# BSP 6 sectors 135, 65, 5, 43, 9, 7, 20 and 26. The switch at
+# volume 17 also touches objective 6. Probe it after that objective.
+PATH_B = [
+    (0, [1.010, 16.461, 1.345]),
+    (1, [8.802, 21.168, 5.359]),
+    (2, [-1.642, 31.240, 2.873]),
+    (3, [-2.307, 38.708, 1.537]),
+    (4, [-7.102, 39.582, 2.660]),
+    (5, [-7.569, 49.231, 1.661]),
+    (6, [-0.482, 65.102, -0.929]),
+    (7, [11.741, 60.237, 1.216]),
+]
+
+
+def check_path_b_pools(row):
+    for low, high in ((2, 9), (10, 16)):
+        pool = [f"sq_pb_jackal_{i:02}" for i in range(low, high + 1)]
+        if not any(live and key.removesuffix("_heroic") in pool for key, live in row["actors"].items()):
+            raise ValueError(f"Path B has no living Jackals from pool {low}–{high}")
+
+
 def sierra_encounter(call, crossing, prefix, slot, gates, waves):
     control = f"g_{prefix}_obj_control"
     for expected, pos in gates:
         label = f"tv_{prefix}_{expected:02}" if expected else (
-            "tv_enc_path_a" if prefix == "pa" else "tv_enc_substation")
+            {"pa": "tv_enc_path_a", "ss": "tv_enc_substation", "pb": "tv_enc_path_b"}[prefix])
         row, save = crossing(label, pos, {slot: (slot,)})
         row["control"] = next((g["value"]["number"] for g in call("hs.globals")["globals"]
                                if g["name"] == control), None)
@@ -1143,6 +1212,8 @@ def sierra_encounter(call, crossing, prefix, slot, gates, waves):
         save()
         if row["control"] != expected:
             raise ValueError(f"{label}: expected {control}={expected}, got {row['control']}")
+        if prefix == "pb" and expected == 0:
+            check_path_b_pools(row)
         for squad in waves.get(expected, ()):
             # An authored squad may split into difficulty-specific H2 fireteams.
             if not any(live and (key == squad or key.startswith(squad + "_ft"))
@@ -1150,7 +1221,7 @@ def sierra_encounter(call, crossing, prefix, slot, gates, waves):
                 raise ValueError(f"{label}: no living actors in {squad}")
 
 
-def sierra_dam(call, case, captures, alternate, *, camp=False, station=False):
+def sierra_dam(call, case, captures, alternate, *, camp=False, station=False, path_b=False):
     """Probe either set of late automatic triggers from the opening spawn."""
     route, crossing = retained_crossings(call, case, captures,
                                          "sierra-alt" if alternate else "sierra-dam", (9,))
@@ -1183,6 +1254,10 @@ def sierra_dam(call, case, captures, alternate, *, camp=False, station=False):
             sierra_encounter(call, crossing, "ss", 5, SUBSTATION,
                              {0: ("sq_ss_cov_01", "sq_ss_cov_02", "sq_ss_cov_03"),
                               4: ("sq_ss_cov_04", "sq_ss_cov_05")})
+            if path_b:
+                sierra_encounter(call, crossing, "pb", 5, PATH_B[:-1], {})
+        if path_b and volume == 17:
+            sierra_encounter(call, crossing, "pb", 6, PATH_B[-1:], {})
     print(f"{case}  Sierra 117 ground checks reached the dam via volume {gates[-1][0]}", flush=True)
 
 
@@ -1208,6 +1283,15 @@ TSAVO_STEPS = (
 )
 
 
+# Both alternate centres are on source BSP 1 in tv_cav_oc7 and commit
+# volume 1, outside tv_cav_oc8. Sectors 1629 and 694 cross from clusters
+# 6 and 4 to 4 and 2 respectively, with the same floor in both slots.
+TSAVO_OC7_ALTERNATIVES = (
+    (1629, [174.791, -277.300, -27.770]),
+    (694, [159.573, -282.656, -28.114]),
+)
+
+
 def tsavo_route(call, case, captures):
     """Exercise the scripted opening and the three forward zone changes on foot."""
     route, crossing = retained_crossings(call, case, captures, "tsavo", (7,))
@@ -1225,10 +1309,11 @@ def tsavo_route(call, case, captures):
     for label, bsp, sector, pos, start, end in TSAVO_STEPS:
         if label.startswith("tv_") and label not in waits:
             raise ValueError(f"missing Tsavo script wait {label}")
-        row, save = crossing(label, pos, {start: (end,)})
-        row.update(source_bsp=bsp, sector=sector)
+        alternatives = TSAVO_OC7_ALTERNATIVES if label == "tv_cav_oc7" else ()
+        row, save = crossing(label, pos, {start: (end,)}, sector=sector, alternatives=alternatives)
+        row.update(source_bsp=bsp)
         save()
-        if abs(row["before"] - (pos[2] - 0.15)) > 0.01:
+        if abs(row["before"] - (row["pos"][2] - 0.15)) > 0.01:
             raise ValueError(f"{label}: unexpected Tsavo floor")
         if not label.startswith("tv_"):
             continue
@@ -1561,6 +1646,8 @@ def main():
     sierra = parser.add_mutually_exclusive_group()
     sierra.add_argument("--sierra-dam", choices=("main", "alternate"),
                         help="probe automatic changes from the crater to the dam over retained ground")
+    parser.add_argument("--path-b", action="store_true",
+                        help="include the Path B Jackal pools and objectives after Substation")
     parser.add_argument("--substation", action="store_true",
                         help="exercise Grunt Camp, Path A and Substation on the chosen --sierra-dam route")
     parser.add_argument("--grunt-camp", action="store_true",
@@ -1590,6 +1677,8 @@ def main():
     if args.first_person and (not args.captures or not args.cases or
                              any(not c.startswith(("halo1:", "halo3:")) for c in args.cases)):
         parser.error("--first-person requires --captures and explicit Halo 1 or Halo 3 sandbox cases")
+    if args.path_b:
+        args.substation = True
     if args.substation and not args.sierra_dam:
         parser.error("--substation needs --sierra-dam main or alternate")
     if args.grunt_camp and not args.sierra_dam:
@@ -1673,7 +1762,7 @@ def main():
             if args.covenant_route:
                 covenant_route(call, case, args.captures)
             if args.sierra_dam:
-                sierra_dam(call, case, args.captures, args.sierra_dam == "alternate", camp=args.grunt_camp, station=args.substation)
+                sierra_dam(call, case, args.captures, args.sierra_dam == "alternate", camp=args.grunt_camp, station=args.substation, path_b=args.path_b)
             if args.sierra_route:
                 sierra_route(call, case, args.captures, revert=args.sierra_revert)
             if args.crows_nest_route:

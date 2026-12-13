@@ -11,6 +11,10 @@ use std::io::{Read, Seek};
 mod ark;
 pub use ark::{BOWL_SNIPERS, read_ark_bowl};
 
+#[path = "squads_ark_second.rs"]
+mod ark_second;
+pub use ark_second::{BOWL_BLINDNESS, BOWL_COMBAT, BOWL_PACK, BOWL_STAND, read_ark_second};
+
 #[path = "squads_grunt.rs"]
 mod grunt;
 pub use grunt::{GRUNT_CAMP, read_grunt_camp};
@@ -22,6 +26,10 @@ pub use path_a::{PATH_A, read_path_a};
 #[path = "squads_substation.rs"]
 mod substation;
 pub use substation::{SUBSTATION, read_substation};
+
+#[path = "squads_path_b.rs"]
+mod path_b;
+pub use path_b::{PATH_B, read_path_b};
 
 #[path = "squads_storm.rs"]
 mod storm;
@@ -523,7 +531,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         let interior = self.map.header().name == "100_citadel"
             && self.members.iter().map(|m| m.bsp_index).eq([5, 6, 7]);
         let swarm_count = number(row, "swarm_count")?;
-        // Floodgate and the Substation rear Jackals have starts without a BSP hint.
+        // Some infantry starts, including the Bowl 2 snipers, have no BSP hint.
         // The encounter readers check the precise squad and BSP after decoding.
         let world_start = self.allow_world_starts && bsp == -1;
         if !world_start && !self.members.iter().any(|m| m.bsp_index == bsp as usize) {

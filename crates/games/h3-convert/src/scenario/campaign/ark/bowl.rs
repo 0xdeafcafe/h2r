@@ -2,6 +2,7 @@
 use super::super::squads;
 use super::super::{invalid, opening_threads::zero_shorts};
 use super::*;
+use h3_map::campaign::squads::{BOWL_BLINDNESS, BOWL_COMBAT, BOWL_PACK};
 
 fn compare(
     n: &mut Syntax,
@@ -132,8 +133,18 @@ pub(super) fn append(
     let past = compare(n, 17, ">=", GLOBALS[1], 2, 7, 30);
     let wait = poll(n, wait, past, Some(plan.save_period));
     let mut tail = save(n, wait);
+    let mut second_rows = None;
     if let Some(rows) = actors {
-        for (i, &(target, squad)) in rows.placements.iter().enumerate() {
+        let split = rows
+            .placements
+            .iter()
+            .position(|(_, s)| s.name == "cov_b2_snipers")
+            .unwrap_or(rows.placements.len());
+        let (initial, ground) = rows.placements.split_at(split);
+        if !ground.is_empty() {
+            second_rows = Some(ground);
+        }
+        for (i, &(target, squad)) in initial.iter().enumerate() {
             if i != 0 {
                 tail = delay(n, tail, 1);
             }
@@ -163,7 +174,7 @@ pub(super) fn append(
     checkpoint::objectives(n, assigned, rest, PROGRESS, slot, names, None)?;
     let (start2, head) = n.typed_call(0, "begin", 4);
     let saved = save(n, head);
-    fade::wake(n, saved, second_player, script + 3);
+    let run = fade::wake(n, saved, second_player, script + 3);
     let (route2, head) = n.typed_call(0, "begin", 4);
     checkpoint::objectives(
         n,
@@ -174,15 +185,17 @@ pub(super) fn append(
         names,
         None,
     )?;
-    append_scripts(
-        scripts,
-        vec![
-            (encounter, 1, bowl),
-            (player, 1, route),
-            (second, 1, start2),
-            (second_player, 1, route2),
-        ],
-    )
+    let mut definitions = vec![
+        (encounter, 1, bowl),
+        (player, 1, route),
+        (second, 1, start2),
+        (second_player, 1, route2),
+    ];
+    if let Some(rows) = second_rows {
+        let blind = second_ground(n, globals, run, rows, slot + 1, script + 4)?;
+        definitions.push((BOWL_BLINDNESS, 1, blind));
+    }
+    append_scripts(scripts, definitions)
 }
 
 // Each flag belongs to a single thread and starts false. Keep its value in
@@ -269,4 +282,93 @@ fn combat(
     let done = bounded(n, last, none, Some(30), Some(1800));
     mark(n, globals, done, "b_b1_finished")?;
     Ok(())
+}
+
+// Keep both fireteam quotas. Flattening the four-of-nine Grunt pool
+// together with the Captain would permit five Grunts and no Captain.
+fn second_ground(
+    n: &mut Syntax,
+    globals: &mut Block,
+    run: usize,
+    rows: &[(i16, &h3_map::campaign::squads::Squad)],
+    progress: u32,
+    blind_script: u32,
+) -> Result<usize> {
+    let &[snipers, (pack, squad), jackals] = rows else {
+        return Err(invalid("incomplete Bowl 2 ground placements"));
+    };
+    if squad.name != BOWL_PACK || jackals.1.name != "cov_b2_jackals" || jackals.0 != pack + 2 {
+        return Err(invalid("invalid Bowl 2 fireteam bindings"));
+    }
+    let tail = squads::append_selected(n, run, &[snipers])?;
+    // Two aircraft orders intervene. Preserve all three sleeps. Their
+    // pilots and passengers need vehicle command scripts of their own.
+    let mut tail = tail;
+    for _ in 0..3 {
+        tail = delay(n, tail, 1);
+    }
+    let tail = squads::append_selected(n, tail, &[(pack, squad)])?;
+    let captain_name = squads::floodgate_name(squad, 1);
+    let captain = squads::place_count(n, pack + 1, &captain_name, None);
+    n.link(tail, captain);
+    let tail = delay(n, captain, 1);
+    let tail = squads::append_selected(n, tail, &[jackals])?;
+    let pause = delay(n, tail, 1);
+    let (stand, index) = h3_map::campaign::squads::BOWL_STAND;
+    let (protect, args) = n.typed_call(85, "object_cannot_die", 4);
+    let token = n.token(stand);
+    let object = n.push(56, 50, 9, token, index as u32);
+    let yes = n.push(5, 5, 9, u32::MAX, 1);
+    n.link(pause, protect);
+    n.link(args, object);
+    n.link(object, yes);
+    let wake = fade::wake(n, protect, BOWL_BLINDNESS, blind_script);
+
+    // A status threshold is met by either fireteam. The source pack is
+    // empty only when both live counts are zero.
+    let (any, args) = n.typed_call(6, "or", 5);
+    let a = query(n, pack as u32, BOWL_PACK, None);
+    let b = query(n, (pack + 1) as u32, &captain_name, None);
+    let (empty, head) = n.typed_call(5, "and", 5);
+    let first = query(n, pack as u32, BOWL_PACK, Some(0));
+    let second = query(n, (pack + 1) as u32, &captain_name, Some(0));
+    let top = compare(n, 17, ">=", SECOND_PROGRESS, progress, 7, 40);
+    n.link(args, a);
+    n.link(a, b);
+    n.link(b, empty);
+    n.link(head, first);
+    n.link(first, second);
+    n.link(empty, top);
+    let ready = poll(n, wake, any, None);
+    let combat = (globals.bytes.len() / 0x28) as u32;
+    mark(n, globals, ready, BOWL_COMBAT)?;
+    // Subsequent counts include the aircraft's passengers. Do not
+    // evaluate those waits against an incomplete population.
+    let (thread, head) = n.typed_call(0, "begin", 4);
+    let blind = |n: &mut Syntax, tail: usize, state: bool| {
+        let (call, args) = n.typed_call(303, "ai_set_blind", 4);
+        let token = n.token(&jackals.1.name);
+        let ai = n.push(19, 19, 9, token, jackals.0 as u32);
+        let yes = n.push(5, 5, 9, u32::MAX, u32::from(state));
+        n.link(tail, call);
+        n.link(args, ai);
+        n.link(ai, yes);
+        call
+    };
+    let start = blind(n, head, true);
+    let (reset, _) = n.typed_call(479, "player_action_test_reset", 4);
+    n.link(start, reset);
+    let (either, head) = n.typed_call(6, "or", 5);
+    let token = n.token(BOWL_COMBAT);
+    let active = n.push(5, 5, 13, token, combat);
+    let middle = compare(n, 17, ">=", SECOND_PROGRESS, progress, 7, 26);
+    let (primary, _) = n.typed_call(481, "player_action_test_primary_trigger", 5);
+    let (grenade, _) = n.typed_call(482, "player_action_test_grenade_trigger", 5);
+    n.link(head, active);
+    n.link(active, middle);
+    n.link(middle, primary);
+    n.link(primary, grenade);
+    let release = poll(n, reset, either, Some(1));
+    blind(n, release, false);
+    Ok(thread)
 }

@@ -31,6 +31,18 @@ class EnemyRanks(unittest.TestCase):
                 check_rank(squads, [dict(squad=2, character=c) for c in chars], tags)
 
 
+    def test_captain_needs_its_own_render_regions_even_with_the_correct_character(self):
+        verify = checks["check_captain_appearance"]
+        unit = "actor.0102abcd"
+        markers = dict(owner="0102abcd", node_array=dict(readable=True, region_bytes=[1, 0, 0, 0, 0, 1]))
+        verify(unit, markers)
+        for invalid in (dict(markers, owner="0000abcd"),
+                        dict(markers, node_array=dict(readable=False)),
+                        dict(markers, node_array=dict(readable=True, region_bytes=[4, 0, 0, 0, 0, 0]))):
+            with self.assertRaisesRegex(ValueError, "armor"):
+                verify(unit, invalid)
+
+
 class Movement(unittest.TestCase):
     def test_only_the_command_centre_opens_unarmed(self):
         check_loadout = checks["check_loadout"]
@@ -521,6 +533,14 @@ class CampaignCheckpoint(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected camp objective"):
             run(True, wrong=True)
 
+    def test_path_b_requires_both_pools_and_excludes_the_substation_sniper(self):
+        actors = dict(sq_pb_jackal_01=1, sq_pb_jackal_07_heroic=1, sq_pb_jackal_13=1)
+        check = checks["check_path_b_pools"]
+        check(dict(actors=actors))
+        for key in ("sq_pb_jackal_07_heroic", "sq_pb_jackal_13"):
+            with self.assertRaisesRegex(ValueError, "no living Jackals"):
+                check(dict(actors={**actors, key: 0}))
+
     def test_sierra_both_dam_approaches_require_real_changes(self):
         from tempfile import TemporaryDirectory
         switches = [dict(volume=v, **{"from": i, "to": i + 1})
@@ -578,6 +598,7 @@ class CampaignCheckpoint(unittest.TestCase):
 
         def run(root, fault=None):
             placed = []
+            refused = []
             waited = []
             switches = []
             for v, origins, dest, span in [(0, [0], 1, [2, 8]), (1, [0], 1, [2, 8]),
@@ -602,12 +623,22 @@ class CampaignCheckpoint(unittest.TestCase):
                                                          if fault != "wait" or t != gates[1]])
                 if method == "sim.bsps":
                     active = slots[n-1] if n else 0
+                    if n == 9 and refused and fault == "switched":
+                        active = 1
                     if n == 12 and fault == "seam":
                         active = 1
                     return dict(count=7, active=active, loaded=active)
                 if method == "sim.state.set":
                     self.assertEqual(set(kw), {"player", "pos"})
                     self.assertEqual(kw["player"], "player.0")
+                    if n == 9:
+                        if fault == "transport":
+                            raise RuntimeError("sim.state.set: lost session")
+                        if fault in ("retry", "twice", "exhaust", "dead", "new unit", "moved",
+                                     "switched", "bad script", "replaced after", "bad floor", "lost unit"):
+                            if len(refused) < {"twice": 2, "exhaust": 3}.get(fault, 1):
+                                refused.append(kw["pos"])
+                                raise RuntimeError("sim.state.set: placement (PLAYER_PLACE_NEAR 0x14e970) refused: no room")
                     placed.append(kw["pos"])
                     return {}
                 if method == "session.wait":
@@ -615,14 +646,29 @@ class CampaignCheckpoint(unittest.TestCase):
                     return {}
                 if method == "collision.trace":
                     self.assertEqual((kw["delta"], kw["flags"]), ([0, 0, -1], 1))
+                    if n == 9 and refused and fault == "bad floor":
+                        return dict(hit_type=0, fraction=0)
                     return dict(hit_type=int(fault != "hole" or n != 14),
                                 fraction=0.75 if n == 10 and fault == "height" else 0.65)
                 if method == "sim.view":
                     x, y, z = placed[-1]
                     p = dict(health=1, physics=dict(airborne=fault == "air"), pos=[x, y, z-0.15])
+                    p["unit"] = "first"
+                    if n == 9 and refused:
+                        if fault == "dead":
+                            p["health"] = 0
+                        if fault == "new unit":
+                            p["unit"] = "replacement"
+                        if fault == "lost unit":
+                            return dict(player={})
+                        if fault == "moved":
+                            p["pos"][0] += 1
+                    if n == 10 and fault == "replaced after":
+                        p["unit"] = "replacement"
                     return dict(player={"0": p})
                 if method == "hs.faults":
-                    return dict(faults=["fault"] if fault == "hs" else [])
+                    bad = fault == "hs" or (refused and fault == "bad script")
+                    return dict(faults=["fault"] if bad else [])
                 if method == "render.capture":
                     return dict(path=str(root / "frame.png"))
                 if method == "hs.globals":
@@ -652,12 +698,35 @@ class CampaignCheckpoint(unittest.TestCase):
             rows = json.loads((root / "halo1-tsavo-route.json").read_text())["samples"]
             self.assertEqual([r["end"] for r in rows], slots)
             self.assertEqual([r["label"] for r in rows[:11]], gates)
-            self.assertEqual([r["sector"] for r in rows[9:]], [2104, 731, 1908, 2881, 1271, 67])
+            chosen = {"retry": 1629, "twice": 694}.get(fault, 2104)
+            self.assertEqual([r["sector"] for r in rows[9:]], [chosen, 731, 1908, 2881, 1271, 67])
+            self.assertEqual([r["pos"] for r in rows[9].get("refused", [])], refused)
+            self.assertEqual(rows[9]["pos"], placed[9])
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "frame.png").touch()
             run(root)
+            run(root, "retry")
+            run(root, "twice")
+            for fault in ("dead", "new unit", "lost unit", "moved", "switched", "bad script", "exhaust"):
+                with self.subTest(fault=fault):
+                    with self.assertRaisesRegex(RuntimeError, "PLAYER_PLACE_NEAR"):
+                        run(root, fault)
+                    last = json.loads((root / "halo1-tsavo-route.json").read_text())["samples"][-1]
+                    rejected = last["refused"]
+                    self.assertEqual([r["sector"] for r in rejected],
+                                     [2104, 1629, 694] if fault == "exhaust" else [2104])
+                    self.assertIn("player", rejected[-1])
+                    self.assertIn("bsp", rejected[-1])
+                    self.assertIn("faults", rejected[-1])
+                    self.assertIn("before", rejected[-1])
+            with self.assertRaisesRegex(RuntimeError, "lost session"):
+                run(root, "transport")
+            with self.assertRaisesRegex(ValueError, "missing tsavo"):
+                run(root, "bad floor")
+            with self.assertRaisesRegex(ValueError, "failed to settle"):
+                run(root, "replaced after")
             for fault, message in [("transfer", "switches"), ("pair", "switches"), ("wait", "script wait"),
                                    ("title", "elevator save"), ("button", "entrance"), ("stuck", "objective"),
                                    ("owner", "oc1: no new"), ("unchanged", "oc1: no new"), ("stale", "oc5: no new"),
