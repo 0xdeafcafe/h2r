@@ -155,7 +155,7 @@ pub struct Loaded {
     pub sweep: bool,
     pub files: BTreeMap<String, String>,
     /// The maps the run plays: a batch's `maps`, else the match's `map`;
-    /// a sweep adds its `holdout_maps`.
+    /// a sweep adds its `confirm_maps`.
     pub maps: Vec<String>,
 }
 
@@ -293,7 +293,7 @@ pub fn load_files(path: &Path) -> Result<Loaded> {
                 check_batch_out(out)?;
             }
             if sweep {
-                holdout = strings_at(&v, "holdout_maps");
+                holdout = strings_at(&v, "confirm_maps");
             }
         }
         // A sweep plays its batch's maps, so that batch's `maps` count.
@@ -843,7 +843,7 @@ impl Summary {
 // ---- a sweep's summary ----
 
 /// The summary of a sweep job (one step): each round's winner line from the
-/// sweep's `sweep.json` (`out_dir`), the best parameters and the holdout,
+/// sweep's `sweep.json` (`out_dir`), the best parameters and the confirmation,
 /// as text (`sim-summary.txt`) and JSON (`sim-summary.json`). A sweep that
 /// didn't finish has no `sweep.json`; the text says so and gives the
 /// step's error.
@@ -864,39 +864,42 @@ pub fn sweep_summary(req: &SimReq, step: &StepResult, out_dir: &Path) -> (String
     match result {
         Some(r) => {
             for round in &r.rounds {
+                let stage = if round.round == 0 { "A/A".to_owned() } else { format!("stage {}", round.round) };
                 let line = match &round.winner {
-                    Some(w) => match round.candidates.iter().find(|c| &c.key == w) {
+                    Some(w) => match round.candidates.iter().find(|c| &c.id == w || &c.key == w) {
                         Some(c) => format!(
-                            "round {}: winner {w} (win {:.3}, K/D diff {:+.3}, score {:+.3}, lower {})",
-                            round.round,
+                            "{stage}: leader {w} (win {:.3}, K/D diff {:+.3}, score {:+.3}, lower {}, {}/{} pairs)",
                             c.win,
                             c.kd_diff,
                             c.score,
-                            c.lower.map_or("-".to_owned(), |l| format!("{l:+.3}"))
+                            c.lower.map_or("-".to_owned(), |l| format!("{l:+.3}")),
+                            c.pairs,
+                            c.planned
                         ),
-                        None => format!("round {}: winner {w}", round.round),
+                        None => format!("{stage}: leader {w}"),
                     },
-                    None => format!(
-                        "round {}: no candidate beat the baseline with 95% confidence",
-                        round.round
-                    ),
+                    None => format!("{stage}: no candidate kept"),
                 };
                 let _ = writeln!(text, "{line}");
-                rounds.push(serde_json::json!({"round": round.round, "winner": round.winner, "line": line}));
+                rounds.push(serde_json::json!({"round": round.round, "winner": round.winner, "kept": round.kept, "line": line}));
             }
             let _ = writeln!(
                 text,
                 "best: {}",
                 if r.best_key.is_empty() { "the starting baseline" } else { &r.best_key }
             );
-            if let Some(h) = &r.holdout {
+            if !r.promoted {
+                let _ = writeln!(text, "not promoted: {}; best-params.toml is the original baseline", r.reason);
+            }
+            if let Some(h) = &r.confirmation {
                 let _ = writeln!(
                     text,
-                    "holdout ({}): win {:.3}, score {:+.3}, lower {}",
+                    "confirmation ({}): win {:.3}, score {:+.3}, lower {}, {}",
                     h.maps.join(", "),
                     h.score.win,
                     h.score.score,
-                    h.score.lower.map_or("-".to_owned(), |l| format!("{l:+.3}"))
+                    h.score.lower.map_or("-".to_owned(), |l| format!("{l:+.3}")),
+                    if h.promoted { "promoted" } else { "not promoted" }
                 );
             }
             if let Ok(toml) = tune::params_toml(&r.best) {
@@ -1392,14 +1395,14 @@ mod tests {
         fs::write(
             d.join("sweep.toml"),
             format!(
-                "out = \"results/tune\"\nbatch = \"batch.toml\"\n{target}holdout_maps = [\"warlock\", \"lockout\"]\n[axes]\naggression = [0.2, 0.4]\n"
+                "out = \"results/tune\"\nbatch = \"batch.toml\"\n{target}confirm_maps = [\"warlock\", \"lockout\"]\n[axes]\naggression = [0.2, 0.4]\n"
             ),
         )
         .unwrap();
     }
 
     #[test]
-    fn a_sweep_brings_its_batch_match_tunings_and_holdout_maps() {
+    fn a_sweep_brings_its_batch_match_tunings_and_confirm_maps() {
         let d = scratch("sweep");
         sweep_tree(&d, "target = \"bot\"\n");
         let l = load_files(&d.join("sweep.toml")).unwrap();
@@ -1407,7 +1410,7 @@ mod tests {
         assert_eq!(l.file, "sweep.toml");
         let keys: Vec<_> = l.files.keys().map(String::as_str).collect();
         assert_eq!(keys, ["batch.toml", "match.toml", "sweep.toml", "tuning/base.toml"]);
-        // The batch's maps and the holdout maps, once each.
+        // The batch's maps and the confirmation maps, once each.
         assert_eq!(l.maps, ["lockout", "midship", "warlock"]);
         // No `target`: still a sweep, by its `batch` and no `match`.
         sweep_tree(&d, "");
@@ -1463,6 +1466,7 @@ mod tests {
                 Round { round: 1, winner: Some("aggression=0.4".into()), candidates: vec![cand], ..Round::default() },
                 Round { round: 2, winner: None, ..Round::default() },
             ],
+            promoted: true,
             best_key: "aggression=0.4".into(),
             ..BotResult::default()
         };
@@ -1470,8 +1474,8 @@ mod tests {
         let req = SimReq { name: "tune".into(), sweep: true, ..SimReq::default() };
         let step = StepResult { arm: 0, repeat: 0, ok: true, error: None, reports: BTreeMap::new() };
         let (text, json) = sweep_summary(&req, &step, &d);
-        assert!(text.contains("round 1: winner aggression=0.4 (win 0.600"), "{text}");
-        assert!(text.contains("round 2: no candidate beat the baseline"), "{text}");
+        assert!(text.contains("stage 1: leader aggression=0.4 (win 0.600"), "{text}");
+        assert!(text.contains("stage 2: no candidate kept"), "{text}");
         assert!(text.contains("best: aggression=0.4") && text.contains("best-params.toml"), "{text}");
         assert_eq!(json["rounds"].as_array().unwrap().len(), 2);
         // A sweep that never wrote its results says so and names the failure.
