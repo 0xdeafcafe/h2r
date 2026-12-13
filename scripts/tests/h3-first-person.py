@@ -78,6 +78,43 @@ class Movement(unittest.TestCase):
 
 
 class CampaignCheckpoint(unittest.TestCase):
+    def test_workertown_requires_new_save_and_handles_the_second_wait(self):
+        def exercise(write, saves, stall):
+            gate = 0
+
+            def call(method, **args):
+                nonlocal gate
+                if method == "campaign.route":
+                    return dict(route=[dict(trigger=f"tv_wt_{n:02}", centre=[n, 0, 0]) for n in range(1, 15)])
+                if method == "sim.state.set":
+                    gate = args["pos"][0]
+                elif method == "session.wait":
+                    return {}
+                elif method == "sim.view":
+                    return dict(at={}, player={"0": dict(health=1)})
+                elif method == "hs.globals":
+                    control = min(stall, 1 if gate == 2 else gate)
+                    return dict(globals=[dict(name="g_wt_obj_control", value=dict(number=control))])
+                elif method == "hs.calls":
+                    return dict(calls=[dict(seq=i) for i in range(min(gate, saves))])
+                elif method == "campaign.checkpoint":
+                    return dict(slot=0, valid=[write and gate > 0, False], saving=False, save_level=0)
+                else:
+                    self.fail(method)
+
+            with patch.object(Path, "write_text"), patch("builtins.print"):
+                checks["workertown_route"](call, "halo1:halo3/050_floodvoi", Path("."))
+            self.assertEqual(gate, 14)
+
+        exercise(True, 5, 14)
+        with self.assertRaisesRegex(ValueError, "no new Workertown checkpoint"):
+            exercise(False, 5, 14)
+        with self.assertRaisesRegex(ValueError, "missing Workertown save"):
+            exercise(True, 4, 14)
+        with self.assertRaisesRegex(ValueError, "tv_wt_09"):
+            exercise(True, 5, 8)
+
+
     def test_jungle_support_tracks_the_floor_before_a_sector_is_cached(self):
         check_support = checks["check_jungle_support"]
         point = [1, 2, 3]

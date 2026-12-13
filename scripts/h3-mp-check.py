@@ -451,6 +451,51 @@ def sierra_route(call, case, captures):
         raise ValueError("missing scripted saves across crater and Jungle Walk")
 
 
+def workertown_route(call, case, captures):
+    """Check trigger order, objective state and actual saves, independent of traversal."""
+    route = call("campaign.route")
+    centres = {item["trigger"]: item["centre"] for item in route["route"]}
+    destination = captures / (case.split(":")[0] + "-workertown-route.json")
+    evidence = dict(case=case, method="controlled placements at Workertown triggers",
+                    route=route, samples=[])
+
+    def sample(trigger):
+        state = call("sim.view", roots=["player", "at"])
+        globals_ = call("hs.globals")["globals"]
+        control = next((g["value"]["number"] for g in globals_ if g["name"] == "g_wt_obj_control"), None)
+        row = dict(trigger=trigger, player=state["player"].get("0"), at=state["at"], control=control,
+                   saves=call("hs.calls", builtin="game_save")["calls"],
+                   checkpoint=call("campaign.checkpoint"))
+        evidence["samples"].append(row)
+        destination.write_text(json.dumps(evidence, indent=2) + "\n")
+        if not row["player"] or row["player"].get("health", 0) <= 0:
+            raise ValueError(f"{trigger}: player died during Workertown check")
+        if control is None:
+            raise ValueError(f"{trigger}: missing g_wt_obj_control")
+        return row
+
+    first = row = sample("start")
+    for n in range(1, 15):
+        trigger = f"tv_wt_{n:02}"
+        if trigger not in centres:
+            raise ValueError(f"script route lacks {trigger}")
+        if row["control"] < n:
+            call("sim.state.set", player="player.0", pos=centres[trigger])
+            call("session.wait", until={"ticks": 45}, timeout_ms=90000)
+        row = sample(trigger)
+        if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
+            call("session.wait", until={"ticks": 215}, timeout_ms=180000)
+            row = sample(trigger + "_settled")
+        # The second gate wakes a scene without assigning control to two.
+        if n != 2 and row["control"] < n:
+            raise ValueError(f"{trigger}: objective stalled at {row['control']}")
+        print(f"{case}  {trigger}  control={row['control']}  saves={len(row['saves'])}", flush=True)
+    if not any(checkpoint_written(first, r) for r in evidence["samples"][1:]):
+        raise ValueError("no new Workertown checkpoint confirmed")
+    if len({c["seq"] for r in evidence["samples"] for c in r["saves"]}) < 5:
+        raise ValueError("missing Workertown save requests")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--h2", default="h2")
@@ -460,6 +505,8 @@ def main():
     parser.add_argument("--campaign", action="store_true", help="check campaign mode instead of Slayer")
     parser.add_argument("--sierra-route", action="store_true",
                         help="probe Sierra's scripted gates via controlled teleports, saving the observations")
+    parser.add_argument("--workertown-route", action="store_true",
+                        help="check Floodgate opening triggers and saves via controlled placements")
     parser.add_argument("--launchers", action="store_true", help="test both Guardian cannons and the main lift with no input")
     parser.add_argument("socket")
     parser.add_argument("cases", nargs="*")
@@ -472,6 +519,11 @@ def main():
                 c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
             parser.error("--sierra-route needs --captures and explicit sandbox:halo3/010_jungle cases")
         args.campaign = True
+    if args.workertown_route:
+        if not args.captures or not args.cases or any(
+                c.partition(":")[2] not in ("halo3/050_floodvoi", "halo3_050_floodvoi") for c in args.cases):
+            parser.error("--workertown-route needs --captures and explicit sandbox:halo3/050_floodvoi cases")
+        args.campaign = True
     if args.campaign and not args.cases:
         parser.error("--campaign requires an explicit sandbox:level")
     if args.launchers:
@@ -483,7 +535,7 @@ def main():
     def call(method, **params):
         # A cold debug run can spend most of the normal deadline loading
         # the joined BSP. Keep the same tick targets at slower frame rates.
-        if args.sierra_route and method == "session.wait":
+        if args.campaign and method == "session.wait":
             params["timeout_ms"] = max(400_000, params.get("timeout_ms", 0))
         timeout = max(230, math.ceil(params.get("timeout_ms", 0) / 1000) + 10)
         cmd = [args.h2, "agent", "--socket", args.socket, "--timeout", str(timeout),
@@ -500,6 +552,8 @@ def main():
             z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
             if args.sierra_route:
                 sierra_route(call, case, args.captures)
+            if args.workertown_route:
+                workertown_route(call, case, args.captures)
             if args.launchers:
                 guardian_launchers(call, case, args.captures)
             print(f"{case}\tPASS\tz={z:.3f}\twalk={distance:.3f}", flush=True)
