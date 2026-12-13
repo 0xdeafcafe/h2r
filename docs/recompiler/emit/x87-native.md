@@ -73,7 +73,7 @@ inside binary64's normal exponent range. Cancellation in addition can
 produce zero or a result no smaller than 2^-452. Multiplication's exact
 nonzero residual is no smaller than 2^-904. Division's fused residual and
 sqrt's squared-result residual also remain normal. Thus gradual-underflow
-or flush-to-zero behavior cannot erase a residual or change a result.
+or flush-to-zero behaviour cannot erase a residual or change a result.
 No overflow, underflow or invalid computation is possible on this path;
 division by zero and sqrt of negative values fall back before computing.
 
@@ -170,7 +170,7 @@ implementation cover them. No tolerance or new oracle mask is introduced.
 There are no new Unicorn dependencies in ordinary builds.
 
 The generated-C differential suite also contains an explicit PC=53
-load/add/sqrt/div/store journey, with random mapped/faulting store
+load/add/sqrt/div/store path, with random mapped/faulting store
 addresses. Run that suite both with the native flag on (the default) and
 off.
 
