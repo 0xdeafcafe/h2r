@@ -81,7 +81,7 @@ current snapped endpoint.
 
 Each driver caches portal clearance for its loaded map, vehicle datum and
 exact hull dimensions. Steering still checks the next leg from the vehicle's
-current position. A blocked leg drops the cached corridor for the next plan
+current position. The hull is the model's bounds, else 0.6 and 0.7 of the tag's bounding radius (`obje+4`, `read::radius_hull`), else the class constants, so converted Halo 1 and 3 vehicles keep their own size. A blocked leg drops the cached corridor for the next plan
 and keeps the normal steering retry.
 
 **Which vehicles.** By class (`vehicle::Class::spec`).

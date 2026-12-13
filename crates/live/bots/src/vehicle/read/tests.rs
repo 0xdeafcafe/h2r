@@ -211,6 +211,19 @@ fn the_vehicles_their_seats_and_their_riders_are_read() {
 }
 
 #[test]
+fn the_tags_bounding_radius_sizes_a_vehicle_with_no_model_bounds() {
+    let mut g = world();
+    // The Ghost (tag 2) has no model: its radius is all the tag gives.
+    g.put_f32(TAGS + 0x2000 + OBJE_BOUNDING_RADIUS, 2.0);
+    let s = sight(&g, BOT_MACHINE).unwrap();
+    let ghost = s.get(handle(4).raw()).unwrap();
+    assert_eq!(ghost.hull, radius_hull(2.0));
+    assert_eq!(ghost.hull, Some([1.2, 1.4]));
+    let hog = s.get(handle(2).raw()).unwrap();
+    assert_eq!(hog.hull, None, "a zero radius is unread");
+}
+
+#[test]
 fn a_rider_is_where_its_vehicle_is() {
     let g = world();
     let p = crate::guest::perceive(&g, BOT_MACHINE).unwrap();
