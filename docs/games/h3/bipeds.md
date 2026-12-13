@@ -26,16 +26,15 @@ seats, animation, networking and HUD display.
 
 ## Which objects
 
-The match picks one movement model; each biped and vehicle then runs that
-game's step when its definition carries that game's data. The rule is
-shared with Halo 1 ([h1-physics.md](../h1/physics.md), "Which objects").
+The match’s movement model and each definition’s format determine its step.
+See [Which objects](../h1/physics.md#which-objects) for the shared rules.
 
 | Step | Rule |
 |---|---|
 | Movement model | the sandbox's `movement` field (`halo1`, `halo2`, `halo3`; Halo 2's when the file names none; a mix takes its gameplay axis's), carried in the image entry and read at each game start (`loaded_map::republish`, `tag_store::start_movement`) into the match's `MovementModel`; a rules capability may override it before the first tick (`movement::rules_override`; the first dispatch seals it) |
 | Dispatch | one, in `sim-objects`: a biped or vehicle resolves the model; with that game's data it runs that game's step every tick and Halo 2's update is skipped |
 | Halo 3's data | the `bipd·h3` format marker and the `bipd` extension |
-| Without the data | a biped takes the match's numbers: the movement table the match's Halo 3 globals carry (`h3_biped_movement`, the Spartan's numbers), so Halo 2's Spartan moves by Halo 3's under `halo3` (below). With no table in the globals: a named gap, logged once per definition and listed by `check.run`; Halo 2's update runs |
+| Without the data | a biped takes the match's numbers: the movement table the match's Halo 3 globals carry (`h3_biped_movement`, the Spartan's numbers), so Halo 2's Spartan moves by Halo 3's under `halo3` (below). With no table, a unit bound to an actor and no player uses the sole registered biped step claiming its format. Otherwise `check.run` lists a gap once per definition and Halo 2’s update runs |
 | Shields and damage | the same `MovementModel` and the victim's data pick Halo 3's maths; the weapon's `jpt!` extension supplies Halo 3's damage fields (choice 3) |
 | Vehicles, weapons, projectiles, items from Halo 3 | Halo 2's update ([vehicles.md](vehicles.md)); not this system |
 
