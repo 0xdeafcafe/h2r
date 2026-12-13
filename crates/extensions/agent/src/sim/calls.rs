@@ -9,7 +9,9 @@
 //! the calls with an async body ([`run_queued`]), then runs the tick itself
 //! (its chain runs again and, this time, continues), as our skulls do
 //! (docs/extensions/game/skulls.md, "Calls into the game"). The method's deferred
-//! answer reads the outcome after that tick.
+//! answer reads the outcome after that tick. With the simulation held,
+//! the frame's zero-tick branch runs the same batch directly, without
+//! entering the tick driver or its observers.
 //!
 //! What each call does, all in the retail XBE:
 //!
@@ -159,22 +161,8 @@ pub mod addr {
     pub const MODE_REPLACE: u32 = 2;
 }
 
-/// Calls are queued and not yet drained. One per process, as the queue is.
-static QUEUED: AtomicBool = AtomicBool::new(false);
-/// The simulation is unmounted (`Agent::set_unmounted`): no tick comes, so
-/// the queue gets one asked for it ([`rest_tick_wanted`]) and the tick
-/// itself is not run ([`run_batch`]).
+/// The agent can accept writes between frames while the simulation rests.
 static AT_REST: AtomicBool = AtomicBool::new(false);
-
-/// The frame runs a burst of real ticks (`game_core::sim_mount`): queued
-/// calls then answer a tick that simulates, not the calls-only turn of a
-/// held game, so the burst's count is the ticks that ran.
-static TICKING: AtomicBool = AtomicBool::new(false);
-
-/// The frame's turn runs ticks (`true`) or not.
-pub fn set_ticking(on: bool) {
-    TICKING.store(on, Ordering::SeqCst);
-}
 
 /// The simulation is unmounted (`true`) or mounted again.
 pub fn set_at_rest(on: bool) {
@@ -184,14 +172,6 @@ pub fn set_at_rest(on: bool) {
 /// Whether the simulation is unmounted ([`set_at_rest`]).
 pub fn at_rest() -> bool {
     AT_REST.load(Ordering::SeqCst)
-}
-
-/// Whether an unmounted simulation owes the queued calls one tick's turn:
-/// the frame's tick count is then 1 instead of 0 (`game_core::sim_mount`),
-/// the queue's before-hook makes the calls and answers the tick without
-/// running it, so nothing in the level advances.
-pub fn rest_tick_wanted() -> bool {
-    AT_REST.load(Ordering::SeqCst) && QUEUED.load(Ordering::SeqCst)
 }
 
 pub const GUEST_CALLS: &[u32] = &[
@@ -632,7 +612,6 @@ impl PendingCall {
         debug_assert!(self.preparing);
         let mut q = lock(&self.queue);
         q.pending.push((self.ticket, replay_options(options.clone())));
-        QUEUED.store(true, Ordering::SeqCst);
         q.reload = Some(Reload {
             ticket: self.ticket,
             options,
@@ -811,7 +790,6 @@ impl Queue {
         }));
         let ticket = self.admit(queue, queues_game, check)?;
         self.pending.push((ticket.ticket, call));
-        QUEUED.store(true, Ordering::SeqCst);
         Ok(ticket)
     }
 
@@ -856,7 +834,6 @@ impl Queue {
 
     /// The calls to make now.
     pub fn drain(&mut self) -> Vec<(u64, Call)> {
-        QUEUED.store(false, Ordering::SeqCst);
         std::mem::take(&mut self.pending)
     }
 
@@ -2191,6 +2168,10 @@ struct DrainedCalls {
 }
 
 impl DrainedCalls {
+    fn new(queue: &Shared, work: Vec<(u64, Call)>) -> Self {
+        Self { queue: queue.clone(), remaining: work.into_iter(), current: None }
+    }
+
     fn next(&mut self) -> Option<(u64, Call)> {
         let next = self.remaining.next()?;
         self.current = Some(next.0);
@@ -2239,12 +2220,27 @@ pub fn run_queued(
     scratch: u32,
     reentry: Arc<AtomicBool>,
 ) -> impl std::future::Future<Output = Result<Ret, EntryError>> {
-    let work = DrainedCalls {
-        queue: queue.clone(),
-        remaining: work.into_iter(),
-        current: None,
-    };
-    run_batch(cx, queue, work, scratch, reentry)
+    let work = DrainedCalls::new(&queue, work);
+    run_batch(cx, queue, work, scratch, Some(reentry))
+}
+
+/// At zero ticks the original loop returns immediately (0x137f78). Check
+/// the same transition barrier it checks before a real tick (0x137f80),
+/// so pending map changes and cinematic transitions still hold the queue.
+/// Keep the guest memory lock and the queue lock separate.
+fn rest_calls(queue: &Shared, held: bool, ticks: u32, ready: impl FnOnce() -> bool) -> Option<DrainedCalls> {
+    if !held || ticks != 0 || !lock(queue).has_pending() {
+        return None;
+    }
+    if !ready() {
+        return None;
+    }
+    let work = lock(queue).drain();
+    (!work.is_empty()).then(|| DrainedCalls::new(queue, work))
+}
+
+fn rest_ready(m: &dyn GuestMemory) -> bool {
+    matches!(engine::sim_seats::input::cinematic_barrier(|a| m.u8(a), |a| m.u32(a)), Ok(false))
 }
 
 async fn run_batch(
@@ -2252,7 +2248,7 @@ async fn run_batch(
     queue: Shared,
     mut work: DrainedCalls,
     scratch: u32,
-    reentry: Arc<AtomicBool>,
+    reentry: Option<Arc<AtomicBool>>,
 ) -> Result<Ret, EntryError> {
     while let Some((ticket, call)) = work.next() {
         let check = lock(&queue)
@@ -2318,11 +2314,11 @@ async fn run_batch(
         }
         work.finish(ticket, out);
     }
-    reentry.store(true, Ordering::SeqCst);
-    let _reentry = TickReentry(reentry);
-    // An unmounted simulation was given this turn for the calls alone,
-    // unless a burst's frame runs its ticks.
-    if !AT_REST.load(Ordering::SeqCst) || TICKING.load(Ordering::SeqCst) {
+    // Only the tick row owes the game a tick. This decision belongs to
+    // the boundary that drained the batch, even if Play changes mid-call.
+    if let Some(reentry) = reentry {
+        reentry.store(true, Ordering::SeqCst);
+        let _reentry = TickReentry(reentry);
         cx.call(GuestCall::new(guest_layout::points::GAME_TICK.base)).await?;
     }
     Ok(Ret::new(0, 0))
@@ -2436,7 +2432,7 @@ pub(crate) use activation::install_reload_recovery;
 /// The feature id (`H2_FEATURES=-agent-calls` leaves the calls out).
 pub const FEATURE: &str = "agent-calls";
 
-/// The `before` on `game_tick` that makes the queued calls (module doc).
+/// The frame and tick hooks that make the queued calls (module doc).
 pub struct CallsFeature(pub Shared);
 
 impl hooks::Feature for CallsFeature {
@@ -2457,6 +2453,18 @@ impl hooks::Feature for CallsFeature {
             lock(&q).live()
         }));
         let scratch = b.guest_alloc(SCRATCH_SIZE, runtime::guest::Permissions::RW)?;
+        // Read the final count after film pacing and sim-mount. Play and
+        // cinematic bursts keep the ordinary tick row below.
+        let q = Arc::clone(&self.0);
+        b.raw().before(&guest_layout::points::GAME_UPDATE_TICKS, "held editor calls", move |c| {
+            let Some(work) = rest_calls(&q, at_rest(), c.cpu.eax, || rest_ready(&*c.ctx.memory())) else {
+                return Ok(hooks::Flow::Continue);
+            };
+            let q = Arc::clone(&q);
+            c.answer_async(move |cx| Box::pin(run_batch(cx, q, work, scratch, None)))
+        })
+        .last()
+        .after_feature("sim-mount");
         let q = Arc::clone(&self.0);
         let reentry = Arc::new(AtomicBool::new(false));
         b.tick()
