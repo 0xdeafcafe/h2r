@@ -152,6 +152,52 @@ fn equal_bsp_and_lightmap_children_stay_inside_their_own_payloads() {
 }
 
 #[test]
+fn resource_parts_keep_the_buffers_and_match_the_file_byte_for_byte() {
+    let mut set = tiny().set;
+    set.add_raw(Vec::new(), PAGE);
+    set.add_raw(vec![0x55; 0x200], 4);
+    set.add_raw(vec![0x66; 7], 4);
+    set.low_detail = Some(set.add_raw(vec![0x77; 513], PAGE));
+    let (expected, layout) = set.build().unwrap();
+    let buffers: Vec<_> = set.raw.iter().filter(|r| !r.bytes.is_empty()).map(|r| r.bytes.as_ptr()).collect();
+    let build = set.build_resources().unwrap();
+    assert_eq!(build.layout, layout);
+    let mut bytes = Vec::new();
+    let mut raw = Vec::new();
+    let mut structural = Vec::new();
+    for part in build.parts() {
+        assert_eq!(part.offset, bytes.len() as u64);
+        if part.raw {
+            raw.push(part.bytes.as_ptr());
+        } else {
+            structural.extend_from_slice(part.bytes);
+        }
+        bytes.extend_from_slice(part.bytes);
+    }
+    assert_eq!(raw, buffers, "resources retain their original allocations");
+    assert_eq!(build.into_structural(), structural);
+    assert_eq!(bytes, expected);
+    let mut map = read(bytes);
+    map.validate_checksum().unwrap();
+    assert!(TagSet::from_map(&mut map).unwrap().build_resources().is_err());
+}
+
+#[test]
+fn resource_layout_keeps_the_logical_size_limit_and_handles_no_resources() {
+    let mut set = tiny().set;
+    let (_, layout) = set.build().unwrap();
+    set.file_size_limit = Some(u64::from(layout.file_size - 1));
+    assert!(set.build_resources().is_err());
+
+    let set = TagSet::new(CacheType::Shared, "shared", "");
+    let (expected, layout) = set.build().unwrap();
+    let build = set.build_resources().unwrap();
+    assert_eq!(build.layout, layout);
+    assert_eq!(build.parts().count(), 1);
+    assert_eq!(build.into_structural(), expected);
+}
+
+#[test]
 fn tiny_map_reads_back_through_the_reader() {
     let t = tiny();
     let (bytes, layout) = t.set.build().unwrap();

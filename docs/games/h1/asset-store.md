@@ -302,7 +302,7 @@ flowchart TD
   C -- no --> D[SandboxSource over TagRepo: edited matg and scnr, all else passes through]
   D --> E[closure from globals and scenario]
   E --> F[to_tag_set, gestalt, simulation table]
-  F --> G[TagSet::build, split into image + extents]
+  F --> G[TagSet::build_resources, package overlay and extents]
   G --> S
 ```
 
@@ -317,8 +317,9 @@ scenario and globals, implicit sound and picture keys
   -> SandboxSource resolves roles and follows tag references
   -> build::from_source lays out a fresh TagSet
   -> settle places sound, locale and sky data
-  -> TagSet::build writes the scenario map
-  -> apply_map_items settles multiplayer packages before the image is stored
+  -> TagSet::build_resources keeps raw buffers separate from the structural image
+  -> apply_map_items settles campaign and multiplayer packages over that view
+  -> resources::image stores the skeleton and raw extents
 ```
 
 A level's explicit variants take priority. Imported scenarios use the exported `shared` or `single_player_shared` gameplay variants. For each game the sandbox uses, `level_sandbox::sandbox_variants` resolves shared tags by key and mode, including items absent from a level of the same game. Scenarios, BSPs and lightmaps stay local.

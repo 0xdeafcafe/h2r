@@ -401,8 +401,8 @@ pub(crate) fn touch(path: &Path) {
 /// Refuse a built map whose tag memory is over the bound for `cache_type`,
 /// or over `base_memory` (the base's own total, header `+0x1c`) when that
 /// is larger, naming the tags the packages added and changed.
-pub fn check_tag_memory(
-    built: &BuiltMap,
+pub fn check_tag_memory<T>(
+    built: &BuiltMap<T>,
     cache_type: CacheType,
     base_memory: u32,
 ) -> Result<(), String> {

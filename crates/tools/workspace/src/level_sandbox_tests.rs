@@ -1079,6 +1079,48 @@ fn level_sandbox_a_missing_key_fails_with_its_name() {
 }
 
 #[test]
+fn level_sandbox_direct_resources_match_export_and_split_with_and_without_packages() {
+    use crate::tests::{ADD_C, ADD_C_FILE, C, pkg};
+    use tags::repo::skeleton::{Extents, Skeleton};
+    use std::io::Read;
+
+    let fx = fixture("resources");
+    let level = level_ref(&fx.root, "a10").unwrap();
+    let package = pkg(
+        "one",
+        &[],
+        &[("tag", ADD_C_FILE, Some(C), r#"["halo1_a10"]"#)],
+        &[(ADD_C_FILE, ADD_C.as_bytes())],
+    );
+    for packages in [&[][..], std::slice::from_ref(&package)] {
+        let mut export = build_file(&fx.root, &fx.set, &level, "bb").unwrap();
+        assert!(export.raw.iter().any(|&(_, len)| len > 0));
+        if !packages.is_empty() {
+            let target = crate::build::Target { name: "halo1_a10", scope: crate::scope_of(level.cache_type) };
+            let mut assets = crate::assets::OfMap::of_map(&export.bytes);
+            let patched = crate::onto::build_map_settled(
+                &export.bytes, packages, &target, &BTreeSet::new(), Some(&mut assets),
+            ).unwrap();
+            assert_eq!(patched.report.added.len(), 1);
+            export.raw.extend(patched.raw);
+            export.bytes = patched.bytes;
+        }
+        let expected = crate::level::split(&export.bytes, &Extents::default(), &export.raw,
+            &mut |b| Ok(content_hash::Sha256::of(b).to_string())).unwrap();
+        let assembled = assemble_sandbox(&Request { packages, ..fx.request("a10", "bb") }).unwrap();
+        let image = assembled.image.unwrap();
+        let skel = Skeleton::decode(&std::fs::read(image.skeleton).unwrap()).unwrap();
+        let ext = Extents::parse(&std::fs::read_to_string(image.extents).unwrap()).unwrap();
+        assert_eq!((skel, ext), expected);
+        let (_, mut file) = crate::level::open_image(&fx.images, &fx.root.join("raw"), &assembled.id).unwrap();
+        let mut actual = Vec::new();
+        file.read_to_end(&mut actual).unwrap();
+        assert_eq!(actual, export.bytes);
+        Map::from_reader(Cursor::new(actual)).unwrap().validate_checksum().unwrap();
+    }
+}
+
+#[test]
 fn multiplayer_image_applies_package_items_once_and_rebuilds_for_edits() {
     use crate::tests::{ADD_C, ADD_C_FILE, C, pkg};
     use vfs::Rewrite as _;
