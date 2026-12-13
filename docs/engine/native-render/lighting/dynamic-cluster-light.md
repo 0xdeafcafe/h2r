@@ -19,7 +19,7 @@ cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
 | Fixed part (openness, chosen lights) | `ClusterSet::new`, once at load; openness from the geometry ("Openness") |
 | Sky-following part (hemisphere, bounce, sun colour) | `ClusterSet::follow(&SkyFollow)`, any frame; unchanged inputs leave `generation` alone |
 | Per-draw block | `DrawBlock { cluster, gamma, on }`; `on` is 1 for Dynamic's batches |
-| Bindings | `program::dynamic_light_scope`, `cluster_light::{layout_entries, branch_layout_entries, registered}` |
+| Bindings | `program::dynamic_light_scope`, `cluster_light::{layout_entries, branch_layout_entries, registered}`; the probe volume's texture and sampler ride in the same layout ("Probe volume") |
 
 A batch's cluster is its first cluster-owned draw's. A batch of
 placements takes the cluster most of its placements are lit as
@@ -90,6 +90,55 @@ The stage shades with the vertex's smooth world normal, not the face's.
 The sun shadow takes `xps_sun_lit_soft` where there is a smooth normal, so
 the terminator follows the smooth shading. A low-poly cliff then shades as
 one surface, not as hard triangles.
+
+## Probe volume
+
+Where a level has one, Dynamic replaces the cluster's hemisphere and bounce
+with a probe volume: the light the environment bounces in through openings
+plus what glows, so a base reads lit from its doorway and its lamps, not by
+one colour for the whole cluster. It reads no lightmap and needs no rebake;
+it is traced from the structure's own geometry and materials at load.
+
+```
+light(p, n) = sky_SH(p, n) * open_sky_colour
+            + gi.bounce * sunbounce_SH(p, n) * sun_colour
+            + emissive_SH(p, n)
+            + gi.fill * (1 - sky_visibility) * (hemisphere + bounce)
+            + the 4 cluster lights + the sun term      (as above)
+```
+
+`p` is lifted half a cell along `n` before the fetch, so a face never reads
+its own wall's probe.
+
+| Term | A ray that... | Stored | Live weight |
+|---|---|---|---|
+| Sky | escapes | visibility, one L1 (4 numbers) | the open sky's colour (the outdoor record's upper hemisphere) |
+| Sun bounce | hits a surface the sun reaches | albedo times `N.L`, RGB L1 | the cluster's sun colour and strength |
+| Emissive | hits a glowing material, or a surface a placed light reaches | radiance, RGB L1 | 1 |
+
+| Step | Where |
+|---|---|
+| Probes on a grid over the structure's bounds: [`SPACING`] 1.5, widened until at most 65,536 probes and 128 along an axis | `level_world::gi_volume::Grid::fit` |
+| [`RAYS`] 64 Fibonacci-sphere rays a probe against the opaque world BVH (`sky_view::Occluders::nearest`: tag, distance, winding normal), on up to 8 threads | `gi_volume::{trace_probe, bake}` |
+| A probe whose hit rays are mostly back faces is inside solid; it takes the mean of its valid neighbours | `gi_volume::fill_inside` |
+| A hit's albedo and glow: the shader's base map mean (luminance held to 0.05 to 0.85), self-illumination map mean times colour times power | `level_world::materials` (shared with Studio's baker, `cmd-live`'s `lighting::gi::disc`) |
+| Placed lights (`ClusterSet::lights`, the source's baked ones) light the surfaces the rays hit, with a shadow ray | `trace_probe` |
+| The sun bounce is baked again in the background when the sun moves 3 degrees; the texture is rewritten when it lands | `GiVolume::poll`, `ProgramSet::volume_frame` |
+| One RGBA16F 3D texture, the nine slots (sky, four sun coefficients, four emissive) side by side along x; the group binds it at 30 and 31 | `gi_volume::{pack, GiGpu}`, `DYNAMIC_GI_BINDINGS` |
+| Lattice and dials, in the cluster buffer after the outdoor record (`GI_HEADER`, 512), rewritten every frame | `cluster_light::gi_header`, `ProgramSet::cluster_writes` |
+
+The structure's cluster-owned triangles trace; placements do not. A level
+whose source supplies no albedo (Halo 1, Halo 3) has no volume, and its
+clusters keep the hemisphere (`foreign` materials skip the build in
+`native_world_glue`). The volume is per device
+(`cluster_light::Shared::set_volume`); installing a new one bumps
+`volume_generation`, and `ProgramSet::refilter` binds the lit groups again.
+
+| Param | Default | Effect |
+|---|---|---|
+| `dynamic.gi` | 1 | 0 draws the cluster hemisphere and bounce as without a volume |
+| `dynamic.gi.bounce` | 1 | scale on the sun bounce |
+| `dynamic.gi.fill` | 0.25 | share of the cluster's hemisphere and bounce kept where the volume sees no sky |
 
 ## Dials
 

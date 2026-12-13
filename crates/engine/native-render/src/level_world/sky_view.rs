@@ -31,6 +31,17 @@ struct Node {
     count: u32,
 }
 
+/// A ray's nearest hit ([`Occluders::nearest`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hit {
+    /// The distance along the ray (its direction unit).
+    pub distance: f32,
+    /// The triangle's tag.
+    pub tag: u32,
+    /// The triangle's unit normal by its winding.
+    pub normal: [f32; 3],
+}
+
 /// A bounding volume hierarchy over triangles, for occlusion rays. Each
 /// triangle carries a tag (its owner's index, say) a query can skip or ask
 /// for.
@@ -101,16 +112,29 @@ impl Occluders {
     /// The tag of the nearest triangle the ray meets among those `keep`
     /// accepts.
     pub fn first(&self, origin: [f32; 3], dir: [f32; 3], keep: &dyn Fn(u32) -> bool) -> Option<u32> {
-        self.walk(origin, dir, keep, false).map(|(_, tag)| tag)
+        self.walk(origin, dir, keep, false).map(|(_, tag, _)| tag)
     }
 
-    /// The nearest hit (`any`: the first found) as (distance, tag).
-    fn walk(&self, origin: [f32; 3], dir: [f32; 3], keep: &dyn Fn(u32) -> bool, any: bool) -> Option<(f32, u32)> {
+    /// The nearest triangle the ray meets, with its tag, distance and unit
+    /// geometric normal (the winding's side: `cross(v1 - v0, v2 - v0)`);
+    /// `None` for a miss. The probe volume tells a back face by
+    /// `dot(normal, dir) > 0`.
+    pub fn nearest(&self, origin: [f32; 3], dir: [f32; 3]) -> Option<Hit> {
+        let (distance, tag, at) = self.walk(origin, dir, &|_| true, false)?;
+        let t = self.tris[at].0;
+        let n = cross(sub(t[1], t[0]), sub(t[2], t[0]));
+        let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+        let normal = if len > 0.0 && len.is_finite() { n.map(|v| v / len) } else { [0.0, 0.0, 1.0] };
+        Some(Hit { distance, tag, normal })
+    }
+
+    /// The nearest hit (`any`: the first found) as (distance, tag, triangle).
+    fn walk(&self, origin: [f32; 3], dir: [f32; 3], keep: &dyn Fn(u32) -> bool, any: bool) -> Option<(f32, u32, usize)> {
         if self.nodes.is_empty() {
             return None;
         }
         let inv = dir.map(|d| if d.abs() > 1e-12 { 1.0 / d } else { f32::INFINITY.copysign(d) });
-        let mut best: Option<(f32, u32)> = None;
+        let mut best: Option<(f32, u32, usize)> = None;
         let mut stack = [0u32; 64];
         let mut top = 1;
         while top > 0 {
@@ -121,14 +145,14 @@ impl Occluders {
                 continue;
             }
             if node.count > 0 {
-                for (t, tag) in &self.tris[node.at as usize..(node.at + node.count) as usize] {
+                for (i, (t, tag)) in self.tris[node.at as usize..(node.at + node.count) as usize].iter().enumerate() {
                     if !keep(*tag) {
                         continue;
                     }
                     if let Some(d) = crate::world_pick::ray_triangle(origin, dir, *t).filter(|d| *d > 1e-4)
                         && best.is_none_or(|b| d < b.0)
                     {
-                        best = Some((d, *tag));
+                        best = Some((d, *tag, node.at as usize + i));
                         if any {
                             return best;
                         }
@@ -178,11 +202,11 @@ pub fn directions() -> [[f32; 3]; DIRECTIONS] {
     })
 }
 
-fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn sub(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
 }
 
-fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
+pub(crate) fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
@@ -294,6 +318,20 @@ mod tests {
         let small = Occluders::new(quad(3.0, 1.5).to_vec());
         let some = dirs.iter().filter(|d| small.blocked([0.0, 0.0, 0.0], **d)).count();
         assert!(some > 0 && some < DIRECTIONS, "a small canopy blocks some ({some})");
+    }
+
+    #[test]
+    fn the_nearest_hit_names_the_tag_distance_and_the_windings_normal() {
+        let mut tris = quad(3.0, 10.0).iter().map(|t| (*t, 7)).collect::<Vec<_>>();
+        tris.extend(quad(5.0, 10.0).iter().map(|t| (*t, 9)));
+        let occ = Occluders::tagged(tris);
+        let hit = occ.nearest([0.0, 0.0, 0.0], [0.0, 0.0, 1.0]).unwrap();
+        assert_eq!(hit.tag, 7);
+        assert!((hit.distance - 3.0).abs() < 1e-4);
+        assert!((hit.normal[2] - 1.0).abs() < 1e-5, "{:?}", hit.normal);
+        assert!(occ.nearest([0.0, 0.0, 6.0], [0.0, 0.0, 1.0]).is_none());
+        let down = occ.nearest([0.0, 0.0, 4.0], [0.0, 0.0, -1.0]).unwrap();
+        assert_eq!((down.tag, down.normal[2] > 0.0), (7, true), "a back face still reports the winding's normal");
     }
 
     #[test]

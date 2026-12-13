@@ -1288,6 +1288,28 @@ fn the_dynamic_variant_validates_in_both_entries() {
     }
 }
 
+/// The probe volume's texture and sampler are in both Dynamic variants, off
+/// the arm's and the cluster record's bindings, and the stage reads them
+/// through one filtered fetch a slot (`smooth` is a reserved WGSL word, so
+/// no name here uses it).
+#[test]
+fn the_dynamic_stage_reads_the_probe_volume_in_both_variants() {
+    for options in [dynamic(false), dynamic(true), branch(false), branch(true)] {
+        let ps = psh::translate(&def(), &options);
+        assert!(ps.warnings.is_empty(), "{:?}", ps.warnings);
+        common::check(&ps.module());
+        let [tex, smp] = psh::DYNAMIC_GI_BINDINGS;
+        assert!(ps.body.contains(&format!("@group(1) @binding({tex}) var xps_gi: texture_3d<f32>")), "{}", ps.body);
+        assert!(ps.body.contains(&format!("@group(1) @binding({smp}) var xps_gi_smp: sampler")));
+        assert!(ps.body.contains("fn xps_gi_slot(") && ps.body.contains("textureSampleLevel(xps_gi, xps_gi_smp"));
+        assert!(ps.body.contains("xps_dl_clusters[512u]"), "the header record");
+        for taken in psh::LIGHTMAP_ARM_BINDINGS.into_iter().chain(psh::SKY_VISIBILITY_BINDINGS).chain(psh::DYNAMIC_LIGHT_BINDINGS).chain(psh::DYNAMIC_BRANCH_BINDINGS).chain([psh::LIGHTMAP_REMAP_BINDING]) {
+            assert!(!psh::DYNAMIC_GI_BINDINGS.contains(&taken), "binding {taken} is taken");
+        }
+    }
+    assert_eq!(psh::DYNAMIC_GI_HEADER, 512, "after the outdoor record");
+}
+
 #[test]
 fn the_dynamic_variant_binds_no_lightmap_page() {
     let ps = psh::translate(&def(), &dynamic(false));
