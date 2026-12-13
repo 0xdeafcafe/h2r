@@ -110,7 +110,7 @@ const NO_ROOT_MOTION: f32 = 1e-6;
 
 /// The biped part's flag bit the unit's airborne state is (the animation
 /// reads it; [`Motion::unit_airborne`]).
-const UNIT_AIRBORNE: u8 = 1 << 2;
+pub(super) const UNIT_AIRBORNE: u8 = 1 << 2;
 
 /// The phantom loop marks the biped at 1d2765 (def30, body +348 bit 7)
 /// before applying its impulse to the rigid body at 1d30c0. Only an active
