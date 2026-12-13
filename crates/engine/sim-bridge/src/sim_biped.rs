@@ -43,7 +43,7 @@
 //! | `1ec500` | `edi`, `esi` object | `al` |
 //! | `d6660` | `edx` `&packet`, stack: effect | the packet |
 //! | `d66d0` | stack: object, `&packet + 8` | |
-//! | `d7b80` | `eax` packet, `ecx` from `d66d0`, `esi` object (caller `dda82`), stack: `&packet`, object, -1, -1, -1, 0 | |
+//! | `d7b80` | `eax` packet, `ecx` from packet setup, `esi` object (caller `dda82`), stack: `&packet`, object, -1, -1, -1, 0 | |
 //! | `b7740` | `eax` object, `ecx` `&linear`, `edi` 0, stack: 0 | |
 //! | `1c4b00` | `eax` object, `ebx` `&velocity`, stack: 0, 1 | the velocity |
 //! | `b9b90` | `edx` 0, stack: object | |
@@ -242,9 +242,9 @@ fn solid_flags(flags: u32) -> u32 {
 }
 
 /// The call at `0xdda82` uses the packet address loaded into EAX at
-/// `0xdda7d` and the unit in ESI. ECX carries through from `d66d0`.
-fn damage_send(packet: u32, object: u32, applied_ecx: u32) -> GuestCall {
-    GuestCall::new(DAMAGE_SEND).eax(packet).ecx(applied_ecx).esi(object).args([packet, object, NONE, NONE, NONE, 0])
+/// `0xdda7d` and the unit in ESI. ECX carries through from packet setup.
+fn damage_send(packet: u32, object: u32, setup_ecx: u32) -> GuestCall {
+    GuestCall::new(DAMAGE_SEND).eax(packet).ecx(setup_ecx).esi(object).args([packet, object, NONE, NONE, NONE, 0])
 }
 
 /// The table the last biped entry worked on, for the next one
@@ -404,24 +404,32 @@ impl BipedCalls {
         self.reload();
     }
 
-    /// The damage packet of `effect` sent to `object`, as `dd990` and
-    /// `e3700` send it ([`BipedHost::damage_packet`]). A `share` is written
-    /// over the packet's `+54` after `d6660` (which leaves 1 there): the
-    /// weight `d9b60` gives the damage's range against its lower bound.
-    async fn damage(&mut self, object: u32, effect: u32, share: Option<f32>) {
-        let s = self.scratch(0x88);
-        self.put(s.at(0x7c), &0xffffu16.to_le_bytes());
-        let g = s.below(GuestCall::new(points::DAMAGE_DATA_INIT.base).edx(s.at(0)).args([effect]));
-        self.go("biped damage init d6660", g).await;
+    /// Finish the packet initialized by `d6660`. A scaled landing only
+    /// changes the share that `d9b60` applies to the damage range. Keep
+    /// the unowned packet and leave its flags clear. On a terminal fall
+    /// `dd990` and `e3700` set bit 2, which makes `d7b80` deplete the
+    /// victim before applying the damage, and fill the owner via `d66d0`.
+    fn prepare_damage(&mut self, s: Scratch, object: u32, share: Option<f32>) -> Option<GuestCall> {
         if let Some(share) = share {
             self.put(s.at(PACKET_SHARE), &share.to_le_bytes());
+            return None;
         }
         let word = self.read32(s.at(4)) | 4;
         self.put(s.at(4), &word.to_le_bytes());
         self.put(s.at(0x84), &[1]);
-        let g = s.below(GuestCall::new(DAMAGE_APPLY).args([object, s.at(8)]));
-        let applied = self.go("biped damage d66d0", g).await;
-        let g = s.below(damage_send(s.at(0), object, applied.ecx));
+        Some(s.below(GuestCall::new(DAMAGE_APPLY).args([object, s.at(8)])))
+    }
+
+    /// Send a scaled landing or the terminal packet of [`BipedHost::damage_packet`].
+    async fn damage(&mut self, object: u32, effect: u32, share: Option<f32>) {
+        let s = self.scratch(0x88);
+        self.put(s.at(0x7c), &0xffffu16.to_le_bytes());
+        let g = s.below(GuestCall::new(points::DAMAGE_DATA_INIT.base).edx(s.at(0)).args([effect]));
+        let mut regs = self.go("biped damage init d6660", g).await;
+        if let Some(g) = self.prepare_damage(s, object, share) {
+            regs = self.go("biped damage d66d0", g).await;
+        }
+        let g = s.below(damage_send(s.at(0), object, regs.ecx));
         self.go("biped damage send d7b80", g).await;
     }
 
@@ -1306,6 +1314,40 @@ pub(crate) fn install(b: &mut Builder) {
 /// multiplier of 1 (retail's) makes the ramp, taken as reached, exact.
 fn ramp_timing_matters(multiplier: f32) -> bool {
     multiplier != 1.0
+}
+
+#[test]
+fn scaled_landing_does_not_force_depletion_even_at_full_share() {
+    use runtime::guest::{Guest, Permissions};
+    use std::sync::Mutex;
+
+    let mut guest = Guest::new();
+    let s = Scratch { base: 0x700000, bytes: 0x90 };
+    guest.map(s.base, 0x1000, 0x10_0000, Permissions::RW).unwrap();
+    let mut host = BipedCalls {
+        cx: Cx::new(Mutex::new(guest), Regs::default()),
+        held: 0,
+        table: ObjectTable::default(),
+        object: 1,
+        stores: None,
+        solid: false,
+    };
+    // The initialized packet has no owner, a full share and zero flags.
+    host.put(s.at(8), &NONE.to_le_bytes());
+    for scale in [0.0f32, 0.125, 1.0] {
+        host.put(s.at(PACKET_SHARE), &1.0f32.to_le_bytes());
+        assert!(host.prepare_damage(s, 1, Some(scale)).is_none());
+        assert_eq!(host.read32(s.at(PACKET_SHARE)), scale.to_bits());
+        assert_eq!(host.read32(s.at(4)), 0);
+        assert_eq!(host.read32(s.at(8)), NONE);
+        assert_eq!(host.read32(s.at(0x84)), 0);
+    }
+    let owner = host.prepare_damage(s, 1, None).expect("terminal fall takes the victim as owner");
+    assert_eq!(owner.target, DAMAGE_APPLY);
+    assert_eq!(owner.args, [1, s.at(8)]);
+    assert_eq!(host.read32(s.at(4)), 4);
+    assert_eq!(host.read32(s.at(0x84)), 1);
+    assert_eq!(host.read32(s.at(PACKET_SHARE)), 1.0f32.to_bits());
 }
 
 #[test]

@@ -462,8 +462,8 @@ Named gaps (each logs once, never silently neutral):
 | `ContactEffect { effect, contact }` | `e4d90` (`sim_objects::biped::impact`) with marker slot `contact`, kind `effect`, weight 1 | the definition's material effects (`obje +0x54`) at kind `effect`; Halo 1's foot kinds 0 to 5 keep their index in the converted `foot` (`h1_objects::rebuild::FOOT_KINDS`). `e4d90` acts only for a biped whose state byte (`+0x3dc`) is 1; a slot past the definition's marker list (`+0x2f8`) plays at the object's position |
 | `ExitSeat`, `Eject` | action `1e` through `e68c0` (`biped::state::action`), the exit the biped update's seat timer raises | not in network mode 4. Halo 2 has no separate ejection here: both take the plain exit |
 | `Remove` | `object_delete` `b8540` | marks the object deleted and unlinks it; the slot stays live for the rest of the update, as when `e3700` deletes a fallen biped. Not in network mode 4 |
-| `FallingDamage { scale }` | the damage packet (`d6660`, `d66d0`, `d7b80`) of the falling element's falling damage (`+0x14`, the effect `dbfb0` sends), with the packet's share `+0x54` set to `scale` | `d9b60` weighs the damage's range against its lower bound by the share (`d6660` leaves 1). Not in network mode 4, nor when the element names no effect |
-| `TerminalDamage` | the same packet of the falling element's distance damage (`+0x28`), whole | the effect and packet `dd990` and `e3700` send. Not in network mode 4 |
+| `FallingDamage { scale }` | the falling effect at `+0x14` in an unowned packet (`d6660`, `d7b80`), with share `+0x54` set to `scale` and forced depletion clear | `d9b60` weighs the damage's range against its lower bound by the share (`d6660` leaves 1). Not in network mode 4, nor when the element names no effect |
+| `TerminalDamage` | the distance effect at `+0x28`, full share, owner set by `d66d0` and forced depletion set (packet `+4` bit 2) | the effect and packet `dd990` and `e3700` send. Not in network mode 4 |
 
 ## Tests
 
