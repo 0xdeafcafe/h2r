@@ -14,6 +14,7 @@
 //! game's; a host with no game counts their materials as refused.
 
 pub mod clusters;
+pub mod sky_view;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -535,7 +536,7 @@ impl GameWorld {
         let clusters = crate::load::scenario_bsps(map)
             .map_err(|e| e.to_string())
             .and_then(|bsps| bsps.get(index).copied().ok_or_else(|| format!("missing BSP {index}")))
-            .and_then(|(bsp, _)| clusters::read(map, &name, bsp, index, None, [0.0; 3]))
+            .and_then(|(bsp, _)| clusters::read(map, &world, &name, bsp, index, None, [0.0; 3]))
             .map(|(_, inputs)| inputs)
             .unwrap_or_else(|why| {
                 refused.insert(format!("Dynamic uses open sky for the level ({why})"), 1);

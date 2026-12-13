@@ -2048,6 +2048,7 @@ fn load_ready(
         let sun = light.cluster_sun(baked.as_ref());
         let clusters = crate::native_cluster_glue::install(&mut set, &device, crate::native_cluster_glue::Level {
             map: &mut map,
+            world: &world,
             name: &key.map,
             bsp_tag,
             lightmap: bsps.get(index).and_then(|b| b.1),

@@ -16,7 +16,7 @@ cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
 | Pure variant (`PixelOptions::dynamic_light`) | no page, no layers, no stage texture; the Dynamic scope's programs |
 | Branch variant (`PixelOptions::dynamic_branch`) | both arms in one program; `xps_dl.c.w > 0.5` picks Dynamic's, so Retail and Evolved batches of the same program draw unchanged |
 | Bump | `xps_dl_bump` lights the bump stage's normal, when the shader has one |
-| Fixed part (openness, chosen lights) | `ClusterSet::new`, once at load |
+| Fixed part (openness, chosen lights) | `ClusterSet::new`, once at load; openness from the geometry ("Openness") |
 | Sky-following part (hemisphere, bounce, sun colour) | `ClusterSet::follow(&SkyFollow)`, any frame; unchanged inputs leave `generation` alone |
 | Per-draw block | `DrawBlock { cluster, gamma, on }`; `on` is 1 for Dynamic's batches |
 | Bindings | `program::dynamic_light_scope`, `cluster_light::{layout_entries, branch_layout_entries, registered}` |
@@ -34,6 +34,39 @@ day cycle changes the upload and nothing else (`ProgramSet::cluster_writes`
 uploads only when `generation` moved). At night the caller feeds the moon's
 light and the night hemisphere (`NightShare`, `SkyFollow::with_night`;
 `cluster_light::night_now` is the hook for the night light).
+
+## Openness
+
+A cluster's openness sets how much of the sky's hemisphere its record
+takes. It comes from the level's geometry
+(`native_render::level_world::sky_view::measure`), not from the sky
+selector: a retail BSP gives nearly every cluster a selector, interiors
+too.
+
+```
+sky view  = share of rays that escape: 48 points a cluster, spread by area
+            over its drawn triangles, 16 cosine-spread rays each, against
+            a BVH of every opaque drawn triangle (glass and other
+            transparents let the sky through)
+openness  = min(1, sky view / SKY_VIEW_OPEN)       SKY_VIEW_OPEN = 0.5
+ambient   = mix(shut sky, open sky, openness)
+          + LIGHT_FILL * (sum of the record's light colours) * (1 - openness)
+```
+
+A canyon floor or a courtyard sees about half the sky and is lit as open.
+A shut room's ambient is a dim share of the sky plus a fill in its own
+lights' colour. A cluster with no drawn triangle falls back to the sky
+selector through the portals (`portal_openness`).
+
+| Map | Clusters | Mean sky view | Measure (test build) |
+|---|---|---|---|
+| Midship | 11 | 0.06 | 41 ms |
+| Coagulation | 48 | 0.28 (bases 0, canyons 0.4 to 0.8) | 80 ms |
+| Old Mombasa BSP 0 | 120 | 0.16 | 480 ms |
+
+`dynamic_clusters_measure_indoors_from_geometry` (game-render, disc tier)
+checks the three maps and writes every cluster's openness and lights to
+`dyn-clusters.txt` in the temp dir.
 
 ## Games
 

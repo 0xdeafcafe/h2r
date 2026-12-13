@@ -10,8 +10,12 @@ use crate::cluster_light::{
 use crate::world::{Owner, World};
 
 /// Read the fixed cluster inputs and the daylight colours before upload.
+/// `world` is the BSP's drawn world, whose geometry measures each cluster's
+/// sky view ([`super::sky_view::measure`]).
+#[allow(clippy::too_many_arguments)]
 pub fn read<R: Read + Seek>(
     map: &mut map::Map<R>,
+    world: &World,
     name: &str,
     bsp_tag: map::TagId,
     index: usize,
@@ -19,10 +23,16 @@ pub fn read<R: Read + Seek>(
     sun: [f32; 3],
 ) -> Result<(&'static str, ClusterInputs), String> {
     let bsp = tags::structure::StructureRender::read(map, bsp_tag).map_err(|e| format!("the BSP's clusters do not read ({e})"))?;
+    let seen = super::sky_view::measure(world, bsp.clusters.len());
     let geoms: Vec<ClusterGeom> = bsp
         .clusters
         .iter()
-        .map(|c| ClusterGeom { bounds: c.bounds.iter().all(|v| v.is_finite()).then_some(c.bounds), sees_sky: c.sky_index >= 0 })
+        .zip(seen)
+        .map(|(c, sky_view)| ClusterGeom {
+            bounds: c.bounds.iter().all(|v| v.is_finite()).then_some(c.bounds),
+            sees_sky: c.sky_index >= 0,
+            sky_view,
+        })
         .collect();
     let sky = super::scenario_sky(map, index);
     let lights = placed_lights(map, index);

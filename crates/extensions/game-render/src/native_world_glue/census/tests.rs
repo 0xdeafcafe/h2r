@@ -166,3 +166,40 @@ fn the_tutorials_bsp_census_refuses_nothing() {
     assert_eq!(c.failed_sections, 0);
     assert_eq!((c.native_parts, c.parts), (1957, 1959), "native of all opaque parts");
 }
+
+/// Dynamic's indoor clusters read as indoor: each cluster's sky view is
+/// measured from the drawn geometry (`level_world::sky_view`), since a
+/// retail BSP gives nearly every cluster a sky selector. Midship is a ship's
+/// interior; Coagulation's canyons are open and its bases shut. Writes each
+/// cluster's openness and its lights to `dyn-clusters.txt` in the temp dir.
+#[test]
+#[ignore = "needs the disc (H2_DISC)"]
+fn dynamic_clusters_measure_indoors_from_geometry() {
+    use native_render::level_world::{clusters, sky_view};
+    let mut mean = std::collections::HashMap::new();
+    let mut report = String::new();
+    for name in ["midship", "coagulation", "03a_oldmombasa"] {
+        let (mut map, files) = open(name);
+        let mut raw = Raw(files);
+        let loaded = load::load_world(&mut map, &mut raw, 0).unwrap();
+        let bsp = tags::structure::StructureRender::read(&mut map, loaded.bsp).unwrap();
+        let started = std::time::Instant::now();
+        let seen = sky_view::measure(&loaded.world, bsp.clusters.len());
+        let took = started.elapsed();
+        let (_, inputs) = clusters::read(&mut map, &loaded.world, name, loaded.bsp, 0, None, [1.0; 3]).unwrap();
+        let measured: Vec<f32> = seen.iter().flatten().copied().collect();
+        let m = measured.iter().sum::<f32>() / measured.len().max(1) as f32;
+        report += &format!("{name}: {} clusters, {} measured, mean openness {m:.2}, {took:?}\n", seen.len(), measured.len());
+        report += &format!("  day {:?}\n", inputs.day);
+        for (i, (c, s)) in inputs.clusters.iter().zip(&seen).enumerate() {
+            let lights: Vec<String> = c.lights.iter().map(|l| format!("#{} {:.2?} r{:.1} {}", l.id, l.colour, l.range, if l.bake_only { "baked" } else { "live" })).collect();
+            report += &format!("  cluster {i}: open {:.2} (seen {s:.2?}) lights {}\n", c.openness, lights.join("; "));
+        }
+        let open = inputs.clusters.iter().filter(|c| c.openness >= 0.8).count();
+        mean.insert(name, (m, open));
+    }
+    // The report, for tuning: in the temp dir as `dyn-clusters.txt`.
+    let _ = std::fs::write(std::env::temp_dir().join("dyn-clusters.txt"), &report);
+    assert!(mean["midship"].0 < 0.15 && mean["midship"].1 == 0, "Midship's interior is shut: {:?}", mean["midship"]);
+    assert!(mean["coagulation"].1 >= 15, "Coagulation's canyons are open: {:?}", mean["coagulation"]);
+}
