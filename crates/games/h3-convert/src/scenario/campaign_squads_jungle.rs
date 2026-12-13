@@ -207,7 +207,7 @@ pub(super) fn rows(s: &Squad, jungle: bool) -> Vec<(&str, &[Fireteam], u16)> {
     }
 }
 
-fn heroic(nodes: &mut super::super::fade::Syntax) -> (usize, usize) {
+pub(in super::super) fn heroic(nodes: &mut super::super::fade::Syntax) -> (usize, usize) {
     // Xbox H2 descriptors 17 (>=) and 468 (game_difficulty_get, not
     // game_difficulty_get_real). Both operands use enum type 44.
     let (statement, head) = nodes.typed_call(2, "if", 4);

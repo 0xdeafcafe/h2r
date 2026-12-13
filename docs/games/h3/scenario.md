@@ -21,6 +21,22 @@ flowchart LR
   put --> entry[halo3/levels/stem.toml, sandbox halo2, converted tag variants]
 ```
 
+## Campaign insertions
+
+`scenario::campaign::convert_with_source` uses every original structure in the opening mask, in scenario order. A single member retains its original identifiers. `convert_slots` checks member spans and collision coverage against the source, then writes the appropriate [structure switches](geometry.md#active-campaign-zones).
+
+Scripted teleports use the named flags. Vehicle arrivals retain the pre-boarding positions. The converter keeps moving trigger frames and their original object name indices.
+
+On Floodgate, `campaign_workertown.rs` links the Workertown display transition, volume waits, objective control assignments and five save requests. The script test exercises trigger order and serialized VM state.
+
+The importer links the Arbiter and the two distance-scene squads, then the roof and alley groups, Marine reinforcements and infection swarm as their character graphs permit. Each selection checks the source predicates and exported keys before replacing the squad and script tables together. The loss report identifies any omitted waves.
+
+Alternate fireteam starts share a squad. The infection wave uses the source dialogue timeout. The distance-scene command scripts, AI tasks and dialogue still need bindings.
+
+A continuous Warehouse entry retains Workertown and adds structures 1, 2 and 7. Volumes 3 and 4 link the opening to this second section. Volumes 5 and 6 then switch to the third section, which releases structure 0 and keeps structures 1, 2 and 7. Scripted door changes run when the destination section becomes active.
+
+The mission wakes the Warehouse thread on its own encounter trigger. The first Warehouse save follows `tv_wh_01`, with a wait at `tv_wh_02`. No insertion teleport runs during the transition.
+
 ## Sierra 117 campaign opening
 
 `scenario::campaign::convert_with_source` in `crates/games/h3-convert/src/scenario/campaign.rs` builds a fresh type-0 scenario.

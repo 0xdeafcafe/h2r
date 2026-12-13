@@ -51,7 +51,7 @@ fn starts_keep_pitch_and_remap_section_without_mp_fields() {
     let mut opening = opening();
     let sections = Sections {
         members: &opening.members,
-        composed: false,
+        homes: None,
     };
     write_starts(&mut root, &opening, sections).unwrap();
     let (n, starts) = child(&root, 0x100);
@@ -126,7 +126,7 @@ fn composed_section_maps_both_source_members_and_rejects_unrelated_starts() {
     opening.starts[0].bsp_index = 1;
     let sections = Sections {
         members: &opening.members,
-        composed: true,
+        homes: Some(&[0, 0]),
     };
     assert_eq!(sections.target(1), Some(0));
     assert_eq!(sections.target(3), Some(0));

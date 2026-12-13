@@ -279,25 +279,31 @@ impl<'a> Character<'a> {
     }
 }
 
+const ELITE_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\elite\elite",
+    halo2_template: r"objects\characters\elite\elite",
+};
+const ARBITER_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\dervish\dervish_ai",
+    halo2_template: r"objects\characters\dervish\dervish",
+};
+const MARINE_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\marine\marine",
+    halo2_template: r"objects\characters\marine\marine",
+};
+
+const FEMALE_MARINE_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\marine\marine_female\marine_female",
+    halo2_template: r"objects\characters\marine\marine_female\marine_female",
+};
+
 /// The distinct units of the crater squads and their parent characters.
 /// The AI Arbiter has a separate model tag, even though it shares meshes.
 pub const CRATER_ACTORS: [Character<'static>; 4] = [
-    Character::Actor {
-        biped: r"objects\characters\marine\marine",
-        halo2_template: r"objects\characters\marine\marine",
-    },
-    Character::Actor {
-        biped: r"objects\characters\marine\marine_female\marine_female",
-        halo2_template: r"objects\characters\marine\marine_female\marine_female",
-    },
-    Character::Actor {
-        biped: r"objects\characters\dervish\dervish_ai",
-        halo2_template: r"objects\characters\dervish\dervish",
-    },
-    Character::Actor {
-        biped: r"objects\characters\elite\elite",
-        halo2_template: r"objects\characters\elite\elite",
-    },
+    MARINE_ACTOR,
+    FEMALE_MARINE_ACTOR,
+    ARBITER_ACTOR,
+    ELITE_ACTOR,
 ];
 
 /// The first Jungle Walk infantry and the Heavy Grunts piloting the
@@ -312,6 +318,27 @@ pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
         halo2_template: r"objects\characters\brute\brute",
     },
 ];
+
+/// Workertown's Arbiter, Marine and two Flood combat forms, plus the
+/// Arbiter's parent Elite. Each source unit is read from Floodgate.
+/// Halo 2's Flood Elite supplies the Brute's biped behaviour only.
+pub const WORKERTOWN_ACTORS: [Character<'static>; 5] = [
+    MARINE_ACTOR,
+    ARBITER_ACTOR,
+    ELITE_ACTOR,
+    Character::Actor {
+        biped: r"objects\characters\floodcombat_human\floodcombat_human",
+        halo2_template: r"objects\characters\floodcombat_human\floodcombat_human",
+    },
+    Character::Actor {
+        biped: r"objects\characters\floodcombat_brute\floodcombat_brute",
+        halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
+    },
+];
+
+/// Additional Workertown Marine biped for the second encounter. The
+/// sergeant uses the same biped as the initial Marines.
+pub const WORKERTOWN_REINFORCEMENTS: [Character<'static>; 1] = [FEMALE_MARINE_ACTOR];
 
 /// The Spartan.
 pub const SPARTAN: Player = Player {

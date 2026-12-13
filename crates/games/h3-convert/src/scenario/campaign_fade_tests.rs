@@ -28,10 +28,11 @@ pub(in crate::scenario::campaign) fn decode(root: &Block) -> hs::Scenario {
 fn the_startup_keeps_the_pitch_and_the_ordered_transition_operands() {
     let mut root = Block::zeroed(0x3e0);
     let transition = Transition {
-        before: [2, 3, 4, 5],
+        before: vec![2, 3],
+        between: [4, 5],
         colour: [0.25f32.to_bits(), 0.5f32.to_bits(), 1.0f32.to_bits()],
         duration: 11,
-        after: 13,
+        after: vec![13],
     };
     emit(&mut root, -11, &transition).unwrap();
     let scenario = decode(&root);

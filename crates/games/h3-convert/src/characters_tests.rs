@@ -898,12 +898,23 @@ fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
 #[test]
 #[ignore = "reads the Halo 3 and Halo 2 discs"]
 fn disc_sierra_actors_use_their_own_models_and_no_player_resources() {
+    actor_models("010_jungle", CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_workertown_actors_use_their_own_models_and_no_player_resources() {
+    actor_models("050_floodvoi", WORKERTOWN_ACTORS.into_iter().chain(WORKERTOWN_REINFORCEMENTS));
+}
+
+fn actor_models(stem: &str, actors: impl IntoIterator<Item = Character<'static>>) {
     let Some(path) = iso_path() else { return };
     let mut set = h3_map::disc::open_set(
-        || std::fs::File::open(&path).map(std::io::BufReader::new), "010_jungle",
+        || std::fs::File::open(&path).map(std::io::BufReader::new), stem,
     ).unwrap();
-    let globals = disc_halo2_globals();
-    for unit in CRATER_ACTORS.into_iter().chain(JUNGLE_ACTORS) {
+    let materials = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&disc_halo2_globals(), &materials);
+    for unit in actors {
         let name = unit.biped();
         let s = convert_character(&mut set, "halo3\\", &globals, unit, None, None)
             .unwrap_or_else(|e| panic!("{name}: {e}"));

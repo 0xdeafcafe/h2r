@@ -1,10 +1,11 @@
-//! Build the direct-start script tables. Without linked allies the display
-//! transition runs alone. With allies the crater encounter wakes it.
+//! Build the direct-start display script. Linked encounters can wake the
+//! transition from a mission thread instead of starting it independently.
 //! See docs/games/h3/scenario.md, "Sierra 117 campaign opening".
 
 use super::{Block, Result, invalid, name32};
-use crate::campaign_scripts::{Lowered, Node, Op, lower};
-use h3_map::campaign::scripts::OpeningScripts;
+use crate::campaign_scripts::{Lowered, Node, Op, lower, lower_body};
+use h3_map::campaign::scripts::{Kind, OpeningScripts, Program};
+use h3_map::tag::Struct;
 
 #[cfg(test)]
 #[path = "campaign_fade_tests.rs"]
@@ -14,18 +15,19 @@ const FADE: &str = "md_cc_fade_in";
 const TITLE: &str = "cinematic_fade_to_title";
 
 #[derive(Debug, PartialEq)]
-struct Transition {
-    before: [i16; 4],
+pub(super) struct Transition {
+    before: Vec<i16>,
+    between: [i16; 2],
     colour: [u32; 3],
     duration: i16,
-    after: i16,
+    after: Vec<i16>,
 }
 
 fn duration(op: Op<'_>) -> Result<i16> {
     match op {
         Op::Short(ticks) if ticks >= 0 => Ok(ticks),
         _ => Err(invalid(
-            "Sierra fade requires a nonnegative literal duration",
+            "campaign fade requires a nonnegative literal duration",
         )),
     }
 }
@@ -33,7 +35,7 @@ fn duration(op: Op<'_>) -> Result<i16> {
 fn sleep(node: &Node<'_>) -> Result<i16> {
     match (node.op, node.args.as_slice()) {
         (Op::Sleep, [ticks]) => duration(ticks.op),
-        _ => Err(invalid("invalid Sierra fade sleep")),
+        _ => Err(invalid("invalid campaign fade sleep")),
     }
 }
 
@@ -50,6 +52,22 @@ fn transition(wake: &Node<'_>, title: &Node<'_>, target: usize) -> Result<Transi
     {
         return Err(invalid("invalid Sierra fade call chain"));
     }
+    title_transition(delay, title)
+}
+
+pub(super) fn title_transition(delay: &Node<'_>, title: &Node<'_>) -> Result<Transition> {
+    let mut transition = handoff(title)?;
+    if transition.before.len() != 1 || transition.after.len() != 1 {
+        return Err(invalid("unexpected campaign title timing"));
+    }
+    transition.before.insert(0, sleep(delay)?);
+    Ok(transition)
+}
+
+fn handoff(title: &Node<'_>) -> Result<Transition> {
+    if title.op != Op::Begin {
+        return Err(invalid("expected a campaign title body"));
+    }
     // This export starts in gameplay. The title's temporary bars,
     // player and AI state changes have no matching entry here. Do not
     // switch those systems or run the encounter's other wakes.
@@ -63,9 +81,13 @@ fn transition(wake: &Node<'_>, title: &Node<'_>, target: usize) -> Result<Transi
             )
         })
         .collect();
-    let [a, stop, camera, b, c, fade, after] = visual.as_slice() else {
-        return Err(invalid("unexpected Sierra title timing"));
+    let (before, rest) = visual.split_at(visual.iter().take_while(|n| n.op == Op::Sleep).count());
+    let [stop, camera, b, c, fade, after @ ..] = rest else {
+        return Err(invalid("unexpected campaign title timing"));
     };
+    if after.is_empty() {
+        return Err(invalid("missing campaign fade wait"));
+    }
     if stop.op != Op::CinematicStop
         || camera.op != Op::CameraControl
         || !matches!(
@@ -76,21 +98,73 @@ fn transition(wake: &Node<'_>, title: &Node<'_>, target: usize) -> Result<Transi
             }]
         )
     {
-        return Err(invalid("missing Sierra camera handoff"));
+        return Err(invalid("missing campaign camera handoff"));
     }
     let (Op::FadeIn, [r, g, b_colour, ticks]) = (fade.op, fade.args.as_slice()) else {
-        return Err(invalid("invalid Sierra title fade"));
+        return Err(invalid("invalid campaign title fade"));
     };
     let [Op::RealBits(red), Op::RealBits(green), Op::RealBits(blue)] = [r.op, g.op, b_colour.op]
     else {
-        return Err(invalid("nonliteral Sierra title colour"));
+        return Err(invalid("nonliteral campaign title colour"));
     };
     Ok(Transition {
-        before: [sleep(delay)?, sleep(a)?, sleep(b)?, sleep(c)?],
+        before: before.iter().map(|n| sleep(n)).collect::<Result<_>>()?,
+        between: [sleep(b)?, sleep(c)?],
         colour: [red, green, blue],
         duration: duration(ticks.op)?,
-        after: sleep(after)?,
+        after: after.iter().map(|n| sleep(n)).collect::<Result<_>>()?,
     })
+}
+
+// Resolve the actual direct call made by the opening, even where the same
+// map also contains other title helpers. A direct start skips the cinematic
+// and its setup. It runs only the called helper's display operations.
+pub(super) fn write_direct(
+    root: &mut Block,
+    pitch: i16,
+    stem: &str,
+    scenario: &Struct,
+) -> Result<()> {
+    let caller = match stem {
+        "020_base" => "cin_base_insertion",
+        "030_outskirts" => "sc_elev_title1",
+        "040_voi" => "intro",
+        "070_waste" => "ins_landing_zone",
+        "100_citadel" => "beach_pelican_setup",
+        "110_hc" => "ins_intro_halls",
+        "120_halo" => "cin_halo_intro",
+        _ => return Err(invalid(format!("{stem} has no direct camera handoff"))),
+    };
+    let program = Program::read(scenario)?;
+    let mut owners = program.scripts.iter().filter(|s| s.name == caller);
+    let (Some(owner), None) = (owners.next(), owners.next()) else {
+        return Err(invalid(format!("expected one {caller} script")));
+    };
+    if owner.root.kind != Kind::Builtin || owner.root.name.as_deref() != Some("begin") {
+        return Err(invalid(format!("unexpected {caller} body")));
+    }
+    let mut calls = owner.root.args.iter().filter(|row| {
+        matches!(
+            row.name.as_deref(),
+            Some(TITLE | "cinematic_fade_to_title_slow" | "cinematic_fade_to_gameplay")
+        )
+    });
+    let (Some(call), None) = (calls.next(), calls.next()) else {
+        return Err(invalid(format!(
+            "expected one direct camera handoff in {caller}"
+        )));
+    };
+    let Kind::Call(slot) = call.kind else {
+        return Err(invalid(format!("invalid handoff call in {caller}")));
+    };
+    let helper = &program.scripts[slot];
+    if !call.args.is_empty() || helper.schedule != Some("static") {
+        return Err(invalid(format!("unsupported {} signature", helper.name)));
+    }
+    let timing = handoff(&lower_body(&helper.root, &[]))?;
+    let (nodes, script, global) = visual(pitch, &timing, &helper.name)?;
+    install(root, nodes, script, global);
+    Ok(())
 }
 
 pub(super) fn write(root: &mut Block, pitch: i16, source: &OpeningScripts) -> Result<()> {
@@ -190,12 +264,12 @@ impl Syntax {
 }
 
 fn emit(root: &mut Block, pitch: i16, fade: &Transition) -> Result<()> {
-    let (nodes, script, global) = visual(pitch, fade)?;
+    let (nodes, script, global) = visual(pitch, fade, FADE)?;
     install(root, nodes, script, global);
     Ok(())
 }
 
-fn visual(pitch: i16, fade: &Transition) -> Result<(Syntax, Block, Block)> {
+pub(super) fn visual(pitch: i16, fade: &Transition, name: &str) -> Result<(Syntax, Block, Block)> {
     let mut nodes = Syntax::new();
     let init = nodes.push(7, 7, 9, NONE, pitch as u32);
     let mut global = Block::zeroed(0x28);
@@ -203,22 +277,7 @@ fn visual(pitch: i16, fade: &Transition) -> Result<(Syntax, Block, Block)> {
     global.put_u16(0x20, 7).put_u32(0x24, datum(init));
 
     let (begin, mut previous) = nodes.call(BEGIN);
-    let [first, second, third, fourth] = fade.before;
-    let [r, g, b] = fade.colour;
-    let calls: [((u16, u32), &[(u16, u32)]); 8] = [
-        (SLEEP, &[(7, first as u32)]),
-        (SLEEP, &[(7, second as u32)]),
-        (STOP, &[]),
-        (CAMERA, &[(5, 0)]),
-        (SLEEP, &[(7, third as u32)]),
-        (SLEEP, &[(7, fourth as u32)]),
-        (
-            FADE_IN,
-            &[(6, r), (6, g), (6, b), (7, fade.duration as u32)],
-        ),
-        (SLEEP, &[(7, fade.after as u32)]),
-    ];
-    for (kind, args) in calls {
+    let mut append = |kind, args: &[(u16, u32)]| {
         let (call, mut arg) = nodes.call(kind);
         nodes.link(previous, call);
         previous = call;
@@ -227,9 +286,25 @@ fn visual(pitch: i16, fade: &Transition) -> Result<(Syntax, Block, Block)> {
             nodes.link(arg, next);
             arg = next;
         }
+    };
+    for &delay in &fade.before {
+        append(SLEEP, &[(7, delay as u32)]);
+    }
+    append(STOP, &[]);
+    append(CAMERA, &[(5, 0)]);
+    for delay in fade.between {
+        append(SLEEP, &[(7, delay as u32)]);
+    }
+    let [r, g, b] = fade.colour;
+    append(
+        FADE_IN,
+        &[(6, r), (6, g), (6, b), (7, fade.duration as u32)],
+    );
+    for &delay in &fade.after {
+        append(SLEEP, &[(7, delay as u32)]);
     }
     let mut script = Block::zeroed(0x28);
-    name32(&mut script, 0, FADE)?;
+    name32(&mut script, 0, name)?;
     script
         .put_u16(0x20, 0)
         .put_u16(0x22, 4)
@@ -246,7 +321,7 @@ pub(super) fn install(root: &mut Block, nodes: Syntax, scripts: Block, globals: 
         .block(0x238, (nodes.0.bytes.len() / STRIDE) as u32, nodes.0);
 }
 
-fn wake(nodes: &mut Syntax, previous: usize, name: &str, script: u32) -> usize {
+pub(super) fn wake(nodes: &mut Syntax, previous: usize, name: &str, script: u32) -> usize {
     let (call, head) = nodes.typed_call(22, "wake", 4);
     let token = nodes.token(name);
     let target = nodes.push(10, 10, 9, token, script);
@@ -256,14 +331,14 @@ fn wake(nodes: &mut Syntax, previous: usize, name: &str, script: u32) -> usize {
 }
 
 // The direct start selects insertion zero. The H2 startup thread may run
-// before its first player unit exists, so retry Sierra's positive count
+// before its first player unit exists, so retry the positive count
 // test each tick before evaluating any of the cooperative branches.
-fn player_gate(nodes: &mut Syntax, source: &OpeningScripts) -> Result<(usize, usize)> {
+pub(super) fn player_gate(nodes: &mut Syntax, allegiances: &[[u16; 2]]) -> Result<(usize, usize)> {
     let (begin, first) = nodes.call(BEGIN);
-    // mission_jungle sets both directions before dispatching the insertion.
+    // The mission sets both directions before dispatching the insertion.
     // H2's team literal (type 45) stores the enum in the low word.
     let mut previous = first;
-    for pair in &source.allegiances {
+    for pair in allegiances {
         let (call, mut tail) = nodes.typed_call(309, "ai_allegiance", 4);
         nodes.link(previous, call);
         for &team in pair {
@@ -271,7 +346,11 @@ fn player_gate(nodes: &mut Syntax, source: &OpeningScripts) -> Result<(usize, us
                 1 => "player",
                 2 => "human",
                 3 => "covenant",
-                _ => return Err(invalid(format!("unsupported Sierra alliance team {team}"))),
+                _ => {
+                    return Err(invalid(format!(
+                        "unsupported campaign alliance team {team}"
+                    )));
+                }
             };
             let token = nodes.token(name);
             let arg = nodes.push(45, 45, 9, token, 0xffff_0000 | u32::from(team));
@@ -292,7 +371,7 @@ fn player_gate(nodes: &mut Syntax, source: &OpeningScripts) -> Result<(usize, us
     nodes.link(args, count);
     nodes.link(list, players);
     nodes.link(count, zero);
-    Ok((begin, wake(nodes, wait, "enc_chief_crater", 1)))
+    Ok((begin, wait))
 }
 
 pub(super) fn schedule(
@@ -303,7 +382,7 @@ pub(super) fn schedule(
 ) -> Result<(Syntax, Block, Block)> {
     let source = lowered.opening;
     let (mut nodes, mut scripts, mut globals) =
-        visual(source.placement.script_pitch, &timing(lowered)?)?;
+        visual(source.placement.script_pitch, &timing(lowered)?, FADE)?;
     globals.bytes.resize(4 * 0x28, 0);
     for (slot, name, ty) in [
         (1, "debug", 5),
@@ -336,7 +415,8 @@ pub(super) fn schedule(
     // The verified direct insertion fixes g_insertion_index at one. The
     // alternative insertion bypass (>= 2) is false and the wake (<= 2)
     // is enabled. The mission does not wait for the crater thread to end.
-    let (startup, previous) = player_gate(&mut nodes, source)?;
+    let (startup, wait) = player_gate(&mut nodes, &source.allegiances)?;
+    let previous = wake(&mut nodes, wait, "enc_chief_crater", 1);
     let entrance = super::checkpoint::volume_wait(
         &mut nodes,
         previous,

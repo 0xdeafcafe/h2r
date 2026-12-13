@@ -1,4 +1,4 @@
-//! Sierra 117's AI characters as Halo 2 `char` tags.
+//! Campaign AI characters as Halo 2 `char` tags.
 //! See docs/games/h3/bipeds.md, "Campaign characters".
 
 use std::collections::BTreeSet;
@@ -19,10 +19,19 @@ mod tests;
 
 const CHAR: FourCC = FourCC(*b"char");
 const BIPD: FourCC = FourCC(*b"bipd");
+const CREA: FourCC = FourCC(*b"crea");
 const GENERIC: &str = r"ai\generic";
 const MARINE: &str = r"objects\characters\marine\ai\marine";
+const MARINE_FEMALE: &str = r"objects\characters\marine\ai\marine_female";
+const MARINE_SGT: &str = r"objects\characters\marine\ai\marine_sgt";
+const INFECTION: &str = r"objects\characters\flood_infection\ai\flood_infection";
 const ELITE: &str = r"objects\characters\elite\ai\elite";
 const MAJOR: &str = r"objects\characters\elite\ai\elite_major";
+const DERVISH: &str = r"objects\characters\dervish\ai\dervish";
+const FLOOD_BASE: &str = r"objects\characters\floodcombat_base\ai\floodcombat_base";
+const FLOOD_HUMAN: &str = r"objects\characters\floodcombat_human\ai\flood_combat_human";
+const FLOOD_BRUTE: &str = r"objects\characters\floodcombat_brute\ai\floodcombat_brute";
+const H2_FLOOD_ELITE: &str = r"objects\characters\floodcombat_elite\ai\floodcombat_elite";
 const GRUNT: &str = r"objects\characters\grunt\ai\grunt";
 const GRUNT_MAJOR: &str = r"objects\characters\grunt\ai\grunt_major";
 const GRUNT_ULTRA: &str = r"objects\characters\grunt\ai\grunt_ultra";
@@ -43,12 +52,12 @@ type Role = (&'static str, Option<&'static str>, Option<&'static str>);
 const ROLES: &[Role] = &[
     (GENERIC, None, None),
     (MARINE, Some(GENERIC), None),
-    (r"objects\characters\marine\ai\marine_female", Some(MARINE), None),
-    (r"objects\characters\marine\ai\marine_sgt", Some(MARINE), None),
+    (MARINE_FEMALE, Some(MARINE), None),
+    (MARINE_SGT, Some(MARINE), None),
     (r"objects\characters\marine\ai\marine_johnson", Some(MARINE), None),
     (ELITE, Some(GENERIC), Some(MAJOR)),
     (MAJOR, Some(ELITE), None),
-    (r"objects\characters\dervish\ai\dervish", Some(ELITE), None),
+    (DERVISH, Some(ELITE), None),
 ];
 
 /// Character palette 3, 4 and 11 and the transitive parent and promotion
@@ -68,6 +77,28 @@ const JUNGLE_ROLES: &[Role] = &[
     (CAPTAIN_ULTRA, Some(CAPTAIN_MAJOR), None),
     (NO_GRENADE, Some(CAPTAIN_MAJOR), None),
 ];
+
+/// Workertown squads 0, 53 and 54. The two combat forms inherit their
+/// actor type and vitality from an abstract parent with no unit of its own.
+const WORKERTOWN_ROLES: &[Role] = &[
+    (GENERIC, None, None),
+    (MARINE, Some(GENERIC), None),
+    (ELITE, Some(GENERIC), Some(MAJOR)),
+    (MAJOR, Some(ELITE), None),
+    (DERVISH, Some(ELITE), None),
+    (FLOOD_BASE, Some(GENERIC), None),
+    (FLOOD_HUMAN, Some(FLOOD_BASE), None),
+    (FLOOD_BRUTE, Some(FLOOD_BASE), None),
+];
+
+const WORKERTOWN_MARINES: &[Role] = &[
+    (GENERIC, None, None),
+    (MARINE, Some(GENERIC), None),
+    (MARINE_SGT, Some(MARINE), None),
+    (MARINE_FEMALE, Some(MARINE), None),
+];
+
+const WORKERTOWN_SWARM: &[Role] = &[(GENERIC, None, None), (INFECTION, Some(GENERIC), None)];
 
 /// The complete character closure, ready for the store. This does not
 /// create actors or select any squad placement.
@@ -136,7 +167,7 @@ fn model_names<R: Read + Seek>(map: &mut H3Map<R>, unit: TagId) -> Result<Vec<u3
 fn variants<R: Read + Seek>(
     map: &H3Map<R>,
     src: &Struct,
-    model: &[u32],
+    model: Option<&[u32]>,
     def: &StructDef,
     lost: &mut Vec<String>,
 ) -> Result<Vec<Record>> {
@@ -150,8 +181,12 @@ fn variants<R: Read + Seek>(
         let sid = int(v, "name")? as u32;
         let name = text(sid)?;
         let index = int(v, "variant_index")?;
-        if model.get(index as usize) != Some(&sid) {
-            return Err(invalid(format!("variant {name} does not match hlmt index {index}")));
+        // The unitless Flood parent names a default variant without a
+        // model slot. Concrete units must still name their exact hlmt row.
+        match model {
+            None if index == -1 => {}
+            Some(names) if names.get(index as usize) == Some(&sid) => {}
+            _ => return Err(invalid(format!("variant {name} does not match hlmt index {index}"))),
         }
         let mut row = defs::default_record(def);
         set(&mut row, "string_0", Val::text(name))?;
@@ -238,8 +273,7 @@ fn convert<R: Read + Seek>(
     units: &BTreeSet<TagKey>,
     src: &Struct,
     mut root: Record,
-    parent: Option<&str>,
-    major: Option<&str>,
+    (path, parent, major): Role,
     lost: &mut Vec<String>,
 ) -> Result<Record> {
     let def = Defs::builtin().group(CHAR).expect("H2 char");
@@ -250,25 +284,26 @@ fn convert<R: Read + Seek>(
         }
         link(&mut root, field, target.map(|path| key(prefix, CHAR, path)))?;
     }
-    if reference(map, src, "creature", "crea")?.is_some() {
-        return Err(invalid("unexpected creature in the Sierra character set"));
-    }
-    link(&mut root, "creature", None)?;
-    let model = match reference(map, src, "unit", "bipd")? {
-        None if parent.is_none() => {
-            link(&mut root, "unit", None)?;
-            Vec::new()
+    let creature = reference(map, src, "creature", "crea")?;
+    let unit = reference(map, src, "unit", "bipd")?;
+    let required = |group, name: &str| {
+        let k = key(prefix, group, name);
+        if !units.contains(&k) {
+            return Err(invalid(format!("missing converted unit {k}")));
         }
-        Some((id, name)) if parent.is_some() => {
-            let unit = key(prefix, BIPD, name);
-            if !units.contains(&unit) {
-                return Err(invalid(format!("missing converted unit {unit}")));
-            }
-            link(&mut root, "unit", Some(unit))?;
-            model_names(map, id)?
-        }
-        _ => return Err(invalid("expected a biped on all characters except ai\\generic")),
+        Ok(k)
     };
+    // Replace both template references. The abstract Flood parent has
+    // neither, and infection swarms use a creature.
+    let (biped, creature, model) = match (path, unit, creature) {
+        (GENERIC | FLOOD_BASE, None, None) => (None, None, None),
+        (INFECTION, None, Some((_, name))) => (None, Some(required(CREA, name)?), None),
+        (GENERIC | FLOOD_BASE | INFECTION, _, _) => return Err(invalid(format!("unexpected unit binding for {path}"))),
+        (_, Some((id, name)), None) => (Some(required(BIPD, name)?), None, Some(model_names(map, id)?)),
+        _ => return Err(invalid(format!("expected a biped for {path}"))),
+    };
+    link(&mut root, "unit", biped)?;
+    link(&mut root, "creature", creature)?;
     let (_, style) = reference(map, src, "style", "styl")?.ok_or_else(|| invalid("no source style"))?;
     let Some(Val::Ref {
         target: Target::Key(h2_style),
@@ -284,7 +319,7 @@ fn convert<R: Read + Seek>(
         lost.push(format!("H3 style {style} uses the H2 template's {h2_style}"));
     }
     set(&mut root, "flags", Val::Int(int(src, "flags")?))?;
-    let variants = variants(map, src, &model, def.child("variants").expect("H2 variants"), lost)?;
+    let variants = variants(map, src, model.as_deref(), def.child("variants").expect("H2 variants"), lost)?;
     set(&mut root, "variants", Val::Block(variants))?;
     for field in ["general", "vitality", "placement", "perception", "look", "ready"] {
         let rows = properties(src, def.child(field).expect("H2 property"), field, root.at(field), lost)?;
@@ -308,7 +343,7 @@ pub fn sierra<R: Read + Seek>(
     units: &BTreeSet<TagKey>,
     templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
 ) -> Result<Characters> {
-    export(map, prefix, units, templates, ROLES)
+    export(map, prefix, units, templates, "010_jungle", ROLES)
 }
 
 /// Convert Jungle Walk's first Covenant squads independently of the crater.
@@ -319,7 +354,40 @@ pub fn jungle_walk<R: Read + Seek>(
     units: &BTreeSet<TagKey>,
     templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
 ) -> Result<Characters> {
-    export(map, prefix, units, templates, JUNGLE_ROLES)
+    export(map, prefix, units, templates, "010_jungle", JUNGLE_ROLES)
+}
+
+/// Resolve the complete first Workertown encounter from Floodgate. The
+/// caller supplies its converted units and the exported Halo 2 templates.
+pub fn workertown<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "050_floodvoi", WORKERTOWN_ROLES)
+}
+
+/// Resolve the sergeant and female Marines, including their shared
+/// Marine parent. Both source biped keys must already be exported.
+pub fn workertown_reinforcements<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "050_floodvoi", WORKERTOWN_MARINES)
+}
+
+/// Resolve the swarm character using the actual exported creature key.
+/// A same-named biped cannot satisfy the dependency.
+pub fn workertown_infection<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "050_floodvoi", WORKERTOWN_SWARM)
 }
 
 fn export<R: Read + Seek>(
@@ -327,20 +395,23 @@ fn export<R: Read + Seek>(
     prefix: &str,
     units: &BTreeSet<TagKey>,
     templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+    stem: &str,
     roles: &[Role],
 ) -> Result<Characters> {
-    if map.header().name != "010_jungle" || prefix.is_empty() {
-        return Err(invalid("Sierra characters require 010_jungle and a destination prefix"));
+    if map.header().name != stem || prefix.is_empty() {
+        return Err(invalid(format!("campaign characters require {stem} and a destination prefix")));
     }
     let mut output = Characters {
         tags: Vec::new(),
         losses: Vec::new(),
     };
-    for &(path, parent, major) in roles {
+    for &role in roles {
+        let path = role.0;
         // H2 has a single captain rank and stops ordinary Brutes at major.
         // Only the H2 behaviour template is shared. Keep the source graph,
         // variant index and inherited properties under each original key.
         let base = match path {
+            FLOOD_BASE | FLOOD_BRUTE => H2_FLOOD_ELITE,
             BRUTE_ULTRA => BRUTE_MAJOR,
             CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE => CAPTAIN,
             _ => path,
@@ -349,13 +420,13 @@ fn export<R: Read + Seek>(
         let target = key(prefix, CHAR, path);
         let id = map
             .find_tag(path, FourCc::new("char").unwrap())
-            .ok_or_else(|| invalid(format!("010_jungle has no {path}.char")))?;
+            .ok_or_else(|| invalid(format!("{stem} has no {path}.char")))?;
         let source = map.read_typed(id).map_err(|e| invalid(format!("{target}: {e}")))?;
         let def = Defs::builtin().group(CHAR).expect("H2 char");
         let tag = templates(&k).map_err(|e| invalid(format!("{k}: {e}")))?;
         let mut lost = Vec::new();
         if base != path {
-            lost.push(format!("H3 rank {path} uses the H2 behaviour template {k}"));
+            lost.push(format!("H3 character {path} uses the H2 behaviour template {k}"));
         }
         if path == NO_GRENADE {
             lost.push("The H3 captain's grenade restriction is absent from the H2 combat template".into());
@@ -366,8 +437,7 @@ fn export<R: Read + Seek>(
             units,
             &source.root,
             template(&k, &tag, def)?,
-            parent,
-            major,
+            role,
             &mut lost,
         )
         .map_err(|e| invalid(format!("{target}: {e}")))?;

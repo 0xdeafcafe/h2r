@@ -116,6 +116,14 @@ pub fn lower<'a>(opening: &'a OpeningScripts, triggers: &[&str]) -> Lowered<'a> 
 // half, with 0xffff in the upper half of a retail enum literal.
 const DIFFICULTIES: [&str; 4] = ["easy", "normal", "heroic", "legendary"];
 
+/// Lower one source body without following script calls or imposing a
+/// dependency boundary. Callers validate the statements they can schedule.
+pub(crate) fn lower_body<'a>(root: &'a Expr, triggers: &[&str]) -> Node<'a> {
+    let mut selected = Dependencies::default();
+    selected.expressions.extend(root.walk().map(|expr| expr.id));
+    node(root, &selected, triggers, &mut BTreeMap::new())
+}
+
 fn node<'a>(
     source: &'a Expr,
     selected: &Dependencies,

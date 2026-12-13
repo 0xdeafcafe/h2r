@@ -67,6 +67,11 @@ fn disc_workertown_to_warehouse() {
     assert_eq!(entries(&plan.retirement.prepare), [(18, 21)]);
     assert_eq!(entries(&plan.retirement.commit), [(2, 5), (3, 6)]);
     assert_eq!(plan.retiring_folders, [26, 14, 11]);
+    let retired = plan.retiring_placements(&mission).unwrap();
+    assert_eq!(retired.len(), 138);
+    for (range, kind) in [(0..11, "bipeds"), (11..39, "scenery"), (39..138, "crates")] {
+        assert!(retired[range].iter().all(|(block, _)| *block == kind));
+    }
     assert_eq!(
         (plan.startup, plan.encounter, plan.control_global),
         (258, 262, 45)

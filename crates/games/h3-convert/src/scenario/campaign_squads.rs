@@ -1,7 +1,7 @@
-//! Sierra's script-selected squads. Squad definitions and placement calls. See
+//! Script-selected campaign squads. Squad definitions and placement calls. See
 //! docs/games/h3/scenario.md for the remaining encounters and AI work.
 use super::*;
-use h3_map::campaign::squads::{Allies, Fireteam, Palette, Squad, Start};
+use h3_map::campaign::squads::{Allies, Condition, Fireteam, Palette, Squad, Start, Workertown};
 
 const GROUPS: u32 = 0x158;
 const SQUADS: u32 = 0x160;
@@ -14,7 +14,7 @@ const WEAP: FourCC = FourCC(*b"weap");
 
 #[path = "campaign_squads_jungle.rs"]
 mod jungle;
-pub(super) use jungle::append_jungle_walk;
+pub(super) use jungle::{append_jungle_walk, heroic};
 pub use jungle::{combine, combine_ground};
 
 /// Original script operands to H2 block indices. The selected source rows
@@ -37,7 +37,7 @@ pub struct Bindings<'a> {
 /// its existing begin. Only the statement roots belong on the outer chain.
 pub(super) fn append_placements(
     nodes: &mut super::fade::Syntax,
-    mut previous: usize,
+    previous: usize,
     bindings: &Bindings<'_>,
 ) -> Result<usize> {
     use h3_map::campaign::squads::Condition::{Always, AtMostPlayers, Solo};
@@ -70,16 +70,30 @@ pub(super) fn append_placements(
         }
     }
 
+    append_selected(nodes, previous, &bindings.placements[..expected.len()])
+}
+
+/// Emit a checked selection in the caller's script, preserving its player
+/// count predicates and using destination squad indices.
+pub(super) fn append_selected(
+    nodes: &mut super::fade::Syntax,
+    mut previous: usize,
+    selected: &[(i16, &Squad)],
+) -> Result<usize> {
+    use Condition::{Always, AtMostPlayers, Solo};
+
     const VOID: u16 = 4;
     const BOOLEAN: u16 = 5;
     const LONG: u16 = 8;
     const OBJECT_LIST: u16 = 31;
-    for &(target, squad) in &bindings.placements[..expected.len()] {
+    for &(target, squad) in selected {
         let branch = match squad.condition {
             Always => None,
             // Rejected by the exact predicate check before link.
             h3_map::campaign::squads::Condition::HeroicOrHigher => {
-                return Err(invalid("difficulty predicate in Chief’s Crater"));
+                return Err(invalid(
+                    "unexpected difficulty predicate in squad placement",
+                ));
             }
             Solo => {
                 let (statement, head) = nodes.typed_call(2, "if", VOID);
@@ -123,10 +137,23 @@ pub(super) fn append_placements(
 // Xbox H2 ai_place(ai), descriptor 290. A squad atom contains the
 // destination index, without H3's 0x20000000 operand prefix.
 fn place(nodes: &mut super::fade::Syntax, target: i16, name: &str) -> usize {
-    let (place, head) = nodes.typed_call(290, "ai_place", 4);
+    place_count(nodes, target, name, None)
+}
+
+pub(super) fn place_count(
+    nodes: &mut super::fade::Syntax,
+    target: i16,
+    name: &str,
+    count: Option<i16>,
+) -> usize {
+    let (place, head) = nodes.typed_call(if count.is_some() { 291 } else { 290 }, "ai_place", 4);
     let name = nodes.token(name);
     let argument = nodes.push(19, 19, 9, name, target as u32);
     nodes.link(head, argument);
+    if let Some(count) = count {
+        let count = nodes.push(7, 7, 9, u32::MAX, count as u32);
+        nodes.link(argument, count);
+    }
     place
 }
 
@@ -145,7 +172,7 @@ fn dependencies(allies: &Allies) -> Result<BTreeMap<SourceSlot, TagKey>> {
                 || load.grenades != 0
             {
                 return Err(invalid(
-                    "unsupported Sierra squad equipment, vehicle or grenade type",
+                    "unsupported campaign squad equipment, vehicle or grenade type",
                 ));
             }
             for (group, entry) in [
@@ -187,7 +214,7 @@ pub fn required(allies: &Allies) -> Result<BTreeSet<TagKey>> {
 }
 
 fn index(i: usize) -> Result<i16> {
-    i16::try_from(i).map_err(|_| invalid("Sierra squad block index overflow"))
+    i16::try_from(i).map_err(|_| invalid("campaign squad block index overflow"))
 }
 
 // Object placements already index the weapon palette. Reuse those entries
@@ -248,22 +275,36 @@ fn extend(
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum Encounter {
+    Crater,
+    JungleWalk,
+    Workertown,
+}
+
 fn location(
     team: &Fireteam,
     s: &Start,
     slots: &BTreeMap<SourceSlot, i16>,
-    jungle: bool,
+    encounter: Encounter,
 ) -> Result<(Block, i16)> {
-    // The encounter validator checks every Jungle Walk script, difficulty
-    // mask and seat against the source branch before any rows are written.
+    // Jungle Walk and Workertown validate their placement commands in
+    // the source reader. No H3 command script index enters the H2 row.
+    let jungle = encounter == Encounter::JungleWalk;
     if s.bsp != i16::from(jungle)
         || s.reference_frame != -1
-        || (!jungle && (s.place_on != 0 || s.script != -1 || s.seat != 0))
+        || (!jungle && (s.place_on != 0 || s.seat != 0))
+        || (encounter == Encounter::Crater && s.script != -1)
+        || !s.movement_distance.is_finite()
+        || s.movement_distance < 0.0
+        || s.swarm_count < 0
+        || (encounter != Encounter::Workertown
+            && (s.movement_distance != 0.0 || s.swarm_count != 0))
         || s.flags & !4 != 0
         || !s.position.iter().chain(&s.facing).all(|v| v.is_finite())
     {
         return Err(invalid(format!(
-            "unsupported Sierra squad start {}",
+            "unsupported campaign squad start {}",
             s.name
         )));
     }
@@ -281,7 +322,7 @@ fn location(
     let character = slot(CHAR, b.character.as_ref().or(a.character.as_ref()))?;
     if character < 0 {
         return Err(invalid(format!(
-            "Sierra squad start {} has no character",
+            "campaign squad start {} has no character",
             s.name
         )));
     }
@@ -305,6 +346,8 @@ fn location(
             slot(VEHI, b.vehicle.as_ref().or(a.vehicle.as_ref()))? as u16,
         )
         .put_u16(0x2a, s.seat as u16)
+        .put_u16(0x2e, s.swarm_count as u16)
+        .put_f32(0x38, s.movement_distance)
         .put_u16(0x3c, u16::MAX)
         .put_u16(0x60, u16::MAX);
     for (off, value) in [
@@ -326,11 +369,29 @@ pub fn write<'a>(
     allies: &'a Allies,
     written: &BTreeSet<TagKey>,
 ) -> Result<Bindings<'a>> {
-    let expected = crate::structure::key(
-        Game::Halo3.prefix(),
-        FourCC(*b"scnr"),
-        r"levels\solo\010_jungle\010_jungle",
-    );
+    write_rows(scenario, allies, written, Encounter::Crater)
+}
+
+pub(super) fn write_workertown<'a>(
+    scenario: &mut Converted,
+    workertown: &'a Workertown,
+    written: &BTreeSet<TagKey>,
+) -> Result<Bindings<'a>> {
+    write_rows(scenario, &workertown.actors, written, Encounter::Workertown)
+}
+
+fn write_rows<'a>(
+    scenario: &mut Converted,
+    allies: &'a Allies,
+    written: &BTreeSet<TagKey>,
+    opening: Encounter,
+) -> Result<Bindings<'a>> {
+    let path = match opening {
+        Encounter::Crater => r"levels\solo\010_jungle\010_jungle",
+        Encounter::Workertown => r"levels\solo\050_floodvoi\050_floodvoi",
+        Encounter::JungleWalk => return Err(invalid("Jungle Walk requires the crater opening")),
+    };
+    let expected = crate::structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), path);
     if scenario.key != expected
         || scenario.root.bytes.len() != ROOT
         || scenario.root.bytes[SCENARIO_TYPE..SCENARIO_TYPE + 2] != [0, 0]
@@ -341,10 +402,11 @@ pub fn write<'a>(
             .iter()
             .any(|f| matches!(f.offset, GROUPS | SQUADS))
     {
-        return Err(invalid("expected a Sierra campaign opening without squads"));
+        return Err(invalid(
+            "expected a matching campaign opening without squads",
+        ));
     }
-    let has_jungle = allies.squads.len() > 3;
-    if has_jungle {
+    if opening == Encounter::Crater && allies.squads.len() > 3 {
         jungle::validate(&allies.squads)?;
     }
     let keys = dependencies(allies)?;
@@ -355,7 +417,7 @@ pub fn write<'a>(
         .collect();
     if !missing.is_empty() {
         return Err(invalid(format!(
-            "missing converted Sierra squad dependencies: {}",
+            "missing converted campaign squad dependencies: {}",
             missing.join(", ")
         )));
     }
@@ -398,18 +460,24 @@ pub fn write<'a>(
     let mut placements = Vec::new();
     let mut squad_rows = Vec::new();
     for (ordinal, s) in allies.squads.iter().enumerate() {
-        let jungle = ordinal >= 3;
+        let encounter = if opening == Encounter::Crater && ordinal >= 3 {
+            Encounter::JungleWalk
+        } else {
+            opening
+        };
+        let jungle = encounter == Encounter::JungleWalk;
         let i = index(squad_rows.len())?;
         if squads.insert(s.index, i).is_some()
             || (!jungle && s.flags != 0)
-            || s.team != 0
+            || (s.team != 0 && !(encounter == Encounter::Workertown && s.team == 4))
             || s.fireteams.is_empty()
         {
-            return Err(invalid(format!("invalid Sierra squad {}", s.name)));
+            return Err(invalid(format!("invalid campaign squad {}", s.name)));
         }
         for (name, teams, mask) in jungle::rows(s, jungle) {
             let mut locations = Vec::new();
             let mut common_character = None;
+            let mut desired = 0usize;
             let upgrade = teams[0].major_upgrade;
             for team in teams {
                 let before = locations.len();
@@ -417,7 +485,7 @@ pub fn write<'a>(
                     || team.count <= 0
                     || team.major_upgrade != upgrade
                     || (!jungle && upgrade != 0)
-                    || team.script != -1
+                    || (encounter != Encounter::Workertown && team.script != -1)
                 {
                     return Err(invalid(format!(
                         "cannot flatten {} fireteam {}",
@@ -437,24 +505,32 @@ pub fn write<'a>(
                             s.name
                         )));
                     }
-                    let (row, character) = location(team, start, &slots, jungle)?;
+                    let (row, character) = location(team, start, &slots, encounter)?;
                     common_character = Some(match common_character {
                         Some(prior) if prior != character => -1,
                         _ => character,
                     });
                     locations.push(row);
                 }
-                if locations.len() - before != team.count as usize {
+                // H2 keeps a location pool and a separate requested count.
+                // Only Workertown supplies unmasked alternative starts.
+                let available = locations.len() - before;
+                let requested = team.count as usize;
+                desired += requested;
+                if available < requested
+                    || (encounter != Encounter::Workertown && available != requested)
+                {
                     return Err(invalid(format!(
                         "cannot flatten {} fireteam {}",
                         s.name, team.index
                     )));
                 }
             }
-            let count = index(locations.len())? as u16;
+            let count = index(desired)? as u16;
             let mut row = Block::zeroed(0x74);
             name32(&mut row, 0, name)?;
             row.put_u32(0x20, s.flags)
+                .put_u16(0x24, s.team as u16)
                 .put_u16(0x26, parent(s.parent)? as u16)
                 .put_u16(0x2c, count)
                 .put_u16(0x2e, count)

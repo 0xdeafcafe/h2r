@@ -1,6 +1,6 @@
 //! Campaign structure checks on the Xbox 360 disc. The four scenario starts
 //! and the scripted arrival can differ, even in the same zone set. Test
-//! each active BSP independently of joining zones or running scripts.
+//! each source BSP before combining the active geometry and lighting.
 use super::{halo2_globals, iso_path, structure, trace_written};
 use h1_convert::{collision::locate, query::first_hit};
 use h3_map::{campaign, disc, tag::Struct};
@@ -106,10 +106,14 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         }
     };
     assert!(members.iter().any(|m| m.bsp_index == 0));
+    let opening = campaign::mission_opening(&set.main, &mission).unwrap();
+    assert_eq!(opening.zone_index, zone_index);
+    let mut active = Vec::new();
     let mut contacts = vec![false; staging.len()];
     for member in members {
         let i = member.bsp_index;
-        let c = structure::convert(&mut set, i, prefix).unwrap();
+        let mut c = structure::convert(&mut set, i, prefix).unwrap();
+        c.fogged = false;
         let name = set.main.tag_name(member.bsp).unwrap();
         let src = &mission.bsps[i];
         assert_eq!(c.source_clusters, src.clusters as usize);
@@ -124,11 +128,13 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
             c.triangles(),
             c.placements.len()
         );
+        active.push(c);
+        let c = active.last().unwrap();
         if i != 0 && staging.is_empty() {
             continue;
         }
         let written = c.written(&globals).unwrap();
-        let probe = |p: &[f32; 3]| sample(&c, &written, *p);
+        let probe = |p: &[f32; 3]| sample(c, &written, *p);
         // Pre-boarding teleports can be embedded in sloping ground. Check
         // proximity on both sides of the flag, retaining the exact result
         // separately. This does not move any spawn or test vehicle seats.
@@ -161,6 +167,176 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         contacts.iter().all(|&v| v),
         "{stem} staging flags near ground: {contacts:?}"
     );
+    let bsps: Vec<_> = active.iter().map(crate::scenario::BspRef::from).collect();
+    let level = crate::scenario::Level {
+        key: structure::key(prefix, map::FourCC(*b"scnr"), &source.path),
+        bsps: &bsps,
+        fog: None,
+        items: &|o| Ok(o.key(prefix)),
+        objects: &|o| Ok(o.key(prefix)),
+        skies: &|o| Ok(structure::key(prefix, map::FourCC(*b"sky "), &o.path)),
+        sound_scenery: &|_| Err("sound conversion outside this test".into()),
+    };
+    let triangles = active.iter().map(|c| c.triangles()).sum::<usize>();
+    let slots = structure::zone::compose_slots(&mut set.main, &mission, zone_index, prefix, active)
+        .unwrap_or_else(|e| panic!("{stem} geometry: {e}"));
+    let count = match stem {
+        "100_citadel" => 2,
+        "120_halo" => 3,
+        _ => 1,
+    };
+    assert_eq!(slots.len(), count);
+    for i in 0..opening.members.len() {
+        assert!(
+            slots.iter().any(|slot| slot.full[i]),
+            "missing coverage of member {i}"
+        );
+    }
+    if count > 1 {
+        let scenario = crate::scenario::campaign::convert_slots(
+            &set.main, &mission, &opening, &source, &level, &slots,
+        )
+        .unwrap();
+        let switches = scenario
+            .root
+            .fixups
+            .iter()
+            .find(|f| f.offset == 0x130)
+            .unwrap();
+        let map::build::FixupKind::Block { count: rows, .. } = &switches.kind else {
+            panic!("switch rows")
+        };
+        assert_eq!(*rows as usize, count * (count - 1));
+        scenario.to_store().unwrap();
+    }
+    if stem == "050_floodvoi" {
+        let program = campaign::scripts::Program::read(&mission.scenario.root).unwrap();
+        let warehouse =
+            campaign::transition::workertown_to_warehouse(&set.main, &mission, &program).unwrap();
+        let mut active = Vec::new();
+        for member in &warehouse.switch.members {
+            let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+            c.fogged = false;
+            active.push(c);
+        }
+        let retiring = warehouse
+            .retirement
+            .members
+            .iter()
+            .map(|member| {
+                let index = warehouse
+                    .switch
+                    .members
+                    .iter()
+                    .position(|m| m == member)
+                    .unwrap();
+                active[index].clone()
+            })
+            .collect();
+        let mut next = structure::zone::compose_members(
+            &mut set.main,
+            &mission,
+            warehouse.retirement.to,
+            prefix,
+            retiring,
+        )
+        .unwrap();
+        crate::lighting::zone::convert_for_start(&mut set, &mut next, stem, prefix, 1).unwrap();
+        next.structure.to_store(&globals).unwrap();
+        let mut destination = structure::zone::compose_members(
+            &mut set.main,
+            &mission,
+            warehouse.switch.to,
+            prefix,
+            active,
+        )
+        .unwrap();
+        assert_eq!(destination.members.len(), 4);
+        assert!(destination.structure.pathfinding.is_some());
+        let lamp =
+            crate::lighting::zone::convert_for_start(&mut set, &mut destination, stem, prefix, 0)
+                .unwrap();
+        assert_eq!(
+            lamp.manifest.structure_checksum,
+            destination.structure.checksum
+        );
+        destination.structure.to_store(&globals).unwrap();
+        let mut scenario = crate::scenario::campaign::convert_overlap(
+            &set.main,
+            &mission,
+            &opening,
+            &source,
+            &level,
+            &[
+                (&warehouse.switch, &destination),
+                (&warehouse.retirement, &next),
+            ],
+        )
+        .unwrap();
+        let switches = scenario
+            .root
+            .fixups
+            .iter()
+            .find(|f| f.offset == 0x130)
+            .unwrap();
+        let map::build::FixupKind::Block { count, child } = &switches.kind else {
+            panic!()
+        };
+        assert_eq!(*count, 4);
+        for (row, volume) in child.bytes.chunks_exact(14).zip(3u8..=6) {
+            let from = u8::from(volume >= 5);
+            assert_eq!(row[..6], [volume, 0, from, 0, from + 1, 0]);
+        }
+        crate::scenario::campaign::schedule_warehouse(
+            &mut scenario,
+            &set.main,
+            &mission,
+            &opening,
+            &warehouse.switch.members,
+        )
+        .unwrap();
+        scenario.to_store().unwrap();
+    }
+    let mut keys = std::collections::BTreeSet::new();
+    for (index, slot) in slots.into_iter().enumerate() {
+        let mut zone = slot.geometry;
+        assert!(keys.insert(zone.structure.sbsp.clone()));
+        if index == 0 {
+            let written = zone.structure.written(&globals).unwrap();
+            for point in &points {
+                let (inside, floor) = sample(&zone.structure, &written, *point);
+                assert!(inside, "{stem} arrival {point:?} outside the composed BSP");
+                if on_foot {
+                    assert!(
+                        floor.is_some(),
+                        "{stem} missing composed floor below {point:?}"
+                    );
+                }
+            }
+        }
+        assert_eq!(zone.structure.triangles(), triangles);
+        assert!(zone.structure.pathfinding.is_some());
+        if zone.members.len() > 1 {
+            let bundle = crate::lighting::zone::convert_for_start(
+                &mut set,
+                &mut zone,
+                stem,
+                prefix,
+                opening.starts[0].bsp_index,
+            )
+            .unwrap_or_else(|e| panic!("{stem} lighting: {e}"));
+            assert_eq!(bundle.manifest.structure_checksum, zone.structure.checksum);
+        }
+        zone.structure
+            .to_store(&globals)
+            .unwrap_or_else(|e| panic!("{stem} store: {e}"));
+        eprintln!(
+            "ZONE {stem} slot={index} members={} seams={} doors={} triangles={triangles}",
+            zone.members.len(),
+            zone.seam_faces,
+            zone.door_links.len()
+        );
+    }
 }
 
 // Zone sets and insertion-zero destinations from each mission's start script.

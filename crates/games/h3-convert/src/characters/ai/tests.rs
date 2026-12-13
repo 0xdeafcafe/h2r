@@ -135,7 +135,7 @@ fn disc_sierra_characters() {
 
 #[test]
 fn encounter_character_sets_have_no_external_parent_or_promotion() {
-    for roles in [ROLES, JUNGLE_ROLES] {
+    for roles in [ROLES, JUNGLE_ROLES, WORKERTOWN_ROLES, WORKERTOWN_MARINES, WORKERTOWN_SWARM] {
         let paths: BTreeSet<_> = roles.iter().map(|r| r.0).collect();
         assert_eq!(paths.len(), roles.len());
         for &(path, parent, major) in roles {
@@ -183,4 +183,79 @@ fn disc_sierra_jungle_walk_characters() {
     units.remove(&key(prefix, BIPD, r"objects\characters\brute\brute"));
     let error = jungle_walk(&mut map, prefix, &units, &mut style_template).unwrap_err();
     assert!(error.to_string().contains("missing converted unit"));
+}
+
+#[test]
+#[ignore = "reads Floodgate from the Halo 3 disc ($H3_ISO)"]
+fn disc_workertown_characters() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/050_floodvoi.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::WORKERTOWN_ACTORS
+        .into_iter()
+        .map(|actor| key(prefix, BIPD, actor.biped()))
+        .collect();
+    assert_eq!(units.len(), 5);
+    let mut templates = Vec::new();
+    let output = workertown(&mut map, prefix, &units, &mut |k| {
+        templates.push(k.path.clone());
+        style_template(k)
+    }).unwrap();
+    assert_eq!(templates, [GENERIC, MARINE, ELITE, MAJOR, DERVISH, H2_FLOOD_ELITE, FLOOD_HUMAN, H2_FLOOD_ELITE]);
+    assert_eq!(output.tags.len(), 8);
+    let get = |path| {
+        let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, path)).unwrap();
+        defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
+    };
+    let base = get(FLOOD_BASE);
+    assert!(matches!(base.at("unit"), Some(Val::Ref { target: Target::Null, .. })));
+    assert_eq!(base.at("general[0].actor_type"), Some(&Val::Int(9)));
+    assert_eq!(base.at("vitality[0].body"), Some(&Val::Float(40.0)));
+    assert_eq!(base.at("variants[0].variant_index"), Some(&Val::Int(-1)));
+    for (role, unit, variant) in [
+        (FLOOD_HUMAN, r"objects\characters\floodcombat_human\floodcombat_human", "standard_fch"),
+        (FLOOD_BRUTE, r"objects\characters\floodcombat_brute\floodcombat_brute", "default"),
+    ] {
+        let actor = get(role);
+        assert!(matches!(actor.at("parent"),
+            Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, FLOOD_BASE)));
+        assert!(matches!(actor.at("unit"),
+            Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, BIPD, unit)));
+        assert!(matches!(actor.at("vitality"), Some(Val::Block(rows)) if rows.is_empty()));
+        assert_eq!(actor.at("variants[0].string_0"), Some(&Val::text(variant)));
+        assert_eq!(actor.at("variants[0].variant_index"), Some(&Val::Int(0)));
+    }
+    assert!(output.losses.iter().any(|(k, why)| *k == key(prefix, CHAR, FLOOD_BRUTE)
+        && why.contains(H2_FLOOD_ELITE)));
+    units.remove(&key(prefix, BIPD, r"objects\characters\floodcombat_brute\floodcombat_brute"));
+    let error = workertown(&mut map, prefix, &units, &mut style_template).unwrap_err();
+    assert!(error.to_string().contains("missing converted unit"));
+}
+
+#[test]
+#[ignore = "reads Floodgate from the Halo 3 disc ($H3_ISO)"]
+fn disc_workertown_reinforcements_and_infection_use_independent_units() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/050_floodvoi.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units = BTreeSet::from([key(prefix, BIPD, r"objects\characters\marine\marine")]);
+    assert!(workertown_reinforcements(&mut map, prefix, &units, &mut style_template).is_err());
+    units.insert(key(prefix, BIPD, r"objects\characters\marine\marine_female\marine_female"));
+    let marines = workertown_reinforcements(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(marines.tags.len(), 4);
+    for path in [MARINE_SGT, MARINE_FEMALE] {
+        assert!(marines.tags.iter().any(|tag| tag.key == key(prefix, CHAR, path)));
+    }
+    let path = r"objects\characters\flood_infection\flood_infection";
+    let mut units = BTreeSet::from([key(prefix, BIPD, path)]);
+    assert!(workertown_infection(&mut map, prefix, &units, &mut style_template).is_err());
+    let creature = key(prefix, CREA, path);
+    units.insert(creature.clone());
+    let swarm = workertown_infection(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(swarm.tags.len(), 2);
+    let tag = swarm.tags.iter().find(|tag| tag.key == key(prefix, CHAR, INFECTION)).unwrap();
+    let root = defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap();
+    assert!(matches!(root.at("unit"), Some(Val::Ref { target: Target::Null, .. })));
+    assert!(matches!(root.at("creature"), Some(Val::Ref { target: Target::Key(k), .. }) if *k == creature));
+    assert_eq!(root.at("general[0].actor_type"), Some(&Val::Int(10)));
 }

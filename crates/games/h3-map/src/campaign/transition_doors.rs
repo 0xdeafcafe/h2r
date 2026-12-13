@@ -209,3 +209,44 @@ pub(super) fn read(
     )?;
     Ok((doors, folders))
 }
+
+impl Warehouse {
+    /// The direct members of each object_destroy_folder, in script order.
+    /// Rows identify source placement blocks, including unnamed objects.
+    /// A nested or otherwise unsupported folder needs explicit resolution
+    /// before it is safe to retire its contents.
+    pub fn retiring_placements(&self, mission: &Mission) -> Result<Vec<(&'static str, usize)>> {
+        let root = &mission.scenario.root;
+        let folders = fields(root).block("editor_folders")?;
+        let mut out = Vec::new();
+        for &folder in &self.retiring_folders {
+            if folder >= folders.len()
+                || folders
+                    .iter()
+                    .any(|r| r.int("parent_folder_index") == Some(folder as i64))
+            {
+                return Err(invalid("invalid or nested retirement folder"));
+            }
+            for field in &root.def.fields {
+                let Some(rows) = root.block(&field.name) else {
+                    continue;
+                };
+                for (i, row) in rows.iter().enumerate() {
+                    if row.int("editor_folder_index") != Some(folder as i64) {
+                        continue;
+                    }
+                    let kind = match field.name.as_str() {
+                        "bipeds" => "bipeds",
+                        "scenery" => "scenery",
+                        "crates" => "crates",
+                        other => {
+                            return Err(invalid(format!("unsupported retirement block {other}")));
+                        }
+                    };
+                    out.push((kind, i));
+                }
+            }
+        }
+        Ok(out)
+    }
+}

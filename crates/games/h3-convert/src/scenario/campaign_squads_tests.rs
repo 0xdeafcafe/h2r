@@ -43,6 +43,8 @@ fn fixture() -> (Converted, Allies) {
         position: [1.5, -2.5, 3.0],
         facing: [0.25, -0.5],
         roll: 0.1,
+        movement_distance: 0.0,
+        swarm_count: 0,
         bsp: 0,
         reference_frame: -1,
         seat: 0,
@@ -111,6 +113,45 @@ fn fixture() -> (Converted, Allies) {
         },
         allies,
     )
+}
+
+#[test]
+fn workertown_preserves_swarm_size_and_pool_of_alternate_locations() {
+    let (mut c, mut a) = fixture();
+    c.key = crate::structure::key(
+        Game::Halo3.prefix(),
+        FourCC(*b"scnr"),
+        r"levels\solo\050_floodvoi\050_floodvoi",
+    );
+    let squad = &mut a.squads[0];
+    squad.team = 4;
+    squad.fireteams.truncate(1);
+    let team = &mut squad.fireteams[0];
+    team.loadout.character = Some(entry(3, "infection"));
+    team.loadout.primary = None;
+    team.script = 112;
+    let first = &mut team.starts[0];
+    first.name = "first".into();
+    first.swarm_count = 3;
+    first.movement_distance = 2.0;
+    let second = Start {
+        index: 1,
+        name: "alternate".into(),
+        ..first.clone()
+    };
+    team.starts.push(second);
+    let written = required(&a).unwrap();
+    write_rows(&mut c, &a, &written, Encounter::Workertown).unwrap();
+    let (_, squads) = child(&c.root, SQUADS);
+    assert_eq!(half(squads, 0x24), 4);
+    assert_eq!((half(squads, 0x2c), half(squads, 0x2e)), (1, 1));
+    let (n, starts) = child(squads, 0x48);
+    assert_eq!(n, 2);
+    for i in [0, 0x64] {
+        assert_eq!(half(starts, i + 0x2e), 3);
+        assert_eq!(&starts.bytes[i + 0x38..i + 0x3c], &2_f32.to_le_bytes());
+        assert_eq!(half(starts, i + 0x60), -1);
+    }
 }
 
 #[test]
