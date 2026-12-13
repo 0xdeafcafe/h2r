@@ -190,6 +190,13 @@ impl WebMachine {
         if let Some(saves) = saves {
             store.restore(saves)?;
         }
+        // The visitor's other discs, as the page gave them before init
+        // (`crate::extra`), and what installs from them onto the hard disk
+        // (`crate::map_pack`).
+        let extras = crate::extra::take();
+        crate::map_pack::install_logged(&extras, &store);
+        // The install's files are made again each boot: not a change to keep.
+        let _ = store.take_changed();
         let mut loaded = runtime::load_xbe_with(&xbe_bytes, &runtime::loader::LoadOptions::halo2())
             .map_err(|e| format!("default.xbe: load: {e:?}"))?;
         lifted::register(&loaded.runtime, lifted, handlers)?;
@@ -228,7 +235,7 @@ impl WebMachine {
         .map_err(|e| format!("kernel: attach: {e:?}"))?;
         let mut web = Self::from_machine(machine, options, clock);
         web.storage = Some(store);
-        web.extras = crate::extra::take();
+        web.extras = extras;
         crate::services::attach(&web, &xbe_bytes, options.live.as_ref())?;
         #[cfg(feature = "services")]
         web.set_launches(Box::new(crate::services::take_launch));

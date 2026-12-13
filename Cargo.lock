@@ -12306,6 +12306,7 @@ name = "web-runtime"
 version = "0.1.0"
 dependencies = [
  "agent",
+ "anyhow",
  "audio",
  "background",
  "bink-hle",
@@ -12322,6 +12323,7 @@ dependencies = [
  "live-net",
  "live-proto",
  "logging",
+ "mappack-layout",
  "native-render",
  "render-bridge",
  "runtime",
@@ -12341,6 +12343,7 @@ dependencies = [
  "x87",
  "xapi",
  "xbe",
+ "xiso",
 ]
 
 [[package]]

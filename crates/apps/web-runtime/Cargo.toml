@@ -21,7 +21,7 @@ default = ["machine"]
 # Without it the crate is the std-only page contract (options, clock, disc
 # reader, store codec, frame clock) and the lifted module's contract
 # (wasmgen-abi).
-machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe", "dep:timeline"]
+machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe", "dep:timeline", "dep:xiso", "dep:mappack-layout", "dep:anyhow"]
 # The HLE services on the machine (src/services.rs): XAPI with the page's
 # pads, DirectSound with its samples for the page, the disc's movies, the
 # guest's D3D entries, the frame wait and vblank, and boot's feature plan
@@ -57,6 +57,10 @@ vfs = { workspace = true, optional = true }
 x87 = { workspace = true, optional = true }
 ir = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
+# The visitor's Multiplayer Map Pack disc (src/map_pack.rs).
+xiso = { workspace = true, optional = true }
+mappack-layout = { workspace = true, optional = true }
+anyhow = { workspace = true, optional = true }
 timeline = { path = "../../runtime/timeline", optional = true }
 # The tag definitions `h2rt_init` installs for the game (feature `services`).
 tags = { workspace = true, optional = true }

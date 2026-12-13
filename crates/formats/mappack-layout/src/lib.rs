@@ -37,7 +37,6 @@ pub const PATCH_V3_MAX: u32 = 64 << 20;
 /// map pack. Anything far bigger is not one.
 pub const CONTENT_META_MAX: u32 = 1 << 20;
 
-
 /// One content package on the disc.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Package {
@@ -71,7 +70,11 @@ impl Plan {
                     _ => continue,
                 };
                 match parts.as_slice() {
-                    [_] if e.is_dir => packages.push(Package { dir: dir.to_string(), number, files: Vec::new() }),
+                    [_] if e.is_dir => packages.push(Package {
+                        dir: dir.to_string(),
+                        number,
+                        files: Vec::new(),
+                    }),
                     [_, name] if !e.is_dir => {
                         check_fatx_name(name, &e.path)?;
                         let pkg = packages
@@ -105,7 +108,10 @@ impl Plan {
 
     /// The update copy signed for a base disc with this certificate version.
     pub fn update_for(&self, base_version: u32) -> Option<&Entry> {
-        self.updates.iter().find(|(n, _)| *n == base_version & 0xff).map(|(_, e)| e)
+        self.updates
+            .iter()
+            .find(|(n, _)| *n == base_version & 0xff)
+            .map(|(_, e)| e)
     }
 }
 
@@ -173,7 +179,9 @@ pub const META_OFFER: usize = 0x28;
 /// doesn't hash the package's files (docs/formats/content/map-pack.md 8.4).
 pub fn content_meta_for(disc: &[u8], path: &str, offer: u64, sign: &Signer) -> Result<Vec<u8>> {
     let mut meta = disc.to_vec();
-    let header = meta.get(0x18..0x1c).map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
+    let header = meta
+        .get(0x18..0x1c)
+        .map(|b| u32::from_le_bytes(b.try_into().unwrap()) as usize);
     if header.is_some_and(|h| h >= META_OFFER + 8 && h <= meta.len()) {
         meta[META_OFFER..META_OFFER + 8].copy_from_slice(&offer.to_le_bytes());
     }
@@ -189,34 +197,60 @@ pub fn content_meta_for(disc: &[u8], path: &str, offer: u64, sign: &Signer) -> R
 /// checks everything before anything is written. The disc's own `patch.lvl`
 /// (a Lockout record, docs/formats/content/map-pack.md 8.5) and `patch_v3.lvl` are never
 /// installed.
-pub fn layout<R: Read + Seek>(iso: &mut Xiso<R>, plan: &Plan, sign: &Signer) -> Result<Vec<MapPackage>> {
+pub fn layout<R: Read + Seek>(
+    iso: &mut Xiso<R>,
+    plan: &Plan,
+    sign: &Signer,
+) -> Result<Vec<MapPackage>> {
     let mut out: Vec<MapPackage> = Vec::new();
     for p in &plan.packages {
-        let meta_entry = p.files.iter().find(|f| is_content_meta(f)).expect("checked by the plan");
+        let meta_entry = p
+            .files
+            .iter()
+            .find(|f| is_content_meta(f))
+            .expect("checked by the plan");
         if meta_entry.size > CONTENT_META_MAX {
-            bail!("{} is {} bytes, too big for a content header", meta_entry.path, meta_entry.size);
+            bail!(
+                "{} is {} bytes, too big for a content header",
+                meta_entry.path,
+                meta_entry.size
+            );
         }
         let disc_meta = iso.read(meta_entry)?;
         let Some(v3_entry) = p.files.iter().find(|f| is_named(f, PATCH_V3)) else {
             bail!("package {} has no {PATCH_V3}", p.dir);
         };
         if v3_entry.size > PATCH_V3_MAX {
-            bail!("{} is {} bytes, too big for a map list", v3_entry.path, v3_entry.size);
+            bail!(
+                "{} is {} bytes, too big for a map list",
+                v3_entry.path,
+                v3_entry.size
+            );
         }
         let v3 = iso.read(v3_entry)?;
         let records = patch_lvl::v3_records(&v3).with_context(|| v3_entry.path.clone())?;
         let extras: Vec<Entry> = p
             .files
             .iter()
-            .filter(|f| !is_content_meta(f) && !is_map(f) && !is_named(f, PATCH_V2) && !is_named(f, PATCH_V3))
+            .filter(|f| {
+                !is_content_meta(f)
+                    && !is_map(f)
+                    && !is_named(f, PATCH_V2)
+                    && !is_named(f, PATCH_V3)
+            })
             .cloned()
             .collect();
         let mut used = Vec::new();
         for (i, record) in records.iter().enumerate() {
-            let name = patch_lvl::map_name(record).with_context(|| format!("{} record {i}", v3_entry.path))?;
+            let name = patch_lvl::map_name(record)
+                .with_context(|| format!("{} record {i}", v3_entry.path))?;
             let file = format!("{name}.map");
             let Some(map) = p.files.iter().find(|f| is_named(f, &file)) else {
-                bail!("{} record {i} names {file}, which package {} doesn't have", v3_entry.path, p.dir);
+                bail!(
+                    "{} record {i} names {file}, which package {} doesn't have",
+                    v3_entry.path,
+                    p.dir
+                );
             };
             if used.contains(&map.path) {
                 bail!("{} names {file} twice", v3_entry.path);
@@ -226,7 +260,10 @@ pub fn layout<R: Read + Seek>(iso: &mut Xiso<R>, plan: &Plan, sign: &Signer) -> 
             let lvl = patch_lvl::v2_from_v3(record)?;
             patch_lvl::validate_v2(&lvl)?;
             let map_id = patch_lvl::v2_map_id(&lvl);
-            if let Some(other) = out.iter().find(|m| file_name(&m.map).eq_ignore_ascii_case(&file)) {
+            if let Some(other) = out
+                .iter()
+                .find(|m| file_name(&m.map).eq_ignore_ascii_case(&file))
+            {
                 bail!("{file} is already in package {}", other.source);
             }
             if let Some(other) = out.iter().find(|m| m.map_id == map_id) {
@@ -243,10 +280,13 @@ pub fn layout<R: Read + Seek>(iso: &mut Xiso<R>, plan: &Plan, sign: &Signer) -> 
                 extras: extras.clone(),
             });
         }
-        if let Some(stray) = p.files.iter().find(|f| is_map(f) && !used.contains(&f.path)) {
+        if let Some(stray) = p
+            .files
+            .iter()
+            .find(|f| is_map(f) && !used.contains(&f.path))
+        {
             bail!("{} has no record in {}", stray.path, v3_entry.path);
         }
     }
     Ok(out)
 }
-
