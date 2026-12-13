@@ -145,18 +145,68 @@ pub fn skipped(why: Skipped) {
     }
 }
 
-/// One layer-3 part of a [`SeenInstance`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// The section-remapped transforms the part actually uploads, before
+/// display interpolation. Their origins are not bounds of the mesh.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SeenPalette {
+    pub matrices: u32,
+    pub first: [frame_scene::Row; 3],
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    pub axis_lengths: [f32; 2],
+}
+
+fn palette(rows: &[frame_scene::Row]) -> Option<SeenPalette> {
+    let (matrices, tail) = rows.as_chunks::<3>();
+    let first = *matrices.first()?;
+    if !tail.is_empty() {
+        return None;
+    }
+    let mut min = first.map(|r| r[3]);
+    let mut max = min;
+    let mut lengths = [f32::INFINITY, 0.0f32];
+    for matrix in matrices {
+        for axis in 0..3 {
+            let origin = matrix[axis][3];
+            let [x, y, z] = matrix.map(|row| row[axis]);
+            let length2 = x * x + y * y + z * z;
+            if !origin.is_finite() || !length2.is_finite() {
+                return None;
+            }
+            min[axis] = min[axis].min(origin);
+            max[axis] = max[axis].max(origin);
+            lengths = [lengths[0].min(length2), lengths[1].max(length2)];
+        }
+    }
+    Some(SeenPalette { matrices: matrices.len() as u32, first, min, max, axis_lengths: lengths.map(f32::sqrt) })
+}
+
+/// The host's decision for a native family part, independent of any
+/// translated part with the same model, section and part number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admission {
+    Pending,
+    MissingModel,
+    MissingPart,
+    Submitted,
+}
+
+/// A translated layer-3 part or a native family's part.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SeenPart {
     pub section: u16,
     pub part: u8,
     pub layer: u8,
     pub shader: u32,
+    pub auxiliary_depth: bool,
+    pub palette: Option<SeenPalette>,
+    pub admission: Option<Admission>,
 }
 
 /// One instance of the first-person view as the scene held it.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SeenInstance {
+    pub family: &'static str,
     /// The object's datum handle.
     pub object: u32,
     pub definition: u32,
@@ -166,7 +216,7 @@ pub struct SeenInstance {
 }
 
 /// What the newest first-person frame held and did (`render.first_person`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Last {
     pub frame: u64,
     /// `drawn`, a [`Skipped`] name, `no_host`, `no_pose`, `unresident`,
@@ -208,6 +258,44 @@ pub fn note_drawn(parts: Vec<(u32, u16, u8, u8)>) {
     record(|last| last.drawn = parts);
 }
 
+/// Keep source order, including repeated parts on distinct owners. A
+/// skipped view still names the family parts awaiting admission.
+pub fn note_family(family: &'static str, parts: &[crate::native_scene_lists::FirstPersonNative], auxiliary: bool) {
+    if parts.is_empty() {
+        return;
+    }
+    record(|last| {
+        for p in parts {
+            if !last.instances.last().is_some_and(|i| {
+                (i.family, i.object, i.model) == (family, p.owner, p.model)
+            }) {
+                last.instances.push(SeenInstance {
+                    family, object: p.owner, definition: p.definition, model: p.model, nodes: p.nodes,
+                    parts: Vec::new(),
+                });
+            }
+            let instance = last.instances.last_mut().expect("the part's owner");
+            instance.parts.push(SeenPart {
+                section: p.section, part: p.part, shader: p.shader, layer: 0,
+                auxiliary_depth: auxiliary && p.flags.contains(frame_scene::PartFlags::AUX_DEPTH),
+                palette: palette(&p.rows),
+                admission: Some(Admission::Pending),
+            });
+        }
+    });
+}
+
+/// One decision per native part in the same order as [`note_family`].
+pub fn note_admissions(family: &str, decisions: &[Admission]) {
+    record(|last| {
+        for (part, decision) in last.instances.iter_mut().filter(|i| i.family == family)
+            .flat_map(|i| &mut i.parts).zip(decisions)
+        {
+            part.admission = Some(*decision);
+        }
+    });
+}
+
 /// The host's loader state for `model`; `None` with no host or no load.
 pub fn model_load(model: u32) -> Option<native_render::hand_pose::body::ModelLoad> {
     let host = HOST.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
@@ -219,6 +307,7 @@ fn seen_instances(scene: &FrameScene, view: &View) -> Vec<SeenInstance> {
         .instances_of(view)
         .iter()
         .map(|instance| SeenInstance {
+            family: "translated",
             object: instance.key.0,
             definition: instance.definition,
             model: instance.model,
@@ -226,7 +315,12 @@ fn seen_instances(scene: &FrameScene, view: &View) -> Vec<SeenInstance> {
             parts: scene
                 .parts_of(instance)
                 .iter()
-                .map(|p| SeenPart { section: p.key.section, part: p.key.part, layer: p.layer, shader: p.key.shader })
+                .map(|p| SeenPart {
+                    section: p.key.section, part: p.key.part, layer: p.layer, shader: p.key.shader,
+                    auxiliary_depth: view.aux_depth.is_some() && p.flags.contains(frame_scene::PartFlags::AUX_DEPTH),
+                    palette: palette(scene.rows_of(p)),
+                    admission: None,
+                })
                 .collect(),
         })
         .collect()
@@ -960,6 +1054,24 @@ mod skip_tests {
         assert_eq!(count("pipelines_warming"), b + 1);
         assert!(crate::frame_wait::held().is_some(), "a warming pipeline holds the frame");
         assert!(counters().iter().any(|(n, _)| n == "first_person_skipped_stale_set"));
+    }
+
+    #[test]
+    fn palette_reports_origins_and_scale_across_all_matrix_columns() {
+        let mut rows = [
+            [1.0, 0.0, 0.0, 4.0], [0.0, 1.0, 0.0, 5.0], [0.0, 0.0, 1.0, 6.0],
+            [0.0, -2.0, 0.0, -1.0], [0.5, 0.0, 0.0, 8.0], [0.0, 0.0, 1.0, 3.0],
+        ];
+        let p = palette(&rows).unwrap();
+        assert_eq!(p.matrices, 2);
+        assert_eq!(p.first, [rows[0], rows[1], rows[2]]);
+        assert_eq!(p.min, [-1.0, 5.0, 3.0]);
+        assert_eq!(p.max, [4.0, 8.0, 6.0]);
+        assert_eq!(p.axis_lengths, [0.5, 2.0]);
+        assert!(palette(&[]).is_none());
+        assert!(palette(&rows[..5]).is_none());
+        rows[5][1] = f32::NAN;
+        assert!(palette(&rows).is_none());
     }
 
     #[test]

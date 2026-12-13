@@ -30,15 +30,35 @@ pub struct FirstPersonLoad {
     pub tag: Option<String>,
 }
 
-/// One layer-3 part of an instance.
+/// A part's final skinning palette before display interpolation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FirstPersonPalette {
+    pub matrices: u32,
+    /// First 3x4 affine transform, with translation in the last column.
+    pub first: [[f32; 4]; 3],
+    /// Component-wise extrema of the matrix origins in world space.
+    pub min: [f32; 3],
+    pub max: [f32; 3],
+    /// Shortest and longest basis vector across all transforms.
+    pub axis_lengths: [f32; 2],
+}
+
+/// One translated or native-family part of an instance.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FirstPersonPart {
     pub section: u16,
     pub part: u8,
-    /// The layer the part draws in (3 for an instance's own parts).
-    pub layer: u8,
+    /// Absent for a native family pass outside the layer lists.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub layer: Option<u8>,
     /// The part's shader tag datum.
     pub shader: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shader_path: Option<String>,
+    #[serde(default)]
+    pub auxiliary_depth: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<FirstPersonPalette>,
     /// The draw kept the part this frame.
     pub drawn: bool,
     /// Why it did not draw; absent when drawn.
@@ -49,6 +69,9 @@ pub struct FirstPersonPart {
 /// One object of the first-person view: the arms, the weapon, the body.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FirstPersonInstance {
+    /// Which pass handles the instance's parts.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub family: String,
     /// The object's datum handle.
     pub object: u32,
     /// The object definition's tag datum and its path.
@@ -62,7 +85,7 @@ pub struct FirstPersonInstance {
     /// The loader's state for the model; absent before a host exists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub load: Option<FirstPersonLoad>,
-    /// Nodes the instance posed.
+    /// Scene node count, or the native model's node count when loaded.
     pub nodes: u32,
     /// The sections its parts name, ascending.
     pub sections: Vec<u16>,
@@ -98,6 +121,6 @@ pub struct RenderFirstPerson {
     pub missing: Option<FirstPersonInstance>,
     pub instances: Vec<FirstPersonInstance>,
     pub layers: Vec<FirstPersonLayer>,
-    /// The draws submitted (layer 3's parts and the other layers' items).
+    /// The draws submitted across translated layers and native families.
     pub submitted: u32,
 }
