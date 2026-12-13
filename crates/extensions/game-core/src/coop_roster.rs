@@ -237,6 +237,64 @@ pub fn roster_of(hero: u32) -> Option<&'static Roster> {
     RETAIL.iter().find(|(k, _)| *k == hero).map(|(_, r)| r)
 }
 
+/// What a game's roster provider says about one seat of its campaign.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SeatLook {
+    /// The unit datum the seat spawns in; `None` keeps the level's own
+    /// hero body.
+    pub body: Option<u32>,
+    /// The primary armour colour index (an index of the globals' profile
+    /// colour block, [`crate::appearance::palette`]) written to the
+    /// player's look for the spawn; `None` keeps the player's own.
+    pub primary: Option<u8>,
+}
+
+/// A game's roster for levels [`RETAIL`] does not know: Halo 1's levels
+/// come through the Halo 2 engine as converted maps, and their roster is
+/// the game crate's to say (docs/dev/multi-game.md). The engine names no
+/// game: a game crate registers one with [`register_provider`].
+pub trait RosterProvider: Send + Sync {
+    /// The provider's name; one provider per name is kept.
+    fn name(&self) -> &'static str;
+    /// The seat's look on the loaded level whose own hero unit datum is
+    /// `hero`; `None` when the level is not this game's.
+    fn seat(&self, m: &dyn GuestMemory, seat: u16, hero: u32) -> Option<SeatLook>;
+}
+
+/// The registered providers, asked in registration order.
+#[derive(Default)]
+pub struct Providers(Mutex<Vec<Arc<dyn RosterProvider>>>);
+
+impl Providers {
+    pub const fn new() -> Providers {
+        Providers(Mutex::new(Vec::new()))
+    }
+
+    /// Adds `p`, unless one of its name is already here; true when added.
+    pub fn register(&self, p: Arc<dyn RosterProvider>) -> bool {
+        let mut v = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if v.iter().any(|q| q.name() == p.name()) {
+            return false;
+        }
+        v.push(p);
+        true
+    }
+
+    /// The first provider's answer for the seat; `None` when none claims
+    /// the level (the stock bodies stand).
+    pub fn seat(&self, m: &dyn GuestMemory, seat: u16, hero: u32) -> Option<SeatLook> {
+        let v = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        v.iter().find_map(|p| p.seat(m, seat, hero))
+    }
+}
+
+static PROVIDERS: Providers = Providers::new();
+
+/// Registers a game's roster provider with the process's co-op roster.
+pub fn register_provider(p: Arc<dyn RosterProvider>) -> bool {
+    PROVIDERS.register(p)
+}
+
 impl Roster {
     /// The unit datum the player of `seat` spawns in; `None` keeps the
     /// stock body. Seat 0 is the level's own hero. Seat 1 is the other
@@ -373,6 +431,63 @@ pub fn restore(m: &mut dyn GuestMemory, s: Swap) -> Result<(), MemFault> {
 /// game is not a campaign, the level is unknown, the seat's body is the
 /// hero's own, or the player is not in the table.
 pub fn spawn_body(m: &dyn GuestMemory, handle: u32) -> Result<Option<(u32, u32, u32)>, MemFault> {
+    spawn_body_in(m, handle, &PROVIDERS)
+}
+
+/// [`spawn_body`] against a given provider set: the retail table first,
+/// then the providers for a level the table does not know.
+pub fn spawn_body_in(
+    m: &dyn GuestMemory,
+    handle: u32,
+    providers: &Providers,
+) -> Result<Option<(u32, u32, u32)>, MemFault> {
+    let Some((p, hero_el, hero)) = seat_of(m, handle)? else {
+        return Ok(None);
+    };
+    let body = match roster_of(hero) {
+        Some(r) => r.body(p.index, hero),
+        None => providers.seat(m, p.index, hero).and_then(|l| l.body),
+    };
+    let Some(body) = body else {
+        return Ok(None);
+    };
+    if body == hero {
+        return Ok(None); // the hero's own body is the stock one
+    }
+    let player_at = player_address(m, &p)?;
+    Ok(Some((player_at, body, hero_el)))
+}
+
+/// The armour colour a provider gives the player's seat: the byte's
+/// address in the player's look and the colour index. Retail levels
+/// keep their players' own colours.
+pub fn spawn_colour(m: &dyn GuestMemory, handle: u32) -> Result<Option<(u32, u8)>, MemFault> {
+    spawn_colour_in(m, handle, &PROVIDERS)
+}
+
+/// [`spawn_colour`] against a given provider set.
+pub fn spawn_colour_in(
+    m: &dyn GuestMemory,
+    handle: u32,
+    providers: &Providers,
+) -> Result<Option<(u32, u8)>, MemFault> {
+    let Some((p, _, hero)) = seat_of(m, handle)? else {
+        return Ok(None);
+    };
+    if roster_of(hero).is_some() {
+        return Ok(None);
+    }
+    let Some(primary) = providers.seat(m, p.index, hero).and_then(|l| l.primary) else {
+        return Ok(None);
+    };
+    let at = player_address(m, &p)?
+        .wrapping_add(crate::appearance::PLAYER_LOOK)
+        .wrapping_add(crate::appearance::Field::Primary.byte() as u32);
+    Ok(Some((at, primary)))
+}
+
+/// The campaign player of `handle`, with the hero element and datum.
+fn seat_of(m: &dyn GuestMemory, handle: u32) -> Result<Option<(Player, u32, u32)>, MemFault> {
     if !is_campaign(m) {
         return Ok(None);
     }
@@ -382,14 +497,7 @@ pub fn spawn_body(m: &dyn GuestMemory, handle: u32) -> Result<Option<(u32, u32, 
     let Some((hero_el, hero)) = hero_element(m)? else {
         return Ok(None);
     };
-    let Some(body) = roster_of(hero).and_then(|r| r.body(p.index, hero)) else {
-        return Ok(None);
-    };
-    if body == hero {
-        return Ok(None); // the hero's own body is the stock one
-    }
-    let player_at = player_address(m, &p)?;
-    Ok(Some((player_at, body, hero_el)))
+    Ok(Some((p, hero_el, hero)))
 }
 
 /// The player's datum address in the players table.
@@ -423,7 +531,7 @@ impl hooks::Feature for CoopRoster {
         // One entry per spawn running, written or not, so the after
         // pops its own (the rules' `set_body` window keeps the same
         // discipline).
-        let swaps = Arc::new(Mutex::new(Vec::<Option<Swap>>::new()));
+        let swaps = Arc::new(Mutex::new(Vec::<(Option<Swap>, Option<(u32, u8)>)>::new()));
         let arm = Arc::clone(&self.arm);
         let open = Arc::clone(&swaps);
         b.raw()
@@ -432,6 +540,7 @@ impl hooks::Feature for CoopRoster {
                 "roster: the player's seat a hero or an armour",
                 move |c| {
                     let mut swap = None;
+                    let mut colour = None;
                     if arm.active() {
                         if let Some(handle) = c.arg_u32("player") {
                             let rt = Arc::clone(c.ctx.runtime());
@@ -445,9 +554,21 @@ impl hooks::Feature for CoopRoster {
                                 Err(e) => eprintln!("coop-roster: body not read: {e:?}"),
                                 Ok(None) => {}
                             }
+                            // A provider's armour colour, the byte put back after.
+                            match spawn_colour(m, handle) {
+                                Ok(Some((at, v))) => match m.u8(at) {
+                                    Ok(was) => match m.set_u8(at, v) {
+                                        Ok(()) => colour = Some((at, was)),
+                                        Err(e) => eprintln!("coop-roster: colour not set: {e:?}"),
+                                    },
+                                    Err(e) => eprintln!("coop-roster: colour not read: {e:?}"),
+                                },
+                                Err(e) => eprintln!("coop-roster: colour not read: {e:?}"),
+                                Ok(None) => {}
+                            }
                         }
                     }
-                    open.lock().unwrap_or_else(|e| e.into_inner()).push(swap);
+                    open.lock().unwrap_or_else(|e| e.into_inner()).push((swap, colour));
                     Ok(Flow::Continue)
                 },
             )
@@ -462,18 +583,24 @@ impl hooks::Feature for CoopRoster {
             &points::PLAYER_SPAWN,
             "roster: the player's own body again",
             move |c| {
-                let Some(swap) = open
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .pop()
-                    .flatten()
+                let Some((swap, colour)) = open.lock().unwrap_or_else(|e| e.into_inner()).pop()
                 else {
                     return Ok(());
                 };
+                if swap.is_none() && colour.is_none() {
+                    return Ok(());
+                }
                 let rt = Arc::clone(c.ctx.runtime());
                 let mut mem = rt.memory();
-                if let Err(e) = restore(&mut *mem, swap) {
-                    eprintln!("coop-roster: a body was not put back: {e:?}");
+                if let Some(swap) = swap {
+                    if let Err(e) = restore(&mut *mem, swap) {
+                        eprintln!("coop-roster: a body was not put back: {e:?}");
+                    }
+                }
+                if let Some((at, was)) = colour {
+                    if let Err(e) = mem.set_u8(at, was) {
+                        eprintln!("coop-roster: a colour was not put back: {e:?}");
+                    }
                 }
                 Ok(())
             },
