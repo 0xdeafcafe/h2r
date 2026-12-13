@@ -173,6 +173,18 @@ runs inline from its two callers with the return address pushed and popped.
 
 ### Volume search
 
+For the private sphere-contact result at `0x16a994`, the volume query
+can reject a distant object before calling `0x16a280`.
+`queries/volume_query/bounds.rs` tests the live collision sphere at body
+`+0x40` against the widened search sphere in the instruction order at
+`0x16a2cd`. Only a strict separation skips a call.
+
+The loop still marks each visited object and follows the cluster list in order.
+A sibling at body `+0xc`, an unsupported float environment or an unreadable
+bound sends the object through the full call.
+The caller consumes the volume records and discards the rejected call's
+volatile registers and stack scratch.
+
 The volume query `0x16a440` finds the structure BSP's leaves, surfaces,
 edges and vertices near a sphere with `0x1dde10`. Its full search and its
 3D-tree walk `0x1ddea0` are register-exact bodies in

@@ -57,7 +57,7 @@ A level's map name, campaign or multiplayer, is its game's folder and its stem: 
 
 `SandboxLevels::stem_of` resolves it to the qualified stem (`halo3/zanzibar`); `level_store::key::split_map_name` splits it. A campaign level's start record holds its scenario's folders and that name (`levels\a30\halo1_a30`, `StoreLevel::open_scenario`), so the game opens `maps\halo1_a30.map`; its campaign manifest still lists it by `a30` (`campaigns::build_installed`). The bare stem and the scenario's own basename still resolve to the level (`--level a30`).
 
-A level entry's `[info]` holds what the game's own data says of the level for the map list: names and descriptions by list language, and its teams per game type (`level_store::LevelInfo`); a picture is `preview.png` (Halo 1's cards) or `preview.jpg` (Halo 3's) in the level's folder (`level_store::preview_path`); a Halo 3 level also keeps it as a bitmap tag its map carries (`level_store::picture`). Halo 3's: [level-info.md](../h3/level-info.md).
+A level entry's `[info]` holds what the game's own data says of the level for the map list: names and descriptions by list language, team counts by game type and any [campaign rally points](../h3/level-info.md#campaign-rally-points) (`level_store::LevelInfo`); a picture is `preview.png` (Halo 1's cards) or `preview.jpg` (Halo 3's) in the level's folder (`level_store::preview_path`); a Halo 3 level also keeps it as a bitmap tag its map carries (`level_store::picture`). Halo 3's: [level-info.md](../h3/level-info.md).
 
 ## Per asset, per level, per build
 

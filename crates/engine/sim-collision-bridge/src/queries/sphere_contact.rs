@@ -40,7 +40,7 @@ const AFTER_PROBE: u32 = 0x0016_a8ea;
 const VOLUME_QUERY: u32 = 0x0016_a440;
 const HELPER: u32 = 0x0024_69b0;
 
-const AFTER_VOLUME: u32 = 0x0016_a994;
+pub(super) const AFTER_VOLUME: u32 = 0x0016_a994;
 const AFTER_HELPER_A: u32 = 0x0016_afb7;
 const AFTER_HELPER_B: u32 = 0x0016_b038;
 const AFTER_HELPER_C: u32 = 0x0016_b14f;

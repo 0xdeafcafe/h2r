@@ -100,7 +100,23 @@ pub fn clouds_path(root: &std::path::Path, stem: &str) -> Option<std::path::Path
 /// Halo 3 disc keeps. The map list reads the first that exists.
 pub const PREVIEW_FILES: [&str; 2] = ["preview.png", "preview.jpg"];
 
-/// What a game's own data says of a multiplayer level for its menus
+/// A campaign insertion described by the level. Neither the slot nor
+/// the preload zone specifies a spawn or a script progression index.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RallyPoint {
+    /// Source selection slot, including gaps for disabled entries.
+    pub ordinal: u8,
+    /// Initial zone selected before the insertion script runs.
+    pub initial_zone: u16,
+    /// Localized label by menu language.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub names: BTreeMap<String, String>,
+    /// Localized description by menu language.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub descriptions: BTreeMap<String, String>,
+}
+
+/// What a game's own data says of a level for its menus
 /// (docs/games/h1/asset-store.md, "Map names"): the import fills what
 /// the game has, and the map list uses it in place of the stem.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -114,12 +130,14 @@ pub struct LevelInfo {
     /// engine number (the map list's 16 bytes); empty when the import has
     /// no scenario to read them from.
     pub teams: Vec<u8>,
+    /// Optional starts after mission start, in source order.
+    pub rally_points: Vec<RallyPoint>,
 }
 
 impl LevelInfo {
     /// Whether the entry says nothing: the list shows the stem.
     pub fn is_empty(&self) -> bool {
-        self.names.is_empty() && self.descriptions.is_empty() && self.teams.is_empty()
+        self.names.is_empty() && self.descriptions.is_empty() && self.teams.is_empty() && self.rally_points.is_empty()
     }
 }
 
@@ -158,6 +176,8 @@ struct InfoFile {
     descriptions: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     teams: Vec<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    rally_points: Vec<RallyPoint>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -282,6 +302,7 @@ impl LevelEntry {
                 names: self.info.names.clone(),
                 descriptions: self.info.descriptions.clone(),
                 teams: self.info.teams.clone(),
+                rally_points: self.info.rally_points.clone(),
             }),
         };
         toml::to_string(&f).expect("a level entry serializes")
@@ -312,7 +333,12 @@ impl LevelEntry {
             variants,
             info: f
                 .info
-                .map(|i| LevelInfo { names: i.names, descriptions: i.descriptions, teams: i.teams })
+                .map(|i| LevelInfo {
+                    names: i.names,
+                    descriptions: i.descriptions,
+                    teams: i.teams,
+                    rally_points: i.rally_points,
+                })
                 .unwrap_or_default(),
         })
     }

@@ -1174,7 +1174,7 @@ impl<'a> Cx<'a> {
         h1_store::LevelInfo {
             names: one(&card.name),
             descriptions: one(&card.description),
-            teams: Vec::new(),
+            ..Default::default()
         }
     }
 

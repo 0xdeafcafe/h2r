@@ -742,6 +742,23 @@ fn a_levels_map_name_carries_its_game_and_splits_back() {
 }
 
 #[test]
+fn rally_points_round_trip_without_other_menu_data() {
+    let scnr = key::key(g(b"scnr"), "levels\\test\\yard\\yard").unwrap();
+    let mut e = entry("yard", &scnr);
+    e.kind = LevelKind::Campaign;
+    let old = e.to_toml();
+    assert!(!old.contains("rally_points"));
+    assert!(h1_store::LevelEntry::from_toml("yard", &old).unwrap().info.rally_points.is_empty());
+    e.info.rally_points.push(h1_store::RallyPoint {
+        ordinal: 2,
+        initial_zone: 7,
+        names: [("en".into(), "Bravo".into())].into(),
+        descriptions: [("de".into(), "Brücke".into())].into(),
+    });
+    assert_eq!(h1_store::LevelEntry::from_toml("yard", &e.to_toml()).unwrap(), e);
+}
+
+#[test]
 fn a_levels_info_and_picture_are_kept_with_its_entry() {
     let (_d, mut s) = open();
     let a = src(SourceKind::Disc, "yard");
