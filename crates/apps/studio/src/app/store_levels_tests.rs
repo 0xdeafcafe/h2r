@@ -244,3 +244,26 @@ fn guardian_restores_from_the_store_before_following_its_scenario_link() {
         snapshot.as_object_mut().unwrap().remove("store_level");
     }
 }
+
+#[test]
+fn imports_and_documents_open_the_store_without_the_conversion_disc() {
+    let t = Temp::new("store-only");
+    let mut app = app(&t, Invented { held: vec!["guardian"], fail: None });
+    app.set_content_for_test(Found::for_test(t.0.clone(), cmd_import::Scan::default(), vec![]));
+    let levels = content::store::tags_root(&app.data_root()).join("halo3/levels");
+    std::fs::create_dir_all(&levels).unwrap();
+    std::fs::write(levels.join("guardian.toml"),
+        r#"stem = "guardian"
+kind = "multiplayer"
+source = "disc"
+sandbox = "halo2"
+scenario = 'scnr:halo3\levels\multi\guardian\guardian'
+"#).unwrap();
+    app.imports_open(Game::Halo3, "guardian").unwrap();
+    app.wait_loads();
+    assert_eq!(app.loaded_map(), Some("halo3_guardian"));
+    let mut api = crate::api::Api::new();
+    api.call(&mut app, studio_proto::method::DOC_OPEN, serde_json::json!({"level":"halo3:guardian"})).unwrap();
+    app.wait_loads();
+    assert_eq!(app.session.source().unwrap().store_name(), Some("halo3_guardian"));
+}

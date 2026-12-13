@@ -378,8 +378,7 @@ fn open(app: &mut App, p: &P) -> Reply {
 
 /// A `level` param, `<game>:<stem>` (`halo3:guardian`, `halo1:a10`), as
 /// the tag store level the game plays, opened as the Open level picker's
-/// Halo 3 cards open theirs (`app::store_levels`). The game's content
-/// source must be in the content folder.
+/// Halo 3 cards open theirs (`app::store_levels`). Only a missing import needs the source.
 fn store_level(app: &mut App, level: &str) -> Result<Action, RpcError> {
     use h1_store::key::Game;
     let bad = || err(code::INVALID_PARAMS, format!("level {level:?} is <game>:<map>, such as halo3:guardian or halo1:a10"));
@@ -389,6 +388,9 @@ fn store_level(app: &mut App, level: &str) -> Result<Action, RpcError> {
         "halo3" => (Game::Halo3, &[cmd_import::Kind::Halo3Xbox]),
         _ => return Err(bad()),
     };
+    if app.store_holds(store, stem) {
+        return Ok(Action::OpenStoreLevel { game: store, map: stem.to_owned() });
+    }
     app.poll_content();
     app.content()
         .and_then(|f| f.scan.sources.iter().find(|s| kinds.contains(&s.kind)))

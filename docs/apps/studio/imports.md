@@ -122,7 +122,7 @@ each map's `title` and `group`.
 | **Convert** / **Update** (a source) | runs the installer over the source, the background job `install-content`: every map of it that is new or stale | `imports.convert {game, source}` |
 | **Convert again** (a source all converted, or a converted map) | the same with `force`: every unit converts again (`Ark::force`, the `force` job parameter) | `imports.convert {…, force: true}` |
 | **Convert** / **Update** (a map) | converts the source that holds the map; one conversion converts every map of its source that needs it | `imports.convert {game, map}` |
-| **Open** | opens a converted map as Home's card does (`App::open_content`); the tab stays | `imports.open {game, map}` |
+| **Open** | opens the converted level from its tag store and Halo 2 shared maps (`App::open_store_level`); the tab stays | `imports.open {game, map}` |
 | **Open log** | the selected map's last conversion log in the Imports detail pane | `imports.view {log: true}` |
 | the tab | opening it, the game tab, search, Problems only, the picked map | `imports.view {open, game, query, problems, map}`, `imports.list`, `imports.log` |
 

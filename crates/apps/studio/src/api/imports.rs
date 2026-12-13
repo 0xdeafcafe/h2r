@@ -41,7 +41,7 @@ impl Provider for ImportsApi {
             ),
             def(
                 m::IMPORTS_OPEN,
-                "Open a converted map of `game` as its Home card does (`open_content`). REFUSED for a map that is not converted, failed or unknown",
+                "Open a converted map of `game` from the imported tag store over the Halo 2 shared maps. REFUSED for a map that is not converted, failed or unknown",
                 r#"{"game":"halo1|halo3","map":"string"}"#,
                 r#"{"opened":"string","game":"string"}"#,
                 r#"{"game":"halo1","map":"a10"}"#,
