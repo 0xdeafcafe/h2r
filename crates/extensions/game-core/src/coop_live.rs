@@ -1065,10 +1065,14 @@ impl Lobby {
             );
             i.open_join = true;
         }
+        // The retail session carries the host's ids; this console's own
+        // for the same level go over them (`coop_probe::local_fix`).
+        let local = self.local_want(&guest.campaign);
         i.role = Role::Guest(guest);
         drop(i);
         if let Some(arm) = &self.arm {
             arm.arm(None);
+            arm.set_local(local);
         }
         new
     }

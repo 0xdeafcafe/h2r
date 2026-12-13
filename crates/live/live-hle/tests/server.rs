@@ -2850,6 +2850,75 @@ fn presence_says_what_a_build_can_do_and_the_host_names_older_players() {
         Lacking::Known(Vec::new())
     );
 }
+/// The join gate refuses a co-op session whose level this console cannot
+/// play when the title registers its key, so the title is never admitted to
+/// it; a gate that accepts, or no gate, lets the join through.
+#[test]
+fn the_join_gate_refuses_a_coop_session_before_its_key_is_registered() {
+    use live_hle::Joined;
+    use live_proto::session::Campaign;
+    use std::sync::Arc;
+    let s = Server::new();
+    let a = s.account("Host");
+    let b = s.account("Guest");
+    friend_pair(&s, &a, &b);
+    let port = game_port();
+    let mut peer_port = game_port();
+    while peer_port.abs_diff(port) <= 6 {
+        peer_port = game_port();
+    }
+    let mut host = World::raw_network(&s.embedded.url, json!([a.json()]), Duration::from_secs(30), port);
+    let mut guest = World::raw_network(&s.embedded.url, json!([b.json()]), Duration::from_secs(30), peer_port);
+    host.logon();
+    guest.logon();
+    let campaign = Campaign {
+        level: "zeta_a10".into(),
+        campaign: Some("zeta".into()),
+        name: None,
+        difficulty: 1,
+        fingerprint: Some("aa01".into()),
+    };
+    let other = Campaign { fingerprint: Some("bb02".into()), ..campaign.clone() };
+    host.hle.set_coop(Some(other.clone()), None);
+    for (i, id) in [1, 2, 3, 5, 6, 7, 8].into_iter().enumerate() {
+        attr(&host, MATCH_ATTR + i as u32 * 16, id, 100 + u64::from(id));
+    }
+    assert_eq!(host.call("XOnlineMatchSessionCreate", &[1, 7, 0, 0, 7, MATCH_ATTR, 0, OUT]), 0);
+    let create = host.u32(OUT);
+    assert_eq!(host.wait(create), TASK_SUCCESS);
+    // The guest's gate: refuses a fingerprint it does not hold.
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let seen = Arc::clone(&asked);
+    guest.hle.set_join_gate(Some(Arc::new(move |session: &str, c: &Campaign| {
+        seen.lock().unwrap().push((session.to_owned(), c.clone()));
+        if c.fingerprint.as_deref() == Some("aa01") {
+            Ok(())
+        } else {
+            Err("other content".into())
+        }
+    })));
+    let wait = Duration::from_secs(5);
+    let cap = guest.call("XOnlineMatchSearchResultsLen", &[50, 7, MATCH_SPEC]);
+    let (_, table, count) = match_search(&mut guest, 1, 0, cap);
+    assert_eq!(count, 1);
+    let row = guest.u32(table);
+    // Refused: an error, no key, no joined session.
+    assert_ne!(guest.call("XNetRegisterKey", &[row + 4, row + 0x30]), 0);
+    assert_eq!(guest.hle.joined(wait), Joined::NotJoined);
+    assert_eq!(asked.lock().unwrap().last().map(|(_, c)| c.clone()), Some(other));
+    // The host's level matches now: the same call joins.
+    host.hle.set_coop(Some(campaign.clone()), None);
+    s.until(|| {
+        s.events().into_iter().any(|e| {
+            e.kind == "SessionUpdated" && e.data["campaign"]["fingerprint"] == json!("aa01")
+        })
+    });
+    let cap = guest.call("XOnlineMatchSearchResultsLen", &[50, 7, MATCH_SPEC]);
+    let (_, table, _) = match_search(&mut guest, 1, 0, cap);
+    let row = guest.u32(table);
+    assert_eq!(guest.call("XNetRegisterKey", &[row + 4, row + 0x30]), 0);
+    assert_eq!(guest.hle.joined(wait).campaign(), Some(&campaign));
+}
 /// Co-op over Live (docs/live/coop/live-coop.md, "Co-op over Live built"): the
 /// co-op screen arms a campaign on the host, so its lobby advertises as a
 /// friends-only `coop` session naming the level and difficulty and presence

@@ -1764,3 +1764,19 @@ fn a_join_that_got_past_the_gate_leaves_the_guest_role_and_the_join_screen() {
     assert!(!guest.joined(&live_hle::Joined::NotJoined));
     assert!(!guest.line_ours());
 }
+
+#[test]
+fn a_guest_with_other_installed_ids_arms_its_own_for_the_hosts_level() {
+    let mut other = built_zeta();
+    other[0].campaign_id = 14;
+    other[0].levels[0].map_id = 0x2001;
+    let arm = Arm::session();
+    let guest = Lobby::new(imported_levels(&other), Some(Arc::clone(&arm)), None, Box::new(|_| Vec::new()));
+    assert!(guest.joined(&joined_to(zeta_campaign("zeta_a10", None))));
+    assert_eq!(arm.want(), None, "a guest sets no level");
+    let local = arm.local().expect("the hooks hold the guest's own ids");
+    assert_eq!((local.name.as_str(), local.campaign, local.map), ("zeta_a10", 14, 0x2001));
+    // Leaving drops them.
+    assert!(!guest.joined(&live_hle::Joined::NotJoined));
+    assert_eq!(arm.local(), None);
+}

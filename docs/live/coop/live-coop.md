@@ -427,5 +427,12 @@ campaign picker's own list: the Halo 1 parts first, then what both share.
   disarm. In both, a warning is logged once per session and the lobby line
   names the cause: "Cannot join: <key> campaign level missing." for a
   level not installed, or "Cannot join: <level> differs from host's." for
-  other content. It never plays another level in its place. A Halo 2
+  other content. It never plays another level in its place.
+- **Guest setup.** The retail session on the guest holds the host's
+  campaign and map ids. `Lobby::apply_joined` gives the hooks this
+  console's own ids for the level (`Lobby::local_want`,
+  `coop_probe::Arm::set_local`), and `coop_probe::local_fix` writes them
+  over the session's `CAMPAIGN` and `MAP` at the guest's tick and at the
+  session start, so a guest with another installed set loads the host's
+  level by key and stem. The host's own session is never rewritten. A Halo 2
   level (no key) is joined as before.

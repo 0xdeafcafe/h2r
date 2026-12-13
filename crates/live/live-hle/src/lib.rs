@@ -347,7 +347,7 @@ impl Hle {
 
     /// The refusal of joining the session `kid`, when a gate is set and
     /// refuses the co-op level it advertises. Never waits.
-    fn join_refusal(&self, kid: [u8; 8]) -> Option<String> {
+    pub fn join_refusal(&self, kid: [u8; 8]) -> Option<String> {
         let gate = self.join_gate.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
         let id = live_proto::sign::hex(&kid);
         let seen = self.lock().seen()?;
