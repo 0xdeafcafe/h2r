@@ -270,7 +270,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
     if stem == "100_citadel" {
         let mut changes =
             campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
-        assert_eq!(changes.len(), 5);
+        assert_eq!(changes.len(), 6);
         let triggers = root.block("trigger_volumes").unwrap();
         for (i, change) in changes.iter().enumerate() {
             let shared = change.retained().trailing_zeros() as usize;
@@ -306,7 +306,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
                 let at = origins.enumerate().find_map(|(j, before)| {
                     let after = match change.to {
                         2 => &target[j],
-                        5 => target.iter().find(|s| s.full[1])?,
+                        5 | 7 => target.iter().find(|s| s.full[1])?,
                         6 => target.iter().find(|s| s.full[0])?,
                         _ => &target[0],
                     };
@@ -385,10 +385,18 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert!(actual.iter().filter(|r|r.0==183).copied().eq(water.iter().map(|&i|(183,i,interior))));
         let shore = water.iter().copied().find(|&i|slots[i].full[2]).unwrap();
         assert!(crossing_point(&triggers[183], &slots[shore].geometry, &slots[interior].geometry, 5).is_some());
+        let high = actual.iter().find(|r| r.0 == 40).unwrap().2;
+        assert_eq!(slots[high].zone, 7);
+        assert!(slots[high].full[1]);
+        let hall = slots.iter().enumerate().filter(|(_, s)| s.zone == 6);
+        assert!(actual.iter().copied().filter(|r| r.0 == 40).eq(hall.clone().map(|(i, _)| (40, i, high))));
+        let (_, origin) = hall.into_iter().find(|(_, s)| s.full[2]).unwrap();
+        assert!(crossing_point(&triggers[40], &origin.geometry, &slots[high].geometry, 7).is_some());
+        assert!(!actual.iter().any(|r| matches!(r.0, 188 | 165 | 189)));
         use map::scenario_layout::cluster_switch;
         let field = scenario.root.fixups.iter().find(|f| f.offset == 0x108).unwrap();
         let map::build::FixupKind::Block { child, .. } = &field.kind else { panic!() };
-        for id in [69, 172, 51, 183] {
+        for id in [69, 172, 51, 183, 188, 40] {
             let v = child.bytes.chunks_exact(cluster_switch::SIZE).nth(id).unwrap();
             assert_eq!(cluster_switch::range(v), None);
             for (j, name) in ["forward", "up", "position", "extents"].iter().enumerate() {
@@ -423,7 +431,10 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert_eq!(flight.actors.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [171, 172, 245, 246, 94]);
         let cell = campaign::squads::cell_c::read(&set.main,&mission,&program).unwrap();
         assert_eq!(cell.volumes,[70,251,43,109,79,81,101,102]);
+        let mut generator = campaign::squads::tower::third::read(&set.main, &mission, &program).unwrap();
+        squads::prepare_third(&mut generator);
         let mut written = squads::required(&tower.actors).unwrap();
+        written.extend(squads::required(&generator.actors).unwrap());
         written.extend(squads::required(&cell.actors).unwrap());
         written.extend(squads::required(&flight.actors).unwrap());
         let schedule = |c: &mut crate::scenario::Converted, tags: &_| {
@@ -431,6 +442,10 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         };
         let mut missing = written.clone();
         missing.retain(|key| !key.path.ends_with(r"\hornet\hornet"));
+        let mut no_stalker = written.clone();
+        no_stalker.retain(|key| !key.path.ends_with(r"\ai\brute_stalker"));
+        assert_eq!(no_stalker.len() + 1, written.len());
+        assert!(schedule(&mut scenario, &no_stalker).is_err());
         let mut no_shade=written.clone();
         no_shade.retain(|key| !key.path.ends_with(r"\shade\shade"));
         assert_eq!(no_shade.len()+1,written.len());

@@ -741,3 +741,17 @@ fn write_rows<'a>(
 #[cfg(test)]
 #[path = "campaign_squads_tests.rs"]
 mod tests;
+
+// The checked source encounter has one bodyguard fireteam with no quota.
+// H2 draws every squad from a single start pool. Including the zero-count
+// alternatives can replace the sole Chieftain with a bodyguard.
+pub(crate) fn prepare_third(plan: &mut h3_map::campaign::squads::tower::third::Third<'_>) {
+    for s in &mut plan.actors.squads {
+        s.fireteams.retain(|t| t.count > 0);
+        for t in &mut s.fireteams {
+            // The reader checks both Stalker teams for the same H3-only
+            // equipment. The schedule reports this explicit conversion loss.
+            t.loadout.equipment = None;
+        }
+    }
+}

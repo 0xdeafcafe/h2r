@@ -396,7 +396,7 @@ fn disc_sierra_opening_allies() {
         .clone();
     let character = row.def.index("character_type_index").unwrap();
     row.values[character] = crate::tag::Value::Int(17);
-    assert!(reader.fireteam(0, &row).is_err());
+    assert!(reader.fireteam(0, &row, false).is_err());
     let mut start = row.block("starting_locations").unwrap()[0].clone();
     let bsp = start.def.index("bsp_index").unwrap();
     start.values[bsp] = crate::tag::Value::Int(2);

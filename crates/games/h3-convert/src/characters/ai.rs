@@ -506,6 +506,7 @@ pub fn storm<R: Read + Seek>(
 const GUARD: &str = r"objects\characters\brute\ai\brute_bodyguard";
 const CHIEFTAIN: &str = r"objects\characters\brute\ai\brute_chieftain_armor";
 
+const BRUTE_STALKER: &str = r"objects\characters\brute\ai\brute_stalker";
 const CHIEF_WEAPON: &str = r"objects\characters\brute\ai\brute_chieftain_weapon";
 const HUNTER: &str = r"objects\characters\hunter\ai\hunter";
 const DRONE: &str = r"objects\characters\bugger\ai\bugger";
@@ -528,6 +529,7 @@ pub fn tower<R: Read + Seek>(
         (GUARD, Some(BRUTE_MAJOR), None),
         (CHIEFTAIN, Some(BRUTE), None),
         (CHIEF_WEAPON, Some(BRUTE), None),
+        (BRUTE_STALKER, Some(BRUTE), None),
         (HUNTER, Some(GENERIC), None),
         (DRONE, Some(GENERIC), Some(DRONE_MAJOR)),
         (DRONE_MAJOR, Some(DRONE), None),
@@ -572,6 +574,7 @@ fn export<R: Read + Seek>(
             MARINE_PILOT => MARINE,
             BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
             CHIEFTAIN | CHIEF_WEAPON => CAPTAIN,
+            BRUTE_STALKER => BRUTE,
             DRONE_MAJOR => DRONE,
             CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE | CAMP_CAPTAIN => CAPTAIN,
             _ => path,

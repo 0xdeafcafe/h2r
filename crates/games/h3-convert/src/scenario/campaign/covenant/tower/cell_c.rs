@@ -79,6 +79,8 @@ impl Link {
 
         let mut lock = Thread::new(n);
         self.wait(&mut lock, 2);
+        lock.wake("lock_c_elevator_setup", 20);
+        lock.wake("lock_c_elevator_control", 21);
         self.wait(&mut lock, 3);
         lock.wake(SAVES, 19);
         self.wait(&mut lock, 4);
@@ -92,6 +94,7 @@ impl Link {
         lock.action(21, "sleep_until", &[either]);
         self.place(&mut lock, 11);
         self.place(&mut lock, 12);
+        lock.wake("lockc02_start", 22);
         let lock = lock.root;
 
         // Only the recurring, volume-qualified request is independent

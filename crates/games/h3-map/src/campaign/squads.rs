@@ -566,7 +566,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         })
     }
 
-    fn fireteam(&self, index: usize, row: &Struct) -> Result<Fireteam> {
+    fn fireteam(&self, index: usize, row: &Struct, allow_empty: bool) -> Result<Fireteam> {
         let f = fields(row);
         let count = number(row, "normal_difficulty_count")?;
         let starts = f
@@ -576,7 +576,7 @@ impl<R: Read + Seek> Reader<'_, R> {
             .map(|(i, start)| self.start(i, start))
             .collect::<Result<Vec<_>>>()?;
         let loadout = self.loadout(row)?;
-        if count <= 0
+        if count < 0 || (count == 0 && !allow_empty)
             || count as usize > starts.len()
             || starts
                 .iter()
@@ -599,7 +599,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         })
     }
 
-    fn squad(&self, index: usize, condition: Condition, expression: TagId) -> Result<Squad> {
+    fn squad(&self, index: usize, condition: Condition, expression: TagId, empty: Option<(usize, usize)>) -> Result<Squad> {
         let scenario = fields(self.scenario);
         let row = scenario
             .block("squads")?
@@ -640,7 +640,7 @@ impl<R: Read + Seek> Reader<'_, R> {
             .block("fire_teams")?
             .iter()
             .enumerate()
-            .map(|(i, team)| self.fireteam(i, team))
+            .map(|(i, team)| self.fireteam(i, team, empty == Some((index, i))))
             .collect::<Result<Vec<_>>>()?;
         if fireteams.is_empty() {
             return Err(invalid(format!("squad {index} has no fireteams")));
@@ -747,6 +747,19 @@ pub(super) fn read_zone_calls<R: Read + Seek>(
     calls: Vec<(usize, Condition, TagId)>,
     allow_world_starts: bool,
 ) -> Result<Allies> {
+    read_calls_with_empty(map, mission, members, calls, allow_world_starts, None)
+}
+
+// Read an explicitly known zero-quota row, preserving its starts so
+// the caller can validate it before lowering to single-count H2 rows.
+fn read_calls_with_empty<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    members: &[super::ZoneMember],
+    calls: Vec<(usize, Condition, TagId)>,
+    allow_world_starts: bool,
+    empty: Option<(usize, usize)>,
+) -> Result<Allies> {
     let reader = Reader {
         map,
         scenario: &mission.scenario.root,
@@ -755,7 +768,7 @@ pub(super) fn read_zone_calls<R: Read + Seek>(
     };
     let squads = calls
         .into_iter()
-        .map(|(i, cond, id)| reader.squad(i, cond, id))
+        .map(|(i, cond, id)| reader.squad(i, cond, id, empty))
         .collect::<Result<Vec<_>>>()?;
     let source = fields(reader.scenario);
     let all = source

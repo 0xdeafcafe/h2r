@@ -349,6 +349,7 @@ The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach throu
 | `set_cell_a_int` → `set_beach` | 170 | Return to the beach slot that owns BSP 2. |
 | `set_beach` → `set_waterfront` | 172 | Retain BSPs 0 and 1, release BSP 2 and load BSP 5. The crossing lies in BSP 1. |
 | `set_waterfront` → `set_cell_c_int` | 183 | Retain BSP 5 and load BSPs 6 and 7. Only the preparation box 51 carries the vehicle flag. |
+| `set_cell_c_int` → `set_cell_c_int02` | 40 | Volume 188 prepares the lift crossing. Retain BSPs 6 and 7, release BSP 5 and load BSP 9. The crossing lies in BSP 7. |
 
 Volume 170 touches both collision homes. For equal structure masks, `campaign_slots.rs` preserves the current partition only after comparing the full and resident members, seam crossings, collision trees and leaf assignments. Each beach zone has its own internal switches.
 
@@ -376,7 +377,17 @@ The main script dispatches `cellc_start` on waterfront activation and `lockc_sta
 
 The lower hall starts the Hunters and three Drone groups one tick apart. The Halo 2 starts retain initial movement distance and flying mode. Either entrance volume releases the two lower Brute squads. The recurring hall save requires the save volume and `game_safe_to_save`, then sleeps for 2,700 ticks.
 
-The converter omits first tower ground-floor and departure squads, pilot task conditions, Pelican escort, other air forces, respawns, dialogue and cinematics. Later task-dependent waves, combat-clear saves and the third elevator remain unlinked. Physical lift movement, flight, boarding and transfer need a game check.
+The third lift shares the first lift’s control translator. `h3-map/src/campaign/squads_third.rs` verifies the six devices, the lift group, the hall dispatch and the upper objective. `campaign/covenant/tower/generator.rs` creates the lift and attaches its indicator at the lower entrance. The empty lift can descend. An occupied lift waits for `g_tower3`.
+
+The upper trigger stops the recurring hall save and starts a safe-save wait in the upper room. The three squads on `lock_c02_cov_obj` place one Chieftain and four Stalkers. The zero-count bodyguard team contributes no starts. The command enables targeting, waits for 80% lift travel and applies the source random delay before alerting the defenders.
+
+Other squads share the same parent group. The generator therefore counts the three squads individually. Each must have live actors before a zero count for all three powers the switch and hologram.
+
+The switch press resets the hologram. Its separate positive position check completes the objective and sets `g_tower3`.
+
+The converter omits first tower ground-floor and departure squads, pilot task conditions, Pelican escort, other air forces, respawns, dialogue and cinematics. The Stalkers retain their source model variant and omit equipment unsupported by Halo 2 squad starts.
+
+Later task-dependent waves, combat-clear saves, the High Charity crash and Flood encounters remain unlinked. The exit at volume 165 stays disabled. Physical lift movement, flight, boarding and transfer need a game check.
 
 The recurring beach save requires a live `beach_pelican`, a player in `vol_beach_saves` and a safe save. Path A requires the beach combat tasks to clear. Its vehicle save also requires a mounted player in `vol_beach_banshee_fight`.
 

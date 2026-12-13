@@ -208,7 +208,37 @@ pub(super) fn read<R: Read + Seek>(
             "unexpected third tower approach or insertion guard",
         ));
     }
-    Ok(vec![to_beach, to_tower, ascent, flight, cell])
+    let high = zone(mission, "set_cell_c_int02")?;
+    let rise = route.automatic_switch(mission, interior, high)?;
+    check(&rise.prepare, &[("begin_zone_set:set_cell_c_int02", false)])?;
+    check(&rise.commit, &[("zone_set:set_cell_c_int02", false)])?;
+    // Only the post-generator reset turns off the lift preparation.
+    let mut controls = Vec::new();
+    for (site, action) in &route.zones {
+        if let ZoneAction::Enable { name_id, enabled } = action
+            && [rise.prepare[0].name_id, rise.commit[0].name_id].contains(name_id)
+        {
+            controls.push((site.script, site.call.id, *name_id, *enabled));
+        }
+    }
+    if (
+        rise.from,
+        rise.to,
+        rise.retained(),
+        rise.added(),
+        rise.removed(),
+    ) != (6, 7, 0xc0, 0x200, 0x20)
+        || controls
+            != [(
+                reset,
+                program.scripts[reset].root.arg(50)?.id,
+                rise.prepare[0].name_id,
+                false,
+            )]
+    {
+        return Err(invalid("unexpected third lift trigger state or geometry"));
+    }
+    Ok(vec![to_beach, to_tower, ascent, flight, cell, rise])
 }
 
 #[cfg(test)]
@@ -228,7 +258,7 @@ mod tests {
         let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
         let opening = crate::campaign::mission_opening(&set.main, &mission).unwrap();
         let changes = opening_switches(&set.main, &mission, &opening).unwrap();
-        let [beach, tower, upper, flight, cell] = changes.as_slice() else {
+        let [beach, tower, upper, flight, cell, rise] = changes.as_slice() else {
             panic!("expected the first tower and waterfront")
         };
         let rows = |v: &[EntryVolume]| {
@@ -266,6 +296,9 @@ mod tests {
         assert_eq!(rows(&cell.prepare), [(6, 51, true)]);
         assert_eq!(rows(&cell.commit), [(12, 183, false)]);
         assert_eq!(cell.vehicle_member().unwrap(), None);
+        assert_eq!(rows(&rise.prepare), [(17, 188, false)]);
+        assert_eq!(rows(&rise.commit), [(5, 40, false)]);
+        assert_eq!(rise.vehicle_member().unwrap(), None);
         assert_eq!(
             flight
                 .members
@@ -296,6 +329,7 @@ mod tests {
             (main, &[59, 0, 0][..], Kind::Literal(1)),
             (main, &[63, 0, 0, 1], Kind::Literal(5)),
             (reset, &[49, 1], Kind::Literal(0x01ff_ffff)),
+            (reset, &[50, 1], Kind::Literal(0x01ff_ffff)),
             (flight, &[0, 0, 0, 0, 0], Kind::Literal(0x805e_0000)),
             (flight, &[0, 0, 2, 1], Kind::Literal(0)),
             (flight, &[30, 0, 1], Kind::Literal(4)),
@@ -350,6 +384,56 @@ mod tests {
             let original = replace(&mut program, bad);
             assert!(
                 cell_c::read(&set.main, &mission, &program).is_err(),
+                "{script} {path:?}"
+            );
+            replace(&mut program, original);
+        }
+        use crate::campaign::squads::tower::third;
+        let high = third::read(&set.main, &mission, &program).unwrap();
+        assert_eq!(high.devices, [137, 171, 139, 128, 131, 126]);
+        assert_eq!(high.tests, [41, 103, 114]);
+        assert_eq!(
+            high.actors
+                .squads
+                .iter()
+                .map(|s| s.index)
+                .collect::<Vec<_>>(),
+            [103, 125, 232]
+        );
+        assert_eq!(
+            high.actors
+                .squads
+                .iter()
+                .flat_map(|s| s.fireteams.iter().map(|t| t.count))
+                .collect::<Vec<_>>(),
+            [1, 0, 2, 2]
+        );
+        let setup = program.script("lock_c_elevator_setup", "dormant").unwrap();
+        let control = program
+            .script("lock_c_elevator_control", "dormant")
+            .unwrap();
+        let init = program.script("lockc02_init_cs", "command_script").unwrap();
+        for (script, path, bad) in [
+            (tower, &[6, 0][..], Kind::Script(safe)),
+            (setup, &[3, 2], Kind::Literal(0x0089_ffff)),
+            (control, &[0, 0, 5, 2, 0], Kind::Global(0)),
+            (init, &[1, 0, 1], Kind::Literal(0)),
+            (reset, &[8, 0], Kind::Literal(0x2000_007d)),
+            (reset, &[11, 0, 0, 0], Kind::Literal(0xbfff_000d)),
+            (reset, &[17, 0, 0, 0], Kind::Literal(0x008b_ffff)),
+            (reset, &[21, 0, 0, 0], Kind::Literal(0x007e_ffff)),
+            (reset, &[24, 1], Kind::Literal(0x00ff_ffff)),
+        ] {
+            let replace = |p: &mut Program, value| {
+                let mut e = &mut p.scripts[script].root;
+                for &i in path {
+                    e = &mut e.args[i];
+                }
+                std::mem::replace(&mut e.kind, value)
+            };
+            let original = replace(&mut program, bad);
+            assert!(
+                third::read(&set.main, &mission, &program).is_err(),
                 "{script} {path:?}"
             );
             replace(&mut program, original);

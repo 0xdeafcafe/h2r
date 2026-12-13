@@ -39,15 +39,21 @@ fn bad() -> Error {
     invalid("unexpected first shield generator script or device")
 }
 
-fn device_ids<R: Read + Seek>(
+#[path = "squads_third.rs"]
+pub mod third;
+
+fn device_ids<R: Read + Seek, const N: usize>(
     map: &H3Map<R>,
     mission: &Mission,
     lift: usize,
-) -> Result<[usize; 7]> {
+    names: [&str; N],
+    homes: [i64; N],
+    flags: [i64; N],
+) -> Result<[usize; N]> {
     let sc = fields(&mission.scenario.root);
     let objects = sc.block("object_names")?;
-    let mut ids = [0; 7];
-    for (i, &name) in DEVICES.iter().enumerate() {
+    let mut ids = [0; N];
+    for (i, &name) in names.iter().enumerate() {
         let mut matches = objects
             .iter()
             .enumerate()
@@ -84,13 +90,13 @@ fn device_ids<R: Read + Seek>(
         if id >= 0x280
             || o.enum_name("type") != Some(kind)
             || r.int("name_index")? != id as i64
-            || r.int("origin_bsp_index")? != [3, 3, 4, 3, 4, 4, 2][i]
+            || r.int("origin_bsp_index")? != homes[i]
             || r.int("position_group_index")? != group
             || r.int("power_group_index")? != -1
-            || r.int("device_flags")? != [0, 0, 2, 0, 2, 6, 0][i]
+            || r.int("device_flags")? != flags[i]
             || map.tag_name(t).and_then(|s| s.rsplit('\\').next()) != Some(names[i])
         {
-            return Err(invalid(format!("unbound first tower device {name}")));
+            return Err(invalid(format!("unbound tower device {name}")));
         }
         ids[i] = id;
     }
@@ -121,7 +127,14 @@ pub fn read<'a, R: Read + Seek>(
     if groups[lift].float("initial_value") != Some(0.) || groups[lift].int("flags") != Some(1) {
         return Err(bad());
     }
-    let devices = device_ids(map, mission, lift)?;
+    let devices = device_ids(
+        map,
+        mission,
+        lift,
+        DEVICES,
+        [3, 3, 4, 3, 4, 4, 2],
+        [0, 0, 2, 0, 2, 6, 0],
+    )?;
     let volumes = sc.block("trigger_volumes")?;
     let mut tests = [0; 5];
     for (i, &name) in TESTS.iter().enumerate() {
