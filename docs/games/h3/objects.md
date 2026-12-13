@@ -74,7 +74,7 @@ The Marine pilotâ€™s two child objects are omitted and reported. The AI Arbiterâ
 
 ### Crates
 
-A Halo 3 `scen` with a dynamic rigid body (a sandbag wall, an icicle, a drop pallet, a table) becomes a Halo 2 crate when it has solid cells. The importer builds its physics model from the converted `coll` using the Halo 1 crate writer. Static scenery with push volumes also becomes a crate so the engine updates those volumes. Other static scenery keeps its group.
+A Halo 3 `scen` with a dynamic rigid body (a sandbag wall, an icicle, a drop pallet, a table) becomes a Halo 2 crate when it has solid cells. The Halo 1 crate writer builds the Halo 2 physics model from the converted `coll` or the original rigid body's solid shapes. Static scenery with push volumes also becomes a crate so the engine updates those volumes. Other static scenery keeps its group.
 
 It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type` is sphere, stabilized sphere, box or stabilized box (0 to 3, the order of Halo 2's body motion at `+0x1a`) gives the one body that motion and the dynamic bodies' summed mass (`objects::crate_physics_moving`, `physics_shapes::bodies_of`); one with only keyframed or fixed bodies, or none, gives the fixed body of mass 1000, and loses nothing. Its phantoms are carried ([Man cannons and lifts](#man-cannons-and-lifts)).
 
@@ -82,9 +82,13 @@ It moves as its Halo 3 bodies do: a `phmo` with a rigid body whose `motion_type`
 |---|---|
 | Each region's first permutation's BSPs cut into solid convex cells | `h1_objects::physics::solid_cells` |
 | Each cell carried by the default pose of the node named as its BSP's collision node (else its index, else node 0) | `h1_assets::models::mode::world_transforms` |
-| A static crate keeps every cell: over 64 (`MAX_PIECES`, the converter's size for one body's list, not a Halo 2 limit: a list's children are a block) the cells are cut at the median of their centres along the longest side into several fixed bodies of at most 64 nearby cells, up to 4096 (`STATIC_CELL_LIMIT`; the most in Halo 3's multiplayer crates is 936); nothing is named. A moving crate is one rigid body, and over 64 cells each BSP keeps one enclosing piece (and the body one if still over), named by design (a body of many pieces passes the contact constraint's point limit, [rebuild](../h1/objects/rebuild.md)) | `objects::split_cells`, `h1_objects::physics::enclosing` |
+| A static crate keeps up to 4096 cells (`STATIC_CELL_LIMIT`), split at the median along the longest axis into fixed bodies of at most 64 nearby cells each | `objects::split_cells` |
+| A moving crate keeps one body. Above 64 collision cells, the converter uses the original single body's solid shapes when all fit within 64 pieces and convert without loss. It transforms each piece from the physics node's default pose into object space. | `objects::crate_physics_with_shapes`, `physics_shapes::Shapes::solid_compound` |
+| When the original compound cannot replace an oversized body, the converter reports the enclosing hulls it uses for each BSP or for the whole body. The 64-piece budget keeps a moving body's contacts within the [constraint solver's limit](../h1/objects/rebuild.md). | `h1_objects::physics::enclosing` |
 | One rigid body (node -1; several for a static crate over 64 cells), flags 0, size class by bounding radius; motion 5 (Havok fixed) and mass 1000 (`CRATE_MASS`), or the Halo 3 dynamic bodies' motion and mass | `h1_objects::rebuild::fixed_body`, `physics_model` |
 | The `phmo` goes at the `coll`'s path, or at the Halo 3 physics model's path when that has phantoms or moves and is not at the `coll`'s (a man cannon and its short variant share a collision and push differently, `objects::crate_phmo_key`); the crate's `coll` has no BSP physics slots, as no retail tag with a `phmo` has | `objects::crate_physics` |
+
+Tsavo Highway's damaged elevator uses one moving body with 18 boxes for its floor, sides and frame. A single hull around the cabin blocks all four campaign starts. `disc_tsavo_elevator_keeps_its_floor_and_walls_and_all_four_starts_clear` checks the exported boxes against Halo 2's standing capsule at each start, including the 0.0701-unit lift in the spawn test at `0x23bb70`.
 
 A crate whose `hlmt` names no collision model has its shape only in its physics model; its `coll` is built from that ([Collision from the physics model](#collision-from-the-physics-model)) and it is a crate on it. Guardian's man cannons, lift, holy light and holograms are these. A crate whose `hlmt` names neither is a `scen` (seen, not touched; `objects::halo2_group`, `objects::CRATE_NO_COLLISION`).
 

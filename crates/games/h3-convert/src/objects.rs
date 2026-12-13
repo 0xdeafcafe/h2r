@@ -991,6 +991,16 @@ pub fn crate_physics_moving(
     phantoms: &Phantoms,
     moving: Option<(u16, f32)>,
 ) -> Result<(Block, Option<String>)> {
+    crate_physics_with_shapes(c, h1, phantoms, moving, None)
+}
+
+fn crate_physics_with_shapes(
+    c: &Collision,
+    h1: &h1_assets::models::h1::Model,
+    phantoms: &Phantoms,
+    moving: Option<(u16, f32)>,
+    shapes: Option<&crate::physics_shapes::Shapes>,
+) -> Result<(Block, Option<String>)> {
     use h1_objects::physics::{self as cells, MAX_PIECES, Transform};
     let world = h1_assets::models::mode::world_transforms(
         &h1.nodes.iter().map(|n| (n.parent, n.rotation, n.translation)).collect::<Vec<_>>(),
@@ -1012,6 +1022,13 @@ pub fn crate_physics_moving(
         return Err(invalid("a crate whose collision has no solid cell: no physics model to stand on"));
     }
     let total: usize = parts.iter().map(|p| p.1.len()).sum();
+    // A moving crate must stay one body. Prefer the original compound
+    // over enclosing a concave cabin, which would fill the walkable space.
+    if moving.is_some() && total > MAX_PIECES
+        && let Some(pieces) = shapes.and_then(|sh| sh.solid_compound(h1, &world))
+    {
+        return Ok((crate_body(pieces, false, moving, phantoms)?, None));
+    }
     let mut note = None;
     let mut pieces = Vec::new();
     // A static crate keeps every cell, however many: they are split into
@@ -1037,6 +1054,16 @@ pub fn crate_physics_moving(
             pieces.len()
         ));
     }
+    Ok((crate_body(pieces, keep_all, moving, phantoms)?, note))
+}
+
+fn crate_body(
+    pieces: Vec<h1_objects::physics::Hull>,
+    keep_all: bool,
+    moving: Option<(u16, f32)>,
+    phantoms: &Phantoms,
+) -> Result<Block> {
+    use h1_objects::physics::{self as cells, MAX_PIECES};
     let radius = cells::bounding_radius(&pieces);
     let groups = if keep_all { split_cells(pieces, MAX_PIECES) } else { vec![pieces] };
     let (words, mass) = match moving {
@@ -1047,9 +1074,8 @@ pub fn crate_physics_moving(
         None => (h1_objects::rebuild::fixed_body(radius), CRATE_MASS),
     };
     let bodies: Vec<_> = groups.into_iter().map(|pieces| h1_objects::rebuild::Body { node: -1, pieces, mass }).collect();
-    let root = h1_objects::rebuild::physics_model_phantoms(&bodies, &[], words, &[], None, phantoms)
-        .map_err(|e| invalid(format!("phmo: {e}")))?;
-    Ok((root, note))
+    h1_objects::rebuild::physics_model_phantoms(&bodies, &[], words, &[], None, phantoms)
+        .map_err(|e| invalid(format!("phmo: {e}")))
 }
 
 /// The render model of `id`, read and wound; its losses go to `losses`.
@@ -1235,9 +1261,23 @@ pub fn convert_object_with<R: Read + Seek>(
     // phantoms (a man cannon, a lift) uses a fixed crate if the volumes
     // convert. A machine is moved by its device and
     // its animation, as in Halo 2.
-    let bodies = match refs3.physics {
-        Some(p) => Some((p, crate::physics_shapes::bodies_of(set, p)?)),
-        None => None,
+    // Read the rigid bodies, solid shapes and push volumes from one tag.
+    let (bodies, shapes) = match refs3.physics {
+        Some(p) => {
+            let tag = set.main.read_typed(p)?;
+            let motion = crate::physics_shapes::bodies_of(&tag.root)?;
+            let name = |id| if id == 0 { String::new() } else { set.main.string_id(id).unwrap_or("").to_owned() };
+            let shapes = match crate::physics_shapes::read_shapes(&tag.root, &name) {
+                Ok(sh) => Some(sh),
+                Err(e) => {
+                    let k = h3_key(&set.main, p, prefix)?;
+                    losses.push((k, format!("{what}: no phantoms: its physics model's shapes do not convert: {e}")));
+                    None
+                }
+            };
+            (Some((p, motion)), shapes)
+        }
+        None => (None, None),
     };
     let dynamic = bodies.as_ref().is_some_and(|(_, b)| b.motion.is_some());
     let pushes = bodies.as_ref().is_some_and(|(_, b)| b.phantoms > 0);
@@ -1272,9 +1312,14 @@ pub fn convert_object_with<R: Read + Seek>(
     let mode = mode_out(&m, mode_key.clone(), &h1, &extra, false)?;
     // The push volumes of its physics model, converted whatever the object
     // is: a crate's join its physics model, any other object's make one.
-    let phantoms = match refs3.physics {
-        Some(p) => crate::phantoms::phantoms_from_physics(set, p, prefix, &h1, &what, &mut losses)?,
-        None => None,
+    let phantoms = match (refs3.physics, &shapes) {
+        (Some(p), Some(sh)) if !sh.phantoms.is_empty() => {
+            let key = h3_key(&set.main, p, prefix)?;
+            let (volumes, notes) = crate::phantoms::phantoms_from_physics(sh, &h1);
+            losses.extend(notes.into_iter().map(|n| (key.clone(), format!("{what}: {n}"))));
+            volumes
+        }
+        _ => None,
     };
 
     let mut tags = Vec::new();
@@ -1318,7 +1363,7 @@ pub fn convert_object_with<R: Read + Seek>(
     let moving = bodies.as_ref().and_then(|(_, b)| b.motion.map(|m| (m, b.mass)));
     let physics = match (group == b"bloc", coll.as_ref()) {
         (true, Some((coll_key, col, _))) => {
-            match crate_physics_moving(col, &h1, phantoms.as_ref().unwrap_or(&no_phantoms), moving) {
+            match crate_physics_with_shapes(col, &h1, phantoms.as_ref().unwrap_or(&no_phantoms), moving, shapes.as_ref()) {
                 Ok((root, note)) => {
                     if let Some(note) = note {
                         losses.push((coll_key.clone(), format!("{what}: {note}")));

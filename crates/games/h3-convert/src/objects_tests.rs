@@ -861,6 +861,95 @@ fn a_moving_crate_over_64_cells_is_one_enclosed_body_named_by_design() {
 }
 
 #[test]
+fn a_moving_crate_uses_its_complete_solid_compound_before_enclosing() {
+    use crate::physics_shapes::{Piece, Shapes, box_points};
+    let mut model = render_model();
+    model.nodes[0].translation = [0.0, 0.0, 5.0];
+    let h1 = model::to_halo1(&model, false).unwrap();
+    let c = row_collision(70);
+    let wall = |x| Piece {
+        points: box_points([0.25, 1.0, 1.0], &h1_objects::physics::Transform::IDENTITY.r, [x, 0.0, 1.0]),
+        material: 0,
+        flat: false,
+    };
+    let mut shapes = Shapes {
+        bodies: vec![(0, vec![wall(-2.0), wall(2.0)])],
+        ..Default::default()
+    };
+    let build = |sh: &Shapes| {
+        crate_physics_with_shapes(&c, &h1, &Phantoms::default(), Some((2, 35.0)), Some(sh)).unwrap()
+    };
+    let (root, note) = build(&shapes);
+    assert!(note.is_none(), "{note:?}");
+    let rb = first_body(&root);
+    assert_eq!((u16_at(&rb, 0x1a), u16_at(&rb, 0x38)), (2, 14));
+    assert_eq!(f32_at(&rb, 0x3c), 35.0);
+    let (count, pieces) = child(&root, 0x70).unwrap();
+    assert_eq!(count, 2);
+    for (row, x) in pieces.bytes.chunks_exact(0x100).zip([-2.0, 2.0]) {
+        assert_eq!(f32_at(row, 0x30), 0.25);
+        assert_eq!(f32_at(row, 0x40), x);
+        assert_eq!(f32_at(row, 0x48), 6.0);
+    }
+    // The intact wall alone would open a hole. Retain the named fallback.
+    shapes.bodies[0].1[1].points.clear();
+    let (root, note) = build(&shapes);
+    assert!(note.unwrap().contains("70 solid cells"));
+    assert_eq!(u16_at(&first_body(&root), 0x38), 4);
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_tsavo_elevator_keeps_its_floor_and_walls_and_all_four_starts_clear() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "030_outskirts").unwrap();
+    let scenario = r"levels\solo\030_outskirts\030_outskirts";
+    let scnr = set.main.find_tag(scenario, h3_map::FourCc::new("scnr").unwrap()).unwrap();
+    let tag = set.main.read_typed(scnr).unwrap();
+    let source = crate::scenario::read(&set.main, &tag.root, scenario).unwrap();
+    let lift = source.placements.iter().find(|p| {
+        p.object.as_ref().is_some_and(|o| o.name() == "elevator_hangar_damaged")
+    }).unwrap();
+    assert_eq!(lift.rotation, [0.0; 3]);
+    assert!(lift.scale == 0.0 || lift.scale == 1.0);
+    let path = &lift.object.as_ref().unwrap().path;
+    let id = set.main.find_tag(path, h3_map::FourCc::new("scen").unwrap()).unwrap();
+    let object = convert_object(&mut set, id, "halo3\\", &crate::tests::disc_halo2_globals()).unwrap();
+    assert_eq!(&object.key.group.0, b"bloc");
+    let physics = object.tags.iter().find(|t| t.key.group.0 == *b"phmo").unwrap();
+    physics.to_store().unwrap();
+    let rb = first_body(&physics.root);
+    assert_eq!((u16_at(&rb, 0x1a), u16_at(&rb, 0x38)), (2, 14));
+    let (count, polys) = child(&physics.root, 0x70).unwrap();
+    assert_eq!(count, 18, "the authored list of boxes");
+    let mut boxes = Vec::new();
+    for row in polys.bytes.chunks_exact(0x100) {
+        let half = [0x30, 0x34, 0x38].map(|i| f32_at(row, i));
+        let center = [0x40, 0x44, 0x48].map(|i| f32_at(row, i));
+        boxes.push((center, half));
+    }
+    // All 18 source boxes are axis aligned in the cabin. The bottom plate
+    // and both side walls must still be solid in the transformed model.
+    for point in [[0.0, 0.0, 0.5], [0.0, -1.2, 0.9], [0.0, 1.2, 0.9]] {
+        assert!(boxes.iter().any(|(c, h)| (0..3).all(|i| (point[i] - c[i]).abs() <= h[i])), "{point:?}");
+    }
+    assert_eq!(source.starts.len(), 4);
+    for start in &source.starts {
+        // Halo 2's free-spot test (0x23bb70) lifts the standing capsule by
+        // 0.0701. Its bottom and top sphere centres are 0.175 and 0.55.
+        let [x, y, z] = std::array::from_fn(|i| start.position[i] - lift.position[i]);
+        let lo = z + 0.0701 + 0.175;
+        let hi = z + 0.0701 + 0.55;
+        for (c, h) in &boxes {
+            let dx = ((x - c[0]).abs() - h[0]).max(0.0);
+            let dy = ((y - c[1]).abs() - h[1]).max(0.0);
+            let dz = (lo - c[2] - h[2]).max(c[2] - h[2] - hi).max(0.0);
+            assert!(dx * dx + dy * dy + dz * dz > 0.175 * 0.175, "{:?} blocked by {c:?} {h:?}", start.position);
+        }
+    }
+}
+
+#[test]
 fn two_models_that_share_a_collision_but_push_differently_have_two_physics_model_tags() {
     // man_cannon_river and its short variant share one collision.
     let coll = TagKey::new(FourCC(*b"coll"), "levels\\man_cannon_river\\man_cannon_river");
