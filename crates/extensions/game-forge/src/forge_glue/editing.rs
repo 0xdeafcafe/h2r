@@ -668,7 +668,7 @@ impl Editor {
                 let frame = self.tool.ghost.filter(|_| held).unwrap_or(thing.frame);
                 let mut aimed = readout::aimed(
                     &thing,
-                    thing_name(&thing),
+                    self.thing_name(&thing),
                     frame.position,
                     frame.rotation[0].to_degrees(),
                     self.tool.thing_extent(&self.session, &thing).radius,
@@ -1223,6 +1223,33 @@ impl Editor {
         )
     }
 
+    /// Preserve the picker's folder qualifiers when aiming at a placed
+    /// object. A map's own tag can also be outside its placeable palette.
+    fn tag_label(&self, block: BlockKind, tag: &forge::TagKey) -> String {
+        self.session
+            .palette()
+            .iter()
+            .zip(&self.palette_labels)
+            .find(|(item, _)| item.block == block && &item.tag == tag)
+            .map_or_else(|| forge::palette::tag_label(tag), |(_, (_, name))| name.clone())
+    }
+
+    fn thing_name(&self, thing: &Thing) -> String {
+        if thing.kind == ThingKind::Piece
+            && let Some(piece) = self.session.piece(thing.id)
+        {
+            return screens::blockout::name(&piece.def);
+        }
+        thing
+            .fields
+            .iter()
+            .find_map(|(_, value)| match value {
+                forge::Value::Tag(Some(tag)) => Some(self.tag_label(thing.block, tag)),
+                _ => None,
+            })
+            .unwrap_or_else(|| forge::palette::leaf(thing.kind.name()))
+    }
+
     /// What is placed, held or aimed at: its name, block and frame (the
     /// ghost's while it is carried).
     fn target(&self) -> Option<(String, BlockKind, forge::Frame)> {
@@ -1238,16 +1265,16 @@ impl Editor {
         }
         if let Some(index) = self.tool.placing {
             let item = self.session.palette().get(index)?;
-            return Some((label(item), item.block, self.tool.ghost.unwrap_or_default()));
+            let name = self.palette_labels
+                .get(index)
+                .map_or_else(|| forge::palette::tag_label(&item.tag), |(_, name)| name.clone());
+            return Some((name, item.block, self.tool.ghost.unwrap_or_default()));
         }
         let id = self.tool.held_thing.or(self.tool.aimed_thing)?;
         let thing = self.session.thing(id)?;
-        let name = match self.session.piece(id) {
-            Some(piece) => screens::blockout::name(&piece.def),
-            None => self
-                .marker_words(id)
-                .map_or_else(|| thing_name(&thing), |(name, _)| name),
-        };
+        let name = self
+            .marker_words(id)
+            .map_or_else(|| self.thing_name(&thing), |(name, _)| name);
         Some((name, thing.block, self.tool.ghost.unwrap_or(thing.frame)))
     }
 
@@ -1498,7 +1525,7 @@ impl Editor {
                 .objects()
                 .iter()
                 .find(|o| o.id == id)
-                .map_or_else(|| "Machine".into(), |o| label(&o.item)),
+                .map_or_else(|| "Machine".into(), |o| self.tag_label(o.item.block, &o.item.tag)),
         }
     }
 
@@ -3300,32 +3327,6 @@ fn heading_degrees(radians: f32) -> i32 {
     (radians.to_degrees().rem_euclid(360.0).round() as i32) % 360
 }
 
-/// A thing's name as the readout and the Properties header show it: the
-/// tag's base name for an object and an item spawner, else its kind.
-fn thing_name(thing: &Thing) -> String {
-    thing
-        .fields
-        .iter()
-        .find_map(|(_, value)| match value {
-            forge::Value::Tag(Some(tag)) => Some(
-                tag.path
-                    .rsplit('\\')
-                    .next()
-                    .unwrap_or(&tag.path)
-                    .replace('_', " "),
-            ),
-            _ => None,
-        })
-        .unwrap_or_else(|| {
-            let kind = thing.kind.name();
-            let mut chars = kind.chars();
-            chars
-                .next()
-                .map(|c| c.to_uppercase().chain(chars).collect::<String>())
-                .unwrap_or_default()
-        })
-}
-
 fn piece_tags(opened: &Opened) -> BTreeMap<String, u32> {
     opened.session.palette().iter().zip(&opened.tags)
         .filter(|(item, _)| forge::piece::is_piece_item(item))
@@ -3371,10 +3372,6 @@ fn linkable_json(thing: Linkable) -> Value {
         Linkable::Flag(id) => json!({"flag":id}),
         Linkable::Object(id) => json!({"object":id}),
     }
-}
-
-fn label(item: &PaletteItem) -> String {
-    forge::palette::leaf(&item.tag.path)
 }
 
 #[cfg(test)]

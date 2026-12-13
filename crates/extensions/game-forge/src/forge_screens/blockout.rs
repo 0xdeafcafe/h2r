@@ -141,7 +141,7 @@ fn material_name(m: &Material) -> String {
         Material::Dev => "Dev".into(),
         Material::Nodraw => "Nodraw".into(),
         Material::Clip => "Clip".into(),
-        Material::Map(key) => key.path.rsplit('\\').next().unwrap_or(&key.path).replace('_', " "),
+        Material::Map(key) => forge::palette::leaf(&key.path),
     }
 }
 

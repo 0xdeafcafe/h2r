@@ -189,6 +189,7 @@ fn palette_to_properties_to_confirmed_engine_handle() {
     // The picker's choice: the shelf.
     e.choose(2, Choice::Select(0)).unwrap();
     assert_eq!(e.tool.placing, Some(0));
+    assert_eq!(e.target().unwrap().0, "Shelf");
     let frame = Frame {
         position: [3., 0., 0.],
         rotation: [0.; 3],
@@ -294,7 +295,7 @@ fn the_placed_objects_browser_flies_the_monitor_to_the_chosen_object() {
     e.poll(2);
     let placed = e.placed();
     assert_eq!(placed.len(), 1);
-    assert_eq!(placed[0].name, "shelf");
+    assert_eq!(placed[0].name, "Shelf");
     assert_eq!(placed[0].id, e.session.objects()[0].id);
     e.tool.camera = Some(forge::camera::Camera {
         position: [13., 0., 0.],
@@ -698,7 +699,7 @@ fn an_own_thing_aimed_at_is_named_opened_and_removed() {
     update(&mut e, None);
     let rifle = Endpoint::base(BlockKind::Weapons, 0);
     assert_eq!(e.tool.aimed_thing.map(Endpoint::identity), Some(rifle));
-    assert_eq!(e.monitor_hud(0.0).view.target, "battle rifle");
+    assert_eq!(e.monitor_hud(0.0).view.target, "Battle rifle");
     assert_eq!(e.status()["aimed"], Value::Null, "not an added object");
     assert_eq!(e.status()["aimed_thing"]["base"]["block"], "weapons");
     let cmd = update(&mut e, Some(forge::tool::Action::Properties)).unwrap();
@@ -763,10 +764,10 @@ fn shared_names_are_told_apart_by_their_folder_then_their_path() {
     assert_eq!(
         names,
         [
-            (Group::Scenery, "boulder (rocks)".into()),
-            (Group::Scenery, "boulder (cave)".into()),
-            (Group::Scenery, "post".into()),
-            (Group::Crates, "boulder".into()),
+            (Group::Scenery, "Boulder (rocks)".into()),
+            (Group::Scenery, "Boulder (cave)".into()),
+            (Group::Scenery, "Post".into()),
+            (Group::Crates, "Boulder".into()),
             (Group::Scenery, r"a\x\twin".into()),
             (Group::Scenery, r"b\x\twin".into()),
         ]

@@ -185,16 +185,11 @@ fn team_name(team: Option<u8>) -> String {
     }
 }
 
-/// The tag's base name of the first tag field, `Rocket Launcher`.
+/// Keep the near mark short. The target readout has room for the
+/// collection's "spawner" suffix and any folder qualifier.
 fn tag_name(thing: &Entry) -> Option<String> {
     thing.fields.iter().find_map(|(_, value)| match value {
-        Field::Tag(Some(tag)) => Some(
-            tag.path
-                .rsplit('\\')
-                .next()
-                .unwrap_or(&tag.path)
-                .replace('_', " "),
-        ),
+        Field::Tag(Some(tag)) => Some(forge::palette::leaf(&tag.path)),
         _ => None,
     })
 }
