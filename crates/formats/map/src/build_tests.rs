@@ -1065,6 +1065,9 @@ fn the_file_size_limit_a_set_names_replaces_the_cache_types() {
     let mut at = tiny().set;
     at.file_size_limit = Some(size);
     assert_eq!(at.build().unwrap().0.len() as u64, size);
+    assert!(matches!(e, Error::CacheSize { size: actual, limit, raw }
+        if u64::from(actual) == size && limit == size - 1
+            && raw == over.raw.iter().map(|b| b.bytes.len() as u64).sum::<u64>()));
     // The cache type's limit is the default.
     assert_eq!(tiny().set.file_size_limit, None);
 }

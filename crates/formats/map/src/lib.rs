@@ -62,6 +62,16 @@ pub enum Error {
     /// much and which tag groups take the most.
     #[error("metadata exceeds the engine's tag memory for this cache type: {0}")]
     TagMemory(String),
+    /// The completed file exceeds its cache slot, independently of tag memory.
+    #[error("map exceeds the engine's cache size limit ({size} bytes, limit {limit}, {raw} bytes of local resources)")]
+    CacheSize {
+        /// Finished length including alignment.
+        size: u32,
+        /// Capacity selected by the caller or cache type.
+        limit: u64,
+        /// Unpadded payload of the local raw resources.
+        raw: u64,
+    },
     /// An allocation or configured table-size limit was exceeded.
     #[error("map allocation exceeds supported limits")]
     Limit,
