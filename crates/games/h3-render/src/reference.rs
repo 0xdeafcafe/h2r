@@ -565,6 +565,37 @@ pub fn probe_irradiance(sh: [[f32; 4]; 4], n: [f32; 3]) -> [f32; 3] {
     })
 }
 
+fn fresnel(f0: f32, cosine: f32) -> f32 {
+    let eta = (1.0 + f0.sqrt()) / (1.0 - f0.sqrt());
+    let g = (eta * eta - (1.0 - cosine * cosine)).max(0.0).sqrt();
+    let a2 = (g - cosine).powi(2) / ((g + cosine).powi(2) + 1e-5);
+    let b = (cosine * (g + cosine) - 1.0) / (cosine * (g - cosine) + 1.0);
+    0.5 * a2 * (1.0 + b * b)
+}
+
+/// Dynamic environment contribution. Each linear cube sample has a separate
+/// HDR multiplier. `weight` is the share of the first sample.
+pub fn cook_environment(
+    cook: h3_tags::shader::CookTorrance,
+    albedo: [f32; 3],
+    mask: f32,
+    nv: f32,
+    [a, b]: [[f32; 4]; 2],
+    weight: f32,
+) -> [f32; 3] {
+    let Some(tint) = cook.dynamic else { return [0.0; 3] };
+    if nv <= 0.0 || mask <= 0.0 {
+        return [0.0; 3];
+    }
+    let w = weight.clamp(0.0, 1.0);
+    std::array::from_fn(|i| {
+        let hdr = 256.0 * (w * a[i] * a[3] + (1.0 - w) * b[i] * b[3]);
+        let f0 = (cook.fresnel[i] + (albedo[i] - cook.fresnel[i]) * cook.albedo_blend).clamp(0.0, 0.999);
+        let response = (cook.tint[i] * fresnel(f0, nv.min(1.0))).max(0.001);
+        hdr * tint[i] * response * cook.environment * cook.coefficient * mask
+    })
+}
+
 /// Specular radiance for a standard object's constant material, before fog
 /// and exposure. Mirrors `cook_torrance.wgsl`. Normal and eye vectors have unit length.
 pub fn cook_torrance(
@@ -578,13 +609,6 @@ pub fn cook_torrance(
 ) -> [f32; 3] {
     fn dot(a: [f32; 3], b: [f32; 3]) -> f32 {
         a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-    }
-    fn fresnel(f0: f32, cosine: f32) -> f32 {
-        let eta = (1.0 + f0.sqrt()) / (1.0 - f0.sqrt());
-        let g = (eta * eta - (1.0 - cosine * cosine)).max(0.0).sqrt();
-        let a2 = (g - cosine).powi(2) / ((g + cosine).powi(2) + 1e-5);
-        let b = (cosine * (g + cosine) - 1.0) / (cosine * (g - cosine) + 1.0);
-        0.5 * a2 * (1.0 + b * b)
     }
     let nv = dot(n, eye).min(1.0);
     if nv <= 0.0 || mask <= 0.0 || cook.coefficient <= 0.0 {

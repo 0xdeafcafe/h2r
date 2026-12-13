@@ -96,7 +96,7 @@ The linker checks each spill section against its parent cluster and updates each
 | instance lit per vertex | a `Stream` of its decoded elements and a `Chart` naming it |
 | suns | none: folded into the SH |
 
-The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-vertex buffers' bytes, the camera exposure (with the alt exposure settings), the sky's sun and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure and the alt exposure settings, the globals' where the scenario passes them on (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under, and the sun the level's sky names (`sky_sun`, [dynamic-lighting.md](dynamic-lighting.md#the-sun)). `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`level_packs::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`), a file of an older layout (`BundleError::Outdated`) included.
+The state hash is the SHA-256 of the scales, the slices' decoded bytes, the per-vertex buffers' bytes, the camera exposure (with the alt exposure settings), the sky's sun, each reflection probe’s cluster, key and position, and the structure checksum; the tier is `import`. The manifest carries the scenario's camera exposure and the alt exposure settings, the globals' where the scenario passes them on (`exposure`, [materials.md](materials.md) "Exposure"), which the lighting is drawn under, and the sun the level's sky names (`sky_sun`, [dynamic-lighting.md](dynamic-lighting.md#the-sun)). `h2 import halo3` writes `<data>/lightmaps/<map>-bsp<N>/<state hash>.h2lm` (`level_packs::lightmap_bundle::path_for`). It then removes the bundles the new one supersedes, the same basis, map, BSP and structure checksum (`Bundle::superseded`), a file of an older layout (`BundleError::Outdated`) included.
 
 `h2 import halo3 --map <stem> --lightmaps-only` writes only these bundles: it opens the disc's map set, converts each structure BSP's lighting (`h3_store_import::import_lightmaps`) and touches no tag store, pack or level entry. A bundle that does not write fails its map and the exit status.
 
@@ -133,3 +133,23 @@ Rolled up in [import.md](import.md), "What's left".
 ## Related
 
 [materials.md](materials.md), [geometry.md](geometry.md) (lightmap coordinates, `Piece::lightmap_texture`), [gpu-lightmaps.md](../../engine/native-render/lighting/gpu-lightmaps.md).
+
+
+## Reflection probes
+
+The version 4 bundle manifest's optional `reflection_probes` list
+associates a cluster and a world-space position with a texture pack key.
+Keys use 16 hexadecimal digits so the high bit survives TOML encoding.
+A missing list means no local cubes.
+
+`h3_convert::lighting::reflections` reads each structure's
+`cubemap_bitmap_group_reference` and each cluster's
+`cubemap_position` and `cubemap_bitmap_index`. The index addresses the
+structure's own bitmap group. A composed zone rebases the cluster,
+preserving the source image key and position.
+
+`h3_convert::textures` exports each group image under `frame_key` using
+the same six-face stack and generated mip levels as terrain and water.
+[Object materials](materials.md#object-lighting) bind the current
+structure's cubes from this pack. A lightmaps-only import writes the
+probe table and leaves the texture pack unchanged.

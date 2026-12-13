@@ -132,6 +132,13 @@ fn disc_cook_torrance_arm_materials() {
             assert_eq!(cook.rows()[0], strengths, "{name}");
             assert_eq!(cook.albedo_blend, blend, "{name}");
             assert_eq!(cook.environment, env, "{name}");
+            if env > 0.0 {
+                let dynamic = cook.dynamic.expect("dynamic arm reflection");
+                assert_eq!(dynamic[..3], m.params.float("env_tint_color").unwrap()[..3]);
+                assert_eq!(dynamic[3], m.params.float("env_roughness_scale").unwrap()[0]);
+            } else {
+                assert_eq!(cook.dynamic, None);
+            }
             assert_eq!(cook.tint[..], m.params.float("specular_tint").unwrap()[..3]);
             assert_eq!(cook.fresnel[..], m.params.float("fresnel_color").unwrap()[..3]);
         }

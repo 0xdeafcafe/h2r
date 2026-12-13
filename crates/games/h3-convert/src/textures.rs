@@ -100,9 +100,19 @@ impl TexturePlan {
 /// structures is read once and an animated map keeps all requested frames.
 fn texture_plan<R: Read + Seek>(set: &mut MapSet<R>, bsps: &[usize], objects: &[String]) -> Result<TexturePlan> {
     let mut plan = TexturePlan::default();
+    let scnr = set.main.singleton(FourCc::new("scnr").expect("fourcc"))?;
+    let scenario = set.main.read_typed(scnr)?;
+    let entries = scenario.root.block("structure_bsps").unwrap_or_default();
     let mut seen = BTreeSet::new();
     let mut methods = Vec::new();
     for &bsp in bsps {
+        if let Some(entry) = entries.get(bsp)
+            && let Some(path) = crate::lighting::reflections::group(set, entry)?
+        {
+            plan.layout(&path, Layout::Cube)?;
+            plan.framed.insert(path.clone());
+            plan.by_path.entry(path).or_default().push(format!("BSP {bsp} reflection probes"));
+        }
         for (name, id) in crate::structure::render_methods(set, bsp)? {
             if seen.insert(id.0) {
                 methods.push((name, id));
@@ -174,6 +184,13 @@ fn texture_plan<R: Read + Seek>(set: &mut MapSet<R>, bsps: &[usize], objects: &[
 /// these out of the Halo 2 tags by name (docs/games/h3/bitmaps.md, "Arrays").
 pub fn array_readers<R: Read + Seek>(set: &mut MapSet<R>) -> Result<BTreeMap<String, &'static str>> {
     let mut out = BTreeMap::new();
+    let scnr = set.main.singleton(FourCc::new("scnr").expect("fourcc"))?;
+    let scenario = set.main.read_typed(scnr)?;
+    for entry in scenario.root.block("structure_bsps").unwrap_or_default() {
+        if let Some(path) = crate::lighting::reflections::group(set, entry)? {
+            out.insert(path, "stacked into the texture pack as cluster reflection probes (h3_convert::lighting)");
+        }
+    }
     for id in crate::lighting::array_bitmaps(set)? {
         if let Some(name) = set.main.tag_name(id) {
             out.insert(name.to_ascii_lowercase(), "read by the lightmap bundle (h3_convert::lighting)");
@@ -337,7 +354,7 @@ impl<'a, R: Read + Seek> BspPacks<'a, R> {
                     if layout == Layout::Flat {
                         image(self.set, &mut pages, &path, index)
                     } else {
-                        crate::water::texture(self.set, &mut pages, &path, layout).map(|(t, f, _)| (t, f, None))
+                        crate::water::texture_at(self.set, &mut pages, &path, layout, index).map(|(t, f, _)| (t, f, None))
                     }
                 });
                 match read {

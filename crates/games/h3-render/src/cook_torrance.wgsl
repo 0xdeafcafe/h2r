@@ -3,7 +3,7 @@
 struct H3Cook {
     strength: vec4<f32>, // coefficient, roughness, area, analytical
     tint: vec4<f32>,     // specular tint, albedo blend
-    fresnel: vec4<f32>,  // reflectance, reserved cube contribution
+    fresnel: vec4<f32>,  // reflectance, environment contribution
 };
 
 // Unpolarized dielectric Fresnel, using the index implied by F0.
@@ -16,6 +16,20 @@ fn h3_cook_fresnel(f0: vec3<f32>, cosine: f32) -> vec3<f32> {
     let a2 = m * m / (p * p + vec3<f32>(1e-5));
     let b = (cosine * p - vec3<f32>(1.0)) / (cosine * m + vec3<f32>(1.0));
     return 0.5 * a2 * (vec3<f32>(1.0) + b * b);
+}
+
+// static_sh, battle_rifle_metal 261-293. The two linear RGB samples
+// each carry their own HDR multiplier in alpha. Use the same analytical
+// dielectric Fresnel as the area approximation in place of the area LUT.
+fn h3_cook_environment(cook: H3Cook, albedo: vec3<f32>, mask: f32, nv: f32, tint: vec3<f32>,
+                       a: vec4<f32>, b: vec4<f32>, weight: f32) -> vec3<f32> {
+    if (nv <= 0.0 || mask <= 0.0) {
+        return vec3<f32>(0.0);
+    }
+    let hdr = 256.0 * mix(b.rgb * b.a, a.rgb * a.a, clamp(weight, 0.0, 1.0));
+    let f0 = clamp(mix(cook.fresnel.rgb, albedo, cook.tint.w), vec3<f32>(0.0), vec3<f32>(0.999));
+    let response = max(vec3<f32>(0.001), cook.tint.rgb * h3_cook_fresnel(f0, min(nv, 1.0)));
+    return hdr * tint * response * (cook.fresnel.w * cook.strength.x * mask);
 }
 
 fn h3_cook(cook: H3Cook, albedo: vec3<f32>, mask: f32, n: vec3<f32>, geometric: vec3<f32>, eye: vec3<f32>,

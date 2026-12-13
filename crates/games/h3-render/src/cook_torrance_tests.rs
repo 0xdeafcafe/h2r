@@ -15,10 +15,39 @@ const COOK: CookTorrance = CookTorrance {
     albedo_blend: 0.75,
     fresnel: [0.462745, 0.537255, 0.733333],
     environment: 0.25,
+    dynamic: None,
 };
 const UP: [f32; 3] = [0.0, 0.0, 1.0];
 const ALBEDO: [f32; 3] = [0.25, 0.17, 0.12];
 const MASK: f32 = 0.65;
+const DYNAMIC: CookTorrance = CookTorrance {
+    dynamic: Some([0.31, 0.35, 0.45, 2.0]),
+    ..COOK
+};
+const CUBES: [[f32; 4]; 2] = [[0.5, 0.2, 0.1, 0.125], [0.25, 0.1, 0.25, 0.75]];
+
+#[test]
+fn cook_torrance_reflection_probes_decode_hdr_before_blending() {
+    use crate::reference::cook_environment;
+    let shade = |cook, mask, w| cook_environment(cook, ALBEDO, mask, 0.8, CUBES, w);
+    assert_eq!(shade(COOK, MASK, 1.0), [0.0; 3]);
+    assert_eq!(shade(DYNAMIC, 0.0, 0.5), [0.0; 3]);
+    let a = shade(DYNAMIC, MASK, 1.0);
+    let b = shade(DYNAMIC, MASK, 0.0);
+    let mixed = shade(DYNAMIC, MASK, 0.25);
+    for i in 0..3 {
+        assert!((mixed[i] - (0.25 * a[i] + 0.75 * b[i])).abs() < 1e-6);
+    }
+    assert!((b[0] / a[0] - 3.0).abs() < 1e-5);
+    // A black specular tint exercises the shader's 0.001 floor. A
+    // linear sample of 0.5 with alpha 0.125 represents radiance 16.
+    let dark = CookTorrance {
+        tint: [0.0; 3],
+        ..DYNAMIC
+    };
+    let expected = 16.0 * 0.31 * 0.001 * 0.25 * 0.25 * MASK;
+    assert!((shade(dark, MASK, 1.0)[0] - expected).abs() < 1e-8);
+}
 
 // Guardian and Sierra 117 floor probes and a synthetic overhead highlight.
 const PROBES: [[[f32; 4]; 4]; 3] = [
@@ -135,7 +164,10 @@ fn cook_torrance_gpu_matches_reference_for_object_probes() {
     let up = vec3<f32>(0.0, 0.0, 1.0);
     let i = 3u + 4u * id.x;
     let value = h3_cook(c, vec3<f32>(0.25, 0.17, 0.12), 0.65, up, up, up, rows[i], rows[i+1u], rows[i+2u], rows[i+3u]);
-    samples[id.x] = vec4<f32>(value, 1.0);
+    let env = h3_cook_environment(c, vec3<f32>(0.25, 0.17, 0.12), 0.65, 0.8,
+        vec3<f32>(0.31, 0.35, 0.45), vec4<f32>(0.5, 0.2, 0.1, 0.125),
+        vec4<f32>(0.25, 0.1, 0.25, 0.75), f32(id.x) * 0.5);
+    samples[id.x] = vec4<f32>(value, env[id.x]);
 }
 "#
     );
@@ -206,7 +238,13 @@ fn cook_torrance_gpu_matches_reference_for_object_probes() {
         .expect("poll probe samples");
     let samples: [[f32; 4]; PROBES.len()] =
         bytemuck::pod_read_unaligned(&slice.get_mapped_range().unwrap());
-    for (sh, gpu) in PROBES.into_iter().zip(samples) {
+    for (k, (sh, gpu)) in PROBES.into_iter().zip(samples).enumerate() {
+        let env =
+            crate::reference::cook_environment(DYNAMIC, ALBEDO, MASK, 0.8, CUBES, k as f32 * 0.5);
+        assert!(
+            (gpu[3] - env[k]).abs() < 1e-5,
+            "HDR cube pair {gpu:?} vs {env:?}"
+        );
         let cpu = cook_torrance(COOK, ALBEDO, MASK, UP, UP, UP, sh);
         for i in 0..3 {
             assert!(

@@ -44,7 +44,7 @@
 //! | `0x390` | the detail bump map ([`DetailBump`], flag bit 0): its transform (4 `f32`), its key (`u64`), 8 zero bytes |
 //! | `0x3b0` | parallax ([`Parallax`], flag bit 1): the height map's transform (4 `f32`), its key (`u64`), `height_scale` (`f32`), `u32` mode (1 `simple`, 2 `interpolated`) |
 //! | `0x550` | a terrain's environment map ([`TerrainEnv`], extras bit 2): the cube's key (`u64`), `env_tint_color` (3 `f32`), then each layer's `environment_specular_contribution`, `fresnel_curve_steepness` and `specular_tint` (5 `f32` each, 4 layers) |
-//! | `0x550` | a standard material's [`CookTorrance`] (extras bit 7, mutually exclusive with bit 2): three four-float rows |
+//! | `0x550` | a standard material's [`CookTorrance`] (extras bit 7, mutually exclusive with bit 2): three four-float rows and optional dynamic cube tint and roughness scale at `0x580` (bit 8) |
 //! | `0x5b8` | foliage sway (extras bit 3): `animation_amplitude_horizontal` (`f32`), the wind's amplitude in world units |
 //! | `0x5c0` | the halogram's overlay (extras bit 4, [`Overlay`]): `u32` kind, `overlay_tint` (4 `f32`), `overlay_intensity` (`f32`), then the multiply, overlay and detail maps' keys (3 x `u64`) and transforms (3 x 4 `f32`) |
 //! | `0x620` | the halogram's warp (extras bit 5, [`Warp`]): the map's transform (4 `f32`), its key (`u64`), `warp_amount_x`, `warp_amount_y` (2 `f32`), 8 zero bytes |
@@ -682,6 +682,9 @@ pub struct CookTorrance {
     pub fresnel: [f32; 3],
     /// Authored environment contribution, zero for no cube.
     pub environment: f32,
+    /// Dynamic environment tint (RGB) and roughness scale. Absent for a
+    /// material using no environment or its own static map.
+    pub dynamic: Option<[f32; 4]>,
 }
 
 impl CookTorrance {
@@ -1086,7 +1089,8 @@ impl Halo3Shader {
                 let [r, g, b0, albedo_blend] = vec4_at(b, COOK + 16);
                 let [x, y, z, environment] = vec4_at(b, COOK + 32);
                 CookTorrance { coefficient, roughness, area, analytical, tint: [r, g, b0],
-                    albedo_blend, fresnel: [x, y, z], environment }
+                    albedo_blend, fresnel: [x, y, z], environment,
+                    dynamic: (extras & 256 != 0).then(|| vec4_at(b, COOK + 48)) }
             }),
             sway: (extras & 8 != 0).then(|| f32_at(b, SWAY)),
             colour_fns: std::array::from_fn(|k| ColourFn::get(&b[COLOUR_FNS + COLOUR_FN_SIZE * k..COLOUR_FNS + COLOUR_FN_SIZE * (k + 1)])),
@@ -1265,6 +1269,10 @@ impl Halo3Shader {
             extras |= 128;
             for (i, row) in cook.rows().iter().enumerate() {
                 floats(&mut b, COOK + 16 * i, row);
+            }
+            if let Some(row) = cook.dynamic {
+                extras |= 256;
+                floats(&mut b, COOK + 48, &row);
             }
         }
         if let Some(a) = self.sway {
@@ -1723,6 +1731,7 @@ mod tests {
         let cook = CookTorrance {
             coefficient: 0.25, roughness: 0.3, area: 0.4, analytical: 1.0,
             tint: [0.25, 0.75, 0.5], albedo_blend: 0.75, fresnel: [0.1, 0.2, 0.4], environment: 0.5,
+            dynamic: Some([0.4, 0.3, 0.2, 2.0]),
         };
         let s = Halo3Shader { cook: Some(cook), ..Default::default() };
         let mut bytes = s.to_bytes();

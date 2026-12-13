@@ -568,23 +568,29 @@ pub fn rgba8(l: &Level) -> std::result::Result<Vec<u8>, String> {
 /// here ([`stacked`]), a flat map as the texture pack takes any
 /// (`crate::textures::texture`).
 pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str, layout: Layout) -> std::result::Result<(Texture, Format, u8), String> {
+    texture_at(set, pages, path, layout, 0)
+}
+
+/// An indexed array or cube in the same stacked format. A structure's
+/// reflection group stores each of its cubes as a separate bitmap image.
+pub(crate) fn texture_at<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &str, layout: Layout, index: usize) -> std::result::Result<(Texture, Format, u8), String> {
     let id = set.main.find_tag(path, FourCc::new("bitm").expect("fourcc")).ok_or("no such bitmap in the map")?;
     let tag = set.main.read_typed(id).map_err(|e| e.to_string())?;
     let bm = Bitmap::read(&tag).map_err(|e| e.to_string())?;
-    let img = bm.images.first().ok_or("a bitmap with no image")?.clone();
+    let img = bm.images.get(index).ok_or_else(|| format!("no image {index} of {}", bm.images.len()))?.clone();
     let want = match layout {
         Layout::Array => Kind::Array,
         Layout::Cube => Kind::Cube,
         Layout::Flat | Layout::None => return Err("a flat map is the texture pack's".into()),
     };
     if img.kind != want {
-        return Err(format!("image 0 is {:?}, the water reads it as {want:?}", img.kind));
+        return Err(format!("image {index} is {:?}, expected {want:?}", img.kind));
     }
     if img.width != img.height || !img.width.is_power_of_two() {
         return Err(format!("{}x{} slices, not square powers of two", img.width, img.height));
     }
     let (zone, play) = (set.main.zone().map_err(|e| e.to_string())?, set.main.play().map_err(|e| e.to_string())?);
-    let mut levels = read_levels(set, &play, &zone, pages, &bm, id, 0).map_err(|e| e.to_string())?;
+    let mut levels = read_levels(set, &play, &zone, pages, &bm, id, index).map_err(|e| e.to_string())?;
     levels.retain(|l| l.level == 0);
     levels.sort_by_key(|l| l.face);
     let count = levels.len();
@@ -595,7 +601,7 @@ pub fn texture<R: Read + Seek>(set: &mut MapSet<R>, pages: &mut Pages, path: &st
     let (curve, _) = crate::textures::curve(img.curve);
     let curve = if img.format == Format::V8U8 { Curve::Linear } else { curve };
     let t = Texture {
-        key: map_key(path),
+        key: h3_tags::shader::frame_key(map_key(path), index as u32),
         width: img.width,
         height: img.height * count as u32,
         format: PackFormat::Rgba8,

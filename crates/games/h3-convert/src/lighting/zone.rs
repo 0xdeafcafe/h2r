@@ -80,6 +80,12 @@ fn link(member: &Member, bundle: &mut Bundle, base: Base, hash: &mut Hasher) -> 
     let mut end = base;
     hash.update(&m.bsp.to_le_bytes());
     hash.update(&m.state_hash.0);
+    for probe in &mut m.reflection_probes {
+        if probe.cluster as usize >= member.clusters.len() {
+            return Err(invalid(format!("reflection probe names absent cluster {}", probe.cluster)));
+        }
+        probe.cluster += member.clusters.start as u32;
+    }
     for (i, page) in bundle.sh_pages.iter_mut().enumerate() {
         if page.index as usize != i || end.pages > i16::MAX as u32 {
             return Err(invalid(format!(
@@ -235,6 +241,7 @@ fn merge(
             out.sh_pages.append(&mut bundle.sh_pages);
             out.streams.append(&mut bundle.streams);
             out.manifest.charts.append(&mut bundle.manifest.charts);
+            out.manifest.reflection_probes.append(&mut bundle.manifest.reflection_probes);
         } else {
             merged = Some(bundle);
         }
@@ -666,6 +673,23 @@ mod tests {
         let mut bad = bundles;
         bad[2].manifest.charts[0].index = 1;
         attempt(&members, &bad);
+    }
+
+    #[test]
+    fn reflection_probes_keep_their_bitmap_keys_when_rebasing_clusters() {
+        let (mut zone, mut bundles) = fixture();
+        for (i, b) in bundles.iter_mut().enumerate() {
+            b.manifest.reflection_probes.push(lm::ReflectionProbe {
+                cluster: 0,
+                position: [i as f32, 1.0, 2.0],
+                key: 100 + i as u64,
+            });
+        }
+        let merged = merge_pair(&mut zone, bundles, PREFIX).unwrap();
+        let probes = merged.manifest.reflection_probes;
+        assert_eq!(probes.len(), 2);
+        assert_eq!((probes[0].cluster, probes[0].key), (0, 100));
+        assert_eq!((probes[1].cluster, probes[1].key), (1, 101));
     }
 
     #[test]

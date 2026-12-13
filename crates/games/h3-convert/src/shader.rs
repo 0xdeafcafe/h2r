@@ -192,7 +192,7 @@ pub fn approximations_of(group: FourCc, picks: &[(String, String)]) -> Vec<&'sta
 pub const STANDARD_LOSSES: &[&str] = &[
     "specular (two_lobe_phong, textured cook_torrance, masks other than diffuse alpha)",
     "constant object cook_torrance area tables (drawn from the residual probe)",
-    "environment_mapping (dynamic and per_pixel cube maps)",
+    "environment_mapping outside dynamic constant object cook_torrance",
     "simple (dynamic) lights",
 ];
 
@@ -459,6 +459,14 @@ impl Params {
         {
             return None;
         }
+        let environment = scalar("environment_map_specular_contribution").unwrap_or(0.0);
+        let dynamic = if environment > 0.0 && has("environment_mapping", "dynamic") {
+            rgb("env_tint_color").zip(scalar("env_roughness_scale"))
+                .map(|([r, g, b], scale)| [r, g, b, scale])
+                .filter(|row| row.iter().all(|x| x.is_finite() && *x >= 0.0))
+        } else {
+            None
+        };
         let c = h3_tags::shader::CookTorrance {
             coefficient: scalar("specular_coefficient")?,
             roughness: scalar("roughness")?,
@@ -467,7 +475,8 @@ impl Params {
             tint: rgb("specular_tint")?,
             albedo_blend: scalar("albedo_blend")?,
             fresnel: rgb("fresnel_color")?,
-            environment: scalar("environment_map_specular_contribution").unwrap_or(0.0),
+            environment,
+            dynamic,
         };
         (c.rows().into_iter().flatten().all(|x| x.is_finite() && x >= 0.0)
             && c.roughness > 0.0 && c.albedo_blend <= 1.0).then_some(c)

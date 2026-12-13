@@ -632,6 +632,7 @@ pub(crate) fn batch_group(
     sh: &wgpu::TextureView,
     maps: &mut MapCache,
     map_image: &mut dyn FnMut(u64) -> Option<(Image, Curve)>,
+    reflection_keys: Option<[u64; 2]>,
     uniform: impl FnOnce([[Curve; 2]; LAYERS], [bool; LAYERS]) -> [f32; BATCH_FLOATS],
 ) -> (wgpu::BindGroup, Option<crate::colour_fns::Live>, wgpu::Buffer) {
     let (white, grey, flat) = (&d.white, &d.grey, &d.flat);
@@ -718,9 +719,11 @@ pub(crate) fn batch_group(
     }
     views.push(view(s.blend, white).unwrap_or_else(|d| d).0);
     views.push(sh.clone());
-    // A terrain's environment cube (binding [`ENV_BINDING`]); black where
-    // the material names none.
-    let cube = s.env.and_then(|e| e.map).and_then(|key| maps.cube(device, queue, key, map_image)).unwrap_or_else(|| d.cube.clone());
+    // Terrain and objects share the cube upload cache and the first slot.
+    let first = reflection_keys.map(|k| k[0]).or_else(|| s.env.and_then(|e| e.map));
+    let mut cube_view = |key: Option<u64>| key.and_then(|key| maps.cube(device, queue, key, map_image)).unwrap_or_else(|| d.cube.clone());
+    let cube = cube_view(first);
+    let second_cube = cube_view(reflection_keys.map(|k| k[1]));
     let buffer = device.create_buffer(&wgpu::BufferDescriptor {
         label: Some("h3 batch"),
         size: (BATCH_FLOATS * 4) as u64,
@@ -739,6 +742,7 @@ pub(crate) fn batch_group(
     let mut entries = vec![wgpu::BindGroupEntry { binding: 0, resource: buffer.as_entire_binding() }];
     entries.extend(views.iter().enumerate().map(|(i, v)| wgpu::BindGroupEntry { binding: 1 + i as u32, resource: tv(v) }));
     entries.push(wgpu::BindGroupEntry { binding: ENV_BINDING, resource: tv(&cube) });
+    entries.push(wgpu::BindGroupEntry { binding: ENV_SECOND, resource: tv(&second_cube) });
     entries.push(wgpu::BindGroupEntry { binding: 16, resource: wgpu::BindingResource::Sampler(&d.clamped) });
     let group = device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("h3 batch"), layout: &layouts.batch, entries: &entries });
     let live = crate::colour_fns::Live::of(s, &buffer);
@@ -811,6 +815,7 @@ pub const SH_BINDING: u32 = 3 * LAYERS as u32 + 2;
 /// The batch group's binding of a terrain's environment cube, after the
 /// SH layers.
 pub const ENV_BINDING: u32 = SH_BINDING + 1;
+const ENV_SECOND: u32 = 17;
 
 /// The view block's bytes in the family's frame buffer (Halo 1's,
 /// [`native_render::family::FRAME_FLOATS`]), and where the eye's block sits
@@ -877,12 +882,12 @@ impl Layouts {
         });
         let mut entries = vec![uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)];
         entries.extend((1..=SH_BINDING).map(texture));
-        entries.push(wgpu::BindGroupLayoutEntry {
-            binding: ENV_BINDING,
+        entries.extend([ENV_BINDING, ENV_SECOND].map(|binding| wgpu::BindGroupLayoutEntry {
+            binding,
             visibility: wgpu::ShaderStages::FRAGMENT,
             ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::Cube, multisampled: false },
             count: None,
-        });
+        }));
         entries.push(sampler(16));
         let batch = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("h3 batch"), entries: &entries });
         Self { frame, batch }
@@ -1238,7 +1243,7 @@ impl H3World {
                 if reads_change_colours(s) {
                     logging::warn_once!(target: "native_render", "halo 3 structure materials that read change colours draw them white: a structure part has no object");
                 }
-                let (group, live, buffer) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, |curves, bumps| {
+                let (group, live, buffer) = batch_group(device, queue, &layouts, &defaults, s, &page.layers, &mut *maps, map_image, None, |curves, bumps| {
                     let mut u = batch_uniform(s, lit, curves, bumps);
                     put_atmosphere(&mut u, &surface_atmosphere(s, fog));
                     u

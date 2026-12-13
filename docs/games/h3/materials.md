@@ -100,9 +100,24 @@ sample the residual along the reflection and attenuate band 1 by
 `max(0, (1 − roughness²) / (1 + roughness²))`. Band 2 consists entirely
 of the dominant light.
 
-The retail area lookup tables, textured material
-branch and object environment cube are absent. The tag retains the cube
-contribution for materials that specify it.
+For `environment_mapping=dynamic`, bit 8 of `extras` adds
+`env_tint_color` and `env_roughness_scale` at `0x580`. Each object uses
+the active BSP's [reflection probes](lighting.md#reflection-probes).
+The material group caches the pair by texture keys. The per-draw
+probe's unused fourth alpha holds the blend weight.
+
+The `battle_rifle_metal` shader's `static_sh` instructions 261–293 flip
+the reflection's Y component and sample two cubes at mip
+`4 × roughness × env_roughness_scale`. Each sample's linear RGB is
+multiplied by its own alpha and 256 before blending. Environment tint,
+specular response, diffuse alpha, `specular_coefficient` and
+`environment_map_specular_contribution` scale the result before fog.
+
+The family approximates the lookup tables with dielectric Fresnel for
+the reflection response. `objects::reflections` approximates the
+selector with inverse-distance weights at the model root for the two
+nearest distinct available probes. A single probe supplies both samples.
+Without a local cube the object keeps its other lighting terms.
 
 The renderer also omits the render setup's scale `max(1, floor / Σ lum)`
 (the floor at object `+0x200`), the `static_prt_*` entry points' PRT
@@ -187,7 +202,7 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 |---|---|
 | Two-lobe Phong, textured Cook–Torrance and other specular masks | nothing |
 | Constant object Cook–Torrance area tables | [Residual probe approximation](#object-lighting) |
-| Environment maps (dynamic, per-pixel) | nothing |
+| Standard environment maps outside the constant dynamic object branch | nothing |
 | Simple (dynamic) lights' gel and specular | the diffuse arm alone ([dynamic-lighting.md](dynamic-lighting.md)) |
 
 Culling is off, depth tests `LessEqual`, as Halo 1's world families; an opaque material writes depth, a blended one does not ("Blend modes").
