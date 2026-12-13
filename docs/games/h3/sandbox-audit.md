@@ -48,13 +48,19 @@ Use `--captures DIR` to record the first-person load state, camera pose, player 
 
 The `arm_colours` record comes from `player.appearance`. Compare its configured and live primary and secondary colours before evaluating the lighting on the arms. A missing live look is recorded as `null`.
 
+Campaign checks set both the base and campaign sandboxes to the requested
+game. They reset all six campaign overrides to Follow Sandbox so a prior
+mixed case cannot change which map the verifier builds.
+
 For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. The command centre in Crow’s Nest starts unarmed, as both slots in the opening profile are empty.
 
 A spawn check covers the opening only.
 
 Use `--crows-nest-route --captures DIR SOCKET halo3:halo3/020_base` to
 check the command centre, delayed initial objective, Cave A and Highway A.
-The probe places the player in the loaded trigger boxes. It requires
+The 60-tick opening probe walks for five ticks to stay clear of Cave A
+until it samples the command centre. The probe then places the player
+in the loaded trigger boxes. It requires
 control 20 before the automatic structure change, control 30 after it,
 four save requests and a new checkpoint.
 

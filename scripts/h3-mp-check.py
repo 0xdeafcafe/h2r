@@ -396,16 +396,31 @@ def check_player_biped(call, unit, sandbox):
     return biped
 
 
-def run(call, case, captures=None, campaign=False, jump=False, first_person=False):
+def select_sandbox(call, sandbox, campaign):
+    # The map cache key covers both the base preset and campaign overrides.
+    # Set both so a previous multiplayer case cannot change a campaign build.
+    call("settings.set", key="game.sandbox", value=sandbox)
+    if campaign:
+        call("settings.set", key="game.sandbox.campaign", value=sandbox)
+        for axis in ("characters", "campaign.hud", "campaign.weapons", "campaign.vehicles",
+                     "campaign.bipeds", "campaign.gameplay"):
+            call("settings.set", key="game.sandbox." + axis, value="sandbox")
+
+
+def spawn_walk_steps(crows_nest_route):
+    # The full walk crosses Cave A before the command centre sample.
+    # Keep the same stability window, total duration and distance check.
+    moving = 5 if crows_nest_route else 40
+    return [{"ticks": 15}, {"left": [0, 1], "ticks": moving}, {"ticks": 45 - moving}]
+
+
+def run(call, case, captures=None, campaign=False, jump=False, first_person=False, *,
+        crows_nest=False):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
         call("game.menu")
     call("session.wait", until={"phase": "menu"}, timeout_ms=220000)
-    if campaign:
-        call("settings.set", key="game.sandbox.campaign", value=sandbox)
-        call("settings.set", key="game.sandbox.gameplay", value=sandbox)
-    else:
-        call("settings.set", key="game.sandbox", value=sandbox)
+    select_sandbox(call, sandbox, campaign)
     load = call("game.load", scenario=level)
     kind = "campaign" if campaign else "multiplayer"
     if not load["queued"] or load["kind"] != kind:
@@ -467,7 +482,7 @@ def run(call, case, captures=None, campaign=False, jump=False, first_person=Fals
             info["jump_rise"] = rise
         print(f"{case}\tjump_rise={rise:.3f}", flush=True)
     report = call("probe.move", player=0, ticks=60,
-                  steps=[{"ticks": 15}, {"left": [0, 1], "ticks": 40}, {"ticks": 5}])
+                  steps=spawn_walk_steps(crows_nest))
     result = check_walk(report, sandbox)
     if info:
         info["movement"] = report["model"]
@@ -1756,7 +1771,8 @@ def main():
     failed = 0
     for case in args.cases or CASES:
         try:
-            z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
+            z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person,
+                              crows_nest=args.crows_nest_route)
             if args.tsavo_route:
                 tsavo_route(call, case, args.captures)
             if args.covenant_route:

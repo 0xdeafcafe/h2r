@@ -18,6 +18,32 @@ def spawn():
                            instance(r"halo3\objects\weapons\item\fp_item")])
 
 
+class CampaignSettings(unittest.TestCase):
+    def test_crows_nest_samples_the_command_centre_before_crossing_the_cave(self):
+        for route, moving in ((True, 5), (False, 40)):
+            steps = checks["spawn_walk_steps"](route)
+            self.assertEqual(steps[0], {"ticks": 15})
+            self.assertEqual(steps[1], {"left": [0, 1], "ticks": moving})
+            self.assertEqual(sum(step["ticks"] for step in steps), 60)
+
+    def test_campaign_does_not_inherit_mixed_axes_from_the_previous_case(self):
+        axes = ["characters", "campaign.hud", "campaign.weapons", "campaign.vehicles",
+                "campaign.bipeds", "campaign.gameplay"]
+        values = {"game.sandbox." + axis: "halo2" for axis in axes}
+        def put(method, key, value):
+            self.assertEqual(method, "settings.set")
+            values[key] = value
+        checks["select_sandbox"](put, "halo3", False)
+        self.assertEqual(values["game.sandbox"], "halo3")
+        self.assertEqual(values["game.sandbox.characters"], "halo2")
+        for game in ("halo1", "halo2", "halo3"):
+            checks["select_sandbox"](put, game, True)
+            self.assertEqual(values["game.sandbox"], game)
+            self.assertEqual(values["game.sandbox.campaign"], game)
+            for axis in axes:
+                self.assertEqual(values["game.sandbox." + axis], "sandbox")
+
+
 class EnemyRanks(unittest.TestCase):
     def test_jungle_walk_checks_the_live_captain_on_either_difficulty(self):
         squads = [dict(index=2, name="sq_jw_u_cov_01"), dict(index=3, name="sq_jw_u_cov_01_heroic")]
