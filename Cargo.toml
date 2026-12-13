@@ -103,6 +103,7 @@ path-array = { path = "crates/tools/path-array" }
 weapon-glyph = { path = "crates/tools/weapon-glyph" }
 light-bake = { path = "crates/tools/light-bake" }
 host-dirs = { path = "crates/formats/host-dirs" }
+hostfs = { path = "crates/formats/hostfs" }
 live-proto = { path = "crates/live/live-proto" }
 live-net = { path = "crates/live/live-net" }
 live-server = { path = "crates/live/live-server" }

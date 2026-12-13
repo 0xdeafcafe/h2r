@@ -73,9 +73,13 @@ impl ExtraDiscs {
 
     /// The disc as an XDVDFS backend over its shared reader, as Halo 2's
     /// (`storage::open_disc`); `None` when the page gave no such disc.
-    pub fn backend(&self, kind: Kind) -> Option<Result<vfs::DiscBackend<vfs::StreamReader>, String>> {
-        self.reader(kind)
-            .map(|r| vfs::DiscBackend::shared(r).map_err(|e| format!("{} disc: {e:?}", kind.name())))
+    pub fn backend(
+        &self,
+        kind: Kind,
+    ) -> Option<Result<vfs::DiscBackend<vfs::StreamReader>, String>> {
+        self.reader(kind).map(|r| {
+            vfs::DiscBackend::shared(r).map_err(|e| format!("{} disc: {e:?}", kind.name()))
+        })
     }
 }
 
@@ -117,7 +121,10 @@ mod tests {
             .with(Kind::Halo3, BytesDisc(vec![3; 20]));
         assert!(e.has(Kind::MapPack) && e.has(Kind::Halo3) && !e.has(Kind::Halo1));
         let mut b = [0u8; 4];
-        assert_eq!(e.reader(Kind::Halo3).unwrap().read_at(18, &mut b).unwrap(), 2);
+        assert_eq!(
+            e.reader(Kind::Halo3).unwrap().read_at(18, &mut b).unwrap(),
+            2
+        );
         assert_eq!(b[..2], [3, 3]);
         assert_eq!(e.reader(Kind::MapPack).unwrap().size(), 10);
         assert!(e.backend(Kind::Halo1).is_none());

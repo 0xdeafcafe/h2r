@@ -157,6 +157,7 @@ the workspace checks are in
 | `game-markers` | formats | Game type markers: the shapes Forge and Studio draw for spawns, goals, areas, teleporters, item spawns, volumes and script labels, and the area a hill or a site covers | [gametype-markers.md](formats/game-markers/gametype-markers.md) | in progress |
 | `host-dirs` | formats | The per-user data, cache and config directories under each host's convention (docs/runtime/vfs/storage.md) | [storage.md](runtime/vfs/storage.md) |  |
 | `host-log` | formats | Canonical hash-chained command entries for Forge and Firefight |  |  |
+| `hostfs` | formats | The file system the data root lives on: std::fs natively, an in-memory one in the browser (docs/formats/hostfs/hostfs.md) | [hostfs.md](formats/hostfs/hostfs.md) |  |
 | `hs` | formats | HaloScript scenario tables, builtin catalogue, typed expression API, and a native VM | [haloscript.md](formats/hs/haloscript.md), [hs_vm.md](formats/hs/hs_vm.md) | decoding done, VM checks supported campaign script executions against the guest |
 | `level-packs` | formats | The per-level files our bakes write: the .h2lm lightmap bundle, the texture and water packs and the relight pages | [gpu-lightmaps.md](engine/native-render/lighting/gpu-lightmaps.md), [materials.md](games/h3/materials.md) |  |
 | `level-store` | formats | Shared level entries, tag variants, pictures and revisions for imported levels | [asset-store.md](games/h1/asset-store.md) |  |

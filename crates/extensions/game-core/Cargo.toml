@@ -35,6 +35,7 @@ xiso.workspace = true
 runtime.workspace = true
 kernel.workspace = true
 vfs.workspace = true
+hostfs.workspace = true
 # Map packages under <data>/maps (docs/formats/content/maps.md).
 content-hash.workspace = true
 content.workspace = true

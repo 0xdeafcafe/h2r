@@ -3716,6 +3716,7 @@ dependencies = [
  "gfx",
  "guest-layout",
  "hooks",
+ "hostfs",
  "hot-render",
  "hot-tags",
  "hs",
@@ -5036,6 +5037,10 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "hostfs"
+version = "0.1.0"
 
 [[package]]
 name = "hostfault"
@@ -10881,6 +10886,7 @@ version = "0.1.0"
 dependencies = [
  "content-hash",
  "flate2",
+ "hostfs",
  "map",
  "sha2 0.10.9",
  "tag-defs-data",
@@ -11869,6 +11875,7 @@ dependencies = [
  "content",
  "content-hash",
  "host-dirs",
+ "hostfs",
  "libc",
  "mem-watch",
  "memmap2",

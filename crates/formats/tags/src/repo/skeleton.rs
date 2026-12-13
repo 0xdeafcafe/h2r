@@ -21,7 +21,8 @@
 //! ([`super::TagRepo::check_reassembly`]).
 use super::store::write_atomic;
 use super::{Error, Result, TagRepo, hex};
-use std::fs;
+use hostfs as fs;
+use hostfs::PathExt;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
@@ -494,7 +495,7 @@ impl std::fmt::Debug for StoreFile {
 impl StoreFile {
     /// Whether the store at `root` has `map`'s skeleton and extent table.
     pub fn exists(root: &Path, map: &str) -> bool {
-        skel_path(root, map).is_file() && extents_path(root, map).is_file()
+        skel_path(root, map).fs_is_file() && extents_path(root, map).fs_is_file()
     }
 
     /// The SHA-256 of `map`'s extent table file, if it has one: what
