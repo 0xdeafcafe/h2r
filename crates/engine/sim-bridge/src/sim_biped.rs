@@ -43,7 +43,7 @@
 //! | `1ec500` | `edi`, `esi` object | `al` |
 //! | `d6660` | `edx` `&packet`, stack: effect | the packet |
 //! | `d66d0` | stack: object, `&packet + 8` | |
-//! | `d7b80` | stack: `&packet`, object, -1, -1, -1, 0 | |
+//! | `d7b80` | `eax` packet, `ecx` from `d66d0`, `esi` object (caller `dda82`), stack: `&packet`, object, -1, -1, -1, 0 | |
 //! | `b7740` | `eax` object, `ecx` `&linear`, `edi` 0, stack: 0 | |
 //! | `1c4b00` | `eax` object, `ebx` `&velocity`, stack: 0, 1 | the velocity |
 //! | `b9b90` | `edx` 0, stack: object | |
@@ -241,6 +241,12 @@ fn solid_flags(flags: u32) -> u32 {
     (flags & !ONLY_IN_WORLD) | SOLID_TYPES
 }
 
+/// The call at `0xdda82` uses the packet address loaded into EAX at
+/// `0xdda7d` and the unit in ESI. ECX carries through from `d66d0`.
+fn damage_send(packet: u32, object: u32, applied_ecx: u32) -> GuestCall {
+    GuestCall::new(DAMAGE_SEND).eax(packet).ecx(applied_ecx).esi(object).args([packet, object, NONE, NONE, NONE, 0])
+}
+
 /// The table the last biped entry worked on, for the next one
 /// ([`BipedCalls::new`]). An entry takes it and puts its own back at its
 /// end, so an entry that runs inside another's callout imports its own.
@@ -414,8 +420,8 @@ impl BipedCalls {
         self.put(s.at(4), &word.to_le_bytes());
         self.put(s.at(0x84), &[1]);
         let g = s.below(GuestCall::new(DAMAGE_APPLY).args([object, s.at(8)]));
-        self.go("biped damage d66d0", g).await;
-        let g = s.below(GuestCall::new(DAMAGE_SEND).args([s.at(0), object, NONE, NONE, NONE, 0]));
+        let applied = self.go("biped damage d66d0", g).await;
+        let g = s.below(damage_send(s.at(0), object, applied.ecx));
         self.go("biped damage send d7b80", g).await;
     }
 
@@ -1318,7 +1324,7 @@ fn a_nested_damage_call_releases_the_movement_stores_even_with_a_clean_table() {
     };
     // Suspend at the guest boundary, before the damage host takes the stores.
     {
-        let call = GuestCall::new(DAMAGE_SEND).args([0, host.object, NONE, NONE, NONE, 0]);
+        let call = damage_send(0x1000, host.object, 0x1008);
         let mut send = std::pin::pin!(host.go("biped damage send d7b80", call));
         assert!(send.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
     }
