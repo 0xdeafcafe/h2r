@@ -513,7 +513,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 
 | Topic | Guides and notes |
 |---|---|
-| Get started | [Editor guide](apps/studio/guide/editor-guide.md) · [Home](apps/studio/home.md) · [Imports](apps/studio/imports.md) · [Loading](apps/studio/loading.md) · [Project history](apps/studio/project-history.md) · [Troubleshooting](apps/studio/guide/editor-guide-troubleshooting.md) |
+| Get started | [Find an editor](apps/studio/guide/editors.md) · [Editor guide](apps/studio/guide/editor-guide.md) · [Home](apps/studio/home.md) · [Imports](apps/studio/imports.md) · [Loading](apps/studio/loading.md) · [Project history](apps/studio/project-history.md) · [Troubleshooting](apps/studio/guide/editor-guide-troubleshooting.md) |
 | Create a map | [Map guide](apps/studio/guide/editor-guide-maps.md) · [Concepts](apps/studio/concepts.md) · [Visual references](apps/studio/visual-bible.md) · [Block-out](apps/studio/blockout.md) · [BSP editing](apps/studio/bsp-editing.md) · [BSP surgery](apps/studio/bsp-surgery.md) |
 | Edit a level | [Scenario](apps/studio/editor-scenario.md) · [Encounters](apps/studio/encounters.md) · [Paths](tools/path-array/studio-path-tool.md) · [Gameplay objects](apps/studio/view-gameplay-objects.md) · [Game setup](apps/studio/game-setup.md) |
 | Light the level | [Environment](apps/studio/environment-state.md) · [Light](apps/studio/light-lens.md) · [Cluster light](apps/studio/cluster-light.md) · [Time of day](apps/studio/time-of-day.md) · [Clouds](apps/studio/clouds-editor.md) · [Water](apps/studio/water.md) · [Background baking](apps/studio/light-bake-background.md) |
