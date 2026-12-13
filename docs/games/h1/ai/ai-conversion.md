@@ -11,7 +11,8 @@ being built; `ScenarioBlocks::apply(&mut scnr_root)` puts them on the
 scenario's root block (character palette `178`, squad groups `158`, squads
 `160`, zones `168`, orders `240`, scripting data `1d8`). The test builds
 them into a map with `map::build::TagSet` and reads them back through
-`h2::ScenarioAi::read`: the result equals the plan.
+`h2::ScenarioAi::read`. The result matches the resolved palette and the
+complete native order table returned by `Plan::orders()`.
 
 The [Firefight kit](../../../formats/firefight/firefight.md) already has Halo 2 character
 datums. It calls `h2::ScenarioAi::blocks()` directly and installs the
@@ -36,6 +37,33 @@ Values Halo 1 has no counterpart for come from the census (`Options`):
 firing position flags `0x42`, zone flags 1, area type 0, order style `-1`.
 Grenades by species: covenant plasma for elites and grunts, fragmentation
 for marines and crew, none otherwise.
+
+### Squad area sets
+
+The mission owns the firing positions and their groups. Changing the cast
+leaves those groups in place. `h1_campaign::ai::order_areas` resolves each
+source mask against the letters present in the encounter's zone.
+
+| Squad offsets | Primary | Search | Guard | Pursuit |
+|---|---|---|---|---|
+| Attack | `54` | `58` | `5c` | `6c` |
+| Defend | `60` | `64` | `68` | `6c` |
+
+When no primary letters match, the primary set covers the zone. An empty
+task set or one identical to the primary set uses that primary set. Follow
+orders inherit the source order's choices. Automatic migration uses the
+union of primary, search and guard groups for destination scoring, then
+keeps the individual choices on the destination order.
+
+`Plan::blocks` appends the distinct sequences of task sets after every
+squad and script order. Each set uses an ordinary order's primary area
+block at `+0x54`. The referring order has `0x5a00` plus the present task
+bits at `+0x22` and the first appended index at `+0x2a`. Rows are consecutive
+in search (1), guard (2), pursuit (4) order, skipping absent tasks.
+
+`tags::order_areas::alternate` checks the marker and range before selecting
+a row. The squad keeps its assigned order and its native secondary area
+set. Both padding words stay zero on orders without choices.
 
 ### Conversations
 

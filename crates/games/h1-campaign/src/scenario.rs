@@ -1062,7 +1062,7 @@ pub fn write(
             squad_groups: plan.ai.squad_groups.len(),
             squads: plan.ai.squads.len(),
             zones: plan.ai.zones.len(),
-            orders: plan.ai.orders.len(),
+            orders: plan.orders().count(),
             characters: chars,
             notes: plan.notes.len(),
         });
