@@ -879,6 +879,10 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     assert_eq!(block(scnr, 0x130).count, 10);
     let points = block(scnr, 0x1d8);
     assert_eq!((points.count, points.size), (1, 0x80));
+    let schedule_failures: Vec<_> = result.level.losses.iter()
+        .filter(|(_, reason)| reason.contains("not scheduled"))
+        .collect();
+    assert!(schedule_failures.is_empty(), "incomplete Sierra encounters: {schedule_failures:?}");
     assert_eq!(block(scnr, 0x1b8).count, 11);
     assert_eq!(block(scnr, 0x1c0).count, 8);
     assert_eq!(block(scnr, 0x238).size, 20);

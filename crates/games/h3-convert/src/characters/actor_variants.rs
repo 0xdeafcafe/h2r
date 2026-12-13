@@ -114,7 +114,10 @@ fn permutations(
             let (text, index) = choice(s, region, names, variant, losses)?;
             let state = int(s, "state")? as u16;
             let flags = int(s, "property_flags")? as u8;
-            if flags & !crate::vehicles::STATE_FLAGS_KEPT != 0 || state > 4 {
+            // Halo 2 has no unshielded predicate. Clearing the bit would
+            // select the Jackal's inactive shield in the default state.
+            const UNSHIELDED: u8 = 1 << 2;
+            if flags & !(crate::vehicles::STATE_FLAGS_KEPT | UNSHIELDED) != 0 || state > 4 {
                 return Err(crate::Error::Unsupported(format!(
                     "variant {variant}: unsupported state {state}, flags {flags:#x}"
                 )));
@@ -122,26 +125,27 @@ fn permutations(
             let effect = s
                 .tag_ref("looping_effect")
                 .ok_or_else(|| invalid("missing actor state effect field"))?;
+            let probability = weight(s, "initial_probability")?;
+            let marker = name(s, "looping_effect_marker_name", names)?;
             if !effect.datum.is_none() {
                 losses.push(format!(
                     "variant {variant}: state {state} looping effect {:?} omitted",
                     effect.datum
                 ));
             }
+            if flags & UNSHIELDED != 0 {
+                losses.push(format!(
+                    "variant {variant}: region {} unshielded state {state} ({text}) omitted because Halo 2 has no unshielded condition",
+                    region.name
+                ));
+                continue;
+            }
             let mut t = defs::default_record(sd);
             let [lo, hi] = state.to_le_bytes();
             set(&mut t, "string_0", Val::text(&text))?;
             set(&mut t, "@0x4", Val::Bytes(vec![index, flags, lo, hi]))?;
-            set(
-                &mut t,
-                "string_10",
-                Val::text(&name(s, "looping_effect_marker_name", names)?),
-            )?;
-            set(
-                &mut t,
-                "@0x14",
-                Val::Bytes(weight(s, "initial_probability")?.to_le_bytes().to_vec()),
-            )?;
+            set(&mut t, "string_10", Val::text(&marker))?;
+            set(&mut t, "@0x14", Val::Bytes(probability.to_le_bytes().to_vec()))?;
             states.push(t);
         }
         set(&mut r, "block_c", Val::Block(states))?;

@@ -267,11 +267,22 @@ class CampaignCheckpoint(unittest.TestCase):
                      lake_stall=10, overlap=True, wrong_position=False,
                      factory_stall=7, factory_save=True, lake_a_stall=9, late_save=True,
                      ship_load=True, ship_ranges=True, ship_save=True, ship_door=True, ship_wake=True,
-                     ship_complete=True, ship_early=False):
+                     ship_complete=True, ship_early=False, missing_floor=None):
             stage = 0
+            # Only these points have ground. A placement at the mock box
+            # centre instead of checking its landing must fail the fixture.
+            landings = {
+                1: [-76.675, -16.213, -0.35], 2: [-66.933, -17.242, 0.15],
+                23: [-48.002, 26.736, 0.95], 25: [-43.76, 17.314, -1.35],
+                26: [-38.058, 12.836, -1.35], 36: [26.375, -15.966, -1.38],
+                37: [31.521, -15.102, -1.35], 39: [10.7, -19.2, -0.35],
+                44: [-13.878, -18.736, -1.556], 46: [-7.922, -40.606, -2.706],
+                47: [-7.922, -40.606, -2.706], 54: [20.208, -79.961, 0.034],
+            }
+            checked = None
 
             def call(method, **args):
-                nonlocal stage
+                nonlocal stage, checked
                 active = int(stage >= 1) + int(stage >= 14) + int(stage >= (20 if overlap else 23))
                 active += int(stage >= 35) + int(stage >= (42 if overlap else 44))
                 active += int(stage >= (51 if ship_early else 52 if overlap else 55))
@@ -295,14 +306,22 @@ class CampaignCheckpoint(unittest.TestCase):
                                     {"volume": 121, "centre": None, "from": 7, "to": 6, "clusters": [0, 3]},
                                     {"volume": 122, "centre": None, "from": 6, "to": 7,
                                      "clusters": [3, 5] if ship_ranges else [0, 3]}])
+                if method == "collision.trace":
+                    checked = next(i for i, pos in landings.items() if pos == args["start"] and i > stage)
+                    self.assertEqual(args["delta"], [0, 0, -0.4])
+                    return dict(hit_type=int(checked != missing_floor), fraction=0.375)
                 if method == "sim.state.set":
-                    if args["pos"] == [21.0, -80.0, 0.38]:
+                    if checked is not None:
+                        self.assertEqual(args["pos"], landings[checked])
+                        stage, checked = checked, None
+                    elif args["pos"] == [21.0, -80.0, 0.38]:
                         stage = 55
                     elif args["pos"] == [22.6468, -81.2, -4.10]:
                         self.assertEqual(active, 6)
                         stage = 56
                     else:
                         stage = args["pos"][0]
+                        self.assertNotIn(stage, landings)
                 elif method == "session.wait":
                     return {}
                 elif method == "sim.view":
@@ -358,6 +377,8 @@ class CampaignCheckpoint(unittest.TestCase):
 
         exercise()
         exercise(overlap=False)
+        with self.assertRaisesRegex(ValueError, "tv_enc_factory_arm_b: missing retained collision floor"):
+            exercise(missing_floor=36)
         with self.assertRaisesRegex(ValueError, "automatic change 5 to 6"):
             exercise(ship_load=False, overlap=False)
         with self.assertRaisesRegex(ValueError, "complete ship"):
@@ -515,6 +536,103 @@ class CampaignCheckpoint(unittest.TestCase):
             switches.pop()
             with self.assertRaisesRegex(ValueError, "unexpected Sierra switches"):
                 run(root)
+
+    def test_tsavo_checkpoint_ownership_and_retained_highway_ground(self):
+        import json
+        from tempfile import TemporaryDirectory
+
+        gates = [f"tv_elev_oc{i}" for i in range(1, 4)] + [f"tv_cav_oc{i}" for i in range(1, 9)]
+        slots = [0] * 9 + [1, 1, 2, 3, 4, 5]
+
+        def run(root, fault=None):
+            placed = []
+            waited = []
+            switches = []
+            for v, origins, dest, span in [(0, [0], 1, [2, 8]), (1, [0], 1, [2, 8]),
+                                           (2, [1, 2], 3, [6, 13]), (3, [1, 2], 3, [6, 13]),
+                                           (4, [3, 4], 5, [7, 23])]:
+                for origin in origins:
+                    switches.append({"volume": v, "from": origin, "to": dest, "centre": [1, 2, 3],
+                                     "clusters": span})
+            for i, base in enumerate([1, 3, 5]):
+                for k in (0, 1):
+                    switches.append({"volume": 127 + i*2 + k, "from": base + 1 - k, "to": base + k,
+                                     "centre": None, "clusters": [0, 6]})
+            if fault == "transfer":
+                switches[0]["clusters"] = None
+            if fault == "pair":
+                switches.pop()
+
+            def call(method, **kw):
+                n = len(placed)
+                if method == "campaign.route":
+                    return dict(switches=switches, route=[dict(trigger=t) for t in gates
+                                                         if fault != "wait" or t != gates[1]])
+                if method == "sim.bsps":
+                    active = slots[n-1] if n else 0
+                    if n == 12 and fault == "seam":
+                        active = 1
+                    return dict(count=7, active=active, loaded=active)
+                if method == "sim.state.set":
+                    self.assertEqual(set(kw), {"player", "pos"})
+                    self.assertEqual(kw["player"], "player.0")
+                    placed.append(kw["pos"])
+                    return {}
+                if method == "session.wait":
+                    waited.append(kw["until"]["ticks"])
+                    return {}
+                if method == "collision.trace":
+                    self.assertEqual((kw["delta"], kw["flags"]), ([0, 0, -1], 1))
+                    return dict(hit_type=int(fault != "hole" or n != 14),
+                                fraction=0.75 if n == 10 and fault == "height" else 0.65)
+                if method == "sim.view":
+                    x, y, z = placed[-1]
+                    p = dict(health=1, physics=dict(airborne=fault == "air"), pos=[x, y, z-0.15])
+                    return dict(player={"0": p})
+                if method == "hs.faults":
+                    return dict(faults=["fault"] if fault == "hs" else [])
+                if method == "render.capture":
+                    return dict(path=str(root / "frame.png"))
+                if method == "hs.globals":
+                    return dict(globals=[dict(name=k, value=dict(number=v)) for k, v in [
+                        ("s_insertion_index", 1), ("s_elevator_obj_control", min(n, 3)),
+                        ("s_cavern_obj_control", 0 if fault == "stuck" else max(0, n-3))]])
+                if method == "hs.calls":
+                    if kw["builtin"] == "device_set_power":
+                        self.assertEqual(kw["script"], "sc_elevator_start")
+                        self.assertIn(300, waited)
+                        return dict(calls=[] if fault == "button" else [dict(seq=40)])
+                    self.assertEqual(kw["builtin"], "game_save")
+                    calls = [dict(seq=1, script="sc_elev_title1")]
+                    if fault != "title":
+                        calls.append(dict(seq=2, script="sc_elevator_start"))
+                    for k in (4, 8):
+                        if n >= k:
+                            script = "sc_elev_title1" if fault == "owner" else "sc_cavern_start"
+                            calls.append(dict(seq=4 if fault == "stale" else k, script=script))
+                    return dict(calls=calls)
+                if method == "campaign.checkpoint":
+                    slot = int(4 <= n < 8 and fault != "unchanged")
+                    return dict(saving=False, save_level=0, valid=[True, True], slot=slot)
+                self.fail(method)
+
+            checks["tsavo_route"](call, "halo1:halo3/030_outskirts", root)
+            rows = json.loads((root / "halo1-tsavo-route.json").read_text())["samples"]
+            self.assertEqual([r["end"] for r in rows], slots)
+            self.assertEqual([r["label"] for r in rows[:11]], gates)
+            self.assertEqual([r["sector"] for r in rows[9:]], [2104, 731, 1908, 2881, 1271, 67])
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "frame.png").touch()
+            run(root)
+            for fault, message in [("transfer", "switches"), ("pair", "switches"), ("wait", "script wait"),
+                                   ("title", "elevator save"), ("button", "entrance"), ("stuck", "objective"),
+                                   ("owner", "oc1: no new"), ("unchanged", "oc1: no new"), ("stale", "oc5: no new"),
+                                   ("seam", "destination"), ("height", "floor changed"), ("hole", "missing tsavo"),
+                                   ("air", "failed to settle"), ("hs", "failed to settle")]:
+                with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, message):
+                    run(root, fault)
 
     def test_covenant_changes_preserve_collision_and_contact(self):
         from tempfile import TemporaryDirectory

@@ -38,12 +38,7 @@ See [Which objects](../h1/physics.md#which-objects) for the shared rules.
 | Shields and damage | the same `MovementModel` and the victim's data pick Halo 3's maths; the weapon's `jpt!` extension supplies Halo 3's damage fields (choice 3) |
 | Vehicles, weapons, projectiles, items from Halo 3 | Halo 2's update ([vehicles.md](vehicles.md)); not this system |
 
-The step reads "the object's numbers, else the match's": a biped whose
-`bipd` lacks Halo 3's data runs the step on its own record with the match's
-movement table laid over it (`sim_objects::steps::MovementTable::applied_to`;
-the object keeps its shape, look and everything the step does not read), so
-`bipeds=halo2` with `gameplay=halo3` moves Halo 2's Spartan with Halo 3's
-movement. The engine seam knows only the table and the claim of the model's
+The step reads "the object's numbers, else the match's": a biped whose `bipd` lacks Halo 3's data runs the step on its own record with the match's movement table laid over it (`sim_objects::steps::MovementTable::applied_to`; the object keeps its shape, look and everything the step does not read), so `bipeds=halo2` with `gameplay=halo3` moves Halo 2's Spartan with Halo 3's movement. The engine seam knows only the table and the claim of the model's
 step (`BipedHost::step_match_movement`, `movement::Data::globals`); the host
 reads the table from the globals tag the step claims. Vehicles keep their
 own numbers: the table is a biped's. A Halo 3 vehicle's behaviours run under
@@ -72,6 +67,8 @@ The converter checks each parent and promotion link, including the Elite’s pro
 `ai::summit` reads the human, Brute and Elite Flood combat forms and the Stalker from `120_halo`. The shielded Elite shares the Elite biped and keeps its promotion link. The unitless Pure Form supplies the Flood actor class for the Stalker. The converter records the missing Stalker class and transformations as a loss.
 
 `ai::control_room` reads the Monitor and Johnson from this mission. Johnson's boss biped uses the Marine model's `johnson_dead` variant at index 35 and inherits Johnson's style and vitality. The Monitor uses its own model, collision and animation graph, with a single rigid body and no joints for its one solid shell. Its Halo 3 Guilty team maps to the Halo 2 Monitor's Sentinel team, whose allegiance changes in the encounter.
+
+The Jackal keeps its minor, shieldless, sniper and major variants in source order. The minor and major shields start with their authored permutations. Halo 2 cannot express the unshielded condition on the inactive permutation. The importer reports and omits that visual transition so it cannot hide a shield at spawn.
 
 `ai::storm` reads both Marine models and the Jackal, Grunt and Brute promotion graphs from `040_voi`.
 `ai::grunt_camp` extends the Grunt and Brute graphs from `ai::jungle_walk` with a captain that promotes to the existing major and with the Jackal, its major and its sniper variant. Path A reuses this graph and the Marine sergeant from Chief’s Crater. Ranks without matching Halo 2 characters use the corresponding major or captain behaviour tables. The exporter reports the captain’s grenade restriction and missing Brute armour instances while retaining the base variants and their states.

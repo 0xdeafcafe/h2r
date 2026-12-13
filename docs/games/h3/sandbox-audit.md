@@ -58,11 +58,19 @@ The probe places the player in the loaded trigger boxes. It requires
 control 20 before the automatic structure change, control 30 after it,
 four save requests and a new checkpoint.
 
+Use `--tsavo-route --captures DIR SOCKET halo3:halo3/030_outskirts` for Tsavo Highway. The probe checks the elevator controls, save request and scripted entrance button. It requires eight cavern controls and a new checkpoint at both the first and fifth cavern gates. The title save alone cannot satisfy these checks.
+
+The seventh cavern gate enters the first Highway switch box. The probe follows the automatic changes through `de`, including both intervening cluster switches. Each placement checks the floor against the source height, the live floor on arrival, player contact and script faults. The route JSON and frames cover on-foot placements.
+
+Continuous driving, combat and onward progression are separate checks.
+
 Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. Controlled placements exercise 14 volume waits, 13 objective updates and five save requests. The check requires a newly valid checkpoint. It does not measure continuous traversal.
 
 Use `--warehouse-route` to continue the same probe through the Floodship entry checkpoint. The verifier checks 13 Warehouse objectives, seven Transition A objectives and ten Lakebed B objectives. It requires eight Warehouse save requests, seven Lakebed B save requests and a new checkpoint write in each encounter.
 
-The verifier uses the automatic switch boxes from `campaign.route`. Overlapping triggers can advance multiple objectives on one placement. The game initiates all six section changes. Volume 8 can activate section 3 before the last Transition A objective.
+The verifier uses the automatic switch boxes from `campaign.route`. Where the centre is obstructed or over a drop, the verifier checks the floor below a navigation sector inside the trigger with `collision.trace`. The Warehouse route file records the requested landings and collision hits.
+
+Overlapping triggers can advance multiple objectives on one placement. The game initiates all six section changes. Volume 8 can activate section 3 before the last Transition A objective.
 
 Factory Arm B adds seven objectives and seven save requests. Its last two triggers can activate Lakebed A before the Factory Arm thread completes. The verifier checks the door commands, a fresh Factory Arm checkpoint, nine Lakebed A objectives and both independent safety-gated save requests. It rejects script faults.
 
