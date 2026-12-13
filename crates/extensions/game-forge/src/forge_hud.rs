@@ -24,8 +24,8 @@
 //!
 //! It is presentation: it reads the session and never writes it. The
 //! native renderer draws the reticle and tool strip from `forge_view`.
-//! While the monitor is up the user's retail widgets are off but the motion
-//! tracker (`hud_kit::Handle::retail`, slice K1).
+//! While the monitor is up the user's retail widgets are off. The renderer
+//! also skips the editing seat's motion tracker.
 
 use std::collections::BTreeSet;
 use std::sync::{Mutex, MutexGuard, OnceLock};
@@ -36,6 +36,7 @@ use hud_kit_core::views::forge::{self as kit, Buttons, Cue, Forge, Marks, Teach,
 use hud_kit_core::world::{Pose, Vec3};
 use input::host::HostButton;
 
+use crate::forge_controls::AreaMode;
 use crate::forge_controls::bindings::{self, Does, Gesture, Held, Pad, Side};
 use crate::hud_kit::{self, Handle};
 
@@ -51,6 +52,9 @@ pub const USER: u32 = crate::forge_view::USER;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Published {
     pub view: View,
+    /// Area and size drafts take over the normal pickup and placement keys.
+    pub area: Option<AreaMode>,
+    pub resizing: bool,
     /// The session's notice and the tick it was said at: a new stamp is a
     /// new line, the same one is not sent again.
     pub notice: Option<(String, u32)>,
@@ -266,30 +270,99 @@ pub fn publish(p: Published) {
         let (grid, angle, local, dirty) = crate::forge_screens::snap();
         crate::forge_view::Monitor {
             tool: v.tool.name(),
-            target: v.changing.clone().unwrap_or_else(|| v.target.clone()),
-            grid, angle, local, dirty,
+            target: v.target.clone(),
+            detail: detail(&p),
+            grid,
+            angle,
+            local,
+            dirty,
             fine: crate::forge_controls::fine(),
             used: v.used,
             limit: v.limit,
-            action: shortcuts(v),
+            action: shortcuts(&p, crate::icons::keyboard_select_word_now().is_some()),
         }
     }));
     *lock(&PUBLISHED) = Some(p);
 }
 
-fn shortcuts(v: &View) -> String {
-    use kit::Hand;
-    let keyboard = crate::icons::keyboard_select_word_now().is_some();
-    let button = |d| if keyboard { bindings::binding(d).mouse.to_string() } else { bindings::prompt_button(d) };
+/// The readout is published just before this HUD. A new placement can
+/// still have a different object under it, whose facts do not apply.
+fn detail(p: &Published) -> Option<String> {
+    use kit::{Hand, Tool};
+    match (p.view.tool, p.view.hand) {
+        _ if p.area.is_some() || p.resizing => None,
+        (Tool::Links, Hand::Idle) => Some("Aim at a teleporter or machine".into()),
+        (Tool::Links, Hand::Linking) if p.view.target.is_empty() => {
+            Some("Aim at the other end of the link".into())
+        }
+        (Tool::Objects | Tool::Ai, Hand::Aimed | Hand::Holding) => {
+            crate::forge_readout::monitor_detail().or_else(|| p.view.changing.clone())
+        }
+        (_, Hand::Placing) => p.view.changing.clone(),
+        _ => None,
+    }
+}
+
+/// Short names for the live strip. The Controls page keeps the long
+/// names, including every axis controlled by holding the trigger.
+fn key_label(does: Does, keyboard: bool) -> String {
+    let binding = bindings::binding(does);
+    if keyboard {
+        return match does {
+            Does::Act(Gesture::Do(Action::Accept)) => "LMB",
+            Does::Act(Gesture::Do(Action::Back)) => "Esc",
+            Does::Hold(Held::Manipulate) => "RMB",
+            _ => binding.mouse,
+        }
+        .into();
+    }
+    match binding.pad {
+        Pad::Trigger(Side::Left) => "LT".into(),
+        Pad::Trigger(Side::Right) => "RT".into(),
+        Pad::Chord(_, _) => bindings::pad_name(binding.pad).replace(' ', ""),
+        _ => bindings::pad_name(binding.pad),
+    }
+}
+
+fn shortcuts(p: &Published, keyboard: bool) -> String {
+    use kit::{Hand, Tool};
+    let button = |d| key_label(d, keyboard);
     let act = |a| button(Does::Act(Gesture::Do(a)));
+    let a = act(Action::Accept);
+    let b = act(Action::Back);
     let x = button(Does::Act(Gesture::ObjectsOrProperties));
-    match v.hand {
-        Hand::Placing | Hand::Holding => format!("{}  Place     {}  Rotate     {}  Cancel",
-            act(Action::Accept), if keyboard { "RMB" } else { "RT" }, act(Action::Back)),
-        Hand::Aimed if v.tool == kit::Tool::Objects =>
-            format!("{}  Grab     {x}  Properties     {}  Duplicate", act(Action::Accept), act(Action::Duplicate)),
-        Hand::Linking => format!("{}  Link     {}  Cancel", act(Action::Accept), act(Action::Back)),
-        _ => format!("{x}  Objects     {}  Tools     {}  Menu", act(Action::Tools), act(Action::Menu)),
+    match (p.view.tool, p.view.hand) {
+        _ if p.area == Some(AreaMode::Path) => {
+            let close = if keyboard { "Enter" } else { "Start" };
+            format!("{a}  Point     {close}  Close     {b}  Cancel")
+        }
+        _ if p.area.is_some() => format!("{a}  Save     Y  Shape     {b}  Cancel"),
+        _ if p.resizing => format!("{a}  Apply     {x}  Size     {b}  Cancel"),
+        (Tool::Nav, _) => format!("{a}  Generate nav     {}  Tools", act(Action::Tools)),
+        (Tool::Links, Hand::Aimed) => format!("{a}  Start link     {x}  Options"),
+        (Tool::Links, Hand::Linking) if p.view.target.is_empty() => format!("{b}  Cancel"),
+        (Tool::Links, Hand::Linking) => format!("{a}  Link     {b}  Cancel"),
+        (_, Hand::Placing | Hand::Holding) => {
+            let verb = if p.view.hand == Hand::Holding {
+                "Drop"
+            } else {
+                "Place"
+            };
+            let turn = button(Does::Hold(Held::Manipulate));
+            format!("{a}  {verb}     {turn}  Rotate     {b}  Cancel")
+        }
+        (Tool::Objects, Hand::Aimed) => {
+            format!(
+                "{a}  Grab     {x}  Actions     {}  Duplicate",
+                act(Action::Duplicate)
+            )
+        }
+        (Tool::Ai, Hand::Aimed) => format!("{a}  Grab     {x}  Options"),
+        _ => format!(
+            "{x}  Objects     {}  Tools     {}  Menu",
+            act(Action::Tools),
+            act(Action::Menu)
+        ),
     }
 }
 
@@ -348,14 +421,19 @@ impl Live {
         // or a training box over the picking ray.
         if p.view.monitor {
             for id in [
-                kit::TOOL, kit::PROMPT, kit::TEACH, kit::BUDGET_PILL,
-                kit::BUDGET_END, kit::BUDGET_COUNT, kit::BUDGET_METER,
+                kit::TOOL,
+                kit::PROMPT,
+                kit::TEACH,
+                kit::BUDGET_PILL,
+                kit::BUDGET_END,
+                kit::BUDGET_COUNT,
+                kit::BUDGET_METER,
             ] {
                 values.set(id, hud_kit_core::model::Value::hidden());
             }
         }
         // A monitor has no shield, weapon or grenades: the retail widgets
-        // are off while it is up, the motion tracker kept.
+        // are off while it is up. The native renderer handles the tracker.
         self.handle.retail(USER, !p.view.monitor);
         if self.last.as_ref() != Some(&values) {
             self.handle.publish(values.clone());
@@ -366,7 +444,11 @@ impl Live {
         }
         // The marks follow the session every tick: they move with the
         // monitor's eye and the held thing.
-        let marks = if p.view.monitor { p.points.resolved() } else { Default::default() };
+        let marks = if p.view.monitor {
+            p.points.resolved()
+        } else {
+            Default::default()
+        };
         if self.last_marks != Some(marks) {
             give(&self.handle, &marks);
             self.last_marks = Some(marks);
