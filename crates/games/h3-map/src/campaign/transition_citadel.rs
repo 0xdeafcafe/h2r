@@ -162,16 +162,51 @@ pub(super) fn read<R: Read + Seek>(
     let c = program.script("cellc_start", "dormant")?;
     let lock = program.script("lockc_start", "dormant")?;
     let (gate, active) = dispatch(startup, index, c, lock, 8)?;
-    if (cell.from, cell.to, cell.retained(), cell.added(), cell.removed()) != (5, 6, 0x20, 0xc0, 3)
+    // The route inventory includes alternate insertions, console helpers
+    // and the later generator reset. None disables the continuous approach.
+    let advance = program.script("ins_citadel_adv", "static")?;
+    let reset = program.script("lockc02_start", "dormant")?;
+    let teleport = program.script("teleport_tank_run", "static")?;
+    let prepare = cell.prepare[0].name_id;
+    let commit = cell.commit[0].name_id;
+    let mut disables = Vec::new();
+    for (site, action) in &route.zones {
+        let ZoneAction::Enable { name_id, enabled } = action else {
+            continue;
+        };
+        if *name_id == prepare || *name_id == commit {
+            let index = program.scripts[site.script]
+                .root
+                .args
+                .iter()
+                .position(|e| e.id == site.call.id);
+            disables.push((site.script, index, *name_id, *enabled));
+        }
+    }
+    if (
+        cell.from,
+        cell.to,
+        cell.retained(),
+        cell.added(),
+        cell.removed(),
+    ) != (5, 6, 0x20, 0xc0, 3)
         || gate.arg(1)?.short() != Some(1)
         || !active.builtin("=")
         || !matches!(active.args.as_slice(), [get, zone]
             if get.builtin("current_zone_set_fully_active") && get.args.is_empty()
             && zone.kind == Kind::Literal(interior as u32))
-        || route.zones.iter().any(|(_, action)| matches!(action,
-            ZoneAction::Enable { name_id, .. } if cell.prepare.iter().chain(&cell.commit).any(|v|v.name_id == *name_id)))
+        || disables
+            != [
+                (advance, Some(31), commit, false),
+                (advance, Some(32), prepare, false),
+                (reset, Some(48), commit, false),
+                (reset, Some(49), prepare, false),
+                (teleport, Some(7), commit, false),
+            ]
     {
-        return Err(invalid("unexpected third tower approach or insertion guard"));
+        return Err(invalid(
+            "unexpected third tower approach or insertion guard",
+        ));
     }
     Ok(vec![to_beach, to_tower, ascent, flight, cell])
 }
@@ -248,6 +283,7 @@ mod tests {
             assert!(read(&set.main, &mission, &opening, &program).is_err());
             program.scripts[top].root.args[statement].args[index].kind = original;
         }
+        let reset = program.script("lockc02_start", "dormant").unwrap();
         let main = program.script("mission_citadel", "startup").unwrap();
         let flight = program.script("cellb_start", "dormant").unwrap();
         let spawn = program.script("spawn_air_forces", "dormant").unwrap();
@@ -259,6 +295,7 @@ mod tests {
         for (script, path, bad) in [
             (main, &[59, 0, 0][..], Kind::Literal(1)),
             (main, &[63, 0, 0, 1], Kind::Literal(5)),
+            (reset, &[49, 1], Kind::Literal(0x01ff_ffff)),
             (flight, &[0, 0, 0, 0, 0], Kind::Literal(0x805e_0000)),
             (flight, &[0, 0, 2, 1], Kind::Literal(0)),
             (flight, &[30, 0, 1], Kind::Literal(4)),
