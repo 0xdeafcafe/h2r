@@ -327,6 +327,31 @@ pub fn air_add(inscatter: [f32; 3], floor: [f32; 3], w: f32) -> [f32; 3] {
     std::array::from_fn(|c| (1.0 - w) * (inscatter[c] + NIGHT_AIR * floor[c]))
 }
 
+/// The composed dome pixel as the shader makes it, before the night's floor
+/// (the CPU mirror of `fs_sky_star_cut`, `fs_sky_tint` and `fs_sky_air`; the
+/// floor is a max laid after, [`floored`]): the painted texel less the star
+/// cut (a sky with a stars part only), times [`dome_k`] of the tint, plus
+/// [`air_add`]. `tint` is `SkyTint::at` of the direction, `t_view` the
+/// transmittance along it, `inscatter` the sky-view LUT there, `floor` the
+/// night's floor colour (its [`NIGHT_AIR`] share rides the air) and `w` the
+/// dome's share.
+#[allow(clippy::too_many_arguments)]
+pub fn dome_pixel(
+    paint: [f32; 3],
+    tint: [f32; 3],
+    t_view: [f32; 3],
+    inscatter: [f32; 3],
+    floor: [f32; 3],
+    w: f32,
+    stars: bool,
+    cut: f32,
+) -> [f32; 3] {
+    let texel = if stars { star_cut(paint, w, cut.clamp(0.0, STAR_CUT_MAX)) } else { paint };
+    let k = dome_k(tint, t_view, w, stars, cut);
+    let add = air_add(inscatter, floor, w);
+    std::array::from_fn(|c| texel[c] * k[c] + add[c])
+}
+
 /// The ring's through-air factor at an elevation sine `z`: `T_view` squared
 /// (a ray to the far floor leaves the air and comes back down into it) and
 /// none under [`FOOT_DEGREES`], where it never leaves the air.
