@@ -1,6 +1,6 @@
 # jmad: animation graph. Names from crates/formats/tags/src/anim.rs and docs/formats/tags/animation.md
 # (E = read by the retail animation code, engine-map.md "Animation graphs"; V = disc).
-# Fields the doc marks S (name only from general vocabulary) keep offset-suffixed names.
+# Node fields follow the Xbox anim.rs reader and both campaign converters.
 group jmad 0xbc align 4
   0x0 tagref parent_animation_graph doc="Identifies the parent animation graph." -- V a jmad reference, null on most graphs; role S (animation.md tag layout)
   0x8 flags8 inheritance_options bits=inherit_root_translation_scale_only|inherit_for_use_on_player doc="Stores options for inheriting from the parent graph." -- V: source span +0x8..+0xc seen=3; V version-like word (anim.rs version_word), raw
@@ -11,19 +11,18 @@ group jmad 0xbc align 4
     0x4 i16 next_sibling doc="Indexes the next sibling bone in the skeleton." -- V links form a valid tree, -1 none (anim.rs Node)
     0x6 i16 first_child doc="Indexes the first bone parented to this one." -- V
     0x8 i16 parent -- V
-    0xa u16 flags_a -- S (anim.rs model_flags)
-    0xc u32 flags_c -- S (anim.rs joint_flags)
-    0x10 unknown 0x8
-    0x18 f32 vector_range
-    0x1c f32 z_position
+    0xa flags16 model_flags bits=primary_model|secondary_model|local_root|left_hand|right_hand|left_arm_member -- V only low six bits used on Xbox
+    0xc flags32 joint_flags bits=ball_socket|hinge|no_movement -- anim.rs Node and the H1 and H3 graph writers
+    0x10 f32[3] base_vector axes=x|y|z -- Xbox node layout, H1 and H3 write three components starting at +0x10
+    0x1c f32 vector_range
   0x14 block sound_references 0xc align 4 -- E 0x001c7450
     0x0 tagref sound -- E datum read at +4
-    0x8 u16 flags -- E 0x001c7450 reads a flag word at +8
-    0xa unknown 0x2 seen=zero
+    0x8 flags16 flags bits=allow_on_player|left_arm_only|right_arm_only|first_person_only|forward_only|reverse_only -- E 0x001c7450 reads the flag word at +8
+    0xa pad 0x2
   0x1c block effect_references 0xc align 4 -- E same shape as sound references
     0x0 tagref effect -- E datum read at +4
-    0x8 u16 flags -- E flag word at +8
-    0xa unknown 0x2 seen=zero
+    0x8 flags16 flags bits=allow_on_player|left_arm_only|right_arm_only|first_person_only|forward_only|reverse_only
+    0xa pad 0x2
   0x24 block blend_screens 0x1c align 4 -- V size; field names S
     0x0 string name -- V
     0x4 f32 right_yaw_step doc="Gives the yaw increment per rightward frame." -- V: source span +0x4..+0x8 seen=13; floats
@@ -36,11 +35,11 @@ group jmad 0xbc align 4
     0x1a i16 up_frames doc="Counts the frames above the blend screen center."
   0x2c block animations 0x6c align 4 -- E (animation.md "Animation record")
     0x0 string name -- V
-    0x4 word checksum_4 -- V constant within a graph; name S (anim.rs node_list_checksum)
+    0x4 word node_list_checksum -- V constant within a graph (anim.rs node_list_checksum)
     0x8 i32 production_checksum doc="Stores the checksum associated with animation production." -- V: source span +0x8..+0xc seen=many
     0xc i32 import_checksum doc="Stores the checksum recorded when importing the animation." -- V: source span +0xc..+0x10 seen=many
     0x10 enum8 animation_type values=base|overlay|replacement -- E 0 and 1 distinguished by the engine; 2 S
-    0x11 u8 frame_info_type -- E passed to the movement decoder, 0..3
+    0x11 enum8 frame_info_type values=none|dx_dy|dx_dy_dyaw|dx_dy_dz_dyaw -- E passed to the movement decoder
     0x12 i8 blend_screen_index doc="Selects a blend screen, with minus one indicating no screen." -- E i8 blend screen index into +0x24, -1 none (0x001daf30)
     0x13 u8 node_count -- E
     0x14 i16 frame_count -- E valid frames 0..frame_count
@@ -49,7 +48,7 @@ group jmad 0xbc align 4
     0x1a enum8 requested_codec values=best_score|best_compression|best_accuracy|best_fullframe|best_small_keyframe|best_large_keyframe doc="Identifies the compression requested for this clip."
     0x1b enum8 stored_codec values=best_score|best_compression|best_accuracy|best_fullframe|best_small_keyframe|best_large_keyframe doc="Identifies the compression used for this clip."
     0x1c f32 animation_weight doc="Sets the relative weight of this clip." -- V: source span +0x1c..+0x20 seen=many; floats
-    0x20 unknown 0x4 seen=2 -- small integers
+    0x20 i32 graph_sentinel reserved=1 -- V identical for all clips in each graph, -1 on 2,009 graphs and 0 on 241. Meaning unconfirmed
     0x24 u32 resource_index doc="Indexes the resource containing this animation." -- E index into the data resources block (+0xac)
     0x28 u32 data_offset doc="Locates the clip data within its resource." -- E byte offset of the animation's blob inside the resource
     0x2c i16 static_pose -- E index into static poses, -1 none
@@ -60,10 +59,10 @@ group jmad 0xbc align 4
     0x38 u32 inline_data_address -- E
     0x3c u8 static_flag_set_size -- E size of the static node flag set
     0x3d u8 animated_flag_set_size -- E size of the animated node flag set
-    0x3e unknown 0x2 seen=many
-    0x40 unknown 0x2 seen=many
+    0x3e u16 movement_data_size reserved=1 -- V frame count times 0, 8, 12 or 16 according to frame_info_type on every retail clip
+    0x40 u16 frame_offset_data_size reserved=1 -- V 12 bytes per frame for 1,978 clips including climbing and cover, zero elsewhere
     0x42 u16 static_stream_size -- E
-    0x44 unknown 0x4 seen=zero
+    0x44 u32 uncompressed_stream_size reserved=1 -- D matching packed size record in h3-convert animation.rs decode_member, zero throughout retail
     0x48 u32 animated_stream_size -- E
     0x4c block frame_events 0x4 align 4 -- E type i16, frame i16
       0x0 i16 event_type -- E
@@ -78,11 +77,8 @@ group jmad 0xbc align 4
     0x64 block object_space_parent_nodes 0x1c align 4
       0x0 i16 parent_node doc="Indexes the skeleton node in this parent transform." -- V: source span +0x0..+0x4 seen=8
       0x2 flags16 transform_components bits=rotation|translation|scale doc="Identifies which components of the transform are used."
-      0x4 unknown 0x4 seen=32
-      0x8 unknown 0x4 seen=32
-      0xc unknown 0x4 seen=31 -- floats
-      0x10 unknown 0x4 seen=37
-      0x14 unknown 0x4 seen=38 -- floats
+      0x4 i16[4] rotation axes=x|y|z|w -- Packed quaternion for the rest transform
+      0xc f32[3] default_translation axes=x|y|z
       0x18 f32 rest_scale doc="Gives the default scale of the object-space transform." -- V: source span +0x18..+0x1c seen=const; floats
   0x34 block modes 0x14 align 4 -- E lookup 0x001db170; names resolve to mode names (V)
     0x0 string name -- E/V
@@ -107,13 +103,17 @@ group jmad 0xbc align 4
         0x1c block transitions 0x14 align 4
           0x0 string full_name
           0x4 string state_name
-          0x8 unknown 0x4 seen=const -- small integers
+          0x8 i16 transition_alignment reserved=1 -- Xbox alignment bytes preserved by the H3 converter
+          0xa i8 index_a default=-1
+          0xb i8 index_b default=-1
           0xc block destinations 0x14 align 4
             0x0 string full_name
             0x4 string mode_name
             0x8 string state_name
             0xc enum8 frame_event_link values=no_keyframe|keyframe_type_a|keyframe_type_b|keyframe_type_c|keyframe_type_d
-            0xd unknown 0x3
+            0xd u8 destination_alignment reserved=1 -- Xbox alignment byte preserved by the H3 converter
+            0xe i8 index_a default=-1
+            0xf i8 index_b default=-1
             0x10 i16 graph_index doc="Selects the graph supplying the transition animation." -- V: source span +0x10..+0x14 seen=many
             0x12 i16 animation_index doc="Indexes the transition animation in its graph."
         0x24 block preloaded_resources_a 0x4 align 4 -- E resource indices the engine preloads
@@ -142,10 +142,10 @@ group jmad 0xbc align 4
     0x0 string label
     0x4 i16 graph_index doc="Identifies the graph that supplies the object overlay." -- V: source span +0x4..+0x8 seen=2
     0x6 i16 animation_index doc="Indexes the clip used for the object overlay."
-    0x8 unknown 0x2
+    0x8 i16 overlay_alignment reserved=1 -- Xbox alignment bytes preserved by the H3 converter
     0xa enum16 function_controls values=frame|scale
     0xc string function doc="Names the function driving this overlay."
-    0x10 unknown 0x4 seen=zero
+    0x10 u32 overlay_tail reserved=1 -- Xbox overlay padding preserved by the H3 converter
   0x4c block inheritance 0x20 align 4 -- E
     0x0 tagref graph -- E the datum at +4 selects a parent graph (anim.rs Inheritance)
     0x8 block node_map 0x2 align 4
@@ -173,7 +173,8 @@ group jmad 0xbc align 4
   0x90 flags32 right_arm_nodes_6 bits=node_160|node_161|node_162|node_163|node_164|node_165|node_166|node_167|node_168|node_169|node_170|node_171|node_172|node_173|node_174|node_175|node_176|node_177|node_178|node_179|node_180|node_181|node_182|node_183|node_184|node_185|node_186|node_187|node_188|node_189|node_190|node_191
   0x94 flags32 right_arm_nodes_7 bits=node_192|node_193|node_194|node_195|node_196|node_197|node_198|node_199|node_200|node_201|node_202|node_203|node_204|node_205|node_206|node_207|node_208|node_209|node_210|node_211|node_212|node_213|node_214|node_215|node_216|node_217|node_218|node_219|node_220|node_221|node_222|node_223
   0x98 flags32 right_arm_nodes_8 bits=node_224|node_225|node_226|node_227|node_228|node_229|node_230|node_231|node_232|node_233|node_234|node_235|node_236|node_237|node_238|node_239|node_240|node_241|node_242|node_243|node_244|node_245|node_246|node_247|node_248|node_249|node_250|node_251|node_252|node_253|node_254|node_255
-  0x9c unknown 0x10
+  0x9c u8[8] last_import_results_reference reserved=1 -- V no import log on 2,268 Xbox graphs
+  0xa4 u8[8] additional_node_data_reference reserved=1 -- V empty on 2,268 Xbox graphs
   0xac block data_resources 0x14 align 4 -- E (animation.md "Data resources")
     0x0 datum owner -- E owning datum
     0x4 rawsize size of=0x8 -- E
@@ -183,4 +184,4 @@ group jmad 0xbc align 4
   0xb4 block static_poses 0x18 align 4 -- E 0x001dd8f0 uses one for a transform of an animation
     0x0 i16[4] rotation -- E normalised quaternion (anim.rs StaticPose)
     0x8 f32[3] translation -- E
-    0x14 f32 float_14 -- E (anim.rs scale; role S)
+    0x14 f32 scale -- E anim.rs StaticPose::scale

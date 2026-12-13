@@ -1,16 +1,13 @@
-# mode: render model. Names from crates/formats/tags/schema.rs (render_model geometry records,
-# V = disc checks (`viewer --all`, docs/formats/map/map-format.md). Names whose only
-# support was another project's naming are left typed-only (`_<offset>`).
-# "Render-model geometry"), docs/formats/tags/structure-bsp.md (geometry block info, E) and the
-# Halo 1 converter crates/games/h1-assets/src/models/mode.rs (docs/games/h1/objects/models.md "Halo 2 output", V2).
-# No community tag definition was used.
+# mode: render model. See docs/formats/map/map-format-records.md (disc checks, V),
+# docs/formats/tags/structure-bsp.md (geometry block info, E) and
+# crates/games/h1-assets/src/models/mode.rs (converted models, V2).
 
 # The shared 0x24-byte geometry block info (docs/formats/tags/structure-bsp.md "Geometry block info"),
 # resource element (structure-bsp.md "Block resource").
 struct block_resource 0x10 align 4
   0x0 enum8 kind values=tag_block|data_reference|vertex_data -- E 0x00223cc4..0x00223ccd: 0 block, 1 data, 2 vertex data; others rejected (structure-bsp.md:137)
-  0x1 unknown 0x1 seen=2
-  0x2 unknown 0x2 seen=many
+  0x1 u8 resource_kind_code reserved=1 -- V 2 for blocks and vertex buffers, 4 for data references (structure-bsp.md, Block resource)
+  0x2 u16 source_field_offset reserved=1 -- V copy of field_offset in all raw blocks, in-tag sections may differ
   0x4 u16 field_offset -- E 0x00223cda, 0x00223d35, 0x00223d40: offset of the patched field in the section struct (structure-bsp.md:140)
   0x6 u16 element_size -- E 0x00223ccf, 0x00223d44..0x00223d4e: block element size, vertex descriptor index, or 0xffff for data (structure-bsp.md:141)
   0x8 u32 size -- E 0x00223cf2, 0x00223d39: byte size (structure-bsp.md:142)
@@ -18,8 +15,8 @@ struct block_resource 0x10 align 4
 
 group mode 0x84 align 4
   0x0 string name -- V: the model's name (schema.rs:360; h1models mode.rs:192 writes the tag path's last component)
-  0x4 flags16 flags bits=_|_|_|_ -- E 0x00137650: with bit 2 (0x4) set the node-map count skips the section group and counts one (halo1/models.md:320-322); bit meanings not established
-  0x6 unknown 0x2 seen=zero
+  0x4 flags16 flags bits=force_third_person|force_carmack_reverse|force_node_maps|geometry_postprocessed -- E 0x00137650 tests bit 2 while counting node maps
+  0x6 pad 0x2
   0x8 i32 model_checksum
   0xc pad 0x8
   0x14 block compression 0x38 align 4 -- V: exactly one per model (schema.rs:362; map-format.md:590)
@@ -39,7 +36,7 @@ group mode 0x84 align 4
       0xc i16 lod4_section -- V (schema.rs:403)
       0xe i16 lod5_section -- V: highest detail (schema.rs:404)
   0x24 block sections 0x5c align 4 -- E 0x00041076..0x00041086: [tag+0x28] + index*0x5c (schema.rs:364; map-format.md:589)
-    0x0 u16 u16_0 -- typed only
+    0x0 enum16 global_geometry_classification values=worldspace|rigid|rigid_boned|skinned|unsupported -- V 1, 2 or 3 on all 27,319 retail sections
     0x2 pad 0x2
     0x4 u16 vertex_count -- V: equals the raw block's vertex count (schema.rs:421; map-format.md:593)
     0x6 u16 triangle_count -- V (schema.rs:422)
@@ -73,13 +70,13 @@ group mode 0x84 align 4
     0x50 datum owner -- V: the model's own tag datum on every section (structure-bsp.md:110; map-format.md:593)
     0x54 i16 runtime_block_offset -- E 0x00223c73, 0x0012e363: offset from the block info to the runtime block; -8 on every model section (structure-bsp.md:111; model.rs:46)
     0x56 u8 runtime_loaded -- E 0x0012e31d, 0x0012e379: runtime loaded flag, 0 on disc (structure-bsp.md:112)
-    0x57 unknown 0x1 seen=const -- 1 when a raw block exists (structure-bsp.md:113)
+    0x57 u8 raw_block_present reserved=1 -- V 1 on every retail section with raw data (structure-bsp.md, Geometry block info)
     0x58 u32 runtime_cache_handle -- E 0x0012e380: 0xffffffff on disc (structure-bsp.md:114)
   0x2c block invalid_section_pair_bits 0x4 align 4
     0x0 i32 bits
   0x34 block section_groups 0xc align 4 -- E 0x00137650 reads groups[byte[+0x3c + lod]] (h1models mode.rs:208-219; halo1/models.md:319)
     0x0 flags16 detail_levels bits=l1|l2|l3|l4|l5|l6
-    0x2 unknown 0x2
+    0x2 pad 0x2
     0x4 block compound_nodes 0x10 align 4 -- E 0x00137650: its count is added to the node count as the model's node maps (mode.rs:215-218)
       0x0 i8 node_index_0 label="Node index 0"
       0x1 i8 node_index_1 label="Node index 1"
@@ -89,8 +86,8 @@ group mode 0x84 align 4
       0x8 f32 node_weight_1
       0xc f32 node_weight_2
   0x3c u8[6] lod_section_groups -- E 0x00137650 reads byte[+0x3c + lod] as the section group index (halo1/models.md:319; mode.rs:208-209)
-  0x42 unknown 0x2 seen=zero
-  0x44 u32 u32_44 -- typed only; zero on retail and in converted models (halo1/models.md, header 44)
+  0x42 pad 0x2
+  0x44 u32 node_list_checksum -- V zero on retail and in converted models
   0x48 block nodes 0x60 align 4 -- V (schema.rs:365); an hlmt node is this element's first 0x5c bytes with +0xa zero (V, halo1/objects.md:214-218)
     0x0 string name -- V: node name (crates/formats/tags/schema.rs:446)
     0x4 i16 parent_index -- V: -1 or a node in range (schema.rs:447; model.rs checks)
@@ -104,7 +101,7 @@ group mode 0x84 align 4
     0x38 f32[3] inverse_left -- V2: second inverse basis vector (halo1/models.md:315)
     0x44 f32[3] inverse_up -- V2: third inverse basis vector (halo1/models.md:315)
     0x50 f32[3] inverse_position -- V2: -R^T p of the model-space default pose (docs/games/h1/objects/notes/2026-12-05-models-animation-reference.md, "`mode`", Nodes row; mode.rs:280,286)
-    0x5c unknown 0x4 seen=many -- not the distance from the parent: 1,614 retail nodes disagree (map-format.md:576-578)
+    0x5c f32 distance_from_parent -- V translation length for every non-root node, zero for roots (map-format-records.md)
   0x50 pad 0x8
   0x58 block marker_groups 0xc align 4 -- V2: every lockout marker sits in a named group here (halo1/models.md:316; mode.rs:157-180)
     0x0 string name -- V2: the marker name (halo1/models.md:316)
@@ -112,10 +109,10 @@ group mode 0x84 align 4
       0x0 i8 region -- V2: region index, -1 any (halo1/models.md:316; mode.rs:166)
       0x1 i8 permutation -- V2: permutation index, -1 any (mode.rs:167)
       0x2 u8 node -- V2: node in range on every lockout marker (mode.rs:168)
-      0x3 unknown 0x1 seen=zero
+      0x3 pad 0x1
       0x4 f32[3] translation -- V2 (halo1/models.md:316; mode.rs:169)
       0x10 f32[4] rotation -- V2: unit quaternion on every lockout marker (mode.rs:170)
-      0x20 unknown 0x4 seen=51 -- floats; 0 on 842 of 922 lockout markers (halo1/models.md:316)
+      0x20 f32 scale -- V zero on 842 of 922 Lockout markers
   0x60 block materials 0x20 align 4 -- V: part material indices index this block (schema.rs:367; map-format.md:595)
     0x0 tagref old_shader -- D: null on every retail material (map-format.md:595; h1models mode.rs:184 writes null)
     0x8 tagref shader groups=shad -- D: resolves to a shad tag on every retail material, some with group 0xffffffff (map-format.md:595; model.rs:200-204)
@@ -135,7 +132,7 @@ group mode 0x84 align 4
     0xa u16 material_index_for_sbsfc_scattering
     0xc f32 length_scale
     0x10 u16 number_of_lods_in_model
-    0x12 unknown 0x2
+    0x12 pad 0x2
     0x14 block lod_info 0xc align 4
       0x0 u32 cluster_offset
       0x4 block section_info 0x8 align 4
@@ -153,7 +150,7 @@ group mode 0x84 align 4
     0x4c datum owner -- V: owning tag datum when a raw block exists (structure-bsp.md:110)
     0x50 i16 runtime_block_offset -- E 0x00223c73, 0x0012e363 (structure-bsp.md:111)
     0x52 u8 runtime_loaded -- E 0x0012e31d, 0x0012e379 (structure-bsp.md:112)
-    0x53 unknown 0x1 seen=const
+    0x53 u8 raw_block_present reserved=1 -- V 1 on all 35 retail PRT blocks
     0x54 u32 runtime_cache_handle -- E 0x0012e380 (structure-bsp.md:114)
   0x7c block section_render_leaves 0x8 align 4
     0x0 block node_render_leaves 0x10 align 4

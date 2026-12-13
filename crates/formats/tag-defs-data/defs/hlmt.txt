@@ -18,11 +18,11 @@ group hlmt 0x108 align 4 retail=0xfc
   0x20 tagref physics_model groups=phmo -- V (layouts.rs:897; objects.md:161); phmo rigid bodies bind to the object's nodes (halo1/objects.md:204-208)
   0x28 f32 disappear_distance
   0x2c f32 begin_fade_distance
-  0x30 unknown 0x4 seen=zero
+  0x30 pad 0x4
   0x34 f32[5] lod_distances -- E 0x0004baf0: element `4 - lod_count` (1 to 4) is the distance past which the last level of detail is shown, read by index from [+0x34] (element 0 is never read; scene-extract nearby_casters.rs `detail_byte`)
-  0x48 unknown 0x4 seen=zero
+  0x48 u32 lod_distance_storage reserved=1 -- Skipped word between the distance table and its count, zero on all 3,743 Xbox models
   0x4c u16 lod_count -- E 0x0004baf0: the byte pair at +0x4c and +0x4d, little-endian; the levels of detail the model has below the top four (`4 - count` indexes lod_distances)
-  0x4e unknown 0x2
+  0x4e pad 0x2
   0x50 block variants 0x38 align 4 -- E 0x0016d1bb steps 0x38 over +0x50/+0x54 (layouts.rs:898-904; objects.md:162)
     0x0 string name -- E 0x0016d1b6 compares the requested variant name with +0 (layouts.rs:807-812; objects.md:175)
     0x4 i8[16] region_map -- E 0x0016d764 reads the signed byte at +4+region: hlmt region index -> index into this variant's regions, -1 none (layouts.rs:814-819; objects.md:176-178); V: the validator checks it
@@ -35,7 +35,7 @@ group hlmt 0x108 align 4 retail=0xfc
         0x0 string permutation -- V: names a permutation of the hlmt region; 7,030 of 8,743 do, 1,685 are zero (layouts.rs:729-734; objects.md:278-280)
         0x4 i8 runtime_model_permutation_index runtime=1
         0x5 flags8 flags bits=copy_states_to_all_permutations
-        0x6 unknown 0x2
+        0x6 pad 0x2
         0x8 f32 probability default=1 -- D: 1.0 on single-permutation regions (layouts.rs:736-741; objects.md:189-190,227)
         0xc block states 0x18 align 4
           0x0 string permutation_name
@@ -47,7 +47,7 @@ group hlmt 0x108 align 4 retail=0xfc
           0x14 f32 initial_probability
         0x14 pad 0xc
       0x10 enum16 sort_order values=no_sorting|minus_5|minus_4|minus_3|minus_2|minus_1|zero|plus_1|plus_2|plus_3|plus_4|plus_5
-      0x12 unknown 0x2
+      0x12 pad 0x2
     0x1c block objects 0x10 align 4 -- V: two string IDs and an object reference (layouts.rs:785-799,828-833; objects.md:180-181)
       0x0 string parent_marker
       0x4 string child_marker
@@ -64,16 +64,16 @@ group hlmt 0x108 align 4 retail=0xfc
     0xa i16 damage_global_material_index
     0xc string global_material_name
     0x10 i16 global_material_index
-    0x12 unknown 0x2
+    0x12 pad 0x2
   0x60 block new_damage_info 0xf8 align 4 -- V: at most one element; object_new reads its damage_sections count at +0xbc (layouts.rs:913-919; objects.md:164)
     0x0 flags32 flags bits=takes_shield_damage_for_children|takes_body_damage_for_children|always_shields_friendly_damage|passes_area_damage_to_children|parent_never_takes_body_damage_for_us|only_damaged_by_explosives|parent_never_takes_shield_damage_for_us|cannot_die_from_damage|passes_attached_damage_to_riders
     0x4 string indirect_global_material_name
     0x8 i16 indirect_damage_section_index
-    0xa unknown 0x2
-    0xc unknown 0x4 seen=zero
+    0xa pad 0x2
+    0xc pad 0x4
     0x10 enum8 collision_damage_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum_pistol|plasma_pistol|needler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|rocket_launcher|flak_cannon|brute_shot|disintegrator|brute_plasma_rifle|energy_sword|frag_grenade|plasma_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|human_turret|plasma_turret|banshee|ghost|mongoose|scorpion|spectre_driver|spectre_gunner|warthog_driver|warthog_gunner|wraith|tank|sentinel_beam|sentinel_rpg|teleporter
     0x11 enum8 response_damage_reporting_type values=guardians|falling_damage|generic_collision_damage|generic_melee_damage|generic_explosion|magnum_pistol|plasma_pistol|needler|smg|plasma_rifle|battle_rifle|carbine|shotgun|sniper_rifle|beam_rifle|rocket_launcher|flak_cannon|brute_shot|disintegrator|brute_plasma_rifle|energy_sword|frag_grenade|plasma_grenade|flag_melee_damage|bomb_melee_damage|bomb_explosion_damage|ball_melee_damage|human_turret|plasma_turret|banshee|ghost|mongoose|scorpion|spectre_driver|spectre_gunner|warthog_driver|warthog_gunner|wraith|tank|sentinel_beam|sentinel_rpg|teleporter
-    0x12 unknown 0x2
+    0x12 pad 0x2
     0x14 pad 0x14
     0x28 f32 maximum_vitality
     0x2c f32 minimum_stun_damage
@@ -122,10 +122,10 @@ group hlmt 0x108 align 4 retail=0xfc
       0x2c f32 runtime_recharge_velocity
       0x30 string resurrection_restored_region_name
       0x34 i16 resurrection_region_runtime_index
-      0x36 unknown 0x2
+      0x36 pad 0x2
     0xc4 block nodes 0x10 align 4
       0x0 i16 runtime_damage_part
-      0x2 unknown 0x2
+      0x2 pad 0x2
       0x4 pad 0xc
     0xcc i16 shield_global_material_index
     0xce i16 indirect_global_material_index
@@ -182,10 +182,8 @@ group hlmt 0x108 align 4 retail=0xfc
   0x80 u32 h1_dialogue_flags -- converted biped dialogue rules (docs/games/h1/ai/ai.md)
   0x84 block model_object_data 0x14 align 4 -- V: at most one element (layouts.rs:941-947)
     0x0 enum16 kind values=not_set|user_defined|auto_generated
-    0x2 unknown 0x2
-    0x4 unknown 0x4 seen=many
-    0x8 unknown 0x4 seen=many
-    0xc unknown 0x4 seen=many
+    0x2 u16 object_data_alignment reserved=1 -- Two alignment bytes after the type, nonzero on 27 of 2,743 Xbox records
+    0x4 f32[3] offset axes=x|y|z -- Sphere center relative to the model origin
     0x10 f32 radius
   0x8c tagref default_dialogue groups=udlg -- V: udlg tags (layouts.rs:948)
   0x94 tagref active_camo_shader groups=shad -- V: shad tags (layouts.rs:949)
