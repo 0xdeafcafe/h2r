@@ -46,7 +46,7 @@ class Recording(unittest.TestCase):
                 patch.object(recorder, "encoder", return_value=nullcontext(pipe)), \
                 patch.object(recorder.subprocess, "run"):
             report = recorder.record(call, None, "out.mp4", ticks, "x264")
-        self.assertEqual(calls, [12, 1])
+        self.assertEqual(calls, [1] * ticks)
         self.assertEqual(report["held"], 1)
         self.assertEqual(report["audio_frames"], ticks * 1600)
         self.assertEqual(list(pipe.getvalue()[::16]), [0, 1, 1, *range(3, ticks)])

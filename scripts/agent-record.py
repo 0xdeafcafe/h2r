@@ -128,6 +128,7 @@ def record(call, path, out, ticks, codec, steps=None, observe=None):
         cursor = origin = call("audio.pcm")["next"]
         stamps, errors = [], []
         done = threading.Event()
+        written = threading.Condition()
         then = time.monotonic()
         with encoder(video, size, codec) as pipe, wave.open(str(sound), "wb") as wav:
             wav.setparams((2, 2, 48000, 0, "NONE", ""))
@@ -152,13 +153,17 @@ def record(call, path, out, ticks, codec, steps=None, observe=None):
                             pipe.write(last if stamps else pixels)
                         pipe.write(pixels)
                         last = pixels
-                        stamps.append((frame, present))
+                        with written:
+                            stamps.append((frame, present))
+                            written.notify_all()
                         if frame == ticks - 1:
                             break
                 except Exception as e:
                     errors.append(e)
                 finally:
-                    done.set()
+                    with written:
+                        done.set()
+                        written.notify_all()
 
             worker = threading.Thread(target=consume, daemon=True)
             worker.start()
@@ -167,7 +172,17 @@ def record(call, path, out, ticks, codec, steps=None, observe=None):
                     if errors:
                         raise errors[0]
                     n = min(12, ticks-i)
-                    call("session.step", ticks=n)
+                    # Let the picture worker deliver each present before
+                    # advancing. A slow encoder must not skip the impact.
+                    for tick in range(i, i+n):
+                        call("session.step", ticks=1)
+                        with written:
+                            written.wait_for(
+                                lambda: done.is_set() or (stamps and stamps[-1][0] >= tick+1),
+                                timeout=0.35,
+                            )
+                        if errors:
+                            raise errors[0]
                     cursor = pcm(call, cursor, wav)
                     if observe:
                         observe(i+n, call)
