@@ -438,6 +438,72 @@ mod tests {
             );
             replace(&mut program, original);
         }
+        use crate::campaign::squads::tower::crash;
+        let scene = crash::read(&set.main, &mission, &program).unwrap();
+        assert_eq!(scene.exit.members, changes[4].members);
+        assert_eq!(rows(&scene.exit.prepare), [(18, 189, false)]);
+        assert_eq!(rows(&scene.exit.commit), [(8, 165, false)]);
+        assert_eq!(scene.chunks, [132, 133, 134, 135, 136, 137]);
+        assert_eq!(scene.objects, [156, 159, 162, 92, 153, 97, 96, 99, 142]);
+        assert_eq!(
+            scene
+                .actors
+                .squads
+                .iter()
+                .map(|s| s.index)
+                .collect::<Vec<_>>(),
+            [67, 68, 69, 71, 72]
+        );
+        assert_eq!(scene.actors.squads[0].fireteams[0].index, 1);
+        let respawn = program.script(crash::REINFORCEMENT, "dormant").unwrap();
+        assert_eq!(scene.exterior, 48);
+        assert_eq!(scene.actors.squads[3].fireteams.len(), 1);
+        assert_eq!(
+            scene.actors.squads[4]
+                .fireteams
+                .iter()
+                .map(|t| (t.count, t.starts.len()))
+                .collect::<Vec<_>>(),
+            [(2, 2), (3, 4), (2, 2)]
+        );
+        for (script, path, bad) in [
+            (main, &[41, 1][..], Kind::Literal(0x01ff_ffff)),
+            (reset, &[32, 0], Kind::Literal(1)),
+            (reset, &[32, 1, 17, 0], Kind::Literal(0x2000_0044)),
+            (reset, &[32, 2, 3, 0], Kind::Literal(32)),
+            (reset, &[32, 2, 4, 2], Kind::Literal(0x0003_ffff)),
+            (reset, &[32, 2, 5, 0], Kind::Literal(0x009c_ffff)),
+            (reset, &[47, 1], Kind::Literal(0x00ff_ffff)),
+            (reset, &[58, 0], Kind::Literal(0x0001_ffff)),
+            (reset, &[59, 0, 1, 0, 0], Kind::Literal(0xbfff_0010)),
+            (reset, &[61, 0, 0], Kind::Literal(48 << 16)),
+            (respawn, &[0, 0], Kind::Literal(1 << 16)),
+            (respawn, &[1, 0, 0, 0], Kind::Literal(0x2000_0048)),
+            (respawn, &[1, 0, 1, 0], Kind::Literal(120 << 16)),
+            (respawn, &[1, 0, 2, 0, 0, 0], Kind::Literal(0xbfff_0010)),
+            (respawn, &[1, 0, 2, 0, 1], Kind::Literal(21 << 16)),
+            (respawn, &[1, 0, 3, 0, 0], Kind::Literal(0xa000_0011)),
+            (respawn, &[1, 0, 3, 1], Kind::Literal(1 << 16)),
+            (reset, &[32, 1, 5, 0], Kind::Builtin),
+            (reset, &[67, 0], Kind::Script(reset)),
+            (reset, &[68, 0, 0], Kind::Literal(165 << 16 | 0xffff)),
+            (reset, &[68, 1], Kind::Literal(1 << 16)),
+            (reset, &[69, 0], Kind::Literal(0x2000_0047)),
+        ] {
+            let replace = |p: &mut Program, value| {
+                let mut e = &mut p.scripts[script].root;
+                for &i in path {
+                    e = &mut e.args[i];
+                }
+                std::mem::replace(&mut e.kind, value)
+            };
+            let original = replace(&mut program, bad);
+            assert!(
+                crash::read(&set.main, &mission, &program).is_err(),
+                "{script} {path:?}"
+            );
+            replace(&mut program, original);
+        }
         let load = program.script("cell_b_hornet_loadup", "dormant").unwrap();
         flight::read_hornets(&set.main, &mission, &program).unwrap();
         for (script, path, bad) in [

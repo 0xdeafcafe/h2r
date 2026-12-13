@@ -334,8 +334,12 @@ pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
     },
 ];
 
-/// Units referenced through the third tower's lower hall.
-pub const TOWER_ACTORS: [Character<'static>; 6] = [
+/// The Covenant's tower defenders and post-crash combat forms.
+pub const TOWER_ACTORS: [Character<'static>; 10] = [
+    FLOODGATE_ACTORS[0],
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
+    SUMMIT_ACTORS[2],
     ELITE_ACTOR,
     Character::Actor {
         biped: r"objects\characters\hunter\hunter",

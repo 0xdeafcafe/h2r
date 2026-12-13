@@ -78,6 +78,13 @@ pub(super) fn write<R: Read + Seek>(
         e.put_u32(0x20, u32::MAX);
         names.push(e);
     }
+    // H2 has no folder form of object_create. Only these anonymous
+    // scripted scenery placements need an appended object name.
+    let debris = if map.header().name == "100_citadel" {
+        rows(s, "editor_folders")?.iter().position(|r| {
+            r.text("name").as_deref() == Some(h3_map::campaign::squads::tower::crash::FOLDER)
+        })
+    } else { None };
     for (unique, p) in src.placements.iter().enumerate() {
         let row = if matches!(
             p.block,
@@ -168,7 +175,18 @@ pub(super) fn write<R: Read + Seek>(
             b.put_u16(placement::ORIGIN_BSP, section);
         }
         if let Some(row) = row {
-            let i = int(row, "name_index")?;
+            let mut i = int(row, "name_index")?;
+            if i == -1 && p.block == "scenery"
+                && debris.is_some_and(|d| row.int("editor_folder_index") == Some(d as i64))
+            {
+                if names.len() >= 0x280 {
+                    return Err(invalid("crash debris exceeds H2 object name limit"));
+                }
+                let mut entry = Block::zeroed(OBJECT_NAME_STRIDE as usize);
+                name32(&mut entry, 0, &format!("flood_chunks_{}", p.index))?;
+                i = names.len() as i64;
+                names.push(entry);
+            }
             if i != -1 {
                 let name = names
                     .get_mut(i as usize)

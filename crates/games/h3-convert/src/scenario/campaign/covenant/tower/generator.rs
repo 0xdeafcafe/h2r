@@ -88,6 +88,7 @@ impl Link<'_> {
         n: &mut Syntax,
         scripts: &mut Block,
         globals: &mut Block,
+        crash: &aftermath::Link,
     ) -> Result<()> {
         let p = lift(&self.plan);
         let at = globals.bytes.len();
@@ -108,6 +109,7 @@ impl Link<'_> {
 
         let mut upper = Thread::new(n);
         upper.volume((self.plan.tests[0], third::TESTS[0]), 5);
+        crash.object(&mut upper, 8, true);
         let lower = atom(upper.n, 10, 10, "lock_c01_saves", 19);
         upper.action(20, "sleep_forever", &[lower]);
         upper.wake("lock_c02_saves", 23);
@@ -135,6 +137,7 @@ impl Link<'_> {
         let global = flag(upper.n, &p, true);
         let on = atom(upper.n, 5, 5, "", 1);
         upper.action(4, "set", &[global, on]);
+        crash.run(&mut upper, &p, self.plan.tests[0]);
         let upper = upper.root;
 
         let mut saves = Thread::new(n);

@@ -853,8 +853,12 @@ fn convert_and_enter<R: Read + Seek>(
     }.map_err(|e| e.to_string())?;
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "070_waste") {
         let install = (|| -> Result<_, String> {
+            if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::ArkBowl) {
+                step.objects_failed += 1;
+                objects.losses.push((losses_key(&path), format!("Ark Bowl 1 character graph: {why}")));
+            }
             let written = objects.written.keys().cloned().collect();
-            let (candidate, graph) = scenario::campaign::schedule_ark_flights(
+            let (candidate, graph, bowl_loss) = scenario::campaign::schedule_ark_flights(
                 &c, set, &campaign.mission, &campaign.opening, &written,
             ).map_err(|e| e.to_string())?;
             let built = graph.to_store().map_err(|e| e.to_string())?;
@@ -863,6 +867,12 @@ fn convert_and_enter<R: Read + Seek>(
             step.items.add(&out);
             note_variant(variants, &graph.key, &out);
             objects.written.insert(graph.key, bytes);
+            if let Some(why) = bowl_loss {
+                step.objects_failed += 1;
+                objects.losses.push((losses_key(&path), format!("Ark Bowl 1 placements not scheduled: {why}")));
+            } else {
+                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked".into()));
+            }
             Ok(candidate)
         })();
         match install {
@@ -2041,7 +2051,13 @@ fn character_step<R: Read + Seek>(
     let player = match source.level {
         LevelKind::Campaign => {
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
-            if source.stem == "040_voi" {
+            if source.stem == "070_waste" {
+                for actor in h3_convert::characters::JUNGLE_ACTORS.into_iter()
+                    .chain([h3_convert::characters::JACKAL_ACTOR])
+                {
+                    let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
+                }
+            } else if source.stem == "040_voi" {
                 for actor in h3_convert::characters::STORM_ACTORS {
                     unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
                 }
@@ -2167,6 +2183,7 @@ fn character_tag(tag: LooseTag) -> Result<Built, String> {
 }
 
 enum Encounter {
+    ArkBowl,
     Storm,
     Crater,
     Jungle,
@@ -2195,6 +2212,7 @@ fn encounter_characters<R: Read + Seek>(
         .filter(|k| k.group == FourCC(*b"bipd") || k.group == FourCC(*b"crea"))
         .cloned().collect();
     let export = match encounter {
+        Encounter::ArkBowl => h3_convert::characters::ai::ark_bowl,
         Encounter::Summit => h3_convert::characters::ai::summit,
         Encounter::ControlRoom => h3_convert::characters::ai::control_room,
         Encounter::Tower => h3_convert::characters::ai::tower,

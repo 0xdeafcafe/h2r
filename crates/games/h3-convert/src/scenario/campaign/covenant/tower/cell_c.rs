@@ -53,6 +53,7 @@ impl Link {
         dispatch.wake(SHORE, 17);
         dispatch.active(route.interior.clone());
         dispatch.wake(LOCK, 18);
+        dispatch.switch((40, "zone_set:set_cell_c_int02"), route.rise);
         let dispatch = dispatch.root;
 
         let mut shore = Thread::new(n);

@@ -302,6 +302,7 @@ pub(super) fn extend(
 
 #[derive(Clone, Copy, PartialEq)]
 enum Encounter {
+    Bowl,
     Crater,
     JungleWalk,
     SierraGround,
@@ -419,9 +420,12 @@ fn location(
     Ok((row, character))
 }
 
-// Each later Floodgate fireteam has a separate quota and a larger pool
+// Each later Floodgate or Covenant fireteam has a separate quota and a larger pool
 // of possible starts. Keep the first row's source name and number the rest.
 pub(super) fn split_floodgate(s: &Squad) -> bool {
+    if matches!(s.name.as_str(), "lock_c03_flood02" | "lock_c04_flood01" | "lock_c04_flood03") {
+        return true;
+    }
     if matches!(s.name.as_str(), "sq_la_combat_04" | "sq_la_combat_05" | "sq_la_combat_06") {
         return true;
     }
@@ -513,6 +517,14 @@ pub(super) fn write_summit<'a>(
     write_rows(scenario, actors, written, Encounter::Summit, None)
 }
 
+pub(super) fn write_bowl<'a>(
+    scenario: &mut Converted,
+    actors: &'a Allies,
+    written: &BTreeSet<TagKey>,
+) -> Result<Bindings<'a>> {
+    write_rows(scenario, actors, written, Encounter::Bowl, None)
+}
+
 pub(super) fn write_tower<'a>(
     scenario: &mut Converted,
     actors: &'a Allies,
@@ -529,6 +541,7 @@ fn write_rows<'a>(
     warehouse_from: Option<usize>,
 ) -> Result<Bindings<'a>> {
     let path = match opening {
+        Encounter::Bowl => r"levels\solo\070_waste\070_waste",
         Encounter::Storm => r"levels\solo\040_voi\040_voi",
         Encounter::Crater => r"levels\solo\010_jungle\010_jungle",
         Encounter::Workertown => r"levels\solo\050_floodvoi\050_floodvoi",
@@ -626,7 +639,8 @@ fn write_rows<'a>(
         // a quota. One H2 squad would allow five Grunts and no captain.
         let rows = if encounter == Encounter::SierraGround {
             grunt::rows(s)
-        } else if split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
+        } else if (encounter == Encounter::Bowl && s.name == h3_map::campaign::squads::BOWL_SNIPERS)
+            || split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
             names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
             names.iter().zip(&s.fireteams).map(|(n, t)| (n.as_str(), std::slice::from_ref(t), 0)).collect()
         } else {
@@ -639,11 +653,15 @@ fn write_rows<'a>(
             let upgrade = teams[0].major_upgrade;
             for team in teams {
                 let before = locations.len();
-                if (team.place_on != 0 && !(encounter == Encounter::Summit && team.place_on == 15))
+                // The second sniper is an independent row guarded by the
+                // encounter script. The shared writer never stores H3 script IDs.
+                let high = encounter == Encounter::Bowl && team.index == 1
+                    && s.name == h3_map::campaign::squads::BOWL_SNIPERS && team.place_on == 12;
+                if (team.place_on != 0 && !high && !(encounter == Encounter::Summit && team.place_on == 15))
                     || team.count <= 0
                     || team.major_upgrade != upgrade
                     || (!jungle && upgrade != 0)
-                    || (encounter != Encounter::Workertown && team.script != -1)
+                    || (!matches!(encounter, Encounter::Workertown | Encounter::Bowl) && team.script != -1)
                 {
                     return Err(invalid(format!(
                         "cannot flatten {} fireteam {}",
@@ -693,7 +711,7 @@ fn write_rows<'a>(
                 let requested = team.count as usize;
                 desired += requested;
                 if available < requested
-                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower | Encounter::SierraGround)
+                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower | Encounter::SierraGround | Encounter::Bowl)
                         && available != requested)
                 {
                     return Err(invalid(format!(

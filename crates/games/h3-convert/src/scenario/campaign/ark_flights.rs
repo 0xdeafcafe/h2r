@@ -23,6 +23,7 @@ use tags::anim_keys::Kind;
 
 pub(super) struct Bindings<'a> {
     flights: &'a [Flight; 2],
+    pub(super) bowl: Option<squads::Bindings<'a>>,
     graph: TagId,
     graph_path: &'a str,
     first: u32,
@@ -184,19 +185,33 @@ fn place<R: Read + Seek>(
 
 /// Prepare a linked scenario and its additional cinematic graph together.
 /// Only publish this candidate after the caller has stored the graph.
+/// If Bowl 1 cannot be linked, the third return value explains its omission.
+/// The two flights still provide real arrival flags in that case.
 pub fn schedule_ark_flights<R: Read + Seek>(
     c: &Converted,
     set: &mut MapSet<R>,
     mission: &Mission,
     opening: &Opening,
     written: &BTreeSet<TagKey>,
-) -> Result<(Converted, Out)> {
+) -> Result<(Converted, Out, Option<String>)> {
     let p = Program::read(&mission.scenario.root)?;
     let flights = flights::read(&set.main, mission, opening, &p)?;
     let mut candidate = c.clone();
     let first = place(&mut candidate, &set.main, &flights, written)?;
     let (out, frames) = graph_out(set, &flights)?;
+    // The common writer stages rows and dependencies before committing
+    // either. A missing character must leave the flight scripts intact.
+    let actors = h3_map::campaign::squads::read_ark_bowl(&set.main, mission, opening, &p);
+    let rows = match &actors {
+        Ok(actors) => squads::write_bowl(&mut candidate, actors, written),
+        Err(why) => Err(invalid(why.to_string())),
+    };
+    let (bowl, loss) = match rows {
+        Ok(rows) => (Some(rows), None),
+        Err(why) => (None, Some(why.to_string())),
+    };
     let bindings = Bindings {
+        bowl,
         flights: &flights,
         graph: candidate.refs.id(&out.key),
         graph_path: &out.key.path,
@@ -211,7 +226,7 @@ pub fn schedule_ark_flights<R: Read + Seek>(
         &p,
         Some(&bindings),
     )?;
-    Ok((candidate, out))
+    Ok((candidate, out, loss))
 }
 
 fn branch(n: &mut Syntax, previous: usize, test: usize) -> usize {
@@ -412,7 +427,39 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
     let mut written = BTreeSet::from([anchor.key]);
     assert!(schedule_ark_flights(c, set, mission, opening, &written).is_err());
     written.insert(h3_key(&set.main, a.vehicle.id, prefix).unwrap());
-    let (mut candidate, graph) = schedule_ark_flights(c, set, mission, opening, &written).unwrap();
+    let (partial, _, loss) = schedule_ark_flights(c, set, mission, opening, &written).unwrap();
+    assert!(loss.unwrap().contains("missing converted campaign squad dependencies"));
+    assert!(!partial.root.fixups.iter().any(|f| matches!(f.offset, 0x158 | 0x160)));
+    let mut p = Program::read(&mission.scenario.root).unwrap();
+    let read = |p: &Program| h3_map::campaign::squads::read_ark_bowl(&set.main, mission, opening, p);
+    let actors = read(&p).unwrap();
+    assert_eq!(actors.squads.iter().map(|s| s.index).collect::<Vec<_>>(),
+        [99, 261, 267, 262, 263, 266, 276]);
+    assert_eq!(actors.squads[5].fireteams[1].place_on, 12);
+    let keys = squads::required(&actors).unwrap();
+    assert_eq!((keys.len(), keys.iter().filter(|k| k.group == FourCC(*b"char")).count()), (10, 6));
+    written.extend(keys);
+    // Reject an early third squad even when all squad names are intact.
+    p.scripts[598].root.args[15].args[0].kind = h3_map::campaign::scripts::Kind::Literal(0x0000_ffff);
+    assert!(read(&p).is_err());
+    let (mut candidate, graph, loss) = schedule_ark_flights(c, set, mission, opening, &written).unwrap();
+    assert_eq!(loss, None);
+    let FixupKind::Block { child: squads, count } = &candidate.root.fixups.iter()
+        .find(|f| f.offset == 0x160).unwrap().kind else { panic!() };
+    assert_eq!(*count, 8);
+    for (i, (desired, starts)) in [(5,5),(3,5),(2,2),(2,2),(2,2),(1,1),(1,1),(2,2)].into_iter().enumerate() {
+        let at = i * 0x74;
+        let half = |n: usize| u16::from_le_bytes(squads.bytes[at + n..at + n + 2].try_into().unwrap());
+        assert_eq!((half(0x2c), half(0x2e)), (desired, desired));
+        let FixupKind::Block { count, child } = &squads.fixups.iter()
+            .find(|f| f.offset as usize == at + 0x48).unwrap().kind else { panic!() };
+        assert_eq!(*count, starts);
+        for row in child.bytes.chunks_exact(0x64) {
+            assert_ne!(&row[0x20..0x22], &[255,255]);
+            assert_ne!(&row[0x22..0x24], &[255,255]);
+            assert_eq!(&row[0x60..0x62], &[255,255]);
+        }
+    }
     candidate.to_store().unwrap();
     graph.to_store().unwrap();
 
@@ -454,7 +501,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             .collect::<BTreeSet<_>>()
     );
     let scenario = fade::tests::decode(&candidate.root);
-    assert_eq!(scenario.scripts().len(), 10);
+    assert_eq!(scenario.scripts().len(), 12);
     let bytes = crate::tests::disc_halo2_executable();
     let exe = xbe::Xbe::parse(&bytes).unwrap();
     let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
@@ -464,8 +511,9 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
     let image = VmImage::from_xbe(&exe, &catalog).unwrap();
 
     // Rejected bind, absent playback, frozen playback, normal playback.
-    for mode in 0..4 {
+    for (mode, difficulty) in [(0, 1), (1, 1), (2, 1), (3, 0), (3, 1), (3, 2), (3, 3)] {
         let bind = |vm: &mut Vm<'_>| {
+            vm.bindings.bind(468, Box::new(move |_, _| Ok(Cell::from_short(difficulty))));
             if mode == 0 {
                 vm.bindings.bind(203, Box::new(|_, _| Ok(Cell::from_bool(false))));
             }
@@ -491,6 +539,8 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             );
         };
         let mut host = RecordingEngine::new(Policy::Truthy);
+        host.keep = 16_000;
+        let mut restored_between_orders = false;
         let mut vm = Vm::new(&scenario, &catalog, &image);
         bind(&mut vm);
         assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
@@ -498,9 +548,13 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
             host.time = tick;
             assert_eq!(vm.update(&mut host), Pass::Done);
             assert!(vm.faults().is_empty(), "{:?}", vm.faults());
-            if tick == 610 {
-                assert_eq!(vm.global(3).unwrap().boolean(), mode == 3);
-                assert!(!vm.global(4).unwrap().boolean());
+            let mid = !restored_between_orders && host.counts.get(&290) == Some(&3);
+            if tick == 610 || mid {
+                if tick == 610 {
+                    assert_eq!(vm.global(3).unwrap().boolean(), mode == 3);
+                    assert!(!vm.global(4).unwrap().boolean());
+                }
+                restored_between_orders |= mid;
                 let snapshot = vm.export_state().encode();
                 vm = Vm::new(&scenario, &catalog, &image);
                 vm.import_state(VmState::decode(&snapshot).unwrap()).unwrap();
@@ -511,7 +565,32 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
         for i in [3, 4] {
             assert_eq!(vm.global(i).unwrap().boolean(), mode == 3);
         }
+        // The truthy engine supplies the cave and route volumes. Only
+        // advancing playback can wake Bowl 1 and reach its checkpoint.
+        assert_eq!(vm.global(5).unwrap().short(), if mode == 3 { 40 } else { 0 });
         if mode == 3 {
+            assert_eq!(host.counts.get(&588), Some(&2));
+            assert!(restored_between_orders);
+            let mut expected = vec![0, 1, 2, 3, 4, 5];
+            if difficulty >= 2 { expected.push(6); }
+            expected.push(7);
+            let orders: Vec<_> = host.log.iter().filter(|c| c.index == 290).collect();
+            assert_eq!(orders.iter().map(|c| c.arguments[0]).collect::<Vec<_>>(), expected);
+            // The chapter and Bowl 1 run independently. A fast arrival
+            // can reach the cave before the title thread requests its save.
+            // Identify both checkpoints by their own next command.
+            let mut saves = Vec::new();
+            for op in [290, 751] {
+                let at = host.log.iter().position(|c| c.index == op).unwrap();
+                let prior = &host.log[at - 1];
+                assert_eq!((prior.index, prior.tick), (588, host.log[at].tick), "before {op}");
+                saves.push(at - 1);
+            }
+            assert_ne!(saves[0], saves[1]);
+            for pair in orders.windows(2) {
+                let ticks = if pair[1].arguments[0] == 6 { 0 } else { 1 };
+                assert_eq!(pair[1].tick - pair[0].tick, ticks);
+            }
             assert_eq!(host.counts.get(&203), Some(&4));
             assert_eq!(host.counts.get(&204), Some(&2));
             assert_eq!(host.counts.get(&52), Some(&2));
@@ -523,6 +602,7 @@ pub(super) fn check<R: Read + Seek>(c: &Converted, set: &mut MapSet<R>, mission:
                 assert_ne!(call.arguments[4], u32::MAX);
             }
         } else {
+            assert!(!host.counts.contains_key(&290));
             assert!(!host.counts.contains_key(&204));
             assert!(!host.counts.contains_key(&52));
         }

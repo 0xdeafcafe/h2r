@@ -7,6 +7,10 @@ use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, refer
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
+#[path = "squads_ark.rs"]
+mod ark;
+pub use ark::{BOWL_SNIPERS, read_ark_bowl};
+
 #[path = "squads_grunt.rs"]
 mod grunt;
 pub use grunt::{GRUNT_CAMP, read_grunt_camp};
@@ -503,7 +507,8 @@ impl<R: Read + Seek> Reader<'_, R> {
         let station = self.map.header().name == "010_jungle"
             && self.members.iter().map(|m| m.bsp_index).eq([4, 5, 6, 10, 12])
             && substation::patrol(row)?;
-        if !camp && !station && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
+        let bowl = self.map.header().name == "070_waste" && ark::patrol(row)?;
+        if !camp && !station && !bowl && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
             return Err(invalid("unexpected patrol route in fireteam or start"));
         }
         Ok(index)

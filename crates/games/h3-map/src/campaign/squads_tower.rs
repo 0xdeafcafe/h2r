@@ -39,6 +39,8 @@ fn bad() -> Error {
     invalid("unexpected first shield generator script or device")
 }
 
+#[path = "squads_crash.rs"]
+pub mod crash;
 #[path = "squads_third.rs"]
 pub mod third;
 

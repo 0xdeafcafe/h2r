@@ -1,5 +1,6 @@
 //! The Ark’s direct landing, with optional source-bound flight scripts.
 //! Both arrival waits keep their own original condition and timeout.
+mod bowl;
 use super::opening_threads::{append_scripts, delay, save};
 use super::{Block, H3Map, Mission, Result, checkpoint, fade, name32, trigger_names};
 use crate::campaign_scripts::lower_body;
@@ -46,11 +47,10 @@ fn inserted(nodes: &mut Syntax, tail: usize) -> usize {
     gate
 }
 
-fn arrival(nodes: &mut Syntax, tail: usize, source: &Arrival, either: bool) -> usize {
-    let (gate, head) = nodes.typed_call(21, "sleep_until", 4);
+fn arrived(nodes: &mut Syntax, either: bool) -> usize {
     let name = nodes.token(GLOBALS[2]);
     let first = nodes.push(5, 5, 13, name, 3);
-    let test = if either {
+    if either {
         let (or, args) = nodes.typed_call(6, "or", 5);
         let name = nodes.token(GLOBALS[3]);
         let second = nodes.push(5, 5, 13, name, 4);
@@ -59,7 +59,12 @@ fn arrival(nodes: &mut Syntax, tail: usize, source: &Arrival, either: bool) -> u
         or
     } else {
         first
-    };
+    }
+}
+
+fn arrival(nodes: &mut Syntax, tail: usize, source: &Arrival, either: bool) -> usize {
+    let (gate, head) = nodes.typed_call(21, "sleep_until", 4);
+    let test = arrived(nodes, either);
     let period = nodes.push(7, 7, 9, u32::MAX, source.period as u32);
     let timeout = nodes.push(8, 8, 9, u32::MAX, source.timeout);
     nodes.link(tail, gate);
@@ -115,7 +120,7 @@ pub(super) fn link<R: Read + Seek>(
     // Release the player with the camera, before either timed wait.
     let live = release(&mut n, display);
     let ready = inserted(&mut n, live);
-    fade::wake(&mut n, ready, lz, 1);
+    let lz_wake = fade::wake(&mut n, ready, lz, 1);
     let (landing, head) = n.typed_call(0, "begin", 4);
     let depart = fade::wake(&mut n, head, exit, 2);
     let ready = arrival(&mut n, depart, &plan.route, true);
@@ -124,6 +129,7 @@ pub(super) fn link<R: Read + Seek>(
     let (depart, head) = n.typed_call(0, "begin", 4);
     let ready = arrival(&mut n, head, &plan.chapter, false);
     fade::wake(&mut n, ready, chapter, 4);
+    let names = trigger_names(root)?;
     let (route, head) = n.typed_call(0, "begin", 4);
     checkpoint::objectives(
         &mut n,
@@ -131,7 +137,7 @@ pub(super) fn link<R: Read + Seek>(
         &plan.steps,
         GLOBALS[1],
         2,
-        &trigger_names(root)?,
+        &names,
         None,
     )?;
 
@@ -158,6 +164,8 @@ pub(super) fn link<R: Read + Seek>(
     if let Some(flights) = flights {
         flights.append(&mut n, &mut scripts)?;
     }
+    bowl::append(&mut n, &mut scripts, &mut globals, &names, lz_wake, &plan.bowl,
+        flights.and_then(|f| f.bowl.as_ref()))?;
     fade::install(root, n, scripts, globals);
     Ok(())
 }
@@ -178,12 +186,30 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
             .collect::<Vec<_>>(),
         [(136, 10, 10), (137, 10, 20), (274, 10, 30), (275, 10, 40)]
     );
+    assert_eq!((plan.bowl.dispatch.volume, plan.bowl.dispatch.interval, plan.bowl.save_period), (139, 1, 5));
+    assert_eq!(
+        plan.bowl.steps.iter().map(|s| (
+            s.gate.volume, s.gate.interval, s.value, s.alternative.as_ref().map(|v| v.1.volume)
+        )).collect::<Vec<_>>(),
+        [(139, 10, 10, None), (138, 10, 20, None), (140, 10, 30, Some(141)),
+         (273, 10, 32, Some(141)), (215, 10, 35, Some(141)), (141, 10, 40, None)]
+    );
+    // Accepting the cave OR a transport would bypass the actual landing.
+    let main = program.scripts.iter().position(|s| s.name == THREADS[5]).unwrap();
+    let gate = program.scripts[main].root.args.iter().position(|e|
+        e.name.as_deref() == Some("sleep_until") && e.walk().any(|e| e.name.as_deref() == Some("vol_b1_cave_0"))
+    ).unwrap();
+    let op = &mut program.scripts[main].root.args[gate].args[0].args[0].name;
+    assert_eq!(op.as_deref(), Some("and"));
+    *op = Some("or".into());
+    assert!(landing(map, mission, &program).is_err());
+    program.scripts[main].root.args[gate].args[0].args[0].name = Some("and".into());
     let exit = program.scripts.iter_mut().find(|s| s.name == THREADS[2]).unwrap();
     exit.root.args[0].args.pop().unwrap();
     assert!(landing(map, mission, &program).is_err());
 
     let scenario = fade::tests::decode(root);
-    assert_eq!(scenario.scripts().len(), THREADS.len());
+    assert_eq!(scenario.scripts().len(), THREADS.len() + BOWL_THREADS.len());
     assert_eq!(scenario.script(THREADS[5]).unwrap().kind(), 0);
     let bytes = crate::tests::disc_halo2_executable();
     let exe = xbe::Xbe::parse(&bytes).unwrap();
@@ -197,7 +223,7 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
     // the test fixture provides the signals from the missing flight scripts.
     for transport in [None, Some(3), Some(4)] {
         let mut host = RecordingEngine::new(Policy::Neutral);
-        host.keep = 5000;
+        host.keep = 16000;
         let bind = |vm: &mut Vm<'_>| {
             vm.bindings.bind(
                 38,
@@ -207,8 +233,19 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
                 33,
                 Box::new(move |e, c| {
                     let tick = e.game_time();
-                    assert!(tick >= if transport.is_some() { 150 } else { 1800 });
-                    Ok(Cell::from_bool(match c.arguments[0].short() {
+                    let volume = c.arguments[0].short();
+                    if volume != 139 {
+                        assert!(tick >= if transport.is_some() { 150 } else { 1800 });
+                    }
+                    Ok(Cell::from_bool(match volume {
+                        // The first visit predates both arrivals. A late visit
+                        // after a timeout alone must still leave Bowl 1 asleep.
+                        139 => tick < 140 || tick >= 2070,
+                        138 => tick >= 2110,
+                        140 => transport == Some(3) && tick >= 2140,
+                        273 => transport == Some(3) && tick >= 2170,
+                        215 => transport == Some(3) && tick >= 2200,
+                        141 => tick >= 2250,
                         136 => true,
                         137 => tick >= if transport.is_some() { 320 } else { 1990 },
                         274 => tick >= 2160,
@@ -223,6 +260,7 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
         assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
         let mut checkpoint = None;
         let mut first = Vec::new();
+        let mut bowl = Vec::new();
         for tick in 0..=2300 {
             host.time = tick;
             if tick == 150
@@ -237,6 +275,15 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
             }
             let current = vm.global(2).unwrap().short();
             first.push(current);
+            let progress = vm.global(5).unwrap().short();
+            bowl.push(progress);
+            if tick < 2070 || transport.is_none() {
+                assert_eq!(progress, 0);
+            }
+            if tick == 2105 {
+                assert_eq!(progress, if transport.is_some() { 10 } else { 0 });
+                assert_eq!(host.counts.get(&588), Some(&1));
+            }
             if tick == 2110 {
                 assert_eq!(current, 20)
             }
@@ -272,7 +319,27 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
             .iter()
             .filter(|c| matches!(c.index, 588 | 751))
             .collect::<Vec<_>>();
-        assert_eq!(calls.len(), 2);
+        assert_eq!(calls.len(), if transport.is_some() { 3 } else { 2 });
+        if transport.is_some() {
+            assert_eq!(calls[2].index, 588);
+            assert!(calls[2].tick >= 2160);
+            // Rear is an alternative for each successive wait. It never
+            // skips the intervening assignments. H2 sleep_until waits a
+            // full period even if the volume is already occupied.
+            assert_eq!(bowl[2249], if transport == Some(3) { 35 } else { 20 });
+            let mut changes = bowl.clone();
+            changes.dedup();
+            assert_eq!(changes, [0, 10, 20, 30, 32, 35, 40]);
+            let entered = |value| bowl.iter().position(|&v| v == value).unwrap();
+            if transport == Some(4) {
+                assert!((2250..2260).contains(&entered(30)));
+                for (prior, next) in [(30, 32), (32, 35), (35, 40)] {
+                    assert_eq!(entered(next) - entered(prior), 10);
+                }
+            } else {
+                assert!((2250..2260).contains(&entered(40)));
+            }
+        }
         assert_eq!((calls[0].index, calls[1].index), (588, 751));
         assert_eq!(calls[1].arguments, [0]);
         if transport != Some(3) {
@@ -291,6 +358,12 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
         // route gates. All later route values must replay tick for tick.
         let (saved_at, snapshot) = checkpoint.unwrap();
         assert!(first.contains(&30));
+        // The arrival that releases movement at the cave can precede the
+        // chapter checkpoint on the second flight. Replay only its suffix.
+        assert_eq!(host.counts.get(&475), Some(&(if transport.is_some() { 3 } else { 2 })));
+        assert!(host.log.len() < host.keep);
+        let replay_start = host.log.len();
+        let after_save = host.log.partition_point(|c| c.tick <= saved_at);
         vm = Vm::new(&scenario, &catalog, &image);
         vm.import_state(VmState::decode(&snapshot).unwrap()).unwrap();
         bind(&mut vm);
@@ -300,12 +373,17 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
             assert_eq!(vm.update(&mut host), Pass::Done);
             assert!(vm.faults().is_empty(), "{:?}", vm.faults());
             assert_eq!(vm.global(2).unwrap().short(), first[tick as usize]);
+            assert_eq!(vm.global(5).unwrap().short(), bowl[tick as usize]);
         }
-        for op in [555, 449, 552, 588, 750, 751] {
+        // The recording engine keeps calls across the rewind. One additional
+        // Bowl 1 checkpoint is reached on each pass with a live arrival.
+        assert_eq!(host.counts.get(&588), Some(&(if transport.is_some() { 3 } else { 1 })));
+        assert!(host.log.len() < host.keep);
+        assert_eq!(&host.log[replay_start..], &host.log[after_save..replay_start],
+            "Ark chapter checkpoint at {saved_at} for flight {transport:?}");
+        for op in [555, 449, 552, 750, 751] {
             assert_eq!(host.counts.get(&op), Some(&1), "{op}")
         }
-        for op in [474, 475] {
-            assert_eq!(host.counts.get(&op), Some(&2), "{op}")
-        }
+        assert_eq!(host.counts.get(&474), Some(&2));
     }
 }

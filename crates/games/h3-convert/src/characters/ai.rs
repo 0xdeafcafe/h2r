@@ -503,6 +503,22 @@ pub fn storm<R: Read + Seek>(
     export(map, prefix, units, templates, "040_voi", &roles)
 }
 
+/// The Ark's six starting character types and their parents and promotions.
+pub fn ark_bowl<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    let mut roles: Vec<_> = JUNGLE_ROLES.iter().copied().filter(|r| r.0 != NO_GRENADE).collect();
+    roles.extend([
+        (JACKAL, Some(GENERIC), Some(JACKAL_MAJOR)),
+        (JACKAL_MAJOR, Some(JACKAL), None),
+        (JACKAL_SNIPER, Some(JACKAL), None),
+    ]);
+    export(map, prefix, units, templates, "070_waste", &roles)
+}
+
 const GUARD: &str = r"objects\characters\brute\ai\brute_bodyguard";
 const CHIEFTAIN: &str = r"objects\characters\brute\ai\brute_chieftain_armor";
 
@@ -530,6 +546,13 @@ pub fn tower<R: Read + Seek>(
         (CHIEFTAIN, Some(BRUTE), None),
         (CHIEF_WEAPON, Some(BRUTE), None),
         (BRUTE_STALKER, Some(BRUTE), None),
+        (CARRIER, Some(GENERIC), None),
+        (INFECTION, Some(GENERIC), None),
+        (FLOOD_BASE, Some(GENERIC), None),
+        (FLOOD_HUMAN, Some(FLOOD_BASE), None),
+        (FLOOD_BRUTE, Some(FLOOD_BASE), None),
+        (H2_FLOOD_ELITE, Some(FLOOD_BASE), Some(FLOOD_SHIELDED)),
+        (FLOOD_SHIELDED, Some(H2_FLOOD_ELITE), None),
         (HUNTER, Some(GENERIC), None),
         (DRONE, Some(GENERIC), Some(DRONE_MAJOR)),
         (DRONE_MAJOR, Some(DRONE), None),

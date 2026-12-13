@@ -1,6 +1,8 @@
 //! The Ark's on-foot landing zone, including the two independent Pelican
 //! timeouts and the chapter checkpoint that precedes the first objective.
+mod bowl;
 pub mod flights;
+pub use bowl::{BOWL_THREADS, Bowl, PROGRESS};
 use super::{Expr, Kind, Mission, Objective, Program, Result, invalid, wait};
 use crate::{FourCc, H3Map};
 use std::io::{Read, Seek};
@@ -48,6 +50,8 @@ pub struct Landing {
     pub objective: u32,
     /// Ordered player volumes and assignments in lz_player_progression.
     pub steps: Vec<Objective>,
+    /// Independent mission continuation through the first Bowl 1 save.
+    pub bowl: Bowl,
 }
 
 fn boolean(e: &Expr, value: bool) -> bool {
@@ -305,7 +309,9 @@ pub fn landing<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -
             save: false,
         });
     }
+    let bowl = bowl::read(map, p, volumes, &startup[at + 3..], index, flags, progress)?;
     Ok(Landing {
+        bowl,
         alliances,
         handoff,
         route,

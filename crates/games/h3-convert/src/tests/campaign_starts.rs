@@ -393,6 +393,9 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         let (_, origin) = hall.into_iter().find(|(_, s)| s.full[2]).unwrap();
         assert!(crossing_point(&triggers[40], &origin.geometry, &slots[high].geometry, 7).is_some());
         assert!(!actual.iter().any(|r| matches!(r.0, 188 | 165 | 189)));
+        let exit = slots.iter().position(|s| s.zone == 6 && s.full[1]).unwrap();
+        let from = slots.iter().find(|s| s.zone == 7 && s.full[0]).unwrap();
+        assert!(crossing_point(&triggers[165], &from.geometry, &slots[exit].geometry, 6).is_some());
         use map::scenario_layout::cluster_switch;
         let field = scenario.root.fixups.iter().find(|f| f.offset == 0x108).unwrap();
         let map::build::FixupKind::Block { child, .. } = &field.kind else { panic!() };
@@ -435,6 +438,8 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         squads::prepare_third(&mut generator);
         let mut written = squads::required(&tower.actors).unwrap();
         written.extend(squads::required(&generator.actors).unwrap());
+        let crash = campaign::squads::tower::crash::read(&set.main, &mission, &program).unwrap();
+        written.extend(squads::required(&crash.actors).unwrap());
         written.extend(squads::required(&cell.actors).unwrap());
         written.extend(squads::required(&flight.actors).unwrap());
         let schedule = |c: &mut crate::scenario::Converted, tags: &_| {
@@ -442,6 +447,14 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         };
         let mut missing = written.clone();
         missing.retain(|key| !key.path.ends_with(r"\hornet\hornet"));
+        let mut no_carrier = written.clone();
+        no_carrier.retain(|key| !key.path.ends_with(r"\ai\flood_carrier"));
+        assert_eq!(no_carrier.len() + 1, written.len());
+        assert!(schedule(&mut scenario, &no_carrier).is_err());
+        let mut no_swarm = written.clone();
+        no_swarm.retain(|key| !key.path.ends_with(r"\ai\flood_infection"));
+        assert_eq!(no_swarm.len() + 1, written.len());
+        assert!(schedule(&mut scenario, &no_swarm).is_err());
         let mut no_stalker = written.clone();
         no_stalker.retain(|key| !key.path.ends_with(r"\ai\brute_stalker"));
         assert_eq!(no_stalker.len() + 1, written.len());
@@ -461,7 +474,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert!(schedule(&mut wrong, &written).is_err());
         schedule(&mut scenario, &written).unwrap();
         assert!(schedule(&mut scenario, &written).is_err());
-        crate::scenario::campaign::check_tower(&scenario.root, upper, back, arrival, interior);
+        crate::scenario::campaign::check_tower(&scenario.root, upper, back, arrival, interior, high, exit);
         scenario.to_store().unwrap();
         // The cinematic insertion has the same mask as the beach, but
         // has no script return and is not the flight origin.

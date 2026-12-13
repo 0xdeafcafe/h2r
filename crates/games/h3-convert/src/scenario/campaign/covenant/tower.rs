@@ -14,6 +14,7 @@ use map::build::FixupKind;
 use std::collections::BTreeSet;
 use tags::repo::TagKey;
 
+mod aftermath;
 mod cell_c;
 mod generator;
 mod hornets;
@@ -30,6 +31,7 @@ pub(super) struct Link<'a> {
     aircraft: hornets::Link<'a>,
     shore: cell_c::Link,
     generator: generator::Link<'a>,
+    aftermath: aftermath::Link,
     route: Route,
     enemies: [(i16, String); 2],
     group: (u32, String),
@@ -39,6 +41,9 @@ struct Route {
     beach: std::ops::Range<usize>,
     water: std::ops::Range<usize>,
     interior: std::ops::Range<usize>,
+    summit: std::ops::Range<usize>,
+    rise: usize,
+    exit: usize,
     lower: usize,
     upper: usize,
     back: usize,
@@ -127,6 +132,7 @@ fn bind_route(
     switches: &[Switch],
     slots: &[ActiveSlot],
     root: &mut Block,
+    exit: &Switch,
 ) -> Result<Route> {
     let [beach, lower, upper, flight, cell, rise] = switches else {
         return Err(invalid_route());
@@ -216,6 +222,12 @@ fn bind_route(
     let shore = lock - water.len();
     let destination = shore + entry;
     let high_entry = summit + landing(high, rise, rise.retained(), 40)?;
+    // The exit has the identical structures and lighting as zone 6.
+    // Use its BSP 6 collision home rather than allocating a duplicate.
+    let exit = lock + landing(interior, exit, exit.retained(), 165)?;
+    if slots[exit].full.get(1) != Some(&true) {
+        return Err(invalid_route());
+    }
     let landing = lock + landing(interior, cell, cell.retained(), 183)?;
     if slots[high_entry].full.get(1) != Some(&true)
         || !interior.iter().any(|s| s.full.get(2) == Some(&true))
@@ -262,6 +274,14 @@ fn bind_route(
         if matches!(key.0, 172 | 183 | 40) && !onward.remove(&key) {
             return Err(invalid_route());
         }
+        // Ascent and exit share the lower slots, so never leave an
+        // automatic ascent live after the post-crash descent.
+        if key.0 == 40 {
+            continue;
+        }
+        if matches!(key.0, 165 | 189) {
+            return Err(invalid_route());
+        }
         if matches!(key.0, 1 | 171) {
             if !expected.remove(&key) {
                 return Err(invalid_route());
@@ -290,6 +310,9 @@ fn bind_route(
         beach: base..lower_id,
         water: shore..lock,
         interior: lock..summit,
+        summit: summit..slots.len(),
+        rise: high_entry,
+        exit,
         lower: lower_id,
         upper: upper_id,
         back,
@@ -319,12 +342,14 @@ pub fn schedule_tower<R: Read + Seek>(
     let mut high = third::read(map, mission, &program)?;
     squads::prepare_third(&mut high);
     bind_devices(&out.root, &generator::lift(&high))?;
-    let route = bind_route(mission, switches, slots, &mut out.root)?;
+    let crash = crash::read(map, mission, &program)?;
+    let route = bind_route(mission, switches, slots, &mut out.root, &crash.exit)?;
     let flight = h3_map::campaign::transition::read_hornets(map, mission, &program)?;
     let actors = squads::merge(&plan.actors, &flight.actors)?;
     let cell = h3_map::campaign::squads::cell_c::read(map, mission, &program)?;
     let actors = squads::merge(&actors, &cell.actors)?;
     let actors = squads::merge(&actors, &high.actors)?;
+    let actors = squads::merge(&actors, &crash.actors)?;
     let rows = squads::write_tower(&mut out, &actors, written)?;
     let aircraft = hornets::bind(&mut out, flight, &rows, slots, route.water.clone())?;
     let shore = cell_c::bind(cell, &rows)?;
@@ -353,13 +378,14 @@ pub fn schedule_tower<R: Read + Seek>(
         aircraft,
         shore,
         generator: generator::bind(high, &rows)?,
+        aftermath: aftermath::bind(&out.root, &crash, &rows, route.interior.clone())?,
         route,
         enemies,
         group: (0x4000_0000 | index as u32, name),
     };
     super::link(&mut out.root, map, mission, opening, &program, Some(&link))?;
     out.report.unmapped.push(Unmapped{key:out.key.clone(),count:1,dropped:false,
-        why:"first tower uses authored upper-room starts without AI orders, kneeling, dialogue or cinematics. Ground-floor and departure squads, escort Pelican, other air forces, pilot task conditions, Elite drops, task-dependent waves and the High Charity crash remain unlinked. Third tower Stalkers omit H3 equipment. The zero-count bodyguard team has no H2 starts. H2 retains aircraft yaw and pitch without roll".into()});
+        why:"first tower uses authored upper-room starts without AI orders, kneeling, dialogue or cinematics. Ground-floor and departure squads, escort Pelican, other air forces, pilot task conditions, Elite drops, task-dependent waves and the High Charity film remain unlinked. The crash uses the source branch with cinematics off. Soft ceilings, vehicle cleanup, Marine task reassignment and task-dependent repeat placements after the first reinforcement remain unlinked. Third tower Stalkers omit H3 equipment. The zero-count bodyguard team has no H2 starts. H2 retains aircraft yaw and pitch without roll".into()});
     *dst = out;
     Ok(())
 }
@@ -653,7 +679,9 @@ impl Link<'_> {
         )?;
         self.aircraft.append(n, scripts)?;
         self.shore.append(n, scripts, route)?;
-        self.generator.append(n, scripts, globals)
+        self.generator
+            .append(n, scripts, globals, &self.aftermath)?;
+        self.aftermath.append(n, scripts, route)
     }
 }
 
@@ -664,6 +692,8 @@ pub(crate) fn check_tower(
     back: usize,
     arrival: usize,
     interior: usize,
+    high: usize,
+    exit: usize,
 ) {
     use hs::vm::mock::{Policy, RecordingEngine};
     use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
@@ -671,7 +701,7 @@ pub(crate) fn check_tower(
     assert!(
         switches
             .chunks_exact(14)
-            .all(|r| !matches!(word(r, 0), 1 | 171))
+            .all(|r| !matches!(word(r, 0), 1 | 171 | 40 | 165))
     );
     fn child(parent: &Block, offset: u32) -> &Block {
         parent
@@ -684,7 +714,27 @@ pub(crate) fn check_tower(
             .unwrap()
     }
     let rows = child(root, 0x160);
-    assert_eq!(rows.bytes.len(), 25 * 0x74);
+    assert_eq!(rows.bytes.len(), 36 * 0x74);
+    for (i, (count, pool)) in [
+        (3, 3),
+        (2, 5),
+        (1, 4),
+        (1, 2),
+        (3, 3),
+        (1, 3),
+        (2, 4),
+        (2, 2),
+        (2, 2),
+        (3, 4),
+        (2, 2),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = (25 + i) * 0x74;
+        assert_eq!(word(&rows.bytes, at + 0x2c), count);
+        assert_eq!(child(rows, (at + 0x48) as u32).bytes.len(), pool * 0x64);
+    }
     for (i, count) in [(22, 1), (23, 2), (24, 2)] {
         assert_eq!(word(&rows.bytes, i * 0x74 + 0x2c), count);
         let starts = child(rows, (i * 0x74 + 0x48) as u32);
@@ -756,6 +806,10 @@ pub(crate) fn check_tower(
                     330..=399 => 4,
                     400..=639 => back,
                     640..=839 => arrival,
+                    840..=1099 => interior,
+                    // The exit volume fires before the return home is resident.
+                    1100..=1810 if seated => high,
+                    _ if seated && players == 1 => exit,
                     _ => interior,
                 };
                 Ok(Cell::from_short(slot as i16))
@@ -772,7 +826,10 @@ pub(crate) fn check_tower(
                     39 => time >= 120,
                     75 => time >= 570,
                     115 | 114 => true,
-                    41 => time >= 1095,
+                    40 => seated && time >= 1080,
+                    41 => (1095..1200).contains(&time) || time >= 1550,
+                    165 => (1200..1340).contains(&time) || time >= 1600,
+                    48 => time >= 1760,
                     103 => time >= 1110,
                     171 => time >= 130,
                     96 => time >= 315,
@@ -814,6 +871,17 @@ pub(crate) fn check_tower(
                 }))
             }),
         );
+        // The combat wait must not use the initial infection squad
+        // as evidence that the other three squads have all died.
+        vm.bindings.bind(
+            330,
+            Box::new(|e, c| {
+                assert!((25..=28).contains(&c.arguments[0].0));
+                Ok(Cell::from_short(i16::from(
+                    c.arguments[0].0 == 28 && e.game_time() < 1500,
+                )))
+            }),
+        );
         vm.bindings.bind(
             585,
             Box::new(move |e, _| Ok(Cell::from_bool(players == 1 && e.game_time() >= 970))),
@@ -844,7 +912,7 @@ pub(crate) fn check_tower(
         assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
         let mut pilots = Vec::new();
         let mut finished = [None; 2];
-        for tick in 0..=1350 {
+        for tick in 0..=2150 {
             host.time = tick;
             assert_eq!(vm.update(&mut host), Pass::Done);
             // The recording host has no AI scheduler. Run the two
@@ -875,6 +943,30 @@ pub(crate) fn check_tower(
                 }
             }
             assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            if tick == 1640 && seated && players == 1 {
+                assert!(
+                    host.log
+                        .iter()
+                        .any(|e| e.index == 290 && e.arguments[0] == 31)
+                );
+                // Both waits are live. Restoring must not restart the
+                // first lower wave or skip the 120-tick delay.
+                assert!(
+                    !host
+                        .log
+                        .iter()
+                        .any(|e| e.index == 290 && e.arguments[0] >= 32)
+                );
+                let state = vm.export_state().encode();
+                vm.import_state(VmState::decode(&state).unwrap()).unwrap();
+            }
+            if tick == 1420 && seated && players == 1 {
+                assert!(host.log.iter().any(|e| e.index == 111));
+                assert!(!host.log.iter().any(|e| e.index == 299));
+                assert_eq!(host.counts.get(&508), Some(&5));
+                let state = vm.export_state().encode();
+                vm.import_state(VmState::decode(&state).unwrap()).unwrap();
+            }
             if tick == 1270 {
                 assert!(!vm.global(3).unwrap().boolean());
                 if seated && players == 1 {
@@ -926,6 +1018,11 @@ pub(crate) fn check_tower(
                 if players <= 2 {
                     placements.extend([18, 19, 22, 23, 24]);
                     commands.extend([24; 3]);
+                    if players == 1 {
+                        // Continue beyond the first task waits. No
+                        // default host count may cause an extra repeat.
+                        placements.extend(25..36);
+                    }
                 }
                 let at = |i| {
                     host.log
@@ -941,6 +1038,12 @@ pub(crate) fn check_tower(
                 if players <= 2 {
                     assert!(at(18) >= 1000);
                     assert!(at(22) >= 1095);
+                    if players == 1 {
+                        assert!(at(32) >= at(31) + 120 && at(32) < 1760);
+                        assert!(at(33) > 1810);
+                        assert_eq!(at(33), at(34));
+                        assert_eq!(at(34), at(35));
+                    }
                 }
             }
             assert_eq!(operands(383, 0), [0x10000, 0x10002]);
@@ -1009,7 +1112,29 @@ pub(crate) fn check_tower(
             .filter(|c| c.index == 588 && c.tick >= 840)
             .collect::<Vec<_>>();
         let cleared = seated && players == 1;
-        assert_eq!(safe.len(), if cleared { 3 } else { 0 });
+        assert_eq!(safe.len(), if cleared { 5 } else { 0 });
+        if cleared {
+            assert_eq!(operands(299, 0), [25, 26, 27, 28]);
+            assert_eq!(operands(111, 2), [4]);
+            assert!(host.log.iter().any(|e| e.index == 591 && e.tick >= 1370));
+            assert!(
+                host.log
+                    .iter()
+                    .any(|e| e.index == 751 && e.arguments[0] == 2 && e.tick >= 1400)
+            );
+            assert!(
+                host.log
+                    .iter()
+                    .any(|e| e.index == 290 && e.arguments[0] == 29 && e.tick >= 1550)
+            );
+            assert!(
+                host.log
+                    .iter()
+                    .any(|e| e.index == 508 && e.arguments[0] == exit as u32 && e.tick >= 1600)
+            );
+        } else {
+            assert!(!host.counts.contains_key(&111));
+        }
         assert_eq!(vm.global(3).unwrap().boolean(), cleared);
         if cleared {
             assert_eq!(operands(752, 0), [0, 1]);
@@ -1027,7 +1152,14 @@ pub(crate) fn check_tower(
         assert!(safe.iter().all(|c| c.tick >= 970));
         assert_eq!(vm.global(FLAG_SLOT as usize).unwrap().boolean(), present);
         if present {
-            assert_eq!(changes, [4, upper, 4, back]);
+            let mut wanted = vec![4, upper, 4, back];
+            if seated {
+                wanted.push(high);
+            }
+            if cleared {
+                wanted.push(exit);
+            }
+            assert_eq!(changes, wanted);
             assert_eq!(host.counts.get(&752), Some(&(if cleared { 2 } else { 1 })));
             assert_eq!(host.counts.get(&265), Some(&(if cleared { 6 } else { 4 })));
             assert_eq!(host.counts.get(&258), Some(&2));
