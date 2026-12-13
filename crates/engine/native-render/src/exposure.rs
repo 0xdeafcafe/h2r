@@ -210,11 +210,6 @@ pub const INTENSITY: [f32; 3] = [0.299, 0.587, 0.114];
 /// The measure's grid when a game gives no weight map.
 pub const GRID: (u32, u32) = (18, 10);
 
-/// The stops a frame wants, past the day's band, before a deep interior
-/// begins to widen the band, and the stops over which it widens fully.
-pub const INTERIOR_ONSET: f32 = 1.0;
-pub const INTERIOR_SPAN: f32 = 2.0;
-
 /// The adaptive exposure's own law: stepped 30 a second, a one-frame
 /// window, retail's ramp.
 pub const ADAPTIVE: Constants = Constants { ring: 60, ticks_per_second: 30.0, ramp: 0.05 };
@@ -227,22 +222,14 @@ pub const ADAPTIVE_BLEND: f32 = 0.0;
 /// The most ticks a frame catches up after a stall.
 pub const MOST_TICKS: u32 = 4;
 
-/// 0 below `a`, 1 above `b`, a smooth step between.
-pub fn smoothstep(a: f32, b: f32, x: f32) -> f32 {
-    let t = ((x - a) / (b - a)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
-}
-
 /// The exposure's bounds, in stops, for a `night` factor (0 day to 1
-/// night) and the stops the frame `wanted` (the law's target before its
-/// clamp): the night's band at night; by day the day's, widening upward
-/// smoothly as a frame wants more than [`INTERIOR_ONSET`] stops past it (a
-/// deep interior).
-pub fn band(doc: &sky_light::exposure::ExposureDoc, night: f32, wanted: f32) -> (f32, f32) {
+/// night): the day's band by day, the night's at night, a lerp between.
+/// A dark interior by day keeps the day's band: Halo 1 and 2 interiors are
+/// dark by design, and a band that widened with the frame's want lifted
+/// them to the target's mid-grey (Midship 2.7 times retail's mean).
+pub fn band(doc: &sky_light::exposure::ExposureDoc, night: f32) -> (f32, f32) {
     let night = night.clamp(0.0, 1.0);
-    let interior = smoothstep(INTERIOR_ONSET, INTERIOR_ONSET + INTERIOR_SPAN, wanted - doc.day_max);
-    let (down, up) = (night, night.max(interior));
-    (doc.day_min + (doc.night_min - doc.day_min) * down, doc.day_max + (doc.night_max - doc.day_max) * up)
+    (doc.day_min + (doc.night_min - doc.day_min) * night, doc.day_max + (doc.night_max - doc.day_max) * night)
 }
 
 /// The adaptive exposure's law for `doc`.
@@ -260,8 +247,7 @@ pub fn adaptive_law(doc: &sky_light::exposure::ExposureDoc) -> Law {
 pub fn adaptive_step(law: &mut Law, doc: &sky_light::exposure::ExposureDoc, night: f32, measure: Option<f32>) -> f32 {
     law.settings.auto_target = doc.target;
     law.feedback.rate = doc.rate;
-    let wanted = law.target(measure);
-    let (min, max) = band(doc, night, wanted);
+    let (min, max) = band(doc, night);
     law.settings.minimum = min;
     law.settings.maximum = max;
     if measure.is_some() {
@@ -598,16 +584,13 @@ mod tests {
     }
 
     #[test]
-    fn night_and_a_deep_interior_widen_the_band() {
+    fn night_widens_the_band_and_a_dark_interior_by_day_does_not() {
         let doc = ExposureDoc::default();
         assert_settles(&doc, 1.0, 5.0, (doc.night_min, doc.night_max));
-        // At dusk the half-night band dominates the small interior correction.
         let dusk = ((doc.day_min + doc.night_min) * 0.5, (doc.day_max + doc.night_max) * 0.5);
         assert_settles(&doc, 0.5, 2.0, dusk);
-        // A deep interior widens only the top, even by day.
-        assert_settles(&doc, 0.0, 5.0, (doc.day_min, doc.night_max));
-        // A want less than a stop above the day band stays clamped.
-        assert_settles(&doc, 0.0, 1.2, (doc.day_min, doc.day_max));
+        // A dark interior by day wants many stops and keeps the day's band.
+        assert_settles(&doc, 0.0, 5.0, (doc.day_min, doc.day_max));
     }
 
     #[cfg(feature = "gpu")]
