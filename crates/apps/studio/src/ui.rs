@@ -1836,7 +1836,7 @@ impl Studio {
                     return;
                 }
                 // Until the game's first frame here, or with no game, the
-                // World is an empty pane under one quiet line, or why the
+                // World shows launch progress or explains why the
                 // game is not there (`PlayUi::overlay`): Studio draws no
                 // picture of the level (docs/apps/studio/frame.md, "One
                 // World").
@@ -1846,7 +1846,7 @@ impl Studio {
                     let avail = ui.content_region_avail();
                     let footer = ui.text_line_height_with_spacing() + tool_options::footer_height(app);
                     let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
-                    ui.invisible_button("##world-empty", size);
+                    ui.dummy(size);
                     play.overlay(ui, app, Some([origin[0], origin[1], size[0], size[1]]));
                     tool_options::footer(ui, app, &self.fonts, r);
                 } else {

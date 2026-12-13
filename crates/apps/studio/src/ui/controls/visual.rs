@@ -12,6 +12,100 @@ use super::{Kind, record};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, Face, Paint, Press, ValueBar};
 
+/// The one way forward in an empty preview. Keep the command's usual ID
+/// and refusal so keyboard navigation and the UI probe see the same action.
+pub(crate) struct EmptyAction<'a> {
+    pub label: &'a str,
+    pub id: &'a str,
+    pub off: Option<&'a str>,
+}
+
+/// A centred message inside an existing canvas or pane. Reserve the inset
+/// and command first. Short panes lose the glyph, then the supporting copy.
+/// No invisible hit target covers the button.
+pub(crate) fn empty_view(
+    ui: &Ui,
+    [w, h]: [f32; 2],
+    glyph: &str,
+    title: &str,
+    hint: &str,
+    action: Option<EmptyAction<'_>>,
+) -> bool {
+    let [x, y] = ui.cursor_screen_pos();
+    let cx = x + w * 0.5;
+    let width = (w - 24.0).clamp(1.0, 360.0);
+    let height = (h - 24.0).max(0.0);
+    let line = ui.text_line_height();
+    let heading = line + 3.0;
+    let button = action.as_ref().map_or(0.0, |_| theme::control_h());
+    let gap = if action.is_some() { 14.0 } else { 0.0 };
+    let room = height - button - gap;
+    let mut rows = Vec::<String>::new();
+    let mut cut = false;
+    let max_rows = (((room - heading - 6.0) / line).floor() as usize).min(3);
+    for word in hint.split_whitespace() {
+        if let Some(row) = rows.last_mut() {
+            let next = format!("{row} {word}");
+            if ui.calc_text_size(&next)[0] <= width {
+                *row = next;
+                continue;
+            }
+        }
+        if rows.len() == max_rows {
+            cut = true;
+            if let Some(last) = rows.last_mut() {
+                *last = theme::fit(ui, &format!("{last}…"), width);
+            }
+            break;
+        }
+        let fitted = theme::fit(ui, word, width);
+        cut |= fitted != word;
+        rows.push(fitted);
+    }
+    let text_h = if room < heading { 0.0 } else if rows.is_empty() { heading } else { heading + 6.0 + rows.len() as f32 * line };
+    let icon_h = if !glyph.is_empty() && room >= text_h + 42.0 { 42.0 } else { 0.0 };
+    let total = icon_h + text_h + if text_h > 0.0 { gap } else { 0.0 } + button;
+    let mut top = y + ((h - total) * 0.5).round();
+    let draw = |s: &str, at: f32, colour: [f32; 4]| {
+        let size = ui.calc_text_size(s);
+        let pos = [(cx - size[0] * 0.5).round(), at];
+        theme::paint().add_text(pos, colour, s);
+        super::record_overlay(s, pos, size);
+    };
+    if icon_h > 0.0 {
+        let _icon = theme::icon_size(ui, 30.0);
+        let left = (cx - ui.calc_text_size(glyph)[0] * 0.5).round();
+        theme::paint().add_text([left, top], theme::ACCENT, glyph);
+        top += icon_h;
+    }
+    if text_h > 0.0 && width >= line {
+        {
+            let _title = ui.push_font_with_size(None, heading);
+            let fitted = theme::fit(ui, title, width);
+            cut |= fitted != title;
+            draw(&fitted, top, theme::TEXT);
+        }
+        for (i, row) in rows.iter().enumerate() {
+            draw(row, top + heading + 6.0 + i as f32 * line, theme::DIM);
+        }
+        top += text_h + gap;
+    }
+    if cut && ui.is_mouse_hovering_rect([x, y], [x + w, top]) {
+        ui.tooltip_text(format!("{title}\n{hint}"));
+    }
+    let mut pressed = false;
+    if let Some(cmd) = action {
+        let bw = theme::action_width(ui, cmd.label, theme::ButtonKind::Primary);
+        if height >= button && bw <= width {
+            ui.set_cursor_screen_pos([(cx - bw * 0.5).round(), top]);
+            pressed = super::primary_action_off(ui, cmd.label, cmd.id, cmd.off);
+        }
+    }
+    ui.set_cursor_screen_pos([x, y]);
+    ui.dummy([w, h]);
+    pressed
+}
+
 /// What an icon control draws: a glyph of the icon font, or a drawn one
 /// where the font has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -925,6 +1019,37 @@ pub fn last_op_head(ui: &Ui, mark: Mark, title: &str, note: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_preview_reserves_the_action_even_when_short() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([640.0, 480.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        let ui = ctx.frame();
+        crate::probe::begin();
+        ui.window("Preview")
+            .size([360.0, 360.0], dear_imgui_rs::Condition::Always)
+            .build(|| {
+                for (id, h) in [("short", 64.0), ("full", 200.0)] {
+                    let [x, y] = ui.cursor_screen_pos();
+                    super::super::begin();
+                    let cmd = EmptyAction { label: "Enable Live World", id, off: None };
+                    assert!(!empty_view(ui, [240.0, h], theme::icon::MAP, "Live World is off",
+                        "Preview this level while the simulation stays paused.", Some(cmd)));
+                    let rows = super::super::overlay_texts();
+                    assert_eq!(rows.is_empty(), id == "short");
+                    let bounds = [x + 12.0, y + 12.0, x + 228.0, y + h - 12.0];
+                    assert!(super::super::check_overlay(&rows, Some(bounds)).is_empty());
+                    let cmd = crate::probe::items().into_iter().find(|i| i.label.ends_with(&format!("###{id}"))).unwrap();
+                    let [l, t, r, b] = cmd.rect;
+                    assert!(l >= bounds[0] && r <= bounds[2] && t >= bounds[1] && b <= bounds[3]);
+                    assert!(rows.iter().all(|row| row.rect[3] < t));
+                }
+            });
+        let _ = ctx.render_legacy();
+    }
 
     #[test]
     fn a_size_bar_shows_a_sliver_for_anything_there() {

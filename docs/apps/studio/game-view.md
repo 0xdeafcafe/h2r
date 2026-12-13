@@ -575,7 +575,8 @@ also waits for Play to receive edits.
 | Step | What happens |
 |---|---|
 | Open a map | The game starts at rest and draws the World |
-| The game cannot start | Play shows the reason and **Restart** (`Play::retry_rest`) |
+| Live World is off | **Enable Live World** turns on the same setting as `game.settings {live_world: true}` and starts the open level at rest |
+| The game cannot start | The empty World shows the reason and **Restart** (`Play::retry_rest`) |
 | The game exits at rest | started again once after 2 s; a second exit in a row stops with the reason and **Restart** ([When the game exits](#when-the-game-exits)) |
 | **Play** | `sim.mount {mounted: true}` and the player at the editor camera, in the same game: no second boot; the World shows the game's picture |
 | **Play** with no Spartan | the first row: Walk here at the camera's ground point |
@@ -640,7 +641,7 @@ exit ─> Exited {code, signal, why, tail, log} ─> the Log and session.log
 | Part | What |
 |---|---|
 | The Log | an error line, `The game was stopped by signal 11 (SIGSEGV): <last log line>` or `The game exited with code <n>: ...`, then the game log's last 20 lines and its path. `session.log` reads the same lines |
-| The World | Studio's own drawing; asked for the game (in Play), the reason along its foot (`<reason>. Restarting…` while the restart is due), with **Restart** after a failure (`PlayUi::world_note`, [frame.md](frame.md#one-world)) |
+| The World | The reason while a restart is due, or a centred explanation with **Restart** after a failure (`PlayUi::world_note`, [frame.md](frame.md#one-world)) |
 | The restart | once in a row (`exit::MAX_RESTARTS`), after `exit::BACKOFF` (2 s). A game that ran 60 s or more before it exited has its restart owed again (`exit::STEADY`). **Restart** clears the count |
 | The answers | `game.status` and `view.stats`' `world` give `exited {code, signal, why, log, restarts}` and `restarts` |
 

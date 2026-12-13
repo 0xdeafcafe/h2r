@@ -418,23 +418,6 @@ impl PlayUi {
                 .is_some_and(|f| self.play.world_cut.shows(f.present))
     }
 
-    /// What the empty pane says until the game's first frame of this
-    /// level: the launch status or an explanation when Live World is off,
-    /// or `None` once its picture is shown or when it failed or exited
-    /// (`Self::world_note` says why).
-    pub(super) fn world_loading(&self, app: &App) -> Option<String> {
-        if app.pairing.start_failure.is_some() || app.pairing.exited.is_some() || self.show_engine_picture(app) {
-            return None;
-        }
-        app.session.map_name()?;
-        if !app.pairing.live_world && app.pairing.play_state == crate::play::warm::PlayState::Idle
-            && !self.play.is_paired()
-        {
-            return Some("Live World is off".to_owned());
-        }
-        Some(play::STARTING.to_owned())
-    }
-
     /// Both World and the cinematic stage show the same editor game.
     pub(super) fn prepare_world(&mut self, app: &mut App, world_size: [f32; 2]) {
         let asked = app.frame.world.asked;
@@ -472,9 +455,6 @@ impl PlayUi {
         let held = app.pairing.held && on_scenario && view.paired;
         let running = !held && on_scenario && view.can_stop
             && view.own.as_ref().is_some_and(|own| own.running);
-        // A start that failed, in the editor's words (`Play::follow_open_map`
-        // names a level that never opened); never retried on its own.
-        let failure = app.pairing.start_failure.clone();
         let campaign = self.preview_kind.is_some_and(|(_, kind)| kind == map::CacheType::Campaign);
         if running {
             // One button: Edit while the Spartan plays, Play while he is
@@ -497,10 +477,6 @@ impl PlayUi {
                 super::controls::readout(ui, "Campaign walkthrough", None);
             }
             return;
-        }
-        if let Some(why) = &failure {
-            super::controls::readout(ui, why, None);
-            super::controls::same_line_if_fits(ui, "Walk here");
         }
         let walk_off = (!held).then_some("Wait until the live view of the level is ready");
         if super::controls::primary_action_off(ui, "Walk here", "walk-here", walk_off) {
@@ -856,56 +832,50 @@ impl PlayUi {
         self.step_ticks = self.step_ticks.clamp(1, 600);
     }
 
-    /// While the game asked for is not shown because it failed to start or
-    /// exited, the World keeps Studio's own frame and says why along its
-    /// foot, with **Restart** after a failure (docs/apps/studio/frame.md,
-    /// "One World"). A game still booting says so through
-    /// [`Self::world_loading`].
+    /// The World and the cinematic stage share one launch status and
+    /// one way to resume. The settings API and this command both enable
+    /// the regular at-rest launch path (`Play::drive_rest`).
     fn world_note(&mut self, ui: &Ui, app: &mut App, [x, y, w, h]: [f32; 4]) {
-        let failed = app.pairing.start_failure.is_some();
-        if app.frame.world.asked != Source::Game
-            || self.show_engine_picture(app)
-            || !(failed || app.pairing.exited.is_some())
-            || matches!(app.game_at(), crate::app::world::GameAt::Here)
-        {
+        use super::controls::{EmptyAction, empty_view};
+
+        if app.frame.world.asked != Source::Game || self.show_engine_picture(app) {
             return;
         }
-        let level = app.session.map_name().unwrap_or("the level").to_owned();
-        let text = render_wait_line(app, self.play.restarting(), &level);
-        let [tw, th] = ui.calc_text_size(&text);
+        let Some(level) = app.session.map_name() else { return };
+        let link = self.play.displayed_link(app);
+        let failed = app.pairing.start_failure.is_some();
+        let idle = !app.pairing.live_world && app.pairing.play_state == play::warm::PlayState::Idle
+            && !link.paired && !link.can_stop && !self.play.restarting();
+        if !failed && !idle {
+            let text = if app.pairing.exited.is_some() {
+                render_wait_line(app, self.play.restarting(), level)
+            } else {
+                play::STARTING.to_owned()
+            };
+            toasts::loading(ui, [x, y, w, h], &text);
+            return;
+        }
+        let (glyph, title, hint, label, id) = if let Some(why) = app.pairing.start_failure.as_deref() {
+            (theme::icon::ALERT, "Live World couldn't start", why, "Restart", "render-retry")
+        } else {
+            (theme::icon::MAP, "Live World is off", "Preview this level while the simulation stays paused.", "Enable Live World", "enable-live-world")
+        };
+        let off = Request::StartOwn.refusal(&link)
+            .or_else(|| app.pairing.resolver.may_replace_map().err())
+            .or_else(|| (link.paired || link.can_stop).then_some("Stop the running game first"));
         let back = ui.cursor_screen_pos();
-        let at = [x + ((w - tw) * 0.5).max(8.0), y + h - th - if failed { 44.0 } else { 16.0 }];
-        ui.get_window_draw_list()
-            .add_rect([at[0] - 8.0, at[1] - 4.0], [at[0] + tw + 8.0, at[1] + th + 4.0], theme::HANDLE_SHADOW)
-            .filled(true)
-            .rounding(4.0)
-            .build();
-        ui.get_window_draw_list().add_text(at, theme::TEXT, &text);
-        crate::ui::controls::record_overlay(&text, at, [tw, th]);
-        if failed {
-            ui.set_cursor_screen_pos([x + ((w - 80.0) * 0.5).max(8.0), at[1] + th + 8.0]);
-            if theme::button(ui, "Restart##render-retry", theme::ButtonKind::Secondary) {
-                self.play.retry_rest(app);
-            }
-            ui.set_item_tooltip("Start the level's game again");
+        ui.set_cursor_screen_pos([x, y]);
+        if empty_view(ui, [w, h], glyph, title, hint, Some(EmptyAction { label, id, off })) {
+            app.pairing.live_world = true;
+            self.play.retry_rest(app);
         }
         ui.set_cursor_screen_pos(back);
     }
 
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
         let Some([x, y, w, h]) = rect else { return };
-        if let Some(text) = self.world_loading(app) {
-            if text == play::STARTING {
-                toasts::loading(ui, [x, y, w, h], &text);
-            } else {
-                let [tw, th] = ui.calc_text_size(&text);
-                let at = [x + (w - tw) * 0.5, y + (h - th) * 0.5];
-                ui.get_window_draw_list().add_text(at, theme::TEXT, &text);
-                super::controls::record_overlay(&text, at, [tw, th]);
-            }
-        }
-        toasts::draw(ui, &self.play, [x, y, w, h]);
         self.world_note(ui, app, [x, y, w, h]);
+        toasts::draw(ui, &self.play, [x, y, w, h]);
         let m = ui.io().mouse_pos();
         let inside = m[0] >= x && m[0] < x + w && m[1] >= y && m[1] < y + h;
         self.walk_key(ui, app, inside && ui.is_window_hovered());
