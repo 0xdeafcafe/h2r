@@ -8,7 +8,9 @@ Switch: none.
 Any game's bipeds, weapons, vehicles, HUDs and globals join any sandbox mix
 through one shared description, the **facet**. A converter fills each
 object's facets once. The level build finds what a mix leaves missing and
-fills it from the other games' data by role. The match's model runs each
+fills it from the other games' data by role.
+
+The match's model runs each
 game's own step through the seams of [multi-game.md](multi-game.md). The
 rule that must hold: no code, in any crate, names two games.
 
@@ -159,7 +161,7 @@ flowchart TD
 | Rung | Source | Built for |
 |---|---|---|
 | 1 | the object's own facet | `unit.hud`, `weapon.hud` |
-| 2 | the axis's sandbox, same role | `unit.hud`, `weapon.hud` |
+| 2 | the axis's sandbox, same role. A weapon prefers a direct row for its `hud_role` or a precision tag’s own row before its shared starting role | `unit.hud`, `weapon.hud` |
 | 3 | the axis's sandbox, the role's alias | `weapon.hud` (no unit role has an alias) |
 | none-row | the axis's sandbox says `none` for the role: the object's own | `weapon.hud` |
 | 4 | the axis's sandbox's kind donor (`donors: { unit: player.multiplayer }`) | `unit.hud`; later the match's movement table, `player.elite.{camera,vitality}` |
@@ -184,6 +186,7 @@ Worked rows, all from the one ladder:
 |---|---|---|---|
 | `hud=halo2,bipeds=halo3` | Halo 3's Spartan, `unit.hud` | 2 | Halo 2's player unit's HUD |
 | `hud=halo2,bipeds=halo1` | Halo 1's cyborg, `unit.hud` | 2 | Halo 2's Chief HUD |
+| `hud=halo3,weapons=halo2` | Halo 2’s SMG and battle rifle, `weapon.hud` | 2 | the matching SMG and battle rifle panels |
 | `hud=halo2,weapons=halo1` | Halo 1's assault rifle, `weapon.hud` | 2 | the SMG's panel |
 | `hud=halo1,weapons=halo2` | Halo 2's carbine, `weapon.hud` | 3 | Halo 1's pistol's (Halo 1 aliases the carbine to it) |
 | `hud=halo2,vehicles=halo3` | Halo 3's Warthog, `vehicle.prompts` | 2 | Halo 2's Warthog's seat entry prompts and flip prompt, seat by seat of a kind (a vehicle Halo 2 has no role for keeps its own: none-row) |
@@ -198,8 +201,7 @@ Worked rows, all from the one ladder:
 A HUD part works the same way in both directions. A model declares the
 parts it needs drawn (`health_meter` for a model with lasting health). A
 sandbox's HUD lists the parts it has, and may list a part it only shows
-when a model asks. The build adds a needed part and removes one no model
-asks for. No code tests which game either side is.
+when a model asks. The build selects parts by need, independently of the games involved.
 
 `SandboxSource` resolves the ladder when it opens (a gap fails the build
 there) and writes each fill into the image's copy of the tag as it reads

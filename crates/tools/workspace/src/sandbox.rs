@@ -9,7 +9,7 @@
 //!
 //! | Part | What it holds |
 //! |---|---|
-//! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `variant`, `also`), or `none` |
+//! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `hud_role`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped and optional matching `char`, `keep` for the mission’s cast, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
 //! | `weapon_list` | player alternatives for AI roles, only in the multiplayer globals' weapon list |
@@ -192,6 +192,8 @@ struct PickDoc {
     #[serde(default)]
     precision: Option<String>,
     #[serde(default)]
+    hud_role: Option<String>,
+    #[serde(default)]
     variant: Option<String>,
     #[serde(default)]
     also: Vec<String>,
@@ -227,6 +229,8 @@ pub struct Pick {
     pub key: TagKey,
     /// The tag a precision variant uses instead (same group).
     pub precision: Option<TagKey>,
+    /// A more specific alias for this tag's panel if the HUD has a direct row.
+    pub hud_role: Option<String>,
     /// The variant name the placed object takes.
     pub variant: Option<String>,
     /// Other tags of this game that are this role when met as a source.
@@ -470,9 +474,18 @@ impl Sandbox {
                 under(&format!("{row}.also"), &ak)?;
                 also.push(ak);
             }
+            if let Some(alias) = &p.hud_role
+                && (p.group != "weap"
+                    || !alias.starts_with("weapon.")
+                    || !row.starts_with("roles.weapon.")
+                    || doc.aliases.get(alias).map(String::as_str) != row.strip_prefix("roles."))
+            {
+                return Err(row_err(row, format!("hud_role {alias:?} must alias this weapon role")));
+            }
             Ok(Pick {
                 key: k,
                 precision,
+                hud_role: p.hud_role.clone(),
                 variant: p.variant.clone(),
                 also,
             })

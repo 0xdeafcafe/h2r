@@ -234,7 +234,7 @@ A player unit, the multiplayer Elite and each weapon draw the `hud` axis's HUD. 
 | Rung | When | The object's HUD |
 |---|---|---|
 | 1 own | its sandbox is the `hud` sandbox, or carries the `hud` sandbox's model (`homes`) | its own |
-| 2 role | the `hud` sandbox has a row for its role (`player.multiplayer`, `player.campaign`, `player.elite`, `weapon.*`; a precision tag is its role's) | that object's |
+| 2 role | the `hud` sandbox has a row for its role (`player.multiplayer`, `player.campaign`, `player.elite`, `weapon.*`). For weapons, prefer a direct row for the main tag’s `hud_role` (an alias for its gameplay role) or the precision tag’s own role when available | that object's |
 | 3 alias | the `hud` sandbox aliases the role | the alias's object's |
 | none-row | the `hud` sandbox says `none` for the role (Halo 3's turrets under Halo 2's HUD) | its own |
 | 4 donor | none of these, the row's object is borrowed, or the Elite row says `hud: donor` (Halo 1's Elite is its campaign biped, which has no HUD) | the `hud` sandbox's kind donor's (`donors: { unit: player.multiplayer }`) |
