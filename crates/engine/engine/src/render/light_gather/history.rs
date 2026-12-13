@@ -300,6 +300,20 @@ mod tests {
     }
 
     #[test]
+    fn a_wider_limit_keeps_every_light_at_full_weight() {
+        let candidates: Vec<_> = (1..=6).map(|i| candidate(i, u32::MAX, 7.0 - i as f32)).collect();
+        for (limit, faded) in [(3, 3), (6, 0)] {
+            let mut history = History::default();
+            for frame in 10..14 {
+                merge(&mut history, &candidates, frame);
+                rank_and_fade(history.rows_mut(), frame, limit, 0.01);
+            }
+            let dim = history.rows().iter().filter(|r| f32::from_bits(r.weight) < 1.0).count();
+            assert_eq!(dim, faded, "limit {limit}");
+        }
+    }
+
+    #[test]
     fn a_history_row_round_trips_its_bytes_with_a_stale_keep_byte() {
         let mut b = [0u8; ROW_BYTES];
         for (i, x) in b.iter_mut().enumerate() {

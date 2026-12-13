@@ -93,7 +93,8 @@ Retail draws none. [glow-lights.md](glow-lights.md) has the design.
   by datum into a per-view history of up to 32. `0x0004ac30` promotes
   local lights, suppresses duplicate owners with exceptions, orders the
   remaining rows by projected size and fades their weights towards a
-  budget of three. Lights fading out can still draw. For each
+  budget of three (`visible::RETAIL_LIMIT`; Lighting Dynamic ranks
+  `lights.budget`, [dynamic-lighting.md](dynamic-lighting.md), "Gunfire and explosions"). Lights fading out can still draw. For each
   light above the weight threshold (`[0x0045dc58]`) it re-poses an attached light
   (`0x00031dac`), poses its volume (`0x000c17f0`), takes a slot of the
   first-person table for it (the table at `0x004c6700`, eight slots of
