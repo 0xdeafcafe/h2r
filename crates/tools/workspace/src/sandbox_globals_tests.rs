@@ -1171,8 +1171,9 @@ player:
         ("aa", "cc", [10.0, 15.0, 0.25], tags::repo::TagFormat::Halo3),
     ] {
         let mix = Mix {
-            weapons: weapons.into(), gameplay: gameplay.into(), hud: "aa".into(),
-            vehicles: "aa".into(), bipeds: "aa".into(), campaign: "aa".into(),
+            weapons: weapons.into(),
+            gameplay: gameplay.into(),
+            ..Mix::uniform("aa")
         };
         set.add_mix(&mix).unwrap();
         let mut src = SandboxSource::new(Mem(tags.clone()), set.clone(), &mix.id(), scnr.clone(), matg.clone()).unwrap();

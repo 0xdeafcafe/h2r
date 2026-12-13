@@ -6,7 +6,6 @@ use std::io::Cursor;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use map::build::Block;
 use map::{CacheType, FourCC, Map};
 use tags::defs::{Record, StructDef, Target, Val, default_record, encode};
 use tags::repo::{Body, LooseTag, Node, Region, TagKey, TagRepo, Tree, Value};
@@ -537,12 +536,21 @@ fn profile_swap(
     use tags::repo::TagSource;
 
     let scenario = k("scnr", r"halo3\levels\solo\010_jungle\010_jungle");
-    let inner = InMemory(BTreeMap::from([(scenario.clone(), tag_of(&scenario, rec))]));
+    let mut inner = InMemory(BTreeMap::from([(scenario.clone(), tag_of(&scenario, rec))]));
     let globals = k("matg", r"globals\globals");
     let mode = match rec.get("scenario_type") {
         Some(Val::Int(0)) => CacheType::Campaign,
         _ => CacheType::Multiplayer,
     };
+    // The multiplayer control also resolves the Elite's vitality model.
+    if matches!(mode, CacheType::Multiplayer)
+        && let Some(elite) = &set.get(target).unwrap().player_elite
+    {
+        let key = &elite.unit;
+        let mut unit = default_record(def_of(key.group).unwrap());
+        unit.set("unit.obje.model", as_ref(&k("hlmt", &key.path))).unwrap();
+        inner.0.insert(key.clone(), tag_of(key, &unit));
+    }
     let mut source = SandboxSource::new(
         inner,
         set.for_cache(mode).clone(),
@@ -649,6 +657,43 @@ fn campaign_profiles_swap_sierra_slots_without_moving_script_indices() {
 
     rec.set("scenario_type", Val::Int(1)).unwrap();
     assert_eq!(profile_swap(&set, "halo1", &rec).unwrap().0, rec);
+}
+
+#[test]
+fn campaign_named_pickups_keep_script_names_and_squad_palette_indices() {
+    let fx = fixture("campaign-pickups");
+    let def = def_of(FourCC(*b"scnr")).unwrap();
+    let mut rec = default_record(def);
+    rec.set("scenario_type", Val::Int(0)).unwrap();
+    // Two rifles share a role. The last slot is used only by a squad.
+    let weapons = [r"b\ar", r"b\health", r"b\ar"];
+    let palette = block(def, "weapons_palette", weapons.len(), |i, r| {
+        r.set("object", as_ref(&k("weap", weapons[i]))).unwrap();
+    });
+    rec.set("weapons_palette", palette).unwrap();
+    let pickups = block(def, "weapons", 3, |i, r| {
+        place(r, [0, 1, 0][i], [81, 82, 117][i]);
+    });
+    rec.set("weapons", pickups).unwrap();
+    // As on the first mission, the cafeteria pickup is created by script.
+    rec.set("weapons[2].placement.placement_flags", Val::Int(1)).unwrap();
+    let squads = block(def, "squads", 1, |_, r| {
+        r.set("initial_weapon", Val::Int(2)).unwrap();
+    });
+    rec.set("squads", squads).unwrap();
+    let vehicles = block(def, "vehicles_palette", 1, |_, r| {
+        r.set("object", as_ref(&k("vehi", r"b\hog"))).unwrap();
+    });
+    rec.set("vehicles_palette", vehicles).unwrap();
+    rec.set("vehicles", block(def, "vehicles", 1, |_, r| place(r, 0, 37))).unwrap();
+
+    let (out, applied) = profile_swap(&fx.set, "aa", &rec).unwrap();
+    assert_eq!((applied.swapped, applied.kept, applied.dropped), (2, 2, 0));
+    // The named explicit drop and the scripted vehicle stay intact.
+    let smg = as_ref(&k("weap", r"a\smg"));
+    rec.set("weapons_palette[0].object", smg.clone()).unwrap();
+    rec.set("weapons_palette[2].object", smg).unwrap();
+    assert_eq!(out, rec);
 }
 
 #[test]
