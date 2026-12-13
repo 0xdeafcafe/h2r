@@ -20,5 +20,6 @@ group egor 0x90 align 4
       0x44 f32 steps -- E 0x0002da8b
       0x48 f32 spread -- E 0x0002da81
       0x4c f32 growth -- E 0x0002da7e
-      0x50 unknown 0x8
+      0x50 f32 zoom_falloff_radius
+      0x54 f32 zoom_cutoff_radius
       0x58 f32 resolution_scale -- E 0x0002d98d

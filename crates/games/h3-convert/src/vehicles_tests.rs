@@ -364,7 +364,7 @@ fn a_written_variant_maps_each_region_to_its_entry() {
     assert_eq!(regions[0].get("model_region"), Some(&Val::Int(1)));
     assert!(matches!(regions[0].get("region"), Some(Val::String(Str::Text(t))) if t == "turret"));
     let Some(Val::Block(objects)) = out[0].get("objects") else { panic!("objects") };
-    assert!(matches!(objects[0].get("string_0"), Some(Val::String(Str::Text(t))) if t == "turret"));
+    assert!(matches!(objects[0].get("parent_marker"), Some(Val::String(Str::Text(t))) if t == "turret"));
     let bad = HlmtVariant { name: "x".into(), regions: vec![(5, vec![(0, 1.0)])], objects: Vec::new(), states: Vec::new() };
     assert!(hlmt_variants(&m, &[bad]).is_err());
 }
@@ -435,11 +435,11 @@ fn a_written_permutation_carries_its_states() {
     let out = hlmt_variants(&m, &[v]).unwrap();
     let Some(Val::Block(regions)) = out[0].get("regions") else { panic!("regions") };
     let Some(Val::Block(perms)) = regions[0].get("permutations") else { panic!("permutations") };
-    let Some(Val::Block(states)) = perms[0].get("block_c") else { panic!("states") };
+    let Some(Val::Block(states)) = perms[0].get("states") else { panic!("states") };
     assert_eq!(states.len(), 1);
-    assert!(matches!(states[0].get("string_0"), Some(Val::String(Str::Text(t))) if t == "damaged"));
-    assert!(matches!(states[0].get("string_10"), Some(Val::String(Str::Text(t))) if t == "smoke"));
-    assert!(matches!(states[0].get("tagref_8"), Some(Val::Ref { group, target: Target::Id(_) }) if *group == FourCC(*b"effe").as_u32()));
+    assert!(matches!(states[0].get("permutation_name"), Some(Val::String(Str::Text(t))) if t == "damaged"));
+    assert!(matches!(states[0].get("looping_effect_marker_name"), Some(Val::String(Str::Text(t))) if t == "smoke"));
+    assert!(matches!(states[0].get("looping_effect"), Some(Val::Ref { group, target: Target::Id(_) }) if *group == FourCC(*b"effe").as_u32()));
 }
 
 // ---- the Hornet and the Chopper ---------------------------------------------------

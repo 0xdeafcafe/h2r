@@ -258,11 +258,11 @@ fn light_volume(b: &[u8], frame: &[u8], count: u16, bitmap: TagId) -> Result<Blo
     colour.unknown_0c[4..].copy_from_slice(&rgb(frame, 0x7c).to_le_bytes());
     let angle = curve(FunctionType::Identity, [0.0, 1.0], &[]);
     for (field, f) in [
-        ("data_10", distance),
-        ("data_18", radius),
-        ("data_20", opacity),
-        ("data_28", colour),
-        ("data_30", angle),
+        ("offset_function", distance),
+        ("radius_function", radius),
+        ("brightness_function", opacity),
+        ("color_function", colour),
+        ("facing_function", angle),
     ] {
         set(&mut r, field, Val::Data(f.to_bytes()))?;
     }
@@ -782,10 +782,10 @@ mod tests {
             let f = Function::parse(bytes).unwrap();
             f.range[0] + (f.range[1] - f.range[0]) * f.evaluate(0.25, angle)
         };
-        assert_eq!(evaluate("layers[0].data_10", 0.0), 1.0);
-        assert_eq!(evaluate("layers[0].data_18", 0.0), 2.0);
-        assert_eq!(evaluate("layers[0].data_20", 0.0), 0.46875);
-        assert_eq!(evaluate("layers[0].data_20", 1.0), 0.9375);
+        assert_eq!(evaluate("layers[0].offset_function", 0.0), 1.0);
+        assert_eq!(evaluate("layers[0].radius_function", 0.0), 2.0);
+        assert_eq!(evaluate("layers[0].brightness_function", 0.0), 0.46875);
+        assert_eq!(evaluate("layers[0].brightness_function", 1.0), 0.9375);
         assert!(light_volume(&source, &frame, 257, TagId(19)).is_err());
     }
     #[test]

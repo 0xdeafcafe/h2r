@@ -789,11 +789,11 @@ impl<S: TagSource> SandboxSource<S> {
         if !matches!(rec.get("scenario_type"), Some(Val::Int(0))) {
             return Ok(());
         }
-        let Some(Val::Block(profiles)) = rec.get_mut("block_f8") else {
+        let Some(Val::Block(profiles)) = rec.get_mut("player_starting_profiles") else {
             return Ok(());
         };
         for (index, profile) in profiles.iter_mut().enumerate() {
-            for slot in ["tagref_28", "tagref_34"] {
+            for slot in ["primary_weapon", "secondary_weapon"] {
                 let Some(Val::Ref { target, .. }) = profile.get_mut(slot) else {
                     continue;
                 };

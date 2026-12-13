@@ -788,7 +788,7 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
     let out = sheet.tags.iter().find(|t| &t.key.group.0 == b"matg").unwrap().to_store().unwrap();
     assert_eq!(out.tag.tree().unwrap().format, TagFormat::Halo3, "matg·h3");
     let m = defs::decode(Defs::builtin().group(FourCC(*b"matg")).unwrap(), &out.tag).unwrap();
-    let Some(Val::Block(info)) = m.at("block_130") else { panic!("player information") };
+    let Some(Val::Block(info)) = m.at("player_information") else { panic!("player information") };
     assert_eq!(info[0].at("first_person_idle_time"), Some(&Val::floats(&[15.0, 45.0])));
     near(float_at(&info[0], "first_person_skip_fraction"), 0.75, "skip idle pose");
     near(float_at(&m, "h3_stun_movement_penalty"), 0.8, "stun movement penalty");
@@ -802,7 +802,7 @@ fn disc_both_bipeds_carry_the_retail_numbers() {
     near(float_at(&c[0], "seconds_to_full_speed"), 0.8, "seconds_to_full_speed");
     near(float_at(&c[0], "decay_rate"), 2.0, "decay_rate");
     near(float_at(&c[0], "full_speed_multiplier"), 1.0, "full_speed_multiplier");
-    let Some(Val::Block(f)) = m.at("block_140") else { panic!("falling damage") };
+    let Some(Val::Block(f)) = m.at("falling_damage") else { panic!("falling damage") };
     near(float_at(&f[0], "maximum_falling_distance"), 14.0, "maximum_falling_distance");
     let Some(Val::Block(t)) = m.at("damage_table") else { panic!("damage table") };
     assert_eq!(t.len(), 2, "two damage tables");
@@ -932,7 +932,7 @@ fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
     apply_shield_looks(&mut r, &mut refs, looks, true).unwrap();
     let tag = |refs: &mut h1_store::Refs, g: &[u8; 4], p: &str| Val::tag(FourCC(*g), refs.id(&TagKey::new(FourCC(*g), p)));
     for (path, g, p) in [
-        ("shad_ref_94", b"shad", "objects\\characters\\masterchief\\shaders\\active_camo"),
+        ("active_camo_shader", b"shad", "objects\\characters\\masterchief\\shaders\\active_camo"),
         ("new_damage_info[0].overshield_shader", b"shad", "objects\\characters\\masterchief\\shaders\\materchief_overshield"),
         ("new_damage_info[0].overshield_first_person_shader", b"shad", "objects\\characters\\masterchief\\shaders\\materchief_overshield_fp"),
         ("new_damage_info[0].shield_damaged_shader", b"shad", "objects\\characters\\masterchief\\shaders\\materchief_plasma_shield"),
@@ -948,7 +948,7 @@ fn a_player_s_hlmt_names_halo_2_s_camouflage_and_overshield_looks() {
     let mut bare = defs::default_record(d);
     apply_shield_looks(&mut bare, &mut refs, &ELITE_LOOKS, false).unwrap();
     let want = tag(&mut refs, b"shad", "objects\\characters\\elite\\shaders\\active_camo");
-    assert_eq!(bare.at("shad_ref_94"), Some(&want));
+    assert_eq!(bare.at("active_camo_shader"), Some(&want));
 }
 
 #[test]

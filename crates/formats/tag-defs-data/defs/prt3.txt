@@ -12,7 +12,8 @@ group prt3 0xbc align 4
   0xc tagref shader_template groups=stem -- V 4,988 of 4,988 resolve to stem
   0x14 block parameters 0x28 align 4 -- V shader parameters by name (docs/formats/tags/effects.md)
     0x0 string name -- V nonzero string IDs
-    0x4 unknown 0x4 seen=2 -- 0 or 1
+    0x4 enum16 kind values=bitmap|value|color|switch -- 0 or 1
+    0x6 unknown 0x2
     0x8 tagref bitmap groups=bitm -- V class on all non-null
     0x10 f32 value
     0x14 f32[3] color view=rgb -- retail reference, RGB float triplet
@@ -24,32 +25,33 @@ group prt3 0xbc align 4
   0x5c struct frame property applies=frame -- E 0x002248b6: 0..1 over the sequence's sprites, the fraction blending to the next
   0x6c tagref collision_effect groups=effe|foot|snd! applies=use -- E pmov kind 1 bounce (0x002b953b) plays it once per particle
   0x74 tagref death_effect groups=effe|foot|snd! applies=use -- E 0x00248340 plays it when the particle is freed
-  0x7c block block_7c 0x4 align 4
-    0x0 string string_0
+  0x7c block locations 0x4 align 4
+    0x0 string marker_name
   0x84 block particle_systems 0x38 align 4 -- V the effe particle-system record (defs/effe.txt): a prt3 reference and emitters
     0x0 tagref particle groups=prt3|PRTM -- E 0x00173cb0 accepts only prt3 and PRTM
     0x8 i32 location -- E read as 32 bits; -1 none
-    0xc u16 unknown_c -- E +0xc != 0 is passed as a flag
+    0xc enum16 coordinate_system values=world|local|parent -- E +0xc != 0 is passed as a flag
     0xe u16 environment -- E 0x00178c80 (sim_effects::particle::walk): 0 any, 1 a location not below its liquid surface, 2 below it, 3 none
-    0x10 u16 unknown_10
-    0x12 u16 unknown_12 -- E passed to the location lookup
-    0x14 i16 unknown_14
-    0x16 unknown 0x2 seen=many -- nonzero on 347 instances
+    0x10 enum16 disposition values=either|violent_only|nonviolent_only
+    0x12 enum16 camera_mode values=independent|first_person|third_person|both -- E passed to the location lookup
+    0x14 i16 sort_bias
+    0x16 flags16 flags bits=glow|cinematics|looping_particle|disabled_for_debugging|inherit_effect_velocity|dont_render_system|render_when_zoomed|spread_between_ticks|persistent_particle|expensive_visibility -- nonzero on 347 instances
     0x18 f32[3] fade -- V (a, b, 1/b) on every instance
     0x24 f32[3] lod -- V (distance, range, 1/range) on every instance
     0x30 block emitters 0xb8 align 4 -- V tiling
       0x0 tagref movement groups=pmov -- V class
-      0x8 struct property_8 property
+      0x8 struct spawn_rate property applies=use
       0x18 struct lifespan property applies=use -- E 0x00249170: the particle lifespan, 1 / max(value, minimum)
-      0x28 struct property_28 property
-      0x38 struct property_38 property
-      0x48 struct property_48 property
-      0x58 struct property_58 property
-      0x68 struct property_68 property
+      0x28 struct initial_speed property applies=use
+      0x38 struct spin_rate property applies=use
+      0x48 struct particle_size property applies=use
+      0x58 struct particle_tint property applies=use
+      0x68 struct particle_alpha property applies=use
       0x78 u32 emission_shape applies=use -- E 0x00249170 switches on it (jump table 0x00249a74)
       0x7c struct shape_input property applies=use -- E 0x00249170
       0x8c struct velocity_input property applies=use -- E 0x00249170
-      0x9c unknown 0x14 seen=many
+      0x9c f32[3] translational_offset axes=x|y|z
+      0xa8 f32[2] relative_direction unit=degrees
       0xb0 unknown 0x4 seen=8 -- small integers
       0xb4 unknown 0x4 seen=many -- small integers
   0x8c block postprocess 0x7c align 4 -- the compiled particle shader, the same layout as shad +0x20 (defs/shad.txt); V count 1
@@ -92,7 +94,7 @@ group prt3 0xbc align 4
       0x3 u8 property_range -- index into property_ranges (shader.rs:375)
     0x5c block parameter_bitmaps 0x4 align 4 -- V count 5 in every tag; entry k (k < 4) belongs to root parameter bitmap k (+0x0, +0x8, +0x2c, +0x34); not dereferenced by the draw path (shader.rs:399)
       0x0 i16 bitmap_index -- V index into bitmaps holding the parameter's datum (1,735 of 1,736 for base_map), -1 when the parameter is null; entry 4 has no root parameter
-      0x2 unknown 0x2 seen=many -- -1, else 0 or 1
+      0x2 i16 animated_parameter_index -- -1, else 0 or 1
     0x64 block parameter_colors 0xc align 4 -- V count 2; not dereferenced by the draw path
       0x0 f32[3] color view=rgb -- V equal to root parameter colours +0x10 and +0x3c, all 2,288 tags
     0x6c block parameter_scalars 0x4 align 4 -- V count 6; not dereferenced by the draw path

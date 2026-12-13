@@ -3,12 +3,12 @@
 # eqip, garb). Evidence: docs/formats/tags/objects.md.
 struct obje 0xbc
   0x0 enum16 object_type values=bipd|vehi|weap|eqip|garb|proj|scen|mach|ctrl|lifi|ssce|bloc|crea doc="Selects the object class dispatched by the engine." applies=creation -- E 0x000b7b40: indexes the engine object type table at 0x00468630; must match the group
-  0x2 flags16 flags applies=creation -- E bit 0 tested by object_new 0x000b7b40
+  0x2 flags16 flags bits=does_not_cast_shadow|search_cardinal_direction_lightmaps_on_failure|_|not_a_pathfinding_obstacle|extension_of_parent|does_not_cause_collision_damage|early_mover|early_mover_localized_physics|use_static_massive_lightmap_sample|object_scales_attachments|inherits_players_appearance|dead_bipeds_cant_localize|attach_to_clusters_by_dynamic_sphere|effects_created_by_this_object_do_not_spawn_objects_in_multiplayer applies=creation -- E bit 0 tested by object_new 0x000b7b40
   0x4 f32 bounding_radius doc="Sets the bounding sphere radius before object scale is applied." -- E multiplied by the object scale (0x000be075)
   0x8 f32[3] bounding_offset doc="Locates the centre of the bounding sphere relative to the root node." -- E transformed by the root node into the bounding-sphere centre (0x000bdfa9)
   0x14 f32 acceleration_scale
-  0x18 enum16 baked_shadow_mode doc="Determines whether the object casts a shadow in the baked lighting."
-  0x1a enum8 effect_size_class doc="Selects the size category for the object's sweetener effects."
+  0x18 enum16 baked_shadow_mode values=default|never|always doc="Determines whether the object casts a shadow in the baked lighting."
+  0x1a enum8 effect_size_class values=small|medium|large doc="Selects the size category for the object's sweetener effects."
   0x1b unknown 0x1
   0x1c flags32 runtime_object_flags doc="Holds the object's runtime flag bits."
   0x20 f32 light_volume_radius doc="Sets the radius of the object's dynamic lighting volume." -- E the bounds update 0x000bdef0 scales the second sphere's radius by it when it is positive

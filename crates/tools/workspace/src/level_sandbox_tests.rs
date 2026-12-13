@@ -613,12 +613,12 @@ fn campaign_profiles_swap_sierra_slots_without_moving_script_indices() {
         "weap",
         r"halo3\objects\weapons\turret\machinegun_turret\machinegun_turret",
     );
-    let profiles = block(def, "block_f8", 13, |i, r| {
+    let profiles = block(def, "player_starting_profiles", 13, |i, r| {
         match i {
             0 => {
                 r.set("name", Val::Bytes(b"chief_initial".to_vec())).unwrap();
-                r.set("tagref_28", as_ref(&ar)).unwrap();
-                r.set("tagref_34", as_ref(&magnum)).unwrap();
+                r.set("primary_weapon", as_ref(&ar)).unwrap();
+                r.set("secondary_weapon", as_ref(&magnum)).unwrap();
                 r.set("rounds_loaded", Val::Int(32)).unwrap();
                 r.set("rounds_total", Val::Int(512)).unwrap();
                 r.set("rounds_loaded_2", Val::Int(8)).unwrap();
@@ -629,18 +629,18 @@ fn campaign_profiles_swap_sierra_slots_without_moving_script_indices() {
             }
             // A synthetic explicit drop before the co-op profile.
             5 => {
-                r.set("tagref_28", as_ref(&turret)).unwrap();
+                r.set("primary_weapon", as_ref(&turret)).unwrap();
                 r.set("rounds_loaded", Val::Int(-1)).unwrap();
             }
             11 => {
                 r.set("name", Val::Bytes(b"chief_coop_initial".to_vec())).unwrap();
-                r.set("tagref_28", as_ref(&ar)).unwrap();
-                r.set("tagref_34", as_ref(&battle)).unwrap();
+                r.set("primary_weapon", as_ref(&ar)).unwrap();
+                r.set("secondary_weapon", as_ref(&battle)).unwrap();
             }
             _ => {}
         }
     });
-    rec.set("block_f8", profiles).unwrap();
+    rec.set("player_starting_profiles", profiles).unwrap();
 
     let (native, applied) = profile_swap(&set, "halo3", &rec).unwrap();
     assert_eq!((applied.swapped, applied.dropped), (0, 0));
@@ -650,19 +650,19 @@ fn campaign_profiles_swap_sierra_slots_without_moving_script_indices() {
     let mut expected = rec.clone();
     let rifle = as_ref(&k("weap", r"halo1\weapons\assault rifle\assault rifle"));
     let pistol = as_ref(&k("weap", r"halo1\weapons\pistol\pistol"));
-    expected.set("block_f8[0].tagref_28", rifle.clone()).unwrap();
-    expected.set("block_f8[0].tagref_34", pistol).unwrap();
+    expected.set("player_starting_profiles[0].primary_weapon", rifle.clone()).unwrap();
+    expected.set("player_starting_profiles[0].secondary_weapon", pistol).unwrap();
     expected
         .set(
-            "block_f8[5].tagref_28",
+            "player_starting_profiles[5].primary_weapon",
             Val::Ref {
                 group: turret.group.as_u32(),
                 target: Target::Null,
             },
         )
         .unwrap();
-    expected.set("block_f8[11].tagref_28", rifle.clone()).unwrap();
-    expected.set("block_f8[11].tagref_34", rifle).unwrap();
+    expected.set("player_starting_profiles[11].primary_weapon", rifle.clone()).unwrap();
+    expected.set("player_starting_profiles[11].secondary_weapon", rifle).unwrap();
     assert_eq!(out, expected);
 
     rec.set("scenario_type", Val::Int(1)).unwrap();
@@ -712,10 +712,10 @@ fn campaign_profiles_require_a_role_in_the_target() {
     let def = def_of(FourCC(*b"scnr")).unwrap();
     let mut rec = default_record(def);
     rec.set("scenario_type", Val::Int(0)).unwrap();
-    let profiles = block(def, "block_f8", 1, |_, r| {
-        r.set("tagref_34", as_ref(&k("weap", r"a\extra"))).unwrap();
+    let profiles = block(def, "player_starting_profiles", 1, |_, r| {
+        r.set("secondary_weapon", as_ref(&k("weap", r"a\extra"))).unwrap();
     });
-    rec.set("block_f8", profiles).unwrap();
+    rec.set("player_starting_profiles", profiles).unwrap();
     let err = profile_swap(&fx.set, "bb", &rec).unwrap_err().to_string();
     assert!(err.contains("extra") && err.contains("bb.sandbox.yaml"), "{err}");
 }

@@ -3297,8 +3297,8 @@ impl<'a> Converter<'a> {
                 r.set("h1_dialogue_flags", Val::Int(i64::from(map::H1_PHYSICAL_DIALOGUE | freefall)))
                     .map_err(|e| Error::Invalid(e.to_string()))?;
             }
-            if let Some(v) = native.as_ref().and_then(|c| c.at("shad_ref_94")) {
-                r.set("shad_ref_94", v.clone()).map_err(|e| Error::Invalid(e.to_string()))?;
+            if let Some(v) = native.as_ref().and_then(|c| c.at("active_camo_shader")) {
+                r.set("active_camo_shader", v.clone()).map_err(|e| Error::Invalid(e.to_string()))?;
             }
             if let Some(src) = source_damage {
                 if !voices.is_empty() {

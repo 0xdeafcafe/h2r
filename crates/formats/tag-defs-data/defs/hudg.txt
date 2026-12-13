@@ -1,11 +1,11 @@
 # HUD globals for messages, waypoints, warnings and training prompts.
 group hudg 0x488 align 4
-  0x0 enum16 message_anchor doc="Selects the point on the display used to position messages."
+  0x0 enum16 message_anchor values=top_left|top_right|bottom_left|bottom_right|center|crosshair doc="Selects the point on the display used to position messages."
   0x2 unknown 0x22
   0x24 i16[2] message_origin_offset doc="Moves messages horizontally and vertically from their anchor."
   0x28 f32 message_width_scale doc="Scales message layout along the horizontal axis."
   0x2c f32 message_height_scale doc="Scales message layout along the vertical axis."
-  0x30 flags16 message_scaling doc="Controls how message dimensions follow the display."
+  0x30 flags16 message_scaling bits=dont_scale_offset|dont_scale_size doc="Controls how message dimensions follow the display."
   0x32 unknown 0x26
   0x58 f32 message_hold_time doc="Sets the interval a message stays up before fading."
   0x5c f32 message_fade_time doc="Sets the duration of the message fade."
@@ -28,7 +28,7 @@ group hudg 0x488 align 4
   0xac f32 help_pulse_period doc="Sets the repetition interval for the flash pattern on help text."
   0xb0 f32 help_pulse_delay doc="Sets the gap between flashes on help text."
   0xb4 i16 help_pulse_count doc="Sets the number of flashes in a pattern on help text."
-  0xb6 flags16 help_pulse_flags doc="Controls how the flash colours are applied to help text."
+  0xb6 flags16 help_pulse_flags bits=reverse_default_flashing_colors doc="Controls how the flash colours are applied to help text."
   0xb8 f32 help_pulse_duration doc="Sets the length of one flash on help text."
   0xbc u32 help_inactive_colour doc="Sets the disabled colour for help text." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0xc0 unknown 0xc
@@ -37,7 +37,7 @@ group hudg 0x488 align 4
   0xd4 f32 objective_pulse_period doc="Sets the repetition interval for the flash pattern on objectives."
   0xd8 f32 objective_pulse_delay doc="Sets the gap between flashes on objectives."
   0xdc i16 objective_pulse_count doc="Sets the number of flashes in a pattern on objectives."
-  0xde flags16 objective_pulse_flags doc="Controls how the flash colours are applied to objectives."
+  0xde flags16 objective_pulse_flags bits=reverse_default_flashing_colors doc="Controls how the flash colours are applied to objectives."
   0xe0 f32 objective_pulse_duration doc="Sets the length of one flash on objectives."
   0xe4 u32 objective_inactive_colour doc="Sets the disabled colour for objectives." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0xe8 i16 objective_hold_ticks doc="Specifies how many ticks an objective message stays visible."
@@ -80,7 +80,7 @@ group hudg 0x488 align 4
   0x320 f32 time_warning_pulse_period doc="Sets the repetition interval for the flash pattern on the low-time warning."
   0x324 f32 time_warning_pulse_delay doc="Sets the gap between flashes on the low-time warning."
   0x328 i16 time_warning_pulse_count doc="Sets the number of flashes in a pattern on the low-time warning."
-  0x32a flags16 time_warning_pulse_flags doc="Controls how the flash colours are applied to the low-time warning."
+  0x32a flags16 time_warning_pulse_flags bits=reverse_default_flashing_colors doc="Controls how the flash colours are applied to the low-time warning."
   0x32c f32 time_warning_pulse_duration doc="Sets the length of one flash on the low-time warning."
   0x330 u32 time_warning_inactive_colour doc="Sets the disabled colour for the low-time warning." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0x334 unknown 0x4
@@ -89,7 +89,7 @@ group hudg 0x488 align 4
   0x340 f32 time_expired_pulse_period doc="Sets the repetition interval for the flash pattern on the expired timer."
   0x344 f32 time_expired_pulse_delay doc="Sets the gap between flashes on the expired timer."
   0x348 i16 time_expired_pulse_count doc="Sets the number of flashes in a pattern on the expired timer."
-  0x34a flags16 time_expired_pulse_flags doc="Controls how the flash colours are applied to the expired timer."
+  0x34a flags16 time_expired_pulse_flags bits=reverse_default_flashing_colors doc="Controls how the flash colours are applied to the expired timer."
   0x34c f32 time_expired_pulse_duration doc="Sets the length of one flash on the expired timer."
   0x350 u32 time_expired_inactive_colour doc="Sets the disabled colour for the expired timer." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0x354 unknown 0x34
@@ -103,7 +103,7 @@ group hudg 0x488 align 4
     0x0 tagref image doc="Selects the bitmap drawn for this indicator."
     0x8 tagref material doc="Selects the shader used to draw the lamp."
     0x10 i16 sprite_sequence doc="Selects the sequence in the indicator bitmap."
-    0x12 flags16 lamp_options doc="Controls the display of this indicator."
+    0x12 flags16 lamp_options bits=dont_scale_when_pulsing doc="Controls the display of this indicator."
     0x14 tagref audio doc="Selects the sound associated with this indicator."
   0x408 block arrow_assets 0x24 align 4 doc="Lists rendering assets and size settings for waypoint arrows."
     0x0 tagref arrow_image doc="Selects the bitmap containing the arrow artwork."
@@ -122,7 +122,7 @@ group hudg 0x488 align 4
     0x16 unknown 0x2
   0x418 block sound_cues 0x18 align 4 doc="Associates HUD sound cues with the playable characters."
     0x0 tagref spartan_audio doc="Selects the sound for the Spartan player."
-    0x8 flags32 trigger_conditions doc="Identifies the HUD conditions that latch this cue."
+    0x8 flags32 trigger_conditions bits=shield_recharging|shield_damaged|shield_low|shield_empty|health_low|health_empty|health_minor_damage|health_major_damage|rocket_locking|rocket_locked doc="Identifies the HUD conditions that latch this cue."
     0xc f32 cue_scale doc="Scales this sound cue."
     0x10 tagref elite_audio doc="Selects the sound for the Elite player."
   0x420 block training_prompts 0x14 align 4 doc="Lists tutorial prompts and the rules for displaying them."
@@ -132,7 +132,7 @@ group hudg 0x488 align 4
     0x8 i16 hide_delay doc="Sets the delay before the prompt disappears."
     0xa i16 repeat_delay doc="Sets the wait before the prompt may appear again."
     0xc f32 initial_delay doc="Sets the wait before the prompt first appears."
-    0x10 flags16 prompt_options doc="Selects the conditions under which this prompt is shown."
+    0x10 flags16 prompt_options bits=not_in_multiplayer doc="Selects the conditions under which this prompt is shown."
     0x12 unknown 0x2
   0x428 tagref primary_notice_audio doc="Selects the sound for a primary HUD message."
   0x430 tagref secondary_notice_audio doc="Selects the sound for a secondary HUD message."

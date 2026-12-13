@@ -196,7 +196,7 @@ impl Interface {
             if !super::unscaled(e.scale) {
                 // 0x22be12..0x22beaa scales each basis vector separately.
                 set(&mut effect, "scale_flags", Val::Flags(1))?;
-                for (field, scale) in ["block_10", "block_24"].into_iter().zip(e.scale) {
+                for (field, scale) in ["horizontal_scale_function", "vertical_scale_function"].into_iter().zip(e.scale) {
                     set(
                         &mut effect,
                         field,
@@ -210,12 +210,12 @@ impl Interface {
                     profile.extend(threshold.to_le_bytes());
                 }
                 profile.extend(e.flash);
-                set(&mut effect, "block_38", Val::Data(profile))?;
+                set(&mut effect, "rotation_function", Val::Data(profile))?;
             }
             if let WeaponEntryKind::Crosshair(kind, flags) = e.kind {
                 let mut profile = vec![kind as u8, flags as u8];
                 profile.extend(e.flash);
-                set(&mut effect, "block_4c", Val::Data(profile))?;
+                set(&mut effect, "horizontal_offset_function", Val::Data(profile))?;
             }
             set(&mut r, "effects", Val::Block(vec![effect]))?;
         }

@@ -17,11 +17,13 @@ group lens 0x64 align 4
   0x20 tagref bitmap groups=bitm -- V class
   0x28 u16 flags -- E 0x0002dc0d/0x0002dc11: bit 3 or bit 2 drops the flare (by the caller's kind); 0x0002e33c tests bit 6
   0x2a u16 flags_2a -- E 0x0002dbf8: bit 0 drops a flare of no brightness
-  0x2c unknown 0x4 seen=4
-  0x30 unknown 0x4 seen=9
+  0x2c enum16 rotation_function values=none|rotation_a|rotation_b|rotation_translation|translation
+  0x2e unknown 0x2
+  0x30 f32 rotation_function_scale unit=degrees
   0x34 f32 scale_34 -- V 0.2 to 4 (1 on most), as Halo 1's +0xa0
   0x38 f32 scale_38 -- V 0.2 to 8 (1 on most), as Halo 1's +0xa4
-  0x3c unknown 0x4 seen=2
+  0x3c enum16 falloff_function values=linear|late|very_late|early|very_early|cosine|zero|one
+  0x3e unknown 0x2
   0x40 block reflections 0x30 align 4 -- V stride (sizes tile as 0x64 + n*0x30 + function data)
     0x0 u16 flags -- V 2, 4, 0xc ..., the values of Halo 1's reflection +0
     0x2 unknown 0x2 seen=2
@@ -30,9 +32,10 @@ group lens 0x64 align 4
     0xc f32 rotation_offset -- V 20, a value of Halo 1's reflection +0x20; name D
     0x10 f32[2] radius_bounds -- V the values of Halo 1's reflection +0x28 pair; name D
     0x18 f32[2] brightness_bounds -- V 0.05 to 1, as Halo 1's reflection +0x34 pair; name D
-    0x20 unknown 0x4 seen=9
+    0x20 f32 modulation_factor
     0x24 f32[3] tint_colour view=rgb -- V red, green, blue in 0..1, as Halo 1's reflection +0x44 (after its alpha of 1); name D
-  0x48 unknown 0x4 seen=2
+  0x48 flags16 animation_flags bits=synchronized
+  0x4a unknown 0x2
   0x4c block brightness_animation 0x8 align 4 -- V each element a data reference to function bytes
     0x0 data function align 4 view=function -- retail reference, mapping function
   0x54 block colour_animation 0x8 align 4 -- V as above

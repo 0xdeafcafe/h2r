@@ -1,8 +1,8 @@
 # Model particles use the property curve from effe.txt. Their mesh and
 # vertex elements have the same strides and attributes as a decorator's.
 group PRTM 0xdc align 4
-  0x0 flags32 particle_flags doc="Switches that control the model particle."
-  0x4 enum32 orientation_mode doc="Selects how the particle mesh is oriented."
+  0x0 flags32 particle_flags bits=spins|random_u_mirror|random_v_mirror|frame_animation_one_shot|select_random_sequence|disable_frame_blending|can_animate_backwards|receive_lightmap_lighting|tint_from_diffuse_texture|dies_at_rest|dies_on_structure_collision|dies_in_media|dies_in_air|bitmap_authored_vertically|has_sweetener doc="Switches that control the model particle."
+  0x4 enum32 orientation_mode values=screen_facing|parallel_to_direction|perpendicular_to_direction|vertical|horizontal doc="Selects how the particle mesh is oriented."
   0x8 unknown 0x10
   0x18 tagref shader doc="Shader used to draw the model particle."
   0x20 struct scale_x property doc="Property curve for mesh scale along the X axis."

@@ -277,7 +277,7 @@ fn retail_animation_sound_events() {
         for a in block(&r, "animations") {
             for e in block(a, "sound_events") {
                 here += 1;
-                let w = format!("{:?}", e.at("string_4"));
+                let w = format!("{:?}", e.at("marker_name"));
                 if w.contains("Index(0)") || w.contains("Text(\"\")") {
                     zero += 1;
                 }

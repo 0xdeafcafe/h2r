@@ -23,9 +23,9 @@ group wgit 0x68 align 4
       0x30 string label -- E label, resolved through the screen unic; V; ui.rs:592
       0x34 i16 render_depth_bias -- E draw-order key after depth (0x002356d8); ui.rs:594
       0x36 i16 mouse_region_top_offset
-      0x38 flags32 item_flags -- E bits 0 and 1 copied to the list item runtime flags; ui.rs:597
+      0x38 flags32 item_flags bits=doesnt_tab_vertically|doesnt_tab_horizontally -- E bits 0 and 1 copied to the list item runtime flags; ui.rs:597
     0xc block lists 0x18 align 4 -- E 0x0024bbf3: only the first is used; V; ui.rs:932
-      0x0 flags32 flags -- E bit 0 copied to the list widget +0x7c (0x0024bc12); ui.rs:624
+      0x0 flags32 flags bits=list_wraps|interactive -- E bit 0 copied to the list widget +0x7c (0x0024bc12); ui.rs:624
       0x4 i16 skin_index -- E index into wigl skins +0x138 (0x0014837a); V always in range; ui.rs:626
       0x6 i16 visible_items -- E items laid out from the skin (0x0024bc12); ui.rs:628
       0x8 i16[2] anchor -- E x, y top-left of the first item; ui.rs:629

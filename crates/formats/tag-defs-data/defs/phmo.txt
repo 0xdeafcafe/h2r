@@ -7,13 +7,15 @@
 struct shape_header 0x20
   0x0 string name -- collision.rs ShapeHeader::name
   0x4 u16 material -- V index into the root materials block (+0x40) on every retail shape (collision.md "Shapes")
-  0x6 unknown 0x2 seen=many
-  0x8 unknown 0x4 seen=const -- floats
-  0xc unknown 0x4 seen=many -- floats
-  0x10 unknown 0x4 seen=many -- floats
-  0x14 unknown 0x4 seen=many -- floats
-  0x18 unknown 0x4 seen=many -- floats
-  0x1c unknown 0x4 seen=many
+  0x6 flags16 flags
+  0x8 f32 relative_mass_scale
+  0xc f32 friction
+  0x10 f32 restitution
+  0x14 f32 volume
+  0x18 f32 mass
+  0x1c i16 mass_distribution_index
+  0x1e i8 phantom_type_index
+  0x1f i8 collision_group
 
 # A constraint's pivot frame in one body's node space (D, retail ragdolls: three unit axes and a
 # position; the hinge's frame B and every ragdoll frame A sit on the node's origin).
@@ -39,14 +41,16 @@ struct constraint_header 0x78
 group phmo 0x110 align 4
   0x0 u32 flags -- D zero on retail (collision.rs PhysicsModel::flags)
   0x4 f32 mass -- D collision.md "phmo root", collision.rs PhysicsModel::mass
-  0x8 unknown 0x4 seen=5 -- floats; 1.0 or 2.0 (collision.rs mass_scales, meaning not established)
-  0xc unknown 0x4 seen=3 -- floats
+  0x8 f32 low_frequency_deactivation_scale
+  0xc f32 high_frequency_deactivation_scale
   0x10 unknown 0x18 seen=zero
   0x28 block phantom_types 0x68 align 4 -- D a material's phantom_type indexes it; the push terms are named after the public Halo 2 phmo layout, their force semantics not established against the engine (collision.md "Phantom types")
     0x0 flags32 flags bits=generates_effects|use_acc_as_force|negates_gravity|ignores_players|ignores_nonplayers|ignores_bipeds|ignores_vehicles|ignores_weapons|ignores_equipment|ignores_garbage|ignores_projectiles|ignores_scenery|ignores_machines|ignores_controls|ignores_light_fixtures|ignores_sound_scenery|ignores_crates|ignores_creatures|_|_|_|_|_|_|localizes_physics|disable_linear_damping|disable_angular_damping|ignores_dead_bipeds
-    0x4 unknown 0x4 seen=2 -- small integers
-    0x8 string string_8
-    0xc string string_c
+    0x4 enum8 minimum_size values=default|tiny|small|medium|large|huge|extra_huge
+    0x5 enum8 maximum_size values=default|tiny|small|medium|large|huge|extra_huge
+    0x6 unknown 0x2
+    0x8 string marker_name
+    0xc string alignment_marker_name
     0x10 unknown 0x8
     0x18 f32 hookes_law_e
     0x1c f32 linear_dead_radius -- D public layout name
@@ -56,13 +60,16 @@ group phmo 0x110 align 4
     0x2c f32 axis_max_velocity -- D public layout name
     0x30 f32 direction_acceleration -- D public layout name: the push along the phantom's direction; Studio's launcher tool reads it (docs/apps/studio/editor-scenario.md, "Launchers")
     0x34 f32 direction_max_velocity unit=world_units_per_second -- D public layout name and unit: the speed the push brings a rider to along the direction; Studio's launcher tool writes it (docs/apps/studio/editor-scenario.md, "Launchers")
-    0x38 unknown 0x1c seen=zero
-    0x54 unknown 0x4 seen=2 -- floats
-    0x58 unknown 0x4 seen=7 -- floats
-    0x5c unknown 0x4 seen=9 -- floats
+    0x38 f32 orbit_acceleration
+    0x3c f32 orbit_maximum_velocity
+    0x40 unknown 0x14
+    0x54 f32 alignment_hookes_law_e
+    0x58 f32 alignment_acceleration
+    0x5c f32 alignment_maximum_velocity
     0x60 unknown 0x8 seen=zero
   0x30 block node_edges 0x18 align 4 -- E 0x001d6630 (flood fill of nodes into Havok systems), 0x001d77d0; collision.md "Constraints"
-    0x0 unknown 0x4 seen=20
+    0x0 i16 node_a_global_material_index
+    0x2 i16 node_b_global_material_index
     0x4 i16 node_a -- E 0x001d67a3: one end of the edge (a phmo node)
     0x6 i16 node_b -- E 0x001d67ae: the other end
     0x8 block constraints 0xc align 4 -- E 0x001d6830, 0x001d7950
@@ -70,19 +77,22 @@ group phmo 0x110 align 4
       0x2 i16 constraint_index -- E index in that type's block
       0x4 u32 flags -- E 0x001d65c8: bit 0 makes the edge conditional on the object (0x000db540)
       0x8 f32 friction -- E 0x001d796f: replaces the constraint's own friction when not zero
-    0x10 string string_10
-    0x14 string string_14
+    0x10 string node_a_global_material_name
+    0x14 string node_b_global_material_name
   0x38 block rigid_bodies 0x90 align 16 -- E 0x001ea9c0/0x001eaf30 stride, V (collision.md "Rigid bodies")
     0x0 i16 node -- E 0x001ef070 node-matrix index with a -1 test; V in range
-    0x2 unknown 0x2 seen=3
-    0x4 unknown 0x4 seen=many
+    0x2 i16 region_index
+    0x4 i16 permutation_index
+    0x6 unknown 0x2
     0x8 f32[3] bounding_sphere_offset -- D collision.rs RigidBody::bounding_sphere_offset
     0x14 f32 bounding_sphere_radius -- D collision.rs RigidBody::bounding_sphere_radius
-    0x18 unknown 0x4 seen=16
-    0x1c unknown 0x4 seen=11
-    0x20 unknown 0x4 seen=9 -- floats
-    0x24 unknown 0x4 seen=6 -- floats
-    0x28 unknown 0x4 seen=11 -- floats
+    0x18 flags16 flags bits=no_collisions_with_self|only_collide_with_environment|disable_effects|does_not_interact_with_environment|best_early_mover_body|has_no_phantom_power_version
+    0x1a enum16 motion_type values=sphere|stabilized_sphere|box|stabilized_box|keyframed|fixed
+    0x1c i16 no_phantom_body_index
+    0x1e enum16 size values=default|tiny|small|medium|large|huge|extra_huge
+    0x20 f32 inertia_tensor_scale
+    0x24 f32 linear_damping
+    0x28 f32 angular_damping
     0x2c unknown 0x4 seen=5 -- floats
     0x30 unknown 0x4 seen=2 -- floats
     0x34 unknown 0x4 seen=11 -- floats
@@ -96,21 +106,28 @@ group phmo 0x110 align 4
     0x60 f32[3] inertia_tensor_y -- D; V symmetric
     0x6c pad 0x4
     0x70 f32[3] inertia_tensor_z -- D; V symmetric
-    0x7c unknown 0x10 seen=zero
-    0x8c unknown 0x4 seen=2
+    0x7c f32 w_inertia_tensor_z
+    0x80 unknown 0xc
+    0x8c enum8 collision_quality_override_type values=none|debris_simple_toi|moving|critical|bullet|character|fixed
+    0x8d unknown 0x1
+    0x8e flags16 runtime_flags runtime=1
   0x40 block materials 0xc align 4 -- V (collision.md "phmo root"); shapes' material indexes this
     0x0 string name -- collision.rs PhysMaterial::name
-    0x4 string string_4
+    0x4 string global_material_name
     0x8 i16 phantom_type
     0xa flags16 flags bits=does_not_collide_with_fixed_bodies
   0x48 block spheres 0x80 align 16 -- E shape type 0, V
     0x0 struct header shape_header
-    0x20 unknown 0x4 seen=const -- E Havok shape object; engine writes its vtable at load (collision.md "Shapes")
-    0x24 unknown 0x2 seen=zero
+    0x20 u32 runtime_vtable runtime=1 -- E Havok shape object; engine writes its vtable at load (collision.md "Shapes")
+    0x24 i16 size
     0x26 u16 reference_count -- E engine writes 0x80 at +0x26 (collision.md "Shapes")
-    0x28 unknown 0x4 seen=many
+    0x28 u32 user_data
     0x2c f32 radius -- D collision.rs Sphere::radius
-    0x30 unknown 0x10 seen=many -- E transform shape at +0x30 (0x001eaf30 returns +0x30)
+    0x30 u32 transform_runtime_code_pointer runtime=1 -- E transform shape at +0x30 (0x001eaf30 returns +0x30)
+    0x34 i16 transform_size
+    0x36 i16 transform_count
+    0x38 unknown 0x4
+    0x3c u32 transform_user_data
     0x40 f32[3] rotation_x -- D transform rotation row 0 (collision.rs transform)
     0x4c pad 0x4
     0x50 f32[3] rotation_y -- D transform rotation row 1
@@ -122,10 +139,10 @@ group phmo 0x110 align 4
   0x50 unknown 0x8 seen=zero -- E type-5 shapes, 0xb0 stride; no instance on the disc (collision.md)
   0x58 block pills 0x50 align 16 -- E shape type 1, V
     0x0 struct header shape_header
-    0x20 unknown 0x4 seen=const -- E Havok shape object vtable written at load
-    0x24 unknown 0x2 seen=zero
+    0x20 u32 runtime_vtable runtime=1 -- E Havok shape object vtable written at load
+    0x24 i16 size
     0x26 u16 reference_count -- E engine writes 0x80 at +0x26
-    0x28 unknown 0x4 seen=many
+    0x28 u32 user_data
     0x2c f32 radius -- D; V repeated in the w of both end points on 1,242 of 1,263 pills
     0x30 f32[3] bottom -- D end point (collision.rs Pill::bottom)
     0x3c f32 bottom_w -- usually the radius again (collision.md)
@@ -133,14 +150,18 @@ group phmo 0x110 align 4
     0x4c f32 top_w -- usually the radius again
   0x60 block boxes 0x90 align 16 -- E shape type 2, V
     0x0 struct header shape_header
-    0x20 unknown 0x4 seen=const -- E Havok shape object vtable written at load
-    0x24 unknown 0x2 seen=zero
+    0x20 u32 runtime_vtable runtime=1 -- E Havok shape object vtable written at load
+    0x24 i16 size
     0x26 u16 reference_count -- E engine writes 0x80 at +0x26
-    0x28 unknown 0x4 seen=many
-    0x2c unknown 0x4 seen=zero
+    0x28 u32 user_data
+    0x2c f32 radius
     0x30 f32[3] half_extents -- D collision.rs BoxShape::half_extents
     0x3c f32 convex_radius -- D collision.rs BoxShape::radius
-    0x40 unknown 0x10 seen=many -- E transform shape at +0x40 (0x001eaf30 returns +0x40)
+    0x40 u32 transform_runtime_code_pointer runtime=1 -- E transform shape at +0x40 (0x001eaf30 returns +0x40)
+    0x44 i16 transform_size
+    0x46 i16 transform_count
+    0x48 unknown 0x4
+    0x4c u32 transform_user_data
     0x50 f32[3] rotation_x -- D; V unit length on all 1,117 boxes
     0x5c pad 0x4
     0x60 f32[3] rotation_y -- D; V unit length
@@ -152,16 +173,16 @@ group phmo 0x110 align 4
   0x68 unknown 0x8 seen=zero -- E triangle shapes, 0x60 stride; no instance on the disc (collision.md)
   0x70 block polyhedra 0x100 align 16 -- E shape type 4, V
     0x0 struct header shape_header
-    0x20 unknown 0x4 seen=const -- E Havok shape object vtable written at load
-    0x24 unknown 0x2 seen=zero
+    0x20 u32 runtime_vtable runtime=1 -- E Havok shape object vtable written at load
+    0x24 i16 size
     0x26 u16 reference_count -- E engine writes 0x80 at +0x26
-    0x28 unknown 0x4 seen=many
-    0x2c unknown 0x4 seen=zero
+    0x28 u32 user_data
+    0x2c f32 radius
     0x30 f32[3] aabb_half_extents -- E/V collision.rs Polyhedron::aabb_half_extents
-    0x3c unknown 0x4 seen=zero
+    0x3c f32 w_axis_aligned_bounding_box_half_extents
     0x40 f32[3] aabb_center -- E/V collision.rs Polyhedron::aabb_center
-    0x4c unknown 0x4 seen=zero
-    0x50 unknown 0x4 seen=many
+    0x4c f32 w_axis_aligned_bounding_box_center
+    0x50 u32 runtime_four_vectors_pointer runtime=1
     0x54 u32 four_vector_count -- E 0x001ea9c0: groups of four transposed vertices
     0x58 u32 four_vector_capacity -- E 0x001ea9c0: bit 31 a flag; above 3 the groups come from the root four_vectors block, else inline at +0x60
     0x5c unknown 0x4 seen=zero
@@ -175,9 +196,9 @@ group phmo 0x110 align 4
     0xd0 f32[4] inline_y_2
     0xe0 f32[4] inline_z_2
     0xf0 u32 vertex_count -- E/V collision.rs Polyhedron::vertex_count
-    0xf4 unknown 0x4 seen=many
+    0xf4 u32 runtime_plane_equations_pointer runtime=1
     0xf8 u32 plane_count -- E 0x001ea9c0: planes taken from the root plane_equations block in element order
-    0xfc unknown 0x4 seen=45
+    0xfc u32 plane_equations_capacity
   0x78 block four_vectors 0x30 align 16 -- E 0x001ea9c0, V: consumed by polyhedra in order
     0x0 f32[4] x -- E/V four transposed points (collision.md "Shapes")
     0x10 f32[4] y
@@ -187,35 +208,37 @@ group phmo 0x110 align 4
     0xc f32 w -- V
   0x88 unknown 0x8 seen=zero
   0x90 block lists 0x38 align 16 -- E shape type 0xe, V
-    0x0 unknown 0x4 seen=const -- E Havok shape object vtable written at load
-    0x4 unknown 0x4 seen=const
+    0x0 u32 runtime_vtable runtime=1 -- E Havok shape object vtable written at load
+    0x4 i16 size
+    0x6 i16 count
     0x8 unknown 0x4 seen=zero
-    0xc unknown 0x4 seen=many -- E runtime pointer (collision.rs List)
+    0xc u32 user_data -- E runtime pointer (collision.rs List)
     0x10 u32 child_count -- E 0x001ea9c0
     0x14 u32 child_capacity -- E bit 31 a flag; above 4 the children come from the root list_children block, else inline at +0x18
     0x18 u16 inline_child_type_0 -- E 0x001ea9c0: inline children used when capacity <= 4 (collision.rs List)
     0x1a u16 inline_child_index_0
-    0x1c unknown 0x4 seen=zero
+    0x1c i32 collision_filter_0
     0x20 u16 inline_child_type_1
     0x22 u16 inline_child_index_1
-    0x24 unknown 0x4 seen=zero
+    0x24 i32 collision_filter_1
     0x28 u16 inline_child_type_2
     0x2a u16 inline_child_index_2
-    0x2c unknown 0x4 seen=zero
+    0x2c i32 collision_filter_2
     0x30 u16 inline_child_type_3
     0x32 u16 inline_child_index_3
-    0x34 unknown 0x4 seen=zero
+    0x34 i32 collision_filter_3
   0x98 block list_children 0x8 align 8 -- E 0x001ea9c0, V: consumed by lists in order
     0x0 u16 shape_type -- E shape reference type
     0x2 u16 shape_index -- E
     0x4 unknown 0x4 seen=zero -- E runtime word (collision.rs ListChild::runtime)
   0xa0 block mopps 0x14 align 8 -- E shape type 0xf, V
-    0x0 unknown 0x4 seen=const -- E Havok shape object vtable written at load
-    0x4 unknown 0x4 seen=const
-    0x8 unknown 0x4 seen=zero
+    0x0 u32 runtime_vtable runtime=1 -- E Havok shape object vtable written at load
+    0x4 i16 size
+    0x6 i16 count
+    0x8 u32 user_data
     0xc u16 child_shape_type -- E 0x001eae11..0x001eae24: the child must be a list
     0xe u16 child_shape_index -- E
-    0x10 unknown 0x4 seen=many -- E runtime code pointer (collision.rs Mopp)
+    0x10 u32 runtime_mopp_code_pointer runtime=1 -- E runtime code pointer (collision.rs Mopp)
   0xa8 data mopp_codes align 16 -- E 0x001ea9c0 cursor: each mopp's code run in element order, size u32 at run +0x20 rounded to 16 (docs/formats/mopp/mopp.md)
   0xb0 unknown 0x8 seen=zero
   0xb8 block ragdoll_constraints 0x94 align 8 -- E constraint type 2 (0x001eb1b0); limits read at 0x001d7b4f (collision.md "Constraints")
@@ -231,7 +254,7 @@ group phmo 0x110 align 4
     0x0 string name
     0x4 block permutations 0xc align 4 -- V
       0x0 string name
-      0x4 block block_4 0x2 align 4 -- D eight bytes kept raw by the decoder (collision.rs PhysPermutation::raw)
+      0x4 block rigid_bodies 0x2 align 4 -- D eight bytes kept raw by the decoder (collision.rs PhysPermutation::raw)
         0x0 i16 rigid_body
   0xc8 block nodes 0xc align 4 -- V (collision.md "phmo root"); rigid body +0 indexes nodes
     0x0 string name
@@ -245,10 +268,11 @@ group phmo 0x110 align 4
     0x78 f32 friction -- E used when the edge's friction is zero
     0x7c f32 min_angle -- E degrees; the engine limits the hinge to [-max, -min] of the pair (negated, ordered)
     0x80 f32 max_angle -- E degrees
-  0xf0 block block_f0 0x78 align 4 -- V stride only; kept raw by the decoder (collision.rs constraints_f0)
+  0xf0 block ball_and_socket_constraints 0x78 align 4 -- V stride only; kept raw by the decoder (collision.rs constraints_f0)
     0x0 string name -- collision.rs RawElement::name
-    0x4 unknown 0x4 seen=6
-    0x8 unknown 0x4 seen=const -- floats
+    0x4 i16 node_a_index
+    0x6 i16 node_b_index
+    0x8 f32 a_scale
     0xc unknown 0x4 seen=const -- floats
     0x10 unknown 0xc seen=zero
     0x1c unknown 0x4 seen=const -- floats
@@ -257,7 +281,7 @@ group phmo 0x110 align 4
     0x30 unknown 0x4 seen=5
     0x34 unknown 0x4 seen=3
     0x38 unknown 0x4 seen=3 -- floats
-    0x3c unknown 0x4 seen=const -- floats
+    0x3c f32 b_scale
     0x40 unknown 0x4 seen=const -- floats
     0x44 unknown 0xc seen=zero
     0x50 unknown 0x4 seen=const -- floats
@@ -266,16 +290,19 @@ group phmo 0x110 align 4
     0x64 unknown 0x4 seen=5
     0x68 unknown 0x4 seen=3 -- floats
     0x6c unknown 0x4 seen=4 -- floats
-    0x70 unknown 0x4 seen=6 -- small integers
+    0x70 i16 edge_index
+    0x72 unknown 0x2
     0x74 unknown 0x4 seen=zero
   0xf8 unknown 0x10 seen=zero
   0x108 block type6_shapes 0x20 align 4 -- E shape type 6 (0x001eaf30), V
-    0x0 unknown 0x4 seen=const -- E Havok shape object vtable written at load
-    0x4 unknown 0x4 seen=const
-    0x8 unknown 0x4 seen=zero
+    0x0 u32 runtime_vtable runtime=1 -- E Havok shape object vtable written at load
+    0x4 i16 size
+    0x6 i16 count
+    0x8 u32 user_data
     0xc u16 child_shape_type -- E 0x001eaeb6..0x001eaed3 resolves the child through the shape resolver
     0xe u16 child_shape_index -- E
-    0x10 unknown 0x4 seen=many
-    0x14 unknown 0x4 seen=const
-    0x18 unknown 0x4 seen=const
+    0x10 i32 collision_filter
+    0x14 u32 child_runtime_code_pointer runtime=1
+    0x18 i16 child_size
+    0x1a i16 child_count
     0x1c u32 material_key -- E 0x001eae93..0x001eaefa preserves the callback's +8, 0x001eb229 reads it, 0x001d25a9 indexes materials with it

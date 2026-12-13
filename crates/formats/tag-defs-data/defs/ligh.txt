@@ -6,8 +6,9 @@ group ligh 0xe4 align 4
   0x4 enum16 kind values=sphere|orthogonal|frustum|pyramid -- V 0 sphere, 2 frustum (a projected cone); names of 1 and 3 D
   0x6 unknown 0x2 seen=zero
   0x8 f32[2] intensity_bounds default=1 applies=frame -- E 0x000c0c80 (sim_objects::lights::record::update): the record's intensity +0xc4 blends the pair by its weight, and a light at intensity 0 is never lit; V 1.0, 1.0 on most lights
-  0x10 unknown 0x4 seen=4
-  0x14 unknown 0x4 seen=2
+  0x10 f32 shadow_quality_bias
+  0x14 enum16 shadow_tap_bias values=3_tap|_|1_tap
+  0x16 unknown 0x2
   0x18 f32 radius -- V a sphere's radius, world units
   0x1c f32 specular_radius -- V equal to the radius on most spheres; name D
   0x20 f32 near_width -- V a cone's width at its apex
@@ -24,22 +25,28 @@ group ligh 0xe4 align 4
   0x64 f32[3] diffuse_colour_upper applies=frame view=rgb -- E as above
   0x70 f32[2] brightness applies=frame -- E record +0xec, a scalar from these bounds
   0x78 tagref bitmap groups=bitm -- V class; the gel (D)
-  0x80 unknown 0x4 seen=2
+  0x80 enum16 specular_mask values=default|none|gel_alpha|gel_color
+  0x82 unknown 0x2
   0x84 unknown 0x4 seen=2
-  0x88 unknown 0x4 seen=10
-  0x8c unknown 0x4 seen=5
+  0x88 enum16 falloff_function values=default|narrow|broad|very_broad
+  0x8a enum16 diffuse_contrast values=default|high|low|very_low
+  0x8c enum16 specular_contrast values=default|high|low|very_low
+  0x8e enum16 falloff_geometry values=default|directional|spherical
   0x90 tagref lens_flare groups=lens -- V class
-  0x98 unknown 0x4 seen=6
+  0x98 f32 bounding_radius
   0x9c tagref mgs2 groups=MGS2 -- V class; E the effect part switch creates this class (0x0017a8db)
-  0xa4 unknown 0x4 seen=3
-  0xa8 unknown 0x4 seen=3
-  0xac unknown 0x4 seen=4
+  0xa4 enum16 default_lightmap_setting values=dynamic_only|dynamic_with_lightmaps|lightmaps_only
+  0xa6 unknown 0x2
+  0xa8 f32 lightmap_half_life
+  0xac f32 lightmap_light_scale
   0xb0 f32 duration applies=frame -- E seconds; above zero makes the light timed (record flag 0x10)
   0xb4 unknown 0x2 seen=zero
   0xb6 u16 duration_falloff applies=frame -- E the fade shape over the duration (0x000c0e53)
-  0xb8 unknown 0x4 seen=10
-  0xbc unknown 0x4 seen=5
-  0xc0 unknown 0x4 seen=2 -- E read by 0x000c0b00
+  0xb8 enum16 illumination_fade values=fade_very_far|fade_far|fade_medium|fade_close|fade_very_close
+  0xba enum16 shadow_fade values=fade_very_far|fade_far|fade_medium|fade_close|fade_very_close
+  0xbc enum16 specular_fade values=fade_very_far|fade_far|fade_medium|fade_close|fade_very_close
+  0xbe unknown 0x2
+  0xc0 flags32 animation_flags bits=synchronized -- E read by 0x000c0b00
   0xc4 block brightness_animation 0x8 align 4 -- V each element a data reference to function bytes
     0x0 data function align 4 view=function -- retail reference, mapping function
   0xcc block colour_animation 0x8 align 4 -- V as above

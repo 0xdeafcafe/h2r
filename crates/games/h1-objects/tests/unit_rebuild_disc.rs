@@ -701,9 +701,9 @@ fn biped_shapes_follow_the_collision_size() {
             // A pill's end points are not runtime words.
             let runtime = |element: &str, path: &str| {
                 let words: &[&str] = if element == BIPD_PILLS {
-                    &["unknown_20", "size", "user_data", "bottom", "bottom+0x4"]
+                    &["runtime_code_pointer", "size", "user_data", "bottom", "bottom+0x4"]
                 } else {
-                    &["unknown_20", "size", "user_data", "unknown_30", "unknown_34", "unknown_38", "unknown_3c"]
+                    &["runtime_code_pointer", "size", "user_data", "transform_runtime_code_pointer", "transform_size", "unknown_38", "transform_user_data"]
                 };
                 words.contains(&path)
             };
@@ -752,11 +752,11 @@ fn biped_shapes_follow_the_collision_size() {
         };
         for rb in rbs {
             let w = |p: &str| match rb.at(p) {
-                Some(Val::Bytes(b)) => u16::from_le_bytes([b[2], b[3]]),
+                Some(Val::Enum(v)) => *v as u16,
                 x => panic!("{x:?}"),
             };
             assert_eq!(
-                (w("unknown_18"), w("unknown_1c")),
+                (w("motion_type"), w("size")),
                 (BIPED_BODY.motion, BIPED_BODY.word_1e),
                 "{}",
                 t.2

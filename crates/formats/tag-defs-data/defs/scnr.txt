@@ -19,7 +19,7 @@ group scnr 0x3e0 align 4
   0x12 flags16 flags bits=cortana_hack|always_draw_sky|don_t_strip_pathfinding|symmetric_multiplayer_map|quick_loading_cinematic_only_scenario|characters_use_previous_mission_weapons|lightmaps_smooth_palettes_with_neighbors|snap_to_white_at_start|do_not_apply_bungie_mp_tag_patches
   0x14 unknown 0x8
   0x1c f32 local_north
-  0x20 block block_20 0x8 align 4
+  0x20 block predicted_resources 0x8 align 4
     0x0 enum16 kind values=bitmap|sound|render_model_geometry|cluster_geometry|cluster_instanced_geometry|lightmap_geometry_object_buckets|lightmap_geometry_instance_buckets|lightmap_cluster_bitmaps|lightmap_instance_bitmaps
     0x2 i16 resource_index
     0x4 datum datum_4
@@ -30,21 +30,48 @@ group scnr 0x3e0 align 4
     0x22 i16 placement_index -- scenario-edit/src/layout.rs (OBJECT_NAME_PLACEMENT)
   0x50 block scenery 0x5c align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x10
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 unknown 0x4
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
     0x34 string variant
-    0x38 unknown 0x18
+    0x38 flags32 active_change_colors bits=primary|secondary|tertiary|quaternary
+    0x3c u32 primary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x40 u32 secondary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x44 u32 tertiary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x48 u32 quaternary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x4c enum16 pathfinding_policy values=tag_default|dynamic|cut_out|static|none
+    0x4e enum16 lightmapping_policy values=tag_default|dynamic|per_vertex
     0x50 block pathfinding_references 0x4 align 4 -- V 01b: one pair per BSP reference
       0x0 i16 bsp_index
       0x2 i16 pathfinding_object_index
-    0x58 unknown 0x4
+    0x58 unknown 0x2
+    0x5a flags16 valid_multiplayer_games bits=capture_the_flag|slayer|oddball|king_of_the_hill|juggernaut|territories|assault
   0x58 block scenery_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=scen -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20
   0x60 block bipeds 0x54 align 4 -- tags/src/object/mod.rs (OBJECT_TYPES, bipd); the placement as vehicles'
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x10
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 unknown 0x4
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
     0x34 string variant -- the vehicles' variant name at the same offset; workspace/src/sandbox_source.rs
-    0x38 unknown 0x14
+    0x38 flags32 active_change_colors bits=primary|secondary|tertiary|quaternary
+    0x3c u32 primary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x40 u32 secondary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x44 u32 tertiary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x48 u32 quaternary_color view=xrgb8 -- retail reference packed RGB with unused high byte
     0x4c f32 body_vitality_percentage -- E 0x000dc4a8 passes this tail to 0x000c42e0
     0x50 flags32 unit_flags bits=dead|_|not_enterable_by_player -- E 0x000c4328 and 0x000c4311
   0x68 block bipeds_palette 0x28 align 4 -- tags/src/object/mod.rs (OBJECT_TYPES, bipd)
@@ -52,9 +79,21 @@ group scnr 0x3e0 align 4
     0x8 unknown 0x20
   0x70 block vehicles 0x54 align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x10
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 unknown 0x4
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
     0x34 string variant -- the variant name a placed vehicle takes; workspace/src/sandbox_source.rs
-    0x38 unknown 0x14
+    0x38 flags32 active_change_colors bits=primary|secondary|tertiary|quaternary
+    0x3c u32 primary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x40 u32 secondary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x44 u32 tertiary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x48 u32 quaternary_color view=xrgb8 -- retail reference packed RGB with unused high byte
     0x4c f32 body_vitality_percentage -- E 0x000ee91a passes this tail to 0x000c42e0
     0x50 flags32 unit_flags bits=dead|closed|not_enterable_by_player -- E 0x000c4328, 0x000ee924 and 0x000c4311
   0x78 block vehicles_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
@@ -62,39 +101,109 @@ group scnr 0x3e0 align 4
     0x8 unknown 0x20
   0x80 block equipment 0x38 align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x14
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 unknown 0x4
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
+    0x34 flags32 equipment_flags bits=initially_at_rest|_|does_accelerate
   0x88 block equipment_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=eqip -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20
   0x90 block weapons 0x54 align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x30
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 unknown 0x4
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
+    0x34 unknown 0x4
+    0x38 flags32 active_change_colors bits=primary|secondary|tertiary|quaternary
+    0x3c u32 primary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x40 u32 secondary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x44 u32 tertiary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x48 u32 quaternary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x4c i16 rounds_left
+    0x4e i16 rounds_loaded
+    0x50 flags32 weapon_flags bits=initially_at_rest|_|does_accelerate
   0x98 block weapons_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=weap -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20
-  0xa0 block block_a0 0x28 align 4
+  0xa0 block device_groups 0x28 align 4
     0x0 u8[32] name
     0x20 f32 initial_value
     0x24 flags32 flags bits=can_change_only_once
   0xa8 block machines 0x48 align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x1c
-    0x40 block block_40 0x4 align 4
-      0x0 unknown 0x4
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 unknown 0x4
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
+    0x34 i16 power_group_index
+    0x36 i16 position_group_index
+    0x38 flags32 device_flags bits=initially_open|initially_off|can_change_only_once|position_reversed|not_usable_from_any_side
+    0x3c flags32 machine_flags bits=does_not_operate_automatically|one_sided|never_appears_locked|opened_by_melee_attack|one_sided_for_player|does_not_close_automatically
+    0x40 block pathfinding_references 0x4 align 4
+      0x0 i16 bsp_index
+      0x2 i16 pathfinding_object_index
   0xb0 block machines_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=mach -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20
-  0xb8 block block_b8 0x44 align 4
+  0xb8 block controls 0x44 align 4
     0x0 i16 palette_index
     0x2 i16 name_index
-    0x4 unknown 0x40
-  0xc0 block block_c0 0x28 align 4
-    0x0 tagref tagref_0
+    0x4 flags32 placement_flags bits=not_automatically|not_on_easy|not_on_normal|not_on_hard|lock_type_to_environment_object|lock_transform_to_environment_object|never_placed|lock_name_to_environment_object|create_at_rest
+    0x8 f32[3] position axes=x|y|z
+    0x14 f32[3] rotation unit=degrees
+    0x20 f32 scale
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 unknown 0x4
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
+    0x34 i16 power_group_index
+    0x36 i16 position_group_index
+    0x38 flags32 device_flags bits=initially_open|initially_off|can_change_only_once|position_reversed|not_usable_from_any_side
+    0x3c flags32 control_flags bits=usable_from_both_sides
+    0x40 i16 custom_object_name_index
+    0x42 unknown 0x2
+  0xc0 block control_palette 0x28 align 4
+    0x0 tagref control
     0x8 unknown 0x20
   0xc8 unknown 0x10
   0xd8 block sound_scenery 0x50 align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x2c
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 unknown 0x4
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
+    0x34 enum32 volume_type values=sphere|vertical_cylinder
+    0x38 f32 height
+    0x3c f32[2] override_distance_bounds axes=min|max
+    0x44 f32[2] override_cone_angle_bounds axes=min|max unit=degrees
+    0x4c f32 override_outer_cone_gain
   0xe0 block sound_scenery_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=ssce -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20
@@ -103,18 +212,43 @@ group scnr 0x3e0 align 4
     0x2 i16 name_index -- h1-convert/src/convert.rs
     0x4 flags32 placement_flags bits=not_automatically|_|_|_|lock_type_to_env_object|lock_transform_to_env_object|never_placed|lock_name_to_env_object|create_at_rest
     0x8 f32[3] position -- h1-convert/src/convert.rs
-    0x14 unknown 0x58
+    0x14 f32[3] rotation unit=degrees
+    0x20 f32 scale
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
+    0x28 unknown 0x4
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
+    0x34 i16 power_group_index
+    0x36 i16 position_group_index
+    0x38 flags32 device_flags bits=initially_open|initially_off|can_change_only_once|position_reversed|not_usable_from_any_side
+    0x3c enum16 light_type values=sphere|orthogonal|projective|pyramid
+    0x3e flags16 flags bits=custom_geometry|_|cinematic_only
+    0x40 enum16 lightmap_type values=use_light_tag_setting|dynamic_only|dynamic_with_lightmaps|lightmaps_only
+    0x42 flags16 lightmap_flags
+    0x44 f32 lightmap_half_life
+    0x48 f32 lightmap_light_scale
+    0x4c f32[3] target_point axes=x|y|z
+    0x58 f32 width
+    0x5c f32 height_scale
+    0x60 f32 field_of_view unit=degrees
+    0x64 f32 falloff_distance
+    0x68 f32 cutoff_distance
   0xf0 block light_fixture_palette 0x28 align 4 -- h1-convert/src/convert.rs (BASE_BLOCKS); formats/effects.md
     0x0 tagref light groups=ligh -- h1-convert/src/convert.rs
     0x8 unknown 0x20
-  0xf8 block block_f8 0x44 align 4
+  0xf8 block player_starting_profiles 0x44 align 4
     0x0 u8[32] name
     0x20 f32 starting_health_damage
     0x24 f32 starting_shield_damage
-    0x28 tagref tagref_28
+    0x28 tagref primary_weapon
     0x30 i16 rounds_loaded
     0x32 i16 rounds_total
-    0x34 tagref tagref_34
+    0x34 tagref secondary_weapon
     0x3c i16 rounds_loaded_2
     0x3e i16 rounds_total_2
     0x40 i8 starting_fragmentation_grenade_count
@@ -140,8 +274,8 @@ group scnr 0x3e0 align 4
   0x108 block trigger_volumes 0x44 align 4 -- h1-convert/src/convert.rs (TRIGGER_VOLUMES); h1-campaign/src/scenario.rs
     0x0 string name -- h1-campaign/src/scenario.rs (writes trigger volume names)
     0x4 i16 object_name -- agent/src/debug_views/debug_static.rs (-1: world space); scenario-edit/src/volumes.rs
-    0x6 unknown 0x2
-    0x8 string string_8
+    0x6 i16 node_index
+    0x8 string node_name
     0xc f32[3] forward -- h1-convert/src/convert.rs (volume frame); h1-campaign/src/scenario.rs
     0x18 f32[3] up -- h1-convert/src/convert.rs (volume frame); h1-campaign/src/scenario.rs
     0x24 f32[3] origin -- h1-convert/src/convert.rs (volume frame); h1-campaign/src/scenario.rs
@@ -165,7 +299,7 @@ group scnr 0x3e0 align 4
     0x6 enum16 type_1 values=none|ctf|slayer|oddball|king_of_the_hill|race|headhunter|juggernaut|territories|assault|stub|ignored1|all_games|all_except_ctf|all_except_race_and_ctf|medic|vip|infection
     0x8 enum16 type_2 values=none|ctf|slayer|oddball|king_of_the_hill|race|headhunter|juggernaut|territories|assault|stub|ignored1|all_games|all_except_ctf|all_except_race_and_ctf|medic|vip|infection
     0xa enum16 type_3 values=none|ctf|slayer|oddball|king_of_the_hill|race|headhunter|juggernaut|territories|assault|stub|ignored1|all_games|all_except_ctf|all_except_race_and_ctf|medic|vip|infection
-    0xc unknown 0x2
+    0xc i16 team_index
     0xe i16 respawn_time -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x10 i16 abandon_limit -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x12 i16 respawn_mode -- scenario-edit/src/layout.rs; scenario-editor.md §2
@@ -201,9 +335,9 @@ group scnr 0x3e0 align 4
   0x140 block decal_palette 0x8 align 4 -- D the decal tags decals[].decal_type indexes; the group of its reference is not checked on the disc
     0x0 tagref decal -- D
   0x148 unknown 0x8
-  0x150 block block_150 0x8 align 4
-    0x0 tagref tagref_0
-  0x158 block block_158 0x24 align 4
+  0x150 block style_palette 0x8 align 4
+    0x0 tagref style
+  0x158 block squad_groups 0x24 align 4
     0x0 u8[32] name
     0x20 i16 parent
     0x22 i16 initial_orders
@@ -250,7 +384,7 @@ group scnr 0x3e0 align 4
       0x60 i16 placement_script_index -- -1 none; the compiled script the name resolves to
       0x62 unknown 0x2
     0x50 u8[32] placement_script
-    0x70 i16 unknown_index_70 -- -1 on retail
+    0x70 i16 placement_script_index -- -1 on retail
     0x72 unknown 0x2
   0x168 block zones 0x38 align 4 -- E 0x00204fbc (scales the zone index by 0x38 over +0x16c); h1-campaign/src/ai/h2.rs (layout::ZONES)
     0x0 u8[32] name
@@ -293,23 +427,24 @@ group scnr 0x3e0 align 4
       0x7c i16 manual_reference_frame
       0x7e unknown 0x2
       0x80 block flight_hints 0x4 align 4 -- an element is 4 bytes: retail arrays end where the next array starts (03a, 05b)
-        0x0 unknown 0x4
-  0x170 block block_170 0x18 align 4
-    0x0 string string_0
+        0x0 i16 flight_hint_index
+        0x2 i16 point_index
+  0x170 block mission_scenes 0x18 align 4
+    0x0 string name
     0x4 flags32 flags bits=scene_can_play_multiple_times|enable_combat_dialogue
-    0x8 block block_8 0xc align 4
+    0x8 block trigger_conditions 0xc align 4
       0x0 enum16 combination_rule values=or|and
       0x2 unknown 0x2
-      0x4 block block_4 0x8 align 4
+      0x4 block triggers 0x8 align 4
         0x0 flags32 trigger_flags bits=not
         0x4 i16 trigger
         0x6 unknown 0x2
-    0x10 block block_10 0x10 align 4
-      0x0 string string_0
+    0x10 block roles 0x10 align 4
+      0x0 string name
       0x4 enum16 group values=group_1|group_2|group_3
       0x6 unknown 0x2
-      0x8 block block_8 0x4 align 4
-        0x0 string string_0
+      0x8 block role_variants 0x4 align 4
+        0x0 string variant_designation
   0x178 block character_palette 0x8 align 4 -- agent/src/sim/ai.rs (CHARACTER_PALETTE): the chars squads draw from
     0x0 tagref character groups=char
   0x180 unknown 0x30
@@ -327,10 +462,10 @@ group scnr 0x3e0 align 4
   0x1c8 block script_tag_references 0x8 align 4 -- hs/src/scenario.rs; formats/haloscript.md
     0x0 tagref reference -- hs/src/wire.rs
   0x1d0 unknown 0x8
-  0x1d8 block block_1d8 0x80 align 4
-    0x0 block block_0 0x30 align 4
+  0x1d8 block scripting_data 0x80 align 4
+    0x0 block point_sets 0x30 align 4
       0x0 u8[32] name
-      0x20 block block_20 0x3c align 4
+      0x20 block points 0x3c align 4
         0x0 u8[32] name
         0x20 f32[3] position
         0x2c i16 reference_frame
@@ -341,44 +476,59 @@ group scnr 0x3e0 align 4
       0x2a i16 manual_reference_frame
       0x2c flags32 flags bits=manual_reference_frame|turret_deployment
     0x8 unknown 0x78
-  0x1e0 block block_1e0 0x38 align 4
+  0x1e0 block cutscene_flags 0x38 align 4
     0x0 unknown 0x4
     0x4 u8[32] name
     0x24 f32[3] position
     0x30 f32[2] facing
-  0x1e8 block block_1e8 0x40 align 4
+  0x1e8 block cutscene_camera_points 0x40 align 4
     0x0 flags16 flags bits=edit_as_relative
     0x2 enum16 kind values=normal|ignore_target_orientation|dolly|ignore_target_updates
     0x4 u8[32] name
     0x24 unknown 0x4
     0x28 f32[3] position
     0x34 f32[3] orientation
-  0x1f0 block block_1f0 0x24 align 4
-    0x0 string string_0
+  0x1f0 block cutscene_titles 0x24 align 4
+    0x0 string name
     0x4 rawsize rawsize_4 of=0x8
     0x8 raw raw_8
-    0xc unknown 0x18
-  0x1f8 tagref tagref_1f8
-  0x200 tagref tagref_200
+    0xc enum16 justification values=left|right|center
+    0xe enum16 font values=terminal_font|body_text_font|title_font|super_large_font|large_body_text_font|split_screen_hud_message_font|full_screen_hud_message_font|english_body_text_font|hud_number_font|subtitle_font|main_menu_font
+    0x10 u32 text_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x14 u32 shadow_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x18 f32 fade_in_time
+    0x1c f32 up_time
+    0x20 f32 fade_out_time
+  0x1f8 tagref custom_object_names
+  0x200 tagref chapter_title_text
   0x208 tagref hud_messages groups=686d7420 -- h1-campaign/src/scenario.rs (FRESH_NULL_REFS); tags/src/schema/infer.rs (CONVERTER_GROUPS)
   0x210 block structure_bsps 0x44 align 4 -- native-render/src/load.rs (scenario_bsps); map/src/reader.rs (resolve_bsps)
     0x0 bsp region -- map/src/reader.rs (resolve_bsps); formats/map-format.md
     0xc unknown 0x4
     0x10 tagref structure_bsp groups=sbsp -- native-render/src/load.rs; formats/map-format.md
     0x18 tagref lightmap groups=ltmp -- native-render/src/load.rs; formats/map-format.md
-    0x20 unknown 0x24
-  0x218 block block_218 0x18 align 4
-    0x0 block block_0 0x8 align 4
+    0x20 unknown 0x4
+    0x24 f32 radiance_estimated_search_distance
+    0x28 unknown 0x4
+    0x2c f32 luminels_per_world_unit
+    0x30 f32 output_white_reference
+    0x34 unknown 0x8
+    0x3c flags16 flags bits=default_sky_enabled
+    0x3e unknown 0x2
+    0x40 i16 default_sky_index
+    0x42 unknown 0x2
+  0x218 block scenario_resources 0x18 align 4
+    0x0 block references 0x8 align 4
       0x0 unknown 0x4
       0x4 word resource_handle -- stripped scenario resource, outside the cache tag table
-    0x8 block block_8 0x8 align 4
+    0x8 block script_source 0x8 align 4
       0x0 unknown 0x4
       0x4 word resource_handle -- stripped scenario resource, outside the cache tag table
-    0x10 block block_10 0x8 align 4
+    0x10 block ai_resources 0x8 align 4
       0x0 unknown 0x4
       0x4 word resource_handle -- stripped scenario resource, outside the cache tag table
   0x220 unknown 0x8
-  0x228 block block_228 0x8 align 4
+  0x228 block unit_seats_mapping 0x8 align 4
     0x0 datum datum_0
     0x4 i32 unit_seats
   0x230 block kill_triggers 0x2 align 4 -- h1-campaign/src/scenario.rs; agent/src/debug_views/debug_static.rs; scenario-edit/src/volumes.rs
@@ -391,7 +541,7 @@ group scnr 0x3e0 align 4
     0x8 word next_node -- hs/src/wire.rs
     0xc u32 string_offset -- hs/src/wire.rs
     0x10 nodedata data -- hs/src/wire.rs; E 0x00209a88 passes it to the cast 0x0020a290, which returns it unchanged for the same type (0x0020a293); object_type_predict 0x002a2400 indexes the tag entries [0x004e3b44] with its low word; V 01b/03a/05a: every tag-typed atom holds a salted tag datum, each in script_tag_references (formats/hs/haloscript.md)
-  0x240 block block_240 0x7c align 4
+  0x240 block orders 0x7c align 4
     0x0 u8[32] name
     0x20 i16 style
     0x22 unknown 0x2
@@ -399,45 +549,54 @@ group scnr 0x3e0 align 4
     0x28 enum16 force_combat_status values=none|asleep|idle|alert|combat
     0x2a unknown 0x2
     0x2c u8[32] entry_script
-    0x4c unknown 0x2
+    0x4c i16 script_index
     0x4e i16 follow_squad
     0x50 f32 follow_radius
-    0x54 block block_54 0x8 align 4
+    0x54 block primary_area_set 0x8 align 4
       0x0 enum16 area_type values=deault|search|goal
       0x2 unknown 0x2
       0x4 i16 zone
       0x6 i16 area
-    0x5c block block_5c 0x8 align 4
+    0x5c block secondary_area_set 0x8 align 4
       0x0 enum16 area_type values=deault|search|goal
       0x2 unknown 0x2
       0x4 i16 zone
       0x6 i16 area
-    0x64 block block_64 0xc align 4
+    0x64 block secondary_set_trigger 0xc align 4
       0x0 enum16 combination_rule values=or|and
       0x2 enum16 dialogue_type values=none|advance|charge|fall_back|retreat|moveone|arrival|enter_vehicle|exit_vehicle|follow_player|leave_player|support
-      0x4 block block_4 0x8 align 4
+      0x4 block triggers 0x8 align 4
         0x0 flags32 trigger_flags bits=not
         0x4 i16 trigger
         0x6 unknown 0x2
-    0x6c block block_6c 0x4 align 4
+    0x6c block special_movement 0x4 align 4
       0x0 flags32 special_movement_1 bits=jump|climb|vault|mount|hoist|wall_jump|n_a
-    0x74 block block_74 0x14 align 4
+    0x74 block order_endings 0x14 align 4
       0x0 i16 next_order
       0x2 enum16 combination_rule values=or|and
       0x4 f32 delay_time
       0x8 enum16 dialogue_type values=none|advance|charge|fall_back|retreat|moveone|arrival|enter_vehicle|exit_vehicle|follow_player|leave_player|support
       0xa unknown 0x2
-      0xc block block_c 0x8 align 4
+      0xc block triggers 0x8 align 4
         0x0 flags32 trigger_flags bits=not
         0x4 i16 trigger
         0x6 unknown 0x2
-  0x248 block block_248 0x30 align 4
+  0x248 block ai_triggers 0x30 align 4
     0x0 u8[32] name
     0x20 flags32 trigger_flags bits=latch_on_when_triggered
     0x24 enum16 combination_rule values=or|and
     0x26 unknown 0x2
-    0x28 block block_28 0x38 align 4
-      0x0 unknown 0x38
+    0x28 block conditions 0x38 align 4
+      0x0 enum16 rule_type values=a_or_greater_alive|a_or_fewer_alive|x_or_greater_strength|x_or_less_strength|if_enemy_sighted|after_a_ticks|if_alerted_by_squad_a|script_reference_true|script_reference_false|if_player_in_trigger_volume|if_all_players_in_trigger_volume|combat_status_a_or_more|combat_status_a_or_less|arrived|in_vehicle|sighted_player|a_or_greater_fighting|a_or_fewer_fighting|player_within_x_world_units|player_shot_more_than_x_seconds_ago|game_safe_to_save
+      0x2 i16 squad_index
+      0x4 i16 squad_group_index
+      0x6 i16 a
+      0x8 f32 x
+      0xc i16 trigger_volume_index
+      0xe unknown 0x22
+      0x30 i16 exit_condition_script_index
+      0x32 unknown 0x2
+      0x34 flags32 flags bits=not
   0x250 block background_sound_palette 0x64 align 4 -- h1-convert/src/ambience.rs (write_palette)
     0x0 u8[32] name -- h1-convert/src/ambience.rs
     0x20 tagref sound groups=lsnd -- h1-convert/src/ambience.rs
@@ -456,30 +615,30 @@ group scnr 0x3e0 align 4
     0x28 f32 cutoff_distance -- h1-convert/src/ambience.rs
     0x2c f32 interpolation_speed -- h1-convert/src/ambience.rs
     0x30 unknown 0x18
-  0x260 block block_260 0x88 align 4
+  0x260 block weather_palette 0x88 align 4
     0x0 u8[32] name
-    0x20 tagref tagref_20
+    0x20 tagref weather_system
     0x28 unknown 0x2c
     0x54 f32[3] wind_direction
     0x60 f32 wind_magnitude
     0x64 unknown 0x4
     0x68 u8[32] wind_scale_function
   0x268 unknown 0x28
-  0x290 block block_290 0x34 align 4
+  0x290 block scenario_cluster_data 0x34 align 4
     0x0 unknown 0x8
-    0x8 block block_8 0x4 align 4
+    0x8 block background_sounds 0x4 align 4
       0x0 i16 kind
       0x2 unknown 0x2
-    0x10 block block_10 0x4 align 4
+    0x10 block sound_environments 0x4 align 4
       0x0 i16 kind
       0x2 unknown 0x2
     0x18 i32 bsp_checksum
-    0x1c block block_1c 0xc align 4
+    0x1c block cluster_centroids 0xc align 4
       0x0 f32[3] centroid
-    0x24 block block_24 0x4 align 4
+    0x24 block weather_properties 0x4 align 4
       0x0 i16 kind
       0x2 unknown 0x2
-    0x2c block block_2c 0x4 align 4
+    0x2c block atmospheric_fog_properties 0x4 align 4
       0x0 i16 kind
       0x2 unknown 0x2
   0x298 i32 salt
@@ -514,37 +673,63 @@ group scnr 0x3e0 align 4
   0x30c i32 salt_30
   0x310 i32 salt_31
   0x314 i32 salt_32
-  0x318 block block_318 0x60 align 4
+  0x318 block spawn_data 0x60 align 4
     0x0 f32 dynamic_spawn_lower_height
     0x4 f32 dynamic_spawn_upper_height
     0x8 f32 game_object_reset_height
     0xc unknown 0x3c
-    0x48 block block_48 0x10 align 4
+    0x48 block dynamic_spawn_overloads 0x10 align 4
       0x0 enum16 overload_type values=enemy|friend|enemy_vehicle|friendly_vehicle|empty_vehicle|oddball_inclusion|oddball_exclusion|hill_inclusion|hill_exclusion|last_race_flag|dead_ally|controlled_territory|medic
       0x2 unknown 0x2
       0x4 f32 inner_radius
       0x8 f32 outer_radius
       0xc f32 weight
-    0x50 block block_50 0x30 align 4
-      0x0 string string_0
-      0x4 unknown 0x2c
-    0x58 block block_58 0x30 align 4
-      0x0 string string_0
-      0x4 unknown 0x2c
+    0x50 block static_respawn_zones 0x30 align 4
+      0x0 string name
+      0x4 flags32 relevant_team bits=red|blue|yellow|green|purple|orange|brown|pink|neutral
+      0x8 flags32 relevant_games bits=slayer|oddball|king_of_the_hill|capture_the_flag|race|headhunter|juggernaut|territories
+      0xc flags32 flags bits=disabled_if_flag_home|disabled_if_flag_away|disabled_if_bomb_home|disabled_if_bomb_away
+      0x10 f32[3] position axes=x|y|z
+      0x1c f32 lower_height
+      0x20 f32 upper_height
+      0x24 f32 inner_radius
+      0x28 f32 outer_radius
+      0x2c f32 weight
+    0x58 block static_initial_spawn_zones 0x30 align 4
+      0x0 string name
+      0x4 flags32 relevant_team bits=red|blue|yellow|green|purple|orange|brown|pink|neutral
+      0x8 flags32 relevant_games bits=slayer|oddball|king_of_the_hill|capture_the_flag|race|headhunter|juggernaut|territories
+      0xc flags32 flags bits=disabled_if_flag_home|disabled_if_flag_away|disabled_if_bomb_home|disabled_if_bomb_away
+      0x10 f32[3] position axes=x|y|z
+      0x1c f32 lower_height
+      0x20 f32 upper_height
+      0x24 f32 inner_radius
+      0x28 f32 outer_radius
+      0x2c f32 weight
   0x320 unknown 0x8
   0x328 block crates 0x4c align 4 -- scenario-edit/src/layout.rs (BLOCKS); E object type table 0x00468630
     0x0 struct placement scnr_object_placement
-    0x24 unknown 0x4
+    0x24 flags16 transform_flags bits=mirrored
+    0x26 flags16 manual_bsp_flags bits=bsp_0|bsp_1|bsp_2|bsp_3|bsp_4|bsp_5|bsp_6|bsp_7|bsp_8|bsp_9|bsp_10|bsp_11|bsp_12|bsp_13|bsp_14|bsp_15
     0x28 word word_28
-    0x2c unknown 0x8
-    0x34 string string_34
-    0x38 unknown 0x14
+    0x2c i16 origin_bsp_index
+    0x2e enum8 object_type values=biped|vehicle|weapon|equipment|garbage|projectile|scenery|machine|control|light_fixture|sound_scenery|crate|creature
+    0x2f enum8 source values=structure|editor|dynamic|legacy
+    0x30 enum8 bsp_policy values=default|always_placed|manual_bsp_placement
+    0x31 unknown 0x1
+    0x32 i16 editor_folder_index
+    0x34 string variant_name
+    0x38 flags32 active_change_colors bits=primary|secondary|tertiary|quaternary
+    0x3c u32 primary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x40 u32 secondary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x44 u32 tertiary_color view=xrgb8 -- retail reference packed RGB with unused high byte
+    0x48 u32 quaternary_color view=xrgb8 -- retail reference packed RGB with unused high byte
   0x330 block crates_palette 0x28 align 4 -- scenario-edit/src/layout.rs (BLOCKS and palette)
     0x0 tagref object groups=bloc -- scenario-edit/src/layout.rs; scenario-editor.md §2
     0x8 unknown 0x20
-  0x338 tagref tagref_338
-  0x340 block block_340 0xf4 align 4
-    0x0 string string_0
+  0x338 tagref global_lighting
+  0x340 block atmospheric_fog_palette 0xf4 align 4
+    0x0 string name
     0x4 f32[3] color view=rgb -- retail reference, RGB float triplet
     0x10 f32 spread_distance
     0x14 unknown 0x4
@@ -567,11 +752,11 @@ group scnr 0x3e0 align 4
     0xa0 f32[2] patchy_density
     0xa8 f32[2] patchy_distance
     0xb0 unknown 0x20
-    0xd0 tagref tagref_d0
-    0xd8 block block_d8 0x10 align 8
+    0xd0 tagref patchy_fog
+    0xd8 block mixers 0x10 align 8
       0x0 unknown 0x4
-      0x4 string string_4
-      0x8 string string_8
+      0x4 string atmospheric_fog_source
+      0x8 string interpolator
       0xc unknown 0x4
     0xe0 f32 amount
     0xe4 f32 threshold
@@ -579,44 +764,68 @@ group scnr 0x3e0 align 4
     0xec f32 gamma_power
     0xf0 flags16 camera_immersion_flags bits=disable_atmospheric_fog|disable_secondary_fog|disable_planar_fog|invert_planar_fog_priorities|disable_water
     0xf2 unknown 0x2
-  0x348 block block_348 0x10 align 4
-    0x0 string string_0
-    0x4 tagref tagref_4
+  0x348 block planar_fog_palette 0x10 align 4
+    0x0 string name
+    0x4 tagref planar_fog
     0xc unknown 0x4
   0x350 block flocks 0x84 align 4
     0x0 i16 bsp_index -- E 0x00293b82 (the flock step compares it with the loaded bsp's index at [0x4686c4])
-    0x2 unknown 0xa
-    0xc block block_c 0x1c align 4
-      0x0 unknown 0x1c
-    0x14 block block_14 0x10 align 4
-      0x0 unknown 0x10
+    0x2 unknown 0x2
+    0x4 i16 bounding_trigger_volume
+    0x6 flags16 flags bits=hard_boundaries_on_volume|flock_initially_stopped
+    0x8 f32 ecology_margin
+    0xc block sources 0x1c align 4
+      0x0 f32[3] position axes=x|y|z
+      0xc f32[2] starting_direction unit=degrees
+      0x14 f32 radius
+      0x18 f32 weight
+    0x14 block sinks 0x10 align 4
+      0x0 f32[3] position axes=x|y|z
+      0xc f32 radius
     0x1c f32 spawn_rate -- E 0x00293b30 (objects a second the flock spawns)
-    0x20 unknown 0x8
-    0x28 tagref tagref_28
+    0x20 f32[2] scale axes=min|max
+    0x28 tagref creature
     0x30 unknown 0x2
     0x32 i16 maximum_objects -- E 0x00293bc0 (the most objects the flock holds)
-    0x34 unknown 0x4c
-    0x80 string string_80
-  0x358 tagref tagref_358
+    0x34 f32 neighborhood_radius
+    0x38 f32 avoidance_radius
+    0x3c f32 forward_scale
+    0x40 f32 alignment_scale
+    0x44 f32 avoidance_scale
+    0x48 f32 leveling_force_scale
+    0x4c f32 sink_scale
+    0x50 f32 perception_angle unit=degrees
+    0x54 f32 average_throttle
+    0x58 f32 maximum_throttle
+    0x5c f32 position_scale
+    0x60 f32 position_minimum_radius
+    0x64 f32 position_maximum_radius
+    0x68 f32 movement_weight_threshold
+    0x6c f32 danger_radius
+    0x70 f32 danger_scale
+    0x74 f32 random_offset_scale
+    0x78 f32[2] random_offset_period axes=min|max
+    0x80 string flock_name
+  0x358 tagref subtitles
   0x360 unknown 0x10
-  0x370 block block_370 0x28 align 4
-    0x0 tagref tagref_0
+  0x370 block creatures_palette 0x28 align 4
+    0x0 tagref creature
     0x8 unknown 0x20
   0x378 block decorators 0x8 align 4 -- h1-convert/src/convert.rs (BASE_BLOCKS); tags/src/schema/layouts.txt
     0x0 tagref decorator_set groups=DECR -- h1-convert/src/convert.rs
-  0x380 block block_380 0x8 align 4
+  0x380 block bsp_transition_volumes 0x8 align 4
     0x0 i32 bsp_index_key
     0x4 i16 trigger_volume
     0x6 unknown 0x2
-  0x388 block block_388 0x10 align 4
+  0x388 block structure_bsp_lighting 0x10 align 4
     0x0 unknown 0x8
-    0x8 block block_8 0xc align 4
+    0x8 block lighting_points 0xc align 4
       0x0 f32[3] position
-  0x390 block block_390 0x104 align 4
+  0x390 block editor_folders 0x104 align 4
     0x0 i32 parent_folder
     0x4 unknown 0x100
   0x398 block level_data 0x18 align 4 -- V level entries match matg +0x178 (ui_levels.rs)
-    0x0 tagref tagref_0
+    0x0 tagref level_description
     0x8 block campaign_levels 0xb50 align 4
       0x0 u32 campaign_id
       0x4 u32 map_id
@@ -640,22 +849,39 @@ group scnr 0x3e0 align 4
       0x9b8 u16[202] remaining_descriptions
       0xb4c u8[256] scenario_path
       0xc4c i32 sort_order
-      0xc50 unknown 0x14
-  0x3a0 tagref tagref_3a0
+      0xc50 flags8 flags bits=unlockable
+      0xc51 unknown 0x3
+      0xc54 u8 max_teams_none
+      0xc55 u8 max_teams_ctf
+      0xc56 u8 max_teams_slayer
+      0xc57 u8 max_teams_oddball
+      0xc58 u8 max_teams_koth
+      0xc59 u8 max_teams_race
+      0xc5a u8 max_teams_headhunter
+      0xc5b u8 max_teams_juggernaut
+      0xc5c u8 max_teams_territories
+      0xc5d u8 max_teams_assault
+      0xc5e u8 max_teams_stub_10
+      0xc5f u8 max_teams_stub_11
+      0xc60 u8 max_teams_stub_12
+      0xc61 u8 max_teams_stub_13
+      0xc62 u8 max_teams_stub_14
+      0xc63 u8 max_teams_stub_15
+  0x3a0 tagref territory_location_names
   0x3a8 unknown 0x8
-  0x3b0 block block_3b0 0x8 align 4
-    0x0 tagref tagref_0
-  0x3b8 tagref tagref_3b8
-  0x3c0 block block_3c0 0x18 align 4
-    0x0 string string_0
+  0x3b0 block mission_dialogue 0x8 align 4
+    0x0 tagref mission_dialogue
+  0x3b8 tagref objectives
+  0x3c0 block interpolators 0x18 align 4
+    0x0 string name
     0x4 unknown 0x8
-    0xc data data_c align 4
+    0xc data function align 4
     0x14 unknown 0x4
   0x3c8 unknown 0x8
-  0x3d0 block block_3d0 0x24 align 4
+  0x3d0 block screen_effect_references 0x24 align 4
     0x0 unknown 0x10
-    0x10 tagref tagref_10
-    0x18 string string_18
+    0x10 tagref screen_effect
+    0x18 string primary_input
     0x1c unknown 0x8
-  0x3d8 block block_3d8 0x4 align 4
+  0x3d8 block simulation_definition_table 0x4 align 4
     0x0 datum datum_0

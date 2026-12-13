@@ -2,9 +2,9 @@
 # each group. Layer bounds: docs/formats/tags/objects.md.
 struct unit 0x1c8
   0x0 struct obje obje -- the obje layer
-  0xbc flags32 flags -- E bit 11 (no timed or linked control) and bit 28 (the ramp) tested by the control update 0x000c49b0; bit 11 also skips the powered seats 0x000c5eb0
-  0xc0 enum16 default_team
-  0xc2 enum16 constant_sound_volume
+  0xbc flags32 flags bits=circular_aiming|destroyed_after_dying|half_speed_interpolation|fires_from_camera|entrance_inside_bounding_sphere|doesnt_show_readied_weapon|causes_passenger_dialogue|resists_pings|melee_attack_is_fatal|dont_reface_during_pings|has_no_aiming|simple_creature|impact_melee_attaches_to_unit|impact_melee_dies_on_shields|cannot_open_doors_automatically|melee_attackers_cannot_attach|not_instantly_killed_by_melee|shield_sapping|runs_around_flaming|inconsequential|special_cinematic_unit|ignored_by_autoaiming|shields_fry_infection_forms|_|_|acts_as_gunner_for_parent|controlled_by_parent_gunner|parents_primary_weapon|unit_has_boost -- E bit 11 (no timed or linked control) and bit 28 (the ramp) tested by the control update 0x000c49b0; bit 11 also skips the powered seats 0x000c5eb0
+  0xc0 enum16 default_team values=default|player|human|covenant|flood|sentinel|heretic|prophet
+  0xc2 enum16 constant_sound_volume values=silent|medium|loud|shout|quiet
   0xc4 tagref integrated_light_toggle doc="Names the effect for toggling the unit's built-in light." -- V
   0xcc f32 camera_field_of_view doc="Sets the field of view of the unit camera in radians." -- V radians: 70 degrees on every Halo 2 biped and turret with a Halo 1 counterpart, and equal to Halo 1's unit +0x1a0 on the cyborg, marine, elite, grunt and jackal pairs (h1-objects tests/unit_rebuild_disc.rs); name D
   0xd0 f32 camera_spring_stiffness doc="Controls the stiffness of the unit's camera movement."
@@ -46,7 +46,7 @@ struct unit 0x1c8
   0x17c tagref landing_melee_damage doc="Names the damage effect for a landing melee strike."
   0x184 tagref flurry_melee_damage doc="Names the damage effect for a melee flurry."
   0x18c tagref obstacle_smash_damage doc="Names the damage effect for smashing an obstacle."
-  0x194 enum16 radar_blip_size doc="Selects the size of the unit's marker on the motion sensor."
+  0x194 enum16 radar_blip_size values=medium|small|large doc="Selects the size of the unit's marker on the motion sensor."
   0x196 unknown 0x2
   0x198 block postures 0x10 align 4 doc="Lists the postures available to the unit."
     0x0 string name
@@ -59,7 +59,7 @@ struct unit 0x1c8
     0x4 unknown 0x4
     0x8 unknown 0x4
   0x1b0 f32 grenade_velocity
-  0x1b4 enum16 grenade_type
+  0x1b4 enum16 grenade_type values=human_fragmentation|covenant_plasma
   0x1b6 i16 grenade_count
   0x1b8 block powered_seats 0x8 align 4 doc="Lists the power transitions available to the driver."
     0x0 f32 driver_power_rise_time doc="Sets how long driver power takes to rise." -- E the powered seats update 0x000c5eb0 takes each element's first float as the seat's seconds, times the tick rate
@@ -146,7 +146,7 @@ group bipd 0x39c retail=0x314
   0x234 f32 camera_vertical_movement_scale
   0x238 f32 camera_exclusion_distance
   0x23c f32 autoaim_width
-  0x240 flags32 lock_on_flags
+  0x240 flags32 lock_on_flags bits=locked_by_human_targeting|locked_by_plasma_targeting|always_locked_by_plasma_targeting
   0x244 f32 lock_on_distance
   0x248 i16 physics_control_node_index
   0x24a unknown 0x2
@@ -177,15 +177,16 @@ group bipd 0x39c retail=0x314
     0x1c i16 mass_distribution_index
     0x1e i8 phantom_type_index
     0x1f i8 collision_group
-    0x20 unknown 0x4
+    0x20 u32 runtime_code_pointer runtime=1
     0x24 i16 size
     0x26 i16 count
     0x28 u32 user_data
     0x2c f32 radius
-    0x30 unknown 0x4
-    0x34 unknown 0x4
+    0x30 u32 transform_runtime_code_pointer runtime=1
+    0x34 i16 transform_size
+    0x36 i16 transform_count
     0x38 unknown 0x4
-    0x3c unknown 0x4
+    0x3c u32 transform_user_data
     0x40 f32[3] rotation_i
     0x4c f32 w_rotation_i
     0x50 f32[3] rotation_j
@@ -206,7 +207,7 @@ group bipd 0x39c retail=0x314
     0x1c i16 mass_distribution_index
     0x1e i8 phantom_type_index
     0x1f i8 collision_group
-    0x20 unknown 0x4
+    0x20 u32 runtime_code_pointer runtime=1
     0x24 i16 size
     0x26 i16 count
     0x28 u32 user_data
@@ -227,15 +228,16 @@ group bipd 0x39c retail=0x314
     0x1c i16 mass_distribution_index
     0x1e i8 phantom_type_index
     0x1f i8 collision_group
-    0x20 unknown 0x4
+    0x20 u32 runtime_code_pointer runtime=1
     0x24 i16 size
     0x26 i16 count
     0x28 u32 user_data
     0x2c f32 radius
-    0x30 unknown 0x4
-    0x34 unknown 0x4
+    0x30 u32 transform_runtime_code_pointer runtime=1
+    0x34 i16 transform_size
+    0x36 i16 transform_count
     0x38 unknown 0x4
-    0x3c unknown 0x4
+    0x3c u32 transform_user_data
     0x40 f32[3] rotation_i
     0x4c f32 w_rotation_i
     0x50 f32[3] rotation_j
@@ -306,7 +308,7 @@ group bipd 0x39c retail=0x314
 group vehi 0x3d8 retail=0x300
   0x0 struct unit unit -- the unit layer
   0x1c8 block seats 0xb0 align 4 doc="Describes the seats available to riders."
-    0x0 flags32 flags -- E bit 6 (the aim is not clamped) tested by 0x000c48f0; bit 11 (the primary seat, whose occupant's team is the unit's) by the team update 0x000c6990
+    0x0 flags32 flags bits=invisible|locked|driver|gunner|third_person_camera|allows_weapons|third_person_on_enter|first_person_camera_slaved_to_gun|allow_vehicle_communication_animations|not_valid_without_driver|allow_ai_noncombatants|boarding_seat|ai_firing_disabled_by_maximum_acceleration|boarding_enters_seat|boarding_need_any_passenger|controls_open_and_close|invalid_for_player|invalid_for_non_player|gunner_player_only|invisible_under_major_damage -- E bit 6 (the aim is not clamped) tested by 0x000c48f0; bit 11 (the primary seat, whose occupant's team is the unit's) by the team update 0x000c6990
     0x4 string label doc="Identifies the seat to scripts that select a rider position." -- V the seat's label: scripts select seats by it (the scenario's seat-mapping masks select the seats whose label starts with the script's text, h1scripts::seats, checked on 05a)
     0x8 string seat_marker_name doc="Names the model marker occupied by the rider." -- E the control frame 0x000d1080 of a seated unit takes the marker from here
     0xc string entry_marker_name doc="Names the marker used to enter this seat."
@@ -319,7 +321,7 @@ group vehi 0x3d8 retail=0x300
     0x30 f32 seat_action_acceleration_scale doc="Scales acceleration for actions performed from this seat." -- E the fourth of those five floats (0x000d1080)
     0x34 f32 seat_attachment_acceleration_scale doc="Scales acceleration applied to the attached rider." -- E the fifth of those five floats (0x000d1080)
     0x38 f32 ai_threat_rating doc="Sets the threat rating AI assigns to this seat."
-    0x3c enum16 ai_seat_role doc="Classifies the seat for AI occupants."
+    0x3c enum16 ai_seat_role values=none|passenger|gunner|small_cargo|large_cargo|driver doc="Classifies the seat for AI occupants."
     0x3e i16 boarding_target_seat doc="Identifies the seat targeted during boarding."
     0x40 f32 listener_blend doc="Sets how far the sound listener interpolates toward the seat."
     0x44 f32[2] yaw_rate_bounds
@@ -353,7 +355,7 @@ group vehi 0x3d8 retail=0x300
   0x1e8 f32 lip_sync_release_weight doc="Weights the decay of lip movements during speech."
   0x1ec u32 vehicle_flags -- E objects.md (vehicle code tests bits here, 0x000efb8c); V the low half equals Halo 1's vehi +0x2f0 on five of eight pairs (warthog, scorpion, wraith, banshee, Covenant gun turret; h1-objects tests/vehicle_rebuild_disc.rs). Bits not named
   0x1f0 enum16 vehicle_type values=tank|jeep|type_2|dropship|hover|flier|turret doc="Selects the vehicle controller used by the engine." -- E objects.md (vehicle code reads the type here); V names by the retail vehicles holding each: 0 scorpion, 1 warthog, 3 pelican, phantom and the gravity throne, 4 ghost, wraith, spectre and creep, 5 banshee, 6 the turrets (none holds 2)
-  0x1f2 enum16 control
+  0x1f2 enum16 control values=vehicle_control_normal|_|vehicle_control_tank
   0x1f4 f32 maximum_forward_speed
   0x1f8 f32 maximum_reverse_speed
   0x1fc f32 speed_acceleration
@@ -363,8 +365,8 @@ group vehi 0x3d8 retail=0x300
   0x20c f32 wheel_circumference
   0x210 f32 turn_rate
   0x214 f32 blur_speed
-  0x218 enum16 specific_type
-  0x21a enum16 player_training_vehicle_type
+  0x218 enum16 specific_type values=none|ghost|wraith|spectre|sentinel_enforcer
+  0x21a enum16 player_training_vehicle_type values=none|warthog|warthog_turret|ghost|banshee|tank|wraith
   0x21c string flip_message doc="Identifies the prompt for righting an overturned vehicle."
   0x220 f32 steering_scale doc="Scales the vehicle's turning response."
   0x224 f32 steering_penalty_exponent doc="Shapes the effect of speed on the steering penalty."
@@ -375,7 +377,7 @@ group vehi 0x3d8 retail=0x300
   0x238 f32 slide_deceleration
   0x23c f32 minimum_flipping_angular_velocity
   0x240 f32 maximum_flipping_angular_velocity
-  0x244 enum16 vehicle_size
+  0x244 enum16 vehicle_size values=small|large
   0x246 unknown 0x2
   0x248 f32 fixed_weapon_yaw doc="Sets the horizontal orientation of a fixed weapon."
   0x24c f32 fixed_weapon_pitch doc="Sets the vertical orientation of a fixed weapon."
@@ -430,7 +432,7 @@ group vehi 0x3d8 retail=0x300
   0x2e4 f32 vehicle_physics_radius doc="Sets the radius specified for vehicle physics."
   0x2e8 block anti_gravity_points 0x4c align 4 doc="Lists the points where the vehicle generates lift."
     0x0 string marker_name
-    0x4 flags32 hover_point_flags doc="Configures this vehicle lift point."
+    0x4 flags32 hover_point_flags bits=gets_damage_from_region doc="Configures this vehicle lift point."
     0x8 f32 antigrav_strength
     0xc f32 antigrav_offset
     0x10 f32 antigrav_height
@@ -451,11 +453,11 @@ group vehi 0x3d8 retail=0x300
     0x48 f32 destroyed_lift_error doc="Sets the lift-point error for a destroyed region."
   0x2f0 block friction_points 0x4c align 4 doc="Lists the ground contact points that generate friction."
     0x0 string marker_name
-    0x4 flags32 flags
+    0x4 flags32 flags bits=gets_damage_from_region|powered|front_turning|rear_turning|attached_to_e_brake|can_be_destroyed
     0x8 f32 fraction_of_total_mass
     0xc f32 radius
     0x10 f32 damaged_contact_radius doc="Sets the size of the ground contact when damaged."
-    0x14 enum16 contact_friction_type doc="Selects the friction model for this contact."
+    0x14 enum16 contact_friction_type values=point|forward doc="Selects the friction model for this contact."
     0x16 unknown 0x2
     0x18 f32 slip_velocity_difference doc="Sets the velocity difference used by moving friction."
     0x1c f32 braking_slide_friction doc="Sets moving friction while the handbrake is applied."
@@ -468,32 +470,32 @@ group vehi 0x3d8 retail=0x300
     0x38 unknown 0x4
     0x3c string collision_global_material_name
     0x40 i16 collision_material_index doc="Selects the global collision material for this contact."
-    0x42 enum16 destroyed_model_state doc="Selects the model state associated with destruction of this contact."
+    0x42 enum16 destroyed_model_state values=default|minor_damage|medium_damage|major_damage|destroyed doc="Selects the model state associated with destruction of this contact."
     0x44 string region_name
     0x48 i16 region_index
     0x4a unknown 0x2
   0x2f8 block phantom_shapes 0x2a0 align 16
-    0x0 unknown 0x4
+    0x0 u32 runtime_code_pointer runtime=1
     0x4 i16 size
     0x6 i16 count
     0x8 unknown 0x4
     0xc u32 user_data
     0x10 i32 child_shapes_size
     0x14 u32 child_shapes_capacity
-    0x18 enum16 shape_type_0
+    0x18 enum16 shape_type_0 values=sphere|pill|box|triangle|polyhedron|multi_sphere|phantom|_|_|_|_|_|_|_|list|mopp
     0x1a i16 shape_index_0
     0x1c i32 collision_filter_0
-    0x20 enum16 shape_type_1
+    0x20 enum16 shape_type_1 values=sphere|pill|box|triangle|polyhedron|multi_sphere|phantom|_|_|_|_|_|_|_|list|mopp
     0x22 i16 shape_index_1
     0x24 i32 collision_filter_1
-    0x28 enum16 shape_type_2
+    0x28 enum16 shape_type_2 values=sphere|pill|box|triangle|polyhedron|multi_sphere|phantom|_|_|_|_|_|_|_|list|mopp
     0x2a i16 shape_index_2
     0x2c i32 collision_filter_2
-    0x30 enum16 shape_type_3
+    0x30 enum16 shape_type_3 values=sphere|pill|box|triangle|polyhedron|multi_sphere|phantom|_|_|_|_|_|_|_|list|mopp
     0x32 i16 shape_index_3
     0x34 i32 collision_filter_3
     0x38 u32 multisphere_count
-    0x3c flags32 flags
+    0x3c flags32 flags bits=has_axis_aligned_bounding_box_phantom
     0x40 unknown 0x4
     0x44 unknown 0x4
     0x48 f32 x0
@@ -502,9 +504,10 @@ group vehi 0x3d8 retail=0x300
     0x54 f32 y1
     0x58 f32 z0
     0x5c f32 z1
-    0x60 unknown 0x4
-    0x64 unknown 0x4
-    0x68 unknown 0x4
+    0x60 u32 child_runtime_code_pointer runtime=1
+    0x64 i16 child_size
+    0x66 i16 child_count
+    0x68 u32 child_user_data
     0x6c u32 number_of_spheres
     0x70 f32[3] sphere_0
     0x7c f32 w_sphere_0

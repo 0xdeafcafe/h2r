@@ -615,7 +615,7 @@ fn disc_retail_crates_are_laid_out_as_the_conversion_writes_them() {
             let p = base.record(Defs::builtin().group(FourCC(*b"phmo")).unwrap(), phmo).unwrap();
             if let Some(Val::Block(rbs)) = p.at("rigid_bodies") {
                 for rb in rbs {
-                    let (x, y) = (rb.bytes("unknown_18", 4).unwrap(), rb.bytes("unknown_1c", 4).unwrap());
+                    let (x, y) = (rb.bytes("flags", 4).unwrap(), rb.bytes("no_phantom_body_index", 4).unwrap());
                     *words.entry([u16_le(&x, 0), u16_le(&x, 2), u16_le(&y, 2)]).or_default() += 1;
                 }
             }

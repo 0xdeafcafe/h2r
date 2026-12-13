@@ -817,7 +817,7 @@ pub fn system_record(spec: &SystemSpec, prt3: map::TagId, movement: Option<map::
     }
     // The spin rate, degrees a second (the property at `+0x38`).
     if spec.spin != 0.0 {
-        set("property_38.function", Val::Data(particles::constant_data(spec.spin, None)))?;
+        set("spin_rate.function", Val::Data(particles::constant_data(spec.spin, None)))?;
     }
     Ok(r)
 }

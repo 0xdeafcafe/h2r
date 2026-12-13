@@ -37,7 +37,7 @@ group skin 0x3c align 4
     0x22 unknown 0x2
     0x24 f32 sprite_fps -- E 0x002b0328: sprite frames per second, below 0.001 static; ui.rs:703
     0x28 i16[2] extent -- E 0x002b0328: meter right (x) and bottom (y); ui.rs:705
-    0x2c string string_2c
+    0x2c string string_identifier
     0x30 f32[2] progress_scale doc="Horizontal and vertical scale of the progress graphic."
   0x2c block shader_bitmaps 0x24 align 4 -- E; V; ui.rs:1065
     0x0 flags32 display_flags doc="Controls how the skin uses this shader widget." bits=ignore_for_list_skin_size|needs_valid_rank

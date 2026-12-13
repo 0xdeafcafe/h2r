@@ -68,7 +68,7 @@ pub mod layout {
     pub const GRADIENT_A: usize = 0x48;
     /// Second gradient block.
     pub const GRADIENT_B: usize = 0x50;
-    /// The third fog block, `block_58` (engine: `0x00131030`).
+    /// The third fog block, `sky_fog` (engine: `0x00131030`).
     pub const TINT: usize = 0x58;
     /// Sky lights block (engine: `0x0003eec0`, `0x000d1a30`).
     pub const LIGHTS: usize = 0x78;
@@ -164,7 +164,7 @@ pub struct Gradient {
     pub tail: [f32; 2],
 }
 
-/// An element of the third fog block (root block `+0x58`, `block_58` in
+/// An element of the third fog block (root block `+0x58`, `sky_fog` in
 /// `crates/formats/tag-defs-data/defs/sky_.txt`): E `0x00131030` blends
 /// element 0's colour and scalar into the view's fog block
 /// (`+0x4c..+0x58`), its screen fog's tint.

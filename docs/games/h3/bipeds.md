@@ -97,7 +97,7 @@ extension. See [the research note](notes/2026-12-06-h3-bipeds-research.md#halo-3
 | `unit` | stunned movement threshold, melee damage references (per hit, lunge, landing) | retail: Halo 2's `unit` has each (`stunned_movement_threshold` at `+0x128`) |
 | `hlmt +0x88` `new_damage_info` | maximum body and shield vitality, minimum stun damage, stun and recharge times, recharge fraction, shield damaged threshold, damage sections, recharge velocities | retail: Halo 2's `new_damage_info` (`hlmt +0x60`) has each under the same name; the flag bits Halo 2 lacks go to the `hlmt` extension (choice 2) |
 | `matg +0x158` `player_information` | stun movement penalty (`+0x34`), the jump's penalty (`+0x38`), stun time bounds; the walking, running and sneaking speeds are carried but not read on the player's path (root motion sets the speed) | the globals sheet's `matg` extension (choice 2) |
-| `matg +0x158` `player_information` | first-person idle time bounds (`+0x48`) and skip fraction (`+0x50`) | the sheet and the level's Halo 2 `block_130` at `+0x94` and `+0x9c` |
+| `matg +0x158` `player_information` | first-person idle time bounds (`+0x48`) and skip fraction (`+0x50`) | the sheet and the level's Halo 2 `player_information` block at `+0x94` and `+0x9c` |
 | `matg +0x104` `player_control` | the full-speed ramp (`seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier`) | the globals sheet: Halo 2's `player_control` fields of the same names |
 | `matg +0x170` `falling_damage` | the jumping, soft and hard landing and distance damage references, distances and velocities | the globals sheet: distances and the three fall speeds in Halo 2's `+0x140` block (`harmful_falling_distance`, `maximum_falling_distance`, the floats at `+0x5c`), the six damage effects in the `matg` extension |
 | `matg +0xd4` `damage_table` | armour modifiers by damage group (two tables, the second for a game variant flag) | the globals sheet: Halo 2's `+0xd0` damage table (tables, groups, armour modifiers) |
@@ -175,14 +175,14 @@ reader never reads Halo 1's bytes
 The `matg` Halo 3 extension (`0x284..0x304`, `defs/matg.txt`) holds what
 Halo 2's `matg` has no field for: Halo 3's `player_information` as fifteen
 floats (`h3_walking_speed` to `h3_maximum_stun_time`, `0x288..0x2c4`, beside
-`block_158`) and the six falling damage effects (`h3_falling_damage`,
+`player_information`) and the six falling damage effects (`h3_falling_damage`,
 `h3_jumping_damage`, `h3_soft_landing_damage`, `h3_hard_landing_damage`,
 `h3_script_damage`, `h3_distance_damage`, `0x2c4..0x2f4`, beside
-`block_140`), each a `jpt!` converted like a weapon's, and the Spartan's
+`falling_damage`), each a `jpt!` converted like a weapon's, and the Spartan's
 movement numbers (`h3_biped_movement`, one element of sixteen floats named as
 the `bipd` fields: jump velocity, the landing times and velocities, stun
 duration, crouch transition velocity, the slope scales and angles, ground
-adhesion, airborne reaction time, gravity scale; `0x2fc`, beside `block_158`;
+adhesion, airborne reaction time, gravity scale; `0x2fc`, beside `player_information`;
 `h3_convert::player_globals::movement`) for the match's table. It is the globals
 sheet (`h3_convert::player_globals`, key `halo3\globals\globals.matg`), a
 loose `matg` read through `defs`.

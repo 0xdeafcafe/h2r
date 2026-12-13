@@ -20,6 +20,10 @@ strides tile the data, references hit the expected classes. A field with no engi
 `unknown_<offset>` (or an opaque span) and round-trips as bytes. Field meaning
 labelled **S** is a name only.
 
+The Studio definitions in
+`crates/formats/tag-defs-data/defs/` also use the retail reference for field
+names where the Xbox layout agrees. The fixed codec keeps its own names.
+
 ## Shared conventions
 
 (See `crates/formats/tags/src/effects/mem.rs`.)
@@ -147,13 +151,13 @@ a tag of the stated class (114,750 references, 27,293 null).
 | `+0x00` | u32 flags (`flags`; bits up to 0x1a observed) | Meaning unknown. |
 | `+0x04` | i16 `loop_start_event` (-1, 0 or 1) | **V** range; name **S**. |
 | `+0x06` | u16 `unknown_06` (0..15) | Not an event index (can exceed the event count). |
-| `+0x08` | f32 `unknown_08` | Zero on all but 20 tags. |
+| `+0x08` | f32 `damage_radius` | Zero on all but 20 tags. |
 | `+0x0c` | block of `locations`, stride 4 | **V**; **E**: parts and particle systems index it (`0x0017a380` checks the part location against the count at `+0xc`). Element: a string ID (marker name). |
 | `+0x14` | block of `events`, stride 0x38 | **E** (`imul 0x38` in `0x0017a380`, `0x00178eb0`); **V** tiling. |
 | `+0x1c` | tag reference `looping_sound` (`lsnd`, null on 13,870) | **V** class. |
-| `+0x24` | i16 `unknown_24` (-1, 0, 1, 2, 4) | |
+| `+0x24` | i16 `location_index` (-1, 0, 1, 2, 4) | |
 | `+0x26` | u16 always 0 | |
-| `+0x28`, `+0x2c` | f32, f32 (0,0 or 10.0, 50.0) | Meaning unknown. |
+| `+0x28`, `+0x2c` | f32 `always_play_distance`, `never_play_distance` | Observed pairs (0,0) and (10,50). |
 
 ### Event (0x38)
 
@@ -201,25 +205,32 @@ typical). Field names **S**; stride and tiling **V**.
 |---|---|---|
 | `+0x00` | tag reference `particle` | **E**: the engine (`0x00173cb0`) accepts only `prt3` and `PRTM`. **V**: `prt3` 41,973, `PRTM` 782. |
 | `+0x08` | i32 `location` | **E**: read as a 32-bit value; -1 means none. |
-| `+0x0c`, `+0x10`, `+0x12` | u16 each (`unknown_0c/10/12`) | **E**: `+0xc != 0` is passed as a flag, `+0x12` to the location lookup. Values 0..3. |
+| `+0x0c`, `+0x10`, `+0x12` | `coordinate_system`, `disposition`, `camera_mode` (16-bit enums) | **E**: `+0xc != 0` is passed as a flag, `+0x12` to the location lookup. Values 0..3. |
 | `+0x0e` | u16 `environment` | **E** (`0x00178c80`, `sim_effects::particle::walk`): where the system is made: 0 anywhere, 1 at a location not below its cluster's liquid surface, 2 below it, 3 nowhere. |
-| `+0x14` | i16 `unknown_14` (-10..6) | |
-| `+0x16` | u16, always 0 | |
+| `+0x14` | i16 `sort_bias` (-10..6) | |
+| `+0x16` | u16 `flags` | Nonzero on 347 instances. |
 | `+0x18..+0x24` | three f32 `fade` | **V**: on every instance `(a, b, 1/b)`. |
 | `+0x24..+0x30` | three f32 `lod` | **V**: on every instance `(distance, range, 1/range)`. |
 | `+0x30` | block of `emitters`, stride 0xb8 | **V** tiling. |
 
 ### Emitter (0xb8)
 
-`+0x00` `pmov` tag reference (null on some). Nine `Property` records at `+0x08,
-+0x18, +0x28, +0x38, +0x48, +0x58, +0x68, +0x7c, +0x8c` (**V**: all decode on
-all 44,353 emitters). At `+0x78` a u32 `emission_shape` (0, 2, 3, 4, 5 on the
-disc; **E**: the emitter initialiser `0x00249170` switches on it through a jump
-table at `0x00249a74`). The property at `+0x18` (`properties[1]`) is the
-particle lifespan (**E**: the engine takes `1 / max(value, minimum)`), and the
-properties at `+0x7c` and `+0x8c` (`properties[7]`, `[8]`) are the shape and
-velocity inputs (**E**, same function). The remaining slots are unnamed. Then
-five f32 (`+0x9c..+0xb0`, `unknown_9c`) and two u32 (`+0xb0`, `+0xb4`).
+The `pmov` reference at `+0x00` can be null. All nine `Property` records
+decode on all 44,353 emitters (**V**). Studio exposes them in offset order.
+
+| Offset | Property |
+|---|---|
+| `+0x08`, `+0x18` | `spawn_rate`, `lifespan` |
+| `+0x28`, `+0x38` | `initial_speed`, `spin_rate` |
+| `+0x48`, `+0x58`, `+0x68` | `particle_size`, `particle_tint`, `particle_alpha` |
+| `+0x7c`, `+0x8c` | `shape_input`, `velocity_input` |
+
+At `+0x78` the emitter initialiser (`0x00249170`) switches on the u32
+`emission_shape` through the table at `0x00249a74` (**E**, values 0, 2, 3,
+4 and 5 on disc). The same function reads both shape and velocity inputs.
+The final five floats hold `translational_offset` at `+0x9c` and
+`relative_direction` at `+0xa8`. Two words remain at `+0xb0` and `+0xb4`.
+
 Further **E** (the emitter update `0x00247470`, the particle creator
 `0x00247950`, the initialiser `0x00249170`):
 
@@ -255,10 +266,9 @@ The Halo 1 converter writes Halo 1's effect particles on these slots
 
 ### Open items (effe)
 
-- Root `flags`, `unknown_06/24/28/2c`; event `unknown_00`.
+- Root `flags`, `unknown_06` and the first word of retail events.
 - `beams` and `accelerations` have no traced consumer; the names are **S**.
-- Particle-system `unknown_0c..16` and the emitter scalars; the roles of
-  properties 0 and 2..6.
+- Emitter words at `+0xb0` and `+0xb4`.
 - `disposition` has only the value 0 on the disc; its other cases are known from
   the engine switch, not observed.
 - The part's `create_in` value 2 and the `type_group` `tdtl`/`MGS2` creation paths.
@@ -369,7 +379,9 @@ For converted Halo 1 object attachments, kind 1 parameters 0 and 1 are
 built from the source point-physics tangential friction and normal
 rebound (`0x002b939f`, `0x002b93f2`, `0x002b94c9`). The two constant
 curves use their auxiliary words for the source point-physics
-coefficients. Birth geometry is in the emitter speed curve’s auxiliary
+coefficients.
+
+Birth geometry is in the emitter speed curve’s auxiliary
 words. The `H1PC` discriminator in `effe +0x28` enables population
 thresholds in the first word of each event. See
 [object attachments](../../games/h1/objects/objects.md#object-attachments) for the
@@ -426,7 +438,7 @@ instances); bytes are left to [function.rs](#function-curve-data).
 | +6 u16 | `max_overlapping` (8 on 1,419 of 1,570) | E: zero skips the overlap search at `0x0017f030` and continues placement at `0x0017f304` |
 | +8 tag ref | `next_decal`, class `deca` (null on 1,172 of 1,571) | V |
 | +0x10/+0x14 f32 | `radius` pair | E: `+0x14` scales the placement test (`0x0017e670`) |
-| +0x18 f32 | `unknown_18` (0.75 on 1,543) | E: placement uses one for a zero scale at `0x0017f088` |
+| +0x18 f32 | `radius_overlapping_rejection` (0.75 on 1,543) | E: placement uses one for a zero scale at `0x0017f088` |
 | +0x1c..+0x34 | two RGB triples | S |
 | +0x34..+0x44 | four f32 (180/180/20/20 on 773) | unreviewed |
 | +0x88 tag ref | `bitmap`, class `bitm` | V, 1,970 refs resolve across `next_decal` and `bitmap` |

@@ -2,9 +2,9 @@
 # (E = read by the retail animation code, engine-map.md "Animation graphs"; V = disc).
 # Fields the doc marks S (name only from general vocabulary) keep offset-suffixed names.
 group jmad 0xbc align 4
-  0x0 tagref tagref_0 doc="Identifies the parent animation graph." -- V a jmad reference, null on most graphs; role S (animation.md tag layout)
-  0x8 flags8 inheritance_options doc="Stores options for inheriting from the parent graph." -- V: source span +0x8..+0xc seen=3; V version-like word (anim.rs version_word), raw
-  0x9 flags8 internal_graph_flags doc="Holds internal options for this animation graph."
+  0x0 tagref parent_animation_graph doc="Identifies the parent animation graph." -- V a jmad reference, null on most graphs; role S (animation.md tag layout)
+  0x8 flags8 inheritance_options bits=inherit_root_translation_scale_only|inherit_for_use_on_player doc="Stores options for inheriting from the parent graph." -- V: source span +0x8..+0xc seen=3; V version-like word (anim.rs version_word), raw
+  0x9 flags8 internal_graph_flags bits=prepared_for_cache|_|imported_with_codec_compressors|_|written_to_cache|animation_data_reordered doc="Holds internal options for this animation graph."
   0xa i16 codec_pack doc="Selects the animation codec pack."
   0xc block nodes 0x20 align 4 -- V; stride E (count equals each animation's node count)
     0x0 string name -- V every name resolves to a bone name
@@ -13,7 +13,9 @@ group jmad 0xbc align 4
     0x8 i16 parent -- V
     0xa u16 flags_a -- S (anim.rs model_flags)
     0xc u32 flags_c -- S (anim.rs joint_flags)
-    0x10 unknown 0x10 seen=many
+    0x10 unknown 0x8
+    0x18 f32 vector_range
+    0x1c f32 z_position
   0x14 block sound_references 0xc align 4 -- E 0x001c7450
     0x0 tagref sound -- E datum read at +4
     0x8 u16 flags -- E 0x001c7450 reads a flag word at +8
@@ -39,13 +41,13 @@ group jmad 0xbc align 4
     0xc i32 import_checksum doc="Stores the checksum recorded when importing the animation." -- V: source span +0xc..+0x10 seen=many
     0x10 enum8 animation_type values=base|overlay|replacement -- E 0 and 1 distinguished by the engine; 2 S
     0x11 u8 frame_info_type -- E passed to the movement decoder, 0..3
-    0x12 unknown 0x1 seen=many doc="Selects a blend screen, with minus one indicating no screen." -- E i8 blend screen index into +0x24, -1 none (0x001daf30)
+    0x12 i8 blend_screen_index doc="Selects a blend screen, with minus one indicating no screen." -- E i8 blend screen index into +0x24, -1 none (0x001daf30)
     0x13 u8 node_count -- E
     0x14 i16 frame_count -- E valid frames 0..frame_count
     0x16 u16 flags -- E 0x10: data lives in a cache resource
-    0x18 flags16 playback_options doc="Stores the options for playing this sequence." -- V: source span +0x18..+0x1c seen=22
-    0x1a enum8 requested_codec doc="Identifies the compression requested for this clip."
-    0x1b enum8 stored_codec doc="Identifies the compression used for this clip."
+    0x18 flags16 playback_options bits=disable_interpolation_in|disable_interpolation_out|disable_mode_ik|disable_weapon_ik|disable_weapon_aim_first_person|disable_look_screen|disable_transition_adjustment doc="Stores the options for playing this sequence." -- V: source span +0x18..+0x1c seen=22
+    0x1a enum8 requested_codec values=best_score|best_compression|best_accuracy|best_fullframe|best_small_keyframe|best_large_keyframe doc="Identifies the compression requested for this clip."
+    0x1b enum8 stored_codec values=best_score|best_compression|best_accuracy|best_fullframe|best_small_keyframe|best_large_keyframe doc="Identifies the compression used for this clip."
     0x1c f32 animation_weight doc="Sets the relative weight of this clip." -- V: source span +0x1c..+0x20 seen=many; floats
     0x20 unknown 0x4 seen=2 -- small integers
     0x24 u32 resource_index doc="Indexes the resource containing this animation." -- E index into the data resources block (+0xac)
@@ -69,13 +71,13 @@ group jmad 0xbc align 4
     0x54 block sound_events 0x8 align 4 -- E
       0x0 i16 sound -- E index into sound_references
       0x2 i16 frame -- E
-      0x4 string string_4 doc="Identifies the attachment marker for the sound."
+      0x4 string marker_name doc="Identifies the attachment marker for the sound."
     0x5c block effect_events 0x4 align 4 -- E
       0x0 i16 effect -- E index into effect_references
       0x2 i16 frame -- E
-    0x64 block block_64 0x1c align 4
+    0x64 block object_space_parent_nodes 0x1c align 4
       0x0 i16 parent_node doc="Indexes the skeleton node in this parent transform." -- V: source span +0x0..+0x4 seen=8
-      0x2 flags16 transform_components doc="Identifies which components of the transform are used."
+      0x2 flags16 transform_components bits=rotation|translation|scale doc="Identifies which components of the transform are used."
       0x4 unknown 0x4 seen=32
       0x8 unknown 0x4 seen=32
       0xc unknown 0x4 seen=31 -- floats
@@ -92,78 +94,86 @@ group jmad 0xbc align 4
           0x0 string name -- E/V
           0x4 i16 graph_index -- E -1 this graph, otherwise a position in the inheritance list
           0x6 i16 animation_index -- E
-        0xc block block_c 0x8 align 4
-          0x0 string string_0
+        0xc block overlays 0x8 align 4
+          0x0 string label
           0x4 i16 graph_index doc="Selects the graph supplying this overlay." -- V: source span +0x4..+0x8 seen=many
           0x6 i16 animation_index doc="Indexes the overlay clip in the selected graph."
-        0x14 block block_14 0xc align 4 doc="Groups the damage and death clips by direction and region."
-          0x0 string string_0
-          0x4 block block_4 0x8 align 4
-            0x0 block block_0 0x4 align 4
+        0x14 block death_and_damage 0xc align 4 doc="Groups the damage and death clips by direction and region."
+          0x0 string label
+          0x4 block directions 0x8 align 4
+            0x0 block regions 0x4 align 4
               0x0 i16 graph_index doc="Selects the graph supplying this region animation." -- V: source span +0x0..+0x4 seen=many
               0x2 i16 animation_index doc="Indexes the selected region animation."
-        0x1c block block_1c 0x14 align 4
-          0x0 string string_0
-          0x4 string string_4
+        0x1c block transitions 0x14 align 4
+          0x0 string full_name
+          0x4 string state_name
           0x8 unknown 0x4 seen=const -- small integers
-          0xc block block_c 0x14 align 4
-            0x0 string string_0
-            0x4 string string_4
-            0x8 string string_8
-            0xc unknown 0x4 seen=const -- small integers
+          0xc block destinations 0x14 align 4
+            0x0 string full_name
+            0x4 string mode_name
+            0x8 string state_name
+            0xc enum8 frame_event_link values=no_keyframe|keyframe_type_a|keyframe_type_b|keyframe_type_c|keyframe_type_d
+            0xd unknown 0x3
             0x10 i16 graph_index doc="Selects the graph supplying the transition animation." -- V: source span +0x10..+0x14 seen=many
             0x12 i16 animation_index doc="Indexes the transition animation in its graph."
         0x24 block preloaded_resources_a 0x4 align 4 -- E resource indices the engine preloads
           0x0 u32 resource -- E
         0x2c block preloaded_resources_b 0x4 align 4 -- E resource indices the engine preloads
           0x0 u32 resource -- E
-      0xc block block_c 0x8 align 4
-        0x0 string string_0
-        0x4 string string_4
-    0xc block block_c 0x8 align 4
-      0x0 string string_0
-      0x4 string string_4
-  0x3c block block_3c 0x28 align 4 doc="Lists the suspension animations for a vehicle."
-    0x0 string string_0
-    0x4 unknown 0x4 seen=10
-    0x8 string string_8 doc="Identifies the suspension marker."
+      0xc block weapon_ik 0x8 align 4
+        0x0 string marker
+        0x4 string attach_to_marker
+    0xc block mode_ik 0x8 align 4
+      0x0 string marker
+      0x4 string attach_to_marker
+  0x3c block vehicle_suspension 0x28 align 4 doc="Lists the suspension animations for a vehicle."
+    0x0 string label
+    0x4 i16 graph_index
+    0x6 i16 animation_index
+    0x8 string marker_name doc="Identifies the suspension marker."
     0xc f32 suspension_offset doc="Gives the displacement of the suspension mass point." -- V: source span +0xc..+0x10 seen=2; floats
-    0x10 unknown 0x4 seen=5 doc="Gives the ground depth when the suspension is fully extended." -- floats
-    0x14 unknown 0x4 seen=4 doc="Gives the ground depth when the suspension is fully compressed." -- floats
-    0x18 string string_18
+    0x10 f32 full_extension_ground_depth doc="Gives the ground depth when the suspension is fully extended."
+    0x14 f32 full_compression_ground_depth doc="Gives the ground depth when the suspension is fully compressed."
+    0x18 string destroyed_region_name
     0x1c f32 damaged_offset doc="Gives the suspension mass-point displacement for the destroyed region." -- V: source span +0x1c..+0x20 seen=zero
     0x20 f32 damaged_depth_extended doc="Gives the ground depth at full extension for the destroyed region." -- V: source span +0x20..+0x24 seen=2; floats
     0x24 f32 damaged_depth_compressed doc="Gives the ground depth at full compression for the destroyed region." -- V: source span +0x24..+0x28 seen=2; floats
-  0x44 block block_44 0x14 align 4
-    0x0 string string_0
+  0x44 block object_overlays 0x14 align 4
+    0x0 string label
     0x4 i16 graph_index doc="Identifies the graph that supplies the object overlay." -- V: source span +0x4..+0x8 seen=2
     0x6 i16 animation_index doc="Indexes the clip used for the object overlay."
-    0x8 unknown 0x4 seen=zero
-    0xc string string_c doc="Names the function driving this overlay."
+    0x8 unknown 0x2
+    0xa enum16 function_controls values=frame|scale
+    0xc string function doc="Names the function driving this overlay."
     0x10 unknown 0x4 seen=zero
   0x4c block inheritance 0x20 align 4 -- E
     0x0 tagref graph -- E the datum at +4 selects a parent graph (anim.rs Inheritance)
-    0x8 block block_8 0x2 align 4
+    0x8 block node_map 0x2 align 4
       0x0 i16 local_node_index doc="Indexes a node in the local skeleton." -- V: source span +0x0..+0x2 seen=many
-    0x10 block block_10 0x4 align 4
-      0x0 flags32 local_node_mask doc="Marks the local nodes covered by this inheritance entry." -- V: source span +0x0..+0x4 seen=13
+    0x10 block node_map_flags 0x4 align 4
+      0x0 flags32 local_node_mask bits=node_0_32_64_96_128_160_192_224|node_1_33_65_97_129_161_193_225|node_2_34_66_98_130_162_194_226|node_3_35_67_99_131_163_195_227|node_4_36_68_100_132_164_196_228|node_5_37_69_101_133_165_197_229|node_6_38_70_102_134_166_198_230|node_7_39_71_103_135_167_199_231|node_8_40_72_104_136_168_200_232|node_9_41_73_105_137_169_201_233|node_10_42_74_106_138_170_202_234|node_11_43_75_107_139_171_203_235|node_12_44_76_108_140_172_204_236|node_13_45_77_109_141_173_205_237|node_14_46_78_110_142_174_206_238|node_15_47_79_111_143_175_207_239|node_16_48_80_112_144_176_208_240|node_17_49_81_113_145_177_209_241|node_18_50_82_114_146_178_210_242|node_19_51_83_115_147_179_211_243|node_20_52_84_116_148_180_212_244|node_21_53_85_117_149_181_213_245|node_22_54_86_118_150_182_214_246|node_23_55_87_119_151_183_215_247|node_24_56_88_120_152_184_216_248|node_25_57_89_121_153_185_217_249|node_26_58_90_122_154_186_218_250|node_27_59_91_123_155_187_219_251|node_28_60_92_124_156_188_220_252|node_29_61_93_125_157_189_221_253|node_30_62_94_126_158_190_222_254|node_31_63_95_127_159_191_223_255 doc="Marks the local nodes covered by this inheritance entry." -- V: source span +0x0..+0x4 seen=13
     0x18 f32 root_height_offset doc="Gives the vertical adjustment to the inherited root." -- V: source span +0x18..+0x1c seen=9; floats
-    0x1c flags32 inheritance_options doc="Stores the options for using this parent graph." -- V: source span +0x1c..+0x20 seen=3; small integers
-  0x54 block block_54 0x8 align 4 -- V string-ID pairs, count >= 1 on every graph; meaning unknown
-    0x0 string string_0 doc="Identifies the weapon associated with this graph entry."
-    0x4 string string_4 doc="Identifies its weapon class."
-  0x5c flags32 left_arm_mask_first doc="Marks left-arm skeleton nodes zero through thirty-one." -- V: source span +0x5c..+0x60 seen=16
-  0x60 flags32 left_arm_mask_second doc="Marks the next thirty-two left-arm skeleton nodes." -- V: source span +0x60..+0x64 seen=11
-  0x64 flags32 left_arm_mask_third doc="Marks left-arm nodes 64 through 95." -- V: zero on disc
-  0x68 flags32 left_arm_mask_fourth doc="Marks left-arm nodes 96 through 127." -- V: zero on disc
-  0x6c flags32 left_arm_mask_fifth doc="Marks left-arm nodes 128 through 159." -- V: zero on disc
-  0x70 flags32 left_arm_mask_sixth doc="Marks left-arm nodes 160 through 191." -- V: zero on disc
-  0x74 flags32 left_arm_mask_seventh doc="Marks left-arm nodes 192 through 223." -- V: zero on disc
-  0x78 flags32 left_arm_mask_eighth doc="Marks left-arm nodes 224 through 255." -- V: zero on disc
-  0x7c flags32 right_arm_mask_first doc="Marks right-arm skeleton nodes zero through thirty-one." -- V: source span +0x7c..+0x80 seen=39
-  0x80 flags32 right_arm_mask_second doc="Marks the next thirty-two right-arm skeleton nodes." -- V: source span +0x80..+0x84 seen=28
-  0x84 flags32 right_arm_mask_third doc="Marks the third set of thirty-two right-arm nodes." -- V: source span +0x84..+0x88 seen=4; small integers
-  0x88 unknown 0x24 seen=zero
+    0x1c flags32 inheritance_options bits=inherit_root_translation_scale_only|inherit_for_use_on_player doc="Stores the options for using this parent graph." -- V: source span +0x1c..+0x20 seen=3; small integers
+  0x54 block weapon_list 0x8 align 4 -- V string-ID pairs, count >= 1 on every graph
+    0x0 string weapon_name doc="Identifies the weapon associated with this graph entry."
+    0x4 string weapon_class doc="Identifies its weapon class."
+  0x5c flags32 left_arm_mask_first bits=node_0|node_1|node_2|node_3|node_4|node_5|node_6|node_7|node_8|node_9|node_10|node_11|node_12|node_13|node_14|node_15|node_16|node_17|node_18|node_19|node_20|node_21|node_22|node_23|node_24|node_25|node_26|node_27|node_28|node_29|node_30|node_31 doc="Marks left-arm skeleton nodes zero through thirty-one." -- V: source span +0x5c..+0x60 seen=16
+  0x60 flags32 left_arm_mask_second bits=node_32|node_33|node_34|node_35|node_36|node_37|node_38|node_39|node_40|node_41|node_42|node_43|node_44|node_45|node_46|node_47|node_48|node_49|node_50|node_51|node_52|node_53|node_54|node_55|node_56|node_57|node_58|node_59|node_60|node_61|node_62|node_63 doc="Marks the next thirty-two left-arm skeleton nodes." -- V: source span +0x60..+0x64 seen=11
+  0x64 flags32 left_arm_mask_third bits=node_64|node_65|node_66|node_67|node_68|node_69|node_70|node_71|node_72|node_73|node_74|node_75|node_76|node_77|node_78|node_79|node_80|node_81|node_82|node_83|node_84|node_85|node_86|node_87|node_88|node_89|node_90|node_91|node_92|node_93|node_94|node_95 doc="Marks left-arm nodes 64 through 95." -- V: zero on disc
+  0x68 flags32 left_arm_mask_fourth bits=node_96|node_97|node_98|node_99|node_100|node_101|node_102|node_103|node_104|node_105|node_106|node_107|node_108|node_109|node_110|node_111|node_112|node_113|node_114|node_115|node_116|node_117|node_118|node_119|node_120|node_121|node_122|node_123|node_124|node_125|node_126|node_127 doc="Marks left-arm nodes 96 through 127." -- V: zero on disc
+  0x6c flags32 left_arm_mask_fifth bits=node_128|node_129|node_130|node_131|node_132|node_133|node_134|node_135|node_136|node_137|node_138|node_139|node_140|node_141|node_142|node_143|node_144|node_145|node_146|node_147|node_148|node_149|node_150|node_151|node_152|node_153|node_154|node_155|node_156|node_157|node_158|node_159 doc="Marks left-arm nodes 128 through 159." -- V: zero on disc
+  0x70 flags32 left_arm_mask_sixth bits=node_160|node_161|node_162|node_163|node_164|node_165|node_166|node_167|node_168|node_169|node_170|node_171|node_172|node_173|node_174|node_175|node_176|node_177|node_178|node_179|node_180|node_181|node_182|node_183|node_184|node_185|node_186|node_187|node_188|node_189|node_190|node_191 doc="Marks left-arm nodes 160 through 191." -- V: zero on disc
+  0x74 flags32 left_arm_mask_seventh bits=node_192|node_193|node_194|node_195|node_196|node_197|node_198|node_199|node_200|node_201|node_202|node_203|node_204|node_205|node_206|node_207|node_208|node_209|node_210|node_211|node_212|node_213|node_214|node_215|node_216|node_217|node_218|node_219|node_220|node_221|node_222|node_223 doc="Marks left-arm nodes 192 through 223." -- V: zero on disc
+  0x78 flags32 left_arm_mask_eighth bits=node_224|node_225|node_226|node_227|node_228|node_229|node_230|node_231|node_232|node_233|node_234|node_235|node_236|node_237|node_238|node_239|node_240|node_241|node_242|node_243|node_244|node_245|node_246|node_247|node_248|node_249|node_250|node_251|node_252|node_253|node_254|node_255 doc="Marks left-arm nodes 224 through 255." -- V: zero on disc
+  0x7c flags32 right_arm_mask_first bits=node_0|node_1|node_2|node_3|node_4|node_5|node_6|node_7|node_8|node_9|node_10|node_11|node_12|node_13|node_14|node_15|node_16|node_17|node_18|node_19|node_20|node_21|node_22|node_23|node_24|node_25|node_26|node_27|node_28|node_29|node_30|node_31 doc="Marks right-arm skeleton nodes zero through thirty-one." -- V: source span +0x7c..+0x80 seen=39
+  0x80 flags32 right_arm_mask_second bits=node_32|node_33|node_34|node_35|node_36|node_37|node_38|node_39|node_40|node_41|node_42|node_43|node_44|node_45|node_46|node_47|node_48|node_49|node_50|node_51|node_52|node_53|node_54|node_55|node_56|node_57|node_58|node_59|node_60|node_61|node_62|node_63 doc="Marks the next thirty-two right-arm skeleton nodes." -- V: source span +0x80..+0x84 seen=28
+  0x84 flags32 right_arm_mask_third bits=node_64|node_65|node_66|node_67|node_68|node_69|node_70|node_71|node_72|node_73|node_74|node_75|node_76|node_77|node_78|node_79|node_80|node_81|node_82|node_83|node_84|node_85|node_86|node_87|node_88|node_89|node_90|node_91|node_92|node_93|node_94|node_95 doc="Marks the third set of thirty-two right-arm nodes." -- V: source span +0x84..+0x88 seen=4; small integers
+  0x88 flags32 right_arm_nodes_4 bits=node_96|node_97|node_98|node_99|node_100|node_101|node_102|node_103|node_104|node_105|node_106|node_107|node_108|node_109|node_110|node_111|node_112|node_113|node_114|node_115|node_116|node_117|node_118|node_119|node_120|node_121|node_122|node_123|node_124|node_125|node_126|node_127
+  0x8c flags32 right_arm_nodes_5 bits=node_128|node_129|node_130|node_131|node_132|node_133|node_134|node_135|node_136|node_137|node_138|node_139|node_140|node_141|node_142|node_143|node_144|node_145|node_146|node_147|node_148|node_149|node_150|node_151|node_152|node_153|node_154|node_155|node_156|node_157|node_158|node_159
+  0x90 flags32 right_arm_nodes_6 bits=node_160|node_161|node_162|node_163|node_164|node_165|node_166|node_167|node_168|node_169|node_170|node_171|node_172|node_173|node_174|node_175|node_176|node_177|node_178|node_179|node_180|node_181|node_182|node_183|node_184|node_185|node_186|node_187|node_188|node_189|node_190|node_191
+  0x94 flags32 right_arm_nodes_7 bits=node_192|node_193|node_194|node_195|node_196|node_197|node_198|node_199|node_200|node_201|node_202|node_203|node_204|node_205|node_206|node_207|node_208|node_209|node_210|node_211|node_212|node_213|node_214|node_215|node_216|node_217|node_218|node_219|node_220|node_221|node_222|node_223
+  0x98 flags32 right_arm_nodes_8 bits=node_224|node_225|node_226|node_227|node_228|node_229|node_230|node_231|node_232|node_233|node_234|node_235|node_236|node_237|node_238|node_239|node_240|node_241|node_242|node_243|node_244|node_245|node_246|node_247|node_248|node_249|node_250|node_251|node_252|node_253|node_254|node_255
+  0x9c unknown 0x10
   0xac block data_resources 0x14 align 4 -- E (animation.md "Data resources")
     0x0 datum owner -- E owning datum
     0x4 rawsize size of=0x8 -- E

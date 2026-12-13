@@ -47,7 +47,7 @@ fn a_sky_with_two_fogs_draws_the_ramp_strip() {
     assert_eq!(combiner[10] >> 24, 0x80);
 }
 
-/// The third block alone (`block_58`): mode 2, the quad in the tint's
+/// The third block alone (`sky_fog`): mode 2, the quad in the tint's
 /// colour times its scalar, at the scalar's density. The strip's depth
 /// test is off (`+0x11` set: a density above 0 and below 1).
 #[test]

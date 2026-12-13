@@ -190,7 +190,7 @@ fn halo_1_and_halo_2_pairs_agree_on_the_named_fields() {
 /// A converted graph's mode names, its `+0x54` string-ID pairs, and every
 /// action name under its modes.
 /// A converted graph's modes, its `+0x54` pairs, and every type's actions
-/// (`+0x4`) and overlays (`+0xc`, `block_c`), by name.
+/// (`+0x4`) and overlays (`+0xc`, `overlays`), by name.
 fn graph_modes(
     root: &map::build::Block,
 ) -> (Vec<String>, Vec<(String, String)>, Vec<String>, Vec<String>) {
@@ -212,15 +212,15 @@ fn graph_modes(
                 for a in block(&t, "actions") {
                     actions.push(text(a.at("name")));
                 }
-                for o in block(&t, "block_c") {
-                    overlays.push(text(o.at("string_0")));
+                for o in block(&t, "overlays") {
+                    overlays.push(text(o.at("label")));
                 }
             }
         }
     }
-    let pairs = block(&r, "block_54")
+    let pairs = block(&r, "weapon_list")
         .iter()
-        .map(|p| (text(p.at("string_0")), text(p.at("string_4"))))
+        .map(|p| (text(p.at("weapon_name")), text(p.at("weapon_class"))))
         .collect();
     (
         modes.iter().map(|m| text(m.at("name"))).collect(),

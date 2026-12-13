@@ -85,7 +85,7 @@ fn retains_indices_null_choices_and_zero_probabilities() {
     let picks = rows(region, "permutations");
     assert_eq!(picks[0].get("permutation"), Some(&Val::text("")));
     assert_eq!(picks[0].bytes("@0x4", 4), Some(vec![255, 2, 0, 0]));
-    let state = &rows(&picks[0], "block_c")[0];
+    let state = &rows(&picks[0], "states")[0];
     assert_eq!(state.bytes("@0x4", 4), Some(vec![255, 0, 4, 0]));
     assert_eq!(
         state.bytes("@0x14", 4),

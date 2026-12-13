@@ -446,7 +446,7 @@ pub const ELITE: Player = Player {
 
 /// What a unit shows while camouflaged, shot at through its shield,
 /// overshielded, or while its shield falls and recharges: Halo 2 draws all of
-/// it from the unit's `hlmt` (`shad_ref_94`, the camouflage shader, and the
+/// it from the unit's `hlmt` (`active_camo_shader`, the camouflage shader, and the
 /// damage information's shield and overshield shaders and effects). Halo 3
 /// holds the same looks in shaders and effects of its own that do not convert
 /// to Halo 2's passes, so a converted player's `hlmt` names Halo 2's own for
@@ -513,7 +513,7 @@ pub fn apply_shield_looks(r: &mut Record, refs: &mut Refs, looks: &ShieldLooks, 
         let id = refs.id(&TagKey::new(FourCC(*group), tag.to_owned()));
         r.set(path, Val::tag(FourCC(*group), id)).map_err(|e| invalid(format!("hlmt {path}: {e}")))
     };
-    put(r, "shad_ref_94", b"shad", looks.camo)?;
+    put(r, "active_camo_shader", b"shad", looks.camo)?;
     if damage {
         let at = "new_damage_info[0]";
         put(r, &format!("{at}.shield_damaged_first_person_shader"), b"shad", looks.hit_fp)?;

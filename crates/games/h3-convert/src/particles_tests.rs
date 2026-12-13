@@ -421,7 +421,7 @@ fn the_shape_the_radius_and_the_spin_land_on_the_emitter() {
     assert_eq!(r.at("emitters[0].emission_shape"), Some(&Val::Int(4)));
     let Some(Val::Data(radius)) = r.at("emitters[0].shape_input.function") else { panic!("radius") };
     assert_eq!(radius[4..8], 0.05f32.to_le_bytes());
-    let Some(Val::Data(spin)) = r.at("emitters[0].property_38.function") else { panic!("spin") };
+    let Some(Val::Data(spin)) = r.at("emitters[0].spin_rate.function") else { panic!("spin") };
     assert_eq!(spin[4..8], 90.0f32.to_le_bytes());
     // The sprayer without spin or radius writes shape 0 and leaves the rest.
     let s = spec(&flash(), &key, 0, 1.0, 0).unwrap();

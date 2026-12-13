@@ -219,13 +219,13 @@ fn variants<R: Read + Seek>(
             _ => return Err(invalid(format!("variant {name} does not match hlmt index {index}"))),
         }
         let mut row = defs::default_record(def);
-        set(&mut row, "string_0", Val::text(name))?;
+        set(&mut row, "variant_name", Val::text(name))?;
         set(&mut row, "variant_index", Val::Int(index))?;
         let voices = block(v, "voices")?;
         if let [voice] = voices {
             let designator = int(voice, "designator")? as u32;
             if designator != 0 {
-                set(&mut row, "string_8", Val::text(text(designator)?))?;
+                set(&mut row, "variant_designator", Val::text(text(designator)?))?;
             }
         } else if voices.len() > 1 {
             lost.push(format!(

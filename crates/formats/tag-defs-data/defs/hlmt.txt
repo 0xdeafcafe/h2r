@@ -2,7 +2,6 @@
 # REGION*, NODE; E/V evidence), docs/formats/tags/objects.md "hlmt object models",
 # docs/formats/tags/collision.md "hlmt region bytes" and the Halo 1 converter
 # crates/games/h1-objects/src/convert.rs (`h2` consts) / docs/games/h1/objects/objects.md.
-# No community tag definition was used.
 
 # hlmt 0xfc..0x108 is an engine extension: the Halo 3 damage flags Halo 2's
 # new_damage_info has no bit for and the two damage reporting types Halo 3
@@ -15,10 +14,10 @@ group hlmt 0x108 align 4 retail=0xfc
   0x8 tagref collision_model groups=coll -- E 0x000b7b40: object_new sets an object flag when +0xc is not null (layouts.rs:882-888; objects.md:158)
   0x10 u32 animation_group -- D: group half of the animation reference; the converter writes a tag reference at +0x10 (convert.rs:314,776)
   0x14 datum animation -- E 0x000b7b40: object_new tests +0x14 before its animation and physics setup (layouts.rs:889-895; objects.md:159); jmad
-  0x18 tagref phys_ref_18 groups=phys -- V: phys tags (layouts.rs:896)
+  0x18 tagref physics groups=phys -- V: phys tags (layouts.rs:896)
   0x20 tagref physics_model groups=phmo -- V (layouts.rs:897; objects.md:161); phmo rigid bodies bind to the object's nodes (halo1/objects.md:204-208)
-  0x28 unknown 0x4 seen=many -- floats
-  0x2c unknown 0x4 seen=many -- floats
+  0x28 f32 disappear_distance
+  0x2c f32 begin_fade_distance
   0x30 unknown 0x4 seen=zero
   0x34 f32[5] lod_distances -- E 0x0004baf0: element `4 - lod_count` (1 to 4) is the distance past which the last level of detail is shown, read by index from [+0x34] (element 0 is never read; scene-extract nearby_casters.rs `detail_byte`)
   0x48 unknown 0x4 seen=zero
@@ -30,35 +29,42 @@ group hlmt 0x108 align 4 retail=0xfc
     0x14 block regions 0x14 align 4 -- E 0x0016d78b reads +0x18, index*0x14 (layouts.rs:821-826; objects.md:179)
       0x0 string region -- V: equals the name of the hlmt region at +4 (layouts.rs:758-763; objects.md:186,200)
       0x4 u8 model_region -- V: index into hlmt regions (+0x70); the region map sends it back (layouts.rs:765-770; objects.md:187,201)
-      0x5 unknown 0x1 seen=2
-      0x6 unknown 0x2 seen=const
+      0x5 flags8 runtime_flags runtime=1
+      0x6 i16 parent_variant_index
       0x8 block permutations 0x20 align 4 -- V: stride from layout (layouts.rs:773-778; objects.md:189)
         0x0 string permutation -- V: names a permutation of the hlmt region; 7,030 of 8,743 do, 1,685 are zero (layouts.rs:729-734; objects.md:278-280)
-        0x4 unknown 0x4 seen=18 -- small integers
+        0x4 i8 runtime_model_permutation_index runtime=1
+        0x5 flags8 flags bits=copy_states_to_all_permutations
+        0x6 unknown 0x2
         0x8 f32 probability default=1 -- D: 1.0 on single-permutation regions (layouts.rs:736-741; objects.md:189-190,227)
-        0xc block block_c 0x18 align 4
-          0x0 string string_0
-          0x4 unknown 0x4 seen=34
-          0x8 tagref tagref_8
-          0x10 string string_10
-          0x14 unknown 0x4 seen=8 -- floats
+        0xc block states 0x18 align 4
+          0x0 string permutation_name
+          0x4 i8 runtime_model_permutation_index runtime=1
+          0x5 flags8 property_flags bits=blurred|hella_blurred|shielded|battery_depleted
+          0x6 enum16 state values=default|minor_damage|medium_damage|major_damage|destroyed
+          0x8 tagref looping_effect
+          0x10 string looping_effect_marker_name
+          0x14 f32 initial_probability
         0x14 pad 0xc
-      0x10 unknown 0x4 seen=zero
+      0x10 enum16 sort_order values=no_sorting|minus_5|minus_4|minus_3|minus_2|minus_1|zero|plus_1|plus_2|plus_3|plus_4|plus_5
+      0x12 unknown 0x2
     0x1c block objects 0x10 align 4 -- V: two string IDs and an object reference (layouts.rs:785-799,828-833; objects.md:180-181)
-      0x0 string string_0
-      0x4 string string_4
+      0x0 string parent_marker
+      0x4 string child_marker
       0x8 tagref object -- V: observed classes are object types (vehi, weap, scen, mach) (layouts.rs:792-798)
     0x24 u32 h1_voice_selector -- H1 voice variant marker and authored selector (docs/games/h1/ai/ai.md)
     0x28 pad 0x4
-    0x2c string string_2c
-    0x30 tagref udlg_ref_30 groups=udlg -- V: udlg tags (layouts.rs:835)
-  0x58 block block_58 0x14 align 4
-    0x0 string string_0
+    0x2c string dialogue_sound_effect
+    0x30 tagref dialogue groups=udlg -- V: udlg tags (layouts.rs:835)
+  0x58 block materials 0x14 align 4
+    0x0 string material_name
     0x4 enum16 material_type values=dirt|sand|stone|snow|wood|metal_hollow|metal_thin|metal_thick|rubber|glass|force_field|grunt|hunter_armor|hunter_skin|elite|jackal|jackal_energy_shield|engineer_skin|engineer_force_field|flood_combat_form|flood_carrier_form|cyborg_armor|cyborg_energy_shield|human_armor|human_skin|sentinel|monitor|plastic|water|leaves|elite_energy_shield|ice|hunter_shield
     0x6 i16 damage_section default=-1 -- E 0x000d8d50 and 0x000db0a7 index the damage section
-    0x8 unknown 0x4 seen=24 -- small integers
-    0xc string string_c
-    0x10 unknown 0x4 seen=many -- small integers
+    0x8 i16 collision_global_material_index
+    0xa i16 damage_global_material_index
+    0xc string global_material_name
+    0x10 i16 global_material_index
+    0x12 unknown 0x2
   0x60 block new_damage_info 0xf8 align 4 -- V: at most one element; object_new reads its damage_sections count at +0xbc (layouts.rs:913-919; objects.md:164)
     0x0 flags32 flags bits=takes_shield_damage_for_children|takes_body_damage_for_children|always_shields_friendly_damage|passes_area_damage_to_children|parent_never_takes_body_damage_for_us|only_damaged_by_explosives|parent_never_takes_shield_damage_for_us|cannot_die_from_damage|passes_attached_damage_to_riders
     0x4 string indirect_global_material_name
@@ -144,7 +150,8 @@ group hlmt 0x108 align 4 retail=0xfc
     0x0 string marker -- E 0x001a5d4d passes it to the object marker lookup
     0x4 f32 radius -- E 0x001a5f76 takes it to the spherical target calculation
     0x8 f32 cone_angle -- E 0x001a5fc6 copies it to the target search record
-    0xc unknown 0x4 seen=24 -- small integers
+    0xc i16 damage_section_index
+    0xe i16 variant_index
     0x10 f32 weight -- E 0x001a5dc4 scales the target search weight by this
     0x14 u32 flags -- E 0x001a5f8a and 0x001a5f9e set candidate flags
     0x18 f32 lock_on_distance -- E 0x001a5fb6 copies it to the target search record
@@ -173,29 +180,30 @@ group hlmt 0x108 align 4 retail=0xfc
     0x44 f32[3] inverse_up -- V: as mode node +0x44 (halo1/models.md:315)
     0x50 f32[3] inverse_position -- V: as mode node +0x50 (halo1/models.md:315; halo1/objects.md:217)
   0x80 u32 h1_dialogue_flags -- converted biped dialogue rules (docs/games/h1/ai/ai.md)
-  0x84 block block_84 0x14 align 4 -- V: at most one element (layouts.rs:941-947)
-    0x0 unknown 0x4 seen=6
+  0x84 block model_object_data 0x14 align 4 -- V: at most one element (layouts.rs:941-947)
+    0x0 enum16 kind values=not_set|user_defined|auto_generated
+    0x2 unknown 0x2
     0x4 unknown 0x4 seen=many
     0x8 unknown 0x4 seen=many
     0xc unknown 0x4 seen=many
-    0x10 unknown 0x4 seen=many -- floats
-  0x8c tagref udlg_ref_8c groups=udlg -- V: udlg tags (layouts.rs:948)
-  0x94 tagref shad_ref_94 groups=shad -- V: shad tags (layouts.rs:949)
+    0x10 f32 radius
+  0x8c tagref default_dialogue groups=udlg -- V: udlg tags (layouts.rs:948)
+  0x94 tagref active_camo_shader groups=shad -- V: shad tags (layouts.rs:949)
   0x9c block h1_dialogue_regions 0x8 align 4 -- converted collision regions in source order
     0x0 f32 threshold
     0x4 u32 flags
-  0xa4 unknown 0x4 seen=30
-  0xa8 unknown 0x4 seen=11
-  0xac unknown 0x4 seen=2 -- small integers
+  0xa4 flags32 render_only_node_flags_1 bits=node_0|node_1|node_2|node_3|node_4|node_5|node_6|node_7|node_8|node_9|node_10|node_11|node_12|node_13|node_14|node_15|node_16|node_17|node_18|node_19|node_20|node_21|node_22|node_23|node_24|node_25|node_26|node_27|node_28|node_29|node_30|node_31
+  0xa8 flags32 render_only_node_flags_2 bits=node_32|node_33|node_34|node_35|node_36|node_37|node_38|node_39|node_40|node_41|node_42|node_43|node_44|node_45|node_46|node_47|node_48|node_49|node_50|node_51|node_52|node_53|node_54|node_55|node_56|node_57|node_58|node_59|node_60|node_61|node_62|node_63
+  0xac flags32 render_only_node_flags_3 bits=node_64|node_65|node_66|node_67|node_68|node_69|node_70|node_71|node_72|node_73|node_74|node_75|node_76|node_77|node_78|node_79|node_80|node_81|node_82|node_83|node_84|node_85|node_86|node_87|node_88|node_89|node_90|node_91|node_92|node_93|node_94|node_95
   0xb0 pad 0x14
-  0xc4 unknown 0x4 seen=20
-  0xc8 unknown 0x4 seen=6
-  0xcc unknown 0x4 seen=2 -- small integers
+  0xc4 flags32 render_only_section_flags_1 bits=section_0|section_1|section_2|section_3|section_4|section_5|section_6|section_7|section_8|section_9|section_10|section_11|section_12|section_13|section_14|section_15|section_16|section_17|section_18|section_19|section_20|section_21|section_22|section_23|section_24|section_25|section_26|section_27|section_28|section_29|section_30|section_31
+  0xc8 flags32 render_only_section_flags_2 bits=section_32|section_33|section_34|section_35|section_36|section_37|section_38|section_39|section_40|section_41|section_42|section_43|section_44|section_45|section_46|section_47|section_48|section_49|section_50|section_51|section_52|section_53|section_54|section_55|section_56|section_57|section_58|section_59|section_60|section_61|section_62|section_63
+  0xcc flags32 render_only_section_flags_3 bits=section_64|section_65|section_66|section_67|section_68|section_69|section_70|section_71|section_72|section_73|section_74|section_75|section_76|section_77|section_78|section_79|section_80|section_81|section_82|section_83|section_84|section_85|section_86|section_87|section_88|section_89|section_90|section_91|section_92|section_93|section_94|section_95
   0xd0 pad 0x14
-  0xe4 unknown 0x4 seen=2 -- small integers
+  0xe4 flags32 runtime_flags bits=contains_runtime_nodes runtime=1
   0xe8 pad 0x8
-  0xf0 tagref shad_ref_f0 groups=shad -- V: shad tags (layouts.rs:950)
-  0xf8 string string_f8
+  0xf0 tagref hologram_shader groups=shad -- V: shad tags (layouts.rs:950)
+  0xf8 string hologram_control_function
   0xfc u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail hlmt ends at 0xfc
   0x100 flags32 h3_damage_flags bits=shield_depletion_is_permanent|shield_depletion_force_hard_ping|ai_do_not_damage_without_player|health_regrows_while_dead|shield_recharge_plays_only_when_empty|ignore_force_minimum_transfer beside=physics_model -- D engine extension: Halo 3 new_damage_info flags +0x0 bits 9..14, kept from bit 0; bits 0..8 are new_damage_info.flags
   0x104 u8 h3_collision_damage_reporting_type beside=physics_model -- D engine extension: Halo 3 new_damage_info +0x10 as Halo 3 numbers it (Halo 3's list has types Halo 2's lacks); new_damage_info.collision_damage_reporting_type holds the Halo 2 type of the same name

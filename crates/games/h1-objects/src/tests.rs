@@ -187,7 +187,7 @@ fn scaled_weapon_bitmap_keeps_its_anchor_and_each_authored_axis() {
     }
     let effect = "bitmap_widgets[0].effects[0]";
     assert_eq!(r.at(&format!("{effect}.scale_flags")), Some(&Val::Flags(1)));
-    for (field, scale) in [("block_10", 2.0), ("block_24", 0.25)] {
+    for (field, scale) in [("horizontal_scale_function", 2.0), ("vertical_scale_function", 0.25)] {
         let Some(Val::Data(bytes)) = r.at(&format!("{effect}.{field}")) else {
             panic!("missing scale function {field}");
         };
@@ -1365,9 +1365,8 @@ fn built_physics_model_round_trips_with_every_piece() {
     );
     // The body words: flags in `+0x18`'s low half, the motion in its high
     // half, `+0x1e` in `+0x1c`'s high half.
-    let words = |r: &tags::defs::Record| match (r.get("unknown_18"), r.get("unknown_1c")) {
-        (Some(Val::Bytes(a)), Some(Val::Bytes(b))) => (a.clone(), b.clone()),
-        other => panic!("{other:?}"),
+    let words = |r: &tags::defs::Record| {
+        (r.bytes("flags", 4).unwrap(), r.bytes("no_phantom_body_index", 4).unwrap())
     };
     assert!(rbs.iter().all(|b| words(b) == (vec![0, 0, 2, 0], vec![0, 0, 5, 0])));
     let biped = physics_model(&bodies, &nodes, crate::rebuild::BIPED_BODY, &[]).unwrap();
@@ -1442,7 +1441,7 @@ fn built_physics_model_round_trips_with_every_piece() {
     let Some(Val::Block(perms)) = regions[0].get("permutations") else {
         panic!()
     };
-    let Some(Val::Block(members)) = perms[0].get("block_4") else {
+    let Some(Val::Block(members)) = perms[0].get("rigid_bodies") else {
         panic!()
     };
     assert_eq!(members.len(), 3, "every body in the one permutation");
@@ -1724,13 +1723,13 @@ fn rebuilt_biped_uses_source_shapes_tracks_weapons_and_hud() {
         assert!(close(f(&format!("{p}.bottom+0x8")), top), "{p}");
         assert!(close(f(&format!("{p}.top+0x8")), 0.2));
         // The Havok header the engine writes stays zero.
-        assert_eq!(f(&format!("{p}.unknown_20")), 0.0);
+        assert_eq!(f(&format!("{p}.runtime_code_pointer")), 0.0);
     }
     for (i, k) in [1.0, 1.35, 1.7].into_iter().enumerate() {
         let p = format!("{BIPD_SPHERES}[{i}]");
         assert!(close(f(&format!("{p}.radius")), 0.2 * k));
         assert!(close(f(&format!("{p}.translation+0x8")), 0.2 * k));
-        assert_eq!(f(&format!("{p}.unknown_3c")), 0.0, "the child pointer");
+        assert_eq!(f(&format!("{p}.transform_user_data")), 0.0, "the child pointer");
     }
     // Halo 1's Elite model names its hands `... hand elite`: the unit holds
     // its weapon there, and a model with the plain name keeps that one.
@@ -2075,7 +2074,7 @@ fn a_multi_voice_model_keeps_selectors_and_duplicate_generic_alternatives() {
         let marker = i64::from(map::H1_VOICE_VARIANT | u32::from(selector as u16));
         assert_eq!(row.at("h1_voice_selector"), Some(&Val::Int(marker)));
         assert!(matches!(
-            row.at("udlg_ref_30"),
+            row.at("dialogue"),
             Some(Val::Ref { target: defs::Target::Id(id), .. }) if *id == voice
         ));
     }
@@ -2097,10 +2096,10 @@ fn foot_kinds_keep_their_materials() {
     let Some(Val::Block(s)) = kinds[1].at("sounds") else { panic!() };
     assert_eq!(s[0].at("material"), Some(&Val::String(Str::Text("tough_terrain_dirt".into()))));
     assert_eq!(s[0].at("material_index"), Some(&Val::Int(7)));
-    assert_eq!(s[0].at("unknown_16"), Some(&Val::Bytes(vec![2, 0])));
+    assert_eq!(s[0].at("sweetener_mode"), Some(&Val::Enum(2)));
     let Some(Val::Block(e)) = kinds[1].at("effects") else { panic!() };
     assert_eq!(e[0].at("material_index"), Some(&Val::Int(9)));
-    assert_eq!(e[0].at("unknown_16"), Some(&Val::Bytes(vec![1, 0])));
+    assert_eq!(e[0].at("sweetener_mode"), Some(&Val::Enum(1)));
 }
 
 /// Halo 1's object impact (kind 8) and vehicle kinds (9, 10) land where

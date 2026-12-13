@@ -9,7 +9,8 @@ group coll 0x34 align 4
     0x4 block permutations 0x14 align 4 -- E 0x002122b0
       0x0 string name
       0x4 block bsps 0x44 align 4 -- E: engine passes element +4 to the BSP code (collision.md "BSP element")
-        0x0 unknown 0x4 seen=46 -- small integers; V a node index in range on every retail object, not proven against the engine (collision.md "Not established")
+        0x0 i16 node_index
+        0x2 unknown 0x2
         0x4 block nodes_3d 0x8 align 8 -- E 0x001de6d0, 0x0014a280 (collision.md BSP element table)
           0x0 u16 plane -- E 0x001de6d0: plane index of the split
           0x2 u16 back_child_low -- E bits 0..15 of the 24-bit back child read as i32 at +1 >> 8; bit 23 = leaf, 0xffffff = none (collision.rs Node3d)

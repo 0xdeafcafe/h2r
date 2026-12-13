@@ -813,13 +813,13 @@ pub fn contrail(b: &Beam, pic: &ContrailPicture<'_>) -> Result<Contrail> {
     span_f32(&mut head, 0x4, 0x20, one(b.tiling[1]));
     span_f32(&mut head, 0x4, 0x24, b.scrolling[0]);
     span_f32(&mut head, 0x4, 0x28, b.scrolling[1]);
-    set(&mut r, "unknown_4", Val::Bytes(head))?;
-    set(&mut r, "unknown_38", Val::Bytes(vec![0; 4]))?;
+    set(&mut r, "point_generation_rate", Val::Bytes(head))?;
+    set(&mut r, "first_sequence_index", Val::Bytes(vec![0; 4]))?;
     let mut shader = vec![0u8; 0x28];
     // +0x60 is 1 on the retail contrails the survey read (`cont.txt`).
     shader[..4].copy_from_slice(&1u32.to_le_bytes());
     span_u16(&mut shader, 0x60, 0x66, pic.blend);
-    set(&mut r, "unknown_60", Val::Bytes(shader))?;
+    set(&mut r, "@0x60", Val::Bytes(shader))?;
     if let Some(k) = pic.bitmap {
         set(&mut r, "bitmap", Val::tag(FourCC(*b"bitm"), refs.id(k)))?;
     }
@@ -835,7 +835,7 @@ pub fn contrail(b: &Beam, pic: &ContrailPicture<'_>) -> Result<Contrail> {
         for at in [0x0, 0x4, 0x8, 0xc] {
             span_f32(&mut timing, 0, at, seconds);
         }
-        set(&mut x, "unknown_0", Val::Bytes(timing))?;
+        set(&mut x, "duration", Val::Bytes(timing))?;
         let mut state = vec![0u8; 0x28];
         span_f32(&mut state, 0x18, 0x18, width);
         let alpha = if live { b.alpha[1] } else { 0.0 };
@@ -845,7 +845,7 @@ pub fn contrail(b: &Beam, pic: &ContrailPicture<'_>) -> Result<Contrail> {
                 span_f32(&mut state, 0x18, lane + 4 + 4 * k, *c);
             }
         }
-        set(&mut x, "unknown_18", Val::Bytes(state))?;
+        set(&mut x, "width", Val::Bytes(state))?;
         points.push(x);
     }
     set(&mut r, "points", Val::Block(points))?;

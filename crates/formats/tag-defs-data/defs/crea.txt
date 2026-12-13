@@ -1,14 +1,14 @@
 # crea: object type 12 (obje.txt object_type). The object header; the rest from object/layouts.rs (CREA).
 group crea 0x180 align 4
   0x0 struct object obje -- the object header (obje.txt)
-  0xbc flags32 flags
-  0xc0 enum16 default_team
-  0xc2 enum16 motion_sensor_blip_size
+  0xbc flags32 flags bits=_|infection_form|immune_to_falling_damage|rotate_while_airborne|zapped_by_shields|attach_upon_impact|not_on_motion_sensor
+  0xc0 enum16 default_team values=default|player|human|covenant|flood|sentinel|heretic|prophet
+  0xc2 enum16 motion_sensor_blip_size values=medium|small|large
   0xc4 f32 turning_velocity_maximum unit=degrees
   0xc8 f32 turning_acceleration_maximum unit=degrees
   0xcc f32 casual_turning_modifier
   0xd0 f32 autoaim_width
-  0xd4 unknown 0x4
+  0xd4 flags32 physics_flags bits=centered_at_origin|shape_spherical|use_player_physics|climb_any_surface|flying|not_physical|dead_character_collision_group
   0xd8 f32 height_standing
   0xdc f32 height_crouching
   0xe0 f32 radius
@@ -18,11 +18,86 @@ group crea 0x180 align 4
   0xf0 i16 living_global_material_index
   0xf2 i16 dead_global_material_index
   0xf4 block dead_sphere_shapes 0x80 align 16
-    0x0 unknown 0x80
+    0x0 unknown 0x4
+    0x4 i16 material_index
+    0x6 flags16 flags
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f i8 collision_group
+    0x20 u32 runtime_code_pointer runtime=1
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c f32 radius
+    0x30 u32 transform_runtime_code_pointer runtime=1
+    0x34 i16 transform_size
+    0x36 i16 transform_count
+    0x38 unknown 0x4
+    0x3c u32 transform_user_data
+    0x40 f32[3] rotation_i axes=x|y|z
+    0x4c f32 w_rotation_i
+    0x50 f32[3] rotation_j axes=x|y|z
+    0x5c f32 w_rotation_j
+    0x60 f32[3] rotation_k axes=x|y|z
+    0x6c f32 w_rotation_k
+    0x70 f32[3] translation axes=x|y|z
+    0x7c f32 w_translation
   0xfc block pill_shapes 0x50 align 16
-    0x0 unknown 0x50
+    0x0 unknown 0x4
+    0x4 i16 material_index
+    0x6 flags16 flags
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f i8 collision_group
+    0x20 u32 runtime_code_pointer runtime=1
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c f32 radius
+    0x30 f32[3] bottom axes=x|y|z
+    0x3c f32 w_bottom
+    0x40 f32[3] top axes=x|y|z
+    0x4c f32 w_top
   0x104 block sphere_shapes 0x80 align 16
-    0x0 unknown 0x80
+    0x0 unknown 0x4
+    0x4 i16 material_index
+    0x6 flags16 flags
+    0x8 f32 relative_mass_scale
+    0xc f32 friction
+    0x10 f32 restitution
+    0x14 f32 volume
+    0x18 f32 mass
+    0x1c i16 mass_distribution_index
+    0x1e i8 phantom_type_index
+    0x1f i8 collision_group
+    0x20 u32 runtime_code_pointer runtime=1
+    0x24 i16 size
+    0x26 i16 count
+    0x28 u32 user_data
+    0x2c f32 radius
+    0x30 u32 transform_runtime_code_pointer runtime=1
+    0x34 i16 transform_size
+    0x36 i16 transform_count
+    0x38 unknown 0x4
+    0x3c u32 transform_user_data
+    0x40 f32[3] rotation_i axes=x|y|z
+    0x4c f32 w_rotation_i
+    0x50 f32[3] rotation_j axes=x|y|z
+    0x5c f32 w_rotation_j
+    0x60 f32[3] rotation_k axes=x|y|z
+    0x6c f32 w_rotation_k
+    0x70 f32[3] translation axes=x|y|z
+    0x7c f32 w_translation
   0x10c f32 maximum_slope_angle unit=degrees
   0x110 f32 downhill_falloff_angle unit=degrees
   0x114 f32 downhill_cutoff_angle unit=degrees

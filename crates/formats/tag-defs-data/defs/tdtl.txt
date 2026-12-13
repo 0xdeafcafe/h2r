@@ -1,32 +1,48 @@
 # Lightning. Native draw 0x508d0 and shape generator 0x516d0.
 group tdtl 0x70 align 4
-  0x0 unknown 0x4
+  0x0 unknown 0x2
+  0x2 enum16 kind values=standard|weapon_to_projectile|projectile_from_weapon
   0x4 string marker
   0x8 unknown 0x38
   0x40 f32[2] distance_fade
   0x48 unknown 0x20
   0x68 block layers 0xec align 4
-    0x0 flags16 flags
+    0x0 flags16 flags bits=basis_marker_relative|spread_by_external_input|collide_with_stuff|no_perspective_midpoints
     0x2 i16 subdivision
     0x4 f32 length
     0x8 i16 copies
-    0xa unknown 0x12
+    0xa unknown 0x2
+    0xc f32 instance_spread_angle unit=degrees
+    0x10 f32 instance_rotation_period
+    0x14 unknown 0x8
     0x1c tagref material_effect
     0x24 tagref bitmap groups=bitm
     0x2c unknown 0x8
-    0x34 data data_34 align 4
-    0x3c data data_3c align 4
-    0x44 unknown 0x4
-    0x48 data data_48 align 4
-    0x50 unknown 0x84
+    0x34 data horizontal_range_function align 4 view=function -- retail reference mapping function
+    0x3c data vertical_range_function align 4 view=function -- retail reference mapping function
+    0x44 f32 vertical_negative_scale
+    0x48 data roughness_function align 4 view=function -- retail reference mapping function
+    0x50 unknown 0x40
+    0x90 f32 octave_1_frequency
+    0x94 f32 octave_2_frequency
+    0x98 f32 octave_3_frequency
+    0x9c f32 octave_4_frequency
+    0xa0 f32 octave_5_frequency
+    0xa4 f32 octave_6_frequency
+    0xa8 f32 octave_7_frequency
+    0xac f32 octave_8_frequency
+    0xb0 f32 octave_9_frequency
+    0xb4 unknown 0x1c
+    0xd0 flags16 octave_flags bits=octave_1|octave_2|octave_3|octave_4|octave_5|octave_6|octave_7|octave_8|octave_9
+    0xd2 unknown 0x2
     0xd4 block passes 0x38 align 4
       0x0 unknown 0xc
       0xc i16 image
       0xe unknown 0x2
-      0x10 data data_10 align 4
-      0x18 data data_18 align 4
-      0x20 data data_20 align 4
-      0x28 data data_28 align 4
-      0x30 data data_30 align 4
+      0x10 data thickness align 4 view=function -- retail reference mapping function
+      0x18 data color align 4 view=function -- retail reference mapping function
+      0x20 data brightness_time align 4 view=function -- retail reference mapping function
+      0x28 data brightness_facing align 4 view=function -- retail reference mapping function
+      0x30 data along_axis_scale align 4 view=function -- retail reference mapping function
     0xdc data displacement align 4
-    0xe4 data data_e4 align 4
+    0xe4 data brightness_collision_scale align 4 view=function -- retail reference mapping function
