@@ -249,12 +249,17 @@ pub(crate) fn placement(
     }
     let matrix = PlacementMatrix::read(&m, at)?;
     let (start, delta) = matrix.local_ray_with(fp, one, q.start, q.delta);
-    let index = m.u16(layout::BSP_INDEX)? as i16;
-    let mask = m
-        .u32(BREAKABLE_BASE)?
-        .wrapping_add((index as u32) << 10)
-        .wrapping_add(key)
-        .wrapping_add(0x201);
+    // The breakable-state array also has a fixed 1024-byte stride.
+    // Extended placements have no guest state. Keep their surfaces intact.
+    let mask = if key < MARK_SLOTS {
+        let index = m.u16(layout::BSP_INDEX)? as i16;
+        m.u32(BREAKABLE_BASE)?
+            .wrapping_add((index as u32) << 10)
+            .wrapping_add(key)
+            .wrapping_add(0x201)
+    } else {
+        0
+    };
     let addr = def.wrapping_add(0x70);
     let rev = g.bsp_revision(addr)?;
     let m = Read(&*g, rev);
@@ -317,18 +322,40 @@ pub fn predict_with_marks(
     epoch: u32,
     already_marked: &[u32],
 ) -> Result<Prediction, Bail> {
-    predict(c, g, world, q, epoch, already_marked, |g, key| {
+    predict(c, g, world, q, epoch, already_marked, None, |g, key| {
         Ok(Read(g, (0, 0)).u32(MARK_BASE + 4 * key)? == epoch)
     })
 }
 
-fn predict<G: CollisionMemory>(
+#[derive(Debug, PartialEq, Eq)]
+enum Mark {
+    Guest,
+    Local,
+    Duplicate,
+}
+
+/// Only the whole query owns the lifetime of a set shared by every
+/// cluster it visits. A standalone E must still fit the guest mark table.
+fn mark_for(key: u32, extra: Option<&mut BTreeSet<u32>>) -> Result<Mark, Bail> {
+    if key < MARK_SLOTS {
+        return Ok(Mark::Guest);
+    }
+    if key > u16::MAX as u32 {
+        return Err(Bail::Data);
+    }
+    let extra = extra.ok_or(Bail::Data)?;
+    Ok(if extra.insert(key) { Mark::Local } else { Mark::Duplicate })
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn predict<G: CollisionMemory>(
     c: &CpuAbi,
     g: &mut G,
     world: &CollisionWorld,
     q: Query,
     epoch: u32,
     already_marked: &[u32],
+    mut extra: Option<&mut BTreeSet<u32>>,
     marked: impl Fn(&G, u32) -> Result<bool, Bail>,
 ) -> Result<Prediction, Bail> {
     let m = Read(&*g, (0, 0));
@@ -391,17 +418,17 @@ fn predict<G: CollisionMemory>(
         let Event::Key(key) = event else {
             continue;
         };
-        // The mark uses the signed low half, while the placement uses the
-        // entire key. Admit only keys naming both the same valid slot and
-        // an existing placement.
-        if key >= MARK_SLOTS {
-            return Err(Bail::Data);
+        match mark_for(key, extra.as_deref_mut())? {
+            Mark::Duplicate => continue,
+            Mark::Local => {}
+            Mark::Guest => {
+                if !seen.insert(key) || marked(g, key)? {
+                    continue;
+                }
+                prediction.marks.push((MARK_BASE + key * 4, epoch));
+            }
         }
-        let mark = MARK_BASE + key * 4;
-        if !seen.insert(key) || marked(g, key)? {
-            continue;
-        }
-        prediction.marks.push((mark, epoch));
+        // placement checks the full key against the actual block count.
         let hit = placement(g, world, &q, structure, key, limit, constants.one, c.x87.control, &mut fp, &mut x87)?;
         if let Some(hit) = hit {
             limit = hit.fraction();
@@ -421,4 +448,23 @@ fn predict<G: CollisionMemory>(
     prediction.mxcsr = fp.mxcsr().unwrap_or(c.mxcsr) | (raised.mxcsr & 0x3f);
     prediction.x87 = (x87 | raised.x87) & 0x3f;
     Ok(prediction)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn extended_instance_marks_live_for_one_whole_query_only() {
+        let mut extra = BTreeSet::new();
+        assert_eq!(MARK_SLOTS, 1024);
+        assert_eq!(mark_for(1023, Some(&mut extra)).unwrap(), Mark::Guest);
+        assert!(extra.is_empty());
+        assert_eq!(mark_for(1024, Some(&mut extra)).unwrap(), Mark::Local);
+        assert_eq!(mark_for(1630, Some(&mut extra)).unwrap(), Mark::Local);
+        assert_eq!(mark_for(1024, Some(&mut extra)).unwrap(), Mark::Duplicate);
+        assert_eq!(mark_for(1024, Some(&mut BTreeSet::new())).unwrap(), Mark::Local);
+        assert!(matches!(mark_for(1024, None), Err(Bail::Data)));
+        assert!(matches!(mark_for(65536, Some(&mut extra)), Err(Bail::Data)));
+    }
 }

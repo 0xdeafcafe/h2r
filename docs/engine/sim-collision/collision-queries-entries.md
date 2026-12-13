@@ -55,6 +55,16 @@ into the walk after each terminal.
    collector limit is positive zero. Otherwise the new fraction replaces
    the old limit only on a strict ordered decrease (`0x244c72`).
 
+**Large structures.** The guest mark table ends before player globals at
+`0x4e8c20` and has 1,024 slots. Entry J tracks additional 16-bit
+placement indices in a set shared by all clusters of that query.
+Every first visit still checks the index against the placement block.
+
+Only guest slots participate in epoch reads and writes. The breakable
+table has the same limit, so extended placements keep their surfaces
+intact. A standalone E call lacks a query-wide set and declines an
+out-of-range mark.
+
 **Transient writes.** The shape constructor and destructor temporarily
 change the exception-handler link at `fs:[0]`, the stack-local child
 reference count, and the dword at code object +0x24. At `0x3009c0` a
