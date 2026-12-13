@@ -32,7 +32,9 @@ Use `--captures DIR` to record the first-person load state, camera pose, player 
 
 The `arm_colours` record comes from `player.appearance`. Compare its configured and live primary and secondary colours before evaluating the lighting on the arms. A missing live look is recorded as `null`.
 
-For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. It does not exercise mission progression.
+For an installed campaign opening, use `python3 -I scripts/h3-mp-check.py --campaign --captures DIR SOCKET halo1:halo3/010_jungle`. This checks the campaign mode and the live player's biped tag in place of the Slayer script. It checks the scenario and movement independently. The command centre in Crow’s Nest starts unarmed, as both slots in the opening profile are empty.
+
+A spawn check covers the opening only.
 
 Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. Controlled placements exercise 14 volume waits, 13 objective updates and five save requests. The check requires a newly valid checkpoint. It does not measure continuous traversal.
 

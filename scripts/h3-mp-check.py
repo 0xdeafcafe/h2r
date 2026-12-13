@@ -209,6 +209,15 @@ def check_jump(report, sandbox):
     return rise
 
 
+def check_loadout(path, campaign, player):
+    # The command centre starts with both profile item references null.
+    unarmed = campaign and path.lower() == r"halo3\levels\solo\020_base\020_base"
+    if unarmed and player.get("ammo"):
+        raise ValueError("unexpected starting loadout in the Crow's Nest command centre")
+    if not unarmed and not player.get("ammo"):
+        raise ValueError("no starting weapon at spawn")
+
+
 def run(call, case, captures=None, campaign=False, jump=False, first_person=False):
     sandbox, level = case.split(":", 1)
     if call("session.status")["at"]["phase"] == "gameplay":
@@ -236,8 +245,6 @@ def run(call, case, captures=None, campaign=False, jump=False, first_person=Fals
     player = view["player"].get("0") or {}
     if player.get("health", 0) <= 0:
         raise ValueError("no live player at spawn")
-    if not player.get("ammo"):
-        raise ValueError("no starting weapon at spawn")
     info = capture(call, case, path) if captures else None
     if info:
         unit = info["unit"]
@@ -275,6 +282,7 @@ def run(call, case, captures=None, campaign=False, jump=False, first_person=Fals
                 if not primary or len(primary) != 3:
                     raise ValueError("no live primary colour for the free-for-all spawn")
             check_first_person(info["first_person"], primary)
+    check_loadout(path, campaign, player)
     if jump:
         trace = call("probe.move", player=0, ticks=80,
                      steps=[{"ticks": 5}, {"buttons": ["a"], "ticks": 2}, {"ticks": 73}])

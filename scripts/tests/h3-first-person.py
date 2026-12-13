@@ -19,6 +19,17 @@ def spawn():
 
 
 class Movement(unittest.TestCase):
+    def test_only_the_command_centre_opens_unarmed(self):
+        check_loadout = checks["check_loadout"]
+        base = r"halo3\levels\solo\020_base\020_base"
+        check_loadout(base, True, {"ammo": []})
+        with self.assertRaisesRegex(ValueError, "unexpected starting"):
+            check_loadout(base, True, {"ammo": [1]})
+        with self.assertRaisesRegex(ValueError, "no starting"):
+            check_loadout(base, False, {"ammo": []})
+        with self.assertRaisesRegex(ValueError, "no starting"):
+            check_loadout(r"halo3\levels\solo\030_outskirts\030_outskirts", True, {})
+
     @staticmethod
     def jump():
         def row(t):
