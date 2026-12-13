@@ -7,8 +7,8 @@
 //! the object ([`super::builtins::Outcome::Delete`]); the driver
 //! ([`super::finish`]) deletes it here between segments, then runs the body
 //! again. A body that asks for a delete is a loop whose every pass is
-//! idempotent up to the delete (`cinematic_start`'s sweep finds the next
-//! live projectile each time), so the re-run keeps retail's order. [`Rt`]
+//! idempotent up to the delete. The sweep resumes at the following slot
+//! because a deferred delete keeps its salt until the tick ends. [`Rt`]
 //! is the same host for the light link ([`super::light_link`]).
 use guest_layout::Datum;
 use guest_layout::datum::layout::DATA;

@@ -16,7 +16,7 @@ mod generated_cases;
 
 use super::*;
 use engine::hs_guest;
-use engine::hs_runtime::{Outcome, run_rust_builtin, rust_evaluators};
+use engine::hs_runtime::{Outcome, resume_rust_builtin_after_delete, run_rust_builtin, rust_evaluators};
 
 /// The object delete the Rust copy runs for a body that asks for it.
 const DELETE: u32 = 0x000b_8540;
@@ -689,9 +689,13 @@ fn the_rust_builtin_bodies_match_their_lifted_evaluators(shard: usize) {
         };
         // A body that asks for the object delete stops; the driver
         // (`engine::hs_runtime::finish`) runs `0xb8540` and the body again.
+        let mut outcome = run_rust_builtin(&mut Shim::new(&mut rust.ram), &call);
         let got = loop {
-            match run_rust_builtin(&mut Shim::new(&mut rust.ram), &call).expect("a body") {
-                Outcome::Delete(object) => rust.call_with(DELETE, &[object]),
+            match outcome.expect("a body") {
+                Outcome::Delete(object) => {
+                    rust.call_with(DELETE, &[object]);
+                    outcome = resume_rust_builtin_after_delete(&mut Shim::new(&mut rust.ram), &call, object);
+                }
                 // The custom animation (`engine::hs_runtime::animation`) is an
                 // async kernel over guest calls the harness cannot drive: the
                 // lifted evaluator answers it on the Rust side's world, so the

@@ -146,6 +146,8 @@ pub struct GuestHost<'a> {
     /// The object a body asked to delete, which stopped it
     /// ([`Self::delete_object`]).
     pub deleting: Option<u32>,
+    /// First unvisited slot of a sweep resumed after a guest delete.
+    pub object_cursor: u16,
     /// A body asked to park its calling thread
     /// ([`CommandScriptHost::park_thread`]).
     pub parked: bool,
@@ -153,7 +155,7 @@ pub struct GuestHost<'a> {
 
 impl<'a> GuestHost<'a> {
     pub fn new(m: &'a mut dyn GuestMemory) -> Self {
-        Self { m, fault: None, deleting: None, parked: false }
+        Self { m, fault: None, deleting: None, object_cursor: 0, parked: false }
     }
 
     fn fail(&mut self, e: MemFault) -> Fault {
@@ -453,6 +455,7 @@ impl ObjectHost for GuestHost<'_> {
     /// with a nonzero salt (`+0`) and its type bit (`+3`) in `types`. The
     /// handle is the salt over the index.
     fn object_next(&mut self, types: u32, cursor: u16) -> HostResult<Option<(u32, u16)>> {
+        let cursor = cursor.max(self.object_cursor);
         self.at(|m| {
             let array = m.u32(OBJECTS)?;
             let bound = m.i32(array.wrapping_add(0x38))?;
@@ -982,6 +985,41 @@ mod cinematic_watch_tests {
     use super::*;
     use guest_layout::testing::FakeGuest;
     use std::sync::{Arc, atomic::{AtomicU8, Ordering}};
+
+    #[test]
+    fn cinematic_sweep_resumes_after_each_deferred_delete() {
+        use super::super::{EngineCall, HsType, builtins::Outcome};
+        let mut g = FakeGuest::new();
+        for (i, ptr) in [SCENE, PLAYER_CONTROL, AI_GLOBALS, CINEMATIC, GAME_GLOBALS,
+            RENDER_STATE, SOUND_GLOBALS, OBJECTS].into_iter().enumerate()
+        {
+            let base = 0x0060_0000 + i as u32 * 0x2000;
+            g.map(ptr, 4).map(base, 0x2000).put_u32(ptr, base);
+        }
+        let array = g.u32(OBJECTS).unwrap();
+        let data = array + 0x100;
+        g.map(LIGHTMAP_SHADOWS, 1).put_u8(LIGHTMAP_SHADOWS, 1);
+        g.put_u32(array + 0x38, 4).put_u32(array + 0x44, data);
+        for slot in [1, 3] {
+            g.put_u16(data + slot * 12, 0x8111).put_u8(data + slot * 12 + 3, 5);
+        }
+        let call = EngineCall {
+            index: 0, name: None, evaluate: 0x002a_9740, return_type: HsType::VOID,
+            parameters: &[], arguments: &[], thread: 0,
+        };
+        let mut outcome = builtins::run(&mut g, &call);
+        for slot in [1, 3] {
+            let Some(Outcome::Delete(object)) = outcome else { panic!("{outcome:?}") };
+            assert_eq!(object, 0x8111_0000 | slot);
+            // The engine marks the header, but the salt and type survive this tick.
+            g.put_u8(data + slot * 12 + 2, 0x10);
+            outcome = builtins::after_delete(&mut g, &call, object);
+        }
+        assert!(matches!(outcome, Some(Outcome::Done(Ok(_)))), "{outcome:?}");
+        assert_eq!(g.u8(g.u32(GAME_GLOBALS).unwrap() + 0x11f8).unwrap(), 1);
+        assert_eq!(g.u8(g.u32(RENDER_STATE).unwrap()).unwrap(), 1);
+        assert_eq!(g.u8(LIGHTMAP_SHADOWS).unwrap(), 0);
+    }
 
     /// `cinematic_start` and `cinematic_stop` run in Rust, so the guest's
     /// entries never fire; a watcher is told from the in-cinematic byte's

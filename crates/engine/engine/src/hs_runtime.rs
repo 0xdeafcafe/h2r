@@ -61,7 +61,7 @@ pub use device_steps::Pending as DeviceWalk;
 pub use light_link::Relink;
 #[cfg(feature = "runtime-glue")]
 pub use host::{eye, in_cinematic, resync_cinematic};
-pub use builtins::{Outcome, evaluators as rust_evaluators, request_bsp_switch, run as run_rust_builtin};
+pub use builtins::{Outcome, after_delete as resume_rust_builtin_after_delete, evaluators as rust_evaluators, request_bsp_switch, run as run_rust_builtin};
 
 use crate::hs_guest;
 use crate::hs_object_lists::{self, LISTS, NODES};
@@ -859,7 +859,7 @@ async fn delete_and_resume(
                 arguments: &call.arguments,
                 thread: call.thread,
             };
-            Ok::<_, MemFault>(builtins::run(m, &call).expect("a parked delete came from a Rust body"))
+            Ok::<_, MemFault>(builtins::after_delete(m, &call, object).expect("a parked delete came from a Rust body"))
         })?;
         match outcome {
             builtins::Outcome::Delete(next) => object = next,
