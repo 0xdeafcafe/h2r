@@ -534,6 +534,7 @@ pub(crate) mod fake {
         pub(crate) stores: crate::steps::HeldStores,
         /// The rays asked of `step_ray`.
         pub(crate) rays: Vec<([f32; 3], [f32; 3])>,
+        pub(crate) sphere_radii: Vec<f32>,
         /// The boxes (`[min, max]`) the fake's sphere queries answer from;
         /// `None` is a host that cannot sweep.
         pub(crate) boxes: Option<Vec<([f32; 3], [f32; 3])>>,
@@ -825,6 +826,7 @@ pub(crate) mod fake {
             self.boxes.is_some()
         }
         async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, _direction: [f32; 3]) -> Option<[f32; 3]> {
+            self.sphere_radii.push(radius);
             let mut best: Option<([f32; 3], f32)> = None;
             for (lo, hi) in self.boxes.as_deref()? {
                 let p = [0, 1, 2].map(|i| center[i].clamp(lo[i], hi[i]));
