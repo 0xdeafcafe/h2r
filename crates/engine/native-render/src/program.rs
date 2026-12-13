@@ -2949,21 +2949,58 @@ struct BakedFile {
 
 /// The BSP cluster a world batch draws in, for Dynamic's cluster constants
 /// ([`crate::cluster_light`]): the cluster its draws belong to (a lightmap
-/// page and palette are one cluster's), or [`crate::cluster_light::OUTDOOR`]
-/// for a batch of placements, which no cluster owns.
+/// page and palette are one cluster's). A batch of placements, which no
+/// cluster owns, takes the cluster most of its placements stand on
+/// ([`placement_cluster`]): a slab or pillar in a shut room is lit as the
+/// room, not as open sky. [`crate::cluster_light::OUTDOOR`] where none
+/// stands on one.
 pub(crate) fn batch_cluster(world: &World, batch: &crate::world::Batch) -> u32 {
     let from = batch.first_draw as usize;
     let to = from.saturating_add(batch.draw_count as usize).min(world.draws.len());
-    world
-        .draws
-        .get(from..to)
-        .unwrap_or_default()
-        .iter()
-        .find_map(|d| match d.owner {
-            Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
-            _ => None,
-        })
-        .unwrap_or(crate::cluster_light::OUTDOOR)
+    let draws = world.draws.get(from..to).unwrap_or_default();
+    if let Some(c) = draws.iter().find_map(|d| match d.owner {
+        Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR => Some(c),
+        _ => None,
+    }) {
+        return c;
+    }
+    let mut votes: std::collections::BTreeMap<u32, usize> = Default::default();
+    let mut seen = std::collections::HashSet::new();
+    for d in draws {
+        if seen.insert(d.owner)
+            && let Some(c) = placement_cluster(world, d.owner)
+        {
+            *votes.entry(c).or_default() += 1;
+        }
+    }
+    votes.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map_or(crate::cluster_light::OUTDOOR, |(c, _)| c)
+}
+
+/// The cluster placement `owner` stands on: the first opaque cluster
+/// surface straight down from the centre of its parts' bounds, else
+/// straight up (a placement hung under a roof). `None` for none.
+pub fn placement_cluster(world: &World, owner: Owner) -> Option<u32> {
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for d in world.draws.iter().filter(|d| d.owner == owner) {
+        for k in 0..3 {
+            lo[k] = lo[k].min(d.bounds.min[k]);
+            hi[k] = hi[k].max(d.bounds.max[k]);
+        }
+    }
+    if !lo.iter().chain(&hi).all(|v| v.is_finite()) {
+        return None;
+    }
+    let centre = std::array::from_fn(|k| (lo[k] + hi[k]) * 0.5);
+    let cluster = |o: Owner| matches!(o, Owner::Cluster(c) if c < crate::cluster_light::OUTDOOR);
+    [[0.0, 0.0, -1.0], [0.0, 0.0, 1.0]].into_iter().find_map(|dir| {
+        crate::world_pick::pick_where(world, centre, dir, f32::INFINITY, |o, _, transparent| !transparent && cluster(o))
+            .first()
+            .and_then(|h| match h.owner {
+                Owner::Cluster(c) => Some(c),
+                _ => None,
+            })
+    })
 }
 
 /// What Dynamic's cluster constants follow each frame

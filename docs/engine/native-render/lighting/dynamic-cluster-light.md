@@ -21,8 +21,12 @@ cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
 | Per-draw block | `DrawBlock { cluster, gamma, on }`; `on` is 1 for Dynamic's batches |
 | Bindings | `program::dynamic_light_scope`, `cluster_light::{layout_entries, branch_layout_entries, registered}` |
 
-A batch's cluster is its first cluster-owned draw's, else the outdoor
-record (`OUTDOOR`, 511). When lighting or texture filtering changes,
+A batch's cluster is its first cluster-owned draw's. A batch of
+placements takes the cluster most of its placements stand on
+(`program::placement_cluster`: the first opaque cluster surface straight
+down from a placement's centre, else straight up), so a slab or pillar in a
+shut room is lit as the room. A batch whose placements stand on no cluster
+takes the outdoor record (`OUTDOOR`, 511). When lighting or texture filtering changes,
 `ProgramSet` reuses the cluster's draw block and keys each binding by
 material, page and cluster. Two clusters can share a page and still
 receive different light.
