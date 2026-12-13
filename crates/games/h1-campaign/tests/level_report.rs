@@ -215,12 +215,17 @@ fn check_lifepod_collision(scenario: &tags::repo::LooseTag, valley: &tags::repo:
         let prop = scenery.bytes.chunks_exact(scenery.size as usize).nth(index).unwrap();
         assert!((f32_at(prop, 8) - x).abs() < 0.001);
         assert_eq!(i16_at(prop, 2) >= 0, named);
-        let mut hulls = places.bytes.chunks_exact(places.size as usize)
-            .filter(|p| p[0x28..0x34] == prop[8..0x14]);
-        let hull = hulls.next().expect("missing lifepod hull");
-        assert!(hulls.next().is_none(), "duplicate lifepod contact");
-        let def = i16_at(hull, 0x34) as usize * defs.size as usize;
-        assert!(u32_at(&defs.bytes, def + 0x70 + 5 * 8) > 0);
+        // The source has six solid nodes. A small detail alone would
+        // register a contact but leave the 374-surface hull open.
+        let mut surfaces: Vec<_> = places.bytes.chunks_exact(places.size as usize)
+            .filter(|p| p[0x28..0x34] == prop[8..0x14])
+            .map(|part| {
+                let def = i16_at(part, 0x34) as usize * defs.size as usize;
+                u32_at(&defs.bytes, def + 0x70 + 5 * 8)
+            })
+            .collect();
+        surfaces.sort_unstable();
+        assert_eq!(surfaces, [8, 8, 8, 8, 11, 374], "a30 wreck {index}");
     }
 }
 
