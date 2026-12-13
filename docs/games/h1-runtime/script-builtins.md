@@ -106,6 +106,17 @@ fullscreen effect's lifetime.
 
 ## a10 cryotube action
 
+Both setup scripts create the cryotube and immediately seat the player.
+Halo 2's vehicle constructor starts `opening` and stops it at the last
+frame (`0xeec21`–`0xeec4e`, `0x1cdf50`, `0x1c6500`). Halo 1's tube has
+one clip, `stand opening`, with the lid closed at frame 0 and open at 153.
+
+Before `UNIT_ENTER_VEHICLE`, `h1_script_builtins/cryotube.rs` holds that
+stopped channel at frame 0 and clears its action name. Otherwise
+`0x113fd5` treats the script's later `unit_open` as a repeated request.
+The check matches a10's cryotube by vehicle tag and leaves an opening
+already playing alone. The machines sharing its model keep their own poses.
+
 Solo Normal runs `tutorial_setup`; other difficulties and co-op run
 `fast_setup`, which dismounts the player on a timer. The tutorial creates
 `cryotube_1` (a stationary one-seat vehicle), seats `player0` in `CT-driver`

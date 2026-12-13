@@ -92,7 +92,7 @@ impl Converter<'_> {
         rounds: Option<i16>,
     ) -> Result<TagId> {
         let t = self.h1_tag(id)?;
-        let key = (id, rounds, 0);
+        let key = (id, rounds, 0, false);
         if let Some(&mode) = self.render_models.get(&key) {
             return Ok(mode);
         }

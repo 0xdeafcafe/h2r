@@ -1,7 +1,7 @@
 //! Tests: the level info chunks on invented files, and (ignored) the owner
-//! disc's eleven multiplayer levels.
+//! disc's campaign and multiplayer levels.
 
-use crate::level_info::{LANGUAGES, LevelInfo, picture_jpeg, read_info, read_picture};
+use crate::level_info::{LANGUAGES, LevelInfo, picture_jpeg, read_info, read_picture, read_rally_points};
 use crate::tests::image;
 
 fn put_utf16(b: &mut [u8], at: usize, s: &str) {
@@ -57,6 +57,46 @@ fn a_level_chunk_reads_its_names_descriptions_and_picture_name() {
 fn a_level_chunk_is_found_after_other_chunks() {
     let file = blf(&[chunk(b"strt", (1, 0), &[1; 20]), chunk(b"levl", (3, 1), &level(5))]);
     assert_eq!(LevelInfo::parse(&file).unwrap().map_id, 5);
+}
+
+#[test]
+fn rally_points_keep_the_source_ordinal_and_localized_text_across_disabled_slots() {
+    let mut b = level(77);
+    b.resize(0x4d50 - 12, 0);
+    let start = 0x1130 - 12;
+    b[start] = 1;
+    put_utf16(&mut b, start + 8, "Mission Start");
+    put_utf16(&mut b, start + 0xf08 + 8, "Disabled");
+    let second = start + 2 * 0xf08;
+    b[second] = 1;
+    b[second + 2..second + 4].copy_from_slice(&0x102u16.to_be_bytes());
+    put_utf16(&mut b, second + 8, "Rally Point Bravo");
+    put_utf16(&mut b, second + 8 + 64, "集合地点ブラボー");
+    put_utf16(&mut b, second + 0x308 + 11 * 256, "Opis");
+    let file = blf(&[chunk(b"levl", (3, 1), &b)]);
+    let rows = LevelInfo::rally_points(&file).unwrap();
+    assert_eq!(rows.len(), 1);
+    let row = &rows[0];
+    assert_eq!((row.ordinal, row.initial_zone), (2, 0x102));
+    assert_eq!(LevelInfo::text(&row.names, "en"), Some("Rally Point Bravo"));
+    assert_eq!(LevelInfo::text(&row.names, "ja"), Some("集合地点ブラボー"));
+    assert_eq!(LevelInfo::text(&row.descriptions, "en"), None);
+    assert_eq!(LevelInfo::text(&row.descriptions, "pl"), Some("Opis"));
+}
+
+#[test]
+fn rally_points_distinguish_a_short_level_header_from_a_damaged_table() {
+    let read = |b: &[u8]| LevelInfo::rally_points(&blf(&[chunk(b"levl", (3, 1), b)]));
+    let mut b = level(77);
+    assert!(read(&b).unwrap().is_empty());
+    b.resize(0x4d50 - 12 - 1, 0);
+    assert!(read(&b).is_err());
+    b.push(0);
+    let last = 0x1130 - 12 + 3 * 0xf08;
+    b[last] = 1;
+    b[last + 8..last + 10].copy_from_slice(&0xd800u16.to_be_bytes());
+    assert!(read(&b).is_err());
+    assert!(LevelInfo::rally_points(&blf(&[chunk(b"levl", (3, 2), &b)])).is_err());
 }
 
 #[test]
@@ -117,5 +157,39 @@ fn disc_the_eleven_multiplayer_levels_have_their_names_descriptions_and_pictures
         let jpeg = read_picture(image().unwrap(), &info).unwrap_or_else(|e| panic!("{stem}: {e}"));
         assert!(jpeg.len() > 10_000, "{stem}: a picture of {} bytes", jpeg.len());
         eprintln!("{stem}: {want} (id {}): {description}", info.map_id);
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_campaign_rally_points_keep_their_initial_zones_and_descriptions() {
+    let Some(mut img) = image() else { return };
+    let missions: &[(&str, &[u16])] = &[
+        ("005_intro", &[]),
+        ("010_jungle", &[6, 9]),
+        ("020_base", &[4, 7]),
+        ("030_outskirts", &[3]),
+        ("040_voi", &[6]),
+        ("050_floodvoi", &[3]),
+        ("070_waste", &[4, 9]),
+        ("100_citadel", &[1, 9]),
+        ("110_hc", &[4]),
+        ("120_halo", &[2]),
+        ("130_epilogue", &[]),
+        ("guardian", &[]),
+    ];
+    for &(stem, zones) in missions {
+        let points = read_rally_points(&mut img, stem).unwrap_or_else(|e| panic!("{stem}: {e}"));
+        assert_eq!(points.len(), zones.len(), "{stem}");
+        for (i, (row, &zone)) in points.iter().zip(zones).enumerate() {
+            assert_eq!((row.ordinal, row.initial_zone), (i as u8 + 1, zone), "{stem}");
+            let name = ["Rally Point Alpha", "Rally Point Bravo"][i];
+            assert_eq!(LevelInfo::text(&row.names, "en"), Some(name), "{stem}");
+            assert!(LevelInfo::text(&row.names, "ja").is_some(), "{stem}");
+            let description = LevelInfo::text(&row.descriptions, "en").expect("rally point description");
+            if stem == "010_jungle" {
+                assert_eq!(description, ["Hostile air inbound.", "Rescue at the dam."][i]);
+            }
+        }
     }
 }

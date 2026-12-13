@@ -50,10 +50,11 @@ pub const TICK: f32 = 1.0 / 30.0;
 /// move landed on; a steeper one is a wall.
 pub const FLOOR: f32 = 0.866_025_4;
 
-/// The two unit-part bits the control record carries that the step reads:
-/// the jump request (the control flags' bit 1, `e4680`) and the crouch
-/// request (the unit flags' bit 23, `dd7d0`).
+/// The control flags' jump request (`e4680`).
 const JUMP_REQUEST: u32 = 1 << 1;
+/// `e0241` and `e055b` use control bit 3 to override the tag's idle turn threshold.
+const PRECISE_FACING: u32 = 1 << 3;
+/// The unit flags' crouch request (`dd7d0`).
 const CROUCH_REQUEST: u32 = 1 << 23;
 
 /// The captures that want each slide hit's source: [`Classifying`] holds one
@@ -585,6 +586,7 @@ pub fn motion<H: BipedHost>(host: &H, object: u32, prepared: &Prepared) -> Motio
         up: core(host, object, ObjectCore::UP),
         throttle: unit(host, object, UnitPart::THROTTLE),
         desired_facing: unit(host, object, UnitPart::DESIRED_FACING),
+        precise_facing: control & PRECISE_FACING != 0,
         desired_aim: unit(host, object, UnitPart::DESIRED_AIM),
         aim: unit(host, object, UnitPart::AIM),
         ground_normal: kept_normal(host, object),
@@ -1211,6 +1213,17 @@ mod tests {
         let read = StepView::new(&mut f, &prepared, MovementModel::Halo3, 0x1234).biped(o).unwrap();
         assert_eq!((read.jump_velocity, read.gravity_scale, read.stun_duration), (1.0, 1.0, 1.0));
         assert_eq!((read.radius, read.height_standing), (own.radius, own.height_standing), "the object's shape stays");
+    }
+
+    #[test]
+    fn precise_facing_follows_control_bit_three() {
+        let (mut f, o) = standing(0.0);
+        let prepared = Prepared::default();
+        // A body turn with the other control flags left in place.
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, 0x0800_8008);
+        assert!(motion(&f, o, &prepared).precise_facing);
+        set_unit(&mut f, o, UnitPart::CONTROL_FLAGS, 0x0800_8000);
+        assert!(!motion(&f, o, &prepared).precise_facing);
     }
 
     #[test]

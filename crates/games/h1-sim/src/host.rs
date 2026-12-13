@@ -11,7 +11,8 @@
 //! | velocity | times a tick: the host's is a second's, Halo 1's a tick's |
 //! | throttle, desired facing | the control record's throttle and desired facing |
 //! | aim (`+0x1ec`) | the unit's aim, which Halo 2's unit update (`c60c0`) turns toward the desired aim as Halo 1's does |
-//! | control flags | bit 0 the crouch request, bit 1 the jump request (the unit control's order), bit 7 the melee press on the tick Halo 2's melee action begins |
+//! | control flags | bit 0 the crouch request, bit 1 the jump request, bit 5 the actor's precise facing, bit 7 the melee press on the tick Halo 2's melee action begins |
+//! | animation turn (`+0x253`) | the moving turn for a grounded actor with a precise facing request, otherwise idle |
 //! | animation state (`+0x257`) | [`base_state`] of the combat stance with the crouch request: 3 crouching, else 2 standing |
 //! | crouch, stun | as they are |
 //! | player, its speed | 0 for a player's biped, -1 for none; the player's speed factor |
@@ -35,11 +36,12 @@ use crate::world::World;
 /// The host's tick: its velocity is per second, Halo 1's per tick.
 pub const TICK: f32 = 1.0 / 30.0;
 
-/// The unit control flag bits the frame carries (`+0x1b8`): the crouch
-/// and jump requests.
+/// The unit control flag bits the frame carries (`+0x1b8`).
 pub mod control {
     pub const CROUCH: u32 = 1 << 0;
     pub const JUMP: u32 = 1 << 1;
+    /// Bit 5 selects the tighter turning threshold in `0x48090`.
+    pub const PRECISE_FACING: u32 = 1 << 5;
     /// Bit 7, the melee press (`0x4cc22`).
     pub const MELEE: u32 = crate::biped::after::MELEE_PRESS;
 }
@@ -95,8 +97,10 @@ pub const NO_PLAYER_INFORMATION: &str = "the Halo 1 biped's h1mv entry holds no 
 pub fn frame(m: &Motion) -> Frame {
     // Halo 2's melee action began this tick: the press Halo 1's timer starts on.
     let melee = m.melee.is_some_and(|a| a.tick == 0);
+    let precise = m.precise_facing && !m.player;
     let control_flags = if m.crouch_held { control::CROUCH } else { 0 }
         | if m.jump_held { control::JUMP } else { 0 }
+        | if precise { control::PRECISE_FACING } else { 0 }
         | if melee { control::MELEE } else { 0 };
     Frame {
         position: m.position,
@@ -111,6 +115,10 @@ pub fn frame(m: &Motion) -> Frame {
         // next tick's step to read; the host's crouch request is this
         // tick's, so the state follows it a tick sooner.
         animation_state: base_state(COMBAT, m.crouch_held, -1, false, false) as u8,
+        // A stationary turn requests a clip whose yaw the host does not supply.
+        // For explicit body turns use the moving turn mode (4..=7) so 0x48638
+        // turns by the biped's authored speed even at zero throttle.
+        animation_turn: if precise && !m.unit_airborne { 4 } else { 0 },
         crouch: m.crouch,
         stun: m.stun,
         player: if m.player { 0 } else { u32::MAX },
@@ -451,6 +459,57 @@ mod tests {
         b.state.kept = crate::state::Kept::keep(&b.frame);
         *state = b.state;
         *m = motion(&b.frame, state, m, None);
+    }
+
+    #[test]
+    fn precise_facing_turns_a_stationary_actor_at_its_tag_speed() {
+        // a10's cryo technician has aimed at point 1, but the body is still
+        // 43 degrees away, inside the crewman's ordinary 90 degree idle cone.
+        let def = Definition {
+            flags: 0x200,
+            moving_turning_speed: 300_f32.to_radians(),
+            stationary_turning: 90_f32.to_radians().cos(),
+            ..cyborg().0
+        };
+        let mut m = Motion {
+            forward: [-0.977_090_2, 0.212_825_7, 0.0],
+            desired_facing: [-0.856_492_46, -0.516_159_7, 0.0],
+            aim: [-0.835_39, -0.503_442_47, -0.220_610_51],
+            precise_facing: true,
+            ..Motion::default()
+        };
+        let dot = |a: [f32; 3], b: [f32; 3]| a[0] * b[0] + a[1] * b[1];
+        let mut state = BipedState::default();
+        for tick in 1..=5 {
+            let mut body = Biped { frame: frame(&m), state };
+            assert_ne!(body.frame.control_flags & control::PRECISE_FACING, 0);
+            biped::head(&mut body, &def);
+            biped::facing::facing(&mut body, &def, &mut [0; 2]);
+            let prior = m.forward;
+            state = body.state;
+            m = motion(&body.frame, &state, &m, None);
+            if tick <= 4 {
+                assert!((dot(prior, m.forward) - 10_f32.to_radians().cos()).abs() < 1e-5);
+            }
+            // The go-to-and-face command reaches its alignment on tick 4.
+            assert_eq!(dot(m.forward, m.desired_facing) >= 0.984, tick >= 4);
+        }
+        assert!(dot(m.forward, m.desired_facing) > 0.999_999);
+    }
+
+    #[test]
+    fn precise_facing_leaves_players_and_ordinary_idle_turns_alone() {
+        let mut m = Motion { desired_facing: [0.0, 1.0, 0.0], ..Motion::default() };
+        for (player, precise, airborne) in [(false, false, false), (true, true, false), (false, true, true)] {
+            m.player = player;
+            m.precise_facing = precise;
+            m.unit_airborne = airborne;
+            let f = frame(&m);
+            assert_eq!(biped::turn_mode(f.animation_turn), 0);
+            if player || !precise {
+                assert_eq!(f.control_flags & control::PRECISE_FACING, 0);
+            }
+        }
     }
 
     #[test]

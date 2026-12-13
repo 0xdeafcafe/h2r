@@ -18,6 +18,7 @@ use h1_contract::unit_builtins::{RUNTIME_SLOTS, RuntimeBuiltin, RuntimeSlot};
 
 mod action;
 mod countdown;
+mod cryotube;
 mod flashlight;
 
 use countdown::Countdown;
@@ -226,6 +227,7 @@ impl Feature for ScriptBuiltins {
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         b.calls_guest_slice(GUEST_CALLS);
         action::install(b);
+        cryotube::install(b);
         flashlight::install(b)?;
         crate::h1_cinematics::hooks(b);
         for point in [
