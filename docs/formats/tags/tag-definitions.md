@@ -74,6 +74,7 @@ group scen 0xc4                       # a group's root
 A field line is `<offset> <type> <name> [key=value ...] [-- meaning]`.
 Fields must tile the element exactly, with no gap and no overlap. The
 parser refuses a gap ("every byte needs a field or an unknown span").
+
 An optional `doc="..."` before the evidence gives the editor a single-line
 description. Use `\"` for a quotation mark and `\\` for a backslash.
 
@@ -109,7 +110,7 @@ review, as a name does: the evidence goes in the line's meaning text.
 | `axes=a\|b\|...` | an integer or float array | One word per component, as many as the array has. |
 | `title="..."` | a `group` or `struct` line | The kind in words (`Weapon`). |
 | `title=<field>` | a `block` line | The element's field whose value titles each element. It names a field with a value: not a block, data reference, struct, `unknown` or `pad`. |
-| `view=<word>` | a field line | How a rich editor shows the field: `rgb`, `hdr_rgb` (`f32[3]`), `argb` (`f32[4]`), `rgb8`, `argb8`, `xrgb8` (a `u32`) or `function` (a `data` reference). A word on another type, or any other word, fails the parse ([rich-editors.md](../../apps/studio/rich-editors.md)). Needs evidence of the stored form in the meaning text. |
+| `view=<word>` | a field line | How a rich editor shows the field: `rgb`, `hdr_rgb` (`f32[3]`), `argb` (`f32[4]`), `rgb8`, `argb8`, `xrgb8` (a 32-bit integer or `word`) or `function` (a `data` reference). A word on another type, or any other word, fails the parse ([rich-editors.md](../../apps/studio/rich-editors.md)). Needs evidence of the stored form in the meaning text. |
 | `applies=frame\|use\|creation` | a field, `block`, `struct`, `group` line | When a live write shows. Inherited, below. |
 | `beside=<field>` | a field line of a group root | A display group: the field is listed right after the named field of the same element, in Studio's field panel and `h2 object`. Byte order is unchanged. See [Engine extensions](#engine-extensions). |
 | `retail=<size>` | a `group` line | The retail root's size, below the group's: the bytes past it are an engine extension. See [Engine extensions](#engine-extensions). |

@@ -488,3 +488,11 @@ fn section_rules_use_the_definitions_titles() {
     assert_eq!(section_title(&layout, "unit"), "Unit");
     assert_eq!(section_title(&layout, "unit.weapon_hud"), "Weapon HUD");
 }
+
+#[test]
+fn component_labels_prefer_declared_axes_and_bound_their_indices() {
+    let mut f = field(0, Kind::Float { count: 2, hint: Hint::Bounds });
+    assert_eq!([axis(&f, 0), axis(&f, 1), axis(&f, 2)], [Some("min"), Some("max"), None]);
+    f.axes = vec!["base".into(), "variance".into()];
+    assert_eq!([axis(&f, 0), axis(&f, 1)], [Some("base"), Some("variance")]);
+}

@@ -127,9 +127,10 @@ Type words, shown in tooltips, details and `tag.fields`:
 | `Unknown` | `Unnamed value` |
 | `Pad` | `Padding` |
 
-Arrays show a letter per component: `x y z` for three floats, `i j k w`
-for four, `r g b` for a colour, `min max` for a range. The definition
-may say otherwise with `axes=` (below).
+Numeric arrays use the definition's `axes=` labels. Two-value bounds
+default to `min` and `max`. Labels appear beside their numbers when
+space permits and on hover in narrow rows. `tag.fields` returns these
+names in `axes`.
 
 ### When it takes effect
 
@@ -335,8 +336,10 @@ The popover (`Cx::math_popover`) holds a working copy of the run
   size, area (two axes) or volume (three); a rect's edge, centre and area;
   a colour's hex, bytes and luminance; angles in the other unit; a
   quaternion's length and Euler angles.
-- A picture: a vector's arrow, a box for bounds or a rect against the
-  origin, a colour swatch, an angle dial.
+- A vector arrow, bounds or rectangle preview, angle dial or interactive
+  RGB picker. The RGBA view edits alpha last. A pick stays in the draft
+  until **Apply**. **Math...** opens on the angle or bounds view for
+  fields with those hints unless the user has chosen a different view.
 - Operations: **Scale** (bounds and a rect about their centre), **Offset**,
   **Normalise** (a vector to length 1, a colour into 0 to 1, an angle into
   half a turn either side), **Swap min/max**, **Reset**, and an
