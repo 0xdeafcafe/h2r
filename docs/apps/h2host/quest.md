@@ -160,9 +160,22 @@ the local output device.
 
 ## Input, audio and data
 
-Tap Menu for Start, hold it for 0.7 seconds to recenter the screen, or
-hold the left grip and tap Menu for Back. The game sends motor strengths
-back through the same two OpenXR haptic actions as the viewer.
+The standalone game, menus and cutscenes share one room anchor. The screen
+is 3.36 m wide at 2.4 m by default. A recenter requested during tracking
+loss takes effect when tracking returns.
+
+| Task | Touch control |
+| --- | --- |
+| Navigate, select, go back | Left stick, A, B |
+| Start or Back | Tap Menu, or hold the left grip and tap Menu |
+| Recenter | Hold Menu for 0.7 seconds |
+| Resize | Keep holding Menu and flick the right stick up or down. Return it to centre between steps. Five widths span 2.56 to 4.16 m |
+| Retry or quit on a startup error | A or X to retry, B or Y to quit |
+
+The game sends motor strengths back through the same two OpenXR haptic
+actions as the viewer. The full pack includes the intro, attract clip
+and credits. The Rust Bink player reads these from the disc through the
+virtual filesystem.
 
 | Under `/sdcard/Android/data/com.h2recomp.quest.game/files` | Owner |
 | --- | --- |
@@ -193,7 +206,7 @@ layer. Use the streaming app for that mode.
 
 - Cold launch, restart, first menu, sound and Touch feedback on hardware.
 - Level loading, save and resume, sustained frame rate, heat and peak memory.
-- Movie playback. The standalone app has no Android movie decoder.
+- Movie playback, audio sync and the transition to the first interactive frame on hardware.
 
 ## Related
 

@@ -91,13 +91,16 @@ impl Feature for HeadLookGlue {
         .optional();
         #[cfg(feature = "gpu")]
         b.render_row(
-            hooks::render_rows::At::View,
+            // The intro and credits can run without a world view or a sim tick.
+            hooks::render_rows::At::FrameStart,
             hooks::Kind::ObserveBefore,
-            "read the headset's menu mode",
+            "read the headset's menu and movie modes",
             |rt, _| {
                 if native_render::immersive::present() {
+                    let m = rt.memory();
+                    native_render::immersive::set_movie(crate::movies_glue::playing(&*m).unwrap_or(false));
                     native_render::immersive::set_menu(
-                        crate::level_boot::active_mode(&crate::layout_glue::ReadGm(&*rt.memory()))
+                        crate::level_boot::active_mode(&crate::layout_glue::ReadGm(&*m))
                             == Some(crate::level_boot::MODE_MAINMENU),
                     );
                 }

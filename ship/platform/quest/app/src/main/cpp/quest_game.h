@@ -6,7 +6,7 @@
 #include <openxr/openxr.h>
 
 struct game;
-_Static_assert(sizeof(struct h2_pad) == 40, "quest-host Pad layout");
+_Static_assert(sizeof(struct h2_pad) == 44, "quest-host Pad layout");
 void quest_init(JavaVM *vm, jobject context);
 void quest_release(void);
 struct game *quest_start(void *window, uint32_t width, uint32_t height,
@@ -24,7 +24,7 @@ int game_open(XrInstance instance, XrSession session, JNIEnv *env);
 void game_focus(bool focused);
 void game_close(void);
 const XrCompositionLayerBaseHeader *game_layer(
-    XrSpace local, const XrPosef *head, bool recenter, const struct h2_pad *pad,
-    uint16_t motors[2]);
+    XrSpace local, const XrPosef *head, bool recenter, bool menu_held,
+    const struct h2_pad *pad, uint16_t motors[2]);
 
 #endif

@@ -227,6 +227,11 @@ struct Inner {
     read_at: Option<Instant>,
     /// Edge presses not yet seen by a read of the pad.
     pending: u16,
+    /// A control still down when a menu opens or closes belongs to its
+    /// original context until the controller reports a release.
+    menu: Option<bool>,
+    held: u16,
+    blocked: u16,
     /// The part of `pending` the last poll reported; a read clears only it.
     reported: u16,
     rumble: Rumble,
@@ -282,6 +287,8 @@ impl Headset {
         let mut s = self.inner();
         s.pending |= sample.edge;
         if latest {
+            s.blocked &= sample.b;
+            s.held &= sample.b;
             s.sample = Some((sample, now));
             let grips = [(bit::LEFT_GRIP, sample.lg), (bit::RIGHT_GRIP, sample.rg)];
             for (i, (mask, analog)) in grips.into_iter().enumerate() {
@@ -400,22 +407,40 @@ impl Headset {
     /// edge presses, or neutral when silent for [`HELD_FOR`]. Marks the
     /// edge bits it reports.
     fn state(&self, now: Instant) -> HostPadState {
+        self.state_for(now, input::pointer::menu_up())
+    }
+
+    fn state_for(&self, now: Instant, menu: bool) -> HostPadState {
         let mut s = self.inner();
         let live = s.sample.filter(|(_, at)| now.saturating_duration_since(*at) <= HELD_FOR);
         let Some((sample, _)) = live else {
             s.pending = 0;
             s.reported = 0;
+            s.menu = None;
+            s.blocked = 0;
+            s.held = 0;
             return neutral();
         };
+        if s.menu.replace(menu).is_some_and(|last| last != menu) {
+            s.blocked |= s.held;
+            // Discard only edges already reported in the old context.
+            s.pending &= !s.reported;
+        }
+        s.held = sample.b;
         s.reported = s.pending;
+        let sample = PadSample { b: sample.b & !s.blocked, ..sample };
+        let edge = s.pending & !s.blocked;
+        if menu {
+            return menu_state(&sample, edge);
+        }
         let pulses = Pulses {
-            left_off: !s.squeeze[0].acts(),
-            right_off: !s.squeeze[1].acts(),
+            left_off: !s.squeeze[0].acts() || s.blocked & bit::LEFT_GRIP != 0,
+            right_off: !s.squeeze[1].acts() || s.blocked & bit::RIGHT_GRIP != 0,
             pickup: s.tick < s.pickup_until,
             no_fire: s.tick < s.fire_off_until,
             layout: Layout::from_preset(s.layout),
         };
-        let state = state_with(&sample, s.pending, pulses);
+        let state = state_with(&sample, edge, pulses);
         adjusted(state, crate::hand_aim::pad_adjust(now))
     }
 
@@ -423,6 +448,9 @@ impl Headset {
     pub fn clear(&self) {
         let mut s = self.inner();
         s.sample = None;
+        s.menu = None;
+        s.held = 0;
+        s.blocked = 0;
         s.read_at = None;
         s.pending = 0;
         s.reported = 0;
@@ -499,6 +527,32 @@ pub fn state_with(sample: &PadSample, edge: u16, pulses: Pulses) -> HostPadState
     if pulses.pickup {
         press(Action::ActionReload, 1.0);
     }
+    pad_state(sample, p)
+}
+
+/// Menus show the physical button labels. Keep the sticks in screen space
+/// and leave trigger clicks to the ray pointer, so a click can't also
+/// send the default melee button (B) and back out of the same menu.
+fn menu_state(sample: &PadSample, edge: u16) -> HostPadState {
+    let mut p = [0.0; 16];
+    for (mask, button) in [
+        (bit::A, Button::A),
+        (bit::B, Button::B),
+        (bit::X, Button::X),
+        (bit::Y, Button::Y),
+        (bit::START, Button::Start),
+        (bit::BACK, Button::Back),
+        (bit::LEFT_STICK, Button::LeftThumb),
+        (bit::RIGHT_STICK, Button::RightThumb),
+    ] {
+        if (sample.b | edge) & mask != 0 {
+            p[usize::from(button.index())] = 1.0;
+        }
+    }
+    pad_state(sample, p)
+}
+
+fn pad_state(sample: &PadSample, p: [f32; 16]) -> HostPadState {
     let mut state = neutral();
     let down = |b: Button| p[usize::from(b.index())] > 0.0;
     let pairs = [
@@ -596,6 +650,46 @@ mod tests {
         let pads = h.poll_at(now);
         assert_eq!(pads.len(), 1);
         pads[0].state.to_gamepad(&ConvertConfig::default(), pads[0].physical)
+    }
+
+    #[test]
+    fn menu_uses_face_labels_and_never_turns_a_ray_click_into_back() {
+        let h = Headset::new();
+        h.set_layout(Layout::BumperJumper);
+        let now = Instant::now();
+        let triggers = bit::RIGHT_TRIGGER | bit::LEFT_TRIGGER | bit::LEFT_GRIP | bit::RIGHT_GRIP;
+        h.push(PadSample { b: triggers, edge: triggers, lg: 1.0, rg: 1.0, ..PadSample::default() }, now, true);
+        let menu = || h.state_for(now, true).to_gamepad(&ConvertConfig::default(), false);
+        assert_eq!(menu(), input::gamepad::Gamepad::default());
+        for (mask, button) in [
+            (bit::A, AnalogButton::A),
+            (bit::B, AnalogButton::B),
+            (bit::X, AnalogButton::X),
+            (bit::Y, AnalogButton::Y),
+        ] {
+            h.push(PadSample { b: mask, ..PadSample::default() }, now, true);
+            assert_eq!(menu().analog(button), 255);
+        }
+        h.push(PadSample { edge: bit::B, lx: 0.7, ry: -0.8, ..PadSample::default() }, now, true);
+        let state = h.state_for(now, true);
+        assert_eq!(state.left_stick, (0.7, 0.0));
+        assert_eq!(state.right_stick, (0.0, -0.8));
+        assert_eq!(menu().analog(AnalogButton::B), 255);
+    }
+
+    #[test]
+    fn menu_holds_do_not_cross_into_gameplay_or_back() {
+        let h = Headset::new();
+        let now = Instant::now();
+        let down = PadSample { b: bit::B | bit::RIGHT_TRIGGER | bit::RIGHT_GRIP, rg: 1.0, ..PadSample::default() };
+        h.push(down, now, true);
+        let pad = |menu| h.state_for(now, menu).to_gamepad(&ConvertConfig::default(), false);
+        assert_eq!(pad(true).analog(AnalogButton::B), 255);
+        assert_eq!(pad(false), input::gamepad::Gamepad::default());
+        h.push(PadSample::default(), now, true);
+        h.push(down, now, true);
+        assert_eq!(pad(false).analog(AnalogButton::X), 255);
+        assert_eq!(pad(true), input::gamepad::Gamepad::default());
     }
 
     #[test]

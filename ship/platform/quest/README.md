@@ -156,7 +156,16 @@ against a fake decoder and surface, `test/codec_stubs/`).
 Gradle works too (`gradle -p quest :app:assembleDebug`), for those who
 want it, and produces the same app with more ceremony.
 
-Controls. `pose.h` names the Touch controls on the wire (`PAD_*` bits and
+In game menus, navigate with the left stick, select with A and go back
+with B. In the viewer, aim the dominant controller and pull the trigger
+to click. Release it after opening a menu or regaining tracking before
+clicking. Movies have a dark surround and no laser.
+
+In Standalone, hold Menu for 0.7 s to recenter the screen. Keep holding
+and flick the right stick up or down to resize, centering between steps.
+Menus, cutscenes and gameplay share that placement.
+
+Gameplay controls. `pose.h` names the Touch controls on the wire (`PAD_*` bits and
 the analog `lt`, `rt`, `lg`, `rg`), not actions; the game maps them in one
 table, `headset::BINDINGS`
 (`crates/platform/input-hands/src/headset.rs`, listed in

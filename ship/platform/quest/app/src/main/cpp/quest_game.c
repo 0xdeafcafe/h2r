@@ -2,7 +2,7 @@
 // its ANativeWindow directly, without a CPU readback or a video encoder.
 #include "quest_game.h"
 #include "game_card.h"
-#include "xrmath.h"
+#include "game_screen.h"
 
 #define XR_USE_PLATFORM_ANDROID 1
 #define XR_USE_GRAPHICS_API_OPENGL_ES 1
@@ -24,8 +24,8 @@ static struct {
     XrSwapchain screen;
     struct surface card;
     XrCompositionLayerQuad layer;
-    XrPosef pose;
-    bool placed, focused, ready, dirty, retry, loading_shown;
+    struct game_screen anchor;
+    bool focused, ready, dirty, retry, loading_shown;
     char error[256];
     JNIEnv *env;
 } game;
@@ -128,20 +128,19 @@ void game_close(void) {
 }
 
 const XrCompositionLayerBaseHeader *game_layer(
-    XrSpace local, const XrPosef *head, bool recenter, const struct h2_pad *pad,
-    uint16_t motors[2]) {
-    if (head && (!game.placed || recenter)) {
-        float p[] = {head->position.x, head->position.y, head->position.z};
-        float q[] = {head->orientation.x, head->orientation.y, head->orientation.z, head->orientation.w};
-        float pos[3], quat[4];
-        xm_screen_ahead(p, q, 2.4f, pos, quat);
-        game.pose = (XrPosef){{quat[0], quat[1], quat[2], quat[3]}, {pos[0], pos[1], pos[2]}};
-        game.placed = true;
-    }
-    if (!game.placed) return NULL;
+    XrSpace local, const XrPosef *head, bool recenter, bool menu_held,
+    const struct h2_pad *pad, uint16_t motors[2]) {
+    const float *position = head ? (float[]){head->position.x, head->position.y, head->position.z} : NULL;
+    const float *orientation = head ? (float[]){head->orientation.x, head->orientation.y,
+                                               head->orientation.z, head->orientation.w} : NULL;
+    struct h2_pad input = *pad;
+    game_screen_input(&game.anchor, menu_held && game.focused, recenter, &input);
+    if (!game_screen_place(&game.anchor, recenter, position, orientation)) return NULL;
     if (game.error[0]) {
-        if (pad->edge & PAD_B) g.quit = 1;
-        if (game.retry && (pad->edge & PAD_A)) {
+        enum game_card_action action = game_card_input(game.focused, game.retry, input.edge);
+        if (action == GAME_QUIT) g.quit = 1;
+        if (action == GAME_RETRY) {
+            game.anchor.retry_buttons = input.b & (PAD_A | PAD_X);
             game.error[0] = 0;
             game.loading_shown = false;
             game.dirty = true;
@@ -149,7 +148,7 @@ const XrCompositionLayerBaseHeader *game_layer(
     } else if (game.focused && game.loading_shown) {
         if (!game.host) start();
         if (game.host) {
-            int status = quest_frame(game.host, pad, motors, game.error);
+            int status = quest_frame(game.host, &input, motors, game.error);
             if (status == -1) g.quit = 1;
             else if (status < 0) failed(game.error, false);
             else game.ready = status > 0;
@@ -162,10 +161,17 @@ const XrCompositionLayerBaseHeader *game_layer(
         game.loading_shown = !game.error[0];
         game.dirty = false;
     }
+    const float *p = game.anchor.position, *q = game.anchor.orientation;
+    float width = game_screen_width(&game.anchor);
+    float height = width * ((float)HEIGHT / WIDTH);
+    if (!game.ready) {
+        width *= 2.4f / 3.36f;
+        height = width * ((float)CARD_H / CARD_W);
+    }
     game.layer = (XrCompositionLayerQuad){
         .type = XR_TYPE_COMPOSITION_LAYER_QUAD, .space = local,
-        .eyeVisibility = XR_EYE_VISIBILITY_BOTH, .pose = game.pose,
-        .size = game.ready ? (XrExtent2Df){3.36f, 1.89f} : (XrExtent2Df){2.4f, 1.0f},
+        .eyeVisibility = XR_EYE_VISIBILITY_BOTH, .pose = {{q[0], q[1], q[2], q[3]}, {p[0], p[1], p[2]}},
+        .size = {width, height},
         .subImage = {
             .swapchain = game.ready ? game.screen : game.card.sc,
             .imageRect.extent = game.ready ? (XrExtent2Di){WIDTH, HEIGHT} : (XrExtent2Di){CARD_W, CARD_H},

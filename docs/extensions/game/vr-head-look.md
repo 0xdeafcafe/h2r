@@ -629,7 +629,7 @@ Scope. A ring exists only while the weapon is zoomed by retail's zoom
 level and no cinematic plays. `head_look_glue`'s tick row reads the unit's
 zoom byte (`aim_hit::zoomed`: `unit +0x241`, `0xff` off, 0 or more zoomed)
 and the cinematic byte (`aim_hit::cinematic`) into
-`immersive::set_zoomed` and `set_cinematic`; `scopes_in` returns no ring
+`immersive::set_zoomed` and `note_cinematic`; `scopes_in` returns no ring
 unless zoomed and not in a cinematic. The camera's narrowed field alone
 never makes a ring (a narrower field-of-view row narrows it too);
 `zoom_of` only gives the magnification, read against the unzoomed 70
@@ -746,24 +746,31 @@ Map, BSP, load and view changes cut at the new scene. A camera that moves
 more than `MAX_MOVE` or turns past 120 degrees between scenes also cuts
 (`frame_scene::blend::camera_jumped`).
 
-Each draw latches both tracked eyes on the smoothed director camera, with
-their translations, rotations and asymmetric headset lenses. Hand aim's
-body heading, the vehicle chase anchor and the gameplay HUD are bypassed.
-The main menu is a panel like Pause ([vr-menu-panel.md](vr-menu-panel.md)):
-the draw is floating and the laser drives the pointer. With `menu.panel` off
-the record uses mode 1 with `FLAG_MAIN_MENU` so the headset submits a
-projection layer, and no pointer is active.
+The main menu opens on a floating screen like Pause
+([vr-menu-panel.md](vr-menu-panel.md)). With `menu.panel` disabled, the
+main menu's world uses both tracked eyes on the smoothed director camera,
+with their translations, rotations and asymmetric headset lenses. The
+record uses mode 1 with `FLAG_MAIN_MENU`. Both modes bypass the hand aim
+rig, vehicle chase anchor and gameplay HUD.
 
-While a menu owns the pointer or the cinematic byte is set, both eyes ride
-the retail camera with the head-frame IPD. UI-only scenes in the main-menu
-mode, such as loading, use the same floating presentation. The draw
-latches this mode once for both eyes and the stream record. Mode 0 displays
-the stereo pair on the headset's screen: the menu panel for a menu, and for a
-cutscene a screen `menu.cinema_distance_m` ahead at eye height that follows
-the gaze when it stays out of view ([vr-menu-panel.md](vr-menu-panel.md)). A
-headset that comes back from being taken off shows nothing until the game has
-answered a pose of the new run, then the immersive picture, never the flat
-screen ([vr-menu-panel.md](vr-menu-panel.md#coming-back)).
+A floating screen (mode 0) keeps the director's lens and centres the
+stereo pair on the camera at the measured eye separation. The headset
+projects the finished picture onto the panel.
+
+With inset foveation, the
+centre patch is a crop of that picture, including subtitles and fades.
+This keeps a single copy of the UI across the inset boundary and replaces
+stale insets on loading frames. The draw latches one mode for both eyes
+and the stream record.
+
+At frame start `head_look_glue` reads the full-screen movie wrapper
+(`movies_glue::playing`). Intro, attract and credits movies take priority
+over the scene behind them, even without a world view.
+
+Scripted cutscenes
+use the same cinema screen. Pause over a scripted shot uses the menu
+screen until it closes. See [Coming back](vr-menu-panel.md#coming-back)
+for the headset's handling of late answers, recentering and resume.
 
 A cutscene is a theatre: the scripted camera, never the head, on the flat
 screen, and nothing the head places is added to it.

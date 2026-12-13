@@ -29,8 +29,9 @@ pub struct Pad {
     rt: f32,
     lg: f32,
     rg: f32,
+    touch: u32,
 }
-const _: () = assert!(size_of::<Pad>() == 40);
+const _: () = assert!(size_of::<Pad>() == 44);
 
 pub struct Game {
     shell: app::embedded::Embedded,
@@ -150,6 +151,7 @@ pub unsafe extern "C" fn quest_frame(
             rt: pad.rt,
             lg: pad.lg,
             rg: pad.rg,
+            touch: pad.touch as u8,
         },
         Instant::now(),
         true,
