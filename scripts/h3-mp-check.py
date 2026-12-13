@@ -143,6 +143,15 @@ def check_first_person(fp):
         raise ValueError(f"first-person draw missing {', '.join(sorted(missing))}")
 
 
+def idle_timing(call):
+    # The idle transition reads the level's original player row, even
+    # when movement attributes live in a separate globals tag.
+    def field(name):
+        return call("edit.get", tag=r"globals\globals", group="matg",
+                    path="block_130[0].first_person_" + name)["value"]
+    return [*field("idle_time"), field("skip_fraction")]
+
+
 def check_jump(report, sandbox):
     rows = report["ticks"]
     if report["model"] != sandbox or len(rows) != 80:
@@ -212,6 +221,11 @@ def run(call, case, captures=None, campaign=False, jump=False, first_person=Fals
         destination = captures / f"{name}.json"
         destination.write_text(json.dumps(info, indent=2) + "\n")
         if first_person:
+            timing = idle_timing(call)
+            info["idle_timing"] = timing
+            destination.write_text(json.dumps(info, indent=2) + "\n")
+            if timing != [15, 45, 0.75]:
+                raise ValueError(f"unexpected Halo 3 first-person idle timing: {timing}")
             check_first_person(info["first_person"])
     if jump:
         trace = call("probe.move", player=0, ticks=80,

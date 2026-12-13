@@ -3,7 +3,8 @@ import runpy
 import unittest
 from pathlib import Path
 
-check = runpy.run_path(str(Path(__file__).resolve().parents[1] / "h3-mp-check.py"))["check_first_person"]
+checks = runpy.run_path(str(Path(__file__).resolve().parents[1] / "h3-mp-check.py"))
+check = checks["check_first_person"]
 
 
 def spawn():
@@ -17,6 +18,15 @@ def spawn():
 
 
 class FirstPerson(unittest.TestCase):
+    def test_idle_timing_reads_the_active_level_globals(self):
+        values = {"idle_time": [15, 45], "skip_fraction": 0.75}
+
+        def field(method, *, tag, group, path):
+            self.assertEqual((method, tag, group), ("edit.get", r"globals\globals", "matg"))
+            return {"value": values[path.removeprefix("block_130[0].first_person_")]}
+
+        self.assertEqual(checks["idle_timing"](field), [15, 45, 0.75])
+
     def test_complete_spawn(self):
         check(spawn())
 
