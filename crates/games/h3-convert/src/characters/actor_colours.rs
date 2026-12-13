@@ -8,10 +8,17 @@ use h3_map::tag::Struct;
 use map::FourCC;
 use tags::defs::{self, Defs, Record, Val};
 
-pub(super) fn read(
+/// The default model variant and the matching, ordered colour choices.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActorColours {
+    pub(super) default_variant: String,
+    pub(super) channels: Vec<Record>,
+}
+
+pub(crate) fn read(
     root: &Struct,
     name: impl Fn(u32) -> Option<String>,
-) -> Result<Option<Vec<Record>>> {
+) -> Result<Option<ActorColours>> {
     let channels = block(root, "change_colors")?;
     let channel_def = Defs::builtin()
         .group(FourCC(*b"bipd"))
@@ -27,7 +34,12 @@ pub(super) fn read(
             return Err(invalid("unsupported actor colour functions"));
         }
         let mut choices = Vec::new();
-        for row in block(channel, "initial_permutations")? {
+        // The Halo 2 chooser builds a 32-bit mask of eligible rows.
+        let permutations = block(channel, "initial_permutations")?;
+        if permutations.len() > 32 {
+            return Err(invalid("more than 32 actor colour choices in one channel"));
+        }
+        for row in permutations {
             let mut choice = defs::default_record(choice_def);
             let weight = row
                 .float("weight")
@@ -55,7 +67,18 @@ pub(super) fn read(
         set(&mut dest, "initial_permutations", Val::Block(choices))?;
         out.push(dest);
     }
-    Ok(named.then_some(out))
+    if !named {
+        return Ok(None);
+    }
+    let id = int(root, "default_model_variant")? as u32;
+    let default_variant = if id == 0 {
+        String::new()
+    } else {
+        name(id)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| invalid(format!("invalid default actor variant {id:#x}")))?
+    };
+    Ok(Some(ActorColours { default_variant, channels: out }))
 }
 
 fn set(record: &mut Record, field: &str, value: Val) -> Result<()> {
@@ -92,7 +115,7 @@ mod tests {
     #[test]
     fn rank_names_ranges_and_empty_channel_survive_halo2_encoding() {
         let source = tag(&mut fixture(), "bipd");
-        let channels = read(&source.root, |id| {
+        let colours = read(&source.root, |id| {
             ["", "minor", "captain_major"]
                 .get(id as usize)
                 .map(|s| s.to_string())
@@ -101,7 +124,7 @@ mod tests {
         .unwrap();
         let d = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
         let mut root = defs::default_record(d);
-        root.set("unit.obje.change_colors", Val::Block(channels))
+        root.set("unit.obje.change_colors", Val::Block(colours.channels))
             .unwrap();
         let built =
             defs::to_built_as(d, &root, tags::repo::TagFormat::Halo3, &mut |_| None).unwrap();

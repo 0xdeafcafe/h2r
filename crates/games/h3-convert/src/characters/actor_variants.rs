@@ -94,7 +94,7 @@ fn permutations(
     let pd = def
         .child("variants.regions.permutations")
         .expect("variant permutations");
-    let sd = pd.child("block_c").expect("permutation states");
+    let sd = pd.child("states").expect("permutation states");
     let mut out = Vec::new();
     for p in block(row, "permutations")? {
         let (text, index) = choice(p, region, names, variant, losses)?;
@@ -142,13 +142,13 @@ fn permutations(
             }
             let mut t = defs::default_record(sd);
             let [lo, hi] = state.to_le_bytes();
-            set(&mut t, "string_0", Val::text(&text))?;
+            set(&mut t, "permutation_name", Val::text(&text))?;
             set(&mut t, "@0x4", Val::Bytes(vec![index, flags, lo, hi]))?;
-            set(&mut t, "string_10", Val::text(&marker))?;
+            set(&mut t, "looping_effect_marker_name", Val::text(&marker))?;
             set(&mut t, "@0x14", Val::Bytes(probability.to_le_bytes().to_vec()))?;
             states.push(t);
         }
-        set(&mut r, "block_c", Val::Block(states))?;
+        set(&mut r, "states", Val::Block(states))?;
         out.push(r);
     }
     Ok(out)

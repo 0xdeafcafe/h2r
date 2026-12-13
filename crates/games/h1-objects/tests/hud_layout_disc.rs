@@ -1004,13 +1004,13 @@ fn every_retail_weapon_hud_element_is_placed() {
                             let mut expected = vec![kind as u8, flags as u8];
                             expected.extend(e.flash);
                             assert_eq!(
-                                row.at("effects[0].block_4c"),
+                                row.at("effects[0].horizontal_offset_function"),
                                 Some(&Val::Data(expected)),
                                 "{desc} lost its aim or zoom sprite profile"
                             );
                         }
                         if matches!(e.kind, Kind::Warning(..)) {
-                            let Some(Val::Data(profile)) = row.at("effects[0].block_38") else {
+                            let Some(Val::Data(profile)) = row.at("effects[0].rotation_function") else {
                                 panic!("{desc} has no warning profile");
                             };
                             let mut source =

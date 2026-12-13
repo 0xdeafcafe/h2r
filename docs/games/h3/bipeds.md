@@ -70,23 +70,22 @@ The converter checks each parent and promotion link, including the Elite’s pro
 
 `ai::control_room` reads the Monitor and Johnson from this mission. Johnson's boss biped uses the Marine model's `johnson_dead` variant at index 35 and inherits Johnson's style and vitality. The Monitor uses its own model, collision and animation graph, with a single rigid body and no joints for its one solid shell. Its Halo 3 Guilty team maps to the Halo 2 Monitor's Sentinel team, whose allegiance changes in the encounter.
 
-The Jackal keeps its minor, shieldless, sniper and major variants in source order. The minor and major shields start with their authored permutations. Halo 2 cannot express the unshielded condition on the inactive permutation. The importer reports and omits that visual transition so it cannot hide a shield at spawn.
+The Jackal keeps its minor, shieldless, sniper and major variants in source order, with the authored shield permutations on minors and majors. Halo 2 cannot express the unshielded condition on the inactive permutation. The importer reports and omits that visual transition so it cannot hide a shield at spawn.
 
 `ai::storm` reads both Marine models and the Jackal, Grunt and Brute promotion graphs from `040_voi`.
-`ai::grunt_camp` extends the Grunt and Brute graphs from `ai::jungle_walk` with a captain that promotes to the existing major and with the Jackal, its major and its sniper variant. Path A reuses this graph and the Marine sergeant from Chief’s Crater. Ranks without matching Halo 2 characters use the corresponding major or captain behaviour tables. The exporter reports the captain’s grenade restriction and missing Brute armour instances while retaining the base variants and their states.
+`ai::grunt_camp` extends the Grunt and Brute graphs from `ai::jungle_walk` with a captain that promotes to the existing major and with the Jackal, its major and its sniper variant. Path A reuses this graph and the Marine sergeant from Chief’s Crater. The importer uses major or captain behaviour tables for unmatched ranks, records the captain’s grenade restriction and retains the rank-specific Brute armour, variants and states.
 
 Halo 2 supplies styles and the other behaviour tables, including combat. The conversion reports losses for unmapped settings, including hero and revival behaviour, multiple voice choices and activity objects. The character tags alone do not activate squads.
 
 ## Data read from Halo 3
 
-The converter reads Halo 3's tags through `h3-map`'s definitions and
-writes each number to the converted tags. A Halo 3 field with a Halo 2
-field of the same name and meaning goes to that retail byte; a field
-Halo 2 has no byte for goes to the `bipd` engine extension. Field by field:
-[the research note](notes/2026-12-06-h3-bipeds-research.md#halo-3-tag-fields).
+The converter reads Halo 3 tags through `h3-map`. It writes compatible
+values to Halo 2’s retail fields and keeps extra fields in the `bipd`
+extension. See [the research note](notes/2026-12-06-h3-bipeds-research.md#halo-3-tag-fields).
 
 | Halo 3 source | Fields the system reads | Lands in |
 |---|---|---|
+| `bipd +0x30` and `+0xd4` | default variant and [actor colours](material-inputs.md#change-colours) | retail `obje.default_variant` and `obje.change_colors` for actors with named colour permutations |
 | `bipd` biped part `+0x30c..+0x37c` | turning speeds and threshold, `biped_flags`, jump velocity, soft and hard landing times and velocities, death landing velocity, stun duration, crouch transition time and velocity | retail `bipd +0x1ec..+0x250` |
 | `bipd +0x338..+0x358` | standing and crouching eye heights (0.62 and 0.45 world units for both multiplayer bipeds), crouch transition time, camera interpolation angles, movement scales and exclusion distance | retail `+0x218..+0x238`. On foot, `0xcafc0` interpolates the heights by the crouch fraction at unit `+0x2c4` and applies the unit scale at `+0xa0` |
 | `bipd` character physics `+0x38c..+0x3fc` | `biped_flags_2`, standing and crouching height, radius, mass, living and dead materials, slope angles with their cosines and sines, uphill and downhill scales | retail `+0x264..+0x2c8`; flag bits Halo 2 lacks to the extension |
@@ -96,7 +95,7 @@ Halo 2 has no byte for goes to the `bipd` engine extension. Field by field:
 | `unit` | stunned movement threshold, melee damage references (per hit, lunge, landing) | retail: Halo 2's `unit` has each (`stunned_movement_threshold` at `+0x128`) |
 | `hlmt +0x88` `new_damage_info` | maximum body and shield vitality, minimum stun damage, stun and recharge times, recharge fraction, shield damaged threshold, damage sections, recharge velocities | retail: Halo 2's `new_damage_info` (`hlmt +0x60`) has each under the same name; the flag bits Halo 2 lacks go to the `hlmt` extension (choice 2) |
 | `matg +0x158` `player_information` | stun movement penalty (`+0x34`), the jump's penalty (`+0x38`), stun time bounds; the walking, running and sneaking speeds are carried but not read on the player's path (root motion sets the speed) | the globals sheet's `matg` extension (choice 2) |
-| `matg +0x158` `player_information` | first-person idle time bounds (`+0x48`) and skip fraction (`+0x50`) | the sheet and the level's Halo 2 `block_130` at `+0x94` and `+0x9c` |
+| `matg +0x158` `player_information` | first-person idle time bounds (`+0x48`) and skip fraction (`+0x50`) | the sheet and the level's Halo 2 `player_information` block at `+0x94` and `+0x9c` |
 | `matg +0x104` `player_control` | the full-speed ramp (`seconds_to_start`, `seconds_to_full_speed`, `decay_rate`, `full_speed_multiplier`) | the globals sheet: Halo 2's `player_control` fields of the same names |
 | `matg +0x170` `falling_damage` | the jumping, soft and hard landing and distance damage references, distances and velocities | the globals sheet: distances and the three fall speeds in Halo 2's `+0x140` block (`harmful_falling_distance`, `maximum_falling_distance`, the floats at `+0x5c`), the six damage effects in the `matg` extension |
 | `matg +0xd4` `damage_table` | armour modifiers by damage group (two tables, the second for a game variant flag) | the globals sheet: Halo 2's `+0xd0` damage table (tables, groups, armour modifiers) |
@@ -174,14 +173,14 @@ reader never reads Halo 1's bytes
 The `matg` Halo 3 extension (`0x284..0x304`, `defs/matg.txt`) holds what
 Halo 2's `matg` has no field for: Halo 3's `player_information` as fifteen
 floats (`h3_walking_speed` to `h3_maximum_stun_time`, `0x288..0x2c4`, beside
-`block_158`) and the six falling damage effects (`h3_falling_damage`,
+`player_information`) and the six falling damage effects (`h3_falling_damage`,
 `h3_jumping_damage`, `h3_soft_landing_damage`, `h3_hard_landing_damage`,
 `h3_script_damage`, `h3_distance_damage`, `0x2c4..0x2f4`, beside
-`block_140`), each a `jpt!` converted like a weapon's, and the Spartan's
+`falling_damage`), each a `jpt!` converted like a weapon's, and the Spartan's
 movement numbers (`h3_biped_movement`, one element of sixteen floats named as
 the `bipd` fields: jump velocity, the landing times and velocities, stun
 duration, crouch transition velocity, the slope scales and angles, ground
-adhesion, airborne reaction time, gravity scale; `0x2fc`, beside `block_158`;
+adhesion, airborne reaction time, gravity scale; `0x2fc`, beside `player_information`;
 `h3_convert::player_globals::movement`) for the match's table. It is the globals
 sheet (`h3_convert::player_globals`, key `halo3\globals\globals.matg`), a
 loose `matg` read through `defs`.

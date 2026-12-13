@@ -474,7 +474,7 @@ fn a10_vehicles_without_templates_are_rebuilt() {
             // suspension sound at `+0x3b0`, the material effects at
             // `+0x3d0`) or null, never tag 0: a sound stands in as one of
             // the tree's sounds, the material effects as a tree `foot`.
-            for (p, at) in [("suspension_sound", 0x3b0), ("foot_ref_294", 0x3d0)] {
+            for (p, at) in [("suspension_sound", 0x3b0), ("vehicle_material_effects", 0x3d0)] {
                 let Some(Val::Ref { target, .. }) = r.at(p) else {
                     panic!("{}: {p} is no reference", t.name)
                 };
@@ -759,9 +759,9 @@ fn biped_shapes_follow_the_collision_size() {
             // A pill's end points are not runtime words.
             let runtime = |element: &str, path: &str| {
                 let words: &[&str] = if element == BIPD_PILLS {
-                    &["unknown_20", "size", "user_data", "bottom", "bottom+0x4"]
+                    &["runtime_code_pointer", "size", "user_data", "bottom", "bottom+0x4"]
                 } else {
-                    &["unknown_20", "size", "user_data", "unknown_30", "unknown_34", "unknown_38", "unknown_3c"]
+                    &["runtime_code_pointer", "size", "user_data", "transform_runtime_code_pointer", "transform_size", "transform_user_data", "transform_child_pointer"]
                 };
                 words.contains(&path)
             };
@@ -810,11 +810,11 @@ fn biped_shapes_follow_the_collision_size() {
         };
         for rb in rbs {
             let w = |p: &str| match rb.at(p) {
-                Some(Val::Bytes(b)) => u16::from_le_bytes([b[2], b[3]]),
+                Some(Val::Enum(v)) => *v as u16,
                 x => panic!("{x:?}"),
             };
             assert_eq!(
-                (w("unknown_18"), w("unknown_1c")),
+                (w("motion_type"), w("size")),
                 (BIPED_BODY.motion, BIPED_BODY.word_1e),
                 "{}",
                 t.2

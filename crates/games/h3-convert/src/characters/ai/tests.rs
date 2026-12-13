@@ -109,7 +109,7 @@ fn disc_sierra_characters() {
         defs::decode(Defs::builtin().group(CHAR).unwrap(), t).unwrap()
     };
     let marine = get(MARINE);
-    assert_eq!(marine.at("variants[0].string_0"), Some(&Val::text("ma1")));
+    assert_eq!(marine.at("variants[0].variant_name"), Some(&Val::text("ma1")));
     assert_eq!(marine.at("variants[0].variant_index"), Some(&Val::Int(14)));
     assert_eq!(marine.at("vitality[0].body"), Some(&Val::Float(150.0)));
     let dervish = get(r"objects\characters\dervish\ai\dervish");
@@ -251,7 +251,7 @@ fn disc_workertown_characters() {
         assert!(matches!(actor.at("unit"),
             Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, BIPD, unit)));
         assert!(matches!(actor.at("vitality"), Some(Val::Block(rows)) if rows.is_empty()));
-        assert_eq!(actor.at("variants[0].string_0"), Some(&Val::text(variant)));
+        assert_eq!(actor.at("variants[0].variant_name"), Some(&Val::text(variant)));
         assert_eq!(actor.at("variants[0].variant_index"), Some(&Val::Int(0)));
     }
     assert!(output.losses.iter().any(|(k, why)| *k == key(prefix, CHAR, FLOOD_BRUTE)
@@ -334,7 +334,7 @@ fn disc_control_room_characters() {
         defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
     };
     let johnson = get(JOHNSON_BOSS);
-    assert_eq!(johnson.at("variants[0].string_0"), Some(&Val::text("johnson_dead")));
+    assert_eq!(johnson.at("variants[0].variant_name"), Some(&Val::text("johnson_dead")));
     assert_eq!(johnson.at("variants[0].variant_index"), Some(&Val::Int(35)));
     assert!(matches!(johnson.at("parent"),
         Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, JOHNSON)));

@@ -791,10 +791,10 @@ fn a_lens_flare_becomes_a_halo_2_lens() {
     assert_eq!(r.at("falloff_angle"), Some(&Val::Float(1.0)));
     assert_eq!(r.at("cutoff_cosine"), Some(&Val::Float(2.0f32.cos())));
     assert_eq!(r.at("occlusion_radius"), Some(&Val::Float(0.25)));
-    assert_eq!(r.at("kind_14"), Some(&Val::Int(2)));
+    assert_eq!(r.at("occlusion_offset_direction"), Some(&Val::Enum(2)));
     assert_eq!(r.at("near_fade_distance"), Some(&Val::Float(5.0)));
     assert_eq!(r.at("far_fade_distance"), Some(&Val::Float(12.0)));
-    assert_eq!(r.at("scale_34"), Some(&Val::Float(1.0)));
+    assert_eq!(r.at("corona_scale"), Some(&Val::floats(&[1.0, 1.0])));
     assert_eq!(l.refs.key(map::TagId(0xfc00_0000)), Some(&bitmap));
     let Some(Val::Block(e)) = r.at("reflections") else { panic!("reflections") };
     assert_eq!(e.len(), 1);

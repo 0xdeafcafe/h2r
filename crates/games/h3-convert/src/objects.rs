@@ -614,7 +614,7 @@ pub struct HlmtVariant {
     pub name: String,
     pub regions: Vec<(usize, Vec<(usize, f32)>)>,
     pub objects: Vec<(String, String, FourCC, TagId)>,
-    /// The permutation states (`variants.regions.permutations.block_c`,
+    /// The permutation states (`variants.regions.permutations.states`,
     /// the model's damage looks), each on one of `regions`' permutations.
     pub states: Vec<HlmtState>,
 }
@@ -663,7 +663,7 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
     let rd = d.child("variants.regions").expect("hlmt variant regions");
     let pd = d.child("variants.regions.permutations").expect("hlmt variant permutations");
     let od = d.child("variants.objects").expect("hlmt variant objects");
-    let sd = d.child("variants.regions.permutations.block_c").expect("hlmt permutation states");
+    let sd = d.child("variants.regions.permutations.states").expect("hlmt permutation states");
     let mut out = Vec::new();
     for v in variants {
         let mut e = defs::default_record(vd);
@@ -703,17 +703,17 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
                         invalid(format!("variant {}: region {} has no permutation {} for a state", v.name, g.name, st.permutation))
                     })?;
                     let mut t = defs::default_record(sd);
-                    set(&mut t, "string_0", Val::text(&drawn.name))?;
+                    set(&mut t, "permutation_name", Val::text(&drawn.name))?;
                     let [lo, hi] = st.state.to_le_bytes();
                     set(&mut t, "@0x4", Val::Bytes(vec![st.permutation as u8, st.flags, lo, hi]))?;
                     if let Some((group, id)) = st.effect {
-                        set(&mut t, "tagref_8", Val::tag(group, id))?;
+                        set(&mut t, "looping_effect", Val::tag(group, id))?;
                     }
-                    set(&mut t, "string_10", Val::text(&st.marker))?;
+                    set(&mut t, "looping_effect_marker_name", Val::text(&st.marker))?;
                     set(&mut t, "@0x14", Val::Bytes(st.probability.to_le_bytes().to_vec()))?;
                     states.push(t);
                 }
-                set(&mut x, "block_c", Val::Block(states))?;
+                set(&mut x, "states", Val::Block(states))?;
                 ps.push(x);
             }
             set(&mut q, "permutations", Val::Block(ps))?;
@@ -724,8 +724,8 @@ pub fn hlmt_variants(h1: &h1_assets::models::h1::Model, variants: &[HlmtVariant]
         let mut objects = Vec::new();
         for (parent, child, group, object) in &v.objects {
             let mut o = defs::default_record(od);
-            set(&mut o, "string_0", Val::text(parent))?;
-            set(&mut o, "string_4", Val::text(child))?;
+            set(&mut o, "parent_marker", Val::text(parent))?;
+            set(&mut o, "child_marker", Val::text(child))?;
             set(&mut o, "object", Val::tag(*group, *object))?;
             objects.push(o);
         }

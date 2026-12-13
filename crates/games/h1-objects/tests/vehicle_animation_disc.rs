@@ -110,14 +110,17 @@ fn block(r: &Record, path: &str) -> Vec<Record> {
 
 fn word(r: &Record, field: &str) -> u32 {
     match r.get(field) {
-        Some(Val::Bytes(b)) if b.len() >= 4 => u32::from_le_bytes(b[..4].try_into().unwrap()),
+        Some(Val::Flags(bits)) => *bits,
         Some(Val::Int(i)) => *i as u32,
         v => panic!("{field}: {v:?}"),
     }
 }
 
 fn float(r: &Record, field: &str) -> f32 {
-    f32::from_bits(word(r, field))
+    match r.get(field) {
+        Some(Val::Float(v)) => *v,
+        v => panic!("{field}: {v:?}"),
+    }
 }
 
 /// What a graph's tree holds: per `mode:class:type`, its actions and its
@@ -132,10 +135,10 @@ fn tree(r: &Record, strings: &[Option<String>]) -> TreeView {
             .map(|a| {
                 let i = match a.get("animation_index") {
                     Some(Val::Int(i)) => *i as i16,
-                    _ => (word(a, "unknown_4") >> 16) as i16,
+                    v => panic!("animation_index {v:?}"),
                 };
                 (
-                    text(a.get("name").or_else(|| a.get("string_0")), strings),
+                    text(a.get("name").or_else(|| a.get("label")), strings),
                     i,
                 )
             })
@@ -150,7 +153,7 @@ fn tree(r: &Record, strings: &[Option<String>]) -> TreeView {
                     text(c.get("name"), strings),
                     text(t.get("name"), strings)
                 );
-                out.insert(key, (entries(&t, "actions"), entries(&t, "block_c")));
+                out.insert(key, (entries(&t, "actions"), entries(&t, "overlays")));
             }
         }
     }
@@ -167,9 +170,9 @@ fn animations(r: &Record, strings: &[Option<String>]) -> Vec<(String, i64, i8)> 
                 Some(Val::Enum(i)) => i64::from(*i),
                 v => panic!("animation_type {v:?}"),
             };
-            let screen = match a.get("unknown_12") {
-                Some(Val::Bytes(b)) => b[0] as i8,
-                v => panic!("unknown_12 {v:?}"),
+            let screen = match a.get("blend_screen_index") {
+                Some(Val::Int(b)) => *b as i8,
+                v => panic!("blend_screen_index {v:?}"),
             };
             (text(a.get("name"), strings), kind, screen)
         })
@@ -210,11 +213,11 @@ fn retail_vehicle_graphs() {
             let (_, o) = &tree(&r, &strings)["any:any:any"];
             let (_, i) = o.iter().find(|(n, _)| n == "steering").expect("steering");
             assert!(anims[*i as usize].2 >= 0, "steering names a screen");
-            assert_eq!(block(&r, "block_3c").len(), 4);
+            assert_eq!(block(&r, "vehicle_suspension").len(), 4);
         }
         if t.2.ends_with("\\chaingun\\chaingun") {
-            let o = block(&r, "block_44");
-            assert_eq!(text(o[0].get("string_c"), &strings), "barrel_spin");
+            let o = block(&r, "object_overlays");
+            assert_eq!(text(o[0].get("function"), &strings), "barrel_spin");
         }
         graphs += 1;
     }
@@ -344,30 +347,30 @@ fn blood_gulch_vehicle_graphs_take_halo_2s_layout() {
         assert_eq!(screen(*i), "aiming", "{name}");
         // Suspension, naming markers the model has, depths positive.
         let markers = marker_names(&mode);
-        let susp = block(&g, "block_3c");
+        let susp = block(&g, "vehicle_suspension");
         let want = powered_suspension(h1, name);
         assert_eq!(susp.len(), want, "{name}: suspension");
         if name.contains("warthog") {
             assert_eq!(want, 4);
         }
         for s in &susp {
-            let m = text(s.get("string_8"), &[]);
+            let m = text(s.get("marker_name"), &[]);
             assert!(
                 markers.contains(&m),
                 "{name}: marker {m} not on the model {markers:?}"
             );
-            let (ext, comp) = (float(s, "unknown_10"), float(s, "unknown_14"));
+            let (ext, comp) = (float(s, "full_extension_ground_depth"), float(s, "full_compression_ground_depth"));
             assert!(ext > comp && comp > 0.0, "{name} {m}: {ext} {comp}");
             // +4: graph index -1, then the animation index.
-            let i = (word(s, "unknown_4") >> 16) as i16;
+            let i = word(s, "animation_index") as i16;
             assert_eq!(anims[i as usize].1, 1, "{name} {m}: an overlay");
             println!("{name}: suspension {m} {ext} {comp}");
         }
-        let objects = block(&g, "block_44");
+        let objects = block(&g, "object_overlays");
         assert_eq!(!objects.is_empty(), firing, "{name}: object overlays");
         for o in &objects {
-            assert_eq!(text(o.get("string_0"), &[]), "firing");
-            assert_eq!(text(o.get("string_c"), &[]), "barrel_spin");
+            assert_eq!(text(o.get("label"), &[]), "firing");
+            assert_eq!(text(o.get("function"), &[]), "barrel_spin");
         }
     }
 }
@@ -388,9 +391,9 @@ fn the_warthog_gun_is_held_and_only_its_gunner_fires() {
     );
     assert_eq!((class.as_str(), kind.as_str()), ("fixed", "cg"));
     // The graph lists the gun's pair, as retail's turret graphs list theirs.
-    let pairs: Vec<(String, String)> = block(&g, "block_54")
+    let pairs: Vec<(String, String)> = block(&g, "weapon_list")
         .iter()
-        .map(|p| (text(p.get("string_0"), &[]), text(p.get("string_4"), &[])))
+        .map(|p| (text(p.get("weapon_name"), &[]), text(p.get("weapon_class"), &[])))
         .collect();
     assert!(pairs.contains(&(kind, class)), "{pairs:?}");
     let u = h1::Unit::read(h1, h1_tag(h1, b"vehi", name)).unwrap();

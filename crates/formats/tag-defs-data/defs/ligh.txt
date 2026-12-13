@@ -4,10 +4,11 @@
 group ligh 0xe4 align 4
   0x0 u32 flags -- E docs/engine/native-render/lighting/vibey-lighting.md "Definition flags": bit 3 no shadow
   0x4 enum16 kind values=sphere|orthogonal|frustum|pyramid -- V 0 sphere, 2 frustum (a projected cone); names of 1 and 3 D
-  0x6 unknown 0x2 seen=zero
+  0x6 pad 0x2 -- V zero on Xbox
   0x8 f32[2] intensity_bounds default=1 applies=frame -- E 0x000c0c80 (sim_objects::lights::record::update): the record's intensity +0xc4 blends the pair by its weight, and a light at intensity 0 is never lit; V 1.0, 1.0 on most lights
-  0x10 unknown 0x4 seen=4
-  0x14 unknown 0x4 seen=2
+  0x10 f32 shadow_quality_bias
+  0x14 enum16 shadow_tap_bias values=3_tap|_|1_tap
+  0x16 pad 0x2 -- V zero on Xbox
   0x18 f32 radius -- V a sphere's radius, world units
   0x1c f32 specular_radius -- V equal to the radius on most spheres; name D
   0x20 f32 near_width -- V a cone's width at its apex
@@ -16,35 +17,40 @@ group ligh 0xe4 align 4
   0x2c f32 falloff_distance -- V where a cone starts to fade
   0x30 f32 cutoff_distance -- V a cone's range
   0x34 u32 interpolation applies=frame -- E 0x000c0dc9: how the colours follow intensity
-  0x38 unknown 0x4 seen=4
-  0x3c unknown 0x4 seen=4
-  0x40 f32[3] specular_colour_lower applies=frame -- E record +0xe0 interpolates +0x40/+0x4c by intensity
-  0x4c f32[3] specular_colour_upper applies=frame -- E as above
-  0x58 f32[3] diffuse_colour_lower applies=frame -- E record +0xd4 interpolates +0x58/+0x64 by intensity
-  0x64 f32[3] diffuse_colour_upper applies=frame -- E as above
+  0x38 f32[2] bloom_bounds axes=min|max doc="Lower and upper bloom values." -- V Xbox bounds at +0x38 and +0x3c
+  0x40 f32[3] specular_colour_lower applies=frame view=rgb -- E record +0xe0 interpolates +0x40/+0x4c by intensity
+  0x4c f32[3] specular_colour_upper applies=frame view=rgb -- E as above
+  0x58 f32[3] diffuse_colour_lower applies=frame view=rgb -- E record +0xd4 interpolates +0x58/+0x64 by intensity
+  0x64 f32[3] diffuse_colour_upper applies=frame view=rgb -- E as above
   0x70 f32[2] brightness applies=frame -- E record +0xec, a scalar from these bounds
   0x78 tagref bitmap groups=bitm -- V class; the gel (D)
-  0x80 unknown 0x4 seen=2
-  0x84 unknown 0x4 seen=2
-  0x88 unknown 0x4 seen=10
-  0x8c unknown 0x4 seen=5
+  0x80 enum16 specular_mask values=default|none|gel_alpha|gel_color
+  0x82 pad 0x2 -- V zero on Xbox
+  0x84 f32 specular_mask_header_value reserved=1 -- V one or two after the mask selector. Effect unconfirmed
+  0x88 enum16 falloff_function values=default|narrow|broad|very_broad
+  0x8a enum16 diffuse_contrast values=default|high|low|very_low
+  0x8c enum16 specular_contrast values=default|high|low|very_low
+  0x8e enum16 falloff_geometry values=default|directional|spherical
   0x90 tagref lens_flare groups=lens -- V class
-  0x98 unknown 0x4 seen=6
+  0x98 f32 bounding_radius
   0x9c tagref mgs2 groups=MGS2 -- V class; E the effect part switch creates this class (0x0017a8db)
-  0xa4 unknown 0x4 seen=3
-  0xa8 unknown 0x4 seen=3
-  0xac unknown 0x4 seen=4
+  0xa4 enum16 default_lightmap_setting values=dynamic_only|dynamic_with_lightmaps|lightmaps_only
+  0xa6 pad 0x2 -- V zero on Xbox
+  0xa8 f32 lightmap_half_life
+  0xac f32 lightmap_light_scale
   0xb0 f32 duration applies=frame -- E seconds; above zero makes the light timed (record flag 0x10)
-  0xb4 unknown 0x2 seen=zero
+  0xb4 pad 0x2 -- V zero on Xbox
   0xb6 u16 duration_falloff applies=frame -- E the fade shape over the duration (0x000c0e53)
-  0xb8 unknown 0x4 seen=10
-  0xbc unknown 0x4 seen=5
-  0xc0 unknown 0x4 seen=2 -- E read by 0x000c0b00
-  0xc4 block functions_c4 0x8 align 4 -- V each element a data reference to function bytes
-    0x0 data function align 4
-  0xcc block functions_cc 0x8 align 4 -- V as above
-    0x0 data function align 4
-  0xd4 block functions_d4 0x10 align 8 -- V two function data references each
-    0x0 data function_0 align 8
-    0x8 data function_8 align 4
+  0xb8 enum16 illumination_fade values=fade_very_far|fade_far|fade_medium|fade_close|fade_very_close
+  0xba enum16 shadow_fade values=fade_very_far|fade_far|fade_medium|fade_close|fade_very_close
+  0xbc enum16 specular_fade values=fade_very_far|fade_far|fade_medium|fade_close|fade_very_close
+  0xbe pad 0x2 -- V zero on Xbox
+  0xc0 flags32 animation_flags bits=synchronized -- E read by 0x000c0b00
+  0xc4 block brightness_animation 0x8 align 4 -- V each element a data reference to function bytes
+    0x0 data function align 4 view=function -- retail reference, mapping function
+  0xcc block colour_animation 0x8 align 4 -- V as above
+    0x0 data function align 4 view=function -- retail reference, mapping function
+  0xd4 block gel_animation 0x10 align 8 -- V two function data references each
+    0x0 data horizontal_function align 8 view=function -- retail reference, mapping function
+    0x8 data vertical_function align 4 view=function -- retail reference, mapping function
   0xdc tagref shader groups=shad -- V class

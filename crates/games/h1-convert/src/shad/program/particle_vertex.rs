@@ -123,7 +123,7 @@ pub fn build(projected: bool) -> Result<Block> {
     let mut root = defs::default_record(d);
     set(
         &mut root,
-        "unknown_0",
+        "platform",
         Val::Bytes(1u32.to_le_bytes().to_vec()),
     )?;
     let mut rows = vec![defs::default_record(row); 7];
@@ -132,10 +132,10 @@ pub fn build(projected: bool) -> Result<Block> {
         children(
             &mut entry,
             row,
-            "block_4",
+            "input_streams",
             [0u16, 1, 2, 3, 4, 5, 6, 7, 9, 14]
                 .into_iter()
-                .map(|stream| vec![("unknown_0", Val::Bytes(stream.to_le_bytes().to_vec()))]),
+                .map(|stream| vec![("stream_index", Val::Bytes(stream.to_le_bytes().to_vec()))]),
         )?;
         set(
             &mut entry,

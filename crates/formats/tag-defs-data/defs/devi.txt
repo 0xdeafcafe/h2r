@@ -23,7 +23,7 @@ struct devi 0x11c
   0xd0 f32 depowered_position_rate -- E 0x00115431: the depowered position step (see position_rate)
   0xd4 f32 depowered_position_acceleration_rate -- V: per second; 900 on every retail device with no depowered motion
   0xd8 flags16 lightmap_flags bits=don_t_use_in_lightmap|don_t_use_in_lightprobe
-  0xda unknown 0x2
+  0xda pad 0x2 -- V zero on Xbox
   0xdc tagref open groups=snd!|effe -- V (objects.md): a snd! reference where set
   0xe4 tagref close groups=snd!|effe -- V (objects.md): a snd! reference where set
   0xec tagref opened groups=snd!|effe -- V (objects.md): an effe or snd! reference where set
@@ -42,7 +42,7 @@ group mach 0x178 retail=0x134
   0x12c u16 collision_response -- V: 0 or 1 on retail doors and lifts
   0x12e i16 elevator_node -- V: 1 on retail lifts (their moving node), 0 elsewhere
   0x130 enum16 pathfinding_policy values=discs|sectors|cut_out|none
-  0x132 unknown 0x2
+  0x132 pad 0x2 -- V zero on Xbox
   0x134 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail mach ends at 0x134
   0x138 flags32 h3_device_flags bits=h3_position_loops|h3_bit_1|h3_allow_interpolation beside=machine_flags -- D engine extension: Halo 3 device flags +0xf8 whole (bit 0 position loops, bit 2 allow interpolation, E 0x820ec51c region; set on 5 of 88 retail Halo 3 machines)
   0x13c flags32 h3_water_flags bits=buoyant beside=machine_flags -- D engine extension: bit 0 says the water values below are set (h3_convert::object_water): Halo 3's water_density class (mach +0x1b) gave a floating density

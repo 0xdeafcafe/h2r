@@ -30,7 +30,7 @@
 //!   bitmap the stem draws as the picture, the mirror entry indexes it;
 //! - `bitmap_images`, one entry per non-null postprocess bitmap in order,
 //!   its image the number of earlier entries naming the same bitmap (V);
-//! - `slit_ref_34` the `slit` group with no tag, as on every retail tag;
+//! - `light_response` the `slit` group with no tag, as on every retail tag;
 //! - each bitmap's `lod_offset` from its size ([`lod_offset`]);
 //! - no animation unless the layout has an [`AnimTree`] and the shader
 //!   something to drive it: the LOD/layer/pass/implementation tree and
@@ -1801,7 +1801,7 @@ fn build_record(
     set(&mut root, "parameters", Val::Block(vec![params]))?;
     set(
         &mut root,
-        "unknown_14",
+        "lod_flags",
         Val::Bytes(layout.word_14.to_le_bytes().to_vec()),
     )?;
 
@@ -1863,7 +1863,7 @@ fn build_record(
             .and_then(|id| bitmaps.iter().position(|b| b.map(|b| b.id) == Some(id)))
             .map_or(-1, |k| k as i64);
         set(&mut r, "bitmap_index", Val::Int(index))?;
-        set(&mut r, "unknown_2", Val::Bytes(vec![0xff, 0xff]))?;
+        set(&mut r, "animated_parameter_index", Val::Int(-1))?;
         pbs.push(r);
     }
     set(&mut pp, "parameter_bitmaps", Val::Block(pbs))?;
@@ -1904,7 +1904,7 @@ fn build_record(
     set(&mut root, "bitmap_images", Val::Block(imgs))?;
     set(
         &mut root,
-        "slit_ref_34",
+        "light_response",
         Val::Ref {
             group: FourCC(*b"slit").as_u32(),
             target: Target::Null,

@@ -386,18 +386,18 @@ pub const BARREL_FIELDS: &[(&str, &str)] = &[
     ("rounds_between_tracers", "rounds_between_tracers"),
     ("prediction_type", "prediction_type"),
     ("firing_noise", "firing_noise"),
-    ("unknown_38", "acceleration_time_38"),
-    ("unknown_3c", "deceleration_time_3c"),
+    ("error_acceleration_time", "acceleration_time_38"),
+    ("error_deceleration_time", "deceleration_time_3c"),
     ("damage_error", "damage_error"),
-    ("unknown_48", "acceleration_time_54"),
-    ("unknown_4c", "deceleration_time_58"),
+    ("dual_error_acceleration_time", "acceleration_time_54"),
+    ("dual_error_deceleration_time", "deceleration_time_58"),
     ("minimum_error", "minimum_error"),
     ("error_angle", "error_angle"),
     ("dual_wield_damage_scale", "dual_wield_damage_scale"),
     ("distribution_function", "distribution_function"),
     ("projectiles_per_shot", "projectiles_per_shot"),
     ("distribution_angle", "distribution_angle"),
-    ("unknown_70", "minimum_error_7c"),
+    ("dual_minimum_error", "minimum_error_7c"),
     ("ejection_port_recovery_time", "ejection_port_recovery_time"),
     ("illumination_recovery_time", "illumination_recovery_time"),
     ("heat_generated_per_round", "heat_generated_per_round"),
@@ -413,8 +413,8 @@ pub const BARREL_FIELDS: &[(&str, &str)] = &[
 /// postprocess) from Halo 3's times: (Halo 2 rate, Halo 3 time). A zero
 /// time is 1000 per second, as the Halo 1 conversion writes it.
 pub const BARREL_RATES: &[(&str, &str)] = &[
-    ("unknown_50", "acceleration_time_54"),
-    ("unknown_54", "deceleration_time_58"),
+    ("runtime_dual_error_acceleration_rate", "acceleration_time_54"),
+    ("runtime_dual_error_deceleration_rate", "deceleration_time_58"),
     ("angle_change_acceleration_rate", "angle_change_acceleration_time"),
     ("angle_change_deceleration_rate", "angle_change_deceleration_time"),
     ("illumination_recovery_rate", "illumination_recovery_time"),
@@ -2388,8 +2388,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             h3_barrels.push(x);
             copy(&mut e, b, BARREL_FIELDS)?;
             let second = floats(b, "error_angle_80")?;
-            put(&mut e, "unknown_74", Num::Float(second.first().copied().unwrap_or(0.0)))?;
-            put(&mut e, "unknown_78", Num::Float(second.get(1).copied().unwrap_or(0.0)))?;
+            put(&mut e, "dual_error_angle_min", Num::Float(second.first().copied().unwrap_or(0.0)))?;
+            put(&mut e, "dual_error_angle_max", Num::Float(second.get(1).copied().unwrap_or(0.0)))?;
             for (h2, h3) in BARREL_RATES {
                 put(&mut e, h2, Num::Float(rate(float(b, h3)?)))?;
             }
