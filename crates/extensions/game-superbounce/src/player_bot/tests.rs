@@ -30,7 +30,7 @@ fn fake_view(_: &dyn GuestMemory) -> Result<Option<View>, String> {
             campaign: mode == 3,
             position: match X.load(Ordering::Relaxed) {
                 x if x < 0 => None,
-                x => Some([x as f32 / 100.0, 0.0, 0.0]),
+                x => Some(route::Position::test_point([x as f32 / 100.0, 0.0, 0.0])),
             },
         })),
         1 => Ok(None),
@@ -508,7 +508,7 @@ fn destination_releases_the_pad_on_arrival_without_one_tick_of_free_play() {
     };
     let mut route = route::Route::new(vec![goal.clone()], false, 0.5, 10);
     route.direct = true;
-    assert!(!route.reaches(&goal, [10.0, 0.0, 2.0]));
+    assert!(!route.reaches(&goal, route::Position::test_point([10.0, 0.0, 2.0])));
     turn_on_with(Ask::default(), ORDERED, Some(route));
     assert!(pending_route().is_some());
     assert_eq!(read(&mut t, Gamepad::default()), game_pad(1));
@@ -536,7 +536,12 @@ fn a_skipped_destination_reports_stuck_instead_of_arrival() {
     );
     route.direct = true;
     for tick in 1..=10 {
-        route.step(tick, Some([0.0; 3]), false, false);
+        route.step(
+            tick,
+            Some(route::Position::test_point([0.0; 3])),
+            false,
+            false,
+        );
     }
     assert_eq!(route.handback(true), Some("stuck"));
     assert_eq!(route.status().reached, 0);
