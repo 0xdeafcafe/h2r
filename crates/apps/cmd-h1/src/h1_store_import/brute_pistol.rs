@@ -228,9 +228,9 @@ pub(super) fn install(store: &mut Store, source: &Source) -> Result<Counts> {
         // A partial import or a custom-only collection need not supply it.
         return Ok(counts);
     }
-    // A subsequent partial import can change the preferred disc copy
-    // (multiplayer first, then campaign). A sandbox resolves one primary
-    // appearance for both. The last write of this version publishes it.
+    // The weapon is published last. Reuse the complete finish for both
+    // modes for this converter version, even if a later partial import
+    // changes which source map supplies the ordinary pistol.
     let weapon = destination(&original(WEAP, "plasma pistol")).unwrap();
     let current = |k: &TagKey| {
         store

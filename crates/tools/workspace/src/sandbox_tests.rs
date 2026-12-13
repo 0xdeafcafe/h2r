@@ -881,6 +881,33 @@ fn sandbox_weapon_ports_keep_source_identity_and_leave_other_aliases_alone() {
 }
 
 #[test]
+fn sandbox_weapon_ports_use_ce_fallbacks_even_when_the_other_sandbox_is_present() {
+    let mut set = shipped();
+    set.push(Sandbox::parse("halo3.sandbox.yaml", H3).unwrap());
+    let mut store: BTreeSet<_> = set.iter().flat_map(|s| s.named()).map(|(_, k)| k).collect();
+    let absent = [
+        ("weapon.spiker", "weapon.needler", k("weap", r"halo3\objects\weapons\rifle\spike_rifle\spike_rifle")),
+        ("weapon.brute.shot", "weapon.rocket.launcher", k("weap", r"objects\weapons\support_low\brute_shot\brute_shot")),
+        ("weapon.brute.plasma", "weapon.plasma.pistol", k("weap", r"halo1\weapons\brute plasma pistol\brute plasma pistol")),
+    ];
+    for (_, _, key) in &absent {
+        assert!(store.remove(key));
+    }
+    let resolved = resolve(set, &store).unwrap();
+    assert!(resolved.get("halo3").is_some());
+    let ce = resolved.get("halo1").unwrap();
+    for (role, local, _) in absent {
+        assert!(!ce.roles.contains_key(role));
+        assert_eq!(ce.role_row(role), Some(&ce.roles[local]));
+    }
+    assert_eq!(resolved.games_of(&Mix::uniform("halo1")), vec![level_store::key::Game::Halo1]);
+    let shot = k("weap", r"halo3\objects\weapons\support_low\brute_shot\brute_shot");
+    assert_eq!(resolved.object("halo1", &shot, false).unwrap(), Swap::Replace {
+        key: k("weap", r"halo1\weapons\rocket launcher\rocket launcher"), variant: None,
+    });
+}
+
+#[test]
 fn sandbox_weapon_ports_require_a_local_alias_and_preserve_path_ownership() {
     for bad in [
         H1.replace("weapon.spiker:             weapon.needler", ""),
