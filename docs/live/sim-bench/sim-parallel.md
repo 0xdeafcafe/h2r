@@ -60,6 +60,17 @@ params = "tuning/aggressive.toml"
   to run each listed type. CTF and Assault enable team play, Juggernaut
   disables it, and the other types use the match file's team-play setting.
   Omit the axis to use the match file's game type and team-play setting.
+- **Sandboxes.** `sandboxes = ["native", "halo1", "halo2", "halo3"]` adds
+  a run per sandbox: maps x game types x sandboxes x skills x seeds. A
+  run's id carries the sandbox after the map and game type
+  (`halo3_guardian-halo1-s1`), and the run's match file has `sandbox` set
+  ([Sandbox](sim-match-setup.md#sandbox)). Omit the axis to use the match
+  file's own `sandbox`, if any, with ids as before. Maps may be disc maps
+  (`lockout`) or imported levels by the name the game opens them by
+  (`halo1_a10`, `halo3_guardian`). Build every map's nav first with
+  `h2 bots nav all --sandboxes all`; a run that finds none builds its map's
+  mesh itself before booting
+  ([every map, every sandbox](#every-map-every-sandbox)).
 - **Skills.** `skills = ["easy", "normal", "heroic", "legendary"]` adds
   a run per skill and overrides each bot's skill. When the runs cover
   multiple skills, `compare.json` has `by_skill` and the table repeats
@@ -69,6 +80,27 @@ params = "tuning/aggressive.toml"
   "Finding the first differing state" and [The spatial trace](sim-metrics.md#the-spatial-trace)).
   A spatial run writes `spatial.bin` beside its `report.json`.
 - `h2 sim batch --dry-run` prints the runs and stops.
+- **Verdict.** After the comparison, the batch prints (and writes to
+  `verdict.txt`) a verdict from the reports alone (`sim_bench::verdict`):
+  a run is flagged when its report's `nav` is `missing`, when a bot's
+  `stuck_ticks` pass 20% of the match's ticks, or when a bot has no
+  kills, shots or damage dealt (the report has no distance; a bot that
+  went nowhere does none of these). A run with no report is named too.
+  The verdict does not change the exit code.
+
+### Every map, every sandbox
+
+[`all-maps-all-sandboxes.toml`](../../runtime/sim-examples/all-maps-all-sandboxes.toml)
+(with its match file `ffa-4-bots.toml`: four Clankers, free-for-all
+Slayer, two minutes) plays each disc map and imported level under each
+sandbox. Build the meshes once, then run it:
+
+```sh
+h2 bots nav all --sandboxes all
+h2 sim batch docs/runtime/sim-examples/all-maps-all-sandboxes.toml
+```
+
+Read the verdict at the end of the summary.
 
 ### Arm swaps
 

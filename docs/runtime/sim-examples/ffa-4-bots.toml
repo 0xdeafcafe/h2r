@@ -1,0 +1,29 @@
+# A sim match (docs/live/sim-bench/sim-match-setup.md, "Match file"): four
+# Clankers in a free-for-all Slayer, two minutes of game time. The map and
+# sandbox come from the batch (all-maps-all-sandboxes.toml).
+map = "lockout"
+game_type = "slayer"
+time_limit_s = 120
+score_limit = 50
+team_play = false
+seed = 1
+max_ticks = 3900      # 2 minutes of game time at 30 ticks a second, and a little over
+max_wall_s = 600
+render_every = 0
+pace = "unpaced"
+
+[[bot]]
+name = "Bot 1"
+skill = "heroic"
+
+[[bot]]
+name = "Bot 2"
+skill = "heroic"
+
+[[bot]]
+name = "Bot 3"
+skill = "heroic"
+
+[[bot]]
+name = "Bot 4"
+skill = "heroic"

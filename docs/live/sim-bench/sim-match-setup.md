@@ -101,6 +101,7 @@ time_limit_s = 300          # 0: none
 score_limit = 25
 team_play = false
 seed = 7
+sandbox = "native"          # native halo1 halo2 halo3: the sandbox the level loads in; unset: the data's own
 max_ticks = 9000            # stop after this many game ticks (5 min at 30 Hz)
 max_wall_s = 600            # and after this long on the clock
 render_every = 0
@@ -128,6 +129,19 @@ team = 1
 aggression = 0.9
 reaction = 5
 ```
+
+#### Sandbox
+
+`sandbox` is written as `game.sandbox` into the run's `settings.toml` (its
+data directory) before the game boots, so the level loads in that sandbox
+as `--set game.sandbox=` would give it (`write_sandbox` in `sim_cmd.rs`;
+the boot reads it through `game::sandbox::boot_id_of`). Unset, the data's
+own setting stands. A batch's `sandboxes` axis sets it per run
+([parallel runs](sim-parallel.md)). `map` may name an imported level
+(`halo1_a10`, `halo3_guardian`) as well as a disc map; `h2 sim run` makes
+sure the map's nav mesh is in the run's data first
+(`bots_nav::ensure`, which takes the sandbox and checks it), and a name the
+store does not hold stops the run with the map named.
 
 A `[rules]` table makes the match play a rules script
 ([Rules scripts](#rules-scripts)). `[rules] script = "superbounce"` plays the
