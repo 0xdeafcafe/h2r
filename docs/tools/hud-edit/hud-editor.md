@@ -94,7 +94,7 @@ mode; the art is placed so its registration point lands on that point.
 | Text: point = anchor + offset (`+0x40`, `+0x44`, `+0x48`); justification `+0x2c` 0 starts at it, 1 centres on it, 2 ends at it; the text's top is the point | E `0x22aa16`, `0x22ab17`..`0x22ac64` |
 | Text font: the mode's byte `+0x30`..`+0x32`, 0 engine font 6, 1 engine font 8 (a `font_table.txt` line), anything else no text | E `0x22a85b`, `0x22a98e`..`0x22a9b6` |
 | Text: no shader or no string, no draw | E `0x22aa26`, `0x22aa2f` |
-| Widget effects (`+0x58`, text `+0x4c`) animate widgets; not modelled | E `0x22bcaf` |
+| The first effect (`+0x58`, text `+0x4c`) translates widgets and scales bitmaps about their registration. The canvas and overlay share `hud-edit/src/effects.rs` | E `0x22bcaf`, `0x13b390`, `0x13bb40` |
 | Bitmap flags `+0x1e` bits 0 and 1 mirror the texture | E `0x22b29c` (docs/games/h1-runtime/health.md) |
 | Meters (`ammo_meter`, template `widget_legacy_meter`) fill where the texture's blue is below `hud_input1`; the shield meter (special type 5) by the shield through its shader's span 0.2156..0.992; other shaders' colours are not modelled | V docs/games/h1-runtime/health.md |
 
@@ -113,18 +113,24 @@ off by default (every widget drawn).
 and 21 plasma grenade counts, `0x31` heat, `0x36` rounds loaded over the
 magazine, `0x38` battery. Any other input is 1 unless typed in.
 
+The scoreboard uses input 66 to move the two score rows in opposite
+directions. Set it to 0 or 1 to check each order. The preview uses the
+tag's own scale curves for the emblems and sample values for the scores,
+timer and game variant when the game supplies no text.
+
 ## Checks
 
 On the widgets drawn (`checks::check`):
 
-- **off the screen** (warning) and **outside the HUD frame** (note:
-  retail art sits a pixel outside it);
+- **off the screen** (warning) checks the full rectangle before clipping.
+  **Outside the HUD frame** (note) checks the visible pixels, excluding
+  empty font padding and clear sprite edges.
 - **art overlaps** (warning): two bitmap widgets share at least four
   opaque pixels (alpha over a quarter) and neither's rectangle holds the
   other's. Nested rectangles are layers by design (a panel over its
   meter, a flash over its bar) and are not flagged;
-- **text spills** (warning): a text's rectangle crosses a bitmap
-  widget's but is inside none of them;
+- **text spills** (warning) when text ink crosses bitmap art and no
+  intersecting bitmap contains the text rectangle.
 - **texts overlap** (warning).
 
 ## The save
@@ -161,7 +167,9 @@ justification (E `0x22ac0b`). Inference once typed the first as a
 raw-resource pointer and the second as its size, so a fresh or
 from-scratch map build rewrote the thresholds as a file offset (V: a
 converted Blood Gulch's "Reload" widget, `00 0b 01 00` written, `00 da 22
-01` built). The schema now leaves that word out
+01` built).
+
+The schema leaves that word out
 (`tags::schema::infer::ENGINE_DATA`, docs/formats/tags/tag-schema.md step 9)
 and the definition types the bytes. The HUD tool still keeps a row from
 `hud_edit::layout`'s tables for the justification. A test
@@ -170,11 +178,12 @@ definition and the tables together.
 
 ## Not modelled
 
-- Widget effects (animation, flashing, scaling).
+- Rotations, reflected axes, text scaling and effects with unsupported
+  inputs. A widget note explains when the preview uses its base placement.
 - Shader colours: art is drawn in its own texture colours; text is drawn
   in one light blue.
-- Text strings: a text that is not a number shows its string ID's name
-  in angle brackets (the localized text is not looked up).
+- Localized strings. Outside number, player name and scoreboard fields
+  the preview shows the string ID's name in angle brackets.
 - The motion tracker's blips and the engine's own centre table (see
   docs/games/h1-runtime/hud.md).
 - Split-screen frames (D above).

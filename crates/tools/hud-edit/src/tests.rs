@@ -170,6 +170,41 @@ fn the_checks_find_the_stray_and_a_spilling_number() {
     assert!(found.iter().any(|f| f.text.starts_with("stray runs off the screen")));
 }
 
+#[test]
+fn blank_line_padding_can_touch_an_icon_but_ink_spilling_across_it_warns() {
+    let (_t, _, mut s, player, _) = open();
+    s.select(player).unwrap();
+    let mut p = s.draw(&HudState::default()).unwrap();
+    let count = p.placed.iter_mut().find(|w| w.key == TEXT0).unwrap();
+    // The panel at x 48..112, y 404..420 ends two rows into the line.
+    count.rect = Some(Rect { x0: 50.0, y0: 418.0, x1: 57.0, y1: 430.0 });
+    let mut ink = crate::render::Cover::new();
+    ink.set(52, 421);
+    count.cover = Some(ink);
+    let spills = |p| checks::check(p).iter().any(|f| f.code == "text_spills");
+    assert!(!spills(&p));
+    let count = p.placed.iter_mut().find(|w| w.key == TEXT0).unwrap();
+    count.cover.as_mut().unwrap().set(52, 419);
+    assert!(spills(&p));
+}
+
+#[test]
+fn safe_frame_checks_ignore_padding_but_keep_visible_overhangs() {
+    let (_t, _, mut s, player, _) = open();
+    s.select(player).unwrap();
+    let mut p = s.draw(&HudState::default()).unwrap();
+    let text = p.placed.iter_mut().find(|w| w.key == TEXT0).unwrap();
+    text.rect = Some(Rect { x0: 50.0, y0: 426.0, x1: 57.0, y1: 447.0 });
+    let mut ink = crate::render::Cover::new();
+    ink.set(52, 443);
+    text.cover = Some(ink);
+    let outside = |p| checks::check(p).iter().any(|f| f.code == "outside_frame");
+    assert!(!outside(&p));
+    let text = p.placed.iter_mut().find(|w| w.key == TEXT0).unwrap();
+    text.cover.as_mut().unwrap().set(52, 444);
+    assert!(outside(&p));
+}
+
 /// With the gate on, the frag count shows only with frag grenades
 /// selected (word A 0x04), as the engine's gate (0x13ac87) decides.
 #[test]
