@@ -326,11 +326,11 @@ fn content_forge_turns_the_mode_on_with_the_variant_in_front() {
 }
 
 #[test]
-fn the_content_menu_lists_forge_and_game_variants() {
+fn the_content_menu_lists_forge_and_rules_lists_game_variants() {
     let rows = crate::app::commands::menu_bar::entries(&App::new());
-    for (id, label) in [("menu:forge", "Forge"), ("menu:game-variants", "Game variants")] {
+    for (id, label, menu) in [("menu:forge", "Forge", "Content"), ("menu:game-variants", "Game variants", "Rules")] {
         let row = rows.iter().find(|r| r.id == id).unwrap_or_else(|| panic!("{id} is in the command bar"));
-        assert_eq!((row.label.as_str(), row.detail.as_str()), (label, "Content"));
+        assert_eq!((row.label.as_str(), row.detail.as_str()), (label, menu));
     }
 }
 

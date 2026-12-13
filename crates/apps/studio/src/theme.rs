@@ -3724,9 +3724,8 @@ mod tests {
     #[test]
     fn pane_stands_off_the_canvas() {
         let ([pr, pg, pb], [br, bg, bb]) = (bytes(PANEL), bytes(BG));
-        for (channel, d) in [("r", pr - br), ("g", pg - bg), ("b", pb - bb)] {
-            assert!((9..=11).contains(&d), "PANEL - BG in {channel} is {d}");
-        }
+        // The canvas has a cool tint, the content surface is neutral.
+        assert_eq!([pr - br, pg - bg, pb - bb], [17, 14, 9]);
     }
 
     /// Every primitive draws in a real frame without a draw-list or scope

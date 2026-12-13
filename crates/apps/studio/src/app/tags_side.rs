@@ -716,7 +716,7 @@ mod tests {
         side.pick_folder("globals", None);
         side.clear_folder();
         assert_eq!(side.view(None), SideView::Empty);
-        assert_eq!(side.view(None).word(), "continue");
+        assert_eq!(side.view(None).word(), "empty");
     }
 
     #[test]

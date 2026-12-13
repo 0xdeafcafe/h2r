@@ -467,7 +467,15 @@ impl App {
         if let Some(e) = job.error() {
             v["error"] = json!(e.kind());
             v["why"] = json!(e.message());
-            v["fix"] = json!((job.generator == "codex").then(|| fix_for(e.kind())).flatten());
+            let fix = match (job.generator, e.kind()) {
+                ("codex", error) => fix_for(error),
+                ("claude", "missing") => Some("Install Claude Code, then run `claude auth login`."),
+                ("claude", "unauthenticated") => Some("Run `claude auth login` and try again."),
+                (_, "quota") => Some("Try again when the allowance resets or choose another generator."),
+                (_, "no_image") => Some("Simplify the picture description and try again."),
+                _ => None,
+            };
+            v["fix"] = json!(fix);
         }
         Ok(v)
     }
