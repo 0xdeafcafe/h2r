@@ -173,9 +173,14 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         Value::Object(o) => o.clone(),
         _ => return Err("render.environment takes an object".into()),
     };
-    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "preset", "edits", "clouds", "exposure", "reset"].contains(&k.as_str())) {
-        return Err(format!("unknown field {k} (sky, bodies, preset, edits, clouds, exposure, reset)"));
+    if let Some(k) = obj.keys().find(|k| !["sky", "bodies", "preset", "edits", "clouds", "exposure", "reset", "parts"].contains(&k.as_str())) {
+        return Err(format!("unknown field {k} (sky, bodies, preset, edits, clouds, exposure, reset, parts)"));
     }
+    let parts = match obj.get("parts") {
+        None | Some(Value::Bool(false)) => false,
+        Some(Value::Bool(true)) => true,
+        Some(_) => return Err("parts is true or false".into()),
+    };
     if obj.contains_key("bodies") && (obj.contains_key("preset") || obj.contains_key("edits")) {
         return Err("give bodies, or preset with edits, not both: a preset is the bodies".into());
     }
@@ -270,7 +275,7 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         sky_clouds::set(layer);
     }
     let on = native_render::day_cycle::sky_3d();
-    Ok(json!({
+    let mut answer = json!({
         "sky": if on { SkyChoice::Threed.name() } else { SkyChoice::Original.name() },
         // The agent's sky is held for this map's next loads (`reset` drops it).
         "held": level_light::sky_light_package::held_map().is_some(),
@@ -281,7 +286,17 @@ fn environment_call(p: &serde_json::Value) -> Result<serde_json::Value, String> 
         "clouds": sky_clouds::loaded().is_some(),
         "exposure": native_render::exposure::settings().json(),
         "compose": native_render::sky_compose::report(),
-    }))
+    });
+    // `parts: true`: what the map load made of each sky model's parts, and
+    // the far items wanted for each (`native_render::sky_paint::parts_report`).
+    if parts {
+        let report = native_render::sky_paint::parts_report();
+        answer["sky_parts"] = report["sky_parts"].clone();
+        answer["far"] = report["far"].clone();
+        answer["sky_active"] = report["active"].clone();
+        answer["sky_parts_dropped"] = report["trail_dropped"].clone();
+    }
+    Ok(answer)
 }
 
 /// The bodies the camera's sky model of the loaded level reads as
@@ -362,6 +377,13 @@ mod environment_tests {
         assert!(native_render::day_cycle::sky_3d());
         assert!(environment_call(&json!({"sky": "flat"})).is_err());
         assert!(environment_call(&json!({"bogus": 1})).is_err());
+        // `parts` round-trips: absent, the answer has no sky_parts; true, it
+        // carries them and the far report; not a bool, refused.
+        assert!(a.get("sky_parts").is_none());
+        let with = environment_call(&json!({"parts": true})).unwrap();
+        assert!(with["sky_parts"].is_array() && with["far"]["refusals"].is_array(), "{with}");
+        assert!(environment_call(&json!({"parts": false})).unwrap().get("sky_parts").is_none());
+        assert!(environment_call(&json!({"parts": "yes"})).is_err());
         // The held sky (`reset`): given alone; with no map loaded nothing is held.
         assert!(environment_call(&json!({"reset": true, "sky": "3d"})).is_err());
         assert!(environment_call(&json!({"reset": 1})).is_err());
