@@ -96,7 +96,8 @@ one surface, not as hard triangles.
 `cluster_light::dials` scales every record live, applied in
 `ProgramSet::cluster_writes`: `dynamic.ambient` (the hemisphere and the
 bounce), `dynamic.sun` (the sun) and `dynamic.sun_saturation` (1 the sky
-light's hue, 0 white at the same luminance). With `exposure.lock` holding
+light's hue, 0 white at the same luminance). The defaults are 0.6, 1 and
+0.3, set against Retail on Ivory Tower and Coagulation. With `exposure.lock` holding
 the exposure, a shot with only the ambient and one with only the sun
 separate the two terms per pixel against a Retail shot of the same view.
 
