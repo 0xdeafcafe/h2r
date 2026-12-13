@@ -216,8 +216,8 @@ pub struct BipedCalls {
     /// The object being updated: a callout's return reads its tree again.
     object: u32,
     /// The game stores a registered step reads, taken from the process the
-    /// first time the step asks ([`BipedHost::step_store`]) and given back at
-    /// the entry's end.
+    /// first time the step asks ([`BipedHost::step_store`]) and given back
+    /// before the next callout or at the entry's end.
     stores: Option<sim_objects::steps::HeldStores>,
     /// Whether the collision queries take the objects a placed biped must
     /// not pass ([`BipedHost::step_solid_objects`]).
@@ -279,14 +279,16 @@ impl BipedCalls {
     /// table is kept for the next entry.
     pub fn finish(mut self) {
         self.flush();
-        if let Some(stores) = self.stores.take() {
-            sim_objects::steps::put_stores(stores);
-        }
         *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
     }
 
-    /// The changed slots go back to the arena.
+    /// Publish both kinds of state before calling another entry. A movement
+    /// request can send falling damage through `d7b80`, whose aftermath needs
+    /// the same store even when the object table has no changes to scatter.
     fn flush(&mut self) {
+        if let Some(stores) = self.stores.take() {
+            sim_objects::steps::put_stores(stores);
+        }
         let dirty = self.table.dirty_slots();
         if dirty.is_empty() {
             return;
@@ -1298,6 +1300,29 @@ pub(crate) fn install(b: &mut Builder) {
 /// multiplier of 1 (retail's) makes the ramp, taken as reached, exact.
 fn ramp_timing_matters(multiplier: f32) -> bool {
     multiplier != 1.0
+}
+
+#[test]
+fn a_nested_damage_call_releases_the_movement_stores_even_with_a_clean_table() {
+    use std::future::Future;
+    use std::sync::Mutex;
+    use std::task::{Context, Waker};
+
+    let mut host = BipedCalls {
+        cx: Cx::new(Mutex::new(runtime::guest::Guest::new()), Regs::default()),
+        held: 0,
+        table: ObjectTable::default(),
+        object: 1,
+        stores: Some(Default::default()),
+        solid: false,
+    };
+    // Suspend at the guest boundary, before the damage host takes the stores.
+    {
+        let call = GuestCall::new(DAMAGE_SEND).args([0, host.object, NONE, NONE, NONE, 0]);
+        let mut send = std::pin::pin!(host.go("biped damage send d7b80", call));
+        assert!(send.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    }
+    assert!(host.stores.is_none());
 }
 
 #[cfg(test)]
