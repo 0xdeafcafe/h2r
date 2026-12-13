@@ -215,27 +215,41 @@ An extra cluster has no collision leaf, so the camera is never in it, and no Hal
 ### Active campaign zones
 
 Halo 2's renderer and collision walk each read one active structure.
-`structure::zone::compose` takes both converted BSPs of a two-member
-zone in scenario order. It checks their keys and counts against the
-mission and gives the joined `sbsp` and `ltmp` their own zone path.
-The checksum includes both BSP indices, tag IDs and source checksums.
+`structure::zone::compose_slots` checks the active BSPs in scenario
+order against the mission’s keys and counts. A single BSP keeps its keys
+and checksum. Joined geometry uses a zone path and hashes every source
+index, tag ID and checksum.
 
 | Source | Zone |
 |---|---|
 | Active seam identifiers | Match the index and ID, then pair collision faces with opposing planes and exactly reversed vertex rings. |
 | Seam cluster mappings | Locate the first cluster just inside its face. Match the other side by the authored cluster centre. Each face becomes a visibility portal. |
-| Open collision cells | Keep the first BSP's open leaves. Clip the second tree into each solid cell of the first, pruning unreachable branches. |
+| Open collision cells | Clip each successive tree into the solid cells of the accumulated tree. Preserve existing open leaves and prune unreachable branches. |
 | Collision surfaces | Remove the paired interior faces and their 2D references. Rebase the surviving rings, signed planes, materials and leaf references. |
-| Render sections | Both sets of original clusters precede the two sets of spill sections. The link faces enclose the whole zone. Portal lists, placement lists, camera slots and sound palette references follow the same order. |
+| Render sections | All source clusters precede the spill sections. The link faces enclose the whole zone. Portal lists, placement lists, camera slots and sound palette references follow the same order. |
 | Instance collision | Include collidable placements from the adjoining member when their sphere bounds overlap a cluster's box. |
 
 `Geometry::members` maps each source to its cluster, placement and
 material ranges and each original face to its surviving index, if any.
 The lighting pass uses the original member indices and checksums. The
-normal structure writer builds MOPPs from the joined geometry. This
-step does not switch zones at runtime.
+normal structure writer builds MOPPs from the joined geometry.
 
-Composition rejects an unmatched or ambiguous seam, a 2D search tree
+When the collision tables exceed the Halo 2 index limits, the importer
+builds overlapping structure slots. Each member has full collision in one
+slot. Each slot retains every cluster touching a paired seam, including
+the source planes, polygon rings and navigation references for those cells.
+The render layout stays the same across slots.
+
+`campaign_slots.rs` appends cluster-qualified switch volumes after the
+source volumes. A switch uses the destination member’s cluster range.
+Adjacent members in the same destination share a volume.
+
+The game uses
+the active root object’s location and waits for the team to regroup before
+requesting a switch. Persistence of off-section actors needs in-game checks.
+
+Members without a shared seam stay disconnected. A shared seam requires
+a unique opposite ring for each face. Composition rejects a 2D search tree
 mixing a seam with a solid face, breakable surfaces, incompatible
 atmosphere tables and counts outside Halo 2's limits.
 `disc_sierra_chief_crater_joins_both_sides` checks the opening zone's
@@ -247,17 +261,18 @@ shared face against the two source trees.
 `structure::zone::navigation` reads each active member’s authored graph
 from Halo 3 `sbsp+0xf0`. The composed structure writes one Halo 2
 [`PathfindingData`](../../formats/tags/pathfinding.md) at `sbsp+0xc4`
-through `pathfind::build::element`. Standalone source structures and
-multiplayer exports leave this field empty. The composer accepts a pair
-without navigation only when both input graphs are absent.
+through `pathfind::build::element`. The active structure includes navigation even for
+single-member campaign zones. The composer accepts missing navigation
+only when all input graphs are absent.
 
 | Source records | Zone indices |
 |---|---|
 | Sectors and links | Keep the source rings. Rebase each side’s sector and successor, preserving the absent side. |
 | Surface refs and 2D nodes | Keep one ref per surviving collision surface. Rebase node and sector targets separately, preserving the high bit and null values. |
-| Compiled hints | Rebase intersection links (kind 0), jump vertices and landing sectors (1), hoist sectors, endpoints and directions (5), and their chains. |
+| Compiled hints | Rebase intersection links (kind 0), jump and wall-jump vertices and landing sectors (1 and 6), hoist sectors, endpoints and directions (5), and their chains. |
 | Seam hints (9) | Require matching seam identifiers, slot tables, reversed endpoints and an unused side on each edge. Both rings share the joined link and vertex indices. |
-| Geometry identity | Check both source checksums, surface and placement counts. Write the combined structure checksum. |
+| Door hints (10) | Validate the scenario machine and retain its link mapping in `Geometry::door_links`. Split a crossing into two closed AI boundaries while keeping the player collision mesh intact. |
+| Geometry identity | Check the source checksums, surface and placement counts. Write the combined structure checksum. |
 
 `Converted::left_out` counts unjoined navigation seam ends and unsupported
 object projections. A mismatched or already occupied edge keeps its own
@@ -267,9 +282,9 @@ sector ranges.
 
 The static graph retains those sectors, with each
 placement’s object reference set to none. This leaves actor lookup on
-instance surfaces and in-game traversal of hints unverified. The
-converter rejects other hint kinds and nonempty door, giant and jump
-seam tables.
+instance surfaces and in-game traversal of hints unverified. AI door boundaries stay closed even when a machine moves. The
+converter reports jumps attached to mobile endpoints as losses and
+rejects unknown hint kinds and nonempty giant or jump seam tables.
 
 ## Interfaces
 

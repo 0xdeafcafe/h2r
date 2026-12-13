@@ -274,14 +274,14 @@ pub fn pack<R: Read + Seek>(set: &mut MapSet<R>, bsp: usize, checksum: u32, obje
     Ok(packs.current)
 }
 
-/// Pack both source structures and the shared objects under the checksum
+/// Pack the active source structures and the shared objects under the checksum
 /// used by the composed structure and its lighting bundle.
 pub fn pack_zone<R: Read + Seek>(
     set: &mut MapSet<R>,
     zone: &crate::structure::zone::Geometry,
     objects: &[String],
 ) -> Result<Packed> {
-    let members = zone.members.each_ref().map(|m| m.source.bsp_index);
+    let members: Vec<_> = zone.members.iter().map(|m| m.source.bsp_index).collect();
     let mut packs = BspPacks::new(set);
     packs.build_members(&members, zone.structure.checksum, objects)?;
     Ok(packs.current)

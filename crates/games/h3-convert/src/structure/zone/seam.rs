@@ -7,8 +7,9 @@ use crate::{Result, invalid};
 use h1_convert::clusters::Portal;
 use h3_map::tag::Struct;
 
+#[derive(Clone)]
 pub(super) struct Seam {
-    pub removed: [Vec<bool>; 2],
+    pub removed: Vec<Vec<bool>>,
     pub portals: Vec<Portal>,
 }
 
@@ -57,7 +58,7 @@ fn faces(root: &Struct, c: &Converted, seam: usize) -> Result<Vec<usize>> {
 
 pub(super) fn read(roots: [&Struct; 2], [a, b]: [&Converted; 2]) -> Result<Seam> {
     let mut seam = Seam {
-        removed: [
+        removed: vec![
             vec![false; a.collision.surfaces.len()],
             vec![false; b.collision.surfaces.len()],
         ],
@@ -165,8 +166,51 @@ pub(super) fn read(roots: [&Struct; 2], [a, b]: [&Converted; 2]) -> Result<Seam>
             seam.removed[1][j] = true;
         }
     }
-    if seam.portals.is_empty() {
-        return Err(invalid("zone members have no matched active seam"));
-    }
     Ok(seam)
+}
+
+// A zone can have several neighbours per BSP, or an isolated cinematic
+// structure. Pairwise matches name local cluster and plane numbers.
+pub(super) fn read_all(roots: &[&Struct], structures: &[Converted]) -> Result<Seam> {
+    let mut out = Seam {
+        removed: structures
+            .iter()
+            .map(|s| vec![false; s.collision.surfaces.len()])
+            .collect(),
+        portals: Vec::new(),
+    };
+    let mut cluster_base = 0;
+    let mut plane_base = 0;
+    for (i, a) in structures.iter().enumerate() {
+        let mut next_cluster = cluster_base + a.source_clusters;
+        for (j, b) in structures.iter().enumerate().skip(i + 1) {
+            let pair = read([roots[i], roots[j]], [a, b])?;
+            for (member, mask) in [i, j].into_iter().zip(pair.removed) {
+                for (used, remove) in out.removed[member].iter_mut().zip(mask) {
+                    if *used && remove {
+                        return Err(invalid("zone face shares more than one seam"));
+                    }
+                    *used |= remove;
+                }
+            }
+            for mut portal in pair.portals {
+                for id in &mut portal.clusters {
+                    let index = usize::from(*id);
+                    let base = if index < a.source_clusters {
+                        cluster_base
+                    } else {
+                        next_cluster - a.source_clusters
+                    };
+                    *id = u16::try_from(base + index)
+                        .map_err(|_| invalid("zone seam cluster overflow"))?;
+                }
+                portal.plane += plane_base as u32;
+                out.portals.push(portal);
+            }
+            next_cluster += b.source_clusters;
+        }
+        cluster_base += a.source_clusters;
+        plane_base += a.collision.planes.len();
+    }
+    Ok(out)
 }

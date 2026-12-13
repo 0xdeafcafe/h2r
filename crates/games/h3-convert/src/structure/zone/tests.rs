@@ -47,10 +47,10 @@ fn two_open_cells_join_across_their_shared_face() {
         vertices: a.collision.vertices.iter().map(|v| v.point).collect(),
     };
     let seam = seam::Seam {
-        removed: [vec![true], vec![true]],
+        removed: vec![vec![true], vec![true]],
         portals: vec![portal],
     };
-    let zone = combine([a, b], [member(0), member(1)], seam).unwrap();
+    let zone = combine(vec![a, b], vec![member(0), member(1)], seam).unwrap();
     let mut c = zone.structure;
     assert_eq!(c.source_clusters, 2);
     assert_eq!(c.spill_parents, [0]);
@@ -130,10 +130,10 @@ fn bad_indices_and_oversize_pairs_are_refused() {
     assert!(collision::append(&mut a.collision, b.collision.clone(), &[false], 0).is_err());
     b.cluster_placements[0][0] = 1;
     let seam = seam::Seam {
-        removed: [vec![false], vec![false]],
+        removed: vec![vec![false], vec![false]],
         portals: vec![],
     };
-    let e = combine([floor(), b], [member(0), member(1)], seam).unwrap_err();
+    let e = combine(vec![floor(), b], vec![member(0), member(1)], seam).unwrap_err();
     assert!(e.to_string().contains("cluster placement"), "{e}");
 }
 
