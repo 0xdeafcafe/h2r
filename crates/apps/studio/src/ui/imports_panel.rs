@@ -396,7 +396,7 @@ fn detail_body(ui: &Ui, app: &mut App) {
         if actions.ghost("Open log", "imports-log") {
             app.imports.show_console = true;
         }
-        ui.set_item_tooltip("Show the last Studio conversion in the Console");
+        ui.set_item_tooltip("Open the latest import log");
     });
     if row.refused > 0 {
         wrapped(ui, &format!("{} refused: its tags reach an errored tag", thousands(row.refused)), theme::WARN);
@@ -503,6 +503,56 @@ mod tests {
                 let [x0, y0, x1, y1] = item.rect;
                 assert!(x1 - x0 > width * 0.8, "row starts in another column: {item:?}");
                 assert_eq!(y1 - y0 > theme::row_h(), width < 300.0);
+            }
+            let _ = ctx.render_legacy();
+        }
+    }
+
+    #[test]
+    fn populated_imports_drawer_keeps_maps_in_their_pane_and_on_distinct_rows() {
+        use crate::play::testing::Temp;
+        use crate::probe;
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let temp = Temp::new("imports-drawer");
+        let levels = ::content::store::tags_root(&temp.0).join("halo1/levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        for stem in [
+            "a10", "a30", "a50", "b30", "b40", "c10", "c20", "c40", "d20", "d40",
+            "beavercreek", "bloodgulch", "boardingaction", "carousel", "chillout", "damnation",
+            "dangercanyon", "deathisland", "gephyrophobia", "hangemhigh", "icefields", "infinity",
+            "longest", "prisoner", "putput", "ratrace", "sidewinder", "timberland", "wizard",
+            "a_very_long_custom_multiplayer_level_name", "ui", "shared",
+        ] {
+            let kind = if stem.len() == 3 { "campaign" } else { "multiplayer" };
+            let text = format!(
+                "stem = '{stem}'\nkind = '{kind}'\nsource = 'ce'\nsandbox = 'halo1'\nscenario = 'scnr:halo1\\levels\\{stem}'\n"
+            );
+            std::fs::write(levels.join(format!("{stem}.toml")), text).unwrap();
+        }
+        let mut app = App::new();
+        app.set_data_root(temp.0.clone());
+        app.set_content_folder(temp.0.join("disc"));
+        app.imports_show(true, Some(Game::Halo1));
+        app.imports.picked = Some("beavercreek".into());
+        assert_eq!(app.imports_rows(Game::Halo1, true).len(), 32);
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([1600.0, 2200.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        for width in [1000.0, 260.0] {
+            let ui = ctx.frame();
+            probe::begin();
+            list_pane(ui, &mut app, Rect { pos: [0.0, 80.0], size: [width, 2100.0] });
+            detail_pane(ui, &mut app, Rect { pos: [width + 2.0, 80.0], size: [400.0, 2100.0] });
+            let items: Vec<_> = probe::items().into_iter().filter(|item| item.label.contains("##imp-")).collect();
+            // Ten campaign maps, twenty multiplayer maps, three headers. Other starts folded.
+            assert_eq!(items.len(), 33, "{items:?}");
+            for pair in items.windows(2) {
+                assert!(pair[0].rect[3] <= pair[1].rect[1], "overlap at {width}: {pair:?}");
+            }
+            for item in items.iter().filter(|item| item.label.contains("###imp-")) {
+                let [left, _, right, _] = item.rect;
+                assert!(left >= 0.0 && right <= width && right - left > 0.75 * width, "{item:?}");
             }
             let _ = ctx.render_legacy();
         }

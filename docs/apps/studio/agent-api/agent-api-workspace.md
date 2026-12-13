@@ -170,7 +170,7 @@ over `app/imports.rs`; the tests are `api/tests/imports_tests.rs`.
 | `imports.log` | `{game, map?, lines?}` | `{game, path, exists, map, lines, total}`: the last `lines` (default 200) of `<data>/tags/<game>/import.log`, or the lines under the map's `== <stem> ==`; `exists: false` when no conversion has run |
 | `imports.convert` | `{game, map?, source?, force?}` | `{job, source, game, force}`: the console job `install-content` over the source that holds `map`, or `source` (an id or a kind), else the game's first source not up to date; `force` converts every unit again. `REFUSED` while another install runs, for a source up to date without `force`, for a game the folder holds no source of |
 | `imports.open` | `{game, map}` | `{opened, game}`: opens a converted map as Home's card does. `REFUSED` for a map not converted, failed or unknown |
-| `imports.view` | `{open?, game?, problems?, query?, map?, log?}` | the Imports drawer tab's state `{open, game, problems, query, map}`: `open: true` brings the tab to the front (the workspace, not Home), `open: false` puts the drawer away when it is the one in front; `log: true` opens the Console on the last install's log |
+| `imports.view` | `{open?, game?, problems?, query?, map?, log?}` | the Imports drawer tab's state `{open, game, problems, query, map}`: `open: true` brings the tab to the front (the workspace, not Home), `open: false` puts the drawer away when it is the one in front; `log: true` opens the latest install log in Jobs, or Console if no install job is available |
 
 ## The graph
 
@@ -270,7 +270,7 @@ shows a home, opens or closes the drawer, or picks the Scenario home's tool
 |---|---|
 | `home` | `map` (the open level; `REFUSED` with none open) or `tags` (the global repository) |
 | `level_tab` | The tool's id or its label: `outliner`, `tags` (Scenario tags), `environment`, `geometry`, `playtest`, `scripts`, `cinematics`. It requires an open level and shows the Scenario home. A tag type is not a tool: a bitmap, model, animation or HUD tag opens with `chain.open` or `shell.open` |
-| `drawer` | `console`, `problems`, `jobs` or `imports`; an empty string closes the drawer |
+| `drawer` | `console`, `problems`, `jobs`, `patches` (Pending edits) or `imports` opens the drawer and leaves Home. An empty string closes the drawer |
 
 Game types are not a tool: their editors open from the bar's **Game
 types** menu. `chain.open` of the scenario with the lens `light`,
@@ -340,7 +340,7 @@ Both are `api/layout.rs`.
 
 The panel ids are `world`, `library` (the Tags home), `inspector`, `outliner`,
 `tags` (the scenario's), `environment`, `geometry`, `encounters`, `firefight`,
-`siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs` and `imports`.
+`siege`, `playtest`, `scripts`, `cinematics`, `console`, `problems`, `jobs`, `patches` and `imports`.
 
 `layout.set {preset?, move?, open?, close?}` changes the layout and answers
 `layout.get`. `preset` puts both workspaces back to a preset first. `move` is
@@ -353,12 +353,17 @@ The panel ids are `world`, `library` (the Tags home), `inspector`, `outliner`,
 | `window: left`, `right`, `top` or `bottom` | a place along the window's edge |
 | `float: true` or `[x, y, w, h]` | a window of its own |
 
-`close` hides a panel in its place and `open` shows it again there (a tool's
-`open` also picks the tool; a drawer's opens the drawer). A request that
-cannot be made changes nothing: `INVALID_PARAMS` for an unknown panel,
-preset or place, or more than one place; `REFUSED` for a move beside the
-panel itself or a floating panel, or any change while the layout is locked.
-`chain.layout {drawer, level_tab, here}` still work and move the same dock.
+`close` hides a panel in its place and `open` shows it there. Opening a tool
+selects it. Opening a drawer leaves Home.
+
+Imports spans the bottom of the workspace. Use `layout.set {"open":"imports"}` or `{"close":"imports"}` to
+show or hide it. A move with `imports` as the panel or destination returns
+`REFUSED`.
+
+A failed request changes nothing. Unknown names or multiple destinations
+return `INVALID_PARAMS`. Moving a panel beside itself or a floating panel
+returns `REFUSED`. A locked layout allows `open` and refuses other changes.
+`chain.layout {drawer, level_tab, here}` controls the same dock.
 
 ```sh
 h2 studio layout.set '{"preset":"mapping"}'

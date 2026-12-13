@@ -209,7 +209,7 @@ fn a_layout_that_cannot_be_read_gives_the_default() {
 }
 
 #[test]
-fn a_layout_from_before_a_panel_existed_gets_it_beside_the_inspector() {
+fn a_layout_missing_panels_gets_tools_beside_the_inspector_and_drawers_below() {
     let saved = json!({"root": {
         "axis": "across", "ratio": 0.5,
         "a": {"tabs": ["world", "inspector", "inspector", "ghost"], "active": "inspector"},
@@ -219,10 +219,46 @@ fn a_layout_from_before_a_panel_existed_gets_it_beside_the_inspector() {
     let mut docked = dock.docked();
     docked.sort();
     assert_eq!(docked, Panel::ALL.to_vec());
-    assert!(dock.neighbours(Panel::Bench).contains(&Panel::Console));
+    assert!(!dock.neighbours(Panel::Bench).contains(&Panel::Console));
+    assert!(dock.neighbours(Panel::Bench).contains(&Panel::Tags));
+    assert!(dock.neighbours(Panel::Console).contains(&Panel::Jobs));
     assert!(!dock.is_open(Panel::Console), "a drawer that was never opened stays closed");
     assert!(dock.is_open(Panel::Tags));
     assert_eq!(dock.group_of(Panel::Bench).map(|g| g.panels[g.active]), Some(Panel::Bench));
+}
+
+#[test]
+fn imports_stays_below_the_workspace_in_old_and_rearranged_layouts() {
+    for (saved, open) in [
+        (json!({"root":{"tabs":["world","inspector"]}}), false),
+        (json!({"root":{"tabs":["world","inspector","imports"],"active":"imports"}}), true),
+        (json!({"root":{"tabs":["world","inspector","imports"]},"closed":["imports"]}), false),
+        (json!({"root":{"tabs":["world","inspector"]},"floats":[{"panel":"imports","rect":[20,40,400,300]}]}), true),
+    ] {
+        let mut dock = Dock::restore(&saved);
+        assert_eq!(dock.is_open(Panel::Imports), open, "{saved}");
+        assert!(!dock.is_floating(Panel::Imports));
+        assert_eq!(dock.neighbours(Panel::Imports), vec![Panel::Imports]);
+        dock.set_drawer(Some(Drawer::Imports));
+        assert_eq!(dock.front_drawer(), Some(Drawer::Imports));
+        let before = dock.snapshot();
+        assert!(!dock.dock(Panel::Imports, Drop::Tab(Panel::Bench)));
+        assert!(!dock.dock(Panel::Bench, Drop::Edge(Panel::Imports, Side::Left)));
+        dock.float(Panel::Imports, AREA);
+        assert_eq!(dock.snapshot(), before);
+        assert!(dock.dock(Panel::Tags, Drop::Window(Side::Left)));
+        let placed = dock.place(AREA, &everything, &follow);
+        let imports = leaf_of(&placed, Panel::Imports).rect;
+        assert_eq!((imports.x, imports.w), (AREA.x, AREA.w));
+        assert!((imports.y + imports.h - AREA.h).abs() < 1.0);
+        for above in [Panel::Tags, Panel::Bench] {
+            let rect = leaf_of(&placed, above).rect;
+            assert!(rect.y + rect.h <= imports.y);
+        }
+        assert_eq!(Dock::restore(&dock.snapshot()), dock);
+        dock.set_drawer(Some(Drawer::Problems));
+        assert!(!dock.is_open(Panel::Imports));
+    }
 }
 
 #[test]
