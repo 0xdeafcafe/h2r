@@ -37,6 +37,26 @@ fn pool(g: &mut FakeGuest, at: u32, bits: u32, data: u32, size: u32, live: u32) 
     }
 }
 
+#[test]
+fn store_hook_results_reach_the_vm_before_the_next_expression() {
+    let mut guest = FakeGuest::new();
+    guest.map(VARS, 0x1000);
+    let first_value = VARS + 12;
+    let mut scenario = [Cell(0xffff_0000), Cell::ZERO, Cell::NONE];
+    let mut memory = StoreMemory { guest: &mut guest, first_value, scenario: &mut scenario };
+    // Command status, actor handle and a one-byte flag. A write to an
+    // external, a datum header or the adjacent pool must stay guest-only.
+    memory.set_u16(first_value, 3).unwrap();
+    memory.set_u32(first_value + 8, 0xe45c_01e9).unwrap();
+    memory.set_u8(first_value + 16, 0).unwrap();
+    memory.set_u32(first_value - 8, 5).unwrap();
+    memory.set_u32(first_value + 4, 9).unwrap();
+    memory.set_u32(first_value + 24, 11).unwrap();
+    assert_eq!(memory.u16(first_value).unwrap(), 3);
+    assert_eq!(memory.u32(first_value + 24).unwrap(), 11);
+    assert_eq!(scenario, [Cell(0xffff_0003), Cell(0xe45c_01e9), Cell(0xffff_ff00)]);
+}
+
 fn guest() -> FakeGuest {
     let mut g = FakeGuest::new();
     g.map(0x004f_5000, 0x1000)

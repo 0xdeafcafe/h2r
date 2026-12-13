@@ -178,8 +178,9 @@ pub trait Engine {
 
     /// Entry of the write-back (`0x0020a490`, the word is `eax`): a global
     /// was stored, `value` the cell at its type. Retail features hook this
-    /// point and read the stored cell.
-    fn global_written(&mut self, _word: u16, _ty: HsType, _value: Cell) {}
+    /// point and read the stored cell. Reflect any scalar results the
+    /// hooks write in the scenario cells before the next expression runs.
+    fn global_written(&mut self, _word: u16, _ty: HsType, _value: Cell, _scenario: &mut [Cell]) {}
 
     /// Refresh an external global from engine state (`0x0020a2e0`).
     /// `None` reads as the null-pointer default ([`HsType::unbound_external`]).

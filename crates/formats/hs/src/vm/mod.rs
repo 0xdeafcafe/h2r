@@ -1104,7 +1104,7 @@ impl<'a> Vm<'a> {
         } else {
             v
         };
-        e.global_written(word, ty, stored);
+        e.global_written(word, ty, stored, &mut self.globals[EXTERNAL_GLOBALS..]);
         if word & 0x8000 != 0 {
             e.external_global_write(word & 0x7fff, ty, stored);
         }
