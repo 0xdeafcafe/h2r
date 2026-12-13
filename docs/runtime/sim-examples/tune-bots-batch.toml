@@ -10,3 +10,6 @@ mode = "arm_swap"
 
 [a]
 name = "base"
+
+[b]
+name = "candidate"
