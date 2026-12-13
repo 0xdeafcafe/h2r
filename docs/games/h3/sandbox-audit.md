@@ -86,6 +86,8 @@ Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controll
 
 A failed first crater save leaves the route check failed while allowing the later gates to run. This tests the script gates separately from walking the route, completing combat or reverting a save.
 
+Add `--sierra-revert` to request a [checkpoint restore](../../extensions/agent/agent-api-sim.md#campaignrevert) after the second Crater objective. The probe requires a completed first save, a changed revert stamp, restored objectives and a player position within one world unit of the saved position. It then checks that the second objective advances again.
+
 The route checks the six directed alliances at startup through `hs.calls`.
 It checks the live actors' teams through `world.ai` at spawn and Jungle
 Walk 03. The scenario's default squad team alone cannot verify allegiance.

@@ -229,6 +229,25 @@ class LastResortGate(unittest.TestCase):
 
 
 class CampaignCheckpoint(unittest.TestCase):
+    def test_crater_revert_requires_stamp_position_and_objectives(self):
+        def row(x, objective, stamp):
+            return dict(player=dict(pos=[x, 0, 0]), objectives=dict(g_cc_obj_control=objective),
+                        checkpoint=dict(at=dict(activation=3, map="010_jungle"), slot=1,
+                                        last_save_tick=257, reverted_tick=stamp,
+                                        revert_requested=False, revert_refused=False))
+
+        saved, moved = row(0, 1, -1), row(9, 2, -1)
+        call = Mock()
+        restore = checks["crater_revert"]
+        restored = row(0.2, 1, 258)
+        self.assertIs(restore(call, saved, moved, lambda _: restored), restored)
+        call.assert_any_call("campaign.revert", activation=3, slot=1, last_save_tick=257)
+        refused = row(0, 1, 258)
+        refused["checkpoint"]["revert_refused"] = True
+        for bad in [row(0, 1, -1), row(9, 1, 258), row(0, 2, 258), refused]:
+            with self.assertRaisesRegex(ValueError, "did not restore"):
+                restore(call, saved, moved, lambda _: bad)
+
     def test_crows_nest_needs_a_live_section_change_and_fresh_save(self):
         def exercise(activate=True, write=True, skip=False):
             stage = 0

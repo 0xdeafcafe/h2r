@@ -549,7 +549,30 @@ def check_jungle_floor(call, centre, readings):
         raise ValueError("Jungle Walk 03: instance trace passed through the structure")
 
 
-def sierra_route(call, case, captures):
+def crater_revert(call, saved, moved, sample):
+    """Restore the first save after advancing to the next objective."""
+    cp = saved["checkpoint"]
+    if (cp["slot"] is None or cp["last_save_tick"] is None
+            or saved["objectives"].get("g_cc_obj_control") != 1
+            or moved["objectives"].get("g_cc_obj_control") != 2
+            or math.dist(saved["player"]["pos"], moved["player"]["pos"]) < 2):
+        raise ValueError("Crater revert requires distinct positions and objectives 1 and 2")
+    moved["revert"] = call("campaign.revert", activation=cp["at"]["activation"],
+                           slot=cp["slot"], last_save_tick=cp["last_save_tick"])
+    call("session.wait", until={"ticks": 15}, timeout_ms=30000)
+    restored = sample("tv_cc_01_restored")
+    after = restored["checkpoint"]
+    if (after["revert_requested"] or after["revert_refused"]
+            or after["reverted_tick"] < 0
+            or after["reverted_tick"] == moved["checkpoint"]["reverted_tick"]
+            or after["at"]["map"] != cp["at"]["map"]
+            or restored["objectives"] != saved["objectives"]
+            or not math.dist(saved["player"]["pos"], restored["player"]["pos"]) < 1):
+        raise ValueError("Crater revert did not restore the checkpoint stamp, player and objectives")
+    return restored
+
+
+def sierra_route(call, case, captures, *, revert=False):
     """Exercise the exported script gates without claiming a traversal."""
     route = call("campaign.route")
     centres = {r["trigger"]: r["centre"] for r in route["route"]}
@@ -602,11 +625,15 @@ def sierra_route(call, case, captures):
         if not start["actors"].get(squad):
             raise ValueError(f"no living actors in {squad} at spawn")
     gates = [(f"tv_cc_{n:02}", "g_cc_obj_control", n) for n in range(1, 12)]
+    if revert:
+        # After the restore, reaching gate 02 a second time checks that
+        # the restored objective thread can still advance.
+        gates.insert(2, gates[1])
     gates.append(("tv_enc_jungle_walk", None, 0))
     gates.extend(("tv_jw_06a" if n == 6 else f"tv_jw_{n:02}", "g_jw_obj_control", n)
                  for n in range(1, 9))
     row = start
-    for trigger, control, expected in gates:
+    for step, (trigger, control, expected) in enumerate(gates):
         if trigger not in centres:
             raise ValueError(f"script route lacks {trigger}")
         # A trigger's centre can be inside collision. Let the engine find
@@ -634,6 +661,12 @@ def sierra_route(call, case, captures):
             # Keep testing the independent script gates even on a failed save.
         if control and row["objectives"].get(control, -1) < expected:
             raise ValueError(f"{trigger}: {control} did not reach {expected}")
+        if revert and step == 1:
+            if not checkpoint_written(start, first_save):
+                raise ValueError("Crater revert needs a completed first checkpoint")
+            row = crater_revert(call, first_save, row, sample)
+            print(f"{case}  Crater checkpoint restored, replaying 02", flush=True)
+            continue
         if trigger == "tv_jw_03":
             actors = row["actors"]
             if not actors.get("sq_jw_u_cov_01_grunts") or not any(
@@ -1534,6 +1567,8 @@ def main():
                         help="exercise the camp actors and controls on the chosen --sierra-dam route")
     sierra.add_argument("--sierra-route", action="store_true",
                         help="probe Sierra's scripted gates via controlled teleports, saving the observations")
+    parser.add_argument("--sierra-revert", action="store_true",
+                        help="restore the first checkpoint on --sierra-route and replay the second objective")
     parser.add_argument("--workertown-route", action="store_true",
                         help="check Floodgate opening triggers and saves via controlled placements")
     parser.add_argument("--crows-nest-route", action="store_true",
@@ -1559,6 +1594,8 @@ def main():
         parser.error("--substation needs --sierra-dam main or alternate")
     if args.grunt_camp and not args.sierra_dam:
         parser.error("--grunt-camp needs --sierra-dam main or alternate")
+    if args.sierra_revert and not args.sierra_route:
+        parser.error("--sierra-revert needs --sierra-route")
     if args.sierra_route or args.sierra_dam:
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
@@ -1638,7 +1675,7 @@ def main():
             if args.sierra_dam:
                 sierra_dam(call, case, args.captures, args.sierra_dam == "alternate", camp=args.grunt_camp, station=args.substation)
             if args.sierra_route:
-                sierra_route(call, case, args.captures)
+                sierra_route(call, case, args.captures, revert=args.sierra_revert)
             if args.crows_nest_route:
                 crows_nest_route(call, case, args.captures)
             if args.warehouse_route:

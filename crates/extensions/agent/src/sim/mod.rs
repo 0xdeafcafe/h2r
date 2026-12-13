@@ -272,6 +272,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     window::install(agent, agent_proto::host_window::hub());
     // The cutscene methods share the host-write rule (`cinematic.rs`).
     crate::cinematic::install(agent, h.clone());
+    crate::campaign_route::install_revert(agent, h.clone());
     // Possession and capture, for Studio's cutscene takes (`possess.rs`).
     possess::install(agent, h.clone());
     h

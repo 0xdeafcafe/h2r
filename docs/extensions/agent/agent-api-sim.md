@@ -432,6 +432,20 @@ Correlate [`hs.calls`](agent-api-input.md#hscalls) with a change of slot,
 `valid[slot]` true, `save_level` zero and `saving` false. A script request
 alone can time out.
 
+### `campaign.revert`
+
+`campaign.revert {activation, slot, last_save_tick}` asks the game to
+load the last checkpoint. This discards progress since that save. Use
+`at.activation`, `slot` and `last_save_tick` from `campaign.checkpoint`.
+They must match the running activation and the selected complete slot.
+
+The method follows the host write rule and requires an unpaused campaign
+gameplay tick. A pending save, pending revert or refusal blocks the act.
+
+The [request](../../../crates/extensions/agent/src/campaign_route/checkpoint.rs)
+returns `{requested_at, slot}` when it queues the same operation as
+`game_revert`. The game loop performs the restore on a subsequent tick.
+
 After a gameplay revert, check the changed
 `reverted_tick` and the restored objectives with `hs.globals`. The flags
 are instantaneous and two saves can return to the same slot between reads.
