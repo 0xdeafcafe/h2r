@@ -31,6 +31,7 @@ impl App {
         json!({
             "source": self.source().map(|s| s.path().display().to_string()),
             "map": self.loaded,
+            "store_level": self.session.is_derived() && self.session.source().is_some_and(|s| s.is_store()),
             "package": self.opened_package,
             "tool": self.tool.title(),
             "split": self.bench_share.json(),
@@ -83,7 +84,20 @@ impl App {
         } else if let Some(map) = snap["map"].as_str()
             && self.loaded.as_deref() != Some(map)
         {
-            self.dispatch(Action::SelectMap(map.to_owned()));
+            // A store level uses the disc for shared data. Its qualified
+            // map name is not one of that disc's files. For older snapshots,
+            // preserve a real loose file with the same name.
+            let store = h1_store::key::split_map_name(map).filter(|&(game, stem)| {
+                snap["store_level"].as_bool().unwrap_or_else(|| {
+                    self.source().is_none_or(|s| s.location(map).is_err())
+                        && !self.is_mappack_map(map) && self.store_holds(game, stem)
+                })
+            });
+            if let Some((game, stem)) = store {
+                self.dispatch(Action::OpenStoreLevel { game, map: stem.into() });
+            } else {
+                self.dispatch(Action::SelectMap(map.to_owned()));
+            }
         }
         if let Some(tool) = ToolKind::ALL.into_iter().find(|tool| snap["tool"].as_str() == Some(tool.title())) {
             self.dispatch(Action::SetTool(tool));

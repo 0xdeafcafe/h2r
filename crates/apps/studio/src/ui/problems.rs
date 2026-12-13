@@ -8,7 +8,8 @@
 use dear_imgui_rs::{MouseButton, TableColumnFlags, TableColumnWidth, Ui};
 
 use crate::api::checks::Severity;
-use crate::app::problems::{SOURCES, source_label};
+use crate::app::problems::{Problem, SOURCES, source_label};
+use crate::ui::controls;
 use crate::app::{Action, App};
 use crate::app::panel_state::Panel;
 use crate::ui::states;
@@ -45,6 +46,25 @@ pub fn finding_line(ui: &Ui, severity: Severity, text: &str) -> bool {
     ui.is_item_hovered()
 }
 
+/// Keep the order of the first occurrence and the original navigation indexes.
+/// A shared message alone is insufficient, e.g. build and UI can both report a missing file.
+fn grouped(rows: &[Problem], source: Option<&str>) -> Vec<Vec<usize>> {
+    let mut keys = std::collections::HashMap::new();
+    let mut groups = Vec::<Vec<usize>>::new();
+    for (i, p) in rows.iter().enumerate() {
+        if source.is_some_and(|s| p.source != s) {
+            continue;
+        }
+        let key = (p.source, &p.area, &p.code, p.severity.name(), &p.message);
+        let pos = *keys.entry(key).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[pos].push(i);
+    }
+    groups
+}
+
 /// Draw the panel.
 pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) {
     st.shown.clear();
@@ -60,7 +80,16 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
     // The source filter: a segmented control, `All` first.
     let labels: Vec<&str> = std::iter::once("All").chain(SOURCES.iter().map(|s| source_label(s))).collect();
     let on = SOURCES.iter().position(|s| Some(*s) == st.source).map_or(0, |i| i + 1);
-    if let Some(i) = crate::ui::controls::segmented(ui, &labels, "problems-source", on) {
+    let width = labels.iter().map(|label| theme::tab_width(ui, label, None) + theme::SEGMENT_GAP).sum::<f32>();
+    let picked = if width <= ui.content_region_avail()[0] {
+        controls::segmented(ui, &labels, "problems-source", on)
+    } else {
+        controls::menu(ui, labels[on], "problems-source-menu", "Filter by source")
+            .and_then(|_menu| labels.iter().enumerate().find_map(|(i, text)|
+                ui.menu_item_enabled_selected_no_shortcut(*text, i == on, true).then_some(i)))
+    };
+    if let Some(i) = picked {
+        st.selected = None;
         st.source = i.checked_sub(1).map(|i| SOURCES[i]);
     }
     // The counts at the right, each number in its tone.
@@ -79,7 +108,7 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         let sep = " \u{b7} ";
         let total: f32 = parts.iter().map(|(t, _)| ui.calc_text_size(t)[0]).sum::<f32>()
             + parts.len().saturating_sub(1) as f32 * ui.calc_text_size(sep)[0];
-        if ui.content_region_avail()[0] > total + 16.0 {
+        if ui.cursor_screen_pos()[0] + ui.content_region_avail()[0] - ui.item_rect_max()[0] > total + 16.0 {
             ui.same_line_with_pos(ui.cursor_pos()[0] + ui.content_region_avail()[0] - total);
             for (n, (text, tone)) in parts.iter().enumerate() {
                 if n > 0 {
@@ -112,15 +141,9 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         }
         ui.set_item_tooltip("Copy the path of the job's log file");
     }
-    let rows: Vec<usize> = list
-        .rows
-        .iter()
-        .enumerate()
-        .filter(|(_, p)| st.source.is_none_or(|s| p.source == s))
-        .map(|(i, _)| i)
-        .collect();
+    let groups = grouped(&list.rows, st.source);
     theme::panel_body(ui, "##problems-rows", || {
-        if rows.is_empty() {
+        if groups.is_empty() {
             if list.rows.is_empty() {
                 states::panel(ui, app, Panel::Problems);
             } else {
@@ -139,65 +162,86 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         ui.table_setup_column("Source", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(96.0)));
         ui.table_setup_column("Message", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
         ui.table_setup_column("Where", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(180.0)));
-        for &i in &rows {
-            let p = &list.rows[i];
-            st.shown.push(i);
-            let (color, glyph) = tone(p.severity);
-            ui.table_next_row();
-            ui.table_next_column();
-            ui.text_colored(color, glyph);
-            ui.table_next_column();
-            ui.text_disabled(source_label(p.source));
-            ui.table_next_column();
-            let shown = crate::ui::controls::fit_text(ui, &p.message, ui.content_region_avail()[0]);
-            let clicked = ui
-                .selectable_config(format!("{shown}##problem-{i}"))
-                .selected(st.selected == Some(i))
-                .size([0.0, 24.0])
-                .build();
-            if clicked {
-                st.selected = Some(i);
-            }
-            if ui.is_item_hovered() {
-                ui.tooltip(|| {
-                    if shown != p.message {
-                        ui.text_wrapped(&p.message);
-                    }
-                    ui.text(&p.code);
-                    if let Some(a) = &p.asset {
-                        ui.text_disabled(a);
-                    }
-                    if let Some(f) = &p.field {
-                        ui.text_disabled(format!("field {f}"));
-                    }
-                    if let Some(path) = &p.path {
-                        ui.text_disabled(path);
-                    }
-                });
-                if ui.is_mouse_double_clicked(MouseButton::Left) {
-                    actions.push(Action::OpenProblem(i));
+        for group in groups {
+            if group.len() > 1 {
+                let p = &list.rows[group[0]];
+                let _id = ui.push_id(&*format!("group-{}-{}-{}", p.source, p.code, group[0]));
+                let (color, glyph) = tone(p.severity);
+                ui.table_next_row();
+                ui.table_next_column();
+                ui.text_colored(color, glyph);
+                ui.table_next_column();
+                ui.text_disabled(source_label(p.source));
+                ui.table_next_column();
+                let shown = controls::fit_text(ui, &p.message, (ui.content_region_avail()[0] - 36.0).max(1.0));
+                let open = theme::fold(ui, &shown, false);
+                ui.set_item_tooltip(&p.message);
+                ui.table_next_column();
+                ui.text_disabled(format!("{} occurrences", group.len()));
+                if !open {
+                    continue;
                 }
             }
-            if let Some(_menu) = ui.begin_popup_context_item() {
-                let opens = p.asset.is_some() || p.tool.is_some() || p.area == "jobs";
-                if ui.menu_item_enabled_selected_no_shortcut("Open", false, opens) {
-                    actions.push(Action::OpenProblem(i));
+            for i in group {
+                let p = &list.rows[i];
+                st.shown.push(i);
+                let (color, glyph) = tone(p.severity);
+                ui.table_next_row();
+                ui.table_next_column();
+                ui.text_colored(color, glyph);
+                ui.table_next_column();
+                ui.text_disabled(source_label(p.source));
+                ui.table_next_column();
+                let shown = crate::ui::controls::fit_text(ui, &p.message, ui.content_region_avail()[0]);
+                let clicked = ui
+                    .selectable_config(format!("{shown}##problem-{i}"))
+                    .selected(st.selected == Some(i))
+                    .size([0.0, 24.0])
+                    .build();
+                if clicked {
+                    st.selected = Some(i);
                 }
-                if let Some(path) = job_log(p) {
-                    if ui.menu_item("Open log") {
+                if ui.is_item_hovered() {
+                    ui.tooltip(|| {
+                        if shown != p.message {
+                            ui.text_wrapped(&p.message);
+                        }
+                        ui.text(&p.code);
+                        if let Some(a) = &p.asset {
+                            ui.text_disabled(a);
+                        }
+                        if let Some(f) = &p.field {
+                            ui.text_disabled(format!("field {f}"));
+                        }
+                        if let Some(path) = &p.path {
+                            ui.text_disabled(path);
+                        }
+                    });
+                    if ui.is_mouse_double_clicked(MouseButton::Left) {
                         actions.push(Action::OpenProblem(i));
                     }
-                    if ui.menu_item("Reveal in Finder") {
-                        actions.push(Action::RevealPath(path.to_owned()));
+                }
+                if let Some(_menu) = ui.begin_popup_context_item() {
+                    let opens = p.asset.is_some() || p.tool.is_some() || p.area == "jobs";
+                    if ui.menu_item_enabled_selected_no_shortcut("Open", false, opens) {
+                        actions.push(Action::OpenProblem(i));
                     }
-                    if ui.menu_item("Copy path") {
-                        crate::ui::console::copy_text(ui, path);
+                    if let Some(path) = job_log(p) {
+                        if ui.menu_item("Open log") {
+                            actions.push(Action::OpenProblem(i));
+                        }
+                        if ui.menu_item("Reveal in Finder") {
+                            actions.push(Action::RevealPath(path.to_owned()));
+                        }
+                        if ui.menu_item("Copy path") {
+                            crate::ui::console::copy_text(ui, path);
+                        }
                     }
                 }
-            }
-            ui.table_next_column();
-            if !p.target.is_empty() {
-                ui.text_disabled(crate::ui::controls::fit_text(ui, &p.target, ui.content_region_avail()[0]));
+                ui.table_next_column();
+                if !p.target.is_empty() {
+                    ui.text_disabled(crate::ui::controls::fit_text(ui, &p.target, ui.content_region_avail()[0]));
+                }
             }
         }
     });
@@ -206,4 +250,26 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
 /// The log file of the job a row came from (`app::jobs`).
 fn job_log(p: &crate::app::problems::Problem) -> Option<&str> {
     p.path.as_deref().filter(|_| p.area == "jobs")
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn problem_groups_keep_location_indexes_and_separate_severities() {
+        let issue = Problem {
+            source: "ui", area: "ui".into(), code: "missing".into(), severity: Severity::Error,
+            message: "Image missing".into(), target: "screen/0".into(), asset: None,
+            field: None, path: None, tool: None, at: None,
+        };
+        let rows = [
+            issue.clone(), Problem {severity: Severity::Note, ..issue.clone()},
+            Problem {target:"screen/1".into(), ..issue.clone()},
+            Problem {source:"hud", ..issue},
+        ];
+        assert_eq!(grouped(&rows, None), [vec![0, 2], vec![1], vec![3]]);
+        assert_eq!(grouped(&rows, Some("hud")), [vec![3]]);
+    }
 }

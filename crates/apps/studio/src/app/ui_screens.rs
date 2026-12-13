@@ -681,10 +681,11 @@ mod tests {
         assert!(!here.exists());
     }
 
-    const SETTINGS_ICONS: [(&str, &str); 3] = [
+    const SETTINGS_ICONS: [(&str, &str); 4] = [
         ("browser.filters", "icon-filters"),
         ("clankers", "icon-clankers"),
         ("firefight", "icon-firefight"),
+        ("h1-options", "icon-halo1"),
     ];
 
     #[test]
@@ -705,7 +706,7 @@ mod tests {
     }
 
     /// The disc supplies retail images and fonts. All focus states of
-    /// the three dialogs use the package icon, even before a screen opens.
+    /// the four dialogs use the package icon, even before a screen opens.
     #[test]
     #[ignore = "needs the owner's disc image (H2_DISC)"]
     fn with_the_disc() {

@@ -221,3 +221,26 @@ fn only_the_extracted_disc_region_opens_from_the_archive() {
     std::fs::write(maps.join("alpha.extents"), ext.to_text()).unwrap();
     assert_eq!(open(source.clone()), source);
 }
+
+#[test]
+fn guardian_restores_from_the_store_before_following_its_scenario_link() {
+    let t = Temp::new("restore-guardian");
+    let fresh = || app(&t, Invented { held: vec!["guardian"], fail: None });
+    let mut original = fresh();
+    original.dispatch(Action::OpenStoreLevel { game: Game::Halo3, map: "guardian".into() });
+    original.wait_loads();
+    original.sync_bench();
+    let mut snapshot = original.restore_snapshot();
+    assert_eq!(snapshot["store_level"], true);
+    for _ in 0..2 {
+        let mut next = fresh();
+        next.apply_restore(&snapshot);
+        next.wait_loads();
+        next.sync_bench();
+        assert_eq!(next.loaded_map(), Some("halo3_guardian"), "{:?}", next.status());
+        assert!(next.session.source().unwrap().is_store());
+        assert!(next.scenario_key().is_some());
+        assert!(!matches!(next.status(), Some(Status::Error(_))), "{:?}", next.status());
+        snapshot.as_object_mut().unwrap().remove("store_level");
+    }
+}
