@@ -172,6 +172,47 @@ fn only_unheld_vehicle_components_can_omit_both_models() {
 }
 
 #[test]
+fn imported_profile_requires_a_fixed_mount_and_no_starting_slot() {
+    for (label, class, kind, starting, optional) in [
+        ("profile-only", "fixed", "gun", false, true),
+        ("profile-other", "rifle", "gun", false, false),
+        ("profile-class", "fixed", "other", false, false),
+        ("profile-start", "fixed", "gun", true, false),
+    ] {
+        let bytes = unsc_fixture(|set, unsc| {
+            let TagPayload::Built(weap) = &mut set.tag_mut(unsc.weapon).unwrap().payload else {
+                panic!("expected a built object");
+            };
+            weap.fixups.retain(|f| !matches!(f.offset, 0x34 | 0x288 | 0x28c | 0x2a8));
+            weap.tag_ref(0x34, TagId::NULL);
+            weap.string_id(0x288, class).string_id(0x28c, kind);
+            let mut row = Block::zeroed(0xcc);
+            row.tag_ref(4, unsc.weapon);
+            let mut profile = Block::zeroed(0xec);
+            profile.block(0xcc, 1, row);
+            let group = map::FourCC(*b"char");
+            set.add_group(group, None, None);
+            set.add_tag(group, "profile", TagPayload::Built(profile)).unwrap();
+            if starting {
+                let mut slots = Block::zeroed(15 * 8);
+                slots.tag_ref(14 * 8, unsc.weapon);
+                let mut universal = Block::zeroed(0x70);
+                universal.block(0x68, 15, slots);
+                let mut globals = Block::zeroed(0x10);
+                globals.block(8, 1, universal);
+                let group = map::FourCC(*b"mulg");
+                set.add_group(group, None, None);
+                set.add_tag(group, "starting", TagPayload::Built(globals)).unwrap();
+            }
+        });
+        let (_dir, mut app, mut api) = court(label, &bytes);
+        let r = call(&mut api, &mut app, m::MODEL_CHECK, json!({"tag": "pogo_unsc", "map": "court"}));
+        assert_eq!(finding(&r, "no_model").is_none(), optional, "{label}: {r}");
+        assert_eq!(finding(&r, "no_first_person").is_none(), optional, "{label}: {r}");
+    }
+}
+
+#[test]
 fn list_names_the_kits_weapons_and_their_first_person_entries() {
     let (_d, mut app, mut api) = court("list", &content_kit::fixture::kitted().bytes);
     let r = call(&mut api, &mut app, m::MODEL_LIST, json!({"map": "court", "group": "weap"}));

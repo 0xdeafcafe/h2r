@@ -1347,11 +1347,12 @@ mod checks {
     use super::*;
 
     /// A vehicle can supply the entire visible model of a built-in component.
-    /// A biped, item collection or scenario pickup also using the tag requires
-    /// an independent model. Only inspect the typed ownership fields, since
+    /// A biped, item collection, scenario pickup or starting loadout also
+    /// using the tag requires an independent model. Use typed fields since
     /// scenario resource predictions reference both kinds.
     pub(super) fn vehicle_components(ctx: &Context) -> HashSet<TagId> {
         let mut mounted = HashSet::new();
+        let mut profiles = HashSet::new();
         let mut held = HashSet::new();
         for owner in ctx.catalog.tags.values() {
             let add = |ids: &mut HashSet<TagId>, at, stride, field| {
@@ -1359,11 +1360,23 @@ mod checks {
                     ids.extend(elements(ctx, data, at, stride).into_iter().filter_map(|e| tag_ref(e, field)));
                 }
             };
-            // tag-defs-data/defs/{unit,itmc,scnr}.txt
+            // tag-defs-data/defs/{unit,char,itmc,scnr}.txt
             match &owner.group.0 {
                 b"vehi" => add(&mut mounted, 0x1c0, 8, 0), // unit.weapons
+                b"char" => add(&mut profiles, 0xcc, 0xcc, 4), // weapons[].weapon
                 b"bipd" => add(&mut held, 0x1c0, 8, 0),
                 b"itmc" => add(&mut held, 0, 0x10, 4), // entries[].object
+                b"mulg" => {
+                    // Universal element 0 contains the starting loadout list
+                    // (0x19eda0, variants::schema). Only its prefix is needed.
+                    if let Some(data) = tag_data(ctx, owner.id)
+                        && word(data, 8).is_some_and(|count| count > 0)
+                        && let Some(address) = word(data, 0xc)
+                        && let Ok(universal) = ctx.meta.slice(address, 0x70)
+                    {
+                        held.extend(elements(ctx, universal, 0x68, 8).into_iter().filter_map(|e| tag_ref(e, 0)));
+                    }
+                }
                 b"scnr" => {
                     add(&mut held, 0x98, 0x28, 0); // weapons_palette
                     add(&mut held, 0x120, 0x90, 0x58); // netgame_equipment[].item
@@ -1371,6 +1384,15 @@ mod checks {
                 _ => {}
             }
         }
+        // Imported maps can keep a turret's AI profile without the vehicle.
+        // An AI profile alone proves nothing about the model. Require the
+        // fixed mount animation pair (weap +0x288/+0x28c, 0xcd6a0) as well.
+        mounted.extend(profiles.into_iter().filter(|&id| {
+            tag_data(ctx, id).is_some_and(|data| {
+                string_at(ctx, data, 0x288).as_deref() == Some("fixed")
+                    && string_at(ctx, data, 0x28c).as_deref() == Some("gun")
+            })
+        }));
         mounted.retain(|id| !held.contains(id));
         mounted
     }

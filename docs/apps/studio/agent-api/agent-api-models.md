@@ -168,11 +168,15 @@ several tags is `INVALID_PARAMS` with the candidates.
   when Studio added the kit: the kit's tags are fixed in
   `crates/tools/content-kit`, not with `tag.set`).
 
-  Vehicle components can use the vehicle's model. Studio recognizes this
-  when a `vehi` lists the component in `unit.weapons`, its own model and
-  first-person links are all null, and no biped, item collection, scenario
-  weapon palette or netgame equipment lists it for independent use. HUD
-  links and barrel markers still get checked.
+  Vehicle components can use the vehicle's model. Studio recognizes a
+  component in `vehi.unit.weapons` or a `char.weapons` entry with the
+  `fixed` class and `gun` animation name. An imported level may retain
+  that AI profile without the vehicle.
+
+  The component's own model and first-person links must all be null.
+  A biped, item collection, scenario weapon palette, netgame equipment
+  or multiplayer starting slot requires independent models. HUD links
+  and barrel markers still get checked.
 
   Both the check and preview
   honor an existing region's [hidden permutation](../../../formats/tags/objects.md).
