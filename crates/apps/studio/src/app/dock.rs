@@ -434,7 +434,22 @@ impl Dock {
                 drawer,
             ),
         };
-        Dock { root, floats: Vec::new(), closed: DRAWERS.into_iter().collect() }
+        let mut dock = Dock { root, floats: Vec::new(), closed: DRAWERS.into_iter().collect() };
+        dock.pin_imports();
+        dock
+    }
+
+    /// Imports owns a full-width footer below the movable workspace. Migrate
+    /// missing, tabbed and floating copies without disturbing the other panels.
+    fn pin_imports(&mut self) {
+        if matches!(&self.root, Node::Split(s) if s.axis == Axis::Down && s.auto == Some(Auto::Drawer)
+            && matches!(&s.b, Node::Group(g) if g.panels == [Panel::Imports]))
+        {
+            return;
+        }
+        self.forget(Panel::Imports);
+        let above = std::mem::replace(&mut self.root, Node::Group(Group::default()));
+        self.root = split(Axis::Down, 0.64, Some(Auto::Drawer), above, group(&[Panel::Imports], Panel::Imports));
     }
 
     // --- reading ---
@@ -562,7 +577,11 @@ impl Dock {
             }
         }
         cut(&mut self.root, panel);
-        prune(&mut self.root);
+        // Leave the footer split in place even if the last workspace panel floats.
+        match &mut self.root {
+            Node::Split(s) if matches!(&s.b, Node::Group(g) if g.panels == [Panel::Imports]) => prune(&mut s.a),
+            root => prune(root),
+        }
     }
 
     /// Put `panel` where `to` says. False when the place is the panel
@@ -572,13 +591,16 @@ impl Dock {
             Drop::Tab(p) | Drop::Edge(p, _) => Some(p),
             Drop::Window(_) => None,
         };
+        if panel == Panel::Imports || reference == Some(Panel::Imports) {
+            return false;
+        }
         if let Some(p) = reference
             && (p == panel || !self.is_docked(p))
         {
             return false;
         }
         self.forget(panel);
-        self.closed.remove(&panel);
+        self.reveal(panel);
         let fresh = Node::Group(Group { panels: vec![panel], active: 0 });
         match to {
             Drop::Tab(p) => {
@@ -598,10 +620,14 @@ impl Dock {
                 }
             }
             Drop::Window(side) => {
-                let old = std::mem::replace(&mut self.root, Node::Group(Group::default()));
+                let workspace = match &mut self.root {
+                    Node::Split(s) if matches!(&s.b, Node::Group(g) if g.panels == [Panel::Imports]) => &mut s.a,
+                    root => root,
+                };
+                let old = std::mem::replace(workspace, Node::Group(Group::default()));
                 let first = matches!(side, Side::Left | Side::Top);
                 // A bar along the edge, a quarter of the window.
-                self.root = Self::beside(old, fresh, side, if first { 0.25 } else { 0.75 });
+                *workspace = Self::beside(old, fresh, side, if first { 0.25 } else { 0.75 });
             }
         }
         true
@@ -615,9 +641,21 @@ impl Dock {
 
     /// Let `panel` float in a window of its own at `rect`.
     pub fn float(&mut self, panel: Panel, rect: Area) {
+        if panel == Panel::Imports {
+            return;
+        }
         self.forget(panel);
-        self.closed.remove(&panel);
+        self.reveal(panel);
         self.floats.push(Float { panel, rect });
+    }
+
+    fn reveal(&mut self, panel: Panel) {
+        if panel == Panel::Imports {
+            self.closed.extend(DRAWERS);
+        } else if panel.drawer().is_some() {
+            self.close(Panel::Imports);
+        }
+        self.closed.remove(&panel);
     }
 
     pub fn close(&mut self, panel: Panel) {
@@ -626,7 +664,7 @@ impl Dock {
 
     /// Show `panel` again where it was, and bring its tab forward.
     pub fn open(&mut self, panel: Panel) {
-        self.closed.remove(&panel);
+        self.reveal(panel);
         self.activate(panel);
     }
 
@@ -936,9 +974,11 @@ impl Dock {
         if seen.is_empty() {
             return Dock::default();
         }
+        let imports_open = seen.contains(&Panel::Imports) && dock.is_open(Panel::Imports);
+        dock.pin_imports();
         let front = dock.group_of(Panel::Bench).and_then(|g| g.panels.get(g.active).copied());
         for p in Panel::ALL {
-            if seen.contains(&p) {
+            if p == Panel::Imports || seen.contains(&p) {
                 continue;
             }
             let to = if dock.is_docked(Panel::Bench) { Drop::Tab(Panel::Bench) } else { Drop::Window(Side::Right) };
@@ -947,6 +987,11 @@ impl Dock {
             if DRAWERS.contains(&p) {
                 dock.closed.insert(p);
             }
+        }
+        if imports_open {
+            dock.open(Panel::Imports);
+        } else {
+            dock.close(Panel::Imports);
         }
         if let Some(front) = front {
             dock.activate(front);

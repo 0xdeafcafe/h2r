@@ -189,6 +189,9 @@ fn raise_since(before: &[*mut dear_imgui_rs::sys::ImGuiWindow]) {
 
 /// What a drag of a tab at `m` would do, over `area` with `placed`.
 fn target_at(placed: &Placed, area: Area, m: [f32; 2], panel: Panel) -> Hit {
+    if panel == Panel::Imports || placed.leaves.iter().any(|l| l.active == Panel::Imports && l.rect.contains(m)) {
+        return Hit::Nothing;
+    }
     if !area.contains(m) {
         return Hit::Outside;
     }
@@ -250,7 +253,7 @@ impl Studio {
     /// the tab's placement actions on the same hit target.
     pub(super) fn footer_dock_actions(&mut self, ui: &Ui, app: &mut App, drawer: Drawer) {
         let idx = panel_index(app);
-        if app.frame.panels[idx].locked || scripts_in_front(app) || cinematics_in_front(app) || full_width_editor(app) {
+        if drawer == Drawer::Imports || app.frame.panels[idx].locked || scripts_in_front(app) || cinematics_in_front(app) || full_width_editor(app) {
             return;
         }
         let panel = Panel::of_drawer(drawer);
