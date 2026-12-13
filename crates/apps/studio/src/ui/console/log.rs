@@ -156,27 +156,10 @@ impl Stream {
             }
         }
 
-        let label = job["label"].as_str().unwrap_or_default();
+        // Both history layouts already name the selected task and its status.
         let state = job["state"].as_str().unwrap_or_default();
-        let elapsed = if state == "running" {
-            let start = job["started_at"].as_u64().unwrap_or_default();
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap_or_default()
-                .as_millis();
-            let secs = now.saturating_sub(start.into()) / 1000;
-            format!("  {}:{:02}", secs / 60, secs % 60)
-        } else {
-            String::new()
-        };
-        // The head fits the pane, the whole line its tooltip; the buttons
-        // are the row under it.
-        let head = format!("#{id}  {label}  ·  {state}{elapsed}");
-        let room = ui.content_region_avail()[0].max(60.0);
-        let shown = crate::ui::controls::fit_text(ui, &head, room);
-        ui.text(&shown);
-        if shown != head {
-            ui.set_item_tooltip(&head);
+        if let Some(why) = job["reason"].as_str().filter(|_| state == "failed") {
+            crate::ui::message::line(ui, &format!("job-{id}"), why, theme::ERROR);
         }
         let mut resume = false;
         controls::action_group(ui, |row| {

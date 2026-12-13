@@ -8,7 +8,7 @@ Switch: `decline` (default Studio Cargo feature).
 | Terminal | Type a shell command or press Tab to complete an `h2` argument. Commands run in the interactive shell and their output stays in Terminal. The working directory and scrollback survive a switch to another view or scope. |
 | Terminal history | Scroll the wheel to read earlier output. Drag over cells to select text. Cmd+C or Ctrl+Shift+C copies the selection, or the viewport when there is no selection. Typing returns to the live prompt. |
 | Agent | Open the [Studio agent conversation](studio-chat.md). Switching views keeps the conversation available. |
-| Jobs | Choose **Run job…** to start a monitored Studio task, even with no history. The newest job opens by default. Narrow panels use a job selector above the log. Pick a row to follow its output, stop a running job, copy lines or open its saved log. Pending game edits have their own drawer. |
+| Jobs | Choose **Run job…** to start a monitored Studio task, even with no history. The newest job opens by default. The form keeps separate inputs for each task. Narrow panels use a job selector above the log. Failed tasks show the reason above the output in both layouts. Pick a row to follow its output, stop a running job, copy lines or open its saved log. Pending game edits have their own drawer. |
 | Cmd/Ctrl+R | Open **Jobs** and the job form directly. Mesh edit mode reserves the shortcut for loop cut. Ctrl+R in a focused shell goes to the shell's history search. |
 | Problems | Opening a job diagnostic shows **Jobs** at the requested line. Older lines open from the saved log. A failed lighting bake opens its own job log. |
 

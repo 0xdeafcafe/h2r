@@ -207,7 +207,7 @@ pub(super) fn draw(
             let max_x = link_start - update_width - spacing - search_w;
             let x = ((width - search_w) * 0.5).min(max_x).max(after_menus);
             ui.set_cursor_pos([x.round(), row]);
-            if controls::search(ui, "bar-studio", "Find a tag, map or command (Cmd+K)", search_w) && command.is_none() {
+            if controls::search(ui, "bar-studio", theme::SEARCH_SCOPE, search_w) && command.is_none() {
                 command = Some(Command::Find);
             }
             controls::bar_bottom_rule(ui);

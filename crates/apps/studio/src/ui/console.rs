@@ -217,15 +217,12 @@ impl ConsoleUi {
             self.reveal = None;
         }
         if rows.is_empty() {
-            ui.spacing();
-            theme::bold_text(ui, fonts, "No jobs yet");
-            ui.text_wrapped("Choose Run job to start a task. Imports and lighting bakes also appear here.");
+            theme::empty_state(ui, icon::LOG, "No jobs yet", "Run a task here or start an import or lighting bake. Progress and logs appear here.");
             return;
         }
         let room = ui.content_region_avail()[0];
         if room < 560.0 {
-            let title = |job: &serde_json::Value| format!("#{}  {} · {}", job["id"],
-                job["label"].as_str().unwrap_or_default(), job["state"].as_str().unwrap_or_default());
+            let title = jobs::summary;
             let preview = rows.iter().find(|job| job["id"].as_u64() == self.selected)
                 .map(title).unwrap_or_default();
             if let Some(_combo) = theme::combo(ui, "##job-history", &preview, room.max(1.0)) {
@@ -253,9 +250,6 @@ impl ConsoleUi {
                         if ui.menu_item("Copy path") {
                             log::copy_text(ui, path);
                         }
-                    }
-                    if let Some(why) = job["reason"].as_str().filter(|_| job["state"] == "failed") {
-                        super::message::line(ui, &format!("job-{id}"), why, theme::ERROR);
                     }
                 }
             });

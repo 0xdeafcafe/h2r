@@ -23,6 +23,13 @@ fn pill(state: &str) -> ([f32; 4], &'static str) {
     }
 }
 
+/// With no separate history column the selector also carries elapsed time.
+pub(super) fn summary(job: &Value) -> String {
+    let (_, state) = pill(job["state"].as_str().unwrap_or_default());
+    let label = job["label"].as_str().unwrap_or_default();
+    format!("#{}  {label} · {state} · {}", job["id"], time_of(job, now_ms()))
+}
+
 /// `m:ss` of a span in milliseconds.
 fn clock(ms: u64) -> String {
     let secs = ms / 1000;
@@ -82,4 +89,13 @@ pub(super) fn job_row(ui: &Ui, job: &Value, selected: bool) -> bool {
         ui.set_item_tooltip(format!("#{id}  {label} · {word} · {time}"));
     }
     clicked
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn compact_job_history_uses_the_same_state_and_time_as_the_list() {
+        let job = serde_json::json!({"id":7,"label":"Bake","state":"success","started_at":1000,"ended_at":62000});
+        assert_eq!(super::summary(&job), "#7  Bake · Done · 1:01");
+    }
 }

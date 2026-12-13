@@ -279,9 +279,9 @@ fn maps(ui: &Ui, view: &mut imports::Imports, game: Game, rows: &[MapRow]) {
         if theme::fold_count(ui, &label, of.len(), group != Group::Other) {
             for r in of {
                 let picked = view.picked.as_deref() == Some(r.stem.as_str());
-                if map_row(ui, r, picked) {
+                if map_row(ui, r, picked) && !picked {
                     view.log = None;
-                    view.picked = (!picked).then(|| r.stem.clone());
+                    view.picked = Some(r.stem.clone());
                 }
             }
         }

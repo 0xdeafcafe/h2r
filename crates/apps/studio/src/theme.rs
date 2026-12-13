@@ -584,6 +584,7 @@ pub const ERROR_SOFT: [f32; 4] = rgb(66, 49, 45);
 pub const INFO_SOFT: [f32; 4] = rgb(52, 56, 61);
 /// The bar row under the menu (the global bar and the chain row).
 pub const BAR: f32 = 32.0;
+pub const SEARCH_SCOPE: &str = "Search tags, maps, fields and commands";
 pub const BAR_BG: [f32; 4] = CHROME;
 /// The drawer row at the foot of the frame.
 pub const DRAWER_ROW: f32 = 36.0;
@@ -1761,7 +1762,7 @@ pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
     let cx = x + w - cap - 4.0;
     if wide {
         let start = x + 8.0 + glyph_w + 6.0;
-        let hint = ["Search tags, maps and commands", "Search tags and commands", "Search"]
+        let hint = [SEARCH_SCOPE, "Search Studio", "Search"]
             .into_iter()
             .find(|text| ui.calc_text_size(text)[0] <= cx - start - 6.0)
             .unwrap_or("");
