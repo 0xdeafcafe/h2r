@@ -2012,7 +2012,7 @@ fn disc_joined_campaign_images_fit_their_slots() {
             let size = image.bytes.len() as u64;
             assert!(size <= file_size_limit(&level).unwrap());
             assert!(image.memory <= map::writer::max_metadata_size(level.cache_type).unwrap());
-            let mut map = Map::from_reader(Cursor::new(image.bytes)).unwrap();
+            let map = Map::from_reader(Cursor::new(image.bytes)).unwrap();
             assert_eq!(map.header().cache_type, level.cache_type);
             assert_eq!(map.scenario().unwrap().name.as_ref(), Some(&level.scenario.path));
             eprintln!("{stem} {sandbox} file {size} metadata {}", image.memory);
