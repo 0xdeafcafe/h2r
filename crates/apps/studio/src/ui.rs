@@ -571,6 +571,7 @@ impl Studio {
         // game link sends the reload they queue.
         game_script::poll(app);
         self.play.update(app);
+        self.playtest_ui.service(app, api);
         self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
         let paired = self.play.play.is_paired();
         self.grip_view.service(app, api, gpu, paired);

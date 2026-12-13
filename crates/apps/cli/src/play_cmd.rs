@@ -241,9 +241,23 @@ type PadParts = (
 /// that alone; docs/platform/input/steam-controller.md). The device list is read once here.
 fn pad_speaker(
     audio: bool,
+    gamepads: bool,
     store: &Arc<settings::Store>,
     steam: Option<&input::steam_pad::SteamPads>,
 ) -> PadParts {
+    let setting = Arc::new(boot::speaker_setting::SpeakerSetting::new(Arc::clone(
+        store,
+    )));
+    // --no-gamepads also skips the mute button's HID thread, even with audio on.
+    if !gamepads {
+        for key in [
+            boot::setting_defs::PAD_SPEAKER.key,
+            boot::setting_defs::PAD_MUTE.key,
+        ] {
+            let _ = store.force(key, settings::Value::Bool(false), "gamepads are off");
+        }
+        return (None, None, setting);
+    }
     let env = |k: &str| std::env::var(k).ok();
     let config = dsound::padroute::PadSpeakerConfig::from_env(env)
         .map_err(|e| eprintln!("play: controller speaker off: {e}"))
@@ -261,9 +275,6 @@ fn pad_speaker(
             why,
         );
     }
-    let setting = Arc::new(boot::speaker_setting::SpeakerSetting::new(Arc::clone(
-        store,
-    )));
     // The output is opened whenever the variable allows it, so the row can
     // turn the speaker on during the run; the setting decides what reaches it.
     let config = config.filter(|c| c.enabled && audio);
@@ -390,7 +401,8 @@ fn hosted(
     let presenter = host.presenter(mark_frame);
     let input = host.take_input();
     let keyboard = host.keyboard().cloned();
-    let (pad_speaker, pad_hid, _speaker_setting) = pad_speaker(audio, &store, steam.as_ref());
+    let (pad_speaker, pad_hid, _speaker_setting) =
+        pad_speaker(audio, icons.gamepads, &store, steam.as_ref());
     let fov = store.handle::<u32>(boot::setting_defs::FOV.key).get();
     if fov != boot::setting_defs::FOV_RETAIL as u32 {
         eprintln!("play: field of view {fov} degrees");
@@ -1610,6 +1622,20 @@ fn restart_in_place() -> Option<boot::game_code::Restart> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_gamepads_skips_pad_speaker_and_hid_even_with_audio_on() {
+        use boot::setting_defs::{PAD_MUTE, PAD_SPEAKER};
+
+        let store = Arc::new(settings::Store::defaults(&[&PAD_SPEAKER, &PAD_MUTE]));
+        let (speaker, hid, setting) = pad_speaker(true, false, &store, None);
+        assert!(speaker.is_none());
+        assert!(hid.is_none());
+        assert!(setting.locked());
+        assert!(!setting.enabled());
+        assert!(store.state(PAD_MUTE.key).unwrap().locked);
+        assert_eq!(store.get(PAD_MUTE.key), Some(settings::Value::Bool(false)));
+    }
 
     #[test]
     fn help_documents_every_flag() {

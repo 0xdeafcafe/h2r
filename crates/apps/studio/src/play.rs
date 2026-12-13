@@ -1093,12 +1093,8 @@ impl Play {
             editor: true,
             variant_file,
             sandbox: package.is_none().then_some(setup.sandbox),
-            bots: app
-                .pairing
-                .bots_next
-                .take()
-                .and_then(|n| boot::editor_bots::Request::new(n, boot::editor_bots::Difficulty::default()).ok())
-                .or(self.bots),
+            bots: self.bots,
+            sim_speed: 1,
             forge: false,
             map_variant_file: None,
             size: self.world_size,
@@ -1154,6 +1150,7 @@ impl Play {
                 self.own_reached = false;
                 self.own_lobby = l.bots.is_some();
                 app.pairing.bots_seated = l.bots.is_some();
+                app.pairing.sim_speed = l.sim_speed;
                 self.menu_failure = false;
                 app.pairing.held = l.hold;
                 app.pairing.walkthrough = l.walkthrough;
@@ -1414,6 +1411,16 @@ impl Play {
     /// way, or the setting off, ends it.
     fn stop_request(&mut self, app: &mut App) {
         let state = app.pairing.play_state;
+        // Host pacing lasts for the process. Keeping an accelerated game
+        // here would speed up the next ordinary Play as well.
+        if app.pairing.sim_speed != 1 {
+            self.release_game(app, WarmEvent::Release);
+            if app.pairing.keep_game_loaded {
+                self.retry_rest(app);
+            }
+            Self::back_to_map(app);
+            return;
+        }
         // A game that rests: Stop unmounts the simulation in place and the
         // picture returns to the Editor camera, at rest. Nothing is ended,
         // unless the setting is off.
@@ -1586,6 +1593,7 @@ impl Play {
         self.own_reached = false;
         self.own_lobby = false;
         app.pairing.bots_seated = false;
+        app.pairing.sim_speed = 1;
         self.own_forge = false;
         self.package_preview = None;
         app.forge_variants.live = Default::default();
@@ -1766,8 +1774,11 @@ impl Play {
                 if matches!(r, Request::Stop) {
                     Self::back_to_map(app);
                 }
-                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::Launch(_)) {
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::Launch(_) | Request::LaunchSimulation { .. }) {
                     app.pairing.start_failure = Some(why.to_owned());
+                }
+                if matches!(r, Request::LaunchSimulation { .. }) {
+                    app.sim_launch_finished();
                 }
                 app.error(why);
                 continue;
@@ -1860,6 +1871,7 @@ impl Play {
                 Request::Bench(op) => self.bench_request(app, op),
                 Request::VrEditor(op) => self.editor_request(app, op),
                 Request::Pause => self.pause_request(app),
+                Request::PauseTicks => self.pause(),
                 Request::Resume => self.resume_request(app),
                 Request::Step(ticks) => self.step_request(app, ticks),
                 Request::MovePlayer(request) => {
@@ -1870,14 +1882,24 @@ impl Play {
                 Request::PlayHere => self.teleport_to_camera(app),
                 Request::WalkHere(at) => self.walk_here(app, at),
                 Request::Mode { play, here } => self.mode_request(app, play, here),
-                Request::Launch(variant) => {
+                Request::Launch(ref variant) | Request::LaunchSimulation { ref variant, .. } => {
                     app.pairing.hold_next = false;
                     app.pairing.start_failure = None;
                     app.pairing.view.choose(camera::Mode::Player, None);
                     app.frame.world.asked = crate::app::world::Source::Game;
-                    if let Err(why) = self.start_own_variant(app, variant.as_deref()) {
+                    let started = self.prepare_launch(app, variant.as_deref(), None).and_then(|mut launch| {
+                        if let Request::LaunchSimulation { bots, speed, .. } = r {
+                            launch.bots = Some(bots);
+                            launch.sim_speed = speed;
+                        }
+                        self.run_launch(app, launch)
+                    });
+                    if let Err(why) = started {
                         app.error(format!("Launch: {why}"));
                         app.pairing.start_failure = Some(why);
+                    }
+                    if matches!(r, Request::LaunchSimulation { .. }) {
+                        app.sim_launch_finished();
                     }
                 }
                 Request::Film(op) => self.film_request(app, op),

@@ -3,8 +3,20 @@
 `crates/live/live-telemetry` observes the retail game state described in
 [live-gamestate.md](../../retail/live-gamestate.md) and produces the events and frames in
 [live-api.md](../live-server/api/live-api.md). It is on when Live is on or `H2_TELEMETRY_FILE` is
-set ([Server ingest](#server-ingest)), and `H2_TELEMETRY=0` turns it off. The crate does
-not change guest state or return telemetry failures to the game.
+set ([Server ingest](#server-ingest)), and `H2_TELEMETRY=0` turns it off. The telemetry
+hooks do not change guest state or return telemetry failures to the game.
+
+## Superbounce pair words
+
+Near instanced geometry a unit can have several [collision pairs](../../engine/sim-havok/havok-runtime.md#collision-agents)
+against fixed bodies. In `crates/live/live-telemetry/src/havok_agents.rs`,
+`fixed_pair_word` reports the first word other than −3 in island and pair order.
+It returns −3 only when every pair is primed and `None` when there are no pairs.
+
+`set_fixed_pair_words` sets every such pair, skipping matching words.
+A zero in the summary can hide a primed pair, so clearing requires the full set.
+`havok.pair.set` still addresses one pair. The [sim-bench](../sim-bench/sim-bounce.md)
+touchdown check also tracks agent identity across ticks, which a single word cannot show.
 
 ## Sampling and hooks
 

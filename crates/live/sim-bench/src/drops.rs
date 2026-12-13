@@ -1,4 +1,4 @@
-//! Seam drops (docs/live/sim-bench/sim.md, "Seam drops"): every seat of a match
+//! Seam drops (docs/live/sim-bench/sim-bounce.md, "Seam drops"): every seat of a match
 //! is dropped, again and again, onto points of candidate collision edges
 //! with the Havok pair word held at -3, and each drop's outcome is
 //! recorded. No walking and no nav: a seat is placed by teleport, settles,
@@ -24,7 +24,7 @@
 //! shows. The touchdown tick is decided by the word it ran with
 //! (docs/live/superbounce/superbounce.md, "The touchdown tick"): the pairs the tick
 //! before had, all written -3, must come out of the tick still -3, or the
-//! drop is `prime_lost`, never `no_bounce`.
+//! drop is `prime_lost` even if the body launches.
 //!
 //! **Falling plumb.** A straight drop (no approach) lands where it was
 //! released: every fall row writes the body's horizontal velocity to 0
@@ -72,7 +72,7 @@ pub const TOUCHDOWN_VZ: f32 = -1.0;
 /// It has stopped falling when its vertical speed is over this (the
 /// HUD's `LANDED_VZ`).
 pub const LANDED_VZ: f32 = -0.5;
-/// A launch (units/s up, the best of the touchdown row and the
+/// A primed launch (units/s up, the best of the touchdown row and the
 /// [`LAUNCH_TICKS`] after) at least this fast is a bounce. An unprimed
 /// landing comes out near 0, a standing jump leaves at 3.08
 /// (`bots::bounce_route::JUMP_VZ`) and the measured bounces launch at 4
@@ -127,15 +127,11 @@ pub const STALL_TICKS: u32 = 60;
 pub const QUEUE_SCAN: usize = 2048;
 /// The most drops a run plans.
 pub const MAX_DROPS: usize = 250_000;
-/// The control's map and drop: the Ascension slot seam
-/// (docs/live/superbounce/superbounce.md, "The pair word", "The touchdown tick"),
-/// its point on the seam's line (y 4.0, across 0) at the stepped run's
-/// X. A drop from 3.6 touched down at 5.38 units/s, under the 5.4 that
-/// bounces (`superbounce::speed::BOUNCE_SPEED`); 4.5 touched down at
-/// 5.94, and 5.5 lands near 6.6: both clearly over it.
+/// Ascension's ghost landing, just short of the slot at y 4.0.
 pub const CONTROL_MAP: &str = "ascension";
-pub const CONTROL_POINT: [f32; 3] = [-10.54, 4.0, -3.19];
+pub const CONTROL_POINT: [f32; 3] = [-10.457, 3.976, -3.20];
 pub const CONTROL_EDGE: [[f32; 3]; 2] = [[-11.10, 4.0, -3.2], [-9.98, 4.0, -3.2]];
+/// High drops retained for explicit `[drops.control]` tables that omit heights.
 pub const CONTROL_HEIGHTS: [f32; 2] = [4.5, 5.5];
 pub const CONTROL_ID: &str = "control";
 /// The fastest carry (units/s, horizontal).
@@ -203,7 +199,7 @@ pub struct DropsConfig {
     /// `targets = "scan"`: at most this many of the scan's, in its order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_targets: Option<u32>,
-    /// The launch (units/s up) that counts as a bounce (default 3).
+    /// The primed launch (units/s up) that counts as a bounce (default 3.5).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bounce_vz: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -430,15 +426,16 @@ pub struct ControlSpec {
 }
 
 impl ControlSpec {
-    /// Ascension's slot seam (docs/live/superbounce/superbounce.md, "The touchdown
-    /// tick").
+    /// Start at the sweep window's preferred drop, then vary the tick
+    /// phase. E1 and E2 both tried this carry across the slot
+    /// (docs/live/superbounce/notes/2026-11-22-seam-drop-depth.md).
     pub fn ascension() -> ControlSpec {
         ControlSpec {
             point: CONTROL_POINT,
-            heights: CONTROL_HEIGHTS.to_vec(),
+            heights: vec![3.45, 3.48, 3.40, 3.52],
             edge: Some(CONTROL_EDGE),
             drift: Some([0.0, 1.0]),
-            carry: None,
+            carry: Some([-0.12, 0.2]),
         }
     }
 }
@@ -1220,9 +1217,9 @@ pub struct Act {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
-    /// Launched at least `bounce_vz`.
+    /// Held the prime through touchdown and launched at least `bounce_vz`.
     Bounced,
-    /// Touched down primed and didn't launch.
+    /// Below threshold, or an intentionally unprimed comparison trial.
     NoBounce,
     /// Touched down without the prime holding through the touchdown tick.
     PrimeLost,
@@ -1433,6 +1430,21 @@ pub fn prime_check(before: &[PairSense], after: &[PairSense]) -> Result<(), Stri
         return Err(format!("new_pair (word {})", q.word as i32));
     }
     Ok(())
+}
+
+/// Judge a completed touchdown in either harness. Only a held prime
+/// qualifies. Word-zero comparison trials skip the check and keep their
+/// raw launch for the report's separate control count.
+pub(crate) fn touchdown_outcome(
+    prime: Option<&Result<(), String>>,
+    launch: f32,
+    bounce_vz: f32,
+) -> (Outcome, Option<String>) {
+    match prime {
+        Some(Err(why)) => (Outcome::PrimeLost, Some(why.clone())),
+        Some(Ok(())) if launch >= bounce_vz => (Outcome::Bounced, None),
+        _ => (Outcome::NoBounce, None),
+    }
 }
 
 /// Why a fall row's pairs aren't all -3, if they aren't.
@@ -1874,13 +1886,7 @@ impl DropRun {
         if self.touch.is_none() {
             return (Outcome::SetupFailed, Some("no touchdown".into()));
         }
-        if self.launch_vz >= self.bounce_vz {
-            return (Outcome::Bounced, None);
-        }
-        match &self.prime {
-            Some(Err(why)) => (Outcome::PrimeLost, Some(why.clone())),
-            _ => (Outcome::NoBounce, None),
-        }
+        touchdown_outcome(self.prime.as_ref(), self.launch_vz, self.bounce_vz)
     }
 
     /// The drop's record; `rows` keeps its traced rows.

@@ -54,6 +54,10 @@ pub struct Shown {
 }
 
 impl Shown {
+    pub fn current_run(&self) -> Option<&Run> {
+        self.runs.iter().find(|r| r.id == self.run && r.build == self.build)
+    }
+
     /// Takes the session's runs.
     pub fn sync(&mut self, runner: &Runner) {
         self.runs = runner.runs().to_vec();

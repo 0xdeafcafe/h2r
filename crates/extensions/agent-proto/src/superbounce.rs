@@ -682,15 +682,27 @@ fn set_or_clear<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<
 pub struct TuneParams {
     /// The touchdown speed every seam needs (`superbounce::speed::BOUNCE_SPEED`),
     /// above 0.
-    #[serde(default, deserialize_with = "set_or_clear", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "set_or_clear",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub bounce_speed: Option<Option<f32>>,
     /// The catch (`superbounce::CATCH`), world units, 0 up to (not
     /// including) 1.
-    #[serde(default, deserialize_with = "set_or_clear", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "set_or_clear",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub catch: Option<Option<f32>>,
     /// Launch gained per unit/s over the threshold
     /// (`superbounce::speed::EXCESS_GAIN`), 0 or more.
-    #[serde(default, deserialize_with = "set_or_clear", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        deserialize_with = "set_or_clear",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub launch_gain: Option<Option<f32>>,
 }
 
@@ -967,6 +979,10 @@ pub struct VerifyPoint {
     pub need: Option<f32>,
 }
 
+/// Upper bound on the product of all the trial grid dimensions.
+pub const VERIFY_MAX_TRIALS: usize = 32_768;
+pub const VERIFY_MAX_CHAIN: u32 = 6;
+
 /// `superbounce.verify`'s params. Every field but `kind` has a default.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1019,24 +1035,40 @@ pub struct VerifyParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub distances: Option<Vec<f32>>,
     /// Drop: offsets across the slot from its midline, toward the drift
-    /// (world units). Default `[-0.05, 0, 0.05, 0.1, 0.15]`.
+    /// (world units). Default `[-0.1, -0.05, 0, 0.05, 0.1]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub across: Option<Vec<f32>>,
     /// Drop: offsets along the slot from its middle (world units). Default
     /// `[0]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub along: Option<Vec<f32>>,
-    /// Drop: heights over the strip to fall from, at rest (world units).
-    /// Default `[1.5, 2.5, 3.5]`.
+    /// Drop: release heights over the strip in world units.
+    /// Default `[3.40, 3.45, 3.50]`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub heights: Option<Vec<f32>>,
+    /// Drop: follow a continuous run for this many launches including the first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chain: Option<u32>,
+    /// After reaching the goal, keep watching the last rise for the measured replay.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub follow_rise: bool,
+    /// Omit the per-trial plan from the start reply for large runs.
+    #[serde(default)]
+    pub brief: bool,
+    /// Match each near point to at most one unused strip, nearest first.
+    #[serde(default)]
+    pub nearest_only: bool,
     /// Drop: the word before the landing. `set` (default): written -3 every
     /// tick of the fall while there is a pair; `none`: written 0 (the
     /// control); `keep`: left as the game has it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prime: Option<String>,
+    /// Horizontal speed along the seam normal during the first fall, in world units/s.
+    /// Defaults to 0.38 unless drift_stick is specified. Set 0 for a vertical control.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carry: Option<f32>,
     /// Drop: the stick along the strip's drift while falling, 0..1
-    /// (default 0: straight down).
+    /// (default 0).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub drift_stick: Option<f32>,
     /// Ticks: settle after a teleport (default 20), crouch held under the
@@ -1118,6 +1150,8 @@ pub struct VerifyStarted {
     pub seat: String,
     pub map: String,
     pub spots: Vec<VerifySpot>,
+    pub total: usize,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trials: Vec<VerifyPlanned>,
     /// A guess at the batch's length in game ticks (30 a second).
     pub estimated_ticks: u64,
@@ -1168,9 +1202,22 @@ pub struct VerifyTick {
     pub word: Option<i32>,
 }
 
+/// A launch confirmed by the medal chain, in game ticks from the drop.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VerifyLaunch {
+    pub tick: u32,
+    pub at: [f32; 3],
+    pub speed: f32,
+    pub monster: bool,
+}
+
 /// One trial's outcome.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VerifyTrial {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub launches: Vec<VerifyLaunch>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop: Option<String>,
     pub index: usize,
     /// Index into the batch's `spots`.
     pub spot: usize,
@@ -1252,8 +1299,20 @@ pub struct VerifyBest {
 }
 
 /// One spot's outcome.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VerifySpotResult {
+    /// Longest continuous run, and counts over the successful starts here.
+    #[serde(default)]
+    pub best_chain: usize,
+    #[serde(default)]
+    pub chains: usize,
+    #[serde(default)]
+    pub monsters: usize,
+    #[serde(default)]
+    pub peak: Option<f32>,
+    /// How a chain ended, separate from the initial drop's verdict.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub stops: std::collections::BTreeMap<String, u32>,
     /// Index into the batch's `spots`.
     pub spot: usize,
     pub trials: u32,
@@ -1298,6 +1357,9 @@ pub struct VerifySeat {
 /// `superbounce.verify_status`'s result (and `superbounce.verify_cancel`'s).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct VerifyReport {
+    /// Strongest completed drop, sampled once per game tick since release.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highlight: Option<VerifyFlight>,
     /// `none` (no batch yet), `running`, `done`, `failed` or `cancelled`.
     pub state: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1589,7 +1651,10 @@ mod tests {
             old.as_object_mut().unwrap().remove(k);
         }
         let back: Guide = serde_json::from_value(old).unwrap();
-        assert_eq!((back.chance, back.chance_capped, back.jump_in), (None, false, None));
+        assert_eq!(
+            (back.chance, back.chance_capped, back.jump_in),
+            (None, false, None)
+        );
         // On the ground: the count, the cue as the box reads it, and the
         // line.
         let ground = Guide {
@@ -1607,7 +1672,10 @@ mod tests {
             ..s.guide.clone().unwrap()
         };
         let g = serde_json::to_value(&ground).unwrap();
-        assert_eq!((g["jump_in"].clone(), g["cue"].clone()), (12.into(), "Jump in 0.4 s".into()));
+        assert_eq!(
+            (g["jump_in"].clone(), g["cue"].clone()),
+            (12.into(), "Jump in 0.4 s".into())
+        );
         assert_eq!(g["takeoff"]["walk"], false);
         assert_eq!(g["takeoff"]["half"], 0.03);
         assert_eq!(serde_json::from_value::<Guide>(g).unwrap(), ground);
@@ -1736,19 +1804,28 @@ mod tests {
     #[test]
     fn reload_and_tune_params_refuse_unknown_keys_and_tell_null_from_absent() {
         assert!(serde_json::from_value::<ReloadParams>(serde_json::json!({"mapp": "x"})).is_err());
-        let r: ReloadParams = serde_json::from_value(serde_json::json!({"map": "zanzibar"})).unwrap();
+        let r: ReloadParams =
+            serde_json::from_value(serde_json::json!({"map": "zanzibar"})).unwrap();
         assert_eq!(r.map.as_deref(), Some("zanzibar"));
         let t: TuneParams =
             serde_json::from_value(serde_json::json!({"launch_gain": null, "catch": 0.2})).unwrap();
-        assert_eq!((t.launch_gain, t.catch, t.bounce_speed), (Some(None), Some(Some(0.2)), None));
+        assert_eq!(
+            (t.launch_gain, t.catch, t.bounce_speed),
+            (Some(None), Some(Some(0.2)), None)
+        );
         let v = serde_json::to_value(&t).unwrap();
         assert!(v["launch_gain"].is_null() && v.get("bounce_speed").is_none());
         assert!(serde_json::from_value::<TuneParams>(serde_json::json!({"nope": 1})).is_err());
         let out = Tune {
-            bounce_speed: Tuned { value: 5.4, source: "default".into() },
+            bounce_speed: Tuned {
+                value: 5.4,
+                source: "default".into(),
+            },
             ..Tune::default()
         };
-        let value = serde_json::to_value(&out).unwrap()["bounce_speed"]["value"].as_f64().unwrap();
+        let value = serde_json::to_value(&out).unwrap()["bounce_speed"]["value"]
+            .as_f64()
+            .unwrap();
         assert!((value - 5.4).abs() < 1e-6, "{value}");
     }
 
@@ -1837,4 +1914,14 @@ mod tests {
         assert_eq!(v["ghosts"][0]["presses"][0]["button"], "crouch");
         assert_eq!(serde_json::from_value::<Ghosts>(v).unwrap(), g);
     }
+}
+
+/// A single measured path for Studio playback. No predicted points.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct VerifyFlight {
+    pub trial: usize,
+    pub spot: usize,
+    pub positions: Vec<[f32; 3]>,
+    pub launches: Vec<VerifyLaunch>,
+    pub stop: String,
 }

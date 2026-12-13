@@ -175,19 +175,17 @@ fn the_plan_covers_each_target_and_puts_the_control_first() {
     assert_eq!(t[2].id, "t001");
     assert!(t[2].is_point());
     let drops = plan(&s, t);
-    // 2 control heights; slot 2 along × 2 heights × 5 across; the point 1 × 2 × 5.
-    assert_eq!(drops.len(), 2 + 20 + 10);
+    // Control heights, then slot 2 along × 2 heights × 5 across and point 1 × 2 × 5.
+    let controls = drops_per_target(&t[0], &s);
+    assert_eq!(drops.len(), controls + 20 + 10);
     assert_eq!(drops_per_target(&t[1], &s), 20);
     assert_eq!(drops_per_target(&t[2], &s), 10);
-    assert!(drops[..2].iter().all(|d| d.control));
-    // The control drops at its point exactly, on the seam's line and
-    // its floor.
-    let c = drops[0];
-    assert_eq!([c.point[0], c.point[1]], [-10.54, 4.0]);
-    assert!(c.across.abs() < 1e-4);
-    assert!(t[0].miss([c.start[0], c.start[1]]) < 1e-4);
-    assert!((c.point[2] + 3.2).abs() < 1e-4);
-    assert!((c.start[2] - (-3.2 + CONTROL_HEIGHTS[0])).abs() < 1e-4);
+    assert!(drops[..controls].iter().all(|d| d.control));
+    assert!(
+        drops[controls..]
+            .iter()
+            .all(|d| !d.control && d.carry == [0.0; 2])
+    );
     // The ids are the plan's order; the slot's points are across +y.
     for (i, d) in drops.iter().enumerate() {
         assert_eq!(d.id as usize, i);
@@ -296,10 +294,12 @@ enum Pairs {
     NewPair,
     /// The same agent comes out of the touchdown tick at 1.
     Reset,
+    /// A kick on the reset tick mimics a launch.
+    ResetAndLaunch,
 }
 
 /// A body falling under gravity onto a floor at z 0, the HUD's way: a
-/// primed touchdown launches at `launch`, an unprimed one stops.
+/// primed touchdown launches at `launch`, an unprimed one stops unless kicked.
 struct Body {
     pos: [f32; 3],
     vel: [f32; 3],
@@ -407,10 +407,14 @@ impl Body {
             Pairs::NoneInAir => self.pairs = vec![PairSense { agent: 9, word: 1 }],
             Pairs::Rebuild => self.pairs = vec![PairSense { agent: 5, word: 1 }],
             Pairs::NewPair => self.pairs.push(PairSense { agent: 6, word: 1 }),
-            Pairs::Reset => self.pairs[0].word = 1,
+            Pairs::Reset | Pairs::ResetAndLaunch => self.pairs[0].word = 1,
         }
         let primed = self.plan == Pairs::Hold && self.pairs.iter().all(|p| p.word == PRIMED);
-        self.vel[2] = if primed { self.launch } else { 0.0 };
+        self.vel[2] = if primed || self.plan == Pairs::ResetAndLaunch {
+            self.launch
+        } else {
+            0.0
+        };
         self.airborne = self.vel[2] > 0.0;
     }
 }
@@ -545,28 +549,35 @@ fn an_approach_drop_keeps_its_push_and_has_no_drift_fixed() {
 }
 
 #[test]
-fn the_control_heights_touch_down_clearly_over_the_bounce_speed() {
-    // superbounce::speed::BOUNCE_SPEED (the game crate's test ties the
-    // two): the slowest touchdown measured to bounce.
-    const BOUNCE_SPEED: f32 = 5.4;
-    let c = ControlSpec::ascension();
-    assert_eq!(c.heights, CONTROL_HEIGHTS.to_vec());
-    for h in CONTROL_HEIGHTS {
-        // A measured drop lands about 3% under the free fall (4.5 gave
-        // 5.94 of 6.11), so the free fall is 0.5 over at the least.
-        let free = (2.0 * GRAVITY * h).sqrt();
-        assert!(free * 0.97 > BOUNCE_SPEED + 0.3, "{h}: {free}");
+fn ascension_carries_across_the_slot_from_the_recorded_drop_window() {
+    let s = table(MATCH).settings("ascension").unwrap();
+    let t = Target::control(s.control.as_ref().unwrap());
+    let drops = plan(&s, &[t]);
+    assert_eq!(
+        drops.iter().map(|d| d.height).collect::<Vec<_>>(),
+        [3.45, 3.48, 3.40, 3.52]
+    );
+    for d in drops {
+        assert_eq!(d.point, [-10.457, 3.976, -3.2]);
+        assert!((d.across + 0.024).abs() < 1e-5);
+        assert_eq!(d.carry, [-0.12, 0.2]);
+        let travel = carry_travel(d.carry, d.height);
+        assert!((d.start[0] + travel[0] - d.point[0]).abs() < 1e-5);
+        assert!((d.start[1] + travel[1] - d.point[1]).abs() < 1e-5);
+        assert_eq!(d.start[2], d.point[2] + d.height);
     }
-    // The fake body agrees: each height's touchdown is over it.
-    for h in CONTROL_HEIGHTS {
-        let (r, _) = fly(Pairs::Hold, 12.0, h);
-        let speed = r.touchdown.unwrap().speed;
-        assert!(speed > BOUNCE_SPEED + 0.5, "{h}: {speed}");
+}
+
+#[test]
+fn explicit_controls_keep_their_own_point_and_plumb_defaults() {
+    let d = table("map = \"ascension\"\n[drops.control]\npoint = [1.0, 2.0, 3.0]");
+    let s = d.settings("ascension").unwrap();
+    let c = s.control.as_ref().unwrap();
+    assert_eq!(c.heights, [4.5, 5.5]);
+    for drop in plan(&s, &[Target::control(c)]) {
+        assert_eq!(drop.point, [1.0, 2.0, 3.0]);
+        assert_eq!(drop.carry, [0.0; 2]);
     }
-    // The point is on the seam's line.
-    let t = Target::control(&c);
-    assert!(t.across_of([CONTROL_POINT[0], CONTROL_POINT[1]]).abs() < 1e-6);
-    assert!(t.miss([CONTROL_POINT[0], CONTROL_POINT[1]]) < 1e-6);
 }
 
 #[test]
@@ -759,6 +770,23 @@ fn a_control_that_does_not_bounce_stops_the_run_before_the_sweep() {
     assert_eq!(rep.error.as_deref(), job.error());
     assert_eq!(rep.planned, 2 + 4);
     assert!(job.proven().is_empty());
+}
+
+#[test]
+fn a_launch_after_a_reset_cannot_pass_the_control() {
+    let mut job = small_job();
+    play(&mut job, 3, Pairs::ResetAndLaunch, 12.0);
+    assert_eq!(
+        job.error(),
+        Some("control did not bounce: prime_lost (reset (word 1))")
+    );
+    assert_eq!(job.records().len(), 2);
+    for r in job.records() {
+        assert!(r.control);
+        assert_eq!(r.prime_held, Some(false));
+        assert_eq!(r.launch.unwrap().speed, 12.0);
+        assert_eq!(r.outcome, Outcome::PrimeLost);
+    }
 }
 
 #[test]
@@ -1005,7 +1033,6 @@ fn a_carry_reads_from_the_table_and_the_control() {
     assert_eq!(s.control.as_ref().unwrap().carry, Some([0.5, 0.0]));
     // No carry: one, plumb.
     assert_eq!(table(MATCH).settings("ascension").unwrap().carries, vec![[0.0, 0.0]]);
-    assert_eq!(ControlSpec::ascension().carry, None);
     // It round-trips through the TOML a batch writes.
     let m = resolve(parse_match(CARRIED, false).unwrap(), &no_files).unwrap();
     let back = parse_match(&toml::to_string(&m.config).unwrap(), false).unwrap();

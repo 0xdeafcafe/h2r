@@ -273,7 +273,7 @@ pub enum Run {
     ObserveAfter(Arc<ObserveFn>),
     /// A row the tick driver runs ([`tick`]); never part of a chain.
     Tick(tick::At, tick::RowRun),
-    Render(render_rows::At, Kind, Arc<render_rows::Callback>),
+    Render(render_rows::At, Kind, render_rows::RowRun),
 }
 
 /// The kind of a hook (docs/hooking/hooks/feature-engine.md, "Kinds").
@@ -727,7 +727,19 @@ impl<'r> Builder<'r> {
         &mut self, at: render_rows::At, kind: Kind, label: &'static str,
         run: impl Fn(&Runtime, &mut render_rows::Records) + Send + Sync + 'static,
     ) -> HookRef<'_> {
-        self.push(&points::RENDER_GAME_VIEWS, Run::Render(at, kind, Arc::new(run)), label)
+        assert_ne!(at, render_rows::At::Poses, "use render_poses for the frame object copy");
+        let row = render_rows::RowRun::Records(Arc::new(run));
+        self.push(&points::RENDER_GAME_VIEWS, Run::Render(at, kind, row), label)
+    }
+
+    /// Pose objects once in the native frame's copy, before any view reads it.
+    #[track_caller]
+    pub fn render_poses(
+        &mut self, label: &'static str,
+        run: impl Fn(&dyn guest_layout::GuestMemory, &mut dyn guest_layout::GuestMemory) + Send + Sync + 'static,
+    ) -> HookRef<'_> {
+        let row = render_rows::RowRun::Poses(Arc::new(run));
+        self.push(&points::RENDER_GAME_VIEWS, Run::Render(render_rows::At::Poses, Kind::Before, row), label)
     }
 
     pub fn frame(&mut self) -> Frame<'_, 'r> {

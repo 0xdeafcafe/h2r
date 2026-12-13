@@ -824,7 +824,15 @@ impl<C: Clips> MixerHost<C> {
         for (handle, v) in self.voices.iter_mut() {
             if let (Some(exclusive), None) = (pad, v.output) {
                 let owned = v.pad.object.is_some_and(|o| scene.local_objects.contains(&o));
-                v.output = Some(match pad_output(v.pad.class, v.pad.announcer, owned, scene.local_players) {
+                // Menu music uses the game-event class, just like a short cue.
+                // Every segment of a loop shares its track's main output,
+                // including the intro before the first repeat.
+                let route = if v.track.is_some() {
+                    Pad::Main
+                } else {
+                    pad_output(v.pad.class, v.pad.announcer, owned, scene.local_players)
+                };
+                v.output = Some(match route {
                     Pad::Main => audio::VoiceOutput::Main,
                     Pad::Pad if exclusive => audio::VoiceOutput::Side,
                     Pad::Pad => audio::VoiceOutput::Both,

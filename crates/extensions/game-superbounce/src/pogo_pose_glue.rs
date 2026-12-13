@@ -1,29 +1,18 @@
-//! The Pogo Stick's pose in a frame (docs/live/superbounce/pogo-stick.md, "The
-//! pose"): the riders' node rows posed for the draw and put back after it.
+//! Pogo riders and their sticks in the native frame (docs/live/superbounce/pogo-stick.md).
 //!
-//! **Where.** An object's node rows are in its body
-//! (`guest_layout::Object::nodes`), written each tick by the simulation
-//! and read during scene extraction. The native frame poses each rider
-//! and stick before the first view and restores them after the last.
-//!
-//! **The simulation never sees a posed row.** The frame is drawn between
-//! ticks on the game's thread, the bytes kept are the rows' own and are
-//! written back whole ([`restore`]), and nothing outside the two bodies'
-//! row arrays is written. A film's digest of memory after a tick is the
-//! same with the feature on or off.
-//!
-//! A biped is posed once its skeleton has been read from the map file
-//! ([`crate::pogo_skeleton`]); until then, and on a model the pose's
-//! roles are not all found in, it is drawn as the game has it.
+//! The pose row runs on the private object copy before the views share it.
+//! Only the map name and tag index come from the runtime. The simulation,
+//! the guest arena and the next frame all keep their original matrices.
+//! Until the map's skeleton is ready, the rider keeps the ordinary pose.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use guest_layout::memory::GuestMemory;
-use guest_layout::view::objects;
+use frame_scene::NodeMatrix;
 use guest_layout::DatumHandle;
+use guest_layout::memory::GuestMemory;
 #[cfg(test)]
 use guest_layout::points;
-use frame_scene::NodeMatrix;
+use guest_layout::view::objects;
 
 use pogo::RIG;
 
@@ -35,48 +24,31 @@ pub const ROW: u32 = guest_layout::object::NODE_MATRIX_SIZE;
 /// The most rows a body is read for: no model has more nodes.
 pub const MAX_ROWS: u32 = 255;
 
-/// The rows of an object as they were before the pose.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Kept {
-    /// The object's datum.
-    pub object: u32,
-    /// Where its rows are, and how many.
-    pub addr: u32,
-    pub count: u32,
-    /// The rows' bytes.
-    pub bytes: Vec<u8>,
-}
-
-/// The body of the live object `object`: its type and address.
-fn body_of(m: &dyn GuestMemory, object: u32) -> Option<(u8, objects::Body)> {
-    objects::get(m, DatumHandle(object)).ok().flatten()
-}
-
-/// Where the live object `object`'s node rows are, and how many (the
-/// body's size and offset words, as `guest_layout::Object::nodes` reads
-/// them). `None` for an object that is gone or has no rows.
-pub fn node_rows(m: &dyn GuestMemory, object: u32) -> Option<(u32, u32)> {
-    let (_, body) = body_of(m, object)?;
-    let size = u32::from(
-        m.u16(
-            body.addr
-                .checked_add(guest_layout::Object::NODES_SIZE.offset)?,
-        )
-        .ok()?,
-    );
-    let offset = m
-        .u16(
-            body.addr
-                .checked_add(guest_layout::Object::NODES_OFFSET.offset)?,
-        )
-        .ok()? as i16;
-    let count = size / ROW;
-    if offset <= 0 || count == 0 || count > MAX_ROWS {
+/// Only a live object of the expected kind can supply its node block.
+/// Keep the block within this body even if its offset or size is corrupt.
+fn node_rows(m: &dyn GuestMemory, object: u32, kind: u8) -> Option<(u32, u32)> {
+    let h = objects::array(m)
+        .ok()??
+        .get(m, DatumHandle(object))
+        .ok()??;
+    if h.kind(m).ok()? != kind {
         return None;
     }
-    let addr = body.addr.checked_add(offset as u32)?;
-    addr.checked_add(count * ROW)?;
-    Some((addr, count))
+    let header = guest_layout::ObjectHeader::at(h.addr);
+    let body = header.object(m).ok()??;
+    let size = u32::from(body.nodes_size(m).ok()?);
+    let offset = u32::try_from(body.nodes_offset(m).ok()?).ok()?;
+    if offset < guest_layout::Object::SIZE
+        || size == 0
+        || size % ROW != 0
+        || size / ROW > MAX_ROWS
+        || offset + size > u32::from(header.body_size(m).ok()?)
+    {
+        return None;
+    }
+    let addr = body.addr.checked_add(offset)?;
+    addr.checked_add(size)?;
+    Some((addr, size / ROW))
 }
 
 fn rows_of(bytes: &[u8]) -> Vec<NodeMatrix> {
@@ -103,41 +75,21 @@ fn bytes_of(rows: &[NodeMatrix]) -> Vec<u8> {
     out
 }
 
-/// Reads `object`'s rows as they are: what to keep, and the rows.
-fn read(m: &dyn GuestMemory, object: u32) -> Option<(Kept, Vec<NodeMatrix>)> {
-    let (addr, count) = node_rows(m, object)?;
+fn read(m: &dyn GuestMemory, object: u32, kind: u8) -> Option<(u32, Vec<NodeMatrix>)> {
+    let (addr, count) = node_rows(m, object, kind)?;
     let bytes = m.bytes(addr, (count * ROW) as usize).ok()?;
-    let rows = rows_of(&bytes);
-    Some((
-        Kept {
-            object,
-            addr,
-            count,
-            bytes,
-        },
-        rows,
-    ))
+    Some((addr, rows_of(&bytes)))
 }
 
-/// Poses the rider `r` on `sk` and the stick it holds: writes the posed
-/// rows into the two bodies and adds the rows they had to `kept`, each
-/// before its write. `false` when nothing was written: the pose is the
-/// game's own, the biped's rows are not the skeleton's, the stick has
-/// other than a frame and a piston, or either object is gone.
-pub fn pose_rider(
-    m: &mut dyn GuestMemory,
-    r: &Ridden,
-    sk: &Skeleton,
-    keys: &Keys,
-    kept: &mut Vec<Kept>,
-) -> bool {
+/// Validate and solve both objects before changing either of them.
+fn pose_rider(m: &mut dyn GuestMemory, r: &Ridden, sk: &Skeleton, keys: &Keys) -> bool {
     if !r.sample.posed() || r.unit == r.weapon {
         return false;
     }
-    let Some((biped, biped_rows)) = read(m, r.unit) else {
+    let Some((biped, biped_rows)) = read(m, r.unit, objects::BIPED) else {
         return false;
     };
-    let Some((stick, stick_rows)) = read(m, r.weapon) else {
+    let Some((stick, stick_rows)) = read(m, r.weapon, objects::WEAPON) else {
         return false;
     };
     if biped_rows.len() != sk.len() {
@@ -149,102 +101,56 @@ pub fn pose_rider(
     let Some(posed) = pose(sk, keys, &RIG, &biped_rows, &stick_rows, &r.sample) else {
         return false;
     };
-    let mut wrote = false;
-    for (was, rows) in [(biped, &posed.biped[..]), (stick, &posed.stick[..])] {
-        let (addr, bytes) = (was.addr, bytes_of(rows));
-        // Kept before the write, so a write that stops part way is undone.
-        kept.push(was);
-        wrote |= m.write(addr, &bytes).is_ok();
+    if m.write(stick, &bytes_of(&posed.stick)).is_err() {
+        return false;
     }
-    wrote
+    if m.write(biped, &bytes_of(&posed.biped)).is_err() {
+        // A write to the frame pool is all or nothing.
+        let _ = m.write(stick, &bytes_of(&stick_rows));
+        return false;
+    }
+    true
 }
 
-/// Writes every kept row back and empties `kept`: how many objects were
-/// written. An object that has gone since, or whose rows are no longer
-/// where they were or as many, is left alone.
-pub fn restore(m: &mut dyn GuestMemory, kept: &mut Vec<Kept>) -> usize {
-    let mut written = 0;
-    // Last kept first, so an object kept twice ends on its first rows.
-    for k in kept.drain(..).rev() {
-        if node_rows(m, k.object) == Some((k.addr, k.count)) && m.write(k.addr, &k.bytes).is_ok() {
-            written += 1;
-        }
-    }
-    written
-}
-
-/// The skeleton of the biped `unit` in the loaded map `map`, when it has
-/// been read.
-fn skeleton_for(m: &dyn GuestMemory, map: &str, unit: u32) -> Option<Arc<Skeleton>> {
-    let (kind, body) = body_of(m, unit)?;
+fn skeleton_for(
+    pool: &dyn GuestMemory,
+    guest: &dyn GuestMemory,
+    map: &str,
+    unit: u32,
+) -> Option<Arc<Skeleton>> {
+    let (kind, body) = objects::get(pool, DatumHandle(unit)).ok()??;
     if kind != objects::BIPED {
         return None;
     }
-    let definition = body.definition(m).ok()??;
-    let mode = crate::pogo_skeleton::mode_of(m, definition.raw())?;
+    let definition = body.definition(pool).ok()??;
+    let mode = crate::pogo_skeleton::mode_of(guest, definition.raw())?;
     crate::pogo_skeleton::request(map, mode)
 }
 
-/// Poses every rider in `ridden` that has a pose and a skeleton; the rows
-/// they had go to `kept`.
-pub fn pose_all(m: &mut dyn GuestMemory, ridden: &[Ridden], keys: &Keys, kept: &mut Vec<Kept>) {
-    let mut map = None;
+fn pose_all(pool: &mut dyn GuestMemory, guest: &dyn GuestMemory, ridden: &[Ridden], keys: &Keys) {
+    let Ok(map) = crate::health::loaded_map_name(guest) else {
+        return;
+    };
+    if map.is_empty() {
+        return;
+    }
     for r in ridden.iter().filter(|r| r.sample.posed()) {
-        if map.is_none() {
-            map = crate::health::loaded_map_name(m).ok();
-        }
-        let Some(name) = map.as_deref().filter(|n| !n.is_empty()) else {
-            return;
-        };
-        if let Some(sk) = skeleton_for(m, name, r.unit) {
-            pose_rider(m, r, &sk, keys, kept);
+        if let Some(sk) = skeleton_for(pool, guest, &map, r.unit) {
+            pose_rider(pool, r, &sk, keys);
         }
     }
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// The two hooks around the frame's views.
+/// Pose once for every view, including agent and Theater cameras.
 pub fn install_hooks(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
-    let kept = Arc::new(Mutex::new(Vec::<Kept>::new()));
-    let keeping = kept.clone();
-    b.render_row(
-        hooks::render_rows::At::Start,
-        hooks::Kind::Before,
-        "pogo: pose the riders",
-        move |rt, _| {
-            let ridden = crate::pogo_ride::ridden();
-            if ridden.iter().any(|r| r.sample.posed())
-                && let Ok(keys) = crate::pogo_pose::keys()
-            {
-                let mut guest = rt.memory();
-                let mut kept = lock(&keeping);
-                // Rows a frame that never reached its end left posed.
-                restore(&mut *guest, &mut kept);
-                pose_all(&mut *guest, &ridden, keys, &mut kept);
-            }
-        },
-    )
-    // The rows are posed before any view of the frame is drawn,
-    // including the agent spawn view's and Theater's camera.
-    .after_feature("agent-frames")
-    .after_feature("theater-camera")
-    .context_only();
-    b.render_row(
-        hooks::render_rows::At::End,
-        hooks::Kind::After,
-        "pogo: put the rows back",
-        move |rt, _| {
-            if !lock(&kept).is_empty() {
-                let mut guest = rt.memory();
-                restore(&mut *guest, &mut lock(&kept));
-            }
-        },
-    )
-    // After any other hook that reads the rows as drawn.
-    .last()
+    b.render_poses("pogo: pose the riders", |guest, pool| {
+        let ridden = crate::pogo_ride::ridden();
+        if ridden.iter().any(|r| r.sample.posed())
+            && let Ok(keys) = crate::pogo_pose::keys()
+        {
+            pose_all(pool, guest, &ridden, keys);
+        }
+    })
     .context_only();
     Ok(())
 }
@@ -297,6 +203,7 @@ mod tests {
             let pattern: Vec<u8> = (0..BODY_LEN).map(|i| (i * 7 + body) as u8).collect();
             m.put(body, &pattern)
                 .put_u8(header + ObjectHeader::KIND.offset, kind)
+                .put_u16(header + ObjectHeader::BODY_SIZE.offset, BODY_LEN as u16)
                 .put_u32(header + ObjectHeader::BODY.offset, body);
         }
         put_rows(&mut m, BIPED_BODY, &standing(sk, 1.0, AT));
@@ -326,6 +233,17 @@ mod tests {
     }
 
     #[test]
+    fn the_pose_uses_the_native_object_copy() {
+        let mut registry = hooks::Registry::new(hooks::Switches::defaults());
+        registry
+            .add(&hooks::from_fn("pogo-view", install_hooks))
+            .unwrap();
+        let plan = registry.build(&hooks::Base).unwrap();
+        assert_eq!(plan.render_rows.len(), 1);
+        assert_eq!(plan.render_rows[0].at, hooks::render_rows::At::Poses);
+    }
+
+    #[test]
     fn rows_go_to_bytes_and_back() {
         let sk = spartan();
         let rows = standing(&sk, 0.3, AT);
@@ -339,82 +257,65 @@ mod tests {
     }
 
     #[test]
-    fn the_pose_is_written_and_every_byte_is_put_back() {
+    fn both_objects_are_posed_only_in_the_frame_copy() {
         let sk = spartan();
-        let mut w = world(&sk);
+        let w = world(&sk);
         let before = bodies(&w.m);
-        let mut kept = Vec::new();
-        let posed = rider(&w, 1.0);
-        assert!(pose_rider(
-            &mut w.m,
-            &posed,
-            &sk,
-            keys(),
-            &mut kept
-        ));
-        assert_eq!(kept.len(), 2);
-        let during = bodies(&w.m);
-        assert_ne!(during, before);
-        // Only the rows changed: the bytes around them are the body's.
-        for body in [0, BODY_LEN as usize] {
-            let rows_end = (ROWS_AT + sk.len() as u32 * ROW) as usize;
-            assert_eq!(
-                during[body..body + ROWS_AT as usize],
-                before[body..body + ROWS_AT as usize]
-            );
-            assert_eq!(
-                during[body + rows_end..body + BODY_LEN as usize],
-                before[body + rows_end..body + BODY_LEN as usize]
-            );
-        }
-        // What is drawn is the pose's rows.
-        let (_, drawn) = read(&w.m, w.biped).unwrap();
+        let mut frame = w.m.clone();
+        let r = rider(&w, 1.0);
+        assert!(pose_rider(&mut frame, &r, &sk, keys()));
         let posed = pose(
             &sk,
             keys(),
             &RIG,
             &standing(&sk, 1.0, AT),
             &carried_stick(AT),
-            &rider(&w, 1.0).sample,
+            &r.sample,
         )
         .unwrap();
-        assert_eq!(drawn, posed.biped);
-        assert_eq!(read(&w.m, w.stick).unwrap().1, posed.stick);
-
-        assert_eq!(restore(&mut w.m, &mut kept), 2);
-        assert!(kept.is_empty());
-        assert_eq!(bodies(&w.m), before);
-        // Nothing kept, nothing written.
-        assert_eq!(restore(&mut w.m, &mut kept), 0);
+        assert_eq!(
+            read(&frame, w.biped, objects::BIPED).unwrap().1,
+            posed.biped
+        );
+        assert_eq!(
+            read(&frame, w.stick, objects::WEAPON).unwrap().1,
+            posed.stick
+        );
+        let mut expected = before.clone();
+        for (start, rows) in [(0, &posed.biped[..]), (BODY_LEN, &posed.stick[..])] {
+            let at = (start + ROWS_AT) as usize;
+            let bytes = bytes_of(rows);
+            expected[at..at + bytes.len()].copy_from_slice(&bytes);
+        }
+        assert_ne!(expected, before);
+        assert_eq!(bodies(&frame), expected);
         assert_eq!(bodies(&w.m), before);
     }
 
     #[test]
-    fn a_pose_over_a_pose_still_ends_on_the_games_rows() {
-        // A frame that never reached its end, then the next one's pose.
+    fn a_failed_rider_write_does_not_leave_the_stick_posed() {
+        struct RefuseBiped(FakeGuest);
+        impl GuestMemory for RefuseBiped {
+            fn read(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::Fault> {
+                self.0.read(addr, buf)
+            }
+
+            fn write(&mut self, addr: u32, data: &[u8]) -> Result<(), guest_layout::Fault> {
+                if addr == BIPED_BODY + ROWS_AT {
+                    return Err(guest_layout::Fault {
+                        addr,
+                        len: data.len() as u32,
+                        write: true,
+                    });
+                }
+                self.0.write(addr, data)
+            }
+        }
         let sk = spartan();
-        let mut w = world(&sk);
-        let before = bodies(&w.m);
-        let mut kept = Vec::new();
-        let posed = rider(&w, 1.0);
-        assert!(pose_rider(
-            &mut w.m,
-            &posed,
-            &sk,
-            keys(),
-            &mut kept
-        ));
-        let posed = rider(&w, 0.5);
-        assert!(pose_rider(
-            &mut w.m,
-            &posed,
-            &sk,
-            keys(),
-            &mut kept
-        ));
-        assert_eq!(kept.len(), 4);
-        restore(&mut w.m, &mut kept);
-        assert_eq!(bodies(&w.m), before);
+        let w = world(&sk);
+        let mut frame = RefuseBiped(w.m.clone());
+        assert!(!pose_rider(&mut frame, &rider(&w, 1.0), &sk, keys()));
+        assert_eq!(bodies(&frame.0), bodies(&w.m));
     }
 
     #[test]
@@ -422,138 +323,66 @@ mod tests {
         let sk = spartan();
         let mut w = world(&sk);
         let before = bodies(&w.m);
-        let mut kept = Vec::new();
         let mut r = rider(&w, 0.0);
         r.sample.compress = 0.0;
-        assert!(!pose_rider(&mut w.m, &r, &sk, keys(), &mut kept));
-        assert!(kept.is_empty());
+        assert!(!pose_rider(&mut w.m, &r, &sk, keys()));
         assert_eq!(bodies(&w.m), before);
     }
 
     #[test]
-    fn rows_that_are_not_the_models_are_skipped() {
+    fn a_stale_handle_or_invalid_block_leaves_both_objects_alone() {
         let sk = spartan();
-        // A stick with three nodes.
-        let mut w = world(&sk);
-        let stick = carried_stick(AT);
-        put_rows(&mut w.m, STICK_BODY, &[stick[0], stick[1], stick[1]]);
-        let before = bodies(&w.m);
-        let mut kept = Vec::new();
-        let posed = rider(&w, 1.0);
-        assert!(!pose_rider(
-            &mut w.m,
-            &posed,
-            &sk,
-            keys(),
-            &mut kept
-        ));
-        // And with one.
-        put_rows(&mut w.m, STICK_BODY, &stick[..1]);
-        let one = bodies(&w.m);
-        let posed = rider(&w, 1.0);
-        assert!(!pose_rider(
-            &mut w.m,
-            &posed,
-            &sk,
-            keys(),
-            &mut kept
-        ));
-        assert_eq!(bodies(&w.m), one);
-        assert_ne!(one, before);
-        // A biped with a node fewer than its skeleton.
-        let mut w = world(&sk);
-        let rows = standing(&sk, 1.0, AT);
-        put_rows(&mut w.m, BIPED_BODY, &rows[..rows.len() - 1]);
-        let before = bodies(&w.m);
-        let posed = rider(&w, 1.0);
-        assert!(!pose_rider(
-            &mut w.m,
-            &posed,
-            &sk,
-            keys(),
-            &mut kept
-        ));
-        assert_eq!(bodies(&w.m), before);
-        // A body with no rows, and a rider whose stick is its own body.
-        w.m.put_u16(BIPED_BODY + Object::NODES_OFFSET.offset, 0);
-        assert_eq!(node_rows(&w.m, w.biped), None);
-        let posed = rider(&w, 1.0);
-        assert!(!pose_rider(
-            &mut w.m,
-            &posed,
-            &sk,
-            keys(),
-            &mut kept
-        ));
-        let mut own = rider(&w, 1.0);
-        own.weapon = own.unit;
-        assert!(!pose_rider(&mut w.m, &own, &sk, keys(), &mut kept));
-        assert!(kept.is_empty());
-    }
-
-    #[test]
-    fn an_object_gone_or_changed_since_is_not_written() {
-        let sk = spartan();
-        // The stick's object goes between the pose and the restore.
-        let mut w = world(&sk);
-        let before = bodies(&w.m);
-        let mut kept = Vec::new();
-        let posed = rider(&w, 1.0);
-        assert!(pose_rider(
-            &mut w.m,
-            &posed,
-            &sk,
-            keys(),
-            &mut kept
-        ));
-        let during = bodies(&w.m);
-        w.m.put_u16(w.stick_header + ObjectHeader::SALT.offset, 0x7777);
-        assert_eq!(restore(&mut w.m, &mut kept), 1);
-        assert!(kept.is_empty());
-        let after = bodies(&w.m);
-        let half = BODY_LEN as usize;
-        assert_eq!(after[..half], before[..half]);
-        assert_eq!(after[half..], during[half..]);
-
-        // The biped's rows are fewer than they were.
-        let mut w = world(&sk);
-        let posed = rider(&w, 1.0);
-        assert!(pose_rider(
-            &mut w.m,
-            &posed,
-            &sk,
-            keys(),
-            &mut kept
-        ));
-        w.m.put_u16(
-            BIPED_BODY + Object::NODES_SIZE.offset,
-            ((sk.len() as u32 - 1) * ROW) as u16,
-        );
-        let during = bodies(&w.m);
-        assert_eq!(restore(&mut w.m, &mut kept), 1);
-        assert_eq!(bodies(&w.m)[..half], during[..half]);
-
-        // A rider whose unit has gone is not posed at all.
         let w = world(&sk);
-        let mut gone = rider(&w, 1.0);
-        gone.unit = 0xdead_0005;
-        let mut m = w.m;
-        assert!(!pose_rider(&mut m, &gone, &sk, keys(), &mut kept));
-        assert!(kept.is_empty());
-        assert_eq!(node_rows(&FakeGuest::new(), 0), None);
+        let r = rider(&w, 1.0);
+        let unchanged = |mut frame: FakeGuest, r: &Ridden| {
+            let before = bodies(&frame);
+            assert!(!pose_rider(&mut frame, r, &sk, keys()));
+            assert_eq!(bodies(&frame), before);
+        };
+        unchanged(
+            w.m.clone(),
+            &Ridden {
+                unit: 0xdead_0005,
+                ..r
+            },
+        );
+        unchanged(
+            w.m.clone(),
+            &Ridden {
+                weapon: r.unit,
+                ..r
+            },
+        );
+        let mut frame = w.m.clone();
+        frame.put_u16(w.stick_header + ObjectHeader::SALT.offset, 0x7777);
+        unchanged(frame, &r);
+        let mut frame = w.m.clone();
+        frame.put_u8(w.stick_header + ObjectHeader::KIND.offset, objects::BIPED);
+        unchanged(frame, &r);
+        for (body, field, value) in [
+            (STICK_BODY, Object::NODES_SIZE.offset, ROW),
+            (STICK_BODY, Object::NODES_SIZE.offset, ROW * 3),
+            (STICK_BODY, Object::NODES_SIZE.offset, ROW * 2 + 1),
+            (STICK_BODY, Object::NODES_OFFSET.offset, BODY_LEN - ROW),
+            (
+                BIPED_BODY,
+                Object::NODES_SIZE.offset,
+                (sk.len() as u32 - 1) * ROW,
+            ),
+            (BIPED_BODY, Object::NODES_OFFSET.offset, 0),
+        ] {
+            let mut frame = w.m.clone();
+            frame.put_u16(body + field, value as u16);
+            unchanged(frame, &r);
+        }
     }
 
     #[test]
     fn no_map_and_no_tags_poses_no_one() {
-        // The skeleton comes by the loaded map's name and the tag index;
-        // a guest with neither is left as it is.
         let sk = spartan();
-        let mut w = world(&sk);
-        let before = bodies(&w.m);
-        let mut kept = Vec::new();
-        let r = rider(&w, 1.0);
-        pose_all(&mut w.m, &[r], keys(), &mut kept);
-        assert!(kept.is_empty());
-        assert_eq!(bodies(&w.m), before);
+        let w = world(&sk);
+        let mut frame = w.m.clone();
+        pose_all(&mut frame, &FakeGuest::new(), &[rider(&w, 1.0)], keys());
+        assert_eq!(bodies(&frame), bodies(&w.m));
     }
 }

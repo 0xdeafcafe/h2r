@@ -1082,13 +1082,8 @@ impl TrialRun {
             (Outcome::SetupFailed, Some(why.clone()))
         } else if self.last.is_none() {
             (Outcome::SetupFailed, Some("no touchdown".into()))
-        } else if self.launch >= self.bounce_vz {
-            (Outcome::Bounced, None)
         } else {
-            match &self.prime {
-                Some(Err(why)) => (Outcome::PrimeLost, Some(why.clone())),
-                _ => (Outcome::NoBounce, None),
-            }
+            drops::touchdown_outcome(self.prime.as_ref(), self.launch, self.bounce_vz)
         };
         TrialResult {
             outcome,

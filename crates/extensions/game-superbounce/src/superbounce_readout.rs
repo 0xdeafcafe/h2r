@@ -18,20 +18,29 @@
 //! seam's height, as the tracker's own. The line holds
 //! [`MISS_HOLD_TICKS`] against everything but a bounce and a worse miss,
 //! then goes on the next real fall toward a seam, and at [`INFO_TICKS`]
-//! ([`Info`]).
+//! ([`Info`]). Where the history says more, the line says what to change
+//! ([`refine`]): short, long, left or right of the seam, or a drop outside
+//! the window.
+//!
+//! A bounce says how fast it launched for a moment ([`Cheer`]), and while
+//! the player's chain is live its count goes on the line
+//! ([`live_chain`]).
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use hud_kit_core::views::superbounce::Medal;
 use hud_kit_core::views::superbounce_guide as guide_marks;
 use hud_kit_core::views::superbounce_readout::{
-    self as rd, Fall, KindsRow, Miss, Next, Readout, Speed, Steer, View,
+    self as rd, Fall, KindsRow, Launch, Miss, Next, Readout, Side, Speed, Steer, View,
 };
 use hud_kit_core::views::superbounce_segments::{self as segs, Segments};
 use hud_kit_core::model::Values;
 use hud_kit_core::world::Pose;
-use superbounce::Spot;
+use superbounce::rule::{DROP_MAX, DROP_MIN};
+use superbounce::{Spot, Vec3};
 
+use crate::bounce_model::landing::{LAUNCH_TICKS, landing_spot_falling};
 use crate::hud_kit::{self, Handle};
 use crate::superbounce_charge::{
     Course, GRAVITY, Landing, LandingResult, TOUCHDOWN_VZ, edge_distance_xy, need_of,
@@ -57,6 +66,12 @@ pub const GAP_TICKS: u32 = 30;
 /// Ticks of fall speed kept: over a second, more than the landing's
 /// launch window.
 pub const HISTORY: usize = 48;
+/// Ticks the launch line holds the info row after a bounce: a second,
+/// before the seams the flight can reach take it.
+pub const LAUNCH_SHOWN_TICKS: u64 = 30;
+/// Under this horizontal speed (world units a second) a landing has no
+/// way of travel to be short or long of.
+pub const SIDE_SPEED: f32 = 0.2;
 
 /// A direction in the world (`dx`, `dy`) against the aim `yaw`: radians
 /// clockwise from straight ahead, in (-pi, pi]. World yaw turns from +X
@@ -91,8 +106,33 @@ fn drop_fill(s: &State) -> f32 {
     )
 }
 
+/// How far a drop of `drop` world units is outside the drop window, in
+/// metres: over it positive, under it negative, 0 inside.
+pub fn off_window(drop: f32) -> f32 {
+    ((drop - DROP_MAX).max(0.0) - (DROP_MIN - drop).max(0.0)) * METRES_PER_UNIT
+}
+
+/// The count of the first local player's chain while it is live, by the
+/// slot of their last award.
+pub fn live_chain(s: &State) -> Option<u32> {
+    let slot = s
+        .medals
+        .recent
+        .iter()
+        .rev()
+        .find(|a| a.user == Some(0))?
+        .slot;
+    s.medals
+        .players
+        .iter()
+        .find(|(p, r)| *p == slot && r.live && r.chain >= 1)
+        .map(|(_, r)| r.chain)
+}
+
 /// In a primed fall, the drop from the apex and the deciding landing's
-/// distance to its floor polygon's nearest edge, in metres.
+/// distance to its floor polygon's nearest edge, in metres. Outside the
+/// window it says by how much, but not in a live chain's flight, whose
+/// next bounce goes by the speed the seam needs.
 pub fn air(s: &State) -> Option<rd::Air> {
     if !s.airborne || !s.primed() {
         return None;
@@ -102,6 +142,11 @@ pub fn air(s: &State) -> Option<rd::Air> {
     Some(rd::Air {
         drop: drop * METRES_PER_UNIT,
         edge: p.edge.map(|e| e * METRES_PER_UNIT),
+        off: if live_chain(s).is_some() {
+            0.0
+        } else {
+            off_window(drop)
+        },
     })
 }
 
@@ -273,6 +318,8 @@ pub fn ahead(s: &State) -> [Option<crate::superbounce_targets::Mark>; 2] {
 /// - The info row: in a primed fall [`air`], else `info` with `miss_info`.
 /// - The ranked line: [`next`], the state's `second` (which the mode
 ///   leaves empty with `second_bounce` off).
+/// - The launch line: not the state's; the runtime adds it ([`Cheer`]).
+/// - The chain's count: [`live_chain`], with `miss_info`.
 /// - The targets row: not the state's; the runtime adds it
 ///   ([`kinds_row`]).
 /// - The navpoints: the mode's marks (`superbounce_targets::Marks`), each
@@ -293,6 +340,8 @@ pub fn view(s: &State, o: Options, info: Option<Miss>) -> View {
         info: info.filter(|_| o.miss_info),
         air: air(s).filter(|_| o.alignment),
         next: next(s),
+        launch: None,
+        chain: live_chain(s).filter(|_| o.miss_info),
         kinds: None,
         tag: metres(s.marks.tag),
         targets: ahead(s).map(metres),
@@ -387,7 +436,18 @@ pub fn hidden() -> Values {
 /// The fall speed of the last ticks, by game tick.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct History {
-    ticks: VecDeque<(u32, f32)>,
+    ticks: VecDeque<Sample>,
+}
+
+/// One tick of the [`History`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Sample {
+    tick: u32,
+    vz: f32,
+    /// Horizontal velocity, world units a second.
+    across: Option<[f32; 2]>,
+    /// The primed fall's drop from the apex, world units.
+    drop: Option<f32>,
 }
 
 impl History {
@@ -395,19 +455,56 @@ impl History {
     /// oldest go past [`HISTORY`]. A tick not after the last (a new game)
     /// starts the history again.
     pub fn push(&mut self, tick: u32, vz: f32) {
-        if self.ticks.back().is_some_and(|(t, _)| *t >= tick) {
+        if self.ticks.back().is_some_and(|t| t.tick >= tick) {
             self.ticks.clear();
         }
-        self.ticks.push_back((tick, vz));
+        self.ticks.push_back(Sample {
+            tick,
+            vz,
+            across: None,
+            drop: None,
+        });
         while self.ticks.len() > HISTORY {
             self.ticks.pop_front();
         }
     }
 
+    /// Adds the horizontal velocity and the primed fall's drop to the last
+    /// tick pushed.
+    pub fn note(&mut self, across: Option<[f32; 2]>, drop: Option<f32>) {
+        if let Some(t) = self.ticks.back_mut() {
+            t.across = across;
+            t.drop = drop;
+        }
+    }
+
+    fn sample_before(&self, touchdown: u32) -> Option<&Sample> {
+        let want = touchdown.checked_sub(1)?;
+        self.ticks.iter().find(|t| t.tick == want)
+    }
+
     /// The vertical speed on the tick before `touchdown`.
     pub fn before(&self, touchdown: u32) -> Option<f32> {
-        let want = touchdown.checked_sub(1)?;
-        self.ticks.iter().find(|(t, _)| *t == want).map(|(_, v)| *v)
+        self.sample_before(touchdown).map(|t| t.vz)
+    }
+
+    /// The horizontal velocity on the tick before `touchdown`.
+    pub fn across_before(&self, touchdown: u32) -> Option<[f32; 2]> {
+        self.sample_before(touchdown).and_then(|t| t.across)
+    }
+
+    /// The fall's drop on the tick before `touchdown`.
+    pub fn drop_before(&self, touchdown: u32) -> Option<f32> {
+        self.sample_before(touchdown).and_then(|t| t.drop)
+    }
+
+    /// The highest vertical speed from tick `from` on.
+    pub fn peak_since(&self, from: u32) -> Option<f32> {
+        self.ticks
+            .iter()
+            .filter(|t| t.tick >= from)
+            .map(|t| t.vz)
+            .reduce(f32::max)
     }
 
     pub fn clear(&mut self) {
@@ -424,13 +521,19 @@ pub fn speed_in(vz_before: f32, from: f32, to: f32) -> f32 {
     (vz_before * vz_before + 2.0 * GRAVITY * height).sqrt()
 }
 
+/// The seam a landing at `at` was by, as the tracker picks it for a fall at
+/// `vz` on the tick before touchdown.
+fn seam_of(spots: &[Spot], at: Vec3, vz: Option<f32>) -> Option<usize> {
+    landing_spot_falling(spots, at, vz.unwrap_or(0.0))
+}
+
 /// Why `landing` did not bounce, with its numbers in metres and metres a
 /// second: by the seam of `spots` it was by
-/// (`superbounce_charge::landing_spot`), with the vertical speed
+/// (`bounce_model::landing::landing_spot_falling`), with the vertical speed
 /// `vz_before` on the tick before. `None` for a bounce, and when the seam
 /// or a speed the line needs is not known.
 pub fn miss(landing: &Landing, spots: &[Spot], vz_before: Option<f32>) -> Option<Miss> {
-    let spot = || crate::superbounce_charge::landing_spot(spots, landing.at).map(|i| &spots[i]);
+    let spot = || seam_of(spots, landing.at, vz_before).map(|i| &spots[i]);
     let had =
         |s: &Spot| vz_before.map(|vz| speed_in(vz, landing.at[2], s.stand[2]) * METRES_PER_UNIT);
     match landing.result {
@@ -440,6 +543,7 @@ pub fn miss(landing: &Landing, spots: &[Spot], vz_before: Option<f32>) -> Option
             let s = spot()?;
             Some(Miss::Missed {
                 by: edge_distance_xy(s, [landing.at[0], landing.at[1]]) * METRES_PER_UNIT,
+                side: None,
             })
         }
         LandingResult::TooSlow => {
@@ -454,10 +558,124 @@ pub fn miss(landing: &Landing, spots: &[Spot], vz_before: Option<f32>) -> Option
     }
 }
 
+/// Where a landing at `at` came down against `edge`, travelling `across`:
+/// short of it or long past it where the seam was mostly ahead or behind,
+/// else left or right of it.
+pub fn side(at: [f32; 2], edge: [[f32; 3]; 2], across: [f32; 2]) -> Option<Side> {
+    let speed = across[0].hypot(across[1]);
+    if !speed.is_finite() || speed < SIDE_SPEED {
+        return None;
+    }
+    let [a, b] = edge;
+    let (ex, ey) = (b[0] - a[0], b[1] - a[1]);
+    let len2 = ex * ex + ey * ey;
+    let t = if len2 > 0.0 {
+        (((at[0] - a[0]) * ex + (at[1] - a[1]) * ey) / len2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    // From the landing to the edge's nearest point.
+    let (dx, dy) = (a[0] + t * ex - at[0], a[1] + t * ey - at[1]);
+    let ahead = (dx * across[0] + dy * across[1]) / speed;
+    let left = (across[0] * dy - across[1] * dx) / speed;
+    Some(if ahead.abs() >= left.abs() {
+        if ahead > 0.0 { Side::Short } else { Side::Long }
+    } else if left > 0.0 {
+        // The seam is to the left, so the landing was right of it.
+        Side::Right
+    } else {
+        Side::Left
+    })
+}
+
+/// `m` with what the history adds: the side a landing off the seam was
+/// on, from the horizontal velocity `across`; and a drop outside the
+/// window, from the fall's `drop` (world units), for a landing on the seam
+/// with no bounce (either way) or too slow (under it only: over it, more
+/// height is not the fault).
+pub fn refine(
+    m: Miss,
+    landing: &Landing,
+    spots: &[Spot],
+    vz: Option<f32>,
+    across: Option<[f32; 2]>,
+    drop: Option<f32>,
+) -> Miss {
+    let off = drop.filter(|d| d.is_finite()).map_or(0.0, off_window);
+    match m {
+        Miss::Missed { by, .. } => Miss::Missed {
+            by,
+            side: seam_of(spots, landing.at, vz)
+                .zip(across)
+                .and_then(|(i, v)| side([landing.at[0], landing.at[1]], spots[i].edge, v)),
+        },
+        Miss::TooSlow { had, .. } if off < 0.0 => Miss::TooLow { had, by: -off },
+        Miss::NoBounce { had } if off < 0.0 => Miss::TooLow { had, by: -off },
+        Miss::NoBounce { had } if off > 0.0 => Miss::TooHigh { had, by: off },
+        other => other,
+    }
+}
+
+/// The launch line, tick to tick.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Cheer {
+    /// The last award seen; `None` before the first state, whose awards are
+    /// not news.
+    seq: Option<u64>,
+    /// The line, and the readout's tick it went up.
+    shown: Option<(Launch, u64)>,
+}
+
+impl Cheer {
+    /// One tick, the readout's `now`th. A new bounce of the first local
+    /// player's puts its launch up for [`LAUNCH_SHOWN_TICKS`]: the highest
+    /// vertical speed of `history` over its launch window, and whether it
+    /// earned the Monster Bounce. A Bounced takes the line down.
+    pub fn step(&mut self, s: &State, now: u64, history: &History) -> Option<Launch> {
+        let last = s.medals.recent.last().map_or(0, |a| a.seq);
+        // The awards start again at a new game.
+        if self.seq.is_some_and(|seq| last < seq) {
+            *self = Cheer {
+                seq: Some(0),
+                shown: None,
+            };
+        }
+        if let Some(seq) = self.seq
+            && let Some(a) = s
+                .medals
+                .recent
+                .iter()
+                .rev()
+                .find(|a| a.seq > seq && a.user == Some(0))
+        {
+            let from = a.tick.saturating_sub(LAUNCH_TICKS + 1);
+            self.shown = history
+                .peak_since(from)
+                .filter(|v| *v > 0.0 && a.medals.contains(&Medal::Superbounce))
+                .map(|v| {
+                    let launch = Launch {
+                        speed: v * METRES_PER_UNIT,
+                        monster: a.medals.contains(&Medal::Monster),
+                    };
+                    (launch, now)
+                });
+        }
+        self.seq = Some(last);
+        self.shown = self
+            .shown
+            .filter(|(_, at)| now.saturating_sub(*at) < LAUNCH_SHOWN_TICKS);
+        self.shown.map(|(l, _)| l)
+    }
+}
+
 /// The speed in a miss line carries, metres a second; 0 for one with none.
 fn speed_in_of(m: &Miss) -> f32 {
     match *m {
-        Miss::TooSlow { had, .. } | Miss::NoBounce { had } | Miss::Through { had } => had,
+        Miss::TooSlow { had, .. }
+        | Miss::TooHigh { had, .. }
+        | Miss::TooLow { had, .. }
+        | Miss::NoBounce { had }
+        | Miss::Through { had } => had,
         _ => 0.0,
     }
 }
@@ -578,6 +796,7 @@ struct Live {
     handle: Handle,
     history: History,
     info: Info,
+    cheer: Cheer,
     flash: SwitchFlash,
     ticks: u64,
 }
@@ -596,6 +815,7 @@ impl Live {
                 self.history.clear();
             }
             self.flash = SwitchFlash::default();
+            self.cheer = Cheer::default();
             self.handle.publish(hidden());
             for id in [rd::TAG, rd::TARGET_1, rd::TARGET_2] {
                 self.handle.navpoint_at(id, None);
@@ -607,14 +827,32 @@ impl Live {
         };
         if let (Some(tick), Some(vz)) = (s.tick, s.vz) {
             self.history.push(tick, vz);
+            self.history.note(
+                s.velocity.map(|v| [v[0], v[1]]),
+                s.phase
+                    .filter(|_| s.airborne && s.primed())
+                    .and_then(|p| p.drop),
+            );
         }
         let history = &self.history;
         let info = self.info.step(&s, self.ticks, |l| {
-            miss(l, &mode::current_spots(), history.before(l.tick))
+            let spots = mode::current_spots();
+            miss(l, &spots, history.before(l.tick)).map(|m| {
+                refine(
+                    m,
+                    l,
+                    &spots,
+                    history.before(l.tick),
+                    history.across_before(l.tick),
+                    history.drop_before(l.tick),
+                )
+            })
         });
         let o = crate::superbounce_options::current();
         let since = self.flash.step(s.switched, s.tick.unwrap_or(0));
+        let launch = self.cheer.step(&s, self.ticks, &self.history);
         let v = View {
+            launch: launch.filter(|_| o.miss_info),
             kinds: kinds_row(
                 &s,
                 crate::superbounce_targets::mode().unwrap_or(o.targets),
@@ -668,6 +906,7 @@ pub fn install(registry: &mut hooks::Registry) -> anyhow::Result<()> {
         handle,
         history: History::default(),
         info: Info::default(),
+        cheer: Cheer::default(),
         flash: SwitchFlash::default(),
         ticks: 0,
     };

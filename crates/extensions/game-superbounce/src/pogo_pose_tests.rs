@@ -103,6 +103,8 @@ pub fn sample(
         compress,
         flare: 0.0,
         tuck,
+        squash: 0.0,
+        lean: 0.0,
         trick,
     }
 }
@@ -364,6 +366,87 @@ fn tuck_brings_the_pegs_up_toward_the_pelvis() {
     let lift = tucked.stick[0].position[2] - out.stick[0].position[2];
     assert!((lift - keys().mounted.tuck_lift).abs() < 1e-5, "{lift}");
     assert!(dist(tucked.biped[PELVIS].position, out.biped[PELVIS].position) < 1e-5);
+}
+
+#[test]
+fn a_squash_and_a_stretch_are_the_bodys_and_keep_the_contacts() {
+    let sk = spartan();
+    let level = mounted();
+    for squash in [-1.0, -0.5, 0.5, 1.0] {
+        for tuck in [0.0, 1.0] {
+            let mut s = sample(1.0, 0.5, tuck, None);
+            s.squash = squash;
+            let p = posed(&s);
+            for side in [LEFT, RIGHT] {
+                assert!(foot_off(&sk, &p, side) < MM, "{squash} {tuck}");
+                assert!(hand_off(&sk, &p, side) < MM, "{squash} {tuck}");
+            }
+            lengths_kept(&sk, &p);
+        }
+        let mut s = sample(1.0, 0.0, 1.0, None);
+        s.squash = squash;
+        let p = posed(&s);
+        // The stick where it was; the pelvis down on it, or up off it.
+        assert!(dist(p.stick[0].position, level.stick[0].position) < 1e-5);
+        let moved = p.biped[PELVIS].position[2] - level.biped[PELVIS].position[2];
+        let want = -squash * if squash > 0.0 { SQUASH_DROP } else { STRETCH_RISE };
+        assert!((moved - want).abs() < 1e-5, "{squash}: {moved}");
+    }
+}
+
+#[test]
+fn a_lean_turns_the_rider_and_the_stick_together() {
+    let m = mounted();
+    let pelvis = m.biped[PELVIS].position;
+    for lean in [-1.0, 0.5, 1.0] {
+        let mut s = sample(1.0, 0.0, 1.0, None);
+        s.lean = lean;
+        let (place, turn) = apart(
+            &posed(&s),
+            &turned(&m, lean * LEAN_PITCH.to_radians(), pelvis),
+        );
+        assert!(place < 1e-4 && turn < 1e-4, "{lean}: {place}, {turn}");
+    }
+}
+
+#[test]
+fn the_heel_clicker_brings_the_heels_together_over_the_bars() {
+    let sk = spartan();
+    let p = at_trick(Trick::HeelClicker, 0.5);
+    for side in [LEFT, RIGHT] {
+        assert!(hand_off(&sk, &p, side) < MM);
+        assert!(foot_off(&sk, &p, side) > 0.1);
+    }
+    let feet = dist(p.biped[FEET[LEFT]].position, p.biped[FEET[RIGHT]].position);
+    assert!(feet < 0.05, "{feet}");
+}
+
+#[test]
+fn the_360_and_the_flair_spin_the_whole_rider() {
+    let m = mounted();
+    let pelvis = m.biped[PELVIS].position;
+    // Half way round: every row turned half about the upright through the
+    // pelvis.
+    let back = |x: &NodeMatrix| {
+        let r = rz(std::f32::consts::PI);
+        NodeMatrix {
+            scale: x.scale,
+            forward: m_vec(r, x.forward),
+            left: m_vec(r, x.left),
+            up: m_vec(r, x.up),
+            position: add(pelvis, m_vec(r, sub(x.position, pelvis))),
+        }
+    };
+    let spun = |p: &Posed| Posed {
+        biped: p.biped.iter().map(back).collect(),
+        stick: [back(&p.stick[0]), back(&p.stick[1])],
+    };
+    let (place, turn) = apart(&at_trick(Trick::ThreeSixty, 0.5), &spun(&m));
+    assert!(place < 1e-4 && turn < 1e-4, "360: {place}, {turn}");
+    // The Flair: a backflip, spun.
+    let flipped = at_trick(Trick::Backflip, 0.5);
+    let (place, turn) = apart(&at_trick(Trick::Flair, 0.5), &spun(&flipped));
+    assert!(place < 1e-4 && turn < 1e-4, "flair: {place}, {turn}");
 }
 
 #[test]

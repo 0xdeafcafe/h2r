@@ -11,9 +11,9 @@
 //!
 //! `H2_MAP_DIR` wins over the disc and the store as a whole-file override
 //! (maps.md §8), and the copy is marked exact, so the package rewrite over
-//! the served maps leaves it alone: the game loads exactly the bytes the
-//! editor holds, edits included, without saving a package or touching the
-//! data root's `active.toml`.
+//! the served maps leaves it alone. Studio includes unsaved edits and, for
+//! Superbounce, the Pogo kit in that copy without saving a package or
+//! touching the data root's `active.toml`.
 
 
 /// How often the editor game presents (`graphics.fps`): a 120 Hz display's
@@ -293,6 +293,21 @@ pub(super) fn prepare_map(
             (level, document.to_owned())
         }
     };
+    if variant.is_some() {
+        // Both game.start and simulations supply the actual launch record.
+        // A walk's HUD toggle and the document's remembered mode are unrelated.
+        let script = level
+            .variant
+            .as_ref()
+            .and_then(|v| v.script.as_deref())
+            .map(rules::Ir::decode)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        if script.as_ref().is_some_and(boot::rules_header::asks_superbounce) {
+            install_pogo(&dir.join(format!("{stem}.map")), &stem)
+                .map_err(|e| format!("preparing the Pogo kit for {stem}: {e}"))?;
+        }
+    }
     // The game plays this file as written: the package set's rewrite, which
     // runs over every map the game serves (the override included), leaves it
     // alone, so the game's header checksum and tag index are the copy's and
@@ -300,6 +315,29 @@ pub(super) fn prepare_map(
     workspace::serve::mark_preview_map(dir, &stem)
         .map_err(|e| format!("marking the play copy {stem}: {e}"))?;
     Ok((level.name, false))
+}
+
+/// Add just the baked kit over the edited play copy. The scenario writer
+/// appends flag areas outside the cache, so keep them outside the rebuild.
+fn install_pogo(file: &Path, name: &str) -> Result<(), String> {
+    use content_kit::served::placed_in;
+    use scenario_edit::marker_view::game_markers::record::tail_len;
+    use std::io::Cursor;
+
+    let copy = std::fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
+    let tail = tail_len(&mut Cursor::new(&copy), copy.len() as u64) as usize;
+    let (base, areas) = copy.split_at(copy.len() - tail);
+    if placed_in(Cursor::new(base)).is_some() {
+        return Ok(());
+    }
+    let scope = workspace::scope_of_bytes(base).ok_or("cannot read the play copy's header")?;
+    let package = workspace::pogo_kit::PogoKit::BAKED.package()?;
+    let (mut built, _) = workspace::build_map(base, &[package], &workspace::Target { name, scope })?;
+    if placed_in(Cursor::new(&built)).is_none() {
+        return Err("the play copy does not contain all three Pogo looks".into());
+    }
+    built.extend_from_slice(areas);
+    content::store::write_atomic(file, &built).map_err(|e| format!("writing {}: {e}", file.display()))
 }
 
 /// A level that is not the disc's or an installed campaign's (a map made
@@ -462,6 +500,9 @@ pub struct Launch {
     /// each a phantom peer of the loopback System Link lobby it then hosts
     /// (docs/apps/studio/game-view.md, "Bots"). Only with `editor`.
     pub bots: Option<boot::editor_bots::Request>,
+    /// Simulation host pacing (`h2 play --speed`). At 1 the default
+    /// pacing applies. The game always steps at its usual tick length.
+    pub sim_speed: u8,
     /// `--forge`: the editor-mode level boots as a Forge session
     /// (docs/apps/studio/game-view.md, "Forge in the own game").
     pub forge: bool,
@@ -539,6 +580,9 @@ impl Launch {
                 "--bot-difficulty".to_owned(),
                 bots.difficulty.name().to_owned(),
             ]);
+            if self.sim_speed != 1 {
+                args.extend(["--speed".to_owned(), self.sim_speed.to_string()]);
+            }
         }
         if self.forge {
             args.push("--forge".to_owned());
@@ -815,6 +859,96 @@ mod tests {
     use crate::play::testing::Temp;
 
     #[test]
+    fn superbounce_start_and_simulation_put_pogo_on_the_edited_copy_only() {
+        use crate::app::{Action, App};
+        use crate::play::{Play, mode, pair::Request};
+        use scenario_edit::marker_view::game_markers::Area;
+        use scenario_edit::{BlockKind, Command, MapSource, Session, Value};
+
+        let t = Temp::new("pogo-launch");
+        let disc = t.0.join("disc");
+        let source = disc.join("maps/court.map");
+        let dir = t.0.join("override");
+        std::fs::create_dir_all(disc.join("maps")).unwrap();
+        let original = content_kit::fixture::fixture(0);
+        std::fs::write(&source, &original).unwrap();
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.dispatch(Action::OpenSource(source.clone()));
+        let flags = BlockKind::NetgameFlags;
+        let at = [5.0, 6.0, 7.0];
+        app.session.add_entry(flags, None).unwrap();
+        app.session.apply(Command::set(flags, 0, "position", Value::Vec3(at))).unwrap();
+        let area = Area::radius(3.0);
+        app.session.apply(Command::area(0, Some(area.clone()))).unwrap();
+
+        app.pairing.published = Some(serde_json::json!({"state": "none"}));
+        app.pairing.link = Some(std::sync::Arc::new(Play::new().link_view(&app)));
+        crate::api::Api::new()
+            .call(&mut app, "game.start", serde_json::json!({"script": "superbounce"}))
+            .unwrap();
+        let Some(Request::StartOwnVariant(start)) = app.pairing.requests.pop() else {
+            panic!("expected game.start to queue the script");
+        };
+        app.pairing.bots_next = Some(3);
+        crate::api::game_link::launch_variant(&mut app, Some(mode::SUPERBOUNCE)).unwrap();
+        let Some(Request::LaunchSimulation { variant: Some(sim), .. }) = app.pairing.requests.pop() else {
+            panic!("expected a simulation launch");
+        };
+
+        let prepare = |variant: Option<&str>| {
+            write_launch_copy(&app.session, &disc, &t.0, &dir, variant).unwrap()
+        };
+        let file = dir.join("court.map");
+        for text in [&start, &sim] {
+            assert_eq!(prepare(Some(text.as_str())), "court");
+            assert_eq!(std::fs::read_to_string(dir.join("studio-package-map")).unwrap(), "court");
+            assert!(content_kit::served::placed_in(std::fs::File::open(&file).unwrap()).is_some());
+            let mut copy = Session::new();
+            copy.open(MapSource::file(&file)).unwrap();
+            let scenario = copy.scenario().unwrap();
+            assert_eq!(scenario.get(flags, 0, "position").unwrap().as_vec3(), Some(at));
+            assert_eq!(scenario.area(0), Some(&area));
+            assert!(app.session.is_dirty());
+            assert!(std::fs::read(&source).unwrap() == original);
+        }
+
+        // A previous launch and the remembered mode must not affect another variant.
+        let slayer = mode::Mode::GameType("slayer".into()).variant_text().unwrap().unwrap();
+        let plain = write_copy(&app.session, "court", &t.0.join("plain")).unwrap();
+        for variant in [Some(slayer.as_str()), None] {
+            prepare(variant);
+            assert!(std::fs::read(&file).unwrap() == std::fs::read(&plain).unwrap());
+        }
+    }
+
+    #[test]
+    fn superbounce_leaves_an_existing_pogo_kit_byte_identical() {
+        let t = Temp::new("pogo-held");
+        let file = t.0.join("court.map");
+        let original = content_kit::fixture::kitted().bytes;
+        std::fs::write(&file, &original).unwrap();
+        install_pogo(&file, "court").unwrap();
+        assert!(std::fs::read(file).unwrap() == original);
+    }
+
+    #[test]
+    fn superbounce_refuses_a_map_that_cannot_hold_the_kit() {
+        let t = Temp::new("pogo-refused");
+        let disc = t.0.join("disc");
+        let dir = t.0.join("override");
+        std::fs::create_dir_all(disc.join("maps")).unwrap();
+        let source = disc.join("maps/example.map");
+        std::fs::copy(t.map("example"), &source).unwrap();
+        let mut session = scenario_edit::Session::new();
+        session.open(scenario_edit::MapSource::file(source)).unwrap();
+        let text = crate::play::mode::Mode::Script("superbounce".into()).variant_text().unwrap();
+        let why = write_launch_copy(&session, &disc, &t.0, &dir, text.as_deref()).unwrap_err();
+        assert!(why.contains("Pogo kit for example"), "{why}");
+        assert!(!dir.join("studio-package-map").exists());
+    }
+
+    #[test]
     fn the_open_maps_can_supply_the_extracted_disc_root() {
         let t = Temp::new("extracted-root");
         let maps = t.0.join("Maps");
@@ -956,6 +1090,7 @@ mod tests {
             editor: false,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             sandbox: Default::default(),
             map_variant_file: None,
@@ -1005,6 +1140,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             sandbox: Default::default(),
             map_variant_file: None,
@@ -1071,6 +1207,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             sandbox: Default::default(),
             map_variant_file: None,
@@ -1099,6 +1236,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             sandbox: Default::default(),
             map_variant_file: None,
@@ -1136,6 +1274,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: Some(Request { count: 5, difficulty: Difficulty::Heroic }),
+            sim_speed: 1,
             forge: false,
             sandbox: Default::default(),
             map_variant_file: None,
@@ -1155,11 +1294,19 @@ mod tests {
             "heroic".into(),
         ]), "{args:?}");
         assert!(l.shell_line().ends_with(" --editor --no-audio --bots 5 --bot-difficulty heroic"));
+        assert!(!args.iter().any(|a| a == "--speed"));
+        for sim_speed in [2, 4] {
+            let sim = Launch { sim_speed, ..l.clone() };
+            let mut expected = args.clone();
+            expected.extend(["--speed".to_owned(), sim_speed.to_string()]);
+            assert_eq!(sim.command().1, expected);
+            assert!(sim.shell_line().ends_with(&format!(" --speed {sim_speed}")));
+        }
         // `h2 play` takes the bots for an editor game only.
-        let plain = Launch { editor: false, ..l.clone() };
-        assert!(!plain.command().1.iter().any(|a| a == "--bots"));
-        let none = Launch { bots: None, ..l };
-        assert!(!none.command().1.iter().any(|a| a.starts_with("--bot")));
+        let plain = Launch { editor: false, sim_speed: 4, ..l.clone() };
+        assert!(!plain.command().1.iter().any(|a| a == "--bots" || a == "--speed"));
+        let none = Launch { bots: None, sim_speed: 4, ..l };
+        assert!(!none.command().1.iter().any(|a| a.starts_with("--bot") || a == "--speed"));
     }
 
     #[test]
@@ -1174,6 +1321,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             sandbox: Default::default(),
             map_variant_file: None,
@@ -1204,6 +1352,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: true,
             sandbox: Default::default(),
             map_variant_file: None,
@@ -1272,6 +1421,7 @@ mod tests {
             editor: true,
             variant_file: None,
             bots: None,
+            sim_speed: 1,
             forge: false,
             sandbox: Default::default(),
             map_variant_file: None,

@@ -114,7 +114,9 @@ written as in a game. A superbounce batch run plays on copies of them:
 its `bots/` is a directory of its own, each shared file linked but those
 two, which are copied in (`sim_cmd::make_bounce_data`). So no run sees
 another's proofs (a proven site weighs more in the practice's pick) and
-every run of a sweep starts alike. The batch keeps
+every run of a sweep starts alike.
+
+The batch keeps
 `<out>/runs/<id>/harvest/start` (what the run began with) and
 `harvest/end` (what it ended with), even when it removes the data.
 `h2 sim harvest <results dir> [--data DIR] [--dry-run]` merges what each
@@ -143,7 +145,9 @@ start = [-8.4, 2.5, -0.76]     # optional; unset: the site's approach
 (`bots::drill::set`); each practising bot walks to the start, and
 standing there unprimed asks for its word
 ([bots.md, "Practising bounces"](../bots/bots.md#practising-bounces),
-"The drill"). A `before` on the game tick (`sim: drill word`) takes the
+"The drill").
+
+A `before` on the game tick (`sim: drill word`) takes the
 asks (`bots::drill::take_arm_requests`) and writes −3 over each unit's
 level pair word (`live_telemetry::havok_agents::set_pair_word` on the
 pair `fixed_pair` finds), the write `havok.pair.set` makes
@@ -352,11 +356,11 @@ approach = { stick = 0.3, lead = 0.2, from = ["+", "-"] }  # optional
   written 0 every tick and the body stopped until it is still for 3 ticks,
   so the teleport carries no prime and no speed. Arm: -3 on the still
   body and, in the same tick, the lift teleport straight up to the drop
-  height. Fall and after: -3 is written over every fixed-body pair of the
-  body (`live_telemetry::havok_agents::level_pairs` and `set_level_words`)
-  every tick until `after_ticks` past touchdown, so a pair rebuilt in the
-  air or by a sleep is primed again before the next tick. Each tick's
-  row keeps the pairs' agents and words before the write. Through every
+  height. On each falling row the harness writes -3 over every fixed-body
+  pair (`live_telemetry::havok_agents::level_pairs` and `set_level_words`)
+  so a pair rebuilt in the air or by a sleep is primed again before the
+  next tick. Each row keeps the pairs' agents and words before the write.
+  The writes stop when the harness sees touchdown. Through every
   phase the seat's phantom pad is held (`Phantoms::hold_pad`, forwarded
   by the sim's `Metered` seat), so its brain never steers; a seat whose
   pad can't be held is a note in the report.
@@ -397,28 +401,35 @@ approach = { stick = 0.3, lead = 0.2, from = ["+", "-"] }  # optional
   no drops, and a note in the report names the targets skipped. The
   control keeps its own `carry`.
 - **Outcomes.** A touchdown is the vertical speed coming back over -0.5
-  after falling faster than -1. `bounced`: the best vertical speed of the
-  touchdown tick and the 3 after (`sim::drops::LAUNCH_TICKS`, the game's
-  landing window too) reached `bounce_vz`; the record gives the
-  launch speed and height (apex minus the touchdown's low point, the rest
-  estimated ballistically if the apex comes after `after_ticks`).
-  Otherwise the touchdown tick's prime decides: the pairs read the tick
-  before must come out of it with the same agents, all still -3, and no
-  new pair that isn't -3. When they don't, the drop is `prime_lost`, with
-  the reason `no_pair`, `rebuilt`, `reset (word w)` or `new_pair (word w)`;
-  when they do, `no_bounce`. `setup_failed` names the step (`teleport:
+  after falling faster than -1. At least one pair must be present for the
+  last write. All those agents must survive the touchdown tick at -3,
+  and any new pair must also read -3. A failed check gives `prime_lost`
+  even on a strong launch, with reason `no_pair`, `rebuilt`, `reset (word w)`
+  or `new_pair (word w)`. With the prime held, the drop is `bounced` if
+  the best vertical speed on the touchdown row and the next three rows
+  (`sim_bench::drops::LAUNCH_TICKS`) reaches `bounce_vz`, otherwise
+  `no_bounce`. Every touchdown record keeps the launch speed and height,
+  including on a lost prime. Height is the climb from the touchdown's low
+  point to the apex, with a ballistic estimate beyond `after_ticks`.
+  `setup_failed` names the step (`teleport:
   ...`, `did not settle in 240 ticks`, `lift: never ran`, `no touchdown in
-  300 ticks`) and is tried again. A failed prime is never counted as
-  `no_bounce`.
-- **The control.** Every run starts with the control drop, alone: on
-  Ascension the slot seam at (-10.54, 4.0, -3.19), on the seam's line
-  (across 0), from 4.5 and 5.5 over its floor: touchdowns near 5.9 and
-  6.6 units/s, clearly over the 5.4 that bounces (a drop from 3.6
-  touches down at 5.38, under it). When none bounces, the run stops with `control did not
-  bounce: <outcome>` (the outcomes and reasons seen), the report is still
-  written, and `h2 sim drops` exits with that error. Another map needs
-  `[drops.control] point = [x,y,z]` (with optional `heights`, `edge`,
-  `drift`, `carry`) or `no_control = true`.
+  300 ticks`) and is tried again.
+- **The control.** The built-in Ascension control
+  (`sim_bench::drops::ControlSpec::ascension`) aims at the ghost landing
+  `[-10.457, 3.976, -3.20]`, 0.024 short of the slot at y 4.0. It carries
+  `[-0.12, 0.2]` units/s toward the seam and tries heights
+  `[3.45, 3.48, 3.40, 3.52]` in order. These inputs come from the
+  [carried drops](../superbounce/notes/2026-11-22-seam-drop-depth.md).
+  The heights vary where the body meets the floor as the sweep turns on,
+  and the motion across the edge gives the contact its upward component
+  ([the bounce rule](../superbounce/notes/2026-11-23-why-bounces-work.md)).
+  Each run tries one control drop at a time until a primed bounce opens
+  the queue. If none qualifies, the run writes its report and exits with
+  `control did not bounce: <outcome>` and the reasons seen.
+  An explicit `[drops.control]` replaces the built-in recipe. It requires
+  `point = [x,y,z]` and accepts `edge`, `drift`, `heights` (default
+  `[4.5, 5.5]`) and `carry` (default `[0, 0]`). Other maps require this
+  table or `no_control = true`.
 - **Records.** Each drop's record (`sim::drops::Record`) gives the target
   id and shape, point, height, across and along offsets, side, carry,
   seat, attempts, release tick, outcome and reason, the touchdown (tick,
@@ -468,3 +479,10 @@ control's state and the error; [agent-api.md](../../extensions/agent/agent-api.m
 `h2 sim bounces` runs trials on the same targets from a saved machine,
 seven ticks a wave, and ranks the seams by the error a player may make
 ([bounce-search.md](../bots/training/bounce-search-fork.md)).
+It uses the same touchdown verdict.
+
+A comparison trial that deliberately
+writes word 0 records `no_bounce` on touchdown, even if the body primes
+itself on contact. The site's `unprimed_bounced` counter tracks these
+launches at or above `bounce_vz` separately. They contribute to neither
+the bounce total nor the site's proof.

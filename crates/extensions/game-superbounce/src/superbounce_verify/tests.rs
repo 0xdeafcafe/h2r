@@ -247,7 +247,7 @@ fn bad_params_are_named() {
         assert!(e.contains(want), "{want}: {e}");
     }
     let big = VerifyParams {
-        turns: Some(vec![0.0; 40]),
+        turns: Some(vec![0.0; plan::MAX_TRIALS / 20 + 1]),
         distances: Some(vec![0.3; 20]),
         ..ask("crouch")
     };
@@ -473,6 +473,7 @@ fn run_drop(prime: Prime, land: Vec3, vz_in: f32, vz_out: f32) -> (VerifyTrial, 
     let s = strip([0.0, 0.0, 0.0], 0.5);
     let mut c = config(TrialKind::Drop);
     c.prime = prime;
+    c.carry = 0.0;
     let t = plan::drop_trial(0, &s, 0.0, 0.0, 2.0);
     let mut run = Run::new(0, t, s, &c);
     let mut acts = Vec::new();
@@ -500,7 +501,12 @@ fn run_drop(prime: Prime, land: Vec3, vz_in: f32, vz_out: f32) -> (VerifyTrial, 
             // Falls for 10 ticks, then lands.
             if falling < 10 {
                 vz = -vz_in;
-                pos = [land[0], land[1], 1.0];
+                // Start at the lift and finish within one tick of the strip.
+                pos = if falling == 1 {
+                    t.start
+                } else {
+                    [land[0], land[1], (10 - falling) as f32 * vz_in / 30.0]
+                };
             } else if falling == 10 {
                 vz = vz_out;
                 pos = [land[0], land[1], 0.0];
@@ -699,20 +705,23 @@ fn spots_spread_across_seats_a_spartan_a_spot() {
 }
 
 #[test]
-fn fewer_spots_than_seats_deal_the_trials_round_robin() {
+fn fewer_spots_than_seats_never_split_a_strip() {
     let p = plan::plan(&ask("drop"), &strips(2)).unwrap();
     let q = plan::assign(&p.trials, 5);
-    assert!(q.iter().all(|s| !s.is_empty()), "every seat has work");
-    let lens: Vec<usize> = q.iter().map(Vec::len).collect();
-    assert!(lens.iter().max().unwrap() - lens.iter().min().unwrap() <= 1, "{lens:?}");
+    assert_eq!(q.iter().filter(|s| !s.is_empty()).count(), 2);
+    assert_eq!(q.concat().len(), p.trials.len());
 }
 
 #[test]
-fn idle_seats_steal_from_the_longest_queue() {
-    assert_eq!(plan::assign(&[], 4), vec![Vec::<usize>::new(); 4]);
-    assert_eq!(plan::steal_from(&[0, 5, 2], 0), Some(1));
-    assert_eq!(plan::steal_from(&[0, 0, 0], 0), None);
-    assert_eq!(plan::steal_from(&[3, 0], 0), None, "never from itself");
+fn unprimed_controls_never_save_or_override_a_proven_strip() {
+    let mut req = ask("drop");
+    req.prime = Some("none".into());
+    req.save = Some(true);
+    let mut p = plan::plan(&req, &strips(1)).unwrap();
+    assert!(!p.config.save);
+    p.targets[0].spot.status = superbounce::Status::Proven;
+    let failed = agent_proto::superbounce::VerifySpotResult { status: "failed".into(), ..Default::default() };
+    assert!(summary::entries(p.config.kind, &p.targets, &[failed], &[]).is_empty());
 }
 
 #[test]
@@ -736,4 +745,53 @@ fn near_picks_the_scan_s_spots_by_where_they_stand() {
     ] {
         assert!(plan::plan(&bad, &spots).is_err());
     }
+}
+
+#[test]
+fn default_drop_leads_the_seam_and_vertical_control_does_not() {
+    let spots = strips(1);
+    let mut req = ask("drop");
+    let carried = plan::plan(&req, &spots).unwrap();
+    assert_eq!(carried.trials.len(), 15);
+    assert_eq!(carried.config.carry, 0.38);
+    let release = carried.trials[7];
+    assert_eq!(release.height, Some(3.45));
+    assert!(release.start[1] < release.point[1]);
+    req.carry = Some(0.0);
+    let vertical = plan::plan(&req, &spots).unwrap();
+    assert_eq!(vertical.trials[7].start[1], release.point[1]);
+    req.carry = Some(0.38);
+    req.drift_stick = Some(0.3);
+    assert!(plan::plan(&req, &spots).is_err());
+}
+
+#[test]
+fn nearest_reserves_one_scan_spot_per_requested_stand() {
+    let p = VerifyParams {
+        near: Some(vec![[0.08, 0.0, 0.0], [0.08, 0.0, 0.0]]),
+        nearest_only: true,
+        ..ask("drop")
+    };
+    let candidates = [strip([0.0; 3], 1.0), strip([0.09, 0.0, 0.0], 0.5)];
+    let plan = plan::plan(&p, &candidates).unwrap();
+    assert_eq!(plan.targets[0].spot.stand, candidates[1].stand);
+    assert_eq!(plan.targets[1].spot.stand, candidates[0].stand);
+}
+
+#[test]
+fn summary_separates_starts_chain_completions_and_monsters() {
+    use agent_proto::superbounce::VerifyLaunch;
+    let targets = vec![plan::Target { index: Some(0), spot: strips(1)[0] }];
+    let launch = |tick, speed| VerifyLaunch { tick, at: [0.0; 3], speed, monster: speed > 16.0 };
+    let outcomes = [
+        VerifyTrial { ok: true, launches: vec![launch(40, 9.0), launch(160, 17.0)], stop: Some("complete".into()), ..Default::default() },
+        VerifyTrial { ok: true, launches: vec![launch(40, 8.0)], stop: Some("grounded".into()), ..Default::default() },
+        VerifyTrial { note: Some("teleport: refused".into()), ..Default::default() },
+    ];
+    let r = &summary::results(TrialKind::Drop, &targets, &[3], &outcomes)[0];
+    assert_eq!((r.trials, r.ok, r.chains, r.best_chain, r.monsters), (3, 2, 1, 2, 1));
+    assert_eq!(r.peak, Some(17.0));
+    assert_eq!(r.stops["complete"], 1);
+    assert_eq!(r.stops["grounded"], 1);
+    assert_eq!(r.why["setup"], 1);
 }
