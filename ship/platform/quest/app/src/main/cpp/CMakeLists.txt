@@ -16,24 +16,18 @@ set(BUILD_CONFORMANCE_TESTS OFF CACHE BOOL "" FORCE)
 set(BUILD_LOADER ON CACHE BOOL "" FORCE)
 add_subdirectory("${OPENXR_SDK}" openxr EXCLUDE_FROM_ALL)
 
-add_library(h2quest SHARED
-    main.c
-    xr.c
-    gl.c
-    xrmath.c
-    codec.c
-    limits.c
-    record.c
-    pose.c
-    eye_wire.c
-    stream.c
-    audio.c
-    audio_buf.c
-    app_link.c
-    ui.c
-    ui_draw.c
-    ui_text.c
-)
+add_library(h2quest SHARED main.c xr.c gl.c xrmath.c pose.c ui_text.c)
+if(H2QUEST_GAME)
+    add_library(quest_host SHARED IMPORTED)
+    set_target_properties(quest_host PROPERTIES IMPORTED_LOCATION "${H2QUEST_HOST}")
+    target_compile_definitions(h2quest PRIVATE H2QUEST_GAME=1)
+    target_sources(h2quest PRIVATE quest_game.c)
+    target_link_libraries(h2quest quest_host)
+else()
+    target_sources(h2quest PRIVATE codec.c limits.c record.c eye_wire.c stream.c
+                                  audio.c audio_buf.c app_link.c ui.c ui_draw.c)
+    target_link_libraries(h2quest mediandk aaudio)
+endif()
 
 target_include_directories(h2quest PRIVATE "${OPENXR_SDK}/include"
                                            "${OPENXR_SDK}/src/common")
@@ -43,8 +37,6 @@ target_link_libraries(h2quest
     EGL
     GLESv3
     android
-    mediandk
-    aaudio
     log
 )
 

@@ -243,7 +243,7 @@ and `h2 play` as on `h2 build`, or they rebuild (`crates/recompiler/emit/src/com
 
 - `H2_OPT=3`: `-O3`.
 - `H2_CPU=<name>`: `-mcpu=<name>` (`apple-m1`, `apple-m3`, ...) for arm64
-  targets (macOS, tvOS, iOS); an x86_64 target (Intel in `--arch all`,
+  targets (macOS, tvOS, iOS, Android); an x86_64 target (Intel in `--arch all`,
   Windows) compiles without it. Clang rejects an unknown name.
 - `H2_PGO=gen`: `-fprofile-instr-generate`. The module link passes the
   same flag, so the clang driver links its own profile runtime
@@ -314,10 +314,20 @@ cache, link `libh2game.dylib` from the pinned objects and stamp it
 second copy of every object, about 465 MB for the retail image, that
 nothing reads, rewritten whole after any change
 ([notes/2026-12-01-build-output.md](notes/2026-12-01-build-output.md)).
-`H2_EMIT_TARGET` (`host` or unset, `macos`, `tvos`, `ios`, `windows`) picks
-what they compile for; the target is in the objects' flags and the stamp
+`H2_EMIT_TARGET` (`host` or unset, `macos`, `tvos`, `ios`, `windows`,
+`x86_64-linux`, `android`) picks the target unless `h2 build --arch` selects
+one. The target contributes to the object keys and stamp
 ([windows.md](../../apps/app/windows.md), [tvos.md](../../apps/h2host/tvos.md),
-[ios.md](../../apps/h2host/ios.md)). What each kind of change costs:
+[ios.md](../../apps/h2host/ios.md), [quest.md](../../apps/h2host/quest.md)).
+
+`h2 build --arch android` uses the NDK at `H2_ANDROID_NDK` to build
+`libh2game.so` for arm64 API 32 with 16 KiB segment alignment. The default
+is `-O2` with the cold tier, so a cross-build with `H2_OPT=2` matches the
+app's default stamp. Checking the stamp needs no NDK.
+
+Use a separate output directory from Linux, which has the same module filename.
+
+What each kind of change costs:
 
 - **Nothing changed.** `play` and `build --check` read the image and
   compare the stamp, and do nothing else.

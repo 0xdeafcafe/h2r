@@ -150,7 +150,7 @@ impl super::PlayUi {
         let at = if wrap { x0 } else { x0 + width - right };
         ui.set_cursor_screen_pos([at, bar_y]);
         if let Some(_list) = controls::dot_menu(ui, &pill, "vr-status", tip, dot) {
-            self.vr_connection(ui);
+            self.vr_connection(ui, app);
         }
         ui.same_line_with_spacing(0.0, gap);
         let rec = Dot { colour: theme::ERROR, filled: true, framed: false };
@@ -185,7 +185,7 @@ impl super::PlayUi {
     fn vr_pill(&self, app: &App) -> (String, Dot, &'static str) {
         let hollow = |colour| Dot { colour, filled: false, framed: true };
         if !self.play.displayed_link(app).paired {
-            return ("No game".into(), hollow(theme::DIM), "Start a VR test to run the game");
+            return ("No game".into(), hollow(theme::DIM), "Check Quest apps over USB or start a VR test");
         }
         let Some(s) = self.play.vr.status.as_ref().filter(|s| s.on) else {
             return ("VR off".into(), hollow(theme::DIM), "The game's headset service is off");
@@ -211,7 +211,7 @@ impl super::PlayUi {
     }
 
     /// The pill's list: how the headset is connected, and VR on or off.
-    fn vr_connection(&mut self, ui: &Ui) {
+    fn vr_connection(&mut self, ui: &Ui, app: &mut App) {
         ui.dummy([300.0, 0.0]);
         let paired = self.play.is_paired();
         let status = self.play.vr.status.clone();
@@ -221,7 +221,7 @@ impl super::PlayUi {
             ui.same_line_with_pos(110.0);
             ui.text(value);
         };
-        theme::group_header(ui, "Connection");
+        theme::group_header(ui, "Streaming");
         match &status {
             Some(s) if s.on => {
                 let p = &s.perf;
@@ -246,7 +246,15 @@ impl super::PlayUi {
         controls::readout(ui, "Eye connection and held pose are separate signals; a held pose may be a test pose.", Some(theme::FAINT));
         ui.dummy([0.0, 4.0]);
         let busy = self.play.vr.busy();
-        let off = if !paired { Some("Start a VR test first") } else if busy { Some("Waiting for the game") } else { None };
+        let off = if !paired {
+            Some("Pair a game or start a VR test first")
+        } else if self.play.lab_read_only() {
+            Some("Pair again with Allow player controls to change VR")
+        } else if busy {
+            Some("Waiting for the game")
+        } else {
+            None
+        };
         if on {
             if controls::action_off(ui, "Turn VR off", "vr-disable", off) {
                 self.play.request(R::Vr(VrOp::Disable));
@@ -262,6 +270,44 @@ impl super::PlayUi {
             }
             ui.set_item_tooltip("Turn VR on for a headset on the same network, with no cable");
         }
+        ui.dummy([0.0, 4.0]);
+        if !self.play.over_lab() {
+            theme::group_header(ui, "Quest apps on USB");
+            let quest = &self.play.vr.quest;
+            if let Some((at, result)) = &quest.result {
+                match result {
+                    Ok(apps) => {
+                        let installed = |yes| if yes { "Installed" } else { "Missing" };
+                        row("Viewer", installed(apps.viewer));
+                        ui.set_item_tooltip(if apps.viewer {
+                            "Streams the game from a computer"
+                        } else {
+                            "To stream from a computer, install ship/platform/quest/app/build/manual/h2quest.apk"
+                        });
+                        row("Standalone", installed(apps.game));
+                        if apps.game {
+                            row("Game files", if apps.files { "Present" } else { "Missing or unreadable" });
+                            row("Last launch", &apps.last_launch());
+                        }
+                        ui.text_wrapped(apps.next());
+                        if let Some(command) = apps.command() {
+                            if ui.button("Copy command##quest-command") {
+                                crate::ui::console::copy_text(ui, command);
+                            }
+                            ui.set_item_tooltip(command);
+                        }
+                    }
+                    Err(why) => ui.text_wrapped(why),
+                }
+                ui.text_colored(theme::DIM, format!("Checked {} s ago", at.elapsed().as_secs()));
+            }
+            let label = if quest.busy() { "Checking USB…" } else { "Check Quest apps" };
+            if controls::action_off(ui, label, "quest-apps", quest.busy().then_some("Waiting for USB")) {
+                self.play.request(R::Vr(VrOp::CheckQuest));
+            }
+            ui.dummy([0.0, 4.0]);
+        }
+        self.lab_pairing(ui, app);
     }
 
     /// **● Rec**: the game's ring of headset motion, the recordings and the replay.

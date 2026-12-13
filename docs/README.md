@@ -140,7 +140,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [snapshots-quiescence.md](runtime/snapshot/snapshots-quiescence.md): machine snapshots: the quiescence probe
 - [cache-slots.md](runtime/cache-slots.md): the campaign cache-slot integration test
 - [cache-slots-host-copy.md](runtime/cache-slots-host-copy.md): the host's payload copy and N: kept across launches
-- [quest.md](apps/h2host/quest.md): design for Halo 2 running natively on the Meta Quest 3 (aarch64 Android, wgpu on OpenXR's Vulkan device, `H2_EMIT_TARGET=android`): build chain, risks, stages
+- [quest.md](apps/h2host/quest.md): standalone Quest game, APK build, disc transfer, OpenXR screen and Touch controls
 - [tvos.md](apps/h2host/tvos.md): building and deploying to Apple TV (`ship/platform/tvos`, `H2_EMIT_TARGET=tvos`)
 - [windows.md](apps/app/windows.md): cross-building the runtime and the game module as a Windows DLL from a Mac (`x86_64-pc-windows-msvc`)
 - [linux.md](apps/app/linux.md): the Linux desktop `h2 play` (Buck2 build, Vulkan, XDG data, a prebuilt module on a machine without clang) and the Linux x86-64 game module (`libh2game.so`) the dedicated host runs

@@ -147,11 +147,15 @@ uses when a reference is pointed at it.
 
 ### Extraction on compile
 
-`h2 build` extracts. After the game image is built it calls
-`tag_repo_build::compile::prepare` on the disc it was given, into the store
-at `<data>/tags`, with progress on stderr (`cli::store_prepare::on_build`;
-a failure fails the build; the slim host build does not extract).
-`h2 package prepare` calls it too. `h2 play`, `h2 run` and `h2 serve`
+After compiling the game image from a disc, `h2 build` extracts its
+assets to `<data>/tags`. A raw XBE has no maps to extract, so building
+from one leaves the store alone. Slim host builds also skip extraction.
+
+`cmd_dev::store_prepare::on_build` calls `tag_repo_build::compile::prepare`,
+reports progress on stderr and fails the build if extraction fails.
+`h2 package prepare` calls the same extraction code.
+
+`h2 play`, `h2 run` and `h2 serve`
 only look before boot, beside `package_prepare::before_boot`
 (`store_prepare::before_boot` plans with `Options::plan_only` and writes
 nothing): a stale store is a line naming `h2 package prepare`, and the boot

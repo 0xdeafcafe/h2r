@@ -12,12 +12,53 @@ pub enum Endpoint {
     /// A TCP address, `HOST:PORT` (`0.0.0.0:4720` to listen on every
     /// interface).
     Tcp(String),
+    /// A Studio relay to a run job or a player game on a paired lab host.
+    Lab {
+        host: String,
+        target: String,
+        pid: Option<u32>,
+        act: bool,
+    },
 }
 
 impl Endpoint {
-    /// `tcp://HOST:PORT` (or `tcp:HOST:PORT`) is TCP; anything else is a
-    /// socket path. A TCP address must have a port.
+    /// TCP and lab addresses have explicit schemes. Other names are socket paths.
     pub fn parse(s: &str) -> Result<Endpoint, String> {
+        if let Some(addr) = s.strip_prefix("lab://") {
+            let usage = "expected lab://HOST/JOB or lab://HOST/player[/PID][?act=1]";
+            let (host, path) = addr.split_once('/').ok_or(usage)?;
+            if host.is_empty()
+                || host.starts_with('-')
+                || host
+                    .chars()
+                    .any(|c| c.is_whitespace() || c.is_control() || matches!(c, '?' | '#'))
+            {
+                return Err(usage.into());
+            }
+            let (path, act) = path
+                .strip_suffix("?act=1")
+                .map_or((path, false), |p| (p, true));
+            let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+            let (target, pid) = if let Some(pid) = path.strip_prefix("player/") {
+                if !digits(pid) {
+                    return Err(usage.into());
+                }
+                (
+                    "player",
+                    Some(pid.parse::<u32>().ok().filter(|n| *n > 0).ok_or(usage)?),
+                )
+            } else if path == "player" || (!act && digits(path)) {
+                (path, None)
+            } else {
+                return Err(usage.into());
+            };
+            return Ok(Self::Lab {
+                host: host.into(),
+                target: target.into(),
+                pid,
+                act,
+            });
+        }
         let tcp = s.strip_prefix("tcp://").or_else(|| s.strip_prefix("tcp:"));
         match tcp {
             Some(addr) => {
@@ -47,6 +88,21 @@ impl fmt::Display for Endpoint {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Endpoint::Unix(p) => write!(f, "{}", p.display()),
+            Endpoint::Lab {
+                host,
+                target,
+                pid,
+                act,
+            } => {
+                write!(f, "lab://{host}/{target}")?;
+                if let Some(pid) = pid {
+                    write!(f, "/{pid}")?;
+                }
+                if *act {
+                    write!(f, "?act=1")?;
+                }
+                Ok(())
+            }
             Endpoint::Tcp(a) => write!(f, "tcp://{a}"),
         }
     }
@@ -55,6 +111,34 @@ impl fmt::Display for Endpoint {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn lab_jobs_preserve_zeros_and_player_control_is_explicit() {
+        for s in [
+            "lab://lab-mac/0001",
+            "lab://host/player",
+            "lab://host/player?act=1",
+            "lab://host/player/40?act=1",
+            "lab://host/player/42",
+        ] {
+            assert_eq!(Endpoint::parse(s).unwrap().to_string(), s);
+        }
+        for tail in [
+            "",
+            "/1",
+            "--act/player",
+            "bad host/player",
+            "h/0001?act=1",
+            "h/../job",
+            "h/player/0",
+            "h/player/4294967296",
+            "h/player/+1",
+            "h/player?act=0",
+            "h/player/",
+        ] {
+            assert!(Endpoint::parse(&format!("lab://{tail}")).is_err(), "{tail}");
+        }
+    }
 
     #[test]
     fn tcp_addresses_and_socket_paths() {

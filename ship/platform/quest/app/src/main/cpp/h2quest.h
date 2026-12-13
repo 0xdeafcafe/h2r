@@ -20,6 +20,7 @@
 #include "eye_wire.h"
 #include "pose.h"
 #include "record.h"
+#include "ui_link.h"
 
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, "h2quest", __VA_ARGS__)
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, "h2quest", __VA_ARGS__)
@@ -29,8 +30,8 @@
 /// everything else owned by the thread that made it.
 struct app {
     // activity thread writes, render thread reads
-    volatile int resumed;
-    volatile int quit;
+    _Atomic int resumed;
+    _Atomic int quit;
     JavaVM *vm;
     jobject context; // a global ref, for the codec's JNI
 
@@ -59,8 +60,9 @@ void codec_stop(void);
 /// The eye wire's frames in, on the stream's reader thread: a FRAME header
 /// (`rec` its render record, NULL for none) takes a decoder input buffer;
 /// each slice's bytes are read straight to codec_frame_at (NULL: the frame
-/// is dropped, read the bytes away); its HUD payload, if any, goes to
-/// codec_frame_hud; codec_frame_end queues it (or reports its drop).
+/// is dropped, read the bytes away; a pointer is good until the next call,
+/// as the frame may move from the heap into a decoder buffer); its
+/// HUD payload, if any, goes to codec_frame_hud; codec_frame_end queues it (or reports its drop).
 /// codec_frame_abort ends a frame the connection cut off.
 void codec_frame_begin(const struct wire_frame *f, const struct render_record *rec,
                        uint64_t t_first_ns);
@@ -115,12 +117,12 @@ bool stream_answered(void);
 bool stream_connected(void);
 /// The /eyes bytes received so far, for the bitrate.
 uint64_t stream_bytes_total(void);
-/// Drops the /eyes connection once; the reader connects again.
-void stream_request_reconnect(void);
-/// Why the last connection ended or could not be made ("" none), copied into `out`.
-void stream_last_close(char *out, size_t cap);
-/// When the game was last knocked (view_now_ms clock), 0 never.
-uint64_t stream_last_knock_ms(void);
+/// Interrupt just the connection the menu showed, including a blocked read.
+void stream_request_reconnect(uint64_t opened_ns);
+/// One consistent snapshot of the connection, picture and knock.
+struct ui_link stream_link_now(void);
+/// Runtime display period for HELLO and STATS, independent of video cadence.
+void stream_display_period(int64_t period_ns);
 /// The decoder's reports to the game on the eye wire (queued; the
 /// connection's writer thread sends them). Times are CLOCK_MONOTONIC ns, 0
 /// where the frame never got there.

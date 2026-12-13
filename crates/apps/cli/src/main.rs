@@ -1087,8 +1087,8 @@ fn run_emit(path: &Path, opts: &LiftOpts) -> Result<()> {
     };
     let mut host = None;
     let mut built = std::collections::HashSet::new();
-    let compiler = emit::compile::compiler()?;
     for arch in arches {
+        let compiler = emit::compile::compiler_for(arch)?;
         let b = emit::compile::build_in(&src, &out, &object_cache, arch, jobs, &compiler)?;
         println!(
             "{:<7} {} compiled, {} cached, {:.3}s clang, {:.3}s cache ({jobs} jobs); objects {:.1} MB",

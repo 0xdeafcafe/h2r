@@ -23,6 +23,7 @@ use super::Play;
 use super::link::Purpose;
 use crate::app::App;
 
+mod quest;
 mod shot;
 pub use shot::{SIZES as WIDE_SIZES, WideSettings};
 
@@ -39,6 +40,8 @@ pub enum VrOp {
     },
     Disable,
     Status,
+    /// Check the apps on this computer's USB headset without pairing a game.
+    CheckQuest,
     /// One synthetic rig sample: head yaw and pitch (degrees) at a position
     /// (metres), hands on or off.
     Pose {
@@ -66,6 +69,20 @@ pub enum VrOp {
     PerfWatch,
 }
 
+impl VrOp {
+    /// Refuse writes before queuing them or changing local pose/replay state.
+    pub(super) fn refusal(&self, lab_read_only: bool) -> Option<&'static str> {
+        use VrOp::*;
+        let writes = match self {
+            Enable { .. } | Disable | Pose { .. } | Replay(_) | ReplayStop => true,
+            Status | CheckQuest | Capture(_) | Frame | CaptureWide(_) | Recordings | PerfWatch => false,
+        };
+        (lab_read_only && writes).then_some(
+            "read-only lab session. Pair again with Allow player controls to change the game",
+        )
+    }
+}
+
 /// An eye capture the panel shows.
 pub struct Shot {
     pub path: PathBuf,
@@ -84,6 +101,7 @@ pub struct State {
     pub error: bool,
     /// The USB route: what `adb reverse` said.
     pub usb: String,
+    pub(crate) quest: quest::Probe,
     adb: Option<Receiver<Result<String, String>>>,
     next_poll: Option<Instant>,
     synthetic_at: Option<Instant>,
@@ -95,6 +113,7 @@ pub struct State {
     /// The replay's last status: what `vr.replay.stop` answered.
     pub replay: Option<VrReplayStatus>,
     shots: u64,
+    shot_rev: u64,
     /// The Performance view's rolling window and record
     /// ([`super::vr_perf`]).
     pub perf: super::vr_perf::Perf,
@@ -128,6 +147,20 @@ impl Default for Pose {
 }
 
 impl State {
+    /// Forget the old connection, including its last preview. Capture names
+    /// and the GPU texture cache both outlive a game, as do the lens settings.
+    pub(super) fn new_session(&mut self) {
+        self.perf.stop_recording();
+        *self = Self {
+            shots: self.shots,
+            shot_rev: self.shot_rev,
+            wide: self.wide,
+            wide_loaded: self.wide_loaded,
+            wide_dirty: self.wide_dirty,
+            ..Self::default()
+        };
+    }
+
     pub fn on(&self) -> bool {
         self.status.as_ref().is_some_and(|s| s.on)
     }
@@ -144,6 +177,7 @@ impl State {
             "line": self.line,
             "error": self.error,
             "usb": self.usb,
+            "quest": self.quest.view(),
             "busy": self.busy(),
             "pose": {
                 "yaw_deg": self.pose.yaw_deg,
@@ -249,6 +283,14 @@ pub fn adb_reverse(port: u16, remove: bool) -> Result<String, String> {
 }
 
 impl Play {
+    pub(crate) fn over_lab(&self) -> bool {
+        matches!(self.endpoint(), Some(agent_proto::Endpoint::Lab { .. }))
+    }
+
+    pub(crate) fn lab_read_only(&self) -> bool {
+        matches!(self.endpoint(), Some(agent_proto::Endpoint::Lab { target, act: false, .. }) if target == "player")
+    }
+
     fn vr_blocked(&self, name: &str) -> Option<String> {
         if !self.is_paired() {
             return Some("not paired".into());
@@ -258,7 +300,17 @@ impl Play {
 
     /// One `game.vr` operation.
     pub(super) fn vr_request(&mut self, app: &mut App, op: VrOp) {
+        if let Some(why) = op.refusal(self.lab_read_only()) {
+            self.vr.say(format!("VR: {why}"), true);
+            return;
+        }
         let (name, params, what) = match op {
+            VrOp::CheckQuest => {
+                if !self.over_lab() {
+                    self.vr.quest.start();
+                }
+                return;
+            }
             VrOp::Status => (method::VR_STREAM_STATUS, Value::Null, "status"),
             VrOp::Enable { lan } => (
                 method::VR_STREAM_START,
@@ -309,6 +361,8 @@ impl Play {
                     json!(VrCaptureParams {
                         view: "eyes".into(),
                         out: Some(out.display().to_string()),
+                        // Limit only the remote monitor. The headset and explicit captures keep their size.
+                        max_px: self.over_lab().then_some(1280),
                         ..VrCaptureParams::default()
                     }),
                     "frame",
@@ -361,6 +415,7 @@ impl Play {
     /// Polls the service while it is on, reads the USB route's answer and
     /// forgets everything when the session is gone.
     pub(super) fn vr_tick(&mut self, now: Instant) {
+        self.vr.quest.tick(now);
         if !self.is_paired() {
             if self.vr.status.take().is_some() {
                 self.vr.say(
@@ -370,6 +425,8 @@ impl Play {
             }
             self.vr.was_held = false;
             self.vr.pending = None;
+            self.vr.adb = None;
+            self.vr.usb.clear();
             self.vr.perf.stop_recording();
             return;
         }
@@ -384,7 +441,7 @@ impl Play {
         }
         let due = self.vr.next_poll.is_none_or(|t| now >= t);
         let wants =
-            self.vr.on() || (self.vr.status.is_none() && self.has_method(method::VR_STREAM_STATUS));
+            self.vr.on() || ((self.over_lab() || self.vr.status.is_none()) && self.has_method(method::VR_STREAM_STATUS));
         if due && wants && self.vr.pending.is_none() {
             // Half a second with the Performance view open (or a record
             // running), else once a second.
@@ -416,6 +473,8 @@ impl Play {
         };
         match what {
             "status" | "poll" | "enable" | "disable" => {
+                let mut reply = reply;
+                let lab_usb = reply.as_object_mut().and_then(|o| o.remove("lab_usb"));
                 let Ok(status) = serde_json::from_value::<VrStreamStatus>(reply) else {
                     self.vr
                         .say(format!("VR {what}: the game's answer does not read"), true);
@@ -440,7 +499,10 @@ impl Play {
                             format!("VR on, port {port}, process {} (no restart)", status.pid),
                             false,
                         );
-                        if status.lan {
+                        if self.over_lab() {
+                            self.vr.adb = None;
+                            self.vr.usb = lab_usb.as_ref().and_then(Value::as_str).unwrap_or_default().into();
+                        } else if status.lan {
                             self.vr.usb = "LAN route: no USB mapping made".into();
                         } else {
                             self.vr.usb = "USB: mapping...".into();
@@ -460,7 +522,11 @@ impl Play {
                             .unwrap_or(VR_STREAM_PORT);
                         self.vr.usb.clear();
                         self.vr.was_held = false;
-                        std::thread::spawn(move || _ = adb_reverse(port, true));
+                        if self.over_lab() {
+                            self.vr.usb = lab_usb.as_ref().and_then(Value::as_str).unwrap_or_default().into();
+                        } else {
+                            std::thread::spawn(move || _ = adb_reverse(port, true));
+                        }
                     }
                     _ => {}
                 }
@@ -530,7 +596,8 @@ impl Play {
             "capture" | "frame" => match serde_json::from_value::<VrCaptureReply>(reply) {
                 Ok(r) => match read_png(&r.path) {
                     Ok((size, rgba)) => {
-                        let rev = self.vr.shot.as_ref().map_or(1, |s| s.rev + 1);
+                        self.vr.shot_rev += 1;
+                        let rev = self.vr.shot_rev;
                         // A wide shot names its lens: `wide (fisheye 150 deg)`.
                         let view = match (r.projection, r.fov_deg) {
                             (Some(p), Some(fov)) => format!("{} ({} {:.0} deg)", r.view, p.name(), fov),
@@ -570,6 +637,31 @@ impl Play {
             _ => {}
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn switching_games_retires_the_preview_but_preserves_capture_ids_and_settings() {
+    let mut vr = State {
+        usb: "old route".into(),
+        pending: Some("frame"),
+        shots: 3,
+        shot_rev: 22,
+        wide: WideSettings { hud: true, ..Default::default() },
+        wide_loaded: true,
+        shot: Some(Shot {
+            path: "old.png".into(),
+            view: "eyes".into(),
+            size: [2, 1],
+            rgba: vec![0; 8],
+            rev: 22,
+        }),
+        ..Default::default()
+    };
+    vr.new_session();
+    assert!(vr.shot.is_none() && !vr.busy() && vr.usb.is_empty());
+    assert_eq!((vr.shots, vr.shot_rev), (3, 22));
+    assert!(vr.wide_loaded && vr.wide.hud);
 }
 
 /// An RGBA8 PNG: size and pixels.

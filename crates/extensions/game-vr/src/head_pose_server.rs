@@ -1078,7 +1078,7 @@ fn send_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'static st
     // frames decodes from its first chunk instead of waiting the
     // interval out.
     if let Some(key) = head_eyes::last_key()
-        && stream.write_all(&chunk(&key.bytes)).is_err()
+        && stream.write_all(&chunk(&key.elementary())).is_err()
     {
         return "the client's socket failed";
     }
@@ -1088,7 +1088,7 @@ fn send_eyes(stream: &mut TcpStream, ticket: u64, opened_in: u64) -> &'static st
         }
         if let Some(entry) = head_eyes::take_next(EYES_WAIT) {
             let began = Instant::now();
-            if stream.write_all(&chunk(&entry.bytes)).is_err() {
+            if stream.write_all(&chunk(&entry.elementary())).is_err() {
                 return "the client's socket failed";
             }
             crate::stream_perf::write_took(began.elapsed());

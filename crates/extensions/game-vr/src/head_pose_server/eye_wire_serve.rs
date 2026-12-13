@@ -8,7 +8,7 @@
 //! [`super::eye_feedback::Pacer`]'s.
 
 use std::collections::VecDeque;
-use std::io::{BufReader, Read, Write};
+use std::io::{self, BufReader, IoSlice, Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ use agent_proto_vr::{VrPerfWire, VrStageMs};
 
 use super::eye_feedback::{Pacer, WINDOW};
 use crate::eye_wire::{self, ClockSync, FromApp, Outcome};
-use crate::render_record::Codec;
+
 
 /// The Mac's wire clock: ns since the first call.
 pub fn wire_now_ns() -> u64 {
@@ -177,21 +177,30 @@ pub(super) fn serve(stream: &mut TcpStream, reader: BufReader<TcpStream>) {
     head_eyes::detach();
 }
 
-/// Asks the encoder to recover a lost frame: a refresh where the session
-/// keeps long-term references, else (or when `key`) a key picture, at most
-/// one key per [`KEY_GAP`].
-fn recover(key: bool, totals: &mut VrPerfWire, last_key_ask: &mut Option<Instant>) {
-    let now = Instant::now();
-    let key = key || !crate::head_eyes::ltr_on();
-    if key {
-        if last_key_ask.is_some_and(|at| now.duration_since(at) < KEY_GAP) {
-            return;
-        }
-        *last_key_ask = Some(now);
-        totals.keys_asked += 1;
+/// Coalesce recovery requests. A key requested during cooldown must
+/// survive it: an infinite GOP has no periodic IDR to rescue a lost ask.
+#[derive(Default)]
+struct Recovery {
+    last_key: Option<Instant>,
+    pending: Option<bool>,
+}
+
+impl Recovery {
+    fn ask(&mut self, key: bool) {
+        self.pending = Some(key || self.pending == Some(true));
     }
-    totals.recoveries += 1;
-    crate::head_eyes::request_recovery(key);
+
+    fn due(&mut self, now: Instant, ltr: bool) -> Option<bool> {
+        let key = self.pending? || !ltr;
+        if key {
+            if self.last_key.is_some_and(|at| now.duration_since(at) < KEY_GAP) {
+                return None;
+            }
+            self.last_key = Some(now);
+        }
+        self.pending = None;
+        Some(key)
+    }
 }
 
 /// How long a new connection waits for the app's HELLO before streaming.
@@ -241,7 +250,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
     let mut sent: VecDeque<SentFrame> = VecDeque::new();
     let mut samples = Samples::default();
     let mut totals = VrPerfWire { protocol: Some(eye_wire::UPGRADE.to_owned()), window: WINDOW, ..Default::default() };
-    let mut last_key_ask: Option<Instant> = None;
+    let mut recovery = Recovery::default();
     let mut next_report = now + Duration::from_secs(1);
     let mut key_deadline = now + super::EYES_KEY_TIMEOUT;
     let mut last_unit = now;
@@ -327,7 +336,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
                         head_eyes::set_immersive_rate(mbps);
                     }
                 }
-                FromApp::Recover { key, .. } => recover(key, &mut totals, &mut last_key_ask),
+                FromApp::Recover { key, .. } => recovery.ask(key),
                 FromApp::Pong { id, server_ns, client_recv_ns, client_send_ns } => {
                     if let Some(at) = pings.iter().position(|&(p, _)| p == id) {
                         let (_, t1) = pings[at];
@@ -346,6 +355,11 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
                     });
                 }
             }
+        }
+        if let Some(key) = recovery.due(now, head_eyes::ltr_on()) {
+            totals.keys_asked += u64::from(key);
+            totals.recoveries += 1;
+            head_eyes::request_recovery(key);
         }
         if pacer.stalled(now) {
             return "the headset stopped receiving eye frames";
@@ -410,7 +424,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
                 last_entry = Some(newest.seq);
             }
             await_decodable = true;
-            recover(false, &mut totals, &mut last_key_ask);
+            recovery.ask(false);
             continue;
         }
         let Some(entry) = head_eyes::take_next(WAKE) else { continue };
@@ -424,7 +438,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
         if gap && !decodable && !await_decodable {
             // The ring dropped a unit this one may refer to.
             await_decodable = true;
-            recover(false, &mut totals, &mut last_key_ask);
+            recovery.ask(false);
         }
         if await_decodable {
             if !decodable {
@@ -433,8 +447,8 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
             }
             await_decodable = false;
         }
-        let (au, record, hud) = eye_wire::take_apart(&entry.bytes, Codec::Hevc);
-        let ranges = eye_wire::slice_ranges(&au);
+        let (au, record, hud) = (&entry.bytes, entry.record, entry.hud.as_deref());
+        let ranges = eye_wire::slice_ranges(au);
         seq += 1;
         let t_sent = wire_now_ns();
         let pose_at = head_eyes::pose_received(&entry);
@@ -465,15 +479,8 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
             ltr_token: entry.ltr_token,
             record: record.as_ref().map_or_else(Vec::new, crate::render_record::encode_body),
         };
-        let mut out = eye_wire::frame(&header);
-        if let Some(hud) = &hud {
-            out.extend_from_slice(&eye_wire::hud(seq, hud));
-        }
-        for (index, range) in ranges.iter().enumerate() {
-            out.extend_from_slice(&eye_wire::slice(seq, index as u16, range.start as u32, &au[range.clone()]));
-        }
         let began = Instant::now();
-        if stream.write_all(&out).is_err() {
+        if write_frame(stream, &header, hud, au, &ranges).is_err() {
             return "the headset's socket failed";
         }
         crate::stream_perf::write_took(began.elapsed());
@@ -491,8 +498,94 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
     }
 }
 
+/// One writev in the usual case, without assembling another copy of the
+/// compressed picture. A short write may stop even inside a slice header.
+fn write_frame(
+    stream: &mut impl Write,
+    frame: &eye_wire::Frame,
+    hud: Option<&[u8]>,
+    au: &[u8],
+    ranges: &[std::ops::Range<usize>],
+) -> io::Result<()> {
+    let header = eye_wire::frame(frame);
+    let hud_header = eye_wire::hud_header(frame.seq, hud.map_or(0, <[u8]>::len));
+    let prefixes: Vec<_> = ranges.iter().enumerate().map(|(i, range)| {
+        eye_wire::slice_header(frame.seq, i as u16, range.start as u32, range.len())
+    }).collect();
+    let mut parts = Vec::with_capacity(3 + 2 * ranges.len());
+    parts.push(IoSlice::new(&header));
+    if let Some(payload) = hud {
+        parts.push(IoSlice::new(&hud_header));
+        parts.push(IoSlice::new(payload));
+    }
+    for (prefix, range) in prefixes.iter().zip(ranges) {
+        parts.push(IoSlice::new(prefix));
+        parts.push(IoSlice::new(&au[range.clone()]));
+    }
+    let mut rest = parts.as_mut_slice();
+    while !rest.is_empty() {
+        match stream.write_vectored(rest) {
+            Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+            Ok(n) => IoSlice::advance_slices(&mut rest, n),
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_second_loss_during_key_cooldown_is_retried_once() {
+        let mut r = Recovery::default();
+        let now = Instant::now();
+        r.ask(false);
+        assert_eq!(r.due(now, false), Some(true));
+        r.ask(true);
+        r.ask(false);
+        assert_eq!(r.due(now, true), None);
+        assert_eq!(r.due(now + KEY_GAP, true), Some(true));
+        assert_eq!(r.due(now + KEY_GAP, true), None);
+        r.ask(false);
+        assert_eq!(r.due(now + KEY_GAP, true), Some(false));
+    }
+
+    #[test]
+    fn fragmented_writes_keep_headers_hud_and_picture_in_order() {
+        #[derive(Default)]
+        struct Short(Vec<u8>, bool);
+        impl Write for Short {
+            fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+                if !self.1 {
+                    self.1 = true;
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+                let n = bytes.len().min(13);
+                self.0.extend_from_slice(&bytes[..n]);
+                Ok(n)
+            }
+            fn flush(&mut self) -> io::Result<()> { Ok(()) }
+        }
+        let mut out = Short::default();
+        let au = vec![17; eye_wire::SLICE_MAX + 42];
+        let ranges = eye_wire::slice_ranges(&au);
+        let f = eye_wire::Frame { seq: 13, bytes: au.len() as u32, flags: eye_wire::FRAME_HUD,
+            slices: 2, record: vec![7; 240], ..Default::default() };
+        write_frame(&mut out, &f, Some(&[1, 2, 3]), &au, &ranges).unwrap();
+        let mut expected = eye_wire::frame(&f);
+        expected.extend([4, 0, 0, 0, 11, 0, 0, 0]);
+        expected.extend(f.seq.to_le_bytes());
+        expected.extend([1, 2, 3]);
+        for (i, r) in ranges.into_iter().enumerate() {
+            expected.extend(eye_wire::slice_header(f.seq, i as u16, r.start as u32, r.len()));
+            expected.extend_from_slice(&au[r]);
+        }
+        assert_eq!(out.0, expected);
+    }
+
     #[test]
     fn the_wire_clock_runs_forward_and_maps_instants_before_now() {
         let a = super::wire_now_ns();

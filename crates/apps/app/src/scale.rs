@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(limit_drawable((5120, 2880), 8192), (5120, 2880));
     }
 
-    #[cfg(not(any(target_os = "tvos", target_os = "ios")))]
+    #[cfg(not(any(target_os = "tvos", target_os = "ios", target_os = "android")))]
     #[test]
     fn retina_native_target_tracks_physical_pixels_and_window_mode() {
         use settings::Resolution;

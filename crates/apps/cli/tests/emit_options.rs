@@ -33,7 +33,7 @@ fn rejected(options: &[&str], message: &str) {
 
 #[test]
 fn unknown_architecture_fails_before_parsing_the_image() {
-    rejected(&["--arch", "mips"], "expected host, all, arm64, x86_64, tvos, ios, windows or x86_64-linux");
+    rejected(&["--arch", "mips"], "expected host, all, arm64, x86_64, tvos, ios, android, windows or x86_64-linux");
 }
 
 #[test]
@@ -192,6 +192,55 @@ fn tiny_image() -> Vec<u8> {
     image[0x1000..0x1006].copy_from_slice(&[0xb8, 1, 0, 0, 0, 0xc3]);
     put(&mut image, 0x1100, 0x8000005f);
     image
+}
+
+/// Exercise the CLI and stamp without the SDK. Set H2_ANDROID_NDK to
+/// compile the generated arm64 module and both bridges as well.
+#[test]
+fn android_build_links_an_api32_arm64_module_and_checks_the_device_defaults() {
+    use emit::compile::Arch;
+    let sandbox = Sandbox::new("android-build");
+    let path = sandbox.0.join("image.xbe");
+    std::fs::write(&path, tiny_image()).unwrap();
+    let out = sandbox.0.join("out");
+    let build = || {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_h2"));
+        cmd.arg("build").arg(&path).args(["--tier", "clang", "--out"]).arg(&out)
+            .arg("--data").arg(sandbox.0.join("data"))
+            .env("H2_EMIT_TARGET", "android")
+            .env("H2_BOOT_CACHE", "off")
+            .env_remove("H2_OPT")
+            .env_remove("H2_OBJ_CACHE");
+        cmd
+    };
+    let stale = build().arg("--check").env_remove("H2_ANDROID_NDK").output().unwrap();
+    assert_eq!(stale.status.code(), Some(3), "{}", String::from_utf8_lossy(&stale.stderr));
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("libh2game.so is out of date"));
+    if std::env::var_os("H2_ANDROID_NDK").is_none_or(|v| v.is_empty()) {
+        eprintln!("Skipping Android cross-link without H2_ANDROID_NDK");
+        return;
+    }
+    let built = build().args(["--arch", "android"]).env("H2_OPT", "2").output().unwrap();
+    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    let module = out.join(Arch::Arm64Android.module_file_name());
+    let elf = std::fs::read(&module).unwrap();
+    assert_eq!(&elf[..6], b"\x7fELF\x02\x01", "ELF64 little endian");
+    assert_eq!(&elf[16..20], &[3, 0, 183, 0], "ET_DYN, EM_AARCH64");
+    let phoff = u64::from_le_bytes(elf[32..40].try_into().unwrap()) as usize;
+    let size = u16::from_le_bytes(elf[54..56].try_into().unwrap()) as usize;
+    let count = u16::from_le_bytes(elf[56..58].try_into().unwrap()) as usize;
+    let mut loads = 0;
+    for header in elf[phoff..].chunks_exact(size).take(count) {
+        if u32::from_le_bytes(header[..4].try_into().unwrap()) == 1 {
+            loads += 1;
+            assert!(u64::from_le_bytes(header[48..56].try_into().unwrap()) >= 16_384);
+        }
+    }
+    assert!(loads > 0);
+    let check = build().arg("--check").env_remove("H2_ANDROID_NDK").output().unwrap();
+    assert!(check.status.success(), "{}", String::from_utf8_lossy(&check.stderr));
+    let other = build().args(["--arch", "x86_64-linux", "--check"]).output().unwrap();
+    assert_eq!(other.status.code(), Some(3), "same ELF name, different target");
 }
 
 /// On a Mac, setting the sysroot opts into the actual cross-link. On Linux

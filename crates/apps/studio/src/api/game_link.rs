@@ -50,7 +50,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_CONNECT,
-        "Connect to a game in View mode: the socket given (a path or tcp://HOST:PORT), else the one game running. Studio holds one session: refused while another is live (game.disconnect, or game.stop for Studio's own) and for a batch playtest worker. Answers at once; poll game.status for connected. Needs the window or --serve",
+        "Connect to a game in View mode: the socket given (a path, tcp://HOST:PORT, lab://HOST/JOB or lab://HOST/player[/PID][?act=1]), else the one game running. Studio holds one session: refused while another is live (game.disconnect, or game.stop for Studio's own) and for a batch playtest worker. Answers at once; poll game.status for connected. Needs the window or --serve",
         r#"{"socket?":"string"}"#,
         r#"{"requested":"string"}"#,
         r#"{"socket":"/tmp/h2-pair-example.sock"}"#,
@@ -99,8 +99,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_VR,
-        "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture); `capture {view: wide}` shows one wide picture from the head's centre eye instead, a fisheye by default, with `fov_deg` (90 to 200, default 150), `projection` (fisheye|stereographic|panini|rectilinear), `size` ([width, height], default [2560, 1440]), `level` (default true) and `hud` (default false), `recordings` lists the game's saved headset recordings (vr.recordings), `replay {file}` feeds one through the game's pose path (vr.replay), `replay_stop` ends it and reads the aim error (vr.replay.stop), `status` answers the section's state, `perf` the Performance view's rolling 60 s window (series per metric, stats, the newest perf block and timing, the bottleneck, the record's path; filled only while the view is open or a record runs)",
-        r#"{"op":"enable|disable|status|perf|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right|wide","fov_deg?":"number","projection?":"fisheye|stereographic|panini|rectilinear","size?":"[width, height]","level?":"boolean","hud?":"boolean"}"#,
+        "Enable or disable VR on the session's one game (vr.stream.start/stop: the headset service and stereo eyes open in the running process, no restart; the first USB pairing runs adb reverse, refused by name without adb). `pose` posts a synthetic rig (vr.pose.set, optional hands), `capture` shows the eyes in the Game panel (vr.capture); `capture {view: wide}` shows one wide picture from the head's centre eye instead, a fisheye by default, with `fov_deg` (90 to 200, default 150), `projection` (fisheye|stereographic|panini|rectilinear), `size` ([width, height], default [2560, 1440]), `level` (default true) and `hud` (default false), `recordings` lists the game's saved headset recordings (vr.recordings), `replay {file}` feeds one through the game's pose path (vr.replay), `replay_stop` ends it and reads the aim error (vr.replay.stop), `check_quest` requests a read-only check of the local USB headset without a game (unavailable over lab), `status` answers the section's state including quest {state, age_s?, viewer?, standalone?, files?, last_launch?, next?, command?, error?}, `perf` the Performance view's rolling 60 s window (series per metric, stats, the newest perf block and timing, the bottleneck, the record's path; keeps sampling for 30 s, vr.editor.perf reads saved recordings)",
+        r#"{"op":"enable|disable|status|check_quest|perf|pose|capture|recordings|replay|replay_stop","file?":"string, a recording's name","lan?":"boolean","yaw_deg?":"number","pitch_deg?":"number","head?":"[x, y, z] metres","hands?":"boolean","view?":"eyes|left|right|wide","fov_deg?":"number","projection?":"fisheye|stereographic|panini|rectilinear","size?":"[width, height]","level?":"boolean","hud?":"boolean"}"#,
         r#"{"requested":"boolean","state?":"object, the section's state for status"}"#,
         r#"{"op":"enable"}"#,
     ),
@@ -425,6 +425,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     enqueue(app, Request::Vr(VrOp::PerfWatch))?;
                     return Ok(view);
                 }
+                "check_quest" => VrOp::CheckQuest,
                 "enable" => VrOp::Enable { lan: p.get("lan").is_some_and(|v| v == &Value::Bool(true)) },
                 "disable" => VrOp::Disable,
                 "pose" => {
@@ -459,7 +460,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 "recordings" => VrOp::Recordings,
                 "replay" => VrOp::Replay(p.str("file")?.to_owned()),
                 "replay_stop" => VrOp::ReplayStop,
-                _ => return Err(err(code::INVALID_PARAMS, "op must be enable, disable, status, perf, pose, capture, recordings, replay or replay_stop")),
+                _ => return Err(err(code::INVALID_PARAMS, "op must be enable, disable, status, check_quest, perf, pose, capture, recordings, replay or replay_stop")),
             };
             enqueue(app, Request::Vr(op))
         }
@@ -501,6 +502,7 @@ pub(super) fn link_status(app: &App) -> Result<Value, RpcError> {
     let Some(link) = app.pairing.link.as_deref() else { return Ok(status) };
     status["link"] = json!({
         "state": link.state.name(),
+        "lab_read_only": link.lab_read_only,
         "text": link.text,
         "why": link.why,
         "issues": link.issues.iter().map(|issue| issue.wire()).collect::<Vec<_>>(),

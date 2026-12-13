@@ -798,6 +798,10 @@ pub fn configure_analysis(rt: &runtime::Runtime, prewarm: bool) {
 /// or `None` for `H2_BOOT_CACHE=off`. Holds the unread-target sets and
 /// the cached analyses ([`crate::analysis_cache`]).
 pub fn boot_cache_dir() -> Option<std::path::PathBuf> {
+    #[cfg(target_os = "android")]
+    if let Some(paths) = crate::ANDROID_PATHS.get() {
+        return Some(paths.boot_cache.clone());
+    }
     match std::env::var_os("H2_BOOT_CACHE") {
         Some(d) if d == "off" => None,
         Some(d) => Some(std::path::PathBuf::from(d)),

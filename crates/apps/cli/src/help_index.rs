@@ -340,7 +340,7 @@ pub(crate) static EMIT: Help = Help {
     commands: &[],
     options: &[
         ("--out <DIR>", "where to write (default: $TMPDIR/h2gen)"),
-        ("--arch <TARGET>", "host|all|arm64|x86_64|tvos|ios|windows|x86_64-linux (default: host)"),
+        ("--arch <TARGET>", "host|all|arm64|x86_64|tvos|ios|android|windows|x86_64-linux (default: host)"),
         ("--jobs <N>", "compile this many objects at once"),
         ("--no-build", "generate the C and stop"),
         ("--run-entry", "run the entry through the generated code"),

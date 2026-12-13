@@ -60,7 +60,7 @@ unsafe fn pc(context: *mut libc::c_void) -> usize {
         return (*(*uc).uc_mcontext).__ss.__rip as usize;
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
         return (*uc).uc_mcontext.gregs[libc::REG_RIP as usize] as usize;
-        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "android"), target_arch = "aarch64"))]
         return (*uc).uc_mcontext.pc as usize;
     }
 }
@@ -85,7 +85,7 @@ unsafe fn set_pc(context: *mut libc::c_void, pc: usize) {
         {
             (*uc).uc_mcontext.gregs[libc::REG_RIP as usize] = pc as i64;
         }
-        #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+        #[cfg(all(any(target_os = "linux", target_os = "android"), target_arch = "aarch64"))]
         {
             (*uc).uc_mcontext.pc = pc as u64;
         }

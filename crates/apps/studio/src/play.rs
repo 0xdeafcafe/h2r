@@ -273,6 +273,8 @@ pub struct LinkView {
     /// The game this editor started: its level, socket and mode.
     pub own: Option<OwnGame>,
     pub paired: bool,
+    pub(crate) over_lab: bool,
+    pub(crate) lab_read_only: bool,
     pub(crate) controls: capabilities::Controls,
     pub paused: bool,
     /// Which way a step goes now, or why it cannot (`play::step`): the
@@ -747,6 +749,8 @@ impl Play {
             can_stop: self.child.is_some() || self.own_game(),
             own: self.own_view(),
             paired,
+            over_lab: self.over_lab(),
+            lab_read_only: self.lab_read_only(),
             controls: self.controls(),
             paused,
             step: self.step_route(app, 1),
@@ -903,6 +907,8 @@ impl Play {
         self.spawn_deadline = None;
         self.play_world = app.session.world_rev();
         self.pairing_id += 1;
+        // Keep a game's measurements and USB state out of the next session.
+        self.vr.new_session();
         self.link = Some(Link::open(endpoint, options));
         self.retry = None;
         self.conn = Conn::Connecting;
@@ -1909,6 +1915,8 @@ impl Play {
 
     fn reconnectable(&self) -> bool {
         self.retry.as_ref().is_some_and(|ep| {
+            // A new lab session could select a different player or reuse a job id.
+            if matches!(ep, Endpoint::Lab { .. }) { return false; }
             (self.pair_source == pair::Source::Named && self.conn != Conn::Connecting)
                 || Some(ep) == self.child_endpoint.as_ref()
                 || self.finder.games.iter().any(|g| &g.endpoint() == ep)
@@ -2124,7 +2132,7 @@ impl Play {
                         backoff: auto::Backoff::new(Instant::now()),
                         why,
                     };
-                } else if self.conn == Conn::Connecting {
+                } else if self.conn == Conn::Connecting || matches!(self.retry, Some(Endpoint::Lab { .. })) {
                     app.error(format!("game link: {why}"));
                     app.pairing.resolver.end();
                     self.conn = Conn::Lost(why);
