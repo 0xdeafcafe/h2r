@@ -549,6 +549,10 @@ pub fn next_popup_at(at: [f32; 2], ui: &Ui) {
 /// least `min` and at most `max` wide and tall, scrolling past `max`.
 pub fn next_popup_size(min: [f32; 2], max: [f32; 2]) {
     NEXT_POPUP_W.with(|w| w.set(min[0]));
+    next_window_bounds(min, max);
+}
+
+fn next_window_bounds(min: [f32; 2], max: [f32; 2]) {
     // SAFETY: sets the next window's constraint on the UI thread's context.
     unsafe {
         dear_imgui_rs::sys::igSetNextWindowSizeConstraints(
@@ -1131,8 +1135,19 @@ pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String
     out
 }
 
-/// A picker's dialog, up while `want` is: `body` draws its content and
-/// answers whether to close it (a pick, its Close). Escape closes it too.
+/// Leave room for the shadow and keep the title bar reachable even
+/// when the requested minimum is larger than the work area.
+fn dialog_bounds(work: [f32; 2], mut min: [f32; 2], mut max: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    for axis in 0..2 {
+        let room = (work[axis] - 32.0).max(1.0);
+        max[axis] = max[axis].min(room);
+        min[axis] = min[axis].min(max[axis]);
+    }
+    (min, max)
+}
+
+/// A picker's dialog, up while `want` is. A pick, the title's close
+/// button and Escape all dismiss it. Only a pick runs the caller's action.
 /// `want` is the state an agent method sets (`<picker>` calls), so the
 /// window and the method open and close the same dialog. `min` and `max`
 /// bound its size.
@@ -1143,25 +1158,78 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
     } else if !*want && !up {
         return;
     }
-    next_popup_size(min, max);
-    let Some(_modal) = ui.begin_modal_popup_config(id).begin() else {
-        *want = false;
-        return;
-    };
-    if !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) {
-        *want = false;
-        ui.close_current_popup();
-        return;
+    let viewport = ui.main_viewport();
+    let [x, y] = viewport.work_pos();
+    let [w, h] = viewport.work_size();
+    let (min, max) = dialog_bounds([w, h], min, max);
+    next_window_bounds(min, max);
+    // Centre on open. Leave the title draggable while the dialog is up.
+    // SAFETY: sets only the next window on the UI thread's context.
+    unsafe {
+        dear_imgui_rs::sys::igSetNextWindowPos(
+            dear_imgui_rs::sys::ImVec2_c { x: x + w * 0.5, y: y + h * 0.5 },
+            dear_imgui_rs::sys::ImGuiCond_Appearing as i32,
+            dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
+        );
     }
-    if body() {
+    if theme::dialog_surface(ui, id, || !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) || body()) {
         *want = false;
-        ui.close_current_popup();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dialogs_fit_the_work_area_without_expanding_short_prompts() {
+        let picker = ([560.0, 420.0], [760.0, 760.0]);
+        assert_eq!(dialog_bounds([1280.0, 900.0], picker.0, picker.1), picker);
+        assert_eq!(dialog_bounds([500.0, 360.0], picker.0, picker.1), ([468.0, 328.0], [468.0, 328.0]));
+        assert_eq!(dialog_bounds([640.0, 360.0], [360.0, 0.0], [560.0, 400.0]), ([360.0, 0.0], [560.0, 328.0]));
+    }
+
+    #[test]
+    fn dialogs_keep_the_title_above_a_scrolling_body_and_dismiss_without_a_pick() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([500.0, 360.0], 1.0) else {
+            return;
+        };
+        let mut want = true;
+        let mut drawn = 0;
+        for frame in 0..4 {
+            if frame == 3 {
+                want = false;
+            }
+            h.draw(|ui| {
+                let _compact = theme::density(ui, theme::Density::Compact);
+                let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding([0.0; 2]));
+                ui.window("Host###dialog-host").build(|| {
+                    let font = ui.current_font();
+                    dialog(ui, "Choose a map###dialog-test", &mut want, [560.0, 420.0], [760.0; 2], || {
+                        drawn += 1;
+                        assert_eq!(theme::current_density(), theme::Density::Comfortable);
+                        assert_eq!(ui.current_font(), font);
+                        let [x, y] = ui.window_pos();
+                        let [px, py] = theme::DIALOG_PADDING;
+                        theme::section(ui, "Maps");
+                        assert_eq!(ui.item_rect_min(), [x + px, y + theme::DIALOG_HEADER_H + py]);
+                        ui.dummy([1.0, 800.0]);
+                        if frame == 2 {
+                            assert_eq!(ui.window_size(), [468.0, 328.0]);
+                            assert!(ui.scroll_max_y() > 0.0);
+                        }
+                        false
+                    });
+                    assert_eq!(theme::current_density(), theme::Density::Compact);
+                    assert_eq!(ui.clone_style().window_padding(), [0.0; 2]);
+                    assert_eq!(ui.current_font(), font);
+                });
+            }).unwrap();
+        }
+        assert_eq!(drawn, 3, "a dismissal must not execute dialog actions");
+        assert!(!want);
+    }
 
     /// A rect as (x, y, w, h); the right and bottom edges are the sums.
     fn rect(x: f32, y: f32, w: f32, h: f32) -> [f32; 4] {

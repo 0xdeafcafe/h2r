@@ -32,7 +32,9 @@ items. All dimensions are in logical points.
 | Component | Use | Examples |
 |---|---|---|
 | `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
+| `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Console jobs, Review, Playlists |
 | `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
+| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | Game types and modes, sky presets, restore changes |
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
 | `controls::list_row` and `ListRow` | Give a choice one full-width hit area. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
@@ -51,6 +53,18 @@ load.
 | Horizontal × vertical gap | 6 × 4 | 6 × 2 |
 | Section gap | 14 | 8 |
 | Horizontal inset for a secondary button | 10 | 8 |
+
+Give each control area one inset. A pane supplies it even when the host
+strip has zero padding. Draw the first heading or button directly at the
+content origin. Use a flush pane for a nested list that shares those edges.
+
+Picker dialogs open centred in the work area with 16 pt clear on each
+side. The 40 pt header holds the 16 pt semibold title and a close button.
+Its left edge lines up with the body, which has 16 × 14 pt padding and
+uses comfortable controls. A 1 pt border follows the 6 pt corners.
+
+The body scrolls under the header on small screens. Escape and the close
+button dismiss the dialog without applying a choice.
 
 `ui/controls/actions.rs`, `form.rs` and `list.rs` test wrapping, label
 widths, pane edges and row pitch. Use `shell.capture` at 1024 × 700 and

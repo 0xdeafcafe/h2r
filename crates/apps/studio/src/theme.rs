@@ -105,6 +105,9 @@ pub const WINDOW_PADDING: [f32; 2] = [10.0, 8.0];
 /// The padding of every floating surface: a popup, a menu list, a combo's
 /// list, a context menu and a tooltip.
 pub const POPUP_PADDING: [f32; 2] = [10.0, 8.0];
+/// Dialog bodies line up with the title and clear the pinned header.
+pub(crate) const DIALOG_PADDING: [f32; 2] = [16.0, 14.0];
+pub(crate) const DIALOG_HEADER_H: f32 = 40.0;
 
 /// The 16-bit codepoints outside [`TERMINAL_SYMBOLS`], as inclusive ranges.
 pub fn terminal_symbol_excludes() -> Vec<(u32, u32)> {
@@ -1077,7 +1080,9 @@ pub fn read_only(ui: &Ui, on: bool) -> ReadOnly<'_> {
 pub(crate) fn section_gap(ui: &Ui) {
     let style = ui.clone_style();
     let spacing = style.item_spacing()[1];
-    if ui.cursor_pos()[1] <= style.window_padding()[1] + spacing {
+    // The content origin already includes the title bar and the actual
+    // inset of this window. GetCursorPos also includes the scroll offset.
+    if ui.cursor_pos()[1] <= ui.cursor_start_pos()[1] + ui.scroll_y() + spacing {
         return;
     }
     let h = space().section_gap - 2.0 * spacing;
@@ -1118,15 +1123,10 @@ pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
     panel_body_with(ui, id, ChildFlags::NONE, body);
 }
 
-/// [`panel_body`] with child flags (a body that pads itself).
+/// [`panel_body`] with additional child flags.
 pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
-    let height = ui
-        .content_region_avail()[1]
-        .max(ui.text_line_height_with_spacing() * 4.0);
-    ui.child_window(id)
-        .size([0.0, height])
-        .child_flags(flags)
-        .build(ui, body);
+    let height = panel_height(ui, 0.0);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, body);
 }
 
 /// A short list fits its contents, up to the caller's next-window size constraints.
@@ -1137,9 +1137,7 @@ pub fn content_height_pane(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] that leaves `reserve` points of the panel under it (a
 /// chat's input box), never less than four lines for the body itself.
 pub fn panel_body_above(ui: &Ui, id: &str, reserve: f32, body: impl FnOnce()) {
-    let height = (ui.content_region_avail()[1] - reserve)
-        .max(ui.text_line_height_with_spacing() * 4.0);
-    ui.child_window(id).size([0.0, height]).build(ui, body);
+    inset_pane(ui, id, [0.0, panel_height(ui, reserve)], body);
 }
 
 /// A pane of a fixed `size` at screen position `at`, laid out by the
@@ -1163,13 +1161,13 @@ pub fn placed_pane(
 /// is left), the height left in the panel, never less than four lines,
 /// with window `flags`.
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
-    let height = ui
-        .content_region_avail()[1]
-        .max(ui.text_line_height_with_spacing() * 4.0);
-    ui.child_window(id)
-        .size([width, height])
-        .flags(flags)
-        .build(ui, body);
+    let height = panel_height(ui, 0.0);
+    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, body);
+}
+
+fn panel_height(ui: &Ui, reserve: f32) -> f32 {
+    let four_lines = ui.text_line_height_with_spacing() * 4.0;
+    (ui.content_region_avail()[1] - reserve).max(four_lines + 2.0 * space().window_padding[1])
 }
 
 /// A child that takes `flags` and no size of its own (a popover that fits
@@ -1195,10 +1193,24 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 /// A control column owns one density-aware inset. Nested lists and canvases
 /// use fixed_pane so the edges line up without a second inset.
 pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, body);
+}
+
+fn inset_pane_with(
+    ui: &Ui,
+    id: &str,
+    size: [f32; 2],
+    flags: WindowFlags,
+    child_flags: ChildFlags,
+    body: impl FnOnce(),
+) {
+    // A strip can have zero padding. Borderless children also drop the
+    // inherited padding unless they explicitly request it.
     let _pad = ui.push_style_var(dear_imgui_rs::StyleVar::WindowPadding(space().window_padding));
     ui.child_window(id)
         .size(size)
-        .child_flags(ChildFlags::ALWAYS_USE_WINDOW_PADDING)
+        .flags(flags)
+        .child_flags(child_flags | ChildFlags::ALWAYS_USE_WINDOW_PADDING)
         .build(ui, body);
 }
 
@@ -3284,6 +3296,39 @@ pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
         ui.set_cursor_pos_x(ui.cursor_pos()[0] + room - width);
     }
     ui.text_colored(colour, text);
+}
+
+/// Draw a modal with a native, draggable title and close button. The
+/// title stays above the scrolling content. Returns true on dismissal.
+pub(crate) fn dialog_surface(ui: &Ui, id: &str, body: impl FnOnce() -> bool) -> bool {
+    use dear_imgui_rs::StyleVar;
+
+    // ImGui reads window rounding and border (not the popup settings)
+    // for modals. The title uses frame padding and the font at Begin.
+    let regular = ui.current_font();
+    let _title = ui.push_font_with_size(BOLD_FONT.with(Cell::get), TITLE_SIZE);
+    let _bar = ui.push_style_color(StyleColor::TitleBg, PANEL);
+    let _active = ui.push_style_color(StyleColor::TitleBgActive, PANEL);
+    let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
+    let _radius = ui.push_style_var(StyleVar::WindowRounding(POPUP_R));
+    let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
+    let _inset = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
+    let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - TITLE_SIZE) * 0.5]));
+    let mut open = true;
+    let Some(_modal) = ui.begin_modal_popup_config(id).opened(&mut open).flags(WindowFlags::NO_SAVED_SETTINGS).begin() else {
+        return true;
+    };
+
+    // Each stack guard belongs to the window where it was pushed.
+    // Restore normal controls inside the modal, before drawing its body.
+    let _body = ui.push_font(regular);
+    let _density = density(ui, Density::Comfortable);
+    let _controls = ui.push_style_color(StyleColor::Border, CONTROL_BORDER);
+    let close = body();
+    if close {
+        ui.close_current_popup();
+    }
+    close
 }
 
 /// The popup look pushed while it lives: the popup fill, the strong
