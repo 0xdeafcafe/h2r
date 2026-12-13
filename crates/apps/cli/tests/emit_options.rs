@@ -206,6 +206,7 @@ fn android_build_links_an_api32_arm64_module_and_checks_the_device_defaults() {
     let build = || {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_h2"));
         cmd.arg("build").arg(&path).args(["--tier", "clang", "--out"]).arg(&out)
+            .arg("--data").arg(sandbox.0.join("data"))
             .env("H2_EMIT_TARGET", "android")
             .env("H2_BOOT_CACHE", "off")
             .env_remove("H2_OPT")
