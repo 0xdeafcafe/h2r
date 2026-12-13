@@ -2,10 +2,10 @@
 //! (ship/platform/{tvos,ios,xbox,quest}/build.sh).
 //!
 //!     cargo run --release -p h2host --example pack -- <halo2.iso> <out-dir> \
-//!         [--platform tvos|ios|xbox|quest] [--maps demo|all] [--gen DIR] [--no-module]
+//!         [--platform tvos|ios|xbox|quest] [--maps demo|all|external] [--gen DIR] [--no-module]
 //!
 //! * `<out>/disc/`: the selected disc files, copied
-//!   with their tree (keep matching sizes except for the XBE);
+//!   with their tree, keeping byte-identical copies;
 //! * `<out>/h2game.framework/`: the generated module, lifted, emitted and
 //!   compiled for the platform (`H2_EMIT_TARGET=tvos` or `ios`,
 //!   `boot::build`) in `--gen` (default `$TMPDIR/h2<platform>-gen`), with
@@ -18,15 +18,16 @@
 //!
 //! `--platform` defaults to tvos.
 //!
-//! `--maps demo|all` (default all on Quest, demo elsewhere) picks the disc files: `demo` is
-//! `DISC_FILES`, `all` the whole disc (`h2host::maps`). Files an earlier
+//! `--maps demo|all|external` (default all on Apple and Quest, demo on Xbox)
+//! chooses the disc files. `external` leaves the ISO on the Apple device.
+//! `demo` is `DISC_FILES`, `all` the whole disc (`h2host::maps`). Files an earlier
 //! pack copied that this one does not want are removed from `<out>/disc/`,
 //! so going back to `demo` shrinks the bundle again. The map pack's
 //! hard-disk seed is `build.sh`'s (`h2 import-mappack`), not this.
 //!
 //! The module build is the full-image emit and clang build (about 400 MB
 //! of C): run it under the emit gate on a shared machine. `--no-module`
-//! skips it.
+//! reuses a matching framework and boot cache on Apple.
 
 use std::fs::File;
 use std::io::BufReader;
@@ -61,9 +62,10 @@ fn main() -> Result<()> {
             }
             "--no-module" => module = false,
             "--maps" => {
-                let m = args.next().context("--maps needs demo or all")?;
+                let m = args.next().context("--maps needs demo, all or external")?;
                 maps = Some(
-                    Maps::parse(&m).with_context(|| format!("--maps {m}: expected demo or all"))?,
+                    Maps::parse(&m)
+                        .with_context(|| format!("--maps {m}: expected demo, all or external"))?,
                 );
             }
             _ => pos.push(PathBuf::from(a)),
@@ -71,57 +73,62 @@ fn main() -> Result<()> {
     }
     let [iso, out] = pos.as_slice() else {
         bail!(
-            "usage: pack <halo2.iso> <out-dir> [--platform tvos|ios|xbox|quest] [--maps demo|all] [--gen DIR] [--no-module]"
+            "usage: pack <halo2.iso> <out-dir> [--platform tvos|ios|xbox|quest] [--maps demo|all|external] [--gen DIR] [--no-module]"
         );
     };
+    let maps = maps.unwrap_or_else(|| platform.default_maps());
+    maps.validate(platform)?;
     let gen_dir = gen_dir
         .unwrap_or_else(|| std::env::temp_dir().join(format!("h2{}-gen", platform.emit_target())));
     std::fs::create_dir_all(out)?;
-    disc(
-        iso,
-        &out.join("disc"),
-        maps.unwrap_or_else(|| platform.default_maps()),
-    )?;
-    if module {
-        build_module(iso, out, &gen_dir, platform)?;
+    if module || platform.uses_framework() {
+        prepare_module(iso, out, &gen_dir, platform, module)?;
+    }
+    if maps == Maps::External {
+        h2host::maps::prepare_external(out)?;
+        eprintln!("pack: external disc, copy the matching ISO to Games/halo2.iso");
+    } else {
+        disc(iso, &out.join("disc"), maps)?;
     }
     Ok(())
 }
 
 fn disc(iso: &Path, dest: &Path, maps: Maps) -> Result<()> {
-    let mut x = xiso::Xiso::open(BufReader::new(
-        File::open(iso).with_context(|| format!("opening {}", iso.display()))?,
-    ))?;
-    let (mut files, mut bytes) = (0, 0u64);
+    if dest.is_symlink() {
+        bail!("expected a directory at {}", dest.display());
+    }
+    let image = File::open(iso).with_context(|| format!("opening {}", iso.display()))?;
+    let mut x = xiso::Xiso::open(BufReader::new(&image))?;
+    let entries = x.entries()?;
+    let (mut files, mut bytes, mut written) = (0, 0u64, 0);
     let mut keep = std::collections::BTreeSet::new();
-    for e in x
-        .entries()?
-        .iter()
-        .filter(|e| maps.wants(&e.path, e.is_dir))
-    {
+    for e in entries.iter().filter(|e| maps.wants(&e.path, e.is_dir)) {
         let rel = PathBuf::from(e.path.trim_start_matches('/'));
+        if rel
+            .components()
+            .any(|p| !matches!(p, std::path::Component::Normal(_)))
+        {
+            bail!("bad disc path {}", e.path);
+        }
         let to = dest.join(&rel);
         keep.insert(rel);
         if e.is_dir {
+            if to.is_symlink() {
+                bail!("expected a directory at {}", to.display());
+            }
             std::fs::create_dir_all(&to)?;
             continue;
         }
         std::fs::create_dir_all(to.parent().unwrap())?;
         files += 1;
         bytes += e.size as u64;
-        // The executable identifies the module. A different disc revision
-        // can have an XBE of the same size. Always copy this small file.
-        if !e
-            .path
-            .trim_start_matches('/')
-            .eq_ignore_ascii_case("default.xbe")
-            && std::fs::metadata(&to).is_ok_and(|m| m.len() == e.size as u64)
+        let (start, size) = x.file_range(e);
+        let source = xiso::FileSlice::new(&image, start, size);
+        if h2host::maps::pack_file(source, size, &to)
+            .with_context(|| format!("packing {}", e.path))?
         {
-            continue;
+            written += 1;
         }
-        let tmp = to.with_extension("partial");
-        x.copy_to(e, &mut File::create(&tmp)?)?;
-        std::fs::rename(&tmp, &to)?;
     }
     let (gone, gone_bytes) = h2host::maps::prune(dest, &keep)?;
     if gone > 0 {
@@ -131,15 +138,24 @@ fn disc(iso: &Path, dest: &Path, maps: Maps) -> Result<()> {
         );
     }
     eprintln!(
-        "pack: disc ({maps:?}): {files} files, {:.0} MB in {}",
+        "pack: disc ({maps:?}): {files} files ({written} written), {:.0} MB in {}",
         bytes as f64 / 1e6,
         dest.display()
     );
     Ok(())
 }
 
-fn build_module(iso: &Path, out: &Path, gen_dir: &Path, platform: Platform) -> Result<()> {
+fn prepare_module(
+    iso: &Path,
+    out: &Path,
+    gen_dir: &Path,
+    platform: Platform,
+    build: bool,
+) -> Result<()> {
     let cache = out.join("bootcache");
+    if cache.is_symlink() {
+        bail!("expected a directory at {}", cache.display());
+    }
     std::fs::create_dir_all(&cache)?;
     // The generator's switches change the module and its stamp; the app on
     // the device computes the stamp with them unset, so they must be here.
@@ -167,20 +183,27 @@ fn build_module(iso: &Path, out: &Path, gen_dir: &Path, platform: Platform) -> R
     }
     boot::register_image_entries();
     let xbe = boot::read_xbe(iso)?;
-    let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
-    let lib = boot::build(&xbe, gen_dir, jobs)?;
     let module = out.join(platform.packed_module());
+    if build {
+        let jobs = std::thread::available_parallelism().map_or(4, |n| n.get());
+        let lib = boot::build(&xbe, gen_dir, jobs)?;
+        if module.canonicalize().ok().as_ref() != Some(&lib.canonicalize()?) {
+            std::fs::create_dir_all(module.parent().unwrap())?;
+            let stamp = module.with_added_extension("stamp");
+            if stamp.try_exists()? {
+                std::fs::remove_file(&stamp)?;
+            }
+            std::fs::copy(&lib, &module)?;
+            std::fs::copy(lib.with_added_extension("stamp"), stamp)?;
+        }
+    }
+    if platform.uses_framework() {
+        h2host::layout::check_framework(&module, &xbe, boot::analysis_cache(&xbe).as_deref())?;
+    }
     if let Some(plist) = platform.framework_plist() {
         let fw = module.parent().unwrap();
         std::fs::create_dir_all(fw)?;
         std::fs::write(fw.join("Info.plist"), plist)?;
-    }
-    if module.canonicalize().ok().as_ref() != Some(&lib.canonicalize()?) {
-        std::fs::copy(&lib, &module)?;
-        std::fs::copy(
-            lib.with_added_extension("stamp"),
-            module.with_added_extension("stamp"),
-        )?;
     }
     // Only this build's analysis is for the app: the unread-target sets are
     // written on the device, and an older analysis (another analyzer or

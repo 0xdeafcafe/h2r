@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Shared by the root just recipes and Studio. All user values stay arguments.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. scripts/just.sh
+target=$1
+action=$2
+shift 2
+device=
+selector=device
+ip=${H2_XBOX:-}
+maps=all
+module=build
+family=
+case "$target" in
+  ios|iphone|ipad)
+    if [ "$target" != ios ]; then family=$target; fi
+    target=ios; platform=iOS; product=H2iOS; sdk=iphoneos; bundle=red.forbes.h2recomp.ios ;;
+  tvos) platform=tvOS; product=H2TV; sdk=appletvos; bundle=red.forbes.h2recomp.tv ;;
+  xbox) h2_xbox; selector=ip ;;
+  quest) bundle=com.h2recomp.quest.game ;;
+  quest-viewer) bundle=com.h2recomp.quest ;;
+  *) h2_die "unknown device target $target" ;;
+esac
+
+case "$action" in
+  build|install)
+    allowed=
+    if [ "$action" = install ]; then allowed=$selector; fi
+    case "$target" in
+      ios|tvos|xbox) allowed="$allowed iso mappack maps module" ;;
+      quest) allowed="$allowed iso maps" ;;
+    esac
+    h2_args "$allowed" "$@"
+    if [ "$target" != quest-viewer ]; then
+      h2_build_args
+      h2_iso
+    fi ;;
+  reload)
+    [[ "$target" != quest* ]] || h2_die "screen reload requires Apple or Xbox"
+    screen=
+    h2_args "$selector screen" "$@"
+    [ -f "$screen" ] && [[ "$screen" = *.yaml ]] || h2_die "pass screen=content/ui/screens/NAME.yaml"
+    screen=$(h2_abs "$screen")
+    name=$(basename "$screen" .yaml)
+    [[ "$name" =~ ^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$ && "$name" != *..* && ${#name} -le 128 ]] ||
+      h2_die "invalid screen name"
+    size=$(wc -c < "$screen")
+    (( size > 0 && size + ${#name} + 1 <= 1048576 )) || h2_die "empty screen or over 1 MiB" ;;
+  run|debug) h2_args "$selector" "$@" ;;
+  data)
+    case "$target" in
+      quest) h2_args "device" "$@" ;;
+      ios|tvos) h2_args "device iso mappack" "$@"; h2_iso; h2_mappack ;;
+      *) h2_die "data requires an Apple or standalone Quest target" ;;
+    esac ;;
+  *) h2_die "unknown device action $action" ;;
+esac
+
+if [ "$target" = xbox ]; then
+  if [ "$action" != build ]; then
+    [ -n "$ip" ] || h2_die "no console address: pass ip=ADDRESS or set H2_XBOX"
+    export H2_XBOX="$ip"
+  fi
+  case "$action" in
+    reload) exec ship/platform/xbox/xbox.sh reload "$name" "$screen" ;;
+    run) exec ship/platform/xbox/xbox.sh launch ;;
+    debug) exec ship/platform/xbox/xbox.sh debug ;;
+  esac
+  if [ "$maps" = all ]; then h2_mappack; else mappack=; fi
+  h2_size_warning xbox
+  ship/platform/xbox/build.sh "$iso" "${build_args[@]}" ${mappack:+--mappack "$mappack"}
+  [ "$action" = install ] || exit 0
+  exec ship/platform/xbox/deploy.sh
+fi
+
+if [[ "$target" == quest* ]]; then
+  dir=ship/platform/quest
+  if [ "$action" != build ]; then
+    if ! command -v adb >/dev/null; then
+      export PATH="${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools:$PATH"
+    fi
+    command -v adb >/dev/null || h2_die "install Android SDK platform-tools for adb"
+    serial=${device:-${ANDROID_SERIAL:-}}
+    if [ -z "$serial" ]; then
+      serial=$(adb -d get-serialno) || h2_die "connect one authorised Quest over USB or use device=SERIAL"
+    fi
+    [ -n "$serial" ] && [ "$serial" != unknown ] || h2_die "no authorised Quest"
+    export ANDROID_SERIAL="$serial"
+    case "$(adb shell getprop ro.product.model)" in
+      *Quest*) ;;
+      *) h2_die "the selected device is not a Quest" ;;
+    esac
+  fi
+  if [ "$action" = data ]; then exec "$dir/push-game.sh"; fi
+  if [ "$action" = debug ]; then
+    pid=$(adb shell pidof -s "$bundle" | tr -d '\r') || h2_die "start the app with just $target-run first"
+    [[ $pid =~ ^[0-9]+$ ]] || h2_die "start the app with just $target-run first"
+    exec adb logcat --pid="$pid" -v threadtime
+  fi
+  if [ "$action" != run ]; then
+    if [ "$target" = quest ]; then
+      "$dir/build.sh" --native "$iso" --maps "$maps"
+      [ "$action" = install ] || exit 0
+      "$dir/push-game.sh" --install
+    else
+      "$dir/build.sh"
+      [ "$action" = install ] || exit 0
+      adb install -r "$dir/app/build/manual/h2quest.apk"
+    fi
+  fi
+  exec adb shell am start -W -n "$bundle/android.app.NativeActivity"
+fi
+
+dir=ship/platform/$target
+if [ "$action" != build ]; then h2_device "$platform" "$family"; fi
+if [ "$action" = reload ]; then
+  id=$(h2_bundle_id "$dir" "$bundle")
+  stage=$(mktemp -d "${TMPDIR:?}/h2-screen.XXXXXXXX")
+  trap 'rm -rf "$stage"' EXIT
+  { printf '%s\n' "$name"; cat "$screen"; } >"$stage/screen.yaml"
+  : >"$stage/ready"
+  for file in screen.yaml ready; do
+    xcrun devicectl device copy to --device "$device" --domain-type appDataContainer \
+      --domain-identifier "$id" --source "$stage/$file" --destination "Library/Caches/H2Preview/$file"
+  done
+  echo "Sent $name for validation. Check the app console and reopen the screen in the running game."
+  exit 0
+fi
+if [ "$action" = data ]; then
+  id=$(h2_bundle_id "$dir" "$bundle")
+  exec ship/platform/apple/data.sh "$target" "$device" "$id" "$iso" "$mappack"
+fi
+if [ "$action" = debug ] || [ "$action" = run ]; then
+  id=$(h2_bundle_id "$dir" "$bundle")
+  if [ "$action" = debug ]; then
+    exec xcrun devicectl device process launch --console --device "$device" "$id"
+  fi
+  exec xcrun devicectl device process launch --device "$device" "$id"
+fi
+if [ "$maps" = all ]; then h2_mappack; else mappack=; fi
+h2_size_warning "$target"
+if [ "$action" = install ]; then
+  if ! grep -Eq '^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*[A-Z0-9]+' "$dir/Local.xcconfig" 2>/dev/null &&
+     ! grep -Eq '^[[:space:]]*DEVELOPMENT_TEAM[[:space:]]*=[[:space:]]*[A-Z0-9]+' ship/platform/apple/Local.xcconfig 2>/dev/null; then
+    h2_die "set DEVELOPMENT_TEAM = YOUR_TEAM_ID in ship/platform/apple/Local.xcconfig for signing"
+  fi
+  signing=(-destination "id=$device" -allowProvisioningUpdates)
+else
+  signing=(-destination "generic/platform=$platform" CODE_SIGNING_ALLOWED=NO)
+fi
+"$dir/build.sh" "$iso" "${build_args[@]}" ${mappack:+--mappack "$mappack"}
+cd "$dir"
+app=DerivedData/Build/Products/Release-$sdk/$product.app
+# Xcode's incremental directory copy can leave assets from a larger build.
+# Only reset generated resources inside this target, before signing.
+if [ "$maps" != all ]; then rm -rf "$app/disc"; fi
+if [ -z "$mappack" ]; then rm -rf "$app/bootcache/h2data"; fi
+xcodebuild -quiet -project "$product.xcodeproj" -scheme "$product" -configuration Release \
+  "${signing[@]}" -derivedDataPath DerivedData build
+[ -x "$app/$product" ] && [ -s "$app/Frameworks/h2game.framework/h2game" ] ||
+  h2_die "incomplete app at $PWD/$app"
+if [ "$maps" = external ]; then
+  [ -z "$(find "$app/disc" "$app/bootcache/h2data" -type f -print -quit 2>/dev/null)" ] ||
+    h2_die "external app still contains disc data"
+else
+  [ -s "$app/disc/maps/mainmenu.map" ] || h2_die "missing menu in $PWD/$app"
+fi
+echo "Built $PWD/$app"
+[ "$action" = install ] || exit 0
+id=$(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist")
+xcrun devicectl device install app --device "$device" "$app"
+exec xcrun devicectl device process launch --device "$device" "$id"

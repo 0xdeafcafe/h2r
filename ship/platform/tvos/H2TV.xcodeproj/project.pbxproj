@@ -20,6 +20,7 @@
 		9A819CEAD05D34B26741B14A /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 984C524D29A7B223DBFACB6C /* QuartzCore.framework */; };
 		BF96072C16D9A03697CA427E /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 2B795F84DC317780BCBCF850 /* SystemConfiguration.framework */; };
 		C8387781A99A37362B574239 /* GameKeyInput.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87169118516833B0FDE9D944 /* GameKeyInput.swift */; };
+		359FCC695563ECD6172FD6B6 /* ScreenPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = B32FA3393BFA5C91298322D6 /* ScreenPreview.swift */; };
 		D70EB3C8A52BD46C77C1B6DE /* CoreHaptics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 313B30411AC33541818B8D3C /* CoreHaptics.framework */; };
 		D8D7064FDA00AE7596D615FF /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E2A398C830D5A46FFF82EE99 /* Metal.framework */; };
 		E80866BDA9820599F646B344 /* h2game.framework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = 03A74420D24FA5F1F648DA92 /* h2game.framework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -55,6 +56,7 @@
 		313B30411AC33541818B8D3C /* CoreHaptics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreHaptics.framework; path = System/Library/Frameworks/CoreHaptics.framework; sourceTree = SDKROOT; };
 		6A8379CCB6C23C76887CBBFB /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		87169118516833B0FDE9D944 /* GameKeyInput.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GameKeyInput.swift; sourceTree = "<group>"; };
+		B32FA3393BFA5C91298322D6 /* ScreenPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenPreview.swift; sourceTree = "<group>"; };
 		90BCE7FA3CE134E5072F18F2 /* libh2host.a */ = {isa = PBXFileReference; lastKnownFileType = archive.ar; name = libh2host.a; path = build/libh2host.a; sourceTree = "<group>"; };
 		984C524D29A7B223DBFACB6C /* QuartzCore.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = QuartzCore.framework; path = System/Library/Frameworks/QuartzCore.framework; sourceTree = SDKROOT; };
 		9D00F6A2EDB26D0D1FBDC699 /* bootcache */ = {isa = PBXFileReference; lastKnownFileType = folder; name = bootcache; path = build/bootcache; sourceTree = SOURCE_ROOT; };
@@ -128,6 +130,7 @@
 			isa = PBXGroup;
 			children = (
 				87169118516833B0FDE9D944 /* GameKeyInput.swift */,
+				B32FA3393BFA5C91298322D6 /* ScreenPreview.swift */,
 				04B502B1D8FECCC12DC6AB23 /* h2host.h */,
 			);
 			path = apple;
@@ -259,6 +262,7 @@
 			files = (
 				8A0595BD5AF60E5C3F7E8615 /* AppDelegate.swift in Sources */,
 				C8387781A99A37362B574239 /* GameKeyInput.swift in Sources */,
+				359FCC695563ECD6172FD6B6 /* ScreenPreview.swift in Sources */,
 				1CD761A997FE2AD6717BAAA7 /* GameViewController.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

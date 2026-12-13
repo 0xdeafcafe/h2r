@@ -1,6 +1,6 @@
-import GameController
 import QuartzCore
 import UIKit
+import UniformTypeIdentifiers
 
 /// A view whose layer is the CAMetalLayer wgpu renders into.
 final class MetalView: UIView {
@@ -14,14 +14,18 @@ final class MetalView: UIView {
 /// on-screen touch controls (TouchControlsView), which feed player one
 /// through h2host_touch_update. The overlay comes and goes as pads connect
 /// and disconnect and as the system keyboard shows and hides; the rule
-/// itself is in Rust (h2host_pad_counts, h2host_overlay_wanted).
-final class GameViewController: UIViewController {
+/// itself is in Rust (h2host_overlay_wanted).
+final class GameViewController: GamepadViewController {
     private let metalView = MetalView()
-    private let keyInput = GameKeyInput()
     private var host: OpaquePointer?
     private var link: CADisplayLink?
     private var drawableSize = CGSize.zero
     private let label = UILabel()
+    private let actions = UIStackView()
+    private let spinner = UIActivityIndicatorView(style: .large)
+    private let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    private var disc: DiscImport { DiscImport(games: documents.appending(path: "Games")) }
+    private var waitingForDisc = false
 
     private let touchControls = TouchControlsView()
     private var overlayShown = false
@@ -41,21 +45,37 @@ final class GameViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .black
-        view.addSubview(keyInput)
         label.textColor = .white
         label.numberOfLines = 0
-        label.font = .systemFont(ofSize: 20)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(label)
+        label.font = .preferredFont(forTextStyle: .body)
+        label.textAlignment = .center
+        let choose = UIButton(configuration: .filled())
+        choose.setTitle("Choose ISO in Files", for: .normal)
+        choose.addTarget(self, action: #selector(chooseDisc), for: .touchUpInside)
+        let retry = UIButton(configuration: .bordered())
+        retry.setTitle("Check Games folder", for: .normal)
+        retry.addTarget(self, action: #selector(retryStart), for: .touchUpInside)
+        actions.spacing = 12
+        actions.addArrangedSubview(choose)
+        actions.addArrangedSubview(retry)
+        actions.isHidden = true
+        let status = UIStackView(arrangedSubviews: [label, spinner, actions])
+        status.axis = .vertical
+        status.alignment = .center
+        status.spacing = 20
+        status.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(status)
         touchControls.frame = view.bounds
         touchControls.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         touchControls.isHidden = true
         view.addSubview(touchControls)
+        onPadsChanged = { [weak self] in self?.updateOverlay() }
         let guide = view.safeAreaLayoutGuide
         NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 40),
-            label.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -40),
-            label.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            status.leadingAnchor.constraint(equalTo: guide.leadingAnchor, constant: 20),
+            status.trailingAnchor.constraint(equalTo: guide.trailingAnchor, constant: -20),
+            status.centerYAnchor.constraint(equalTo: guide.centerYAnchor),
+            status.heightAnchor.constraint(lessThanOrEqualTo: guide.heightAnchor),
         ])
         // A tap brings the keyboard back for an open field after the player
         // hid it (hiding it is not a cancel).
@@ -68,8 +88,6 @@ final class GameViewController: UIViewController {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(pause), name: UIApplication.willResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(resume), name: UIApplication.didBecomeActiveNotification, object: nil)
-        center.addObserver(self, selector: #selector(updateOverlay), name: .GCControllerDidConnect, object: nil)
-        center.addObserver(self, selector: #selector(updateOverlay), name: .GCControllerDidDisconnect, object: nil)
         center.addObserver(self, selector: #selector(keyboardWillShow), name: UIResponder.keyboardWillShowNotification, object: nil)
         center.addObserver(self, selector: #selector(keyboardWillHide), name: UIResponder.keyboardWillHideNotification, object: nil)
     }
@@ -86,32 +104,40 @@ final class GameViewController: UIViewController {
         let scale = view.window?.screen.nativeScale ?? UIScreen.main.nativeScale
         let size = CGSize(width: view.bounds.width * scale, height: view.bounds.height * scale)
         guard size.width > 0, size.height > 0, size != drawableSize else { return }
+        let firstLayout = drawableSize == .zero
         drawableSize = size
         metalView.contentScaleFactor = scale
         metalView.metalLayer.drawableSize = size
         if let host {
             h2host_resize(host, UInt32(size.width), UInt32(size.height))
-        } else {
+        } else if firstLayout {
             start(size)
         }
     }
 
     private func start(_ size: CGSize) {
+        guard host == nil else { return }
+        waitingForDisc = false
+        actions.isHidden = true
+        controllerUserInteractionEnabled = false
+        label.text = nil
         let files = FileManager.default
         let bundle = Bundle.main.bundlePath
         let caches = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].path
-        // Saves, settings and the Xbox hard disk persist in Documents.
-        let documents = files.urls(for: .documentDirectory, in: .userDomainMask)[0].path
         let layer = Unmanaged.passUnretained(metalView.metalLayer).toOpaque()
-        host = h2host_start(layer, UInt32(size.width), UInt32(size.height), bundle, caches, documents)
-        keyInput.host = host
+        let game = h2host_start(layer, UInt32(size.width), UInt32(size.height), bundle, caches, documents.path)
+        if let message = discardForDiscImport(game) {
+            showImport(message)
+            return
+        }
+        host = game
+        attachGame(host, caches: caches)
         touchControls.host = host
-        updateOverlay()
-        if let host { h2host_touch_shown(host, overlayShown) }
         let link = CADisplayLink(target: self, selector: #selector(frame))
         link.preferredFramesPerSecond = 30
         link.add(to: .main, forMode: .common)
         self.link = link
+        updateOverlay()
     }
 
     @objc private func frame() {
@@ -119,6 +145,8 @@ final class GameViewController: UIViewController {
         if h2host_status(host) != 0 {
             link?.invalidate()
             link = nil
+            detachGame()
+            updateOverlay()
             label.text = "Halo 2 stopped.\n\n" + String(cString: h2host_message(host))
             return
         }
@@ -128,12 +156,15 @@ final class GameViewController: UIViewController {
     }
 
     @objc private func pause() {
+        link?.isPaused = true
         touchControls.releaseAll()
         if let host { h2host_set_paused(host, true) }
     }
 
     @objc private func resume() {
+        link?.isPaused = false
         if let host { h2host_set_paused(host, false) }
+        if waitingForDisc, presentedViewController == nil, disc.hasDisc { retryStart() }
     }
 
     @objc private func keyboardWillShow() {
@@ -146,12 +177,8 @@ final class GameViewController: UIViewController {
         updateOverlay()
     }
 
-    /// Shows or hides the on-screen controls as the rule says.
-    @objc private func updateOverlay() {
-        let physical = GCController.controllers().filter {
-            h2host_pad_counts(false, $0.extendedGamepad != nil)
-        }.count
-        let wanted = h2host_overlay_wanted(UInt32(physical), keyboardShown)
+    private func updateOverlay() {
+        let wanted = link != nil && h2host_overlay_wanted(padCount, keyboardShown)
         if wanted != overlayShown {
             overlayShown = wanted
             if !wanted { touchControls.releaseAll() }
@@ -159,5 +186,52 @@ final class GameViewController: UIViewController {
             if let host { h2host_touch_shown(host, wanted) }
         }
         view.bringSubviewToFront(touchControls)
+    }
+}
+
+extension GameViewController: UIDocumentPickerDelegate {
+    private func showImport(_ message: String) {
+        waitingForDisc = true
+        controllerUserInteractionEnabled = true
+        actions.isHidden = false
+        label.text = message
+    }
+
+    @objc private func retryStart() {
+        guard waitingForDisc else { return }
+        start(drawableSize)
+    }
+
+    @objc private func chooseDisc() {
+        guard waitingForDisc, presentedViewController == nil else { return }
+        // Read in place to avoid making two multi-gigabyte copies.
+        let picker = UIDocumentPickerViewController(
+            forOpeningContentTypes: [UTType(filenameExtension: "iso") ?? .data], asCopy: false)
+        picker.delegate = self
+        present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        guard waitingForDisc, host == nil, let source = urls.first else { return }
+        waitingForDisc = false
+        actions.isHidden = true
+        label.text = "Copying \(source.lastPathComponent)… Keep Halo 2 open."
+        spinner.startAnimating()
+        DispatchQueue.global(qos: .userInitiated).async { [disc] in
+            let result = Result { try disc.stage(source) }
+            DispatchQueue.main.async {
+                self.spinner.stopAnimating()
+                switch result {
+                case .success:
+                    if UIApplication.shared.applicationState == .active {
+                        self.start(self.drawableSize)
+                    } else {
+                        self.showImport("ISO copied. Ready to start Halo 2.")
+                    }
+                case .failure(let error):
+                    self.showImport("Couldn’t import the ISO. " + error.localizedDescription)
+                }
+            }
+        }
     }
 }

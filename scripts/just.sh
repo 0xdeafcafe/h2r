@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Helpers for the root justfile (docs/apps/cli/building.md). Sourced by its
 # recipes, from the repository root; not run on its own.
 #
@@ -97,9 +98,14 @@ h2_build_args() {
     *) h2_die "module must be build or skip, not '$module'" ;;
   esac
   case "${maps:-demo}" in
-    demo) ;;
+    demo) if [ "${maps:-}" = demo ]; then build_args+=(--maps demo); fi ;;
     all) build_args+=(--maps all) ;;
-    *) h2_die "maps must be demo or all, not '$maps'" ;;
+    external)
+      case "${target:-}" in
+        ios|tvos) build_args+=(--maps external) ;;
+        *) h2_die "maps=external requires an Apple target" ;;
+      esac ;;
+    *) h2_die "maps must be demo or all (also external on Apple), not '$maps'" ;;
   esac
 }
 
@@ -109,7 +115,7 @@ h2_devices() {
   local json
   json=$(mktemp "${TMPDIR:-/tmp}/h2devices.XXXXXX")
   if xcrun devicectl list devices --quiet --json-output "$json" >/dev/null 2>&1; then
-    /usr/bin/python3 -I - "$json" "$1" <<'EOF'
+    /usr/bin/python3 -I - "$json" "$1" "${2:-}" "${3:-}" "${4:-}" <<'EOF'
 import json, sys
 for d in json.load(open(sys.argv[1]))["result"]["devices"]:
     hw, conn = d.get("hardwareProperties", {}), d.get("connectionProperties", {})
@@ -117,22 +123,25 @@ for d in json.load(open(sys.argv[1]))["result"]["devices"]:
         continue
     if conn.get("pairingState") != "paired" or conn.get("tunnelState") == "unavailable":
         continue
-    print(d["deviceProperties"]["name"])
+    name = d["deviceProperties"]["name"]
+    if sys.argv[3] and hw.get("deviceType", "").lower() != sys.argv[3]:
+        continue
+    if sys.argv[4] and sys.argv[4] not in (name, hw.get("udid"), d.get("identifier")):
+        continue
+    print((hw.get("udid") or name) if sys.argv[5] == "id" else name)
 EOF
   fi
   rm -f "$json"
 }
 
-# Sets $device for platform $1 (tvOS or iOS): device= if given, else the one
-# paired device, else stops with the list.
+# Resolve once so signing, installation and launch all address one device.
 h2_device() {
-  [ -n "${device:-}" ] && return
   local found
-  found=$(h2_devices "$1")
+  found=$(h2_devices "$1" "${2:-}" "${device:-}" id)
   case "$(printf '%s' "$found" | grep -c .)" in
     1) device=$found ;;
-    0) h2_die "no paired $1 device is available; pair one (docs/runtime/$(echo "$1" | tr '[:upper:]' '[:lower:]').md) and check \`xcrun devicectl list devices\`" ;;
-    *) h2_die "more than one $1 device; pick one with device=NAME:
+    0) h2_die "no paired $1 device is available${device:+ matching $device}. Connect ${2:-a device} and check xcrun devicectl list devices." ;;
+    *) h2_die "more than one $1 device. Pick one with device=UDID:
 $found" ;;
   esac
 }
@@ -141,6 +150,7 @@ $found" ;;
 # set there, else $2.
 h2_bundle_id() {
   local id
+  [ -f "$1/Local.xcconfig" ] || { printf '%s\n' "$2"; return; }
   id=$(sed -n 's/^[[:space:]]*PRODUCT_BUNDLE_IDENTIFIER[[:space:]]*=[[:space:]]*\([^[:space:]]*\).*/\1/p' "$1/Local.xcconfig" 2>/dev/null | tail -1)
   printf '%s\n' "${id:-$2}"
 }
@@ -153,7 +163,7 @@ h2_xbox() {
 h2_size_warning() {
   local target=$1
   [ "${maps:-demo}" = all ] || return 0
-  echo "just: maps=all bundles the whole disc${mappack:+ and the map pack}: 7 GB or more in platform/$target/build, the app and on the device."
+  echo "just: maps=all bundles the whole disc${mappack:+ and the map pack}: 7 GB or more in ship/platform/$target/build, the app and on the device."
   if [ "$target" = tvos ]; then
     echo "just: on tvOS the map pack is copied into Caches, which tvOS may purge when short of space; the app copies it back at the next launch."
   fi

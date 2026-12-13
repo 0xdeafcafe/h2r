@@ -1,13 +1,13 @@
 # Building every target with `just`
 
 Status: Built. A guide to the root `justfile`.
-Code: `justfile`, `scripts/doctor.sh`. Tests: `scripts/tests/just_test.sh`.
+Code: `justfile`, `scripts/device.sh`, `scripts/doctor.sh`. Tests: `scripts/tests/just_test.sh`.
 Switch: `H2_ISO`, `H2_DISC`, `H2_MAPPACK`, `H2_OPT` and the toolchain variables, see [switches.md](../../runtime/switches.md).
 
 The root `justfile` is one front door for building each target from your own
 disc. It is a thin layer: each recipe resolves the disc image and the
 arguments, then calls the command the platform's own doc describes
-(`cargo h2`, `platform/*/build.sh`, `xcodebuild`, `devicectl`). Those docs
+(`cargo h2`, `ship/platform/*/build.sh`, `xcodebuild`, `devicectl`). Those docs
 stay the reference for what each piece is: [app.md](../app/app.md) for the Mac,
 [tvos.md](../h2host/tvos.md), [ios.md](../h2host/ios.md), [windows.md](../app/windows.md) and
 [xbox.md](../uwp-host/xbox.md).
@@ -42,17 +42,46 @@ recipe and lists the keys it takes.
 | `mac [iso=]` | `cargo h2 build`: the game module for this Mac, in `$TMPDIR/h2boot` | Rust (the pinned version), clang |
 | `mac-play [iso= mappack= out= profile= perf= timings=]` | Builds and runs `h2 play` in the checkout's Cargo target. Imports a map pack kept elsewhere first. | as `mac` |
 | `mac-install [iso=]` | `ship/platform/macos/install.sh` packages the installed `h2` executable and the disc path in `~/Applications/Halo 2.app` and registers Live session links with macOS | macOS, the desktop CLI on PATH, the player's disc |
-| `tvos [maps= module= iso= mappack=]` | `ship/platform/tvos/build.sh`: runtime, module, disc and boot cache in `ship/platform/tvos/build/` | Xcode, the appletvos SDK, rust-src |
-| `tvos-install [device=]` | `xcodebuild`, `devicectl device install app`, then `devicectl device process launch --console` | a signing team in `ship/platform/tvos/Local.xcconfig`, a paired Apple TV |
-| `ios [maps= module= iso= mappack=]` | `ship/platform/ios/build.sh`, as `tvos` | Xcode, the iphoneos SDK, rust-src |
-| `ios-install [device=]` | as `tvos-install`, for `H2iOS` | a signing team in `ship/platform/ios/Local.xcconfig`, a paired iPhone or iPad |
+| `ios`, `iphone`, `ipad`, `tvos` | Unsigned Release app in `ship/platform/<ios or tvos>/DerivedData/Build/Products` | Xcode, device SDK, rust-src |
+| `quest`, `quest-viewer` | Standalone APK and disc pack, or streaming viewer APK | [Android tools](../h2host/quest.md) |
 | `windows-dll [iso= out=]` | `ship/platform/windows/env.sh`, then `H2_EMIT_TARGET=windows cargo h2 build` into `out` (default `$TMPDIR/h2windows-gen`): `h2game.dll` and its stamp | llvm@22, lld@22, xwin and its splat |
-| `xbox [module= iso=]` | `ship/platform/xbox/build.sh`: the signed `h2recomp.msix` | as `windows-dll`, plus makemsix, osslsigncode, openssl |
+| `xbox [maps= module= iso= mappack=]` | `ship/platform/xbox/build.sh`: the signed `h2recomp.msix` | as `windows-dll`, plus makemsix, osslsigncode, openssl |
 | `xbox-deploy [ip=]` | `ship/platform/xbox/deploy.sh` with `H2_XBOX=ip` (default: `H2_XBOX`) | a console in Dev Mode, its Device Portal password in the keychain |
 | `test [cargo args]` | `cargo test --workspace` | Rust |
 | `check [--fix \| --crate NAME]` | `scripts/check.sh`: fmt, clippy, tests | Rust |
 | `check-windows` | `cargo check -Zbuild-std --target x86_64-pc-windows-msvc --workspace` under `env.sh` | as `windows-dll` |
 | `clean-device-builds` | removes the `build` directories under `ship/platform/tvos`, `ship/platform/ios` and `ship/platform/xbox`, and the `DerivedData` of tvOS and iOS | |
+
+### Device actions
+
+In Studio, open **Home → [Device builds](../studio/home.md#device-builds)**.
+Choose a target and action, then check the command before starting.
+The panel and the terminal use the same recipes. The job log stays in
+Studio if you switch pages.
+
+| Suffix | Example | Effect |
+| --- | --- | --- |
+| none | `just ios maps=external` | Build without installing |
+| `-install` | `just ipad-install` | Build, sign, install and launch |
+| `-run` | `just tvos-run` | Launch an installed app |
+| `-debug` | `just xbox-debug` | Xbox diagnostics, Apple launch console, or logs from a running Quest app |
+| `-data` | `just ios-data` | Send a separate ISO and optional Map Pack to Apple, or sync an existing standalone Quest pack |
+| `-reload` | `just iphone-reload screen=content/ui/screens/skulls.mp.yaml` | Preview one menu screen in a running Apple or Xbox build |
+
+**Reload screen** sends one UTF-8 YAML document up to 1 MiB including
+its name. The filename stem must match the screen name. The game validates
+the edit and uses it the next time the screen opens.
+
+A failed edit keeps
+the last valid screen. Restarting clears previews.
+
+On Apple, keep the app open. The paired Mac writes into
+`Library/Caches/H2Preview` through the app container and marks a completed
+transfer with `ready`. Check the device console for acceptance.
+
+Xbox uses
+the [opt-in agent](../uwp-host/xbox.md#remote-control) and `ui.reload`.
+Only enable the Xbox agent on a trusted network.
 
 ### Arguments
 
@@ -67,46 +96,51 @@ recipe and lists the keys it takes.
   module (`build.sh --no-module`). The module build is the slow part, a
   full-image lift, emit and clang; rebuild it whenever the generator, the
   runtime ABI or `Cargo.lock` changes, or the app refuses the stamp.
-- `maps=demo|all` (default `demo`), for `tvos` and `ios`; see below.
-- `device=NAME`: the name `xcrun devicectl list devices` shows. Without it,
-  the one paired, reachable device of the right kind is used; with none or
-  several, the recipe says so and lists them.
-- `ip=ADDRESS`: the Xbox's address, as `H2_XBOX` takes it.
+- `maps=all` is the default. Use `maps=demo` to limit the disc to the
+  menu, shared files, The Heretic and Zanzibar. Apple also accepts
+  `maps=external`.
+- `device=NAME` or `device=UDID` selects a paired Apple device.
+  Without it, exactly one matching device must be reachable.
+  `iphone` and `ipad` restrict selection to that family. Quest takes
+  an ADB serial, defaulting to a single authorised USB headset.
+- `ip=ADDRESS` selects an Xbox, defaulting to `H2_XBOX`. Keep the
+  Device Portal password in the login keychain.
 
 ## Maps on Apple TV and iPhone: `maps=demo|all`
 
-`maps=demo` is what the apps have always carried: the menu, the shared maps,
-The Heretic and Zanzibar (`h2host::layout::DISC_FILES`, about 1 GB).
-Choosing another level fails to load it.
+**Bundled.** The app carries the extracted disc in `disc/`. Apple and
+Xbox builds with `maps=all` also include the optional Multiplayer Map Pack.
+Allow 7 GB or more for a full package. Switching to demo removes the other
+maps from the build. Existing installed offers and saves remain on the device.
 
-`maps=all` carries every map:
+**Separate.** Run `just ios-install maps=external` or
+`just tvos-install maps=external`. The Mac uses your Halo 2 ISO to
+compile the game and package its signed framework and boot analysis.
+The app reads the matching ISO directly, without extracting another tree.
+An executable change or a different game build requires another install.
 
-- **The disc**: the packer (`crates/apps/h2host/examples/pack.rs --maps all`)
-  copies the whole disc into `build/disc/`, which the app serves as D:
-  (`vfs::DirDiscBackend`), as the Mac serves the image itself.
-- **The map pack**: it is not disc content but hard-disk content. On the Mac,
-  `h2 play` imports `mappack.iso` into the data root's emulated hard disk as
-  nine 1.0 content packages, one per map, each with its own `patch.lvl`
-  ([../game/map-pack.md](../../formats/content/map-pack.md) section 8):
-  `<data>/disk/Partition1/TDATA/4D530064/$c/<offer id>/`. `build.sh` runs the
-  same import (`h2 import-mappack --no-update`) into
-  `build/bootcache/h2data/`, which the bundle carries. At launch the app
-  copies that tree into its data root (`h2host::maps::seed`, from
-  `Layout::prepare`): Caches on tvOS, Documents on iOS. Files already there
-  with the right size are kept, and the game's own writes are never touched.
-  On APFS the copy is a clone, so it takes no extra space until one side
-  changes.
+- On iPhone or iPad, choose **Choose ISO in Files** on the missing-disc
+  screen. The app copies the selected file into its own storage.
+  The active path in the app is `Documents/Games/halo2.iso`.
+- Or send the disc and optional Map Pack with `just ios-data` or
+  `just tvos-data`. Keep the app installed. The transfer writes into
+  `Games/Incoming` and publishes a byte count last. Allow room for
+  both images during replacement.
+- Return to the waiting app, or quit and relaunch a running game.
+  The app checks size, disc structure, menu and executable stamp before
+  replacing the active ISO. On tvOS, `Library/Caches/Games` can be
+  purged. Repeat Data if the disc disappears.
 
-Size: the whole disc is about 4.3 GB as an XISO, and the map pack's maps come
-on top. Expect 7 GB or more in `platform/<target>/build`, in the app and on
-the device, and a long install over the network. On tvOS the map pack is in
-Caches, which tvOS may purge when it is short of space; the app copies it
-back from the bundle at the next launch (saves in Caches are not restored).
-On iOS it is in Documents, so it counts towards device backups.
+**Map Pack.** Use `mappack=PATH` with a full build or the Data step.
+`h2 import-mappack --no-update --disk-only` writes the [nine title
+offers](../../formats/content/map-pack.md) in the device disk layout.
+The guest thread copies only these offers into `h2data/disk/Partition1/TDATA/4D530064/$c`.
+Profiles and saves stay separate. The optional disc is unnecessary for
+levels on the main game disc.
 
-Going back to `maps=demo` removes what `all` added: the packer deletes the
-disc files it does not want (`h2host::maps::prune`) and `build.sh` removes
-the seed. A device that already has the map pack in its data root keeps it.
+**Quest.** `just quest-install` sends the signed APK and the extracted
+game files separately. Close H2 Standalone and use `just quest-data`
+to resume an interrupted copy. The streaming viewer uses no disc.
 
 ## Prerequisites by target
 
@@ -116,8 +150,8 @@ one that is missing:
 - **Inputs**: the disc image; the map pack image (optional).
 - **Mac**: `rustc` at the version in `rust-toolchain.toml` or newer; clang.
 - **Apple TV, iPhone and iPad**: Xcode selected (`xcode-select -p`), the
-  appletvos and iphoneos SDKs, rust-src (`-Zbuild-std`), a
-  `DEVELOPMENT_TEAM` in each `platform/<target>/Local.xcconfig`, an Apple
+  appletvos and iphoneos SDKs, rust-src (`-Zbuild-std`), and for installation a
+  `DEVELOPMENT_TEAM` in `ship/platform/apple/Local.xcconfig`, an Apple
   Development signing identity, and a paired device of each kind
   (`devicectl`). xcodegen only matters to regenerate the Xcode projects.
 - **Windows**: llvm@22 (`clang-cl`, `llvm-lib`), lld@22 (`lld-link`), xwin,
@@ -190,11 +224,14 @@ cargo run --release -p cli --features perf -- profile hot-loop/memory --seconds 
 image: `tag_repo_build::compile::prepare` on `<data>/tags`, with progress on
 stderr, then the disc's files that are not maps copied to `<data>/disc/`
 once per image (`crates/apps/cmd-dev/src/store_prepare.rs`). `h2 package prepare` runs it too, before the packages' convert items.
+
 `h2 play`, `h2 run` and `h2 serve` only look before they boot
 (`store_prepare::plan_only`, `compile::Options::plan_only`): a stale store
 or a map not converted is one line naming `h2 package prepare`, nothing is
 extracted or converted in a game about to draw, and the boot never fails.
-With nothing stale the look costs a stat of each map file. The same step keeps
+With nothing stale the look costs a stat of each map file.
+
+The same step keeps
 the store's asset catalogue (`<data>/tags/assets.idx`) current: rebuilt
 after every extraction, written when missing or stale, with a line for
 what it wrote; `h2 tags catalogue` rebuilds it by hand and prints the

@@ -22,6 +22,7 @@ targets:
       # Swift sources, Info.plist and Assets.xcassets (the app icon).
       - path: H2iOS
       - path: ../apple/GameKeyInput.swift
+      - path: ../apple/ScreenPreview.swift
       - path: ../apple/h2host.h
         buildPhase: none
       # Folder references: copied into the bundle as directories.

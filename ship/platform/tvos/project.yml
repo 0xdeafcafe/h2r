@@ -21,6 +21,7 @@ targets:
       # Swift sources, Info.plist and Assets.xcassets (icon, Top Shelf).
       - path: H2TV
       - path: ../apple/GameKeyInput.swift
+      - path: ../apple/ScreenPreview.swift
       - path: ../apple/h2host.h
         buildPhase: none
       # Folder references: copied into the bundle as directories.
