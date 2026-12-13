@@ -85,6 +85,29 @@ pub fn gameplay_is_native(id: &str) -> bool {
 /// store (`boot::store_status::level_serve`); `None` until a boot says.
 static OFFERED: Mutex<Option<Vec<String>>> = Mutex::new(None);
 
+/// Names the content of a store level by its build identity.
+pub type Fingerprints = std::sync::Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+
+/// What names a store level's built content (`boot::store_status::level_serve`
+/// puts it): `None` until a boot says.
+static FINGERPRINTS: Mutex<Option<Fingerprints>> = Mutex::new(None);
+
+/// Puts the function that names a store level's built content by the
+/// store's recorded build identity (`workspace::level::Level::id`), which
+/// moves with the level's source and the packages laid over it. It never
+/// waits: `None` for a level it cannot name now.
+pub fn set_fingerprints(f: Fingerprints) {
+    *FINGERPRINTS.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+}
+
+/// The fingerprint of the store level whose map file is `map`
+/// (`halo1_a30`), as [`set_fingerprints`] names it; `None` when no boot
+/// has said or the level is not named.
+pub fn fingerprint(map: &str) -> Option<String> {
+    let f = FINGERPRINTS.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+    f(map)
+}
+
 /// Puts the ids of the sandboxes the set offers (`halo1`, `halo2`): every
 /// axis of a level's mix must name one of them, or the level's build
 /// refuses it (`workspace::sandbox::Resolved::compose`). An empty list when
