@@ -135,6 +135,12 @@ pub fn declare_lightmap_params(hub: &Hub) {
         "Dynamic with no bake: the sky term's gain before the bundle arrives",
         crate::nobake::set_sky,
     );
+    // Dynamic's look dials (dynamic-cluster-light.md, "Dials") and the
+    // exposure lock for measures against Retail.
+    hub.declare_param_with("dynamic.ambient", crate::cluster_light::dials::AMBIENT, "Dynamic: a scale on the sky's hemisphere and bounce in every cluster (1: as built)", crate::cluster_light::dials::set_ambient);
+    hub.declare_param_with("dynamic.sun", crate::cluster_light::dials::SUN, "Dynamic: a scale on the clusters' sun (1: as built)", crate::cluster_light::dials::set_sun);
+    hub.declare_param_with("dynamic.sun_saturation", crate::cluster_light::dials::SUN_SATURATION, "Dynamic: how much of the sky light's hue the sun keeps (1 all, 0 white)", crate::cluster_light::dials::set_sun_saturation);
+    hub.declare_param_with("exposure.lock", f32::NAN, "Dynamic: hold the exposure at these stops (NaN: adaptive)", crate::exposure::set_lock);
     // The 3D sky's night stars: the cut under which the stars bitmap's
     // texels go dark (lighting/day-night.md, "Stars").
     hub.declare_param_with(

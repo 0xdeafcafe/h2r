@@ -505,6 +505,24 @@ mod gpu {
         Ok(())
     }
 
+    /// `exposure.lock`: stops the gain is held at under Dynamic, or NaN
+    /// (the default) for the adaptive law. For side-by-side measures
+    /// against Retail, where a moving exposure would mix with the change
+    /// measured.
+    static LOCK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0x7fc0_0000);
+
+    /// Holds Dynamic's exposure at `stops` (clamped to +-6), or frees it
+    /// with NaN.
+    pub fn set_lock(stops: f32) {
+        let v = if stops.is_finite() { stops.clamp(-6.0, 6.0) } else { f32::NAN };
+        LOCK.store(v.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The held stops, `None` when the adaptive law runs.
+    pub fn lock() -> Option<f32> {
+        Some(f32::from_bits(LOCK.load(std::sync::atomic::Ordering::Relaxed))).filter(|v| v.is_finite())
+    }
+
     /// The adaptive exposure's state while Dynamic draws.
     struct Adaptive {
         law: Law,
@@ -528,6 +546,9 @@ mod gpu {
         if !dynamic {
             *state = None;
             return 1.0;
+        }
+        if let Some(stops) = lock() {
+            return stops.exp2();
         }
         let current = live();
         if let Some(a) = state.as_ref()

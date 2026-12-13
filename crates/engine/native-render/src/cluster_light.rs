@@ -353,6 +353,68 @@ pub fn light_fill<'a>(openness: f32, lights: impl Iterator<Item = &'a PlacedLigh
     fill.map(|v| v * cap * shut)
 }
 
+/// Live look dials on every record (`dynamic.ambient`, `dynamic.sun`,
+/// `dynamic.sun_saturation`): scales on the sky's hemisphere and the sun,
+/// and how much of the sky light's hue the sun keeps (1 all, 0 white at the
+/// same luminance). Applied by `ProgramSet::cluster_writes` each frame.
+pub mod dials {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    /// The hemisphere's scale by default.
+    pub const AMBIENT: f32 = 1.0;
+    /// The sun's scale by default.
+    pub const SUN: f32 = 1.0;
+    /// The sun's saturation by default.
+    pub const SUN_SATURATION: f32 = 1.0;
+
+    static AMBIENT_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
+    static SUN_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
+    static SAT_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
+
+    fn put(a: &AtomicU32, v: f32, hi: f32) {
+        if v.is_finite() {
+            a.store(v.clamp(0.0, hi).to_bits(), Ordering::Relaxed);
+        }
+    }
+    fn get(a: &AtomicU32) -> f32 {
+        f32::from_bits(a.load(Ordering::Relaxed))
+    }
+
+    /// `dynamic.ambient`, 0 to 4.
+    pub fn set_ambient(v: f32) {
+        put(&AMBIENT_V, v, 4.0)
+    }
+    /// `dynamic.sun`, 0 to 4.
+    pub fn set_sun(v: f32) {
+        put(&SUN_V, v, 4.0)
+    }
+    /// `dynamic.sun_saturation`, 0 to 1.
+    pub fn set_sun_saturation(v: f32) {
+        put(&SAT_V, v, 1.0)
+    }
+    pub fn ambient() -> f32 {
+        get(&AMBIENT_V)
+    }
+    pub fn sun() -> f32 {
+        get(&SUN_V)
+    }
+    pub fn sun_saturation() -> f32 {
+        get(&SAT_V)
+    }
+
+    /// `sky` under the dials: the hemisphere scaled, the sun scaled and
+    /// pulled to white at its luminance by `1 - saturation`.
+    pub fn apply(mut sky: super::SkyFollow) -> super::SkyFollow {
+        let a = ambient();
+        sky.hemisphere = sky.hemisphere.map(|h| h.map(|c| c * a));
+        let l = sky.light;
+        let luma = 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2];
+        let (s, k) = (sun_saturation(), sun());
+        sky.light = l.map(|c| (luma + (c - luma) * s) * k);
+        sky
+    }
+}
+
 /// The clusters' constants: the fixed part kept from the load, and the
 /// records the sky-following part last filled.
 #[derive(Clone, Debug)]
@@ -1256,6 +1318,23 @@ mod tests {
         let dim = PlacedLight { colour: [0.3; 3], ..lamp };
         let d = light_fill(0.0, [dim].iter());
         assert!((d[0] - 0.3 * LIGHT_FILL).abs() < 1e-6, "a dim lamp is under the cap: {d:?}");
+    }
+
+    #[test]
+    fn the_dials_scale_the_sky_and_whiten_the_sun() {
+        let sky = SkyFollow { light: [1.0, 0.9, 0.3], ..day() };
+        assert_eq!(dials::apply(sky), sky, "the defaults change nothing");
+        dials::set_ambient(0.5);
+        dials::set_sun(0.5);
+        dials::set_sun_saturation(0.0);
+        let d = dials::apply(sky);
+        dials::set_ambient(dials::AMBIENT);
+        dials::set_sun(dials::SUN);
+        dials::set_sun_saturation(dials::SUN_SATURATION);
+        assert!((d.hemisphere[0][0] - sky.hemisphere[0][0] * 0.5).abs() < 1e-6);
+        assert!((d.light[0] - d.light[2]).abs() < 1e-6, "a white sun: {:?}", d.light);
+        let luma = 0.2126 + 0.7152 * 0.9 + 0.0722 * 0.3;
+        assert!((d.light[1] - luma * 0.5).abs() < 1e-5, "at the sun's luminance, halved: {:?}", d.light);
     }
 
     fn geom(b: [f32; 6], sky: bool) -> ClusterGeom {

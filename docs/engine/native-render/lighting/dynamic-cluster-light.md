@@ -78,6 +78,15 @@ selector through the portals (`portal_openness`).
 checks the three maps and writes every cluster's openness and lights to
 `dyn-clusters.txt` in the temp dir.
 
+## Dials
+
+`cluster_light::dials` scales every record live, applied in
+`ProgramSet::cluster_writes`: `dynamic.ambient` (the hemisphere and the
+bounce), `dynamic.sun` (the sun) and `dynamic.sun_saturation` (1 the sky
+light's hue, 0 white at the same luminance). With `exposure.lock` holding
+the exposure, a shot with only the ambient and one with only the sun
+separate the two terms per pixel against a Retail shot of the same view.
+
 ## Games
 
 Inputs are game-neutral (`LevelFacts`, `ClusterInputs`). A game plugs in a

@@ -4963,7 +4963,7 @@ impl ProgramSet {
     pub(crate) fn cluster_writes(&self, tint: [f32; 3], night: Option<&crate::cluster_light::NightShare>) -> Vec<crate::sun_tiles_gpu::BufferWrite> {
         use std::sync::atomic::Ordering;
         let Some(state) = &self.clusters else { return Vec::new() };
-        let mut sky = state.day;
+        let mut sky = crate::cluster_light::dials::apply(state.day);
         sky.hemisphere = sky.hemisphere.map(|h| std::array::from_fn(|c| h[c] * tint[c]));
         if let Some(n) = night {
             sky = sky.with_night(n);
