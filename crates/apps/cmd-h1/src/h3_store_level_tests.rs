@@ -458,6 +458,24 @@ fn the_object_methods_are_the_rmsh_keys_render_method_paths_not_the_placeholders
 }
 
 #[test]
+fn campaign_creature_materials_follow_squad_spawns_without_placements() {
+    use h3_convert::shader::{Chart, chart_key};
+    let path = r"test\swarm";
+    let key = chart_key(Game::Halo3.prefix(), path, Chart::None);
+    for (group, placed, campaign, active) in [
+        ("crea", false, true, true),
+        ("crea", false, false, false),
+        ("crea", true, false, true),
+        ("scen", false, true, false),
+    ] {
+        let mut objects = Objects::default();
+        objects.object_materials(group, placed, campaign).insert(key.clone());
+        assert_eq!(object_methods(&objects.materials).contains(path), active);
+        assert_eq!(objects.library_materials.contains(&key), !active);
+    }
+}
+
+#[test]
 fn unlisted_items_export_once_without_adding_their_materials_to_the_level() {
     let rows = Rows::read(&content()).unwrap();
     let extra = weap(r"test\library_only");

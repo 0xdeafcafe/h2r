@@ -513,7 +513,23 @@ impl LevelStep {
 pub struct Campaign {
     pub mission: h3_map::campaign::Mission,
     pub opening: h3_map::campaign::Opening,
-    pub geometry: h3_convert::structure::zone::Geometry,
+    /// Authored automatic changes in order, each with a complete destination.
+    pub onward: Vec<h3_map::campaign::transition::Switch>,
+    /// Empty when the source structure can be loaded directly.
+    pub slots: Vec<h3_convert::structure::zone::ActiveSlot>,
+}
+
+impl Campaign {
+    /// Read each source structure only once across all selected zones.
+    pub fn required(&self) -> impl Iterator<Item = &h3_map::campaign::ZoneMember> {
+        let mut seen = BTreeSet::new();
+        self.opening.members.iter().chain(self.onward.iter().flat_map(|s| &s.members))
+            .filter(move |m| seen.insert(m.bsp_index))
+    }
+
+    pub fn composed(&self) -> bool {
+        !self.onward.is_empty() || self.opening.members.len() > 1
+    }
 }
 
 /// What the level step is given.
@@ -648,13 +664,13 @@ fn convert_and_enter<R: Read + Seek>(
     character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &mut objects, variants, step)?;
     if inputs.campaign.is_some() {
         objects.losses.push((losses_key(&path),
-            "campaign AI orders, dialogue, navigation, music and Jungle Walk combat are not installed".into()));
+            "campaign AI orders, dialogue and music are not installed".into()));
     }
     sound_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     effect_scenery_step(store, source, set, inputs, &src, &mut objects, variants, step);
     // The Halo 3 items the halo3 sandbox swaps in, after the objects: they
     // share its written keys, and their render models name material keys.
-    let mut item_losses = item_step(store, source, set, inputs, &rows, &mut objects, variants, step);
+    let mut item_losses = item_step(store, source, set, inputs, &rows, &src, &mut objects, variants, step);
     // Halo 3's global materials, ported: the sheet a build appends to its
     // globals' materials, whose elements the indices above name.
     item_losses.extend(material_step(store, source, set, inputs, &mut objects, variants, step));
@@ -706,17 +722,41 @@ fn convert_and_enter<R: Read + Seek>(
     let mut material_keys = inputs.materials.clone();
     material_keys.extend(objects.materials.iter().cloned());
     step.object_methods = object_methods(&objects.materials);
-    if let Some(campaign) = inputs.campaign {
+    if let Some(campaign) = inputs.campaign && !campaign.slots.is_empty() {
         let methods: Vec<_> = step.object_methods.iter().cloned().collect();
-        let pack = h3_convert::textures::pack_zone(set, &campaign.geometry, &methods)
-            .map_err(|e| format!("{stem}: opening texture pack: {e}"))?;
-        if pack.pack.structure_checksum != campaign.geometry.structure.checksum {
-            return Err(format!("{stem}: opening texture pack has the wrong structure checksum"));
+        let base = u16::from(!campaign.onward.is_empty());
+        if base == 1 {
+            let b = bsps.first().ok_or("missing direct opening structure")?;
+            let initial = h3_convert::textures::pack(set, 0, b.checksum, &methods)
+                .map_err(|e| format!("{stem}: direct opening pack: {e}"))?;
+            let path = level_packs::texture_pack::path_for(inputs.data, &stem, 0);
+            initial.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            objects.losses.extend(initial.losses.into_iter().map(|why| (b.ltmp.clone(), format!("opening texture pack: {why}"))));
         }
-        let path = level_packs::texture_pack::path_for(inputs.data, &stem, 0);
-        pack.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let k = campaign.geometry.structure.ltmp.clone();
-        objects.losses.extend(pack.losses.into_iter().map(|why| (k.clone(), format!("opening texture pack: {why}"))));
+        // Collision partitions of one zone share their render layout. A
+        // subsequent zone owns a different set of texture dependencies.
+        let group = if campaign.onward.is_empty() { campaign.slots.len() } else { 1 };
+        for (group_index, slots) in campaign.slots.chunks(group).enumerate() {
+            let geometry = &slots[0].geometry;
+            let mut pack = h3_convert::textures::pack_zone(set, geometry, &methods)
+                .map_err(|e| format!("{stem}: zone texture pack: {e}"))?;
+            if pack.pack.structure_checksum != geometry.structure.checksum {
+                return Err(format!("{stem}: zone texture pack has the wrong structure checksum"));
+            }
+            for (i, slot) in slots.iter().enumerate() {
+                let current = &slot.geometry;
+                let index = group_index * group + i;
+                if current.structure.materials != geometry.structure.materials ||
+                    !current.members.iter().map(|m| &m.source).eq(geometry.members.iter().map(|m| &m.source)) {
+                    return Err(format!("{stem}: mismatched render members in collision slot {index}"));
+                }
+                pack.pack.structure_checksum = current.structure.checksum;
+                let path = level_packs::texture_pack::path_for(inputs.data, &stem, base + index as u16);
+                pack.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            }
+            let k = geometry.structure.ltmp.clone();
+            objects.losses.extend(pack.losses.into_iter().map(|why| (k.clone(), format!("zone texture pack: {why}"))));
+        }
     }
     // Export shaders of unplaced objects without packing them into this
     // level's texture bundle. Another scenario can reach them by key.
@@ -795,10 +835,18 @@ fn convert_and_enter<R: Read + Seek>(
         sound_scenery: &sounds,
     };
     let mut c = match inputs.campaign {
-        Some(c) => scenario::campaign::convert_composed(&set.main, &c.mission, &c.opening, &src, &level, &c.geometry),
+        Some(c) if c.slots.is_empty() => scenario::campaign::convert_with_source(&set.main, &c.mission, &c.opening, &src, &level),
+        Some(c) if !c.onward.is_empty() => {
+            if c.onward.len() != c.slots.len() {
+                return Err(format!("{stem}: missing transition destination"));
+            }
+            let steps: Vec<_> = c.onward.iter().zip(c.slots.iter().map(|s| &s.geometry)).collect();
+            scenario::campaign::convert_overlap(&set.main, &c.mission, &c.opening, &src, &level, &steps)
+        }
+        Some(c) => scenario::campaign::convert_slots(&set.main, &c.mission, &c.opening, &src, &level, &c.slots),
         None => scenario::convert(&src, &level),
     }.map_err(|e| e.to_string())?;
-    if let Some(campaign) = inputs.campaign {
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "010_jungle") {
         let install = (|| -> Result<(), String> {
             use scenario::campaign::squads;
             use h3_map::campaign::squads::{read, read_jungle_walk};
@@ -840,6 +888,50 @@ fn convert_and_enter<R: Read + Seek>(
             step.objects_failed += 1;
             objects.losses.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
         }
+    }
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi") {
+        let install = (|| -> Result<(), String> {
+            encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Workertown)?;
+            for (name, group) in [
+                ("Marine reinforcements", Encounter::WorkertownMarines),
+                ("infection swarm", Encounter::WorkertownInfection),
+            ] {
+                if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, group) {
+                    step.objects_failed += 1;
+                    objects.losses.push((losses_key(&path), format!("Workertown {name}: {why}")));
+                }
+            }
+            let written = objects.written.keys().cloned().collect();
+            use scenario::campaign::WorkertownWaves::{Alley, Infection, Marines};
+            // Each branch is a strict superset of the preceding one. The
+            // linker commits the squad palette and script table together.
+            for waves in [Infection, Marines, Alley] {
+                match scenario::campaign::schedule_workertown_waves(
+                    &mut c, &set.main, &campaign.mission, &campaign.opening, &written, waves,
+                ) {
+                    Ok(()) => return Ok(()),
+                    Err(why) => objects.losses.push((losses_key(&path),
+                        format!("Workertown {waves:?} waves not scheduled: {why}"))),
+                }
+            }
+            scenario::campaign::schedule_workertown(
+                &mut c, &set.main, &campaign.mission, &campaign.opening, &written,
+            ).map_err(|e| e.to_string())
+        })();
+        if let Err(why) = install {
+            step.objects_failed += 1;
+            objects.losses.push((losses_key(&path), format!("Workertown encounter not scheduled: {why}")));
+        } else {
+            objects.losses.push((losses_key(&path),
+                "Workertown placement command scripts (including cs_wt_distance_mar and cs_wt_distance_01), AI task objectives, conditional distance reinforcements and dialogue are not linked. Alternate fireteam starts share a squad. Where installed, the timed swarm uses the authored dialogue timeout.".to_owned()));
+        }
+    }
+    if let Some(campaign) = inputs.campaign && let Some(switch) = campaign.onward.first() {
+        scenario::campaign::schedule_warehouse(
+            &mut c, &set.main, &campaign.mission, &campaign.opening, &switch.members,
+        ).map_err(|e| format!("Warehouse encounter: {e}"))?;
+        objects.losses.push((losses_key(&path),
+            "Warehouse encounter AI and objective progression beyond tv_wh_02 are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store
@@ -1116,6 +1208,7 @@ fn item_step<R: Read + Seek>(
     set: &mut MapSet<R>,
     inputs: &LevelInputs<'_>,
     rows: &Rows,
+    src: &scenario::Source,
     objects: &mut Objects,
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
@@ -1123,6 +1216,7 @@ fn item_step<R: Read + Seek>(
     let prefix = Game::Halo3.prefix();
     let mut losses = Vec::new();
     let library = library_objects(set, &["weap", "eqip", "vehi"]);
+    let profile_only = inputs.campaign.map(|_| arsenal::profile_only_weapons(src, prefix)).unwrap_or_default();
     for (role, key, in_sandbox) in item_exports(rows, library) {
         let key = &key;
         if key.group == FourCC(*b"vehi") {
@@ -1155,10 +1249,14 @@ fn item_step<R: Read + Seek>(
             }
             continue;
         }
-        let kind = item_kind(key.group, role).or_else(|| {
-            (!in_sandbox && role == "unassigned" && key.group == FourCC(*b"eqip"))
-                .then_some(arsenal::ItemKind::Equipment(arsenal::EquipmentKind::Uncharged))
-        });
+        let unassigned = !in_sandbox && role == "unassigned";
+        let kind = if unassigned && profile_only.contains(key) {
+            Some(arsenal::ItemKind::UnitWeapon)
+        } else if unassigned && key.group == FourCC(*b"eqip") {
+            Some(arsenal::ItemKind::Equipment(arsenal::EquipmentKind::Uncharged))
+        } else {
+            item_kind(key.group, role)
+        };
         let Some(kind) = kind else {
             losses.push((key.clone(), format!("role {role}: Halo 2 has no equipment of its kind; not converted")));
             step.items_failed += 1;
@@ -1431,6 +1529,11 @@ pub struct Objects {
 }
 
 impl Objects {
+    fn object_materials(&mut self, group: &str, placed: bool, campaign: bool) -> &mut BTreeSet<TagKey> {
+        // A squad's character can spawn a creature without a placement or flock.
+        self.item_materials(placed || (campaign && group == "crea"))
+    }
+
     fn item_materials(&mut self, in_sandbox: bool) -> &mut BTreeSet<TagKey> {
         if in_sandbox { &mut self.materials } else { &mut self.library_materials }
     }
@@ -1551,7 +1654,7 @@ fn object_step<R: Read + Seek>(
                 note_variant(variants, &t.key, &put);
                 out.written.insert(t.key.clone(), bytes);
             }
-            let materials = if placed { &mut out.materials } else { &mut out.library_materials };
+            let materials = out.object_materials(&o.group, placed, inputs.campaign.is_some());
             materials.extend(c.materials.iter().cloned());
             out.losses.extend(c.losses.iter().cloned());
             Ok(c.key)
@@ -1728,7 +1831,13 @@ fn character_step<R: Read + Seek>(
     let player = match source.level {
         LevelKind::Campaign => {
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
-            if source.stem == "010_jungle" {
+            if source.stem == "050_floodvoi" {
+                for actor in h3_convert::characters::WORKERTOWN_ACTORS.into_iter()
+                    .chain(h3_convert::characters::WORKERTOWN_REINFORCEMENTS)
+                {
+                    let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
+                }
+            } else if source.stem == "010_jungle" {
                 // Actor losses are named by unit_step. An incomplete squad must not be
                 // installed, but it does not prevent the playable opening from exporting.
                 for actor in CRATER_ACTORS.into_iter().chain(h3_convert::characters::JUNGLE_ACTORS) {
@@ -1834,6 +1943,9 @@ fn character_tag(tag: LooseTag) -> Result<Built, String> {
 enum Encounter {
     Crater,
     Jungle,
+    Workertown,
+    WorkertownMarines,
+    WorkertownInfection,
 }
 
 /// Export each encounter's complete character graph separately from its units.
@@ -1846,10 +1958,15 @@ fn encounter_characters<R: Read + Seek>(
     step: &mut LevelStep,
     encounter: Encounter,
 ) -> Result<(), String> {
-    let units = out.written.keys().filter(|k| k.group == FourCC(*b"bipd")).cloned().collect();
+    let units = out.written.keys()
+        .filter(|k| k.group == FourCC(*b"bipd") || k.group == FourCC(*b"crea"))
+        .cloned().collect();
     let export = match encounter {
         Encounter::Crater => h3_convert::characters::ai::sierra,
         Encounter::Jungle => h3_convert::characters::ai::jungle_walk,
+        Encounter::Workertown => h3_convert::characters::ai::workertown,
+        Encounter::WorkertownMarines => h3_convert::characters::ai::workertown_reinforcements,
+        Encounter::WorkertownInfection => h3_convert::characters::ai::workertown_infection,
     };
     let graph = export(&mut set.main, Game::Halo3.prefix(), &units, &mut |key| {
         let tag = TagSource::read(store.repo(), key).map_err(|e| format!("{key}: {e}"))?

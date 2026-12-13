@@ -163,7 +163,9 @@ The importer reports omitted curve pieces of type `0xa`, curve shapes finer than
 
 Every path that converts an effect takes the Halo 2 particle stems from the tag store (`h3_store_import::halo2_particle_shaders`) and converts its particle systems on them: the placed items (`convert_item_with_particles`), the sweeteners and the other material effects (`convert_refs`), the grenade table (`convert_grenades`), the player globals (`convert_globals_with`, given the item sound store too: the grenade throwing effects play their sounds), the Spartan's and the Elite's bipeds (`convert_player_with`), the placed objects' devices (`convert_object_with`) and a vehicle and its unit weapons (`convert_vehicle_with`), all given the level's `LevelInputs::particles`. The un-suffixed entry points pass none, so their effects name the systems as "particle systems left out: no Halo 2 particle stems were given"; the import never uses them.
 
-A unit weapon (`ItemKind::UnitWeapon`, one a vehicle holds) converts the same way and may have no model, as retail Halo 2's `ghost_gun` names none ([vehicles.md](vehicles.md)).
+A unit weapon (`ItemKind::UnitWeapon`) may have no world model, as retail Halo 2's `ghost_gun` names none ([vehicles.md](vehicles.md)). Vehicles and campaign starting profiles can hold such items. For campaign exports, `arsenal::profile_only_weapons` checks both slots of every profile and excludes world placements. The level's `item_step` keeps sandbox roles and aliases on the pickup path.
+
+The Ark's `gs_profile` names `monitor_welder` directly. Its exported `weap` keeps the original path and null model reference. If a unit weapon names a model, the exporter converts the model chain as usual.
 
 ### Damage responses
 

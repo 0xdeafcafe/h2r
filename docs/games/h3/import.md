@@ -30,6 +30,11 @@ the corresponding Halo 2 biped template. Its model and animation graph
 must agree on the skeleton. The [AI Characters setting](../h1/asset-store.md#settings)
 selects these bodies without replacing the mission’s squads.
 
+Campaign texture packs include the render methods of the scenario’s
+creature tags. A squad can spawn a creature through its character tag
+without an object placement or flock. Multiplayer packs include only the
+creatures used by placements and flocks.
+
 ## Pipeline
 
 ```mermaid
@@ -214,7 +219,7 @@ Each map imports on its own: a map that cannot start (the disc lacks it, it does
 Each ID must match one type-0 map and its `.mapinfo`. The menu entry names the picture file.
 
 For example, Sierra 117 uses `c_010` and both Halo and Epilogue use `c_120`. The type-4 `campaign.map` supplies shared resources.
-The reader itself leaves the store untouched. The explicit Sierra 117 import uses this inventory for names, descriptions and the preview.
+The reader itself leaves the store untouched. Explicit campaign imports use this inventory for names, descriptions and the preview.
 
 ### Sierra 117 opening export
 
@@ -222,7 +227,13 @@ The reader itself leaves the store untouched. The explicit Sierra 117 import use
 h2 import halo3 --map 010_jungle
 ```
 
-`h3_store_import::select_source` checks the selected header. A missing, ambiguous or incompatible map fails by name. Other campaign missions are unsupported. The default import remains multiplayer only.
+`h3_store_import::select_source` checks the selected header. A missing, ambiguous or incompatible map fails by name. The default import selects multiplayer only. An explicit `--map` accepts any of the nine gameplay missions for conversion, excluding Arrival and Epilogue.
+
+`campaign::mission_opening` binds the first insertion to its script-selected zone, profile and four player poses. A vehicle insertion supplies the pre-boarding poses. It does not place a player in a seat.
+
+A single opening BSP keeps its original tags and uses slot zero for its lightmap, texture and water packs. Floodgate also builds Warehouse in slot one with the original Workertown structure included in the join. The third slot retains structures 1, 2 and 7 when Workertown retires. Each distinct zone gets its own texture, lighting and water packs.
+
+A zone with multiple members requires a successful [geometry join](geometry.md#active-campaign-zones) and matching lighting before the importer can publish the level. Each source keeps its baked lighting. If live suns differ, the player’s starting BSP determines the shared sun and the importer reports the differences.
 
 `h3_store_level` exports the mission's tag library, including the source BSP and lighting pairs in scenario order. The opening combines both crater members into `halo3\levels\solo\010_jungle\010_jungle\zone_1.sbsp` and its `ltmp`. The scenario names this combined structure. The original pairs retain their own keys.
 
@@ -311,7 +322,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run] [--ligh
 | `[iso]` | default `disc/halo3.iso` |
 | `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
 | `--verbose` | prints every conversion loss and every detail line of every map, repeats included ("Console and log"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
-| `--map NAME` | a multiplayer map or `010_jungle` for the [Sierra 117 opening export](#sierra-117-opening-export), repeatable. The default selects every multiplayer map. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
+| `--map NAME` | a multiplayer map or a gameplay mission for [experimental opening export](#sierra-117-opening-export), repeatable. The default selects every multiplayer map. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
 | needs | Halo 2 tags exported with `h2 tags extract`, the sandbox rows and, for multiplayer, level content in `content/halo3/levels/<map>.toml`. Multiplayer scenarios name collections by tag key. The build reads the required gameplay variants from the store |
 | errors | A tag that does not convert (a format with no Halo 2 form, a BSP the writer refuses) and each placement or field the scenario leaves out is a named error under its key and the map's stem in `<store>/halo3/errors.txt`; the import goes on. A map that cannot be read is named and the other maps go on; the exit is non-zero when the disc cannot be listed or after the last map when any map was not imported |
 | left out | A bitmap that is no Halo 2 `bitm` by design is named as `left out <key>: <why>` in the log (the console says an empty one once per import, and never an array, which the lightmap bundle reads or a debug or default bitmap with no pixels anywhere, which `--verbose` shows), not recorded: one with no pixels in any map of the disc ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
@@ -336,6 +347,7 @@ The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. The shape is the Halo 
 | Step | How |
 |---|---|
 | tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
+| structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
 | lightmap bundles and texture packs | after the tags, one job per map on up to 4 threads (`h3_store_import::finish_deferred`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
 | shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |

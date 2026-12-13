@@ -472,6 +472,27 @@ fn put_writes_in_the_kind_the_field_holds() {
     assert!(put(&mut b, "no_such_field", Num::Int(1)).is_err());
 }
 
+#[test]
+fn profile_only_weapons_exclude_world_placements_and_other_groups() {
+    use crate::scenario::{Object, Placement, Profile, Source};
+
+    let held = Object { group: "weap".into(), path: "units\\held".into() };
+    let placed = Object { group: "weap".into(), path: "units\\placed".into() };
+    let mut src = Source::default();
+    src.profiles.push(Profile {
+        primary: Some(placed.clone()),
+        secondary: Some(held.clone()),
+        grenades: [0; 4],
+    });
+    src.profiles.push(Profile {
+        primary: Some(Object { group: "eqip".into(), path: held.path.clone() }),
+        secondary: None,
+        grenades: [0; 4],
+    });
+    src.placements.push(Placement { object: Some(placed), ..Placement::default() });
+    assert_eq!(profile_only_weapons(&src, "halo3\\"), BTreeSet::from([held.key("halo3\\")]));
+}
+
 // ---- the disc -------------------------------------------------------------------
 
 /// The Guardian set, or `None` (skipped) without a disc.
@@ -743,6 +764,48 @@ fn disc_guardian_s_new_rows_and_a_unit_weapon_convert() {
     assert_eq!(o.tags[0].key.group, FourCC(*b"weap"));
     for t in &o.tags {
         t.to_store().unwrap_or_else(|e| panic!("{} does not lay out: {e}", t.key));
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_campaign_profiles_keep_their_own_items_and_model_references() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    let prefix = "halo3\\";
+    for (stem, profile, leaf, unit_only) in [
+        ("070_waste", "gs_profile", "monitor_welder", true),
+        ("110_hc", "chief_initial", "shotgun", false),
+    ] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let scenario = set.main.singleton(FourCc::new("scnr").unwrap()).unwrap();
+        let tag = set.main.read_typed(scenario).unwrap();
+        let src = crate::scenario::read(&set.main, &tag.root, set.main.tag_name(scenario).unwrap()).unwrap();
+        let profiles = tag.root.block("player_starting_profile").unwrap();
+        let index = profiles.iter().position(|p| p.text("name").as_deref() == Some(profile)).unwrap();
+        let primary = src.profiles[index].primary.as_ref().unwrap();
+        assert_eq!(primary.name(), leaf);
+        let key = primary.key(prefix);
+        let id = reference(&profiles[index], "primary_weapon", "weap").unwrap().unwrap();
+        let held = profile_only_weapons(&src, prefix).contains(&key);
+        assert_eq!(held, unit_only);
+        let kind = if held { ItemKind::UnitWeapon } else { ItemKind::Weapon };
+        let output = convert_item(&mut set, id, prefix, &halo2, kind).unwrap();
+        assert_eq!(output.key, key);
+        assert_eq!(output.tags[0].key, key);
+        for item in &output.tags {
+            item.to_store().unwrap_or_else(|e| panic!("{stem}: {}: {e}", item.key));
+        }
+        let built = record(&output, b"weap", &key.path);
+        let model = built.at("item.obje.model").unwrap();
+        if unit_only {
+            assert!(matches!(model, Val::Ref { target: Target::Null, .. }));
+            let refusal = convert_item(&mut set, id, prefix, &halo2, ItemKind::Weapon).unwrap_err();
+            assert!(refusal.to_string().contains("no model (hlmt)"));
+        } else {
+            assert!(matches!(model, Val::Ref { target: Target::Id(_), .. }));
+            assert!(output.tags.iter().any(|t| t.key.group == FourCC(*b"mode")));
+        }
     }
 }
 

@@ -680,14 +680,19 @@ pub(crate) fn retail_listing() -> Vec<(String, Vec<u8>)> {
 }
 
 #[test]
-fn explicit_campaign_source_requires_a_unique_sierra_header() {
+fn explicit_campaign_source_requires_a_unique_playable_header() {
     use std::io::Cursor;
     let mut maps = disc::map_kinds(Cursor::new(fixture_disc(&retail_listing()))).unwrap();
     let source = select_source(&maps, "010_Jungle").unwrap();
     assert_eq!(source.stem, "010_jungle");
     assert_eq!(source.level, LevelKind::Campaign);
     assert_eq!(select_source(&maps, "Guardian").unwrap().level, LevelKind::Multiplayer);
-    for rejected in ["100_citadel", "mainmenu", "campaign", "shared", "broken", "missing"] {
+    assert_eq!(select_source(&maps, "100_citadel").unwrap().level, LevelKind::Campaign);
+    for stem in ["005_intro", "130_epilogue", "missing_insertion"] {
+        maps.push(disc::DiscMap { stem: stem.into(), kind: Ok(h3_map::MapType::Campaign) });
+        assert!(select_source(&maps, stem).is_err(), "{stem}");
+    }
+    for rejected in ["mainmenu", "campaign", "shared", "broken", "missing"] {
         assert!(select_source(&maps, rejected).is_err(), "{rejected}");
     }
     maps.retain(|m| m.stem != source.stem);
@@ -704,6 +709,7 @@ fn campaign_source_and_active_zone_packs_cannot_alias() {
     let source = source_pack_stem("010_jungle", true);
     assert_eq!(source, "010_jungle-source");
     assert_eq!(source_pack_stem("guardian", false), "guardian");
+    assert_eq!(source_pack_stem("050_floodvoi", false), "050_floodvoi");
     for n in [0, 1] {
         assert_ne!(level_packs::texture_pack::path_for(data, &source, n),
             level_packs::texture_pack::path_for(data, "010_jungle", n));
@@ -928,7 +934,7 @@ fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
     }
 }
 
-type NoSet = h3_map::resource::MapSet<std::io::Cursor<Vec<u8>>>;
+type NoSet = (h3_map::resource::MapSet<std::io::Cursor<Vec<u8>>>, bool);
 
 #[test]
 fn lightmaps_only_is_a_switch_that_reads_no_other_argument() {

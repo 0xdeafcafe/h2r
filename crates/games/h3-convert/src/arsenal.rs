@@ -2237,9 +2237,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(())
     }
 
-    /// The weapon `id`; `unit` when a vehicle holds it, which may have no
-    /// model (Halo 2's own vehicle weapons have none: retail
-    /// `ghost_gun.weap` names no `hlmt`).
+    /// A unit-held weapon can have no world model. A pickup requires one.
     fn weapon(&mut self, id: H3Id, unit: bool) -> Result<TagKey> {
         let key = self.key(id)?;
         let tag = self.set.main.read_typed(id)?;
@@ -2758,9 +2756,29 @@ pub fn convert_grenades<R: Read + Seek>(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ItemKind {
     Weapon,
-    /// A weapon a vehicle holds (a unit weapon): it may have no model.
+    /// A weapon held by a vehicle or supplied by a unit's starting
+    /// profile. It may have no world model.
     UnitWeapon,
     Equipment(EquipmentKind),
+}
+
+/// Campaign profile weapons without a world placement. The importer can
+/// export these as unit weapons when no sandbox row or alias needs a pickup.
+/// An explicit source model still uses the complete model conversion.
+pub fn profile_only_weapons(src: &crate::scenario::Source, prefix: &str) -> BTreeSet<TagKey> {
+    let mut keys: BTreeSet<_> = src
+        .profiles
+        .iter()
+        .flat_map(|p| p.primary.iter().chain(&p.secondary))
+        .filter(|o| o.group == "weap")
+        .map(|o| o.key(prefix))
+        .collect();
+    for object in src.placements.iter().filter_map(|p| p.object.as_ref()) {
+        if object.group == "weap" {
+            keys.remove(&object.key(prefix));
+        }
+    }
+    keys
 }
 
 /// Converts the weapon or equipment `id` of `set` and the tags under it
