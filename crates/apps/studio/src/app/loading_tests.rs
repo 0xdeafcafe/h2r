@@ -74,6 +74,30 @@ fn a_level_read_on_the_worker_lands_between_frames() {
 }
 
 #[test]
+fn the_worker_fits_the_opening_picture_once_and_respects_a_camera_move() {
+    let t = Temp::new("opening-fit");
+    let mut app = folder_app(&t);
+    app.frame.picture_aspect = Some(0.75);
+    app.dispatch(Action::SelectMap("alpha".into()));
+    app.wait_loads();
+    let opened = *app.session.camera();
+    assert!(app.frame.level_framed);
+    assert_eq!(app.frame.level_fit, Some((opened, 0.75, false)));
+    assert_eq!(opened, scenario_edit::geometry::Camera::frame_play(&app.session.opening_bounds(), 0.75));
+    app.sync_bench();
+    assert_eq!(*app.session.camera(), opened);
+
+    app.frame.picture_aspect = Some(1.8);
+    app.sync_bench();
+    assert_eq!(app.frame.level_fit, Some((*app.session.camera(), 1.8, false)));
+    app.session.camera_mut().target[0] += 5.0;
+    let moved = *app.session.camera();
+    app.frame.picture_aspect = Some(1.0);
+    app.sync_bench();
+    assert_eq!(*app.session.camera(), moved);
+}
+
+#[test]
 fn a_newer_open_supersedes_one_in_flight_and_its_result_is_dropped() {
     let t = Temp::new("supersede");
     let mut app = folder_app(&t);

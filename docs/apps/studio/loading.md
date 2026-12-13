@@ -65,6 +65,19 @@ App::land -> Session::install / install_package / install_derived / open_referen
 `Session::open_named` is `read_map` and `Session::install` back to back,
 so tests and tools that open a map inline read it the same way.
 
+### Opening camera
+
+Studio passes the viewport aspect and `cinematics::opening_camera` to
+`read_map`. The worker reads the first authored multiplayer pose from the
+open map. With a valid pose it skips building the camera's triangle index
+and tracing sightlines through the structure.
+
+Otherwise the worker fits a clear view to the play space and hands back
+the aspect it used. `App::accept_opening_camera` keeps that fit for the
+first frame. A change in viewport aspect or newly loaded structure can
+refit an automatic view until the user moves the camera. An authored pose
+stays fixed on resize.
+
 ### Reading the tag store
 
 The worker opens an imported level with `StoreLevels::store_file`. For a
