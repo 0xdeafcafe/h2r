@@ -83,7 +83,7 @@ fn read(m: &dyn GuestMemory, object: u32, kind: u8) -> Option<(u32, Vec<NodeMatr
 
 /// Validate and solve both objects before changing either of them.
 fn pose_rider(m: &mut dyn GuestMemory, r: &Ridden, sk: &Skeleton, keys: &Keys) -> bool {
-    if !r.sample.posed() || r.unit == r.weapon {
+    if r.unit == r.weapon {
         return false;
     }
     let Some((biped, biped_rows)) = read(m, r.unit, objects::BIPED) else {
@@ -134,7 +134,7 @@ fn pose_all(pool: &mut dyn GuestMemory, guest: &dyn GuestMemory, ridden: &[Ridde
     if map.is_empty() {
         return;
     }
-    for r in ridden.iter().filter(|r| r.sample.posed()) {
+    for r in ridden {
         if let Some(sk) = skeleton_for(pool, guest, &map, r.unit) {
             pose_rider(pool, r, &sk, keys);
         }
@@ -145,7 +145,7 @@ fn pose_all(pool: &mut dyn GuestMemory, guest: &dyn GuestMemory, ridden: &[Ridde
 pub fn install_hooks(b: &mut hooks::Builder) -> Result<(), hooks::BuildError> {
     b.render_poses("pogo: pose the riders", |guest, pool| {
         let ridden = crate::pogo_ride::ridden();
-        if ridden.iter().any(|r| r.sample.posed())
+        if !ridden.is_empty()
             && let Ok(keys) = crate::pogo_pose::keys()
         {
             pose_all(pool, guest, &ridden, keys);
@@ -319,14 +319,21 @@ mod tests {
     }
 
     #[test]
-    fn a_carried_stick_writes_nothing() {
+    fn a_carried_stick_poses_both_objects_with_the_piston_out() {
         let sk = spartan();
         let mut w = world(&sk);
         let before = bodies(&w.m);
         let mut r = rider(&w, 0.0);
         r.sample.compress = 0.0;
-        assert!(!pose_rider(&mut w.m, &r, &sk, keys()));
-        assert_eq!(bodies(&w.m), before);
+        r.sample.phase = crate::pogo::Phase::Carried;
+        assert!(pose_rider(&mut w.m, &r, &sk, keys()));
+        let after = bodies(&w.m);
+        let split = BODY_LEN as usize;
+        assert_ne!(after[..split], before[..split]);
+        assert_ne!(after[split..], before[split..]);
+        let (_, rows) = read(&w.m, w.stick, objects::WEAPON).unwrap();
+        assert!(rows[0].up[2].abs() < 0.3);
+        assert_eq!(rows[1], crate::pogo_pose::piston_row(&rows[0], &RIG, 0.0));
     }
 
     #[test]

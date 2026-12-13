@@ -112,7 +112,7 @@ fn on_the_ground_the_stick_is_carried() {
         assert_eq!(s.mounted, 0.0);
         assert_eq!(s.compress, 0.0);
         assert_eq!(s.trick, None);
-        assert!(!s.posed());
+        assert!(s.posed());
         assert_eq!(s.style, STYLE);
     }
 }
@@ -283,6 +283,27 @@ fn a_trick_takes_a_share_of_the_hang_time_up_to_its_longest() {
     assert_eq!(trick_progress(-100.0, 1.0), 1.0);
     assert_eq!(trick_progress(f32::NAN, 1.0), 1.0);
     assert_eq!(trick_progress(1.0, 0.0), 1.0);
+    assert_eq!(trick_progress(1.0, f32::NAN), 1.0);
+}
+
+#[test]
+fn windup_and_recovery_mirror_each_other_around_the_apex() {
+    for trick in Trick::ALL {
+        let seconds = trick_seconds(trick, 12.0).unwrap();
+        assert!((1.2..=2.0).contains(&seconds));
+        let at = |t: f32| trick_progress((0.5 - t) * GRAVITY * seconds, seconds);
+        assert_eq!(at(0.5), 0.5);
+        // The first and last frames move less than a frame near the apex.
+        let frame = 1.0 / (seconds * TICK_RATE);
+        let middle = at(0.5) - at(0.5 - frame);
+        assert!(at(frame) > 0.0 && at(frame) < middle * 0.25, "{trick:?}");
+        assert!(1.0 - at(1.0 - frame) < middle * 0.25, "{trick:?}");
+        for i in 0..50 {
+            let t = i as f32 / 100.0;
+            assert!(at(t) < at(t + 0.01), "{trick:?} at {t}");
+            assert!((at(t) + at(1.0 - t) - 1.0).abs() < 1e-6, "{trick:?} at {t}");
+        }
+    }
 }
 
 #[test]
@@ -304,6 +325,8 @@ fn a_landing_with_no_bounce_settles_and_dismounts() {
     assert_eq!(last.phase, Phase::Carried);
     assert_eq!(last.mounted, 0.0);
     assert_eq!(last.compress, 0.0);
+    // The carry takes over without an unposed frame at zero mount weight.
+    assert!(steps[settle..].iter().all(|s| sample(s).posed()));
     // Getting off only goes one way.
     let mounted: Vec<_> = steps[settle..].iter().map(|s| sample(s).mounted).collect();
     assert!(mounted.windows(2).all(|w| w[1] <= w[0]), "{mounted:?}");
@@ -367,7 +390,13 @@ fn a_forced_trick_plays_from_its_start_on_the_ground() {
     assert!(shown.iter().all(|(t, _)| *t == Trick::BarSpin));
     assert!(shown.windows(2).all(|w| w[1].1 > w[0].1));
     assert!(shown[0].1 > 0.0 && shown[shown.len() - 1].1 < 1.0);
-    // Shown on the stick, then back to the hands.
+    // The preview follows the flight's windup and recovery tick for tick.
+    for (i, &(_, p)) in shown.iter().enumerate() {
+        let seconds_to_apex = (of as f32 * 0.5 - (i + 1) as f32) / TICK_RATE;
+        let live = trick_progress(seconds_to_apex * GRAVITY, of as f32 / TICK_RATE);
+        assert!((live - p).abs() < 1e-6, "tick {i}: {live} vs {p}");
+    }
+    // Shown on the stick, then back under the arm.
     assert_eq!(sample(&steps[0]).mounted, 1.0);
     assert_eq!(sample(steps.last().unwrap()).trick, None);
     assert_eq!(sample(steps.last().unwrap()).mounted, 0.0);

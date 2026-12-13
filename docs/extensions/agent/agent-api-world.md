@@ -848,7 +848,7 @@ doing ([pogo-stick.md](../../live/superbounce/pogo-stick.md);
 | `option`, `style` | the script's `pogo` and `pogo_style` options as the variant set them: whether a spawn is given a stick, and which look (`unsc`, `covenant`, `forerunner`) |
 | `map` | the loaded map's name; absent without one |
 | `weapons` | the three sticks' weapon tags in the loaded map, in the order `unsc`, `covenant`, `forerunner`; empty when the map does not carry the kit (the `pogo` feature off, or the map refused), and then no stick is given |
-| `riders` | Stick holders, local first. Each has `player` (slot), `local`, `unit` and `weapon` (object handles), `style`, `phase` (`carried`, `mount`, `ride`, `compress`, `spring`, `dismount`) and `posed` (riding pose applied) |
+| `riders` | Stick holders, local first. Each has `player` (slot), `local`, `unit` and `weapon` (object handles), `style`, `phase` (`carried`, `mount`, `ride`, `compress`, `spring`, `dismount`) and `posed` (carry or riding pose requested) |
 | Rider pose | `mounted` (hands to stick), `compress` (piston travel), `flare` (fades from 1 on a bounce) and `tuck` (legs out to knees tucked) range from 0 to 1. `squash` is positive on impact and negative on rebound. `lean` runs from −1 (foot forward on descent) to 1 (nose forward on ascent) |
 | Rider `trick` | Absent between tricks. Gives `id`, `name` and `progress` from 0 to 1 |
 | `camera` | `on` means a local player holds a stick. `drawn` describes the last frame and stays false headless, in split screen or under another host camera. `fallback_frames` counts frames using the body's eye and aim |

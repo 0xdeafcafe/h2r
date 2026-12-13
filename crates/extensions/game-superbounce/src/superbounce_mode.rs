@@ -1713,6 +1713,10 @@ pub fn install(
 pub use gpu::register;
 
 #[cfg(feature = "gpu")]
+#[path = "pogo_impact.rs"]
+mod pogo_impact;
+
+#[cfg(feature = "gpu")]
 mod gpu {
     use timeline::host_clock::Instant;
 
@@ -1722,10 +1726,14 @@ mod gpu {
     use crate::world_lines::{ImageMarks, ImageValidity, WorldLine, WorldLineSource};
 
     /// Draws the spot lines while the mode is on.
-    pub struct Lines;
+    pub struct Lines {
+        pogo_view: bool,
+    }
 
     pub fn register(host: &mut crate::Host) {
-        host.add_world_line_source(Arc::new(Lines));
+        let pogo_view = hooks::Switches::from_env()
+            .is_ok_and(|s| s.feature(crate::pogo_mode::VIEW_FEATURE, true));
+        host.add_world_line_source(Arc::new(Lines { pogo_view }));
         host.add_world_line_source(Arc::new(crate::superbounce_view::Source));
         crate::superbounce_ghost::register(host);
         // The approach guide's marks are the HUD kit's.
@@ -1740,7 +1748,10 @@ mod gpu {
         fn capture(&self, guest: &dyn GuestMemory) -> Option<Arc<dyn ImageMarks>> {
             let s = state();
             let spots = current_spots();
-            let callouts = crate::superbounce_world::frame(guest, &s, &spots);
+            let mut callouts = crate::superbounce_world::frame(guest, &s, &spots);
+            if self.pogo_view && let Some(rider) = crate::pogo_ride::local() {
+                super::pogo_impact::append(&mut callouts, &s, &rider.sample);
+            }
             // The lock-on eases by the wall clock between this tick's
             // capture and the next (docs/live/superbounce/superbounce.md, "Lock-on").
             // Fullscreen the approach guide's box is on the seam in its

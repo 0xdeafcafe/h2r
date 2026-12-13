@@ -111,6 +111,7 @@ connection to hold `session.claim`.
 | `pointer.set`, `pointer.click`, `pointer.scroll`, `pointer.state` | act, act, act, read | [`pointer`](agent-api-input.md#pointer-the-menu-pointer) |
 | `audio.voices`, `audio.requests`, `audio.listeners`, `audio.loops` | read | [`audio`](agent-api-input.md#audio-voice-routing) |
 | `audio.meter` | read | [`audio.meter`](agent-api-input.md#audiometer) |
+| `audio.pcm` | act | [`audio.pcm`](agent-api-input.md#audiopcm) |
 | `audio.play` | act | [`audio.play`](agent-api-input.md#audioplay) |
 | `recording.play` | act | [`recording.play`](agent-api-input.md#recordingplay) |
 | `cinematic.list` | read | [`cinematic`](agent-api-input.md#cinematic-play-a-cutscene) |

@@ -90,12 +90,7 @@ pub fn carried_stick(at: V3) -> [NodeMatrix; 2] {
     [frame, piston_row(&frame, &RIG, 0.0)]
 }
 
-pub fn sample(
-    mounted: f32,
-    compress: f32,
-    tuck: f32,
-    trick: Option<(Trick, f32)>,
-) -> Sample {
+pub fn sample(mounted: f32, compress: f32, tuck: f32, trick: Option<(Trick, f32)>) -> Sample {
     Sample {
         style: Style::Unsc,
         phase: Phase::Ride,
@@ -239,29 +234,49 @@ fn a_rest_frame_comes_back_from_its_inverse() {
 }
 
 #[test]
-fn carried_is_left_alone() {
+fn carry_keeps_the_stride_and_tucks_the_shaft_under_the_right_arm() {
     let sk = spartan();
-    let rows = standing(&sk, YAW, AT);
-    let stick = carried_stick(AT);
-    let s = sample(0.0, 0.0, 0.0, None);
-    assert_eq!(pose(&sk, keys(), &RIG, &rows, &stick, &s), None);
-    // The piston in with the stick in the hand: the biped's rows are the
-    // game's to the bit, and only the piston moves.
-    let p = pose(
-        &sk,
-        keys(),
-        &RIG,
-        &rows,
-        &stick,
-        &sample(0.0, 1.0, 0.0, None),
-    )
-    .unwrap();
-    for (a, b) in p.biped.iter().zip(&rows) {
-        assert_eq!(bytemuck_bits(a), bytemuck_bits(b));
+    let arm = sk.roles().unwrap().arms[RIGHT];
+    for yaw in [0.0, YAW, -2.7] {
+        let mut rows = standing(&sk, yaw, AT);
+        // Opposite phases of a stride, with shoulder bob.
+        rows[FEET[LEFT]].position[0] += 0.09;
+        rows[FEET[RIGHT]].position[0] -= 0.09;
+        rows[arm.root].position[2] += 0.014;
+        let carry = |compress| {
+            pose(
+                &sk,
+                keys(),
+                &RIG,
+                &rows,
+                &carried_stick(AT),
+                &sample(0.0, compress, 0.0, None),
+            )
+            .unwrap()
+        };
+        let p = carry(0.0);
+        for (i, original) in rows.iter().enumerate() {
+            if ![arm.root, arm.mid, arm.end].contains(&i) {
+                assert_eq!(bytemuck_bits(&p.biped[i]), bytemuck_bits(original));
+            }
+        }
+        assert!(hand_off(&sk, &p, RIGHT) < MM);
+        assert!(p.biped.iter().chain(&p.stick).all(square));
+        let shoulder = rows[arm.root].position;
+        let elbow = p.biped[arm.mid].position;
+        assert!((dist(shoulder, elbow) - arm.l1).abs() < MM);
+        assert!((dist(elbow, p.biped[arm.end].position) - arm.l2).abs() < MM);
+        let local = |v| m_vec(rz(-yaw), sub(v, shoulder));
+        let shaft = local(p.stick[0].point([0.0, shaft_y(&RIG), -0.08]));
+        assert!(shaft[1] < 0.0 && shaft[1] > local(elbow)[1]);
+        assert!(shaft[2] < 0.0 && shaft[2] > -0.12);
+        assert!(local(p.stick[0].point(RIG.foot))[0] < -0.20);
+        let compressed = carry(1.0);
+        assert_eq!(compressed.biped, p.biped);
+        assert_eq!(compressed.stick[0], p.stick[0]);
+        let slid = dist(p.stick[1].position, compressed.stick[1].position);
+        assert!((slid - RIG.travel).abs() < MM);
     }
-    assert_eq!(bytemuck_bits(&p.stick[0]), bytemuck_bits(&stick[0]));
-    let slid = dist(p.stick[1].position, stick[1].position);
-    assert!((slid - RIG.travel).abs() < 1e-5, "{slid}");
 }
 
 fn bytemuck_bits(r: &NodeMatrix) -> [u32; 13] {
@@ -389,7 +404,12 @@ fn a_squash_and_a_stretch_are_the_bodys_and_keep_the_contacts() {
         // The stick where it was; the pelvis down on it, or up off it.
         assert!(dist(p.stick[0].position, level.stick[0].position) < 1e-5);
         let moved = p.biped[PELVIS].position[2] - level.biped[PELVIS].position[2];
-        let want = -squash * if squash > 0.0 { SQUASH_DROP } else { STRETCH_RISE };
+        let want = -squash
+            * if squash > 0.0 {
+                SQUASH_DROP
+            } else {
+                STRETCH_RISE
+            };
         assert!((moved - want).abs() < 1e-5, "{squash}: {moved}");
     }
 }
@@ -441,8 +461,13 @@ fn the_360_and_the_flair_spin_the_whole_rider() {
         biped: p.biped.iter().map(back).collect(),
         stick: [back(&p.stick[0]), back(&p.stick[1])],
     };
-    let (place, turn) = apart(&at_trick(Trick::ThreeSixty, 0.5), &spun(&m));
-    assert!(place < 1e-4 && turn < 1e-4, "360: {place}, {turn}");
+    let tall = at_trick(Trick::ThreeSixty, 0.5);
+    assert!(dist(tall.stick[0].left, spun(&m).stick[0].left) < MM);
+    assert!(tall.stick[0].position[2] < m.stick[0].position[2] - 0.015);
+    for side in [LEFT, RIGHT] {
+        assert!(hand_off(&spartan(), &tall, side) < MM);
+        assert!(foot_off(&spartan(), &tall, side) < MM);
+    }
     // The Flair: a backflip, spun.
     let flipped = at_trick(Trick::Backflip, 0.5);
     let (place, turn) = apart(&at_trick(Trick::Flair, 0.5), &spun(&flipped));
@@ -493,37 +518,26 @@ fn turned(p: &Posed, angle: f32, about: V3) -> Posed {
 }
 
 #[test]
-fn a_flip_is_the_mounted_pose_turned_whole_about_the_pelvis() {
+fn flips_turn_about_the_pelvis_and_pull_the_rig_in_at_the_apex() {
+    let sk = spartan();
     let m = mounted();
     let pelvis = m.biped[PELVIS].position;
-    let half = std::f32::consts::PI;
-    // Half way: half a turn, and for the double a whole one.
-    let (place, turn) = apart(&at_trick(Trick::Backflip, 0.5), &turned(&m, -half, pelvis));
-    assert!(place < 1e-4 && turn < 1e-4, "backflip: {place}, {turn}");
-    let (place, turn) = apart(&at_trick(Trick::FrontFlip, 0.5), &turned(&m, half, pelvis));
-    assert!(place < 1e-4 && turn < 1e-4, "front flip: {place}, {turn}");
-    let (place, turn) = apart(&at_trick(Trick::DoubleBackflip, 0.5), &m);
-    assert!(place < 1e-4 && turn < 1e-4, "double: {place}, {turn}");
-    // A quarter of the way: the eased share of the turn, backward for
-    // the backflips and forward for the front flip.
-    let share = std::f32::consts::TAU * 0.15625;
-    for (trick, angle) in [
-        (Trick::Backflip, -share),
-        (Trick::DoubleBackflip, -2.0 * share),
-        (Trick::FrontFlip, share),
-    ] {
-        let flipped = at_trick(trick, 0.25);
-        let (place, turn) = apart(&flipped, &turned(&m, angle, pelvis));
-        assert!(place < 1e-4 && turn < 1e-4, "{trick:?}: {place}, {turn}");
-        // Rigid: the rider still on the stick.
-        let sk = spartan();
-        for side in [LEFT, RIGHT] {
-            assert!(foot_off(&sk, &flipped, side) < MM);
-            assert!(hand_off(&sk, &flipped, side) < MM);
+    for trick in [Trick::Backflip, Trick::FrontFlip, Trick::DoubleBackflip] {
+        let mut last = 0.0;
+        for progress in [0.25, 0.5] {
+            let flipped = at_trick(trick, progress);
+            let angle = -std::f32::consts::TAU * ease(progress) * trick.flips();
+            let upright = turned(&flipped, -angle, pelvis);
+            assert!(dist(upright.biped[PELVIS].position, pelvis) < MM);
+            assert!(dist(upright.stick[0].up, m.stick[0].up) < MM);
+            let lift = upright.stick[0].position[2] - m.stick[0].position[2];
+            assert!(lift > last + 0.01);
+            last = lift;
+            for side in [LEFT, RIGHT] {
+                assert!(foot_off(&sk, &flipped, side) < MM);
+                assert!(hand_off(&sk, &flipped, side) < MM);
+            }
         }
-        let head = dist(flipped.biped[HEAD].position, flipped.stick[1].position);
-        let was = dist(m.biped[HEAD].position, m.stick[1].position);
-        assert!((head - was).abs() < 1e-4);
     }
     // Backward is the head going back.
     let forward = m_vec(rz(YAW), [1.0, 0.0, 0.0]);
@@ -549,6 +563,9 @@ fn the_no_hander_lets_go_and_keeps_the_feet_on() {
         )
     };
     assert!(out(LEFT) > 0.15 && out(RIGHT) < -0.15);
+    for hand in HANDS {
+        assert!(p.biped[hand].position[2] > p.biped[HEAD].position[2]);
+    }
 }
 
 #[test]
@@ -642,31 +659,28 @@ fn a_target_out_of_reach_leaves_the_limb_straight_and_finite() {
 }
 
 #[test]
-fn the_mount_blends_from_the_games_rows_to_the_mounted_ones() {
-    let sk = spartan();
-    let rows = standing(&sk, YAW, AT);
-    let stick = carried_stick(AT);
+fn the_mount_blends_from_the_underarm_carry_to_the_mounted_pose() {
+    let carry = posed(&sample(0.0, 0.0, 0.0, None));
+    lengths_kept(&spartan(), &carry);
     let full = posed(&sample(1.0, 0.0, 0.0, None));
     let half = posed(&sample(0.5, 0.0, 0.0, None));
     for (i, r) in half.biped.iter().enumerate() {
-        let middle = scale(add(rows[i].position, full.biped[i].position), 0.5);
+        let middle = scale(add(carry.biped[i].position, full.biped[i].position), 0.5);
         assert!(dist(r.position, middle) < 1e-4, "node {i}");
         assert!(square(r));
     }
-    let middle = scale(add(stick[0].position, full.stick[0].position), 0.5);
+    let middle = scale(add(carry.stick[0].position, full.stick[0].position), 0.5);
     assert!(dist(half.stick[0].position, middle) < 1e-4);
     assert!(square(&half.stick[0]));
+    // The piston swings under the rider without crossing the centre line.
+    for step in 0..=10 {
+        let p = posed(&sample(step as f32 / 10.0, 0.0, 0.0, None));
+        let foot = p.stick[0].point(RIG.foot);
+        assert!(m_vec(rz(-YAW), sub(foot, AT))[1] <= MM);
+        assert!(hand_off(&spartan(), &p, RIGHT) < MM);
+    }
     // A little mounted is a little moved, and more is more.
-    let moved = |m: f32| {
-        apart(
-            &posed(&sample(m, 0.0, 0.0, None)),
-            &Posed {
-                biped: rows.clone(),
-                stick,
-            },
-        )
-        .0
-    };
+    let moved = |m: f32| apart(&posed(&sample(m, 0.0, 0.0, None)), &carry).0;
     assert!(moved(0.05) < moved(0.5) && moved(0.5) < moved(1.0));
     assert!(moved(0.05) < 0.02);
 }
