@@ -132,7 +132,7 @@ fn disc_campaign_source_scenarios() {
             "030_outskirts" => tsavo::check(&c.root, map, &mission, opening.script_pitch),
             "040_voi" => storm::check(&c.root, map, &mission, opening.script_pitch),
             "110_hc" => cortana::check(&c.root, map, &mission, opening.script_pitch),
-            "120_halo" => halo::check(&c.root, map, &mission, opening.script_pitch),
+            "120_halo" => halo::check(&c, map, &mission, &opening),
             // Workertown runs its linked encounter and display together in its own test.
             "050_floodvoi" => {}
             "070_waste" => ark::check(&c.root, map, &mission, opening.script_pitch),

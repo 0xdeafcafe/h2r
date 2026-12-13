@@ -29,6 +29,15 @@ fn check_route<R: Read + Seek>(
     actors: bool,
     last: usize,
 ) {
+    if last == 5 {
+        // Lakebed B contains 22 direct folder members. The two empty
+        // scenery slots have no palette entry and cannot be retired.
+        let rows = mission.scenario.root.block("scenery").unwrap();
+        for i in [173, 174] {
+            assert_eq!(rows[i].int("editor_folder_index"), Some(16));
+            assert_eq!(rows[i].int("palette_index"), Some(-1));
+        }
+    }
     let retire = last >= 2;
     let lakebed = last >= 3;
     let mut c = converted.clone();
@@ -675,7 +684,7 @@ fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
             .collect();
         // One of the 26 Transition A scenery rows belongs only to
         // the outro BSP. The other 25 and all 29 crates are linked.
-        assert_eq!(actions.len(), if lake_a { 81 } else { 57 });
+        assert_eq!(actions.len(), if lake_a { 79 } else { 57 });
         let door = |i: usize| {
             assert_eq!(actions[i].index, 258);
             f32::from_bits(actions[i].arguments[1])
@@ -684,8 +693,8 @@ fn factory_route(root: &Block, bytes: &[u8], lake_a: bool) {
         assert!(actions[3..57].iter().all(|c| c.index == 52));
         if lake_a {
             assert_eq!(door(57), 0.);
-            assert!(actions[58..80].iter().all(|c| c.index == 52));
-            assert_eq!(door(80), 0.65);
+            assert!(actions[58..78].iter().all(|c| c.index == 52));
+            assert_eq!(door(78), 0.65);
         }
     }
 }

@@ -18,14 +18,11 @@ Research: [notes/2026-12-06-h3-bipeds-research.md](notes/2026-12-06-h3-bipeds-re
                                                                                  └─ victim bipd·h3 ─► h3_sim::hit (aftermath)
 ```
 
-Halo 3 bipeds move by Halo 3's own maths, ported by hand to Rust from
-Halo 3's Xbox 360 `default.xex` and run as a system of the native sim,
-and take shields and damage by Halo 2's own damage on Halo 3's numbers.
-No Halo 3 code is lifted or recompiled. The one rule: a biped whose `bipd`
-carries the Halo 3 marker reads only Halo 3's numbers for movement,
-shields and damage, on any map, whenever the match's movement model is
-`halo3`. Everything else about it (input, seats, animation, network, HUD) is
-Halo 2's.
+The native simulation runs Halo 3 movement in Rust using equations
+derived from the Xbox 360 `default.xex`. When the movement model is
+`halo3`, a biped marked for Halo 3 uses its own movement, shield and
+damage values on any map. Halo 2 handles damage calculations, input,
+seats, animation, networking and HUD display.
 
 ## Which objects
 
@@ -73,6 +70,8 @@ Halo 2 feel; under `halo3`, Halo 3's step.
 | `ai\generic` | none | none |
 
 The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
+
+`ai::summit` reads the human, Brute and Elite Flood combat forms and the Stalker from `120_halo`. The shielded Elite shares the Elite biped and keeps its promotion link. The unitless Pure Form supplies the Flood actor class for the Stalker. The converter records the missing Stalker class and transformations as a loss.
 
 `ai::jungle_walk` exports the Grunt and Brute character graphs separately. The Halo 3 ranks without a matching Halo 2 character use the corresponding major or captain behaviour tables. The exporter reports the captain’s grenade restriction and missing Brute armour instances while retaining the base variants and their states.
 

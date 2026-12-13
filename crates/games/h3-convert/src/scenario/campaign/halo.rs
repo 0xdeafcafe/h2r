@@ -5,7 +5,9 @@ use super::opening_threads::{
 };
 use super::{Block, Geometry, H3Map, Mission, Result, Switch, checkpoint, fade, trigger_names};
 mod ascent;
+mod combat;
 use crate::campaign_scripts::lower_body;
+pub use combat::schedule_summit;
 use h3_map::campaign::scripts::{Program, halo::*};
 use std::io::{Read, Seek};
 
@@ -42,7 +44,7 @@ pub(super) fn write<R: Read + Seek>(
     let plan = crash_site(map, mission, &program)?;
     let climb = ziggurat::ascent(map, mission, &program)?;
     let doors = ascent::bind(root, &climb, steps)?;
-    link(root, pitch, &program, &plan, &climb, &doors)
+    link(root, pitch, &program, &plan, &climb, &doors, None)
 }
 
 fn link(
@@ -52,6 +54,7 @@ fn link(
     plan: &CrashSite,
     climb: &ziggurat::Ascent,
     doors: &[ascent::Door],
+    combat: Option<combat::Encounter<'_>>,
 ) -> Result<()> {
     let [mission, intro, title, offer, crash, drop_down, valley] = THREADS;
     let [index, control] = GLOBALS;
@@ -68,6 +71,10 @@ fn link(
     let objective = first_objective(&mut n, plan.objective_delay);
 
     let (startup, players) = fade::player_gate(&mut n, &plan.alliances)?;
+    let players = match &combat {
+        Some(link) => link.disable(&mut n, players, &names)?,
+        None => players,
+    };
     let start = fade::wake(&mut n, players, intro, 0);
     let inserted = checkpoint::objective(&mut n, start, index, 1, 1, false);
     let mut tail = fade::wake(&mut n, inserted, crash, 3);
@@ -105,13 +112,21 @@ fn link(
         &names,
         climb,
         doors,
+        combat,
     )?;
     fade::install(root, n, scripts, globals);
     Ok(())
 }
 
 #[cfg(test)]
-pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Mission, pitch: i16) {
+pub(super) fn check<R: Read + Seek>(
+    converted: &super::Converted,
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &super::Opening,
+) {
+    let root = &converted.root;
+    let pitch = opening.script_pitch;
     use hs::vm::mock::{Policy, RecordingEngine};
     use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
     let mut program = Program::read(&mission.scenario.root).unwrap();
@@ -148,7 +163,7 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
                 (25, 5)
             ])
     );
-    ascent::check(root, map, mission, pitch, &program, &plan);
+    ascent::check(converted, map, mission, opening, &program, &plan);
     // Changing a combat count must invalidate the release path.
     let finale = program
         .scripts

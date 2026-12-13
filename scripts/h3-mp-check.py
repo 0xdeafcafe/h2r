@@ -637,6 +637,7 @@ def warehouse_route(call, case, captures, opening_doors=()):
         controls = {g["name"]: g["value"].get("number") for g in call("hs.globals")["globals"]}
         control = controls.get("g_wh_obj_control")
         row = dict(trigger=label, transition=controls.get("g_ta_obj_control"),
+                   factory=controls.get("g_fb_obj_control"), lake_a=controls.get("g_la_obj_control"),
                    lakebed=controls.get("g_lb_obj_control"), player=state["player"].get("0"), at=state["at"],
                    bsp=call("sim.bsps"), control=control,
                    saves=call("hs.calls", builtin="game_save")["calls"],
@@ -646,7 +647,8 @@ def warehouse_route(call, case, captures, opening_doors=()):
         destination.write_text(json.dumps(evidence, indent=2) + "\n")
         if not row["player"] or row["player"].get("health", 0) <= 0 or row["faults"]:
             raise ValueError(f"{label}: no live player or script faults during Warehouse check")
-        if control is None or row["lakebed"] is None or row["bsp"]["count"] != 4:
+        if (row["bsp"]["count"] != 6 or any(row[k] is None for k in
+                ("control", "transition", "lakebed", "factory", "lake_a"))):
             raise ValueError(f"{label}: incomplete Warehouse route")
         return row
 
@@ -747,7 +749,48 @@ def warehouse_route(call, case, captures, opening_doors=()):
     if not any(checkpoint_written(before_lake, r) for r in evidence["samples"]
                if any(c.get("script") == "enc_lakebed_b" for c in r["saves"])):
         raise ValueError("no new Lakebed B checkpoint confirmed")
-    print(f"{case}  Warehouse 13, Transition A 7, Lakebed B 10, automatic switches through BSP 3", flush=True)
+    row = crossing(row, 3, 4, [9, 10])
+    if "tv_enc_factory_arm_b" not in centres:
+        raise ValueError("missing Factory Arm B entrance")
+    if row["factory"] == 0:
+        row = place("tv_enc_factory_arm_b", centres["tv_enc_factory_arm_b"])
+    before_factory = row
+    previous = 4
+    for n in range(1, 8):
+        row = advance(row, "factory", f"tv_fb_{n:02}", n)
+        # The centre of FB6 and FB7 also lies in commit volume 12.
+        active = row["bsp"]["active"]
+        if active not in (4, 5) or row["bsp"]["loaded"] != active or active < previous:
+            raise ValueError("Factory Arm B lost its destination structure")
+        previous = active
+    if len(calls("saves", "enc_factory_arm_b")) != 7:
+        raise ValueError("expected seven Factory Arm B save requests")
+    if not any(checkpoint_written(before_factory, r) for r in evidence["samples"]
+               if any(c.get("script") == "enc_factory_arm_b" for c in r["saves"])):
+        raise ValueError("no new Factory Arm B checkpoint confirmed")
+    row = crossing(row, 4, 5, list(range(11, 18)))
+    doors = calls("doors", "gs_lock_doors")
+    if len(doors) < 17:
+        raise ValueError("Factory Arm B and Lakebed A door commands incomplete")
+    for seq, value in zip(sorted(doors)[-5:], (0, 0.85, 0, 0, 0.65)):
+        args = doors[seq].get("args", [])
+        if (len(args) != 2 or str(args[0]).lower() in ("none", "0xffffffff", "-1")
+                or not math.isclose(float(args[1]), value, abs_tol=1e-5)):
+            raise ValueError(f"Factory Arm B or Lakebed A door command {seq} has invalid operands {args}")
+    for name in ("tv_enc_lakebed_a_01", "tv_enc_lakebed_a_02", "tv_la_01a", "tv_la_01b", "tv_la_01c"):
+        if name not in centres:
+            raise ValueError(f"missing Lakebed A trigger {name}")
+    if row["lake_a"] == 0:
+        row = place("tv_enc_lakebed_a_01", centres["tv_enc_lakebed_a_01"])
+    for n in range(1, 10):
+        row = advance(row, "lake_a", "tv_la_01a" if n == 1 else f"tv_la_{n:02}", n)
+        if (row["bsp"]["active"], row["bsp"]["loaded"]) != (5, 5):
+            raise ValueError("Lakebed A lost its destination structure")
+    for name in ("sc_la_mid_save01", "sc_la_mid_save02"):
+        if len(calls("saves", name)) != 1:
+            raise ValueError(f"{name} did not issue one safety-gated save")
+    print(f"{case}  Warehouse 13, Transition A 7, Lakebed B 10, Factory Arm B 7, "
+          "Lakebed A 9, automatic switches through BSP 5", flush=True)
 
 
 def main():

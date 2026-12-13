@@ -32,6 +32,9 @@ const FLOOD_BASE: &str = r"objects\characters\floodcombat_base\ai\floodcombat_ba
 const FLOOD_HUMAN: &str = r"objects\characters\floodcombat_human\ai\flood_combat_human";
 const FLOOD_BRUTE: &str = r"objects\characters\floodcombat_brute\ai\floodcombat_brute";
 const H2_FLOOD_ELITE: &str = r"objects\characters\floodcombat_elite\ai\floodcombat_elite";
+const FLOOD_SHIELDED: &str = r"objects\characters\floodcombat_elite\ai\floodcombat_elite_shielded";
+const PURE_BASE: &str = r"objects\characters\flood_pureforms\ai\flood_pureform";
+const STALKER: &str = r"objects\characters\flood_stalker\ai\flood_pureform_stalker";
 const GRUNT: &str = r"objects\characters\grunt\ai\grunt";
 const GRUNT_MAJOR: &str = r"objects\characters\grunt\ai\grunt_major";
 const GRUNT_ULTRA: &str = r"objects\characters\grunt\ai\grunt_ultra";
@@ -89,6 +92,17 @@ const WORKERTOWN_ROLES: &[Role] = &[
     (FLOOD_BASE, Some(GENERIC), None),
     (FLOOD_HUMAN, Some(FLOOD_BASE), None),
     (FLOOD_BRUTE, Some(FLOOD_BASE), None),
+];
+
+const SUMMIT_ROLES: &[Role] = &[
+    (GENERIC, None, None),
+    (FLOOD_BASE, Some(GENERIC), None),
+    (FLOOD_HUMAN, Some(FLOOD_BASE), None),
+    (H2_FLOOD_ELITE, Some(FLOOD_BASE), Some(FLOOD_SHIELDED)),
+    (FLOOD_SHIELDED, Some(H2_FLOOD_ELITE), None),
+    (FLOOD_BRUTE, Some(FLOOD_BASE), None),
+    (PURE_BASE, Some(GENERIC), None),
+    (STALKER, Some(PURE_BASE), None),
 ];
 
 const WORKERTOWN_MARINES: &[Role] = &[
@@ -212,6 +226,7 @@ fn variants<R: Read + Seek>(
 // the parent's properties. Only identically named numeric fields in the
 // two schemas correspond. In particular H3 scariness moved from +8 to +14.
 fn properties(
+    role: &str,
     src: &Struct,
     def: &StructDef,
     field: &str,
@@ -242,6 +257,10 @@ fn properties(
                         lost.push(format!("{field} flags {:#x} have no verified H2 mapping", *n & !kept));
                     }
                     Val::Int(kept)
+                }
+                Some(Value::Int(20)) if role == STALKER && field == "general" && name == "actor_type" => {
+                    lost.push("H2 has no Stalker actor class. It uses the Pure Form parent’s Flood class without transformations.".into());
+                    Val::Int(9)
                 }
                 Some(Value::Int(n)) if name == "actor_type" && (0..=19).contains(n) => Val::Int(*n),
                 Some(Value::Float(x)) if x.is_finite() => Val::Float(*x),
@@ -296,9 +315,9 @@ fn convert<R: Read + Seek>(
     // Replace both template references. The abstract Flood parent has
     // neither, and infection swarms use a creature.
     let (biped, creature, model) = match (path, unit, creature) {
-        (GENERIC | FLOOD_BASE, None, None) => (None, None, None),
+        (GENERIC | FLOOD_BASE | PURE_BASE, None, None) => (None, None, None),
         (INFECTION, None, Some((_, name))) => (None, Some(required(CREA, name)?), None),
-        (GENERIC | FLOOD_BASE | INFECTION, _, _) => return Err(invalid(format!("unexpected unit binding for {path}"))),
+        (GENERIC | FLOOD_BASE | PURE_BASE | INFECTION, _, _) => return Err(invalid(format!("unexpected unit binding for {path}"))),
         (_, Some((id, name)), None) => (Some(required(BIPD, name)?), None, Some(model_names(map, id)?)),
         _ => return Err(invalid(format!("expected a biped for {path}"))),
     };
@@ -322,7 +341,7 @@ fn convert<R: Read + Seek>(
     let variants = variants(map, src, model.as_deref(), def.child("variants").expect("H2 variants"), lost)?;
     set(&mut root, "variants", Val::Block(variants))?;
     for field in ["general", "vitality", "placement", "perception", "look", "ready"] {
-        let rows = properties(src, def.child(field).expect("H2 property"), field, root.at(field), lost)?;
+        let rows = properties(path, src, def.child(field).expect("H2 property"), field, root.at(field), lost)?;
         set(&mut root, field, Val::Block(rows))?;
     }
     for vitality in block(src, "vitality")? {
@@ -390,6 +409,16 @@ pub fn workertown_infection<R: Read + Seek>(
     export(map, prefix, units, templates, "050_floodvoi", WORKERTOWN_SWARM)
 }
 
+/// Export the complete promotion and parent graph for the Ziggurat waves.
+pub fn summit<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "120_halo", SUMMIT_ROLES)
+}
+
 fn export<R: Read + Seek>(
     map: &mut H3Map<R>,
     prefix: &str,
@@ -411,7 +440,7 @@ fn export<R: Read + Seek>(
         // Only the H2 behaviour template is shared. Keep the source graph,
         // variant index and inherited properties under each original key.
         let base = match path {
-            FLOOD_BASE | FLOOD_BRUTE => H2_FLOOD_ELITE,
+            FLOOD_BASE | FLOOD_BRUTE | FLOOD_SHIELDED | PURE_BASE | STALKER => H2_FLOOD_ELITE,
             BRUTE_ULTRA => BRUTE_MAJOR,
             CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE => CAPTAIN,
             _ => path,

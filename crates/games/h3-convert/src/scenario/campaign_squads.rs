@@ -166,10 +166,16 @@ fn dependencies(allies: &Allies) -> Result<BTreeMap<SourceSlot, TagKey>> {
         .iter()
         .flat_map(|s| s.fireteams.iter().map(move |t| (s, t)))
     {
-        for load in std::iter::once(&team.loadout).chain(team.starts.iter().map(|s| &s.loadout)) {
+        for (i, load) in std::iter::once(&team.loadout)
+            .chain(team.starts.iter().map(|s| &s.loadout))
+            .enumerate()
+        {
             if load.equipment.is_some()
                 || (load.vehicle.is_some() && !jungle::phantom(squad))
-                || load.grenades != 0
+                || (load.grenades != 0
+                    && !(squad.name.starts_with("ziggurat_finale_")
+                        && matches!(load.grenades, 1 | 2)
+                        && i == 0))
             {
                 return Err(invalid(
                     "unsupported campaign squad equipment, vehicle or grenade type",
@@ -280,6 +286,7 @@ enum Encounter {
     Crater,
     JungleWalk,
     Workertown,
+    Summit,
 }
 
 fn location(
@@ -294,7 +301,9 @@ fn location(
     let jungle = encounter == Encounter::JungleWalk;
     // The room reader validates its one swarm with no BSP hint. The
     // Xbox row stores world coordinates without a source BSP field.
-    let valid_bsp = if warehouse {
+    let valid_bsp = if encounter == Encounter::Summit {
+        s.bsp == 2 && s.script == -1
+    } else if warehouse {
         s.bsp == 1 || (s.bsp == -1 && s.swarm_count > 0)
     } else {
         s.bsp == i16::from(jungle)
@@ -429,6 +438,14 @@ pub(super) fn write_floodgate<'a>(
     )
 }
 
+pub(super) fn write_summit<'a>(
+    scenario: &mut Converted,
+    actors: &'a Allies,
+    written: &BTreeSet<TagKey>,
+) -> Result<Bindings<'a>> {
+    write_rows(scenario, actors, written, Encounter::Summit, None)
+}
+
 fn write_rows<'a>(
     scenario: &mut Converted,
     allies: &'a Allies,
@@ -439,6 +456,7 @@ fn write_rows<'a>(
     let path = match opening {
         Encounter::Crater => r"levels\solo\010_jungle\010_jungle",
         Encounter::Workertown => r"levels\solo\050_floodvoi\050_floodvoi",
+        Encounter::Summit => r"levels\solo\120_halo\120_halo",
         Encounter::JungleWalk => return Err(invalid("Jungle Walk requires the crater opening")),
     };
     let expected = crate::structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), path);
@@ -531,7 +549,7 @@ fn write_rows<'a>(
             let upgrade = teams[0].major_upgrade;
             for team in teams {
                 let before = locations.len();
-                if team.place_on != 0
+                if (team.place_on != 0 && !(encounter == Encounter::Summit && team.place_on == 15))
                     || team.count <= 0
                     || team.major_upgrade != upgrade
                     || (!jungle && upgrade != 0)
@@ -574,7 +592,8 @@ fn write_rows<'a>(
                 let requested = team.count as usize;
                 desired += requested;
                 if available < requested
-                    || (encounter != Encounter::Workertown && available != requested)
+                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit)
+                        && available != requested)
                 {
                     return Err(invalid(format!(
                         "cannot flatten {} fireteam {}",
@@ -597,6 +616,9 @@ fn write_rows<'a>(
             // Resolve gear on each start. An H3 objective is not an H2 order.
             for off in [0x34, 0x38, 0x3c, 0x3e, 0x42, 0x70] {
                 row.put_u16(off, u16::MAX);
+            }
+            if encounter == Encounter::Summit {
+                row.put_u16(0x40, teams[0].loadout.grenades as u16);
             }
             put_block(&mut row, 0x48, 0x64, locations);
             squad_rows.push(row);

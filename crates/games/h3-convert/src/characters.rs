@@ -326,12 +326,30 @@ pub const WORKERTOWN_ACTORS: [Character<'static>; 5] = [
     MARINE_ACTOR,
     ARBITER_ACTOR,
     ELITE_ACTOR,
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
+];
+
+const FLOOD_HUMAN_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\floodcombat_human\floodcombat_human",
+    halo2_template: r"objects\characters\floodcombat_human\floodcombat_human",
+};
+const FLOOD_BRUTE_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\floodcombat_brute\floodcombat_brute",
+    halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
+};
+
+/// Halo's summit actors, exported from this mission's own units. The
+/// shielded promotion uses the same biped as the unshielded Elite.
+pub const SUMMIT_ACTORS: [Character<'static>; 4] = [
+    FLOOD_HUMAN_ACTOR,
+    FLOOD_BRUTE_ACTOR,
     Character::Actor {
-        biped: r"objects\characters\floodcombat_human\floodcombat_human",
-        halo2_template: r"objects\characters\floodcombat_human\floodcombat_human",
+        biped: r"objects\characters\floodcombat_elite\floodcombat_elite",
+        halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
     },
     Character::Actor {
-        biped: r"objects\characters\floodcombat_brute\floodcombat_brute",
+        biped: r"objects\characters\flood_stalker\flood_stalker",
         halo2_template: r"objects\characters\floodcombat_elite\floodcombat_elite",
     },
 ];

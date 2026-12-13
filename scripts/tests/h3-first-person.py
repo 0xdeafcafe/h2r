@@ -160,22 +160,28 @@ class CampaignCheckpoint(unittest.TestCase):
     def test_warehouse_requires_automatic_changes_and_a_distinct_written_save(self):
         def exercise(load=True, save=True, doors=True, stall=7, requests=8,
                      lake_load=True, lake_save=True, lake_doors=True, lake_requests=7,
-                     lake_stall=10, overlap=True, wrong_position=False):
+                     lake_stall=10, overlap=True, wrong_position=False,
+                     factory_stall=7, factory_save=True, lake_a_stall=9, late_save=True):
             stage = 0
 
             def call(method, **args):
                 nonlocal stage
                 active = int(stage >= 1) + int(stage >= 14) + int(stage >= (20 if overlap else 23))
+                active += int(stage >= 35) + int(stage >= (42 if overlap else 44))
                 if method == "campaign.route":
                     waits = [(f"tv_wh_{n:02}", n + 2) for n in range(1, 13)]
                     waits += [("tv_wh_13a", 15), ("tv_wh_13b", 15), ("tv_enc_warehouse", 2)]
                     waits += [(f"tv_ta_{n:02}", n + 15) for n in range(1, 8)]
                     waits += [("tv_enc_lakebed_b", 24)]
                     waits += [(f"tv_lb_{n:02}", n + 24) for n in range(1, 11)]
+                    waits += [("tv_enc_factory_arm_b", 36)] + [(f"tv_fb_{n:02}", 36+n) for n in range(1,8)]
+                    waits += [(f"tv_enc_lakebed_a_0{n}", 45) for n in (1,2)]
+                    waits += [(f"tv_la_01{suffix}", 46) for suffix in "abc"]
+                    waits += [(f"tv_la_{n:02}", 45+n) for n in range(2,10)]
                     return dict(route=[dict(trigger=name, centre=[pos, 0, 0]) for name, pos in waits],
-                                switches=[dict(volume=i, centre=[[1, 14, 23][j], 0, 0],
+                                switches=[dict(volume=i, centre=[[1, 14, 23, 35, 44][j], 0, 0],
                                                **{"from": j, "to": j + 1})
-                                          for i, j in ((3, 0), (4, 0), (5, 1), (6, 1), (7, 2), (8, 2))])
+                                          for i in range(3, 18) for j in [min(4, (i-3)//2)]])
                 if method == "sim.state.set":
                     stage = args["pos"][0]
                 elif method == "session.wait":
@@ -187,6 +193,8 @@ class CampaignCheckpoint(unittest.TestCase):
                     return dict(globals=[
                         dict(name="g_wh_obj_control", value=dict(number=11 if wh == 10 else wh)),
                         dict(name="g_ta_obj_control", value=dict(number=min(stall, max(0, stage - 15)))),
+                        dict(name="g_fb_obj_control", value=dict(number=min(factory_stall, max(0, stage - 36)))),
+                        dict(name="g_la_obj_control", value=dict(number=min(lake_a_stall, max(0, stage - 45)))),
                         dict(name="g_lb_obj_control", value=dict(number=min(lake_stall, max(0, stage - 24)))),
                     ])
                 elif method == "hs.calls":
@@ -196,17 +204,25 @@ class CampaignCheckpoint(unittest.TestCase):
                         saves += [dict(seq=n + 40, script="enc_lakebed_b")
                                   for n in (0, 1, 3, 5, 7, 9, 10)[:lake_requests]
                                   if stage >= (entry if n == 0 else n + 24)]
+                        saves += [dict(seq=60+n, script="enc_factory_arm_b") for n in range(1,8) if stage >= 36+n]
+                        if stage >= 47:
+                            saves.append(dict(seq=70, script="sc_la_mid_save01"))
+                        if stage >= 51 and late_save:
+                            saves.append(dict(seq=71, script="sc_la_mid_save02"))
                         return dict(calls=saves)
                     positions = [0.75, 0.75, 0.75, 0, 0, 0, 1, 0, 0, 1, 0 if wrong_position else 0.85, 0]
-                    count = [0, 4, 7 if doors else 4, 12 if lake_doors else 9][active]
+                    positions += [0, 0.85, 0, 0, 0.65]
+                    count = [0, 4, 7 if doors else 4, 12 if lake_doors else 9, 15, 17][active]
                     return dict(calls=[dict(seq=i, script="gs_lock_doors", args=["0x1234", str(positions[i])])
                                        for i in range(7 if active == 3 else 0, count)])
                 elif method == "campaign.checkpoint":
                     slot = int(save and stage >= 3 and not (lake_save and stage >= (21 if overlap else 24)))
+                    if stage >= 37 and factory_save:
+                        slot = 1
                     return dict(slot=slot, valid=[True, True], saving=False, save_level=0)
                 elif method == "sim.bsps":
                     loaded = active if load and (active != 3 or lake_load) else 0
-                    return dict(count=4, active=active, loaded=loaded)
+                    return dict(count=6, active=active, loaded=loaded)
                 elif method == "hs.faults":
                     return dict(faults=[])
                 else:
@@ -214,7 +230,7 @@ class CampaignCheckpoint(unittest.TestCase):
 
             with patch.object(Path, "write_text"), patch("builtins.print"):
                 checks["warehouse_route"](call, "halo3:halo3/050_floodvoi", Path("."))
-            self.assertEqual(stage, 34)
+            self.assertEqual(stage, 54)
 
         exercise()
         exercise(overlap=False)
@@ -230,6 +246,14 @@ class CampaignCheckpoint(unittest.TestCase):
             exercise(lake_requests=6)
         with self.assertRaisesRegex(ValueError, "tv_lb_10"):
             exercise(lake_stall=9)
+        with self.assertRaisesRegex(ValueError, "tv_fb_07"):
+            exercise(factory_stall=6)
+        with self.assertRaisesRegex(ValueError, "Factory Arm B checkpoint"):
+            exercise(factory_save=False)
+        with self.assertRaisesRegex(ValueError, "tv_la_09"):
+            exercise(lake_a_stall=8)
+        with self.assertRaisesRegex(ValueError, "sc_la_mid_save02"):
+            exercise(late_save=False)
         with self.assertRaisesRegex(ValueError, "automatic change"):
             exercise(load=False)
         with self.assertRaisesRegex(ValueError, "checkpoint"):

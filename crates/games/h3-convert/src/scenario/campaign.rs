@@ -22,6 +22,7 @@ mod fade;
 #[path = "campaign_objects.rs"]
 mod objects;
 mod halo;
+pub use halo::schedule_summit;
 mod opening_threads;
 mod storm;
 mod tsavo;

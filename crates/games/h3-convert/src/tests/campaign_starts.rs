@@ -446,30 +446,34 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
             destination.structure.checksum
         );
         destination.structure.to_store(&globals).unwrap();
-        let lake = &warehouse.lakebed.switch;
-        let mut active = Vec::new();
-        for member in &lake.members {
-            let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
-            c.fogged = false;
-            active.push(c);
-        }
-        let mut lakebed =
-            structure::zone::compose_members(&mut set.main, &mission, lake.to, prefix, active)
+        let mut zones = vec![destination, next];
+        for change in [&warehouse.lakebed.switch, &warehouse.factory.switch, &warehouse.lake_a.switch] {
+            let mut active = Vec::new();
+            for member in &change.members {
+                let mut c = structure::convert(&mut set, member.bsp_index, prefix).unwrap();
+                c.fogged = false;
+                active.push(c);
+            }
+            let mut zone =
+                structure::zone::compose_members(&mut set.main, &mission, change.to, prefix, active)
+                    .unwrap();
+            let first = change.members[0].bsp_index;
+            let lamp = crate::lighting::zone::convert_for_start(&mut set, &mut zone, stem, prefix, first)
                 .unwrap();
-        crate::lighting::zone::convert_for_start(&mut set, &mut lakebed, stem, prefix, 2).unwrap();
-        lakebed.structure.to_store(&globals).unwrap();
+            assert_eq!(lamp.manifest.structure_checksum, zone.structure.checksum);
+            zone.structure.to_store(&globals).unwrap();
+            zones.push(zone);
+        }
+        let route = [
+            &warehouse.switch,
+            &warehouse.retirement,
+            &warehouse.lakebed.switch,
+            &warehouse.factory.switch,
+            &warehouse.lake_a.switch,
+        ];
+        let steps: Vec<_> = route.into_iter().zip(&zones).collect();
         let mut scenario = crate::scenario::campaign::convert_overlap(
-            &set.main,
-            &mission,
-            &opening,
-            &source,
-            &level,
-            None,
-            &[
-                (&warehouse.switch, &destination),
-                (&warehouse.retirement, &next),
-                (lake, &lakebed),
-            ],
+            &set.main, &mission, &opening, &source, &level, None, &steps,
         )
         .unwrap();
         let switches = scenario
@@ -481,9 +485,10 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         let map::build::FixupKind::Block { count, child } = &switches.kind else {
             panic!()
         };
-        assert_eq!(*count, 6);
-        for (row, volume) in child.bytes.chunks_exact(14).zip(3u8..=8) {
-            let from = (volume - 3) / 2;
+        assert_eq!(*count, 15);
+        assert_eq!(child.bytes.len(), 15 * 14);
+        for (row, volume) in child.bytes.chunks_exact(14).zip(3u8..=17) {
+            let from = ((volume - 3) / 2).min(4);
             assert_eq!(row[..6], [volume, 0, from, 0, from + 1, 0]);
         }
         crate::scenario::campaign::schedule_warehouse(

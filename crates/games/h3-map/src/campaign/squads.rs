@@ -1,4 +1,4 @@
-//! Source squads placed in Sierra 117 and Floodgate. This module
+//! Source squads placed in Sierra 117, Floodgate and Halo. This module
 //! checks the actual call predicates, then follows the selected source
 //! blocks and their tag references. It does not schedule or spawn AI.
 
@@ -6,6 +6,10 @@ use super::scripts::{Expr, Kind, sierra_117_scripts};
 use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, reference};
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
+
+#[path = "squads_summit.rs"]
+mod summit;
+pub use summit::{Summit, SummitAction, SummitGate, read_summit};
 
 #[path = "squads_workertown.rs"]
 mod workertown;
@@ -557,15 +561,17 @@ impl<R: Read + Seek> Reader<'_, R> {
         checked(zone, scenario.block("zones")?.len(), "zone")?;
         let trigger = number(row, "trigger_index")?;
         let triggers = scenario.block("triggers")?;
-        // The Ark and Floodgate script-placed squads carry a zero in this word
-        // despite having no AI trigger table. Never bind that to row 0.
-        let trigger =
-            if matches!(self.map.header().name.as_str(), "050_floodvoi" | "070_waste") && triggers.is_empty() && trigger == 0 {
-                -1
-            } else {
-                checked(trigger, triggers.len(), "trigger")?;
-                trigger
-            };
+        // Script-placed squads on these missions use zero even when
+        // there is no AI trigger table. Never bind it to row zero.
+        let trigger = if matches!(self.map.header().name.as_str(), "050_floodvoi" | "070_waste" | "120_halo")
+            && triggers.is_empty()
+            && trigger == 0
+        {
+            -1
+        } else {
+            checked(trigger, triggers.len(), "trigger")?;
+            trigger
+        };
         let objective = number(row, "initial_objective_index")?;
         let task = number(row, "initial_task_index")?;
         let objectives = scenario.block("ai_objectives")?;

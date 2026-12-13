@@ -917,6 +917,14 @@ fn convert_and_enter<R: Read + Seek>(
             objects.losses.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
         }
     }
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "120_halo") {
+        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Summit)?;
+        let written = objects.written.keys().cloned().collect();
+        scenario::campaign::schedule_summit(
+            &mut c, &set.main, &campaign.mission, &campaign.opening,
+            &campaign.onward, &campaign.slots, &written,
+        ).map_err(|why| format!("Halo summit: {why}"))?;
+    }
     let mut warehouse_linked = false;
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi") {
         let install = (|| -> Result<(), String> {
@@ -1884,7 +1892,11 @@ fn character_step<R: Read + Seek>(
     let player = match source.level {
         LevelKind::Campaign => {
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
-            if source.stem == "050_floodvoi" {
+            if source.stem == "120_halo" {
+                for actor in h3_convert::characters::SUMMIT_ACTORS {
+                    unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
+                }
+            } else if source.stem == "050_floodvoi" {
                 for actor in h3_convert::characters::WORKERTOWN_ACTORS.into_iter()
                     .chain(h3_convert::characters::WORKERTOWN_REINFORCEMENTS)
                 {
@@ -1999,6 +2011,7 @@ enum Encounter {
     Workertown,
     WorkertownMarines,
     WorkertownInfection,
+    Summit,
 }
 
 /// Export each encounter's complete character graph separately from its units.
@@ -2015,6 +2028,7 @@ fn encounter_characters<R: Read + Seek>(
         .filter(|k| k.group == FourCC(*b"bipd") || k.group == FourCC(*b"crea"))
         .cloned().collect();
     let export = match encounter {
+        Encounter::Summit => h3_convert::characters::ai::summit,
         Encounter::Crater => h3_convert::characters::ai::sierra,
         Encounter::Jungle => h3_convert::characters::ai::jungle_walk,
         Encounter::Workertown => h3_convert::characters::ai::workertown,

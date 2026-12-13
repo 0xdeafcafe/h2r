@@ -95,7 +95,7 @@ pub struct ActiveSlot {
     pub geometry: Geometry,
     /// Full member collision, indexed in source zone order.
     pub full: Vec<bool>,
-    /// All collision clusters present, including the shared overlap.
+    /// Source clusters represented by at least one cell in the overlap or a full member.
     pub resident: Vec<Vec<bool>>,
     /// World-space source cluster boxes, indexed before render spills.
     pub cluster_bounds: Vec<[[f32; 2]; 3]>,
@@ -170,7 +170,7 @@ pub fn compose_slots<R: Read + Seek>(
             seam_faces: 0,
             door_links: Vec::new(),
         };
-        let (geometry, cluster_bounds) = link(geometry, &roots, mission)?;
+        let (geometry, cluster_bounds) = link(geometry, &roots, mission, None)?;
         return Ok(vec![ActiveSlot {
             zone,
             geometry,
@@ -181,7 +181,8 @@ pub fn compose_slots<R: Read + Seek>(
         }]);
     }
     let seam = seam::read_all(&roots, &structures)?;
-    let plans = partition::plan(&structures, &seam)?;
+    let split_navigation = navigation::needs_partition(&roots)?;
+    let plans = partition::plan_with_navigation(&structures, &seam, split_navigation)?;
     let count = plans.len();
     let name = map
         .tag_name(mission.scenario.id)
@@ -225,6 +226,9 @@ pub fn compose_slots<R: Read + Seek>(
                     })
                     .collect::<Result<_>>()?;
             }
+            if plan.corridor {
+                hash.update(b"seam-corridor/1");
+            }
             for mask in &plan.clusters {
                 hash.update(&(mask.len() as u32).to_le_bytes());
                 hash.update(&mask.iter().copied().map(u8::from).collect::<Vec<_>>());
@@ -234,7 +238,8 @@ pub fn compose_slots<R: Read + Seek>(
         }
         geometry.structure.sbsp = key(prefix, FourCC(*b"sbsp"), &path);
         geometry.structure.ltmp = key(prefix, FourCC(*b"ltmp"), &path);
-        let (geometry, cluster_bounds) = link(geometry, &roots, mission)?;
+        let full = split_navigation.then_some(plan.full.as_slice());
+        let (geometry, cluster_bounds) = link(geometry, &roots, mission, full)?;
         slots.push(ActiveSlot {
             zone,
             geometry,
@@ -251,6 +256,7 @@ fn link(
     mut geometry: Geometry,
     roots: &[&h3_map::tag::Struct],
     mission: &Mission,
+    full: Option<&[bool]>,
 ) -> Result<(Geometry, Vec<[[f32; 2]; 3]>)> {
     let mut cluster_bounds = Vec::with_capacity(geometry.structure.source_clusters);
     for (side, root) in roots.iter().enumerate() {
@@ -279,6 +285,7 @@ fn link(
     (geometry.structure.pathfinding, geometry.door_links) = navigation::convert(
         roots,
         &geometry.members,
+        full,
         super::block(&mission.scenario.root, "machines")?.len(),
         geometry.structure.checksum,
         &mut geometry.structure.left_out,

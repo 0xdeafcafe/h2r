@@ -223,7 +223,7 @@ index, tag ID and checksum.
 | Source | Zone |
 |---|---|
 | Active seam identifiers | Match the index and ID, then pair collision faces with identical planes, opposite signs and reversed vertex rings. Corresponding vertices may differ by up to 0.0001 world units. Ambiguous pairings fail the join. |
-| Seam cluster mappings | Locate the first cluster just inside its face. Match the other side by the authored cluster centre. Each face becomes a visibility portal. |
+| Seam cluster mappings | For each portal, locate the first cluster just inside its face and match the opposite cluster by its authored centre. If no centre matches, probe 0.001 world units into the opposite collision tree and require exactly one mapping for the open cell’s cluster. Multiple centre matches fail the join. |
 | Open collision cells | Clip each successive tree into the solid cells of the accumulated tree. Preserve existing open leaves and prune unreachable branches. |
 | Collision surfaces | Remove the paired interior faces and their 2D references. Rebase the surviving rings, signed planes, materials and leaf references. |
 | Render sections | All source clusters precede the spill sections. The link faces enclose the whole zone. Portal lists, placement lists, camera slots and sound palette references follow the same order. |
@@ -238,9 +238,19 @@ When the collision tables exceed the Halo 2 index limits, the importer
 builds overlapping structure slots. Each member has full collision in at least one
 slot. Disconnected members stay resident in every slot.
 
-Each slot retains every cluster touching a paired seam, including
-the source planes, polygon rings and navigation references for those cells.
-The render layout stays the same across slots.
+Each slot normally retains complete clusters on both sides of a paired
+seam. If a full member and the crossing clusters exceed a table limit,
+`structure/zone/partition/cut.rs` selects whole collision cells from the
+neighbouring members. The render layout stays the same across slots.
+
+The shared box encloses all paired faces of each neighbour with five
+world units of clearance along every axis. The cut keeps every leaf
+the box can reach and every leaf referencing a paired face. Each leaf
+keeps its original split planes, polygon rings and navigation references.
+
+The importer rejects a cut if the selected cells change the set of
+crossing clusters or the slot still exceeds a table limit. The original
+member remains complete in its home slot.
 
 `campaign_slots.rs` appends cluster-qualified switch volumes after the
 source volumes. A switch uses the destination member’s cluster range.
@@ -284,6 +294,19 @@ through `pathfind::build::element`. The active structure includes navigation eve
 single-member campaign zones. The composer accepts missing navigation
 only when all input graphs are absent.
 
+If the combined link count or door boundaries exceed the 16-bit link
+budget, each switchable BSP gets a home slot with its complete graph.
+Members without a crossing stay whole in every slot.
+
+In the overlap, `navigation::components` keeps whole connected groups of
+sectors and links rooted at any terrain surface, hint owner or hint
+target, including both sides of doors and all seam links. It follows
+the terrain 2D trees, preserves source order and remaps each reference.
+Members with jump rails keep their full graph.
+
+Disconnected groups with no terrain or hint binding stay in the home
+slot. The composer rejects slots that still exceed the limits.
+
 | Source records | Zone indices |
 |---|---|
 | Sectors and links | Keep the source rings. Rebase each side’s sector and successor, preserving the absent side. |
@@ -299,7 +322,7 @@ sector adjacency. Halo 3’s instance projections can name noncontiguous
 sectors through additional 2D trees. Halo 2’s object records require
 sector ranges.
 
-The static graph retains those sectors, with each
+The home graph retains those sectors, with each
 placement’s object reference set to none. This leaves actor lookup on
 instance surfaces and in-game traversal of hints unverified. AI door boundaries stay closed even when a machine moves. The
 converter reports jumps attached to mobile endpoints as losses and

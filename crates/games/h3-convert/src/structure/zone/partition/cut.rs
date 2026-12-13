@@ -22,28 +22,99 @@ fn references(leaf: Leaf) -> std::ops::Range<usize> {
     start..start + leaf.ref_count as usize
 }
 
-pub(super) fn include_seam_leaves(
-    c: &Converted,
-    removed: &[bool],
-    keep: &mut [bool],
-) -> Result<()> {
+pub(super) fn seam_leaves(c: &Converted, removed: &[bool]) -> Result<Vec<bool>> {
     let src = &c.collision;
+    let mut touching = vec![false; src.leaves.len()];
     let mut faces = Vec::new();
-    for (&leaf, &cluster) in src.leaves.iter().zip(&c.leaf_clusters) {
-        let required = &mut keep[cluster as usize];
-        if !*required {
-            for r in &src.refs[references(leaf)] {
-                faces.clear();
-                collision_build::cell::surfaces_2d(src, r.target(), &mut faces)
-                    .map_err(|e| invalid(e.to_string()))?;
-                if faces.iter().any(|&f| removed[f as usize]) {
-                    *required = true;
-                    break;
+    for (&leaf, hit) in src.leaves.iter().zip(&mut touching) {
+        for r in &src.refs[references(leaf)] {
+            faces.clear();
+            collision_build::cell::surfaces_2d(src, r.target(), &mut faces)
+                .map_err(|e| invalid(e.to_string()))?;
+            if faces.iter().any(|&f| removed[f as usize]) {
+                *hit = true;
+                break;
+            }
+        }
+    }
+    Ok(touching)
+}
+
+/// Five world units of shared space beyond every crossing face. A player
+/// or vehicle can cross the seam before the cluster switch is serviced.
+/// Never shrink the box to meet a table limit.
+const MARGIN: f32 = 5.0;
+
+/// Retain entire leaves. The box selects cells, never clips their
+/// geometry. Testing the original box at each split may keep extra cells,
+/// but cannot lose a point whose BSP walk starts inside the box.
+fn corridor(c: &Converted, keep: &[bool], removed: &[bool]) -> Result<Vec<bool>> {
+    let src = &c.collision;
+    let mut lo = [f32::INFINITY; 3];
+    let mut hi = [f32::NEG_INFINITY; 3];
+    for (face, &paired) in removed.iter().enumerate() {
+        if paired {
+            for index in src.surface_ring(face) {
+                let v = src.vertices[index].point;
+                for axis in 0..3 {
+                    lo[axis] = lo[axis].min(v[axis] - MARGIN);
+                    hi[axis] = hi[axis].max(v[axis] + MARGIN);
                 }
             }
         }
     }
-    Ok(())
+    if src.nodes.is_empty() || !lo.into_iter().chain(hi).all(f32::is_finite) {
+        return Err(invalid("partition corridor has no bounded seam"));
+    }
+
+    // A shared 2D tree can name a seam face from a distant cell.
+    // Those references are required too, regardless of the box test.
+    let mut live = seam_leaves(c, removed)?;
+    let mut seen = vec![false; src.nodes.len()];
+    let mut stack = vec![Child::Node(0)];
+    while let Some(child) = stack.pop() {
+        match child {
+            Child::None => {}
+            Child::Leaf(i) => live[i as usize] = true,
+            Child::Node(i) => {
+                if std::mem::replace(&mut seen[i as usize], true) {
+                    continue;
+                }
+                let n = src.nodes[i as usize];
+                let [x, y, z, d] = src.planes[n.plane as usize].0;
+                // Use the point walk's arithmetic at the two support
+                // corners. Include both halves on a tangent plane.
+                let distance = |max: bool| {
+                    let [a, b, c] = std::array::from_fn(|k| {
+                        if ([x, y, z][k] >= 0.) == max {
+                            hi[k]
+                        } else {
+                            lo[k]
+                        }
+                    });
+                    x * a + y * b + z * c - d
+                };
+                if distance(false) <= 0. {
+                    stack.push(n.back);
+                }
+                if distance(true) >= 0. {
+                    stack.push(n.front);
+                }
+            }
+        }
+    }
+    let mut present = vec![false; keep.len()];
+    for (&cluster, &selected) in c.leaf_clusters.iter().zip(&live) {
+        if selected {
+            present[cluster as usize] = true;
+        }
+    }
+    if present != keep {
+        return Err(invalid(
+            "partition corridor does not match the crossing clusters",
+        ));
+    }
+    Ok(live)
 }
 
 // Keep the original order, especially the 3D root, the navigation surface
@@ -106,14 +177,14 @@ fn index(ids: &[Option<usize>], i: u16) -> Result<u16> {
 }
 
 /// The caller has checked the source trees, all index ranges and cycles.
-pub(super) fn select(c: &Converted, keep: &[bool], removed: &[bool]) -> Result<Cut> {
+pub(super) fn select(c: &Converted, keep: &[bool], removed: &[bool], narrow: bool) -> Result<Cut> {
     let src = &c.collision;
-    let leaves = numbering(
-        &c.leaf_clusters
-            .iter()
-            .map(|&i| keep[i as usize])
-            .collect::<Vec<_>>(),
-    );
+    let selected = if narrow {
+        corridor(c, keep, removed)?
+    } else {
+        c.leaf_clusters.iter().map(|&i| keep[i as usize]).collect()
+    };
+    let leaves = numbering(&selected);
     let nodes = branches(src, &leaves)?;
     let mut planes = vec![false; src.planes.len()];
     let mut refs = vec![false; src.refs.len()];

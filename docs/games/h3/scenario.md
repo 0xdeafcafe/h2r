@@ -166,7 +166,11 @@ Either Ziggurat entry volume requests a save and sets control to 40. The climb s
 
 The summit volume sets control to 50 and stops any unfinished climb. Spark’s scene keeps its speaker timeout, fixed waits and checkpoint.
 
-The summit then waits for `wave_num` to equal 7. The disc combat script tests the left, centre, right and pure form counts before cleanup. Finale AI remains unlinked, so gameplay stops at wave 1.
+`schedule_summit` binds 45 squads after checking the exported characters and gear. The left and right waves each request 13 combat forms and five pure forms. They use `random_range(15, 45)` for delays, poll the total nonswarm count twice and request a save.
+
+Above Normal, the centre wave adds nine combat forms alongside the five pure forms placed on every difficulty. Alternating pools of authored points prevent consecutive spawns on one side from sharing a point. The loss report lists smart-point scoring, meteor effects, straggler scripts, orders, equipment and unsupported grenades.
+
+The summit polls all three combat groups every 30 ticks for up to 900 ticks. It enables the final kill volume and polls again with pure forms included for up to 1800 ticks. Cleanup precedes setting `wave_num` to 7.
 
 | Linked zone | Prepare and commit volumes | Action |
 |---|---|---|
@@ -175,7 +179,7 @@ The summit then waits for `wave_num` to equal 7. The disc combat script tests th
 
 The entrance thread waits for `ziggurat_final_trig` and the three door delays. The converter moves each linked door name into an unused Xbox name slot, checks both names for attached triggers and updates the machine placement.
 
-`disc_campaign_source_scenarios` supplies wave 7 and a slot change only in the VM fixture. It checks the full climb, a shortcut, save restoration and the guarded entrance. Cinematics, localised objective text, dialogue audio, meteor events and the boss remain unlinked.
+`disc_campaign_source_scenarios` varies population counts, difficulty and active slot in the VM. It checks both climb paths, normal clearance, timeouts, save restoration and the guarded entrance. Cinematics, localised objective text, dialogue audio, meteor events and the boss remain unlinked.
 
 ## The Covenant campaign opening
 

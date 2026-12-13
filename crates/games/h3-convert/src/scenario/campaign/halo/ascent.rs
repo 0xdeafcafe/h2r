@@ -10,7 +10,7 @@ use fade::Syntax;
 use map::scenario_layout::{BlockKind, OBJECT_NAME_STRIDE, OBJECT_NAMES, block};
 use ziggurat::*;
 
-const WAVE_SLOT: u32 = 4;
+pub(super) const WAVE_SLOT: u32 = 4;
 const SPEAKER_SLOT: u32 = 5;
 const MAX_NAMES: usize = 0x280;
 const STRIDE: usize = OBJECT_NAME_STRIDE as usize;
@@ -35,6 +35,20 @@ fn child(root: &mut Block, offset: u32) -> Result<&mut Block> {
 // The source door names exceed the Xbox runtime name table. Exchange only
 // with an unbound row, and only when neither name is a moving trigger frame.
 fn bind_machine(root: &mut Block, index: usize, name: &str) -> Result<u32> {
+    // Scheduling actors relinks the script graph on the converted scenario.
+    // The original conversion already moved this name into the Xbox table.
+    if index >= MAX_NAMES && require_machine(root, index, name).is_err() {
+        let names = table(root, OBJECT_NAMES, STRIDE)?;
+        let mut rows = names
+            .chunks_exact(STRIDE)
+            .take(MAX_NAMES)
+            .enumerate()
+            .filter(|(_, row)| row.starts_with(name.as_bytes()) && row[name.len()] == 0);
+        if let (Some((i, _)), None) = (rows.next(), rows.next()) {
+            require_machine(root, i, name)?;
+            return Ok(i as u32);
+        }
+    }
     require_machine(root, index, name)?;
     if index < MAX_NAMES {
         return Ok(index as u32);
@@ -173,7 +187,7 @@ fn position(n: &mut Syntax, tail: usize, name: &str, d: &Door, open: bool) {
     n.link(machine, pos);
 }
 
-fn summit(n: &mut Syntax, head: usize, p: &Ascent) -> usize {
+fn summit(n: &mut Syntax, head: usize, p: &Ascent) -> (usize, usize) {
     let set = checkpoint::objective(n, head, GLOBALS[1], CONTROL, p.control[1], false);
     let (stop, args) = n.typed_call(20, "sleep_forever", 4);
     let name = n.token(SCRIPTS[1]);
@@ -195,20 +209,15 @@ fn summit(n: &mut Syntax, head: usize, p: &Ascent) -> usize {
         tail = delay(n, tail, ticks)
     }
     let saved = save(n, tail);
-    // The first statement of ziggurat_top_encounter begins wave one.
-    // Only the remaining combat script can write seven. Its placement
-    // graph and AI predicates are not linked in this export.
-    let start = checkpoint::objective(n, saved, WAVE, WAVE_SLOT, 1, false);
     let (guard, head) = n.typed_call(21, "sleep_until", 4);
     let (eq, args) = n.typed_call(13, "=", 5);
     let name = n.token(WAVE);
     let wave = n.push(7, 7, 13, name, WAVE_SLOT);
     let seven = n.push(7, 7, 9, u32::MAX, 7);
-    n.link(start, guard);
     n.link(head, eq);
     n.link(args, wave);
     n.link(wave, seven);
-    guard
+    (saved, guard)
 }
 
 pub(super) fn append(
@@ -219,6 +228,7 @@ pub(super) fn append(
     names: &[&str],
     plan: &Ascent,
     doors: &[Door],
+    combat: Option<combat::Encounter<'_>>,
 ) -> Result<()> {
     let [base, path, peak, open, room, management] = SCRIPTS;
     zero_shorts(n, globals, &[WAVE])?;
@@ -245,7 +255,7 @@ pub(super) fn append(
         }
     }
     let (summit_script, head) = n.typed_call(0, "begin", 4);
-    let complete = summit(n, head, plan);
+    let (saved, complete) = summit(n, head, plan);
     let mut scripts_out = vec![(base, 1, start), (path, 1, climb), (peak, 1, summit_script)];
     if let Some(first) = doors.first() {
         let (switch, head) = n.typed_call(508, "switch_bsp", 4);
@@ -276,15 +286,25 @@ pub(super) fn append(
             scripts_out.push((management, 0, retire));
         }
     }
+    let tail = if let Some(encounter) = combat {
+        let slot = scripts.bytes.len() / 0x28 + scripts_out.len();
+        let script = encounter.emit(n, names)?;
+        scripts_out.push((combat::NAME, 1, script));
+        let wake = fade::wake(n, saved, combat::NAME, slot as u32);
+        encounter.enable(n, wake, names)?
+    } else {
+        saved
+    };
+    n.link(tail, complete);
     append_scripts(scripts, scripts_out)
 }
 
 #[cfg(test)]
 pub(super) fn check<R: Read + Seek>(
-    root: &Block,
+    converted: &super::super::Converted,
     map: &H3Map<R>,
     mission: &Mission,
-    pitch: i16,
+    insertion: &super::super::Opening,
     program: &Program,
     opening: &CrashSite,
 ) {
@@ -302,7 +322,42 @@ pub(super) fn check<R: Read + Seek>(
     assert_eq!(plan.switches[1].commit[0].volume, 216);
     // The opening contains the real entrance machine. Link a controlled
     // slot layout independently of composing the destination geometry.
-    let mut linked = root.clone();
+    use super::super::squads;
+    use h3_map::campaign::squads::read_summit;
+    let summit = read_summit(map, mission, insertion).unwrap();
+    assert_eq!(summit.actors.squads.len(), 45);
+    assert_eq!(summit.disable, [247, 248]);
+    assert_eq!(summit.losses.len(), 8);
+    let keys = squads::required(&summit.actors).unwrap();
+    let mut candidate = converted.clone();
+    let before = candidate.root.clone();
+    assert!(
+        schedule_summit(
+            &mut candidate,
+            map,
+            mission,
+            insertion,
+            &[],
+            &[],
+            &Default::default()
+        )
+        .is_err()
+    );
+    assert_eq!(candidate.root, before);
+    let rows = squads::write_summit(&mut candidate, &summit.actors, &keys).unwrap();
+    assert_eq!(rows.groups[&1], 1);
+    assert_eq!(rows.groups[&0], 0);
+    assert_eq!(rows.placements.len(), 45);
+    for &(_, s) in &rows.placements {
+        let starts = &s.fireteams[0].starts;
+        if s.name.starts_with("ziggurat_finale_") {
+            assert!((10..=16).contains(&starts.len()));
+            assert!(starts.iter().all(|x| x.bsp == 2));
+        } else {
+            assert_eq!(starts.len(), 1)
+        }
+    }
+    let mut linked = candidate.root;
     let name = bind_machine(&mut linked, plan.doors[0], DOORS[0]).unwrap();
     assert!((name as usize) < MAX_NAMES);
     require_machine(&linked, name as usize, DOORS[0]).unwrap();
@@ -312,7 +367,24 @@ pub(super) fn check<R: Read + Seek>(
         first: 3,
         arrival: 4,
     }];
-    link(&mut linked, pitch, program, opening, &plan, &target).unwrap();
+    assert_eq!(
+        bind_machine(&mut linked, plan.doors[0], DOORS[0]).unwrap(),
+        name
+    );
+    let encounter = combat::Encounter {
+        plan: &summit,
+        rows,
+    };
+    link(
+        &mut linked,
+        insertion.script_pitch,
+        program,
+        opening,
+        &plan,
+        &target,
+        Some(encounter),
+    )
+    .unwrap();
     let bytes = crate::tests::disc_halo2_executable();
     verify(&linked, &bytes, false);
     verify(&linked, &bytes, true);
@@ -332,13 +404,37 @@ fn verify(root: &Block, bytes: &[u8], shortcut: bool) {
     assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
     let image = VmImage::from_xbe(&exe, &catalog).unwrap();
     let mut host = RecordingEngine::new(Policy::Neutral);
-    host.keep = 5000;
+    host.keep = 15000;
     let mut vm = Vm::new(&scenario, &catalog, &image);
     vm.bindings
         .bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
     vm.bindings.bind(
         510,
-        Box::new(|e, _| Ok(Cell::from_short(if e.game_time() < 1175 { 2 } else { 4 }))),
+        Box::new(|e, _| Ok(Cell::from_short(if e.game_time() < 6800 { 2 } else { 4 }))),
+    );
+    vm.bindings.bind(
+        469,
+        Box::new(move |_, _| Ok(Cell::from_short(if shortcut { 2 } else { 1 }))),
+    );
+    vm.bindings.bind(
+        330,
+        Box::new(move |e, call| {
+            let reference = call.arguments[0].0;
+            let count = match reference {
+                0..=44 => 0,
+                0x4000_0001 => 5, // forces each <5 wait to reach its 300 tick timeout
+                0x4000_0002..=0x4000_0004 => i16::from(shortcut || e.game_time() < 4100),
+                _ => panic!("unexpected combat guard {reference:#x}"),
+            };
+            Ok(Cell::from_short(count))
+        }),
+    );
+    vm.bindings.bind(
+        326,
+        Box::new(|e, call| {
+            assert_eq!(call.arguments[0].0, 0x4000_0000);
+            Ok(Cell::from_short(i16::from(e.game_time() < 4450)))
+        }),
     );
     vm.bindings.bind(
         33,
@@ -365,8 +461,8 @@ fn verify(root: &Block, bytes: &[u8], shortcut: bool) {
                     }
                 }
                 11 => {
-                    assert!(tick >= 1175);
-                    1200
+                    assert!(tick >= 6800);
+                    6900
                 }
                 v => panic!("unexpected ascent trigger {v}"),
             };
@@ -375,15 +471,8 @@ fn verify(root: &Block, bytes: &[u8], shortcut: bool) {
     );
     assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
     let saves = if shortcut { 6 } else { 7 };
-    for tick in 0..=1300 {
+    for tick in 0..=7010 {
         host.time = tick;
-        // Test fixture only. No game script writes seven in place of AI.
-        if tick == 1050 || tick == 1100 {
-            assert!(vm.set_global(
-                WAVE_SLOT as usize,
-                Cell::from_short(if tick == 1050 { 6 } else { 7 })
-            ));
-        }
         assert_eq!(vm.update(&mut host), Pass::Done);
         assert!(vm.faults().is_empty(), "{:?}", vm.faults());
         match tick {
@@ -396,21 +485,57 @@ fn verify(root: &Block, bytes: &[u8], shortcut: bool) {
                 assert_eq!(vm.global(WAVE_SLOT as usize).unwrap().short(), 1);
                 assert_eq!(host.counts.get(&588), Some(&saves));
             }
-            1099 => assert!(!host.counts.contains_key(&508)),
-            1150 => {
+            3550 | 4449 => {
+                assert_eq!(vm.global(WAVE_SLOT as usize).unwrap().short(), 2);
+                assert!(!host.counts.contains_key(&296));
+                assert!(!host.counts.contains_key(&508));
+            }
+            6700 => {
+                assert_eq!(vm.global(WAVE_SLOT as usize).unwrap().short(), 7);
+                assert_eq!(host.counts.get(&296), Some(&1));
                 assert_eq!(host.counts.get(&508), Some(&1));
-                assert_eq!(host.counts.get(&588), Some(&saves));
+                assert_eq!(host.counts.get(&588), Some(&(saves + 2)));
                 assert!(!host.counts.contains_key(&256));
             }
-            1245 => assert!(!host.counts.contains_key(&256)),
+            6945 => assert!(!host.counts.contains_key(&256)),
             _ => {}
         }
-        if matches!(tick, 430 | 1020 | 1150) {
+        if matches!(tick, 430 | 1020 | 1600 | 3550 | 6700) {
             let state = vm.export_state().encode();
             vm.import_state(VmState::decode(&state).unwrap()).unwrap();
         }
     }
-    assert_eq!(host.counts.get(&588).copied(), Some(saves + 1));
+    assert_eq!(host.counts.get(&588).copied(), Some(saves + 3));
+    assert_eq!(
+        host.counts.get(&290),
+        Some(&(if shortcut { 35 } else { 26 }))
+    );
+    assert_eq!(host.counts.get(&291), Some(&15));
+    let calls = |op| {
+        host.log
+            .iter()
+            .filter(move |c| c.index == op)
+            .map(|c| (c.tick, c.arguments[0]))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        calls(30).into_iter().map(|c| c.1).collect::<Vec<_>>(),
+        [247, 248]
+    );
+    let enabled = calls(29);
+    assert_eq!(enabled.iter().map(|c| c.1).collect::<Vec<_>>(), [247, 248]);
+    let cleanup = calls(296)[0];
+    assert_eq!(cleanup.1, 0x4000_0001);
+    if shortcut {
+        assert_eq!(cleanup.0 - enabled[1].0, 1800);
+    } else {
+        assert!((4450..=4510).contains(&cleanup.0));
+    }
+    let places = calls(290);
+    for pair in places[..13].windows(2) {
+        assert!((16..=46).contains(&(pair[1].0 - pair[0].0)));
+    }
+    assert!(places[13].0 - places[12].0 >= 600);
     assert_eq!(host.counts.get(&256), Some(&1));
     assert_eq!(
         host.log.iter().find(|e| e.index == 508).unwrap().arguments,

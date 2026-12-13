@@ -53,9 +53,9 @@ Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the 
 
 Use `--warehouse-route` to continue the same probe through Warehouse, Transition A and Lakebed B. The verifier checks 13 Warehouse objectives, seven Transition A objectives and ten Lakebed B objectives. It requires eight Warehouse save requests, seven Lakebed B save requests and a new checkpoint write in each encounter.
 
-The verifier uses the automatic switch boxes from `campaign.route`. Overlapping triggers can advance multiple objectives on one placement. The game initiates all three structure changes. Volume 8 can activate section 3 before the last Transition A objective.
+The verifier uses the automatic switch boxes from `campaign.route`. Overlapping triggers can advance multiple objectives on one placement. The game initiates all five structure changes. Volume 8 can activate section 3 before the last Transition A objective.
 
-The verifier checks the Lakebed B door operands and rejects script faults.
+Factory Arm B adds seven objectives and seven save requests. Its last two triggers can activate Lakebed A before the Factory Arm thread completes. The verifier checks the door commands, a fresh Factory Arm checkpoint, nine Lakebed A objectives and both independent safety-gated save requests. It rejects script faults.
 
 Use `--sierra-route --captures DIR SOCKET halo1:halo3/010_jungle` for a controlled script check. The probe places the player near exported trigger centres, checks objective globals and live squads, and records save calls and checkpoint state. It skips a placement when overlapping triggers have already advanced that objective.
 

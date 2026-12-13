@@ -145,10 +145,21 @@ fn read_one<R: Read + Seek>(
         return Err(invalid("truncated Pelican departure"));
     };
     gate(done, obj)?;
+    // The passenger cleanup is a static script call in both exit commands.
+    let cleanup_script = p.script("kill_players_in_volume", "static")?;
+    let volume = kill.arg(0)?;
+    let index = (literal(volume)? >> 16) as usize;
+    let volumes = fields(&mission.scenario.root).block("trigger_volumes")?;
+    let row = volumes
+        .get(index)
+        .ok_or_else(|| invalid("missing Ark passenger volume"))?;
     if !sync.builtin("sleep")
         || !sync.arg(0)?.builtin("unit_get_custom_animation_time")
         || sync.arg(0)?.arg(0)?.kind != Kind::Global(obj)
-        || !kill.builtin("kill_players_in_volume")
+        || kill.kind != Kind::Call(cleanup_script)
+        || volume.ty != "trigger_volume"
+        || !volume.named("vol_lz_kill_players")
+        || map.string_id(fields(row).u32("name")?) != Some("vol_lz_kill_players")
         || done.args.len() != 1
         || !cleanup.last().is_some_and(|e| e.builtin("ai_erase"))
     {
