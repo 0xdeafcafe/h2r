@@ -1579,6 +1579,32 @@ mod tests {
     }
 
     #[test]
+    fn run_job_opens_the_console_on_job_output_even_with_no_previous_jobs() {
+        use crate::app::frame::Drawer;
+        use dear_imgui_rs::Key;
+
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        app.frame.drawer = None;
+        h.frames(&mut app, 3).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+        h.step(&mut app, &Step::Key(Key::R, 1)).unwrap();
+        h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.frame.drawer, Some(Drawer::Console));
+        h.scene.find("win:###console-run-job").unwrap();
+        h.step(&mut app, &Step::Click("###job-cancel".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        for tab in ["Terminal###console-view-0", "Agent###console-view-1", "Job output###console-view-2"] {
+            h.scene.find(tab).unwrap();
+        }
+        h.scene.find("###console-run-job").unwrap();
+        assert!(h.scene.find("win:##studio-pty").is_err());
+        assert!(h.scene.find("##job-row-shell").is_err());
+        assert!(h.scene.find("win:###console-run-job").is_err());
+    }
+
+    #[test]
     fn command_bar_runs_the_selected_menu_command() {
         use dear_imgui_rs::Key;
 

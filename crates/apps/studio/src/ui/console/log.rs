@@ -8,6 +8,7 @@ use serde_json::Value;
 
 use crate::app::App;
 use crate::theme::{self, Fonts};
+use crate::ui::controls;
 
 /// A log row's height and the time column's width, points.
 const ROW: f32 = 18.0;
@@ -79,6 +80,18 @@ impl Pick {
 pub(crate) fn picked_text(pick: &Pick, lines: &[String]) -> Option<String> {
     let (a, b) = pick.range()?;
     Some(lines.get(a..=b.min(lines.len().saturating_sub(1)))?.join("\n"))
+}
+
+/// Keep the log borrowed until the user actually asks to copy it.
+fn picked_rows<'a>(pick: &Pick, rows: &'a [Value]) -> Option<&'a [Value]> {
+    let (a, b) = pick.range()?;
+    rows.get(a..=b.min(rows.len().saturating_sub(1)))
+}
+
+fn copy_lines(ui: &Ui, rows: &[Value]) {
+    let lines: Vec<_> = rows.iter().map(|row| row["text"].as_str().unwrap_or_default()).collect();
+    copy_text(ui, &lines.join("\n"));
+    crate::ui::toast::push("Copied");
 }
 
 #[derive(Default)]
@@ -165,70 +178,50 @@ impl Stream {
         if shown != head {
             ui.set_item_tooltip(&head);
         }
-        let mut first = true;
-        let mut lead = |ui: &Ui| {
-            if !std::mem::take(&mut first) {
-                ui.same_line();
-            }
-        };
-        if state == "running" {
-            lead(ui);
-            if crate::ui::controls::action(ui, "Stop", "stop")
+        let mut resume = false;
+        controls::action_group(ui, |row| {
+            if state == "running" && row.action_off("Stop", "stop", None)
                 && let Err(why) = app.jobs.stop(id)
             {
                 self.error = Some(why);
             }
-        }
-        let mut resume = false;
-        if self.saved.is_some() {
-            lead(ui);
-            if crate::ui::controls::action(ui, "Show recent output", "show-recent-output") {
+            if self.saved.is_some() && row.action_off("Show recent output", "show-recent-output", None) {
                 self.saved = None;
                 self.highlight = None;
+                self.pick.clear();
                 resume = true;
             }
-        }
+            let displayed = self.saved.as_deref().unwrap_or(&self.lines);
+            let picked = picked_rows(&self.pick, displayed);
+            if let Some(lines) = picked
+                && row.action_off("Copy selected lines", "copy-selected", None)
+            {
+                copy_lines(ui, lines);
+            }
+            if row.action_off("Copy output", "copy-all", None) {
+                copy_lines(ui, displayed);
+            }
+            ui.set_item_tooltip("Copy every line shown");
+            if let Some(path) = job["log_path"].as_str() {
+                let width = controls::menu_width(ui, "Log file") - ui.clone_style().item_spacing()[0];
+                row.item(width, |ui| {
+                    if let Some(_menu) = controls::menu(ui, "Log file", "job-log-file", path) {
+                        if ui.menu_item("Reveal in Finder") {
+                            app.dispatch(crate::app::Action::RevealPath(path.to_owned()));
+                        }
+                        if ui.menu_item("Copy path") {
+                            copy_text(ui, path);
+                        }
+                    }
+                });
+            }
+        });
         let displayed = self.saved.as_deref().unwrap_or(&self.lines);
-        let texts: Vec<String> = displayed
-            .iter()
-            .map(|row| row["text"].as_str().unwrap_or_default().to_owned())
-            .collect();
-        let picked = picked_text(&self.pick, &texts);
-        if let Some(text) = &picked {
-            lead(ui);
-            if crate::ui::controls::action(ui, "Copy selected", "copy-selected") {
-                copy_text(ui, text);
-                crate::ui::toast::push("Copied");
-            }
-            ui.set_item_tooltip("Copy the lines picked");
-        }
-        lead(ui);
-        if crate::ui::controls::action(ui, "Copy all", "copy-all") {
-            copy_text(ui, &texts.join("\n"));
-            crate::ui::toast::push("Copied");
-        }
-        ui.set_item_tooltip("Copy every line shown");
-        if let Some(path) = job["log_path"].as_str() {
-            lead(ui);
-            if crate::ui::controls::action(ui, "Reveal in Finder", "reveal-log") {
-                app.dispatch(crate::app::Action::RevealPath(path.to_owned()));
-            }
-            ui.set_item_tooltip("Show the job's log file in the Finder");
-            lead(ui);
-            if crate::ui::controls::action(ui, "Copy path", "copy-log-path") {
-                copy_text(ui, path);
-            }
-            ui.set_item_tooltip("Copy the path of the job's log file");
-        }
         if let Some(why) = &self.error {
             crate::ui::states::failed(ui, "The job did not do that", why);
         }
         if Pick::copy_pressed(ui) {
-            match &picked {
-                Some(text) => copy_text(ui, text),
-                None => copy_text(ui, &texts.join("\n")),
-            }
-            crate::ui::toast::push("Copied");
+            copy_lines(ui, picked_rows(&self.pick, displayed).unwrap_or(displayed));
         }
         ui.spacing();
         let _font = ui.push_font(fonts.code);
@@ -344,7 +337,18 @@ pub(crate) fn app_row(ui: &Ui, fonts: &Fonts, pick: &mut Pick, row: usize, at: f
 
 #[cfg(test)]
 mod tests {
-    use super::short_paths;
+    use super::{Pick, picked_rows, short_paths};
+    use serde_json::json;
+
+    #[test]
+    fn copy_uses_the_picked_range_in_either_direction_and_clips_short_logs() {
+        let lines = [json!({"text": "one"}), json!({"text": "two"}), json!({"text": "three"})];
+        let pick = Pick { anchor: Some(2), end: 1, dragging: false };
+        assert_eq!(picked_rows(&pick, &lines), Some(&lines[1..]));
+        assert_eq!(picked_rows(&pick, &lines[..2]), Some(&lines[1..2]));
+        assert_eq!(picked_rows(&pick, &[]), None);
+        assert_eq!(picked_rows(&Pick::default(), &lines), None);
+    }
 
     #[test]
     fn paths_read_as_file_names() {

@@ -25,6 +25,11 @@ impl Form {
         self.error = None;
     }
 
+    pub fn hidden(&mut self) {
+        self.opening = false;
+        self.active = false;
+    }
+
     pub fn active(&self) -> bool {
         self.opening || self.active
     }

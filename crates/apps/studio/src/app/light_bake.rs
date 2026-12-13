@@ -159,7 +159,7 @@ pub struct LightBake {
     pub confirm: Option<BakeAsk>,
     /// A bake failed: the window opens the console on its log (`ui`
     /// takes this once).
-    pub show_log: bool,
+    pub show_log: Option<u64>,
     /// The recipe editor of the tool's map, read on first show.
     pub recipe: Option<Result<RecipeEdit, String>>,
     /// Recipe writes so far; a bake started after the last one clears
@@ -190,7 +190,7 @@ impl Default for LightBake {
             pick_tier: TIERS.iter().position(|t| *t == DEFAULT_TIER).unwrap_or(1),
             note: None,
             confirm: None,
-            show_log: false,
+            show_log: None,
             recipe: None,
             recipe_saves: 0,
             rebake_needed: false,
@@ -635,7 +635,7 @@ impl App {
                 let why = why.unwrap_or_else(|| "the bake failed".into());
                 let line = format!("Bake of {map} failed: {}", why.lines().next().unwrap_or_default());
                 self.light_bake.note = Some(line.clone());
-                self.light_bake.show_log = true;
+                self.light_bake.show_log = Some(job);
                 self.error(line);
             }
             if !ok {

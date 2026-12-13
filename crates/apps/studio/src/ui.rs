@@ -595,6 +595,9 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
+        if app.frame.home || app.frame.drawer != Some(crate::app::frame::Drawer::Console) {
+            self.console.hidden();
+        }
         self.shortcuts(ui, app, &mut actions);
         // The add and pie menus and the More lists a key opened, at the cursor.
         viewport_menus::draw(ui, app, &mut self.viewport, &mut actions);
@@ -626,10 +629,15 @@ impl Studio {
         self.hint = None;
         let link = self.play.play.displayed_link(app);
         let own = link.own.is_some();
-        if std::mem::take(&mut app.light_bake.show_log) | std::mem::take(&mut app.imports.show_console) {
+        if let Some(job) = app.light_bake.show_log.take() {
+            self.console.select_job(job, None);
+            self.show_drawer = Some(crate::app::frame::Drawer::Console);
+        }
+        if std::mem::take(&mut app.imports.show_console) || app.jobs.reveal.is_some() {
             self.show_drawer = Some(crate::app::frame::Drawer::Console);
         }
         if let Some(d) = self.show_drawer.take() {
+            app.frame.home = false;
             app.frame.drawer = Some(d);
         }
         if let Some(asset) = app.problems.reveal.take() {
@@ -887,7 +895,7 @@ impl Studio {
         let console = if context == Context::MeshEdit {
             self.console.keyboard_active()
         } else {
-            self.console.shortcut(ui)
+            self.console.shortcut(ui, app)
         };
         if self.palette.is_open(ui) || console {
             return;

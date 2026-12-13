@@ -1,4 +1,4 @@
-//! The Console's jobs list: the Shell, then each job as one row with its
+//! The Console’s job history. Each job has one row with its
 //! status pill, its name and its time, and a thin moving bar while it runs.
 use dear_imgui_rs::Ui;
 use serde_json::Value;
@@ -43,8 +43,12 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// One row: `state` is `None` for the Shell. Whether it was clicked.
-fn row(ui: &Ui, id: &str, selected: bool, label: &str, state: Option<&str>, time: &str, running: bool) -> bool {
+/// A monitored job, newest first. Its click selects the output on the right.
+pub(super) fn job_row(ui: &Ui, job: &Value, selected: bool) -> bool {
+    let id = job["id"].as_u64().unwrap_or_default();
+    let state = job["state"].as_str().unwrap_or_default();
+    let label = format!("#{id}  {}", job["label"].as_str().unwrap_or_default());
+    let time = time_of(job, now_ms());
     let width = ui.content_region_avail()[0].max(1.0);
     let [x, y] = ui.cursor_screen_pos();
     let clicked = ui.invisible_button(format!("##job-row-{id}"), [width, ROW]);
@@ -55,18 +59,16 @@ fn row(ui: &Ui, id: &str, selected: bool, label: &str, state: Option<&str>, time
     } else if hovered {
         dl.add_rect([x, y], [x + width, y + ROW], theme::HOVER).rounding(theme::CONTROL_R).filled(true).build();
     }
-    let mut at = x + PAD;
-    if let Some(state) = state {
-        let (colour, word) = pill(state);
-        at += theme::pill_at(ui, [at, y + (ROW - theme::pill_h()) * 0.5], colour, word) + PAD;
-    }
-    let time_w = ui.calc_text_size(time)[0];
+    let (colour, word) = pill(state);
+    let badge = theme::pill_at(ui, [x + PAD, y + (ROW - theme::pill_h()) * 0.5], colour, word);
+    let at = x + PAD * 2.0 + badge;
+    let time_w = ui.calc_text_size(&time)[0];
     let room = (x + width - PAD - time_w - PAD - at).max(0.0);
-    let shown = crate::ui::controls::fit_text(ui, label, room);
+    let shown = crate::ui::controls::fit_text(ui, &label, room);
     let top = y + (ROW - ui.text_line_height()) * 0.5;
     dl.add_text([at, top], theme::TEXT, &shown);
-    dl.add_text([x + width - PAD - time_w, top], theme::FAINT, time);
-    if running {
+    dl.add_text([x + width - PAD - time_w, top], theme::FAINT, &time);
+    if state == "running" {
         // No fraction is known: a bar sweeps along the row's foot.
         let span = width * BAR_SHARE;
         let phase = (ui.time() * 0.6).fract() as f32;
@@ -80,18 +82,4 @@ fn row(ui: &Ui, id: &str, selected: bool, label: &str, state: Option<&str>, time
         ui.set_item_tooltip(label);
     }
     clicked
-}
-
-/// The Shell's row. Whether it was clicked.
-pub(super) fn shell_row(ui: &Ui, selected: bool) -> bool {
-    row(ui, "shell", selected, "Shell", None, "", false)
-}
-
-/// A job's row. Whether it was clicked.
-pub(super) fn job_row(ui: &Ui, job: &Value, selected: bool) -> bool {
-    let id = job["id"].as_u64().unwrap_or_default();
-    let state = job["state"].as_str().unwrap_or_default();
-    let label = format!("#{id}  {}", job["label"].as_str().unwrap_or_default());
-    let running = state == "running";
-    row(ui, &id.to_string(), selected, &label, Some(state), &time_of(job, now_ms()), running)
 }
