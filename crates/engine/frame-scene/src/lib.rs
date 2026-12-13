@@ -68,7 +68,8 @@ pub use object::{
     ObjectPlanInputs, Owner, SectionFade, StreamBytes, StructureLitSection, StructureStream, StructureStreams,
 };
 pub use object_state::{
-    CacheRecord, CamoState, ItemView, LIGHT_BYTES, LightClass, LightPass, ObjectRecord, ObjectRecords, PassStop,
+    CacheRecord, CamoState, DrawnPose, FunctionAnswer, ItemView, LIGHT_BYTES, LightClass, LightPass, ObjectFunctions,
+    ObjectRecord, ObjectRecords, PassStop,
     Placement, RectCamera, SourceLight, StructureLightmap, ViewProjection, ViewRecord,
 };
 pub use overlay::{

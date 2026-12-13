@@ -224,6 +224,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | an overlay clip whose graph or element does not exist | `OverlayClip { clip }` | reads through a missing graph |
 | the animation kernel declining an overlay's `0x002798a0` call; flag arrays past the 32-byte node mask; a rebuild parent outside the records | `OverlaySample { element, decline }`, `OverlayMask { bytes }`, `OverlayRebuild` | |
 | the unit pose tail's adjustments (`setup::adjust`): an unmasked SSE exception, or a marker group over the lookup's bounds | `UnitNodeAdjustments` | turns two nodes at `0x000bd934` |
+| the frame path: the drawn pose the sim published for the unit did not build (its reason logged once) | `PublishedPose { object }` | draws the speaking copy or the turned nodes |
 | a negative state offset at body `+0x33e` or `+0x12a` | `StateOffset { field, offset }` | reads before the body |
 | the body's node matrix block too small for the model | `PoseBlock { position, size, nodes }` | |
 | a locked pose under the pose or sky override; a first-person model over 64 nodes | `LockedPose`, `FirstPersonNodes { nodes }` | |
@@ -242,6 +243,7 @@ A call the setup cannot build (a refusal of `Refusal`: memory, layout, x87 or MX
 | a root with camouflage under `private` | `Overlay` | draws the overlay passes (`Walk::visit`) |
 | (not a refusal) a function or camouflage overlay's group under `private` | none | takes the next group from the counter its caller passes (`[counter]++`); a private walk has no caller, so `Walk::private_groups` counts, and the private consumers (`model_records`, `frame_models`) ignore the group number |
 | the record writer's model or section flags | `RecordModel`, `Quantize`, `Rect`, `RectLimits` | |
+| a frame path record with flag `0x40` (a subpart mask from the view's pool, which the walk never asks for) | `SubpartMask` | takes words at `MAIN_VIS` `+0x25c` (`0x001332b0`) |
 | a model that has a parent (root only), is hidden by the view's flags (body `+4` bit 31, which a biped's and any object with collision and physics models carries, hides nothing: retail's setup `0x00133790` and walk `0x00133ab0` never test it); in the display views also one that is not opaque (`frame_models` draws a fading one: each record's fade byte, `DisplaySection::fade`, masks its layer 1 and 3 draws with the stipple, [native-objects-fade.md](native-objects-fade.md)) | `Presentation` | |
 | a first-person root, or a root with a first-person or camouflage overlay, in `frame_models` (function and variant overlays draw through `Walk::visit`) | `RootOverlay` | |
 | more model slots than the table, an unmounted model's node maps | `ModelSlots`, `NodeMaps` | |
@@ -275,11 +277,17 @@ The record's own sample is never made for it (`sample_targets` skips it), and it
 
 A biped or vehicle whose dialogue state `S` (body `+i16 [+0x33e]`) passes `0x0010db60` (sequence `+0x36` on, and phase `+2` in 1..6 or fade `+0x40` at least `[0x45dbdc]`) or `0x0010edd0` (a clip at `+0x5c` and one of the 13 channels at `+0x6e` non-zero) is drawn from a copy of its pose (`0x000bd7ca..0x000bd907`). The setup builds that copy on its staged overlay (`native_scene_lists::setup::overlay`) and the palette composes from it; the sim's records and matrices are never written, so determinism is untouched.
 
+The frame path's walk builds no copy. The sim builds it at publish, the overlay and the node adjustments below together (`setup::publish_answers::pose`, `palette::drawn_pose`), and publishes the model's node matrices (`frame_scene::DrawnPose`). The walk stages them where retail draws the copy (`0x4d8f20`) and composes from them (`palette::object_pose`); a unit with nothing published draws the sim's pose, and a copy that did not build is `PaletteRefusal::PublishedPose`, its reason logged once.
+
 #### Object function inputs
 
 A shader property whose input is not game time (`input` non-zero) or whose range input is named reads the object's function value: `0x0001b230` calls the current lighting's callback (record `+0x48`, `0x000be8b0`) with its context (`+0x44`, the object) and the name. The callback is `0x000bab40`'s value of the name, or 0 when `bab40` answers false. The cutscene bipeds' skin and hair constants (layers 1, 7, 15, 17) are driven this way.
 
 The draw has no guest memory, so the setup evaluates the names (`native_scene_lists::setup::functions`): the distinct non-zero inputs and range inputs of the properties of the shaders the object's parts draw with (`shad +0x20` postprocess, its `+0x3c` properties), through the object-function evaluator (`engine::sim_objects::functions::arm::function_value`), plus the zero name.
+
+The frame path's walk (`frame_models`) runs no evaluator. The sim evaluates the names of each object the walk draws at publish (`setup::publish_answers::functions`, into `frame_scene::ObjectFunctions`; `view::walked`: the visible roots but the first person's owner, and their attachments, not a root published only for its attachment's light): name 0, the inputs of every `shad` the object's records can draw with (its render model's materials, `mode +0x64`; the camouflage shader `[0x00485a80] + 0xd0`; the hlmt's variant overlay row `+0x64` at `+0x80`, `+0x88`, `+0xec`, `+0xf4`; the function overlay's shader `+0xf4`) and the function overlay's name (`+0xf8`). The walk gives each lighting the names its parts' shaders read from those answers (`functions::fill` with the records); a name the sim did not publish is logged once (`object function unpublished`) and left out. The function overlay's alpha takes the published answer too (`functions::published_value`).
+
+The first person's arms and weapon are not the frame path's: their walk (`viewmodels::extract`) evaluates their names itself (`functions::give`) and poses them from the first-person rows.
 
 The evaluator runs at the setup's MXCSR with the precision flag sticky (`0x1fa0`): its exact path needs it, and the setup keeps no MXCSR, so the values are the ones retail computes at `0x1f80`.
 
