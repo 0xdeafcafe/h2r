@@ -61,10 +61,14 @@ the converter writes them at those offsets.
 
 ## Builtin slot claims
 
-`h1_tags::ai_slots::CLAIMS` lists every slot this lane hooks; all other
-builtins use their retail evaluator. The hook keeps pending arguments and
-results on the retail interpreter's frame, and the other opcodes sharing
-`0x002ab6c0` run their retail evaluator.
+`h1_tags::ai_slots::CLAIMS` lists the slots the campaign hooks.
+The [script VM](../../formats/hs/hs_vm.md) reads the `h1_ai_control` token
+and marker before evaluating the arguments.
+
+On a10, `mission_bridge`
+attaches an actor to Keyes with a unit and a character tag index.
+Both values reach the hook in the parked guest frame. Other calls
+sharing the evaluator keep their own signatures.
 
 The evaluators of slots 300 (`0x002ab6c0`) and 241 (`0x002a4310`) stay on the guest (`engine::hs_runtime::builtins::HOOKED`): a `sim_script::natives` body there would answer before the hook and let the lift prune the entry, and the feature is then off at install (test `no_hooked_evaluator_has_a_rust_body`).
 

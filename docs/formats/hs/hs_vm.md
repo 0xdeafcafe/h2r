@@ -225,6 +225,16 @@ pops two and clears first entry. The test reads node `+2` whatever the node's
 kind, so a script-call frame for script index 21 matches too. The VM keeps
 that.
 
+**Marked calls.** A converted script can share a descriptor with a retail
+builtin. Before map load, `hs::marked::register` declares the slots a game
+uses. Validation and dispatch both check the function name, slot and marker
+word through `Scenario::marked_operation`.
+
+A match supplies the argument
+types for evaluation, tracing and the parked guest frame. Even a discard
+stub then reaches the engine. An ordinary call in that slot keeps its
+original signature and binding.
+
 **Retail-discarded builtins.** 306 of the 911 descriptors are stubs, and the
 VM reproduces them. 297 are `mov ecx,[esp+8]; xor eax,eax; call 0x00209ae0;
 ret 0Ch`, which returns 0 *without evaluating its arguments*. Nine evaluate
