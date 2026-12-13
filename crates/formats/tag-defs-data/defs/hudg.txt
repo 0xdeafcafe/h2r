@@ -9,8 +9,8 @@ group hudg 0x488 align 4
   0x32 unknown 0x26
   0x58 f32 message_hold_time doc="Sets the interval a message stays up before fading."
   0x5c f32 message_fade_time doc="Sets the duration of the message fade."
-  0x60 f32[4] message_icon_colour doc="Sets the four colour components used for a message icon."
-  0x70 f32[4] message_text_colour doc="Sets the four colour components used for message lettering."
+  0x60 f32[4] message_icon_colour doc="Sets the four colour components used for a message icon." view=argb -- retail reference, float ARGB, alpha first
+  0x70 f32[4] message_text_colour doc="Sets the four colour components used for message lettering." view=argb -- retail reference, float ARGB, alpha first
   0x80 f32 message_spacing doc="Sets spacing for text in the message area."
   0x84 unknown 0x8
   0x8c tagref message_icons doc="Selects the bitmap containing message icons."
@@ -19,27 +19,27 @@ group hudg 0x488 align 4
     0x0 i16 sprite_sequence doc="Selects the sequence containing the button glyph."
     0x2 i16 width_adjustment doc="Adjusts the horizontal space reserved for this glyph."
     0x4 i16[2] corner_displacement doc="Positions the glyph relative to its reference corner."
-    0x8 u32 tint_override doc="Supplies the packed replacement colour for this glyph."
+    0x8 u32 tint_override doc="Supplies the packed replacement colour for this glyph." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
     0xc u8 animation_rate doc="Sets the playback rate of the glyph sequence."
     0xd flags8 glyph_options doc="Controls the display of this button glyph." bits=use_text_from_string_list_instead|override_default_color|width_offset_is_absolute_icon_width
     0xe i16 text_entry doc="Selects the text entry associated with this glyph."
-  0xa4 word word_a4 -- V: word in the retail schema
-  0xa8 u32 help_pulse_colour doc="Sets the colour of help text at the peak of a flash."
+  0xa4 word help_rest_colour doc="Help and prompt colour between flashes." view=argb8 -- E 0x0024d0a6 reads packed ARGB
+  0xa8 u32 help_pulse_colour doc="Sets the colour of help text at the peak of a flash." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0xac f32 help_pulse_period doc="Sets the repetition interval for the flash pattern on help text."
   0xb0 f32 help_pulse_delay doc="Sets the gap between flashes on help text."
   0xb4 i16 help_pulse_count doc="Sets the number of flashes in a pattern on help text."
   0xb6 flags16 help_pulse_flags doc="Controls how the flash colours are applied to help text."
   0xb8 f32 help_pulse_duration doc="Sets the length of one flash on help text."
-  0xbc u32 help_inactive_colour doc="Sets the disabled colour for help text."
+  0xbc u32 help_inactive_colour doc="Sets the disabled colour for help text." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0xc0 unknown 0xc
-  0xcc u32 objective_rest_colour doc="Sets the colour of objectives between flashes."
-  0xd0 u32 objective_pulse_colour doc="Sets the colour of objectives at the peak of a flash."
+  0xcc u32 objective_rest_colour doc="Sets the colour of objectives between flashes." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
+  0xd0 u32 objective_pulse_colour doc="Sets the colour of objectives at the peak of a flash." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0xd4 f32 objective_pulse_period doc="Sets the repetition interval for the flash pattern on objectives."
   0xd8 f32 objective_pulse_delay doc="Sets the gap between flashes on objectives."
   0xdc i16 objective_pulse_count doc="Sets the number of flashes in a pattern on objectives."
   0xde flags16 objective_pulse_flags doc="Controls how the flash colours are applied to objectives."
   0xe0 f32 objective_pulse_duration doc="Sets the length of one flash on objectives."
-  0xe4 u32 objective_inactive_colour doc="Sets the disabled colour for objectives."
+  0xe4 u32 objective_inactive_colour doc="Sets the disabled colour for objectives." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0xe8 i16 objective_hold_ticks doc="Specifies how many ticks an objective message stays visible."
   0xea i16 objective_fade_ticks doc="Specifies how many ticks an objective message takes to fade."
   0xec f32 waypoint_top_inset doc="Moves the top of the waypoint area relative to the safe screen bounds."
@@ -51,7 +51,7 @@ group hudg 0x488 align 4
   0x124 block arrow_styles 0x68 align 4 doc="Lists styles for the arrows that point at waypoints."
     0x0 u8[32] style_label doc="Holds the fixed-width text label for this arrow style."
     0x20 unknown 0x8
-    0x28 u32 tint doc="Sets the packed colour for this style."
+    0x28 u32 tint doc="Sets the packed colour for this style." view=xrgb8 -- retail reference, packed RGB, high byte unused
     0x2c f32 opacity doc="Sets the opacity of arrows drawn with this style."
     0x30 f32 translucency doc="Sets the translucency applied to these arrows."
     0x34 i16 visible_sequence doc="Selects the sequence for a target inside the view."
@@ -73,25 +73,25 @@ group hudg 0x488 align 4
   0x2f8 tagref damage_marker_atlas doc="Selects the bitmap for directional damage markers."
   0x300 i16 damage_sequence_single_view doc="Selects the damage marker sequence for a full-screen view."
   0x302 i16 damage_sequence_split_view doc="Selects the damage marker sequence for a split-screen view."
-  0x304 u32 damage_marker_tint doc="Sets the packed colour of a damage marker."
+  0x304 u32 damage_marker_tint doc="Sets the packed colour of a damage marker." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0x308 unknown 0x10
-  0x318 u32 time_warning_rest_colour doc="Sets the colour of the low-time warning between flashes."
-  0x31c u32 time_warning_pulse_colour doc="Sets the colour of the low-time warning at the peak of a flash."
+  0x318 u32 time_warning_rest_colour doc="Sets the colour of the low-time warning between flashes." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
+  0x31c u32 time_warning_pulse_colour doc="Sets the colour of the low-time warning at the peak of a flash." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0x320 f32 time_warning_pulse_period doc="Sets the repetition interval for the flash pattern on the low-time warning."
   0x324 f32 time_warning_pulse_delay doc="Sets the gap between flashes on the low-time warning."
   0x328 i16 time_warning_pulse_count doc="Sets the number of flashes in a pattern on the low-time warning."
   0x32a flags16 time_warning_pulse_flags doc="Controls how the flash colours are applied to the low-time warning."
   0x32c f32 time_warning_pulse_duration doc="Sets the length of one flash on the low-time warning."
-  0x330 u32 time_warning_inactive_colour doc="Sets the disabled colour for the low-time warning."
+  0x330 u32 time_warning_inactive_colour doc="Sets the disabled colour for the low-time warning." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0x334 unknown 0x4
-  0x338 u32 time_expired_rest_colour doc="Sets the colour of the expired timer between flashes."
-  0x33c u32 time_expired_pulse_colour doc="Sets the colour of the expired timer at the peak of a flash."
+  0x338 u32 time_expired_rest_colour doc="Sets the colour of the expired timer between flashes." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
+  0x33c u32 time_expired_pulse_colour doc="Sets the colour of the expired timer at the peak of a flash." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0x340 f32 time_expired_pulse_period doc="Sets the repetition interval for the flash pattern on the expired timer."
   0x344 f32 time_expired_pulse_delay doc="Sets the gap between flashes on the expired timer."
   0x348 i16 time_expired_pulse_count doc="Sets the number of flashes in a pattern on the expired timer."
   0x34a flags16 time_expired_pulse_flags doc="Controls how the flash colours are applied to the expired timer."
   0x34c f32 time_expired_pulse_duration doc="Sets the length of one flash on the expired timer."
-  0x350 u32 time_expired_inactive_colour doc="Sets the disabled colour for the expired timer."
+  0x350 u32 time_expired_inactive_colour doc="Sets the disabled colour for the expired timer." view=argb8 -- retail reference, packed ARGB, alpha in the high byte
   0x354 unknown 0x34
   0x388 i16 legacy_load_start_message doc="Selects the legacy message shown when loading begins."
   0x38a i16 legacy_load_end_message doc="Selects the legacy message shown when loading finishes."

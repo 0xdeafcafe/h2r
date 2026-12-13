@@ -33,9 +33,9 @@ group lens 0x64 align 4
     0x20 unknown 0x4 seen=9
     0x24 f32[3] tint_colour view=rgb -- V red, green, blue in 0..1, as Halo 1's reflection +0x44 (after its alpha of 1); name D
   0x48 unknown 0x4 seen=2
-  0x4c block functions_4c 0x8 align 4 -- V each element a data reference to function bytes
-    0x0 data function align 4
-  0x54 block functions_54 0x8 align 4 -- V as above
-    0x0 data function align 4
-  0x5c block functions_5c 0x8 align 4 -- V empty on every retail lens
-    0x0 data function align 4
+  0x4c block brightness_animation 0x8 align 4 -- V each element a data reference to function bytes
+    0x0 data function align 4 view=function -- retail reference, mapping function
+  0x54 block colour_animation 0x8 align 4 -- V as above
+    0x0 data function align 4 view=function -- retail reference, mapping function
+  0x5c block rotation_animation 0x8 align 4 -- V empty on every retail lens
+    0x0 data function align 4 view=function -- retail reference, mapping function

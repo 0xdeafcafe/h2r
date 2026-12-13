@@ -16,6 +16,6 @@ group ant! 0xa0 align 4
     0x24 f32 length
     0x28 i16 sequence_index
     0x2a unknown 0x2
-    0x2c f32[4] color
-    0x3c f32[4] lod_color
+    0x2c f32[4] color view=argb -- retail reference, float ARGB, alpha first
+    0x3c f32[4] lod_color view=argb -- retail reference, float ARGB, alpha first
     0x4c unknown 0x34

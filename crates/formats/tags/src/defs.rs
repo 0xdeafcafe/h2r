@@ -674,7 +674,7 @@ impl Defs {
                                     bytes: 4,
                                     count: 1,
                                     ..
-                                },
+                                } | Kind::Word,
                             )
                             | (FieldView::Function, Kind::Data { .. })
                     );
@@ -728,7 +728,7 @@ fn view_needs(v: FieldView) -> &'static str {
     match v {
         FieldView::Rgb | FieldView::HdrRgb => "f32[3]",
         FieldView::Argb => "f32[4]",
-        FieldView::Rgb8 | FieldView::Argb8 | FieldView::Xrgb8 => "a 4-byte integer (u32)",
+        FieldView::Rgb8 | FieldView::Argb8 | FieldView::Xrgb8 => "a 4-byte integer or word",
         FieldView::Function => "a data reference",
     }
 }

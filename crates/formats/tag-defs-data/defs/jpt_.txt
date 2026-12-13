@@ -45,13 +45,13 @@ group jpt! 0xe8 retail=0xc8 h1=0xdc
     0xc enum16 fade_function
     0xe unknown 0x2
     0x10 f32 maximum_intensity
-    0x14 f32[4] color
+    0x14 f32[4] color view=argb -- retail reference, float ARGB, alpha first
     0x24 f32 low_frequency_vibration_duration
-    0x28 data low_frequency_vibration_function align 4
+    0x28 data low_frequency_vibration_function align 4 view=function -- retail reference, mapping function
     0x30 f32 high_frequency_vibration_duration
-    0x34 data high_frequency_vibration_function align 4
+    0x34 data high_frequency_vibration_function align 4 view=function -- retail reference, mapping function
     0x3c unknown 0x8 seen=zero
-    0x44 data effect_scale_function align 4
+    0x44 data effect_scale_function align 4 view=function -- retail reference, mapping function
   0x74 f32 duration
   0x78 enum16 fade_function values=linear|late|very_late|early|very_early|cosine|zero|one
   0x7a unknown 0x2

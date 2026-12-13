@@ -264,10 +264,10 @@ group matg 0x304 align 16 retail=0x284
     0xd6 unknown 0x2
     0xd8 f32 refraction_amount
     0xdc f32 distance_falloff
-    0xe0 f32[3] tint_color
+    0xe0 f32[3] tint_color view=rgb -- retail reference, RGB float triplet
     0xec f32 hyper_stealth_refraction
     0xf0 f32 hyper_stealth_distance_falloff
-    0xf4 f32[3] hyper_stealth_tint_color
+    0xf4 f32[3] hyper_stealth_tint_color view=rgb -- retail reference, RGB float triplet
     0x100 unknown 0x8
   0x110 block interface 0x98 align 8 -- E 0x001482e8 picks the wgtz for the scenario type (scnr +0x10); ui.md:34,51
     0x0 unknown 0x10
@@ -385,7 +385,7 @@ group matg 0x304 align 16 retail=0x284
   0x158 block block_158 0x20 align 4
     0x0 unknown 0x20
   0x160 block block_160 0xc align 4
-    0x0 f32[3] color
+    0x0 f32[3] color view=rgb -- retail reference, RGB float triplet
   0x168 tagref multiplayer_globals groups=mulg -- E (weapon list via 0x0015eb80); h1-convert/src/globals.rs:331
   0x170 block start_levels 0x8 align 4 -- E 0x19c270: one element whose block lists the levels the game starts; boot/src/level_boot.rs:93; content/src/campaign_list.rs:9
     0x0 block levels 0x108 align 4 -- E 0x19c270; content/src/campaign_list.rs:42

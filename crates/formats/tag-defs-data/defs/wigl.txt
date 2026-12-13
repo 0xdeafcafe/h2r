@@ -6,11 +6,11 @@ group wigl 0x1c4 align 4
   0x48 i16 text_reveal_interval doc="Interval between updates to text that appears incrementally."
   0x4a i16 text_reveal_character doc="Character setting for a text block that appears incrementally."
   0x4c f32 text_parameter -- E 0x00253765: applied to text blocks with flag bit 3; ui.rs:1134
-  0x50 f32[4] meter_color -- E 0x002b07e2: ARGB fill colour of meter bitmaps; ui.rs:1136
+  0x50 f32[4] meter_color view=argb -- E 0x002b07e2: ARGB fill colour of meter bitmaps; ui.rs:1136
   0x60 f32 camera_near_distance doc="Distance to the near clipping plane for UI rendering."
   0x64 f32 camera_projection_distance doc="Distance to the UI projection plane."
   0x68 f32 camera_far_distance doc="Distance to the far clipping plane for UI rendering."
-  0x6c f32[4] overlay_tint doc="Tint applied to the interface under an overlay."
+  0x6c f32[4] overlay_tint doc="Tint applied to the interface under an overlay." view=argb -- retail reference, float ARGB, alpha first
   0x7c unknown 0xc
   0x88 block error_categories 0x28 align 4 doc="Supplies dialog defaults and messages for each category of error."
     0x0 string category doc="String identifier for this error category."
@@ -86,7 +86,7 @@ group wigl 0x1c4 align 4
   0x158 block skill_intervals 0x4 align 4 doc="Groups player skills into ranges for display."
     0x0 i16[2] skill_range doc="Lower and upper skill values for this entry."
   0x160 i16[4] header_fonts -- E 0x0022fda6: header font per layout slot; ui.rs:1163
-  0x168 f32[4] header_color -- E 0x0022fda6: header text colour a, r, g, b; ui.rs:1165
+  0x168 f32[4] header_color view=argb -- E 0x0022fda6: header text colour a, r, g, b; ui.rs:1165
   0x178 i16[4] header_rect_0 -- E 0x0022fda6: header text rect (top, left, bottom, right) for layout slot 0; ui.rs:1167,1219
   0x180 i16[4] secondary_rect_0 -- E 0x0022ff53: rect of the screen's other built-in text widget, layout slot 0; ui.rs:1121,1220
   0x188 i16[4] header_rect_1 -- E 0x0022fda6: header text rect (top, left, bottom, right) for layout slot 1; ui.rs:1167,1219

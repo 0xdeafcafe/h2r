@@ -4,7 +4,7 @@ group wgit 0x68 align 4
   0x0 flags32 flags bits=header_layout_3|build_first_pane|no_header|header_layout_2|header_layout_1 -- E 0x0022fda6, 0x0022f8df: bit 2 hides the header; bits 4, 3, 0 select wigl header layout 1, 2, 3 (else 0); bit 1 builds the first pane of a multi-pane screen up front; bit 5 copied to the screen widget; ui.rs:966,991-999
   0x4 i16 screen_id -- E 0x00148098: the identifier wgtz screen lookups match; ui.rs:971
   0x6 enum16 button_legend doc="Selects the button legend for this screen." values=none|a_select_b_back|a_select_b_cancel|a_enter_b_cancel|y_xbox_live_players|x_friends_options|x_clan_options|x_recent_players_options|x_options|a_select|x_settings_a_select_b_back|x_delete_a_select_b_done|a_accept|b_cancel|y_xbox_live_players_a_select_b_back|y_xbox_live_players_a_select_b_cancel|y_xbox_live_players_a_enter_b_cancel|y_xbox_live_players_a_select|y_xbox_live_players_a_select_b_done|y_xbox_live_players_a_accept|y_xbox_live_players_b_cancel|x_delete_a_select_b_back|a_ok|a_edit_b_done|a_select_b_back_y_refresh|a_accept_b_cancel
-  0x8 f32[4] default_text_colour doc="Colour used as the screen default for text."
+  0x8 f32[4] default_text_colour doc="Colour used as the screen default for text." view=argb -- retail reference, float ARGB, alpha first
   0x18 tagref strings groups=unic -- E 0x00230134: every string ID in the screen resolves through it; V; ui.rs:976
   0x20 block panes 0x4c align 4 -- E 0x0022f899, builder 0x0022fc08; V; ui.rs:910,1010
     0x0 unknown 0x2
@@ -16,7 +16,7 @@ group wgit 0x68 align 4
       0x8 unknown 0x2
       0xa i16 font -- E font index (0x00253cff); ui.rs:583
       0xc unknown 0x4
-      0x10 f32[3] text_color -- E text colour r, g, b; ui.rs:586
+      0x10 f32[3] text_color view=rgb -- E text colour r, g, b; ui.rs:586
       0x1c i16[4] rect -- E top, left, bottom, right in UI units, Y up (0x002bafa4); ui.rs:588
       0x24 tagref bitmap groups=bitm -- E 0x00253ea8: drawn at rect top-left moved by bitmap_offset; V; ui.rs:589
       0x2c i16[2] bitmap_offset -- E 0x00253ea8: x added to the rect left, y subtracted from its top (0x00253fb0); ui.rs:591
@@ -40,7 +40,7 @@ group wgit 0x68 align 4
       0x8 unknown 0x2
       0xa i16 font -- E font index; ui.rs:673
       0xc unknown 0x4
-      0x10 f32[3] text_color -- E text colour r, g, b; ui.rs:675
+      0x10 f32[3] text_color view=rgb -- E text colour r, g, b; ui.rs:675
       0x1c i16[4] rect -- E top, left, bottom, right in UI units, Y up; ui.rs:676
       0x24 string text -- E 0x00253765: resolved through the screen unic (0x00230134); V; ui.rs:662
       0x28 i16 render_depth_bias -- E draw-order key after depth; ui.rs:678
@@ -95,7 +95,7 @@ group wgit 0x68 align 4
       0x0 string string -- E; V; ui.rs:949
   0x38 block preload_bitmaps 0x8 align 4 -- E 0x0022f28c, 0x0022f672: bitmaps loaded with the screen; V; ui.rs:985
     0x0 tagref bitmap groups=bitm -- E; V; ui.rs:1021
-  0x40 f32[3] source_colour doc="RGB colour at the source of the screen effect."
-  0x4c f32[3] destination_colour doc="RGB colour at the destination of the screen effect."
+  0x40 f32[3] source_colour doc="RGB colour at the source of the screen effect." view=rgb -- retail reference, RGB float triplet
+  0x4c f32[3] destination_colour doc="RGB colour at the destination of the screen effect." view=rgb -- retail reference, RGB float triplet
   0x58 f32[2] accumulation_zoom doc="Horizontal and vertical zoom for the accumulated image."
   0x60 f32[2] refraction_scale doc="Horizontal and vertical scale of the screen refraction."

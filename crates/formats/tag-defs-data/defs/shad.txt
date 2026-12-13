@@ -10,14 +10,14 @@ group shad 0x54 align 4
   0xc block parameters 0x50 align 4 -- V count 1 in every tag; not dereferenced by the draw path (shader.rs:284). Mirrored into postprocess +0x5c (bitmaps), +0x64 (colours), +0x6c (scalars)
     0x0 tagref base_map groups=bitm -- V mirrored by postprocess +0x5c[0] (that entry indexes the +0x04 bitmap with this datum in 1,735 of 1,736 set); V names are base/diffuse art (*_dif, gray_50_percent, color_black)
     0x8 tagref self_illum_map groups=bitm -- V mirrored by postprocess +0x5c[1]; V names are *_illum, *_emissive, light_*, default_additive
-    0x10 f32[3] self_illum_color -- V equals postprocess +0x64[0] in all 2,288 tags; nonzero with self_illum_map set in 239, without in 93; role unproven
+    0x10 f32[3] self_illum_color view=rgb -- V equals postprocess +0x64[0] in all 2,288 tags; nonzero with self_illum_map set in 239, without in 93; role unproven
     0x1c f32 lightmap_emission doc="Gives the lightmap emission strength." -- V equals postprocess +0x6c[0] when nonzero; nonzero mostly with self_illum_map (198 of 218)
     0x20 f32 scalar_20 doc="Scales the requested lightmap resolution." -- V postprocess +0x6c[1] slot; zero in every retail tag
     0x24 f32 scalar_24 doc="Holds the half-life setting for the lightmap." -- V equals postprocess +0x6c[2] (3 nonzero tags)
     0x28 f32 scalar_28 doc="Scales the diffuse contribution to the lightmap." -- V postprocess +0x6c[3] slot; zero in every retail tag
     0x2c tagref bitmap_2c groups=bitm -- V mirrored by postprocess +0x5c[2]; names mix color_white, alpha_black, foliage and grate maps; role unproven
     0x34 tagref specular_map groups=bitm -- V mirrored by postprocess +0x5c[3]; names *_spec, *_specular, glass_*, color_white; set in 115 tags, exactly those with specular_color nonzero (114 of 115)
-    0x3c f32[3] specular_color -- V equals postprocess +0x64[1] in all 2,288 tags; nonzero only with specular_map set (114 of 115)
+    0x3c f32[3] specular_color view=rgb -- V equals postprocess +0x64[1] in all 2,288 tags; nonzero only with specular_map set (114 of 115)
     0x48 f32 scalar_48 -- V equals postprocess +0x6c[4]; nonzero only with specular_map set (36)
     0x4c f32 scalar_4c doc="Sets the foliage scale used for lightmapping." -- V equals postprocess +0x6c[5]; nonzero only with bitmap_2c set (13)
   0x14 unknown 0x2 seen=2 default=0100 -- 1 or 5 (5 only with one postprocess LOD)
@@ -50,7 +50,7 @@ group shad 0x54 align 4
       0x0 string input -- E 0x000175d9: null = driven by game time, else an object function name (V shield_glow_source, hud_elite, ...)
       0x4 string input_a -- second object-function selector passed to the object callback (shader.rs:350); V position, shield_vitality, ...
       0x8 f32 input_b -- E 0x0001b230: period in seconds when input is null (shader.rs:352); V mostly 1.0
-      0xc data function align 4 -- mapping-function blob, E 0x0013b390 evaluates it; when function[1] & 0xf0 == 0, bytes +4/+8 are the f32 output range (shader.rs:353)
+      0xc data function align 4 view=function -- mapping-function blob, E 0x0013b390 evaluates it; when function[1] & 0xf0 == 0, bytes +4/+8 are the f32 output range (shader.rs:353)
     0x44 block property_refs 0x4 align 4 -- E 0x000175d0 (shader.rs:358)
       0x0 i16 property -- E 0x000175d0: index into properties
       0x2 i16 component -- E 0x00017635
@@ -65,7 +65,7 @@ group shad 0x54 align 4
       0x0 i16 bitmap_index -- V index into bitmaps holding the parameter's datum (1,735 of 1,736 for base_map), -1 when the parameter is null; entry 4 has no root parameter
       0x2 unknown 0x2 seen=many doc="Indexes the animation parameter for this bitmap property." -- -1, else 0 or 1
     0x64 block parameter_colors 0xc align 4 -- V count 2; not dereferenced by the draw path
-      0x0 f32[3] color -- V equal to root parameter colours +0x10 and +0x3c, all 2,288 tags
+      0x0 f32[3] color view=rgb -- V equal to root parameter colours +0x10 and +0x3c, all 2,288 tags
     0x6c block parameter_scalars 0x4 align 4 -- V count 6; not dereferenced by the draw path
       0x0 f32 value -- V equal to root parameter scalars +0x1c, +0x20, +0x24, +0x28, +0x48, +0x4c in order
     0x74 pad 0x8

@@ -19,7 +19,7 @@ group skin 0x3c align 4
     0x8 unknown 0x2
     0xa i16 font -- E font index; ui.rs:673
     0xc unknown 0x4
-    0x10 f32[3] text_color -- E text colour r, g, b; ui.rs:675
+    0x10 f32[3] text_color view=rgb -- E text colour r, g, b; ui.rs:675
     0x1c i16[4] rect -- E top, left, bottom, right in UI units, Y up; ui.rs:676
     0x24 string text -- E 0x00253765: resolved through the screen unic (0x00230134); V; ui.rs:662
     0x28 i16 render_depth_bias -- E draw-order key after depth; ui.rs:678

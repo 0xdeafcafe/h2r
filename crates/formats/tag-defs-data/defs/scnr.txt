@@ -545,24 +545,24 @@ group scnr 0x3e0 align 4
   0x338 tagref tagref_338
   0x340 block block_340 0xf4 align 4
     0x0 string string_0
-    0x4 f32[3] color
+    0x4 f32[3] color view=rgb -- retail reference, RGB float triplet
     0x10 f32 spread_distance
     0x14 unknown 0x4
     0x18 f32 maximum_density
     0x1c f32 start_distance
     0x20 f32 opaque_distance
-    0x24 f32[3] color_2
+    0x24 f32[3] color_2 view=rgb -- retail reference, RGB float triplet
     0x30 unknown 0x4
     0x34 f32 maximum_density_2
     0x38 f32 start_distance_2
     0x3c f32 opaque_distance_2
     0x40 unknown 0x4
-    0x44 f32[3] planar_color
+    0x44 f32[3] planar_color view=rgb -- retail reference, RGB float triplet
     0x50 f32 planar_max_density
     0x54 f32 planar_override_amount
     0x58 f32 planar_min_distance_bias
     0x5c unknown 0x2c
-    0x88 f32[3] patchy_color
+    0x88 f32[3] patchy_color view=rgb -- retail reference, RGB float triplet
     0x94 unknown 0xc
     0xa0 f32[2] patchy_density
     0xa8 f32[2] patchy_distance

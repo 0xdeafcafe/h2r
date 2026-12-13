@@ -31,8 +31,8 @@ group DECR 0x6c align 4
       0xa i8 variant_index doc="Index stored with this variant."
       0xb i8 selection_weight doc="Weight of the variant when distributing decorators."
       0xc f32[2] size_bounds doc="Range of scale factors available to the variant."
-      0x14 u32 primary_tint doc="First packed tint colour for the variant."
-      0x18 u32 secondary_tint doc="Second packed tint colour for the variant."
+      0x14 u32 primary_tint doc="First packed tint colour for the variant." view=xrgb8 -- retail reference, packed RGB, high byte unused
+      0x18 u32 secondary_tint doc="Second packed tint colour for the variant." view=xrgb8 -- retail reference, packed RGB, high byte unused
       0x1c f32 texture_tint_weight doc="Contribution of the base texture to the tint."
       0x20 f32 lightmap_tint_weight doc="Contribution of the lightmap to the tint."
       0x24 f32 wind_multiplier doc="Scales the effect of wind on the variant."

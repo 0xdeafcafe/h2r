@@ -18,10 +18,10 @@ group ligh 0xe4 align 4
   0x34 u32 interpolation applies=frame -- E 0x000c0dc9: how the colours follow intensity
   0x38 unknown 0x4 seen=4
   0x3c unknown 0x4 seen=4
-  0x40 f32[3] specular_colour_lower applies=frame -- E record +0xe0 interpolates +0x40/+0x4c by intensity
-  0x4c f32[3] specular_colour_upper applies=frame -- E as above
-  0x58 f32[3] diffuse_colour_lower applies=frame -- E record +0xd4 interpolates +0x58/+0x64 by intensity
-  0x64 f32[3] diffuse_colour_upper applies=frame -- E as above
+  0x40 f32[3] specular_colour_lower applies=frame view=rgb -- E record +0xe0 interpolates +0x40/+0x4c by intensity
+  0x4c f32[3] specular_colour_upper applies=frame view=rgb -- E as above
+  0x58 f32[3] diffuse_colour_lower applies=frame view=rgb -- E record +0xd4 interpolates +0x58/+0x64 by intensity
+  0x64 f32[3] diffuse_colour_upper applies=frame view=rgb -- E as above
   0x70 f32[2] brightness applies=frame -- E record +0xec, a scalar from these bounds
   0x78 tagref bitmap groups=bitm -- V class; the gel (D)
   0x80 unknown 0x4 seen=2
@@ -40,11 +40,11 @@ group ligh 0xe4 align 4
   0xb8 unknown 0x4 seen=10
   0xbc unknown 0x4 seen=5
   0xc0 unknown 0x4 seen=2 -- E read by 0x000c0b00
-  0xc4 block functions_c4 0x8 align 4 -- V each element a data reference to function bytes
-    0x0 data function align 4
-  0xcc block functions_cc 0x8 align 4 -- V as above
-    0x0 data function align 4
-  0xd4 block functions_d4 0x10 align 8 -- V two function data references each
-    0x0 data function_0 align 8
-    0x8 data function_8 align 4
+  0xc4 block brightness_animation 0x8 align 4 -- V each element a data reference to function bytes
+    0x0 data function align 4 view=function -- retail reference, mapping function
+  0xcc block colour_animation 0x8 align 4 -- V as above
+    0x0 data function align 4 view=function -- retail reference, mapping function
+  0xd4 block gel_animation 0x10 align 8 -- V two function data references each
+    0x0 data horizontal_function align 8 view=function -- retail reference, mapping function
+    0x8 data vertical_function align 4 view=function -- retail reference, mapping function
   0xdc tagref shader groups=shad -- V class

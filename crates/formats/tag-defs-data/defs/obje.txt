@@ -31,7 +31,7 @@ struct obje 0xbc
     0x8 string output doc="Names the output requested by function lookups." -- E 0x000bac20: the string ID a function lookup matches
     0xc string turn_off_with doc="Names a function that disables this output."
     0x10 f32 minimum_value
-    0x14 data default_function align 4 doc="Holds the function's default curve data." -- V: a byte array, nonempty in every element
+    0x14 data default_function align 4 doc="Holds the function's default curve data." view=function -- V: a byte array, nonempty in every element
     0x1c string scale_by doc="Names the function used to scale the result."
   0x6c f32 apply_collision_damage_scale
   0x70 f32[2] game_acceleration
