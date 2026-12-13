@@ -9,18 +9,19 @@ elements:
     kind: banner
     longest: "Phase 3 of 3: take the final site"
     at: {anchor: top-left, full: [0, 0], half: [0, 0], quarter: [0, 0]}
+  # Reserve the two rows above the tallest score block (base.bounce-time at -142).
   - id: so.clock
     kind: text
     font: hud
     justify: end
     longest: "99:59"
-    at: {anchor: bottom-right, full: [-30, -159], half: [-185, -204], quarter: [-98, -204]}
+    at: {anchor: bottom-right, full: [-30, -184], half: [-185, -204], quarter: [-98, -204]}
   - id: so.line
     kind: text
     font: hud
     justify: end
     longest: "Phase 3 of 3: take the final site"
-    at: {anchor: bottom-right, full: [-30, -138]}
+    at: {anchor: bottom-right, full: [-30, -163]}
   # The capture gauge sits under the first pill, two 53 px steps back from the next.
   - id: so.meter
     kind: meter
