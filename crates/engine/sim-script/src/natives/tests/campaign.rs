@@ -15,6 +15,7 @@ pub(super) struct State {
     /// The flocks by name, and the (flock, on) writes.
     flocks: Vec<(u32, u32)>,
     running: Vec<(u32, bool)>,
+    animating: Option<u32>,
     seated: bool,
     seat_asked: Vec<(u32, u32, u32)>,
 }
@@ -42,6 +43,9 @@ impl CampaignHost for Mock {
     fn set_flock_running(&mut self, flock: u32, on: bool) -> HostResult<()> {
         self.campaign.running.push((flock, on));
         Ok(())
+    }
+    fn custom_animation_playing(&mut self, unit: u32) -> HostResult<bool> {
+        Ok(self.campaign.animating == Some(unit))
     }
     fn unit_in_vehicle_seat(&mut self, name: u32, unit: u32, vehicle: u32) -> HostResult<bool> {
         self.campaign.seat_asked.push((name, unit, vehicle));
@@ -95,6 +99,17 @@ fn flocks_start_and_stop_answer_whether_one_was_found() {
     assert_eq!(call(&mut m, 0x002a_6200, &[0x11]), 0);
     assert_eq!(call(&mut m, 0x002a_6270, &[0x11]), 0);
     assert_eq!(m.campaign.running, [(0x8000_0001, true), (0x8000_0001, false)], "a miss writes nothing");
+}
+
+#[test]
+fn custom_animation_predicate_queries_the_supplied_unit_on_each_call() {
+    let mut m = Mock::default();
+    let unit = 0x8000_0004;
+    m.campaign.animating = Some(unit);
+    assert_eq!(call(&mut m, 0x002a_37a0, &[unit]), 1);
+    assert_eq!(call(&mut m, 0x002a_37a0, &[unit + 1]), 0);
+    m.campaign.animating = None;
+    assert_eq!(call(&mut m, 0x002a_37a0, &[unit]), 0);
 }
 
 #[test]

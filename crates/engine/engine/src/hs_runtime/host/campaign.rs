@@ -139,6 +139,9 @@ impl CampaignHost for GuestHost<'_> {
             m.set_u8(at, u8::from(on))
         })
     }
+    fn custom_animation_playing(&mut self, unit: u32) -> HostResult<bool> {
+        self.at(|m| leaves::custom_animation_playing(m, unit))
+    }
     fn unit_in_vehicle_seat(&mut self, name: u32, unit: u32, vehicle: u32) -> HostResult<bool> {
         self.at(|m| Ok(leaves::leaf_0011ab60(m, name, unit, vehicle)? != 0))
     }
@@ -303,6 +306,28 @@ mod tests {
         assert_eq!(GuestHost::new(&mut g).find_flock(0x2222).unwrap(), 0x8003_0002);
         g.put_u8(ENABLE + 1, 0);
         assert_eq!(named(&mut g, 0x002a_6200, 0x1111), 0, "the walk is off while the enable byte is clear");
+    }
+
+    #[test]
+    fn custom_animation_predicate_reads_the_live_channel_and_rejects_missing_bindings() {
+        let mut g = guest();
+        let unit = 0x8000_0000;
+        let playing = |g: &mut FakeGuest| named(g, 0x002a_37a0, unit);
+        assert_eq!(named(&mut g, 0x002a_37a0, NONE), 0);
+        g.put_u32(super::super::OBJECTS, OBJECT_ARRAY).put_u32(OBJECT_ARRAY + 0x44, OBJECT_DATA);
+        g.put_u32(OBJECT_DATA + 8, BODY).put_u16(BODY + 0x12a, 0x300);
+        let channel = BODY + 0x300;
+        g.put_u32(channel, 1).put_u16(channel + 6, 2).put_u32(channel + 0x68, 3);
+        assert_eq!(playing(&mut g), 0);
+        g.put_u32(channel + 0x7c, 0x0e00_00c2);
+        assert_eq!(playing(&mut g), 1);
+        for (at, value) in [(channel, 1), (channel + 0x68, 3)] {
+            g.put_u32(at, NONE);
+            assert_eq!(playing(&mut g), 0);
+            g.put_u32(at, value);
+        }
+        g.put_u16(channel + 6, u16::MAX);
+        assert_eq!(playing(&mut g), 0);
     }
 
     #[test]

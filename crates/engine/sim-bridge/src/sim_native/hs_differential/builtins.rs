@@ -996,6 +996,25 @@ fn ported_cases(w: &World, game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
             add(evaluate, &[], vec![word(ACTION_BLOCK + 4, held), word(ACTION_BLOCK + 0xc, held >> 3)], game);
         }
     }
+    // 0x11b930 checks the channel before accepting the custom state ID.
+    add(0x002a_37a0, &[u32::MAX], vec![], game);
+    let channel = BODIES + 0x300;
+    for (graph, slot, animation, state) in [
+        (1, 2u16, 3, 0x0e00_00c2),
+        (1, 2, 3, 0),
+        (u32::MAX, 2, 3, 0x0e00_00c2),
+        (1, u16::MAX, 3, 0x0e00_00c2),
+        (1, 2, u32::MAX, 0x0e00_00c2),
+    ] {
+        let patch = vec![
+            (BODIES + 0x12a, 0x300u16.to_le_bytes().to_vec()),
+            word(channel, graph),
+            (channel + 6, slot.to_le_bytes().to_vec()),
+            word(channel + 0x68, animation),
+            word(channel + 0x7c, state),
+        ];
+        add(0x002a_37a0, &[w.objects[0]], patch, game);
+    }
     for seat in [0u16, 2, 0xffff] {
         for unit in [w.objects[0], w.objects[1], u32::MAX] {
             add(0x002a_3ce0, &[unit], vec![(BODIES + 0x1fc, seat.to_le_bytes().to_vec())], game);
