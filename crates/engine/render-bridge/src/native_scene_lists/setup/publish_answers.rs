@@ -1,6 +1,6 @@
 //! What the sim answers at publish, on the game thread, for the frame
 //! path's walk in place of the game state it would read
-//! (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object planning on the
+//! (docs/engine/frame-scene/frame-scene.md, "6.1 Object planning on the
 //! render thread"): each published object's function values
 //! ([`functions`]) and each unit's drawn pose ([`pose`]). The walk takes
 //! these from `frame_scene::ObjectRecords` and never runs the function

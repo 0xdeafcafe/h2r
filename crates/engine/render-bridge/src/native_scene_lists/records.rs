@@ -75,7 +75,7 @@ pub(super) struct ObjectRecord {
 }
 
 /// What the frame path's record writer takes in place of the guest's
-/// state (docs/rewrites/frame-scene/frame-scene.md, "6.1 Object planning on
+/// state (docs/engine/frame-scene/frame-scene.md, "6.1 Object planning on
 /// the render thread"): the view's published camera (`ViewRecord::rect`),
 /// which its records project with, and the view's published lightmap
 /// group (`ObjectRecords::lightmap`), which its light class reads.
