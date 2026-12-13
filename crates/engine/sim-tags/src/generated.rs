@@ -2506,6 +2506,14 @@ impl Decode for ModeSectionGroups {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct ModeSectionGroupsCompoundNodes {
+    /// `+0x0`
+    pub node_index_0: i8,
+    /// `+0x1`
+    pub node_index_1: i8,
+    /// `+0x2`
+    pub node_index_2: i8,
+    /// `+0x3`
+    pub node_index_3: i8,
     /// `+0x4`
     pub node_weight_0: f32,
     /// `+0x8`
@@ -2521,6 +2529,10 @@ impl Decode for ModeSectionGroupsCompoundNodes {
     fn decode(r: &dyn TagBytes, at: u32) -> Result<Self, Fault> {
         let b = bytes(r, at, Self::SIZE)?;
         Ok(Self {
+            node_index_0: i8_at(&b, 0x0),
+            node_index_1: i8_at(&b, 0x1),
+            node_index_2: i8_at(&b, 0x2),
+            node_index_3: i8_at(&b, 0x3),
             node_weight_0: f32_at(&b, 0x4),
             node_weight_1: f32_at(&b, 0x8),
             node_weight_2: f32_at(&b, 0xc),

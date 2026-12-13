@@ -208,7 +208,7 @@ group sbsp 0x23c align 16
       0x4 i32 first_link
     0x8 block links 0x10 align 4 -- V 0x10-byte links (pathfinding.md:48; pathfinding.rs:161)
       0x0 i16 vertex_1
-      0x2 i16 vertex_2
+      0x2 i16 vertex_2 label="Vertex 2"
       0x4 flags16 link_flags bits=sector_link_from_collision_edge|sector_intersection_link|sector_link_bsp2d_creation_error|sector_link_topology_error|sector_link_chain_error|sector_link_both_sectors_walkable|sector_link_magic_hanging_link|sector_link_threshold|sector_link_crouchable|sector_link_wall_base|sector_link_ledge|sector_link_leanable|sector_link_start_corner|sector_link_end_corner
       0x6 i16 hint_index
       0x8 i16 forward_link

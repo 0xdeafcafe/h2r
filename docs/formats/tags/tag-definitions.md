@@ -35,7 +35,10 @@ written from a definition has a defined value in every byte.
 - **A name needs a known role.** A field whose type is known but not its
   role (a reference, a string ID, a block found by the schema) gets a name
   ending in `_<offset in hex>`: `string_1c`, `phys_ref_18`, `block_5c`.
-  The coverage report counts those as **typed**, not **named**.
+  The coverage report counts those as **typed**. Give a known field
+  whose ordinal coincides with its offset an explicit label, as in
+  `node_index_0 label="Node index 0"`. The registry and generated
+  readers keep its name.
 - **No retail values at length.** Files record offsets, types and names.
   `seen=` summarises an unknown span's retail values as `zero`, `const`,
   a count of distinct values, or `many`. A `default=` holds a small

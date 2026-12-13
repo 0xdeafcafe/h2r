@@ -122,8 +122,10 @@ pub const H1_EXTENSION_SIGNATURE_FIELD: &str = "h1_extension_signature";
 impl FieldDef {
     /// A field whose type is known but whose role is not: by convention
     /// its name ends in `_<offset in hex>` (`string_1c`, `phys_ref_18`).
+    /// An explicit label disambiguates a real ordinal such as `node_index_0`
+    /// that happens to match the byte offset.
     pub fn typed_only(&self) -> bool {
-        self.name.ends_with(&format!("_{:x}", self.offset))
+        self.label.is_none() && self.name.ends_with(&format!("_{:x}", self.offset))
     }
 }
 

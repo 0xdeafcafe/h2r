@@ -31,6 +31,20 @@ fn defs() -> Defs {
 }
 
 #[test]
+fn a_label_distinguishes_a_numbered_field_from_an_offset_placeholder() {
+    let mut defs = Defs::default();
+    defs.parse_into("indexed", r#"group test 0x4
+  0x0 i16 node_index_0 label="Node index 0"
+  0x2 i16 value_2
+"#).unwrap();
+    let registry = crate::registry::Registry::build(&Schema::default(), &defs);
+    let layout = registry.group(FourCC(*b"test")).unwrap();
+    assert!(layout.fields[0].named);
+    assert_eq!(layout.fields[0].name, "node_index_0");
+    assert!(!layout.fields[1].named);
+}
+
+#[test]
 fn field_descriptions_keep_quoted_text_separate_from_evidence() {
     let defs = defs();
     let kind = defs.structs["base"].field("kind").unwrap();

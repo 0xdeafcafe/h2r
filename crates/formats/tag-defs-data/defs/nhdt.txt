@@ -16,7 +16,7 @@ group nhdt 0x28 align 4
     0x7 u8 input_4 applies=frame -- E 0x0013ad48: hud_input4
     0x8 flags16 show_when_a bits=_|_|frag_selected|plasma_selected|_|_|unzoomed applies=frame -- E 0x0013ac87: drawn when any show word meets its state word and no hide word does; V the named bits (retail grenade widgets and scope masks)
     0xa u16 show_when_b applies=frame -- E 0x0013ac87: show word B
-    0xc u16 show_when_c applies=frame -- E 0x0013ac87: show word C (bits 0x08, 0x10, 0x20 from the weapon state against the thresholds at +0x18)
+    0xc u16 show_when_c label="Show when C" applies=frame -- E 0x0013ac87: show word C (bits 0x08, 0x10, 0x20 from the weapon state against the thresholds at +0x18)
     0xe u16 show_when_d applies=frame -- E 0x0013ac87: show word D
     0x10 flags16 hide_when_a bits=_|_|frag_selected|plasma_selected|_|_|unzoomed applies=frame -- E 0x0013ac87: hide word A
     0x12 u16 hide_when_b applies=frame -- E 0x0013ac87: hide word B
@@ -71,7 +71,7 @@ group nhdt 0x28 align 4
     0x7 u8 input_4 applies=frame -- E 0x0013ad48
     0x8 flags16 show_when_a bits=_|_|frag_selected|plasma_selected|_|_|unzoomed applies=frame -- E 0x0013ac87: as the bitmap widgets'
     0xa u16 show_when_b applies=frame -- E 0x0013ac87
-    0xc u16 show_when_c applies=frame -- E 0x0013ac87
+    0xc u16 show_when_c label="Show when C" applies=frame -- E 0x0013ac87
     0xe u16 show_when_d applies=frame -- E 0x0013ac87
     0x10 flags16 hide_when_a bits=_|_|frag_selected|plasma_selected|_|_|unzoomed applies=frame -- E 0x0013ac87
     0x12 u16 hide_when_b applies=frame -- E 0x0013ac87

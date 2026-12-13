@@ -81,10 +81,10 @@ group mode 0x84 align 4
     0x0 flags16 detail_levels bits=l1|l2|l3|l4|l5|l6
     0x2 unknown 0x2
     0x4 block compound_nodes 0x10 align 4 -- E 0x00137650: its count is added to the node count as the model's node maps (mode.rs:215-218)
-      0x0 i8 node_index_0
-      0x1 i8 node_index_1
-      0x2 i8 node_index_2
-      0x3 i8 node_index_3
+      0x0 i8 node_index_0 label="Node index 0"
+      0x1 i8 node_index_1 label="Node index 1"
+      0x2 i8 node_index_2 label="Node index 2"
+      0x3 i8 node_index_3 label="Node index 3"
       0x4 f32 node_weight_0
       0x8 f32 node_weight_1
       0xc f32 node_weight_2
