@@ -26,9 +26,12 @@ Each Halo 1 scenery object becomes three tags (`rebuild::scenery`,
 | `mode` | converted by `h1_assets::models::mode`; material list rewritten: one material per Halo 1 shader, shader set or null, rest default |
 
 **Physics.** Scenery has no `phmo`. Its `coll` keeps one BSP physics slot
-per BSP, as retail scenery without a `phmo` does, and each placement's
-collision merges into the level's instead (`h1_convert::scenery_collision`,
-[multiplayer.md](../multiplayer/multiplayer.md), "Collision"). Retail has both forms
+per BSP, as retail scenery without a `phmo` does. Campaign builds
+[collision instances](../campaign/campaign-levels.md#solid-scenery) for
+permanent scenery and uses named model variants for different physical
+shapes. Multiplayer merges placement collision into the level
+(`h1_convert::scenery_collision`, [multiplayer.md](../multiplayer/multiplayer.md),
+"Collision"). Retail has both forms
 (V: 05a 11 scenery with collision and no `phmo`, 5 with one; beavercreek 6
 and 3; coagulation 0 and 6).
 

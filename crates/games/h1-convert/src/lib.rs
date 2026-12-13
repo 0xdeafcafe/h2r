@@ -40,6 +40,7 @@ pub mod fresh;
 pub mod globals;
 pub mod h1_shaders;
 pub mod health_hud;
+pub mod instances;
 pub mod leaf_triangles;
 pub mod lens;
 pub mod level;

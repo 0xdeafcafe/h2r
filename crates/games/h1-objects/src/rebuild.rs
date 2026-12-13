@@ -259,6 +259,12 @@ pub fn model_material_count(hlmt: &Block) -> u32 {
 
 /// The `hlmt`.
 pub fn model(m: &Model) -> Result<Block> {
+    model_with_variants(m, &[])
+}
+
+/// A named variant fixes the visible permutation to the physical instance
+/// selected at import. Only static, single-region scenery requests these.
+pub(crate) fn model_with_variants(m: &Model, variants: &[usize]) -> Result<Block> {
     let d = def(b"hlmt")?;
     let mut r = defs::default_record(d);
     set(&mut r, "render_model", Val::tag(FourCC(*b"mode"), m.render))?;
@@ -311,6 +317,32 @@ pub fn model(m: &Model) -> Result<Block> {
         regions.push(e);
     }
     set(&mut r, "regions", Val::Block(regions))?;
+    if !variants.is_empty() {
+        let vd = d.child("variants").expect("hlmt variants");
+        let rd = d.child("variants.regions").expect("hlmt variant regions");
+        let pd = d.child("variants.regions.permutations").expect("hlmt variant permutations");
+        let region = &m.regions[0];
+        let mut rows = Vec::new();
+        for &index in variants {
+            let mut permutation = defs::default_record(pd);
+            set(&mut permutation, "permutation", Val::text(&sid_name(&region.permutations[index].name)))?;
+            set(&mut permutation, "@0x4", Val::Bytes(vec![index as u8, 0, 0, 0]))?;
+            set(&mut permutation, "probability", Val::Float(1.0))?;
+            let mut variant_region = defs::default_record(rd);
+            set(&mut variant_region, "region", Val::text(&sid_name(&region.name)))?;
+            set(&mut variant_region, "model_region", Val::Int(0))?;
+            set(&mut variant_region, "@0x6", Val::Bytes(vec![0xff, 0xff]))?;
+            set(&mut variant_region, "permutations", Val::Block(vec![permutation]))?;
+            let mut variant = defs::default_record(vd);
+            set(&mut variant, "name", Val::text(&crate::coll::scenery_variant_name(index)))?;
+            let mut map = vec![Val::Int(-1); 16];
+            map[0] = Val::Int(0);
+            set(&mut variant, "region_map", Val::List(map))?;
+            set(&mut variant, "regions", Val::Block(vec![variant_region]))?;
+            rows.push(variant);
+        }
+        set(&mut r, "variants", Val::Block(rows))?;
+    }
     let mut root = built(d, &r)?;
     set_model_materials(&mut root, &m.materials);
     Ok(root)

@@ -4571,3 +4571,51 @@ fn seat_gaps_name_what_the_seats_leave_to_defaults() {
     assert!(gaps[0].contains("nobody fires"));
     assert!(seat_gaps("warthog", &passive, &names, 0).is_empty());
 }
+
+#[test]
+fn scenery_variants_select_one_corresponding_render_and_collision_shape() {
+    use crate::rebuild::{self, Permutation, Region};
+    use h1_assets::models::h1 as source;
+    use map::build::FixupKind;
+    let names = ["base00", "base01", "~off", "hidden"].map(String::from);
+    let render = source::Region {
+        name: "body".into(),
+        permutations: names.iter().map(|name| source::Permutation {
+            name: name.clone(), flags: u32::from(name == "hidden"), lods: [0; 5],
+        }).collect(),
+    };
+    let variants = crate::coll::scenery_variants(&[render], &names);
+    assert_eq!(variants, [0, 1]);
+    let model = rebuild::Model {
+        render: TagId::NULL,
+        collision: None,
+        animation: None,
+        physics: None,
+        nodes: (0, Block::zeroed(0)),
+        regions: vec![Region {
+            name: "body".into(), collision: 0, physics: 0,
+            permutations: names.into_iter().enumerate().map(|(i, name)| Permutation {
+                name, collision: i as i8, physics: 0, not_random: i >= 2,
+            }).collect(),
+        }],
+        materials: vec![],
+    };
+    let root = rebuild::model_with_variants(&model, &variants).unwrap();
+    fn block(b: &Block, offset: u32) -> &Block {
+        b.fixups.iter().find_map(|f| match &f.kind {
+            FixupKind::Block { child, .. } if f.offset == offset => Some(child),
+            _ => None,
+        }).unwrap()
+    }
+    let variants = block(&root, 0x50);
+    assert_eq!(variants.bytes.len(), 2 * 0x38);
+    for i in 0..2 {
+        let at = i * 0x38;
+        assert!(variants.fixups.iter().any(|f| f.offset == at as u32
+            && matches!(&f.kind, FixupKind::StringId(s) if s == &crate::coll::scenery_variant_name(i))));
+        let region = block(variants, at as u32 + 0x14);
+        let permutation = block(region, 8);
+        assert_eq!(permutation.bytes[4], i as u8);
+        assert_eq!(tags::bytes::f32_at(&permutation.bytes, 8), 1.);
+    }
+}

@@ -186,6 +186,7 @@ impl Converter<'_> {
                 raw: Vec::new(),
             },
         );
+        self.tree.material_variants.insert(id);
         self.permuted_shaders.insert(key, id);
         Ok(Some(id))
     }

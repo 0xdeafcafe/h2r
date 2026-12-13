@@ -96,12 +96,10 @@ impl Pose {
         t: [0.0; 3],
     };
 
-    /// A scenario placement's: position, and yaw, pitch and roll in
-    /// radians as `Rz(yaw) · Ry(−pitch) · Rx(roll)` (forward `+x`, pitch
-    /// tips it up, roll turns `+y` up), the rotation the placement record
-    /// (`+0x14`) is drawn with (docs/live/live-server/art/live-art.md, checked on the disc
-    /// by retail machines landing on their levels). A converted Halo 1
-    /// scenery placement keeps Halo 1's three angles there.
+    /// Scenario placement angles at +0x14. The game turns the object's
+    /// axes by yaw, then pitch, then roll. With column vectors that is
+    /// `Rx(roll) · Ry(−pitch) · Rz(yaw)`. The live forward and up vectors
+    /// of pitched and rolled a50 scenery distinguish the order.
     pub fn placement(position: [f32; 3], [yaw, pitch, roll]: [f32; 3]) -> Self {
         let (sy, cy) = f64::from(yaw).sin_cos();
         let (sp, cp) = f64::from(pitch).sin_cos();
@@ -109,7 +107,7 @@ impl Pose {
         let rz = [[cy, -sy, 0.0], [sy, cy, 0.0], [0.0, 0.0, 1.0]];
         let ry = [[cp, 0.0, -sp], [0.0, 1.0, 0.0], [sp, 0.0, cp]];
         let rx = [[1.0, 0.0, 0.0], [0.0, cr, -sr], [0.0, sr, cr]];
-        let r = mul(mul(rz, ry), rx);
+        let r = mul(mul(rx, ry), rz);
         Self {
             r: r.map(|row| row.map(|v| v as f32)),
             t: position,

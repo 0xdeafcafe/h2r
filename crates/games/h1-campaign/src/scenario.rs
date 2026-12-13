@@ -1406,6 +1406,11 @@ fn place_objects(
             b.bytes[0x2e] = ty as u8;
             b.bytes[0x2f] = 1;
             b.put_u16(0x32, 0xffff);
+            if k.h1_type == 6
+                && let Some(variant) = structures.iter().find_map(|s| s.scenery_variants.get(&i))
+            {
+                b.string_id(0x34, variant);
+            }
             if k.device != Device::No {
                 write_device(&mut b, e, k.device, groups);
             }
@@ -1442,16 +1447,16 @@ fn scenery_origin(ty: i16, row: &[u8], bounds: impl Iterator<Item = [f32; 6]>) -
         return -1;
     }
     let position = f32s::<3>(row, 8);
-    let mut matches = bounds.enumerate().filter(|(_, b)| {
-        position
-            .iter()
-            .enumerate()
-            .all(|(i, &x)| b[2 * i] <= x && x <= b[2 * i + 1])
-    });
+    let mut matches = bounds.enumerate().filter(|(_, b)| contains_placement(*b, position));
     match (matches.next(), matches.next()) {
         (Some((index, _)), None) => i16::try_from(index).unwrap_or(-1),
         _ => -1,
     }
+}
+
+/// Active structure membership for scenery residency and collision instances.
+pub(crate) fn contains_placement(bounds: [f32; 6], position: [f32; 3]) -> bool {
+    position.iter().enumerate().all(|(i, &x)| bounds[2 * i] <= x && x <= bounds[2 * i + 1])
 }
 
 struct PlacementBlock {

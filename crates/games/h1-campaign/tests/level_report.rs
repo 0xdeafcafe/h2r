@@ -173,6 +173,12 @@ fn converted_campaign_scenarios_read_through_the_tag_definitions() {
         if level == "c10" {
             check_swamp_scenery(scenario);
         }
+        if level == "a50" {
+            let exterior = loose.tags.iter().map(|tag| &tag.tag)
+                .find(|t| t.key.group == map::FourCC(*b"sbsp") && t.key.path.ends_with("a50_exterior"))
+                .expect("a50 exterior structure");
+            check_rock_instances(scenario, exterior);
+        }
         let rec = tags::defs::decode(def, scenario)
             .unwrap_or_else(|e| panic!("{level}: {}: reading the tag: {e}", scenario.key));
         let back = tags::defs::encode(def, scenario.key.clone(), &rec, tags::repo::Region::Metadata)
@@ -220,4 +226,45 @@ fn check_swamp_scenery(scenario: &tags::repo::LooseTag) {
         }
     }
     assert_eq!(resident, [698, 175, 140, 141, 152, 727]);
+}
+
+/// The visible a50 rock beside the landing and its two physics query paths.
+fn check_rock_instances(scenario: &tags::repo::LooseTag, exterior: &tags::repo::LooseTag) {
+    use tags::bytes::{f32_at, i16_at, u32_at};
+    use tags::repo::{Body, Node, Tree, Value};
+    fn child<'a>(tree: &'a Tree, parent: &Node, offset: u32) -> &'a Node {
+        parent.fields.iter().find_map(|(at, value)| match value {
+            Value::Block(i) if *at == offset => tree.nodes.get(*i as usize),
+            _ => None,
+        }).unwrap_or_else(|| panic!("missing block at {offset:#x}"))
+    }
+
+    let (Body::Tree(s), Body::Tree(b)) = (&scenario.body, &exterior.body) else {
+        panic!("expected scenario and BSP trees");
+    };
+    let scenery = child(s, &s.nodes[0], 0x50);
+    let rock = scenery.bytes.chunks_exact(scenery.size as usize).nth(27).unwrap();
+    assert!((f32_at(rock, 8) - 36.138).abs() < 0.001);
+    let root = &b.nodes[0];
+    let places = child(b, root, 0x140);
+    let [(index, instance)] = places.bytes.chunks_exact(places.size as usize).enumerate()
+        .filter(|(_, p)| p[0x28..0x34] == rock[8..0x14]).collect::<Vec<_>>()[..] else {
+            panic!("the landing rock needs exactly one contact shape");
+        };
+    let defs = child(b, root, 0x138);
+    let def = i16_at(instance, 0x34) as usize * defs.size as usize;
+    assert_eq!(u32_at(&defs.bytes, def + 0xb0), 1, "physics slot");
+    assert_eq!(u32_at(&defs.bytes, def + 0x70 + 5*8), 174, "source surfaces");
+    let keys = |node: &Node| h1_convert::structure::leaf_order(&mopp::Code::parse(&node.bytes).unwrap());
+    assert!(keys(child(b, root, 0x1e0)).contains(&mopp::geom::instance_key(index)));
+    let clusters = child(b, root, 0x9c);
+    let code = child(b, clusters, 11 * clusters.size + 0xa8);
+    assert!(keys(code).contains(&(index as u32)), "landing cluster query");
+    let pf = child(b, root, 0xc4);
+    assert_eq!(u32_at(&pf.bytes, 0x40), places.count);
+    let variants: std::collections::HashSet<_> = scenery.fields.iter().filter_map(|(at, v)| match v {
+        Value::String(name) if *at % scenery.size == 0x34 && name.starts_with("h1_shape_") => Some(name),
+        _ => None,
+    }).collect();
+    assert!(variants.len() >= 5, "all five redrock shapes should be used");
 }

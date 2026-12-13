@@ -37,6 +37,34 @@ second swamp and interior scenery stay unloaded. The level report test
 `converted_campaign_scenarios_read_through_the_tag_definitions` checks
 the six BSPs with `H1_LEVELS=c10`.
 
+### Solid scenery
+
+`h1_campaign::structure::scenery` builds collision-only instances in each
+structure containing a permanent placement. Named targets, conditional
+placements, explicit permutation requests, animated or movable objects,
+breakable surfaces and objects with vitality or switchable damage states
+stay out of the static geometry. Coincident copies of the same object
+share one contact shape. Each structure loads its own instances at a BSP
+switch.
+
+`h1_convert::instances` writes a reusable collision BSP per shape, its
+physics slot, the placements and the MOPP keys for the structure and
+each intersecting cluster. `Pose::placement` turns the axes by yaw, pitch
+and roll in that order. The collision material keeps the source substance.
+Halo 1 character and vehicle movement includes these instances through
+`h1_sim::structure`.
+
+The scenario object draws the model and retains its AI pathfinding spheres.
+`sim_ai::path::obstacles` uses those spheres for local steering. The
+generated pathfinding has one reference per instance and keeps its sectors
+on the terrain.
+
+For single-region scenery with matching render and
+collision choices, the source row selects a stable shape. The placement
+names its `hlmt` variant at `+0x34` and the collision instance uses that
+same permutation. The level report test with `H1_LEVELS=a50` checks both
+the landing rock's query paths and the redrock variants.
+
 ### Campaign gameplay tags
 
 `TagRepo::gameplay` selects campaign variants from the exported

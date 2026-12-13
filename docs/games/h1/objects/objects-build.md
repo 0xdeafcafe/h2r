@@ -180,7 +180,9 @@ crates).
   both kinds use is built twice (the second named `_bsp_physics` or
   `_phmo`).
 
-Shared blocks (byte counts for b40 and a10) and the rule that scenery has no Havok body, so its collision is merged into the level's collision BSP (`h1_convert::scenery_collision`) instead of getting a `phmo`: [reference](notes/2026-12-05-objects-build-reference.md#collision-for-havok-bsp-physics).
+Scenery has no Havok body. Campaign writes [collision instances](../campaign/campaign-levels.md#solid-scenery)
+for permanent scenery, and multiplayer merges its collision into the level
+BSP (`h1_convert::scenery_collision`). See the [reference](notes/2026-12-05-objects-build-reference.md#collision-for-havok-bsp-physics).
 
 ### Halo 2 offsets written
 
@@ -191,7 +193,9 @@ Every Halo 2 offset written for `obje`, `weap`, magazines, triggers, barrels, `p
 The H1 disc has 316 weapon occurrences across 24 maps (23 distinct paths).
 Blood Gulch's shotgun and assault rifle both have zero H1 trigger flags. The
 shotgun's weapon type is 1 at H1 `weap +4e2`, the type both engines check
-for shell reloads (H1 `0xbf70f`, H2 `0x10271d`). The rebuild carries it to H2
+for shell reloads (H1 `0xbf70f`, H2 `0x10271d`).
+
+The rebuild carries it to H2
 `+292` and emits one shot per press for the primary barrel. H1 flag 3
 selects this mode on the sniper, rocket launcher and Scorpion cannon. A
 charged trigger taps barrel 0 and discharges the last barrel, including the
