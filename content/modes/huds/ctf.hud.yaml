@@ -8,13 +8,13 @@ elements:
     font: hud
     justify: start
     longest: "Your flag: Carried by you"
-    at: {anchor: bottom-left, full: [101, -47]}
+    at: {anchor: bottom-left, full: [101, -89]}
   - id: ctf.enemy
     kind: text
     font: hud
     justify: start
     longest: "Enemy flag: Carried by you"
-    at: {anchor: bottom-left, full: [101, -26]}
+    at: {anchor: bottom-left, full: [101, -68]}
   - id: ctf.mark
     kind: navpoint
     longest: "999"

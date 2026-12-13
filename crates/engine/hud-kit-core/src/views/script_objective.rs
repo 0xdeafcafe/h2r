@@ -6,7 +6,7 @@
 //! - `so.banner`: the objective line as the message routine's timed
 //!   centred line, which the kit starts again when the text changes: a
 //!   phase change.
-//! - `so.line`: the same text as a resting line, top right under the clock.
+//! - `so.line`: the same text as a resting line below the clock, above the score block.
 //! - `so.clock`: `m:ss`, flashing with the help flash under
 //!   [`LAST_SECONDS`].
 //! - `so.meter`: the retail strip under the grenade row, filled by the
@@ -196,12 +196,17 @@ impl Describe for ScriptObjective {
         views().into_iter().map(|(name, v)| (name, values(&v))).collect()
     }
 
+    /// The banner and clock survive the smaller viewport. The resting
+    /// line, meter and world markers need the fullscreen layout.
+    fn partial_modes(&self) -> &'static [crate::Mode] {
+        &[crate::Mode::Half, crate::Mode::Quarter]
+    }
+
     fn multiplayer_only(&self) -> Option<&'static str> {
         Some("a script's objective runs on multiplayer maps; a campaign player HUD may have no grenade row")
     }
 
-    /// The gauge sits in the grenade row's next place, as the other
-    /// games' pills do, so it never meets theirs.
+    /// These modes supply their own counters and meters in the grenade row.
     fn never_with(&self) -> &'static [&'static str] {
         &[
             super::firefight::NAME,
@@ -302,7 +307,12 @@ mod tests {
             }
             assert!(e.at.offset(Mode::Full).is_some(), "{id}");
         }
+        assert_eq!(ScriptObjective.partial_modes(), &[Mode::Half, Mode::Quarter]);
         assert_eq!(h.element(METER).unwrap().at.origin, Origin::NextGrenadePill);
+        // The clock and line fit between the reticle (y 272) and the
+        // top of the Siege block (y 344) even with 21-pixel font lines.
+        let top = |id| 444 + h.element(id).unwrap().at.full.1;
+        assert!(top(CLOCK) >= 272 && top(CLOCK) + 21 <= top(LINE) && top(LINE) + 21 <= 344);
         assert!(h.uses_grenade_row() && h.has_text());
         for (name, v) in ScriptObjective.states() {
             assert_eq!(v.layout_problems(&h), Vec::<String>::new(), "{name}");

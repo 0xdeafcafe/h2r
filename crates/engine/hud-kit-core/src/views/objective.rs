@@ -794,10 +794,29 @@ describe!(
     /// The Territories HUD's description.
     Territories, territories
 );
-describe!(
-    /// The Siege HUD's description.
-    Siege, siege
-);
+/// The Siege HUD's description.
+pub struct Siege;
+
+impl Describe for Siege {
+    fn hud(&self) -> Hud {
+        siege::hud()
+    }
+
+    fn states(&self) -> Vec<(&'static str, Values)> {
+        siege::views().into_iter().map(|(n, s)| (n, siege::values(&s))).collect()
+    }
+
+    /// Quarter screen keeps only the side, clock and sites.
+    fn partial_modes(&self) -> &'static [crate::Mode] {
+        &[crate::Mode::Quarter]
+    }
+
+    /// As in Firefight, the score block sits at the far right of the
+    /// five-line prompt reserve in split screen. The prompt starts left.
+    fn over_prompt_modes(&self) -> &'static [crate::Mode] {
+        &[crate::Mode::Half, crate::Mode::Quarter]
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -842,6 +861,40 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn objective_rows_leave_space_for_the_timed_banner() {
+        for hud in [ctf::hud(), koth::hud(), oddball::hud()] {
+            let mut rows: Vec<_> = hud.elements.iter()
+                .filter(|e| matches!(e.kind, Kind::Text { .. }))
+                .map(|e| e.at.full.1).collect();
+            rows.sort_unstable();
+            assert!(rows.windows(2).all(|pair| pair[1] - pair[0] >= 21), "{}", hud.name);
+            assert!(rows.last().unwrap() + 21 <= -40, "{}", hud.name);
+        }
+    }
+
+    #[test]
+    fn siege_keeps_two_right_aligned_rows_in_a_quarter() {
+        use crate::Mode::{Half, Quarter};
+        let h = Siege.hud();
+        assert_eq!(Siege.partial_modes(), &[Quarter]);
+        assert_eq!(Siege.over_prompt_modes(), &[Half, Quarter]);
+        for mode in [Half, Quarter] {
+            let rows: Vec<_> = h.elements.iter()
+                .filter(|e| !e.kind.is_channel() && e.at.offset(mode).is_some())
+                .map(|e| {
+                    assert_eq!(e.at.anchor, crate::model::Anchor::BottomRight);
+                    assert_eq!(e.at.offset(mode).unwrap().0, 0);
+                    e.id
+                }).collect();
+            if mode == Quarter {
+                assert_eq!(rows, [siege::CLOCK, siege::SITES]);
+            } else {
+                assert_eq!(rows, [siege::CLOCK, siege::FRONT, siege::SITES, siege::ROUND]);
             }
         }
     }
