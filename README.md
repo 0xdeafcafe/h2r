@@ -6,7 +6,7 @@ I wrote a static recompiler that takes `default.xbe` off your Halo 2 disc, lifts
 
 You can also play Blood Gulch from Halo 1, with Halo 2's vehicles, in VR. Or play Slayer on Guardian from Halo 3 with Halo 1's health bar. It's all running in Halo 2.
 
-[Play](#run-it) · [Platforms](#platforms) · [Halo 1 and Halo 3](#halo-1-and-halo-3-in-halo-2) · [Studio](#studio) · [Lighting](#dynamic-lighting-and-day-night-cycles) · [VR](#halo-2-in-vr) · [Live](https://live.forbes.red) · [Docs](docs/README.md)
+[Play](#run-it) · [Browser](#in-the-browser) · [Platforms](#platforms) · [Halo 1 and Halo 3](#halo-1-and-halo-3-in-halo-2) · [Studio](#studio) · [Lighting](#dynamic-lighting-and-day-night-cycles) · [VR](#halo-2-in-vr) · [Live](https://live.forbes.red) · [Docs](docs/README.md)
 
 <p align="center">
   <img src="docs/images/readme/coagulation.jpg" alt="Halo 2 on macOS, looking past blue base on Coagulation towards the ring" width="100%">
@@ -86,6 +86,19 @@ buck2 run //ship/platform/linux:play
 
 For a Steam Machine in Developer Mode, use [the SteamOS setup](docs/apps/app/steamos.md) and `buck2 run //ship/platform/steamos:run`.
 
+### In the browser
+
+[live.forbes.red/couch](https://live.forbes.red/couch) is a room with an Xbox in it. Click the Xbox and open your own Halo 2 ISO. The page reads it on your machine and nothing is uploaded. Playing there is experimental: the page recompiles your disc's code to WebAssembly in the tab and draws with WebGPU, so use a Chromium browser.
+
+To run the page from a checkout, build the game's modules and start the dev server.
+
+```sh
+scripts/game-web.sh      # needs the wasm32-unknown-unknown target, wasm-bindgen-cli 0.2.130 and LLVM's clang
+cd web && bun install && bun run dev
+```
+
+Then open http://localhost:5174/couch. `bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --out shots` boots it in Chrome and reports how far it got. The [browser guide](docs/apps/h2-web/web-play.md) has the rest.
+
 ## Platforms
 
 | Target | What runs |
@@ -97,7 +110,7 @@ For a Steam Machine in Developer Mode, use [the SteamOS setup](docs/apps/app/ste
 | [Apple TV](docs/apps/h2host/tvos.md) | Controller and remote support, full disc or separate ISO. Performance is experimental. |
 | [Xbox Series X](docs/apps/uwp-host/xbox.md) | The Developer Mode app draws frames during boot. Controllers and levels are unverified. |
 | [Meta Quest 3](#halo-2-in-vr) | Stream stereo from the Mac or try [standalone](docs/apps/h2host/quest.md) on a virtual screen. |
-| [Browser](docs/apps/h2-web/web-play.md) | [Open the room](https://live.forbes.red/couch) to inspect your disc and browse map tags locally. Browser gameplay is experimental. |
+| [Browser](#in-the-browser) | [Open the room](https://live.forbes.red/couch) to inspect your disc and browse map tags locally. Browser gameplay is experimental. |
 
 Use **Studio → Home → Device builds** to package, install and debug.
 From the root, `just doctor` checks the tools. `just ios-install maps=external`
@@ -171,11 +184,29 @@ cargo run --release -p studio -- --disc disc/halo2.iso
 
 The Mac runs Halo 2 and draws it twice, once per eye. The **Meta Quest 3** displays the two views with OpenXR and sends the position of your head and hands back down the USB cable.
 
-[Build and install the Quest app](ship/platform/quest/README.md#building), plug in the headset, authorise ADB and run this on the Mac.
+There are two ways to play. Plug the headset into the Mac over USB and authorise ADB first; `just quest-setup` installs any missing Android tools.
+
+**Streamed from the Mac.** Install the viewer once, then start the game in VR.
 
 ```sh
+just quest-viewer-install
 h2 vr disc/halo2.iso --level ascension
 ```
+
+**Standalone on the headset.** The game runs on the Quest itself, on a virtual screen. One recipe builds it from your disc, installs it, sends the game files and launches it.
+
+```sh
+just quest-install iso=disc/halo2.iso
+```
+
+| After that | Command |
+|---|---|
+| Launch it again. If the headset lacks this build's game files, they're sent first | `just quest-run` |
+| Resume an interrupted transfer (close the game first) | `just quest-data` |
+| Follow the game's log | `just quest-debug` |
+| Make an installer for another Mac | `just quest-kit` or `just quest-viewer-kit` |
+
+The [standalone guide](docs/apps/h2host/quest.md) covers the disc, controls and hardware checks.
 
 Already in a game? Open the app on the Quest and press a button on either Touch controller. Halo 2 will ask if you want to switch to VR.
 

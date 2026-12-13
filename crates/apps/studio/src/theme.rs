@@ -3563,7 +3563,8 @@ pub fn block_icon(kind: scenario_edit::BlockKind) -> &'static str {
     }
 }
 
-#[cfg(test)]
+// Native only: these draw through the headless frame and read `scenario_edit`.
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use scenario_edit::{BlockKind, layers::LayerId};
