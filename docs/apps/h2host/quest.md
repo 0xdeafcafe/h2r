@@ -42,7 +42,7 @@ over USB and close H2 Standalone.
 just quest-install
 ```
 
-`just quest-run` launches the installed game. `just quest-debug` follows
+`just quest-run` launches the installed game; when the headset's game files are missing or from another build than this checkout's pack, it sends them first (`scripts/device.sh`). `just quest-debug` follows
 its logs. Studio exposes the same actions under **Home → Device builds**.
 
 To check the package without a headset, run

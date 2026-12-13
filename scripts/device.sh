@@ -106,6 +106,18 @@ if [[ "$target" == quest* ]]; then
     [[ $pid =~ ^[0-9]+$ ]] || h2_die "start the app with just $target-run first"
     exec adb logcat --pid="$pid" -v threadtime
   fi
+  if [ "$action" = run ] && [ "$target" = quest ]; then
+    # A launch without the game's files, or with another build's, stops at
+    # the first-launch card. Send this checkout's pack first when the
+    # headset's stamp is not the pack's; a current headset costs one read.
+    pack=$dir/app/build/native/pack
+    stamp=libh2game.so.stamp
+    if [ -s "$pack/$stamp" ] &&
+       [ "$(adb shell cat "/sdcard/Android/data/$bundle/files/$stamp" 2>/dev/null | tr -d '\r')" != "$(cat "$pack/$stamp")" ]; then
+      echo "The headset's game files are missing or from another build: sending them"
+      "$dir/push-game.sh"
+    fi
+  fi
   if [ "$action" != run ]; then
     if [ "$target" = quest ]; then
       "$dir/build.sh" --native "$iso" --maps "$maps"

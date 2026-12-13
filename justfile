@@ -156,7 +156,7 @@ quest *args:
 quest-install *args:
     @scripts/device.sh quest install "$@"
 
-# Launch the installed app on H2 Standalone for Quest [device=]
+# Launch H2 Standalone for Quest, sending the game files first if the headset lacks them [device=]
 [group('quest')]
 quest-run *args:
     @scripts/device.sh quest run "$@"
