@@ -1718,7 +1718,8 @@ fn level_sandbox_mix_has_its_own_image_id_and_builds_each_axis_from_its_sandbox(
     let sandbox = mixed("bb", "bb", "bb", "aa", "bb", "bb");
     let a = fx.assemble("a10", &sandbox).unwrap();
     assert!(a.built);
-    assert_eq!(a.sandbox, sandbox);
+    // A multiplayer mix takes the character axis from its biped sandbox.
+    assert_eq!(a.sandbox, format!("{sandbox},characters=aa"));
     let e = a.entry.clone().unwrap();
     assert_eq!((e.health.as_str(), e.hud.as_str()), ("halo1", "halo1"));
     let n = names(&fx.map(&a));

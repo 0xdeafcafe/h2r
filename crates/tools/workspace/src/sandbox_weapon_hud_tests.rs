@@ -97,7 +97,9 @@ fn campaign_starting_weapons_follow_the_sandbox_without_moving_profiles() {
     let bb = sandbox("bb", r"b\", "halo1", &ar.path);
     let mut unarmed = aa.clone();
     unarmed.roles.insert("weapon.rifle.automatic".into(), crate::sandbox::Row::None);
-    let empty = Val::Ref { group: u32::MAX, target: Target::Null };
+    // Dropping a populated slot clears the target and retains its group.
+    // An unused slot still has the all-ones group from the default record.
+    let empty = Val::Ref { group: ar.group.as_u32(), target: Target::Null };
     for (other, target, expected) in [(aa.clone(), "aa", as_ref(&smg)), (aa, "bb", as_ref(&ar)), (unarmed, "aa", empty)] {
         let set = resolve(vec![other, bb.clone()], &held).unwrap();
         let mut source = SandboxSource::new(Mem(vec![tag.clone()]), set, target, scnr.clone(), matg.clone()).unwrap();

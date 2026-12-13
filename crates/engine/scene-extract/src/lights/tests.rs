@@ -193,9 +193,12 @@ fn light_candidate_scene_hash_is_independent_of_lighting_setting() {
             .output()
             .unwrap();
         assert!(output.status.success(), "{mode}: {}", String::from_utf8_lossy(&output.stdout));
-        String::from_utf8(output.stdout).unwrap().lines()
-            .find_map(|line| line.strip_prefix("scene hash "))
-            .unwrap().to_owned()
+        // libtest can print its test name on the same line as the probe.
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        stdout.lines()
+            .find_map(|line| line.split_once("scene hash "))
+            .and_then(|(_, value)| u64::from_str_radix(value.trim(), 16).ok())
+            .unwrap_or_else(|| panic!("{mode}: no scene hash in {stdout}"))
     };
     assert_eq!(hash("retail"), hash("dynamic"));
 }

@@ -42,12 +42,26 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Lines in `src` that call `tag_data(`: not its definitions, not comments.
+/// A test of the raw accessor itself is not a runtime read. Only exempt a
+/// separate tests.rs if its parent actually gates that module on cfg(test).
+fn test_module(path: &Path) -> bool {
+    if !path.ends_with("tests.rs") {
+        return false;
+    }
+    let Some(dir) = path.parent() else { return false };
+    [dir.with_extension("rs"), dir.join("mod.rs"), dir.join("lib.rs")]
+        .iter()
+        .filter_map(|p| fs::read_to_string(p).ok())
+        .any(|parent| parent.contains("#[cfg(test)]\nmod tests;"))
+}
+
+/// Runtime lines that call `tag_data(`, excluding definitions and comments.
 fn sites(src: &Path) -> usize {
     let mut files = Vec::new();
     rust_files(src, &mut files);
     files
         .iter()
+        .filter(|f| !test_module(f))
         .filter_map(|f| fs::read_to_string(f).ok())
         .flat_map(|t| t.lines().map(str::to_owned).collect::<Vec<_>>())
         .filter(|l| {
