@@ -173,18 +173,18 @@ pub fn keys(
     let options = AutoOptions { gain: 1.0, smoothing: 0.3, phonemes: st.phonemes };
     let mut source = None;
     let off = ui.begin_disabled_with_cond(!decoded);
-    if ui.button("Auto from audio##lipsync-auto") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Auto from audio##lipsync-auto") {
         source = Some(AutoSource::Sound);
     }
     drop(off);
     if let Some(row) = line {
         super::sound::track_same_line(ui, origin[0] + width, "Auto from the new line");
-        if ui.button("Auto from the new line##lipsync-line") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Auto from the new line##lipsync-line") {
             source = Some(AutoSource::Line(row));
         }
     }
     super::sound::track_same_line(ui, origin[0] + width, "Auto from a file…");
-    if ui.button("Auto from a file…##lipsync-file")
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Auto from a file…##lipsync-file")
         && let Some(path) = rfd::FileDialog::new()
             .set_title("Draw the mouth from a WAV or FLAC file")
             .add_filter("Audio", &["wav", "flac"])

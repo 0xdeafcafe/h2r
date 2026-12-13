@@ -89,7 +89,7 @@ pub(super) fn body(
         }
     }
     ui.same_line();
-    if ui.button(format!("{} New image##gen-new-slot", icon::PLUS)) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} New image##gen-new-slot", icon::PLUS)) {
         actions.push(Action::Image(ImageAction::NewSlot {
             bitmap: bitmap.clone(),
             like: image,
@@ -110,13 +110,13 @@ pub(super) fn body(
     if let Ok(slot) = &slot {
         editor.canvas(ui, gpu, app, slot);
     }
-    if ui.button(format!("{} Make one like this##gen-make-like", icon::ZAP)) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Make one like this##gen-make-like", icon::ZAP)) {
         app.maker.ui.like = Some((bitmap.clone(), image));
         app.maker.ui.open = true;
     }
     ui.set_item_tooltip("Open the Make window on this image: a brief from its measured traits, candidates beside it");
     ui.same_line();
-    if ui.button("Make with code##gen-make-code") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Make with code##gen-make-code") {
         app.maker.ui.like = Some((bitmap.clone(), image));
         app.maker.ui.open = true;
     }
@@ -149,7 +149,7 @@ pub(super) fn body(
     if let Some(i) = drop_file {
         app.image_panel.files.remove(i);
     }
-    if ui.button(format!("{} Add PNG...##gen-add", icon::PLUS))
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Add PNG…##gen-add", icon::PLUS))
         && let Some(path) = super::textures::import_dialog(dialogs)
     {
         app.image_panel.files.push(path);
@@ -193,7 +193,7 @@ pub(super) fn body(
     } else {
         "Generate"
     };
-    if ui.button(format!("{} {label}##gen-go", icon::ZAP)) {
+    if crate::theme::ButtonKind::Primary.draw(ui, format!("{} {label}##gen-go", icon::ZAP)) {
         actions.push(Action::Image(ImageAction::Generate(Box::new(
             input.clone(),
         ))));
@@ -204,7 +204,7 @@ pub(super) fn body(
     let d = ui.begin_disabled_with_cond(busy || slot.is_err());
     let mut edit = None;
     let painted = ui.begin_disabled_with_cond(input.prompt.trim().is_empty() || !editor.has_mask());
-    if ui.button("Edit painted area") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Edit painted area") {
         edit = Some(EditMask::Coverage(editor.coverage.clone()));
     }
     painted.end();
@@ -226,7 +226,7 @@ pub(super) fn body(
         ),
     ] {
         ui.same_line();
-        if ui.button(label) {
+        if crate::theme::ButtonKind::Secondary.draw(ui, label) {
             let mut input = input.clone();
             input.prompt = format!("{instruction} {}", input.prompt);
             actions.push(Action::Image(ImageAction::Edit(Box::new(input), mask)));
@@ -277,19 +277,19 @@ pub(super) fn body(
             });
             let accepted = applied && job.accepted.is_some();
             if !applied {
-                if ui.button(format!("{} Apply (preview in place)##gen-apply", icon::EYE)) {
+                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Apply (preview in place)##gen-apply", icon::EYE)) {
                     actions.push(Action::Image(ImageAction::Apply(id)));
                 }
                 ui.same_line();
             }
-            if !accepted && ui.button(format!("{} Accept##gen-accept", icon::CHECK)) {
+            if !accepted && crate::theme::ButtonKind::Primary.draw(ui, format!("{} Accept##gen-accept", icon::CHECK)) {
                 actions.push(Action::Image(ImageAction::Accept { id, save: None }));
             }
             if !accepted {
                 ui.same_line();
             }
-            if ui.button(format!(
-                "{} Accept and save art to...##gen-save",
+            if crate::theme::ButtonKind::Secondary.draw(ui, format!(
+                "{} Accept and save art to…##gen-save",
                 icon::SAVE
             )) && let Some(dir) = save_dialog(dialogs)
             {
@@ -299,7 +299,7 @@ pub(super) fn body(
                 }));
             }
             if applied {
-                if ui.button(format!("{} Discard##gen-discard", icon::UNDO)) {
+                if crate::theme::ButtonKind::Danger.draw(ui, format!("{} Discard##gen-discard", icon::UNDO)) {
                     actions.push(Action::Image(ImageAction::Discard(id)));
                 }
                 ui.text_disabled(

@@ -427,12 +427,20 @@ pub(super) fn primary_action_off(ui: &Ui, text: &str, id: &str, off: Option<&str
 }
 
 fn verb(ui: &Ui, text: &str, id: &str, kind: theme::ButtonKind, off: Option<&str>) -> bool {
-    let label = format!("{text}###{id}");
+    command(ui, &format!("{text}###{id}"), kind, off)
+}
+
+/// A command whose label already carries its stable item ID.
+pub(crate) fn label_action(ui: &Ui, label: &str, off: Option<&str>) -> bool {
+    command(ui, label, theme::ButtonKind::Secondary, off)
+}
+
+fn command(ui: &Ui, label: &str, kind: theme::ButtonKind, off: Option<&str>) -> bool {
     let clicked = {
         let _disabled = ui.begin_disabled_with_cond(off.is_some());
-        theme::button(ui, &label, kind)
+        theme::button(ui, label, kind)
     };
-    record(Kind::Action, &label);
+    record(if visible(label).ends_with(ELLIPSIS) { Kind::Picker } else { Kind::Action }, label);
     if let Some(why) = off
         && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
     {

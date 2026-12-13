@@ -123,7 +123,7 @@ fn rows_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str) {
                             app.voices.batch.rows[i].tag = Some(n.clone());
                         }
                     }
-                    if ui.button("Read the map again##tags-refresh") {
+                    if crate::theme::ButtonKind::Secondary.draw(ui, "Read the map again##tags-refresh") {
                         st.tags = None;
                     }
                 }
@@ -210,7 +210,7 @@ pub(super) fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str, dia
             format!("{} {} cannot say lines until Setup builds its dataset.", icon::ALERT, v.name),
         );
         ui.same_line();
-        if ui.button("Open Setup##voice-to-setup") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Open Setup##voice-to-setup") {
             app.voices.pane = Pane::Setup;
         }
     }
@@ -248,7 +248,7 @@ pub(super) fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str, dia
         );
     }
     ui.same_line();
-    if ui.button("Clear done##voices-clear") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Clear done##voices-clear") {
         app.voices.batch.clear_done();
     }
     if let Some(n) = &st.batch_note {
@@ -294,7 +294,7 @@ pub(super) fn character(ui: &Ui, app: &mut App, st: &mut VoicesUi, id: &str, dia
         app.voices.batch.queue(Some(waiting.as_slice()));
     }
     ui.same_line();
-    if ui.button("Stop##voices-stop") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Stop##voices-stop") {
         app.voices.batch.cancel();
         app.sound_stop();
     }
@@ -343,7 +343,7 @@ pub(crate) fn sound_pane(ui: &Ui, app: &mut App, tag: &str, original_ms: Option<
                 format!("{} {} is not set up", icon::ALERT, s.name),
             );
             ui.same_line();
-            if ui.button("Open its Setup##sound-line-setup") {
+            if crate::theme::ButtonKind::Secondary.draw(ui, "Open its Setup##sound-line-setup") {
                 app.dispatch(Action::OpenAsset {
                     asset: format!("voice:{v}"),
                     map: None,
@@ -469,7 +469,7 @@ pub(super) fn announcer(ui: &Ui, app: &mut App, st: &mut VoicesUi) {
         st.committed = None;
     }
     ui.same_line();
-    if ui.button("Stop##announcer-stop") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Stop##announcer-stop") {
         app.sound_stop();
     }
     ui.separator();
@@ -555,7 +555,7 @@ fn said_view(ui: &Ui, app: &mut App, st: &mut VoicesUi, s: &Said) {
         Playback::Playing { output, .. } => ui.text_disabled(format!("Playing on {output}")),
         Playback::Silent(why) => ui.text_disabled(format!("Not playing: {why}")),
     }
-    if ui.button("Play again##announcer-again") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Play again##announcer-again") {
         let clip = crate::app::audition::Clip {
             rate: s.levels.rate,
             channels: 1,

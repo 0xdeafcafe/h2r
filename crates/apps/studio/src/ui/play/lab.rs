@@ -100,7 +100,7 @@ impl super::PlayUi {
             if self.play.lab_read_only() {
                 ui.text_colored(theme::DIM, "Player · read only");
             }
-            if ui.button("Disconnect game##lab-disconnect") {
+            if crate::theme::ButtonKind::Secondary.draw(ui, "Disconnect game##lab-disconnect") {
                 self.play.request(crate::play::pair::Request::Unpair);
             }
             return;

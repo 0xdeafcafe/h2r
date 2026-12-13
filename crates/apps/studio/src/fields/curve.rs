@@ -434,7 +434,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>) -> 
     // The type row and the ranged switch.
     ui.text_disabled("Type");
     ui.same_line();
-    if ui.button_with_size(format!("{}##type", type_name(f.kind)), [150.0, 0.0]) {
+    if crate::theme::ButtonKind::Secondary.draw_sized(ui, format!("{}##type", type_name(f.kind)), 150.0) {
         open.pick = Some(Pick::Type);
         open.problem = None;
     }
@@ -783,9 +783,10 @@ fn selector(
     ui.text_disabled(label);
     ui.same_line();
     let off = ui.begin_disabled_with_cond(read_only);
-    if ui.button_with_size(
+    if crate::theme::ButtonKind::Secondary.draw_sized(
+        ui,
         format!("{}##{label}-{set}", name(f.sub_types[set])),
-        [150.0, 0.0],
+        150.0,
     ) {
         open.pick = Some(Pick::Selector { set });
         open.problem = None;

@@ -464,7 +464,7 @@ fn tag_menu(ui: &Ui, app: &mut App, st: &mut TagsUi, t: &TagEntry, dialogs: bool
     }
     if app.shown_tags().layout(t.id).is_some() {
         ui.separator();
-        if ui.selectable_config(format!("{} Export...##tag-export", icon::SAVE)).build()
+        if ui.selectable_config(format!("{} Export…##tag-export", icon::SAVE)).build()
             && let Some(out) = export_dialog(dialogs, t)
         {
             actions.push(Action::TagExport {
@@ -795,7 +795,7 @@ fn tag_fields(
     let Some(t) = doc.tag(id) else { return };
     if let Access::None(_) = &t.access {
         if let Some(m) = &t.elsewhere
-            && ui.button(format!("{} Show it in {m}", icon::EYE))
+            && crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Show it in {m}", icon::EYE))
         {
             let target = app.disc_index.borrow_mut().index(app).data_home(app, m, t);
             match target {
@@ -1209,7 +1209,7 @@ fn import_button(ui: &Ui, target: Option<TagId>, dialogs: bool, actions: &mut Ve
         Some(_) => format!("{} Import over this tag...##tag-import", icon::FOLDER_OPEN),
         None => format!("{} Import tags...##tag-import", icon::FOLDER_OPEN),
     };
-    if ui.button(label)
+    if crate::theme::ButtonKind::Secondary.draw(ui, label)
         && let Some(path) = import_dialog(dialogs)
     {
         actions.push(Action::TagImport {
@@ -1283,7 +1283,7 @@ fn data(
             }
             Some(Err(e)) => ui.text_colored(theme::WARN, format!("{} {e}", icon::ALERT)),
             None => {
-                if ui.button(format!("{} Preview##tag-preview", icon::EYE)) {
+                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Preview##tag-preview", icon::EYE)) {
                     actions.push(Action::TagPreview(id));
                 }
             }

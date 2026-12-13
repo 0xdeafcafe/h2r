@@ -421,7 +421,7 @@ fn play_row(ui: &Ui, app: &App, r: &crate::app::recordings::Row, actions: &mut V
         .as_ref()
         .is_some_and(|s| s["state"] == "connected");
     let disabled = ui.begin_disabled_with_cond(!paired || r.decoded.is_err());
-    if ui.button(format!("{} Play on unit##recording-play", icon::RUN)) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Play on unit##recording-play", icon::RUN)) {
         actions.push(Action::Script(ScriptAction::PlayRecording {
             name: r.recorded.name.clone(),
             player: 0,
@@ -469,7 +469,7 @@ fn eval_row(ui: &Ui, app: &App, st: &mut ScriptsUi, actions: &mut Vec<Action>) {
         .hint(format!("{} An expression, such as (+ 1 2)", icon::RUN))
         .build();
     let disabled = ui.begin_disabled_with_cond(!paired || st.expression.trim().is_empty());
-    if ui.button("Evaluate in game##scripts-eval-run") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Evaluate in game##scripts-eval-run") {
         actions.push(Action::Script(ScriptAction::Eval {
             expression: st.expression.trim().to_owned(),
             ty: None,
@@ -676,7 +676,7 @@ fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut 
         None => {}
     }
     let pick = ui.begin_disabled_with_cond(!dialogs);
-    if ui.button(format!("{} Choose...##scripts-doc", icon::FOLDER_OPEN))
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Choose...##scripts-doc", icon::FOLDER_OPEN))
         && let Some(p) = rfd::FileDialog::new()
             .set_title("Script documentation (hs_doc)")
             .add_filter("Text", &["txt"])
@@ -687,7 +687,7 @@ fn doc_row(ui: &Ui, app: &App, l: Option<&Loaded>, dialogs: bool, actions: &mut 
     pick.end();
     if app.scripts.doc_path.is_some() {
         ui.same_line();
-        if ui.button(format!("{} Clear##scripts-doc-clear", icon::CLOSE)) {
+        if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Clear##scripts-doc-clear", icon::CLOSE)) {
             actions.push(Action::Script(ScriptAction::SetDoc(None)));
         }
     }

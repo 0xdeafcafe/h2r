@@ -276,7 +276,7 @@ fn detail(
         })
     };
     let d = ui.begin_disabled_with_cond(!ready);
-    if ui.button(format!("{} Accept##review-accept", icon::CHECK)) {
+    if crate::theme::ButtonKind::Primary.draw(ui, format!("{} Accept##review-accept", icon::CHECK)) {
         actions.push(resolve(State::Accepted, None));
     }
     d.end();
@@ -288,7 +288,7 @@ fn detail(
         "Keep the work as it is"
     });
     ui.same_line();
-    if ui.button(format!("{} Discard##review-discard", icon::CLOSE)) {
+    if crate::theme::ButtonKind::Danger.draw(ui, format!("{} Discard##review-discard", icon::CLOSE)) {
         actions.push(resolve(State::Discarded, None));
     }
     ui.set_item_tooltip(if item.image.is_some() {
@@ -300,7 +300,7 @@ fn detail(
     ui.input_text_multiline("##review-comment", &mut st.comment, [-1.0, 48.0])
         .build();
     let d = ui.begin_disabled_with_cond(st.comment.trim().is_empty());
-    if ui.button(format!("{} Comment##review-comment-send", icon::ALERT)) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Comment##review-comment-send", icon::ALERT)) {
         actions.push(resolve(
             State::ChangesAsked,
             Some(st.comment.trim().to_owned()),
@@ -315,7 +315,7 @@ fn detail(
             .build();
         let busy = app.imagegen.busy();
         let d = ui.begin_disabled_with_cond(busy || st.prompt.trim().is_empty());
-        if ui.button(format!("{} Regenerate##review-regenerate", icon::ZAP)) {
+        if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Regenerate##review-regenerate", icon::ZAP)) {
             actions.push(Action::Review(ReviewAction::Regenerate {
                 id: item.id,
                 prompt: st.prompt.trim().to_owned(),
@@ -477,7 +477,7 @@ fn screen(
 ) {
     if app.ui_screens.pick.as_ref() != Some(pick) {
         ui.text_disabled("The UI Screens tool shows another screen.");
-        if ui.button(format!("{} Show this screen##review-show", icon::EYE)) {
+        if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Show this screen##review-show", icon::EYE)) {
             actions.push(Action::Review(ReviewAction::Open(item.id)));
         }
         return;

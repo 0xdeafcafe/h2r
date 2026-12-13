@@ -140,7 +140,7 @@ pub fn actor_row(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FaceUi, sou
     ui.text("Actor");
     ui.same_line();
     let text = shown.map_or_else(|| "None".to_owned(), |(id, _)| label(id));
-    if ui.button(format!("{text}##lipsync-actor")) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{text}##lipsync-actor")) {
         ui.open_popup(PICK);
     }
     if let Some((_, why)) = shown {

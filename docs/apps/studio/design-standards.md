@@ -29,12 +29,18 @@ Choose a density for the panel with `theme::density`. The panel owns the
 inset, controls own their hit areas and groups own the gaps between
 items. All dimensions are in logical points.
 
+Use `controls::action_group` to wrap a row of commands. A standalone
+command uses `ButtonKind::draw`, or `draw_sized` for a fixed column.
+Both share the focus ring and disabled appearance. The primary action
+has a filled face. Destructive commands use an explicit verb in red.
+Use `controls::action_off` for a disabled command with a reason.
+
 | Component | Use | Examples |
 |---|---|---|
 | `theme::inset_pane` | A column of controls with one inset on all sides | Motion skeleton, pose and tracks, History, command preview |
 | `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Jobs, Review, Playlists |
 | `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
-| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | Game types and modes, sky presets, restore changes |
+| `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | Browse rules, sky presets, restore changes |
 | `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic | Edit target, new map, field pickers, lightmaps |
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |

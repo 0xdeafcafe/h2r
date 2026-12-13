@@ -114,7 +114,7 @@ impl GameWindowUi {
 /// Snap back, the camera, Pause and Take control: the Game panel's own
 /// controls for the session, in plain widgets.
 fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
-    if ui.button("Snap back") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Snap back") {
         let _ = app.game_window.request(Placement::Docked);
     }
     ui.set_item_tooltip("Back into Studio's level view; closing this window does the same");
@@ -128,19 +128,19 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
             for choice in Mode::PLAY {
                 ui.same_line();
                 let _picked = ui.begin_disabled_with_cond(choice == mode);
-                if ui.button(format!("{}##game-window-camera-{}", choice.label(), choice.name())) {
+                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##game-window-camera-{}", choice.label(), choice.name())) {
                     app.pairing.view.choose(choice, None);
                 }
             }
         }
         ui.same_line();
         if captured {
-            if ui.button("Release##game-window-capture") {
+            if crate::theme::ButtonKind::Secondary.draw(ui, "Release##game-window-capture") {
                 app.pairing.input.request_release();
             }
             ui.set_item_tooltip("Escape also releases the keyboard, mouse and gamepad to Studio");
         } else {
-            if ui.button("Take control##game-window-capture") {
+            if crate::theme::ButtonKind::Secondary.draw(ui, "Take control##game-window-capture") {
                 app.pairing.input.request_capture();
             }
             ui.set_item_tooltip("Play in this window: the keyboard, mouse and gamepad go to the game");
@@ -150,7 +150,7 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
         ui.same_line();
         let paused = view.paused;
         let _off = ui.begin_disabled_with_cond(!view.controls.can_toggle_pause(paused));
-        if ui.button(if paused { "Resume##game-window-pause" } else { "Pause##game-window-pause" }) {
+        if crate::theme::ButtonKind::Secondary.draw(ui, if paused { "Resume##game-window-pause" } else { "Pause##game-window-pause" }) {
             studio.play.play.request(if paused { Request::Resume } else { Request::Pause });
         }
     }

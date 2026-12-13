@@ -219,14 +219,14 @@ fn transport(ui: &Ui, app: &App, tool: &CinematicsTool, actions: &mut Vec<Action
     ui.same_line();
     let level = tool.level();
     let disabled = ui.begin_disabled_with_cond(!level.is_some_and(|l| l.can_undo()));
-    if ui.button(format!("{}##cine-undo", icon::UNDO)) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##cine-undo", icon::UNDO)) {
         actions.push(Action::Cinematic(CinematicAction::Step { redo: false }));
     }
     ui.set_item_tooltip("Undo the last camera point edit");
     disabled.end();
     ui.same_line();
     let disabled = ui.begin_disabled_with_cond(!level.is_some_and(|l| l.can_redo()));
-    if ui.button(format!("{}##cine-redo", icon::REDO)) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##cine-redo", icon::REDO)) {
         actions.push(Action::Cinematic(CinematicAction::Step { redo: true }));
     }
     ui.set_item_tooltip("Redo");

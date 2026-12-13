@@ -1626,20 +1626,44 @@ fn button_size(ui: &Ui, label: &str, kind: ButtonKind) -> (f32, f32) {
 /// A button, `control_h` high (26, or 22 compact), its width the text's and its padding. `label` may
 /// carry a `##` id.
 pub fn button(ui: &Ui, label: &str, kind: ButtonKind) -> bool {
-    let text = shown(label);
-    let _font = button_font(kind).map(|f| ui.push_font(f));
-    let (width, pad) = button_size(ui, label, kind);
-    let h = control_h();
-    let (clicked, hovered, held) = press_box(ui, label, [width, h]);
-    let colour = button_ink(kind, hovered, held);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + width, y + h], button_face(kind), Press { selected: false, hovered, held });
-    let label_ink = if kind == ButtonKind::Primary && style_alpha() < 1.0 { FAINT } else { ink(colour) };
-    dl.add_text([x + pad, text_top(ui, y, h)], label_ink, text);
-    drop(dl);
-    nav_ring(ui);
-    clicked
+    kind.draw(ui, label)
+}
+
+impl ButtonKind {
+    /// Draw a labelled command, preserving the caller's ImGui ID suffix.
+    pub fn draw(self, ui: &Ui, label: impl AsRef<str>) -> bool {
+        self.draw_sized(ui, label, 0.0)
+    }
+
+    /// A fixed width for aligned keys and pickers. Zero measures the label.
+    pub fn draw_sized(self, ui: &Ui, label: impl AsRef<str>, width: f32) -> bool {
+        let label = label.as_ref();
+        let text = shown(label);
+        let _font = button_font(self).map(|f| ui.push_font(f));
+        let (natural, pad) = button_size(ui, label, self);
+        let w = if width > 0.0 { width } else { natural };
+        let h = control_h();
+        let (clicked, hovered, held) = press_box(ui, label, [w, h]);
+        let [x, y] = ui.item_rect_min();
+        let dl = paint();
+        let disabled = style_alpha() < 1.0;
+        let face = if disabled && self == Self::Primary { Face::Raised } else { button_face(self) };
+        paint_face(&dl, [x, y], [x + w, y + h], face, Press { selected: false, hovered, held });
+        let colour = if disabled { ink(DIM) } else { ink(button_ink(self, hovered, held)) };
+        if width > 0.0 {
+            let fitted = fit(ui, text, (w - pad * 2.0).max(1.0));
+            let left = x + ((w - ui.calc_text_size(&fitted)[0]) * 0.5).round();
+            dl.add_text([left, text_top(ui, y, h)], colour, &fitted);
+            if hovered && fitted != text {
+                ui.set_item_tooltip(text);
+            }
+        } else {
+            dl.add_text([x + pad, text_top(ui, y, h)], colour, text);
+        }
+        drop(dl);
+        nav_ring(ui);
+        clicked
+    }
 }
 
 /// The surface a button of `kind` draws: a ghost is bare, a primary verb
@@ -1656,6 +1680,7 @@ fn button_face(kind: ButtonKind) -> Face {
 fn button_ink(kind: ButtonKind, hovered: bool, held: bool) -> [f32; 4] {
     match kind {
         ButtonKind::Ghost if !hovered && !held => DIM,
+        ButtonKind::Danger => ERROR,
         _ => TEXT,
     }
 }

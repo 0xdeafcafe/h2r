@@ -210,7 +210,7 @@ fn import_row(ui: &Ui, app: &mut App, tag: &str, as_layer: bool) {
     } else {
         "Import PNG##px-import"
     };
-    if ui.button(label) && !app.pixels.path.is_empty() {
+    if crate::theme::ButtonKind::Secondary.draw(ui, label) && !app.pixels.path.is_empty() {
         let path = app.pixels.path.clone();
         let name = path
             .rsplit('/')
@@ -947,7 +947,7 @@ fn file(ui: &Ui, app: &mut App) {
     }
     let tag = app.pixels.tag.clone().unwrap_or_default();
     import_row(ui, app, &tag, true);
-    if ui.button("Save as raw patch##px-save") {
+    if crate::theme::ButtonKind::Primary.draw(ui, "Save as raw patch##px-save") {
         app.pixels.status = match app.pixels_save(None, None) {
             Ok((pkg, id)) => format!("saved: {id} in {pkg}"),
             Err(e) => e,

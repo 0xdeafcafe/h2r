@@ -29,7 +29,7 @@ impl DraftAi {
     }
 
     pub(super) fn draw(&mut self, ui: &Ui, app: &App, entry: &Entry, edit: &Draft, actions: &mut Vec<Action>) {
-        if ui.button("Ask AI…##script-ai") {
+        if crate::theme::ButtonKind::Secondary.draw(ui, "Ask AI…##script-ai") {
             ui.open_popup(ASK);
         }
         if ui.is_item_hovered() {
@@ -42,7 +42,7 @@ impl DraftAi {
                 .hint("Describe the change to this definition")
                 .build();
             let _off = ui.begin_disabled_with_cond(self.request.trim().is_empty());
-            if ui.button("Send to Chat") {
+            if crate::theme::ButtonKind::Primary.draw(ui, "Send to Chat") {
                 match message(app, entry, edit, &self.request) {
                     Ok(message) => {
                         actions.push(Action::Script(ScriptAction::AskChat { message }));

@@ -204,7 +204,7 @@ fn stack(ui: &Ui, app: &mut App, ask: &mut Option<Ask>) {
         }
     }
     ui.separator();
-    if ui.button("Import...##import") {
+    if crate::theme::ButtonKind::Secondary.draw(ui, "Import…##import") {
         *ask = Some(Ask::Import);
     }
 }
