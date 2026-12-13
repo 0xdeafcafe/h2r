@@ -373,6 +373,12 @@ no tuning does.
 
 ## Driving a player
 
+For a campaign destination, [`player.bot`](../../../extensions/agent/agent-api-sim.md#one-destination)
+gives the local seat a Clanker `Go` order. `Brain::set_engage(false)` keeps
+the mesh follower and traversal controller active while bypassing combat,
+pickups and threat-based detours. The caller tests arrival and releases the
+pad. Other seats keep their own combat choices.
+
 The same planner and route runner drive a seat with no brain of its own:
 the local player, sent somewhere by an agent (`player.goto`,
 docs/extensions/agent/agent-api.md). There is one planner. `bounce_route` holds
