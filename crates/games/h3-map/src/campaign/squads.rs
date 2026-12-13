@@ -7,14 +7,21 @@ use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, refer
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
+#[path = "squads_storm.rs"]
+mod storm;
+pub use storm::{Storm, read_storm};
+
 #[path = "squads_summit.rs"]
 mod summit;
 pub use summit::{Summit, SummitAction, SummitGate, read_summit};
 
+#[path = "squads_tower.rs"]
+pub mod tower;
+
 #[path = "squads_workertown.rs"]
 mod workertown;
 pub use workertown::{
-    FloodWave, PureStep, PureWaves, WarehouseRoom, Wave, Workertown, WorkertownWaves,
+    CombatWaves, read_floodgate_combat, FloodWave, PureStep, PureWaves, WarehouseRoom, Wave, Workertown, WorkertownWaves,
     read_floodgate_wave, read_lakebed_pure, read_warehouse_room, read_workertown, read_workertown_waves,
 };
 
@@ -451,7 +458,13 @@ impl<R: Read + Seek> Reader<'_, R> {
         if name(row, "placement_script_name")? != expected {
             return Err(invalid(format!("placement script {index} name mismatch")));
         }
-        if !fields(row).block("points")?.is_empty() || number(row, "point_set_index")? != -1 {
+        // The Storm tank-room teams keep a point-set selection with
+        // activity none and no waypoints. There is no patrol to execute.
+        let point_set = number(row, "point_set_index")?;
+        let inactive = self.map.header().name == "040_voi" && point_set == 2
+            && number(row, "activity")? == 0
+            && matches!(self.string(row, "activity_name")?.as_str(), "" | "stand");
+        if !fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive) {
             return Err(invalid("unexpected patrol route in fireteam or start"));
         }
         Ok(index)
@@ -563,7 +576,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         let triggers = scenario.block("triggers")?;
         // Script-placed squads on these missions use zero even when
         // there is no AI trigger table. Never bind it to row zero.
-        let trigger = if matches!(self.map.header().name.as_str(), "050_floodvoi" | "070_waste" | "120_halo")
+        let trigger = if matches!(self.map.header().name.as_str(), "040_voi" | "050_floodvoi" | "070_waste" | "100_citadel" | "120_halo")
             && triggers.is_empty()
             && trigger == 0
         {

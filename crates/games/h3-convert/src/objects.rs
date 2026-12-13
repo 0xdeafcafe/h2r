@@ -49,6 +49,7 @@ use tags::defs::{self, Defs, Record, Target, Val};
 use tags::repo::TagKey;
 
 use crate::devices;
+pub(crate) mod pylons;
 use crate::model::{self, RenderModel};
 use crate::structure::{block, int, key};
 use crate::{Error, Result, collision, invalid};
@@ -1536,6 +1537,9 @@ pub fn convert_object_with<R: Read + Seek>(
     let mut materials: BTreeSet<TagKey> = m.materials.iter().map(|x| x.key.clone()).collect();
     materials.extend(device_materials);
     tags.push(mode);
+    if set.main.header().name == "110_hc" {
+        pylons::extend(&mut tags, prefix, &source)?;
+    }
     Ok(Object { key, tags, materials, losses })
 }
 

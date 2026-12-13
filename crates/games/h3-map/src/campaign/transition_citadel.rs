@@ -137,7 +137,17 @@ pub(super) fn read<R: Read + Seek>(
     for step in [&mut to_beach, &mut to_tower] {
         step.prepare.retain(|v| !disabled.contains(&v.name_id));
     }
-    Ok(vec![to_beach, to_tower])
+    let upper = zone(mission, "set_cell_a_int02")?;
+    let ascent = route.automatic_switch(mission, tower, upper)?;
+    if ascent.to_mask != 0x318 || ascent.retained() != 0x18 {
+        return Err(invalid("unexpected first tower lift geometry"));
+    }
+    check(&ascent.prepare, &[("begin_zone_set:set_cell_a_int02", false)])?;
+    check(&ascent.commit, &[("zone_set:set_cell_a_int02", false)])?;
+    // The return uses the existing arrival slots. A repeated target here
+    // would allocate a second set of devices and bypass the objective.
+    super::super::squads::tower::read(map, mission, program)?;
+    Ok(vec![to_beach, to_tower, ascent])
 }
 
 #[cfg(test)]
@@ -157,8 +167,8 @@ mod tests {
         let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
         let opening = crate::campaign::mission_opening(&set.main, &mission).unwrap();
         let changes = opening_switches(&set.main, &mission, &opening).unwrap();
-        let [beach, tower] = changes.as_slice() else {
-            panic!("expected two outbound changes")
+        let [beach, tower, upper] = changes.as_slice() else {
+            panic!("expected three outbound changes")
         };
         let rows = |v: &[EntryVolume]| {
             v.iter()
@@ -178,10 +188,20 @@ mod tests {
             (tower.retained(), tower.added(), tower.removed()),
             (4, 24, 3)
         );
+        assert_eq!((upper.from, upper.to), (3, 4));
+        assert_eq!(rows(&upper.prepare), [(4, 35, false)]);
+        assert_eq!(rows(&upper.commit), [(10, 171, false)]);
         assert!(beach.vehicle_member().unwrap().is_none());
         assert!(tower.vehicle_member().unwrap().is_none());
 
         let mut program = Program::read(&mission.scenario.root).unwrap();
+        let top = program.script("locka02_start", "dormant").unwrap();
+        for (statement, index, bad) in [(23, 1, 0x00ff_ffff), (25, 1, 0x01ff_ffff), (9, 1, 0)] {
+            let original = program.scripts[top].root.args[statement].args[index].kind;
+            program.scripts[top].root.args[statement].args[index].kind = Kind::Literal(bad);
+            assert!(read(&set.main, &mission, &opening, &program).is_err());
+            program.scripts[top].root.args[statement].args[index].kind = original;
+        }
         let main = program.script("mission_citadel", "startup").unwrap();
         let disable = program.scripts[main]
             .root

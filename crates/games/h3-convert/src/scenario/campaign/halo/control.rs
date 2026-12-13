@@ -29,7 +29,7 @@ const MACHINES: [&str; 4] = [
 pub(super) struct Room {
     actors: [i16; 2],
     machines: [u32; 3],
-    equipment: [TagId; 2],
+    equipment: [(TagId, String); 2],
     flags: [[usize; 4]; 2],
     profile: u32,
 }
@@ -68,7 +68,7 @@ impl Room {
             if !written.contains(&key) {
                 return Err(invalid(format!("control room requires {path}")));
             }
-            Ok(dst.refs.id(&key))
+            Ok((dst.refs.id(&key), key.path))
         };
         let equipment = [resolve(&src.equipment[0])?, resolve(&src.equipment[1])?];
         let actor = |i| {
@@ -244,7 +244,9 @@ impl Writer<'_> {
         head
     }
     fn literal(&mut self, parent: usize, op: u16, ty: u16, name: &str, value: u32) -> usize {
-        let token = if name.is_empty() {
+        // Numeric literals need no spelling. Every symbol does, even
+        // the empty attachment marker used for the root of the child.
+        let token = if (4..=8).contains(&op) {
             u32::MAX
         } else {
             self.n.token(name)
@@ -390,12 +392,12 @@ impl Writer<'_> {
     fn ready(&mut self) {
         let head = self.command(21, "sleep_until");
         let (test, mut tail) = self.call(head, 6, "or", 5);
-        for tag in self.room.equipment {
+        for (tag, path) in &self.room.equipment {
             for i in 0..4 {
                 let (has, args) = self.call(tail, 243, "unit_has_weapon_readied", 5);
                 let player = self.player(args, i, 51);
-                let item = self.literal(player, 38, 38, "", u32::MAX);
-                self.n.0.tag_id((item * 20 + 16) as u32, tag);
+                let item = self.literal(player, 38, 38, path, u32::MAX);
+                self.n.0.tag_id((item * 20 + 16) as u32, *tag);
                 tail = has;
             }
         }
@@ -413,7 +415,7 @@ fn disc_control_room_requires_three_real_depletions_and_both_recharges() {
     let room = Room {
         actors: [45, 46],
         machines: [2, 3, 4],
-        equipment: [TagId(1), TagId(2)],
+        equipment: [(TagId(1), "first".into()), (TagId(2), "second".into())],
         flags: [[32, 31, 30, 29], [59, 60, 61, 62]],
         profile: 9,
     };
@@ -431,6 +433,12 @@ fn disc_control_room_requires_three_real_depletions_and_both_recharges() {
     let mut root = Block::zeroed(0x3e0);
     fade::install(&mut root, n, scripts, Block::zeroed(0));
     let scenario = fade::tests::decode(&root);
+    for path in ["first", "second"] {
+        assert_eq!(scenario.nodes().iter().filter(|node| {
+            node.opcode() == 38 && node.value_type() == 38
+                && scenario.string(node.string_offset()).unwrap() == path
+        }).count(), 4);
+    }
     let bytes = crate::tests::disc_halo2_executable();
     let exe = xbe::Xbe::parse(&bytes).unwrap();
     let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();

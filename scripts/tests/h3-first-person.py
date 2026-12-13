@@ -303,12 +303,60 @@ class CampaignCheckpoint(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "eight Warehouse"):
             exercise(requests=7)
 
+    def test_sierra_both_dam_approaches_require_real_changes(self):
+        from tempfile import TemporaryDirectory
+        switches = [dict(volume=v, **{"from": i, "to": i + 1})
+                    for i, volumes in enumerate(((2,), (4,), (7,), (11,), (13,), (17,), (19, 162), (21, 22)))
+                    for v in volumes]
+
+        def run(root, alternate=False, stalled=False):
+            placed = []
+
+            def call(method, **kw):
+                if method == "campaign.route":
+                    return dict(switches=switches)
+                if method == "sim.bsps":
+                    slot = 0 if stalled else len(placed)
+                    return dict(count=9, active=slot, loaded=slot)
+                if method == "sim.state.set":
+                    self.assertEqual(set(kw), {"player", "pos"})
+                    placed.append(kw["pos"])
+                    return {}
+                if method == "collision.trace":
+                    return dict(hit_type=1, fraction=0.65)
+                if method == "sim.view":
+                    x, y, z = placed[-1]
+                    return dict(player={"0": dict(health=1, physics=dict(airborne=False), pos=[x, y, z - 0.15])})
+                if method == "session.wait":
+                    return {}
+                if method == "hs.faults":
+                    return dict(faults=[])
+                if method == "render.capture":
+                    return dict(path=str(root / "frame.png"))
+                self.fail(method)
+
+            checks["sierra_dam"](call, "halo1:halo3/010_jungle", root, alternate)
+            self.assertEqual(len(placed), 8)
+            return placed
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "frame.png").touch()
+            main, alt = run(root), run(root, alternate=True)
+            self.assertEqual(main[:6], alt[:6])
+            self.assertTrue(all(a != b for a, b in zip(main[6:], alt[6:])))
+            with self.assertRaisesRegex(ValueError, "destination partition"):
+                run(root, stalled=True)
+            switches.pop()
+            with self.assertRaisesRegex(ValueError, "unexpected Sierra switches"):
+                run(root)
+
     def test_covenant_changes_preserve_collision_and_contact(self):
         from tempfile import TemporaryDirectory
-        rows = [(1, 2, 4), (1, 3, 4), (170, 0, 2), (170, 1, 3), (213, 0, 2), (213, 1, 3)]
+        rows = [(1, 2, 4), (1, 3, 4), (170, 0, 2), (170, 1, 3), (213, 0, 2), (213, 1, 3), (171, 4, 5)]
 
         def run(root, *, height=0, airborne=False, beach=2, omit=False):
-            slots = iter([0, beach, beach, 3, 3, 4])
+            slots = iter([0, 0, beach, beach, 3, 3, 4])
             floors = iter([0.65, 0.65 + height] + [0.65] * 4)
             placed = []
 
@@ -318,7 +366,7 @@ class CampaignCheckpoint(unittest.TestCase):
                                           for v, a, b in rows[int(omit):]])
                 if method == "sim.bsps":
                     slot = next(slots)
-                    return dict(count=5, active=slot, loaded=slot)
+                    return dict(count=6, active=slot, loaded=slot)
                 if method == "sim.state.set":
                     self.assertEqual(set(kw), {"player", "pos"})
                     placed.append(kw["pos"])

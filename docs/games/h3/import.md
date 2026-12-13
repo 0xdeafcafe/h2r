@@ -248,6 +248,11 @@ before remapping indices for each destination.
 | Sierra 117 | `set_chief_crater` | `set_jungle_walk` | 2 |
 | Sierra 117 | `set_jungle_walk` | `set_transition_a` | 4 |
 | Sierra 117 | `set_transition_a` | `set_grunt_camp` | 7 |
+| Sierra 117 | `set_grunt_camp` | `set_path_a` | 11 |
+| Sierra 117 | `set_path_a` | `set_substation` | 13 |
+| Sierra 117 | `set_substation` | `set_path_b` | 17 |
+| Sierra 117 | `set_path_b` | `set_path_c` | 19 or 162 |
+| Sierra 117 | `set_path_c` | `set_dam` | 21 or 22 |
 | Crow’s Nest | `020_06_00_cinematic` | `020_00_01_encounter` | 153 |
 | Crow’s Nest | `020_00_01_encounter` | `020_01_03_encounter` | 155 or 207 |
 | The Storm | `intro` | `intro_faa` | 38 |
@@ -378,10 +383,13 @@ The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. The shape is the Halo 
 | tag store | maps commit in order. Bounded sound workers convert samples and the importer writes the results in source order |
 | structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
-| lightmap bundles and texture packs | after the tags, one job per map on up to 4 threads (`h3_store_import::finish_deferred`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
+| lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
+| shared campaign characters | The cast index selects a source for each role by tag path. A source exported in this pass reuses its own bitmap writes and successful sound keys. Skipped, incomplete and unselected sources read their own resources. The timing summary counts the cast step separately. |
 | shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |
 
 A bitmap's reuse is decided from the bytes it converts to, so only a bitmap known to be identical in every map can skip the decode.
+
+Lightmap and texture pack wall time overlaps the shared character step. The importer waits for both before recording completed campaign sources.
 
 ### Losses
 

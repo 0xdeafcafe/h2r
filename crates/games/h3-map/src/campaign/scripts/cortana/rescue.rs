@@ -4,6 +4,8 @@ use super::*;
 use crate::campaign::scripts::insertion::{poll, sleep};
 use crate::campaign::{fields, reference};
 
+pub mod reactor;
+
 pub const SCRIPTS: [&str; 4] = [
     "110_highcharity_cortana",
     "110_title2",
@@ -27,6 +29,7 @@ pub struct Rescue {
     pub interval: i16,
     pub delay: i16,
     pub enter: Wait,
+    pub reactor: reactor::Reactor,
 }
 
 pub fn flag_name(group: usize, player: usize) -> String {
@@ -246,6 +249,80 @@ pub fn read<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program) -> R
         flags,
         interval,
         delay: sleep(&body[3])?,
+        reactor: reactor::read(map, mission, p, reactor, pylon)?,
         enter,
     })
+}
+
+pub const RETURN_SCRIPT: &str = "gs_return_zone_sets";
+pub const BRIDGE_VOLUME: usize = 13;
+pub const BRIDGE_GATE: &str = "zone_set:set_bridge_return";
+
+/// Both return sets are initially disabled. At the prison the rescue
+/// script retires all outbound triggers and enables both return pairs.
+pub(super) fn validate_return<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    p: &Program,
+    steps: &[&Switch],
+) -> Result<()> {
+    let bad = || invalid("unexpected Cortana return trigger or script");
+    let startup = &p.scripts[p.script(THREADS[0], "startup")?].root;
+    let prison = &p.scripts[p.script(SCRIPTS[0], "dormant")?].root;
+    let enable = p.script(RETURN_SCRIPT, "static")?;
+    let commands = &p.scripts[enable].root;
+    if prison.arg(12)?.kind != Kind::Call(enable) || commands.args.len() != 12 {
+        return Err(bad());
+    }
+    let route = p.mission_route(map, mission)?;
+    let toggles = |e: &Expr, id: u32, value: bool| {
+        e.builtin("zone_set_trigger_volume_enable")
+            && matches!(e.args.as_slice(),[name,state] if name.kind==Kind::Literal(id)&&boolean(state,value))
+    };
+    for (i, step) in steps.iter().enumerate() {
+        let back = i >= 4;
+        if back {
+            let src = route.automatic_switch(mission, i, i + 1)?;
+            let (prepare, commit): (&[usize], usize) = if i == 4 {
+                (&[11, 12], BRIDGE_VOLUME)
+            } else {
+                (&[14], 15)
+            };
+            if step.from != i
+                || step.to != i + 1
+                || mission.zones[i + 1].name != ZONES[i + 1]
+                || src.members != step.members
+                || src.from_mask != step.from_mask
+                || src.to_mask != step.to_mask
+                || src.prepare != step.prepare
+                || src.commit != step.commit
+                || !step
+                    .prepare
+                    .iter()
+                    .map(|v| v.volume)
+                    .eq(prepare.iter().copied())
+                || !step.commit.iter().map(|v| v.volume).eq([commit])
+            {
+                return Err(bad());
+            }
+        }
+        for (j, entries) in [&step.prepare, &step.commit].into_iter().enumerate() {
+            let prefix = if j == 0 { "begin_zone_set" } else { "zone_set" };
+            let expected = format!("{prefix}:{}", ZONES[i + 1]);
+            let k = 2 * i + j;
+            if entries.is_empty() {
+                return Err(bad());
+            }
+            for v in entries {
+                if v.teleport_vehicles
+                    || map.string_id(v.name_id) != Some(expected.as_str())
+                    || !toggles(commands.arg(k)?, v.name_id, back)
+                    || (back && !toggles(startup.arg(k + 2)?, v.name_id, false))
+                {
+                    return Err(bad());
+                }
+            }
+        }
+    }
+    Ok(())
 }

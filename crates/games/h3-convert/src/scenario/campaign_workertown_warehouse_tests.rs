@@ -480,10 +480,16 @@ fn check_room_a<R: Read + Seek>(
     converted.to_store().unwrap();
 
     let (count, rows) = child(&converted.root, 0x160);
-    assert_eq!(count, 61);
+    assert_eq!(count, 75);
     let (group_count, groups) = child(&converted.root, 0x158);
     let pure_group = groups.bytes.chunks_exact(0x24).position(|g|g.starts_with(b"gr_la_pureforms\0")).unwrap();
     assert!(pure_group < group_count as usize);
+    let combat_group = groups.bytes.chunks_exact(0x24).position(|g|g.starts_with(b"gr_la_combat\0")).unwrap();
+    assert!(combat_group < group_count as usize);
+    for (i, starts) in [4,4,6,6,6,3,3,3,3,3,3,3,3,3].into_iter().enumerate() {
+        let at = (61 + i) * 0x74;
+        assert_eq!(child(rows, (at+0x48) as u32).0, starts);
+    }
     for (i, starts) in [15,9,9,7,8].into_iter().enumerate() {
         let at = (56 + i) * 0x74;
         assert_eq!(child(rows, (at+0x48) as u32).0, starts);
@@ -614,6 +620,18 @@ fn check_room_a<R: Read + Seek>(
     let mut vm = Vm::new(&scenario, &catalog, &image);
     vm.bindings.bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
     vm.bindings.bind(510, Box::new(|_, _| Ok(Cell::from_short(1))));
+    // At Factory control four the first wait sees five, then exactly four.
+    // Two more survivors keep the second wait blocked until the transfer.
+    vm.bindings.bind(326, Box::new(|engine, call| {
+        let tick = engine.game_time();
+        Ok(Cell::from_short(match call.arguments[0].0 {
+            28 => 3,
+            37 => 3,
+            38 => if tick < 110 { 2 } else { 1 },
+            61 | 62 if tick > 110 => 1,
+            _ => 0,
+        }))
+    }));
     vm.bindings.bind(33, Box::new(|engine, call| {
         let tick = engine.game_time();
         Ok(Cell::from_bool(match call.arguments[0].short() {
@@ -623,6 +641,7 @@ fn check_room_a<R: Read + Seek>(
             58 => tick >= 80,
             69..=75 => tick >= 100,
             76 => tick >= 120,
+            77 => tick >= 146,
             _ => false,
         }))
     }));
@@ -632,7 +651,7 @@ fn check_room_a<R: Read + Seek>(
         assert_eq!(vm.update(&mut host), Pass::Done);
         assert!(vm.faults().is_empty(), "{:?}", vm.faults());
     }
-    let placed: Vec<_> = host.log.iter().filter(|c| c.index == 290 && c.arguments[0] >= 24)
+    let placed: Vec<_> = host.log.iter().filter(|c| c.index == 290 && (24..56).contains(&c.arguments[0]))
         .map(|c| (c.arguments[0], c.tick)).collect();
     assert!(placed.iter().map(|p| p.0).eq(24..56), "{placed:?}");
     for (i, earliest, offsets) in [
@@ -649,33 +668,77 @@ fn check_room_a<R: Read + Seek>(
         }
     }
     assert_eq!(vm.global(7).unwrap().short(), 0);
-    // Progress 2 with seven survivors must skip the first conditional
-    // permanently. The next two see exactly six and then fewer than six.
+    let factory = |host: &RecordingEngine| host.log.iter()
+        .filter(|c| c.index == 290 && (61..66).contains(&c.arguments[0]))
+        .map(|c| (c.arguments[0], c.tick)).collect::<Vec<_>>();
+    let first = factory(&host);
+    assert!(first.iter().map(|p|p.0).eq([61,62]), "{first:?}");
+    assert!((110..120).contains(&first[0].1));
+    for tick in 146..=160 {
+        host.time = tick;
+        assert_eq!(vm.update(&mut host), Pass::Done);
+        assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+    }
+    let full = factory(&host);
+    assert!(full.iter().map(|p|p.0).eq(61..66), "{full:?}");
+    assert!(full[2].1 >= 146);
+    // Save after the transfer, before the first Lakebed volume. Restore
+    // without the entrance trigger so no assignment can run a second time.
+    let saved = vm.export_state().encode();
+    vm = Vm::new(&scenario, &catalog, &image);
+    vm.import_state(VmState::decode(&saved).unwrap()).unwrap();
+    for (target, moved) in [(28,true),(37,true),(38,true),(61,true),(62,true),(63,false)] {
+        let name = format!("la_transfer_{target}");
+        let slot = scenario.globals().iter().position(|g| g.name().unwrap() == name).unwrap();
+        assert_eq!(vm.global(slot).unwrap().boolean(), moved, "{name}");
+    }
+    vm.bindings.bind(510, Box::new(|_, _| Ok(Cell::from_short(1))));
+    // The transferred nine fall to six. A local survivor keeps the total
+    // over six until tick 190. The three late Factory squads stay behind.
+    // Pure Forms independently sample their three one-shot conditions.
     let sample = std::sync::Arc::new(std::sync::Mutex::new(vec![5i16,6,7]));
     let counts = sample.clone();
-    vm.bindings.bind(326, Box::new(move |_, call| {
-        assert_eq!(call.arguments[0].0, 0x4000_0000 | pure_group as u32);
-        Ok(Cell::from_short(counts.lock().unwrap().pop().expect("one sample per conditional")))
+    vm.bindings.bind(326, Box::new(move |engine, call| {
+        let tick = engine.game_time();
+        Ok(Cell::from_short(match call.arguments[0].0 {
+            id if id == (0x4000_0000 | pure_group as u32) =>
+                counts.lock().unwrap().pop().expect("one sample per conditional"),
+            id if id == (0x4000_0000 | combat_group as u32) => i16::from(tick < 190),
+            28 => 3,
+            37 if tick < 180 => 3,
+            38 | 61 | 62 => 1,
+            63..=65 => 3,
+            _ => 0,
+        }))
     }));
     vm.bindings.bind(33,Box::new(|engine, call| {
+        let tick = engine.game_time();
         Ok(Cell::from_bool(match call.arguments[0].short() {
-            77 | 79 | 82 => true,
-            83..=84 => engine.game_time() >= 165,
-            85 => engine.game_time() >= 185,
+            79 => true,
+            82 => tick >= 200,
+            83..=84 => tick >= 220,
+            85 => tick >= 240,
             _ => false,
         }))
     }));
-    for tick in 146..=205 {
+    for tick in 161..=265 {
         host.time=tick;
         assert_eq!(vm.update(&mut host),Pass::Done);
         assert!(vm.faults().is_empty(), "{:?}", vm.faults());
     }
     assert!(sample.lock().unwrap().is_empty());
-    let placed: Vec<_> = host.log.iter().filter(|c|c.index==290 && c.arguments[0]>=56)
+    let placed: Vec<_> = host.log.iter().filter(|c|c.index==290 && (56..61).contains(&c.arguments[0]))
         .map(|c| (c.arguments[0],c.tick)).collect();
     assert!(placed.iter().map(|p|p.0).eq([57,58,59,60]),"{placed:?}");
-    assert!((165..185).contains(&placed[0].1));
-    assert!(placed[1].1>=185 && placed[1..].iter().all(|p|p.1==placed[1].1));
+    assert!((220..240).contains(&placed[0].1));
+    assert!(placed[1].1>=240 && placed[1..].iter().all(|p|p.1==placed[1].1));
+    let combat: Vec<_> = host.log.iter().filter(|c|c.index==290 && c.arguments[0]>=66)
+        .map(|c| (c.arguments[0],c.tick)).collect();
+    assert!(combat.iter().map(|p|p.0).eq(66..75), "{combat:?}");
+    for (rows, range) in combat.chunks_exact(3).zip([190..200,200..220,220..240]) {
+        assert!(range.contains(&rows[0].1) && rows.iter().all(|r|r.1 == rows[0].1), "{combat:?}");
+    }
+    assert_eq!(factory(&host),full);
     assert_eq!(vm.global(7).unwrap().short(),5);
 }
 

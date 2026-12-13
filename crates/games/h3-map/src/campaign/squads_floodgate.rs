@@ -4,6 +4,9 @@ use super::*;
 use crate::campaign::transition::Warehouse;
 #[path = "squads_pure.rs"]
 mod pure;
+#[path = "squads_combat.rs"]
+mod combat;
+pub use combat::{CombatWaves, read_floodgate_combat};
 pub use pure::{PureStep, PureWaves, read_lakebed_pure};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

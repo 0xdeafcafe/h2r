@@ -24,6 +24,8 @@ const GENERIC: &str = r"ai\generic";
 const MARINE: &str = r"objects\characters\marine\ai\marine";
 const MARINE_FEMALE: &str = r"objects\characters\marine\ai\marine_female";
 const MARINE_SGT: &str = r"objects\characters\marine\ai\marine_sgt";
+const JACKAL: &str = r"objects\characters\jackal\ai\jackal";
+const JACKAL_MAJOR: &str = r"objects\characters\jackal\ai\jackal_major";
 const CARRIER: &str = r"objects\characters\floodcarrier\ai\flood_carrier";
 const INFECTION: &str = r"objects\characters\flood_infection\ai\flood_infection";
 const ELITE: &str = r"objects\characters\elite\ai\elite";
@@ -462,6 +464,44 @@ pub fn control_room<R: Read + Seek>(
     export(map, prefix, units, templates, "120_halo", CONTROL_ROOM_ROLES)
 }
 
+/// The opening convoy, Factory A infantry and the first lake vehicle crews.
+pub fn storm<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    let mut roles: Vec<_> = JUNGLE_ROLES.iter().copied().filter(|r| r.0 != NO_GRENADE).collect();
+    roles.extend([
+        (JACKAL, Some(GENERIC), Some(JACKAL_MAJOR)),
+        (JACKAL_MAJOR, Some(JACKAL), None),
+        (MARINE, Some(GENERIC), None),
+        (MARINE_FEMALE, Some(MARINE), None),
+        (MARINE_SGT, Some(MARINE), None),
+    ]);
+    export(map, prefix, units, templates, "040_voi", &roles)
+}
+
+const GUARD: &str = r"objects\characters\brute\ai\brute_bodyguard";
+const CHIEFTAIN: &str = r"objects\characters\brute\ai\brute_chieftain_armor";
+
+/// Parent and promotion links for the first shield generator's two squads.
+pub fn tower<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    export(map, prefix, units, templates, "100_citadel", &[
+        (GENERIC, None, None),
+        (BRUTE, Some(GENERIC), Some(BRUTE_MAJOR)),
+        (BRUTE_MAJOR, Some(BRUTE), Some(BRUTE_ULTRA)),
+        (BRUTE_ULTRA, Some(BRUTE_MAJOR), None),
+        (GUARD, Some(BRUTE_MAJOR), None),
+        (CHIEFTAIN, Some(BRUTE), None),
+    ])
+}
+
 /// Export the complete promotion and parent graph for the Ziggurat waves.
 pub fn summit<R: Read + Seek>(
     map: &mut H3Map<R>,
@@ -495,7 +535,8 @@ fn export<R: Read + Seek>(
         let base = match path {
             FLOOD_BASE | FLOOD_BRUTE | FLOOD_SHIELDED | PURE_BASE | STALKER => H2_FLOOD_ELITE,
             JOHNSON_BOSS => JOHNSON,
-            BRUTE_ULTRA => BRUTE_MAJOR,
+            BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
+            CHIEFTAIN => CAPTAIN,
             CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE => CAPTAIN,
             _ => path,
         };

@@ -163,7 +163,10 @@ fn disc_citadel_upper_tower_geometry() {
     }
     let mut slots = compose_slots(&mut set.main, &mission, zone, prefix, structures).unwrap();
     assert!((0..4).all(|i| slots.iter().any(|s| s.full[i])));
-    let globals = halo2_globals();
+    let globals = crate::materials::globals(
+        &halo2_globals(),
+        &crate::materials::read_globals(&mut set.main).unwrap(),
+    );
     for slot in &mut slots {
         let zone = &mut slot.geometry;
         crate::lighting::zone::convert_for_start(&mut set, zone, stem, prefix, 3).unwrap();

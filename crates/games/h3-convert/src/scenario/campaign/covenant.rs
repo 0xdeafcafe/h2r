@@ -9,6 +9,11 @@ use h3_map::campaign::scripts::{Program, covenant::*};
 use map::scenario_layout::{BlockKind, OBJECT_NAME_STRIDE, OBJECT_NAMES, block};
 use std::io::{Read, Seek};
 
+mod tower;
+pub use tower::schedule_tower;
+#[cfg(test)]
+pub(crate) use tower::check_tower;
+
 // Missing item graphs are already reported by objects::write. Never create
 // an object at a stale name index or substitute another sandbox's vehicle.
 fn create(
@@ -78,7 +83,18 @@ pub(super) fn write<R: Read + Seek>(
     opening: &Opening,
 ) -> Result<()> {
     let program = Program::read(&mission.scenario.root)?;
-    let plan = beach(map, mission, opening, &program)?;
+    link(root, map, mission, opening, &program, None)
+}
+
+fn link<R: Read + Seek>(
+    root: &mut Block,
+    map: &H3Map<R>,
+    mission: &Mission,
+    opening: &Opening,
+    program: &Program,
+    tower: Option<&tower::Link<'_>>,
+) -> Result<()> {
+    let plan = beach(map, mission, opening, program)?;
     let [setup, offer, intro, main] = THREADS;
     let timing = fade::handoff(&lower_body(&program.scripts[plan.handoff].root, &[]))?;
     let (mut n, mut scripts, mut globals, display) =
@@ -134,6 +150,9 @@ pub(super) fn write<R: Read + Seek>(
         &mut scripts,
         vec![(offer, 1, show), (intro, 1, start), (main, 0, startup)],
     )?;
+    if let Some(tower) = tower {
+        tower.append(&mut n, &mut scripts, &mut globals)?;
+    }
     fade::install(root, n, scripts, globals);
     Ok(())
 }

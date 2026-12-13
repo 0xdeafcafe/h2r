@@ -15,7 +15,7 @@ use map::scenario_layout::{BlockKind, OBJECT_NAME_STRIDE, OBJECT_NAMES, block as
 
 const GATE: (&str, u32) = (DOOR, 78);
 const SWITCH: (&str, u32) = ("lakebed_a_entry_switch", 53);
-const LAKE_DOOR: (&str, u32) = ("lakebed_a_entry_door", 50);
+pub(super) const LAKE_DOOR: (&str, u32) = ("lakebed_a_entry_door", 50);
 const ENTRY_SWITCH: (&str, u32) = ("factory_a_entry02_switch", 70);
 const MIDDLE_SWITCHES: [(&str, u32); 2] = [
     ("factory_a_middle_switch", 69),
@@ -167,7 +167,7 @@ pub(super) fn disable_kill(n: &mut Syntax, tail: usize) -> usize {
     call
 }
 
-fn wait(n: &mut Syntax, tail: usize, test: usize, interval: Option<i16>) -> usize {
+pub(super) fn wait(n: &mut Syntax, tail: usize, test: usize, interval: Option<i16>) -> usize {
     let (gate, head) = n.typed_call(21, "sleep_until", 4);
     n.link(tail, gate);
     n.link(head, test);
@@ -203,7 +203,13 @@ fn position(n: &mut Syntax, target: (&str, u32), closed: bool) -> usize {
     test
 }
 
-fn set(n: &mut Syntax, tail: usize, target: (&str, u32), power: bool, value: f32) -> usize {
+pub(super) fn set(
+    n: &mut Syntax,
+    tail: usize,
+    target: (&str, u32),
+    power: bool,
+    value: f32,
+) -> usize {
     let (call, h) = if power {
         n.typed_call(254, "device_set_power", 4)
     } else {
@@ -298,10 +304,28 @@ pub(super) fn threads(
     opened: usize,
     dispatch: usize,
     p: &LakeEntry,
-) -> [(&'static str, u16, usize); 3] {
-    // This insertion doesn't place intro_hog. The other arm of the
-    // authored OR must actually see a player in the factory.
-    let enter = volume(n, opened, ROOM, 7, None);
+    scene: Option<&combat::Combat<'_>>,
+) -> Vec<(&'static str, u16, usize)> {
+    let opened = if let Some(scene) = scene {
+        scene.infantry(n, opened)
+    } else {
+        opened
+    };
+    let enter = if let Some(scene) = scene {
+        let (either, args) = n.typed_call(6, "or", 5);
+        let inside = checkpoint::volume_test(n, (ROOM, 7));
+        let gunner = scene.gunner(n);
+        n.link(args, inside);
+        n.link(inside, gunner);
+        wait(n, opened, either, None)
+    } else {
+        volume(n, opened, ROOM, 7, None)
+    };
+    let enter = if scene.is_some() {
+        fade::wake(n, enter, combat::SAVE, 7)
+    } else {
+        enter
+    };
     let started = fade::wake(n, enter, CLOSER, 4);
     fade::wake(n, started, MIDDLE, 5);
     let (middle, head) = n.typed_call(0, "begin", 4);
@@ -323,21 +347,42 @@ pub(super) fn threads(
     let (lake, head) = n.typed_call(0, "begin", 4);
     let arrival = volume(n, head, ARRIVAL, p.arrival.volume, Some(p.arrival.interval));
     let open = position(n, LAKE_DOOR, false);
-    wait(n, arrival, open, Some(p.lake_poll));
-    [
+    let opened = wait(n, arrival, open, Some(p.lake_poll));
+    let mut scripts = vec![
         (CLOSER, 1, closer(n, p)),
         (MIDDLE, 1, middle),
         (LAKE, 1, lake),
-    ]
+    ];
+    if let Some(scene) = scene {
+        scene.lake(n, opened);
+        scripts.push((combat::SAVE, 1, scene.checkpoint(n)));
+        let (closer, h) = n.typed_call(0, "begin", 4);
+        let gate = volume(n, h, combat::CHECK, 51, None);
+        let (unlock, args) = n.typed_call(265, "device_group_change_only_once_more_set", 4);
+        let name = n.token("factory_a_middle_buttons");
+        let group = n.push(18, 18, 9, name, scene.middle_group());
+        let off = n.push(5, 5, 9, u32::MAX, 0);
+        n.link(gate, unlock);
+        n.link(args, group);
+        n.link(group, off);
+        set(n, unlock, ("factory_a_middle02", 76), false, 0.);
+        scripts.push((combat::CLOSE, 1, closer));
+    }
+    scripts
 }
 
 #[cfg(test)]
-pub(super) fn verify(root: &Block, bytes: &[u8]) {
+pub(super) fn verify(root: &Block, bytes: &[u8], players: Option<i16>) {
     use hs::vm::mock::{Policy, RecordingEngine};
     use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
 
     let scenario = fade::tests::decode(root);
-    assert_eq!(scenario.scripts().len(), 7);
+    assert_eq!(
+        scenario.scripts().len(),
+        if players.is_some() { 9 } else { 7 }
+    );
+    let count = players.unwrap_or(4);
+    let failed = players == Some(1);
     for name in [MIDDLE, CLOSER, LAKE] {
         assert_eq!(scenario.script(name).unwrap().kind(), 1);
     }
@@ -351,13 +396,90 @@ pub(super) fn verify(root: &Block, bytes: &[u8]) {
     host.keep = 10000;
     let bind = |vm: &mut Vm<'_>| {
         vm.bindings
-            .bind(38, Box::new(|_, _| Ok(Cell::from_short(4))));
+            .bind(38, Box::new(move |_, _| Ok(Cell::from_short(count))));
         vm.bindings.bind(
             37,
             Box::new(|_, c| Ok(Cell(1 + c.arguments[1].short() as u32))),
         );
         vm.bindings
             .bind(222, Box::new(|_, _| Ok(Cell::from_bool(false))));
+        vm.bindings.bind(
+            334,
+            Box::new(move |_, c| {
+                let slot = c.arguments[0].short();
+                if slot == 9 {
+                    return Ok(Cell::from_short(2));
+                }
+                assert!((5..=8).contains(&slot));
+                Ok(Cell::from_short(if failed && slot == 8 { 0 } else { 1 }))
+            }),
+        );
+        vm.bindings.bind(
+            326,
+            Box::new(|e, c| {
+                let slot = c.arguments[0].short();
+                if slot == 9 {
+                    return Ok(Cell::from_short(2));
+                }
+                assert!((5..=8).contains(&slot));
+                Ok(Cell::from_short(if slot == 8 && e.game_time() < 1060 {
+                    1
+                } else {
+                    0
+                }))
+            }),
+        );
+        // Keep both members alive. Either may stay mounted after the
+        // other dismounts. An unmounted crew never arms the checkpoint.
+        vm.bindings.bind(
+            285,
+            Box::new(|_, c| {
+                let actor = c.arguments[0].0;
+                assert!(matches!(actor, 0xc009_0000 | 0xc009_0001));
+                Ok(Cell(100 + (actor & 1)))
+            }),
+        );
+        vm.bindings.bind(
+            339,
+            Box::new(move |e, c| {
+                let actor = c.arguments[0].0;
+                assert!(matches!(actor, 0xc009_0000 | 0xc009_0001));
+                let member = actor & 1;
+                let until = match (count, member) {
+                    (1, 1) => i32::MAX,
+                    (4, _) => 0,
+                    (2, 1) | (3, 0) => 1530,
+                    _ => 1470,
+                };
+                Ok(if e.game_time() < until {
+                    Cell(42 + member)
+                } else {
+                    Cell::NONE
+                })
+            }),
+        );
+        vm.bindings.bind(
+            224,
+            Box::new(|_, c| {
+                let vehicle = c.arguments[0].0;
+                let unit = c.arguments[2].0;
+                Ok(Cell::from_bool(vehicle != u32::MAX && vehicle + 58 == unit))
+            }),
+        );
+        vm.bindings.bind(
+            340,
+            Box::new(|_, c| {
+                assert_eq!(c.arguments[0].0, 0xc000_0000);
+                Ok(Cell(42))
+            }),
+        );
+        vm.bindings.bind(
+            223,
+            Box::new(move |e, c| {
+                assert_eq!(c.arguments[0].0, 42);
+                Ok(Cell::from_bool(count == 2 && e.game_time() >= 240))
+            }),
+        );
         vm.bindings.bind(
             510,
             Box::new(|e, _| {
@@ -392,13 +514,15 @@ pub(super) fn verify(root: &Block, bytes: &[u8]) {
         );
         vm.bindings.bind(
             33,
-            Box::new(|e, c| {
+            Box::new(move |e, c| {
                 let tick = e.game_time();
                 let inside = match c.arguments[0].short() {
                     5 => tick >= 140,
                     7 => {
                         assert!(tick >= 180);
-                        tick >= 240
+                        // Two players: the vehicle arm alone must wake
+                        // the closer, which still waits for the exit.
+                        count != 2 && tick >= 240
                     }
                     12 => {
                         assert!(tick >= 570);
@@ -416,6 +540,14 @@ pub(super) fn verify(root: &Block, bytes: &[u8]) {
                         assert!(tick >= 1260);
                         tick >= 1290
                     }
+                    51 => {
+                        assert!(tick >= 1343);
+                        tick >= 1400
+                    }
+                    67 => {
+                        assert!(matches!(count, 2 | 3) && tick >= 1530);
+                        tick < 1640
+                    }
                     v => panic!("unexpected Storm volume {v}"),
                 };
                 Ok(Cell::from_bool(inside))
@@ -425,13 +557,15 @@ pub(super) fn verify(root: &Block, bytes: &[u8]) {
     let mut vm = Vm::new(&scenario, &catalog, &image);
     bind(&mut vm);
     assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
-    for tick in 0..=1400 {
+    for tick in 0..=1840 {
         host.time = tick;
         assert_eq!(vm.update(&mut host), Pass::Done);
         assert!(vm.faults().is_empty(), "{:?}", vm.faults());
         if tick == 990 {
             assert!(!host.counts.contains_key(&254));
             assert!(!host.counts.contains_key(&508));
+        }
+        if matches!(tick, 990 | 1500 | 1680) {
             let state = vm.export_state().encode();
             vm = Vm::new(&scenario, &catalog, &image);
             vm.import_state(VmState::decode(&state).unwrap()).unwrap();
@@ -446,14 +580,59 @@ pub(super) fn verify(root: &Block, bytes: &[u8]) {
     };
     assert_eq!(calls(30)[0].arguments[0] as u16, 144);
     let writes = calls(256);
-    assert_eq!(writes.len(), 2);
+    let cleared = matches!(players, Some(2 | 3));
+    assert_eq!(
+        writes.len(),
+        if players.is_some() {
+            3 + usize::from(cleared)
+        } else {
+            2
+        }
+    );
     assert!(writes[0].tick >= 240 && writes[0].tick < 570);
     assert_eq!(writes[0].arguments[1], 1f32.to_bits());
     assert!((630..730).contains(&writes[1].tick));
     assert_eq!(writes[1].arguments[1], 0);
     assert_eq!(calls(265)[0].tick, writes[1].tick);
-    assert_eq!(calls(105).len(), 1);
-    assert_eq!(calls(105)[0].arguments, [3, 82]);
+    if count >= 3 {
+        assert_eq!(calls(105).len(), 1);
+        assert_eq!(calls(105)[0].arguments, [3, 82]);
+    } else {
+        assert!(calls(105).is_empty());
+    }
+    if players.is_some() {
+        let placed = calls(290);
+        assert_eq!(
+            placed.iter().map(|e| e.arguments[0]).collect::<Vec<_>>(),
+            [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+        );
+        assert_eq!(calls(291).len(), 1);
+        assert_eq!(calls(291)[0].arguments, [4, 7 - count as u32]);
+        assert!(placed[4].tick >= 180 && placed[7].tick < 240);
+        assert!(placed[8].tick >= 1340);
+        assert_eq!(placed[9].tick, placed[8].tick + 1);
+        assert_eq!(placed[10].tick, placed[9].tick + 1);
+        assert_eq!(placed[11].tick, placed[10].tick + 1);
+        assert_eq!(placed[12].tick, placed[11].tick);
+        assert!(writes[2].tick >= 1400);
+        assert_eq!(writes[2].arguments[1], 0);
+        let saves = calls(588);
+        let opening = if failed { 4 } else { 5 };
+        assert_eq!(saves.len(), opening + usize::from(cleared));
+        assert_eq!(saves[opening - 1].tick, placed[11].tick);
+        if cleared {
+            assert!((1640..1680).contains(&writes[3].tick));
+            assert_eq!(writes[3].arguments[1], 0);
+            assert_eq!(saves[opening].tick, writes[3].tick + 90);
+        }
+        assert_eq!(
+            saves
+                .iter()
+                .filter(|s| (1060..1110).contains(&s.tick))
+                .count(),
+            usize::from(!failed)
+        );
+    }
     assert_eq!(calls(254).len(), 1);
     assert!((1120..1130).contains(&calls(254)[0].tick));
     assert_eq!(calls(254)[0].arguments[1], 1f32.to_bits());

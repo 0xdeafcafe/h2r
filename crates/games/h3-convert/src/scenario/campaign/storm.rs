@@ -1,5 +1,5 @@
-//! Direct on-foot insertion in The Storm. Vehicle loading and the convoy's
-//! command scripts are outside this branch. Keep the actual vehicle test.
+//! The Storm's on-foot insertion, Factory A and the first lake crossing.
+//! Convoy placement and encounter scripts share the exported squad table.
 use super::opening_threads::{append_scripts, delay, entry_ready, require_machine, resident, save};
 use super::{
     Block, Geometry, H3Map, Mission, Result, Switch, checkpoint, fade, name32, trigger_names,
@@ -8,6 +8,9 @@ use crate::campaign_scripts::lower_body;
 use h3_map::campaign::scripts::{Program, storm::*};
 use std::io::{Read, Seek};
 
+#[path = "storm/combat.rs"]
+mod combat;
+pub use combat::schedule_storm;
 #[path = "storm/factory.rs"]
 mod factory;
 
@@ -75,7 +78,7 @@ pub(super) fn write<R: Read + Seek>(
     } else {
         None
     };
-    link(root, &program, pitch, &plan, linked, lake.as_ref())
+    link(root, &program, pitch, &plan, linked, lake.as_ref(), None)
 }
 
 fn link(
@@ -85,6 +88,7 @@ fn link(
     plan: &FactoryA,
     linked: bool,
     lake: Option<&lake::LakeEntry>,
+    combat: Option<&combat::Combat<'_>>,
 ) -> Result<()> {
     let timing = fade::handoff(&lower_body(&program.scripts[plan.handoff].root, &[]))?;
     let (mut nodes, mut scripts, mut globals, release) =
@@ -111,6 +115,11 @@ fn link(
     let ready = delay(&mut nodes, players, plan.insertion_delay);
     let inserted = checkpoint::objective(&mut nodes, ready, INDEX, INDEX_SLOT, 1, false);
     let first = checkpoint::objective(&mut nodes, inserted, WAVE, WAVE_SLOT, 1, false);
+    let first = if let Some(scene) = combat {
+        scene.convoy(&mut nodes, first)
+    } else {
+        first
+    };
     let dispatched = fade::wake(&mut nodes, first, INTRO, 0);
 
     let display = fade::wake(&mut nodes, release, TITLE, TITLE_SCRIPT);
@@ -135,7 +144,7 @@ fn link(
         let opened = wait_for_door(&mut nodes, next, plan);
         definitions.push((FACTORY, 1, factory));
         if let Some(lake) = lake {
-            definitions.extend(factory::threads(&mut nodes, opened, dispatch, lake));
+            definitions.extend(factory::threads(&mut nodes, opened, dispatch, lake, combat));
         }
     }
     append_scripts(&mut scripts, definitions)?;
@@ -144,7 +153,13 @@ fn link(
 }
 
 #[cfg(test)]
-pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Mission, pitch: i16) {
+pub(super) fn check<R: Read + Seek>(
+    converted: &super::Converted,
+    map: &H3Map<R>,
+    mission: &Mission,
+    pitch: i16,
+) {
+    let root = &converted.root;
     let mut program = Program::read(&mission.scenario.root).unwrap();
     let plan = factory_a(map, mission, &program).unwrap();
     assert_eq!(
@@ -167,7 +182,7 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
     // The production writer checks the destination and automatic row. Here the
     // VM receives controlled section changes independently of BSP composition.
     let mut linked = root.clone();
-    link(&mut linked, &program, pitch, &plan, true, None).unwrap();
+    link(&mut linked, &program, pitch, &plan, true, None, None).unwrap();
     verify(&linked, pitch, true, false, &bytes);
     verify(&linked, pitch, true, true, &bytes);
 
@@ -187,8 +202,11 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
     );
     assert_eq!((lake.arrival.volume, lake.lake_poll), (15, 1));
     let mut full = root.clone();
-    link(&mut full, &program, pitch, &plan, true, Some(&lake)).unwrap();
-    factory::verify(&full, &bytes);
+    link(&mut full, &program, pitch, &plan, true, Some(&lake), None).unwrap();
+    factory::verify(&full, &bytes, None);
+    combat::check(
+        converted, map, mission, pitch, &program, &plan, &lake, &bytes,
+    );
 
     // A continuously active commit box or a power-up before the timer
     // changes the mission. Do not convert either as a scripted crossing.

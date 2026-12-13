@@ -917,6 +917,13 @@ fn convert_and_enter<R: Read + Seek>(
             objects.losses.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
         }
     }
+    if let Some(campaign) = inputs.campaign.filter(|c| source.stem == "040_voi" && c.onward.len() >= 2) {
+        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Storm)?;
+        let written = objects.written.keys().cloned().collect();
+        scenario::campaign::schedule_storm(
+            &mut c, &set.main, &campaign.mission, &campaign.opening, &written,
+        ).map_err(|why| format!("Storm encounters: {why}"))?;
+    }
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "120_halo") {
         for key in arsenal::control_room_gear(Game::Halo3.prefix()) {
             if !objects.written.contains_key(&key) {
@@ -930,6 +937,14 @@ fn convert_and_enter<R: Read + Seek>(
             &mut c, &set.main, &campaign.mission, &campaign.opening,
             &campaign.onward, &campaign.slots, &written,
         ).map_err(|why| format!("Halo summit: {why}"))?;
+    }
+    if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "100_citadel") {
+        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Tower)?;
+        let written = objects.written.keys().cloned().collect();
+        scenario::campaign::schedule_tower(
+            &mut c, &set.main, &campaign.mission, &campaign.opening,
+            &campaign.onward, &campaign.slots, &written,
+        ).map_err(|why| format!("first tower: {why}"))?;
     }
     let mut warehouse_linked = false;
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi") {
@@ -1910,10 +1925,18 @@ fn character_step<R: Read + Seek>(
     let player = match source.level {
         LevelKind::Campaign => {
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
-            if source.stem == "120_halo" {
+            if source.stem == "040_voi" {
+                for actor in h3_convert::characters::STORM_ACTORS {
+                    unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
+                }
+            } else if source.stem == "120_halo" {
                 for actor in h3_convert::characters::SUMMIT_ACTORS.into_iter()
                     .chain(h3_convert::characters::CONTROL_ROOM_ACTORS)
                 {
+                    unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
+                }
+            } else if source.stem == "100_citadel" {
+                for actor in h3_convert::characters::TOWER_ACTORS {
                     unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
                 }
             } else if source.stem == "050_floodvoi" {
@@ -2027,6 +2050,7 @@ fn character_tag(tag: LooseTag) -> Result<Built, String> {
 }
 
 enum Encounter {
+    Storm,
     Crater,
     Jungle,
     Workertown,
@@ -2036,6 +2060,7 @@ enum Encounter {
     Lakebed,
     Summit,
     ControlRoom,
+    Tower,
 }
 
 /// Export each encounter's complete character graph separately from its units.
@@ -2054,6 +2079,8 @@ fn encounter_characters<R: Read + Seek>(
     let export = match encounter {
         Encounter::Summit => h3_convert::characters::ai::summit,
         Encounter::ControlRoom => h3_convert::characters::ai::control_room,
+        Encounter::Tower => h3_convert::characters::ai::tower,
+        Encounter::Storm => h3_convert::characters::ai::storm,
         Encounter::Crater => h3_convert::characters::ai::sierra,
         Encounter::Jungle => h3_convert::characters::ai::jungle_walk,
         Encounter::Workertown => h3_convert::characters::ai::workertown,

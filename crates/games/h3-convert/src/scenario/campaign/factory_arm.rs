@@ -121,6 +121,9 @@ pub(super) fn append(
         &lake.dispatch,
     )?;
     let (begin, head) = nodes.typed_call(0, "begin", 4);
+    let head = if let Some(combat) = room.and_then(|r| r.combat.as_ref()) {
+        combat.lakebed(nodes, scripts, head, slot + 1)?
+    } else { head };
     let index = dormant(scripts, "enc_lakebed_a", begin)?;
     let lake_a_wake = fade::wake(nodes, entrance, "enc_lakebed_a", index);
     let gate = any_entrance(

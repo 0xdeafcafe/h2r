@@ -14,8 +14,9 @@ mod ark_flights;
 pub use ark_flights::schedule_ark_flights;
 mod cortana;
 mod covenant;
+pub use covenant::schedule_tower;
 #[cfg(test)]
-pub(crate) use covenant::check_covenant_slots;
+pub(crate) use covenant::{check_covenant_slots, check_tower};
 mod crows_nest;
 #[path = "campaign_fade.rs"]
 mod fade;
@@ -25,6 +26,7 @@ mod halo;
 pub use halo::schedule_summit;
 mod opening_threads;
 mod storm;
+pub use storm::schedule_storm;
 mod tsavo;
 #[path = "campaign_squads.rs"]
 pub mod squads;
@@ -539,6 +541,11 @@ fn build<R: Read + Seek>(
         .collect::<Result<Vec<_>>>()?;
     put_block(&mut root, PROFILES, PROFILE, profiles);
     let target_homes = std::mem::take(&mut changes.homes);
+    let return_slot = if map.header().name == "110_hc" && steps.len() > 4 {
+        Some(changes.defer(h3_map::campaign::scripts::cortana::rescue::BRIDGE_VOLUME)?)
+    } else {
+        None
+    };
     volumes_and_flags(map, s, &mut root, changes)?;
     if map.header().name == "050_floodvoi" {
         workertown::write(&mut root, s, opening.script_pitch)?;
@@ -576,7 +583,7 @@ fn build<R: Read + Seek>(
     } else if map.header().name == "070_waste" {
         ark::write(&mut root, map, mission, opening.script_pitch)?;
     } else if map.header().name == "110_hc" {
-        cortana::write(&mut root, map, mission, opening.script_pitch, steps)?;
+        cortana::write(&mut root, &mut refs, map, mission, opening.script_pitch, steps, return_slot)?;
     } else if map.header().name == "120_halo" {
         halo::write(&mut root, map, mission, opening.script_pitch, steps)?;
     } else if map.header().name == "100_citadel" {

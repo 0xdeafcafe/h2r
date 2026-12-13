@@ -226,8 +226,14 @@ pub fn compose_slots<R: Read + Seek>(
                     })
                     .collect::<Result<_>>()?;
             }
-            if plan.corridor {
-                hash.update(b"seam-corridor/2");
+            if let Some(margin) = plan.corridor {
+                // Identical cluster masks can retain different cells.
+                if margin == 5 {
+                    hash.update(b"seam-corridor/2");
+                } else {
+                    hash.update(b"seam-corridor/3");
+                    hash.update(&[margin]);
+                }
             }
             for mask in &plan.clusters {
                 hash.update(&(mask.len() as u32).to_le_bytes());

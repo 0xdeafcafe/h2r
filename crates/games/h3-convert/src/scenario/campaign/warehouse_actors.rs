@@ -6,6 +6,10 @@ use h3_map::campaign::squads::{
     read_warehouse_room, read_workertown_waves,
 };
 
+#[path = "flood_combat.rs"]
+mod combat;
+use combat::Combat;
+
 const ROOM: &str = "sc_wh_ai_placement_room_a";
 
 struct Pure<'a> {
@@ -17,6 +21,7 @@ struct Pure<'a> {
 
 pub(super) struct Room<'a> {
     pure: Option<Pure<'a>>,
+    pub(super) combat: Option<Combat<'a>>,
     placements: &'a [(i16, &'a Squad)],
     pauses: [i16; 3],
     later: Vec<(FloodWave, &'a [(i16, &'a Squad)])>,
@@ -86,6 +91,27 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
             Err(why) => omissions.push(format!("Lakebed Pure Form reinforcements omitted: {why}")),
         }
     }
+    let pure_end = all.squads.len();
+    let mut combat = None;
+    if installed.iter().any(|(w, _)| *w == FloodWave::LakeA)
+        && installed.iter().any(|(w, _)| *w == FloodWave::Factory)
+    {
+        let append = || {
+            let branch =
+                h3_map::campaign::squads::read_floodgate_combat(map, mission, source, &plan, &all)?;
+            if let Some(key) = squads::required(&branch.actors)?.difference(written).next() {
+                return Err(invalid(format!("missing exported tag {key}")));
+            }
+            Ok((squads::merge(&all, &branch.actors)?, branch.transfer))
+        };
+        match append() {
+            Ok((next, transfer)) => {
+                combat = Some(transfer);
+                all = next;
+            }
+            Err(why) => omissions.push(format!("Floodgate combat waves omitted: {why}")),
+        }
+    }
     let mut candidate = converted.clone();
     let bindings = squads::write_floodgate(&mut candidate, &all, written, start)?;
     let pure = if let Some((first, source_group, steps)) = pure {
@@ -98,7 +124,7 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
             group,
             name,
             steps,
-            rows: &bindings.placements[first..],
+            rows: &bindings.placements[first..pure_end],
         })
     } else {
         None
@@ -117,6 +143,7 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
         mission,
         last,
         Some(Room {
+            combat: combat.map(|members| Combat::new(&bindings, members, pure_end)),
             pure,
             placements: &bindings.placements[start..end],
             later: installed
@@ -225,20 +252,17 @@ pub(super) fn wave(
         if pauses.contains(&i) {
             tail = pause(nodes, tail, 1);
         }
-        let &(base, squad) = row;
-        for (team, _) in squad.fireteams.iter().enumerate() {
-            let target = i16::try_from(base as usize + team)
-                .map_err(|_| invalid("Floodgate squad overflow"))?;
-            let name = squads::floodgate_name(squad, team);
-            let place = squads::place_count(nodes, target, &name, None);
-            nodes.link(tail, place);
-            tail = place;
-        }
+        tail = place_teams(nodes, tail, *row)?;
     }
     if wave == FloodWave::LakeA
         && let Some(pure) = room.and_then(|r| r.pure.as_ref())
     {
         pure.append(nodes, tail, warehouse_slot + 4)?;
+    }
+    if wave == FloodWave::Factory
+        && let Some(c) = room.and_then(|r| r.combat.as_ref())
+    {
+        c.factory(nodes, tail, warehouse_slot + 3)?;
     }
     let slot = factory_arm::dormant(scripts, script, begin)?;
     Ok(fade::wake(nodes, previous, script, slot))
@@ -279,4 +303,17 @@ impl Pure<'_> {
         }
         Ok(())
     }
+}
+
+fn place_teams(nodes: &mut fade::Syntax, mut tail: usize, row: (i16, &Squad)) -> Result<usize> {
+    let (base, squad) = row;
+    for (team, _) in squad.fireteams.iter().enumerate() {
+        let target =
+            i16::try_from(base as usize + team).map_err(|_| invalid("Floodgate squad overflow"))?;
+        let name = squads::floodgate_name(squad, team);
+        let place = squads::place_count(nodes, target, &name, None);
+        nodes.link(tail, place);
+        tail = place;
+    }
+    Ok(tail)
 }

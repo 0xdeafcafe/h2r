@@ -3,12 +3,14 @@
 use super::*;
 use crate::campaign::scripts::insertion::start;
 
-pub(crate) const ZONES: [&str; 5] = [
+pub(crate) const ZONES: [&str; 7] = [
     "set_intro_halls",
     "set_pelican_hill",
     "set_bridge",
     "set_prisoner",
     "set_reactor",
+    "set_bridge_return",
+    "set_pelican_hill_return",
 ];
 
 /// Source counter names in the order used by the outbound encounters.
@@ -66,12 +68,15 @@ pub fn outbound<R: Read + Seek>(
         0 | 1 => return Ok(Vec::new()),
         2 => 2,
         3 => 4,
-        4 => 7,
+        4..=6 => 7,
         _ => return Err(invalid("unsupported Cortana return route")),
     };
     let startup = &p.scripts[p.script(THREADS[0], "startup")?].root.args;
     let route = p.mission_route(map, mission)?;
-    for (i, step) in steps.iter().enumerate() {
+    if steps.len() > 4 {
+        rescue::validate_return(map, mission, p, steps)?;
+    }
+    for (i, step) in steps.iter().take(4).enumerate() {
         let source = route.automatic_switch(mission, i, i + 1)?;
         if step.from != i
             || step.to != i + 1

@@ -997,5 +997,18 @@ fn disc_cortana_targets_keep_collision_and_authored_shields() {
         assert_eq!(f32_at(&row.bytes, 0x8c), vitality);
         assert_eq!(string_at(row, 0x90), Some(material));
         model.to_store().unwrap();
+        if group == "bloc" {
+            for (tier, capacity) in [("heroic", 120.), ("legendary", 180.)] {
+                let body = object.tags.iter().find(|t| t.key == pylons::variant(&object.key, tier)).unwrap();
+                let hlmt = object.tags.iter().find(|t| t.key == pylons::variant(&model.key, tier)).unwrap();
+                assert!(body.root.fixups.iter().any(|f| matches!(&f.kind,
+                    FixupKind::TagRef(id) if body.refs.key(*id) == Some(&hlmt.key))));
+                let (_, damage) = child(&hlmt.root, 0x60).unwrap();
+                assert_eq!(f32_at(&damage.bytes, 0x8c), capacity);
+                assert_eq!(string_at(damage, 0x90), Some(material));
+                body.to_store().unwrap();
+                hlmt.to_store().unwrap();
+            }
+        }
     }
 }

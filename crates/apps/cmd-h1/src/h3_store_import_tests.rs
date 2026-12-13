@@ -979,3 +979,29 @@ fn campaign_cast_sources_prefer_complete_coverage_and_resolve_split_roles_once()
     assert_eq!(cast_sources(complete), [("d", vec![0, 1, 2])]);
     assert!(cast_sources(vec![("empty", vec![])]).is_empty());
 }
+
+#[test]
+fn campaign_cast_reuses_only_the_exact_completed_export() {
+    let mut rows: Vec<_> = ["other", "skipped", "failed", "incomplete", "selected"]
+        .into_iter()
+        .map(|stem| {
+            let mut report = MapReport { stem: stem.into(), ..MapReport::default() };
+            report.level.entered = stem != "incomplete";
+            report.skipped = stem == "skipped";
+            report.failed = (stem == "failed").then(|| "failed conversion".into());
+            report.sounds.stored.insert(TagKey::new(FourCC(*b"snd!"), stem.to_owned()));
+            report
+        })
+        .collect();
+    let (selected, reuse) = cast_report(&mut rows, "selected").unwrap();
+    assert!(reuse);
+    assert_eq!(selected.stem, "selected");
+    assert_eq!(selected.sounds.stored.len(), 1);
+    assert!(selected.sounds.stored.iter().all(|k| k.path == "selected"));
+    for name in ["skipped", "failed", "incomplete", "absent"] {
+        let (diagnostics, reuse) = cast_report(&mut rows, name).unwrap();
+        assert!(!reuse);
+        assert_eq!(diagnostics.stem, "other");
+    }
+    assert!(cast_report(&mut rows[1..4], "skipped").is_none());
+}

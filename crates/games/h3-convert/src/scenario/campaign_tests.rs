@@ -216,9 +216,13 @@ fn disc_encounters(composed: bool, ground: bool) -> hs::Scenario {
             ).unwrap();
             let field = joined.root.fixups.iter().find(|f| f.offset == 0x130).unwrap();
             let FixupKind::Block { count, child } = &field.kind else { panic!() };
-            assert_eq!(*count, 3);
-            for (i, volume) in [2, 4, 7].into_iter().enumerate() {
-                assert_eq!(child.bytes[14 * i..14 * i + 6], [volume, 0, i as u8, 0, i as u8 + 1, 0]);
+            let expected = [
+                (2, 0), (4, 1), (7, 2), (11, 3), (13, 4), (17, 5),
+                (19, 6), (162, 6), (21, 7), (22, 7),
+            ];
+            assert_eq!(*count as usize, expected.len());
+            for (i, (volume, from)) in expected.into_iter().enumerate() {
+                assert_eq!(child.bytes[14 * i..14 * i + 6], [volume, 0, from, 0, from + 1, 0]);
             }
             joined.to_store().unwrap();
         }

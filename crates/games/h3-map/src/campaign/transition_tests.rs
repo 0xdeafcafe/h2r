@@ -380,3 +380,40 @@ fn disc_tsavo_forward_vehicle_transfers() {
     steps[1].from_mask = steps[1].to_mask;
     assert!(steps[1].vehicle_member().is_err());
 }
+
+
+#[test]
+#[ignore = "reads Sierra 117 zone changes from H3_ISO"]
+fn disc_sierra_forward_route_reaches_the_dam() {
+    let image = || crate::tests::image().expect("set H3_ISO");
+    let entry = crate::campaign::inventory(image()).unwrap().into_iter()
+        .find(|e| e.info.map_id == 3010).unwrap();
+    let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
+    let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let opening = crate::campaign::mission_opening(&set.main, &mission).unwrap();
+    let steps = opening_switches(&set.main, &mission, &opening).unwrap();
+    let expected: &[(usize, usize, &[usize], &[usize])] = &[
+        (1, 2, &[1], &[2]),
+        (2, 3, &[3], &[4]),
+        (3, 4, &[5, 6], &[7]),
+        (4, 5, &[8, 9, 10, 160], &[11]),
+        (5, 6, &[12, 161], &[13]),
+        (6, 7, &[14, 15, 16], &[17]),
+        (7, 9, &[18], &[19, 162]),
+        (9, 10, &[20], &[21, 22]),
+    ];
+    assert_eq!(steps.len(), expected.len());
+    for (step, &(from, to, prepare, commit)) in steps.iter().zip(expected) {
+        assert_eq!((step.from, step.to), (from, to));
+        assert!(step.prepare.iter().map(|v| v.volume).eq(prepare.iter().copied()));
+        assert!(step.commit.iter().map(|v| v.volume).eq(commit.iter().copied()));
+        assert_eq!(step.vehicle_member().unwrap(), None);
+        assert_ne!(step.retained(), 0);
+    }
+    let program = Program::read(&mission.scenario.root).unwrap();
+    let route = program.mission_route(&set.main, &mission).unwrap();
+    assert!(route.zones.iter().any(|(site, action)|
+        program.scripts[site.script].name == "ins_brute_ambush"
+            && matches!(action, crate::campaign::scripts::ZoneAction::Switch(9))));
+    assert!(!route.triggers.iter().any(|row| row.commit == Some(8)));
+}

@@ -132,6 +132,24 @@ impl Changes {
         Ok(())
     }
 
+    /// Take one authored crossing out of the unconditional switch table.
+    /// The mission script owns its enable time. Keep the destination
+    /// computed from geometry and refuse a partition-dependent landing.
+    pub(super) fn defer(&mut self, volume: usize) -> Result<u16> {
+        let bad = || invalid("missing or ambiguous deferred campaign switch");
+        let belongs = |r: &Block| usize::from(opening_threads::word(&r.bytes, 0)) == volume;
+        let mut landing = None;
+        for r in self.automatic.iter().filter(|r| belongs(r)) {
+            let to = opening_threads::word(&r.bytes, 4);
+            if landing.replace(to).is_some_and(|previous| previous != to) {
+                return Err(bad());
+            }
+        }
+        let to = landing.ok_or_else(bad)?;
+        self.automatic.retain(|r| !belongs(r));
+        Ok(to)
+    }
+
     pub(super) fn install(mut self, root: &mut Block, volumes: &mut Vec<Block>) {
         volumes.append(&mut self.extra);
         self.automatic.append(&mut self.internal);
@@ -238,7 +256,7 @@ fn touches(a: [[f32; 2]; 3], b: [[f32; 2]; 3]) -> bool {
         || (0..3).all(|i| a[i][0] <= b[i][1] && b[i][0] <= a[i][1])
 }
 
-fn entry_slot(group: &[ActiveSlot], retained: &[bool], volume: &Struct) -> Result<usize> {
+pub(super) fn entry_slot(group: &[ActiveSlot], retained: &[bool], volume: &Struct) -> Result<usize> {
     if group.len() <= 1 {
         return Ok(0);
     }
@@ -424,6 +442,29 @@ pub(super) fn overlap(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deferred_switch_preserves_the_composed_landing_and_other_routes() {
+        let mut changes = Changes::default();
+        changes.automatic = vec![
+            change(10, 3, 5).unwrap(),
+            change(13, 5, 7).unwrap(),
+            change(13, 6, 8).unwrap(),
+            change(15, 7, 9).unwrap(),
+        ];
+        assert!(changes.defer(13).is_err());
+        assert_eq!(changes.automatic.len(), 4);
+        changes.automatic[2] = change(13, 6, 7).unwrap();
+        assert_eq!(changes.defer(13).unwrap(), 7);
+        assert!(changes.defer(13).is_err());
+        assert!(
+            changes
+                .automatic
+                .iter()
+                .map(|row| opening_threads::word(&row.bytes, 0))
+                .eq([10, 15])
+        );
+    }
 
     #[test]
     fn switch_box_uses_the_signed_axes_and_keeps_boundary_contacts() {

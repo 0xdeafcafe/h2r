@@ -160,6 +160,10 @@ pub(super) fn place_count(
 type SourceSlot = (FourCC, usize);
 
 fn dependencies(allies: &Allies) -> Result<BTreeMap<SourceSlot, TagKey>> {
+    palette_keys(allies, false)
+}
+
+fn palette_keys(allies: &Allies, storm: bool) -> Result<BTreeMap<SourceSlot, TagKey>> {
     let mut seen = BTreeMap::new();
     for (squad, team) in allies
         .squads
@@ -171,9 +175,9 @@ fn dependencies(allies: &Allies) -> Result<BTreeMap<SourceSlot, TagKey>> {
             .enumerate()
         {
             if load.equipment.is_some()
-                || (load.vehicle.is_some() && !jungle::phantom(squad))
+                || (load.vehicle.is_some() && !storm && !jungle::phantom(squad))
                 || (load.grenades != 0
-                    && !(squad.name.starts_with("ziggurat_finale_")
+                    && !((storm || squad.name.starts_with("ziggurat_finale_"))
                         && matches!(load.grenades, 1 | 2)
                         && i == 0))
             {
@@ -285,8 +289,10 @@ pub(super) fn extend(
 enum Encounter {
     Crater,
     JungleWalk,
+    Storm,
     Workertown,
     Summit,
+    Tower,
 }
 
 fn location(
@@ -301,8 +307,13 @@ fn location(
     let jungle = encounter == Encounter::JungleWalk;
     // Floodgate readers check each start against its own encounter.
     // Xbox rows use world coordinates and have no source BSP field.
-    let valid_bsp = if encounter == Encounter::Summit {
+    let storm = encounter == Encounter::Storm;
+    let valid_bsp = if storm {
+        (0..=2).contains(&s.bsp) && s.script == -1 && matches!(s.seat, 0 | 2 | 3 | 6)
+    } else if encounter == Encounter::Summit {
         matches!(s.bsp, 2 | 5) && s.script == -1
+    } else if encounter == Encounter::Tower {
+        s.bsp == 4 && s.script == -1
     } else if warehouse {
         matches!(s.bsp, -1 | 1..=5)
     } else {
@@ -310,14 +321,14 @@ fn location(
     };
     if !valid_bsp
         || s.reference_frame != -1
-        || (!jungle && (s.place_on != 0 || s.seat != 0))
+        || (!jungle && (s.place_on != 0 || (!storm && s.seat != 0)))
         || (encounter == Encounter::Crater && s.script != -1)
         || !s.movement_distance.is_finite()
         || s.movement_distance < 0.0
         || s.swarm_count < 0
         || (encounter != Encounter::Workertown
             && (s.movement_distance != 0.0 || s.swarm_count != 0))
-        || s.flags & !4 != 0
+        || s.flags & !(if storm { 4 | 16 } else { 4 }) != 0
         || !s.position.iter().chain(&s.facing).all(|v| v.is_finite())
     {
         return Err(invalid(format!(
@@ -370,7 +381,11 @@ fn location(
     for (off, value) in [
         (0, &s.name),
         (0x30, &s.actor_variant),
-        (0x34, &b.vehicle_variant),
+        (0x34, if storm && b.vehicle_variant.is_empty() {
+            &a.vehicle_variant
+        } else {
+            &b.vehicle_variant
+        }),
     ] {
         if !value.is_empty() {
             row.string_id(off, value);
@@ -381,7 +396,10 @@ fn location(
 
 // Each later Floodgate fireteam has a separate quota and a larger pool
 // of possible starts. Keep the first row's source name and number the rest.
-fn split_floodgate(s: &Squad) -> bool {
+pub(super) fn split_floodgate(s: &Squad) -> bool {
+    if matches!(s.name.as_str(), "sq_la_combat_04" | "sq_la_combat_05" | "sq_la_combat_06") {
+        return true;
+    }
     s.fireteams.len() > 1 && h3_map::campaign::squads::FloodWave::ALL.iter()
         .any(|wave| wave.sequence().0.contains(&s.name.as_str()))
 }
@@ -449,12 +467,33 @@ pub(super) fn write_floodgate<'a>(
     )
 }
 
+#[cfg(test)]
+pub(super) fn storm_keys(actors: &Allies) -> Result<BTreeSet<TagKey>> {
+    Ok(palette_keys(actors, true)?.into_values().collect())
+}
+
+pub(super) fn write_storm<'a>(
+    scenario: &mut Converted,
+    actors: &'a Allies,
+    written: &BTreeSet<TagKey>,
+) -> Result<Bindings<'a>> {
+    write_rows(scenario, actors, written, Encounter::Storm, None)
+}
+
 pub(super) fn write_summit<'a>(
     scenario: &mut Converted,
     actors: &'a Allies,
     written: &BTreeSet<TagKey>,
 ) -> Result<Bindings<'a>> {
     write_rows(scenario, actors, written, Encounter::Summit, None)
+}
+
+pub(super) fn write_tower<'a>(
+    scenario: &mut Converted,
+    actors: &'a Allies,
+    written: &BTreeSet<TagKey>,
+) -> Result<Bindings<'a>> {
+    write_rows(scenario, actors, written, Encounter::Tower, None)
 }
 
 fn write_rows<'a>(
@@ -465,9 +504,11 @@ fn write_rows<'a>(
     warehouse_from: Option<usize>,
 ) -> Result<Bindings<'a>> {
     let path = match opening {
+        Encounter::Storm => r"levels\solo\040_voi\040_voi",
         Encounter::Crater => r"levels\solo\010_jungle\010_jungle",
         Encounter::Workertown => r"levels\solo\050_floodvoi\050_floodvoi",
         Encounter::Summit => r"levels\solo\120_halo\120_halo",
+        Encounter::Tower => r"levels\solo\100_citadel\100_citadel",
         Encounter::JungleWalk => return Err(invalid("Jungle Walk requires the crater opening")),
     };
     let expected = crate::structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), path);
@@ -488,7 +529,7 @@ fn write_rows<'a>(
     if opening == Encounter::Crater && allies.squads.len() > 3 {
         jungle::validate(&allies.squads)?;
     }
-    let keys = dependencies(allies)?;
+    let keys = palette_keys(allies, opening == Encounter::Storm)?;
     let missing: Vec<_> = keys
         .values()
         .filter(|k| !written.contains(*k))
@@ -554,7 +595,9 @@ fn write_rows<'a>(
             return Err(invalid(format!("invalid campaign squad {}", s.name)));
         }
         let names;
-        let rows = if split_floodgate(s) {
+        // The lake captain and the four-of-six Grunt pool each have
+        // a quota. One H2 squad would allow five Grunts and no captain.
+        let rows = if split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
             names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
             names.iter().zip(&s.fireteams).map(|(n, t)| (n.as_str(), std::slice::from_ref(t), 0)).collect()
         } else {
@@ -610,7 +653,7 @@ fn write_rows<'a>(
                 let requested = team.count as usize;
                 desired += requested;
                 if available < requested
-                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit)
+                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower)
                         && available != requested)
                 {
                     return Err(invalid(format!(
@@ -635,7 +678,7 @@ fn write_rows<'a>(
             for off in [0x34, 0x38, 0x3c, 0x3e, 0x42, 0x70] {
                 row.put_u16(off, u16::MAX);
             }
-            if encounter == Encounter::Summit {
+            if matches!(encounter, Encounter::Summit | Encounter::Storm) {
                 row.put_u16(0x40, teams[0].loadout.grenades as u16);
             }
             put_block(&mut row, 0x48, 0x64, locations);

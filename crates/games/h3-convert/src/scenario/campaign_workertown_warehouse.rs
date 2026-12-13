@@ -262,6 +262,10 @@ fn append(
     // Reserve the encounter slot before appending its dormant placement thread.
     scripts.bytes.resize(script + 0x28, 0);
     let (begin, head) = nodes.typed_call(0, "begin", 4);
+    let mut room = room;
+    if let Some(c) = room.as_mut().and_then(|r| r.combat.as_mut()) {
+        c.globals(&mut nodes, &mut globals)?;
+    }
     let room = room.as_ref();
     let head = match room {
         Some(room) => actors::append(&mut nodes, &mut scripts, head, room)?,

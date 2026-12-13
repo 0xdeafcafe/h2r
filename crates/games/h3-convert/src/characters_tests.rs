@@ -920,6 +920,9 @@ fn actor_models(stem: &str, actors: impl IntoIterator<Item = Character<'static>>
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(s.biped.key.path, format!("halo3\\{name}"));
         assert!(s.biped.hud.is_none());
+        if name == MONITOR_BIPED {
+            assert!(s.object.losses.iter().any(|(_, w)| w.contains("one rigid shell")));
+        }
         assert!(s.object.tags.iter().any(|t| t.key == s.biped.hlmt));
         assert!(s.object.tags.iter().any(|t| t.key == s.biped.mode));
         for g in [b"jmad", b"coll", b"phmo"] {

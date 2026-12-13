@@ -41,16 +41,12 @@ pub(super) fn seam_leaves(c: &Converted, removed: &[bool]) -> Result<Vec<bool>> 
     Ok(touching)
 }
 
-// Crossing does not switch the active slot until the player's root has
-// entered the other member. Keep five world units around each seam face.
-const MARGIN: f64 = 5.0;
-
-// If x in a child cell is within MARGIN of a point p on the portal,
-// p lies inside that child's half-space expanded by MARGIN. Carry those
+// If x in a child cell is within margin of a point p on the portal,
+// p lies inside that child's half-space expanded by margin. Carry those
 // possible p through all ancestors. A tangent point or line suffices.
 // Only this temporary polygon is clipped, never a collision surface.
-fn clipped(poly: &[V], normal: V, d: f64, side: f64) -> Vec<V> {
-    let offset = MARGIN * dot(normal, normal).sqrt() + TOUCH;
+fn clipped(poly: &[V], normal: V, d: f64, side: f64, margin: f64) -> Vec<V> {
+    let offset = margin * dot(normal, normal).sqrt() + TOUCH;
     let distance = |p| side * (dot(normal, p) - d) + offset;
     let mut out = Vec::with_capacity(poly.len() + 1);
     for i in 0..poly.len() {
@@ -70,7 +66,7 @@ fn clipped(poly: &[V], normal: V, d: f64, side: f64) -> Vec<V> {
 // One box around all faces also covers distant terrain between crossings.
 // Union the leaves reached by each face and pin all original references
 // to shared 2D trees, including references outside the geometric margin.
-fn corridor(c: &Converted, keep: &[bool], removed: &[bool]) -> Result<Vec<bool>> {
+fn corridor(c: &Converted, keep: &[bool], removed: &[bool], margin: f64) -> Result<Vec<bool>> {
     let src = &c.collision;
     if src.nodes.is_empty() || !removed.contains(&true) {
         return Err(invalid("partition corridor has no bounded seam"));
@@ -105,7 +101,7 @@ fn corridor(c: &Converted, keep: &[bool], removed: &[bool]) -> Result<Vec<bool>>
                         plane_of(src, n.plane as usize).map_err(|e| invalid(e.to_string()))?;
                     for (child, side) in [(n.back, -1.), (n.front, 1.)] {
                         if child != Child::None {
-                            let part = clipped(&poly, normal, d, side);
+                            let part = clipped(&poly, normal, d, side, margin);
                             if !part.is_empty() {
                                 stack.push((child, part));
                             }
@@ -187,10 +183,15 @@ fn index(ids: &[Option<usize>], i: u16) -> Result<u16> {
 }
 
 /// The caller has checked the source trees, all index ranges and cycles.
-pub(super) fn select(c: &Converted, keep: &[bool], removed: &[bool], narrow: bool) -> Result<Cut> {
+pub(super) fn select(
+    c: &Converted,
+    keep: &[bool],
+    removed: &[bool],
+    margin: Option<u8>,
+) -> Result<Cut> {
     let src = &c.collision;
-    let selected = if narrow {
-        corridor(c, keep, removed)?
+    let selected = if let Some(margin) = margin {
+        corridor(c, keep, removed, f64::from(margin))?
     } else {
         c.leaf_clusters.iter().map(|&i| keep[i as usize]).collect()
     };

@@ -24,22 +24,26 @@ pub struct PureWaves {
     pub steps: Vec<PureStep>,
 }
 
-fn unrestricted(row: &Struct, gate: bool, pure: bool) -> bool {
+pub(super) fn uncapped(row: &Struct, gate: bool) -> bool {
     row.int("flags") == Some(if gate { 4 } else { 0 })
         && row.int("inhibit_on_difficulty") == Some(0)
         && row.int("inhibit_groups") == Some(0)
         && row.int("squad_group_filter_index") == Some(-1)
-        && row.int("filter_flags") == Some(i64::from(pure))
-        && row.enum_name("filter") == Some(if pure { "flood_pureform" } else { "none" })
-        && row.int("script_index") == Some(-1)
         && row.int("entry_script_index") == Some(-1)
         && row.int("command_script_index") == Some(-1)
         && row.int("exhaustion_script_index") == Some(-1)
-        && row.block("activation_script").is_some_and(|s| s.is_empty())
         && row.int("lifetime_count") == Some(0)
         && row.int("maximum_body_count") == Some(0)
         && row.float("minimum_strength") == Some(0.0)
         && matches!(row.get("capacity"), Some(Value::Ints(v)) if v.as_slice() == [0,0])
+}
+
+pub(super) fn unrestricted(row: &Struct, gate: bool, pure: bool) -> bool {
+    uncapped(row, gate)
+        && row.int("filter_flags") == Some(i64::from(pure))
+        && row.enum_name("filter") == Some(if pure { "flood_pureform" } else { "none" })
+        && row.int("script_index") == Some(-1)
+        && row.block("activation_script").is_some_and(|s| s.is_empty())
 }
 
 fn gate_tree<R: Read + Seek>(map: &H3Map<R>, obj: &Struct) -> Result<()> {
@@ -72,18 +76,25 @@ fn gate_tree<R: Read + Seek>(map: &H3Map<R>, obj: &Struct) -> Result<()> {
         (0, &[26, 32, 29][..]),
         (29, &[25, 30, 31][..]),
     ] {
-        let mut next = number(task(parent)?, "first_child_index")?;
-        for &child in path {
-            if next != child || number(task(child as usize)?, "parent_index")? != parent as i16 {
-                return Err(bad());
-            }
-            next = number(task(child as usize)?, "next_sibling_index")?;
-        }
+        child_path(tasks, parent, path)?;
     }
     Ok(())
 }
 
-fn membership<R: Read + Seek>(
+pub(super) fn child_path(tasks: &[Struct], parent: usize, path: &[i16]) -> Result<()> {
+    let bad = || invalid("unexpected Floodgate task hierarchy");
+    let task = |i: usize| tasks.get(i).ok_or_else(bad);
+    let mut next = number(task(parent)?, "first_child_index")?;
+    for &child in path {
+        if next != child || number(task(child as usize)?, "parent_index")? != parent as i16 {
+            return Err(bad());
+        }
+        next = number(task(child as usize)?, "next_sibling_index")?;
+    }
+    Ok(())
+}
+
+pub(super) fn membership<R: Read + Seek>(
     map: &H3Map<R>,
     root: &Struct,
     program: &Program,

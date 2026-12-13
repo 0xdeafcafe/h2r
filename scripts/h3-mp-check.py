@@ -836,10 +836,10 @@ def warehouse_route(call, case, captures, opening_doors=()):
           "Lakebed A 9, Floodship entry checkpoint and 18 door commands", flush=True)
 
 
-def covenant_route(call, case, captures):
-    """Test the two automatic changes on retained ground, without selecting a BSP."""
+def retained_crossings(call, case, captures, mission, counts):
+    """Record the surface below each placement before and after the engine switches."""
     route = call("campaign.route")
-    destination = captures / (case.split(":")[0] + "-covenant-route.json")
+    destination = captures / (case.split(":")[0] + f"-{mission}-route.json")
     evidence = dict(case=case, method="controlled placements over shared floors", route=route, samples=[])
 
     def save():
@@ -847,17 +847,17 @@ def covenant_route(call, case, captures):
 
     def active():
         bsp = call("sim.bsps")
-        if bsp["count"] != 5 or bsp["active"] != bsp["loaded"]:
-            raise ValueError(f"unsettled Covenant structures: {bsp}")
+        if bsp["count"] not in counts or bsp["active"] != bsp["loaded"]:
+            raise ValueError(f"unsettled {mission} structures: {bsp}")
         return bsp["active"]
 
     def floor(pos):
         # A ray through both collision trees must reach the same surface
-        # height. The surface indices change when the tower replaces the beach.
+        # height. Surface indices can change when the next zone loads.
         start = [pos[0], pos[1], pos[2] + 0.5]
         hit = call("collision.trace", start=start, delta=[0, 0, -1], flags=1)
         if not hit["hit_type"] or not 0 <= hit["fraction"] <= 1:
-            raise ValueError(f"missing Covenant floor below {pos}")
+            raise ValueError(f"missing {mission} floor below {pos}")
         return start[2] - hit["fraction"]
 
     def crossing(label, pos, targets):
@@ -883,13 +883,49 @@ def covenant_route(call, case, captures):
                 or math.dist(player["pos"], [pos[0], pos[1], sample["after"]]) > 0.35):
             raise ValueError(f"{label}: failed to settle on retained ground")
         frame = call("render.capture")["path"]
-        shutil.copyfile(frame, captures / (case.split(":")[0] + "-covenant-" + label + ".png"))
+        shutil.copyfile(frame, captures / (case.split(":")[0] + f"-{mission}-" + label + ".png"))
 
     save()
+    return route, crossing
+
+
+def sierra_dam(call, case, captures, alternate):
+    """Probe either set of late automatic triggers from the opening spawn."""
+    route, crossing = retained_crossings(call, case, captures,
+                                         "sierra-alt" if alternate else "sierra-dam", (9,))
+    # Disc navigation sector centres, raised 0.15. Each sector belongs to
+    # a structure shared by both sides of the corresponding switch.
+    gates = [
+        (2, [-41.373, 151.308, 10.082]),
+        (4, [-79.523, 93.657, 7.458]),
+        (7, [-41.736, 90.660, 10.368]),
+        (11, [-65.070, 51.374, 4.960]),
+        (13, [-53.587, 34.413, 6.938]),
+        (17, [-7.823, 65.666, 1.914]),
+        (162, [48.483, 46.053, 4.327]) if alternate else (19, [40.718, 49.594, -2.962]),
+        (22, [84.500, 16.319, -15.455]) if alternate else (21, [79.885, 50.546, -13.942]),
+    ]
+    expected = [(volume, origin, origin + 1)
+                for origin, volumes in enumerate(((2,), (4,), (7,), (11,), (13,), (17,), (19, 162), (21, 22)))
+                for volume in volumes]
+    changes = [(s["volume"], s["from"], s["to"]) for s in route["switches"]]
+    if sorted(changes) != sorted(expected):
+        raise ValueError(f"unexpected Sierra switches: {changes}")
+    for origin, (volume, pos) in enumerate(gates):
+        crossing(f"volume-{volume}", pos, {origin: (origin + 1,)})
+    print(f"{case}  Sierra 117 ground checks reached the dam via volume {gates[-1][0]}", flush=True)
+
+
+def covenant_route(call, case, captures):
+    """Test the two automatic changes on retained ground, without selecting a BSP."""
+    route, crossing = retained_crossings(call, case, captures, "covenant", range(6, 17))
     changes = sorted((s["volume"], s["from"], s["to"]) for s in route["switches"]
                      if s["volume"] in (1, 170, 213))
     if changes != [(1, 2, 4), (1, 3, 4), (170, 0, 2), (170, 1, 3), (213, 0, 2), (213, 1, 3)]:
         raise ValueError("incomplete beach or tower changes")
+    upper = [s["to"] for s in route["switches"] if s["volume"] == 171 and s["from"] == 4]
+    if len(upper) != 1 or not 5 <= upper[0] < call("sim.bsps")["count"]:
+        raise ValueError("missing upper tower destination")
     # Use 0.15 above sector 229 on BSP 0, then enter the shared collision
     # strip (cluster 2, sector 1535 of BSP 2) before approaching sector 0.
     # A direct jump to the tower can miss the internal partition switch.
@@ -982,7 +1018,10 @@ def main():
     parser.add_argument("--jump", action="store_true", help="measure standing jump height and landing at spawn")
     parser.add_argument("--first-person", action="store_true", help="check Halo 3 spawn draws and transform scales")
     parser.add_argument("--campaign", action="store_true", help="check campaign mode instead of Slayer")
-    parser.add_argument("--sierra-route", action="store_true",
+    sierra = parser.add_mutually_exclusive_group()
+    sierra.add_argument("--sierra-dam", choices=("main", "alternate"),
+                        help="probe automatic changes from the crater to the dam over retained ground")
+    sierra.add_argument("--sierra-route", action="store_true",
                         help="probe Sierra's scripted gates via controlled teleports, saving the observations")
     parser.add_argument("--workertown-route", action="store_true",
                         help="check Floodgate opening triggers and saves via controlled placements")
@@ -1001,10 +1040,10 @@ def main():
     if args.first_person and (not args.captures or not args.cases or
                              any(not c.startswith("halo3:") for c in args.cases)):
         parser.error("--first-person requires --captures and explicit Halo 3 sandbox cases")
-    if args.sierra_route:
+    if args.sierra_route or args.sierra_dam:
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
-            parser.error("--sierra-route needs --captures and explicit sandbox:halo3/010_jungle cases")
+            parser.error("a Sierra probe needs --captures and explicit sandbox:halo3/010_jungle cases")
         args.campaign = True
     if args.crows_nest_route:
         if not args.captures or not args.cases or any(
@@ -1058,6 +1097,8 @@ def main():
             z, distance = run(call, case, args.captures, args.campaign, args.jump, args.first_person)
             if args.covenant_route:
                 covenant_route(call, case, args.captures)
+            if args.sierra_dam:
+                sierra_dam(call, case, args.captures, args.sierra_dam == "alternate")
             if args.sierra_route:
                 sierra_route(call, case, args.captures)
             if args.crows_nest_route:

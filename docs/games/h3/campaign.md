@@ -58,7 +58,15 @@ At Lakebed A objectives 2, 4 and 5, `sc_la_flood_spawn` tests `obj_la_flood/pure
 
 `squads_pure.rs` checks the exclusive Pure Form filter, an uncapped path to a task with areas, every squad and starting-location character, and the script transfers. Only after the task and the `gr_la_pureforms` subtree match does the linker emit the Halo 2 living count for that group, including both child groups.
 
-Other reinforcement gates depend on changing task membership. Lakebed A transfers surviving Flood from earlier encounters into its own objective. Placement command scripts, Marine infection, swarm commands, elite insertion pods, Phantom flights, task transfers, dialogue, music, navigation prompts and later insertion points also remain unlinked.
+At Factory control 4, two squads arrive once at most four Flood remain. Three more arrive once at most one remains.
+
+Lakebed A entry transfers the surviving Flood into its objective. Controls 1, 2 and 4 each release a squad once the combat form count drops to six or fewer.
+
+`squads_combat.rs` checks the task filters, uncapped paths, group ancestry and placement order. `campaign/flood_combat.rs` records which single-placement Halo 2 combat squads have survivors at the transfer in checkpointed script globals. Both counters use current living counts. Casualties reduce the count, and squads arriving in Factory after the transfer stay there.
+
+The transfer affects population tests and preserves squad identity.
+
+The remaining task gates, placement command scripts, Marine infection, swarm commands, elite insertion pods, Phantom flights, tactical orders, dialogue, music, navigation prompts and later insertion points remain unlinked.
 
 ### Floodship completion
 
@@ -153,7 +161,9 @@ lighting associations, navigation, stored geometry and switch indices.
 | Title waits finish | Request the separate title save, even if a player is still in a vehicle |
 | Section 1 is active | Wake `factory_a_start` independently of the intro saves |
 | A player enters `vol_tank_room_a_start` | Set wave 2 and wait for `factory_a_entry` to open |
-| A player enters `vol_faa` on foot after the door opens | Wake the closer and the independent middle-switch watcher |
+| The entrance door starts opening | Place both Grunt squads and both Jackal squads |
+| A player reaches `vol_faa` or occupies the lead Warthog gunner seat | Wake `faa_saves`, the closer and the independent middle-switch watcher |
+| All four infantry squads have spawned and have no living members | Request the Factory A checkpoint |
 | Either middle switch moves | Set `factory_a_entry02_switch` to 1 through its position group |
 | 330 ticks elapse and a player reaches `vol_tank_room_a_exit` | Release the group latch, request closure and poll the entry door every five ticks |
 | Entry door reaches zero | Move each player still in volume 151 to their own backup flag and allow preparation |
@@ -164,7 +174,17 @@ Source volume 130 prepares `intro_faa` and volume 38 commits it. The starting se
 
 Halo 2 has no transient zone index for the loading state. The closer tests the armed prepare box at the source polling interval and holds the delay in the script thread across saves.
 
-The lake thread waits for `vol_lakebed_a_start` and the physical lake door. The on-foot start omits the convoy, its gunner-seat shortcut and HUD prompt, the combat scripts and later saves. `disc_campaign_source_scenarios` exercises the separate threads and restores the Halo 2 VM during both the convoy vehicle check and the lake timer.
+### Storm combat and convoy
+
+`h3-map/src/campaign/squads_storm.rs` reads the four convoy branches. `h3-convert/src/scenario/campaign/storm/combat.rs` links the squads and scripts together after export. The convoy places three Warthogs, the two named Marines and six, five, four or three additional Marines for one through four players. The players start on foot. Automatic boarding, convoy driving orders and tank room reinforcements remain unlinked.
+
+The lake waits for `vol_lakebed_a_start` and the opening of `lakebed_a_entry_door`. The `anti_air` Wraith and the two groups named `init_chopper` use their source vehicle palette entries. Both latter groups use Ghosts. After the three one-tick pauses the script requests a save and places the centre Captain separately from the four-of-six Grunt pool.
+
+The lake door closer waits for `vol_lake_a_doorcheck`, releases the group 8 latch and closes `factory_a_middle02`. The Wraith task selects group 9, which places only the first anti-air crew. The script checks each crew member’s current vehicle and both `wraith_d` and `wraith_g` seats. A surviving dismounted Brute leaves the task.
+
+The checkpoint requires both crew spawns and an observed occupied seat or a dead crew. Once neither member occupies a Wraith and the platform is clear, the script closes `lakebed_a_entry_door` and waits 90 ticks before requesting a save. The Phantom drops, optional Banshees, objective text and Factory B dispatch remain unlinked.
+
+`disc_campaign_source_scenarios` covers one through four players, failed and late placement, either crew member holding the gate, platform occupancy and VM restores during the landing and save waits.
 
 ## The Ark campaign opening
 
@@ -224,11 +244,17 @@ The Inner Sanctum entry save wakes the prison script before `tv_is_01`. Insertio
 
 The script destroys the switch and sets `g_stasis_field_destroyed`. After 20 ticks it protects the players, fades to black and transfers each present player to their own staging flag. It removes the field, returns each player to their own `return_player` flag and sets `g_cortana_rescued`. The second title releases control and requests a checkpoint while `objective_1_clear` finishes objective 0.
 
-The mission waits for both `g_cortana_rescued` and a player in `tv_enc_reactor_return`. The Reactor Return encounter requests its entry save and powers the pylon control after two two-tick delays. These two further saves bring the total to 50 requests. Reactor Return stays in the Reactor zone.
+The mission waits for both `g_cortana_rescued` and a player in `tv_enc_reactor_return`. The Reactor Return encounter requests its entry save and powers the pylon control after two two-tick delays. Reactor Return stays in the Reactor zone.
 
-`disc_campaign_source_scenarios` checks both routes through the gates, a missing or charged shield, early return volume entry and restoring the Halo 2 VM during the rescue. `disc_cortana` checks the composed structures and switch destinations.
+The single-use `pylons` group controls three machines. Once all three reach position 1, the script replaces them with their [difficulty-specific targets](objects.md#crates). It requires three live targets before accepting their destruction.
 
-The direct gameplay handoff omits cinematic playback, dialogue and their durations. Localised text, AI, music, scripted object folders and door choreography remain unlinked. The pylon sequence, reactor destruction and Bridge Return still need their source interactions. No return zone switch or mission completion fires here.
+After 210 ticks the mission finishes objective 1, requests a checkpoint, opens the escape door and waits for the door to reach position 1 before cutting its power. Objective 2 appears on a separate 30-tick delay.
+
+The main route requests 51 saves through the escape door. Per-pylon effects, debris and the separate area-clear saves are outside this count.
+
+`disc_campaign_source_scenarios` checks both routes through the gates, a missing or charged shield, early return volume entry, pylon activation on three difficulties and restoring the Halo 2 VM during the rescue and the overload. `disc_cortana` checks the composed structures and switch destinations.
+
+The direct gameplay handoff omits cinematic playback, dialogue and their durations. Localised text, AI, music, scripted object folders and door choreography remain unlinked. Bridge Return still needs its conditional zone switch. No mission completion fires here.
 
 ## Halo campaign opening
 
@@ -283,24 +309,41 @@ After two resets and the third hit, the activation handoff restores `post_spark_
 | `cinematic_fade_to_gameplay` | Release camera, input and movement, then request a normal save |
 | `beach_pelican_setup` | Wait 20 ticks, run the four authored random unload delays, wait 30 ticks and request an immediate save |
 
-The automatic route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark either change as a vehicle transfer.
+The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower and back. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
 
 | Source change | Commit volumes | Halo 2 destination |
 |---|---|---|
 | `set_beach_cin` → `set_beach` | 170 or 213 | Slot 0 to 2 and slot 1 to 3. The same three structures remain active. |
 | `set_beach` → `set_cell_a_int` | 1 | Slot 2 or 3 to 4, retaining BSP 2 and loading the two tower structures. |
+| `set_cell_a_int` → `set_cell_a_int02` | 171 | Retain both tower structures on the lift. |
+| `set_cell_a_int02` → `set_cell_a_int` | 1 | After the generator switch, descend to the same lower tower slot. |
+| `set_cell_a_int` → `set_beach` | 170 | Return to the beach slot that owns BSP 2. |
 
 Volume 170 touches both collision homes. For equal structure masks, `campaign_slots.rs` preserves the current partition only after comparing the full and resident members, seam crossings, collision trees and leaf assignments. Each beach zone has its own internal switches.
 
-The upper tower zone `set_cell_a_int02` includes BSP 9. Its separate [navigation tree](geometry.md#campaign-navigation) survives the join without a Halo 2 surface binding. The elevator, tower control and scripted return triggers remain unlinked. The exporter does not advance to the waterfront on arrival at the tower.
+The upper tower zone `set_cell_a_int02` includes BSP 9. Its separate [navigation tree](geometry.md#campaign-navigation) survives the join without a Halo 2 surface binding. The upper room and lower floor share the lift.
+
+`schedule_tower` in `h3-convert/src/scenario/campaign/covenant/tower.rs` checks all seven device placements and the single-use lift group. It attaches the indicator to the elevator marker and runs the source lift control loop in Halo 2 script. An empty lift can return without clearing the objective.
+
+The upper encounter places the two squads assigned to `lock_a02_cov_obj`. They share a single squad group. The switch and hologram power up only after the group has had living actors and the count reaches zero. Activating the switch completes the objective and allows the return trip.
+
+The linker replaces the two automatic tower changes with one-shot scripted transfers. This keeps the return disabled until activation and prevents re-entry after the beach transfer. The entrance door closes after the departure volumes and the beach arrival.
+
+The converter omits ground-floor and departure squads, AI orders, scripted poses, dialogue, the generator cinematic and the flight to the waterfront. Physical lift movement and rider attachment need a game check.
 
 The transport seats and flight scripts remain unlinked. The recurring beach save requires a live `beach_pelican`, a player in `vol_beach_saves` and a safe save. Path A requires the beach combat tasks to clear. Its vehicle save also requires a mounted player in `vol_beach_banshee_fight`.
 
-The separate HUD prompt waits for a player in `vol_patha_choppers` or both a live Path A Pelican and a mounted player. The localised HUD message and the later generator completion remain outside the opening.
+The separate HUD prompt waits for a player in `vol_patha_choppers` or both a live Path A Pelican and a mounted player. The localised HUD message and the later generators remain outside the opening.
 
-`disc_campaign_source_scenarios` checks the vehicle predicates and rewinds the VM and random seed to the first save request. `disc_the_covenant` repeats the script check on the two-slot scenario and checks the five-slot route, including a shared navigation point inside every commit volume.
+`disc_campaign_source_scenarios` checks the vehicle predicates and rewinds the VM and random seed to the first save request. `disc_the_covenant` repeats the script check on the two-slot scenario and checks shared navigation points on the outward and return crossings. Its VM test covers the upper switch, a missing encounter and the ordered return requests.
 
 ## Sierra 117 campaign opening
+
+The [automatic transitions](import.md#campaign-reader) follow the eight changes from Chief’s Crater through the dam. Brute Ambush uses `set_path_c`, as in the source insertion. The unused `set_brute_ambush` zone has no automatic commit trigger. Encounter scripts after Jungle Walk and the Pelican extraction remain unlinked.
+
+Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`.
+The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame.
+The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
 
 `scenario::campaign::convert_with_source` in `crates/games/h3-convert/src/scenario/campaign.rs` builds a fresh type-0 scenario.
 The [campaign reader](import.md#campaign-reader) supplies Sierra's opening, including its four starts and both members of `set_chief_crater`.

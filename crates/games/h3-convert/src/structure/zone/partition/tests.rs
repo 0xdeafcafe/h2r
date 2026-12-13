@@ -70,7 +70,7 @@ fn whole_slot_is_identity_and_an_uncovered_seam_is_rejected() {
     let bad = Slot {
         full: vec![false],
         clusters: vec![vec![true, false]],
-        corridor: false,
+        corridor: None,
     };
     assert!(apply(&bad, &mut members, &mut seam).is_err());
 }
@@ -89,7 +89,7 @@ fn staging_keeps_split_plane_signed_surface_full_ring_and_spills() {
     let slot = Slot {
         full: vec![false],
         clusters: vec![vec![false, true]],
-        corridor: false,
+        corridor: None,
     };
     let mut seam = Seam {
         removed: vec![vec![false, true]],
@@ -226,26 +226,26 @@ fn long_crossing() -> Converted {
 fn corridor_keeps_tangencies_and_rejects_a_gap_or_missing_seam() {
     let mut c = long_crossing();
     let mask = [true, false];
-    let tight = cut::select(&c, &mask, &mask, true).unwrap();
+    let tight = cut::select(&c, &mask, &mask, Some(5)).unwrap();
     assert_eq!(tight.clusters, [0]);
     assert_eq!(tight.surfaces, [Some(0), None]);
     assert_eq!(locate(&tight.bsp, [6., 0.5, 0.5]), Some(0));
     // The selected cell extends past the margin, with its original split.
     assert_eq!(locate(&tight.bsp, [7.9, 0.5, 0.5]), Some(0));
     assert_eq!(locate(&tight.bsp, [8., 0.5, 0.5]), None);
-    assert!(cut::select(&c, &mask, &[false, false], true).is_err());
+    assert!(cut::select(&c, &mask, &[false, false], Some(5)).is_err());
     // At x=1+5 the front child touches the margin and must also survive.
     c.collision.planes[2].0[3] = 6.;
-    let both = cut::select(&c, &mask, &mask, true).unwrap();
+    let both = cut::select(&c, &mask, &mask, Some(5)).unwrap();
     assert_eq!(both.clusters, [0, 0]);
     assert_eq!(locate(&both.bsp, [6., 0.5, 0.5]), Some(1));
     c.leaf_clusters[1] = 1;
-    let both = cut::select(&c, &mask, &mask, true).unwrap();
+    let both = cut::select(&c, &mask, &mask, Some(5)).unwrap();
     assert_eq!(both.clusters, [0, 1]);
     let stale = Slot {
         full: vec![false],
         clusters: vec![mask.to_vec()],
-        corridor: true,
+        corridor: Some(5),
     };
     let mut seam = Seam {
         removed: vec![mask.to_vec()],
@@ -279,7 +279,7 @@ fn separate_faces_keep_both_crossings_without_the_cells_between_them() {
     c.leaf_clusters.push(0);
     c.bounds[1] = 21.;
     check(&c).unwrap();
-    let cut = cut::select(&c, &[true, false], &[true, true], true).unwrap();
+    let cut = cut::select(&c, &[true, false], &[true, true], Some(5)).unwrap();
     assert_eq!(cut.surfaces, [Some(0), Some(1)]);
     assert_eq!(locate(&c.collision, [10., 0.5, 0.5]), Some(2));
     assert_eq!(locate(&cut.bsp, [10., 0.5, 0.5]), None);
@@ -302,8 +302,8 @@ fn only_the_overflowing_home_uses_the_corridor_and_the_limit_is_hard() {
         .resize(0x8000 - 2, Plane([0., 0., 1., 0.]));
     let slots = plan(&source, &seam).unwrap();
     assert_eq!(slots.len(), 2);
-    assert!(!slots[0].corridor);
-    assert!(slots[1].corridor);
+    assert_eq!(slots[0].corridor, None);
+    assert_eq!(slots[1].corridor, Some(5));
     assert_eq!(slots[1].full, [false, true]);
     let mut selected = source.clone();
     let maps = apply(&slots[1], &mut selected, &mut seam).unwrap();
@@ -361,7 +361,7 @@ fn tsavo_crossing(name: &str, faces: usize, corridors: [Option<(usize, &[usize])
     let slots = plan(&source, &paired).unwrap();
     assert_eq!(slots.len(), 2);
     for (home, slot) in slots.iter().enumerate() {
-        assert_eq!(slot.corridor, corridors[home].is_some());
+        assert_eq!(slot.corridor, corridors[home].map(|_| 5));
         assert!(slot.full[home]);
         let mut selected = source.clone();
         let mut seam = paired.clone();
@@ -386,7 +386,7 @@ fn tsavo_crossing(name: &str, faces: usize, corridors: [Option<(usize, &[usize])
                     ring(&c.collision, retained)
                 );
             }
-            if slot.corridor && i != home {
+            if slot.corridor.is_some() && i != home {
                 let (leaves, clusters) = corridors[home].unwrap();
                 assert_eq!(c.leaf_clusters.len(), leaves);
                 for (k, &resident) in slot.clusters[i].iter().enumerate() {
@@ -431,5 +431,94 @@ fn tsavo_crossing(name: &str, faces: usize, corridors: [Option<(usize, &[usize])
                 );
             }
         }
+    }
+}
+
+#[test]
+fn corridor_uses_the_widest_fitting_margin_and_keeps_a_two_unit_floor() {
+    let mut source = [long_crossing(), floors()];
+    let seam = Seam {
+        removed: vec![vec![true, false]; 2],
+        portals: vec![],
+    };
+    source[1]
+        .collision
+        .planes
+        .resize(0x8000 - 2, Plane([0., 0., 1., 0.]));
+    // The seam ends at x=1. Keeping the second leaf needs an extra plane.
+    for (split, margin) in [(5.5, 4), (4.5, 3), (3.5, 2)] {
+        source[0].collision.planes[2].0[3] = split;
+        let slots = plan(&source, &seam).unwrap();
+        assert_eq!(slots[1].corridor, Some(margin));
+        let mut selected = source.clone();
+        let maps = apply(&slots[1], &mut selected, &mut seam.clone()).unwrap();
+        assert_eq!(maps[0], [Some(0), None]);
+        assert_eq!(selected[1].collision, source[1].collision);
+        assert_eq!(
+            locate(&selected[0].collision, [1. + f32::from(margin), 0.5, 0.5]),
+            Some(0)
+        );
+    }
+    source[0].collision.planes[2].0[3] = 3.;
+    assert!(plan(&source, &seam).is_err());
+}
+
+#[test]
+#[ignore = "reads Cortana's Prisoner and Reactor crossings from the Halo 3 disc ($H3_ISO)"]
+fn disc_cortana_dense_crossings_keep_the_full_home_and_paired_leaves() {
+    use h3_map::{campaign, disc};
+    let Some(path) = iso_path() else { return };
+    let open = || std::fs::File::open(&path).map(std::io::BufReader::new);
+    let inventory = campaign::inventory(open().unwrap()).unwrap();
+    let entry = inventory
+        .iter()
+        .find(|e| e.info.scenario == "110_hc")
+        .unwrap();
+    let mut set = disc::open_set(open, "110_hc").unwrap();
+    let mission = campaign::read_mission(&mut set.main, entry).unwrap();
+    for (name, home, other, leaves, surfaces) in [
+        ("set_prisoner", 1, 0, 610, 32640),
+        ("set_reactor", 0, 1, 629, 32733),
+    ] {
+        let zone = mission.zones.iter().position(|z| z.name == name).unwrap();
+        let members = mission.zone_members(zone).unwrap();
+        let mut source = Vec::new();
+        let mut roots = Vec::new();
+        for member in &members {
+            roots.push(set.main.read_typed(member.bsp).unwrap().root);
+            source.push(crate::structure::convert(&mut set, member.bsp_index, r"halo3\").unwrap());
+        }
+        let paired = seam::read_all(&roots.iter().collect::<Vec<_>>(), &source).unwrap();
+        let slots = plan(&source, &paired).unwrap();
+        assert_eq!(slots.len(), 2);
+        let slot = &slots[home];
+        assert!(slot.full[home] && slot.full[2]);
+        assert_eq!(slot.corridor, Some(2));
+        let mut selected = source.clone();
+        let mut local = paired.clone();
+        let maps = apply(slot, &mut selected, &mut local).unwrap();
+        assert_eq!(selected[home].collision, source[home].collision);
+        assert_eq!(selected[other].collision.leaves.len(), leaves);
+        for (i, mask) in paired.removed.iter().enumerate() {
+            for (face, &paired) in mask.iter().enumerate() {
+                if paired {
+                    assert!(local.removed[i][maps[i][face].unwrap()]);
+                }
+            }
+        }
+        for portal in &paired.portals {
+            for axis in 0..3 {
+                for delta in [-2., -1., -0.001, 0., 0.001, 1., 2.] {
+                    let mut p = portal.centroid;
+                    p[axis] += delta;
+                    let at =
+                        |c: &Converted| locate(&c.collision, p).map(|leaf| c.leaf_clusters[leaf]);
+                    assert_eq!(at(&source[other]), at(&selected[other]));
+                }
+            }
+        }
+        let joined = super::super::combine(selected, members, local).unwrap();
+        assert_eq!(joined.structure.collision.surfaces.len(), surfaces);
+        assert!(joined.structure.collision.planes.len() <= 0x8000);
     }
 }

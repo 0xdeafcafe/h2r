@@ -247,10 +247,15 @@ seam. If a full member and the crossing clusters exceed a table limit,
 `structure/zone/partition/cut.rs` selects whole collision cells from the
 neighbouring members. The render layout stays the same across slots.
 
-Each paired face has five world units of clearance. For each face the
-importer walks the source BSP and clips a temporary polygon against
-each split plane expanded by that distance. The surviving pieces select
-whole leaves, including cells that only touch the margin.
+The importer tries five world units of clearance around each paired face.
+If the slot would overflow or claim every cluster of a partial member,
+it retries in whole units down to two. The slot checksum distinguishes
+different margins even when their cluster masks match.
+
+For each face the importer walks the source BSP and clips a temporary
+polygon against each split plane expanded by the selected distance.
+The surviving pieces select whole leaves, including cells that only
+touch the margin.
 
 The slot keeps the union of those leaves and every leaf referencing
 a paired face. Original split planes, polygon rings and navigation

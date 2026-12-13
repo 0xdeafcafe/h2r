@@ -405,6 +405,24 @@ fn disc_warehouse_room_a() {
         assert_eq!(teams.clone().map(|t|t.count).sum::<i16>(),desired);
         assert_eq!(teams.map(|t|t.starts.len()).sum::<usize>(),starts);
     }
+    let combat = read_floodgate_combat(&set.main, &mission, &program, &plan, &room.actors).unwrap();
+    assert!(combat.actors.squads.iter().map(|s| s.index)
+        .eq([76,77,78,79,80,70,71,72]));
+    assert!(combat.transfer.iter().copied().eq([15,16,17,76,77,78,79,80]));
+    let teams = combat.actors.squads.iter().flat_map(|s| &s.fireteams);
+    assert_eq!(teams.clone().map(|t| t.count).sum::<i16>(), 27);
+    assert_eq!(teams.map(|t| t.starts.len()).sum::<usize>(), 53);
+    let mut repeat = room.actors.clone();
+    repeat.squads.push(room.actors.squads[2].clone());
+    assert!(read_floodgate_combat(&set.main, &mission, &program, &plan, &repeat).is_err());
+    let at = program.script("sc_la_combat_spawn", "dormant").unwrap();
+    program.scripts[at].root.args[1].args[0].args[0].args[0].kind = Kind::Literal(0xa000_000a);
+    assert!(read_floodgate_combat(&set.main, &mission, &program, &plan, &room.actors).is_err());
+    program.scripts[at].root.args[1].args[0].args[0].args[0].kind = Kind::Literal(0xa001_000a);
+    let at = plan.lake_a.encounter;
+    program.scripts[at].root.args.swap(1, 6);
+    assert!(read_floodgate_combat(&set.main, &mission, &program, &plan, &room.actors).is_err());
+    program.scripts[at].root.args.swap(1, 6);
     let mut mission = mission;
     let pure = read_lakebed_pure(&set.main, &mission, &program, &plan).unwrap();
     assert_eq!(pure.group, 34);

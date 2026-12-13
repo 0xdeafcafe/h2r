@@ -10,9 +10,11 @@ use fade::Syntax;
 use h3_map::campaign::scripts::cortana::rescue::*;
 use map::scenario_layout::{BlockKind, OBJECT_NAME_STRIDE, OBJECT_NAMES, block};
 
+mod overload;
+
 /// Require auto-spawning placements with the correct reverse binding.
 /// A retained name by itself does not imply its source tag converted.
-pub(super) fn bind(root: &Block, plan: &Rescue) -> Result<()> {
+pub(super) fn bind(root: &mut Block, refs: &mut h1_store::Refs, plan: &Rescue) -> Result<()> {
     let stride = OBJECT_NAME_STRIDE as usize;
     let names = table(root, OBJECT_NAMES, stride)?;
     for (index, name, kind, at, width) in [
@@ -63,7 +65,7 @@ pub(super) fn bind(root: &Block, plan: &Rescue) -> Result<()> {
             }
         }
     }
-    Ok(())
+    overload::bind(root, refs, &plan.reactor)
 }
 
 fn literal(n: &mut Syntax, parent: usize, ty: u16, value: u32) -> usize {
@@ -142,6 +144,7 @@ fn handoff(
     timing: &fade::Transition,
     state: u32,
     first: u32,
+    bridge: bool,
 ) -> usize {
     let (script, head) = n.typed_call(0, "begin", 4);
     let (wait, predicate) = call(n, head, 21, "sleep_until");
@@ -167,6 +170,9 @@ fn handoff(
     literal(n, head, 5, 0);
     tail = relocate(n, disable, src, 0);
     tail = delay(n, tail, 1);
+    if bridge {
+        tail = fade::wake(n, tail, RETURN_SCRIPT, first + 5);
+    }
     tail = delay(n, tail, 1);
     let (destroy, head) = call(n, tail, 52, "object_destroy");
     target(n, head, PRISON, src.prison);
@@ -196,6 +202,7 @@ pub(super) fn append(
     entry: usize,
     mission: usize,
     src: &Rescue,
+    return_slot: Option<u16>,
     timing: &fade::Transition,
     waits: &[Vec<i16>; 2],
     names: &[&str],
@@ -212,7 +219,7 @@ pub(super) fn append(
     }
     let first = definitions.len() as u32 + 1;
     let armed = fade::wake(n, entry, SCRIPTS[0], first);
-    let rescue = handoff(n, src, timing, state, first);
+    let rescue = handoff(n, src, timing, state, first, return_slot.is_some());
     let (title, head) = n.typed_call(0, "begin", 4);
     title_checkpoint(n, head, waits);
     let (clear, head) = n.typed_call(752, "objectives_finish_up_to", 4);
@@ -235,14 +242,33 @@ pub(super) fn append(
     for _ in 0..2 {
         tail = delay(n, tail, 2);
     }
-    let (_, head) = call(n, tail, 254, "device_set_power");
+    let tail = overload::barriers(n, tail);
+    let (power, head) = call(n, tail, 254, "device_set_power");
     let arg = target(n, head, PYLON, src.pylon);
     literal(n, arg, 6, 1f32.to_bits());
+    let escape = overload::emit(n, globals, power, src, first + 4)?;
     definitions.extend(
         SCRIPTS
             .into_iter()
             .zip([rescue, title, clear, back])
             .map(|(name, root)| (name, 1, root)),
     );
+    definitions.push(("objective_3_set", 1, escape));
+    // Outbound automatic rows only match retired origins. The second
+    // return switch only matches Bridge Return slots. The first return
+    // switch is the one a player could reach while backtracking early.
+    if let Some(slot) = return_slot {
+        if names.get(BRIDGE_VOLUME) != Some(&BRIDGE_GATE) {
+            return Err(invalid("missing Cortana Bridge Return trigger"));
+        }
+        let (thread, head) = n.typed_call(0, "begin", 4);
+        let (wait, head) = call(n, head, 21, "sleep_until");
+        let test = checkpoint::volume_test(n, (BRIDGE_GATE, BRIDGE_VOLUME as u16));
+        n.link(head, test);
+        literal(n, test, 7, 1);
+        let (_, head) = call(n, wait, 508, "switch_bsp");
+        literal(n, head, 7, u32::from(slot));
+        definitions.push((RETURN_SCRIPT, 1, thread));
+    }
     Ok(armed)
 }

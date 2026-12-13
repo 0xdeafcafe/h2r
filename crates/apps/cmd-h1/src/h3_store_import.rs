@@ -69,7 +69,7 @@ use crate::h3_store_losses::{self, Loss};
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
 /// Revision 176 retains two-lobe lighting and the local reflection parameters.
-pub const CONVERTER: u32 = 179;
+pub const CONVERTER: u32 = 180;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -494,14 +494,42 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
         };
         import_map(r, &shared, &mut store, &mut glyphs, &mut run, source, say)
     });
-    if let Some(report) = maps.iter_mut().find(|m| m.failed.is_none() && m.level.entered && !m.skipped) {
-        let (repo, gameplay) = Gameplay::read(&root, LevelKind::Campaign, say)?;
-        *store.repo() = repo;
-        shared_cast(r.iso, &list, &mut store, &gameplay, &mut run, report, say)?;
+    // Bundle and pack jobs read only the source streams and write their
+    // own files. The shared cast and glyphs can use that time on the writer.
+    let jobs = std::mem::take(&mut run.jobs);
+    if !jobs.is_empty() {
+        say(format!("{} map(s) imported; building their lightmaps and texture packs ({} at a time)", jobs.len(), MAX_WORKERS.min(jobs.len())));
     }
-    glyphs.finish(say)?;
-    // The lightmap bundles and texture packs of every map, in parallel.
-    finish_deferred(r, &mut store, &mut run, &mut maps, say)?;
+    let finish_tags = || -> Result<()> {
+        if maps.iter().any(exported_level) {
+            let t = Instant::now();
+            if active.as_ref().is_none_or(|g| g.level != LevelKind::Campaign) {
+                let (repo, gameplay) = Gameplay::read(&root, LevelKind::Campaign, say)?;
+                *store.repo() = repo;
+                active = Some(gameplay);
+            }
+            let gameplay = active.as_ref().expect("selected campaign exports");
+            shared_cast(r.iso, &list, &mut store, gameplay, &mut run, &mut maps, say)?;
+            run.timings.add("shared campaign characters", t.elapsed());
+        }
+        glyphs.finish(say)?;
+        Ok(())
+    };
+    if jobs.is_empty() {
+        finish_tags()?;
+    } else {
+        let ((outs, elapsed), written) = crate::import_workers::alongside(
+            || {
+                let started = Instant::now();
+                let results = run_jobs(r, &jobs);
+                (results, started.elapsed())
+            },
+            finish_tags,
+        )?;
+        written?;
+        run.timings.add("lightmap bundles + texture packs (parallel, wall clock)", elapsed);
+        finish_deferred(&mut store, &mut run, &mut maps, &jobs, outs, say)?;
+    }
     // The map's summary line is the log's (the console printed a short one
     // as the tags converted); here only each map's new losses, under its name.
     for m in maps.iter_mut().filter(|m| !m.skipped && m.failed.is_none()) {
@@ -586,6 +614,19 @@ fn cast_sources(mut candidates: Vec<(&str, Vec<usize>)>) -> Vec<(&str, Vec<usize
     groups
 }
 
+fn exported_level(report: &MapReport) -> bool {
+    report.failed.is_none() && report.level.entered && !report.skipped
+}
+
+/// Use an exact, completed source from this pass. A skipped level has no
+/// sound receipts in memory. A different level may resolve different tag
+/// variants even if it contains all the same names.
+fn cast_report<'a>(maps: &'a mut [MapReport], stem: &str) -> Option<(&'a mut MapReport, bool)> {
+    let owner = maps.iter().position(|m| exported_level(m) && m.stem == stem);
+    let index = owner.or_else(|| maps.iter().position(exported_level))?;
+    Some((&mut maps[index], owner.is_some()))
+}
+
 /// Export loose character dependencies once per import. No source level,
 /// scenario, BSP or campaign menu record is created here.
 fn shared_cast(
@@ -594,7 +635,7 @@ fn shared_cast(
     store: &mut Store,
     gameplay: &Gameplay,
     run: &mut Run,
-    report: &mut MapReport,
+    maps: &mut [MapReport],
     say: &mut dyn FnMut(String),
 ) -> Result<()> {
     use h3_convert::characters::AI_UNITS;
@@ -632,13 +673,27 @@ fn shared_cast(
         let materials = h3_convert::materials::read_globals(&mut set.main)
             .map_err(|e| anyhow!("{stem}: global materials: {e}"))?;
         let names = h3_convert::materials::globals(&gameplay.globals, &materials);
-        let mut variants = BTreeMap::new();
-        bitmaps(store, &source, &mut set, report, &mut run.memo, &mut variants)?;
-        sounds(store, &source, &mut set, report, &mut variants, &mut run.sound_memo);
-        h3_store_level::ai_characters(
+        let (report, exported) = cast_report(maps, stem)
+            .ok_or_else(|| anyhow!("no level for campaign character diagnostics"))?;
+        // Keep diagnostics on a real level even for an unselected source,
+        // but never mix its sound keys into another level's loop selection.
+        let previous = if exported {
+            None
+        } else {
+            let mut variants = BTreeMap::new();
+            bitmaps(store, &source, &mut set, report, &mut run.memo, &mut variants)?;
+            let previous = std::mem::take(&mut report.sounds.stored);
+            sounds(store, &source, &mut set, report, &mut variants, &mut run.sound_memo);
+            Some(previous)
+        };
+        let result = h3_store_level::ai_characters(
             store, &source, &mut set, &units, &names, gameplay.particle_shaders.as_deref(),
             &report.sounds.stored, &mut report.level,
-        ).map_err(|e| anyhow!("{stem}: campaign characters: {e}"))?;
+        );
+        if let Some(keys) = previous {
+            report.sounds.stored = keys;
+        }
+        result.map_err(|e| anyhow!("{stem}: campaign characters: {e}"))?;
     }
     Ok(())
 }
@@ -733,17 +788,15 @@ fn run_jobs(r: &Request, jobs: &[Job]) -> Vec<std::result::Result<JobDone, Strin
     results
 }
 
-/// Builds the maps' deferred lightmaps and packs ([`run_jobs`]), puts their
-/// lines and errors in each report and records the errors in the store.
-fn finish_deferred(r: &Request, store: &mut Store, run: &mut Run, maps: &mut [MapReport], say: &mut dyn FnMut(String)) -> Result<()> {
-    let jobs = std::mem::take(&mut run.jobs);
-    if jobs.is_empty() {
-        return Ok(());
-    }
-    say(format!("{} map(s) imported; building their lightmaps and texture packs ({} at a time)", jobs.len(), MAX_WORKERS.min(jobs.len())));
-    let started = Instant::now();
-    let outs = run_jobs(r, &jobs);
-    run.timings.add("lightmap bundles + texture packs (parallel, wall clock)", started.elapsed());
+/// Publish the completed jobs in source order after both writers finish.
+fn finish_deferred(
+    store: &mut Store,
+    run: &mut Run,
+    maps: &mut [MapReport],
+    jobs: &[Job],
+    outs: Vec<std::result::Result<JobDone, String>>,
+    say: &mut dyn FnMut(String),
+) -> Result<()> {
     for (job, out) in jobs.iter().zip(outs) {
         let Some(report) = maps.iter_mut().find(|m| m.stem == job.stem) else { continue };
         if let Some(receipt) = &job.campaign {

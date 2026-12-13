@@ -19,8 +19,9 @@ pub(super) struct Slot {
     pub(super) full: Vec<bool>,
     /// Resident source clusters in the same order, excluding render spills.
     pub(super) clusters: Vec<Vec<bool>>,
-    /// A partial member retains the seam corridor inside those clusters.
-    pub(super) corridor: bool,
+    /// Whole cells within this many world units of each seam. A slot
+    /// without a margin retains complete crossing clusters instead.
+    pub(super) corridor: Option<u8>,
 }
 
 // Same budgets as collision::append. Seam faces disappear in append,
@@ -119,7 +120,7 @@ pub(super) fn plan_with_navigation(
     if !split_navigation && fits(all.iter().copied()) {
         return Ok(vec![Slot {
             full: vec![true; structures.len()],
-            corridor: false,
+            corridor: None,
             clusters: structures
                 .iter()
                 .map(|c| vec![true; c.source_clusters])
@@ -130,7 +131,7 @@ pub(super) fn plan_with_navigation(
     let mandatory: Vec<_> = common.iter().map(|mask| !mask.contains(&false)).collect();
     for (i, c) in structures.iter().enumerate() {
         if !mandatory[i] {
-            let subset = cut::select(c, &common[i], &seam.removed[i], false)?;
+            let subset = cut::select(c, &common[i], &seam.removed[i], None)?;
             partial[i] = cost(&subset.bsp, seam.removed[i].iter().filter(|&&r| r).count());
         }
     }
@@ -142,7 +143,7 @@ pub(super) fn plan_with_navigation(
         let mut full = mandatory.clone();
         let mut staged = partial.clone();
         let mut clusters = common.clone();
-        let mut corridor = false;
+        let mut corridor = None;
         let room = |home: &[bool], staged: &[Cost]| {
             fits(
                 home.iter()
@@ -163,17 +164,30 @@ pub(super) fn plan_with_navigation(
             // Narrow the overlap only when this member cannot have any
             // home at all. An extra slot is preferable to a narrower seam.
             if i == first && !room(&full, &staged) {
-                corridor = true;
-                for (j, c) in structures.iter().enumerate() {
-                    if !full[j] {
-                        let removed = &seam.removed[j];
-                        let cut = cut::select(c, &common[j], removed, true)?;
-                        // The margin can reach a nearby cluster without
-                        // making that member a second full home.
-                        for &cluster in &cut.clusters {
-                            clusters[j][cluster as usize] = true;
+                // Use the widest whole-unit overlap that fits. Keep at
+                // least two world units on both sides for the crossing.
+                // Start each trial from the authored cluster mask, since
+                // a wider cut may have included neighbouring clusters.
+                for margin in (2..=5).rev() {
+                    clusters.clone_from(&common);
+                    for (j, c) in structures.iter().enumerate() {
+                        if !full[j] {
+                            let removed = &seam.removed[j];
+                            let cut = cut::select(c, &common[j], removed, Some(margin))?;
+                            for &cluster in &cut.clusters {
+                                clusters[j][cluster as usize] = true;
+                            }
+                            staged[j] = cost(&cut.bsp, removed.iter().filter(|&&r| r).count());
                         }
-                        staged[j] = cost(&cut.bsp, removed.iter().filter(|&&r| r).count());
+                    }
+                    if room(&full, &staged)
+                        && clusters
+                            .iter()
+                            .zip(&full)
+                            .all(|(mask, &whole)| whole || mask.contains(&false))
+                    {
+                        corridor = Some(margin);
+                        break;
                     }
                 }
             }

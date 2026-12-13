@@ -151,6 +151,10 @@ pub fn opening_switches<R: Read + Seek>(
         }
         "010_jungle" => &[
             "set_chief_crater", "set_jungle_walk", "set_transition_a", "set_grunt_camp",
+            "set_path_a", "set_substation", "set_path_b",
+            // ins_brute_ambush selects set_path_c. The similarly named
+            // set_brute_ambush has no commit box on the continuous route.
+            "set_path_c", "set_dam",
         ],
         "020_base" => &[
             "020_06_00_cinematic",
