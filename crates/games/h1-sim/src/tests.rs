@@ -486,6 +486,7 @@ fn the_seam_reads_a_vehicle_it_meets_first_into_the_hosts_store() {
     assert!(host.store.as_ref().unwrap().get(0x000c_0001).is_some());
     // Halo 1's biped turns itself; its vehicles do not take the host's facing.
     assert!(step.owns_facing(Kind::Biped) && !step.owns_facing(Kind::Vehicle));
+    assert!(!step.needs_biped_ground());
 }
 
 #[test]

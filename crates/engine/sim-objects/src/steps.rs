@@ -623,6 +623,12 @@ pub trait MovementStep: Send + Sync {
         let _ = kind;
         false
     }
+    /// Whether a biped needs the host's standing contacts and support
+    /// velocity before it moves. A step that probes the ground itself
+    /// can opt out. The host still checks its move against objects.
+    fn needs_biped_ground(&self) -> bool {
+        true
+    }
 }
 
 /// The registered steps, one per model key.

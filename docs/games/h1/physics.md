@@ -274,6 +274,12 @@ Halo 1's routines test the structure and the objects together. The structure
 side goes to `sim-collision` and the object side stays with Havok, so every
 query is asked with objects excluded.
 
+Halo 1 fits the biped to the ground in its own structure walk.
+`Halo1Movement::needs_biped_ground` opts out of the host's extra standing
+contacts and support velocity queries. The host still builds the biped's
+pill and clips the placed move against solid objects in
+`sim-objects/src/biped/step_host.rs`.
+
 Halo 1's ray (`0x1721b0`), features-in-a-sphere (`0x171f10`), feature tests (`0x86720`, `0x864c0`) and water depth (`0x58020`) queries map to the structure BSP's vector test (`Bsp::vector_test`, front-facing surfaces), `sim_collision::queries::features::in_sphere` (Halo 1's structure walk `0x88110`: `0x87ea0`, `0x87e10`, `0x86f50`, `0xb0cb0`), `h1_sim::features` (the features `0x868f0` builds from it and the tests `0x86720`, `0x84f50`, `0x85fe0`, `0x85ea0`) and `sim_collision::queries::liquid::depth`; `h1_sim::structure::Structure` is the game's `World` over them. The world bounds come from the structure. Routine-by-routine table: [Collision queries](notes/2026-12-05-h1-physics-reference.md#collision-queries).
 
 For mixed maps the structure includes static instanced geometry. The movement

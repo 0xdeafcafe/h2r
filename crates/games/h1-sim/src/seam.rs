@@ -101,6 +101,12 @@ impl MovementStep for Halo1Movement {
     fn owns_facing(&self, kind: Kind) -> bool {
         kind == Kind::Biped
     }
+
+    /// The walk finds its own ground in the structure. Its input frame
+    /// takes neither the host's pill contacts nor its support velocity.
+    fn needs_biped_ground(&self) -> bool {
+        false
+    }
 }
 
 /// The host's `H1` store.
