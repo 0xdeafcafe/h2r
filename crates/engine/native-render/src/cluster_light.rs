@@ -179,8 +179,10 @@ impl Default for SkyFollow {
 #[repr(C)]
 pub struct GpuCluster {
     /// `upper` rgb, `ground` rgb, `bounce` rgb with the light count in `w`,
-    /// `sun` rgb, then per light a position and range and a colour.
-    pub rows: [[f32; 4]; 12],
+    /// `sun` rgb, then per light a position and range and a colour, then the
+    /// cluster's probe grid: origin and spacing, and its size in probes with
+    /// its first atlas slice (zero for none, `level_world::gi_volume::Layout::records`).
+    pub rows: [[f32; 4]; 14],
 }
 
 impl GpuCluster {
@@ -210,6 +212,25 @@ impl GpuCluster {
         let c = self.rows[5 + 2 * i];
         ([p[0], p[1], p[2]], p[3], [c[0], c[1], c[2]])
     }
+}
+
+/// The record index the probe volume's header is stored at: after the
+/// clusters' and the outdoor one (`shaders::psh::DYNAMIC_GI_HEADER`).
+pub const GI_HEADER: usize = OUTDOOR as usize + 1;
+
+/// The probe volume's header record
+/// (`level_world::gi_volume`; the fields are `shaders::psh::DYNAMIC_GI_HEADER`'s):
+/// `upper` the atlas size in probes (xyz) and 1 where a baked volume is
+/// bound; `ground` the dials' gains (sun bounce, emissive, fill) and 1 where
+/// `dynamic.gi` is on. `atlas` is `None` while no volume is bound or its
+/// bake has not landed. Written each frame, so a dial edit lands at once.
+pub fn gi_header(atlas: Option<[usize; 3]>) -> GpuCluster {
+    let mut rows = [[0.0f32; 4]; 14];
+    if let Some(a) = atlas {
+        rows[0] = [a[0] as f32, a[1] as f32, a[2] as f32, 1.0];
+    }
+    rows[1] = [dials::gi_bounce(), 1.0, dials::gi_fill(), if dials::gi() > 0.5 { 1.0 } else { 0.0 }];
+    GpuCluster { rows }
 }
 
 /// What the load fixed about one cluster.
@@ -370,6 +391,17 @@ pub mod dials {
     /// which are near white.
     pub const SUN_SATURATION: f32 = 0.3;
 
+    /// `dynamic.gi` by default: the probe volume on.
+    pub const GI: f32 = 1.0;
+    /// `dynamic.gi.bounce` by default: a scale on the sun's bounce.
+    pub const GI_BOUNCE: f32 = 1.0;
+    /// `dynamic.gi.fill` by default: the share of a cluster's hemisphere and
+    /// bounce kept where the volume does not see the sky.
+    pub const GI_FILL: f32 = 0.25;
+
+    static GI_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
+    static GI_BOUNCE_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
+    static GI_FILL_V: AtomicU32 = AtomicU32::new(0x3e80_0000);
     static AMBIENT_V: AtomicU32 = AtomicU32::new(0x3f19_999a);
     static SUN_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
     static SAT_V: AtomicU32 = AtomicU32::new(0x3e99_999a);
@@ -381,6 +413,29 @@ pub mod dials {
     }
     fn get(a: &AtomicU32) -> f32 {
         f32::from_bits(a.load(Ordering::Relaxed))
+    }
+
+    /// `dynamic.gi`: above 0.5 the probe volume lights the clusters, else
+    /// their hemisphere and bounce do.
+    pub fn set_gi(v: f32) {
+        put(&GI_V, v, 1.0)
+    }
+    /// `dynamic.gi.bounce`, 0 to 8.
+    pub fn set_gi_bounce(v: f32) {
+        put(&GI_BOUNCE_V, v, 8.0)
+    }
+    /// `dynamic.gi.fill`, 0 to 1.
+    pub fn set_gi_fill(v: f32) {
+        put(&GI_FILL_V, v, 1.0)
+    }
+    pub fn gi() -> f32 {
+        get(&GI_V)
+    }
+    pub fn gi_bounce() -> f32 {
+        get(&GI_BOUNCE_V)
+    }
+    pub fn gi_fill() -> f32 {
+        get(&GI_FILL_V)
     }
 
     /// `dynamic.ambient`, 0 to 4.
@@ -424,6 +479,8 @@ pub mod dials {
 pub struct ClusterSet {
     fixed: Vec<Fixed>,
     records: Vec<GpuCluster>,
+    /// Each cluster's probe grid rows, where it has one ([`Self::set_boxes`]).
+    boxes: Vec<Option<[[f32; 4]; 2]>>,
     last: Option<SkyFollow>,
     overrides: std::collections::BTreeMap<usize, ClusterOverride>,
     outdoor: GpuCluster,
@@ -454,6 +511,7 @@ impl ClusterSet {
         fixed.truncate(MAX_CLUSTERS);
         let mut set = Self {
             records: vec![GpuCluster::default(); fixed.len()],
+            boxes: vec![None; fixed.len()],
             fixed,
             last: None,
             overrides: Default::default(),
@@ -472,7 +530,7 @@ impl ClusterSet {
         {
             let (up, down) = ambient(1.0, sky);
             let b = bounce(1.0, sky);
-            let mut rows = [[0.0f32; 4]; 12];
+            let mut rows = [[0.0f32; 4]; 14];
             rows[0] = [up[0], up[1], up[2], 0.0];
             rows[1] = [down[0], down[1], down[2], 0.0];
             rows[2] = [b[0], b[1], b[2], 0.0];
@@ -495,7 +553,7 @@ impl ClusterSet {
                 up = std::array::from_fn(|k| up[k] + fill[k]);
                 down = std::array::from_fn(|k| down[k] + fill[k] * 0.5);
             }
-            let mut rows = [[0.0f32; 4]; 12];
+            let mut rows = [[0.0f32; 4]; 14];
             rows[0] = [up[0], up[1], up[2], 0.0];
             rows[1] = [down[0], down[1], down[2], 0.0];
             rows[2] = [b[0], b[1], b[2], lights.len() as f32];
@@ -504,8 +562,38 @@ impl ClusterSet {
                 rows[4 + 2 * i] = [l.position[0], l.position[1], l.position[2], l.range];
                 rows[5 + 2 * i] = [l.colour[0], l.colour[1], l.colour[2], 0.0];
             }
+            if let Some(Some(b)) = self.boxes.get(i) {
+                rows[12] = b[0];
+                rows[13] = b[1];
+            }
             rec.rows = rows;
         }
+    }
+
+    /// Gives clusters their probe grids' rows (`Layout::records`: cluster
+    /// index, origin and spacing, size and first atlas slice); a cluster
+    /// named by none has no grid and keeps the hemisphere. Uploads at the
+    /// next [`Self::follow`].
+    pub fn set_boxes(&mut self, boxes: &[(u32, [[f32; 4]; 2])]) {
+        self.boxes = vec![None; self.fixed.len()];
+        for (c, rows) in boxes {
+            if let Some(slot) = self.boxes.get_mut(*c as usize) {
+                *slot = Some(*rows);
+            }
+        }
+        self.last = None;
+        self.generation += 1;
+    }
+
+    /// The clusters under `openness` (shut or part covered) with their
+    /// bounds: the ones that get a probe grid.
+    pub fn interiors(&self, openness: f32) -> Vec<(u32, [f32; 6])> {
+        self.fixed
+            .iter()
+            .enumerate()
+            .filter(|(_, f)| f.openness < openness)
+            .filter_map(|(i, f)| f.bounds.map(|b| (i as u32, b)))
+            .collect()
     }
 
     /// The lights a record holds under `ov`, with why.
@@ -652,6 +740,16 @@ impl ClusterSet {
     /// The records as the storage buffer's bytes.
     pub fn bytes(&self) -> &[u8] {
         bytemuck::cast_slice(&self.records)
+    }
+
+    /// Every light some cluster may take, once each (by [`PlacedLight::id`]),
+    /// strongest first: the level's baked lights as its source counted them,
+    /// which the probe volume's rays bounce.
+    pub fn lights(&self) -> Vec<PlacedLight> {
+        let mut seen = std::collections::HashSet::new();
+        let mut all: Vec<PlacedLight> = self.fixed.iter().flat_map(|f| f.candidates.iter().copied()).filter(|l| seen.insert(l.id)).collect();
+        all.sort_by(|a, b| b.strength().total_cmp(&a.strength()).then(a.id.cmp(&b.id)));
+        all
     }
 }
 
@@ -904,7 +1002,7 @@ impl ClusterSet {
 /// world's load, read by Studio ([`ClusterSet::generation`] says if stale).
 pub type SharedClusters = std::sync::Arc<std::sync::Mutex<ClusterSet>>;
 #[cfg(feature = "gpu")]
-pub use gpu::{CAPACITY, ClusterBuffer, Shared, branch_layout_entries, draw_buffer, layout_entries, registered};
+pub use gpu::{CAPACITY, ClusterBuffer, Shared, branch_layout_entries, draw_buffer, layout_entries, registered, volume_generation};
 
 #[cfg(feature = "gpu")]
 mod gpu {
@@ -912,11 +1010,12 @@ mod gpu {
     use shaders::psh::DYNAMIC_LIGHT_BINDINGS;
 
     /// The layout entries a branch program (`dynamic_branch`) adds: the draw
-    /// block (29) and the cluster constants (28).
-    pub fn branch_layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
+    /// block (29), the cluster constants (28) and the probe volume's
+    /// texture and sampler.
+    pub fn branch_layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
         let [draw, clusters] = shaders::psh::DYNAMIC_BRANCH_BINDINGS;
-        let [block, storage] = layout_entries();
-        [wgpu::BindGroupLayoutEntry { binding: draw, ..block }, wgpu::BindGroupLayoutEntry { binding: clusters, ..storage }]
+        let [block, storage, tex, smp] = layout_entries();
+        [wgpu::BindGroupLayoutEntry { binding: draw, ..block }, wgpu::BindGroupLayoutEntry { binding: clusters, ..storage }, tex, smp]
     }
 
     /// A draw block's buffer.
@@ -929,9 +1028,12 @@ mod gpu {
         })
     }
 
-    /// The layout entries a program with `dynamic_light` adds to its texture group.
-    pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 2] {
+    /// The layout entries a program with `dynamic_light` adds to its texture
+    /// group: the draw block, the cluster constants, and the probe volume's
+    /// texture and sampler.
+    pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 4] {
         let [block, clusters] = DYNAMIC_LIGHT_BINDINGS;
+        let [tex, smp] = crate::level_world::gi_volume::GiGpu::layout_entries();
         [
             wgpu::BindGroupLayoutEntry {
                 binding: block,
@@ -953,12 +1055,25 @@ mod gpu {
                 },
                 count: None,
             },
+            tex,
+            smp,
         ]
     }
 
     /// The records the device's shared buffer holds at most (a BSP's
-    /// cluster index is nine bits).
-    pub const CAPACITY: usize = super::OUTDOOR as usize + 1;
+    /// cluster index is nine bits), and after them the probe volume's
+    /// header ([`super::GI_HEADER`]).
+    pub const CAPACITY: usize = super::GI_HEADER + 1;
+
+    /// Bumped each time a device's probe volume is replaced
+    /// ([`Shared::set_volume`]): the groups that bound the old one bind again
+    /// (`ProgramSet::refilter`).
+    static VOLUME_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    /// The probe volume's generation.
+    pub fn volume_generation() -> u64 {
+        VOLUME_GENERATION.load(std::sync::atomic::Ordering::Relaxed)
+    }
 
     /// What every Dynamic program of a device binds: the cluster buffer
     /// and a draw block (cluster 0) for a batch that names no cluster of
@@ -967,6 +1082,22 @@ mod gpu {
     pub struct Shared {
         pub clusters: ClusterBuffer,
         pub draw: wgpu::Buffer,
+        volume: std::sync::Mutex<std::sync::Arc<crate::level_world::gi_volume::GiGpu>>,
+    }
+
+    impl Shared {
+        /// The probe volume's texture the groups bind: a one-probe zero
+        /// volume (the header says none is bound) until a level installs one.
+        pub fn volume(&self) -> std::sync::Arc<crate::level_world::gi_volume::GiGpu> {
+            std::sync::Arc::clone(&self.volume.lock().unwrap_or_else(|e| e.into_inner()))
+        }
+
+        /// Replaces the probe volume's texture. Groups made before bind the
+        /// old one until they bind again ([`volume_generation`]).
+        pub fn set_volume(&self, volume: crate::level_world::gi_volume::GiGpu) {
+            *self.volume.lock().unwrap_or_else(|e| e.into_inner()) = std::sync::Arc::new(volume);
+            VOLUME_GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
     }
 
     static REGISTERED: std::sync::Mutex<Vec<(wgpu::Device, std::sync::Arc<Shared>)>> = std::sync::Mutex::new(Vec::new());
@@ -986,7 +1117,8 @@ mod gpu {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        let shared = std::sync::Arc::new(Shared { clusters, draw });
+        let blank = crate::level_world::gi_volume::GiGpu::new(device, [crate::level_world::gi_volume::SLOTS, 1, 1]);
+        let shared = std::sync::Arc::new(Shared { clusters, draw, volume: std::sync::Mutex::new(std::sync::Arc::new(blank)) });
         all.push((device.clone(), std::sync::Arc::clone(&shared)));
         shared
     }
@@ -1029,13 +1161,23 @@ mod gpu {
             }
         }
 
-        /// A branch program's entries ([`shaders::psh::DYNAMIC_BRANCH_BINDINGS`]).
-        pub fn branch_entries<'a>(&'a self, block: &'a wgpu::Buffer) -> [wgpu::BindGroupEntry<'a>; 2] {
+        /// A branch program's entries ([`shaders::psh::DYNAMIC_BRANCH_BINDINGS`])
+        /// and the probe volume `gi`'s.
+        pub fn branch_entries<'a>(&'a self, block: &'a wgpu::Buffer, gi: &'a crate::level_world::gi_volume::GiGpu) -> [wgpu::BindGroupEntry<'a>; 4] {
             let [b, c] = shaders::psh::DYNAMIC_BRANCH_BINDINGS;
+            let [tex, smp] = gi.entries();
             [
                 wgpu::BindGroupEntry { binding: b, resource: block.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: c, resource: self.buffer.as_entire_binding() },
+                tex,
+                smp,
             ]
+        }
+
+        /// The write of the probe volume's header record.
+        pub fn header_write(&self, header: &super::GpuCluster) -> (wgpu::Buffer, u64, Vec<u8>) {
+            let at = (super::GI_HEADER * shaders::psh::DYNAMIC_CLUSTER_STRIDE) as u64;
+            (self.buffer.clone(), at, bytemuck::bytes_of(header).to_vec())
         }
 
         /// The buffer's writes for `set`: the records and the outdoor one.
@@ -1049,13 +1191,16 @@ mod gpu {
             ]
         }
 
-        /// The group entry at the cluster binding, and the draw block's
-        /// from `block`.
-        pub fn entries<'a>(&'a self, block: &'a wgpu::Buffer) -> [wgpu::BindGroupEntry<'a>; 2] {
+        /// The group entry at the cluster binding, the draw block's from
+        /// `block`, and the probe volume `gi`'s.
+        pub fn entries<'a>(&'a self, block: &'a wgpu::Buffer, gi: &'a crate::level_world::gi_volume::GiGpu) -> [wgpu::BindGroupEntry<'a>; 4] {
             let [b, c] = DYNAMIC_LIGHT_BINDINGS;
+            let [tex, smp] = gi.entries();
             [
                 wgpu::BindGroupEntry { binding: b, resource: block.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: c, resource: self.buffer.as_entire_binding() },
+                tex,
+                smp,
             ]
         }
     }
@@ -1162,8 +1307,8 @@ mod tests {
         assert!(set.records()[0].upper().iter().all(|c| *c > 0.0));
         assert!(set.records()[0].upper()[2] < noon[0].upper()[2]);
         // The sun's direction is not here: the record's size is fixed.
-        assert_eq!(std::mem::size_of::<GpuCluster>(), 192);
-        assert_eq!(set.bytes().len(), 2 * 192);
+        assert_eq!(std::mem::size_of::<GpuCluster>(), 224);
+        assert_eq!(set.bytes().len(), 2 * 224);
     }
 
     #[test]
@@ -1175,6 +1320,47 @@ mod tests {
         let b = set.records()[0];
         assert!((b.sun()[0] - 2.0 * a.sun()[0]).abs() < 1e-5);
         assert!((b.upper()[2] - 2.0 * a.upper()[2]).abs() < 1e-5);
+    }
+
+    #[test]
+    fn the_probe_volumes_header_holds_the_lattice_and_the_dials() {
+        let h = gi_header(Some([10, 20, 30]));
+        assert_eq!(h.rows[0], [10.0, 20.0, 30.0, 1.0]);
+        assert_eq!(h.rows[1], [dials::GI_BOUNCE, 1.0, dials::GI_FILL, 1.0], "the dials' defaults, on");
+        let none = gi_header(None);
+        assert_eq!(none.rows[0][3], 0.0, "no volume bound");
+        assert_eq!(GI_HEADER, OUTDOOR as usize + 1, "after the outdoor record");
+        #[cfg(feature = "gpu")]
+        assert_eq!(GI_HEADER, shaders::psh::DYNAMIC_GI_HEADER, "where the stage reads it");
+    }
+
+    #[test]
+    fn a_clusters_record_holds_its_probe_grid_rows_and_interiors_are_the_shut_ones() {
+        let mut set = ClusterSet::new(&[
+            ClusterFixed { openness: 0.1, lights: vec![], bounds: Some([0.0, 8.0, 0.0, 6.0, 0.0, 3.0]) },
+            ClusterFixed { openness: 0.9, lights: vec![], bounds: Some([8.0, 20.0, 0.0, 6.0, 0.0, 3.0]) },
+            ClusterFixed { openness: 0.2, lights: vec![], bounds: None },
+        ]);
+        assert_eq!(set.interiors(0.8), vec![(0, [0.0, 8.0, 0.0, 6.0, 0.0, 3.0])], "open and unbounded clusters have none");
+        let rows = [[1.0, 2.0, 3.0, 0.4], [20.0, 15.0, 8.0, 6.0]];
+        set.set_boxes(&[(0, rows)]);
+        assert!(set.follow(&day()));
+        assert_eq!(set.records()[0].rows[12..], rows[..]);
+        assert_eq!(set.records()[1].rows[13], [0.0; 4], "no grid: zero");
+        assert_eq!(set.outdoor().rows[13], [0.0; 4]);
+        assert!(!set.follow(&day()));
+    }
+
+    #[test]
+    fn the_set_lists_each_light_its_clusters_may_take_once() {
+        let a = light(1.0, [1.0; 3], 5.0, true);
+        let b = light(2.0, [4.0; 3], 5.0, true);
+        let set = ClusterSet::new(&[
+            ClusterFixed { openness: 0.0, lights: vec![a, b], bounds: None },
+            ClusterFixed { openness: 0.0, lights: vec![a], bounds: None },
+        ]);
+        let ids: Vec<u32> = set.lights().iter().map(|l| l.id).collect();
+        assert_eq!(ids, vec![b.id, a.id], "once each, strongest first");
     }
 
     #[test]

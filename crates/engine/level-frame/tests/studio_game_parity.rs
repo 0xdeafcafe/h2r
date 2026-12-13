@@ -96,6 +96,7 @@ fn game_world(world: native_render::world::World, program: MaterialProgram, page
     let parts = world.draws.iter().map(|d| (d.owner, d.part)).collect();
     GameWorld {
         clusters: native_render::level_world::clusters::open(&world, [0.0; 3]),
+        volume: None,
         world,
         programs: HashMap::from([(0, program)]),
         images: HashMap::new(),

@@ -12,7 +12,11 @@ triple=aarch64-linux-android
 bin="$NDK/toolchains/llvm/prebuilt/darwin-x86_64/bin"
 [[ -x "$bin/aarch64-linux-android32-clang" ]] || { echo "Missing Android NDK at $NDK" >&2; exit 2; }
 pack="$OUT/pack"
-host="$repo/target/$triple/release/libquest_host.so"
+# Cargo also compiles procedural macros for the Mac during an Android
+# build. Their build scripts track RUSTC_BOOTSTRAP, so sharing the packer's
+# release directory invalidates it on every switch to and from build-std.
+cross_target="$repo/target/quest-cross"
+host="$cross_target/$triple/release/libquest_host.so"
 (
   cd "$repo"
   export CARGO_INCREMENTAL=0
@@ -21,7 +25,7 @@ host="$repo/target/$triple/release/libquest_host.so"
   # The device computes the stamp with the Android defaults (O2).
   unset H2_OPT
   echo "== Quest packer"
-  scripts/agent-build cargo build --locked --release -p h2host --example pack
+  scripts/agent-build cargo build --locked --target-dir "$repo/target" --release -p h2host --example pack
   echo "== game module and $maps disc files"
   target/release/examples/pack "$iso" "$pack" --platform quest --maps "$maps"
   "$repo/ship/platform/pack-content.sh" "$repo" "$repo/target" "$pack/bootcache/h2data" "$iso" "$mappack" "$halo1" "$halo3"
@@ -38,5 +42,5 @@ host="$repo/target/$triple/release/libquest_host.so"
     export RUSTC_BOOTSTRAP=1
     std=(-Zbuild-std=std,panic_abort)
   fi
-  scripts/agent-build cargo build --locked "${std[@]}" --target "$triple" --release -p quest-host
+  scripts/agent-build cargo build --locked "${std[@]}" --target-dir "$cross_target" --target "$triple" --release -p quest-host
 )

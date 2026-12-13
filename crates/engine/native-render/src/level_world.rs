@@ -14,6 +14,8 @@
 //! game's; a host with no game counts their materials as refused.
 
 pub mod clusters;
+pub mod gi_volume;
+pub mod materials;
 pub mod sky_view;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -343,6 +345,7 @@ pub fn sun_frame(
         return None;
     }
     let frame = gpu.sun_frame(view, camera, casters, lights);
+    gpu.volume_frame(device, queue);
     crate::sun_world::set_cascades_live(frame.is_some());
     if frame.is_none() {
         crate::local_shadows::withdraw(device);
@@ -399,6 +402,9 @@ pub fn encode_debug(
 pub struct GameWorld {
     /// Per-cluster lighting from the map. The bound sun is selected at upload.
     pub clusters: crate::cluster_light::ClusterInputs,
+    /// The irradiance probe volume of the structure ([`gi_volume`]); `None`
+    /// for a world with no structure triangle.
+    pub volume: Option<Arc<gi_volume::GiVolume>>,
     /// The drawn parts only, its batches over them; the loaded world's
     /// vertices and indices (the layers' sets draw from the same buffers).
     pub world: World,
@@ -542,7 +548,14 @@ impl GameWorld {
                 refused.insert(format!("Dynamic uses open sky for the level ({why})"), 1);
                 clusters::open(&world, [0.0; 3])
             });
-        Self { world, programs, images, layered, pages, sky_sun, clusters, refused, parts, cutouts, layer3_cutouts }
+        // The probe volume: each material's bounce colour and glow, the
+        // baked lights, and the sky's sun (the stand-in's with none), traced
+        // from the structure alone.
+        let set = crate::cluster_light::ClusterSet::new(&clusters.clusters);
+        let (lights, interiors) = (set.lights(), set.interiors(gi_volume::INTERIOR_OPENNESS));
+        let to_sun = sky_sun.as_ref().map_or(crate::sky_visibility::STAND_IN_SUN, |s| s.to_sun);
+        let volume = gi_volume::for_level(map, files, &world, &layer3.shaders, interiors, lights, to_sun, true).map(Arc::new);
+        Self { world, programs, images, layered, pages, sky_sun, clusters, volume, refused, parts, cutouts, layer3_cutouts }
     }
 
     /// Uploads the world as the game's load does: the programs as a
@@ -597,6 +610,9 @@ impl GameWorld {
             day.light = light.cluster_sun(bake);
             let records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
             set.install_clusters(device, Arc::new(std::sync::Mutex::new(records)), day);
+            if let Some(volume) = &self.volume {
+                set.install_volume(device, queue, Arc::clone(volume));
+            }
             if let Some(Err(why)) = &light.bundle {
                 refused.insert(format!("our bake is refused, the no-bake path draws ({why})"), 1);
             }

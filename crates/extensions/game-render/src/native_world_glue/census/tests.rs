@@ -236,3 +236,109 @@ fn a_placement_takes_the_cluster_it_stands_on() {
     assert!(!placed.is_empty() && open > 0, "some placements are under cover and some in the open: {} and {open} of {}", placed.len(), owners.len());
     assert!(took.as_secs_f32() < 2.0, "{} placements in {took:?}", owners.len());
 }
+
+/// Dynamic's probe volume (dynamic-cluster-light.md, "Probe volume") on
+/// Coagulation: each shut cluster gets its own fine grid, the bake (off the
+/// load) lands in under ten seconds, and base cluster 0 (else the shut
+/// cluster with the most volume) has probes at both ends and is lit more at
+/// the end its nearest open neighbour's doorway is on than at its back, from
+/// the environment bouncing in. Writes the means to `dyn-gi.txt` in the temp
+/// dir.
+#[test]
+#[ignore = "needs the disc (H2_DISC)"]
+fn coagulations_base_is_brighter_at_the_doorway_than_at_the_back() {
+    use native_render::cluster_light::ClusterSet;
+    use native_render::level_world::{clusters, gi_volume};
+    let (mut map, files) = open("coagulation");
+    let mut raw = Raw(files);
+    let loaded = load::load_world(&mut map, &mut raw, 0).unwrap();
+    let mut files = raw.0;
+    let (_, inputs) = clusters::read(&mut map, &loaded.world, "coagulation", loaded.bsp, 0, None, [1.0; 3]).unwrap();
+    let set = ClusterSet::new(&inputs.clusters);
+    let (lights, interiors) = (set.lights(), set.interiors(gi_volume::INTERIOR_OPENNESS));
+    let sun = native_render::sky_visibility::STAND_IN_SUN;
+    let started = std::time::Instant::now();
+    let volume = gi_volume::for_level(&mut map, &mut files, &loaded.world, &loaded.shaders, interiors.clone(), lights.clone(), sun, false)
+        .expect("Coagulation has interior clusters and structure triangles");
+    let total = started.elapsed();
+    // Timed only in an optimised build: a test build runs the tracer
+    // unoptimised, many times slower than the game.
+    assert!(cfg!(debug_assertions) || volume.seconds < 10.0, "the bake took {:.2} s ({} probes in {} grids)", volume.seconds, volume.layout.total, volume.layout.boxes.len());
+
+    // The same volume off the load: the load waits for no bake.
+    let off_load = std::time::Instant::now();
+    let background = gi_volume::for_level(&mut map, &mut files, &loaded.world, &loaded.shaders, interiors, lights, sun, true)
+        .expect("the same volume, off the load");
+    let returned = off_load.elapsed();
+    assert!(!background.ready());
+    while !background.ready() {
+        background.poll(sun);
+        assert!(off_load.elapsed().as_secs() < 300, "the bake lands");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let landed = off_load.elapsed();
+    assert!(cfg!(debug_assertions) || landed.as_secs_f32() < 10.0 + returned.as_secs_f32(), "the off-load bake took {landed:?}");
+    assert_eq!(background.probes(), volume.probes(), "the same probes as the load's own bake");
+
+    // The base: cluster 0 where it is shut, else the shut cluster with the
+    // most volume; and the open cluster nearest it.
+    let cs = &inputs.clusters;
+    let size = |b: [f32; 6]| (b[1] - b[0]) * (b[3] - b[2]) * (b[5] - b[4]);
+    let shut = |i: usize| cs[i].openness < gi_volume::INTERIOR_OPENNESS && cs[i].bounds.is_some();
+    let base = if shut(0) {
+        (0, cs[0].bounds.unwrap())
+    } else {
+        (0..cs.len())
+            .filter(|&i| shut(i))
+            .map(|i| (i, cs[i].bounds.unwrap()))
+            .max_by(|a, b| size(a.1).total_cmp(&size(b.1)))
+            .expect("a shut cluster")
+    };
+    let centre = |b: [f32; 6]| [(b[0] + b[1]) / 2.0, (b[2] + b[3]) / 2.0];
+    let (cb, bb) = (centre(base.1), base.1);
+    let gap = |o: [f32; 6]| (0..3).map(|k| (bb[2 * k] - o[2 * k + 1]).max(o[2 * k] - bb[2 * k + 1]).max(0.0).powi(2)).sum::<f32>();
+    let door = (0..cs.len())
+        .filter(|&i| cs[i].openness >= gi_volume::INTERIOR_OPENNESS)
+        .filter_map(|i| cs[i].bounds)
+        .min_by(|a, b| gap(*a).total_cmp(&gap(*b)))
+        .expect("an open cluster");
+    let co = centre(door);
+    let (dx, dy) = (co[0] - cb[0], co[1] - cb[1]);
+    let len = (dx * dx + dy * dy).sqrt().max(1e-3);
+    let (dx, dy) = (dx / len, dy / len);
+    let reach = ((bb[1] - bb[0]) * dx.abs() + (bb[3] - bb[2]) * dy.abs()) / 2.0;
+
+    // The base's own probes inside its bounds near the floor, by how far
+    // towards the doorway they lie.
+    let (grid, probes) = volume.cluster_probes(base.0 as u32).expect("the base has a grid");
+    let luma = |c: [f32; 3]| 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    let (mut at_door, mut at_back) = (Vec::new(), Vec::new());
+    for (i, probe) in probes.iter().enumerate().filter(|(_, p)| p.valid) {
+        let p = grid.position(i);
+        let inside = p[0] >= bb[0] && p[0] <= bb[1] && p[1] >= bb[2] && p[1] <= bb[3] && p[2] >= bb[4] && p[2] <= bb[4] + 3.0;
+        if !inside {
+            continue;
+        }
+        let t = ((p[0] - cb[0]) * dx + (p[1] - cb[1]) * dy) / reach.max(1e-3);
+        let e = volume.irradiance(base.0 as u32, p, [0.0, 0.0, 1.0], [0.5, 0.6, 0.9], [3.0, 2.8, 2.4], 1.0, 1.0).map_or(0.0, luma);
+        let _ = probe;
+        if t > 0.33 {
+            at_door.push(e);
+        } else if t < -0.33 {
+            at_back.push(e);
+        }
+    }
+    let mean = |v: &[f32]| v.iter().sum::<f32>() / v.len().max(1) as f32;
+    let (d, b) = (mean(&at_door), mean(&at_back));
+    let _ = std::fs::write(
+        std::env::temp_dir().join("dyn-gi.txt"),
+        format!(
+            "{} grids, {} probes, atlas {:?}, spacing {:.2}\nlooks and bake {total:?}, bake {:.2} s, {} inside solid or untraced; off the load: returned {returned:?}, landed {landed:?}\nbase cluster {} {:?}, doorway side {d:.3} ({} probes), back {b:.3} ({} probes)\nworld: {} vertices, {} triangles, {} clusters\n",
+            volume.layout.boxes.len(), volume.layout.total, volume.layout.atlas, volume.layout.boxes.first().map_or(0.0, |b| b.grid.spacing),
+            volume.seconds, volume.inside, base.0, bb, at_door.len(), at_back.len(),
+            loaded.world.vertices.len(), loaded.world.indices.len() / 3, cs.len(),
+        ),
+    );
+    assert!(!at_door.is_empty() && !at_back.is_empty(), "probes at both ends of the base: {} and {}", at_door.len(), at_back.len());
+    assert!(d > b, "the doorway end ({d:.3}) is brighter than the back ({b:.3})");
+}

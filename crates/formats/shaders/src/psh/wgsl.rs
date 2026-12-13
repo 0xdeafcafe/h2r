@@ -742,8 +742,23 @@ pub const DYNAMIC_LIGHT_BINDINGS: [u32; 2] = [22, 28];
 pub const DYNAMIC_BRANCH_BINDINGS: [u32; 2] = [29, 28];
 
 /// The size in bytes of one cluster's record in the storage buffer
-/// ([`DYNAMIC_LIGHT_WGSL`]'s `XpsDynCluster`): twelve `vec4f`.
-pub const DYNAMIC_CLUSTER_STRIDE: usize = 192;
+/// ([`DYNAMIC_LIGHT_WGSL`]'s `XpsDynCluster`): fourteen `vec4f`.
+pub const DYNAMIC_CLUSTER_STRIDE: usize = 224;
+
+/// The probe volume's bindings in group 1, beside either Dynamic variant's
+/// (docs/engine/native-render/lighting/dynamic-cluster-light.md, "Probe
+/// volume"): the RGBA16F 3D texture (the nine slots of a probe side by
+/// side along x) and its filtering sampler.
+pub const DYNAMIC_GI_BINDINGS: [u32; 2] = [30, 31];
+
+/// The cluster record that holds the probe volume's header, after the
+/// clusters' own and the outdoor record ([`DYNAMIC_CLUSTER_STRIDE`] bytes
+/// each): `upper` xyz the atlas size in probes and w 1 where a baked volume
+/// is bound; `ground` x the sun bounce's gain, y the emissive's, z the share
+/// of the cluster's hemisphere kept as fill, w 1 where `dynamic.gi` is on.
+/// A cluster's own grid is in its record's `box0` (origin xyz, spacing w) and
+/// `box1` (size in probes xyz, first atlas slice w; zero for no grid).
+pub const DYNAMIC_GI_HEADER: usize = 512;
 
 /// Lighting Dynamic's lightmap stage, in place of [`LIGHTMAP_ARM_WGSL`]'s
 /// (docs/engine/native-render/lighting/dynamic-lighting.md): the colour a
@@ -753,6 +768,9 @@ pub const DYNAMIC_CLUSTER_STRIDE: usize = 192;
 /// `hemisphere(n) + bounce * (0.5 - 0.5 n.z) + sum(light_i diffuse) + sun * max(0, dot(sun, n)) * xps_sun_lit`
 ///
 /// `hemisphere` is the ground colour to the upper colour by `0.5 + 0.5 n.z`.
+/// Where the cluster has a probe grid ([`DYNAMIC_GI_BINDINGS`], header at
+/// cluster record [`DYNAMIC_GI_HEADER`]) `hemisphere(n)` and `bounce` give
+/// way to the grid's sky, sun-bounce and emissive terms at the point.
 /// There is no page, chart remap, vector, roof field or blocker; the
 /// geometric normal faces the eye. `xps_sun_lit(p: vec4f, n: vec3f) -> f32`
 /// is the one shadow call. The CPU twin of the cluster record is
@@ -774,9 +792,16 @@ struct XpsDynCluster {
     sun: vec4f,
     // Per light: xyz position, w range; then rgb colour.
     lights: array<vec4f, 8>,
+    // The cluster's probe grid: xyz origin, w spacing.
+    box0: vec4f,
+    // xyz size in probes (x 0: no grid), w the grid's first atlas slice.
+    box1: vec4f,
 }
 @group(1) @binding(22) var<uniform> xps_dl: XpsDynDraw;
 @group(1) @binding(28) var<storage, read> xps_dl_clusters: array<XpsDynCluster>;
+// The probe volume: slot s of probe (x, y, z) is texel (s * dims.x + x, y, z).
+@group(1) @binding(30) var xps_gi: texture_3d<f32>;
+@group(1) @binding(31) var xps_gi_smp: sampler;
 
 // The shading normal: the vertex's smooth normal `vn` turned to the
 // side of the face `geo` the eye sees, so a low-poly cliff shades as one
@@ -842,12 +867,48 @@ fn xps_dl_expose(e: vec3f) -> vec3f {
     return select(x, vec3f(knee) + room * (vec3f(1.0) - exp(-over / room)), x > vec3f(knee));
 }
 
+// Slot `slot` of a cluster's probe grid (`dims` probes, first atlas slice
+// `zoff`) at grid coordinate `g` (probe units, probe 0 at 0) in the atlas of
+// `atlas` probes: one filtered fetch, clamped inside the grid so a
+// neighbouring grid or slot never bleeds in.
+fn xps_gi_slot(g: vec3f, dims: vec3f, zoff: f32, atlas: vec3f, slot: f32) -> vec4f {
+    let c = clamp(g + vec3f(0.5), vec3f(0.5), dims - vec3f(0.5));
+    let uvw = vec3f((c.x + slot * atlas.x) / (atlas.x * 9.0), c.y / atlas.y, (c.z + zoff) / atlas.z);
+    return textureSampleLevel(xps_gi, xps_gi_smp, uvw, 0.0);
+}
+
+// The diffuse response of an RGB L1 (coefficients 1, x, y, z) on unit n.
+fn xps_gi_lit(c0: vec3f, c1: vec3f, c2: vec3f, c3: vec3f, n: vec3f) -> vec3f {
+    return max(c0 * 0.2820948 + (2.0 / 3.0) * 0.4886025 * (c1 * n.x + c2 * n.y + c3 * n.z), vec3f(0.0));
+}
+
 // The cluster's light at world point p on unit normal n, the sun's lit
-// fraction `lit`.
+// fraction `lit`. Where the cluster has a probe grid the hemisphere and
+// bounce give way to it: the sky's visibility times the open sky's colour,
+// the sun's bounce times the cluster's sun, and the emissive term, read in
+// the cluster's own grid at p lifted half a cell along n; a share of the hemisphere stays as fill
+// where the sky is not seen.
 fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
-    let k = xps_dl_clusters[min(cluster, arrayLength(&xps_dl_clusters) - 1u)];
+    let total = arrayLength(&xps_dl_clusters);
+    let k = xps_dl_clusters[min(cluster, total - 1u)];
     var e = mix(k.ground.rgb, k.upper.rgb, 0.5 + 0.5 * n.z);
     e += k.bounce.rgb * max(0.5 - 0.5 * n.z, 0.0);
+    if total > 512u && k.box1.x > 0.5 {
+        let h = xps_dl_clusters[512u];
+        if h.upper.w > 0.5 && h.ground.w > 0.5 {
+            let dims = k.box1.xyz;
+            let zoff = k.box1.w;
+            let atlas = h.upper.xyz;
+            let g = (p + n * (0.5 * k.box0.w) - k.box0.xyz) / k.box0.w;
+            let s = xps_gi_slot(g, dims, zoff, atlas, 0.0);
+            let vis = clamp(max(s.x * 0.2820948 + (2.0 / 3.0) * 0.4886025 * (s.y * n.x + s.z * n.y + s.w * n.z), 0.0), 0.0, 1.0);
+            let outdoor = xps_dl_clusters[511u];
+            let sun = k.sun.rgb * xps_dl_sun_scale();
+            let b = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 1.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 2.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 3.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 4.0).rgb, n);
+            let em = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
+            e = e * (h.ground.z * (1.0 - vis)) + vis * outdoor.upper.rgb + h.ground.x * b * sun + h.ground.y * em;
+        }
+    }
     let count = min(u32(k.bounce.w), 4u);
     for (var i = 0u; i < count; i++) {
         let pos = k.lights[2u * i];

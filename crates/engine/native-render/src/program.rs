@@ -2892,6 +2892,11 @@ pub struct ProgramSet {
     sky: Option<SkyBatches>,
     /// Dynamic's cluster constants ([`ProgramSet::install_clusters`]).
     clusters: Option<ClusterState>,
+    /// Dynamic's probe volume ([`ProgramSet::install_volume`]).
+    volume: Option<Arc<crate::level_world::gi_volume::GiVolume>>,
+    /// The device's probe volume generation the groups were bound at
+    /// ([`ProgramSet::refilter`]).
+    volume_generation: u64,
     /// The cull the passes that inherit it draw with
     /// ([`ProgramSet::pipelines`]).
     cull: InheritedCull,
@@ -3740,15 +3745,19 @@ impl Gpu {
         let paged = options.lightmap_arm.is_some() && !options.dynamic_light;
         let sky = paged.then(|| crate::sky_visibility::registered(device));
         let shared = options.dynamic_light.then(|| crate::cluster_light::registered(device));
-        if let Some(shared) = &shared {
-            entries.extend(shared.clusters.entries(&shared.draw));
+        // The level's probe volume, bound with the cluster constants
+        // (`ProgramSet::refilter` binds the groups again when it is replaced).
+        let volume = shared.as_ref().map(|s| s.volume());
+        if let (Some(shared), Some(volume)) = (&shared, &volume) {
+            entries.extend(shared.clusters.entries(&shared.draw, volume));
         }
         // A branch program binds the cluster constants beside the page, and
         // the batch's draw block (off unless the group is Dynamic's).
         let branch = (paged && options.dynamic_branch).then(|| crate::cluster_light::registered(device));
-        if let Some(shared) = &branch {
+        let branch_volume = branch.as_ref().map(|s| s.volume());
+        if let (Some(shared), Some(volume)) = (&branch, &branch_volume) {
             let draw = layers.and_then(|l| l.draw.as_ref()).unwrap_or(&shared.draw);
-            entries.extend(shared.clusters.branch_entries(draw));
+            entries.extend(shared.clusters.branch_entries(draw, volume));
         }
         if paged
             && let Some(layers) = layers.or(retail_layers.as_ref())
@@ -4327,6 +4336,8 @@ impl ProgramSet {
             bundle: None,
             sky: None,
             clusters: None,
+            volume: None,
+            volume_generation: crate::cluster_light::volume_generation(),
             cull: InheritedCull::default(),
             pages,
             frame_groups,
@@ -4518,11 +4529,15 @@ impl ProgramSet {
         // The groups that bind the sun's cascades are made again when the
         // array was built or freed ([`crate::sun_world::cascade_generation`]).
         let sun = crate::sun_world::registered(device).map_or(0, |s| s.generation);
-        if clamp == self.filtering && sun == self.sun_generation {
+        // And the groups that bind Dynamic's probe volume, when a level
+        // replaced the device's ([`ProgramSet::install_volume`]).
+        let volume = crate::cluster_light::volume_generation();
+        if clamp == self.filtering && sun == self.sun_generation && volume == self.volume_generation {
             return false;
         }
         self.filtering = clamp;
         self.sun_generation = sun;
+        self.volume_generation = volume;
         let (batch_groups, frame_groups) = bind_batches(device, &self.materials, &self.batch_keys, &self.pages);
         self.batch_groups = batch_groups;
         self.frame_groups = frame_groups;
@@ -4951,6 +4966,37 @@ impl ProgramSet {
         });
     }
 
+    /// Dynamic's probe volume (`level_world::gi_volume`): its texture is
+    /// uploaded to the device's shared one, which the lit groups bind
+    /// ([`Self::refilter`] binds the groups again), and its header is
+    /// written with the cluster constants ([`Self::cluster_writes`]). Call
+    /// with [`Self::install_clusters`], before the set is moved into a world.
+    pub fn install_volume(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, volume: Arc<crate::level_world::gi_volume::GiVolume>) {
+        let gpu = crate::level_world::gi_volume::GiGpu::of(device, queue, &volume);
+        crate::cluster_light::registered(device).set_volume(gpu);
+        // Each interior cluster's record names its grid in the atlas.
+        if let Some(state) = &self.clusters {
+            state.set.lock().unwrap_or_else(|e| e.into_inner()).set_boxes(&volume.layout.records());
+        }
+        self.volume = Some(volume);
+    }
+
+    /// The installed probe volume.
+    pub fn volume(&self) -> Option<&Arc<crate::level_world::gi_volume::GiVolume>> {
+        self.volume.as_ref()
+    }
+
+    /// The per-frame probe volume step for `to_sun`, the live direction
+    /// towards the sun: a finished background bake of the sun's bounce is
+    /// written to the texture, and one starts when the sun has moved
+    /// ([`crate::level_world::gi_volume::GiVolume::poll`]).
+    pub(crate) fn volume_frame(&self, device: &wgpu::Device, queue: &wgpu::Queue, to_sun: [f32; 3]) {
+        let Some(volume) = &self.volume else { return };
+        if let Some(bytes) = volume.poll(to_sun) {
+            crate::cluster_light::registered(device).volume().write(queue, &bytes);
+        }
+    }
+
     /// Whether cluster constants are installed.
     pub fn has_clusters(&self) -> bool {
         self.clusters.is_some()
@@ -4972,10 +5018,13 @@ impl ProgramSet {
         }
         let mut set = state.set.lock().unwrap_or_else(|e| e.into_inner());
         set.follow(&sky);
-        if state.written.swap(set.generation(), Ordering::Relaxed) == set.generation() {
-            return Vec::new();
+        // The probe volume's header follows the dials each frame.
+        let header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| v.layout.atlas));
+        let mut writes = vec![state.shared.clusters.header_write(&header)];
+        if state.written.swap(set.generation(), Ordering::Relaxed) != set.generation() {
+            writes.extend(state.shared.clusters.writes(&set));
         }
-        state.shared.clusters.writes(&set)
+        writes
     }
 
     /// The sun the sky groups light with ([`Self::install_sky`]): the
