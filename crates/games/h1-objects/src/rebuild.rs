@@ -604,14 +604,14 @@ pub fn counterpart_seat<'a>(seats: &'a [Record], kinds: &[SeatKind], i: usize) -
 /// with no counterpart) pairs with none and holds [`TURRET_SEAT_ROLE`].
 pub const PAIR_SEATS: &str = "by kind, then order";
 
-/// Unassigned shape indices in the one physics element every vehicle has
-/// (`vehi +0x2f8`, `0x2a0`): four `-1` halves; the rest of a turret's is
-/// zero.
+/// An empty phantom list in the vehicle physics element (`vehi +0x2f8`,
+/// stride `0x2a0`). Xbox sets every unused child pointer to `0xffff0000`.
+/// Active entries point at the inline multispheres starting at `+0x60`.
 pub const TURRET_PHYSICS_ROLE: &[(&str, u32)] = &[
-    ("shape_type_0", 0xffff_0000),
-    ("shape_type_1", 0xffff_0000),
-    ("shape_type_2", 0xffff_0000),
-    ("shape_type_3", 0xffff_0000),
+    ("child_shape_pointer_0", 0xffff_0000),
+    ("child_shape_pointer_1", 0xffff_0000),
+    ("child_shape_pointer_2", 0xffff_0000),
+    ("child_shape_pointer_3", 0xffff_0000),
 ];
 
 /// `vehi +0x1c8`, the seats block.
