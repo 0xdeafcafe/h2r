@@ -83,8 +83,8 @@ pub const FRESH_NULL_REFS: [(u32, [u8; 4]); 4] = [
 ];
 
 /// Starting location fields of the public layout (`tag-defs-data/defs/scnr.txt`,
-/// C): no engine reader of them was found, so they say what the start is
-/// for, not what the game does with it.
+/// C). The rules host checks the mode and phase before the engine
+/// chooses among the eligible positions (docs/formats/rules/rules-engine-host.md).
 mod start {
     pub const TEAM: usize = 0x10;
     pub const BSP: usize = 0x12;
