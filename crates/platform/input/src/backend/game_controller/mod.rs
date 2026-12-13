@@ -6,7 +6,7 @@
 //!   [`RawPad`] snapshots and a rumble sink), [`map_snapshot`] (framework
 //!   vocabulary to [`HostPadState`]) and [`GameControllerPads`], the
 //!   [`HostBackend`] over any source;
-//! * `apple.rs` (macOS only): [`AppleSource`], the `objc2-game-controller`
+//! * `apple.rs` (Apple platforms): [`AppleSource`], the `objc2-game-controller`
 //!   implementation, including CoreHaptics rumble and PlayStation lightbars.
 //!
 //! Port handling, hot-plug and the insertion/removal masks live in
@@ -27,6 +27,7 @@ use crate::report::DeviceInfo;
 
 #[cfg(target_vendor = "apple")]
 mod apple;
+mod menu;
 pub mod remote;
 #[cfg(target_vendor = "apple")]
 pub use apple::{AppleSource, service_main_loop};
@@ -54,6 +55,8 @@ pub struct Snapshot {
     pub menu: bool,
     /// `buttonOptions` (absent on some pads, then false).
     pub options: bool,
+    /// Mobile and TV hosts can provide Back on pads that lack Options.
+    pub menu_only: bool,
     pub left_stick_press: bool,
     pub right_stick_press: bool,
     /// A DualSense's or DualShock 4's touchpad (`GCDualSenseGamepad`,
@@ -243,6 +246,7 @@ pub fn map_snapshot(s: &Snapshot) -> HostPadState {
 pub struct GameControllerPads<S: ControllerSource> {
     source: S,
     navs: std::collections::HashMap<u64, remote::RemoteNav>,
+    single_menus: std::collections::HashMap<u64, menu::SingleMenu>,
     epoch: timeline::host_clock::Instant,
     /// Each controller as of the last poll, before the remote merge
     /// ([`HostBackend::devices`]).
@@ -254,6 +258,7 @@ impl<S: ControllerSource> GameControllerPads<S> {
         Self {
             source,
             navs: Default::default(),
+            single_menus: Default::default(),
             epoch: timeline::host_clock::Instant::now(),
             devices: Vec::new(),
         }
@@ -263,6 +268,8 @@ impl<S: ControllerSource> GameControllerPads<S> {
     fn poll_at(&mut self, now: std::time::Duration) -> Vec<HostPad> {
         let raw = self.source.poll();
         self.navs.retain(|k, _| raw.iter().any(|p| p.key == *k && p.remote.is_some()));
+        self.single_menus
+            .retain(|key, _| raw.iter().any(|p| p.key == *key && p.snapshot.menu_only));
         let mut pads = Vec::new();
         let mut remotes = Vec::new();
         self.devices.clear();
@@ -276,6 +283,12 @@ impl<S: ControllerSource> GameControllerPads<S> {
             };
             let state = match &p.remote {
                 Some(r) => self.navs.entry(p.key).or_default().update(r, now),
+                None if p.snapshot.menu_only => {
+                    let mut sample = p.snapshot;
+                    let menu = self.single_menus.entry(p.key).or_default();
+                    (sample.menu, sample.options) = menu.update(sample.menu, now);
+                    map_snapshot(&sample)
+                }
                 None => map_snapshot(&p.snapshot),
             };
             self.devices.push(DeviceInfo {
@@ -428,6 +441,26 @@ mod tests {
         src.0.lock().unwrap().pads[1].remote = Some(remote::RemoteSnapshot::default());
         let pads = b.poll_at(Duration::from_millis(2));
         assert_eq!(pads[0].name, "pad2", "an idle remote leaves the name");
+    }
+
+    #[test]
+    fn a_single_menu_hold_is_per_connection_and_never_delays_other_pads() {
+        use std::time::Duration;
+        let src = FakeSource::default();
+        let single = Snapshot { menu_only: true, menu: true, ..Default::default() };
+        let regular = Snapshot { menu: true, ..Default::default() };
+        src.0.lock().unwrap().pads = vec![raw(1, single), raw(2, regular)];
+        let mut backend = GameControllerPads::with_source(src.clone());
+        let pads = backend.poll_at(Duration::ZERO);
+        assert!(!pads[0].state.buttons.contains(HostButton::Start));
+        assert!(pads[1].state.buttons.contains(HostButton::Start));
+        let pads = backend.poll_at(Duration::from_secs(1));
+        assert!(pads[0].state.buttons.contains(HostButton::Back));
+        assert!(!pads[1].state.buttons.contains(HostButton::Back));
+        src.0.lock().unwrap().pads = vec![raw(3, single)];
+        let pads = backend.poll_at(Duration::from_secs(2));
+        assert!(!pads[0].state.buttons.contains(HostButton::Back));
+        assert_eq!(backend.single_menus.len(), 1);
     }
 
     #[test]

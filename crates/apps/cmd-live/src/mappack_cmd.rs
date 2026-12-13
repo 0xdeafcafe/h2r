@@ -43,13 +43,14 @@ const CONTENT_META_MAX: u32 = 1 << 20;
 
 static HELP: Help = Help {
     name: "h2 import-mappack",
-    usage: &["h2 import-mappack MAPPACK_ISO [--data DIR] [--disc ISO|XBE] [--no-update] [--force] [--dry-run]"],
+    usage: &["h2 import-mappack MAPPACK_ISO [--data DIR] [--disc ISO|XBE] [--no-update] [--disk-only] [--force] [--dry-run]"],
     summary: "Install the Multiplayer Map Pack's nine maps, and the title update that fits your Halo 2 disc.",
     commands: &[],
     options: &[
         ("--data <DIR>", "the data root (default: the game's, as for `h2 play`)"),
         ("--disc <ISO|XBE>", "your Halo 2 disc or its default.xbe (default: $H2_DISC, then the first .iso in disc/)"),
         ("--no-update", "install the maps only; skip the title update"),
+        ("--disk-only", "write the device hard disk packages without building a desktop tag store (requires --no-update)"),
         ("--force", "replace what is already installed"),
         ("--dry-run", "say what would be installed and change nothing"),
     ],
@@ -67,12 +68,14 @@ pub struct Args {
     pub data: Option<PathBuf>,
     pub disc: Option<PathBuf>,
     pub update: bool,
+    pub disk_only: bool,
     pub force: bool,
     pub dry_run: bool,
 }
 
 pub fn parse_args(args: &[String]) -> Result<Args> {
     let (mut iso, mut data, mut disc) = (None, None, None);
+    let mut disk_only = false;
     let (mut update, mut force, mut dry_run) = (true, false, false);
     let mut it = args.iter();
     while let Some(a) = it.next() {
@@ -80,6 +83,7 @@ pub fn parse_args(args: &[String]) -> Result<Args> {
             "--data" => data = Some(PathBuf::from(it.next().ok_or_else(|| HELP.error("--data needs a directory"))?)),
             "--disc" => disc = Some(PathBuf::from(it.next().ok_or_else(|| HELP.error("--disc needs a path"))?)),
             "--no-update" => update = false,
+            "--disk-only" => disk_only = true,
             "--force" => force = true,
             "--dry-run" => dry_run = true,
             "-h" | "--help" => HELP.exit(),
@@ -89,7 +93,10 @@ pub fn parse_args(args: &[String]) -> Result<Args> {
         }
     }
     let iso = iso.ok_or_else(|| HELP.error("missing the map pack .iso"))?;
-    Ok(Args { iso, data, disc, update, force, dry_run })
+    if disk_only && (update || data.is_none()) {
+        return Err(HELP.error("--disk-only requires --no-update and an explicit --data directory"));
+    }
+    Ok(Args { iso, data, disc, update, force, dry_run, disk_only })
 }
 
 /// One content package on the disc.
@@ -499,7 +506,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let packages = layout(&mut iso, &plan)?;
     let done = install_packages(
         &mut iso, &plan, &packages, &out, &data, base.as_ref(), a.dry_run,
-        Some(SharedCaches(disc.as_deref().ok())),
+        (!a.disk_only).then_some(SharedCaches(disc.as_deref().ok())),
     )?;
     let (verb, gone) = if a.dry_run { ("would write", "would remove") } else { ("wrote", "removed") };
     for p in &done.written {
@@ -1052,6 +1059,21 @@ mod tests {
     }
 
     #[test]
+    fn disk_only_seeds_the_device_without_a_desktop_store_or_update() {
+        let d = real_scratch("device-disk");
+        let data = d.join("data");
+        let pack = d.join("map pack.iso");
+        fs::write(&pack, disc()).unwrap();
+        run(vec![
+            pack.display().to_string(), "--disk-only".into(), "--no-update".into(),
+            "--data".into(), data.display().to_string(),
+        ]).unwrap();
+        assert_layout(&data);
+        assert_eq!(fs::read_dir(&data).unwrap().count(), 1);
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn install_lays_packages_out_as_vfs_expects_and_keeps_the_update_aside() {
         let d = scratch("install");
         let data = d.join("data");
@@ -1405,10 +1427,14 @@ mod tests {
                 data: Some("/d".into()),
                 disc: None,
                 update: false,
+                disk_only: false,
                 force: false,
                 dry_run: true
             }
         );
+        assert!(parse_args(&s(&["mp.iso", "--disk-only"])).is_err());
+        assert!(parse_args(&s(&["mp.iso", "--disk-only", "--no-update"])).is_err());
+        assert!(parse_args(&s(&["mp.iso", "--disk-only", "--no-update", "--data", "/d"])).unwrap().disk_only);
         assert!(parse_args(&s(&[])).is_err());
         assert!(parse_args(&s(&["a.iso", "b.iso"])).is_err());
         assert!(parse_args(&s(&["a.iso", "--bogus"])).is_err());

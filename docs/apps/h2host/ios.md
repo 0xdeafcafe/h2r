@@ -6,7 +6,7 @@ Switch: `H2_TOUCH_LOOK_ACCEL`, `H2_TOUCH_AUTO_FIRE`, `H2_ICONS`, see [switches.m
 
 The game runs on an iPhone or iPad as an app built from `ship/platform/ios/`. It is
 the tvOS app's sibling ([tvos.md](tvos.md)): the same Rust runtime, game
-module build and trimmed disc, with a UIKit host for touch. It needs a real
+module build and disc options, with a UIKit host for touch. It needs a real
 device (arm64, iOS 17 or later); there is no simulator build. Horizontal orientation only.
 
 ## How it is put together
@@ -15,7 +15,7 @@ device (arm64, iOS 17 or later); there is no simulator build. Horizontal orienta
 | --- | --- | --- |
 | `crates/apps/h2host` | the runtime as a static library (`libh2host.a`), shared with tvOS: `boot::run_hosted` inside `app::embedded::Embedded` | `cargo build -Zbuild-std --target aarch64-apple-ios` |
 | `h2game.framework` | the generated module built for `arm64-apple-ios17.0`, embedded and signed by Xcode, loaded with `dlopen` | `boot::build` with `H2_EMIT_TARGET=ios` (`crates/apps/h2host/examples/pack.rs --platform ios`) |
-| `disc/`, `bootcache/` | the same disc subset and analysis as tvOS (`h2host::layout::DISC_FILES`) | `pack` |
+| `disc/`, `bootcache/` | the bundled disc (empty in external mode) and boot analysis | `pack` |
 | `ship/platform/ios/H2iOS` | a UIKit host: a view controller whose view is a `CAMetalLayer`, a 30 Hz `CADisplayLink`, the on-screen controls and the keyboard | Xcode |
 | `H2iOS/Assets.xcassets` | the app icon: `AppIcon.appiconset`, one 1024 universal image with dark and tinted appearances (iOS 18 and later use them; 17 shows the default) ([content/app-icon](../../../content/app-icon/README.md)) | Xcode (actool), named by `ASSETCATALOG_COMPILER_APPICON_NAME` in `project.yml` |
 | `ship/platform/apple` | what both apps share: the C API (`h2host.h`), the keyboard view (`GameKeyInput.swift`) and `build.sh` | |
@@ -31,9 +31,13 @@ directory, which lasts. The boot cache and built pipelines go to Caches.
 
 ## Controls
 
-**A controller** (Xbox, PlayStation, or any MFi/extended gamepad) plays as on
-the Mac. The button prompts follow the pad's type (`H2_ICONS=auto`;
-docs/platform/input/button-icons.md).
+Pair an Xbox, PlayStation or MFi extended gamepad before or during play.
+The first pad drives player one. The prompts follow its type
+([`H2_ICONS=auto`](../../platform/input/button-icons.md)).
+
+Menu is Start and Options is Back. On a pad without Options, tap Menu
+for Start or hold it for half a second for Back. The app requests direct
+delivery of these buttons to avoid delays from system shortcuts.
 
 **Touch.** With no controller connected, the app draws its own touch
 controls (`ship/platform/ios/H2iOS/TouchControls.swift`), plain shapes in the
@@ -139,7 +143,9 @@ The view only tracks fingers. Each change, and once a frame, it sends an
 the last call, the gyro's rate) through `h2host_touch_update`. Rust
 (`crates/platform/input/src/touch.rs`, unit-tested) turns it into a pad (the stick
 deadzone, the crouch toggle, auto-fire) and a queued turn
-(`touch_look`). The keyboard pad merges it into player one
+(`touch_look`).
+
+The keyboard pad merges it into player one
 (`KeyboardMouse::touch_update`), so it shares port 0 with every other
 device, and the game shows pad prompts while touch is in use. The app logs
 each change of the touch pad (`h2host: touch RT look(+0.25,+0.00)`), at
@@ -157,15 +163,20 @@ is Auto by default, which is Strong while the touch controls show
 The overlay goes away when a controller connects and comes back when the last
 one disconnects. A controller counts if it has an extended gamepad profile; a
 Siri Remote paired to an iPad doesn't. It also hides while the system
-keyboard is up. Hiding lets go of everything it held. The rule is
-`h2host_pad_counts` and `h2host_overlay_wanted`
-(`crates/apps/h2host/src/overlay.rs`, unit-tested).
+keyboard is up. Hiding releases held inputs and stops the gyro.
+
+The view checks `h2host_pad_counts` and `h2host_overlay_wanted`
+(`crates/apps/h2host/src/overlay.rs`, unit-tested) on connection changes
+and when the app returns to the foreground.
 
 ## Typing
 
-When the game's virtual keyboard has a field open (a gamertag, a variant
-name), the app makes an invisible `UIKeyInput` view first responder and the
-system keyboard comes up. Typed text, Delete and Return (Done) go into the
+With a controller connected, use the game's keyboard to enter a name.
+Tap the screen to type with the system keyboard instead. Connecting a pad
+returns control to the game's keyboard without losing the text.
+
+Without a pad, the app makes an invisible `UIKeyInput` view first responder
+and the system keyboard comes up. Typed text, Delete and Return (Done) go into the
 game's field through the same path as typing on the Mac
 (docs/platform/input/host-keyboard.md): the game's own insert, Backspace and Done code runs,
 with its own limits and checks. Only committed text arrives, never marked
@@ -186,17 +197,14 @@ image. `build.sh` builds `std` from source with `-Zbuild-std` and
 `RUSTC_BOOTSTRAP=1`, as for tvOS.
 
 ```sh
-ship/platform/ios/build.sh /abs/path/to/disc/halo2.iso
+just ios
 ```
 
-This fills `ship/platform/ios/build/` (not committed): `libh2host.a`,
-`h2game.framework` (the full lift, emit and clang for iOS, about 15 minutes;
-the C and objects stay in `$TMPDIR/h2ios-gen`), `disc/` and `bootcache/`.
-`--no-module` keeps an existing framework; rebuild it whenever the generator,
-the runtime ABI or `Cargo.lock` changes (the app checks the stamp, which names
-`arm64-apple-ios17.0`, and refuses a stale module). If you already have the
-tvOS `build/disc`, clone it first to skip the extraction:
-`cp -cR ship/platform/tvos/build/disc ship/platform/ios/build/disc`.
+This builds the runtime, framework, boot cache and full disc, including
+the optional map pack. Xcode creates an unsigned Release app.
+`just ios maps=external` omits the disc and map pack. Both builds
+use the ISO on the Mac to generate the matching game framework.
+Use `module=skip` to reuse a matching framework and analysis.
 
 `H2iOS.xcodeproj` is generated from `project.yml` with `xcodegen generate` (in
 `ship/platform/ios`); both are committed. Regenerate it after adding or removing
@@ -205,33 +213,34 @@ exist, even empty).
 
 ## Signing and installing
 
-Put your team in `ship/platform/ios/Local.xcconfig` (not committed):
+Put your team in `ship/platform/apple/Local.xcconfig` (not committed):
 
 ```
 DEVELOPMENT_TEAM = ABCDE12345
 ```
 
 The bundle id is `red.forbes.h2recomp.ios`; override
-`PRODUCT_BUNDLE_IDENTIFIER` there if that one is taken for your team.
+`PRODUCT_BUNDLE_IDENTIFIER` in `ship/platform/ios/Local.xcconfig` if that one is taken for your team.
 
 Connect the iPhone or iPad by cable once (or pair it in Xcode's Devices and
 Simulators window), trust the Mac, and turn on Developer Mode on the device
 (Settings > Privacy & Security > Developer Mode). `xcrun devicectl list
-devices` should then show it as available. Then, from `ship/platform/ios`:
+devices` should then show it as available.
 
-```sh
-xcodebuild -project H2iOS.xcodeproj -scheme H2iOS -configuration Release \
-  -destination 'generic/platform=iOS' -allowProvisioningUpdates \
-  -derivedDataPath DerivedData build
-xcrun devicectl device install app --device '<device name>' \
-  DerivedData/Build/Products/Release-iphoneos/H2iOS.app
-xcrun devicectl device process launch --console --device '<device name>' red.forbes.h2recomp.ios
-```
+From the root,
+run `just iphone-install` or `just ipad-install`. For a smaller install,
+use `just ios-install maps=external`, then **Choose ISO in Files**.
 
-The last command streams the game's log (boot, `present N: ... fps` lines, and
-why it stopped). The first launch of a newly signed app may need the
-developer profile trusted on the device (Settings > General > VPN & Device
-Management).
+The app stages a local copy and checks it before replacing
+`Documents/Games/halo2.iso`. To include the map pack, use `just ios-data`
+from the Mac. A game in progress needs a relaunch to switch discs.
+
+`just ios-debug` launches with the device console.
+`just ios-reload screen=content/ui/screens/skulls.mp.yaml` sends an edit
+to a running game. Reopen that menu to preview it. See
+[device actions](../cli/building.md#device-actions) for Studio and CLI details.
+The first launch may require trusting the profile in Settings → General →
+VPN & Device Management.
 
 ## CI
 
@@ -239,7 +248,7 @@ Management).
 for pushes to `master`, pull requests and manual dispatches. It builds
 `libh2host.a` for `aarch64-apple-ios` as `ship/platform/apple/build.sh` does
 (`-Zbuild-std` on the pinned compiler) and type-checks the Swift host
-(`ship/platform/ios/H2iOS` and `ship/platform/apple/GameKeyInput.swift`) against the
+(`ship/platform/ios/H2iOS` and `ship/platform/apple/*.swift`) against the
 iOS SDK and `h2host.h`. It does not build the app: `h2game.framework`,
 `disc/` and `bootcache/` come from the disc, which CI never has, and
 nothing is signed.
@@ -247,10 +256,6 @@ nothing is signed.
 ## Known gaps
 
 - The touch layout is not adjustable yet (positions, sizes, opacity).
-- The same trimmed disc as tvOS: only the menu, The Heretic and Zanzibar.
-  Choosing another level or map fails to load it. `just ios maps=all`
-  bundles the whole disc and the map pack instead (7 GB or more, and in
-  Documents, so it counts towards backups; [building.md](../cli/building.md)).
 - Speed is unmeasured. Older devices (A12 and earlier) will be slow.
 - The app may need the increased memory limit entitlement on devices with
   little RAM; it does not ask for it yet.

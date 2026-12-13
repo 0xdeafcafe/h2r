@@ -7,6 +7,8 @@
 #   H2_XBOX=10.0.3.29 ship/platform/xbox/xbox.sh <command> [args]
 #
 #   log                       print LocalState\h2uwp.log
+#   debug                     snapshot live status, process and startup diagnostics
+#   reload NAME PATH.yaml     send a screen to the live agent (no portal)
 #   get NAME [OUT]            fetch LocalState\NAME (to OUT, else stdout)
 #   put FILE [NAME]           upload FILE as LocalState\NAME
 #   rm NAME                   delete LocalState\NAME
@@ -40,8 +42,7 @@ cmd=${1:-}
 [ -n "$cmd" ] || usage
 shift
 name=${H2_XBOX_PACKAGE_NAME:-h2recomp.Halo2}
-user=${H2_XBOX_USER:-afr}
-symbols=${H2_XBOX_SYMBOLS:-$here/build/symbols}
+symbols=${H2_XBOX_SYMBOLS:-${H2_XBOX_OUT:-$here/build}/symbols}
 # `h2 agent` and the symboliser; tests stand them in.
 agent_cmd=${H2_XBOX_AGENT_CMD:-cargo run -q --release -p cli -- agent}
 symbolize_cmd=${H2_XBOX_SYMBOLIZE_CMD:-cargo run -q --release -p perf-cli --example remote_profile --}
@@ -73,32 +74,102 @@ case "$cmd" in
   agent) agent "$@"; exit $? ;;
 esac
 
+# Use the installed CLI only. A console without agent-on may drop TCP
+# connections silently. Bound the initial connect as well as the RPC.
+live_agent() {
+  cli=${H2_XBOX_AGENT_CMD:-h2 agent}
+  # shellcheck disable=SC2086 # developer override is a command plus arguments
+  (cd "$root" && perl -e 'alarm 6; exec @ARGV or die "Unable to run h2 agent\n"' $cli --socket "tcp://$host:4720" --timeout 3 "$1")
+}
+
+live_status() {
+  if ! live_agent status 2>/dev/null | jq -er '
+    select(.at.phase | type == "string") |
+    "Game  phase=\(.at.phase | @json) map=\(.at.map | @json) ticks=\(.at.ticks | @json)"
+  ' 2>/dev/null; then
+    echo "Game  no agent response (check h2, agent-on and TCP port 4720)"
+    return
+  fi
+  live_agent hostperf 2>/dev/null | jq -er '
+    .line | strings | capture("^host perf: frames (?<frames>[0-9]+) in [0-9.]+ s, (?<fps>[0-9.]+) fps; frame ms (?<ms>[0-9./]+)") |
+    "Game  \(.fps) fps over \(.frames) frames, frame ms \(.ms)"
+  ' 2>/dev/null || echo "Game  no frame sample yet"
+}
+
 PORTAL_BASE=$(portal_base "$H2_XBOX")
-work=$(mktemp -d "${TMPDIR:-/tmp}/h2xbox.XXXXXX")
-trap 'rm -rf "$work"' EXIT INT TERM
-PORTAL_NETRC=$work/netrc
-PORTAL_JAR=$work/cookies
-PORTAL_BODY=$work/body
-PORTAL_STATUS_FILE=$work/status
-: >"$PORTAL_JAR"
-security find-generic-password -s h2-xbox-device-portal -a "$user" -w |
-  portal_netrc "$PORTAL_NETRC" "$(portal_host "$PORTAL_BASE")" "$user"
+host=$(portal_host "$PORTAL_BASE")
+case "$cmd" in
+  debug) live_status ;;
+  reload)
+    [ "$#" = 2 ] || usage
+    case "$1" in ''|.*|*..*|*[!a-zA-Z0-9._-]*) echo "Invalid screen name" >&2; exit 2 ;; esac
+    [ -s "$2" ] && [ -f "$2" ] || { echo "Missing screen YAML" >&2; exit 2; }
+    # One agent script line. jq escapes the entire document so embedded
+    # newlines cannot turn into a second command. No Keychain access.
+    params=$(jq -cn --arg name "$1" --rawfile text "$2" '{screens:{($name):$text}}')
+    printf 'ui.reload %s\n' "$params" | live_agent -
+    exit $? ;;
+esac
+portal_open
 
 # The installed package: sets $full and $aumid.
 package() {
   portal_curl GET /api/app/packagemanager/packages >/dev/null
-  [ "$(portal_status)" = 200 ] || { echo "xbox.sh: the portal answered $(portal_status): $(cat "$PORTAL_BODY")" >&2; exit 1; }
-  cp "$PORTAL_BODY" "$work/packages.json"
-  found=$(portal_find_package "$work/packages.json" "$name")
+  [ "$(portal_status)" = 200 ] || { echo "xbox.sh: the portal answered $(portal_status)" >&2; exit 1; }
+  found=$(portal_find_package "$PORTAL_BODY" "$name")
   [ -n "$found" ] || { echo "xbox.sh: $name is not installed (deploy.sh)" >&2; exit 1; }
   full=${found% *}
   aumid=${found#* }
 }
 
+# A failed launch can leave no agent and no process. Device Portal still
+# knows the installed version and can return the last launch's log.
+debug_portal() {
+  echo "Installed  $full"
+  if portal_curl GET /api/resourcemanager/processes >/dev/null &&
+     [ "$(portal_status)" = 200 ] &&
+     jq -er --arg full "$full" '
+       [ .Processes[] |
+         select((.PackageFullName // $full) == $full) |
+         select(.ImageName | ascii_downcase | split("\\") | last == "h2uwp.exe") |
+         select(.ProcessId | type == "number") ] |
+       if length == 0 then "Process  h2uwp.exe not listed"
+       else .[] | "Process  h2uwp.exe pid=\(.ProcessId)" +
+         (if (.WorkingSetSize|type) == "number" then " working set=\(.WorkingSetSize / 1048576 | floor) MiB" else "" end)
+       end
+     ' "$PORTAL_BODY" 2>/dev/null; then
+    :
+  else
+    echo "Process  unavailable on this portal"
+  fi
+  if ! portal_localstate_get "$full" h2uwp.log --range -65536 >/dev/null; then
+    echo "Startup  log unavailable"
+    return
+  fi
+  case $(portal_status) in
+    200|206) ;;
+    404) echo "Startup  no h2uwp.log yet"; return ;;
+    *) echo "Startup  log unavailable (HTTP $(portal_status))"; return ;;
+  esac
+  # Never echo h2env, command lines or arbitrary error text. The full
+  # file is available separately with xbox.sh log for local inspection.
+  tail -c 65536 "$PORTAL_BODY" | LC_ALL=C awk '
+    /^h2uwp: starting/ { print "Starting" }
+    /^h2uwp: agent API on / { print "Agent enabled" }
+    /^h2uwp: agent API off/ { print "Agent disabled" }
+    /^h2uwp: the game did not start/ { print "Launch failed. Inspect LocalState/h2uwp.log" }
+    /^h2uwp: (CoreApplication::Run|SetSwapChain):/ { print "App initialization failed" }
+    /^app: gamepads unavailable/ { print "Gamepads unavailable" }
+    /^h2uwp: suspended/ { print "Suspended" }
+    /^h2uwp: resumed/ { print "Resumed" }
+    /^h2uwp: exit / { print "Exited" }
+  ' | tail -n 8 | awk '{ print "Startup  " $0 } END { if (NR == 0) print "Startup  no recent launch markers" }'
+}
+
 ok() {
   case $(portal_status) in
     200 | 202 | 204) ;;
-    *) echo "xbox.sh: $1 refused ($(portal_status)): $(cat "$PORTAL_BODY")" >&2; exit 1 ;;
+    *) echo "xbox.sh: $1 refused ($(portal_status))" >&2; exit 1 ;;
   esac
 }
 
@@ -141,19 +212,20 @@ write_env() {
     echo "xbox.sh: removed LocalState\\h2env"
     return
   fi
-  : >"$work/h2env"
+  : >"$PORTAL_WORK/h2env"
   for kv in "$@"; do
     case "$kv" in
-      H2_*=*) printf '%s\n' "$kv" >>"$work/h2env" ;;
-      *) echo "xbox.sh: $kv is not H2_NAME=VALUE" >&2; exit 2 ;;
+      H2_*=*) printf '%s\n' "$kv" >>"$PORTAL_WORK/h2env" ;;
+      *) echo "xbox.sh: expected H2_NAME=VALUE" >&2; exit 2 ;;
     esac
   done
-  put "$work/h2env" h2env
-  echo "xbox.sh: LocalState\\h2env: $*"
+  put "$PORTAL_WORK/h2env" h2env
+  echo "xbox.sh: updated LocalState\\h2env"
 }
 
 package
 case "$cmd" in
+  debug) debug_portal ;;
   log) get h2uwp.log ;;
   get) get "${1:?get needs a file name}" "${2:-}" ;;
   put)

@@ -1,9 +1,11 @@
 //! Where the tvOS, iOS, Xbox (UWP) and Quest apps find and keep things.
 //!
-//! The bundle is read-only: the trimmed disc (`disc/`, a directory of the
+//! The bundle is read-only: the extracted disc (`disc/`, a directory of the
 //! disc's files, served by `vfs::DirDiscBackend`), the generated module (an
 //! embedded framework, with its build stamp beside the binary) and the
 //! boot cache's analysis, so the first launch need not analyse the XBE.
+//! Apple apps without a bundled disc mount Games/halo2.iso directly from
+//! Documents (iOS/iPadOS) or Caches (tvOS). Executable code stays in the app.
 //! Caches (the boot cache, built pipelines) go under the app's Caches
 //! directory. The hard disk, saves and settings go under Documents where
 //! the platform has one that lasts (iOS, docs/apps/h2host/ios.md); tvOS has none, so
@@ -12,6 +14,8 @@
 //! under the app's files directory (docs/apps/h2host/quest.md).
 
 use std::path::{Path, PathBuf};
+
+use anyhow::{Context, ensure};
 
 /// The generated module's framework inside the bundle (its `-install_name`
 /// is `@rpath/h2game.framework/h2game`, emit::compile::Arch::install_name).
@@ -25,7 +29,41 @@ pub const DLL: &str = "h2game.dll";
 /// The Quest APK's library under lib/arm64-v8a.
 pub const ANDROID_MODULE: &str = "libh2game.so";
 
-/// The disc files the app bundles (`xiso::subset_matches` patterns): the
+// Files exposes Documents to other apps. A package may only supply the
+// title's own offers, with no links redirecting a copy into user data.
+fn offers(root: &Path) -> std::io::Result<PathBuf> {
+    let path = vfs::Config::new(root, 0x4D53_0064)
+        .title_data_dir()
+        .join(vfs::CONTENT_DIR);
+    for p in path.ancestors().take_while(|p| p.starts_with(root)) {
+        if p.is_symlink() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                format!("package path is a link: {}", p.display()),
+            ));
+        }
+    }
+    Ok(path)
+}
+
+/// Check a framework against the selected cross target, XBE and generator
+/// before Xcode signs it. The packer registers the same instruction entries
+/// as the app and points the boot cache at this bundle before calling.
+pub fn check_framework(module: &Path, xbe: &[u8], analysis: Option<&Path>) -> anyhow::Result<()> {
+    let present = |path: &Path| std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0);
+    anyhow::ensure!(
+        present(module) && boot::dylib_current(xbe, module),
+        "missing or stale framework at {} for this disc and platform. Rebuild with module=build.",
+        module.display()
+    );
+    anyhow::ensure!(
+        analysis.is_some_and(present),
+        "missing boot analysis for this disc. Unset H2_TRACE and rebuild with module=build."
+    );
+    Ok(())
+}
+
+/// Disc files for `maps=demo` (`xiso::subset_matches` patterns): the
 /// XBE, the menu, the shared maps, The Heretic (`00a_introduction`),
 /// Zanzibar, the fonts, the dashboard media and the intro movie. About
 /// 1 GB of the disc's 7 GB; the other levels and multiplayer maps are left
@@ -75,11 +113,11 @@ impl Platform {
         }
     }
 
-    /// Include the whole campaign by default on Quest.
+    /// Apple and Quest installs include all disc content unless the caller asks for the demo.
     pub fn default_maps(self) -> crate::maps::Maps {
         match self {
-            Self::Quest => crate::maps::Maps::All,
-            _ => crate::maps::Maps::Demo,
+            Self::Tvos | Self::Ios | Self::Quest => crate::maps::Maps::All,
+            Self::Xbox => crate::maps::Maps::Demo,
         }
     }
 
@@ -144,6 +182,8 @@ impl Platform {
 pub struct Layout {
     /// The disc, mounted as D:.
     pub disc: PathBuf,
+    /// The Apple import directory, only when the disc lives outside the app.
+    pub external_games: Option<PathBuf>,
     /// The generated module.
     pub module: PathBuf,
     /// The build stamp. Android keeps this separate from installed libraries.
@@ -161,12 +201,18 @@ impl Layout {
     /// app's Caches directory and `documents` its Documents directory, when
     /// that persists (iOS; `None` on tvOS, where saves live in Caches).
     pub fn new(bundle: &Path, caches: &Path, documents: Option<&Path>) -> Self {
+        let root = documents.unwrap_or(caches);
+        let bundled = bundle.join("disc");
+        let external_games = (!bundled.join("default.xbe").is_file()).then(|| root.join("Games"));
         Self {
-            disc: bundle.join("disc"),
+            disc: external_games
+                .as_ref()
+                .map_or(bundled, |games| games.join("halo2.iso")),
+            external_games,
             module: bundle.join(FRAMEWORK),
             stamp: bundle.join(FRAMEWORK).with_added_extension("stamp"),
             bundled_cache: bundle.join("bootcache"),
-            data: documents.unwrap_or(caches).join("h2data"),
+            data: root.join("h2data"),
             boot_cache: caches.join("h2boot-cache"),
         }
     }
@@ -178,6 +224,7 @@ impl Layout {
     pub fn for_package(package: &Path, local: &Path) -> Self {
         Self {
             disc: package.join("disc"),
+            external_games: None,
             module: package.join(DLL),
             stamp: package.join(DLL).with_added_extension("stamp"),
             bundled_cache: package.join("bootcache"),
@@ -192,6 +239,7 @@ impl Layout {
     pub fn for_android(files: &Path, native_library_dir: &Path) -> Self {
         Self {
             disc: files.join("disc"),
+            external_games: None,
             module: native_library_dir.join(ANDROID_MODULE),
             stamp: files.join(ANDROID_MODULE).with_added_extension("stamp"),
             bundled_cache: files.join("bootcache"),
@@ -200,10 +248,117 @@ impl Layout {
         }
     }
 
-    /// What is missing from the bundle, in words; empty when it is whole.
+    /// Make a destination for Files or a cable transfer, even before the first
+    /// launch with a disc. Do not create it for an incomplete app installation.
+    pub fn prepare_import(&self) -> anyhow::Result<()> {
+        if let Some(games) = &self.external_games
+            && self.module.is_file()
+            && self.stamp.is_file()
+        {
+            ensure!(!games.is_symlink(), "Games must be a folder, not a link.");
+            std::fs::create_dir_all(games).context("creating the Games folder")?;
+            if let Err(error) = self.activate_incoming(games) {
+                if !self.disc.is_file() || self.disc.is_symlink() {
+                    return Err(error.context("Could not install Halo 2. Check the disc transfer, then retry or reopen the app."));
+                }
+                eprintln!("h2host: keeping the installed disc: {error:#}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Files and devicectl publish a decimal byte count last. Never touch
+    /// the active ISO until the transfer has finished and its XBE matches
+    /// the *installed* framework. Both files are on the same volume.
+    fn activate_incoming(&self, games: &Path) -> anyhow::Result<()> {
+        let incoming = games.join("Incoming");
+        ensure!(!incoming.is_symlink(), "Incoming must be a folder.");
+        let marker = incoming.join("ready");
+        if !marker.try_exists()? {
+            return Ok(());
+        }
+        let meta = std::fs::symlink_metadata(&marker)?;
+        ensure!(
+            meta.is_file() && meta.len() <= 64,
+            "Invalid transfer marker."
+        );
+        let contents = std::fs::read_to_string(&marker)?;
+        let value = contents.trim();
+        ensure!(
+            !matches!(value, "pending" | "0" | ""),
+            "Wait for the ISO transfer to finish."
+        );
+        let expected = value
+            .parse::<u64>()
+            .context("Invalid disc size in Incoming/ready.")?;
+        let iso = incoming.join("halo2.iso");
+        let file = std::fs::symlink_metadata(&iso)?;
+        ensure!(
+            file.is_file() && expected > 0 && file.len() == expected,
+            "Incomplete transfer: received {} of {expected} bytes.",
+            file.len()
+        );
+        let xbe = Self::external_xbe(&iso)?;
+        boot::register_image_entries();
+        ensure!(
+            boot::dylib_current(&xbe, &self.module),
+            "This ISO does not match the installed game build."
+        );
+        // Move only offer files. No large copies on UIKit, and an interrupted
+        // rename sequence resumes from the remaining files on the next start.
+        crate::maps::move_offers(
+            &offers(&incoming.join(crate::maps::SEED_DIR))?,
+            &offers(&games.join(crate::maps::SEED_DIR))?,
+        )?;
+        std::fs::rename(&iso, &self.disc)?;
+        std::fs::remove_file(marker)?;
+        Ok(())
+    }
+
+    /// The desktop loader also accepts a bare XBE. An imported game must be
+    /// a mountable disc, including the menu, before the shell starts.
+    pub fn read_xbe(&self) -> anyhow::Result<Vec<u8>> {
+        if self.external_games.is_none() {
+            return boot::read_xbe(&self.disc);
+        }
+        Self::external_xbe(&self.disc)
+            .context("Can't read Games/halo2.iso. Copy the full Halo 2 disc image again and retry.")
+    }
+
+    fn external_xbe(path: &Path) -> anyhow::Result<Vec<u8>> {
+        let file = std::fs::File::open(path)?;
+        let size = file.metadata()?.len();
+        let mut iso = xiso::Xiso::open(std::io::BufReader::new(file))?;
+        let entries = iso.entries()?;
+        for entry in &entries {
+            let (offset, len) = iso.file_range(entry);
+            ensure!(
+                len == 0 || offset + len <= size,
+                "incomplete ISO at {}",
+                entry.path
+            );
+        }
+        let find = |path: &str| {
+            entries
+                .iter()
+                .find(|e| !e.is_dir && e.size != 0 && e.path.eq_ignore_ascii_case(path))
+        };
+        find("/maps/mainmenu.map").context("missing maps/mainmenu.map")?;
+        let xbe = find("/default.xbe").context("missing default.xbe")?;
+        Ok(iso.read(xbe)?)
+    }
+
+    /// What is missing from the installation, in words.
     pub fn missing(&self) -> Vec<String> {
         let mut v = Vec::new();
-        if !self.disc.is_dir() {
+        if self.external_games.is_some() {
+            if !self.disc.is_file() || self.disc.is_symlink() {
+                v.push(
+                    "Copy the matching Halo 2 disc image to Games/halo2.iso, then retry or reopen the app."
+                        .into(),
+                );
+            }
+        } else if !self.disc.is_dir() {
             v.push(format!("no disc directory at {}", self.disc.display()));
         }
         if !self.module.is_file() {
@@ -216,34 +371,45 @@ impl Layout {
     }
 
     /// Creates the writable directories and copies the bundled boot cache
-    /// into the writable one, skipping files already there. Returns how
+    /// into the writable one, skipping complete files already there. Returns how
     /// many files were copied.
-    ///
-    /// It also copies the bundle's hard-disk seed (the map pack's packages
-    /// from a `maps=all` build, [`crate::maps`]) into the data root, file by
-    /// file, so a tvOS purge of Caches is undone at the next launch.
     pub fn prepare(&self) -> std::io::Result<usize> {
         std::fs::create_dir_all(&self.data)?;
         std::fs::create_dir_all(&self.boot_cache)?;
-        let seeded =
-            crate::maps::seed(&self.bundled_cache.join(crate::maps::SEED_DIR), &self.data)?;
-        if seeded > 0 {
-            eprintln!(
-                "h2host: {seeded} hard-disk file(s) seeded into {}",
-                self.data.display()
-            );
-        }
         let mut copied = 0;
-        let Ok(entries) = std::fs::read_dir(&self.bundled_cache) else {
-            return Ok(0);
+        let entries = match std::fs::read_dir(&self.bundled_cache) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+            Err(e) => return Err(e),
         };
         // Top-level files only: the seed directory is not boot cache.
-        for e in entries.flatten() {
+        for e in entries {
+            let e = e?;
             let to = self.boot_cache.join(e.file_name());
-            if e.path().is_file() && !to.exists() {
-                std::fs::copy(e.path(), &to)?;
-                copied += 1;
+            if !e.file_type()?.is_file() {
+                continue;
             }
+            let len = e.metadata()?.len();
+            if std::fs::symlink_metadata(&to).is_ok_and(|m| m.is_file() && m.len() >= len) {
+                continue;
+            }
+            crate::maps::copy_atomic(&e.path(), &to, None)?;
+            copied += 1;
+        }
+        Ok(copied)
+    }
+
+    /// Install bundled offers before mounting the hard disk. This runs on
+    /// the guest worker so a fresh install or a tvOS cache purge never waits
+    /// for a large map copy on UIKit's main thread. Never import user data,
+    /// settings or a Mac's tag store from a seed.
+    pub fn install_content(&self) -> std::io::Result<usize> {
+        let source = self.bundled_cache.join(crate::maps::SEED_DIR);
+        let dest = offers(&self.data)?;
+        let mut copied = crate::maps::seed(&offers(&source)?, &dest)?;
+        if let Some(games) = &self.external_games {
+            let external = offers(&games.join(crate::maps::SEED_DIR))?;
+            copied += crate::maps::seed(&external, &dest)?;
         }
         Ok(copied)
     }
@@ -307,10 +473,10 @@ mod tests {
         assert_eq!(Platform::Quest.framework_plist(), None);
         assert_eq!(Platform::Quest.emit_target(), "android");
         assert!(!Platform::Quest.uses_framework());
-        assert_eq!(Platform::Quest.default_maps(), crate::maps::Maps::All);
-        for p in [Platform::Tvos, Platform::Ios, Platform::Xbox] {
-            assert_eq!(p.default_maps(), crate::maps::Maps::Demo);
+        for p in [Platform::Tvos, Platform::Ios, Platform::Quest] {
+            assert_eq!(p.default_maps(), crate::maps::Maps::All);
         }
+        assert_eq!(Platform::Xbox.default_maps(), crate::maps::Maps::Demo);
         assert_eq!(Platform::Xbox.packed_module(), DLL);
         assert_eq!(Platform::Ios.packed_module(), "h2game.framework/h2game");
         assert!(tv.contains("<string>AppleTVOS</string>") && !tv.contains("iPhoneOS"));
@@ -322,9 +488,28 @@ mod tests {
     }
 
     #[test]
-    fn paths_are_bundle_relative_and_writes_go_to_caches() {
+    fn a_cached_framework_needs_the_same_disc_and_a_bundled_analysis() {
+        let b = temp("framework");
+        let module = b.join("h2game");
+        let stamp = module.with_added_extension("stamp");
+        let cache = b.join("analysis.h2a");
+        let xbe = b"XBEH synthetic";
+        boot::register_image_entries();
+        std::fs::write(&module, b"library").unwrap();
+        std::fs::write(&stamp, boot::build_stamp(xbe)).unwrap();
+        assert!(check_framework(&module, xbe, Some(&cache)).is_err());
+        std::fs::write(&cache, b"analysis").unwrap();
+        check_framework(&module, xbe, Some(&cache)).unwrap();
+        assert!(check_framework(&module, b"XBEH different", Some(&cache)).is_err());
+        std::fs::write(&stamp, b"other target").unwrap();
+        assert!(check_framework(&module, xbe, Some(&cache)).is_err());
+        std::fs::remove_dir_all(b).unwrap();
+    }
+
+    #[test]
+    fn tvos_uses_the_external_iso_in_caches_when_no_disc_is_bundled() {
         let l = Layout::new(Path::new("/b/H2.app"), Path::new("/c/Caches"), None);
-        assert_eq!(l.disc, Path::new("/b/H2.app/disc"));
+        assert_eq!(l.disc, Path::new("/c/Caches/Games/halo2.iso"));
         assert_eq!(
             l.module,
             Path::new("/b/H2.app/Frameworks/h2game.framework/h2game")
@@ -383,7 +568,7 @@ mod tests {
         );
         assert_eq!(l.data, Path::new("/d/Documents/h2data"));
         assert_eq!(l.boot_cache, Path::new("/c/Caches/h2boot-cache"));
-        assert_eq!(l.disc, Path::new("/b/H2.app/disc"));
+        assert_eq!(l.disc, Path::new("/d/Documents/Games/halo2.iso"));
     }
 
     #[test]
@@ -392,6 +577,10 @@ mod tests {
         let l = Layout::new(&b, &b.join("caches"), None);
         assert_eq!(l.missing().len(), 3);
         std::fs::create_dir_all(b.join("disc")).unwrap();
+        std::fs::write(b.join("disc/default.xbe"), b"XBEH").unwrap();
+        let l = Layout::new(&b, &b.join("caches"), None);
+        assert_eq!(l.disc, b.join("disc"));
+        assert!(l.external_games.is_none());
         std::fs::create_dir_all(b.join("Frameworks/h2game.framework")).unwrap();
         std::fs::write(&l.module, b"").unwrap();
         assert_eq!(
@@ -401,6 +590,114 @@ mod tests {
         std::fs::write(b.join("Frameworks/h2game.framework/h2game.stamp"), b"x").unwrap();
         assert!(l.missing().is_empty());
         let _ = std::fs::remove_dir_all(&b);
+    }
+
+    // A minimal XDVDFS image: root and maps directories plus two files.
+    fn test_iso(xbe: &[u8]) -> Vec<u8> {
+        fn record(buf: &mut [u8], name: &[u8], sector: u32, size: u32, dir: bool) {
+            buf[4..8].copy_from_slice(&sector.to_le_bytes());
+            buf[8..12].copy_from_slice(&size.to_le_bytes());
+            buf[12] = if dir { 0x10 } else { 0 };
+            buf[13] = name.len() as u8;
+            buf[14..14 + name.len()].copy_from_slice(name);
+        }
+        const S: usize = xiso::SECTOR as usize;
+        let mut iso = vec![0; 37 * S];
+        let desc = &mut iso[32 * S..];
+        desc[..20].copy_from_slice(b"MICROSOFT*XBOX*MEDIA");
+        desc[20..24].copy_from_slice(&33u32.to_le_bytes());
+        desc[24..28].copy_from_slice(&64u32.to_le_bytes());
+        record(
+            &mut iso[33 * S..],
+            b"default.xbe",
+            35,
+            xbe.len() as u32,
+            false,
+        );
+        iso[33 * S + 2] = 8; // right child at 8 * 4
+        record(&mut iso[33 * S + 32..], b"maps", 34, 32, true);
+        record(&mut iso[34 * S..], b"mainmenu.map", 36, S as u32, false);
+        iso[35 * S..35 * S + xbe.len()].copy_from_slice(xbe);
+        iso
+    }
+
+    #[test]
+    fn external_import_checks_the_completed_transfer_before_replacing_the_iso() {
+        use std::fs;
+        let b = temp("incoming");
+        let docs = b.join("Documents");
+        let games = docs.join("Games");
+        let incoming = games.join("Incoming");
+        let l = Layout::new(&b, &b.join("caches"), Some(&docs));
+        let xbe = b"XBEH test";
+        boot::register_image_entries();
+        fs::create_dir_all(l.module.parent().unwrap()).unwrap();
+        fs::write(&l.module, b"framework").unwrap();
+        fs::write(&l.stamp, boot::build_stamp(xbe)).unwrap();
+        l.prepare_import().unwrap();
+        assert!(games.is_dir());
+        assert!(l.missing()[0].contains("Games/halo2.iso"));
+        fs::create_dir_all(&incoming).unwrap();
+        let staged = incoming.join("halo2.iso");
+        let marker = incoming.join("ready");
+        let offer = "h2data/disk/Partition1/TDATA/4D530064/$c/offer/map";
+        fs::create_dir_all(incoming.join(offer).parent().unwrap()).unwrap();
+        fs::write(incoming.join(offer), b"offer").unwrap();
+        fs::write(incoming.join("h2data/settings.toml"), b"ignored").unwrap();
+        let iso = test_iso(xbe);
+        fs::write(&staged, &iso).unwrap();
+        l.prepare_import().unwrap();
+        assert!(!l.disc.exists(), "no marker yet");
+        fs::write(&marker, "pending\n").unwrap();
+        assert!(l.prepare_import().is_err());
+        assert!(!l.disc.exists(), "transfer in progress");
+        fs::write(&marker, "123").unwrap();
+        assert!(l.prepare_import().is_err());
+        fs::write(&l.disc, b"previous").unwrap();
+        l.prepare_import().unwrap();
+        assert_eq!(fs::read(&l.disc).unwrap(), b"previous");
+        fs::write(&marker, iso.len().to_string()).unwrap();
+        fs::write(&staged, test_iso(b"wrong disc")).unwrap();
+        l.prepare_import().unwrap();
+        assert_eq!(fs::read(&l.disc).unwrap(), b"previous");
+        assert!(!games.join(offer).exists());
+        fs::write(&staged, &iso).unwrap();
+        l.prepare_import().unwrap();
+        assert!(!staged.exists() && !marker.exists());
+        assert_eq!(fs::read(games.join(offer)).unwrap(), b"offer");
+        assert!(!games.join("h2data/settings.toml").exists());
+        assert!(!docs.join(offer).exists());
+        assert_eq!(l.install_content().unwrap(), 1);
+        assert_eq!(fs::read(docs.join(offer)).unwrap(), b"offer");
+        assert_eq!(l.read_xbe().unwrap(), xbe);
+        fs::write(&l.disc, &iso[..iso.len() - 1]).unwrap();
+        assert!(l.read_xbe().is_err(), "menu cut short");
+        fs::write(&l.disc, xbe).unwrap();
+        assert!(l.read_xbe().is_err(), "bare XBE");
+        fs::remove_dir_all(&b).unwrap();
+    }
+
+    #[test]
+    fn external_offers_only_feed_the_external_install() {
+        use std::fs;
+        let b = temp("external-offers");
+        let docs = b.join("Documents");
+        let pkg = "disk/Partition1/TDATA/4D530064/$c/offer/extra.map";
+        let source = docs.join("Games/h2data").join(pkg);
+        fs::create_dir_all(source.parent().unwrap()).unwrap();
+        fs::write(&source, b"map").unwrap();
+        fs::write(docs.join("Games/h2data/settings.toml"), b"foreign").unwrap();
+        let l = Layout::new(&b, &b.join("caches"), Some(&docs));
+        assert_eq!(l.install_content().unwrap(), 1);
+        assert_eq!(fs::read(l.data.join(pkg)).unwrap(), b"map");
+        assert!(!l.data.join("settings.toml").exists());
+        fs::create_dir_all(b.join("disc")).unwrap();
+        fs::write(b.join("disc/default.xbe"), b"XBEH bundled").unwrap();
+        fs::write(&source, b"changed").unwrap();
+        let l = Layout::new(&b, &b.join("caches"), Some(&docs));
+        assert_eq!(l.install_content().unwrap(), 0);
+        assert_eq!(fs::read(l.data.join(pkg)).unwrap(), b"map");
+        fs::remove_dir_all(&b).unwrap();
     }
 
     #[test]
@@ -416,6 +713,8 @@ mod tests {
             std::fs::read(l.boot_cache.join("analysis-x.h2a")).unwrap(),
             b"bundled"
         );
+        std::fs::write(l.boot_cache.join("analysis-x.h2a"), b"cut").unwrap();
+        assert_eq!(l.prepare().unwrap(), 1, "repair an interrupted copy");
         std::fs::write(l.boot_cache.join("analysis-x.h2a"), b"written at run time").unwrap();
         assert_eq!(l.prepare().unwrap(), 0);
         assert_eq!(
@@ -426,7 +725,7 @@ mod tests {
     }
 
     #[test]
-    fn prepare_seeds_the_hard_disk_from_the_bundle_and_not_the_boot_cache() {
+    fn install_content_seeds_only_the_titles_offers_on_the_worker() {
         let b = temp("hdd");
         let l = Layout::new(&b, &b.join("caches"), Some(&b.join("documents")));
         let pkg = "disk/Partition1/TDATA/4D530064/$c/4d53006400000101/example.map";
@@ -434,8 +733,25 @@ mod tests {
         std::fs::create_dir_all(seeded.parent().unwrap()).unwrap();
         std::fs::write(&seeded, b"a map").unwrap();
         std::fs::write(l.bundled_cache.join("analysis-x.h2a"), b"bundled").unwrap();
-        assert_eq!(l.prepare().unwrap(), 1, "the count is boot cache files");
+        let seed = l.bundled_cache.join(crate::maps::SEED_DIR);
+        let save = "disk/Partition1/UDATA/profile";
+        for root in [&seed, &l.data] {
+            std::fs::create_dir_all(root.join(save).parent().unwrap()).unwrap();
+        }
+        std::fs::write(seed.join(save), b"stale").unwrap();
+        std::fs::write(seed.join("settings.toml"), b"wrong device").unwrap();
+        std::fs::write(l.data.join(save), b"player").unwrap();
+        assert_eq!(
+            l.prepare().unwrap(),
+            1,
+            "only the boot cache on the UI thread"
+        );
+        assert!(!l.data.join(pkg).exists());
+        assert_eq!(l.install_content().unwrap(), 1);
+        assert_eq!(l.install_content().unwrap(), 0);
         assert_eq!(std::fs::read(l.data.join(pkg)).unwrap(), b"a map");
+        assert_eq!(std::fs::read(l.data.join(save)).unwrap(), b"player");
+        assert!(!l.data.join("settings.toml").exists());
         assert!(l.data.starts_with(b.join("documents")));
         assert!(!l.boot_cache.join(crate::maps::SEED_DIR).exists());
         let _ = std::fs::remove_dir_all(&b);

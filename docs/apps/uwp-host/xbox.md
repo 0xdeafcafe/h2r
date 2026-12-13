@@ -14,10 +14,8 @@ The game runs on an Xbox Series X|S in Developer Mode as a UWP app,
 built entirely on a Mac. It is the Windows port
 ([windows.md](../app/windows.md)) packaged as an app: the same runtime and
 generated module, cross-compiled for `x86_64-pc-windows-msvc`. Like the
-tvOS and iOS apps ([tvos.md](../h2host/tvos.md), [ios.md](../h2host/ios.md)), it carries a
-trimmed disc by default (the menu, The Heretic and Zanzibar); `--maps all`
-packs every map, and the Multiplayer Map Pack with `--mappack`
-("Building").
+tvOS and iOS apps ([tvos.md](../h2host/tvos.md), [ios.md](../h2host/ios.md)), it packs all disc maps by default. The Multiplayer Map Pack comes from
+a separate ISO. Use `maps=demo` for a smaller build.
 
 ## How it is put together
 
@@ -39,8 +37,9 @@ the art's scale-200 export under a plain name. Qualified names
 (`.scale-100`, `.scale-200`, `.targetsize-24_altform-unplated`) need a
 `resources.pri` to choose between them, and only `makepri` on Windows makes
 one; makemsix on a Mac does not. So the manifest names each file directly
-and the shell scales the 2x image down where it shows a smaller one. There
-is no `LockScreen` badge: it needs badge notifications and a background
+and the shell scales the 2x image down where it shows a smaller one.
+
+There is no `LockScreen` badge: it needs badge notifications and a background
 task, which the app does not have. `uwp_host::manifest`'s tests check that
 each image decodes at its size and that the folder holds exactly the files
 the manifest names.
@@ -51,6 +50,7 @@ The `windows` crate has no XAML projection, and nothing on a Mac compiles
 C++/WinRT. wgpu 30's DX12 backend has no `CoreWindow` target either. It has
 `SwapChainPanel`, `CompositionVisual` (DirectComposition, desktop only) and
 `SurfaceHandle`. The app uses the `SwapChainPanel` target without XAML.
+
 `uwp_host::shell::Panel` is a COM object that implements
 `ISwapChainPanelNative` itself. When wgpu calls `SetSwapChain` with its
 composition swap chain, the panel wraps it with
@@ -89,6 +89,7 @@ The co-op screen's level list (`boot::coop_live::disc_levels`) reads a
 disc directory's `maps/mainmenu.map` file, found by listing, instead of
 opening the disc path as an image (it logged `opening ...\disc: Access
 is denied` and offered no levels).
+
 File syncs open the file for writing, because `FlushFileBuffers` needs
 write access. If the game cannot start, the log lists each file-system
 step with its OS error (`h2uwp: check ...`).
@@ -144,7 +145,9 @@ depends on another package.
 The x86_64-uwp-windows-msvc Rust target (tier 3) was not used. The tier 1
 msvc target with the static CRT gives the same container-safe binaries, and
 std, wgpu, gilrs and cpal are tested on it. The workspace already
-cross-checks it. `build.sh` checks the result directly: the **API check**
+cross-checks it.
+
+`build.sh` checks the result directly: the **API check**
 (`uwp_host::imports`, the `apicheck` example) lists every function either
 binary imports that `OneCoreUAP.lib` does not export. `OneCoreUAP.lib` is the
 SDK's umbrella library for APIs present on every Windows 10 device family,
@@ -192,21 +195,26 @@ Then:
 ship/platform/xbox/build.sh /abs/path/to/disc/halo2.iso [--no-module]
 ```
 
-Or `just xbox maps=all` (with `mappack=` for the map pack disc; `just`
-finds `disc/mappack.iso` itself and warns about the size).
+From the repository root, `just xbox` finds `disc/halo2.iso` and includes
+`disc/mappack.iso` when present. Use `iso=` and `mappack=` to supply other paths.
+The equivalent direct command with the Map Pack is
 
 ```sh
 ship/platform/xbox/build.sh /abs/path/to/disc/halo2.iso --maps all --mappack /abs/path/to/disc/mappack.iso
 ```
 
-`--maps demo` (the default) packs the menu, The Heretic and Zanzibar
-(about 1 GB). `--maps all` packs the whole disc. `--mappack ISO` (only with
-`--maps all`) runs `h2 import-mappack` into the package's
-`bootcache/h2data/`: the nine map pack content packages, which the app
-copies into `LocalState\h2data` at its first launch, because the app
-container can't clone or link out of the package and NTFS has no clones.
-Expect a package of 7 GB or more, and the same again in LocalState once
-launched. None of this changes the module.
+`--maps all` is the default. `--maps demo` packs the menu, The Heretic
+and Zanzibar (about 1 GB). The optional `--mappack ISO` requires all maps.
+
+The build calls `h2 import-mappack` with `--disc`, `--no-update` and
+`--disk-only` in a fresh directory. Only its `disk/` with nine content
+packages goes into `bootcache/h2data/`. This avoids adding a desktop tag
+store or unrelated player data.
+
+Allow at least 7 GB for the full package. On first launch the app copies
+the Map Pack into `LocalState\h2data`, so allow space there for another
+copy of the Map Pack. The disc maps stay in the package. Changing which
+maps ship leaves the generated module unchanged.
 
 This fills `ship/platform/xbox/build/` (not committed). `package/` is the
 package's contents. `h2recomp.msix` is the signed package, `h2recomp.cer` its
@@ -214,8 +222,11 @@ certificate, and `h2recomp.aumid` the app's id
 (`h2recomp.Halo2_<publisher id>!App`, `uwp_host::identity`). `symbols/`
 keeps this build's `h2uwp.exe`, its lld linker map `h2uwp.map` and
 `h2game.dll`, which `xbox.sh profile` needs to name a console profile's
-frames ("Profiling on the console"). The module is the
-slow part: the whole-XBE lift and emit, then about 16 minutes of clang.
+frames ("Profiling on the console").
+
+The module takes the longest to build. The whole-XBE lift and emit
+precede about 16 minutes of clang.
+
 `--no-module` keeps an existing one. Rebuild it after any change to the
 generator, the runtime ABI or `Cargo.lock`. Build it from the same tree as
 the executable, because the stamp and the boot cache's analysis are keyed by
@@ -252,16 +263,25 @@ keychain:
 security add-generic-password -s h2-xbox-device-portal -a afr -w
 ```
 
-Then:
+Replace `afr` with the portal username and set `H2_XBOX_USER` to match if
+it differs. Use only your console address on a trusted LAN. The scripts
+accept a host, IPv4 address or HTTPS URL with an optional port. They skip
+certificate verification for the self-signed portal.
 
-```sh
-H2_XBOX=<console IP> ship/platform/xbox/deploy.sh            # install and launch
-H2_XBOX=<console IP> ship/platform/xbox/deploy.sh --no-launch
-```
+| From the repository root | Action |
+|---|---|
+| `just xbox-install ip=10.0.3.29` | Build, update the installed package and launch |
+| `just xbox-deploy ip=10.0.3.29` | Install and launch a package already built |
+| `just xbox-run ip=10.0.3.29` | Launch the installed game without building or uploading |
+| `just xbox-debug ip=10.0.3.29` | Read a snapshot without changing the game |
+
+Set `H2_XBOX` to omit `ip=`. Install updates in place, without uninstalling
+or deleting LocalState. To install without launching, use
+`ship/platform/xbox/deploy.sh --no-launch`. A failed or unconfirmed
+installation stops before launch.
 
 `deploy.sh` (helpers in `portal.sh`) talks to the Device Portal REST API at
-`https://<console>:11443`. The console's certificate is self-signed, so
-curl runs with `-k`.
+`https://<console>:11443`.
 
 1. `GET /api/os/info` checks the credentials and receives the
    `CSRF-Token` cookie. Every later write sends the cookie back with an
@@ -291,7 +311,19 @@ loading a level.
 
 ## Debugging on the console
 
-- `deploy.sh --launch-only` relaunches what is installed.
+`just xbox-debug ip=10.0.3.29` runs `xbox.sh debug`. With `h2` and Perl on
+the Mac and the game agent enabled, it reads phase, map, ticks and frame
+timing from `session.status` and `host.perf`. The agent is optional.
+The portal lists the installed version and, where available, the process
+ID and working set from its
+[process API](https://learn.microsoft.com/en-us/windows/uwp/debug-test-perf/device-portal-api-core).
+
+The snapshot lists up to eight startup and lifecycle events from the
+last 64 KiB of the log. These can be from an earlier launch. Environment
+values and raw error text stay out of the snapshot. Inspect the full log
+locally for the underlying failure, and check for secrets before sharing.
+
+- `deploy.sh --launch-only` launches the installed game without a local MSIX.
 - The log is `LocalState\h2uwp.log`:
   `GET /api/filesystem/apps/file?knownfolderid=LocalAppData&packagefullname=<full>&filename=h2uwp.log&path=%5CLocalState`.
 - Memory and GPU use: `GET /api/resourcemanager/processes` and
@@ -390,7 +422,9 @@ replies (`render-wait`).
 The app runs the agent API ([agent-api.md](../../extensions/agent/agent-api.md)) on TCP port
 4720 (`agent_proto::XBOX_PORT`), so the Mac drives the console the way it
 drives `h2 serve`. To enable it on a trusted LAN, create an empty
-`LocalState\agent-on` and relaunch. An `agent-off` file overrides it. The log says `h2uwp: agent API on tcp://0.0.0.0:4720` at start.
+`LocalState\agent-on` and relaunch. An `agent-off` file overrides it.
+
+The log says `h2uwp: agent API on tcp://0.0.0.0:4720` at start.
 A port that won't bind is logged and the game runs without it.
 
 The manifest asks for `internetClientServer` and
@@ -415,17 +449,37 @@ cargo h2 agent --xbox watch phase map
 `h2 agent --socket tcp://HOST:PORT` (or `H2_AGENT=tcp://...`) reaches any
 TCP endpoint, not only the console's.
 
+**Reload a screen without restarting.** With the agent enabled and no
+other connection holding control, edit `content/ui/screens/skulls.mp.yaml`
+and send it to the running game from the repository root.
+
+```sh
+just xbox-reload ip=10.0.3.29 screen=content/ui/screens/skulls.mp.yaml
+```
+
+This runs `xbox.sh reload skulls.mp content/ui/screens/skulls.mp.yaml`. It
+uses the installed `h2 agent` to call `ui.reload` and needs no portal
+password. The game validates the screen and returns `{"reloaded":["skulls.mp"]}` on
+success. Close and reopen the multiplayer Skulls menu to see the change.
+
+The override lasts for this process. Rebuild and install for persistent edits or
+executable changes. See [Studio benches](../studio/benches.md).
+
 **The pad.** `input.pad` queues steps for a player (default player one;
 `input::backend::remote`), merged at XAPI over what the game's controller
 read returns, so a real pad and the keyboard still work. It is the same
 mechanism `h2 serve` and `h2 play` use (agent-api.md, "Phase 3 and 4"). A
 step holds its buttons and sticks for `ms` (or game `ticks`) and until the
 game has read the pad `reads` times (default once), so a short press is
-never lost to a slow frame. Buttons: `a b x y black white lt rt` (analog,
+never lost to a slow frame.
+
+Buttons include `a b x y black white lt rt` (analog,
 fully pressed), `up down left right start back ls rs`; sticks are -1 to 1
 (`left`, `right`), triggers 0 to 1 (`lt`, `rt`). `append` adds to what is
 queued, otherwise it replaces it. When the queue empties the pad is
-released. Pressing needs control (`session.claim`) only while another
+released.
+
+Pressing needs control (`session.claim`) only while another
 connection holds it. The game has to have opened that controller: player
 one is always there while the keyboard pad is on.
 
@@ -459,7 +513,9 @@ registers and copies its stack into a buffer allocated beforehand, and
 resumes it (a few tens of microseconds). The copy is then unwound with
 `RtlLookupFunctionEntry` and `RtlVirtualUnwind` over each module's
 `.pdata`, as Chromium's sampler does: no lock is taken with the thread
-stopped. CPU-or-not comes from `QueryThreadCycleTime`. All of it is in
+stopped.
+
+CPU-or-not comes from `QueryThreadCycleTime`. All of it is in
 `OneCoreUAP.lib`.
 
 The console can't name its frames, so it writes them module-relative
@@ -507,7 +563,6 @@ then `xbox.sh get profile.h2prof` and `xbox.sh symbolize`.
 - Suspend does not trim GPU memory or save the game.
 - Other `canonicalize` users (`vfs::map_override` for `H2_MAP_DIR` and map
   packages, `content`) may hit the same container refusal when used.
-- By default the same trimmed disc as tvOS (the menu, The Heretic and
-  Zanzibar); `--maps all` for the rest. No Xbox Live, and no movies.
+- Xbox Live and movies are unavailable.
 - The map pack is copied into LocalState at the first launch after an
   install that carries it, which takes a while and doubles its space.

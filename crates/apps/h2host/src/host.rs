@@ -30,9 +30,17 @@ fn environment(layout: &Layout) -> Vec<(&'static str, PathBuf)> {
 }
 
 /// The game, as `h2 play` runs it, on the shell's guest thread.
-fn guest(layout: Layout, store: Arc<settings::Store>) -> app::worker::GuestFn {
+fn guest(layout: Layout, store: Arc<settings::Store>, xbe: Vec<u8>) -> app::worker::GuestFn {
     Box::new(move |mut host: app::GuestHost| -> Result<()> {
-        let xbe = boot::read_xbe(&layout.disc)?;
+        let seeded = layout
+            .install_content()
+            .context("installing Map Pack offers")?;
+        if seeded != 0 {
+            eprintln!(
+                "h2host: installed {seeded} Map Pack file(s) in {}",
+                layout.data.display()
+            );
+        }
         let view = boot::run_opts::DisplayView {
             native_target: Arc::new(host.native_target()),
             viewer_output: None,
@@ -99,8 +107,8 @@ fn guest(layout: Layout, store: Arc<settings::Store>) -> app::worker::GuestFn {
             bink: true,
             dsound: true,
             xapi: true,
-            // What the app's installer put in the app data directory
-            // (movies::install); skipped where there is no decoder.
+            // The Rust Bink player reads the intro, attract clip and credits
+            // from either the ISO or the extracted disc through the VFS.
             movies: boot::movies_glue::Movies::Auto,
         };
         // Live presence says which build this is (docs/extensions/game/game-options.md 3).
@@ -221,8 +229,12 @@ pub unsafe fn start_in(
     size: (u32, u32),
     layout: Layout,
 ) -> Result<(app::embedded::Embedded, Arc<settings::Store>)> {
+    layout.prepare_import()?;
     let missing = layout.missing();
     if !missing.is_empty() {
+        if layout.external_games.is_some() && layout.module.is_file() && layout.stamp.is_file() {
+            anyhow::bail!("{}", missing.join(" "));
+        }
         anyhow::bail!("the app bundle is incomplete: {}", missing.join("; "));
     }
     let seeded = layout
@@ -246,7 +258,7 @@ pub unsafe fn start_in(
             unsafe { std::env::set_var(k, v) };
         }
     }
-    check_bundle(&layout)?;
+    let xbe = check_bundle(&layout)?;
     let (store, problems) = boot::setting_defs::load(&layout.data, &[]);
     for p in problems {
         eprintln!("h2host: {p}");
@@ -255,7 +267,7 @@ pub unsafe fn start_in(
     let config = app::embedded::device_config();
     // SAFETY: the caller's contract.
     let shell = unsafe {
-        app::embedded::Embedded::start(config, layer, size, guest(layout, Arc::clone(&store)))
+        app::embedded::Embedded::start(config, layer, size, guest(layout, Arc::clone(&store), xbe))
     }?;
     Ok((shell, store))
 }
@@ -268,11 +280,16 @@ pub unsafe fn start_in(
 /// first spend minutes redoing the analysis with nothing on screen, then
 /// refuse the module anyway. So check the stamp here, and say so when the
 /// analysis has to be redone. Call after setting the runtime paths.
-fn check_bundle(layout: &Layout) -> Result<()> {
+fn check_bundle(layout: &Layout) -> Result<Vec<u8>> {
     // The stamp names the registered entries.
     boot::register_image_entries();
-    let xbe = boot::read_xbe(&layout.disc)?;
+    let xbe = layout.read_xbe()?;
     if !boot::dylib_current(&xbe, &layout.module) {
+        if layout.external_games.is_some() {
+            anyhow::bail!(
+                "Games/halo2.iso does not match this app. Copy the disc used to build the app and retry."
+            );
+        }
         #[cfg(target_os = "android")]
         anyhow::bail!(
             "the game stamp at {} differs. Install the matching APK and push its game files.",
@@ -293,7 +310,7 @@ fn check_bundle(layout: &Layout) -> Result<()> {
         ),
         _ => {}
     }
-    Ok(())
+    Ok(xbe)
 }
 
 fn path(p: *const c_char) -> Option<PathBuf> {
@@ -354,6 +371,23 @@ pub unsafe extern "C" fn h2host_start(
 
 fn message(s: &str) -> CString {
     CString::new(s.replace('\0', " ")).unwrap_or_default()
+}
+
+/// Free a failed start so the importer can retry. A running or stopped
+/// shell retains its handle and returns false.
+///
+/// # Safety
+/// Null or a live, exclusively held handle from [`h2host_start`], on the
+/// main thread. A true result invalidates the handle and its message.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2host_discard_failed_start(host: *mut H2Host) -> bool {
+    // SAFETY: the caller provides a live handle or null.
+    if unsafe { host.as_ref() }.is_none_or(|h| h.shell.is_some()) {
+        return false;
+    }
+    // SAFETY: h2host_start allocated this handle with Box::into_raw.
+    unsafe { drop(Box::from_raw(host)) };
+    true
 }
 
 /// # Safety
@@ -662,9 +696,55 @@ pub extern "C" fn h2host_overlay_wanted(physical_pads: u32, keyboard_shown: bool
     overlay::wanted(physical_pads as usize, keyboard_shown)
 }
 
+/// Apply one developer preview using the same parser and shared screen
+/// registry as the game's ui.reload method. Never touch the UIKit handle.
+///
+/// # Safety
+/// Both arguments must be null or valid NUL-terminated strings for this call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn h2host_reload_screen(name: *const c_char, yaml: *const c_char) -> bool {
+    use boot::ui_kit::data::{self, ScreenDoc};
+    if name.is_null() || yaml.is_null() {
+        return false;
+    }
+    // SAFETY: non-null, caller guarantees valid strings for this call.
+    let (name, yaml) = unsafe { (CStr::from_ptr(name), CStr::from_ptr(yaml)) };
+    let (Ok(name), Ok(yaml)) = (name.to_str(), yaml.to_str()) else {
+        return false;
+    };
+    if name.len() > 128 || name.len() + 1 + yaml.len() > 1_048_576 {
+        return false;
+    }
+    match ScreenDoc::parse(name, yaml, data::design()).and_then(data::reload) {
+        Ok(()) => {
+            eprintln!("h2host: reloaded {name}, reopen the screen to see changes");
+            true
+        }
+        Err(error) => {
+            eprintln!("h2host: screen reload rejected: {error}");
+            false
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn device_screen_preview_preserves_the_last_valid_edit() {
+        let name = c"test.device_reload";
+        let good = c"screen: test.device_reload\nkind: list\nlayout: controls\nwidgets:\n  title:\n    component: title\n    text: Preview\n";
+        // SAFETY: each argument is a valid string or null.
+        unsafe {
+            assert!(h2host_reload_screen(name.as_ptr(), good.as_ptr()));
+            assert!(!h2host_reload_screen(c"wrong".as_ptr(), good.as_ptr()));
+            assert!(!h2host_reload_screen(name.as_ptr(), c"bad yaml".as_ptr()));
+            assert!(!h2host_reload_screen(name.as_ptr(), std::ptr::null()));
+        }
+        let doc = boot::ui_kit::data::screen("test.device_reload").unwrap();
+        assert_eq!(doc.widget("title").unwrap().text.as_deref(), Some("Preview"));
+    }
 
     /// The app builds play on Live by default (the public service), and
     /// sync nothing until an account is set up; live.toml turns Live off.
@@ -758,7 +838,8 @@ mod tests {
             h2host_resize(host, 1, 1);
             h2host_set_paused(host, true);
             assert_eq!(h2host_status(std::ptr::null_mut()), 2);
-            drop(Box::from_raw(host));
+            assert!(h2host_discard_failed_start(host));
+            assert!(!h2host_discard_failed_start(std::ptr::null_mut()));
         }
     }
 
@@ -837,11 +918,11 @@ mod tests {
             .unwrap_or_else(std::env::temp_dir)
             .join(format!("h2-host-stale-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
-        let l = Layout::new(&base.join("H2.app"), &base.join("Caches"), None);
-        std::fs::create_dir_all(&l.disc).unwrap();
-        std::fs::create_dir_all(l.module.parent().unwrap()).unwrap();
         let xbe = b"XBEH synthetic image";
-        std::fs::write(l.disc.join("default.xbe"), xbe).unwrap();
+        std::fs::create_dir_all(base.join("H2.app/disc")).unwrap();
+        std::fs::write(base.join("H2.app/disc/default.xbe"), xbe).unwrap();
+        let l = Layout::new(&base.join("H2.app"), &base.join("Caches"), None);
+        std::fs::create_dir_all(l.module.parent().unwrap()).unwrap();
         std::fs::write(&l.module, b"module").unwrap();
         let stamp = l.module.with_extension("stamp");
         std::fs::write(&stamp, "xbe 0 generator old\n").unwrap();

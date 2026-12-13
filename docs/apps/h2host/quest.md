@@ -22,22 +22,20 @@ NDK 27.0.12077973, CMake 3.22.1 and platform-tools. The build uses the
 Android debug keystore. Rust needs either the `aarch64-linux-android`
 standard library or the matching Rust library sources.
 
-From the repository root, build the APK.
+From the repository root, build the APK and separate pack with `just quest`.
+To build, install and launch in one step, connect an authorised Quest
+over USB and close H2 Standalone.
 
 ```sh
-ship/platform/quest/build.sh --native disc/halo2.iso
+just quest-install
 ```
 
-Connect one authorised Quest over USB and close H2 Standalone. This
-command checks the APK and disc, installs the APK and transfers the data.
-
-```sh
-ship/platform/quest/push-game.sh --install
-```
+`just quest-run` launches the installed game. `just quest-debug` follows
+its logs. Studio exposes the same actions under **Home → Device builds**.
 
 To check the package without a headset, run
 `python3 ship/platform/quest/test/verify_native.py`. To resume an
-interrupted data transfer, run `ship/platform/quest/push-game.sh`.
+interrupted data transfer, close the game and run `just quest-data`.
 
 The installer compares SHA-256 hashes for each disc and boot cache file
 on the Mac and headset. It recopies mismatches once and checks again.

@@ -293,6 +293,8 @@ final class TouchControlsView: UIView {
 
     /// Lets go of every finger (the controls hid, the app left the screen).
     func releaseAll() {
+        // After a pad connects there is no next tick to stop CoreMotion.
+        if motion.isDeviceMotionActive { motion.stopDeviceMotionUpdates() }
         roles.removeAll()
         pendingLook = .zero
         changed()

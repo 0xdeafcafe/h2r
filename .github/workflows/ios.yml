@@ -62,4 +62,11 @@ jobs:
           xcrun --sdk iphoneos swiftc -typecheck
           -target arm64-apple-ios17.0 -swift-version 5
           -import-objc-header ship/platform/ios/H2iOS/H2iOS-Bridging-Header.h
-          ship/platform/ios/H2iOS/*.swift ship/platform/apple/GameKeyInput.swift
+          ship/platform/ios/H2iOS/*.swift ship/platform/apple/*.swift
+      - name: Check disc import and paired screen previews
+        if: ${{ !cancelled() }}
+        run: |
+          swiftc ship/platform/ios/H2iOS/DiscImport.swift ship/platform/ios/test/DiscImportTest.swift -o "$RUNNER_TEMP/disc-import"
+          "$RUNNER_TEMP/disc-import"
+          swiftc ship/platform/apple/ScreenPreview.swift ship/platform/apple/test/ScreenPreviewTest.swift -o "$RUNNER_TEMP/preview"
+          "$RUNNER_TEMP/preview"

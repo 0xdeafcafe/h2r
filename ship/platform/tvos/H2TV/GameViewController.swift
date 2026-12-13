@@ -1,4 +1,3 @@
-import GameController
 import QuartzCore
 import UIKit
 
@@ -8,19 +7,16 @@ final class MetalView: UIView {
     var metalLayer: CAMetalLayer { layer as! CAMetalLayer }
 }
 
-/// Hosts the game full screen. A GCEventViewController with controller
-/// interaction off sends every controller and remote button to the game,
-/// so Back on the remote (and B or Menu on a pad) is the game's B and does
-/// not leave the app. The TV/Home button still does. While the game's
-/// virtual keyboard has a field open, the system keyboard takes over the
-/// remote instead (GameKeyInput).
-final class GameViewController: GCEventViewController {
+/// A gamepad drives the game's own keyboard. With only a Siri Remote,
+/// GamepadViewController hands navigation to the system keyboard while
+/// typing. The remote's Back button otherwise reaches the game as B.
+final class GameViewController: GamepadViewController {
     private let metalView = MetalView()
-    private let keyInput = GameKeyInput()
     private var tv: OpaquePointer?
     private var link: CADisplayLink?
     private var drawableSize = CGSize.zero
     private let label = UILabel()
+    private var waitingForDisc = false
 
     override func loadView() {
         view = metalView
@@ -28,13 +24,7 @@ final class GameViewController: GCEventViewController {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        controllerUserInteractionEnabled = false
         view.backgroundColor = .black
-        view.addSubview(keyInput)
-        keyInput.onFieldChange = { [weak self] open in
-            // The tvOS keyboard is driven with the remote through UIKit.
-            self?.controllerUserInteractionEnabled = open
-        }
         label.textColor = .white
         label.numberOfLines = 0
         label.font = .systemFont(ofSize: 28)
@@ -60,7 +50,7 @@ final class GameViewController: GCEventViewController {
         metalView.metalLayer.drawableSize = size
         if let tv {
             h2host_resize(tv, UInt32(size.width), UInt32(size.height))
-        } else {
+        } else if !waitingForDisc {
             start(size)
         }
     }
@@ -70,8 +60,16 @@ final class GameViewController: GCEventViewController {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].path
         let layer = Unmanaged.passUnretained(metalView.metalLayer).toOpaque()
         // No Documents on tvOS: saves stay in Caches.
-        tv = h2host_start(layer, UInt32(size.width), UInt32(size.height), bundle, caches, nil)
-        keyInput.host = tv
+        let game = h2host_start(layer, UInt32(size.width), UInt32(size.height), bundle, caches, nil)
+        if let message = discardForDiscImport(game) {
+            waitingForDisc = true
+            label.text = message + "\n\nAfter transferring the game, return to the Home Screen and reopen Halo 2."
+            return
+        }
+        waitingForDisc = false
+        label.text = nil
+        tv = game
+        attachGame(tv, caches: caches)
         let link = CADisplayLink(target: self, selector: #selector(frame))
         link.preferredFramesPerSecond = 30
         link.add(to: .main, forMode: .common)
@@ -83,6 +81,7 @@ final class GameViewController: GCEventViewController {
         if h2host_status(tv) != 0 {
             link?.invalidate()
             link = nil
+            detachGame()
             label.text = "Halo 2 stopped.\n\n" + String(cString: h2host_message(tv))
             return
         }
@@ -96,5 +95,13 @@ final class GameViewController: GCEventViewController {
 
     @objc private func resume() {
         if let tv { h2host_set_paused(tv, false) }
+        if waitingForDisc {
+            let files = FileManager.default
+            let games = files.urls(for: .cachesDirectory, in: .userDomainMask)[0].appending(path: "Games")
+            if files.fileExists(atPath: games.appending(path: "Incoming/ready").path)
+                || files.fileExists(atPath: games.appending(path: "halo2.iso").path) {
+                start(drawableSize)
+            }
+        }
     }
 }

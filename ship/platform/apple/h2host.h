@@ -1,5 +1,5 @@
-// The tvOS and iOS apps' Rust half (crates/apps/h2host). All calls on the
-// main thread.
+// The tvOS and iOS apps' Rust half (crates/apps/h2host). All calls taking
+// a host handle, and h2host_start, run on the main thread.
 #ifndef H2HOST_H
 #define H2HOST_H
 
@@ -14,6 +14,9 @@ typedef struct H2Host H2Host;
 // to keep them in Caches (tvOS). Never NULL: check h2host_status.
 H2Host *h2host_start(void *layer, uint32_t width, uint32_t height, const char *bundle,
                      const char *caches, const char *documents);
+// After a failed start, copy h2host_message first. True frees the handle
+// (no shell was created) and permits a retry. False leaves the handle live.
+bool h2host_discard_failed_start(H2Host *host);
 // Draws the newest game frame; call from a CADisplayLink.
 void h2host_redraw(H2Host *host);
 void h2host_resize(H2Host *host, uint32_t width, uint32_t height);
@@ -22,6 +25,9 @@ void h2host_set_paused(H2Host *host, bool paused);
 int32_t h2host_status(H2Host *host);
 // Why it is not running (UTF-8), or "". Valid until the next call.
 const char *h2host_message(H2Host *host);
+// Called on the serial preview queue with NUL-terminated UTF-8 strings.
+// False rejects the request and leaves the current screen in place.
+bool h2host_reload_screen(const char *name, const char *yaml);
 
 // The game's virtual keyboard (docs/platform/input/host-keyboard.md). Once per frame:
 // 1 a text field opened (show the system keyboard), -1 it closed (hide it),

@@ -10,17 +10,20 @@
 # The portal's base URL from H2_XBOX: a host, host:port or URL. A bare
 # host gets https:// and :11443.
 portal_base() {
-  b=${1%/}
-  case "$b" in
-    http://*|https://*) ;;
-    *) b="https://$b" ;;
+  address=${1%/}
+  address=${address#https://}
+  case "$address" in
+    *:*) host=${address%:*}; port=${address##*:} ;;
+    *) host=$address; port=11443 ;;
   esac
-  rest=${b#*://}
-  case "$rest" in
-    *:*) ;;
-    *) b="$b:11443" ;;
-  esac
-  printf '%s\n' "$b"
+  # Only a bare host and port may receive the saved portal credentials.
+  case "$host" in ''|[!a-zA-Z0-9]*|*[!a-zA-Z0-9.-]*) host= ;; esac
+  case "$port" in ''|*[!0-9]*|??????*) port=0 ;; esac
+  if [ -z "$host" ] || [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+    echo "Expected an Xbox host or IPv4 address and optional HTTPS port" >&2
+    return 2
+  fi
+  printf 'https://%s:%s\n' "$host" "$port"
 }
 
 # The host part of a base URL (for the netrc file's machine line).
@@ -46,9 +49,27 @@ portal_csrf() {
 portal_netrc() {
   (
     umask 077
-    IFS= read -r pw
-    printf 'machine %s login %s password %s\n' "$2" "$3" "$pw" >"$1"
+    jq -Rser --arg host "$2" --arg user "$3" '
+      rtrimstr("\n") | select(length > 0 and (contains("\n") | not)) |
+      "machine \($host) login \($user|@json) password \(.|@json)"
+    ' >"$1"
   )
+}
+
+# Both launchers use the same ephemeral credentials and cookie jar.
+portal_open() {
+  # Studio owns the parent on cancellation, including a hard kill.
+  PORTAL_WORK=$(mktemp -d "${_STUDIO_PORTAL_TMPDIR:-${TMPDIR:-/tmp}}/h2xbox.XXXXXX")
+  trap 'rm -rf "$PORTAL_WORK"' EXIT
+  trap 'exit 1' INT TERM
+  PORTAL_NETRC=$PORTAL_WORK/netrc
+  PORTAL_JAR=$PORTAL_WORK/cookies
+  PORTAL_BODY=$PORTAL_WORK/body
+  PORTAL_STATUS_FILE=$PORTAL_WORK/status
+  : >"$PORTAL_JAR"
+  security find-generic-password -s h2-xbox-device-portal -a "${H2_XBOX_USER:-afr}" -w |
+    portal_netrc "$PORTAL_NETRC" "$(portal_host "$PORTAL_BASE")" "${H2_XBOX_USER:-afr}" ||
+    { echo "Missing Xbox Device Portal password in Keychain" >&2; exit 1; }
 }
 
 # portal_curl METHOD PATH [curl args...]: a request with the credentials
@@ -61,14 +82,17 @@ portal_curl() {
   if [ "$method" != GET ]; then
     if [ -z "$(portal_csrf "$PORTAL_JAR")" ]; then
       # Any read sets the cookie.
-      curl -sk --netrc-file "$PORTAL_NETRC" -b "$PORTAL_JAR" -c "$PORTAL_JAR" -o /dev/null \
+      curl -q -sk --connect-timeout 5 --max-time 30 --netrc-file "$PORTAL_NETRC" -b "$PORTAL_JAR" -c "$PORTAL_JAR" -o /dev/null \
         "$PORTAL_BASE/api/os/info" || true
     fi
     token=$(portal_csrf "$PORTAL_JAR")
-    set -- -H "X-CSRF-Token: $token" "$@"
+    [ -n "$token" ] || { echo "Missing portal CSRF cookie. Check your sign-in." >&2; return 1; }
+    printf 'X-CSRF-Token: %s\n' "$token" >"$PORTAL_JAR.header"
+    set -- -H "@$PORTAL_JAR.header" "$@"
   fi
-  curl -sk --netrc-file "$PORTAL_NETRC" -b "$PORTAL_JAR" -c "$PORTAL_JAR" \
-    -X "$method" -w '%{http_code}' -o "$PORTAL_BODY" "$@" "$PORTAL_BASE$path" >"$PORTAL_STATUS_FILE"
+  curl -q -sk --connect-timeout 5 --max-time 30 --netrc-file "$PORTAL_NETRC" -b "$PORTAL_JAR" -c "$PORTAL_JAR" \
+    -X "$method" -w '%{http_code}' -o "$PORTAL_BODY" "$@" "$PORTAL_BASE$path" >"$PORTAL_STATUS_FILE" ||
+    { echo "Xbox Device Portal request failed. Check the address and network." >&2; return 1; }
   cat "$PORTAL_BODY"
 }
 
@@ -85,16 +109,23 @@ portal_install() {
   cer=${2:-}
   path="/api/app/packagemanager/package?package=$(basename "$pkg")"
   if [ -n "$cer" ]; then
-    portal_curl POST "$path" -F "$(basename "$pkg")=@$pkg" -F "$(basename "$cer")=@$cer"
+    portal_curl POST "$path" --max-time 3600 -F "$(basename "$pkg")=@$pkg" -F "$(basename "$cer")=@$cer"
   else
-    portal_curl POST "$path" -F "$(basename "$pkg")=@$pkg"
+    portal_curl POST "$path" --max-time 3600 -F "$(basename "$pkg")=@$pkg"
   fi
 }
 
 # The installed package whose Name is $2, from the package list JSON in
 # file $1: prints "<PackageFullName> <PackageRelativeId>".
 portal_find_package() {
-  jq -r --arg n "$2" '.InstalledPackages[] | select(.Name == $n or ((.PackageFamilyName // "") | startswith($n + "_")) or ((.PackageFullName // "") | startswith($n + "_"))) | "\(.PackageFullName) \(.PackageRelativeId)"' "$1" | head -n 1
+  jq -r --arg n "$2" '
+    first(.InstalledPackages[] |
+      select(.Name == $n or ((.PackageFamilyName // "") | startswith($n + "_")) or
+        ((.PackageFullName // "") | startswith($n + "_"))) |
+      select(.PackageFullName | strings | test("^[A-Za-z0-9_.-]+$")) |
+      select(.PackageRelativeId | strings | test("^[A-Za-z0-9_.!-]+$")) |
+      "\(.PackageFullName) \(.PackageRelativeId)")
+  ' "$1"
 }
 
 # The app's LocalState through the portal's file API (the LocalAppData
@@ -106,7 +137,9 @@ portal_localstate_query() {
 
 # portal_localstate_get FULLNAME NAME
 portal_localstate_get() {
-  portal_curl GET "/api/filesystem/apps/file?$(portal_localstate_query "$1")&filename=$2"
+  query="$(portal_localstate_query "$1")&filename=$2"
+  shift 2
+  portal_curl GET "/api/filesystem/apps/file?$query" "$@"
 }
 
 # portal_localstate_put FULLNAME FILE NAME

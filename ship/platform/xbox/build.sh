@@ -19,8 +19,8 @@
 #                            (h2uwp.map) and h2game.dll, for symbolising
 #                            console profiles (xbox.sh profile)
 #
-# --maps demo (the default) packs the menu, The Heretic and Zanzibar
-# (h2host::layout::DISC_FILES, about 1 GB); --maps all packs the whole disc
+# --maps demo packs the menu, The Heretic and Zanzibar
+# (h2host::layout::DISC_FILES, about 1 GB); --maps all (default) packs the whole disc
 # and, with --mappack, the Multiplayer Map Pack (7 GB or more), as
 # ship/platform/apple/build.sh does for tvOS and iOS. Going back to demo removes
 # what all added.
@@ -46,7 +46,7 @@ usage="usage: build.sh /abs/path/to/halo2.iso [--no-module] [--maps demo|all] [-
 iso=${1:?$usage}
 shift
 pack_args=
-maps=demo
+maps=all
 mappack=
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -70,6 +70,10 @@ if [ -n "$mappack" ]; then
   [ -f "$mappack" ] || { echo "build.sh: no map pack disc at $mappack" >&2; exit 2; }
 fi
 [ "${H2_XBOX_BUILD_DRY_RUN:-}" = 1 ] && { echo "build.sh: maps=$maps mappack=${mappack:-none} pack_args=${pack_args:-none}"; exit 0; }
+[ -f "$iso" ] || { echo "build.sh: missing disc at $iso" >&2; exit 2; }
+export CARGO_INCREMENTAL=0 H2_TIER=clang
+export H2_OBJ_CACHE="${H2_OBJ_CACHE:-$HOME/Library/Caches/h2recomp/obj}"
+unset H2_OPT
 publisher=CN=h2recomp-dev
 out=${H2_XBOX_OUT:-$here/build}
 stage=$out/package
@@ -99,38 +103,52 @@ echo "build.sh: h2uwp.exe for x86_64-pc-windows-msvc (static CRT, app container)
 # the executable changes).
 (cd "$root" && CARGO_TARGET_DIR="$xbox_target" \
   CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS="$CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS -C target-feature=+crt-static -C link-arg=/APPCONTAINER" \
-  cargo rustc -Zbuild-std=std,panic_abort --target x86_64-pc-windows-msvc --release -p uwp-host --bin h2uwp -- \
+  cargo rustc --locked -Zbuild-std=std,panic_abort --target x86_64-pc-windows-msvc --release -p uwp-host --bin h2uwp -- \
   -C link-arg=/DELAYLOAD:opengl32.dll -C link-arg=/DELAYLOAD:gdi32.dll -C link-arg=delayimp.lib \
   "-C" "link-arg=/map:$out/symbols/h2uwp.map")
 cp "$xbox_target/x86_64-pc-windows-msvc/release/h2uwp.exe" "$stage/h2uwp.exe"
 cp "$stage/h2uwp.exe" "$out/symbols/h2uwp.exe"
 
-echo "build.sh: disc subset, game module and boot cache"
-(cd "$root" && env -u RUSTC_BOOTSTRAP CARGO_TARGET_DIR="$host_target" \
-  cargo run --release -p h2host --example pack -- "$iso" "$stage" --platform xbox --maps "$maps" $pack_args)
+unset RUSTC_BOOTSTRAP
+export CARGO_TARGET_DIR="$host_target"
+build_host() {
+  (cd "$root" && scripts/agent-build cargo build --locked --release "$@")
+}
+
+echo "build.sh: $maps maps, game module and boot cache"
+build_host -p h2host --example pack
+"$host_target/release/examples/pack" "$iso" "$stage" --platform xbox --maps "$maps" $pack_args
 [ -f "$stage/h2game.dll" ] || { echo "build.sh: no h2game.dll yet; run without --no-module once" >&2; exit 1; }
 cp "$stage/h2game.dll" "$out/symbols/h2game.dll"
 
 # The map pack lives on the hard disk, not the disc: the same import as
 # `h2 play` does on the Mac, into the package's seed, which the app copies
-# into LocalState\h2data at launch (h2host::maps, Layout::prepare).
+# into LocalState\h2data at launch (h2host::maps, Layout::install_content).
 seed=$stage/bootcache/h2data
-rm -rf "$seed"
 if [ -n "$mappack" ]; then
   echo "build.sh: map pack packages from $mappack"
-  (cd "$root" && env -u RUSTC_BOOTSTRAP CARGO_TARGET_DIR="$host_target" \
-    cargo run --release -q -p cli -- import-mappack "$mappack" --data "$seed" --no-update --force)
+  build_host -p cli --bin h2
+  # Publish only the imported disk. Leave the previous seed intact on failure.
+  import=$(mktemp -d "${TMPDIR:?}/h2-xbox-mappack.XXXXXXXX")
+  trap 'rm -rf "$import"' EXIT
+  "$host_target/release/h2" import-mappack "$mappack" --disc "$iso" \
+    --data "$import" --no-update --disk-only
+  [ -d "$import/disk/Partition1/TDATA/4D530064/\$c" ] || { echo 'build.sh: map pack has no offers' >&2; exit 1; }
+  rm -rf "$seed"
+  mkdir -p "$seed"
+  mv "$import/disk" "$seed/"
+else
+  rm -rf "$seed"
 fi
 
 echo "build.sh: manifest $version"
-ids=$(cd "$root" && env -u RUSTC_BOOTSTRAP CARGO_TARGET_DIR="$host_target" \
-  cargo run -q --release -p uwp-host --example package -- "$stage" --version "$version" --publisher "$publisher")
+build_host -p uwp-host --example package --example apicheck
+ids=$("$host_target/release/examples/package" "$stage" --version "$version" --publisher "$publisher")
 printf '%s\n' "$ids" | sed -n 's/^aumid=//p' >"$out/h2recomp.aumid"
 
 echo "build.sh: app-container API check"
-(cd "$root" && env -u RUSTC_BOOTSTRAP CARGO_TARGET_DIR="$host_target" \
-  cargo run -q --release -p uwp-host --example apicheck -- \
-  "$H2_XWIN/sdk/lib/um/x86_64/OneCoreUAP.Lib" -- "$stage/h2uwp.exe" "$stage/h2game.dll") ||
+"$host_target/release/examples/apicheck" \
+  "$H2_XWIN/sdk/lib/um/x86_64/OneCoreUAP.Lib" -- "$stage/h2uwp.exe" "$stage/h2game.dll" ||
   { echo "build.sh: imports outside OneCoreUAP (above) may not exist on the console, and then the app cannot start; H2_XBOX_API_CHECK=warn to package anyway" >&2
     [ "${H2_XBOX_API_CHECK:-fail}" = warn ] || exit 1; }
 

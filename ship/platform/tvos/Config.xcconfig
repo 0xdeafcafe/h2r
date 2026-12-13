@@ -1,14 +1,12 @@
-// Signing and identity for the tvOS app (docs/apps/h2host/tvos.md). Put your own
-// values in Local.xcconfig next to this file (not committed), e.g.
-//
-//   DEVELOPMENT_TEAM = ABCDE12345
-//   PRODUCT_BUNDLE_IDENTIFIER = com.example.h2recomp
-//
-// or pass them to xcodebuild on the command line.
+// Set DEVELOPMENT_TEAM = ABCDE12345 once in ../apple/Local.xcconfig.
+// This app has its own identity even when both apps use the same team.
+DEVELOPMENT_TEAM =
+#include? "../apple/Local.xcconfig"
+
 PRODUCT_BUNDLE_IDENTIFIER = red.forbes.h2recomp.tv
 PRODUCT_NAME = H2TV
-DEVELOPMENT_TEAM =
 CODE_SIGN_STYLE = Automatic
 CODE_SIGN_IDENTITY = Apple Development
 
+// Optional team and bundle ID overrides for Apple TV only.
 #include? "Local.xcconfig"

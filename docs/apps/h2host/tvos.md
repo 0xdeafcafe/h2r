@@ -4,10 +4,8 @@ Status: Partly built. A spike: the app boots to the menu and plays the bundled l
 Code: `ship/platform/tvos/`, `crates/apps/h2host`, `crates/platform/input/src/backend/game_controller/remote.rs`. Tests: in `remote.rs`.
 Switch: `H2_EMIT_TARGET=tvos` and the build variables, see [switches.md](../../runtime/switches.md).
 
-The game runs on an Apple TV as an app built from `ship/platform/tvos/`. It is a
-spike: expect a few frames a second, and only the menu, The Heretic and
-Zanzibar on board. It needs a real Apple TV (arm64, tvOS 17 or later); there
-is no simulator build.
+The game runs on an Apple TV as an app built from `ship/platform/tvos/`. It needs a
+real arm64 Apple TV on tvOS 17 or later. Level performance is experimental.
 
 ## How it is put together
 
@@ -39,19 +37,21 @@ ships it), and the disc image. `aarch64-apple-tvos` is a tier 3 Rust target:
 `RUSTC_BOOTSTRAP=1`, on the pinned compiler. The Mac build is unaffected.
 
 ```sh
-ship/platform/tvos/build.sh /abs/path/to/disc/halo2.iso
+just tvos
 ```
 
-This fills `ship/platform/tvos/build/` (not committed):
+Xcode builds an unsigned Release app from `ship/platform/tvos/build/`.
 
 - `libh2host.a` (about 70 MB);
 - `h2game.framework`, about 345 MB (the lift, emit and clang of the whole
   XBE for tvOS, like `h2 build`: about 560 MB of C and 600 MB of objects, 15
   minutes of clang on a busy 10-core Mac; the C and objects stay in
   `$TMPDIR/h2tvos-gen`, which you can delete afterwards);
-- `disc/` (about 920 MB) and `bootcache/` (20 MB).
+- `disc/` (full disc by default) and `bootcache/` (analysis and optional
+  Map Pack offers). `just tvos maps=external` leaves the disc and offers
+  out of the app.
 
-`build.sh --no-module` keeps an existing framework. Rebuild it whenever the
+`just tvos module=skip` keeps an existing framework. Rebuild it whenever the
 generator, the runtime ABI or `Cargo.lock` changes (the boot cache's analysis
 is keyed by `Cargo.lock` too): the app compares the module's stamp
 (`h2game.stamp`, which for tvOS names the `arm64-apple-tvos17.0` target) and
@@ -66,14 +66,9 @@ Regenerate it after adding or removing files under `H2TV` (xcodegen needs
 
 ## Signing and installing
 
-Signing is automatic. Set your team once, in `ship/platform/tvos/Local.xcconfig`
-(not committed; `Config.xcconfig` includes it):
-
-```
-DEVELOPMENT_TEAM = ABCDE12345
-// Optional: a bundle id of your own if this one is taken on your team.
-PRODUCT_BUNDLE_IDENTIFIER = com.example.h2recomp.tv
-```
+Set `DEVELOPMENT_TEAM = ABCDE12345` with your team ID in the untracked
+`ship/platform/apple/Local.xcconfig`. To override the bundle ID, set
+`PRODUCT_BUNDLE_IDENTIFIER` in `ship/platform/tvos/Local.xcconfig`.
 
 Your team id is in Xcode (Settings, Accounts, the team) or in
 `security find-identity -v -p codesigning` (the parentheses after your name).
@@ -96,26 +91,25 @@ provisioning profile.
 
 ### Install from the command line
 
-```sh
-cd ship/platform/tvos
-xcodebuild -project H2TV.xcodeproj -scheme H2TV -configuration Release \
-  -destination 'platform=tvOS,name=Living Room' \
-  -allowProvisioningUpdates -derivedDataPath DerivedData build
-xcrun devicectl device install app --device 'Living Room' \
-  DerivedData/Build/Products/Release-appletvos/H2TV.app
-xcrun devicectl device process launch --console --device 'Living Room' \
-  red.forbes.h2recomp.tv
-```
+`just tvos-install` builds, signs, installs and launches. Add
+`device="Living Room"` to pick one of several paired devices.
+For a smaller install use `just tvos-install maps=external`, then
+`just tvos-data` to stage the matching ISO and optional map pack.
+Return to the waiting app or relaunch a running game.
+tvOS may purge the external disc in Caches.
 
-(Use your own bundle id in the last line if you set one.) `--console` streams
-the game's stderr (`tvos:`, `app:`, the run report) to the terminal; Xcode's
-console shows the same when run from there. The app is about 1.2 GB, so the
-first install takes a while over the network.
+`just tvos-debug` launches with the console. Use `just tvos-reload
+screen=content/ui/screens/skulls.mp.yaml` for a running game, then reopen
+that screen. See [device actions](../cli/building.md#device-actions).
 
 ## Controls
 
-A paired controller (Xbox, PlayStation or any MFi extended gamepad) plays as on
-the Mac. The Apple TV remote works in the menus:
+Pair an Xbox, PlayStation or MFi extended gamepad before or during play.
+Menu is Start and Options is Back. On a pad without Options, tap Menu
+for Start or hold it for half a second for Back. The app requests direct
+delivery of these buttons to avoid delays from system shortcuts.
+
+The Apple TV remote works in the menus.
 
 | Remote | Xbox pad |
 | --- | --- |
@@ -135,8 +129,11 @@ was (`--icons remote` / `H2_ICONS=remote` fixes it; docs/platform/input/button-i
 
 ## Typing
 
-When the game's virtual keyboard has a field open (a gamertag, a variant
-name), the app makes an invisible `UIKeyInput` view
+With a controller connected, use the game's keyboard to enter a name.
+Connecting a pad while typing hands control back to the game without
+losing the text.
+
+Without a pad, the app makes an invisible `UIKeyInput` view
 (`ship/platform/apple/GameKeyInput.swift`) first responder, which brings up the
 system keyboard, and turns controller interaction on so the remote drives
 it. What is typed goes into the game's field through the same path as the
@@ -150,12 +147,6 @@ keyboard still cancels.
   been measured yet.
 - The system keyboard for the game's text fields is unverified on tvOS
   (`UIKeyInput` may not bring up the tvOS keyboard).
-- Only the files in `h2host::layout::DISC_FILES` are bundled: `mainmenu`,
-  `shared`, `single_player_shared`, `00a_introduction` and `zanzibar`, the
-  fonts, `media/` and the intro movie. Choosing another level or map makes the
-  game fail to open it (it may stop or hang on the loading screen). The map
-  pack is not bundled. `just tvos maps=all` bundles the whole disc and the
-  map pack instead (7 GB or more; [building.md](../cli/building.md)).
 - Speed: expect 3 to 4 fps in a level. Nothing is tuned for the A15 yet.
 - No BC textures on the Apple TV's GPU: DXT textures are decoded on the CPU
   (`gfx::dxt`), which costs load time and memory.

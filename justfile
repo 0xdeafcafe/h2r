@@ -76,67 +76,157 @@ mac-install *args:
     h2_iso
     ship/platform/macos/install.sh "$iso"
 
-# Build the Apple TV app's inputs: runtime, module, disc [maps=demo|all module=build|skip iso= mappack=]
+# Build Apple TV [iso= mappack= maps= module=]
 [group('apple')]
 tvos *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    . scripts/just.sh
-    h2_args "maps module iso mappack" "$@"
-    h2_build_args
-    h2_iso
-    if [ "${maps:-demo}" = all ]; then h2_mappack; else mappack=; fi
-    h2_size_warning tvos
-    ship/platform/tvos/build.sh "$iso" ${build_args[@]+"${build_args[@]}"} ${mappack:+--mappack "$mappack"}
+    @scripts/device.sh tvos build "$@"
 
-# Build, install and launch the Apple TV app with its console [device=NAME]
+# Build, install and launch Apple TV [device=] [iso= mappack= maps= module=]
 [group('apple')]
 tvos-install *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    . scripts/just.sh
-    h2_args "device" "$@"
-    h2_device tvOS
-    [ -f ship/platform/tvos/build/h2game.framework/h2game ] || h2_die "ship/platform/tvos/build is not filled; run \`just tvos\` first"
-    cd ship/platform/tvos
-    xcodebuild -project H2TV.xcodeproj -scheme H2TV -configuration Release \
-      -destination "platform=tvOS,name=$device" \
-      -allowProvisioningUpdates -derivedDataPath DerivedData build
-    xcrun devicectl device install app --device "$device" \
-      DerivedData/Build/Products/Release-appletvos/H2TV.app
-    xcrun devicectl device process launch --console --device "$device" \
-      "$(h2_bundle_id . red.forbes.h2recomp.tv)"
+    @scripts/device.sh tvos install "$@"
 
-# Build the iPhone and iPad app's inputs: runtime, module, disc [maps=demo|all module=build|skip iso= mappack=]
+# Launch the installed app on Apple TV [device=]
+[group('apple')]
+tvos-run *args:
+    @scripts/device.sh tvos run "$@"
+
+# Launch Apple TV with the device console [device=]
+[group('apple')]
+tvos-debug *args:
+    @scripts/device.sh tvos debug "$@"
+
+# Preview a UI screen on the running game [screen=PATH.yaml device=]
+[group('apple')]
+tvos-reload *args:
+    @scripts/device.sh tvos reload "$@"
+
+# Stage a disc and optional map pack for the external build [device= iso= mappack=]
+[group('apple')]
+tvos-data *args:
+    @scripts/device.sh tvos data "$@"
+
+# Build iPhone and iPad [iso= mappack= maps= module=]
 [group('apple')]
 ios *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    . scripts/just.sh
-    h2_args "maps module iso mappack" "$@"
-    h2_build_args
-    h2_iso
-    if [ "${maps:-demo}" = all ]; then h2_mappack; else mappack=; fi
-    h2_size_warning ios
-    ship/platform/ios/build.sh "$iso" ${build_args[@]+"${build_args[@]}"} ${mappack:+--mappack "$mappack"}
+    @scripts/device.sh ios build "$@"
 
-# Build, install and launch the iPhone or iPad app with its console [device=NAME]
+# Build, install and launch iPhone and iPad [device=] [iso= mappack= maps= module=]
 [group('apple')]
 ios-install *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    . scripts/just.sh
-    h2_args "device" "$@"
-    h2_device iOS
-    [ -f ship/platform/ios/build/h2game.framework/h2game ] || h2_die "ship/platform/ios/build is not filled; run \`just ios\` first"
-    cd ship/platform/ios
-    xcodebuild -project H2iOS.xcodeproj -scheme H2iOS -configuration Release \
-      -destination 'generic/platform=iOS' \
-      -allowProvisioningUpdates -derivedDataPath DerivedData build
-    xcrun devicectl device install app --device "$device" \
-      DerivedData/Build/Products/Release-iphoneos/H2iOS.app
-    xcrun devicectl device process launch --console --device "$device" \
-      "$(h2_bundle_id . red.forbes.h2recomp.ios)"
+    @scripts/device.sh ios install "$@"
+
+# Launch the installed app on iPhone and iPad [device=]
+[group('apple')]
+ios-run *args:
+    @scripts/device.sh ios run "$@"
+
+# Launch iPhone and iPad with the device console [device=]
+[group('apple')]
+ios-debug *args:
+    @scripts/device.sh ios debug "$@"
+
+# Preview a UI screen on the running game [screen=PATH.yaml device=]
+[group('apple')]
+ios-reload *args:
+    @scripts/device.sh ios reload "$@"
+
+# Stage a disc and optional map pack for the external build [device= iso= mappack=]
+[group('apple')]
+ios-data *args:
+    @scripts/device.sh ios data "$@"
+
+# Build H2 Standalone for Quest [iso= maps=]
+[group('quest')]
+quest *args:
+    @scripts/device.sh quest build "$@"
+
+# Build, install and launch H2 Standalone for Quest [device=] [iso= maps=]
+[group('quest')]
+quest-install *args:
+    @scripts/device.sh quest install "$@"
+
+# Launch the installed app on H2 Standalone for Quest [device=]
+[group('quest')]
+quest-run *args:
+    @scripts/device.sh quest run "$@"
+
+# Sync the existing standalone pack without reinstalling the APK [device=]
+[group('quest')]
+quest-data *args:
+    @scripts/device.sh quest data "$@"
+
+# Follow logs from H2 Standalone for Quest while it runs [device=]
+[group('quest')]
+quest-debug *args:
+    @scripts/device.sh quest debug "$@"
+
+# Build the Quest streaming viewer
+[group('quest')]
+quest-viewer *args:
+    @scripts/device.sh quest-viewer build "$@"
+
+# Build, install and launch the Quest streaming viewer [device=]
+[group('quest')]
+quest-viewer-install *args:
+    @scripts/device.sh quest-viewer install "$@"
+
+# Launch the installed app on the Quest streaming viewer [device=]
+[group('quest')]
+quest-viewer-run *args:
+    @scripts/device.sh quest-viewer run "$@"
+
+# Follow logs from the Quest streaming viewer while it runs [device=]
+[group('quest')]
+quest-viewer-debug *args:
+    @scripts/device.sh quest-viewer debug "$@"
+
+alias ipad := ios
+[group('apple')]
+ipad-install *args:
+    @scripts/device.sh ipad install "$@"
+
+[group('apple')]
+ipad-run *args:
+    @scripts/device.sh ipad run "$@"
+
+[group('apple')]
+ipad-debug *args:
+    @scripts/device.sh ipad debug "$@"
+
+# Preview a UI screen on the running game [screen=PATH.yaml device=]
+[group('apple')]
+ipad-reload *args:
+    @scripts/device.sh ipad reload "$@"
+
+# Stage a disc and optional map pack for the external build [device= iso= mappack=]
+[group('apple')]
+ipad-data *args:
+    @scripts/device.sh ipad data "$@"
+
+alias iphone := ios
+[group('apple')]
+iphone-install *args:
+    @scripts/device.sh iphone install "$@"
+
+[group('apple')]
+iphone-run *args:
+    @scripts/device.sh iphone run "$@"
+
+[group('apple')]
+iphone-debug *args:
+    @scripts/device.sh iphone debug "$@"
+
+# Preview a UI screen on the running game [screen=PATH.yaml device=]
+[group('apple')]
+iphone-reload *args:
+    @scripts/device.sh iphone reload "$@"
+
+# Stage a disc and optional map pack for the external build [device= iso= mappack=]
+[group('apple')]
+iphone-data *args:
+    @scripts/device.sh iphone data "$@"
+
 
 # Cross-build the game module as a Windows DLL (H2_EMIT_TARGET=windows) [iso= out=DIR]
 [group('windows')]
@@ -158,16 +248,27 @@ windows-dll *args:
 # Build the Xbox app's signed package (ship/platform/xbox/build.sh) [maps=demo|all module=build|skip iso= mappack=]
 [group('xbox')]
 xbox *args:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    . scripts/just.sh
-    h2_args "maps module iso mappack" "$@"
-    h2_xbox
-    h2_build_args
-    h2_iso
-    if [ "${maps:-demo}" = all ]; then h2_mappack; else mappack=; fi
-    h2_size_warning xbox
-    ship/platform/xbox/build.sh "$iso" ${build_args[@]+"${build_args[@]}"} ${mappack:+--mappack "$mappack"}
+    @scripts/device.sh xbox build "$@"
+
+# Build, install and launch on a Dev Mode console [ip= iso= mappack= maps= module=]
+[group('xbox')]
+xbox-install *args:
+    @scripts/device.sh xbox install "$@"
+
+# Launch the installed game on Xbox [ip=]
+[group('xbox')]
+xbox-run *args:
+    @scripts/device.sh xbox run "$@"
+
+# Inspect Xbox installation, startup logs and agent status [ip=]
+[group('xbox')]
+xbox-debug *args:
+    @scripts/device.sh xbox debug "$@"
+
+# Preview a UI screen on the running game [screen=PATH.yaml ip=]
+[group('xbox')]
+xbox-reload *args:
+    @scripts/device.sh xbox reload "$@"
 
 # Install and launch the Xbox package through Device Portal [ip=ADDRESS]
 [group('xbox')]
