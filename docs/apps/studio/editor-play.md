@@ -77,6 +77,22 @@ After Stop, Play (a Walk from the kept game) finishes in the same state as
 any start, so P pauses and resumes him again. Without `sim.mount` the game's own `session.pause` is used and the
 camera stays.
 
+**Possess a live actor.** In World during a solo playtest, open **Possess**.
+The list shows each actor’s team, distance in world units and abilities.
+A selected live actor comes first. Pick a body to switch the player camera
+to it. The menu takes its name and offers **Return to player**.
+
+Click the picture to play. With the game focused, F6 through F9 use the
+first four abilities in menu order and F10 returns to the original body.
+Escape releases input so the menu can be used with the mouse.
+
+Edit lets you browse the actors at rest. Resume Play with P before acting.
+
+The game supplies the actors and abilities through
+[`game.possession`](agent-api/agent-api-pairing.md). An actor can come
+from a spawned squad without a scenario name. A take in Cinematics keeps
+its own controls until released.
+
 **The Spartan stays.** Stop and Edit keep the Spartan you controlled as a
 `Figure` (`play/figure.rs`, `play.state`'s `figure`): he stays in the game's own
 world at rest, where he stood, in the pose of the animation channels read, with

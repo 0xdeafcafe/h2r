@@ -166,7 +166,7 @@ What goes through actions, from both sides:
 | Playtest settings | `play::pair::Bridge` | World and Playtest Setup, Game menu and spawn picker | `game.settings {sandbox?, loadout?, spawn?, pause_while_editing?, keep_game_loaded?, live_world?, game_audio?}` |
 | Live selection | `play::select` | click a live object, Aim select in the bar or Game menu | `mirror.pick`, `mirror.aim_select` |
 | Shared camera and player moves | `play::presence` | viewport camera menu, T and Shift+T | `mirror.camera`, `mirror.player` |
-| Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.stop`, `game.control`, `mirror.control`, `game.edit`, `game.grip`, `game.vr` |
+| Game link | `play::pair::Request` | game link bar, Game menu and Game panel | `game.list`, `game.connect`, `game.disconnect`, `game.play`, `game.stop`, `game.control`, `game.possession`, `mirror.control`, `game.edit`, `game.grip`, `game.vr` |
 
 The playlist fields apply their `PlaylistEdit`s inside the frame's
 `HopperSession::edit_with`, so a typing run stays one undo step (merged

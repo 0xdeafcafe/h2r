@@ -1,6 +1,7 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
 mod lab;
+pub(super) mod possession;
 mod toasts;
 mod vr_bench;
 mod vr_perf;
@@ -485,11 +486,12 @@ impl PlayUi {
                     self.switch_mode(app, !playing, here);
                 }
                 ui.set_item_tooltip(if playing {
-                    "Freeze the Spartan and fly the camera (P)"
+                    "Freeze your character and fly the camera (P)"
                 } else {
-                    "Be the Spartan again from this tick (P); Shift brings him to the camera (Shift+P)"
+                    "Resume control from this tick (P) or move your character to the camera (Shift+P)"
                 });
             }
+            possession::menu(ui, app, self.play.is_playing(app));
             if app.pairing.walkthrough {
                 ui.same_line();
                 super::controls::readout(ui, "Campaign walkthrough", None);
@@ -592,7 +594,9 @@ impl PlayUi {
             || app.pairing.play_state == crate::play::warm::PlayState::Warm;
         self.game_view.draw(ui, app, gpu, viewport, still, cancel, actions);
         self.walk_key(ui, app, ui.is_window_hovered());
-        if viewport.hovered() || viewport.looking() {
+        if app.pairing.input.captured() && let Some(keys) = app.pairing.possession.input_hint() {
+            *hint = Some(keys);
+        } else if viewport.hovered() || viewport.looking() {
             *hint = Some(viewport.tool_hint().unwrap_or_else(|| {
                 "RMB look and fly · Alt+LMB orbit · MMB drag pan, click pie · Shift+A add · G R S transform".into()
             }));
