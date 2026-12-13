@@ -111,6 +111,7 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         if !skipped.is_empty() {
             let label = format!("{} skipped", skipped.len());
             controls::same_line_with_room(ui, ui.calc_text_size(&label)[0] + 8.0);
+            ui.align_text_to_frame_padding();
             ui.text_disabled(&label);
             if ui.is_item_hovered() {
                 ui.tooltip(|| {
@@ -140,6 +141,7 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
                     ui.text_disabled(sep);
                     ui.same_line_with_spacing(0.0, 0.0);
                 }
+                ui.align_text_to_frame_padding();
                 ui.text_colored(*tone, text);
                 if n + 1 < parts.len() {
                     ui.same_line_with_spacing(0.0, 0.0);

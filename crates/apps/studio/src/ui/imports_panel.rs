@@ -97,14 +97,20 @@ fn list_body(ui: &Ui, app: &mut App) {
     let game = current_game(app);
     let rows = app.imports_rows(game, false);
     progress(ui, app, game, &rows);
+    if let Some(note) = &app.imports.note {
+        wrapped(ui, note, theme::WARN);
+    }
     // The outer window owns the inset. Keep filters and progress above
     // the scrolling list, with a few rows even in a short drawer.
     theme::section_gap(ui);
     let height = ui.content_region_avail()[1].max(4.0 * theme::row_h());
     theme::fixed_pane(ui, &format!("##imports-list-{}", game.dir()), [0.0, height], || {
-        theme::group_header(ui, "Sources");
-        sources(ui, app, game, &rows);
-        theme::group_header(ui, "Maps");
+        // Short drawers should show maps immediately when there is something to open.
+        let has_maps = rows.iter().any(|r| matches!(r.state, "converted" | "stale"));
+        if theme::fold(ui, format!("Sources and conversion##sources-{}", game.dir()), !has_maps) {
+            sources(ui, app, game, &rows);
+            theme::section_gap(ui);
+        }
         summary(ui, &rows);
         maps(ui, &mut app.imports, game, &rows);
     });
@@ -221,9 +227,6 @@ fn sources(ui: &Ui, app: &mut App, game: Game, rows: &[MapRow]) {
     }
     if let Some((id, force)) = ask {
         app.imports.note = app.imports_convert(game, Some(&id), None, force).err();
-    }
-    if let Some(note) = app.imports.note.clone() {
-        wrapped(ui, &note, theme::WARN);
     }
 }
 

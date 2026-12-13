@@ -19,7 +19,7 @@ Open the drawer to see the progress bar and the latest line of output.
 
 ```text
 [ Halo 1 | Halo 3 ]  [search]  [ ] Problems only        | Sierra 117
-Sources ──────────────────────────────────────────────── | 010_jungle · campaign · from disc
+v Sources and conversion ─────────────────────────────── | 010_jungle · campaign · from disc
 Converter h3.119 · last import 2026-12-11 15:46          | [Open] [Convert again] [Open log]
 Halo 3 (Xbox 360 disc)    11/14 converted      [Convert] | Left out (1,933)
 Maps ─────────────────────────────────────────────────── |   > Shaders (1,800)
@@ -33,7 +33,8 @@ v Campaign (10)                                          |
 ```
 
 Both panes use the current density's window padding. Filters and conversion
-progress sit above the scrolling **Sources** and **Maps** sections. Filter
+progress sit above the scrolling list. **Sources and conversion** starts folded when
+converted maps are available. Filter
 controls and action buttons wrap at the pane edge. Times are local.
 
 Each map has one full-width selection target, including maps with no status

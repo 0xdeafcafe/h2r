@@ -208,6 +208,7 @@ impl ConsoleUi {
             let failed = rows.iter().filter(|job| job["state"] == "failed").count();
             let summary = format!("{running} running · {failed} failed · {} total", rows.len());
             controls::same_line_with_room(ui, ui.calc_text_size(&summary)[0]);
+            ui.align_text_to_frame_padding();
             ui.text_disabled(summary);
         }
         ui.separator();
