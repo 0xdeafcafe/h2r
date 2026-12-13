@@ -71,17 +71,27 @@ pub fn boot_work(editor: bool) -> BootWork {
     BootWork { imports: !editor }
 }
 
-/// An editor game's level that does not resolve, in one line that says the
-/// game imports nothing and where the import is; any other launch's error
-/// is unchanged.
-pub fn missing_level(editor: bool, name: &str, e: anyhow::Error) -> anyhow::Error {
-    if !editor {
-        return e;
+/// Editor documents already identify their source. Imported maps have a
+/// game-prefixed filename. An exact disc filename means that disc, even
+/// when a different game has an identically named level in the store.
+fn editor_name<'a>(levels: &[boot::level_boot::DiscLevel], name: &'a str) -> std::borrow::Cow<'a, str> {
+    let stem = name.trim().trim_end_matches(".map");
+    match levels.iter().find(|l| l.name.eq_ignore_ascii_case(stem)) {
+        Some(level) => format!("halo2/{}", level.name).into(),
+        None => name.into(),
     }
-    let first = e.to_string().lines().next().unwrap_or_default().to_owned();
-    anyhow::anyhow!(
-        "{name} is not in the store ({first}); the editor game imports nothing: run the import from Studio's Jobs"
-    )
+}
+
+pub fn resolve_level(
+    disc: &std::path::Path,
+    data: &std::path::Path,
+    name: &str,
+    difficulty: boot::level_boot::Difficulty,
+) -> Result<boot::level_boot::Request> {
+    let levels = boot::level_boot::launch_levels(disc)?;
+    let selected = editor_name(&levels, name);
+    boot::level_boot::resolve_from(disc, &levels, Some(data), &selected, difficulty)
+        .map_err(|e| anyhow::anyhow!("Cannot open {name} in Studio: {e:#}"))
 }
 
 /// The mode for these flags, or why the combination is refused.
@@ -338,16 +348,17 @@ mod boot_work_tests {
         assert!(boot_work(false).imports);
     }
 
-    /// A level the store lacks is one line in the editor's words, and a
-    /// plain launch's error is left as it was.
     #[test]
-    fn a_missing_level_is_one_line_that_points_at_the_jobs() {
-        let e = missing_level(true, "halo3_guardian", anyhow::anyhow!("no such level\nthe disc has: a10, a30"));
-        let text = e.to_string();
-        assert_eq!(text.lines().count(), 1, "{text}");
-        assert!(text.contains("imports nothing") && text.contains("Jobs"), "{text}");
-        let plain = missing_level(false, "x", anyhow::anyhow!("no such level"));
-        assert_eq!(plain.to_string(), "no such level");
+    fn editor_qualifies_disc_zanzibar_and_preserves_other_sources() {
+        let levels = [boot::level_boot::DiscLevel {
+            name: "zanzibar".into(),
+            scenario: r"scenarios\multi\zanzibar\zanzibar".into(),
+            kind: boot::level_boot::Kind::Multiplayer,
+        }];
+        assert_eq!(editor_name(&levels, "Zanzibar.map"), "halo2/zanzibar");
+        for name in ["halo3_zanzibar", "halo3/zanzibar", "halo2/zanzibar", "custom"] {
+            assert_eq!(editor_name(&levels, name), name);
+        }
     }
 }
 

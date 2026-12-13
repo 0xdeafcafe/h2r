@@ -46,7 +46,8 @@ but a bare `--level` name is a stem, a map name or a scenario basename, so
 |---|---|
 | `halo1/beavercreek`, `halo3/guardian` | the level of that game's store folder (`halo1\beavercreek` and a `.map` suffix work too) |
 | `halo2/beavercreek` | the disc's map |
-| `beavercreek`, held by the disc and the store | an error naming `--level halo2/beavercreek` and `--level halo1/beavercreek`; nothing is picked |
+| `--editor` with a disc filename | the disc map, even when an imported level shares its stem. Imported documents use names such as `halo3_zanzibar` |
+| `beavercreek`, held by the disc and the store in a manual launch | an error naming `--level halo2/beavercreek` and `--level halo1/beavercreek`; nothing is picked |
 | `bloodgulch`, held by one of them | that one, as before |
 
 A qualified name the source lacks stops with the names its folder has.
