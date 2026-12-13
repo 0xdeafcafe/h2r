@@ -5,7 +5,7 @@
 #
 #   scripts/readme-video.sh --out-image <dir> [--disc <iso>]
 #       [--only <name>[,<name>]] [--dest <dir>] [--settle <seconds>]
-#       [--size WxH] [--scale 2-6]
+#       [--size WxH] [--scale 2-6] [--store <data dir>]
 #
 # Clips are one frame per tick (30 fps): display frames between scenes
 # are not captured into clip slots (docs/engine/frame-scene/frame-scene.md, section 7).
@@ -18,32 +18,56 @@
 # levels with a stick pan and walk), then the staged scenes of
 # scripts/readme-scenes.sh: clankers, firefight, forge, siege, superbounce
 # (its header says how each starts and what moves).
+#
+# Mix scenes play one game's level with other games' parts, as the README's
+# "Mix and match" section runs them. They need Halo 1 and Halo 3 already
+# imported: each boots on an APFS clone of --store (default: $H2_DATA, else
+# the data root of `h2 play`), with no import, and a settings file holding
+# only the scene's game.sandbox keys (docs/games/h1/asset-store.md, "Settings").
+#
+#   scene             level            settings
+#   mix-oldmombasa    03a_oldmombasa   game.sandbox=halo1
+#   mix-cartographer  b30              characters=halo2, campaign.weapons=halo3
+#   mix-guardian      halo3_guardian   hud=halo1, gameplay=halo1
+#   mix-coagulation   coagulation      vehicles=halo3, weapons=halo1
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 . "$root/scripts/readme-scenes.sh"
-names=(oldmombasa deltaapproach ascension "${scene_names[@]}")
-levels=(03a_oldmombasa 05a_deltaapproach ascension "${scene_levels[@]}")
-preps=("" "" "" "${scene_preps[@]}")
-acts=("" "" "" "${scene_acts[@]}")
-drives=(pad pad pad "${scene_drives[@]}")
-huds=(0 0 0 "${scene_huds[@]}")
+mix_names=(mix-oldmombasa mix-cartographer mix-guardian mix-coagulation)
+mix_levels=(03a_oldmombasa b30 halo3_guardian coagulation)
+mix_sets=(
+  "game.sandbox=halo1"
+  "game.sandbox.characters=halo2 game.sandbox.campaign.weapons=halo3"
+  "game.sandbox.hud=halo1 game.sandbox.gameplay=halo1"
+  "game.sandbox.vehicles=halo3 game.sandbox.weapons=halo1"
+)
+names=(oldmombasa deltaapproach ascension "${scene_names[@]}" "${mix_names[@]}")
+levels=(03a_oldmombasa 05a_deltaapproach ascension "${scene_levels[@]}" "${mix_levels[@]}")
+preps=("" "" "" "${scene_preps[@]}" "" "" "" "")
+acts=("" "" "" "${scene_acts[@]}" "" "" "" "")
+drives=(pad pad pad "${scene_drives[@]}" pad pad pad pad)
+huds=(0 0 0 "${scene_huds[@]}" 1 1 1 1)
+sets=("" "" "" "${scene_names[@]/*/}" "${mix_sets[@]}")
 clip_ticks=180
 
 usage() {
   cat <<'EOT'
 Usage: scripts/readme-video.sh --out-image <dir> [--disc <iso>] [--only <names>]
                                [--dest <dir>] [--settle <seconds>]
-                               [--size WxH] [--scale 2-6]
+                               [--size WxH] [--scale 2-6] [--store <dir>]
 
   --out-image <dir>  game image built with the same H2_OPT (default: 2), required
   --disc <iso>       your disc image (default: $H2_DISC, else disc/halo2.iso)
   --only <names>     comma-separated names (oldmombasa, deltaapproach, ascension,
-                     clankers, firefight, forge, siege, superbounce)
+                     clankers, firefight, forge, siege, superbounce,
+                     mix-oldmombasa, mix-cartographer, mix-guardian, mix-coagulation)
   --dest <dir>       where to save frame folders (default: docs/images/readme/frames)
   --settle <s>       gameplay seconds before the move (default: 20)
   --size WxH        exact crop and output size, e.g. 3840x2160
   --scale 2-6       render scale (default: $H2_RENDER_SCALE or enough for --size, at least 2)
+  --store <dir>      data root with Halo 1 and Halo 3 imported, cloned for the mix scenes
+                     (default: $H2_DATA, else the data root of `h2 play`)
 EOT
 }
 
@@ -57,6 +81,7 @@ settle=20
 scale="${H2_RENDER_SCALE:-}"
 fps=30
 size=""
+store="${H2_DATA:-$HOME/Library/Application Support/h2recomp/data}"
 while (($# > 0)); do
   case "$1" in
     --out-image) image="${2:?--out-image needs a directory}"; shift 2 ;;
@@ -66,6 +91,7 @@ while (($# > 0)); do
     --settle) settle="${2:?--settle needs seconds}"; shift 2 ;;
     --scale) scale="${2:?--scale needs a render scale}"; shift 2 ;;
     --size) size="${2:?--size needs WxH}"; shift 2 ;;
+    --store) store="${2:?--store needs a data directory}"; shift 2 ;;
     -h | --help) usage; exit 0 ;;
     *) usage >&2; exit 2 ;;
   esac
@@ -158,13 +184,25 @@ agent_wait() {
 }
 
 capture() {
-  local name="$1" level="$2" prep="$3" act="$4" drive="$5" hud="$6"
-  local gfx="$scratch/$1" socket="$1.sock" nav=0
+  local name="$1" level="$2" prep="$3" act="$4" drive="$5" hud="$6" set="$7"
+  local gfx="$scratch/$1" socket="$1.sock" nav=0 kv
+  local -a options=(--no-mappack --no-halo1)
   local i ready map tick start_tick capture_tick params queued armed clip_id result recorded
   # A Clanker playing the seat needs the level's nav mesh, built on the way in.
   [[ "$drive" == bot ]] && nav=1
   serve_log="$scratch/$name.log"
   mkdir "$gfx"
+  if [[ -n "$set" ]]; then
+    # A mix scene: the imported stores, cloned, and only its sandbox keys.
+    [[ -d "$store/tags/halo1" && -d "$store/tags/halo3" ]] ||
+      fail "$name: no Halo 1 and Halo 3 import in $store (pass --store)"
+    cp -cR "$store" "$scratch/data-$name"
+    mkdir "$scratch/settings-$name"
+    for kv in $set; do
+      "$h2" settings --data "$scratch/settings-$name" set "$kv" >/dev/null
+    done
+    options=(--no-import --no-mappack --settings "$scratch/settings-$name")
+  fi
   echo "$name: starting $level at ${scale}x, $fps fps${size:+, $size output}"
   (
     cd "$scratch"
@@ -175,7 +213,7 @@ capture() {
       H2_BOOT_GFX="$gfx" H2_BOOT_GFX_EVERY=never H2_BOOT_GFX_LIGHTING_AB=0 \
       H2_BOOT_GFX_SHADOWS=0 H2_BOOT_GFX_BETWEEN=0 \
       "$h2" serve "$disc" --out "$image" --socket "$socket" \
-      --data "$scratch/data-$name" --no-mappack --no-halo1
+      --data "$scratch/data-$name" "${options[@]}"
   ) >"$serve_log" 2>&1 &
   serve_pid=$!
 
@@ -243,12 +281,13 @@ capture() {
   mv "$staging/clip" "$clip_dir"
   rm -rf "$staging"
   staging=""
-  rm -rf "$gfx" "$scratch/data-$name"
+  rm -rf "$gfx" "$scratch/data-$name" "$scratch/settings-$name"
   echo "wrote $dest/$name ($clip_frames frames at $fps fps)"
 }
 
 for ((i = 0; i < ${#names[@]}; i++)); do
   if [[ -z "$only" || ",$only," == *",${names[i]},"* ]]; then
-    capture "${names[i]}" "${levels[i]}" "${preps[i]}" "${acts[i]}" "${drives[i]}" "${huds[i]}"
+    capture "${names[i]}" "${levels[i]}" "${preps[i]}" "${acts[i]}" "${drives[i]}" "${huds[i]}" \
+      "${sets[i]}"
   fi
 done

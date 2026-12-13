@@ -2,9 +2,12 @@
 # Builds the README's 1600x500 and 3200x1000 headers and its 1280x720
 # looping gameplay WebP. Uses HUD-less clips from readme-video.sh when
 # available, with readme-screenshots.sh JPEGs filling in missing levels.
+# Each mix-* clip (readme-video.sh's mix scenes) becomes its own 640x360
+# looping mix-*.webp instead, for the README's "Mix and match" section.
+# --mix-only writes just those and leaves the headers and montage alone.
 #
 #   scripts/readme-art.sh [--frames <dir>] [--src <dir>] [--dest <dir>] [--header <n>]
-#                         [--master <dir>]
+#                         [--master <dir>] [--mix-only]
 #
 # Still sources default to docs/images/readme, frames to <src>/frames and
 # output to <src>. The header takes the first three levels by default.
@@ -36,6 +39,9 @@ FPS = 30
 SIZE = (1280, 720)
 LANCZOS = Image.Resampling.LANCZOS
 BUDGET = 8_000_000
+MIX_SIZE = (640, 360)
+MIX_BUDGET = 2_500_000
+MIX_PREFIX = "mix-"
 LEVEL_ORDER = ("oldmombasa", "deltaapproach", "ascension")
 FRAME_NAME = re.compile(r"frame-([0-9]+)\.png")
 
@@ -212,6 +218,50 @@ def make_gameplay(clips, scratch):
             raise SystemExit("gameplay.webp has an alpha channel")
 
 
+def write_webp(frames, output, budget):
+    """Encode (image, ticks) pairs as a looping, opaque, lossy WebP under budget."""
+    scratch = output.parent
+    args_path = scratch / f"{output.stem}-args.txt"
+    frame_args = []
+    ticks = 0
+    for i, (frame, count) in enumerate(frames):
+        name = f"{output.stem}-{i:06d}.png"
+        frame.save(scratch / name, compress_level=1)
+        duration = round((ticks + count) * 1000 / FPS) - round(ticks * 1000 / FPS)
+        frame_args.extend(("-d", str(duration), name))
+        ticks += count
+    for quality in (78, 70, 62, 54, 46):
+        options = ["-loop", "0", "-kmax", "1", "-lossy", "-q", str(quality), "-m", "4"]
+        args_path.write_text(" ".join(options + frame_args + ["-o", output.name]) + "\n")
+        subprocess.run(["img2webp", args_path.name], cwd=scratch, check=True)
+        size = output.stat().st_size
+        print(f"{output.name} quality {quality}: {size:,} bytes", flush=True)
+        if size < budget:
+            break
+    else:
+        print(f"{output.name} exceeds the {budget:,}-byte target at quality {quality}", file=sys.stderr)
+    with Image.open(output) as animation:
+        if animation.mode != "RGB":
+            raise SystemExit(f"{output.name} has an alpha channel")
+
+
+def make_mix(name, clip, scratch):
+    """One mix clip as its own loop: the last second dissolves into the first."""
+    def frame(path):
+        return ImageOps.fit(load_rgb(path), MIX_SIZE, method=LANCZOS)
+
+    def frames():
+        for path in clip[FPS:-FPS]:
+            yield frame(path), 1
+        for offset in range(FPS):
+            a, b = frame(clip[-FPS + offset]), frame(clip[offset])
+            yield Image.blend(a, b, (offset + 1) / (FPS + 1)), 1
+
+    if len(clip) < 3 * FPS:
+        raise SystemExit(f"{name}: a mix clip needs at least three seconds of frames")
+    write_webp(frames(), scratch / f"{name}.webp", MIX_BUDGET)
+
+
 def make_masters(clips, dest):
     captures = [(name, frames, fps) for name, frames, fps in clips if len(frames) > 1]
     if not captures:
@@ -272,6 +322,8 @@ def main():
     parser.add_argument("--header", type=int, default=3, help="number of header panels (default: 3)")
     parser.add_argument("--master", type=Path, metavar="DIR",
                         help="also write individual and joined HEVC MP4s to DIR outside git")
+    parser.add_argument("--mix-only", action="store_true",
+                        help="write only the mix-*.webp clips")
     args = parser.parse_args(sys.argv[2:])
     if args.header < 1:
         parser.error("--header must be positive")
@@ -296,13 +348,24 @@ def main():
         source = f"{len(clip)} frames at {fps} fps" if len(clip) > 1 else f"still {clip[0].name}"
         print(f"{name}: {source}", flush=True)
 
-    webp_clips = [clip[::fps // FPS] for _, clip, fps in clips]
+    mixes = [(name, clip[::fps // FPS]) for name, clip, fps in clips
+             if name.startswith(MIX_PREFIX) and len(clip) > 1]
+    webp_clips = [clip[::fps // FPS] for name, clip, fps in clips
+                  if not name.startswith(MIX_PREFIX)]
     with tempfile.TemporaryDirectory(prefix="readme-art.", dir=os.environ.get("TMPDIR")) as directory:
         scratch = Path(directory)
-        make_headers(webp_clips[:args.header], scratch)
-        make_gameplay(webp_clips, scratch)
+        outputs = []
+        if not args.mix_only:
+            make_headers(webp_clips[:args.header], scratch)
+            make_gameplay(webp_clips, scratch)
+            outputs = ["header.webp", "header@2x.webp", "gameplay.webp"]
+        elif not mixes:
+            parser.error(f"--mix-only found no mix-* frame folders in {frames_dir}")
+        for name, clip in mixes:
+            make_mix(name, clip, scratch)
         dest.mkdir(parents=True, exist_ok=True)
-        for name in ("header.webp", "header@2x.webp", "gameplay.webp"):
+        outputs.extend(f"{name}.webp" for name, _ in mixes)
+        for name in outputs:
             shutil.move(str(scratch / name), str(dest / name))
             print(f"wrote {dest / name} ({(dest / name).stat().st_size:,} bytes)")
 
