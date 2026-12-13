@@ -44,6 +44,14 @@ const INDOOR_FOG_PULL: f32 = 0.5;
 const FLOOR_SHARE: f32 = 0.12;
 /// And never under this, per channel, whatever the sky says.
 const FLOOR_ABS: f32 = 0.004;
+/// The share of a shut cluster's own lights' colour its ambient takes (the
+/// light they bounce round the room), per light, faded out as the cluster
+/// opens. A **Guess**, set on the lab against retail interiors.
+pub const LIGHT_FILL: f32 = 0.06;
+/// The sky view (`level_world::sky_view`) at which a cluster is as open as
+/// a field: a canyon floor or a courtyard sees about half the sky and is
+/// lit as outdoors. Openness is the sky view over this, to 1.
+pub const SKY_VIEW_OPEN: f32 = 0.5;
 /// The ground bounce's tint: warm, restrained.
 const BOUNCE_TINT: [f32; 3] = [1.0, 0.82, 0.6];
 /// The bounce's share of the light's colour on an open cluster.
@@ -324,6 +332,21 @@ pub fn bounce(openness: f32, sky: &SkyFollow) -> [f32; 3] {
     std::array::from_fn(|i| l[i] * BOUNCE_TINT[i] * BOUNCE_GAIN * open * exposure)
 }
 
+/// The ambient a cluster at `openness` takes from its own `lights`: their
+/// colour times [`LIGHT_FILL`] each, none where the cluster is open (the
+/// sky's ambient carries it there).
+pub fn light_fill<'a>(openness: f32, lights: impl Iterator<Item = &'a PlacedLight>) -> [f32; 3] {
+    let shut = 1.0 - finite(openness, 0.0).clamp(0.0, 1.0);
+    let mut sum = [0.0f32; 3];
+    for l in lights {
+        let c = clean(l.colour);
+        for k in 0..3 {
+            sum[k] += c[k];
+        }
+    }
+    sum.map(|v| v * LIGHT_FILL * shut)
+}
+
 /// The clusters' constants: the fixed part kept from the load, and the
 /// records the sky-following part last filled.
 #[derive(Clone, Debug)]
@@ -396,6 +419,11 @@ impl ClusterSet {
             let scale = ov.and_then(|o| o.bounce).map_or(1.0, |s| finite(s, 1.0).clamp(0.0, MAX_BOUNCE_SCALE));
             let b = bounce(f.openness, sky).map(|v| v * scale);
             let lights = Self::record_lights(f, ov);
+            if ov.and_then(|o| o.hemi).is_none() {
+                let fill = light_fill(f.openness, lights.iter().map(|(l, _)| l));
+                up = std::array::from_fn(|k| up[k] + fill[k]);
+                down = std::array::from_fn(|k| down[k] + fill[k] * 0.5);
+            }
             let mut rows = [[0.0f32; 4]; 12];
             rows[0] = [up[0], up[1], up[2], 0.0];
             rows[1] = [down[0], down[1], down[2], 0.0];
@@ -600,8 +628,14 @@ impl DrawBlock {
 pub struct ClusterGeom {
     /// Axis bounds (min x, max x, min y, max y, min z, max z).
     pub bounds: Option<[f32; 6]>,
-    /// Whether the cluster sees the sky (its sky selector names one).
+    /// Whether the cluster sees the sky (its sky selector names one). A
+    /// retail BSP names one for nearly every cluster, interiors too: a
+    /// fallback for a level with no [`Self::sky_view`].
     pub sees_sky: bool,
+    /// The share of the sky the cluster's surfaces see, measured from the
+    /// level's geometry (`level_world::sky_view::measure`); `None` where
+    /// nothing was measured.
+    pub sky_view: Option<f32>,
 }
 
 /// A level's authored sky, in page units: what the day's hemisphere, fog
@@ -720,7 +754,8 @@ pub trait ClusterSource: Send + Sync {
     fn day(&self, facts: &LevelFacts<'_>) -> SkyFollow {
         SkyFollow { light: facts.sky.sun, hemisphere: facts.sky.hemisphere, fog_tint: facts.sky.fog_tint, exposure: 1.0 }
     }
-    /// Each cluster's fixed input: its openness through the portals, and
+    /// Each cluster's fixed input: its openness (the measured sky view
+    /// where there is one, else the sky selectors through the portals), and
     /// every light whose reach touches its bounds.
     fn clusters(&self, facts: &LevelFacts<'_>) -> Vec<ClusterFixed> {
         let n = facts.clusters.len();
@@ -739,7 +774,7 @@ pub trait ClusterSource: Send + Sync {
             .iter()
             .zip(open)
             .map(|(g, openness)| ClusterFixed {
-                openness,
+                openness: g.sky_view.filter(|v| v.is_finite()).map_or(openness, |v| (v / SKY_VIEW_OPEN).clamp(0.0, 1.0)),
                 bounds: g.bounds,
                 lights: g
                     .bounds
@@ -1172,8 +1207,41 @@ mod tests {
         assert!(set.outdoor().upper().iter().all(|c| *c > 0.0), "the outdoor record follows too");
     }
 
+    #[test]
+    fn a_measured_sky_view_sets_the_openness_over_the_sky_selector() {
+        let facts_clusters = [
+            ClusterGeom { sky_view: Some(0.02), ..geom([0.0, 1.0, 0.0, 1.0, 0.0, 1.0], true) },
+            ClusterGeom { sky_view: Some(0.25), ..geom([5.0, 6.0, 0.0, 1.0, 0.0, 1.0], true) },
+            ClusterGeom { sky_view: Some(0.7), ..geom([9.0, 10.0, 0.0, 1.0, 0.0, 1.0], false) },
+            geom([20.0, 21.0, 0.0, 1.0, 0.0, 1.0], true),
+        ];
+        let facts = LevelFacts { clusters: &facts_clusters, ..Default::default() };
+        let open: Vec<f32> = Neutral.clusters(&facts).iter().map(|c| c.openness).collect();
+        assert!(open[0] < 0.05, "a room with a sky selector but no sky in view is shut: {open:?}");
+        assert!((open[1] - 0.5).abs() < 1e-5, "a quarter of the sky is half open: {open:?}");
+        assert_eq!(open[2], 1.0, "half the sky or more is open: {open:?}");
+        assert_eq!(open[3], 1.0, "unmeasured: the sky selector");
+    }
+
+    #[test]
+    fn a_shut_cluster_takes_a_fill_from_its_own_lights() {
+        let lamp = PlacedLight { id: 0, position: [0.5; 3], colour: [1.0, 0.5, 0.2], range: 4.0, bake_only: true };
+        let shut = ClusterSet::from_inputs(&ClusterInputs {
+            clusters: vec![
+                ClusterFixed { openness: 0.0, lights: vec![lamp], bounds: None },
+                ClusterFixed { openness: 0.0, lights: vec![], bounds: None },
+                ClusterFixed { openness: 1.0, lights: vec![lamp], bounds: None },
+            ],
+            day: day(),
+        });
+        let [lit, dark, open] = [0, 1, 2].map(|i| shut.records()[i].upper());
+        assert!(lit[0] > dark[0] && lit[0] - dark[0] > lit[2] - dark[2], "the fill is the lamp's warm colour: {lit:?} {dark:?}");
+        let bare = ClusterSet::from_inputs(&ClusterInputs { clusters: vec![ClusterFixed { openness: 1.0, lights: vec![], bounds: None }], day: day() });
+        assert_eq!(open, bare.records()[0].upper(), "an open cluster takes no fill");
+    }
+
     fn geom(b: [f32; 6], sky: bool) -> ClusterGeom {
-        ClusterGeom { bounds: Some(b), sees_sky: sky }
+        ClusterGeom { bounds: Some(b), sees_sky: sky, sky_view: None }
     }
 
     #[test]
