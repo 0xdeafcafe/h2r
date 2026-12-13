@@ -103,10 +103,23 @@ fn the_animation_motion_is_turned_by_the_forward_vector_and_scaled_by_the_speed(
 }
 
 #[test]
-fn the_unit_airborne_bit_zeroes_the_animation_velocity() {
-    let m = Motion { root_motion: [0.05, 0.0, 0.0], ..air([0.0; 3], 4.8) };
-    near3(animation_velocity(&m), [1.5, 0.0, 0.0], 1e-6);
-    near3(animation_velocity(&Motion { unit_airborne: true, ..m }), [0.0; 3], 0.0);
+fn an_airborne_player_keeps_steering_toward_the_requested_motion() {
+    // Turn forward along world Y. With 1.05 units/s² the change per
+    // tick is 0.035, including after the host marks the biped airborne.
+    let mut m = Motion {
+        forward: [0.0, 1.0, 0.0],
+        root_motion: [0.076464534, 0.0, 0.0],
+        unit_airborne: true,
+        ..air([0.0, 0.16, 3.08], 1.05)
+    };
+    for i in 1..=5 {
+        tick(&ground_numbers(), &mut m).unwrap();
+        let n = i as f32;
+        near3(m.velocity, [0.0, 0.16 + n * 0.035, 3.08 - n * FALL], 1e-6);
+    }
+    m.root_motion = [0.0; 3];
+    tick(&ground_numbers(), &mut m).unwrap();
+    near3(m.velocity, [0.0, 0.30, 3.08 - 6.0 * FALL], 1e-6);
 }
 
 #[test]

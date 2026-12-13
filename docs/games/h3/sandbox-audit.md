@@ -19,7 +19,10 @@ byte of rounding per channel. Held models and campaign use their own colours.
 The PNG and JSON preserve the spawn view and pre-interpolation transforms even on failure. Check the image separately for grip alignment, projection and lighting.
 
 Use `--ledges --captures DIR SOCKET` to compare a walk and a forward jump
-on two Last Resort ledges, 1.037 and 1.048 world units above their approach.
+on the two south ledges on Last Resort. Both rise 1.037 world units.
+Each trial starts 1.38 units from the lip and uses six ticks of forward
+movement before the jump input or its walking control.
+
 Only the initial position and facing are set. The walk must stop at the lip.
 
 The jump must finish on the upper surface and remain grounded there for

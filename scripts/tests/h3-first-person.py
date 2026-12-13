@@ -44,12 +44,12 @@ class Movement(unittest.TestCase):
         name, start, yaw, target = checks["LEDGES"][0]
         def trial(jump):
             ticks = []
-            for t in range(90):
-                air = jump and 12 <= t < 52
+            for t in range(104):
+                air = jump and 26 <= t < 55
                 state = dict(mode="airborne" if air else "ground", grounded=not air,
-                             since_jump=0 if t == 12 else 127)
-                y = start[1] + (0 if t < 12 else 2 if jump else 1)
-                z = start[2] if not jump or t < 12 else target + (0.12 if air else 0)
+                             since_jump=0 if t == 26 else 127)
+                y = start[1] + (0 if t < 20 else 0.08 if t < 26 else 2 if jump else 1)
+                z = start[2] if not jump or t < 26 else target + (0.12 if air else 0)
                 ticks.append(dict(position=[start[0], y, z], store=dict(h3=state)))
             return dict(model="halo3", ticks=ticks)
         for jump in (False, True):
@@ -57,6 +57,10 @@ class Movement(unittest.TestCase):
             checks["check_ledge"](report, start, yaw, target, jump)
             with self.assertRaises(ValueError):
                 checks["check_ledge"](report, start, yaw, target, not jump)
+        report = trial(True)
+        report["ticks"][25]["position"] = list(start)
+        with self.assertRaisesRegex(ValueError, "six-tick approach"):
+            checks["check_ledge"](report, start, yaw, target, True)
         for axis in range(3):
             report = trial(True)
             report["ticks"][-5]["position"][axis] -= 1.2

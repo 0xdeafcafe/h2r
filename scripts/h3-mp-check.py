@@ -211,16 +211,16 @@ def check_jump(report, sandbox):
 
 # Two level landings from the supplied Xbox 360 collision surface rings
 # on Last Resort. The approach is 1.38 world units from the lip in each.
-# Source and target surface indices are 2194/2297 and 9838/9836.
+# Source and target surface indices are 2194/2297 and 2347/2365.
 LEDGES = (
     ("south", [6.09411, -23.57999, 8.84023], 90, 9.877526),
-    ("west", [-24.8501, -3.25, 11.95195], 180, 13.0),
+    ("southwest", [-6.43277, -23.57999, 8.84023], 90, 9.877526),
 )
 
 
 def check_ledge(report, start, yaw, target, jumping):
     rows = report["ticks"]
-    if report["model"] != "halo3" or len(rows) != 90:
+    if report["model"] != "halo3" or len(rows) != 104:
         raise ValueError("wrong movement model or incomplete ledge trace")
     angle = math.radians(yaw)
     dx, dy = math.cos(angle), math.sin(angle)
@@ -230,13 +230,15 @@ def check_ledge(report, start, yaw, target, jumping):
             raise ValueError("non-finite ledge position")
         return dx*x + dy*y, dx*y - dy*x, z
 
-    if any(math.dist(local(r), (0, 0, 0)) > 0.07 for r in rows[8:12]):
+    if any(math.dist(local(r), (0, 0, 0)) > 0.07 for r in rows[16:20]):
         raise ValueError("did not settle at measured approach")
     points = [local(r) for r in rows]
     rise = max(z for _, _, z in points)
     forward = points[-1][0]
+    if not 0.03 < points[25][0] < 0.26 or abs(points[25][1]) > 0.07:
+        raise ValueError("missing six-tick approach to ledge")
     if jumping:
-        if not h3_jump_landed(rows[11:]):
+        if not h3_jump_landed(rows[25:]):
             raise ValueError("no grounded jump and landing")
         for row, (x, y, z) in zip(rows[-8:], points[-8:]):
             if (not row["store"]["h3"]["grounded"] or abs(start[2] + z - target) > 0.05
@@ -248,6 +250,9 @@ def check_ledge(report, start, yaw, target, jumping):
 
 
 def last_resort_ledges(call, captures):
+    # The preceding walk probe can leave velocity on the biped. Exact
+    # teleport preserves it, so settle on neutral input before positioning.
+    call("probe.move", player=0, ticks=40, steps=[{"ticks": 40}])
     failures = []
     for name, start, yaw, height in LEDGES:
         for jumping in (False, True):
@@ -255,7 +260,8 @@ def last_resort_ledges(call, captures):
             call("sim.state.set", player="player.0", pos=[*start[:2], start[2] + 0.025],
                  exact=True, yaw=yaw, pitch=0)
             report = call("probe.move", player=0, ticks=90, steps=[
-                {"ticks": 12}, {"ticks": 2, "left": [0, 1], "buttons": ["a"] if jumping else []},
+                {"ticks": 20}, {"ticks": 6, "left": [0, 1]},
+                {"ticks": 2, "left": [0, 1], "buttons": ["a"] if jumping else []},
                 {"ticks": 38, "left": [0, 1]}, {"ticks": 38},
             ])
             if captures:
