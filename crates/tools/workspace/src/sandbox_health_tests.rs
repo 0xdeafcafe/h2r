@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use h1_convert::health_hud::{INPUT_BODY, SPECIAL_SHIELD_METER, STRIP_BITMAP, STRIP_SHADER};
+use h1_convert::health_hud::{INPUT_BODY, INPUT_SHIELD, SPECIAL_SHIELD_METER, STRIP_BITMAP, STRIP_SHADER};
 use map::FourCC;
 use tags::defs::{Record, Target, Val, decode, default_record, encode};
 use tags::repo::{Body, LooseTag, RawRes, Region, TagKey, TagSource};
@@ -91,15 +91,15 @@ fn input(w: &Record) -> i64 {
     }
 }
 
-fn sandbox(health: &str, unit: &str) -> String {
+fn sandbox(health: &str, hud: &str, unit: &str) -> String {
     format!(
-        "sandbox: bb\nname: B\nprefix: ''\nhealth: {health}\nhud: halo2\nplayer:\n  \
+        "sandbox: bb\nname: B\nprefix: ''\nhealth: {health}\nhud: {hud}\nplayer:\n  \
          multiplayer: {{ group: bipd, path: '{unit}' }}\n  campaign: {{ group: bipd, path: '{unit}' }}\n"
     )
 }
 
 /// A build of sandbox `health` whose player unit `unit` names the HUD `hud`.
-fn source(health: &str, unit_path: &str, hud: LooseTag) -> SandboxSource<Mem> {
+fn source(health: &str, hud_game: &str, unit_path: &str, hud: LooseTag) -> SandboxSource<Mem> {
     let (bitmap, shader) = strip();
     let scnr = k(b"scnr", r"levels\test\test");
     let matg = k(b"matg", r"globals\globals");
@@ -111,7 +111,8 @@ fn source(health: &str, unit_path: &str, hud: LooseTag) -> SandboxSource<Mem> {
         LooseTag { key: shader, body: Body::Tree(Default::default()) },
     ];
     let held: BTreeSet<TagKey> = tags.iter().map(|t| t.key.clone()).collect();
-    let set = resolve(vec![Sandbox::parse("bb.sandbox.yaml", &sandbox(health, unit_path)).unwrap()], &held).unwrap();
+    let config = sandbox(health, hud_game, unit_path);
+    let set = resolve(vec![Sandbox::parse("bb.sandbox.yaml", &config).unwrap()], &held).unwrap();
     SandboxSource::new(Mem(tags), set, "bb", scnr, matg).unwrap()
 }
 
@@ -147,7 +148,7 @@ fn the_health_widget_sits_above_the_shield_meter_on_the_body_input() {
 #[test]
 fn a_halo2_biped_under_halo1_health_gets_the_meter() {
     let hud = k(b"nhdt", r"ui\hud\masterchief");
-    let mut src = source("halo1", r"objects\characters\masterchief\masterchief", tag_of(&hud, &hud_record()));
+    let mut src = source("halo1", "halo2", r"objects\characters\masterchief\masterchief", tag_of(&hud, &hud_record()));
     let out = src.read(&hud).unwrap().unwrap();
     let w = widgets(&out);
     assert_eq!(w.len(), 3);
@@ -159,6 +160,55 @@ fn a_halo2_biped_under_halo1_health_gets_the_meter() {
     assert_eq!(src.applied().health_huds, 1);
 }
 
+#[test]
+fn halo1_health_with_the_halo3_hud_centres_the_strip_on_the_ordinary_shield_meter() {
+    let hud = k(b"nhdt", r"halo3\ui\chud\spartan_h3_hud");
+    let (bitmap, shader) = strip();
+    let mut rec = hud_record();
+    let Some(Val::Block(w)) = rec.get_mut("bitmap_widgets") else { panic!("widgets") };
+    // A shield-driven overlay before the meter must not set its position.
+    w[0].set("input_1", Val::Int(INPUT_SHIELD.into())).unwrap();
+    w[1].set("special", Val::Int(0)).unwrap();
+    w[1].set("shader", as_ref(&shader)).unwrap();
+    let centre = Val::List(vec![Val::Float(0.5), Val::Float(0.0)]);
+    let modes = [
+        ("offset_full", "registration_full", 272),
+        ("offset_half", "registration_half", 136),
+        ("offset_quarter", "registration_quarter", 68),
+    ];
+    for (offset, registration, x) in modes {
+        w[1].set(offset, pair(x, 14)).unwrap();
+        w[1].set(registration, centre.clone()).unwrap();
+    }
+    let mut src = source("halo1", "halo3", r"halo1\characters\cyborg\cyborg", tag_of(&hud, &rec));
+    let out = src.read(&hud).unwrap().unwrap();
+    let w = widgets(&out);
+    assert_eq!(src.applied().health_huds, 1);
+    assert_eq!(w.len(), 3);
+    assert_eq!(input(&w[1]), i64::from(INPUT_SHIELD));
+    assert_eq!(input(&w[2]), i64::from(INPUT_BODY));
+    assert_eq!(w[2].get("bitmap"), Some(&as_ref(&bitmap)));
+    for (offset, registration, x) in modes {
+        assert_eq!(w[2].get(offset), Some(&pair(x, 4)));
+        assert_eq!(w[2].get(registration), Some(&centre));
+    }
+}
+
+#[test]
+fn a_special_shield_takes_priority_and_a_shield_mask_alone_is_insufficient() {
+    let (bitmap, shader) = strip();
+    let mut rec = hud_record();
+    let Some(Val::Block(w)) = rec.get_mut("bitmap_widgets") else { panic!("widgets") };
+    w[0].set("input_1", Val::Int(INPUT_SHIELD.into())).unwrap();
+    w[0].set("shader", as_ref(&shader)).unwrap();
+    assert_eq!(add_health(&mut rec, &bitmap, &shader), Ok(true));
+    let Some(Val::Block(w)) = rec.get_mut("bitmap_widgets") else { panic!("widgets") };
+    assert_eq!(w[2].get("offset_full"), Some(&pair(-1, -108)));
+    w.truncate(1);
+    w[0].set("shader", as_ref(&k(b"shad", r"ui\hud\mask"))).unwrap();
+    assert_eq!(add_health(&mut rec, &bitmap, &shader), Err("the HUD has no shield meter".into()));
+}
+
 /// A Halo 1 biped (its HUD copy carries the widget) under Halo 2 health
 /// does not.
 #[test]
@@ -167,7 +217,7 @@ fn a_halo1_biped_under_halo2_health_does_not() {
     let (bitmap, shader) = strip();
     let mut rec = hud_record();
     add_health(&mut rec, &bitmap, &shader).unwrap();
-    let mut src = source("halo2", r"halo1\characters\cyborg\cyborg", tag_of(&hud, &rec));
+    let mut src = source("halo2", "halo2", r"halo1\characters\cyborg\cyborg", tag_of(&hud, &rec));
     let out = src.read(&hud).unwrap().unwrap();
     let w = widgets(&out);
     assert_eq!(w.len(), 2);
@@ -180,7 +230,7 @@ fn a_halo1_biped_under_halo2_health_does_not() {
 fn a_hud_no_player_unit_names_is_left_alone() {
     let hud = k(b"nhdt", r"ui\hud\masterchief");
     let other = k(b"nhdt", r"ui\hud\scoreboard");
-    let mut src = source("halo1", r"objects\characters\masterchief\masterchief", tag_of(&hud, &hud_record()));
+    let mut src = source("halo1", "halo2", r"objects\characters\masterchief\masterchief", tag_of(&hud, &hud_record()));
     src.inner_mut().0.push(tag_of(&other, &hud_record()));
     let out = src.read(&other).unwrap().unwrap();
     assert_eq!(widgets(&out).len(), 2);
