@@ -173,8 +173,8 @@ runs inline from its two callers with the return address pushed and popped.
 
 ### Volume search
 
-The volume query `0x16a440` (and the lifted `0xbf510`) find the structure
-BSP's leaves, surfaces and edges near a sphere with `0x1dde10`. It and its
+The volume query `0x16a440` finds the structure BSP's leaves, surfaces,
+edges and vertices near a sphere with `0x1dde10`. Its full search and its
 3D-tree walk `0x1ddea0` are register-exact bodies in
 `sim-collision-bridge/src/bsp/volume_search.rs` and `volume_tree.rs`,
 installed by `sim-bridge/src/collision_lists.rs`; their cases are in
@@ -188,17 +188,28 @@ plane-tree walk `0x1de220` as a stand-in.
 
 ```
 0x1dde10  context on its frame: +0 BSP, +4 count, +8 mask, +0xc centre,
-          +0x10 radius, +0x14 result, +0x18 plane count, +0x21f stop = 0
+          +0x10 radius, +0x14 result, +0x18 plane count, +0x21f stop
           result counts +0, +0x404, +0x808 and +0xc0c (leaves) = 0
   0x1ddea0(context, 0)
     node, sphere on both sides: record plane | 0x8000, walk child +2;
                                 record plane,          walk child +5
     node, one side:             walk that child
-    leaf: list it (+0xc10, at most 256); for each 2D reference
+    leaf: list it (+0xc10, at most 256); if stop, return; for each 2D reference
           first() .. first() + count whose plane word is recorded:
           axis, side, projected centre -> +0x21c..+0x227; 0x1de220
   eax = any of result +0, +0x404, +0x808 > 0
 ```
+
+The lifted object locator `0xbf510` searches at the bounding radius when
+the centre is in solid space. Its call at `0xbf55e` has a private stack
+result. At `0xbf563` it reads the leaf count and uses only the first leaf,
+or retries at the object's origin if the count is zero.
+
+For this return address alone, `volume_search` sets the tree's stop byte. The walk keeps
+the same child order, skips solid children and stops at the first open
+leaf without visiting any 2D references. All other searches clear the
+stop byte and collect the full bounded lists. The cases in
+`sim_collision_bridge::bsp::volume_tests` cover both modes.
 
 The plane record (`+0x1c + 4 * count`) has no bound check, and the
 context is the `0x228` bytes of `0x1dde10`'s frame: entry 128 lands on

@@ -42,12 +42,9 @@ fn guest(first: u32) -> Guest {
     g.set_u32(BSP + 0x14, LEAVES).unwrap();
     g.set_u32(BSP + 0x1c, REFS).unwrap();
     // Node 0: plane 0, children leaf 0 (24-bit words at +2 and +5).
-    let leaf0 = 0x80_0000u32.to_le_bytes();
     g.set_u16(NODES, 0).unwrap();
     for at in [2, 5] {
-        for (k, &b) in leaf0[..3].iter().enumerate() {
-            g.set_u8(NODES + at + k as u32, b).unwrap();
-        }
+        child(&mut g, NODES + at, 0x80_0000);
     }
     for (k, v) in [1.0f32, 0.0, 0.0, 0.0].into_iter().enumerate() {
         g.set_u32(PLANES + 4 * k as u32, v.to_bits()).unwrap();
@@ -69,18 +66,19 @@ fn guest(first: u32) -> Guest {
 
 /// Run the search from its entry; every call of the plane-tree walk
 /// `0x1de220` is answered here, and its 2D root recorded.
-fn search(g: &mut Guest) -> (u32, Vec<u16>) {
+fn search(g: &mut Guest, caller: u32) -> (u32, Vec<u16>) {
     let mut c = CpuAbi { eax: BSP, ecx: 0, edx: 0, esi: RESULT, esp: STACK - 0x100, mxcsr: 0x1f80, ..CpuAbi::default() };
     c.x87.control = 0x027f;
     c.x87.tag = 0xffff;
-    g.set_u32(c.esp, EXIT).unwrap();
+    g.set_u32(c.esp, caller).unwrap();
     g.set_u32(c.esp + 4, CENTRE).unwrap();
     g.set_u32(c.esp + 8, 1.0f32.to_bits()).unwrap();
     let mut roots = Vec::new();
     let mut t = volume_search::run(&mut c, g, volume_search::ENTRY).unwrap();
-    for _ in 0..1000 {
+    for _ in 0..3000 {
         let pc = t.target_pc;
-        t = if pc == EXIT {
+        t = if pc == caller {
+            assert_eq!(c.esp, STACK - 0x100 + 12);
             return (c.eax, roots);
         } else if pc == volume_search::ENTRY || volume_search::SITES.contains(&pc) {
             volume_search::run(&mut c, g, pc).unwrap()
@@ -101,7 +99,7 @@ fn search(g: &mut Guest) -> (u32, Vec<u16>) {
 #[test]
 fn the_sphere_walk_reads_a_leaf_s_first_reference_past_16_bits() {
     let mut g = guest(FIRST);
-    let (found, roots) = search(&mut g);
+    let (found, roots) = search(&mut g, EXIT);
     // The sphere straddles `x = 0`: leaf 0 is listed from both sides, and
     // its reference is walked from the side the plane was recorded unflipped.
     assert_eq!(g.u32(RESULT + 0xc0c).unwrap(), 2);
@@ -113,6 +111,76 @@ fn the_sphere_walk_reads_a_leaf_s_first_reference_past_16_bits() {
 fn the_low_16_bits_alone_walk_another_reference() {
     // The same leaf with the high bits clear: what a `u16` read sees.
     let mut g = guest(FIRST & 0xffff);
-    let (_, roots) = search(&mut g);
+    let (_, roots) = search(&mut g, EXIT);
     assert_eq!(roots, [LOW_ROOT]);
+}
+
+fn child(g: &mut Guest, at: u32, word: u32) {
+    for k in 0..3 {
+        g.set_u8(at + k, (word >> (k * 8)) as u8).unwrap();
+    }
+}
+
+#[test]
+fn object_location_finds_the_same_first_open_leaf_without_walking_surfaces() {
+    const SOLID: u32 = 0xff_ffff;
+    const LEAF: u32 = 0x80_0000;
+    // The second child (leaf 0) has a matching wide 2D reference. It
+    // should never run, even when the first child is solid.
+    for (left, right, expected) in [
+        (LEAF | 3, LEAF, Some(3)),
+        (SOLID, LEAF, Some(0)),
+        (SOLID, SOLID, None),
+    ] {
+        let mut g = guest(FIRST);
+        child(&mut g, NODES + 2, left);
+        child(&mut g, NODES + 5, right);
+        let (_, roots) = search(&mut g, EXIT);
+        let count = g.u32(RESULT + 0xc0c).unwrap();
+        assert_eq!(
+            (count != 0).then(|| g.u32(RESULT + 0xc10).unwrap()),
+            expected
+        );
+        assert_eq!(roots.len(), usize::from(right != SOLID));
+
+        for offset in [0, 0x404, 0x808, 0xc0c, 0xc10, 0xc14] {
+            g.set_u32(RESULT + offset, u32::MAX).unwrap();
+        }
+        let (_, roots) = search(&mut g, 0x000b_f563);
+        assert!(roots.is_empty());
+        for offset in [0, 0x404, 0x808] {
+            assert_eq!(g.u32(RESULT + offset).unwrap(), 0);
+        }
+        assert_eq!(
+            g.u32(RESULT + 0xc0c).unwrap(),
+            u32::from(expected.is_some())
+        );
+        assert_eq!(g.u32(RESULT + 0xc10).unwrap(), expected.unwrap_or(u32::MAX));
+        assert_eq!(g.u32(RESULT + 0xc14).unwrap(), u32::MAX);
+    }
+}
+
+#[test]
+fn full_volume_query_keeps_the_first_256_leaves_in_walk_order() {
+    let mut g = guest(FIRST);
+    // Nine straddled planes, with a separate node on every path. The
+    // terminal children are 512 distinct leaves in traversal order.
+    for i in 0..511 {
+        for side in 0..2 {
+            let index = 2 * i + 1 + side;
+            let word = if index < 511 {
+                index
+            } else {
+                0x80_0000 | (index - 511)
+            };
+            child(&mut g, NODES + 8 * i + 2 + 3 * side, word);
+        }
+    }
+    g.set_u32(RESULT + 0x1010, u32::MAX).unwrap();
+    search(&mut g, EXIT);
+    assert_eq!(g.u32(RESULT + 0xc0c).unwrap(), 256);
+    for i in 0..256 {
+        assert_eq!(g.u32(RESULT + 0xc10 + 4 * i).unwrap(), i);
+    }
+    assert_eq!(g.u32(RESULT + 0x1010).unwrap(), u32::MAX);
 }
