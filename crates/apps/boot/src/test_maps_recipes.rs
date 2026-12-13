@@ -67,6 +67,7 @@ fn open_bytes(bytes: &[u8], name: &str) -> Result<(Session, MapSource), String> 
     let source = MapSource {
         path: PathBuf::from(format!("{name}.map")),
         region: None,
+        store: None,
         bytes: Some(Arc::from(bytes)),
         shared: None,
     };

@@ -479,6 +479,7 @@ pub fn place(template: &Template, req: &Request, bytes: Vec<u8>) -> Result<(Sess
     let source = scenario_edit::MapSource {
         path: PathBuf::from(format!("{}.map", req.name)),
         region: None,
+        store: None,
         bytes: Some(Arc::from(bytes)),
         shared: req.shared.clone(),
     };

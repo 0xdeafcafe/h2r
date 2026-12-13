@@ -2705,7 +2705,13 @@ impl App {
         };
         let open = loading::Open::Map { name: name.to_owned() };
         match located {
-            Ok(source) => self.start_open(open, loading::Prep::Source(source)),
+            Ok(source) => {
+                // A loose map or a Map Pack can share a retail name.
+                let archive = (matches!(self.source(), Some(MapSource::Disc(_)))
+                    && !self.is_mappack_map(name))
+                    .then(|| content::store::tags_root(&self.data_root()));
+                self.start_open(open, loading::Prep::Source { source, archive });
+            }
             Err(e) => self.open_failed(open, e),
         }
     }

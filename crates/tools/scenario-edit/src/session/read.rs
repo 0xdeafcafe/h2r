@@ -305,18 +305,18 @@ impl Session {
         self.status = format!("opened package {package} ({label}), MapId {id}");
     }
 
-    /// A store level or a converted package variant opens from whole
-    /// bytes like an authored map, but its lighting comes from the game.
+    /// A store level or a converted package variant keeps game lighting
+    /// and saves as a new package.
     pub fn install_import(&mut self, mut read: ReadMap) -> Result<()> {
         read.doc.imported = true;
         self.install_derived(read, None)
     }
 
-    /// Make a new map's read (a package with no disc base, read from its
-    /// bytes) the open map, as [`Session::open_derived`] leaves it.
+    /// Make a level with no disc base the open map, as
+    /// [`Session::open_derived`] leaves it.
     pub fn install_derived(&mut self, read: ReadMap, package: Option<String>) -> Result<()> {
-        if read.doc.source.bytes.is_none() {
-            return Err(Error::Save("a new map opens from its bytes"));
+        if read.doc.source.bytes.is_none() && !read.doc.source.is_store() {
+            return Err(Error::Save("a new map needs its bytes or a store image"));
         }
         self.install(read);
         if let Some(doc) = self.doc.as_mut() {

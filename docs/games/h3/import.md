@@ -158,7 +158,9 @@ Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `te
 
 ## In Studio
 
-Studio's Open level picker lists the disc's levels in its **Halo 3** tab (`h3_map::finder`). A level the store holds opens the way the game builds it: `app::store_levels` asks `boot::store_status::level_map_bytes` for the Halo 2 map image of `halo3_<stem>` under the level's own game (`vfs::level_map::NATIVE`, the same `workspace::level_sandbox` build `h2 play` runs on load), on the open's worker, and reads it as any Halo 2 map. The scenario view, placements, Tags and Environment work as for a Halo 2 map. The image stands on the Halo 2 disc's shared maps, so the Halo 2 disc opens first when no Halo 2 source is open.
+Studio's Open level picker lists the disc's levels in its **Halo 3** tab (`h3_map::finder`). The open worker in `app::store_levels` calls `boot::store_status::level_store_file` for `halo3_<stem>`. It gets the game's seekable Halo 2 image (`vfs::level_map::NATIVE`, built by `workspace::level_sandbox`). Studio shares the skeleton and extent table across readers and opens each raw file when a reader requests its range.
+
+The scenario view, placements, Tags and Environment work as for a Halo 2 map. The image stands on the Halo 2 disc's shared maps, so the Halo 2 disc opens first when no Halo 2 source is open.
 
 | Card | When | Click |
 |---|---|---|

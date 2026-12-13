@@ -167,3 +167,54 @@ fn a_snapshot_writes_what_was_taken_on_another_thread() {
     assert!(PreviewSnapshot::new(&s).write(&source, &path).is_err());
     assert_eq!(std::fs::read(path).unwrap(), src);
 }
+
+#[test]
+fn a_store_map_opens_before_an_unrelated_raw_is_available() {
+    use content_hash::Sha256;
+    use map::ResourceFile::Local;
+    use tags::repo::skeleton::{Extent, Extents, Skeleton};
+
+    let t = Temp::new("store");
+    let mut bytes = fixture();
+    let len = bytes.len() as u64;
+    // One extent in the padding after the metadata, away from the marker tail.
+    let (start, end) = (0x3600usize, 0x3680usize);
+    bytes[start..end].fill(0xa5);
+    let raw = &bytes[start..end];
+    let hash = Sha256::of(raw).to_string();
+    let skel = Skeleton {
+        len,
+        ranges: vec![(0, start as u64), (end as u64, len - end as u64)],
+        bytes: [&bytes[..start], &bytes[end..]].concat(),
+    };
+    let ext = Extents {
+        file: Sha256::of(&bytes).to_string(),
+        len,
+        extents: vec![Extent {
+            offset: start as u64,
+            len: raw.len() as u64,
+            hash: hash.clone(),
+        }],
+    };
+    let root = t.0.join("raw");
+    let file = StoreFile::from_parts("fixture", skel, ext, root.clone()).unwrap();
+    let source = MapSource::region(t.0.join("anchor.iso"), Some((500, 10))).with_store(file);
+    let scenario = read(&source);
+    assert!(source.areas().unwrap().is_empty());
+    assert!(source.read_base().is_err());
+    let mut files = crate::scene::resource_files(&source);
+    assert!(files.read(Local, start as u32, raw.len() as u32).is_err());
+
+    let dir = root.join(&hash[..2]);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(&hash), raw).unwrap();
+    assert_eq!(files.read(Local, start as u32, raw.len() as u32).unwrap(), raw);
+    let out = t.0.join("copy.map");
+    save_as(&source, &scenario, &out).unwrap();
+    assert_eq!(std::fs::read(out).unwrap(), bytes);
+
+    let overlaid = MapSource { bytes: Some(Arc::from([1u8, 2, 3])), ..source.clone() };
+    assert!(!overlaid.is_store());
+    assert_eq!(overlaid.base(), source);
+    assert_eq!(overlaid.reader_region().unwrap().2, 3);
+}

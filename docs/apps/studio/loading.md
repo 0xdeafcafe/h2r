@@ -1,6 +1,6 @@
 # Loading levels off the UI thread
 
-Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, a Halo 1 map) read on a worker; a source's directory and executable, a browsed map's tags, bitmaps, models and saves still read on the UI thread.
+Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, an imported level, a Halo 1 map) read on a worker; a source's directory and executable, a browsed map's tags, bitmaps, models and saves still read on the UI thread.
 Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `Session::install`). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`.
 Switch: none (`Loads::background`, set by the window).
 
@@ -64,6 +64,26 @@ App::land -> Session::install / install_package / install_derived / open_referen
 
 `Session::open_named` is `read_map` and `Session::install` back to back,
 so tests and tools that open a map inline read it the same way.
+
+### Reading the tag store
+
+The worker opens an imported level with `StoreLevels::store_file`. For a
+Halo 2 disc entry, `app::store_levels::disc_source` selects the archive
+only when the extraction stamp matches the image size, modification time
+and map region, and the extent table has the stamped file hash and length.
+Loose files, Map Packs and disc entries without a match keep their own
+source.
+
+`scenario_edit::MapSource` gives each reader an independent cursor over
+the same skeleton and extent index. The scenario, Tags and local resources
+read their ranges directly. The original location still supplies shared
+caches.
+
+Saving a derived map package includes the whole imported base in
+its first layer. A Halo 2 disc package carries only the patch.
+`crates/apps/studio/src/app/store_levels_tests.rs` covers both sources and
+`crates/tools/scenario-edit/src/save_tests.rs` checks that an unrelated raw
+file can be missing during open.
 
 ### One open at a time
 

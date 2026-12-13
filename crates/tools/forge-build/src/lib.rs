@@ -596,11 +596,7 @@ pub(crate) fn source_bytes(name: &str, source: &MapSource, base: bool) -> Result
         }
         return Ok(bytes.clone());
     }
-    let mut file = File::open(&source.path)?;
-    let (start, len) = match source.region {
-        Some(region) => region,
-        None => (0, file.metadata()?.len()),
-    };
+    let (mut file, start, len) = source.reader_region()?;
     if len > cap {
         return Err(Error::SourceSize(name.to_owned()));
     }

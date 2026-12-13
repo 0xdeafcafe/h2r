@@ -8,7 +8,19 @@ use std::sync::Arc;
 use cmd_import::Kind;
 use editor_core::Status;
 use h1_store::key::Game;
-use scenario_edit::fixture;
+use scenario_edit::{MapSource, fixture};
+use tags::repo::StoreFile;
+use tags::repo::skeleton::{Extents, Skeleton};
+
+fn image() -> (Skeleton, Extents) {
+    let bytes = fixture::fixture();
+    let len = bytes.len() as u64;
+    let file = content_hash::Sha256::of(&bytes).to_string();
+    (
+        Skeleton { len, ranges: vec![(0, len)], bytes },
+        Extents { file, len, extents: vec![] },
+    )
+}
 
 use super::StoreLevels;
 use crate::app::content_sources::Found;
@@ -40,11 +52,15 @@ impl StoreLevels for Invented {
     fn holds(&self, _: &Path, game: Game, stem: &str) -> bool {
         game == Game::Halo3 && self.held.contains(&stem)
     }
-    fn map_bytes(&self, _: &Path, game: Game, stem: &str) -> Result<Vec<u8>, String> {
+    fn store_file(&self, _: &Path, game: Game, stem: &str) -> Result<StoreFile, String> {
         assert_eq!((game, self.held.contains(&stem)), (Game::Halo3, true), "only a held level is built");
         match self.fail {
             Some(why) => Err(why.to_owned()),
-            None => Ok(fixture::fixture()),
+            None => {
+                let (skel, ext) = image();
+                StoreFile::from_parts(&game.map_name(stem), skel, ext, PathBuf::new())
+                    .map_err(|e| e.to_string())
+            }
         }
     }
 }
@@ -98,6 +114,17 @@ fn an_imported_level_opens_as_the_game_builds_it() {
     assert!(note.contains("Save writes a new package"), "{note}");
     assert!(card(&app, "guardian").current, "the card is the open level");
     assert!(!card(&app, "zanzibar").current);
+    let source = app.session.source().unwrap();
+    assert!(source.is_store() && source.bytes.is_none());
+    assert_eq!(source.store_name(), Some("halo3_guardian"));
+    assert!(app.session.is_derived());
+    let saved = app.session.save_package(&scenario_edit::PackageForm {
+        name: "Guardian copy".into(),
+        dir: "guardian-edit".into(),
+        ..Default::default()
+    }).unwrap();
+    assert!(saved.manifest.base.derived);
+    assert_eq!(std::fs::read(saved.dir.join("halo3_guardian.map")).unwrap(), fixture::fixture());
 }
 
 #[test]
@@ -158,4 +185,39 @@ fn a_build_that_fails_says_what_is_wrong_in_one_line() {
     assert_eq!(m, &format!("Halo 3 guardian: {why}"));
     assert!(!m.contains('\n'));
     assert_eq!(app.loaded_map(), None);
+}
+
+#[test]
+fn only_the_extracted_disc_region_opens_from_the_archive() {
+    let t = Temp::new("archive");
+    let maps = t.0.join("maps");
+    std::fs::create_dir(&maps).unwrap();
+    let (skel, mut ext) = image();
+    std::fs::write(maps.join("alpha.skel"), skel.encode().unwrap()).unwrap();
+    std::fs::write(maps.join("alpha.extents"), ext.to_text()).unwrap();
+
+    let path = t.0.join("disc.iso");
+    let mut disc = vec![0; 2048];
+    disc.extend_from_slice(&skel.bytes);
+    std::fs::write(&path, disc).unwrap();
+    let md = std::fs::metadata(&path).unwrap();
+    let mtime = md.modified().unwrap().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    std::fs::write(
+        t.0.join(tag_repo_build::compile::STAMPS_FILE),
+        format!("alpha\t{}\t{mtime}\t2048\t{}\t{}\n", md.len(), ext.len, ext.file),
+    ).unwrap();
+    let open = |source| super::disc_source(&t.0, source, "alpha").unwrap();
+    let source = MapSource::region(&path, Some((2048, ext.len)));
+    let matched = open(source.clone());
+    assert_eq!(matched.store_name(), Some("alpha"));
+    assert_eq!(matched.store_hash(), Some(ext.file.as_str()));
+    assert!(matched.bytes.is_none());
+    assert_eq!(matched.read_base().unwrap(), skel.bytes);
+    assert!(!open(MapSource::file(&path)).is_store());
+    assert!(!open(MapSource::region(&path, Some((0, ext.len)))).is_store());
+    assert!(!open(source.clone().with_shared(Some(t.0.clone()))).is_store());
+
+    ext.file = "0".repeat(64);
+    std::fs::write(maps.join("alpha.extents"), ext.to_text()).unwrap();
+    assert_eq!(open(source.clone()), source);
 }
