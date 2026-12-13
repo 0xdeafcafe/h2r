@@ -717,10 +717,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn offline_headset_menu_only_offers_the_local_check() {
+    fn offline_headset_menu_keeps_usb_checks_and_device_builds_local() {
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
         let mut view = super::super::PlayUi::default();
-        let app = App::new();
+        let mut app = App::new();
         assert!(view.vr_pill(&app).is_none());
         for mode in View::ALL {
             assert!(view.vr_state_line(&app, mode).is_none());
@@ -737,9 +737,10 @@ mod tests {
         crate::probe::begin();
         ui.window("Headset")
             .size([420.0, 490.0], dear_imgui_rs::Condition::Always)
-            .build(|| view.vr_connection(ui));
+            .build(|| view.vr_connection(ui, &mut app));
         let items = crate::probe::items();
         assert!(items.iter().any(|item| item.label.ends_with("###quest-apps")));
+        assert!(items.iter().any(|item| item.label.ends_with("###vr-quest-builds")));
         assert!(!items.iter().any(|item| item.label.contains("vr-enable") || item.label.contains("lab-")));
         let _ = ctx.render_legacy();
     }
