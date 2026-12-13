@@ -505,6 +505,15 @@ def check_sierra_teams(squads, actors, calls):
             raise ValueError(f"{name}: expected team {expected[name]}, got {teams}")
 
 
+def check_jungle_rank(squads, actors, characters):
+    """Use the spawned actor's char datum, not the squad default inherited by a start."""
+    indices = {s["index"] for s in squads if s["name"] in ("sq_jw_u_cov_01", "sq_jw_u_cov_01_heroic")}
+    expected = r"halo3\objects\characters\brute\ai\brute_captain_major_no_grenade"
+    ranks = [characters.get(a["character"]) for a in actors if a["squad"] in indices]
+    if ranks != [expected]:
+        raise ValueError(f"Jungle Walk expected one Captain Major, got {ranks}")
+
+
 def check_jungle_support(readings):
     """Use unambiguous floors. Pathfinding populates the sector on demand."""
     verified = 0
@@ -565,6 +574,7 @@ def sierra_route(call, case, captures):
             if trigger == "start":
                 evidence["alliances"] = call("hs.calls", builtin="ai_allegiance")["calls"]
             elif case.startswith("halo3:"):
+                row["characters"] = {t["tag"]: t["name"] for t in call("edit.tags", group="char", limit=512)["tags"]}
                 row["support"] = {}
                 for actor in row["ai"]["actors"]:
                     if actor["team"] == 7:
@@ -575,6 +585,7 @@ def sierra_route(call, case, captures):
         if "ai" in row:
             check_sierra_teams(squads, row["ai"]["actors"], evidence["alliances"])
         if "support" in row:
+            check_jungle_rank(squads, row["ai"]["actors"], row["characters"])
             check_jungle_support(row["support"])
         if not row["player"] or row["player"].get("health", 0) <= 0:
             raise ValueError(f"{trigger}: player died during route probe")

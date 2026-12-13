@@ -62,6 +62,8 @@ The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_el
 
 The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
 
+`characters/actor_colours.rs` copies named AI colour palettes from `bipd +0xd4` to Halo 2’s `unit.obje.change_colors` at `+0xac`. The [object shader](material-inputs.md#change-colours) receives the Brute’s two channels of twelve ranks and the Jackal’s three channels of minor and major colours. Each channel keeps its permutation order, names, weights and RGB bounds. Players and actors without named permutations keep their template channels.
+
 `ai::warehouse_carrier` and `ai::lakebed` read Floodgate's carrier, combat forms and Stalker from `050_floodvoi`. The carrier has its own biped and inherits from `ai\generic`. Each graph requires the matching exported units from this mission. The carrier and lakebed graphs can succeed independently.
 
 `ai::summit` reads the human, Brute and Elite Flood combat forms and the Stalker from `120_halo`. The shielded Elite shares the Elite biped and keeps its promotion link. The unitless Pure Form supplies the Flood actor class for the Stalker. The converter records the missing Stalker class and transformations as a loss.

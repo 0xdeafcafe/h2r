@@ -66,7 +66,7 @@ Vehicle and biped models carry Halo 3's `reduce_to_l1` detail distance (`hlmt +0
 | Material `k` names `halo3\<render method path>@none.rmsh` where a native family draws the method, else `halo3\<render method path>.shad` | `model::convert` |
 | A mesh's vertex colour (declaration 14) goes to its sections' colour stream: type `0x2e`, one `D3DCOLOR` a vertex, alpha 255; a part of a coloured section whose mesh has none writes alpha 0 | `model::stream_colour`, `h1_assets::models::mode::convert_model_coloured` |
 
-Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Skinned vertices"). Errors: more than one compression record a mesh, a part naming a missing material. Named losses: instanced meshes (`instance_placements`) and each mesh's PRT stream (the halogram's ambient occlusion); its shape is checked ([geometry.md](geometry.md), "Render geometry"), its values not carried. The vertex colour (the skies') is carried.
+Skinned meshes keep up to four nodes a vertex ([animation.md](animation.md), "Skinned vertices"). Errors: more than one compression record a mesh, a part naming a missing material. [Actor attachments](animation.md) use model variants. Named losses include other instanced meshes (`instance_placements`) and each mesh's PRT stream (the halogram's ambient occlusion); its shape is checked ([geometry.md](geometry.md), "Render geometry"), its values not carried. The vertex colour (the skies') is carried.
 
 ### Damage states
 

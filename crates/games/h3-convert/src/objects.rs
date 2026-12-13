@@ -1091,8 +1091,18 @@ pub fn render_model<R: Read + Seek>(
     prefix: &str,
     losses: &mut Vec<(TagKey, String)>,
 ) -> Result<(TagKey, RenderModel)> {
+    render_model_with_attachments(set, id, prefix, losses, None)
+}
+
+pub(crate) fn render_model_with_attachments<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    losses: &mut Vec<(TagKey, String)>,
+    actor: Option<H3Id>,
+) -> Result<(TagKey, RenderModel)> {
     let k = h3_key(&set.main, id, prefix)?;
-    let mut m = model::read(set, id, prefix)?;
+    let mut m = model::read_with_attachments(set, id, prefix, actor)?;
     model::wind(&mut m.meshes);
     for l in std::mem::take(&mut m.losses) {
         losses.push((k.clone(), l));

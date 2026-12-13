@@ -95,6 +95,11 @@ ground readings. It requires a clear single structure contact under at
 least one enemy. Each such contact must match the recorded surface and
 point. The AI sector can still be empty until a navigation query runs.
 
+On the Halo 3 sandbox the Jungle Walk 03 sample resolves the live Brute’s
+`world.ai` character through `edit.tags`. Both difficulty branches require
+one Captain Major from the source encounter. The character table and
+actor data stay in the route capture even if the rank check fails.
+
 At the Jungle Walk 03 trigger, the probe traces two world units down
 through the structure, then includes instances. Both rays must hit.
 The combined query may hit an instance sooner but must never pass

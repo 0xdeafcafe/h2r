@@ -27,6 +27,7 @@ use crate::objects::{
 use crate::structure::key;
 use crate::{Result, animation, invalid, model};
 
+mod actor_colours;
 pub mod actor_variants;
 
 /// The Spartan's third-person render model.
@@ -213,6 +214,9 @@ pub struct BipedSource {
     /// Halo 3's movement numbers ([`biped_numbers`]); `None` leaves the
     /// template's (a test's).
     pub numbers: Option<Biped>,
+    /// H2 colour channels keyed by the source actor's model variants.
+    /// Players and actors without named permutations keep their template.
+    pub actor_colours: Option<Vec<Record>>,
     /// The Halo 2 global material names of the living and dead bodies
     /// (`living_global_material_name`, `dead_global_material_name`), the
     /// Halo 3 names resolved through the conversion's list; `None` keeps
@@ -809,7 +813,8 @@ pub fn convert_character<R: Read + Seek>(
         losses.push((k, "Halo 3's physics model is not read: the biped's is built from its collision (by design: the biped dies and ragdolls on Halo 2's physics model, which Halo 2 builds from the collision model's regions; Halo 3's rigid bodies and joints are not a Halo 2 ragdoll)".to_owned()));
     }
 
-    let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
+    let actor = (!matches!(character, Character::Player(_))).then_some(hlmt);
+    let (mode_key, m) = crate::objects::render_model_with_attachments(set, render, prefix, &mut losses, actor)?;
     let (h1, extra) = model::to_halo1_skinned(&m, false)?;
     materials.extend(m.materials.iter().map(|x| x.key.clone()));
 
@@ -914,6 +919,12 @@ pub fn convert_character<R: Read + Seek>(
             },
         },
         numbers: Some(numbers),
+        actor_colours: match character {
+            Character::Player(_) => None,
+            Character::Actor { .. } | Character::Sandbox(_) => {
+                actor_colours::read(&root, |id| set.main.string_id(id).map(str::to_owned))?
+            }
+        },
         materials: materials_of,
         melee,
         melee_empty,
@@ -1076,6 +1087,9 @@ pub fn spartan_biped(template: &LooseTag, src: &BipedSource) -> Result<(LooseTag
     put(&mut p, "resource_index", Val::Int(-1))?;
     put(&mut p, "tag", Val::Datum(Target::Key(src.mode.clone())))?;
     put(&mut r, "unit.obje.predicted_resources", Val::Block(vec![p]))?;
+    if let Some(channels) = &src.actor_colours {
+        put(&mut r, "unit.obje.change_colors", Val::Block(channels.clone()))?;
+    }
     // Halo 3's HUD in the one interface the HUD reads (`unit +0x1a0`,
     // docs/games/h1-runtime/hud.md, "The switch"), as a weapon names
     // its own (`arsenal`): the biped is the `halo3` sandbox's alone, so no

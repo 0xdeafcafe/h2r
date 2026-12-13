@@ -44,6 +44,7 @@ fn source() -> BipedSource {
         hand_markers: [None, None],
         hud: Some(k(b"nhdt", "halo3\\ui\\chud\\spartan_h3_hud")),
         numbers: None,
+        actor_colours: None,
         materials: (None, None),
         melee: Vec::new(),
         melee_empty: Vec::new(),
@@ -164,6 +165,29 @@ fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
         let (tag, losses) = spartan_biped(&template, &c.biped).unwrap();
         assert_eq!(tag.tree().unwrap().format, TagFormat::Halo3);
         assert!(!losses.iter().any(|l| l.contains("node_index")), "{}: {losses:?}", unit.role);
+        if matches!(unit.role, "brute" | "jackal") {
+            let id = set.main.find_tag(unit.biped, h3_map::FourCc::new("bipd").unwrap()).unwrap();
+            let authored = set.main.read_typed(id).unwrap();
+            let expected = authored.root.block("change_colors").unwrap();
+            let def = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
+            let decoded = defs::decode(def, &tag).unwrap();
+            let Some(Val::Block(channels)) = decoded.at("unit.obje.change_colors") else { panic!() };
+            let (slots, ranks) = if unit.role == "brute" { (2, 12) } else { (3, 2) };
+            assert_eq!((channels.len(), expected.len()), (slots, slots));
+            for (channel, source) in channels.iter().zip(expected) {
+                let Some(Val::Block(actual)) = channel.get("initial_permutations") else { panic!() };
+                let rows = source.block("initial_permutations").unwrap();
+                assert_eq!((actual.len(), rows.len()), (ranks, ranks));
+                for (out, row) in actual.iter().zip(rows) {
+                    let name = set.main.string_id(row.int("variant_name").unwrap() as u32).unwrap();
+                    assert_eq!(out.get("variant_name"), Some(&Val::text(name)));
+                    assert_eq!(out.get("weight"), Some(&Val::Float(row.float("weight").unwrap())));
+                    for key in ["color_lower_bound", "color_upper_bound"] {
+                        assert_eq!(out.get(key), Some(&Val::floats(row.floats(key).unwrap())));
+                    }
+                }
+            }
+        }
         // Crewmen share the Marine rig on the disc.
         let graph = if unit.role == "crewman" { r"objects\characters\marine\marine" } else { unit.biped };
         let model = check_character_chain(&c, graph);
@@ -172,10 +196,17 @@ fn disc_campaign_ai_units_have_their_own_models_and_resolved_animations() {
             let Some(Val::Block(variants)) = model.at("variants") else { panic!("missing Brute variants") };
             assert_eq!(variants.len(), 12);
             assert_eq!(variants[11].get("name"), Some(&Val::text("captain_major")));
-            assert_eq!(losses.iter().filter(|(_, why)| why.contains("omitted with instanced meshes")).count(), 12);
+            assert!(!losses.iter().any(|(_, why)| why.contains("omitted with instanced meshes") || why.contains("instance_placements")));
+            for variant in variants {
+                let Some(Val::Block(regions)) = variant.get("regions") else { panic!() };
+                let attached = regions.last().unwrap();
+                assert_eq!(attached.get("region"), Some(&Val::text(crate::model::instances::REGION)));
+                assert!(matches!(attached.get("permutations"), Some(Val::Block(p)) if !p.is_empty()));
+            }
         } else if unit.role == "jackal" {
-            assert!(losses.iter().any(|(_, why)| why.contains("sandbox body uses the default variant")
-                && why.contains("unsupported state")), "Jackal losses: {losses:?}");
+            let Some(Val::Block(variants)) = model.at("variants") else { panic!("missing Jackal variants") };
+            assert_eq!(variants.len(), 4);
+            assert_eq!(variants[3].get("name"), Some(&Val::text("major")));
         }
     }
 }

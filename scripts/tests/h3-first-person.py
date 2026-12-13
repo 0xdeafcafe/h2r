@@ -18,6 +18,19 @@ def spawn():
                            instance(r"halo3\objects\weapons\item\fp_item")])
 
 
+class EnemyRanks(unittest.TestCase):
+    def test_jungle_walk_checks_the_live_captain_on_either_difficulty(self):
+        squads = [dict(index=2, name="sq_jw_u_cov_01"), dict(index=3, name="sq_jw_u_cov_01_heroic")]
+        tags = {"a": r"halo3\objects\characters\brute\ai\brute_captain_major_no_grenade",
+                "b": r"halo3\objects\characters\brute\ai\brute_captain_no_grenade"}
+        check_rank = checks["check_jungle_rank"]
+        for i in (2, 3):
+            check_rank(squads, [dict(squad=i, character="a"), dict(squad=4, character="b")], tags)
+        for chars in ([], ["b"], ["unknown"], ["a", "a"]):
+            with self.assertRaisesRegex(ValueError, "Captain Major"):
+                check_rank(squads, [dict(squad=2, character=c) for c in chars], tags)
+
+
 class Movement(unittest.TestCase):
     def test_only_the_command_centre_opens_unarmed(self):
         check_loadout = checks["check_loadout"]

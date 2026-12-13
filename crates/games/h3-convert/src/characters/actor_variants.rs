@@ -161,6 +161,9 @@ fn records(
 ) -> Result<(Vec<Record>, Vec<String>)> {
     let rows = block(root, "variants")?;
     let groups = block(root, "instance_groups")?;
+    let attachments = render.regions.iter().position(|r| r.name == crate::model::instances::REGION)
+        .map(|index| crate::model::instances::Plan::read(root).map(|p| (index, p)))
+        .transpose()?;
     let mut variants = Vec::with_capacity(rows.len());
     let mut losses = Vec::new();
     for row in rows {
@@ -168,10 +171,8 @@ fn records(
         if variant.is_empty() {
             return Err(invalid(format!("unnamed actor variant at {}", variants.len())));
         }
-        // mode omits instanced meshes. The ordinary geometry, variant
-        // order and region maps still apply to the Brute underneath.
         let group = int(row, "instance_group_index")?;
-        if group != -1 {
+        if group != -1 && attachments.is_none() {
             let instance = groups.get(group as usize).ok_or_else(|| {
                 invalid(format!("variant {variant}: invalid instance group {group}"))
             })?;
@@ -214,6 +215,11 @@ fn records(
                 object.datum,
                 name(o, "parent_marker", names)?
             ));
+        }
+        if let Some((index, plan)) = &attachments {
+            // Append after checking the source reverse map. hlmt_variants
+            // builds the new reverse map, including this extra H2 region.
+            regions.push((*index, plan.choices[variants.len()].clone()));
         }
         variants.push(HlmtVariant {
             name: variant,
