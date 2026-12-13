@@ -198,6 +198,10 @@ Setup needs no disc, signing team or paired device.
 just ios-setup
 ```
 
+Setup installs Git LFS through Homebrew if needed. Setup and Build restore
+missing app icons and embedded game assets from Git LFS before compilation.
+With those files present, the asset check works offline.
+
 The Apple recipes use Xcode 16 or newer. `ship/platform/apple/setup.sh`
 checks the selected Xcode, then Xcode apps in `/Applications` and
 `~/Applications`. It prefers a copy with the device SDK. Set
