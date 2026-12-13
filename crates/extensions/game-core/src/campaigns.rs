@@ -266,6 +266,8 @@ impl Region {
     /// `0xa2fc_0000` (the layouts use `0xa2f0_0000`-`0xa2f2_1000`, the level
     /// boot `0xa2f4_0000`-`0xa2f4_3000`).
     pub const BASE: u32 = 0xa2f6_0000;
+    /// Transient UI-only record for a mission whose details are hidden.
+    pub const HIDDEN: u32 = Self::BASE + Self::LEN - UI_LEVEL_LEN as u32;
     pub const OURS: Region = Region {
         base: Self::BASE,
         len: Self::LEN,
@@ -276,7 +278,7 @@ impl Region {
 pub const MAX_COPIED: u32 = 64;
 const _: () = assert!(
     MAX_COPIED * (START_LEN as u32 + UI_CAMPAIGN_LEN as u32 + UI_LEVEL_LEN as u32) + 0x30
-        <= Region::LEN
+        <= Region::HIDDEN - Region::BASE
 );
 
 /// What [`extend`] did.
@@ -896,7 +898,7 @@ impl Progress {
 
     /// The highest map id any of `profiles` finished in `key` on any
     /// difficulty, as the game's own `0x190565` answers for Halo 2; `-1`
-    /// for none, which shows the first level only.
+    /// for none, which reveals only the first mission’s details.
     pub fn max(&self, profiles: &[String], key: &str) -> i32 {
         self.with(|f| {
             let m = profiles

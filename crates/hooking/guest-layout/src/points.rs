@@ -2562,6 +2562,10 @@ points! { ALL;
     /// The last level started (map id EAX) into every signed-in profile and
     /// `0x510840`.
     LAST_LEVEL_SET @ 0x0019_040d: [fn(map: eax) ret 0]; "docs/games/h1-runtime/campaign-picker.md";
+    /// The localized level-select record, looked up by map id alone.
+    CAMPAIGN_LEVEL_UI @ 0x0019_c1f0: [fn(map: stack 0) -> eax ret 4]; "docs/games/h1-runtime/campaign-picker.md";
+    /// A level-select press, before the native checkpoint and preload paths.
+    LEVEL_SELECT_CHOSEN @ 0x002c_509c: [fn(list: ecx, chain: stack 0, row: stack 1) ret 8]; "docs/games/h1-runtime/campaign-picker.md";
     /// The level select screen's constructor (thiscall; the lobby's passes
     /// 1 in its second argument). Sets `0x54e7c0` to 1.
     LEVEL_SELECT_NEW @ 0x002c_4ea0: [fn(screen: ecx, a: stack 0, lobby: stack 1) -> eax ret 8]; "docs/games/h1-runtime/campaign-picker.md";

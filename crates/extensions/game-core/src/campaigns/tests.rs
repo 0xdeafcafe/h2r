@@ -357,7 +357,7 @@ fn progress_rises_per_difficulty_and_profile_and_persists() {
     assert_eq!(
         p.max(&chief, "halo1"),
         -1,
-        "nothing finished: the first level only"
+        "a new profile has only the first mission unlocked"
     );
     assert!(p.finished("Chief", "halo1", 1, 0x1003));
     assert!(!p.finished("Chief", "halo1", 1, 0x1002), "never lowered");
@@ -394,6 +394,8 @@ fn progress_rises_per_difficulty_and_profile_and_persists() {
 fn campaign_sources_keep_their_own_start_paths_and_ids() {
     use crate::new_maps::tests::store_level_in;
     let dir = std::env::temp_dir().join(format!("h2-campaign-sources-{}", std::process::id()));
+    // A mixed manifest must not claim the same map as the automatic CE list.
+    let _ = std::fs::remove_dir_all(&dir);
     let root = dir.join("campaigns/halo3");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join(cl::MANIFEST_FILE), r#"format = 1
@@ -404,7 +406,7 @@ name = "Campaign"
 map = "010_jungle"
 name = "Sierra 117"
 [[level]]
-map = "a30"
+map = "a30_remix"
 name = "Halo"
 game = "halo1"
 [[level]]
@@ -418,7 +420,7 @@ game = "halo2"
     assert!(!has_installed_store_campaign(&dir));
     store_level_in(&dir, "halo3", "010_jungle", "campaign", "disc", jungle);
     assert!(has_installed_store_campaign(&dir), "no other campaign required");
-    store_level_in(&dir, "halo1", "a30", "campaign", "disc", r"levels\a30\a30");
+    store_level_in(&dir, "halo1", "a30_remix", "campaign", "disc", r"levels\a30_remix\a30_remix");
     let (ms, _) = installed(&dir, &|m| m == "01a_tutorial");
     let authored = ms.iter().find(|m| m.campaign.key == "halo3").unwrap();
     assert_eq!(authored.campaign.name, "Campaign");
@@ -429,7 +431,7 @@ game = "halo2"
     assert_eq!(levels.len(), 3);
     assert_eq!(levels[0].map, "010_jungle");
     assert_eq!(levels[0].scenario, r"halo3\levels\solo\010_jungle\halo3_010_jungle");
-    assert_eq!(levels[1].scenario, r"levels\a30\halo1_a30");
+    assert_eq!(levels[1].scenario, r"levels\a30_remix\halo1_a30_remix");
     assert_eq!(levels[2].scenario, r"scenarios\solo\01a_tutorial\01a_tutorial");
     let r = crate::level_boot::campaign_request(&built, "halo3_010_jungle", Default::default()).unwrap();
     assert_eq!((r.campaign, r.map), (campaign.campaign_id, levels[0].map_id));

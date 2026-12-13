@@ -39,11 +39,10 @@ pub struct Reached {
     pub highest_difficulty_completed: Option<usize>,
 }
 
-/// [`Reached`] for a campaign whose levels have `map_ids` (rising, play
-/// order) and whose players finished up to `finished` (highest map id per
-/// difficulty, `-1` none): the levels the level select lists, as its
-/// constructor `0x2c4ea0` does (every level up to the first above the
-/// progress). A completion requires a matching map ID.
+/// Map IDs are in play order. Each difficulty records the highest cleared
+/// map ID, or -1. Following the original constructor at 0x2c4ea0, full
+/// details extend through the first mission above that progress. A
+/// completion requires a matching map ID.
 pub fn reached(map_ids: &[u32], finished: [i64; 4]) -> Reached {
     let best = finished.iter().copied().max().unwrap_or(-1);
     let done = map_ids.iter().filter(|&&id| i64::from(id) <= best).count();

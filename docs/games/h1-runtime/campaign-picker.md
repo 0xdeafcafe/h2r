@@ -144,18 +144,32 @@ Each card is scaled to cover 220x207, framed from `campaign0`'s alpha, added as 
 descriptions from the built-in one (`CampaignManifest::fill_from`); a user's
 own is kept. They go to the record's `+0x250` in all nine languages.
 
-**Only the first level listed.** This is retail's level-opening rule per
-campaign. The constructor (`0x2c4ea0`) adds levels up to and including the
-first above the progress it is given. For our campaigns `PROGRESS_MAX`
-answers our progress (`progress.toml`), which counts a level only when
-**won** (`PROGRESS_RAISE`). With nothing won it answers `-1` and the list is
-the first level alone, as Halo 2's is on a new profile. A started level
-shows as `finished = [-1, -1, -1, -1]` with `last` set; finishing it lists
-the next.
+**Mission visibility.** Level Select lists every installed mission. Completed
+missions and the next one show their names, pictures and descriptions.
+Later rows show only a number such as **Mission 02**. Selecting one opens
+a warning with **Cancel** focused.
+
+B or **Cancel** returns to the same row. **Continue** follows the normal
+mission selection path, including any checkpoint warning. The choice
+grants no completion credit.
+
+`campaign_menu/missions.rs` reads the ordered level array and the highest
+completion among the signed-in players. Halo 2 uses profile progress.
+Imported games use `progress.toml`.
+
+The constructor uses the full list length. Its co-op filter still excludes
+the solo introduction.
+
+`CAMPAIGN_LEVEL_UI` serves a temporary record for hidden rows. The picture
+widget stays hidden until focus returns to a mission the players have reached.
+`LEVEL_SELECT_CHOSEN` asks for confirmation before a preload or save write.
 
 ### Hooks (`campaign_menu::Campaigns`, feature `campaigns`)
 
-Ten hook points (`CAMPAIGN_LEVEL_LIST`, `LEVEL_SELECT_NEW`, `PROGRESS_MAX`, `CAMPAIGN_START`, `NEXT_LEVEL`, `CAMPAIGN_LEVEL_LOOKUP`, `PROGRESS_RAISE`, `LAST_LEVEL_SET`, `SCREEN_REQUEST`, `CAMPAIGN_OPTION_ITEM_COUNT`) extend the lists, switch the campaign argument to the one that owns the map and keep our progress out of the profile. Address, kind and effect per point: [reference](notes/2026-12-05-campaign-picker-reference.md#hooks-campaign_menucampaigns-feature-campaigns).
+The campaign hooks extend the lists, route map lookups to the owning
+campaign and keep imported progress separate from Halo 2 profiles.
+The [retail reference](notes/2026-12-05-campaign-picker-reference.md#hooks-campaign_menucampaigns-feature-campaigns)
+lists the original entry points.
 
 ### The lookups by `(campaign, map)`
 

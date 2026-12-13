@@ -13,6 +13,7 @@
 //! strings and register its class) and [`install`] after.
 
 mod home;
+mod missions;
 pub mod options;
 mod stats;
 pub use home::{Home, confirm_coop, home_class};
@@ -25,7 +26,7 @@ use std::sync::{Arc, OnceLock};
 
 use guest_layout::points::{
     CAMPAIGN_LEVEL_LIST, CAMPAIGN_LEVEL_LOOKUP, CAMPAIGN_START, LAST_LEVEL_SET, LEVEL_SELECT_NEW,
-    NEXT_LEVEL, PROGRESS_MAX, PROGRESS_RAISE, SCREEN_REQUEST,
+    NEXT_LEVEL, PROGRESS_RAISE, SCREEN_REQUEST,
 };
 use hooks::{BuildError, Builder, Call, Flow, Manifest};
 use runtime::guest::Permissions;
@@ -40,6 +41,7 @@ use crate::ui::{Chosen, GuestArg};
 
 pub const GUEST_CALLS: &[u32] = &[
     CAMPAIGN_LEVEL_LIST.base,
+    guest_layout::points::LEVEL_SELECT_CHOSEN.base,
     guest_layout::points::OPEN_SCREEN.base,
 ];
 
@@ -497,19 +499,7 @@ impl hooks::Feature for Campaigns {
                 }
                 Ok(())
             });
-        let s = Arc::clone(st);
-        b.raw()
-            .after(&PROGRESS_MAX, "our campaign's progress", move |c| {
-                if !s.selection.building() {
-                    return Ok(());
-                }
-                let Some(key) = s.key_of_campaign(s.selection.campaign()) else {
-                    return Ok(());
-                };
-                let profiles = crate::skulls::profiles_or_default(&*c.ctx.runtime().memory()).0;
-                c.cpu.eax = s.progress.max(&profiles, key) as u32;
-                Ok(())
-            });
+        missions::hooks(b, st);
         let s = Arc::clone(st);
         b.raw()
             .before(&CAMPAIGN_START, "the level's campaign", move |c| {
@@ -829,7 +819,9 @@ pub mod tests {
             "0x0019043f PROGRESS_RAISE: before [campaigns:our campaign's progress] -> original",
             "0x0019040d LAST_LEVEL_SET: before [campaigns:our campaign's last level] -> original",
             "0x00149f49 SCREEN_REQUEST: before [campaigns:the campaign picker first] -> original",
-            "0x00190565 PROGRESS_MAX: original -> after [campaigns:our campaign's progress]",
+            "0x00190565 PROGRESS_MAX: original -> after [campaigns:show all installed missions]",
+            "0x0019c1f0 CAMPAIGN_LEVEL_UI: before [campaigns:mask unreached mission details] -> original",
+            "0x002c509c LEVEL_SELECT_CHOSEN: before [campaigns:confirm an unreached mission] -> original",
         ] {
             assert!(text.contains(line), "{line}\n{text}");
         }
