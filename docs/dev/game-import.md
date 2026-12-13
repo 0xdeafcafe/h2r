@@ -48,12 +48,12 @@ source whose SHA-256 has a census is not opened again.
 
 | Hash | Over |
 |---|---|
-| shallow | the tag's bytes with addresses taken out (today's fingerprint rules, [asset-store.md](../tools/h1/asset-store.md) "Conversion memo"), and the bytes of every resource it owns: pixels, samples, model vertices |
+| shallow | the tag's bytes with addresses taken out (today's fingerprint rules, [asset-store.md](../games/h1/asset-store.md) "Conversion memo"), and the bytes of every resource it owns: pixels, samples, model vertices |
 | deep | the shallow hash, then the deep hash of each tag it references, in reference order. A reference cycle hashes as one unit: its members' shallow hashes, sorted |
 
 The deep hash is a Merkle hash, so a map's census costs one pass over its
 tags. Today's fingerprint scans an object's whole closure again for each
-object ([measurements](../tools/h1/notes/2026-12-06-import-reconversion.md)).
+object ([measurements](../games/h1/notes/2026-12-06-import-reconversion.md)).
 
 ### Phase 2: uniques
 
@@ -126,7 +126,7 @@ The (level, sandbox) build stays a build step and stays on load for mixes.
 |---|---|---|
 | every (level, sandbox) exported ahead | five axes of three games is 243 mixes a multiplayer level (`vfs::level_map::Mix`); most are never played | no |
 | sandbox baked into stored tags per game | a scenario per sandbox per level, and a sandbox edit means a re-import | no |
-| build on load only | a first load pays the build behind the loading screen (not timed, [asset-store.md](../tools/h1/asset-store.md) "What's left") | today |
+| build on load only | a first load pays the build behind the loading screen (not timed, [asset-store.md](../games/h1/asset-store.md) "What's left") | today |
 | **native and presets at export, mixes on load** | 2.4 MB an image ([census note](notes/2026-12-06-game-import-store-census.md)): 30 levels by 3 presets is about 220 MB; raw resources are shared by hash | chosen |
 
 It still counts as "from tags alone" because the swap is a pure function of
@@ -281,7 +281,7 @@ Each is one lane. The old import stays the default until slice 4 lands.
 | 5 | Build-side injections, Halo 1 | rows 2, 5, 6, 8, 9, 26 of the table: `Placer`, `SandboxPart`, stored Elite and HUDs, the level's sky | `workspace` names no `h1_assets` function. An image built twice is byte-identical. Blood Gulch under `halo1` and `halo2` matches its capture before the slice |
 | 6 | Run-time gates, Halo 1 | rows 11, 21, 22, 24, 25, 27, 28, 29: the scenario marker, `LevelPolicy`, attachments for clouds and glyphs | `HALO1_LEVELS` has no reader. A Halo 1 campaign level renamed on disk plays the same (parity case a30) |
 | 7 | Halo 3 on the pipeline | `h3-convert` registers; per-converter versions replace `CONVERTER`; rows 3, 16 to 20; `h2 import halo3` through the same driver | Guardian exports with its maps moved away and plays under each preset. No file is written under `<data>/lightmaps` or `<data>/materials`. A second Halo 3 map reuses the shared uniques and the count is printed |
-| 8 | Old path out | `cmd-h1`'s three drivers and `h1store` deleted; [asset-store.md](../tools/h1/asset-store.md) and [h3/import.md](../tools/h3/import.md) rewritten to this page | `crate-graph.py layers --check` passes with `game-import` in `tools` and both convert crates in `games` |
+| 8 | Old path out | `cmd-h1`'s three drivers and `h1store` deleted; [asset-store.md](../games/h1/asset-store.md) and [h3/import.md](../games/h3/import.md) rewritten to this page | `crate-graph.py layers --check` passes with `game-import` in `tools` and both convert crates in `games` |
 
 Slices 5 and 6 can run beside 3 and 4; 7 needs 4.
 
@@ -300,7 +300,7 @@ Slices 5 and 6 can run beside 3 and 4; 7 needs 4.
 |---|---|---|
 | 9,961 keys hold 34,688 live files; 4,899 keys hold exactly two | Run | [census note](notes/2026-12-06-game-import-store-census.md) |
 | All 178 live `bipd` files and 6,613 of 7,044 `effe` files are variants | Run | the same |
-| An object's fingerprint holds the SHA-256 of its level's Halo 2 base map, and the base differs by level | Code | `h1_store_import::Cx::{base_name,objects}`, [asset-store.md](../tools/h1/asset-store.md) "Conversion memo" |
+| An object's fingerprint holds the SHA-256 of its level's Halo 2 base map, and the base differs by level | Code | `h1_store_import::Cx::{base_name,objects}`, [asset-store.md](../games/h1/asset-store.md) "Conversion memo" |
 | A converter bump forgets every source and drops the memo | Code | `h1_store_import::import` (`stale`), `h1store::Store::start_import` |
 | An image is 2.3 MB and its raw resources are shared by hash | Run, Code | the note; `level_sandbox::assemble_sandbox` (`put_raw`) |
 | 32 of 69 images were one (level, sandbox) pair under different revisions | Run | the note |
@@ -318,7 +318,7 @@ Slices 5 and 6 can run beside 3 and 4; 7 needs 4.
 ## Related
 
 - [multi-game.md](multi-game.md): the `games` domain and the seam shape.
-- [asset-store.md](../tools/h1/asset-store.md): the store, sandbox table and build on load this design changes.
-- [h3/import.md](../tools/h3/import.md): Halo 3's steps and side files.
+- [asset-store.md](../games/h1/asset-store.md): the store, sandbox table and build on load this design changes.
+- [h3/import.md](../games/h3/import.md): Halo 3's steps and side files.
 - [tag-repo.md](../formats/tags/tag-repo.md): the repository under the store.
-- Notes: [store census](notes/2026-12-06-game-import-store-census.md), [where a map's import time goes](../tools/h1/notes/2026-12-06-import-reconversion.md).
+- Notes: [store census](notes/2026-12-06-game-import-store-census.md), [where a map's import time goes](../games/h1/notes/2026-12-06-import-reconversion.md).

@@ -57,7 +57,7 @@ revision.
 ## What was not found
 
 No import log with per-map times is in the directory. Per-map times are the
-ones in [the reconversion note](../../tools/h1/notes/2026-12-06-import-reconversion.md):
+ones in [the reconversion note](../../games/h1/notes/2026-12-06-import-reconversion.md):
 2.8 to 3.2 s for a multiplayer map whose keys are all stored, and about 4 s
 more for its menu picture. A first import of the whole disc and a build on
 load are not timed anywhere.
