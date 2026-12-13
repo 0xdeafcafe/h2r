@@ -374,15 +374,18 @@ fn every_vehicle_rebuilds_from_its_definition() {
                         "{name}: {block}"
                     );
                 }
-                assert_eq!(word(&r, "crouch_transition_rate"), 30f32.to_bits());
+                // The Halo 1 motion record handles driving. The Halo 2
+                // ramp and its transition time both stay at zero.
+                assert_eq!(r.at("vehicle_size"), Some(&Val::Enum(0)), "{name}");
                 for field in [
-                    "vehicle_size",
+                    "crouch_transition_time",
+                    "crouch_transition_rate",
                     "seat_entrance_acceleration_scale",
                     "seat_exit_acceleration_scale",
                     "ground_friction",
                     "ground_moving_friction",
                 ] {
-                    assert_eq!(word(&r, field), 0, "{name}: {field}");
+                    assert_eq!(r.at(field), Some(&Val::Float(0.0)), "{name}: {field}");
                 }
 
                 // The model chain: hlmt, mode, its coll and jmad; a phmo
