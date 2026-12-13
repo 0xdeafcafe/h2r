@@ -62,6 +62,9 @@ jobs:
       - name: Link and start h2.exe
         if: ${{ !cancelled() }}
         run: cargo run --locked -p cli -- settings list
+      - name: Exercise the Winsock adapter on loopback
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p live-hle --lib host_windows
       - name: Draw a frame on the runner's software adapter
         if: ${{ !cancelled() }}
         env:
