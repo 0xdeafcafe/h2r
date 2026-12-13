@@ -200,7 +200,7 @@ fn volume(ui: &Ui, fonts: &theme::Fonts, app: &mut App, index: usize) {
     let holders = volumes.holders(index);
     let mut actions = Vec::new();
     if v.in_world() {
-        if ui.button(format!("{} Frame", icon::FOCUS)) {
+        if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Frame", icon::FOCUS)) {
             actions.push(Action::FocusSelected);
         }
         ui.same_line();
@@ -214,7 +214,7 @@ fn volume(ui: &Ui, fonts: &theme::Fonts, app: &mut App, index: usize) {
         .session
         .volume_remove_refusal(VolumeKind::Trigger, index);
     let d = ui.begin_disabled_with_cond(refusal.is_some());
-    if ui.button(format!("{} Delete", icon::TRASH)) {
+    if crate::theme::ButtonKind::Danger.draw(ui, format!("{} Delete", icon::TRASH)) {
         actions.push(Action::RemoveVolume(VolumeKind::Trigger, index));
     }
     d.end();
@@ -402,7 +402,7 @@ fn surface(ui: &Ui, fonts: &theme::Fonts, app: &mut App) {
         SurfaceClass::Drawn => "Drawn: a render face covers it",
         SurfaceClass::CollisionOnly => "Collision only: nothing drawn covers it",
     });
-    if ui.button(format!("{} Frame", icon::FOCUS)) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Frame", icon::FOCUS)) {
         app.dispatch(Action::FocusSelected);
     }
     theme::section(ui, "Surface");
@@ -446,7 +446,7 @@ fn nav_pick(ui: &Ui, fonts: &theme::Fonts, app: &mut App, pick: scenario_edit::n
         crate::viewport::nav::label(app, pick)
     ));
     f.pop();
-    if ui.button(format!("{} Frame", icon::FOCUS)) {
+    if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Frame", icon::FOCUS)) {
         app.dispatch(Action::FocusSelected);
     }
     let v3 = |p: [f32; 3]| format!("{:.3}, {:.3}, {:.3}", p[0], p[1], p[2]);

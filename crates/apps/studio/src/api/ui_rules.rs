@@ -25,14 +25,11 @@ use studio_proto::{code, method as m};
 use super::stage_checks::Picture;
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
-use crate::app::ui_screens::edit::ours::{SCREENS_DIR, UI_MANIFEST, file_of};
+use crate::app::ui_screens::edit::ours::{ART_DIR, SCREENS_DIR, UI_MANIFEST, file_of};
 
 /// The provider.
 #[derive(Default)]
 pub struct UiRules;
-
-/// Where the package keeps its art, from the checkout.
-pub const ART_DIR: &str = "content/ui/art";
 
 /// The rule codes, in the order the table of the page lists them.
 pub const ARROWS: &str = "ui.rule.arrows";

@@ -9,7 +9,7 @@
 
 use std::cell::OnceCell;
 
-use dear_imgui_rs::{Key, StyleVar, Ui, WindowFlags};
+use dear_imgui_rs::{Key, StyleVar, Ui};
 use starter_map::{Kind, Template};
 
 use super::{controls, states};
@@ -55,14 +55,14 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if !ui.is_popup_open(POPUP) {
         ui.open_popup(POPUP);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(POPUP)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let running = app.new_map_running().map(|r| r.started.elapsed().as_secs());
+    let mut shown = true;
+    let Some(_modal) = controls::auto_dialog(ui, POPUP, running.is_none().then_some(&mut shown)) else {
+        if !shown {
+            app.dialogs.new_map = None;
+        }
         return;
     };
-    let running = app.new_map_running().map(|r| r.started.elapsed().as_secs());
     STARTERS.with(|cell| {
         cell.get_or_init(|| {
             starter_map::TEMPLATES
@@ -78,8 +78,9 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
     theme::section(ui, "Kind");
     let labels: Vec<&str> = KINDS.iter().map(|k| k.1).collect();
-    let at = KINDS.iter().position(|k| k.0 == form.kind).unwrap_or(0);
+    let mut at = KINDS.iter().position(|k| k.0 == form.kind).unwrap_or(0);
     if let Some(i) = controls::segmented(ui, &labels, "new-map-kind", at) {
+        at = i;
         form.kind = KINDS[i].0;
     }
     ui.text_disabled(KINDS[at].2);

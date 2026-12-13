@@ -34,7 +34,15 @@ A fixed ambient and directional term is not the game's lighting, so a material t
   `tests/object_lighting_differential.rs` checks every input bit for bit (NaN for NaN) against the lifted `0x00033980` and `0x000336f0` on seeded states, 40 and 37 over a seeded object array of parents, salts and empty elements.
   The hook copies each drawn object's `0x78` lighting bytes and the inputs' defaults into its `ObjectFrame` (`objects::object_lighting`: body `+0xcc`, the record still its own), so the pass has the frame's values whatever the cache does next.
 
-The lighting record's sample is one point under the object (`0x0003dfe0`, `engine::render::object_lighting::refresh`). Where a custom map's bundle draws and the Lightmaps row is Rebaked, that sample's light colour is the bundle's `ambient` and first sun at the same page texel (`engine::sim_lightmap::bundle`, `relight::ObjectLight`; [gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"); the tick's samples stay the page's. The query holds a slim copy of mip 0 (ambient and the sun's share per texel), not the bundle, which is freed once the world's light is installed.
+A level can register extra points through `engine::render::level_light::register_footprint`.
+The record refresh asks only when a stationary object needs a fresh held sample.
+On a converted Halo 1 level, scenery adds four downward rays around the centre ray.
+
+Each goes through the same collision, lightmap and bundle lookup.
+The sample averages the valid texels and base colours and normalises the sum of incident directions.
+`render.object` exposes the rays under `lighting.ray.rays`.
+
+The default sample is one point under the object (`0x0003dfe0`, `engine::render::object_lighting::refresh`). Where a custom map's bundle draws and the Lightmaps row is Rebaked, that sample's light colour is the bundle's `ambient` and first sun at the same page texel (`engine::sim_lightmap::bundle`, `relight::ObjectLight`; [gpu-lightmaps.md](../lighting/gpu-lightmaps.md), "What layer 3 draws"); the tick's samples stay the page's. The query holds a slim copy of mip 0 (ambient and the sun's share per texel), not the bundle, which is freed once the world's light is installed.
 
 Under Lighting Dynamic the Lightmaps row is Retail (`RenderOptions::set_lighting`), so the query does not answer and an object's record is retail's. The record's sample state carries the query's variant (`PageLight::variant`, 0).
 

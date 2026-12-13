@@ -207,7 +207,9 @@ A face is explained by Studio from the level it has open, not by the game.
 `render.pick` already names `bsp`, `cluster` or `instance`, `part` and
 `triangle` of the drawn structure, and the open level's `sbsp` holds the
 same mesh. So the Face lens has a Draft, works with no game, and the same
-analysis runs over a whole level as a check.
+analysis runs over a whole level as a check. The **Draft geometry** heading
+marks the source. The inspector groups vertices and neighbours separately
+and lists findings only when it detects a seam.
 
 | Studio method | Params | Result |
 |---|---|---|

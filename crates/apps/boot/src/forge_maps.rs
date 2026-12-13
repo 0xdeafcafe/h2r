@@ -59,7 +59,13 @@ pub fn prepare_level(
     if level.kind != game::level_boot::Kind::Multiplayer
         || level.options.is_some()
         || level.scenario.contains(':')
-        || game::map_override::dir().is_some_and(|d| d.join(format!("{}.map", level.name)).is_file())
+        || game::map_override::dir().is_some_and(|d| {
+            d.join(format!("{}.map", level.name)).is_file()
+                || workspace::serve::StorePreview::read(&d)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|preview| preview.stem.eq_ignore_ascii_case(&level.name))
+        })
     {
         return Ok(());
     }
@@ -136,19 +142,13 @@ impl Maps for DiscMaps {
 }
 
 fn hash_of(source: &MapSource) -> Option<Sha256> {
-    use std::io::{Read, Seek, SeekFrom};
+    if let Some(hash) = source.store_hash() {
+        return hash.parse().ok();
+    }
     if let Some(bytes) = &source.bytes {
         return Some(Sha256::of(bytes));
     }
-    let mut file = std::fs::File::open(&source.path).ok()?;
-    let (start, len) = match source.region {
-        Some(region) => region,
-        None => (0, file.metadata().ok()?.len()),
-    };
-    file.seek(SeekFrom::Start(start)).ok()?;
-    let mut bytes = vec![0; usize::try_from(len).ok()?];
-    file.read_exact(&mut bytes).ok()?;
-    Some(Sha256::of(&bytes))
+    Some(Sha256::of(&source.read_base().ok()?))
 }
 
 /// The table's refusal a build error is (docs/extensions/forge/forge-map-variants.md,

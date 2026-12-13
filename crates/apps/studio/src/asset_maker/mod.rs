@@ -256,13 +256,13 @@ pub struct MakeUi {
     pub tag: String,
     pub script: String,
     pub name: String,
+    /// Latest edited parameter values awaiting a single run after release.
+    pub pending_run: bool,
     /// The slider values of the run shown.
     pub values: Map<String, Value>,
     /// The last line the window has to say.
     pub line: String,
-    /// The local packages as last listed.
-    pub packages: Option<(Instant, Vec<String>)>,
-    pub package_query: String,
+    pub(crate) destination: crate::app::new_asset::PackageDraft,
     /// What Keep would write, for the package and tag in the fields.
     pub check: TargetCheck,
 }

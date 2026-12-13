@@ -1,4 +1,4 @@
-//! Opening a map (a file, or a file inside the user's disc image) and saving
+//! Opening a map (a file, a disc region or a store image) and saving
 //! the edited scenario as a new `.map`.
 //!
 //! Saving goes through `map::writer::MapEditor`: the source streams through
@@ -14,20 +14,33 @@ use std::fs::File;
 use std::io::{BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use tags::repo::StoreFile;
 
-/// Where a map's bytes come from: a whole file, or a byte range of one
-/// (a map inside an XISO). The source is only ever read.
-///
-/// `bytes`, when set, are the map's current bytes held in memory (a map
-/// package resolved over this location, docs/formats/content/maps.md); `path` and
-/// `region` then name its base, the disc's map, which the shared caches
-/// are found beside and which a package's patch starts from.
+/// A level's immutable store image. Comparing sources never
+/// reads raw resources or scans the skeleton.
+#[derive(Clone, Debug)]
+pub struct StoreSource(Arc<StoreFile>);
+
+impl PartialEq for StoreSource {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.map() == other.0.map()
+            && self.0.file_hash() == other.0.file_hash()
+            && self.0.len() == other.0.len()
+    }
+}
+
+impl Eq for StoreSource {}
+
+/// A file, a region of an XISO or a level served from the tag store.
+/// With a store level, `path` and `region` only locate the shared caches.
+/// Resolved package `bytes` take precedence over any of these bases.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapSource {
     pub path: PathBuf,
     /// `(offset, length)` inside `path`, or `None` for the whole file.
     pub region: Option<(u64, u64)>,
     pub bytes: Option<Arc<[u8]>>,
+    pub store: Option<StoreSource>,
     /// Where the shared caches (`shared`, `mainmenu`, `single_player_shared`)
     /// are found when not beside the map itself: a disc image (their
     /// `/maps/`) or a directory of `.map` files. A Map Pack map leans on the
@@ -35,16 +48,18 @@ pub struct MapSource {
     pub shared: Option<PathBuf>,
 }
 
-/// A map's reader: a host file, or bytes in memory.
+/// A map's reader, with a cursor independent of every other reader.
 pub enum MapReader {
     File(BufReader<File>),
     Memory(Cursor<Arc<[u8]>>),
+    Store(StoreFile),
 }
 impl Read for MapReader {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
         match self {
             Self::File(f) => f.read(buf),
             Self::Memory(m) => m.read(buf),
+            Self::Store(s) => s.read(buf),
         }
     }
 }
@@ -53,18 +68,14 @@ impl Seek for MapReader {
         match self {
             Self::File(f) => f.seek(pos),
             Self::Memory(m) => m.seek(pos),
+            Self::Store(s) => s.seek(pos),
         }
     }
 }
 
 impl MapSource {
     pub fn file(path: impl Into<PathBuf>) -> Self {
-        Self {
-            path: path.into(),
-            region: None,
-            bytes: None,
-            shared: None,
-        }
+        Self::region(path, None)
     }
     /// `length` bytes at `offset` in `path` (a map inside a disc image).
     pub fn region(path: impl Into<PathBuf>, region: Option<(u64, u64)>) -> Self {
@@ -72,6 +83,7 @@ impl MapSource {
             path: path.into(),
             region,
             bytes: None,
+            store: None,
             shared: None,
         }
     }
@@ -81,17 +93,51 @@ impl MapSource {
         self.shared = shared;
         self
     }
-    /// This source without its in-memory bytes: the base map on disk.
-    pub fn base(&self) -> Self {
-        Self::region(self.path.clone(), self.region).with_shared(self.shared.clone())
+    /// Serve the local map from the store, keeping this location for
+    /// shared resources. Each open shares the skeleton and extent index.
+    pub fn with_store(mut self, file: StoreFile) -> Self {
+        self.bytes = None;
+        self.store = Some(StoreSource(Arc::new(file)));
+        self
     }
-    /// The base map's bytes (the file or region, never `bytes`).
-    pub fn read_base(&self) -> Result<Vec<u8>> {
-        let mut f = File::open(&self.path)?;
+    /// The opened map is the store image itself, with no package over it.
+    pub fn is_store(&self) -> bool {
+        self.store_file().is_some()
+    }
+    pub(crate) fn store_file(&self) -> Option<&StoreFile> {
+        self.store.as_ref().filter(|_| self.bytes.is_none()).map(|s| s.0.as_ref())
+    }
+    /// The stem the game uses to find this image in the store.
+    pub fn store_name(&self) -> Option<&str> {
+        self.store_file().map(StoreFile::map)
+    }
+    /// The active store image's recorded SHA-256, without reading its raws.
+    pub fn store_hash(&self) -> Option<&str> {
+        self.store_file().map(StoreFile::file_hash)
+    }
+    /// This source without its in-memory package layer.
+    pub fn base(&self) -> Self {
+        Self { bytes: None, ..self.clone() }
+    }
+    /// The entire source, including any saved tail records. Returns the
+    /// reader and its (offset, length) within the backing file.
+    pub fn reader_region(&self) -> Result<(MapReader, u64, u64)> {
+        if let Some(b) = &self.bytes {
+            return Ok((MapReader::Memory(Cursor::new(b.clone())), 0, b.len() as u64));
+        }
+        if let Some(store) = &self.store {
+            return Ok((MapReader::Store(store.0.reader()), 0, store.0.len()));
+        }
+        let file = File::open(&self.path)?;
         let (at, len) = match self.region {
             Some(r) => r,
-            None => (0, f.metadata()?.len()),
+            None => (0, file.metadata()?.len()),
         };
+        Ok((MapReader::File(BufReader::new(file)), at, len))
+    }
+    /// Materialise the unedited base only when a caller needs all bytes.
+    pub fn read_base(&self) -> Result<Vec<u8>> {
+        let (mut f, at, len) = self.base().reader_region()?;
         let len = usize::try_from(len).map_err(|_| Error::Save("map too large"))?;
         f.seek(SeekFrom::Start(at))?;
         let mut out = vec![0; len];
@@ -107,46 +153,20 @@ impl MapSource {
     /// [`Self::open`] with its reader wrapped by `wrap` (boxed as a
     /// reader that takes a trait object: game-render's `NativeMap`).
     pub fn open_with<R: Read + Seek>(&self, wrap: impl FnOnce(MapReader) -> R) -> Result<Map<R>> {
-        if let Some(b) = &self.bytes {
-            let mut reader = MapReader::Memory(Cursor::new(b.clone()));
-            let len = b.len() as u64;
-            let kept = len - tail_len(&mut reader, 0, len);
-            return Ok(if kept == len {
-                Map::from_reader(wrap(reader))?
-            } else {
-                Map::from_region(wrap(reader), 0, kept)?
-            });
-        }
-        let mut reader = MapReader::File(BufReader::new(File::open(&self.path)?));
-        let (base, len) = match self.region {
-            Some(r) => r,
-            None => (0, std::fs::metadata(&self.path)?.len()),
-        };
+        let (mut reader, base, len) = self.reader_region()?;
         let kept = len - tail_len(&mut reader, base, len);
-        Ok(match (self.region, kept == len) {
-            (None, true) => Map::from_reader(wrap(reader))?,
-            _ => Map::from_region(wrap(reader), base, kept)?,
-        })
+        Ok(Map::from_region(wrap(reader), base, kept)?)
     }
     /// The areas the map was saved with (`game_markers::record`): the
     /// record at the end of its file, or none.
     pub fn areas(&self) -> Result<Vec<game_markers::record::Row>> {
-        let found = match &self.bytes {
-            Some(b) => game_markers::record::read_tail(&mut Cursor::new(&b[..])),
-            None => {
-                let mut f = BufReader::new(File::open(&self.path)?);
-                let (base, len) = match self.region {
-                    Some(r) => r,
-                    None => (0, std::fs::metadata(&self.path)?.len()),
-                };
-                game_markers::record::read_tail(&mut Region {
-                    inner: &mut f,
-                    base,
-                    len,
-                    at: 0,
-                })
-            }
-        };
+        let (mut reader, base, len) = self.reader_region()?;
+        let found = game_markers::record::read_tail(&mut Region {
+            inner: &mut reader,
+            base,
+            len,
+            at: 0,
+        });
         Ok(found
             .map_err(|e| Error::Declined(e.to_string()))?
             .unwrap_or_default())

@@ -886,7 +886,7 @@ pub(crate) fn run_with_theater(
         // The built-in Firefight kits build on a worker while the game boots.
         crate::firefight_kits::start(&disc, &data);
     } else {
-        eprintln!("import: none for the editor game; it uses the store as it is (Studio's Jobs import what is missing)");
+        eprintln!("import: none for the editor game; it uses the installed content");
     }
     // Before the build and the window, so a bad name stops here with the
     // disc's list.
@@ -896,10 +896,11 @@ pub(crate) fn run_with_theater(
         std::env::var("H2_LEVEL").ok(),
         std::env::var("H2_DIFFICULTY").ok(),
     )? {
-        Some((name, difficulty)) => Some(
-            boot::level_boot::resolve_in(&disc, Some(&data), &name, difficulty)
-                .map_err(|e| editor::missing_level(editor.is_some(), &name, e))?,
-        ),
+        Some((name, difficulty)) => Some(if editor.is_some() {
+            editor::resolve_level(&disc, &data, &name, difficulty)?
+        } else {
+            boot::level_boot::resolve_in(&disc, Some(&data), &name, difficulty)?
+        }),
         None => None,
     };
     if editor.is_some_and(|mode| mode.walkthrough) {

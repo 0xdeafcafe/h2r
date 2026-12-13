@@ -264,8 +264,11 @@ tag in Halo 3's format (`sim_tags::device::Machine::h3_flags`).
 - `+0` region name.
 - `+4` u8 hlmt region index.
 - `+5` u8, unknown.
-- `+8` permutations: stride `0x20`. Each holds a name string ID, a u32, a
-  probability f32 (D) and an opaque block at `+0xc`.
+- `+8` permutations: stride `0x20`. Each holds a name string ID, a signed
+  permutation index at `+4` (E: `0x0016dbee`, candidate at `0x0016dc3f`),
+  three unknown bytes, a probability f32 (D) and an opaque block at `+0xc`.
+  A zero name with index -1 hides that region. The Studio preview skips
+  the region even when its render model has a default permutation.
 
 **hlmt region (`0x10`):**
 
@@ -380,9 +383,10 @@ name, and 28 use a name the region lacks.
   - weapon `0x2c0`
   - vehicle `0x2f8`
   - hlmt `0x58`, `0x60`, `0x68`, `0x84`
-- **Empty permutation names.** What a zero-name variant permutation means is not
-  known. The probable reading is "keep the region's default", but it is not
-  established. 28 named permutations are also missing from their hlmt region.
+- **Empty permutation names.** A zero name alone does not establish that
+  a region is hidden. The meaning of a zero name with an index other
+  than -1 remains open. 28 named permutations are also missing from their
+  hlmt region.
 - **Unknown model bytes.** The variant region `+5` byte, the four bytes at
   hlmt region `+4`, and region permutation `+4` are unknown.
 - **No engine evidence yet.** The names `widgets`, `change_colors` and

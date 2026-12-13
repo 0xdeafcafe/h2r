@@ -176,3 +176,62 @@ pub fn build() -> (Vec<u8>, TagId, TagId, TagId) {
     let (bytes, _) = set.build().unwrap();
     (bytes, player, weapon_hud, bitmap)
 }
+
+/// The scoreboard's layout pattern, expressed with an invented image and
+/// curves. The translation changes with input 2. The image stays half size.
+#[test]
+fn widget_effects_move_rows_and_scale_their_opaque_cover() {
+    use crate::model;
+    use crate::render::{self, Art};
+    use crate::state::HudState;
+    use scenario_edit::MapSource;
+
+    let mut set = TagSet::new(CacheType::Multiplayer, "effects", "invented\\effects");
+    for g in [b"bitm", b"shad", b"nhdt"] {
+        set.add_group(FourCC(*g), None, None);
+    }
+    let bitmap = panel().convert().unwrap().install(&mut set, "panel").unwrap();
+    let shader = set.add_tag(FourCC(*b"shad"), "plain", TagPayload::Built(Block::zeroed(16))).unwrap();
+    let mut image = bitmap_widget("image", 1, (0, 0), 0, 0, [0.0; 2], bitmap, shader, ALWAYS);
+    let mut text = Block::zeroed(layout::TEXT_SIZE);
+    text.put_u16(tw::ANCHOR, 1).string_id(tw::STRING as u32, "scoreboard_playerscore");
+    text.tag_ref(tw::SHADER as u32, shader);
+
+    for (widget, at, flags) in [(&mut image, bw::EFFECTS, 5), (&mut text, tw::EFFECTS, 4)] {
+        widget.bytes[bw::INPUTS + 1] = 66;
+        let mut effect = Block::zeroed(0x68);
+        effect.put_u32(0, flags).string_id(0x54, "hud_input2");
+        let mut shift = Block::zeroed(20);
+        shift.put_f32(8, 18.0);
+        effect.data(0x4c, Block::zeroed(20)).data(0x60, shift);
+        if flags & 1 != 0 {
+            for field in [0x10, 0x24] {
+                let mut scale = Block::zeroed(28);
+                scale.put_u32(0, 1).put_f32(4, 0.5);
+                effect.data(field, scale);
+            }
+        }
+        widget.block(at as u32, 1, effect);
+    }
+    let root = nhdt(vec![image], vec![text]);
+    let id = set.add_tag(FourCC(*b"nhdt"), "rows", TagPayload::Built(root)).unwrap();
+    let source = MapSource { bytes: Some(set.build().unwrap().0.into()), ..MapSource::file("effects.map") };
+    let mut map = source.open().unwrap();
+    let mut hud = model::read(&mut map, id).unwrap();
+    let mut art = Art::new(scenario_edit::scene::resource_files(&source));
+    let mut state = HudState::default();
+    for (input, y) in [(0.0, 36), (1.0, 54)] {
+        state.inputs.insert(66, input);
+        let p = render::draw(&mut map, &mut art, None, &[&hud], &state);
+        let image = &p.placed[0];
+        assert_eq!(image.rect.unwrap().pixels(), [48, y, 80, y + 8], "{:?}", image.notes);
+        assert_eq!(image.cover.as_ref().unwrap().count(), 32 * 8);
+        assert_eq!(p.placed[1].point, Some([48.0, y as f32]));
+        assert_eq!(p.placed[1].text.as_deref(), Some("12"));
+    }
+    // Invalid addresses leave a visible diagnostic and the unmodified art.
+    hud.widgets[0].bytes[bw::EFFECTS + 4..bw::EFFECTS + 8].fill(0xff);
+    let p = render::draw(&mut map, &mut art, None, &[&hud], &state);
+    assert_eq!(p.placed[0].rect.unwrap().pixels(), [48, 36, 112, 52]);
+    assert!(p.placed[0].notes.iter().any(|s| s.contains("effect unavailable")));
+}

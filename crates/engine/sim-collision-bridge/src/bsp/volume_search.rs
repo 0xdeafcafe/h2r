@@ -5,13 +5,15 @@
 //!
 //! The body builds the search context in its `0x228`-byte frame (`+0` BSP,
 //! `+4` count, `+8` mask, `+0xc` centre, `+0x10` radius, `+0x14` result,
-//! `+0x18` recorded planes, `+0x21f` stop after the first leaf), clears the
+//! `+0x18` recorded planes, `+0x21f` leaf mode), clears the
 //! result's four counts (`+0`, `+0x404`, `+0x808`, `+0xc0c`) and calls the
 //! sphere walk [`super::volume_tree`] from the root, as a call transfer
-//! resumed at the retail site after it. Only object location requests
-//! the first leaf. Other callers get the full register-exact search.
+//! resumed at the retail site after it. Object location needs the first
+//! leaf. A volume query excluding the base structure needs the entire
+//! leaf list but none of its surfaces.
 use crate::glue::{Memory, Result, add_flags, call, pop, push, ret};
 use crate::queries::regs::{lo, load};
+use crate::queries::volume_query;
 use runtime::CpuAbi;
 
 pub const ENTRY: u32 = 0x001d_de10;
@@ -25,6 +27,10 @@ const FRAME: u32 = 0x228;
 /// present and retries at the object's origin otherwise. The 2D walks
 /// and all further leaves are dead work, even for a very large radius.
 const OBJECT_LOCATION_RETURN: u32 = 0x000b_f563;
+/// Like the first-leaf flag (1), skip the 2D references, but visit both
+/// children of every straddled plane. The mode stays on the search frame
+/// when the runner resumes a long walk in another batch.
+pub(super) const ALL_LEAVES_ONLY: u8 = 2;
 
 fn w(a: u32, b: u32) -> u32 {
     a.wrapping_add(b)
@@ -39,7 +45,13 @@ pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
 }
 
 fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    let first_leaf_only = g.u32(c.esp)? == OBJECT_LOCATION_RETURN;
+    let mode = match g.u32(c.esp)? {
+        OBJECT_LOCATION_RETURN => 1,
+        // 16a440 passes its own stack scratch. Without the base BSP bit,
+        // after_search ignores EAX and skips the consumer of the 2D lists.
+        volume_query::AFTER_SEARCH if c.ebx == 0 && c.esi == w(c.esp, 0x24) => ALL_LEAVES_ONLY,
+        _ => 0,
+    };
     c.esp = c.esp.wrapping_sub(FRAME);
     load(c, 0, g.u32(w(c.esp, 0x230))?);
     push(c, g, c.ebx)?;
@@ -55,7 +67,7 @@ fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     g.set_u32(w(c.esp, 0x1c), lo(c, 0))?;
     g.set_u32(w(c.esp, 0x20), c.esi)?;
     g.set_u32(w(c.esp, 0x24), c.ebx)?;
-    g.set_u8(w(c.esp, 0x22b), u8::from(first_leaf_only))?;
+    g.set_u8(w(c.esp, 0x22b), mode)?;
     g.set_u32(w(c.esi, 0xc0c), c.ebx)?;
     g.set_u32(c.esi, c.ebx)?;
     g.set_u32(w(c.esi, 0x404), c.ebx)?;

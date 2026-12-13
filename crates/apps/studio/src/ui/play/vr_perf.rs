@@ -33,16 +33,16 @@ impl super::PlayUi {
         self.play.vr.perf.touch(Instant::now());
         let current = self.play.is_paired() && self.play.vr.on();
         let Some(status) = self.play.vr.perf.latest().filter(|_| current).cloned() else {
-            ui.dummy([0.0, 6.0]);
-            let line = if !self.play.is_paired() {
-                "Start a VR test to see how the headset's picture keeps up."
-            } else if !self.play.vr.on() {
-                "Turn VR on to measure the headset's stream."
+            let line = if current {
+                "Waiting for the first sample…"
             } else {
-                "Waiting for the first numbers from the game."
+                "Streaming shows frame rate, latency and dropped frames here."
             };
-            controls::readout(ui, line, None);
-            if self.play.vr.perf.recording().is_some() && controls::ghost(ui, "Stop recording numbers", "vr-perf-stop") {
+            let recording = self.play.vr.perf.recording().is_some();
+            let [w, h] = ui.content_region_avail();
+            let reserve = if recording { theme::control_h() + 12.0 } else { 0.0 };
+            controls::empty_view(ui, [w, (h - reserve).max(60.0)], "", "Frame timing", line, None);
+            if recording && controls::ghost(ui, "Stop recording numbers", "vr-perf-stop") {
                 self.play.vr.perf.stop_recording();
             }
             return;
@@ -212,7 +212,7 @@ fn waterfall(ui: &Ui, s: &VrStreamStatus) {
             }
         }
     }
-    controls::readout(ui, "Median / 95th percentile; the tick marks the 95th. Queue and Work are inside Encode.", Some(theme::FAINT));
+    controls::note(ui, "The tick marks the 95th percentile. Encode includes Queue and Work.", Some(theme::FAINT));
 }
 
 /// The longest figure among some stages: the bars' full width.
@@ -275,7 +275,7 @@ fn headset_link(ui: &Ui, s: &VrStreamStatus, counts: Option<WireCounts>) {
         for (name, colour, m) in rows {
             stage_row(ui, name, Some(colour), m, scale);
         }
-        controls::readout(ui, "One way starts when Send does, so these don't add to the stages.", Some(theme::FAINT));
+        controls::note(ui, "One way starts when Send does, so these don't add to the stages.", Some(theme::FAINT));
     } else {
         controls::readout(ui, "No headset is reporting each frame's times.", Some(theme::FAINT));
     }
@@ -297,7 +297,7 @@ fn headset_link(ui: &Ui, s: &VrStreamStatus, counts: Option<WireCounts>) {
         row("XR refresh", format!("{hz:.1} Hz"));
     }
     if s.perf.frames.headset_fps.is_some() && s.perf.transport.client_fps.is_none() {
-        controls::readout(ui, "Headset fps counts receipts until the first display report.", Some(theme::FAINT));
+        controls::note(ui, "Headset fps counts receipts until the first display report.", Some(theme::FAINT));
     }
     if let Some(c) = counts {
         row("Lost, last minute", format!("{} ({} Mac, {} headset)", c.lost(), c.dropped_mac, c.dropped_headset));

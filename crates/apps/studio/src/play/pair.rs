@@ -288,6 +288,8 @@ pub enum Request {
     Edit(bool),
     /// The grip inspector (`game.grip`).
     Grip(GripOp),
+    /// One scoped handoff, ability or list read from the World toolbar.
+    Possession(u64),
     /// The VR section (`game.vr`).
     Vr(super::vr::VrOp),
     /// The VR bench (`vr.bench.*`).
@@ -520,6 +522,7 @@ pub struct Bridge {
     pub stand: Option<crate::app::subject::Scene>,
     /// The Engine bench's passes and timing (`play::engine`).
     pub engine: super::engine::Engine,
+    pub(crate) possession: super::possession::State,
     /// Inspect's pick, speed and step (`play::inspect`).
     pub inspect: super::inspect::Inspect,
     /// The Environment tool's A/B slots, set cache and light inspector
@@ -592,6 +595,7 @@ impl Default for Bridge {
             opened: None,
             stand: None,
             engine: Default::default(),
+            possession: Default::default(),
             inspect: Default::default(),
             light_tools: Default::default(),
             environment: Default::default(),
@@ -619,6 +623,7 @@ impl Bridge {
     }
 
     pub(super) fn clear_mirror(&mut self) {
+        self.possession.clear();
         self.prompt = None;
         self.peer_confirmation = None;
         self.pending.clear();

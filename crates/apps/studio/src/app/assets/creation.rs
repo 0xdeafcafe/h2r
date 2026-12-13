@@ -56,6 +56,8 @@ pub(crate) struct NewTagDraft {
     pub scope: NewTagScope,
     pub group: map::FourCC,
     pub path: String,
+    pub package: String,
+    pub destination: crate::app::new_asset::PackageDraft,
     /// The search of the tag type picker.
     pub query: String,
     /// What was last checked, and why it cannot be created.

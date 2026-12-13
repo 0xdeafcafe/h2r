@@ -63,10 +63,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
     let height = theme::control_h();
     let rect = frame::Rect {
         pos: [x, y + top],
-        size: [viewport.work_size()[0], height],
+        size: [viewport.work_size()[0], height + 2.0 * theme::STRIP_INSET_Y],
     };
     let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
-    let _pad = ui.push_style_var(StyleVar::WindowPadding([super::bar::EDGE, 0.0]));
+    let _pad = ui.push_style_var(StyleVar::WindowPadding([super::bar::EDGE, theme::STRIP_INSET_Y]));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(0.0));
     let _bg = ui.push_style_color(StyleColor::WindowBg, theme::BAR_BG);
     frame::pinned(
@@ -92,7 +92,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
         let names: Vec<_> = docs
             .iter()
             .map(|tab| {
-                let title = app.doc_title(tab.doc);
+                let mut title = app.doc_title(tab.doc);
+                if tab.doc == Doc::Hud && title != "HUD" {
+                    title = format!("HUD · {title}");
+                }
                 if app.doc_dirty(tab.doc) { format!("* {title}") } else { title }
             })
             .collect();
@@ -157,7 +160,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
                 id: "document-scripts".to_owned(),
                 glyph: theme::type_glyph::level_tab(LevelTab::Scripts),
                 on: in_scripts,
-                tip: "Scripts: HaloScript for this scenario \u{b7} Content > Game types for .rules".to_owned(),
+                tip: "Scripts: HaloScript for this scenario \u{b7} Rules > Script editor for .rules".to_owned(),
             });
             switches.push(Switch {
                 go: Go::Cinematics,
@@ -357,7 +360,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, top: f32, actions: &mut Vec<Action>) 
             None => {}
         }
     });
-    height
+    rect.size[1]
 }
 
 /// `text` with its first letter upper case: a switch's tooltip without its

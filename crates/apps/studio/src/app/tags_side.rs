@@ -3,7 +3,7 @@
 //!
 //! | The tree has | The side shows |
 //! |---|---|
-//! | nothing selected | **Continue**: the last level opened, large, and **Recent** levels |
+//! | nothing selected | a prompt to select a folder or a tag |
 //! | a folder (a click on it) | a **gallery** of that folder's tags |
 //! | a tag | the tag's own preview and fields, unchanged |
 //!
@@ -26,8 +26,8 @@ use super::map_pack::Picture;
 /// Which of the side's three views is up.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SideView {
-    /// Nothing is selected: the last level and the recent ones.
-    Continue,
+    /// Nothing is selected in the tag tree.
+    Empty,
     /// A folder of the tree, by its path.
     Folder(String),
     /// A tag, by its address: its preview and fields.
@@ -38,7 +38,7 @@ impl SideView {
     /// The word the agent API says.
     pub fn word(&self) -> &'static str {
         match self {
-            Self::Continue => "continue",
+            Self::Empty => "empty",
             Self::Folder(_) => "folder",
             Self::Tag(_) => "tag",
         }
@@ -88,7 +88,7 @@ impl TagsSide {
     pub fn view(&self, front: Option<&str>) -> SideView {
         match &self.folder {
             Some((path, at)) if at.as_deref() == front => SideView::Folder(path.clone()),
-            _ => front.map_or(SideView::Continue, |a| SideView::Tag(a.to_owned())),
+            _ => front.map_or(SideView::Empty, |a| SideView::Tag(a.to_owned())),
         }
     }
 }
@@ -697,9 +697,9 @@ mod tests {
     }
 
     #[test]
-    fn nothing_selected_continues_a_folder_galleries_and_a_tag_previews() {
+    fn the_empty_inspector_gives_way_to_a_folder_or_a_tag() {
         let mut side = TagsSide::default();
-        assert_eq!(side.view(None), SideView::Continue);
+        assert_eq!(side.view(None), SideView::Empty);
         assert_eq!(side.view(Some("tag:weap:a")), SideView::Tag("tag:weap:a".into()));
         // A folder picked with nothing in front.
         side.pick_folder("objects\\weapons", None);
@@ -715,8 +715,8 @@ mod tests {
         assert_eq!(side.view(Some("tag:bitm:b")), SideView::Tag("tag:bitm:b".into()));
         side.pick_folder("globals", None);
         side.clear_folder();
-        assert_eq!(side.view(None), SideView::Continue);
-        assert_eq!(side.view(None).word(), "continue");
+        assert_eq!(side.view(None), SideView::Empty);
+        assert_eq!(side.view(None).word(), "empty");
     }
 
     #[test]

@@ -19,6 +19,7 @@ fn launch_with(variant_file: Option<PathBuf>) -> Launch {
         disc: "/d.iso".into(),
         data: "/data".into(),
         level: "ascension".into(),
+        disc_level: false,
         socket: "/c/editor-1-2.sock".into(),
         map_dir: None,
         editor: true,
@@ -176,7 +177,7 @@ fn superbounce_is_a_launch_game_type_and_starts_on_its_scripts_record() {
     let entries = Mode::catalogue();
     let rows: Vec<_> = entries.iter().filter(|e| e.mode == Mode::Script(SUPERBOUNCE.into())).collect();
     assert_eq!(rows.len(), 1, "listed once");
-    assert_eq!(rows[0].group, "Superbounce");
+    assert_eq!(rows[0].group, "Rules");
     assert_eq!(
         Mode::from_params(None, Some("superbounce"), None),
         Ok(Some(Mode::Script("superbounce".into())))
@@ -206,4 +207,23 @@ fn a_sandbox_run_keeps_the_mode_and_skips_the_editor_override() {
     assert!(args.windows(2).any(|w| w == ["--set", "game.sandbox=halo3"]));
     assert!(args.windows(2).any(|w| w == ["--game-variant", "/scratch/selected.h2variant"]));
     assert!(!env.iter().any(|(key, _)| key == "H2_MAP_DIR"));
+}
+
+#[test]
+fn every_launch_rule_has_an_editable_starter_in_one_library() {
+    let mut editor = crate::app::rules_edit::RulesEditor::default();
+    for entry in Mode::catalogue().into_iter().skip(1) {
+        assert_eq!(entry.group, "Rules");
+        let starter = entry.mode.starter().unwrap_or_else(|| panic!("no starter for {}", entry.label));
+        editor.open_starter(&starter).unwrap();
+        assert!(editor.dirty() && editor.path.is_none(), "a starter is an unsaved copy of {starter}");
+        assert_eq!(editor.text, crate::app::rules_edit::find_starter(&starter).unwrap().1);
+    }
+    assert_eq!(Mode::from_params(None, Some("firefight"), None), Ok(Some(Mode::Firefight)));
+    let (_, source) = crate::app::rules_edit::find_starter("Firefight").unwrap();
+    let (ir, _) = rules::ship(source).unwrap();
+    assert_eq!(ir.header.name, "Firefight");
+    let mut def = firefight::builtin::definitions()[0].clone();
+    def.name = "Firefight".into();
+    assert_eq!(ir.id(), firefight::script::load(&def).unwrap().id());
 }

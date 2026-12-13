@@ -257,7 +257,10 @@ pub mod forge {
             Element::channel(NOTICE, Kind::Message { longest: NOTICE_LONGEST }),
             Element::channel(TEACH, Kind::Training { longest: TEACH_LONGEST }),
         ];
-        elements.extend(pill(BUDGET_PILL, BUDGET_END, BUDGET_COUNT, BUDGET_LONGEST, 0));
+        let [body, end, mut number] = pill(BUDGET_PILL, BUDGET_END, BUDGET_COUNT, BUDGET_LONGEST, 0);
+        // The four-digit number spans both pieces of the pill's outline.
+        number.at = row(Origin::NextGrenadeCount, 2, 2);
+        elements.extend([body, end.over(BUDGET_COUNT), number]);
         elements.push(Element::meter(
             BUDGET_METER,
             Art::StripMeter,

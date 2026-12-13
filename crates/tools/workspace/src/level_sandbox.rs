@@ -10,8 +10,8 @@
 //! ```text
 //! scenario + globals + implicit resources -> SandboxSource -> tag closure
 //!   -> from_source -> sound gestalt, locale tables and sky scale
-//!   -> TagSet::build -> map package items
-//!   -> split -> <images>/<LevelId>.{img,extents,entry}
+//!   -> TagSet::build_resources -> package overlay
+//!   -> <images>/<LevelId>.{img,extents,entry}
 //! ```
 //!
 //! The [`LevelId`] names its inputs ([`content::BuiltInputs`]): the scenario's
@@ -52,13 +52,13 @@ use map::build::{Block, TagPayload, TagSet};
 use map::{CacheType, FourCC};
 use serde::{Deserialize, Serialize};
 use tag_repo_build::build::from_source;
-use tags::repo::skeleton::Extents;
 use tags::repo::{LooseTag, RawRes, TagKey, TagRepo, TagSource};
 use tag_repo_build::BuildOptions;
 
+use crate::base::Base;
 use crate::build::Loaded;
 use crate::builders::BUILDERS_VERSION;
-use crate::level::{Image, image_paths, open_image, put_raw, split, touch, write_image};
+use crate::level::{Image, image_paths, open_image, touch, write_image};
 use crate::sandbox::{Game, Resolved};
 use crate::sandbox_source::{Applied, SandboxSource};
 use vfs::level_map::Mix;
@@ -66,6 +66,7 @@ use vfs::level_map::Mix;
 pub use vfs::level_map::NATIVE;
 
 pub mod preview;
+mod resources;
 pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
@@ -607,8 +608,58 @@ pub fn build_file(
     level: &LevelRef,
     target: &str,
 ) -> Result<BuiltFile, String> {
+    let Prepared { tagset, tags, parts, applied, formats, homes } = prepare(store, set, level, target)?;
+    let (bytes, layout) = tagset.build().map_err(|e| build_error(level, target, e))?;
+    check_layout(level, target, &layout)?;
+    let raw = layout
+        .raw
+        .iter()
+        .zip(&tagset.raw)
+        .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
+        .collect();
+    Ok(BuiltFile {
+        bytes,
+        raw,
+        memory: layout.memory_size,
+        tags,
+        applied,
+        sounds: parts.sounds,
+        strings: parts.strings,
+        skies: parts.skies,
+        formats,
+        homes,
+    })
+}
+
+struct Prepared {
+    tagset: TagSet,
+    tags: usize,
+    parts: Parts,
+    applied: Applied,
+    formats: tags::repo::FormatTable,
+    homes: BTreeMap<u32, BTreeMap<String, String>>,
+}
+
+fn build_error(level: &LevelRef, target: &str, e: impl std::fmt::Display) -> String {
+    format!("level {} under sandbox {target}: {e}", level.stem)
+}
+
+fn check_layout(level: &LevelRef, target: &str, layout: &map::build::BuildLayout) -> Result<(), String> {
+    let fail = |e: &dyn std::fmt::Display| build_error(level, target, e);
+    let bound = map::writer::max_metadata_size(level.cache_type).map_err(|e| fail(&e))?;
+    if layout.memory_size > bound {
+        return Err(fail(&format!(
+            "tag memory {:#x} is over the bound {bound:#x} for the cache type",
+            layout.memory_size
+        )));
+    }
+    Ok(())
+}
+
+/// Common closure and per-level fixups for the export and runtime paths.
+fn prepare(store: &Path, set: &Resolved, level: &LevelRef, target: &str) -> Result<Prepared, String> {
     let set = set.for_cache(level.cache_type);
-    let fail = |e: &dyn std::fmt::Display| format!("level {} under sandbox {target}: {e}", level.stem);
+    let fail = |e: &dyn std::fmt::Display| build_error(level, target, e);
     let mut repo = if level.game.is_some() {
         TagRepo::open(store)
     } else {
@@ -674,35 +725,10 @@ pub fn build_file(
     }
     tagset.file_size_limit = file_size_limit(level);
     let parts = settle(store, &mut tagset, &closure_tags, &mut src).map_err(|e| fail(&e))?;
-    let (bytes, layout) = tagset.build().map_err(|e| fail(&e))?;
-    let bound = map::writer::max_metadata_size(level.cache_type).map_err(|e| fail(&e))?;
-    if layout.memory_size > bound {
-        return Err(fail(&format!(
-            "tag memory {:#x} is over the bound {bound:#x} for the cache type",
-            layout.memory_size
-        )));
-    }
-    let raw = layout
-        .raw
-        .iter()
-        .zip(&tagset.raw)
-        .map(|(&at, r)| (u64::from(at), r.bytes.len() as u64))
-        .collect();
     let applied = src.applied().clone();
     let formats = tag_repo_build::build::format_table(&tagset, &closure_tags);
     let homes = home_table(&tagset, src.steps());
-    Ok(BuiltFile {
-        bytes,
-        raw,
-        memory: layout.memory_size,
-        tags: tags_built,
-        applied,
-        sounds: parts.sounds,
-        strings: parts.strings,
-        skies: parts.skies,
-        formats,
-        homes,
-    })
+    Ok(Prepared { tagset, tags: tags_built, parts, applied, formats, homes })
 }
 
 /// Missing blocks in a retail export can leave the first BSP query with
@@ -919,11 +945,11 @@ fn err(level: &str, e: impl std::fmt::Display) -> String {
 /// Resolve package items against the image the player will use. Appending
 /// tags preserves the original datums in the format and HUD home tables.
 fn apply_map_items(
-    built: &mut BuiltFile,
+    build: &map::build::ResourceBuild,
     level: &LevelRef,
     packages: &[Loaded],
     strict: &BTreeSet<String>,
-) -> Result<crate::ServedMap, String> {
+) -> Result<(crate::ServedMap, Option<resources::Patch>), String> {
     let scope = crate::scope_of(level.cache_type);
     let name = level
         .game
@@ -934,25 +960,26 @@ fn apply_map_items(
         ..Default::default()
     };
     if packages.is_empty() {
-        return Ok(record);
+        return Ok((record, None));
     }
     let taken = crate::maps::built_names(packages).into_iter().collect();
-    let map =
-        map::Map::from_reader(std::io::Cursor::new(&built.bytes)).map_err(|e| e.to_string())?;
+    let source = resources::Source::new(build);
+    let base = Base::Shared(&source);
+    let map = map::Map::from_reader(base.reader()).map_err(|e| e.to_string())?;
     let (applied, held) = crate::rewrite::applied_to(packages, &taken, &target, &map);
     drop(map);
     record.held = held;
     if applied.is_empty() {
-        return Ok(record);
+        return Ok((record, None));
     }
     let patched = crate::onto::build_sandbox_items(
-        &built.bytes,
+        base,
         &applied,
         &target,
         strict,
         file_size_limit(level),
     )?;
-    crate::level::check_tag_memory(&patched, level.cache_type, built.memory)?;
+    crate::level::check_tag_memory(&patched, level.cache_type, build.layout.memory_size)?;
     record.refused = patched.report.refused;
     record.packages = applied
         .iter()
@@ -963,10 +990,9 @@ fn apply_map_items(
     if !record.packages.is_empty() {
         record.added = patched.report.added.len();
         record.changed = patched.report.changed.len();
-        built.bytes = patched.bytes;
-        built.raw.extend(patched.raw);
+        return Ok((record, Some(resources::Patch { overlay: patched.bytes, raw: patched.raw })));
     }
-    Ok(record)
+    Ok((record, None))
 }
 
 /// The image of `req.level` under `req.sandbox`: a hit, or built and kept.
@@ -1057,19 +1083,22 @@ fn assemble_strict(
             entry: Some(entry),
         });
     }
-    let mut built = build_file(req.store, req.sandboxes, &level, &target)?;
+    let built = prepare(req.store, req.sandboxes, &level, &target)?;
+    let resources = built.tagset.build_resources().map_err(|e| build_error(&level, &target, e))?;
+    check_layout(&level, &target, &resources.layout)?;
     let mut entry = entry_of(sandbox)?;
-    if matches!(level.cache_type, CacheType::Campaign | CacheType::Multiplayer) {
-        let items = apply_map_items(&mut built, &level, req.packages, strict)
+    let patch = if matches!(level.cache_type, CacheType::Campaign | CacheType::Multiplayer) {
+        let (items, patch) = apply_map_items(&resources, &level, req.packages, strict)
             .map_err(|e| err(&level.stem, e))?;
         entry.map_items = Some(items);
-    }
-    let (skel, ext) = split(&built.bytes, &Extents::default(), &built.raw, &mut |b| {
-        put_raw(&raw_root, b)
-    })
-    .map_err(|e| err(&level.stem, e))?;
+        patch
+    } else {
+        None
+    };
+    let (skel, ext) = resources::image(resources, patch, &raw_root)
+        .map_err(|e| err(&level.stem, e))?;
     entry.formats = built.formats.words();
-    entry.homes = built.homes.clone();
+    entry.homes = built.homes;
     std::fs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
     content::store::write_atomic(
         &entry_path(req.images, &id),

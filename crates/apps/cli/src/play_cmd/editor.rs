@@ -71,17 +71,16 @@ pub fn boot_work(editor: bool) -> BootWork {
     BootWork { imports: !editor }
 }
 
-/// An editor game's level that does not resolve, in one line that says the
-/// game imports nothing and where the import is; any other launch's error
-/// is unchanged.
-pub fn missing_level(editor: bool, name: &str, e: anyhow::Error) -> anyhow::Error {
-    if !editor {
-        return e;
-    }
-    let first = e.to_string().lines().next().unwrap_or_default().to_owned();
-    anyhow::anyhow!(
-        "{name} is not in the store ({first}); the editor game imports nothing: run the import from Studio's Jobs"
-    )
+pub fn resolve_level(
+    disc: &std::path::Path,
+    data: &std::path::Path,
+    name: &str,
+    difficulty: boot::level_boot::Difficulty,
+) -> Result<boot::level_boot::Request> {
+    let levels = boot::level_boot::launch_levels(disc)?;
+    let selected = boot::level_boot::editor_level_name(&levels, name);
+    boot::level_boot::resolve_from(disc, &levels, Some(data), &selected, difficulty)
+        .map_err(|e| anyhow::anyhow!("Cannot open {name} in Studio: {e:#}"))
 }
 
 /// The mode for these flags, or why the combination is refused.
@@ -338,16 +337,40 @@ mod boot_work_tests {
         assert!(boot_work(false).imports);
     }
 
-    /// A level the store lacks is one line in the editor's words, and a
-    /// plain launch's error is left as it was.
     #[test]
-    fn a_missing_level_is_one_line_that_points_at_the_jobs() {
-        let e = missing_level(true, "halo3_guardian", anyhow::anyhow!("no such level\nthe disc has: a10, a30"));
-        let text = e.to_string();
-        assert_eq!(text.lines().count(), 1, "{text}");
-        assert!(text.contains("imports nothing") && text.contains("Jobs"), "{text}");
-        let plain = missing_level(false, "x", anyhow::anyhow!("no such level"));
-        assert_eq!(plain.to_string(), "no such level");
+    #[ignore = "requires H2_DISC"]
+    fn editor_resolves_retail_zanzibar_with_last_resort_installed() {
+        let disc = std::path::PathBuf::from(std::env::var_os("H2_DISC").expect("set H2_DISC"));
+        let data = tempfile::tempdir().unwrap();
+        let levels = data.path().join("tags/halo3/levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        std::fs::write(levels.join("zanzibar.toml"), r#"
+stem = "zanzibar"
+kind = "multiplayer"
+source = "disc"
+sandbox = "halo2"
+scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
+"#).unwrap();
+        let resolve = |name| resolve_level(&disc, data.path(), name, Default::default()).unwrap();
+        let retail = resolve("zanzibar");
+        assert_eq!(retail.name, "zanzibar");
+        assert_eq!(retail.scenario, resolve("halo2/zanzibar").scenario);
+        assert_eq!(retail.kind, boot::level_boot::Kind::Multiplayer);
+        assert_ne!(retail.map, u32::MAX);
+        assert_eq!(resolve("halo3_zanzibar").name, "halo3_zanzibar");
+    }
+
+    #[test]
+    fn editor_qualifies_disc_zanzibar_and_preserves_other_sources() {
+        let levels = [boot::level_boot::DiscLevel {
+            name: "zanzibar".into(),
+            scenario: r"scenarios\multi\zanzibar\zanzibar".into(),
+            kind: boot::level_boot::Kind::Multiplayer,
+        }];
+        assert_eq!(boot::level_boot::editor_level_name(&levels, "Zanzibar.map"), "halo2/zanzibar");
+        for name in ["halo3_zanzibar", "halo3/zanzibar", "halo2/zanzibar", "custom"] {
+            assert_eq!(boot::level_boot::editor_level_name(&levels, name), name);
+        }
     }
 }
 

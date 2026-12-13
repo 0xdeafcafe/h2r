@@ -121,7 +121,7 @@ impl Palette {
             );
             ui.text(controls::fit_text(ui, &line, width));
             ui.text_disabled("Ctrl/Cmd-click to repeat · Esc to cancel");
-            if ui.is_key_pressed(Key::Escape) {
+            if !ui.is_popup_open(save) && ui.is_key_pressed(Key::Escape) {
                 app.forge_variants.armed = None
             }
         }
@@ -230,16 +230,20 @@ impl Palette {
             ui.open_popup(save);
         }
         ui.set_item_tooltip("Keep the selected things as a prefab of the palette");
-        if let Some(_modal) = ui.begin_modal_popup_config(save).begin() {
-            ui.input_text("Name", &mut self.prefab_name).build();
+        let mut shown = true;
+        if let Some(_modal) = controls::auto_dialog(ui, save, Some(&mut shown)) {
+            theme::section(ui, "Name");
+            ui.set_next_item_width(controls::dialog_width(ui, 320.0));
+            ui.input_text("##prefab-name", &mut self.prefab_name).build();
             if let Some(e) = &self.error {
                 crate::ui::states::failed(ui, "The prefab was not saved", e)
             }
-            if controls::ghost(ui, "Cancel", "forge-prefab-cancel") {
-                ui.close_current_popup();
-            }
+            let cancel = controls::ghost(ui, "Cancel", "forge-prefab-cancel") || ui.is_key_pressed(Key::Escape);
             ui.same_line();
-            if controls::action(ui, "Save", "forge-prefab-ok") {
+            let save = controls::primary_action_off(ui, "Save", "forge-prefab-ok", None);
+            if cancel {
+                ui.close_current_popup();
+            } else if save {
                 match app.forge_prefab_save(self.prefab_name.trim()) {
                     Ok(_) => {
                         self.library = None;

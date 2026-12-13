@@ -65,7 +65,15 @@ Engine reads, Halo 1's change-colour layout and sources, and the sources each ob
   model's shaders read C, else A (`h1::halo2_slots`).
 - Every object with a Halo 1 change colour, or whose model reads C, gets four
   elements (`rebuild::object_change_colors`) holding the H1 permutations as
-  initial permutations (variant 0). Devices also carry darken-by and
+  initial permutations (variant 0). Xbox and Custom Edition caches store
+  cumulative thresholds. `h1::ChangeColour::read_permutations` subtracts
+  the previous threshold in each slot because Halo 2 adds the individual
+  weights (`0x000be422`). A decreasing or non-finite threshold or one
+  outside 0 to 1 fails conversion. Actor variants supply their own RGB
+  bounds in the slots they specify. The cryo technician's uniform uses
+  the tech variant's yellow while the skin still uses the crewman's
+  two equally weighted options.
+- Devices also carry darken-by and
   scale-by imports or converted outputs in the second block (a10's shield
   station's two ranges follow its two power outputs;
   [role-audit.md](role-audit.md)).

@@ -123,7 +123,9 @@ also copy each image's first three local LODs into new raw resources.
 regions, the 128-byte string slots, the string-ID offsets and blob, the
 tag-name blob and offsets, low-detail bitmaps and more raw data, then the
 tag index, then the ordinary metadata, which ends the file. Tables are
-`0x200`-aligned. The index loads at `0x80061000`; BSP regions load at
+`0x200`-aligned.
+
+The index loads at `0x80061000`. BSP regions load at
 `0x80061000 + D` (header `+0x14`); the metadata at
 `0x80061000 + +0x1c - +0x18`. The tag-entry table follows the group
 table directly (`0x80061020 + 12 × groups`). The index region `D` is much
@@ -209,6 +211,14 @@ move retail tags away from their old addresses while reusing freed space).
 `check_tag_memory = false` skips the tag-memory bound below; only for
 offline sizing or round trips. Firefight uses the final layout to report
 per-part costs and refuses to publish a package over the bound.
+
+For a fresh, unpinned set, `TagSet::build_resources` returns the original
+resource buffers alongside the structural bytes. The same builder assigns
+file offsets, enforces size bounds and resolves references for both outputs.
+`ResourceBuild::parts` visits each range in file order, including alignment
+padding, so the XOR checksum matches the contiguous export. The
+[workspace](../../tools/workspace/asset-store.md#runtime-assembly) uses
+the parts directly for package reads and image assembly.
 
 `TagSet::from_map_streamed` decomposes the same way but leaves the
 prefix in the source: `PinnedImage::file` is empty and
@@ -309,6 +319,7 @@ engine reads entries through `0x4e3b44`, which `cache_tags_load`
 publishes, docs/hooking/guest-layout/tag_get_checked.md).
 Moving the groups risks a reader of the group table other than through
 the header's `+0` pointer, which `tag_group_find` (`0x122d00`, E) uses.
+
 Converted Halo 1 multiplayer maps move the entries
 ([multiplayer.md](../../games/h1/multiplayer/multiplayer.md)); the Firefight kit moves the
 groups ([firefight.md](../firefight/firefight.md)). No game run has checked

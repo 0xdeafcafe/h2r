@@ -842,6 +842,7 @@ impl App {
     /// [`super::Action::ShowHome`]: bring the Home tab forward. The
     /// documents stay open and keep what they had in front.
     pub(super) fn show_home(&mut self) {
+        self.frame.devices = false;
         self.set_scope(Scope::Project);
     }
 

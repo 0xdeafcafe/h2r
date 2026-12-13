@@ -192,16 +192,20 @@ impl Library {
     pub(crate) fn load_model_lighting<R: Read + Seek>(&mut self, map: &mut Map<R>) {
         // Only a shader with extra passes requires this graph. Other model
         // materials can still use the base when its compiled graph is missing.
-        self.model_lighting = self.read_model_lighting(map).ok().map(std::sync::Arc::new);
+        let _ = self.load_lighting(map, &TEX_BUMP);
     }
 
-    fn read_model_lighting<R: Read + Seek>(
-        &self,
+    pub(crate) fn load_lighting<R: Read + Seek>(
+        &mut self,
         map: &mut Map<R>,
-    ) -> Result<tags::shader::TemplatePostprocess> {
+        layout: &Layout,
+    ) -> Result<()> {
+        if self.lighting.contains_key(layout.stem) {
+            return Ok(());
+        }
         let id = self
-            .stem(&TEX_BUMP)
-            .ok_or(Error::Invalid("missing model lighting stem"))?;
+            .stem(layout)
+            .ok_or(Error::Invalid("missing lighting stem"))?;
         let mut lib =
             tags_material::ShaderLibrary::read(map).map_err(|e| Error::Textures(e.to_string()))?;
         let graph = lib
@@ -211,45 +215,54 @@ impl Library {
         graph
             .validate()
             .map_err(|e| Error::Textures(e.to_string()))?;
-        Ok(graph.clone())
+        self.lighting
+            .insert(layout.stem, std::sync::Arc::new(graph.clone()));
+        Ok(())
     }
 
     pub fn model_default_stem(&self, passes: &[(usize, TagId)], masked: bool) -> Result<Block> {
-        let mut graph = self
-            .model_lighting
-            .as_deref()
-            .ok_or(Error::Invalid("missing model lighting graph"))?
-            .clone();
-        // The lighting, shadow and fog programs and all their bindings use
-        // the tex_bump parameters. The extra pass samples bitmap 5, with
-        // the identity transform of vector 1 in c[18] and c[19].
+        let graph = self
+            .lighting
+            .get(TEX_BUMP.stem)
+            .ok_or(Error::Invalid("missing model lighting graph"))?;
+        Self::illuminated_stem(graph, passes, masked.then_some((5, 1)))
+    }
+
+    /// Keep the lighting, reflection, shadow and fog passes and every LOD.
+    /// The extra passes can sample a mask with its own c[18..19] transform.
+    pub(super) fn illuminated_stem(
+        graph: &tags::shader::TemplatePostprocess,
+        passes: &[(usize, TagId)],
+        mask: Option<(u8, u8)>,
+    ) -> Result<Block> {
+        let mut graph = graph.clone();
         // Child-range starts are nine bits. A range that wraps here would
         // silently bind an unrelated native pass or bitmap.
         if graph.implementations.len() >= 512
             || graph.passes.len() + passes.len() > 512
-            || (masked && graph.bindings.len() + 3 > 512)
+            || (mask.is_some() && graph.bindings.len() + 3 > 512)
         {
             return Err(Error::Invalid("model lighting graph exceeds packed ranges"));
         }
         let bindings = graph.bindings.len() as u16;
         let imp = graph.implementations.len() as u16;
         let mut implementation = ImplementationBindings::default();
-        if masked {
+        if let Some((bitmap, transform)) = mask {
             graph.bindings.extend([
                 ParameterBinding {
                     word: 0,
                     b2: 0,
-                    source: 5,
+                    source: bitmap,
                 },
                 ParameterBinding {
                     word: 0x1b0,
                     b2: 0,
-                    source: 1,
+                    source: transform,
                 },
                 ParameterBinding {
                     word: 0x1b1,
                     b2: 0,
-                    source: 1,
+                    source: transform,
                 },
             ]);
             implementation.bitmaps = IndexRange {

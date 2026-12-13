@@ -49,11 +49,8 @@ pub struct Modeling {
     /// "Allow unverified geometry writes": off by default, and while off
     /// a save with geometry edits is refused.
     pub allow_unverified: bool,
-    /// Level collision edits by structure: the blocks a solid added to a
-    /// structure's collision makes (`geometry_edit::level_collision`).
-    /// Play sends them to a paired game (`play::collision_sync`).
-    pub level_collision: std::collections::BTreeMap<map::TagId, geometry_edit::level_collision::LevelEdit>,
-    /// Bumped on every change to [`Self::level_collision`].
+    /// Bumped on an explicit box edit. Undo and redo also invalidate
+    /// the staging and map review caches through the geometry revision.
     pub level_collision_rev: u64,
     /// The sculpt brush's settings (docs/tools/mesh-edit/modeling.md, "Sculpting").
     pub brush: BrushSettings,
@@ -232,7 +229,6 @@ impl App {
         if self.modeling.for_rev != rev {
             self.modeling.session.clear();
             self.modeling.tool.last = None;
-            self.modeling.level_collision.clear();
             self.modeling.level_collision_rev += 1;
             self.modeling.for_rev = rev;
         }
@@ -241,11 +237,9 @@ impl App {
     /// Set (or, with `None`, drop) structure `tag`'s level collision edit.
     pub fn set_level_collision(&mut self, tag: map::TagId, edit: Option<geometry_edit::level_collision::LevelEdit>) {
         self.sync_modeling();
-        match edit {
-            Some(e) => self.modeling.level_collision.insert(tag, e),
-            None => self.modeling.level_collision.remove(&tag),
-        };
-        self.modeling.level_collision_rev += 1;
+        if self.modeling.session.set_collision_boxes(tag, edit) {
+            self.modeling.level_collision_rev += 1;
+        }
     }
 
     /// The open map's structure targets, and a render model's sections
@@ -338,7 +332,7 @@ impl App {
             } => self.add_collision_box(structure, lo, hi, material),
             ModelAction::SaveToTarget => self.save_mesh_edits(None).map(|_| ()).map_err(|e| e.to_string()),
             ModelAction::ClearCollision { structure } => {
-                let had = self.modeling.level_collision.contains_key(&structure);
+                let had = self.modeling.session.collision_boxes().contains_key(&structure);
                 self.set_level_collision(structure, None);
                 self.info(if had {
                     format!("{:#010x}: level collision as the file holds it", structure.0)
@@ -393,7 +387,7 @@ impl App {
     /// [`ModelAction::AddCollisionBox`]: the structure's edit with the box
     /// added, its level read from the open map the first time.
     fn add_collision_box(&mut self, structure: map::TagId, lo: [f32; 3], hi: [f32; 3], material: u16) -> Result<(), String> {
-        let edit = match self.modeling.level_collision.get(&structure) {
+        let edit = match self.modeling.session.collision_boxes().get(&structure) {
             Some(edit) => edit.add_box(lo, hi, material),
             None => {
                 let source = self.session.source().cloned().ok_or("no scenario is open")?;
@@ -487,7 +481,7 @@ impl App {
     pub(crate) fn geometry_changes(&self) -> GeometryChanges {
         let g = &self.modeling.session;
         let mut c = GeometryChanges::default();
-        let edited = g.has_changes() || !self.modeling.level_collision.is_empty();
+        let edited = g.has_changes() || !self.modeling.session.collision_boxes().is_empty();
         if g.has_changes() {
             match g.changes() {
                 Ok(p) => {
@@ -534,7 +528,7 @@ impl App {
                 Err(e) => c.refusal = Some(e.to_string()),
             }
         }
-        for (tag, edit) in &self.modeling.level_collision {
+        for (tag, edit) in g.collision_boxes() {
             // Both rewrite the same level blocks from the map's copy: one
             // would undo the other.
             if g.level_change(*tag).is_some() && c.refusal.is_none() {

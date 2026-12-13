@@ -70,8 +70,10 @@ fn a_sample_reads_the_units_control_fields() {
 #[test]
 fn a_capture_whose_unit_is_gone_stops_and_says_why() {
     let mut s = State {
+        busy: false,
         possessed: None,
         capture: Some(Running {
+            map_epoch: 2,
             unit: 0xe001_0004,
             first_tick: 10,
             samples: Vec::new(),
@@ -79,27 +81,29 @@ fn a_capture_whose_unit_is_gone_stops_and_says_why() {
         }),
     };
     // No objects array: the unit does not resolve.
-    tick(&mut s, &FakeGuest::new());
+    tick(&mut s, &FakeGuest::new(), 2);
     let run = s.capture.as_ref().unwrap();
     assert!(run.samples.is_empty());
     assert!(run.stopped.as_deref().is_some_and(|w| w.contains("gone")));
     // A stopped capture takes no more ticks, and status says nothing runs.
-    tick(&mut s, &FakeGuest::new());
+    tick(&mut s, &FakeGuest::new(), 2);
     assert_eq!(status(&s)["capturing"], Value::Null);
 }
 
 #[test]
 fn a_full_capture_stops_at_the_most_it_keeps() {
     let mut s = State {
+        busy: false,
         possessed: None,
         capture: Some(Running {
+            map_epoch: 2,
             unit: 1,
             first_tick: 0,
             samples: vec![Sample::default(); MAX_SAMPLES],
             stopped: None,
         }),
     };
-    tick(&mut s, &FakeGuest::new());
+    tick(&mut s, &FakeGuest::new(), 2);
     assert!(s.capture.unwrap().stopped.unwrap().contains("most"));
 }
 
@@ -109,4 +113,20 @@ fn players_are_named_player_n() {
     assert_eq!(player_index(Some("player.3")).unwrap(), 3);
     assert!(player_index(Some("sim.1")).is_err());
     assert!(player_index(Some("player.99")).is_err());
+}
+
+#[test]
+fn a_capture_never_follows_a_reused_handle_into_another_map() {
+    let mut s = State {
+        capture: Some(Running {
+            map_epoch: 2,
+            unit: 1,
+            first_tick: 0,
+            samples: Vec::new(),
+            stopped: None,
+        }),
+        ..State::default()
+    };
+    tick(&mut s, &FakeGuest::new(), 3);
+    assert_eq!(s.capture.unwrap().stopped.as_deref(), Some("the map changed"));
 }

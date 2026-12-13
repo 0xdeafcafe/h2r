@@ -4,7 +4,7 @@
 
 use crate::model::{WidgetKey, WidgetKind};
 use crate::place::{Rect, SCREEN};
-use crate::render::Picture;
+use crate::render::{Cover, Picture};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {
@@ -38,8 +38,8 @@ pub const OVERLAP_MIN: u32 = 4;
 ///   [`OVERLAP_MIN`] opaque pixels and neither's rectangle holds the
 ///   other's (warning). Nested rectangles are layers by design (a panel
 ///   over its meter, a flash over its bar) and are not flagged;
-/// - **text spills**: a drawn text widget's rectangle crosses a drawn
-///   bitmap widget's but is not inside it (warning);
+/// - **text spills**: a text's ink crosses a bitmap's art and no
+///   crossed bitmap contains the text rectangle (warning);
 /// - **text over text**: two drawn texts share opaque pixels (warning).
 pub fn check(p: &Picture) -> Vec<Finding> {
     let mut out = Vec::new();
@@ -50,6 +50,7 @@ pub fn check(p: &Picture) -> Vec<Finding> {
         y1: SCREEN[1],
     };
     let frame = p.frame.rect();
+    let mut frame_cover = None;
     let drawn: Vec<_> = p.placed.iter().filter(|w| w.drawn && w.rect.is_some()).collect();
     for w in &drawn {
         let r = w.rect.unwrap();
@@ -62,6 +63,13 @@ pub fn check(p: &Picture) -> Vec<Finding> {
                 widgets: id,
             });
         } else if !frame.contains(&r) {
+            // The screen check above keeps the full rectangle, since pixels
+            // beyond the canvas have already been clipped from the cover.
+            if let Some(ink) = &w.cover
+                && ink.overlap(frame_cover.get_or_insert_with(|| Cover::rect(&frame))) == ink.count()
+            {
+                continue;
+            }
             out.push(Finding {
                 severity: Severity::Note,
                 code: "outside_frame",
@@ -123,6 +131,18 @@ pub fn check(p: &Picture) -> Vec<Finding> {
             .filter(|b| b.rect.unwrap().intersect(&rt).is_some())
             .collect();
         if crossed.is_empty() || crossed.iter().any(|b| b.rect.unwrap().contains(&rt)) {
+            continue;
+        }
+        // The line box includes the font's ascent and descent. Its blank
+        // rows can cross an adjacent icon even with a clear gap in the art.
+        let crossed: Vec<_> = crossed
+            .into_iter()
+            .filter(|b| match (&t.cover, &b.cover) {
+                (Some(text), Some(art)) => text.overlap(art) > 0,
+                _ => true,
+            })
+            .collect();
+        if crossed.is_empty() {
             continue;
         }
         let mut ids = vec![(t.hud, t.key)];

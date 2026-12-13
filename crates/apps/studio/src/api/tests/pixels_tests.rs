@@ -315,3 +315,24 @@ fn the_preview_needs_a_document() {
     let mut api = Api::new();
     assert_eq!(code_of(api.call(&mut app, m::BITMAP_PREVIEW, json!({}))), code::NO_DOCUMENT);
 }
+
+#[test]
+fn switching_pixels_tags_preserves_off_map_layers_size_and_undo() {
+    let (t, mut app, mut api) = opened("pixels-switch");
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op":"layer.add","name":"ink"}));
+    call(&mut api, &mut app, m::PIXELS_MIPS, json!({"size":[8,8]}));
+    let active = app.pixels.active;
+    let other = "bitm:other";
+    call(&mut api, &mut app, m::PIXELS_IMPORT, json!({"tag":other,"file":t.path("out/pixels.png")}));
+    assert_eq!(app.pixels.unsaved().collect::<Vec<_>>(), [other, TAG]);
+    let back = call(&mut api, &mut app, m::PIXELS_IMPORT, json!({"tag":TAG}));
+    assert_eq!(back["width"], 8);
+    assert_eq!(back["layers"][1]["name"], "ink");
+    assert_eq!(app.pixels.active, active);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(app.pixels_doc().unwrap().width(), 4);
+    call(&mut api, &mut app, m::PIXELS_SAVE, json!({"package":"mine"}));
+    assert_eq!(app.pixels.unsaved().collect::<Vec<_>>(), [other]);
+    assert!(app.pixels_undo(true).unwrap());
+    assert_eq!(app.pixels_doc().unwrap().width(), 8);
+}

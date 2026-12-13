@@ -2,7 +2,7 @@
 //!
 //! Codex makes Studio's pictures: the CLI on the user's ChatGPT sign-in,
 //! run by [`crate::imagegen::codex::CodexCli`]. This is the account side of
-//! it, what Account > Codex and `codex.*` show and do:
+//! it, what Content > New picture > Codex and `codex.*` show and do:
 //!
 //! - [`probe`]: `codex --version` and `codex login status`, read into a
 //!   [`Status`] (installed, version, signed in, the account kind);
@@ -76,7 +76,7 @@ impl Status {
         }
         if !self.signed_in {
             return Some(
-                "Codex is signed out: choose Account > Codex > Sign in (it opens your browser), or run `codex login` in a terminal and sign in with ChatGPT."
+                "Codex is signed out: choose Content > New picture > Codex > Sign in (it opens your browser), or run `codex login` in a terminal and sign in with ChatGPT."
                     .to_owned(),
             );
         }
@@ -497,7 +497,7 @@ fn say(e: GenError) -> GenError {
     match e {
         GenError::Missing(_) => GenError::Missing(format!("Codex is not installed: {INSTALL}.")),
         GenError::Unauthenticated(m) => GenError::Unauthenticated(format!(
-            "Codex is signed out: choose Account > Codex > Sign in, or run `codex login` and sign in with ChatGPT ({m})"
+            "Codex is signed out: choose Content > New picture > Codex > Sign in, or run `codex login` and sign in with ChatGPT ({m})"
         )),
         other => other,
     }

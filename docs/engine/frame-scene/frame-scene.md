@@ -322,6 +322,12 @@ The guest's own setup call, the display views and the lighting step take the sam
 | published without one (none made yet, or one another object owns) | a new record as `0x0003ddd0` makes it (`object_lighting::init`, `colours_at`): owner, unset stamps and LOD bytes, the default light, the callback, each view's permutations, the change colours |
 | not published | none: the walk stops (`LightingRefusal::Unpublished`); the objects stage logs the gap once and the object draws nothing |
 
+If the published lighting record has an empty colour count (`+0xb8`) and
+the body has change colours (`+0x124` holds at least one 24-byte pair),
+`setup/lighting.rs::refresh` packs the current RGB values into the walk's
+copy. This preserves the light sample and restores static colours even
+when the object has no colour function. An uncoloured body needs no write.
+
 The sections, palette reuse, LOD chooser and lighting refresh read and write these records; an object the walk reaches twice (an overlay pass, then the base) finds what the first pass left, as in retail. The per-view LOD byte and permutation row then take what the object's last frame left (`setup/lod_carry.rs`; [native-objects.md](../native-render/objects/native-objects.md), "The LOD and permutation rows across frames"), so the frame step chooses each LOD with retail's hysteresis. The rest of the record goes with the walk.
 
 The setup's ports, the record writer (`records::plan_append`) and the item build are the guest's own too and take a record as an address, so the walk's overlay serves the records in a window of its own (`cache_store::WINDOW`, `0xffe00000`, `Staged::holding`) that no guest data uses; nothing written there reaches the sim. The object's frame is read without the arena's lighting (`objects::read_object_unlit`) and takes the walk's.

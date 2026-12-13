@@ -44,20 +44,19 @@ pub(super) fn class_words(c: Class) -> &'static str {
 
 impl super::PlayUi {
     /// A tab with nothing to show: one quiet line.
-    fn vr_quiet(&self, ui: &Ui, line: &str) {
-        ui.dummy([0.0, 6.0]);
-        controls::readout(ui, line, None);
+    fn vr_quiet(&self, ui: &Ui, title: &str, line: &str) {
+        controls::empty_view(ui, ui.content_region_avail(), "", title, line, None);
     }
 
     // Hold -------------------------------------------------------------
 
     pub(super) fn vr_hold(&mut self, ui: &Ui, app: &mut App) {
         if !self.play.is_paired() {
-            return self.vr_quiet(ui, "Start a VR test to tune how a weapon is held.");
+            return self.vr_quiet(ui, "Grip adjustments", "During a test, choose what to hold and adjust the hand position.");
         }
         theme::group_header(ui, "Weapon");
         controls::row_label(ui, "In the hands", LABEL_W);
-        let label = self.play.bench.equipped.as_ref().map_or("None".to_owned(), |w| format!("{}  ·  {}", w.name, class_words(w.class)));
+        let label = self.play.bench.equipped.as_ref().map_or_else(|| "None".to_owned(), |w| w.name.clone());
         if let Some(_list) = controls::menu(ui, &label, "vr-hold-weapon", "Give the player a weapon from content/vr/grips") {
             if self.play.bench.weapons.is_empty() {
                 controls::readout(ui, "No grips in content/vr", None);
@@ -187,7 +186,7 @@ impl super::PlayUi {
 
     pub(super) fn vr_body(&mut self, ui: &Ui) {
         if !self.play.is_paired() {
-            return self.vr_quiet(ui, "Start a VR test to see your character from outside.");
+            return self.vr_quiet(ui, "Body camera", "During a test, orbit the player and adjust the camera distance.");
         }
         theme::group_header(ui, "Camera");
         let mirror = self.play.bench.mirror;
@@ -224,7 +223,6 @@ impl super::PlayUi {
                 height_m: Some(home.height_m),
             })));
         }
-        controls::readout(ui, "Or drag the Body view to walk round, and scroll to come closer.", Some(theme::FAINT));
 
         theme::group_header(ui, "Motion");
         controls::row_label(ui, "Moved by", LABEL_W);
@@ -236,7 +234,7 @@ impl super::PlayUi {
         if self.play.bench.source == SourceMode::Replay {
             let file = self.play.bench.file.clone().or_else(|| self.play.vr.picked.clone());
             let playing = self.play.bench.playing;
-            controls::readout(ui, &file.map_or("Pick a recording from Rec above.".into(), |f| {
+            controls::note(ui, &file.map_or("Pick a recording from Rec above.".into(), |f| {
                 if playing { format!("Replaying {f}.") } else { format!("Selected: {f}. Start replay from Rec above.") }
             }), None);
         }
@@ -247,7 +245,12 @@ impl super::PlayUi {
     pub(super) fn vr_controls(&mut self, ui: &Ui) {
         let listening = self.play.editor.keys.listening.clone();
         let paired = self.play.is_paired();
-        controls::readout(ui, if paired { "Choose an action, then press a controller button to bind it." } else { "Start a VR test to listen for controller buttons. Reset and Save are available offline." }, None);
+        let hint = if paired {
+            "Choose an action, then press a controller button to bind it."
+        } else {
+            "You can reset and save bindings offline. Button capture needs a test."
+        };
+        controls::note(ui, hint, None);
         let width = ui.content_region_avail()[0];
         // A column at the right holds each changed row's own Reset.
         let reset_w = 64.0;
@@ -311,17 +314,17 @@ impl super::PlayUi {
     // Settings ---------------------------------------------------------
 
     pub(super) fn vr_settings(&mut self, ui: &Ui) {
+        if !self.play.is_paired() {
+            return self.vr_quiet(ui, "Video and comfort", "The running game provides the available settings.");
+        }
         let rows: Vec<Row> = self.play.editor.graphics.rows.clone();
-        theme::group_header(ui, "Game");
-        controls::row_label(ui, "Menu", LABEL_W);
-        let off = (!self.play.is_paired()).then_some("Start a VR test first");
-        if controls::action_off(ui, "Pause menu", "vr-pause-menu", off) {
+        if controls::action(ui, "Pause menu", "vr-pause-menu") {
             self.play.request(R::VrEditor(EditorOp::PauseMenu));
         }
         ui.set_item_tooltip("Open the game's own pause menu in the headset");
         for group in SettingGroup::ALL {
             let here: Vec<&Row> = rows.iter().filter(|r| SettingGroup::of(&r.key) == group).collect();
-            let preview = group == SettingGroup::Picture && self.play.is_paired();
+            let preview = group == SettingGroup::Picture;
             if here.is_empty() && !preview {
                 continue;
             }
@@ -339,14 +342,12 @@ impl super::PlayUi {
             }
         }
         if rows.is_empty() {
-            let line = if !self.play.is_paired() {
-                "Start a VR test to change its settings."
-            } else if self.play.editor.graphics.reading {
+            let line = if self.play.editor.graphics.reading {
                 "Reading the game's settings…"
             } else {
                 "This game build lists no VR settings."
             };
-            self.vr_quiet(ui, line);
+            controls::note(ui, line, None);
         }
     }
 

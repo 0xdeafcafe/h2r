@@ -28,8 +28,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "asset.new",
-        "Start a picture asset: `kind` (texture, icon, decal or sprite) and `prompt` (what it shows) make an image job at the kind's size (or `size`) with the image source in use, Codex by default. No reference goes with it, so nothing of the disc is sent; `brief` is the sha256 of a reference.brief and steers it as in image.generate. Refused with the fix (codex.missing, codex.signed_out) when Codex is not installed or signed out. Answers the asset at once; asset.new.result has the picture, asset.new.keep (the owner's) puts it in a package",
-        r#"{"kind":"texture|icon|decal|sprite","prompt":"string","name?":"string (letters, digits, - _; made from the prompt)","package?":"string (a local package's id; default the edit target)","size?":"[w,h]","brief?":"string (a reference.brief sha256)"}"#,
+        "Start a picture asset: `kind` (texture, icon, decal or sprite) and `prompt` (what it shows) make an image job at the kind's size (or `size`) with the configured source or an explicit source (codex or claude). Claude makes vector drawings with claude -p. No reference goes with it, so nothing of the disc is sent; `brief` is the sha256 of a reference.brief and steers it as in image.generate. Refused with the fix (codex.missing, codex.signed_out) when Codex is not installed or signed out. Answers the asset at once; asset.new.result has the picture, asset.new.keep (the owner's) puts it in a package",
+        r#"{"kind":"texture|icon|decal|sprite","prompt":"string","source?":"codex|claude","name?":"string (letters, digits, - _; made from the prompt)","package?":"string (a local package's id; default the edit target)","size?":"[w,h]","brief?":"string (a reference.brief sha256)"}"#,
         ASSET_SHAPE,
         r#"{"kind":"icon","prompt":"a round blue badge"}"#,
     ),
@@ -141,6 +141,7 @@ fn new(app: &mut App, p: &P) -> Reply {
         }
     };
     let req = NewRequest {
+        source: p.opt_str("source")?.map(str::to_owned),
         kind: p.str("kind")?.to_owned(),
         prompt: p.str("prompt")?.to_owned(),
         name: p.opt_str("name")?.map(str::to_owned),

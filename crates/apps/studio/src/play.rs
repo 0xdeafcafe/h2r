@@ -53,6 +53,7 @@ mod feedback;
 mod forge;
 pub(crate) mod film;
 pub mod grip;
+pub(crate) mod possession;
 pub mod vr;
 pub mod vr_perf;
 pub mod vr_bench;
@@ -991,8 +992,7 @@ impl Play {
         self.run_launch(app, launch)
     }
 
-    /// The launch for the open map: writes the edited map to the scratch
-    /// directory for `H2_MAP_DIR`.
+    /// Prepare the native store descriptor or the document's edited copy.
     pub fn prepare(&mut self, app: &mut App) -> Result<launch::Launch, String> {
         self.prepare_launch(app, None, None)
     }
@@ -1036,6 +1036,17 @@ impl Play {
             let data = app.data_root();
             let level = package.launch_level(&disc, &data)?;
             (data, package.dir().to_owned(), level, false)
+        } else if setup.sandbox == setup::Sandbox::Native && variant.is_none()
+            && let Some(preview) = Self::store_preview(app)
+        {
+            // A private descriptor keeps the normal editable launch and
+            // reload contract. It contains no map bytes or host paths.
+            let root = launch::scratch();
+            std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+            let dir = tempfile::Builder::new().prefix("store-").tempdir_in(root)
+                .map_err(|e| format!("Preparing the store launch: {e}"))?;
+            preview.write(dir.path()).map_err(|e| format!("Preparing {}: {e}", preview.stem))?;
+            (app.data_root(), dir.keep(), preview.stem, false)
         } else {
             let session = &app.session;
             let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
@@ -1083,7 +1094,11 @@ impl Play {
         let variant_file = variant
             .map(|text| launch::write_variant(&launch::scratch(), text))
             .transpose()?;
+        let disc_level = app.source().is_some_and(|source| {
+            launch::source_disc(source).as_deref() == Some(disc.as_path()) && source.location(&level).is_ok()
+        });
         Ok(launch::Launch {
+            disc_level,
             h2,
             disc,
             data,
@@ -1160,8 +1175,12 @@ impl Play {
                 self.launched_copy = l.map_dir.as_ref().filter(|_| document).and_then(|dir| {
                     // The checksum of the saved launch copy includes unsaved
                     // edits to the document. Later edits keep this identity.
-                    let source = scenario_edit::MapSource::file(launch::launch_copy(dir, &l.level));
-                    let checksum = source.open().ok()?.header().checksum;
+                    let checksum = if workspace::serve::StorePreview::read(dir).ok()?.is_some() {
+                        app.session.source_checksum()?
+                    } else {
+                        let source = scenario_edit::MapSource::file(launch::launch_copy(dir, &l.level));
+                        source.open().ok()?.header().checksum
+                    };
                     Some((endpoint.clone(), app.session.world_rev(), checksum))
                 });
                 self.start(
@@ -1252,6 +1271,13 @@ impl Play {
     /// on drawing the Editor camera.
     pub(crate) fn rests(&self) -> bool {
         self.own_game() && self.is_paired() && self.has_method(SIM_MOUNT)
+    }
+
+    // Stop leaves the editor camera drawing on a game with sim.mount.
+    // Only a session pause or a pending handoff has to defer live writes.
+    fn defer_warm_edits(&self, app: &App) -> bool {
+        app.pairing.play_state == PlayState::Warm
+            && !(app.pairing.held && self.rests() && self.figure_wait.is_none())
     }
 
     /// Mounts (`true`) or unmounts the own game's simulation in place
@@ -1693,6 +1719,7 @@ impl Play {
         }
         // Revalidate queued controls against the newest map, session and local unit.
         self.take_requests(app, now);
+        self.observe_possession(app);
         self.poll_rest_copy(app);
         self.poll_vr_scene(app);
         self.send_rules_reload(app);
@@ -1731,9 +1758,7 @@ impl Play {
             // write is in flight: a drag sends at most one batch a frame,
             // each the diff of everything changed since the last answer.
             let changed = self.edits.document_changed(app);
-            if app.pairing.play_state == PlayState::Warm {
-                // A warm game is not shown: edits wait, and the next Play
-                // sends them (`playtest`: a send, or a reload for geometry).
+            if self.defer_warm_edits(app) {
                 if changed {
                     self.refresh_pending(app, false);
                 }
@@ -1867,6 +1892,7 @@ impl Play {
                     self.playtest_consent = false;
                 }
                 Request::Grip(op) => self.grip_request(app, op),
+                Request::Possession(id) => self.possession_request(app, id),
                 Request::Vr(op) => self.vr_request(app, op),
                 Request::Bench(op) => self.bench_request(app, op),
                 Request::VrEditor(op) => self.editor_request(app, op),
@@ -2108,6 +2134,7 @@ impl Play {
                 if self.is_paired() {
                     self.feedback.toast(format!("The live view stopped answering: {why}"), true, Instant::now());
                 }
+                app.pairing.possession.clear();
                 self.objects.transport_lost();
                 if matches!(self.waiting, Waiting::Spawn(_)) {
                     app.error("game link closed before the player move was acknowledged");
@@ -2166,6 +2193,9 @@ impl Play {
             Event::Poll(status) => {
                 let activation = status["at"]["activation"].as_u64();
                 if let Ok(s) = serde_json::from_value::<Status>(status) {
+                    if self.status_activation != activation || self.map() != s.at.map.as_deref() || s.load.is_some() {
+                        app.pairing.possession.clear();
+                    }
                     self.status_activation = activation;
                     self.world_cut.observe(&s.at, self.reload_copy.is_some());
                     self.paused = s.at.paused;
@@ -2283,6 +2313,7 @@ impl Play {
             }
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
+            (Purpose::Possession(id), result) => self.possession_answer(app, id, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),
             (Purpose::VrEditor, result) => self.editor_answer(app, method, result),
@@ -2631,6 +2662,32 @@ impl Play {
             return;
         }
         let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
+        // The first local unit can be created by a simulation tick. A
+        // preview held at tick zero cannot supply that unit until Play.
+        // Use the same guarded spawn handoff as a fresh launch, preserving
+        // the requested camera pose until the local player actually exists.
+        if app.pairing.held && self.rests() && !self.paused
+            && self.status.as_ref().is_some_and(|s| s.at.phase == Phase::Gameplay && s.at.map_ticks == 0)
+            && app.pairing.player().is_none()
+            && self.map_match(app) == MapMatch::Same
+            && self.player_move_scope(app, self.edits_blocked(app).as_deref()).is_ok()
+            && self.has_method(agent_proto::live::SUBSCRIBE)
+            && pos.iter().all(|v| v.is_finite())
+            && let Some((yaw, pitch)) = agent_proto::sim::yaw_pitch(app.session.camera().forward().map(f64::from))
+        {
+            self.mount(app, true);
+            app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Resumed);
+            app.pairing.view.choose(camera::Mode::Player, None);
+            app.frame.world.asked = crate::app::world::Source::Game;
+            self.pending_spawn = Some(Destination::Place(playtest::Place {
+                pos, yaw, pitch: pitch.clamp(-89.0, 89.0),
+            }));
+            self.spawn_after_tick = 0;
+            self.waiting = Waiting::Launch;
+            self.arm_spawn_wait();
+            self.apply_superbounce(app.pairing.superbounce);
+            return;
+        }
         // The whole walk is checked first (the pairing, the session's writes,
         // the map, the local unit, a resumable session): a refusal changes
         // neither the camera nor the mount and emits nothing.

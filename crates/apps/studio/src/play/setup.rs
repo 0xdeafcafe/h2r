@@ -131,7 +131,7 @@ pub fn set(app: &mut App, setup: Setup) -> Result<(), String> {
         let disc = app.source().and_then(super::launch::source_disc)
             .or_else(|| editor_core::default_disc(None))
             .ok_or("Open the game disc to choose another sandbox")?;
-        let level = super::launch::document_level(&app.session, &disc, data)?
+        let (level, _) = super::launch::document_level(&app.session, &disc, data)?
             .map_err(|why| format!("{document} needs Map native. {why}"))?;
         if preview::from_store(&app.session, &disc, data, &level.name, setup.sandbox.id())? {
             check_store_edits(app)?;

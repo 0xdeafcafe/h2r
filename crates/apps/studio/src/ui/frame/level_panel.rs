@@ -41,19 +41,29 @@ pub(super) fn tools_front(app: &App) -> bool {
 pub(super) const PANEL_MIN: f32 = 300.0;
 const PANEL_MAX: f32 = 720.0;
 
-/// The width of the tool column of `total` points shared with the
-/// viewport: the width the user set, the share asked for
-/// (`chain.layout {here}`, the backtick key), or a quarter of the room
-/// between 340 and 420 points. The viewport keeps its floor.
+/// The Outliner can fold its table columns away. Allow its automatic
+/// width to contract with the window, including the 40 pt tool rail.
+/// Other editors need the wider floor for their field controls.
+fn default_width(total: f32, tab: Option<LevelTab>) -> f32 {
+    let floor = if tab == Some(LevelTab::Outliner) {
+        (total * 0.28).clamp(256.0, 340.0).round()
+    } else {
+        340.0
+    };
+    (total * 0.25).clamp(floor, 420.0)
+}
+
+/// A pinned width or explicit bench share overrides the default. The
+/// viewport keeps its floor in all three cases.
 pub(super) fn width(app: &App, total: f32) -> f32 {
     use crate::app::bench_share;
     let w = app.frame.widths;
+    let most = (total - bench_share::HERE_MIN.min(total * 0.5)).max(0.0);
     let panel = match (w.map_panel, app.bench_share.get(bench_share::class(app))) {
         (Some(points), _) => points,
         (None, Some(split)) => total - bench_share::widths(total, split.percent()).0,
-        (None, None) => (total * 0.25).clamp(340.0, 420.0),
+        (None, None) => return default_width(total, app.level_tab()).min(most),
     };
-    let most = (total - bench_share::HERE_MIN.min(total * 0.5)).max(0.0);
     panel.clamp(PANEL_MIN.min(most), PANEL_MAX.min(most))
 }
 
@@ -115,6 +125,16 @@ impl Studio {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outliner_contracts_on_a_laptop_without_shrinking_the_other_editors() {
+        let tab = Some(LevelTab::Outliner);
+        assert_eq!(default_width(900.0, tab), 256.0);
+        assert_eq!(default_width(1100.0, tab), 308.0);
+        assert_eq!(default_width(1440.0, tab), 360.0);
+        assert_eq!(default_width(2400.0, tab), 420.0);
+        assert_eq!(default_width(900.0, Some(LevelTab::Environment)), 340.0);
+    }
 
     #[test]
     fn the_tool_column_is_a_quarter_of_the_room_and_the_viewport_keeps_its_floor() {

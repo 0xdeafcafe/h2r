@@ -2,8 +2,8 @@
 //! kept loaded and paused after Stop ("warm")
 //! (docs/apps/studio/game-view.md, "Play and the warm game").
 //!
-//! The World shows Studio's own render of the level in every state but
-//! `Playing`. Only a game Studio started has a state past `Idle`; a game
+//! The game draws the World even when simulation is unmounted.
+//! Only a game Studio started has a state past `Idle`; a game
 //! someone else started is never kept, paused or killed here.
 //!
 //! ```text
@@ -20,13 +20,12 @@ pub enum PlayState {
     /// No game of Studio's is running.
     #[default]
     Idle,
-    /// The game is starting on the open level; the World shows a thin
-    /// progress line over Studio's own render.
+    /// The game is starting on the open level.
     Booting,
     /// The game runs and its picture fills the World.
     Playing,
-    /// The game stays loaded, paused: not ticking, not drawn, near-zero CPU.
-    /// The World shows Studio's own render. The next Play unpauses it.
+    /// Stop keeps the level loaded with simulation unmounted, or the
+    /// session paused on games without sim.mount.
     Warm,
 }
 

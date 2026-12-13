@@ -20,6 +20,11 @@ use crate::{Error, Result};
 /// can run on another thread ([`Session::read_options`]).
 #[derive(Clone)]
 pub struct ReadOptions {
+    /// Read an authored opening pose from the map already in hand. When
+    /// present it takes precedence over searching the BSP for a clear view.
+    pub opening_camera: Option<fn(&mut map::Map<crate::save::MapReader>) -> Option<Camera>>,
+    /// Picture aspect to use when fitting an automatic opening view.
+    pub opening_aspect: f32,
     /// Whether the read builds the map's [`Scene`] (sky, atmosphere, object
     /// models) and lets the native world load when something draws it.
     pub build_scenes: bool,
@@ -73,6 +78,7 @@ pub const SUPERSEDED: &str = "a newer open took this one's place";
 pub struct ReadMap {
     doc: Doc,
     camera: Camera,
+    fitted_aspect: Option<f32>,
     status: String,
     /// The scene built for the cache, under its key (none when the scene
     /// came from the cache, or no scene was built).
@@ -87,6 +93,12 @@ const _: fn() = || {
 };
 
 impl ReadMap {
+    /// The aspect the worker framed the level for. An authored pose
+    /// stays fixed at every aspect and has no automatic fit.
+    pub fn fitted_aspect(&self) -> Option<f32> {
+        self.fitted_aspect
+    }
+
     /// The map's name, as a package's base names it.
     pub fn name(&self) -> &str {
         &self.doc.name
@@ -166,12 +178,18 @@ pub fn read_map(
     } else {
         None
     };
-    let camera = Camera::frame_play_clear(
-        &opening_bounds(&world, &markers),
-        FRAME_ASPECT,
-        &world,
-        &opening_points(&markers),
-    );
+    let (camera, fitted_aspect) = match options.opening_camera.and_then(|read| read(&mut map)) {
+        Some(camera) => (camera, None),
+        None => {
+            let camera = Camera::frame_play_clear(
+                &opening_bounds(&world, &markers),
+                options.opening_aspect,
+                &world,
+                &opening_points(&markers),
+            );
+            (camera, Some(options.opening_aspect))
+        }
+    };
     let art = match &scene {
         Some(s) => format!(
             "{}{}, {} of {} objects modelled ({} ms)",
@@ -231,6 +249,7 @@ pub fn read_map(
     Ok(ReadMap {
         doc,
         camera,
+        fitted_aspect,
         status,
         new_scene,
     })
@@ -241,6 +260,8 @@ impl Session {
     /// another thread.
     pub fn read_options(&self) -> ReadOptions {
         ReadOptions {
+            opening_camera: None,
+            opening_aspect: FRAME_ASPECT,
             build_scenes: self.build_scenes,
             #[cfg(feature = "native-preview")]
             palette: self.scene_palette.clone(),
@@ -256,6 +277,7 @@ impl Session {
         let ReadMap {
             doc,
             camera,
+            fitted_aspect: _,
             status,
             new_scene,
         } = read;
@@ -305,18 +327,18 @@ impl Session {
         self.status = format!("opened package {package} ({label}), MapId {id}");
     }
 
-    /// A store level or a converted package variant opens from whole
-    /// bytes like an authored map, but its lighting comes from the game.
+    /// A store level or a converted package variant keeps game lighting
+    /// and saves as a new package.
     pub fn install_import(&mut self, mut read: ReadMap) -> Result<()> {
         read.doc.imported = true;
         self.install_derived(read, None)
     }
 
-    /// Make a new map's read (a package with no disc base, read from its
-    /// bytes) the open map, as [`Session::open_derived`] leaves it.
+    /// Make a level with no disc base the open map, as
+    /// [`Session::open_derived`] leaves it.
     pub fn install_derived(&mut self, read: ReadMap, package: Option<String>) -> Result<()> {
-        if read.doc.source.bytes.is_none() {
-            return Err(Error::Save("a new map opens from its bytes"));
+        if read.doc.source.bytes.is_none() && !read.doc.source.is_store() {
+            return Err(Error::Save("a new map needs its bytes or a store image"));
         }
         self.install(read);
         if let Some(doc) = self.doc.as_mut() {

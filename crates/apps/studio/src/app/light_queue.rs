@@ -1,6 +1,6 @@
 //! The bake queue behind "Generate lightmaps..." (docs/apps/studio/light-lens.md,
 //! "Generate lightmaps"): a list of maps baked one after another through
-//! the same console job as `lighting.bake` (`app::light_bake`), each item's
+//! the same background job as `lighting.bake` (`app::light_bake`), each item's
 //! state read from its job's log. Cancel stops the running job and drops
 //! the rest; a failed map does not stop the queue. The background bake
 //! (`light_bake_auto`) waits while the queue has work.
@@ -74,7 +74,7 @@ pub struct Item {
     pub state: ItemState,
     /// 0 to 100.
     pub percent: u8,
-    /// The console job, once started.
+    /// The background job, once started.
     pub job: Option<u64>,
     /// BSPs the log has ended (baked, kept, none or failed).
     pub finished: usize,
@@ -200,7 +200,7 @@ impl Queue {
         self.items.iter().position(|i| i.state == ItemState::Queued)
     }
 
-    /// Item `i` started as console job `job`.
+    /// Item `i` started as background job `job`.
     pub fn begin(&mut self, i: usize, job: u64) {
         let it = &mut self.items[i];
         it.state = ItemState::Running;
@@ -229,7 +229,7 @@ impl Queue {
         it.state = if o.state == "stopped" || (stopped && o.failed) {
             ItemState::Cancelled
         } else if o.failed {
-            ItemState::Failed(o.error.clone().unwrap_or_else(|| "the bake failed (see the console)".into()))
+            ItemState::Failed(o.error.clone().unwrap_or_else(|| "the bake failed (see Jobs)".into()))
         } else if o.finished > 0 && o.baked == 0 {
             ItemState::Kept
         } else {

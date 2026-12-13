@@ -131,6 +131,10 @@ To edit part of the texture, paint the region on the bitmap preview. Adjust
 **Brush diameter** and **Feather** to control the transition. Erase any area you want
 to protect, describe the replacement and press **Edit painted area**.
 
+**Undo mask** and **Redo mask** step through brush strokes, erasures and
+**Clear mask** on this image. Changing the target image resets the mask
+and its history.
+
 Variations use the current image as their starting point. Extend keeps
 the subject in the centre and generates a border within the slot. Make
 tileable edits the wrap seams. Inspect the result repeated three by three
@@ -141,13 +145,13 @@ before accepting. Accept uses the same undo step as a texture import.
 
 Studio uses OpenAI API credit when the macOS Keychain contains a generic
 password for service `openai`. Without that entry, Codex makes the pictures:
-open the Account menu, find **Codex**, and press **Sign in** (it runs
+choose **Content > New picture > Codex** and press **Sign in** (it runs
 `codex login` and opens your browser). The same section shows whether Codex
 is installed, who is signed in, the model it uses and a **Test** button that
 makes one tiny picture ([Codex link](../codex-link.md)).
 
-To make a new picture asset, choose **File > New picture...** (or **New picture**
-in the command bar). Pick Texture, Icon, Decal or Sprite, say what it shows,
+To make a new picture asset, choose **Content > New picture...** (or **New picture**
+in the command bar). Choose Codex or Claude for vector art. Pick Texture, Icon, Decal or Sprite, say what it shows,
 choose a size, press **Make picture**, look at the preview, press **Try again**
 with other words or **Keep** to put it in a
 package ([New picture](../new-asset.md)). See [Generating images](../agent-api/agent-api-media.md#generating-images)

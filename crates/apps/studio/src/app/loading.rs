@@ -51,8 +51,8 @@ impl Open {
 
 /// Where the worker gets the map's bytes.
 pub(super) enum Prep {
-    /// The map as it is.
-    Source(EditSource),
+    /// A source map and, for a disc entry, its possible extracted copy.
+    Source { source: EditSource, archive: Option<PathBuf> },
     /// A package's patch over its disc map `base`; the base alone when
     /// the package does not resolve.
     Package { maps: PathBuf, base: EditSource },
@@ -237,7 +237,13 @@ fn work(
     cancel: &AtomicBool,
 ) -> Result<Landed, String> {
     let (source, name, package) = match (prep, open) {
-        (Prep::Source(source), Open::Map { name }) => (source, name.clone(), None),
+        (Prep::Source { source, archive }, Open::Map { name }) => {
+            let source = match archive {
+                Some(root) => super::store_levels::disc_source(&root, source, name)?,
+                None => source,
+            };
+            (source, name.clone(), None)
+        }
         (Prep::Package { maps, base }, Open::Package { entry, .. }) => {
             match package_source(&maps, &entry.dir, &entry.map, &base) {
                 Ok((source, id, label)) => (source, entry.map.clone(), Some(Ok((id, label)))),
@@ -258,11 +264,11 @@ fn work(
             return Ok(Landed::Halo1 { reference, view });
         }
         (Prep::Store { data, levels, anchor }, Open::Store { game, stem }) => {
-            let bytes = levels.map_bytes(&data, *game, stem)?;
+            let file = levels.store_file(&data, *game, stem)?;
             if cancel.load(Ordering::Relaxed) {
                 return Err(scenario_edit::session::SUPERSEDED.into());
             }
-            let source = EditSource { bytes: Some(Arc::from(bytes)), ..anchor };
+            let source = anchor.with_store(file);
             (source, game.map_name(stem), None)
         }
         (Prep::Derived { maps, anchor }, Open::Derived { entry, .. }) => {
@@ -323,7 +329,9 @@ impl App {
         };
         // The native worlds take their bakes as the game's loader does.
         self.session.bake_roots = self.bake_roots();
-        let options = self.session.read_options();
+        let mut options = self.session.read_options();
+        options.opening_camera = Some(super::cinematics::opening_camera);
+        options.opening_aspect = self.opening_aspect();
         let stage = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
         if !self.loads.background || self.loads.replaying {
@@ -490,10 +498,11 @@ impl App {
                 };
             }
         };
+        let fitted_aspect = read.fitted_aspect();
         match open {
             Open::Halo1 { .. } => unreachable!("a Halo 1 open lands its own read"),
             Open::Store { game, stem } => {
-                // Whole bytes, so it opens as a new map: Save writes a package.
+                // The store stays read-only. Save writes a new package.
                 if let Err(e) = self.session.install_import(read) {
                     let msg = format!("{}: {e}", open.label());
                     self.error(msg.clone());
@@ -524,6 +533,7 @@ impl App {
                     // content is not taken for the package's.
                     Some(Err(e)) => {
                         self.session.install(read);
+                        self.accept_opening_camera(fitted_aspect);
                         let msg = format!(
                             "{}: the package could not be opened ({e}); showing the disc's {} without it",
                             entry.label(),
@@ -557,6 +567,7 @@ impl App {
                 }
             }
         }
+        self.accept_opening_camera(fitted_aspect);
         Ok(())
     }
 }

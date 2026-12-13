@@ -1,5 +1,9 @@
 use crate::ui::controls;
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    path::Path,
+    sync::Arc,
+};
 
 use crate::{
     app::{App, map_pack::Picture},
@@ -11,12 +15,20 @@ use crate::{
 use bitmap_edit::LayerId;
 use dear_imgui_rs::{MouseButton, TextureId, Ui};
 
+struct Mask {
+    pixels: Vec<u8>,
+    count: usize,
+}
+
 #[derive(Default)]
 pub(in crate::ui) struct Editor {
     textures: MapListUi,
     slot: Option<(u64, map::TagId, usize, u32, u32)>,
     pub(super) coverage: Vec<u8>,
     painted_pixels: usize,
+    before_stroke: Option<Mask>,
+    undo: VecDeque<Mask>,
+    redo: Vec<Mask>,
     brush: f32,
     feather: f32,
     erase: bool,
@@ -31,6 +43,50 @@ pub(in crate::ui) struct Editor {
 impl Editor {
     pub(super) fn has_mask(&self) -> bool {
         self.painted_pixels != 0
+    }
+
+    fn begin_stroke(&mut self) {
+        if self.before_stroke.is_none() {
+            self.before_stroke = Some(Mask { pixels: self.coverage.clone(), count: self.painted_pixels });
+        }
+    }
+
+    fn end_stroke(&mut self) {
+        self.last = None;
+        if let Some(before) = self.before_stroke.take()
+            && before.pixels != self.coverage
+        {
+            self.redo.clear();
+            // Each entry holds one full mask, including feather values. Always
+            // allow undo of the last change, even for an oversized image.
+            let limit = (32 * 1024 * 1024 / self.coverage.len().max(1)).clamp(1, 32);
+            if self.undo.len() >= limit {
+                self.undo.pop_front();
+            }
+            self.undo.push_back(before);
+        }
+    }
+
+    fn clear_mask(&mut self) {
+        self.begin_stroke();
+        self.coverage.fill(0);
+        self.painted_pixels = 0;
+        self.canvas = None;
+        self.end_stroke();
+    }
+
+    fn step_mask(&mut self, redo: bool) {
+        let next = if redo { self.redo.pop() } else { self.undo.pop_back() };
+        if let Some(mut mask) = next {
+            std::mem::swap(&mut self.coverage, &mut mask.pixels);
+            std::mem::swap(&mut self.painted_pixels, &mut mask.count);
+            self.canvas = None;
+            if redo {
+                self.undo.push_back(mask);
+            } else {
+                self.redo.push(mask);
+            }
+        }
     }
 
     pub(super) fn canvas(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, app: &App, slot: &Slot) {
@@ -76,6 +132,7 @@ impl Editor {
                     (mouse[0] - origin[0]) / scale,
                     (mouse[1] - origin[1]) / scale,
                 ];
+                self.begin_stroke();
                 let changed = stroke(
                     &mut self.coverage,
                     w,
@@ -90,18 +147,23 @@ impl Editor {
                 self.last = Some(point);
                 self.canvas = None;
             } else {
-                self.last = None;
+                self.end_stroke();
             }
         }
         ui.slider_f32("Brush diameter (px)", &mut self.brush, 1.0, 256.0);
         ui.slider_f32("Feather", &mut self.feather, 0.0, 1.0);
         theme::checkbox(ui, "Erase mask", &mut self.erase);
-        ui.same_line();
-        if controls::ghost(ui, "Clear mask", "Clear mask") {
-            self.coverage.fill(0);
-            self.painted_pixels = 0;
-            self.canvas = None;
-        }
+        controls::action_group(ui, |row| {
+            if row.action_off("Undo mask", "mask-undo", self.undo.is_empty().then_some("No mask changes to undo")) {
+                self.step_mask(false);
+            }
+            if row.action_off("Redo mask", "mask-redo", self.redo.is_empty().then_some("No mask changes to redo")) {
+                self.step_mask(true);
+            }
+            if row.action_off("Clear mask", "mask-clear", (!self.has_mask()).then_some("The mask is empty")) {
+                self.clear_mask();
+            }
+        });
     }
 
     pub(super) fn history(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, app: &mut App, slot: &Slot) {
@@ -284,6 +346,36 @@ fn stroke(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn mask_undo_groups_a_drag_and_preserves_feather_clear_and_redo() {
+        let mut editor = Editor { coverage: vec![0; 4], ..Default::default() };
+        editor.begin_stroke();
+        editor.coverage[0] = 128;
+        editor.begin_stroke();
+        editor.coverage[1] = 255;
+        editor.painted_pixels = 2;
+        editor.end_stroke();
+        editor.clear_mask();
+        assert!(!editor.has_mask());
+        editor.step_mask(false);
+        assert_eq!(editor.coverage, [128, 255, 0, 0]);
+        assert_eq!(editor.painted_pixels, 2);
+        editor.step_mask(false);
+        assert!(!editor.has_mask());
+        editor.clear_mask(); // a no-op preserves redo
+        editor.step_mask(true);
+        assert_eq!(editor.coverage, [128, 255, 0, 0]);
+        editor.clear_mask();
+        assert!(editor.redo.is_empty());
+        for _ in 0..50 {
+            editor.begin_stroke();
+            editor.coverage[0] += 1;
+            editor.painted_pixels = 1;
+            editor.end_stroke();
+        }
+        assert_eq!(editor.undo.len(), 32);
+    }
+
     #[test]
     fn feathered_mask_stroke_interpolates_and_erases() {
         let mut mask = vec![0; 9 * 7];

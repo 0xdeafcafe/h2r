@@ -13,36 +13,30 @@ use crate::app::panel_state::Panel;
 use crate::play::Play;
 use crate::play::render_passes::{Row, RowKind, rows};
 use crate::theme;
-use crate::ui::states;
 
 pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
-    let offered = play.render_passes_offered();
-    if offered {
-        play.render_passes_poll(Instant::now());
-    }
-    if !states::panel(ui, app, Panel::RenderPasses) {
+    if !super::bench::ready(ui, app, Panel::RenderPasses) {
         return;
     }
-    if !offered {
-        ui.text_disabled("The paired game does not offer render.passes");
+    if !play.render_passes_offered() {
+        controls::note(ui, "This game build does not expose render passes.", None);
         return;
     }
-    if ui.button("Reset all##render-passes-reset") {
-        play.render_pass_reset();
-    }
+    play.render_passes_poll(Instant::now());
     let held = play.render_passes.overrides();
-    ui.same_line();
-    if held.is_empty() {
-        ui.text_disabled("no overrides");
-    } else {
-        ui.text_disabled(format!("{} override(s)", held.len()));
+    if !held.is_empty() {
+        if controls::action(ui, "Reset all", "render-passes-reset") {
+            play.render_pass_reset();
+        }
+        ui.same_line();
+        ui.text_disabled(crate::app::frame::plural(held.len(), "override", "overrides"));
         ui.set_item_tooltip(held.join(", "));
+        ui.separator();
     }
     if let Some(why) = play.render_passes.refusal.clone() {
         let _c = ui.push_style_color(StyleColor::Text, theme::WARN);
         ui.text_wrapped(&why);
     }
-    ui.separator();
     let Some(answer) = play.render_passes.answer.clone() else {
         ui.text_disabled(play.render_passes.note.as_deref().unwrap_or("Waiting for the game's next frame"));
         return;

@@ -398,6 +398,50 @@ fn a_successful_spawn_can_enroll_the_new_object_before_the_tick() {
 }
 
 #[test]
+fn a_held_edit_runs_on_a_zero_tick_frame_without_entering_the_tick() {
+    let (mut w, id) = vehicle();
+    let q = shared();
+    lock(&q).arm();
+    let ticket = submit(&q, Call::ObjectDelete { id }).unwrap();
+
+    // A mounted zero-tick frame and a held cinematic burst both leave
+    // calls for the next real tick. A blocked transition leaves them too.
+    assert!(rest_calls(&q, false, 0, || panic!("playing")).is_none());
+    assert!(rest_calls(&q, true, 2, || panic!("stepping")).is_none());
+    assert!(rest_calls(&q, true, 0, || rest_ready(&w.g)).is_none(), "missing barrier");
+    w.g.map(OPTIONS_PENDING, 1).put_u8(OPTIONS_PENDING, 1);
+    w.g.map(0x0054_7f6e, 9).map(0x004e_6470, 0x34);
+    assert!(rest_calls(&q, true, 0, || rest_ready(&w.g)).is_none(), "map transition");
+    w.g.put_u8(OPTIONS_PENDING, 0).put_u32(0x004e_6470, 1);
+    assert!(rest_calls(&q, true, 0, || rest_ready(&w.g)).is_none(), "cinematic transition");
+    w.g.put_u32(0x004e_6470, 0);
+
+    let queue = q.clone();
+    let f = move |cx: Cx| -> EntryFuture {
+        let work = rest_calls(&queue, true, 0, || cx.read(|m| rest_ready(m))).unwrap();
+        Box::pin(run_batch(cx, queue.clone(), work, SCRATCH, None))
+    };
+    let r = drive(&f, w.g, Regs::default(), |_, _| Regs::default());
+    assert_eq!(r.result, Ok(Ret::new(0, 0)));
+    assert_eq!(r.calls.iter().map(|c| c.target).collect::<Vec<_>>(), [addr::OBJECT_DELETE]);
+    assert!(ticket.outcome().unwrap().is_ok());
+    assert!(rest_calls(&q, true, 0, || panic!("empty queue")).is_none());
+}
+
+#[test]
+fn cancelling_the_last_held_edit_does_not_request_a_tick() {
+    let q = shared();
+    lock(&q).arm();
+    let ticket = submit(&q, Call::ReactivateStructure).unwrap();
+    let work = rest_calls(&q, true, 0, || {
+        drop(ticket);
+        true
+    });
+    assert!(work.is_none());
+    assert!(lock(&q).live().is_none());
+}
+
+#[test]
 fn queued_calls_run_then_the_tick_with_reentry_set() {
     let w = world();
     let q = shared();

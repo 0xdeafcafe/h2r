@@ -123,13 +123,13 @@ fn around(ui: &Ui, app: &mut App) {
     let mut near = !focus.is_empty();
     if controls::toggle(ui, "Nearby only", "physics-near", &mut near) {
         to = Some(if near {
-            "player.0".to_owned()
+            selected.clone().unwrap_or_else(|| "player.0".to_owned())
         } else {
             String::new()
         });
     }
-    if let Some(id) = selected.filter(|id| *id != focus) {
-        ui.same_line();
+    if let Some(id) = selected.filter(|id| !focus.is_empty() && *id != focus) {
+        controls::same_line_if_fits(ui, "Around selection");
         if controls::ghost(ui, "Around selection", "physics-around") {
             to = Some(id);
         }

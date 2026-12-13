@@ -185,6 +185,8 @@ impl App {
                     scope: NewTagScope::Repository,
                     group: map::FourCC(*b"ligh"),
                     path: String::new(),
+                    package: String::new(),
+                    destination: Default::default(),
                     query: String::new(),
                     checked: None,
                 });

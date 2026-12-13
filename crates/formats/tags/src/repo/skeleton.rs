@@ -472,7 +472,8 @@ pub struct StoreFile {
     /// Shared by every [`StoreFile::reader`]: a level's skeleton is read once
     /// (a Halo 2 campaign level rebuilt for a mix is about 200 MB of it).
     skeleton: std::sync::Arc<[u8]>,
-    pieces: Vec<Piece>,
+    /// The extent index is immutable and shared by every independent reader.
+    pieces: std::sync::Arc<[Piece]>,
     raw_root: PathBuf,
     /// The raw file read last: (piece index, file).
     open: Option<(usize, fs::File)>,
@@ -580,7 +581,7 @@ impl StoreFile {
             len: skel.len,
             file: ext.file,
             skeleton: skel.bytes.into(),
-            pieces,
+            pieces: pieces.into(),
             raw_root,
             open: None,
             pos: 0,
@@ -642,7 +643,7 @@ impl StoreFile {
     /// error naming it. A read would meet either at the extent, which a
     /// copy of the whole file reaches long after it began.
     pub fn check_raws(&self) -> Result<()> {
-        for p in &self.pieces {
+        for p in self.pieces.iter() {
             let Src::Raw(hash) = &p.src else { continue };
             let path = self.raw_root.join(&hash[..2]).join(hash);
             match fs::metadata(&path) {

@@ -279,6 +279,13 @@ the same biped fields as [`probe.move`](agent-api.md), including the
 unit's throttle and aim under `control`, the playing animation channels,
 position, velocity and ground support. The sample sends no input.
 
+The same option includes `command` beside `movement`. It reports the live
+command datum, script index, numeric kind, actor origin and facing vector.
+Kind 1 includes the destination point reference and radius. Kind 4 includes
+the direction operand.
+
+An absent or stale command gives null.
+
 A missing, stale or non-biped unit gives null. An unreadable sample gives
 `{"unreadable":reason}`. The field is absent by default.
 

@@ -163,7 +163,7 @@ impl App {
     /// Starts a generation: the slot read, map references exported into
     /// the job's directory, the job started. Its id.
     pub fn image_generate(&mut self, input: GenInput) -> Result<u64, String> {
-        self.start_image(input, None, false, None)
+        self.start_image(input, None, false, None, None)
     }
 
     /// [`Self::image_generate`] steered by a reference brief: the caller
@@ -174,7 +174,7 @@ impl App {
         input: GenInput,
         brief: reference_kit::brief::Stamp,
     ) -> Result<u64, String> {
-        self.start_image(input, None, false, Some(brief))
+        self.start_image(input, None, false, Some(brief), None)
     }
 
     /// `n` candidates of one request as one batch (a set of "make one like
@@ -188,7 +188,7 @@ impl App {
     ) -> Result<Vec<u64>, String> {
         let mut ids = Vec::with_capacity(n);
         for _ in 0..n {
-            match self.start_image(input.clone(), None, !ids.is_empty(), brief.clone()) {
+            match self.start_image(input.clone(), None, !ids.is_empty(), brief.clone(), None) {
                 Ok(id) => ids.push(id),
                 Err(e) if ids.is_empty() => return Err(e),
                 Err(e) => return Err(format!("candidates {ids:?} started; the rest could not: {e}")),
@@ -198,7 +198,7 @@ impl App {
     }
 
     pub fn image_edit(&mut self, input: GenInput, mask: EditMask) -> Result<u64, String> {
-        self.start_image(input, Some(mask), false, None)
+        self.start_image(input, Some(mask), false, None, None)
     }
 
     pub fn image_variations(&mut self, input: GenInput, n: usize) -> Result<Vec<u64>, String> {
@@ -207,7 +207,7 @@ impl App {
         }
         let mut ids = Vec::with_capacity(n);
         for _ in 0..n {
-            match self.start_image(input.clone(), Some(EditMask::Full), !ids.is_empty(), None) {
+            match self.start_image(input.clone(), Some(EditMask::Full), !ids.is_empty(), None, None) {
                 Ok(id) => ids.push(id),
                 Err(e) if ids.is_empty() => return Err(e),
                 Err(e) => return Err(format!("variation jobs {ids:?} started; remaining jobs could not start: {e}")),
@@ -216,12 +216,13 @@ impl App {
         Ok(ids)
     }
 
-    fn start_image(
+    pub(super) fn start_image(
         &mut self,
         input: GenInput,
         mask: Option<EditMask>,
         batch_member: bool,
         brief: Option<reference_kit::brief::Stamp>,
+        source: Option<std::sync::Arc<dyn crate::imagegen::ImageSource>>,
     ) -> Result<u64, String> {
         self.imagegen.poll();
         if !batch_member && self.imagegen.busy() {
@@ -308,14 +309,17 @@ impl App {
             .map(|s| format!(" for {} image {}", s.bitmap, s.image))
             .unwrap_or_default();
         let n = spec.references.len();
+        let provider = source.as_ref().map_or(self.imagegen.source_name(), |s| s.name());
         let id = if batch_member {
             self.imagegen.start_member(spec)?
+        } else if let Some(source) = source {
+            self.imagegen.start_with(spec, source)?
         } else {
             self.imagegen.start(spec)?
         };
         self.info(format!(
             "image {id}: generating{what} with {} and {n} reference{}",
-            self.imagegen.source_name(),
+            provider,
             if n == 1 { "" } else { "s" }
         ));
         Ok(id)

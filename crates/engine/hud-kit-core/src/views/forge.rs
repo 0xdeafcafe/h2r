@@ -687,6 +687,12 @@ impl Describe for Forge {
             .unwrap_or_default()
     }
 
+    /// The monitor's pills and meter remain in split screen. The tool name
+    /// occupies the top right in fullscreen only.
+    fn partial_modes(&self) -> &'static [crate::Mode] {
+        &[crate::Mode::Half, crate::Mode::Quarter]
+    }
+
     fn multiplayer_only(&self) -> Option<&'static str> {
         Some("Forge runs on multiplayer maps; a campaign player HUD may have no grenade row")
     }
@@ -1020,7 +1026,14 @@ mod tests {
         let (pill, count) = (Origin::NextGrenadePill, Origin::NextGrenadeCount);
         assert_eq!(at(BUDGET_PILL), (pill, (0, 0)));
         assert_eq!(at(BUDGET_END), (pill, (20, 0)));
-        assert_eq!(at(BUDGET_COUNT), (count, (0, 0)));
+        assert_eq!(at(BUDGET_COUNT), (count, (2, 2)));
+        assert_eq!(h.element(BUDGET_END).unwrap().over, Some(BUDGET_COUNT));
+        for &mode in Forge.partial_modes() {
+            let omitted: Vec<_> = h.elements.iter()
+                .filter(|e| !e.kind.is_channel() && e.at.offset(mode).is_none())
+                .map(|e| e.id).collect();
+            assert_eq!(omitted, [TOOL]);
+        }
         assert_eq!(at(BUDGET_METER), (pill, (0, METER_DOWN)));
         assert_eq!(at(REBUILD_PILL), (pill, (REBUILD_STEP, 0)));
         assert_eq!(at(REBUILD_END), (pill, (REBUILD_STEP + 20, 0)));

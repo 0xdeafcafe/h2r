@@ -121,9 +121,9 @@ pub struct ColourFunction {
     pub upper: [f32; 3],
 }
 
-/// A change colour's permutation (`0x1c`): `+0` weight, `+4` lower and
-/// `+0x10` upper bound (RGB, 0..1); the object picks one by weight and a
-/// colour between the bounds.
+/// A change colour's permutation (`0x1c`). Decode the cache's cumulative
+/// threshold at `+0` into an individual weight. The lower and upper RGB
+/// bounds at `+4` and `+0x10` belong to this permutation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ColourPermutation {
     pub weight: f32,
@@ -137,15 +137,32 @@ impl ChangeColour {
     /// Stride of its permutations (`+0x20`).
     pub const PERMUTATION_SIZE: usize = 0x1c;
 
-    fn read(map: &H1Map, e: &[u8], device: Option<&FunctionInputs>) -> Result<Self> {
-        let permutations = elements(map, e, 0x20, Self::PERMUTATION_SIZE)?
-            .into_iter()
-            .map(|p| ColourPermutation {
-                weight: f32_at(p, 0),
-                lower: vec3(p, 4),
-                upper: vec3(p, 0x10),
+    pub(crate) fn read_permutations(rows: &[&[u8]]) -> Result<Vec<ColourPermutation>> {
+        // Halo 2 adds the matching weights (0xbe422). Copying the cumulative
+        // thresholds would favour the last outfits in the crewman palette.
+        let mut previous = 0.0;
+        rows.iter()
+            .enumerate()
+            .map(|(index, p)| {
+                let threshold = f32_at(p, 0);
+                if !(previous..=1.0).contains(&threshold) {
+                    return Err(Error::Invalid(format!(
+                        "change colour permutation {index}: threshold {threshold} outside {previous}..=1"
+                    )));
+                }
+                let weight = threshold - previous;
+                previous = threshold;
+                Ok(ColourPermutation {
+                    weight,
+                    lower: vec3(p, 4),
+                    upper: vec3(p, 0x10),
+                })
             })
-            .collect();
+            .collect()
+    }
+
+    fn read(map: &H1Map, e: &[u8], device: Option<&FunctionInputs>) -> Result<Self> {
+        let permutations = Self::read_permutations(&elements(map, e, 0x20, Self::PERMUTATION_SIZE)?)?;
         let function = if let Some(inputs) = device.filter(|_| u32_at(e, 0) != 0) {
             let name = |selector: u16| match selector {
                 0 => Ok(None),

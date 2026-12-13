@@ -28,6 +28,8 @@ struct State {
     last: Vec<Member>,
     /// The menu Left or Right chose, to open when its button is drawn.
     next: Option<String>,
+    /// A stationary pointer must not reopen its menu after a keyboard move.
+    keyboard_at: Option<[f32; 2]>,
 }
 
 thread_local! {
@@ -66,6 +68,9 @@ pub fn visit(ui: &Ui, list: &str, hovered: bool, open: bool) -> bool {
             s.last = if frame == s.frame + 1 { std::mem::take(&mut s.now) } else { Vec::new() };
             s.now.clear();
             s.frame = frame;
+            if s.keyboard_at != Some(ui.io().mouse_pos()) || s.last.is_empty() {
+                s.keyboard_at = None;
+            }
         }
         s.now.push(Member { window: window.clone(), list: list.to_owned(), open });
         let siblings: Vec<&Member> = s.last.iter().filter(|m| m.window == window).collect();
@@ -80,6 +85,7 @@ pub fn visit(ui: &Ui, list: &str, hovered: bool, open: bool) -> bool {
             if let (Some(step), Some(at)) = (step, siblings.iter().position(|m| m.list == list)) {
                 if siblings.len() > 1 {
                     s.next = Some(siblings[(at + step) % siblings.len()].list.clone());
+                    s.keyboard_at = Some(ui.io().mouse_pos());
                 }
             }
         }
@@ -87,7 +93,7 @@ pub fn visit(ui: &Ui, list: &str, hovered: bool, open: bool) -> bool {
             s.next = None;
             return !open;
         }
-        !open && hovered && siblings.iter().any(|m| m.open && m.list != list)
+        !open && hovered && s.keyboard_at.is_none() && siblings.iter().any(|m| m.open && m.list != list)
     })
 }
 

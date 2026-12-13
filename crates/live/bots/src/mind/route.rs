@@ -5,7 +5,88 @@ use input::host::HostPadState;
 
 use super::look::{Hand, angle_error};
 use super::pad::{Buttons, Feet};
-use super::{CROUCH, JUMP, Skill, Vec3, angles, movement_stick};
+use super::{
+    CROUCH, ESCORT_RANGE, Follower, Goal, JUMP, MapData, Mind, Perception, Skill, Vec3, angles,
+    dist_xy, movement_stick, objective, reached,
+};
+
+impl Mind {
+    /// Use the same mesh, obstacle checks, traversal and recovery as a
+    /// Clanker walking to an objective. Only movement can request input.
+    pub(crate) fn navigate_order(
+        &mut self,
+        p: &Perception,
+        map: Option<&MapData>,
+        route: &mut RoutePad,
+    ) -> HostPadState {
+        let Some(me) = p.me else {
+            self.release(p.tick);
+            *route = RoutePad::default();
+            return HostPadState::default();
+        };
+        if self.tick.is_some_and(|t| !reached(p.tick, t)) {
+            self.release(p.tick);
+            *route = RoutePad::default();
+        }
+        self.tick = Some(p.tick);
+        self.slot = p.observations.player.map(|(slot, _)| slot);
+        self.work = crate::tuning::current().unwrap_or_default().work;
+        self.gave_up = false;
+        self.navigated = false;
+        let goal = self.decisions.ordered_goal(p);
+        let precise = matches!(goal, Some(Goal::Go(_)));
+        let destination = match goal {
+            Some(Goal::Go(to)) => Some((to, 0.0)),
+            Some(Goal::Hold(to, radius)) => Some((to, radius)),
+            Some(Goal::Escort(to)) => Some((to, ESCORT_RANGE)),
+            _ => None,
+        };
+        self.doing = match (goal, destination) {
+            (Some(goal), Some(_)) => super::Doing::Play(goal),
+            _ => super::Doing::Idle,
+        };
+        // A lift or jump owns the stick through landing, even if the
+        // order changes while the bot is in flight.
+        let committed = self
+            .follower
+            .as_ref()
+            .filter(|f| f.committed())
+            .and_then(Follower::goal);
+        let to = committed.or_else(|| {
+            let (to, radius) = destination?;
+            (precise
+                || dist_xy(me.position, to) > radius.max(crate::nav::REACHED)
+                || (me.position[2] - to[2]).abs() > radius.max(objective::TAKE_HEIGHT))
+            .then_some(to)
+        });
+        let Some(to) = to else {
+            self.invalidate_routes();
+            self.stuck.reset();
+            *route = RoutePad::default();
+            return HostPadState::default();
+        };
+        let mut bodies = std::mem::take(&mut self.body_scratch);
+        bodies.extend(p.others.iter().map(|o| o.position));
+        let mut pad = HostPadState::default();
+        let walk = if precise {
+            self.go_until::<true>(me.position, to, p.tick, map, &mut pad, &bodies)
+        } else {
+            self.go(me.position, to, p.tick, map, &mut pad, &bodies)
+        };
+        bodies.clear();
+        self.body_scratch = bodies;
+        let motion = RouteMotion {
+            dir: walk.map_or([0.0; 2], |w| w.walk),
+            speed: 1.0,
+            yaw: walk
+                .filter(|w| w.face != [0.0; 2])
+                .map(|w| w.face[1].atan2(w.face[0])),
+            jump: pad.buttons.contains(JUMP),
+            crouch: pad.buttons.contains(CROUCH),
+        };
+        route.report(me.aim, p.tick, motion)
+    }
+}
 
 /// One tick's requested travel and look. The yaw is in world radians.
 #[derive(Clone, Copy, Debug, Default)]
