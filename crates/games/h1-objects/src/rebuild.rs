@@ -2212,7 +2212,7 @@ fn ragdoll(d: &StructDef, r: &mut Record, joints: &[crate::ragdoll::Constraint])
     let (rag_def, hinge_def) = (child("ragdoll_constraints")?, child("limited_hinge_constraints")?);
     let (edge_def, ref_def) = (child("node_edges")?, child("node_edges.constraints")?);
     let frame = |e: &mut Record, at: &str, f: &Frame| -> Result<()> {
-        set(e, &format!("header.{at}.unknown_0"), Val::Bytes(1.0f32.to_le_bytes().to_vec()))?;
+        set(e, &format!("header.{at}.scale"), Val::Float(1.0))?;
         set(e, &format!("header.{at}.forward"), Val::floats(&f.forward))?;
         set(e, &format!("header.{at}.left"), Val::floats(&f.left))?;
         set(e, &format!("header.{at}.up"), Val::floats(&f.up))?;

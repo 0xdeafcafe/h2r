@@ -20,7 +20,7 @@ struct shape_header 0x20
 # A constraint's pivot frame in one body's node space (D, retail ragdolls: three unit axes and a
 # position; the hinge's frame B and every ragdoll frame A sit on the node's origin).
 struct constraint_frame 0x34
-  0x0 unknown 0x4 seen=const -- floats; 1.0 on every retail constraint (meaning not established)
+  0x0 f32 scale default=1 -- V both frame scales are 1 on all 1,203 Xbox constraints
   0x4 f32[3] forward -- D unit axis
   0x10 f32[3] left -- D unit axis
   0x1c f32[3] up -- D unit axis

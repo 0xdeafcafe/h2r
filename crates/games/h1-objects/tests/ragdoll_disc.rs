@@ -143,6 +143,8 @@ fn constraints(p: &Record) -> Vec<Read> {
     for (kind, path) in [(1, "limited_hinge_constraints"), (2, "ragdoll_constraints")] {
         for (i, c) in block(p, path).iter().enumerate() {
             let (a, b) = (int(c, "header.node_a"), int(c, "header.node_b"));
+            assert_eq!(float(c, "header.frame_a.scale"), 1.0);
+            assert_eq!(float(c, "header.frame_b.scale"), 1.0);
             let e = &edges[int(c, "header.edge") as usize];
             assert_eq!(
                 (int(e, "node_a"), int(e, "node_b")),
