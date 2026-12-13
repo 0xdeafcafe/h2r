@@ -722,7 +722,8 @@ pub fn blue_zenith(z: [f32; 3], elevation_deg: f32) -> [f32; 3] {
     if l <= 1e-9 || s <= 0.0 {
         return z;
     }
-    std::array::from_fn(|c| l * ((1.0 - s) * z[c] / l + s * TWILIGHT_BLUE[c]))
+    let blue = lum(TWILIGHT_BLUE);
+    std::array::from_fn(|c| l * ((1.0 - s) * z[c] / l + s * TWILIGHT_BLUE[c] / blue))
 }
 
 /// What the live sun does to the painted sky
