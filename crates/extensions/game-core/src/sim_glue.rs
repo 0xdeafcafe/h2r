@@ -674,10 +674,10 @@ impl Sim {
     }
 
     /// Resolve the match's multiplayer map for the System Link lobby: a
-    /// disc map, else an installed Firefight kit package ([`kit_request`]).
+    /// disc map, store level or installed Firefight kit package ([`kit_request`]).
     pub fn select_map(&self, disc: &Path, data_root: &Path) -> Result<()> {
         let m = &self.0.matched;
-        let req = level_boot::resolve_in(
+        let mut req = level_boot::resolve_in(
             disc,
             Some(data_root),
             &m.config.map,
@@ -691,11 +691,14 @@ impl Sim {
                 req.name
             );
         }
-        anyhow::ensure!(
-            req.map != u32::MAX,
-            "sim: no retail lobby map ID for {}",
-            req.name
-        );
+        // A store level's direct boot uses its tag path and has no lobby
+        // ID. The lobby assigns IDs when it installs the offer, resolving
+        // collisions with disc and custom maps. Use that exact slot for
+        // selection and for the activation check.
+        if req.map == u32::MAX {
+            let catalogue = crate::map_select::current().context("sim: no multiplayer map list")?;
+            bind_lobby_map(&mut req, catalogue.all())?;
+        }
         self.0
             .hosted_map
             .set(req)
@@ -1368,6 +1371,19 @@ fn firefight_store(f: &sim_bench::firefight::Firefight) -> Result<settings::Stor
             .map_err(|e| anyhow::anyhow!("sim: [firefight] as {key}: {e:?}"))?;
     }
     Ok(store)
+}
+
+fn bind_lobby_map<'a>(
+    req: &mut level_boot::Request,
+    maps: impl Iterator<Item = &'a crate::map_select::Map>,
+) -> Result<()> {
+    let mut matches = maps.filter(|m| m.short_name().eq_ignore_ascii_case(&req.name));
+    let slot = matches.next().with_context(|| format!("sim: no lobby map ID for {}", req.name))?;
+    anyhow::ensure!(slot.id != u32::MAX && matches.next().is_none(),
+        "sim: no unique lobby slot for {}", req.name);
+    req.map = slot.id;
+    req.scenario.clone_from(&slot.path);
+    Ok(())
 }
 
 /// The installed Firefight kit package a match file names, as the lobby's
@@ -2672,6 +2688,27 @@ mod tests {
         assert_eq!(seed32(7), 7);
         assert_eq!(seed32(1 << 32), 1);
         assert_ne!(seed32(1), seed32(2));
+    }
+
+    #[test]
+    fn sim_uses_the_qualified_lobby_slot_even_when_display_names_match() {
+        let slot = |id, stem| crate::map_select::Map {
+            id, name: "Island".into(), sort: 0,
+            path: format!(r"t:\$C\{id:08x}\{stem}.map"),
+            custom: false, community: false,
+        };
+        let maps = [slot(7, "island"), slot(52, "other_island")];
+        let mut req = level_boot::Request {
+            name: "other_island".into(), scenario: r"other\multi\island".into(),
+            campaign: u32::MAX, map: u32::MAX, difficulty: level_boot::Difficulty::Normal,
+            kind: level_boot::Kind::Multiplayer, variant: None, options: None,
+        };
+        assert!(bind_lobby_map(&mut req, maps[..1].iter()).is_err());
+        assert!(bind_lobby_map(&mut req, maps.iter().chain(&maps)).is_err());
+        assert_eq!(req.map, u32::MAX);
+        bind_lobby_map(&mut req, maps.iter()).unwrap();
+        assert_eq!(req.map, 52);
+        assert_eq!(req.scenario, maps[1].path);
     }
 
     /// A match file names a kit package by its directory or its list name;
