@@ -210,6 +210,18 @@ fn disc_encounters(composed: bool, ground: bool) -> hs::Scenario {
                     &mut set.main, &mission, change.to, prefix, active,
                 ).unwrap()
             }).collect();
+            // The river and dam share two sets of four panes. Each
+            // local ID is used twice per set, once on each side.
+            for zone in [9, 10] {
+                let target = steps.iter().position(|s| s.to == zone).unwrap();
+                let mut counts = BTreeMap::new();
+                for s in &targets[target].structure.collision.surfaces {
+                    if s.flags & 8 != 0 {
+                        *counts.entry(s.breakable_surface).or_insert(0) += 1;
+                    }
+                }
+                assert_eq!(counts, (0..8).map(|n| (n, 2)).collect(), "zone {zone}");
+            }
             let destinations: Vec<_> = steps.iter().zip(&targets).collect();
             let joined = convert_overlap(
                 &set.main, &mission, &opening, &src, &level, Some(&geometry), &destinations,

@@ -69,7 +69,7 @@ use crate::h3_store_losses::{self, Loss};
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
 /// Revision 176 retains two-lobe lighting and the local reflection parameters.
-pub const CONVERTER: u32 = 180;
+pub const CONVERTER: u32 = 181;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -303,6 +303,8 @@ impl SoundStep {
 pub struct Summary {
     /// Each map, in order.
     pub maps: Vec<MapReport>,
+    /// Shared character exports, kept out of the requested map count.
+    pub shared: Vec<MapReport>,
 }
 
 /// A [`Sink`] into a Halo 3 store, for one source.
@@ -424,7 +426,7 @@ pub fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
     let sum = import(&req, &mut |s| println!("{s}"))?;
-    let errors: usize = sum.maps.iter().map(|m| m.errors.len() + m.level.unmapped.len()).sum();
+    let errors: usize = sum.maps.iter().chain(&sum.shared).map(|m| m.errors.len() + m.level.unmapped.len()).sum();
     let entered: Vec<&str> =
         sum.maps.iter().filter(|m| m.level.entered).map(|m| m.stem.as_str()).collect();
     println!(
@@ -500,6 +502,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     if !jobs.is_empty() {
         say(format!("{} map(s) imported; building their lightmaps and texture packs ({} at a time)", jobs.len(), MAX_WORKERS.min(jobs.len())));
     }
+    let mut cast = Vec::new();
     let finish_tags = || -> Result<()> {
         if maps.iter().any(exported_level) {
             let t = Instant::now();
@@ -509,7 +512,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
                 active = Some(gameplay);
             }
             let gameplay = active.as_ref().expect("selected campaign exports");
-            shared_cast(r.iso, &list, &mut store, gameplay, &mut run, &mut maps, say)?;
+            cast = shared_cast(r.iso, &list, &mut store, gameplay, &mut run, &maps, say)?;
             run.timings.add("shared campaign characters", t.elapsed());
         }
         glyphs.finish(say)?;
@@ -532,7 +535,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     }
     // The map's summary line is the log's (the console printed a short one
     // as the tags converted); here only each map's new losses, under its name.
-    for m in maps.iter_mut().filter(|m| !m.skipped && m.failed.is_none()) {
+    for m in maps.iter_mut().chain(&mut cast).filter(|m| !m.skipped && m.failed.is_none()) {
         m.losses = map_losses(m);
         let digest = run.console.digest(m, r.verbose);
         if digest.console.len() > 1 {
@@ -542,7 +545,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             }
         }
     }
-    say_losses(&root, &maps, r.verbose, say);
+    say_losses(&root, maps.iter().chain(&cast), r.verbose, say);
     for m in &maps {
         if let Some(why) = &m.failed {
             // Listed by `h2 h1 store errors` under the map's scenario key.
@@ -550,7 +553,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             store.record_error(&m.stem, &key, &format!("not imported: {why}")).map_err(|e| anyhow!("{e}"))?;
         }
     }
-    let sum = Summary { maps };
+    let sum = Summary { maps, shared: cast };
     let committing = Instant::now();
     store.set_converter(&version).map_err(|e| anyhow!("{e}"))?;
     store.commit().map_err(|e| anyhow!("{e}"))?;
@@ -621,10 +624,8 @@ fn exported_level(report: &MapReport) -> bool {
 /// Use an exact, completed source from this pass. A skipped level has no
 /// sound receipts in memory. A different level may resolve different tag
 /// variants even if it contains all the same names.
-fn cast_report<'a>(maps: &'a mut [MapReport], stem: &str) -> Option<(&'a mut MapReport, bool)> {
-    let owner = maps.iter().position(|m| exported_level(m) && m.stem == stem);
-    let index = owner.or_else(|| maps.iter().position(exported_level))?;
-    Some((&mut maps[index], owner.is_some()))
+fn cast_sounds<'a>(maps: &'a [MapReport], stem: &str) -> Option<&'a BTreeSet<TagKey>> {
+    maps.iter().find(|m| m.stem == stem && exported_level(m)).map(|m| &m.sounds.stored)
 }
 
 /// Export loose character dependencies once per import. No source level,
@@ -635,10 +636,11 @@ fn shared_cast(
     store: &mut Store,
     gameplay: &Gameplay,
     run: &mut Run,
-    maps: &mut [MapReport],
+    maps: &[MapReport],
     say: &mut dyn FnMut(String),
-) -> Result<()> {
+) -> Result<Vec<MapReport>> {
     use h3_convert::characters::AI_UNITS;
+    let mut reports = Vec::new();
     let group = h3_map::FourCc::new("bipd").expect("biped group");
     let mut candidates = Vec::new();
     for file in list.iter().filter(|m| matches!(m.kind, Ok(h3_map::MapType::Campaign))) {
@@ -673,29 +675,24 @@ fn shared_cast(
         let materials = h3_convert::materials::read_globals(&mut set.main)
             .map_err(|e| anyhow!("{stem}: global materials: {e}"))?;
         let names = h3_convert::materials::globals(&gameplay.globals, &materials);
-        let (report, exported) = cast_report(maps, stem)
-            .ok_or_else(|| anyhow!("no level for campaign character diagnostics"))?;
-        // Keep diagnostics on a real level even for an unselected source,
-        // but never mix its sound keys into another level's loop selection.
-        let previous = if exported {
-            None
+        // The source owns the diagnostics even when no level from it is
+        // requested. Keep its receipts out of every other level's loops.
+        let mut report = MapReport { stem: format!("shared-{stem}"), ..MapReport::default() };
+        let keys = if let Some(keys) = cast_sounds(maps, stem) {
+            keys
         } else {
             let mut variants = BTreeMap::new();
-            bitmaps(store, &source, &mut set, report, &mut run.memo, &mut variants)?;
-            let previous = std::mem::take(&mut report.sounds.stored);
-            sounds(store, &source, &mut set, report, &mut variants, &mut run.sound_memo);
-            Some(previous)
+            bitmaps(store, &source, &mut set, &mut report, &mut run.memo, &mut variants)?;
+            sounds(store, &source, &mut set, &mut report, &mut variants, &mut run.sound_memo);
+            &report.sounds.stored
         };
-        let result = h3_store_level::ai_characters(
+        h3_store_level::ai_characters(
             store, &source, &mut set, &units, &names, gameplay.particle_shaders.as_deref(),
-            &report.sounds.stored, &mut report.level,
-        );
-        if let Some(keys) = previous {
-            report.sounds.stored = keys;
-        }
-        result.map_err(|e| anyhow!("{stem}: campaign characters: {e}"))?;
+            keys, &mut report.level,
+        ).map_err(|e| anyhow!("{stem}: campaign characters: {e}"))?;
+        reports.push(report);
     }
-    Ok(())
+    Ok(reports)
 }
 
 /// What one import carries from map to map.
@@ -907,7 +904,7 @@ fn lightmaps_only<R: std::io::Read + std::io::Seek>(
         say(format!("{}: {} lightmap bundle(s) written", report.stem, report.lightmaps.len()));
         Ok(report)
     });
-    Summary { maps }
+    Summary { maps, shared: Vec::new() }
 }
 
 /// Runs `one` for each map in order. A map whose `one` fails or panics is a
@@ -1272,8 +1269,8 @@ fn map_losses(report: &MapReport) -> Vec<Loss> {
 
 /// After the maps: the losses summary on the console and the full list in
 /// `<store>/halo3/losses.txt` (a write that fails is said, not an error).
-fn say_losses(root: &Path, maps: &[MapReport], verbose: bool, say: &mut dyn FnMut(String)) {
-    let done: Vec<&MapReport> = maps.iter().filter(|m| !m.skipped && m.failed.is_none()).collect();
+fn say_losses<'a>(root: &Path, reports: impl Iterator<Item = &'a MapReport>, verbose: bool, say: &mut dyn FnMut(String)) {
+    let done: Vec<&MapReport> = reports.filter(|m| !m.skipped && m.failed.is_none()).collect();
     if done.is_empty() {
         return;
     }

@@ -25,6 +25,8 @@ const MARINE: &str = r"objects\characters\marine\ai\marine";
 const MARINE_FEMALE: &str = r"objects\characters\marine\ai\marine_female";
 const MARINE_SGT: &str = r"objects\characters\marine\ai\marine_sgt";
 const JACKAL: &str = r"objects\characters\jackal\ai\jackal";
+const JACKAL_SNIPER: &str = r"objects\characters\jackal\ai\jackal_sniper";
+const CAMP_CAPTAIN: &str = r"objects\characters\brute\ai\brute_captain_no_grenade";
 const JACKAL_MAJOR: &str = r"objects\characters\jackal\ai\jackal_major";
 const CARRIER: &str = r"objects\characters\floodcarrier\ai\flood_carrier";
 const INFECTION: &str = r"objects\characters\flood_infection\ai\flood_infection";
@@ -400,6 +402,24 @@ pub fn jungle_walk<R: Read + Seek>(
     export(map, prefix, units, templates, "010_jungle", JUNGLE_ROLES)
 }
 
+/// The Grunt Camp captain promotes to Jungle Walk's major. Reuse that
+/// graph and include Jackal infantry and their separate sniper variant.
+pub fn grunt_camp<R: Read + Seek>(
+    map: &mut H3Map<R>,
+    prefix: &str,
+    units: &BTreeSet<TagKey>,
+    templates: &mut dyn FnMut(&TagKey) -> std::result::Result<LooseTag, String>,
+) -> Result<Characters> {
+    let mut roles = JUNGLE_ROLES.to_vec();
+    roles.extend([
+        (CAMP_CAPTAIN, Some(CAPTAIN), Some(NO_GRENADE)),
+        (JACKAL, Some(GENERIC), Some(JACKAL_MAJOR)),
+        (JACKAL_MAJOR, Some(JACKAL), None),
+        (JACKAL_SNIPER, Some(JACKAL), None),
+    ]);
+    export(map, prefix, units, templates, "010_jungle", &roles)
+}
+
 /// Resolve the complete first Workertown encounter from Floodgate. The
 /// caller supplies its converted units and the exported Halo 2 templates.
 pub fn workertown<R: Read + Seek>(
@@ -537,7 +557,7 @@ fn export<R: Read + Seek>(
             JOHNSON_BOSS => JOHNSON,
             BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
             CHIEFTAIN => CAPTAIN,
-            CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE => CAPTAIN,
+            CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE | CAMP_CAPTAIN => CAPTAIN,
             _ => path,
         };
         let k = TagKey::new(CHAR, base);
@@ -552,7 +572,7 @@ fn export<R: Read + Seek>(
         if base != path {
             lost.push(format!("H3 character {path} uses the H2 behaviour template {k}"));
         }
-        if path == NO_GRENADE {
+        if matches!(path, NO_GRENADE | CAMP_CAPTAIN) {
             lost.push("The H3 captain's grenade restriction is absent from the H2 combat template".into());
         }
         let root = convert(

@@ -403,7 +403,7 @@ pub(super) fn schedule(
         "tv_enc_jungle_walk",
         &route.entrance,
     )?;
-    wake(&mut nodes, entrance, "enc_jungle_walk", 3);
+    let walking = wake(&mut nodes, entrance, "enc_jungle_walk", 3);
     let (jungle, head) = nodes.call(BEGIN);
     let (save, _) = nodes.typed_call(588, "game_save", 4);
     nodes.link(head, save);
@@ -434,6 +434,47 @@ pub(super) fn schedule(
             .put_u16(at + 0x20, kind)
             .put_u16(at + 0x22, 4)
             .put_u32(at + 0x24, datum(entry));
+    }
+    if bindings.has_grunt_camp() {
+        use super::checkpoint::camp::{SLOT, continue_camp};
+        let group = bindings.groups.get(&17).and_then(|&i| u16::try_from(i).ok())
+            .ok_or_else(|| invalid("missing Grunt Camp Covenant group"))?;
+        let control = SLOT as usize * 0x28;
+        globals.bytes.resize(control + 0x28, 0);
+        let init = nodes.push(7, 7, 9, NONE, 0);
+        name32(&mut globals, control, "g_gc_obj_control")?;
+        globals.put_u16(control + 0x20, 7).put_u32(control + 0x24, datum(init));
+
+        let arrive = super::checkpoint::volume_wait(
+            &mut nodes, walking, names, "tv_enc_grunt_camp", &route.camp.entrance,
+        )?;
+        wake(&mut nodes, arrive, "enc_grunt_camp", 4);
+        let (camp, head) = nodes.call(BEGIN);
+        let (save, _) = nodes.typed_call(588, "game_save", 4);
+        nodes.link(head, save);
+        let reinforcements = "ai_gc_cov_reinforcements";
+        let jackals = "ai_gc_jackal_spawn";
+        let last = wake(&mut nodes, save, reinforcements, 5);
+        let last = wake(&mut nodes, last, jackals, 6);
+        let placed = super::squads::append_grunt_camp(&mut nodes, last, bindings)?;
+        let (delay, args) = nodes.typed_call(19, "sleep", 4);
+        let tick = nodes.push(7, 7, 9, NONE, 1);
+        nodes.link(placed, delay);
+        nodes.link(args, tick);
+        continue_camp(&mut nodes, delay, names, &route.camp, group)?;
+
+        let (reinforce, head) = nodes.call(BEGIN);
+        super::squads::append_grunt_reinforcements(&mut nodes, head, bindings, SLOT)?;
+        let (snipers, head) = nodes.call(BEGIN);
+        super::squads::append_grunt_jackals(&mut nodes, head, bindings, &mut globals)?;
+        scripts.bytes.resize(7 * 0x28, 0);
+        for (slot, name, entry) in [
+            (4, "enc_grunt_camp", camp), (5, reinforcements, reinforce), (6, jackals, snipers),
+        ] {
+            let at = slot * 0x28;
+            name32(&mut scripts, at, name)?;
+            scripts.put_u16(at + 0x20, 1).put_u16(at + 0x22, 4).put_u32(at + 0x24, datum(entry));
+        }
     }
     Ok((nodes, scripts, globals))
 }

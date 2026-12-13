@@ -180,6 +180,18 @@ fn disc_sierra_jungle_walk_characters() {
     assert!(output.losses.iter().any(|(k, loss)| {
         *k == key(prefix, CHAR, NO_GRENADE) && loss.contains("grenade restriction")
     }));
+    assert!(grunt_camp(&mut map, prefix, &units, &mut style_template).is_err());
+    let jackal = crate::characters::JACKAL_ACTOR;
+    units.insert(key(prefix, BIPD, jackal.biped()));
+    let camp = grunt_camp(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(camp.tags.len(), 16);
+    let role = |path| {
+        let tag = camp.tags.iter().find(|t| t.key == key(prefix, CHAR, path)).unwrap();
+        defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
+    };
+    assert!(matches!(role(CAMP_CAPTAIN).at("major"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, NO_GRENADE)));
+    assert_eq!(role(JACKAL_SNIPER).at("variants[0].variant_index"), Some(&Val::Int(2)));
     units.remove(&key(prefix, BIPD, r"objects\characters\brute\brute"));
     let error = jungle_walk(&mut map, prefix, &units, &mut style_template).unwrap_err();
     assert!(error.to_string().contains("missing converted unit"));

@@ -886,6 +886,32 @@ fn convert_and_enter<R: Read + Seek>(
             let jungle = (|| -> Result<_, String> {
                 let next = read_jungle_walk(&set.main, &campaign.mission).map_err(|e| e.to_string())?;
                 let joined = squads::combine_ground(&allies, &next).map_err(|e| e.to_string())?;
+                if campaign.onward.iter().any(|s| s.to == 4 && s.to_mask == 0x1c) {
+                    let camp = (|| -> Result<_, String> {
+                        let actors = h3_map::campaign::squads::read_grunt_camp(&set.main, &campaign.mission)
+                            .map_err(|e| e.to_string())?;
+                        let all = squads::combine_grunt_camp(&joined, &actors).map_err(|e| e.to_string())?;
+                        encounter_characters(store, source, set, &mut objects, variants, step, Encounter::GruntCamp)?;
+                        let mut candidate = c.clone();
+                        let written = objects.written.keys().cloned().collect();
+                        let bindings = squads::write(&mut candidate, &all, &written).map_err(|e| e.to_string())?;
+                        scenario::campaign::schedule_crater(&mut candidate, &set.main, &campaign.mission, &bindings)
+                            .map_err(|e| e.to_string())?;
+                        for &why in bindings.jungle_walk_losses() {
+                            objects.losses.push((losses_key(&path), why.to_owned()));
+                        }
+                        objects.losses.push((losses_key(&path),
+                            "Grunt Camp patrol waypoints, sleeper perception and tactical orders remain unlinked".into()));
+                        Ok(candidate)
+                    })();
+                    match camp {
+                        Ok(candidate) => return Ok(candidate),
+                        Err(why) => {
+                            step.objects_failed += 1;
+                            objects.losses.push((losses_key(&path), format!("Grunt Camp squads not scheduled: {why}")));
+                        }
+                    }
+                }
                 encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Jungle)?;
                 let mut candidate = c.clone();
                 let written = objects.written.keys().cloned().collect();
@@ -1949,7 +1975,8 @@ fn character_step<R: Read + Seek>(
             } else if source.stem == "010_jungle" {
                 // Actor losses are named by unit_step. An incomplete squad must not be
                 // installed, but it does not prevent the playable opening from exporting.
-                for actor in CRATER_ACTORS.into_iter().chain(h3_convert::characters::JUNGLE_ACTORS) {
+                for actor in CRATER_ACTORS.into_iter().chain(h3_convert::characters::JUNGLE_ACTORS)
+                    .chain([h3_convert::characters::JACKAL_ACTOR]) {
                     let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
                 }
             }
@@ -2053,6 +2080,7 @@ enum Encounter {
     Storm,
     Crater,
     Jungle,
+    GruntCamp,
     Workertown,
     WorkertownMarines,
     WorkertownInfection,
@@ -2083,6 +2111,7 @@ fn encounter_characters<R: Read + Seek>(
         Encounter::Storm => h3_convert::characters::ai::storm,
         Encounter::Crater => h3_convert::characters::ai::sierra,
         Encounter::Jungle => h3_convert::characters::ai::jungle_walk,
+        Encounter::GruntCamp => h3_convert::characters::ai::grunt_camp,
         Encounter::Workertown => h3_convert::characters::ai::workertown,
         Encounter::WorkertownMarines => h3_convert::characters::ai::workertown_reinforcements,
         Encounter::WarehouseCarrier => h3_convert::characters::ai::warehouse_carrier,

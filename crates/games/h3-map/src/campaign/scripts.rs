@@ -15,7 +15,7 @@ pub mod storm;
 /// Insertion zero in the damaged elevator on Tsavo Highway.
 pub mod tsavo;
 pub(super) use opening::{objectives, player_wait, wait};
-pub use opening::{Dependencies, JungleRoute, Objective, OpeningScripts, Wait, sierra_117_scripts};
+pub use opening::{Dependencies, GruntCamp, JungleRoute, Objective, OpeningScripts, Wait, sierra_117_scripts};
 pub use progression::{EncounterStage, MissionRoute, ScriptSite, ZoneAction, ZoneTrigger};
 
 /// An objective in the upper Jungle Walk encounter after its first placements.

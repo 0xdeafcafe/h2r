@@ -151,12 +151,28 @@ pub(super) fn append(
     let shift = |i: u16, by: usize| {
         u16::try_from(i as usize + by).map_err(|_| invalid("zone index overflow"))
     };
+    // Partition cuts leave gaps in the input indices. Allocate a bit
+    // only on the first retained face of a pane in this member.
+    let mut next_bit = out.surfaces.iter().filter(|s| s.flags & 8 != 0)
+        .map(|s| usize::from(s.breakable_surface) + 1).max().unwrap_or(0);
+    let mut assigned = [u8::MAX; 256];
     for (mut s, &remove) in src.surfaces.into_iter().zip(removed) {
         if remove {
             continue;
         }
-        if s.breakable_surface != u8::MAX || s.flags & 8 != 0 {
-            return Err(invalid("zone needs a combined breakable surface mask"));
+        if s.flags & 8 != 0 {
+            if s.breakable_surface == u8::MAX {
+                return Err(invalid("missing zone breakable surface bit"));
+            }
+            let bit = &mut assigned[usize::from(s.breakable_surface)];
+            if *bit == u8::MAX {
+                if next_bit >= usize::from(u8::MAX) {
+                    return Err(invalid("zone exceeds Halo 2's breakable surface mask"));
+                }
+                *bit = next_bit as u8;
+                next_bit += 1;
+            }
+            s.breakable_surface = *bit;
         }
         s.plane = plane(s.plane)?;
         s.first_edge = shift(s.first_edge, edges)?;

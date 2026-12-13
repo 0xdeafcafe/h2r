@@ -12,6 +12,11 @@ const WEAPONS: u32 = 0x98;
 const CHAR: FourCC = FourCC(*b"char");
 const WEAP: FourCC = FourCC(*b"weap");
 
+#[path = "campaign_squads_grunt.rs"]
+mod grunt;
+pub use grunt::combine_grunt_camp;
+pub(super) use grunt::{append_grunt_camp, append_grunt_jackals, append_grunt_reinforcements};
+
 #[path = "campaign_squads_jungle.rs"]
 mod jungle;
 pub(super) use jungle::{append_jungle_walk, heroic};
@@ -51,7 +56,7 @@ pub(super) fn append_placements(
     ];
     let mut targets = BTreeSet::new();
     let mut expressions = BTreeSet::new();
-    if !matches!(bindings.placements.len(), 3 | 5 | 7) {
+    if !matches!(bindings.jungle_len(), 3 | 5 | 7) {
         return Err(invalid("incomplete Sierra ally placement branch"));
     }
     for (&(target, squad), (name, condition)) in bindings.placements.iter().zip(expected) {
@@ -289,6 +294,7 @@ pub(super) fn extend(
 enum Encounter {
     Crater,
     JungleWalk,
+    GruntCamp,
     Storm,
     Workertown,
     Summit,
@@ -308,7 +314,9 @@ fn location(
     // Floodgate readers check each start against its own encounter.
     // Xbox rows use world coordinates and have no source BSP field.
     let storm = encounter == Encounter::Storm;
-    let valid_bsp = if storm {
+    let valid_bsp = if encounter == Encounter::GruntCamp {
+        matches!(s.bsp, 3 | 4) && s.seat == 0 && s.script == -1
+    } else if storm {
         (0..=2).contains(&s.bsp) && s.script == -1 && matches!(s.seat, 0 | 2 | 3 | 6)
     } else if encounter == Encounter::Summit {
         matches!(s.bsp, 2 | 5) && s.script == -1
@@ -321,7 +329,7 @@ fn location(
     };
     if !valid_bsp
         || s.reference_frame != -1
-        || (!jungle && (s.place_on != 0 || (!storm && s.seat != 0)))
+        || (!jungle && encounter != Encounter::GruntCamp && (s.place_on != 0 || (!storm && s.seat != 0)))
         || (encounter == Encounter::Crater && s.script != -1)
         || !s.movement_distance.is_finite()
         || s.movement_distance < 0.0
@@ -509,7 +517,7 @@ fn write_rows<'a>(
         Encounter::Workertown => r"levels\solo\050_floodvoi\050_floodvoi",
         Encounter::Summit => r"levels\solo\120_halo\120_halo",
         Encounter::Tower => r"levels\solo\100_citadel\100_citadel",
-        Encounter::JungleWalk => return Err(invalid("Jungle Walk requires the crater opening")),
+        Encounter::JungleWalk | Encounter::GruntCamp => return Err(invalid("Jungle Walk requires the crater opening")),
     };
     let expected = crate::structure::key(Game::Halo3.prefix(), FourCC(*b"scnr"), path);
     if scenario.key != expected
@@ -527,7 +535,8 @@ fn write_rows<'a>(
         ));
     }
     if opening == Encounter::Crater && allies.squads.len() > 3 {
-        jungle::validate(&allies.squads)?;
+        let first = grunt::prefix(&allies.squads)?;
+        jungle::validate(&allies.squads[..first])?;
     }
     let keys = palette_keys(allies, opening == Encounter::Storm)?;
     let missing: Vec<_> = keys
@@ -581,7 +590,7 @@ fn write_rows<'a>(
     let mut squad_rows = Vec::new();
     for (ordinal, s) in allies.squads.iter().enumerate() {
         let encounter = if opening == Encounter::Crater && ordinal >= 3 {
-            Encounter::JungleWalk
+            if grunt::camp(s) { Encounter::GruntCamp } else { Encounter::JungleWalk }
         } else {
             opening
         };
@@ -597,7 +606,9 @@ fn write_rows<'a>(
         let names;
         // The lake captain and the four-of-six Grunt pool each have
         // a quota. One H2 squad would allow five Grunts and no captain.
-        let rows = if split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
+        let rows = if encounter == Encounter::GruntCamp {
+            grunt::rows(s)
+        } else if split_floodgate(s) || (encounter == Encounter::Storm && s.name == "lake_a_cov_center02") {
             names = (0..s.fireteams.len()).map(|i| floodgate_name(s, i)).collect::<Vec<_>>();
             names.iter().zip(&s.fireteams).map(|(n, t)| (n.as_str(), std::slice::from_ref(t), 0)).collect()
         } else {
@@ -622,10 +633,13 @@ fn write_rows<'a>(
                     )));
                 }
                 for start in &team.starts {
-                    if mask != 0 && start.place_on != mask {
+                    if mask != 0 && start.place_on & mask == 0 {
                         continue;
                     }
-                    if starts
+                    // The reinforcement captain's all-mode start belongs to
+                    // both pools. Keep the first binding as the canonical one.
+                    let shared = encounter == Encounter::GruntCamp && start.place_on == 15 && mask == 12;
+                    if !shared && starts
                         .insert((s.index, team.index, start.index), index(locations.len())?)
                         .is_some()
                     {
@@ -653,7 +667,7 @@ fn write_rows<'a>(
                 let requested = team.count as usize;
                 desired += requested;
                 if available < requested
-                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower)
+                    || (!matches!(encounter, Encounter::Workertown | Encounter::Summit | Encounter::Storm | Encounter::Tower | Encounter::GruntCamp)
                         && available != requested)
                 {
                     return Err(invalid(format!(

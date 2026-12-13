@@ -741,7 +741,7 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
     use tags::geometry::TagView;
 
     let ai = ScenarioAi::read_map(map).unwrap();
-    assert_eq!(ai.squads.len(), 7, "{sandbox}");
+    assert_eq!(ai.squads.len(), 26, "{sandbox}");
     let metadata = tags::object::Metadata::read(map).unwrap();
     let view = TagView::new(&metadata.bytes, metadata.base);
     let word = |b: &[u8], off: usize| u32::from_le_bytes(b[off..off + 4].try_into().unwrap());
@@ -750,6 +750,9 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
         (4, "brute_captain_major_no_grenade", 11, "captain_major"),
         (5, "grunt", 0, "minor"),
         (6, "grunt", 0, "minor"),
+        (7, "brute_captain_no_grenade", 1, "captain"),
+        (16, "jackal", 0, "minor"),
+        (22, "jackal_sniper", 2, "sniper"),
     ] {
         let squad = &ai.squads[i];
         assert!(squad.character >= 0, "{sandbox}: {} lacks a character", squad.name);
@@ -829,15 +832,17 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     let scnr = &tree.nodes[0];
     let points = block(scnr, 0x1d8);
     assert_eq!((points.count, points.size), (1, 0x80));
-    assert_eq!(block(scnr, 0x1b8).count, 4);
-    assert_eq!(block(scnr, 0x1c0).count, 4);
+    assert_eq!(block(scnr, 0x1b8).count, 7);
+    assert_eq!(block(scnr, 0x1c0).count, 6);
     assert_eq!(block(scnr, 0x238).size, 20);
     let squads = block(scnr, 0x160);
-    // Crater allies, mutually exclusive Brute starts, common and bonus Grunts.
-    // The importer can publish a partial opening with a named loss. This
-    // acceptance test requires the later encounter too.
-    assert_eq!((squads.count, squads.size), (7, 0x74));
-    for (i, count) in [4, 1, 4, 1, 1, 4, 3].into_iter().enumerate() {
+    // Crater, Jungle Walk, and all three Grunt Camp placement threads.
+    assert_eq!((squads.count, squads.size), (26, 0x74));
+    for (i, count) in [
+        4, 1, 4, 1, 1, 4, 3,
+        1, 1, 4, 8, 4, 4, 1, 1, 4, 2,
+        1, 2, 4, 4, 2, 1, 1, 3, 3,
+    ].into_iter().enumerate() {
         assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
     }
     let mut set = disc::open_set(|| File::open(&iso).map(BufReader::new), "010_jungle").unwrap();
@@ -982,7 +987,7 @@ fn campaign_cast_sources_prefer_complete_coverage_and_resolve_split_roles_once()
 
 #[test]
 fn campaign_cast_reuses_only_the_exact_completed_export() {
-    let mut rows: Vec<_> = ["other", "skipped", "failed", "incomplete", "selected"]
+    let rows: Vec<_> = ["other", "skipped", "failed", "incomplete", "selected"]
         .into_iter()
         .map(|stem| {
             let mut report = MapReport { stem: stem.into(), ..MapReport::default() };
@@ -993,15 +998,10 @@ fn campaign_cast_reuses_only_the_exact_completed_export() {
             report
         })
         .collect();
-    let (selected, reuse) = cast_report(&mut rows, "selected").unwrap();
-    assert!(reuse);
-    assert_eq!(selected.stem, "selected");
-    assert_eq!(selected.sounds.stored.len(), 1);
-    assert!(selected.sounds.stored.iter().all(|k| k.path == "selected"));
+    let selected = cast_sounds(&rows, "selected").unwrap();
+    assert_eq!(selected.len(), 1);
+    assert!(selected.iter().all(|k| k.path == "selected"));
     for name in ["skipped", "failed", "incomplete", "absent"] {
-        let (diagnostics, reuse) = cast_report(&mut rows, name).unwrap();
-        assert!(!reuse);
-        assert_eq!(diagnostics.stem, "other");
+        assert!(cast_sounds(&rows, name).is_none());
     }
-    assert!(cast_report(&mut rows[1..4], "skipped").is_none());
 }

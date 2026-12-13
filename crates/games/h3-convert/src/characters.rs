@@ -312,11 +312,14 @@ pub const STORM_ACTORS: [Character<'static>; 5] = [
     FEMALE_MARINE_ACTOR,
     JUNGLE_ACTORS[0],
     JUNGLE_ACTORS[1],
-    Character::Actor {
-        biped: r"objects\characters\jackal\jackal",
-        halo2_template: r"objects\characters\jackal\jackal",
-    },
+    JACKAL_ACTOR,
 ];
+
+/// Shared by the Storm and the infantry and sniper squads in Grunt Camp.
+pub const JACKAL_ACTOR: Character<'static> = Character::Actor {
+    biped: r"objects\characters\jackal\jackal",
+    halo2_template: r"objects\characters\jackal\jackal",
+};
 
 /// The first Jungle Walk infantry and the Heavy Grunts piloting the
 /// Phantoms. Keep these dependencies separate from the crater insertion.

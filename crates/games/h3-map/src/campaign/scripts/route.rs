@@ -18,7 +18,11 @@ pub struct Objective {
     pub save: bool,
 }
 
-/// Objective flow up to the lower Jungle Walk vehicle placements.
+#[path = "grunt_camp.rs"]
+mod camp;
+pub use camp::GruntCamp;
+
+/// Independent encounter threads for Sierra's direct insertion.
 #[derive(Debug)]
 pub struct JungleRoute {
     /// Starts at the first checkpoint's continuation, tv_cc_02.
@@ -29,6 +33,8 @@ pub struct JungleRoute {
     pub jungle: Vec<Objective>,
     /// Upper Jungle Walk gates 04 through 08, after the first squad placements.
     pub after_placements: Vec<JungleObjective>,
+    /// Grunt Camp starts from the mission thread independently of Jungle Walk.
+    pub camp: GruntCamp,
 }
 
 // Both encounter threads use the same direct diagnostic and assignment
@@ -221,6 +227,28 @@ fn upper_jungle<'a>(
     Ok(steps)
 }
 
+// The initial insertion is one. Later encounters are enabled only after
+// their player-volume alternative, on the same startup thread.
+fn insertion_gate<R: Read + Seek>(
+    map: &H3Map<R>, volumes: &[Struct], main: &Expr, global: usize, i: usize,
+    script: usize, stage: i16, name: &str,
+) -> Result<Wait> {
+    let wait = main.arg(i.checked_sub(1).ok_or_else(|| invalid("missing insertion wait"))?)?;
+    let wake = main.arg(i)?;
+    let or = wait.arg(0)?;
+    let compare = |e: &Expr, op: &str| -> Result<bool> {
+        Ok(e.builtin(op) && e.args.len() == 2 && e.arg(0)?.kind == Kind::Global(global)
+            && e.arg(1)?.short() == Some(stage))
+    };
+    if !or.builtin("or") || or.args.len() != 2 || !compare(or.arg(1)?, ">=")?
+        || !wake.builtin("if") || wake.args.len() != 2
+        || !compare(wake.arg(0)?, "<=")? || !wake.arg(1)?.wakes(script)
+    {
+        return Err(invalid(format!("invalid insertion gate at {name}")));
+    }
+    player_wait(map, volumes, wait, or.arg(0)?, name)
+}
+
 impl OpeningScripts {
     /// Check the separate crater and Jungle Walk branches for insertion zero.
     /// The source graph and its first-checkpoint dependency closure stay intact.
@@ -248,27 +276,10 @@ impl OpeningScripts {
         let i = position(&main.args, "Jungle Walk wake", |e| {
             e.builtin("if") && e.args.get(1).is_some_and(|a| a.wakes(next))
         })?;
-        let wait = main.arg(
-            i.checked_sub(1)
-                .ok_or_else(|| invalid("missing Jungle Walk wait"))?,
+        let entrance = insertion_gate(
+            map, volumes, main, self.insertion_global, i, next, 2, "tv_enc_jungle_walk",
         )?;
-        let or = wait.arg(0)?;
-        let gate = main.arg(i)?.arg(0)?;
-        let compare = |e: &Expr, op: &str| -> Result<bool> {
-            Ok(e.builtin(op)
-                && e.arg(0)?.kind == Kind::Global(self.insertion_global)
-                && e.arg(1)?.short() == Some(2))
-        };
-        if !wait.builtin("sleep_until")
-            || wait.args.len() != 2
-            || !or.builtin("or")
-            || or.args.len() != 2
-            || !compare(or.arg(1)?, ">=")?
-            || !compare(gate, "<=")?
-        {
-            return Err(invalid("invalid Jungle Walk insertion gate"));
-        }
-        let entrance = player_wait(map, volumes, wait, or.arg(0)?, "tv_enc_jungle_walk")?;
+        let camp = camp::read(map, volumes, self, main, i + 2)?;
         let body = &p.scripts[next].root.args;
         let stop = position(body, "first Jungle Walk placement", |e| {
             e.builtin("ai_place")
@@ -296,6 +307,7 @@ impl OpeningScripts {
             entrance,
             jungle,
             after_placements,
+            camp,
         })
     }
 }

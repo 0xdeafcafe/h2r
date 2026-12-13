@@ -321,8 +321,9 @@ pub(super) fn threads(
     } else {
         volume(n, opened, ROOM, 7, None)
     };
-    let enter = if scene.is_some() {
-        fade::wake(n, enter, combat::SAVE, 7)
+    let enter = if let Some(scene) = scene {
+        let drive = scene.drive(n, enter);
+        fade::wake(n, drive, combat::SAVE, 7)
     } else {
         enter
     };
@@ -367,6 +368,7 @@ pub(super) fn threads(
         n.link(group, off);
         set(n, unlock, ("factory_a_middle02", 76), false, 0.);
         scripts.push((combat::CLOSE, 1, closer));
+        scripts.extend(scene.navigation(n));
     }
     scripts
 }
@@ -379,9 +381,10 @@ pub(super) fn verify(root: &Block, bytes: &[u8], players: Option<i16>) {
     let scenario = fade::tests::decode(root);
     assert_eq!(
         scenario.scripts().len(),
-        if players.is_some() { 9 } else { 7 }
+        if players.is_some() { 23 } else { 7 }
     );
     let count = players.unwrap_or(4);
+    let aboard = players.is_some();
     let failed = players == Some(1);
     for name in [MIDDLE, CLOSER, LAKE] {
         assert_eq!(scenario.script(name).unwrap().kind(), 1);
@@ -401,8 +404,14 @@ pub(super) fn verify(root: &Block, bytes: &[u8], players: Option<i16>) {
             37,
             Box::new(|_, c| Ok(Cell(1 + c.arguments[1].short() as u32))),
         );
-        vm.bindings
-            .bind(222, Box::new(|_, _| Ok(Cell::from_bool(false))));
+        vm.bindings.bind(
+            222,
+            Box::new(move |e, c| {
+                Ok(Cell::from_bool(
+                    aboard && c.arguments[0].0 == count as u32 && e.game_time() < 175,
+                ))
+            }),
+        );
         vm.bindings.bind(
             334,
             Box::new(move |_, c| {
@@ -417,6 +426,9 @@ pub(super) fn verify(root: &Block, bytes: &[u8], players: Option<i16>) {
         vm.bindings.bind(
             326,
             Box::new(|e, c| {
+                if c.arguments[0].0 & 0x8000_0000 != 0 {
+                    return Ok(Cell::from_short(i16::from(c.arguments[0].0 != 0xc3e7_03e7)));
+                }
                 let slot = c.arguments[0].short();
                 if slot == 9 {
                     return Ok(Cell::from_short(2));
@@ -469,8 +481,32 @@ pub(super) fn verify(root: &Block, bytes: &[u8], players: Option<i16>) {
         vm.bindings.bind(
             340,
             Box::new(|_, c| {
-                assert_eq!(c.arguments[0].0, 0xc000_0000);
-                Ok(Cell(42))
+                let slot = c.arguments[0].0;
+                assert!(matches!(slot, 0xc000_0000 | 0xc001_0000 | 0xc002_0000));
+                Ok(Cell(42 + ((slot >> 16) & 3)))
+            }),
+        );
+        vm.bindings.bind(
+            237,
+            Box::new(move |_, c| {
+                let hog = c.arguments[0].0;
+                assert!((42..=44).contains(&hog));
+                Ok(if count == 4 && hog == 44 {
+                    Cell::NONE
+                } else {
+                    Cell(hog + 100)
+                })
+            }),
+        );
+        vm.bindings.bind(
+            335,
+            Box::new(|_, c| {
+                let unit = c.arguments[0].0;
+                Ok(Cell(if unit == u32::MAX {
+                    0xc3e7_03e7
+                } else {
+                    0x8000_0000 | unit
+                }))
             }),
         );
         vm.bindings.bind(
@@ -507,6 +543,17 @@ pub(super) fn verify(root: &Block, bytes: &[u8], players: Option<i16>) {
         vm.bindings.bind(
             32,
             Box::new(|e, c| {
+                match c.arguments[0].short() {
+                    0 => {
+                        assert_eq!(c.arguments[1].0, 42);
+                        return Ok(Cell::from_bool(e.game_time() >= 60));
+                    }
+                    2 => {
+                        assert!(matches!(c.arguments[1].0, 43 | 44));
+                        return Ok(Cell::from_bool(e.game_time() >= 85));
+                    }
+                    _ => {}
+                }
                 assert!(e.game_time() >= 730);
                 assert_eq!(c.arguments[0].short(), 151);
                 Ok(Cell::from_bool(c.arguments[1].0 == 3))
@@ -572,6 +619,35 @@ pub(super) fn verify(root: &Block, bytes: &[u8], players: Option<i16>) {
             bind(&mut vm);
         }
     }
+    if players.is_some() {
+        // Run the generated command bodies on real VM command threads.
+        // The mock host records orders, it does not simulate pathfinding.
+        let mut commands = RecordingEngine::new(Policy::Truthy);
+        commands.keep = 500;
+        for id in [10, 11, 12] {
+            let t = vm
+                .create_command_thread(&mut commands, id)
+                .unwrap()
+                .unwrap();
+            assert_eq!(vm.run_command_thread(&mut commands, t), Some(Pass::Done));
+            assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+            vm.stop_thread(t);
+        }
+        let moves = commands
+            .log
+            .iter()
+            .filter(|c| c.index == 384)
+            .map(|c| c.arguments[0])
+            .collect::<Vec<_>>();
+        assert_eq!(moves, [0x10000, 0x10001, 0x10002, 0x10003]);
+        let exits = commands
+            .log
+            .iter()
+            .filter(|c| c.index == 233)
+            .map(|c| (c.arguments[0], c.arguments[1]))
+            .collect::<Vec<_>>();
+        assert_eq!(exits, [(42, 0x20000), (43, u32::MAX), (44, u32::MAX)]);
+    }
     let calls = |id| {
         host.log
             .iter()
@@ -606,6 +682,35 @@ pub(super) fn verify(root: &Block, bytes: &[u8], players: Option<i16>) {
             placed.iter().map(|e| e.arguments[0]).collect::<Vec<_>>(),
             [0, 1, 2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13]
         );
+        let loads = calls(232);
+        assert_eq!(loads.len(), if count == 4 { 10 } else { 9 });
+        assert_eq!(&loads[0].arguments[..2], &[42, 0x20000]);
+        assert_eq!(loads[0].tick, calls(291)[0].tick + 1);
+        if count == 4 {
+            assert_eq!(&loads[3].arguments[..2], &[42, 0x10002]);
+        }
+        let unloading = calls(233);
+        assert_eq!(unloading.len(), 2);
+        assert_eq!(unloading[0].arguments, [44, u32::MAX]);
+        assert_eq!(unloading[1].arguments, [43, u32::MAX]);
+        assert!(unloading[0].tick >= 175);
+        assert!((10..=40).contains(&(unloading[1].tick - unloading[0].tick)));
+        assert_eq!(calls(342).len(), 2);
+        let orders = calls(365);
+        assert!(orders.iter().all(|c| c.arguments[0] != 0xc3e7_03e7));
+        assert_eq!(
+            orders.iter().filter(|c| c.arguments[1] == 9).count(),
+            if count == 4 { 2 } else { 3 }
+        );
+        for (order, tick) in [(10, 60), (11, 85), (13, 150), (14, 250)] {
+            let events = orders
+                .iter()
+                .filter(|c| c.arguments[1] == order)
+                .collect::<Vec<_>>();
+            assert_eq!(events.len(), 1);
+            assert!(events[0].tick >= tick);
+        }
+        assert_eq!(orders.iter().any(|c| c.arguments[1] == 12), count != 4);
         assert_eq!(calls(291).len(), 1);
         assert_eq!(calls(291)[0].arguments, [4, 7 - count as u32]);
         assert!(placed[4].tick >= 180 && placed[7].tick < 240);

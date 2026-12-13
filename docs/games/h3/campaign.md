@@ -152,7 +152,7 @@ lighting associations, navigation, stored geometry and switch indices.
 
 ## The Storm campaign opening
 
-`h3-map/src/campaign/scripts/storm.rs` reads the first insertion in `mission_voi`. `h3-convert/src/scenario/campaign/storm.rs` starts the players on foot at their pre-boarding positions. The mission waits for a player, sets `g_insertion_index` to 1 and starts `intro` at wave 1.
+`h3-map/src/campaign/scripts/storm.rs` reads the first insertion in `mission_voi`. `h3-convert/src/scenario/campaign/storm.rs` places the players at their pre-boarding positions. The mission waits for a player, sets `g_insertion_index` to 1 and starts `intro` at wave 1.
 
 | Source condition | Halo 2 script action |
 |---|---|
@@ -176,7 +176,21 @@ Halo 2 has no transient zone index for the loading state. The closer tests the a
 
 ### Storm combat and convoy
 
-`h3-map/src/campaign/squads_storm.rs` reads the four convoy branches. `h3-convert/src/scenario/campaign/storm/combat.rs` links the squads and scripts together after export. The convoy places three Warthogs, the two named Marines and six, five, four or three additional Marines for one through four players. The players start on foot. Automatic boarding, convoy driving orders and tank room reinforcements remain unlinked.
+`h3-map/src/campaign/squads_storm.rs` reads the four convoy branches. `h3-convert/src/scenario/campaign/storm/combat.rs` links the squads and scripts together after export. The convoy places three Warthogs, the two named Marines and six, five, four or three additional Marines for one through four players.
+
+The linked conversion reads the authored boarding order, one-tick pauses and seat masks from the scenario. `campaign/storm/convoy.rs` remaps the masks to the exported Warthog, troop bed and chaingun tags.
+
+Halo 2 retains mounted actors in the Marine squad list, so successive transfers use successive list entries. Four players leave three extra Marines for four scripted requests. A missing driver receives no order.
+
+The three vehicles approach the centre of the `intro_tunnel_obj/advance` vehicle goal using Halo 2 command scripts. This represents the source objective with one destination. It omits the formation solver.
+
+The lead vehicle entering `vol_intro_start` and the troop carriers entering `vol_drive_intro_end` independently dispatch their parking orders. The lead vehicle unloads passengers and the troop carriers reserve and unload all seats.
+
+After all players dismount, the intro wakes a separate cleanup script and requests a save. That script unloads and reserves the rear carrier, waits the authored random interval of 10 to 40 ticks and repeats for the second carrier.
+
+The lead driver advances on the factory entry trigger and the door position checks through `factory_arm_a/gauss03`. The H2 scripts resolve the current driver before each order.
+
+Vehicle exit during an order does not reproduce the source abort flag. The next command requires the complete Factory A enemy objective. Tank room reinforcements, that final order and Lake A driver task selection remain unlinked.
 
 The lake waits for `vol_lakebed_a_start` and the opening of `lakebed_a_entry_door`. The `anti_air` Wraith and the two groups named `init_chopper` use their source vehicle palette entries. Both latter groups use Ghosts. After the three one-tick pauses the script requests a save and places the centre Captain separately from the four-of-six Grunt pool.
 
@@ -339,11 +353,19 @@ The separate HUD prompt waits for a player in `vol_patha_choppers` or both a liv
 
 ## Sierra 117 campaign opening
 
-The [automatic transitions](import.md#campaign-reader) follow the eight changes from Chief’s Crater through the dam. Brute Ambush uses `set_path_c`, as in the source insertion. The unused `set_brute_ambush` zone has no automatic commit trigger. Encounter scripts after Jungle Walk and the Pelican extraction remain unlinked.
+The [automatic transitions](import.md#campaign-reader) follow the eight changes from Chief’s Crater through the dam. Brute Ambush uses `set_path_c`, as in the source insertion. The unused `set_brute_ambush` zone has no automatic commit trigger. The mission thread wakes Grunt Camp on `tv_enc_grunt_camp` even if the earlier encounters are still running.
+
+The encounter saves at entry and after each objective. Its first gate accepts a player in `tv_gc_01` or a Covenant combat status of four or more.
+Each fork checks the volumes again after waking. If both are clear, the first fork takes control 2 and the second takes 5.
+
+Objective 6 accepts any of three approaches. Objective 7 accepts either ledge. The control value and the Jackal counter live in checkpointed script globals.
+The sleeper’s perception commands, later encounter scripts and the Pelican extraction remain unlinked.
 
 Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`.
 The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame.
 The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
+
+Add `--grunt-camp` to check the initial three Grunt squads and both objective forks on the way. The check records the live actors, save calls and checkpoint state after each placement.
 
 `scenario::campaign::convert_with_source` in `crates/games/h3-convert/src/scenario/campaign.rs` builds a fresh type-0 scenario.
 The [campaign reader](import.md#campaign-reader) supplies Sierra's opening, including its four starts and both members of `set_chief_crater`.

@@ -177,6 +177,19 @@ fn disc_sierra_jungle_walk_squads() {
         .unwrap();
     let mut set = crate::disc::open_set(|| Ok(image()), &entry.info.scenario).unwrap();
     let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
+    let camp = read_grunt_camp(&set.main, &mission).unwrap();
+    assert!(camp.squads.iter().map(|s| s.index)
+        .eq([25,30,31,32,27,35,28,33,40,36,37,38,39]));
+    assert!(camp.squads.iter().all(|s|s.objective==8));
+    assert!(camp.groups.iter().map(|g| (g.index, g.parent))
+        .eq([(0,-1),(6,0),(17,6),(18,17),(19,17),(20,19)]));
+    let captain=&camp.squads[6].fireteams[0];
+    assert_eq!(captain.count,1);
+    assert!(captain.starts.iter().map(|s|s.place_on).eq([15,12]));
+    let mut program=crate::campaign::scripts::Program::read(&mission.scenario.root).unwrap();
+    let slot=program.script("ai_gc_cov_reinforcements","dormant").unwrap();
+    program.scripts[slot].root.args[2].args[0].args[0].args[0].kind=Kind::Literal(0x4000_0013);
+    assert!(grunt::calls(&program).is_err());
     let source = read_jungle_walk(&set.main, &mission).unwrap();
     assert_eq!(
         source

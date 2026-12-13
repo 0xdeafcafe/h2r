@@ -124,6 +124,11 @@ fn link(
 
     let display = fade::wake(&mut nodes, release, TITLE, TITLE_SCRIPT);
     let unloaded = on_foot(&mut nodes, display);
+    let unloaded = if let Some(scene) = combat {
+        scene.cleanup(&mut nodes, unloaded)
+    } else {
+        unloaded
+    };
     let saved = save(&mut nodes, unloaded);
     let (title, mut tail) = nodes.typed_call(0, "begin", 4);
     for &ticks in &plan.title_waits {

@@ -433,12 +433,14 @@ fn disc_control_room_requires_three_real_depletions_and_both_recharges() {
     let mut root = Block::zeroed(0x3e0);
     fade::install(&mut root, n, scripts, Block::zeroed(0));
     let scenario = fade::tests::decode(&root);
-    for path in ["first", "second"] {
-        assert_eq!(scenario.nodes().iter().filter(|node| {
-            node.opcode() == 38 && node.value_type() == 38
-                && scenario.string(node.string_offset()).unwrap() == path
-        }).count(), 4);
-    }
+    // Two separate readiness waits surround the Johnson sequence.
+    // Each checks both profile items for all four player slots.
+    let items: Vec<_> = scenario.nodes().iter()
+        .filter(|node| node.opcode() == 38 && node.value_type() == 38)
+        .map(|node| scenario.string(node.string_offset()).unwrap())
+        .collect();
+    let gate = ["first", "first", "first", "first", "second", "second", "second", "second"];
+    assert_eq!(items, gate.repeat(2));
     let bytes = crate::tests::disc_halo2_executable();
     let exe = xbe::Xbe::parse(&bytes).unwrap();
     let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();

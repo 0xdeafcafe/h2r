@@ -292,8 +292,15 @@ requesting a switch. Persistence of off-section actors needs in-game checks.
 
 Members without a shared seam stay disconnected. A shared seam requires
 a unique opposite ring for each face. Composition rejects a 2D search tree
-mixing a seam with a solid face, breakable surfaces, incompatible
-atmosphere tables and counts outside Halo 2's limits.
+mixing a seam with a solid face, incompatible atmosphere tables and counts outside Halo 2's limits.
+
+Each structure maps a breakable set and local surface index to one Halo 2 bit.
+The join allocates independent bits to retained panes of each member.
+Both faces share a bit, with 255 reserved for surfaces without a pane.
+The collision mask preserves standing panes.
+
+Fracture effects and runtime damage still require separate bindings.
+
 `disc_sierra_chief_crater_joins_both_sides` checks the opening zone's
 source geometry, ground under the player start and collision across each
 shared face against the two source trees.

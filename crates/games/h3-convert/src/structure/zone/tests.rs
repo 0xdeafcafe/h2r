@@ -103,6 +103,40 @@ fn a_rebased_face_preserves_its_plane_sign_ring_and_leaf_reference() {
 }
 
 #[test]
+fn breakable_panes_are_local_to_their_source_set_and_member() {
+    let decode = |pairs: &[(i16, i16)]| {
+        let mut raw: [Vec<u8>; 8] = Default::default();
+        for &(set, bit) in pairs {
+            let mut row = [0u8; 12];
+            row[6..8].copy_from_slice(&set.to_be_bytes());
+            row[8..10].copy_from_slice(&bit.to_be_bytes());
+            row[10] = 9;
+            raw[5].extend(row);
+        }
+        crate::collision::decode_structure(&raw, |_| Ok(0), &mut Default::default())
+    };
+    let panes = decode(&[(0, 2), (1, 2), (0, 2), (1, 2)]).unwrap();
+    let ids = |b: &tags::collision::Bsp| {
+        b.surfaces.iter().map(|s| s.breakable_surface).collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&panes), [0, 1, 0, 1]);
+    let mut out = floor().collision;
+    out.surfaces[0].flags |= 8;
+    out.surfaces[0].breakable_surface = 0;
+    let mut member = out.clone();
+    member.surfaces = panes.surfaces;
+    collision::append(&mut out, member, &[false; 4], 0).unwrap();
+    assert_eq!(ids(&out), [0, 1, 2, 1, 2]);
+    assert!(decode(&[(0, -1)]).is_err());
+    assert!(decode(&[(-1, 2)]).is_err());
+    assert!(decode(&(0..256).map(|set| (set, 1)).collect::<Vec<_>>()).is_err());
+    let mut full = floor().collision;
+    full.surfaces[0].flags |= 8;
+    full.surfaces[0].breakable_surface = 254;
+    assert!(collision::append(&mut full, out, &[false; 5], 0).is_err());
+}
+
+#[test]
 fn discard_only_unused_definitions_and_keep_placement_indices() {
     let mut c = floor();
     let mut scaled = c.definitions[0].scaled(2.0);

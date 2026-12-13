@@ -10,6 +10,8 @@ use crate::campaign::scripts::{
 
 /// The squad palette is shared across all three resident sets.
 pub struct Storm {
+    /// Scripted boarding, seat map and route data.
+    pub convoy: convoy::Plan,
     /// Convoy, tank room and lake actors in script order.
     pub actors: Allies,
     /// Source count overrides for one through four players.
@@ -258,7 +260,9 @@ pub fn read_storm<R: Read + Seek>(map: &H3Map<R>, mission: &Mission, p: &Program
         return Err(bad());
     }
     let settle = wraith::read(map, mission, p, lake, &actors.squads[9])?;
+    let convoy = convoy::read(map, mission, p, &actors)?;
     Ok(Storm {
+        convoy,
         settle,
         actors,
         marines,

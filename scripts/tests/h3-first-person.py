@@ -303,6 +303,37 @@ class CampaignCheckpoint(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "eight Warehouse"):
             exercise(requests=7)
 
+    def test_grunt_camp_checks_both_branches_and_living_squads(self):
+        def run(alt, missing=False, wrong=False):
+            history = []
+            values = iter([0, 0, 1, 3 if alt else 2, 0 if wrong else (5 if alt else 4), 6, 7])
+
+            def crossing(label, pos, targets):
+                self.assertEqual(targets, {3: (3,)})
+                entry = {"label": label}
+                return entry, lambda: history.append(entry.copy())
+
+            def call(method, **kw):
+                if method == "hs.globals":
+                    return dict(globals=[dict(name="g_gc_obj_control", value=dict(number=next(values)))])
+                if method == "hs.calls":
+                    return dict(calls=[])
+                if method == "campaign.checkpoint":
+                    return {}
+                if method == "sim.ai.squads":
+                    return dict(squads=[dict(name=f"sq_gc_grunt_0{i}", actors=1) for i in range(1, 3 if missing else 4)])
+                self.fail(method)
+
+            checks["grunt_camp"](call, crossing, alt)
+            return [e["label"] for e in history]
+
+        self.assertEqual(run(False)[-4:], ["tv_gc_02", "tv_gc_04", "tv_gc_06a", "tv_gc_07a"])
+        self.assertEqual(run(True)[-4:], ["tv_gc_03", "tv_gc_05", "tv_gc_06c", "tv_gc_07b"])
+        with self.assertRaisesRegex(ValueError, "no living actors"):
+            run(False, missing=True)
+        with self.assertRaisesRegex(ValueError, "unexpected camp objective"):
+            run(True, wrong=True)
+
     def test_sierra_both_dam_approaches_require_real_changes(self):
         from tempfile import TemporaryDirectory
         switches = [dict(volume=v, **{"from": i, "to": i + 1})

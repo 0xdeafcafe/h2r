@@ -1,4 +1,4 @@
-//! Chief's Crater and Jungle Walk objective waits, assignments and saves.
+//! Chief's Crater, Jungle Walk and Grunt Camp objective waits, assignments and saves.
 //! These statements join each encounter's existing begin.
 //! No new thread or explicit revert belongs to this part of the script.
 
@@ -6,6 +6,9 @@ use super::fade::Syntax;
 use crate::campaign_scripts::{Lowered, Node, Op};
 use crate::{Result, invalid};
 use h3_map::campaign::scripts::{JungleObjective, Objective, Wait};
+
+#[path = "campaign_grunt_camp.rs"]
+pub(super) mod camp;
 
 #[cfg(test)]
 #[path = "campaign_checkpoint_tests.rs"]

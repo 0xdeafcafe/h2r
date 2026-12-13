@@ -6,6 +6,8 @@ use super::super::{
     squads,
 };
 use super::*;
+#[path = "convoy.rs"]
+mod convoy;
 #[path = "wraith.rs"]
 mod wraith;
 use crate::scenario::Unmapped;
@@ -58,7 +60,7 @@ pub fn schedule_storm<R: Read + Seek>(
         Some(&combat),
     )?;
     for why in [
-        "Storm convoy starts on foot beside its vehicles. Seat loading, drive orders and extraction are unlinked",
+        "Storm convoy uses the vehicle goal centre for approach. Native H3 formation, abort on vehicle exit and the final Factory A combat-dependent order are unlinked",
         "Storm tank room reinforcements, task orders and button-pusher commands are unlinked",
         "Storm Lake A has no air reinforcements, targeting assignments, Banshee flight orders or Factory B dispatch",
     ] {
@@ -86,6 +88,7 @@ impl<'a> Combat<'a> {
         source: &'a Storm,
         written: &BTreeSet<TagKey>,
     ) -> Result<Self> {
+        convoy::install(converted, &source.convoy, written)?;
         let bindings = squads::write_storm(converted, &source.actors, written)?;
         if bindings.placements.len() != 13
             || bindings
@@ -149,8 +152,9 @@ impl<'a> Combat<'a> {
             tail = self.place(n, tail, i);
         }
         let (target, s) = self.bindings.placements[4];
-        // H2 has no game_coop_player_count. This follows player_gate,
-        // before the intro yields or any squad can enter a seat.
+        // Select one branch before its first yield. A join or disconnect
+        // during the one-tick seat transfers cannot repeat placement.
+        let mut first = None;
         for (i, &amount) in self.source.marines.iter().enumerate() {
             let (branch, head) = n.typed_call(2, "if", 4);
             let (equal, args) = n.typed_call(13, "=", 5);
@@ -163,10 +167,26 @@ impl<'a> Combat<'a> {
             n.link(args, count);
             n.link(list, players);
             n.link(count, expected);
-            n.link(equal, place);
-            tail = branch;
+            let (body, begin) = n.typed_call(0, "begin", 4);
+            n.link(equal, body);
+            n.link(begin, place);
+            convoy::board(n, place, &self.source.convoy.loads[i]);
+            first.get_or_insert(branch);
+            tail = body;
         }
-        tail
+        convoy::start(n, first.unwrap())
+    }
+
+    pub(super) fn navigation(&self, n: &mut Syntax) -> Vec<(&'static str, u16, usize)> {
+        convoy::scripts(n, &self.source.convoy)
+    }
+
+    pub(super) fn cleanup(&self, n: &mut Syntax, tail: usize) -> usize {
+        convoy::cleanup(n, tail)
+    }
+
+    pub(super) fn drive(&self, n: &mut Syntax, tail: usize) -> usize {
+        convoy::factory_start(n, tail)
     }
 
     pub(super) fn infantry(&self, n: &mut Syntax, mut tail: usize) -> usize {
@@ -249,8 +269,10 @@ pub(super) fn check<R: Read + Seek>(
         [1, 2, 3, 87, 0, 150, 151, 4, 5, 17, 19, 20, 15]
     );
     let mut full = converted.clone();
-    let keys = squads::storm_keys(&source.actors).unwrap();
+    let mut keys = squads::storm_keys(&source.actors).unwrap();
     assert!(Combat::bind(&mut full, &source, &BTreeSet::new()).is_err());
+    assert!(Combat::bind(&mut full, &source, &keys).is_err());
+    keys.extend(convoy::keys());
     let combat = Combat::bind(&mut full, &source, &keys).unwrap();
     link(
         &mut full.root,
@@ -262,6 +284,19 @@ pub(super) fn check<R: Read + Seek>(
         Some(&combat),
     )
     .unwrap();
+    let seats = table(&full.root, 0x228, 8).unwrap();
+    assert_eq!(
+        seats
+            .chunks_exact(8)
+            .map(|r| word(r, 4))
+            .collect::<Vec<_>>(),
+        [7, 2, 1, 4, 2, 1]
+    );
+    assert_eq!(source.convoy.points.each_ref().map(Vec::len), [6, 5]);
+    assert_eq!(
+        source.convoy.loads.each_ref().map(Vec::len),
+        [16, 15, 14, 14]
+    );
     let rows = table(&full.root, 0x160, 0x74).unwrap();
     assert_eq!(rows.len(), 14 * 0x74);
     for (i, count) in [(5, 3), (6, 2), (9, 2), (10, 1), (11, 2), (12, 1), (13, 4)] {

@@ -884,12 +884,46 @@ def retained_crossings(call, case, captures, mission, counts):
             raise ValueError(f"{label}: failed to settle on retained ground")
         frame = call("render.capture")["path"]
         shutil.copyfile(frame, captures / (case.split(":")[0] + f"-{mission}-" + label + ".png"))
+        return sample, save
 
     save()
     return route, crossing
 
 
-def sierra_dam(call, case, captures, alternate):
+def grunt_camp(call, crossing, alternate):
+    # Sector centres from BSP 3 which do not cross any automatic change.
+    # The last alternative also lies in 06a, after 06c has already fired.
+    gates = [
+        ("tv_enc_grunt_camp", [-50.190, 94.486, 9.502], None),
+        ("tv_gc_ini_01", [-49.537, 93.264, 4.980], None),
+        ("tv_gc_01", [-55.498, 73.628, 2.209], 1),
+        ("tv_gc_03", [-46.272, 63.224, 1.860], 3) if alternate else
+        ("tv_gc_02", [-36.652, 84.864, 3.241], 2),
+        ("tv_gc_05", [-34.644, 63.211, 0.873], 5) if alternate else
+        ("tv_gc_04", [-32.331, 71.170, 0.552], 4),
+        ("tv_gc_06c", [-47.786, 58.816, 4.531], 6) if alternate else
+        ("tv_gc_06a", [-22.001, 53.748, 7.766], 6),
+        ("tv_gc_07b", [-29.563, 52.782, 4.319], 7) if alternate else
+        ("tv_gc_07a", [-46.158, 58.879, 4.198], 7),
+    ]
+    for label, pos, expected in gates:
+        row, save = crossing(label, pos, {3: (3,)})
+        row["control"] = next((g["value"]["number"] for g in call("hs.globals")["globals"]
+                               if g["name"] == "g_gc_obj_control"), None)
+        row["saves"] = call("hs.calls", builtin="game_save")["calls"]
+        row["checkpoint"] = call("campaign.checkpoint")
+        row["camp_actors"] = {s["name"]: s["actors"] for s in call("sim.ai.squads")["squads"]
+                              if s["name"].startswith("sq_gc_")}
+        save()
+        if row["control"] is None or (expected is not None and row["control"] != expected):
+            raise ValueError(f"{label}: unexpected camp objective {row['control']}")
+        if label == "tv_enc_grunt_camp":
+            for squad in ("sq_gc_grunt_01", "sq_gc_grunt_02", "sq_gc_grunt_03"):
+                if not row["camp_actors"].get(squad):
+                    raise ValueError(f"{label}: no living actors in {squad}")
+
+
+def sierra_dam(call, case, captures, alternate, *, camp=False):
     """Probe either set of late automatic triggers from the opening spawn."""
     route, crossing = retained_crossings(call, case, captures,
                                          "sierra-alt" if alternate else "sierra-dam", (9,))
@@ -913,6 +947,8 @@ def sierra_dam(call, case, captures, alternate):
         raise ValueError(f"unexpected Sierra switches: {changes}")
     for origin, (volume, pos) in enumerate(gates):
         crossing(f"volume-{volume}", pos, {origin: (origin + 1,)})
+        if camp and volume == 7:
+            grunt_camp(call, crossing, alternate)
     print(f"{case}  Sierra 117 ground checks reached the dam via volume {gates[-1][0]}", flush=True)
 
 
@@ -1021,6 +1057,8 @@ def main():
     sierra = parser.add_mutually_exclusive_group()
     sierra.add_argument("--sierra-dam", choices=("main", "alternate"),
                         help="probe automatic changes from the crater to the dam over retained ground")
+    parser.add_argument("--grunt-camp", action="store_true",
+                        help="exercise the camp actors and controls on the chosen --sierra-dam route")
     sierra.add_argument("--sierra-route", action="store_true",
                         help="probe Sierra's scripted gates via controlled teleports, saving the observations")
     parser.add_argument("--workertown-route", action="store_true",
@@ -1040,6 +1078,8 @@ def main():
     if args.first_person and (not args.captures or not args.cases or
                              any(not c.startswith("halo3:") for c in args.cases)):
         parser.error("--first-person requires --captures and explicit Halo 3 sandbox cases")
+    if args.grunt_camp and not args.sierra_dam:
+        parser.error("--grunt-camp needs --sierra-dam main or alternate")
     if args.sierra_route or args.sierra_dam:
         if not args.captures or not args.cases or any(
                 c.partition(":")[2] not in ("halo3/010_jungle", "halo3_010_jungle") for c in args.cases):
@@ -1098,7 +1138,7 @@ def main():
             if args.covenant_route:
                 covenant_route(call, case, args.captures)
             if args.sierra_dam:
-                sierra_dam(call, case, args.captures, args.sierra_dam == "alternate")
+                sierra_dam(call, case, args.captures, args.sierra_dam == "alternate", camp=args.grunt_camp)
             if args.sierra_route:
                 sierra_route(call, case, args.captures)
             if args.crows_nest_route:
