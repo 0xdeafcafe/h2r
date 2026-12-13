@@ -2889,6 +2889,7 @@ fn a_coop_lobby_advertises_its_campaign_and_the_invited_guest_reads_it() {
     stranger.logon();
     let campaign = Campaign {
         level: "03a_oldmombasa".into(),
+        campaign: None,
         name: Some("Outskirts".into()),
         difficulty: 2,
     };

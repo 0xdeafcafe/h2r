@@ -125,6 +125,12 @@ pub fn host_line(role: &Role, s: Option<&coop_probe::Session>, max: u32, solo: b
     line
 }
 
+/// The lobby line of a refused join: the campaign the host's level needs.
+fn refusal_line(c: &Campaign) -> String {
+    let key: String = c.campaign.as_deref().unwrap_or("Halo 2").chars().take(16).collect();
+    format!("Cannot join: {key} campaign level missing.\r\nInstall that campaign, then rejoin.")
+}
+
 /// The lobby line for a co-op limit of `max` players: [`LOBBY_LINE`] for
 /// two, else "up to `max`". Each line fits the lobby's 52 characters.
 pub fn lobby_line(max: u32) -> String {
@@ -150,6 +156,9 @@ pub struct Level {
     pub map: u32,
     /// The level select's name for it (English), read from the disc.
     pub name: Option<String>,
+    /// The key of the imported campaign it belongs to (`halo1`, `halo3`),
+    /// as its `campaign.toml` names it; `None` for Halo 2's own.
+    pub campaign_key: Option<String>,
 }
 
 impl Level {
@@ -226,9 +235,46 @@ pub fn levels(start: &[(u32, u32, String)], names: &[(u32, u32, String)]) -> Vec
                     .iter()
                     .find(|(nc, nm, n)| nc == c && nm == m && !n.is_empty())
                     .map(|(_, _, n)| n.clone()),
+                campaign_key: None,
             })
         })
         .collect()
+}
+
+/// The levels of the imported campaigns, as the campaign picker lists them
+/// (`crate::campaigns::build_installed`): each one's file stem (the name
+/// the game opens, `halo1_a30`), the campaign and map ids the picker's
+/// lists give it, and its English name.
+pub fn imported_levels(built: &[content::campaign_list::Built]) -> Vec<Level> {
+    built
+        .iter()
+        .flat_map(|b| {
+            b.levels.iter().filter_map(move |l| {
+                let stem = l.scenario.rsplit(['\\', '/']).next()?.to_ascii_lowercase();
+                (!stem.is_empty()).then(|| Level {
+                    stem,
+                    campaign: b.campaign_id,
+                    map: l.map_id,
+                    name: Some(l.names[0].trim().to_owned()).filter(|n| !n.is_empty()),
+                    campaign_key: Some(b.key.clone()),
+                })
+            })
+        })
+        .collect()
+}
+
+/// The imported campaigns' co-op levels under `data_root`, built against
+/// the disc's lists exactly as the picker is ([`crate::campaigns::boot_state`]),
+/// so host and guest agree on the ids. Empty when none is installed.
+pub fn installed_levels(data_root: &Path, disc: &Path) -> anyhow::Result<Vec<Level>> {
+    let (names, campaigns, maps) = crate::campaigns::read_disc(disc)?;
+    let (ms, _) = crate::campaigns::installed(data_root, &|m| names.iter().any(|n| n == m));
+    if ms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let built = crate::campaigns::build_installed(data_root, &ms, &campaigns, &maps)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(imported_levels(&built))
 }
 
 /// The disc's co-op levels, from `mainmenu.map`'s globals. `disc` is a
@@ -552,6 +598,10 @@ struct Inner {
     /// Why the retail lobby's publisher last stood down, said when it
     /// changes ([`Lobby::unsaid_line`]); None once it advertised.
     unsaid: Option<&'static str>,
+    /// A co-op session this console refused to join, with the lobby text
+    /// saying why: its host's level is of a campaign not installed here.
+    #[serde(skip)]
+    refused: Option<(String, String)>,
 }
 
 /// What the HLE does for the lobby; a trait so tests run without one.
@@ -690,6 +740,7 @@ impl Lobby {
         let level = self.levels.get(l)?;
         Some(Campaign {
             level: level.stem.clone(),
+            campaign: level.campaign_key.clone(),
             name: level.name.clone(),
             difficulty: d,
         })
@@ -904,6 +955,7 @@ impl Lobby {
             Some(guest) => guest,
             None => {
                 // Not (or no longer) in a co-op session.
+                self.lock().refused = None;
                 let was = matches!(self.lock().role, Role::Guest(_));
                 if was {
                     self.lock().role = Role::Idle;
@@ -915,10 +967,35 @@ impl Lobby {
                 return false;
             }
         };
-        let mut i = self.lock();
-        if i.role == Role::Host {
+        if self.lock().role == Role::Host {
             return false;
         }
+        if let Err(why) = self.resolve_level(&guest.campaign) {
+            let (was_guest, new) = {
+                let mut i = self.lock();
+                let new = i.refused.as_ref().map(|r| &r.0) != Some(&guest.session);
+                let was = matches!(i.role, Role::Guest(_));
+                if was {
+                    i.role = Role::Idle;
+                }
+                i.refused = Some((guest.session.clone(), refusal_line(&guest.campaign)));
+                (was, new)
+            };
+            if was_guest {
+                if let Some(arm) = &self.arm {
+                    arm.disarm();
+                }
+            }
+            if new {
+                logging::warn!(
+                    target: "coop_live",
+                    "guest: not joining {}'s co-op session {}: {why}", guest.host, guest.session
+                );
+            }
+            return false;
+        }
+        let mut i = self.lock();
+        i.refused = None;
         let new = !matches!(&i.role, Role::Guest(g) if g.session == guest.session);
         if new {
             logging::info!(
@@ -941,6 +1018,22 @@ impl Lobby {
             arm.arm(None);
         }
         new
+    }
+    /// The level of an advertised co-op campaign on this console: Halo 2's
+    /// own (no campaign key) needs nothing here; an imported campaign's
+    /// must be installed with that level (same key, same file stem), or
+    /// the join is refused: never another level in its place.
+    pub fn resolve_level(&self, c: &Campaign) -> Result<(), String> {
+        let Some(key) = &c.campaign else {
+            return Ok(());
+        };
+        self.levels
+            .iter()
+            .any(|l| l.campaign_key.as_deref() == Some(key) && l.stem == c.level)
+            .then_some(())
+            .ok_or_else(|| {
+                format!("the {key} campaign with level {} is not installed here", c.level)
+            })
     }
     /// The join screen is due (once).
     pub fn take_open_join(&self) -> bool {
@@ -989,15 +1082,19 @@ impl Lobby {
     /// co-op. Split screen (no session, or class 0) keeps the game's text.
     pub fn line_ours(&self) -> bool {
         let i = self.lock();
-        i.role != Role::Idle || (self.live.is_some() && i.session.is_some_and(|s| s.class != 0))
+        i.role != Role::Idle || i.refused.is_some() || (self.live.is_some() && i.session.is_some_and(|s| s.class != 0))
     }
     /// The lobby line for now ([`host_line`]), into its slot; written to
     /// the guest at the tick.
     pub fn refresh_line(&self) {
-        let (role, s) = {
+        let (role, s, refused) = {
             let i = self.lock();
-            (i.role.clone(), i.session)
+            (i.role.clone(), i.session, i.refused.clone())
         };
+        if let (Role::Idle, Some((_, line))) = (&role, &refused) {
+            self.texts.set(LINE_SLOT, line);
+            return;
+        }
         self.texts.set(
             LINE_SLOT,
             &host_line(&role, s.as_ref(), self.max_players(), self.solo_start()),
@@ -1921,6 +2018,7 @@ pub fn install(
     arm: Option<Arc<Arm>>,
     store: Option<Arc<settings::Store>>,
     disc: &Path,
+    data_root: &Path,
 ) -> anyhow::Result<bool> {
     let Some(hle) = hle else { return Ok(false) };
     if std::env::var_os("H2_NO_COOP_ROW").is_some() {
@@ -1932,7 +2030,17 @@ pub fn install(
         Vec::new()
     } else {
         match disc_levels(disc) {
-            Ok(l) => l,
+            Ok(mut l) => {
+                // The imported campaigns' levels, as the campaign picker
+                // lists them; the guest resolves them by key and name.
+                match installed_levels(data_root, disc) {
+                    Ok(more) => l.extend(more),
+                    Err(e) => logging::warn!(
+                        target: "coop_live", "cannot list the imported campaigns' levels: {e:#}"
+                    ),
+                }
+                l
+            }
             Err(e) => {
                 logging::warn!(target: "coop_live", "cannot read the disc's campaign levels: {e:#}");
                 Vec::new()
@@ -1940,9 +2048,10 @@ pub fn install(
         }
     };
     let named = levels.iter().filter(|l| l.name.is_some()).count();
+    let imported = levels.iter().filter(|l| l.campaign_key.is_some()).count();
     if known {
         logging::info!(
-            target: "coop_live", "{} campaign levels ({named} named){}",
+            target: "coop_live", "{} campaign levels ({named} named, {imported} imported){}",
             levels.len(),
             if arm.is_some() { "" } else { "; the co-op hooks are off" }
         );

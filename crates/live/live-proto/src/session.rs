@@ -315,6 +315,11 @@ pub const DIFFICULTIES: [&str; 4] = ["easy", "normal", "heroic", "legendary"];
 pub struct Campaign {
     /// The level's map file stem, e.g. `03a_oldmombasa`.
     pub level: String,
+    /// The key of the imported campaign the level belongs to (`halo1`,
+    /// `halo3`), as its `campaign.toml` names it; absent for Halo 2's own
+    /// campaign. A guest without that campaign refuses the session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub campaign: Option<String>,
     /// The level's name as the game shows it, when the host knows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
@@ -329,11 +334,17 @@ impl Campaign {
                 .level
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        let key_ok = self.campaign.as_ref().is_none_or(|k| {
+            !k.is_empty()
+                && k.len() <= 64
+                && k.bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        });
         let name_ok = self
             .name
             .as_ref()
             .is_none_or(|n| !n.is_empty() && n.chars().count() <= 64 && !n.contains('\0'));
-        if !stem_ok || !name_ok || usize::from(self.difficulty) >= DIFFICULTIES.len() {
+        if !stem_ok || !key_ok || !name_ok || usize::from(self.difficulty) >= DIFFICULTIES.len() {
             return Err("invalid campaign level, name or difficulty".into());
         }
         Ok(())
@@ -1199,6 +1210,7 @@ mod tests {
     fn a_coop_session_names_its_campaign_and_may_carry_any_skull() {
         let campaign = Campaign {
             level: "03a_oldmombasa".into(),
+            campaign: None,
             name: Some("Outskirts".into()),
             difficulty: 2,
         };
@@ -1239,6 +1251,14 @@ mod tests {
                 ..campaign.clone()
             },
             Campaign {
+                campaign: Some("Halo 1".into()),
+                ..campaign.clone()
+            },
+            Campaign {
+                campaign: Some(String::new()),
+                ..campaign.clone()
+            },
+            Campaign {
                 name: Some("x".repeat(65)),
                 ..campaign.clone()
             },
@@ -1256,6 +1276,7 @@ mod tests {
         let mut s = session("observed", "203.0.113.9", Visibility::Friends);
         let c = Campaign {
             level: "01a_tutorial".into(),
+            campaign: None,
             name: None,
             difficulty: 1,
         };
