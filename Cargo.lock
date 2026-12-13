@@ -1725,6 +1725,7 @@ dependencies = [
  "live-proto",
  "live-server",
  "map",
+ "native-render",
  "png",
  "rules",
  "scenario-edit",

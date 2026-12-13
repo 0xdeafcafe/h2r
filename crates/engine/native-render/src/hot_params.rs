@@ -148,6 +148,12 @@ pub fn declare_lightmap_params(hub: &Hub) {
     hub.declare_param_with("dynamic.ambient", crate::cluster_light::dials::AMBIENT, "Dynamic: a scale on the sky's hemisphere and bounce in every cluster (1: as built)", crate::cluster_light::dials::set_ambient);
     hub.declare_param_with("dynamic.sun", crate::cluster_light::dials::SUN, "Dynamic: a scale on the clusters' sun (1: as built)", crate::cluster_light::dials::set_sun);
     hub.declare_param_with("dynamic.sun_saturation", crate::cluster_light::dials::SUN_SATURATION, "Dynamic: how much of the sky light's hue the sun keeps (1 all, 0 white)", crate::cluster_light::dials::set_sun_saturation);
+    // The probe volume (dynamic-cluster-light.md, "Probe volume"): the
+    // environment's bounce through openings plus the glow and lights, in
+    // place of a cluster's one hemisphere colour.
+    hub.declare_param_with("dynamic.gi", crate::cluster_light::dials::GI, "Dynamic: 1 lights interiors from the probe volume, 0 from each cluster's hemisphere and bounce", crate::cluster_light::dials::set_gi);
+    hub.declare_param_with("dynamic.gi.bounce", crate::cluster_light::dials::GI_BOUNCE, "Dynamic: a scale on the sun's bounce in the probe volume (1: as traced)", crate::cluster_light::dials::set_gi_bounce);
+    hub.declare_param_with("dynamic.gi.fill", crate::cluster_light::dials::GI_FILL, "Dynamic: the share of a cluster's hemisphere and bounce kept where the probe volume sees no sky", crate::cluster_light::dials::set_gi_fill);
     hub.declare_param_with("exposure.lock", f32::NAN, "Dynamic: hold the exposure at these stops (NaN: adaptive)", crate::exposure::set_lock);
     // The 3D sky's night stars: the cut under which the stars bitmap's
     // texels go dark (lighting/day-night.md, "Stars").
