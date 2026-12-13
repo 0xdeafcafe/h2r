@@ -287,7 +287,7 @@ pub async fn sweep_sphere<H: BipedHost>(host: &mut H, start: [f32; 3], delta: [f
         // query a nonzero push to cast against. Distant faces otherwise
         // enter the mean push and the BSP edge walk on every short step.
         let reach = radius + (len - t + 2.0 * TOUCH).min(LOOK);
-        let Some(point) = host.step_surface_near(center, reach, dir).await else {
+        let Some(point) = host.step_surface_near(center, reach, radius + LOOK, dir).await else {
             approaching = None;
             if t >= len {
                 return None;
@@ -365,7 +365,7 @@ pub async fn contacts_of<H: BipedHost>(host: &mut H, pill: &Pill, margin: f32) -
     if out.is_empty() && host.step_sweeps() {
         // The ray under the foot missed: the sphere may still rest on an
         // edge or a corner.
-        if let Some(point) = host.step_surface_near(pill.bottom, reach, [0.0; 3]).await {
+        if let Some(point) = host.step_surface_near(pill.bottom, reach, reach, [0.0; 3]).await {
             let off = sub(pill.bottom, point);
             let dist = length(off);
             if dist > 1e-6 && dist - pill.radius <= margin {
@@ -1833,6 +1833,7 @@ mod tests {
         assert!(hit.fraction > 0.9 && hit.fraction <= 1.0);
         assert!(hit.normal[0] < -0.7 && hit.normal[1] < -0.5);
         near(f.sphere_radii[0], RADIUS + step + 2.0 * TOUCH, 1e-6);
+        assert!(f.ray_reaches.iter().all(|&reach| reach == RADIUS + LOOK));
         assert!(f.sphere_radii.windows(2).all(|pair| pair[0] >= pair[1]));
     }
 
