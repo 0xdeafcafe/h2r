@@ -349,6 +349,29 @@ mod boot_work_tests {
     }
 
     #[test]
+    #[ignore = "requires H2_DISC"]
+    fn editor_resolves_retail_zanzibar_with_last_resort_installed() {
+        let disc = std::path::PathBuf::from(std::env::var_os("H2_DISC").expect("set H2_DISC"));
+        let data = tempfile::tempdir().unwrap();
+        let levels = data.path().join("tags/halo3/levels");
+        std::fs::create_dir_all(&levels).unwrap();
+        std::fs::write(levels.join("zanzibar.toml"), r#"
+stem = "zanzibar"
+kind = "multiplayer"
+source = "disc"
+sandbox = "halo3"
+scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
+"#).unwrap();
+        let resolve = |name| resolve_level(&disc, data.path(), name, Default::default()).unwrap();
+        let retail = resolve("zanzibar");
+        assert_eq!(retail.name, "zanzibar");
+        assert_eq!(retail.scenario, resolve("halo2/zanzibar").scenario);
+        assert_eq!(retail.kind, boot::level_boot::Kind::Multiplayer);
+        assert_ne!(retail.map, u32::MAX);
+        assert_eq!(resolve("halo3_zanzibar").name, "halo3_zanzibar");
+    }
+
+    #[test]
     fn editor_qualifies_disc_zanzibar_and_preserves_other_sources() {
         let levels = [boot::level_boot::DiscLevel {
             name: "zanzibar".into(),

@@ -970,6 +970,32 @@ mod tests {
     }
 
     #[test]
+    fn disc_zanzibar_and_imported_zanzibar_keep_their_own_source() {
+        let t = Temp::new("zanzibar-collision");
+        let disc = t.0.join("disc");
+        let maps = disc.join("maps");
+        std::fs::create_dir_all(&maps).unwrap();
+        std::fs::copy(t.map("source"), maps.join("zanzibar.map")).unwrap();
+        let imported = t.0.join("tags/halo3/levels");
+        std::fs::create_dir_all(&imported).unwrap();
+        std::fs::write(imported.join("zanzibar.toml"), r#"
+stem = "zanzibar"
+kind = "multiplayer"
+source = "disc"
+sandbox = "halo3"
+scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
+"#).unwrap();
+        // This is intentionally ambiguous for a human typing a bare name.
+        let why = boot::level_boot::resolve_in(&disc, Some(&t.0), "zanzibar", Default::default()).unwrap_err();
+        assert!(why.to_string().contains("halo2/zanzibar"), "{why}");
+        for name in ["zanzibar", "halo3_zanzibar"] {
+            let (request, stem) = find_launch_level(&disc, &t.0, name, "", "").unwrap().unwrap();
+            assert_eq!(request.name, name);
+            assert_eq!(stem, name);
+        }
+    }
+
+    #[test]
     fn a_derived_launch_uses_the_resolved_level_for_the_override() {
         let t = Temp::new("derived-launch");
         let maps = t.0.join("disc/maps");
