@@ -223,9 +223,10 @@ read from the view the game built, moved back along the aim by `BOOM`
 view (`spectator_view::draw_chase_view`). It keeps the player and HUD,
 including the bounce readout and medals.
 
-The chase camera hides the
-first-person arms. The director stays in first person, so aiming, bots and
-netcode are unchanged. Putting the stick away restores the first-person
+The native pose gather (`native_first_person::frame_prepare`) clears the
+first-person owner and model count for this view. This leaves the rider
+and attached stick visible in the world and hides the first-person arms.
+The director stays in first person, so aiming, bots and netcode are unchanged. Putting the stick away restores the first-person
 view on the next frame.
 
 The followed rider also frames and knocks the camera
@@ -246,8 +247,8 @@ when a wall shortens the boom. The tilt fades near vertical aim.
 The player's actual aim and lens stay unchanged.
 
 While the chase camera draws, the first-person arms and weapon are left
-out. The native first-person pass reports `chase_camera` and the hook
-on `points::FIRST_PERSON_RENDER` skips the draw. When the game's view does not read as a camera (no finite
+out. The pose gate reports `third_person`. The hook on
+`points::FIRST_PERSON_RENDER` skips the draw. When the game's view does not read as a camera (no finite
 position and aim, or no lens), the camera is placed from the body's eye
 and aim of the last tick instead (`pogo_camera::body_eye`) and the frame
 is counted in `pogo.state` (`camera.fallback_frames`), so a degenerate
