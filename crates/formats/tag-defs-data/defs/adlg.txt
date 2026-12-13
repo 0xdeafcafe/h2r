@@ -23,8 +23,8 @@ group adlg 0x2c align 4
     0x3c f32 listener_freeze_time
     0x40 enum16 speaker_emotion values=none|asleep|amorous|happy|inquisitive|repulsed|disappointed|shocked|scared|arrogant|annoyed|angry|pensive|pain
     0x42 enum16 listener_emotion values=none|asleep|amorous|happy|inquisitive|repulsed|disappointed|shocked|scared|arrogant|annoyed|angry|pensive|pain
-    0x44 f32 player_skip_fraction
-    0x48 unknown 0x4
+    0x44 f32 player_skip_fraction unit=fraction
+    0x48 f32 skip_fraction unit=fraction -- V the second of the paired skip fractions, values between zero and one
     0x4c string sample_line
     0x50 block responses 0xc align 4
       0x0 string vocalization_name
@@ -32,7 +32,7 @@ group adlg 0x2c align 4
       0x6 i16 vocalization_index
       0x8 enum16 response_type values=friend|enemy|listener|joint|peer
       0xa i16 dialogue_index
-    0x58 unknown 0x8
+    0x58 u8[8] child_vocalizations_descriptor reserved=1 -- V empty after flattening the vocalization hierarchy
   0x8 block patterns 0x40 align 4
     0x0 enum16 dialogue_type
     0x2 i16 vocalization_index
@@ -40,26 +40,26 @@ group adlg 0x2c align 4
     0x8 enum16 speaker_type values=subject|cause|friend|target|enemy|vehicle|joint|squad|leader|joint_leader|clump|peer
     0xa flags16 flags bits=subject_visible|cause_visible|friends_present|subject_is_speakers_target|cause_is_speakers_target|cause_is_player_or_speaker_is_player_ally|speaker_is_searching|speaker_is_following_player|cause_is_primary_player_ally
     0xc enum16 listener_target values=subject|cause|friend|target|enemy|vehicle|joint|squad|leader|joint_leader|clump|peer
-    0xe unknown 0x6
+    0xe pad 0x6
     0x14 enum16 hostility values=none|self|neutral|friend|enemy|traitor
     0x16 enum16 damage_type values=none|falling|bullet|grenade|explosive|sniper|melee|flame|mounted_weapon|vehicle|plasma|needle|shotgun
     0x18 enum16 danger_level values=none|broadly_facing|shooting_near|shooting_at|extremely_close|shield_damage|shield_extended_damage|body_damage|body_extended_damage
     0x1a enum16 attitude values=normal|timid|aggressive
-    0x1c unknown 0x4
+    0x1c pad 0x4
     0x20 enum16 subject_actor_type
     0x22 enum16 cause_actor_type
     0x24 enum16 cause_type values=none|player|actor|biped|body|vehicle|projectile|actor_or_player|turret|unit_in_vehicle|unit_in_turret|driver|gunner|passenger|postcombat|postcombat_won|postcombat_lost|player_masterchief|player_dervish|heretic|majorly_scary|last_man_in_vehicle|male|female|grenade
     0x26 enum16 subject_type values=none|player|actor|biped|body|vehicle|projectile|actor_or_player|turret|unit_in_vehicle|unit_in_turret|driver|gunner|passenger|postcombat|postcombat_won|postcombat_lost|player_masterchief|player_dervish|heretic|majorly_scary|last_man_in_vehicle|male|female|grenade
     0x28 string cause_ai_type_name
     0x2c enum16 spatial_relation values=none|very_near|near|medium_range|far|very_far|in_front_of|behind|above|below
-    0x2e unknown 0x2
+    0x2e pad 0x2
     0x30 string subject_ai_type_name
-    0x34 unknown 0x8
+    0x34 pad 0x8
     0x3c flags32 conditions bits=asleep|idle|alert|active|uninspected_orphan|definite_orphan|certain_orphan|visible_enemy|clear_los_enemy|dangerous_enemy|no_vehicle|vehicle_driver|vehicle_passenger
-  0x10 unknown 0xc
+  0x10 pad 0xc
   0x1c block dialogue_data 0x4 align 4
     0x0 i16 start_index
     0x2 i16 length
   0x24 block involuntary_data 0x4 align 4
     0x0 i16 involuntary_vocalization_index
-    0x2 unknown 0x2
+    0x2 pad 0x2

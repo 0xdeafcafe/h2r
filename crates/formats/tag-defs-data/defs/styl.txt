@@ -2,9 +2,9 @@
 group styl 0x5c align 4
   0x0 u8[32] name
   0x20 enum16 combat_status_decay_options values=latch_at_idle|latch_at_alert|latch_at_combat
-  0x22 unknown 0x2
+  0x22 pad 0x2
   0x24 enum16 attitude values=normal|timid|aggressive
-  0x26 unknown 0x2
+  0x26 pad 0x2
   0x28 enum8 engage_attitude values=default|normal|timid|aggressive
   0x29 enum8 evasion_attitude values=default|normal|timid|aggressive
   0x2a enum8 cover_attitude values=default|normal|timid|aggressive
@@ -16,7 +16,7 @@ group styl 0x5c align 4
   0x30 enum8 idle_attitude values=default|normal|timid|aggressive
   0x31 enum8 weapon_attitude values=default|normal|timid|aggressive
   0x32 enum8 swarm_attitude values=default|normal|timid|aggressive
-  0x33 unknown 0x1
+  0x33 pad 0x1
   0x34 flags32 style_control bits=new_behaviors_default_to_on
   0x38 flags32 behaviors_1 bits=_|root|_|_|obey|guard|follow_behavior|ready|smash_obstacle|destroy_obstacle|perch|cover_friend|blind_panic|_|engage|fight|melee_charge|melee_leaping_charge|surprise|grenade_impulse|anti_vehicle_grenade|stalk|berserk_wander_impulse|_|last_man_berserk|stuck_with_grenade_berserk|_|presearch|presearch_uncover|destroy_cover|suppressing_fire|grenade_uncover
   0x3c flags32 behaviors_2 bits=leap_on_cover|_|search|uncover|investigate|pursuit_sync|pursuit|postsearch|coverme_investigate|_|self_preservation|cover|cover_peek|avoid|evasion_impulse|dive_impulse|danger_cover_impulse|danger_crouch_impulse|proximity_melee|proximity_self_preservation|unreachable_enemy_cover|scary_target_cover|group_emerge|_|retreat|retreat_grenade|flee|cower|low_shield_retreat|scary_target_retreat|leader_dead_retreat|peer_dead_retreat

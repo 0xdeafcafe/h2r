@@ -22,7 +22,7 @@ group sncl 0x8 align 4
     0x44 f32 scripted_dialog_ducking_fade_out_time
     0x48 f32 doppler_factor
     0x4c enum8 stereo_playback_type values=first_person|ambient
-    0x4d unknown 0x3
+    0x4d pad 0x3
     0x50 f32 transmission_multiplier
     0x54 f32 obstruction_maximum_bend
     0x58 f32 occlusion_maximum_bend
