@@ -26,6 +26,11 @@ A stroke reaches a paired game on the next frame through the path every bitmap e
 
 ## Save
 
+A PNG imported as a new image has unsaved changes until its first save.
+Saving preserves undo and redo. Undoing or redoing to the saved state
+clears the unsaved mark. Editing a different branch keeps the mark until
+the next save.
+
 `pixels.save` writes into a local package: `sources/<name>.png` (the flattened image), `sources/<name>.pixels.json` and `sources/<name>.layer<n>.png` (the layers `pixels.import` opens again), and one `raw` patch (`image` 0, `source` the PNG) in `patches.yaml`, in the edit strip's scope. The patch of the same tag and maps is updated, not repeated. The lowering is the one in [tag-workspace.md](../../tools/workspace/tag-workspace.md) (`workspace::patches`): the `bitmap` builder reads the PNG. The `bitmap` builder writes one `ARGB8888` image with no mips, so a format other than `argb8888` and a size other than the disc's are recorded in the sidecar and not yet written to the tag.
 
 ## On an object
