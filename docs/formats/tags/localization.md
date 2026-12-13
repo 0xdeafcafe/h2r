@@ -10,7 +10,9 @@ independent of `DecodedTag`'s five original groups.
 Evidence: retail cache build `02.09.27.09809`, all 30 maps in the supplied disc;
 XBE SHA-256 `03215919bb7163259257d361f4c7bf802a7ab12aa85e2689436369b5c427935d`.
 Executable addresses below are guest VAs. This is static code/disc validation,
-not a boot trace or proof that the main menu renders. No executable bytes,
+not a boot trace or proof that the main menu renders.
+
+No executable bytes,
 layout files, localized text tables, or game-derived fixtures are
 included in the implementation. The field accesses, boundaries and conversion
 rules come from the executable and the disc.
@@ -22,6 +24,7 @@ There is **no separately encoded set** in this Xbox format. `StringIdParts`
 contains only `index` and `length`; bits 16–23 must not be split off as a
 Halo 3-style set. The constants, decode logic, accessors and name resolver
 live together in `wire.rs`; the accessors delegate to `decode`.
+
 The length describes the identifier's name, not its translation. Names in the
 surveyed maps are ASCII, so byte and character lengths coincide. Zero denotes
 the empty identifier; `0xffffffff` is the null sentinel. Neither is a tag datum.
@@ -35,8 +38,9 @@ loads this table; `StringId::resolve` checks the high-byte length as well.
 All **412,293 locale IDs** in the disc resolve to a name of exactly the encoded
 length. None uses index bits 16–23. Thus the disc confirms the encoding for
 its populated domain, but cannot independently distinguish a 16-bit-only
-encoding from a 24-bit index; the full 24-bit width is unverified. No
-set-remapping table is introduced. The local
+encoding from a 24-bit index; the full 24-bit width is unverified.
+
+No set-remapping table is introduced. The local
 retail *localized* resolver compares all 32 bits, rather than decoding an
 index or length. A general executable ID-to-debug-name resolver remains
 unidentified; the host implementation uses the verified cache-header table.
@@ -65,7 +69,7 @@ D = directly measured on this disc; E = executable accesses/control flow.
 | +0x10 | u32 | Index's map-relative file offset. D/E. |
 | +0x14 | u32 | Blob's map-relative file offset. D/E. |
 | +0x18 | u8 | Loaded flag; loader writes 1, callers test a byte. E. |
-| +0x19 | 3 bytes | Opaque; nonzero values occur on disc. Their meaning is not established. |
+| +0x19 | 3 bytes | Studio preserves these bytes after the loaded flag. They can be nonzero on disc and their purpose is unverified. |
 
 The preexisting generated `LocaleDescriptor.loaded: u32` preserves the final
 four bytes. **Only its low byte is the loaded flag.** The host reader ignores
@@ -93,7 +97,9 @@ sorted dictionary; offsets need not be sequential or unique.
 The compiled `unic` is 0x34 bytes: 16 observed-zero bytes, followed by nine
 `(start: i16, count: i16)` ranges at `0x10 + language * 4`. The first 16 bytes
 are retained as a zero-form guard, not claimed to be fully understood editor
-fields. Nonzero forms are rejected as unsupported. Each range selects rows
+fields. Nonzero forms are rejected as unsupported.
+
+Each range selects rows
 in its language's **global** index, not character offsets or bytes in the tag.
 An empty count dereferences nothing; a nonempty range requires nonnegative
 start/count and a checked end within the table. Fourteen empty ranges on disc
@@ -103,7 +109,9 @@ Across all language tables there are 43,059 repeated-key rows beyond the first
 occurrence, and 12,434 `(map, language, ID)` groups with conflicting byte text.
 There are no duplicate keys **within** an individual `unic` language range.
 All 412,293 rows are covered by those ranges exactly once (separate structural
-probe checked membership, not merely the sum). A global ID dictionary would
+probe checked membership, not merely the sum).
+
+A global ID dictionary would
 lose context-dependent text. Use the widget's `unic` when resolving UI labels.
 
 ## Executable lookup and conversion
@@ -128,7 +136,9 @@ read the same signed `unic` ranges and use the same converter.
 At `0x1a02d0`, EAX is range start, ECX count, EDX the locale descriptor, and
 EDI the packed key. It walks the bounded range and returns runtime blob base
 plus row offset for the first match. A miss returns the empty byte-string
-address `0x43e5e1`. The native API improves observability by returning `None`
+address `0x43e5e1`.
+
+The native API improves observability by returning `None`
 for a miss and `Some("")` for an explicitly empty translation. It rejects
 corrupt ranges instead of reproducing the executable's skip-invalid-index
 loop. There is no automatic English fallback in this lookup path.
@@ -137,6 +147,7 @@ The blob is UTF-8-like byte text, **not on-disc UTF-16**. The converter handles
 one-, two-, three- and four-byte forms by accumulating six-bit continuation
 payloads. Invalid lead/continuation bytes advance one byte with no output.
 It does not enforce modern UTF-8 shortest-form or scalar validity rules.
+
 The store at `0x1404d1` writes CX, so four-byte input is narrowed to its low
 16 bits rather than made into a UTF-16 surrogate pair. The new `utf16*` APIs
 preserve those code units. `text*` uses Rust's lossy UTF-16 conversion only
@@ -198,7 +209,9 @@ their range, so later edits to a `Unic` cannot turn corruption into a miss.
 `StringId::resolve(map.strings())` returns the identifier name, not UI text.
 Name resolution is not a prerequisite for loading or looking up localisation:
 only the complete 32-bit key matters, even for a modded row whose key cannot
-resolve to a name (including the name-table null sentinel). The normal strings
+resolve to a name (including the name-table null sentinel).
+
+The normal strings
 command displays `<unresolved name>` for such a key and still prints its text.
 `--all` separately validates names and reports index, length, and null-name
 errors distinctly. It also rejects duplicate IDs inside each language range;
@@ -237,6 +250,7 @@ read-and-validate helper, unresolved names accepted by lookup but rejected by
 validation, duplicate IDs within a range, flag values consuming `--all`/help,
 short `matg`, the exact encoded-byte limit, and a one-MiB string aliased 65
 times to exhaust the scan budget. All fixtures are synthetic.
+
 The focused `cargo test -p tags -p map -p cli` suite covers the above.
 `cargo clippy -p tags -p map -p cli --all-targets --no-deps -- -D warnings`
 passes without lint exceptions; the preexisting needless wrapper in the CLI's

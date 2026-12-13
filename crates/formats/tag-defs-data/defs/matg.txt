@@ -1,4 +1,6 @@
-# matg: game globals. Only the offsets this repo reads with a known meaning are named.
+# Xbox retail layouts. Padding follows the editor layout or alignment and is zero on disc.
+# Reserved references and block headers have no cache fixup. Keep their original bytes.
+# matg: game globals. The Xbox cache and retail tag references establish the field layout.
 # Evidence: crates/extensions/game-core/src/aim_assist.rs, crates/games/h1-convert/src/globals.rs, crates/games/h1-objects/src/base.rs,
 # crates/formats/content/src/campaign_list.rs, crates/extensions/game-core/src/level_boot.rs, crates/apps/cmd-live/src/live_catalog.rs,
 # crates/formats/tags/src/localization.rs, crates/engine/engine/src/locale.rs, docs/formats/tags/ui.md, localization.md, map-format.md,
@@ -15,10 +17,10 @@
 # `harmful_falling_distance`, `maximum_falling_distance`, `damage_table`); the
 # fall speeds are the floats at block_140 +0x5c. A Halo 2 matg ends at 0x284.
 group matg 0x304 align 16 retail=0x284
-  0x0 unknown 0xac
+  0x0 pad 0xac
   0xac enum32 language values=english|japanese|german|french|spanish|italian|korean|chinese|portuguese
   0xb0 block havok_cleanup_resources 0x8 align 4
-    0x0 unknown 0x8
+    0x0 u8[8] object_cleanup_effect_reference reserved=1 -- V null on Xbox, no cache fixup
   0xb8 block collision_damage 0x48 align 4
     0x0 tagref collision_damage
     0x8 f32 min_game_acc_default
@@ -29,29 +31,30 @@ group matg 0x304 align 16 retail=0x284
     0x1c f32 max_abs_acc_default
     0x20 f32 min_abs_scale_default
     0x24 f32 max_abs_scale_default
-    0x28 unknown 0x20
+    0x28 pad 0x20
   0xc0 block sound_globals 0x24 align 4
     0x0 tagref sound_classes
     0x8 tagref sound_effects
     0x10 tagref sound_mix
     0x18 tagref sound_combat_dialogue_constants
-    0x20 datum datum_20
+    0x20 datum sound_gestalt -- V sound cache gestalt, ugh!
   0xc8 block ai_globals 0x168 align 8
     0x0 f32 danger_broadly_facing
-    0x4 unknown 0x4
+    0x4 pad 0x4
     0x8 f32 danger_shooting_near
-    0xc unknown 0x4
+    0xc pad 0x4
     0x10 f32 danger_shooting_at
-    0x14 unknown 0x4
+    0x14 pad 0x4
     0x18 f32 danger_extremely_close
-    0x1c unknown 0x4
+    0x1c pad 0x4
     0x20 f32 danger_shield_damage
     0x24 f32 danger_exetended_shield_damage
     0x28 f32 danger_body_damage
     0x2c f32 danger_extended_body_damage
-    0x30 unknown 0x30
+    0x30 pad 0x30
     0x60 tagref global_dialogue_tag
-    0x68 unknown 0x18
+    0x68 u32 default_mission_dialogue_sound_effect_string_id reserved=1 -- V unused on Xbox, no string fixup
+    0x6c pad 0x14
     0x80 f32 jump_down
     0x84 f32 jump_step
     0x88 f32 jump_crouch
@@ -67,15 +70,15 @@ group matg 0x304 align 16 retail=0x284
     0xb0 f32[2] hoist_step
     0xb8 f32[2] hoist_crouch
     0xc0 f32[2] hoist_stand
-    0xc8 unknown 0x18
+    0xc8 pad 0x18
     0xe0 f32[2] vault_step
     0xe8 f32[2] vault_crouch
-    0xf0 unknown 0x30
+    0xf0 pad 0x30
     0x120 block gravemind_properties 0xc align 16
       0x0 f32 min_retreat_time
       0x4 f32 ideal_retreat_time
       0x8 f32 max_retreat_time
-    0x128 unknown 0x30
+    0x128 pad 0x30
     0x158 f32 scary_target_threhold
     0x15c f32 scary_weapon_threhold
     0x160 f32 player_scariness
@@ -86,9 +89,9 @@ group matg 0x304 align 16 retail=0x284
       0x4 block armor_modifiers 0x8 align 16
         0x0 string name -- the armour name (a material's `general_armor` or `specific_armor`)
         0x4 f32 damage_multiplier
-  0xd8 unknown 0x8
+  0xd8 u8[8] custom_references_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0xe0 block sounds 0x8 align 16
-    0x0 unknown 0x8
+    0x0 u8[8] obsolete_sound_reference reserved=1 -- V null on Xbox, no cache fixup
   0xe8 block camera 0x14 align 16
     0x0 tagref default_unit_camera_track
     0x8 f32 default_change_pause
@@ -98,7 +101,7 @@ group matg 0x304 align 16 retail=0x284
     0x0 f32 slowdown applies=frame -- E 0x0018622b: how much the crosshair slows over a target, capped at 1.0 (0x00186252); boot/src/aim_assist.rs:73-74
     0x4 f32 follow applies=frame -- E 0x0018622b: how much the crosshair follows a target, capped at 1.0; boot/src/aim_assist.rs:73-75
     0x8 f32 inconsequential_target_scale
-    0xc unknown 0xc
+    0xc pad 0xc
     0x18 f32[2] crosshair_location
     0x20 f32 seconds_to_start
     0x24 f32 seconds_to_full_speed
@@ -106,7 +109,7 @@ group matg 0x304 align 16 retail=0x284
     0x2c f32 full_speed_multiplier
     0x30 f32 pegged_magnitude
     0x34 f32 pegged_angular_threshold
-    0x38 unknown 0x8
+    0x38 pad 0x8
     0x40 f32 look_default_pitch_rate
     0x44 f32 look_default_yaw_rate
     0x48 f32 look_peg_threshold_0_1
@@ -115,9 +118,9 @@ group matg 0x304 align 16 retail=0x284
     0x54 f32 look_pitch_acceleration_time
     0x58 f32 look_pitch_acceleration_scale
     0x5c f32 look_autolevelling_scale
-    0x60 unknown 0x8
+    0x60 pad 0x8
     0x68 f32 gravity_scale
-    0x6c unknown 0x2
+    0x6c pad 0x2
     0x6e i16 minimum_autolevelling_ticks
     0x70 f32 minimum_angle_for_vehicle_flipping
     0x74 block look_function 0x4 align 4
@@ -160,7 +163,7 @@ group matg 0x304 align 16 retail=0x284
     0x84 f32 normal_infection_forms
     0x88 f32 hard_infection_forms
     0x8c f32 imposs_infection_forms
-    0x90 unknown 0x10
+    0x90 pad 0x10
     0xa0 f32 easy_rate_of_fire
     0xa4 f32 normal_rate_of_fire
     0xa8 f32 hard_rate_of_fire
@@ -209,7 +212,7 @@ group matg 0x304 align 16 retail=0x284
     0x154 f32 normal_melee_delay_scale
     0x158 f32 hard_melee_delay_scale
     0x15c f32 imposs_melee_delay_scale
-    0x160 unknown 0x10
+    0x160 pad 0x10
     0x170 f32 easy_grenade_chance_scale
     0x174 f32 normal_grenade_chance_scale
     0x178 f32 hard_grenade_chance_scale
@@ -218,7 +221,7 @@ group matg 0x304 align 16 retail=0x284
     0x184 f32 normal_grenade_timer_scale
     0x188 f32 hard_grenade_timer_scale
     0x18c f32 imposs_grenade_timer_scale
-    0x190 unknown 0x30
+    0x190 pad 0x30
     0x1c0 f32 easy_major_upgrade_normal
     0x1c4 f32 normal_major_upgrade_normal
     0x1c8 f32 hard_major_upgrade_normal
@@ -235,43 +238,45 @@ group matg 0x304 align 16 retail=0x284
     0x1f4 f32 normal_player_vehicle_ram_chance
     0x1f8 f32 hard_player_vehicle_ram_chance
     0x1fc f32 imposs_player_vehicle_ram_chance
-    0x200 unknown 0x84
+    0x200 pad 0x84
   0x100 block grenades 0x2c align 16 -- V one element per grenade type, 0 fragmentation, 1 plasma; h1-convert/src/globals.rs:21,227
     0x0 i16 maximum_count -- V maximum carried; h1-convert/src/globals.rs:231
-    0x2 unknown 0x2
+    0x2 pad 0x2
     0x4 tagref throwing_effect groups=effe -- D the throw's effect; the Halo 3 conversion fills it for slots 0 and 1
-    0xc unknown 0x10
+    0xc pad 0x10
     0x1c tagref equipment groups=eqip -- V; h1-convert/src/globals.rs:233
     0x24 tagref projectile groups=proj -- V; h1-convert/src/globals.rs:234
   0x108 block rasterizer_data 0x108 align 8
     0x0 tagref distance_attenuation
     0x8 tagref vector_normalization
     0x10 tagref gradients
-    0x18 tagref tagref_18
-    0x20 tagref tagref_20
-    0x28 tagref tagref_28
+    0x18 tagref loading_screen groups=bitm
+    0x20 tagref loading_screen_sweep groups=bitm
+    0x28 tagref loading_screen_spinners groups=bitm
     0x30 tagref glow
-    0x38 tagref tagref_38
-    0x40 tagref tagref_40
-    0x48 unknown 0x10
+    0x38 tagref loading_screen_logos groups=bitm
+    0x40 tagref loading_screen_tickers groups=bitm
+    0x48 pad 0x10
     0x58 block global_vertex_shaders 0x8 align 8
       0x0 tagref vertex_shader
     0x60 tagref default_2d
     0x68 tagref default_3d
     0x70 tagref default_cube_map
-    0x78 unknown 0x54
+    0x78 u8[48] unused_rasterizer_references reserved=1 -- Six empty rasterizer reference slots
+    0xa8 pad 0x24
     0xcc tagref global_shader
     0xd4 flags16 flags bits=tint_edge_density
-    0xd6 unknown 0x2
+    0xd6 pad 0x2
     0xd8 f32 refraction_amount
     0xdc f32 distance_falloff
     0xe0 f32[3] tint_color view=rgb -- retail reference, RGB float triplet
     0xec f32 hyper_stealth_refraction
     0xf0 f32 hyper_stealth_distance_falloff
     0xf4 f32[3] hyper_stealth_tint_color view=rgb -- retail reference, RGB float triplet
-    0x100 unknown 0x8
+    0x100 u8[8] unused_bitmap_reference reserved=1 -- V null on Xbox, no cache fixup
   0x110 block interface 0x98 align 8 -- E 0x001482e8 picks the wgtz for the scenario type (scnr +0x10); ui.md:34,51
-    0x0 unknown 0x10
+    0x0 u8[8] spinner_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x8 u8[8] obsolete_interface_bitmap_reference reserved=1 -- V null on Xbox, no cache fixup
     0x10 tagref screen_color_table
     0x18 tagref hud_color_table
     0x20 tagref editor_color_table
@@ -280,7 +285,8 @@ group matg 0x304 align 16 retail=0x284
     0x38 tagref motion_sensor_sweep_bitmap
     0x40 tagref motion_sensor_sweep_bitmap_mask
     0x48 tagref multiplayer_hud_bitmap
-    0x50 unknown 0x10
+    0x50 u8[8] unused_interface_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x58 u8[8] hud_digits_definition_reference reserved=1 -- V null on Xbox, no cache fixup
     0x60 tagref motion_sensor_blip_bitmap
     0x68 tagref interface_goo_map_1
     0x70 tagref interface_goo_map_2
@@ -288,14 +294,29 @@ group matg 0x304 align 16 retail=0x284
     0x80 tagref mainmenu_ui_globals groups=wgtz -- E 0x001482e8: scenario type 2 (main menu); ui.md:35,51
     0x88 tagref campaign_ui_globals groups=wgtz -- E 0x001482e8: scenario type 0; ui.md:35,51
     0x90 tagref multiplayer_ui_globals groups=wgtz -- E 0x001482e8: scenario type 1; ui.md:35,51
-  0x118 unknown 0x10
+  0x118 u8[8] weapon_list_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+  0x120 u8[8] cheat_powerups_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0x128 block multiplayer_information 0x98 align 8
-    0x0 unknown 0x98
+    0x0 u8[8] flag_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x8 u8[8] unit_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x10 u8[8] vehicles_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+    0x18 u8[8] hill_shader_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x20 u8[8] flag_shader_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x28 u8[8] ball_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x30 u8[8] sounds_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+    0x38 u8[8] in_game_text_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x40 pad 0x28
+    0x68 u8[8] general_events_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+    0x70 u8[8] slayer_events_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+    0x78 u8[8] ctf_events_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+    0x80 u8[8] oddball_events_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+    0x88 u8[8] unused_events_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+    0x90 u8[8] king_events_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
   0x130 block player_information 0x11c align 8
-    0x0 tagref tagref_0
-    0x8 unknown 0x1c
+    0x0 tagref player_biped groups=bipd -- V the Master Chief biped on retail maps
+    0x8 pad 0x1c
     0x24 f32 walking_speed
-    0x28 unknown 0x4
+    0x28 pad 0x4
     0x2c f32 run_forward
     0x30 f32 run_backward
     0x34 f32 run_sideways
@@ -305,47 +326,49 @@ group matg 0x304 align 16 retail=0x284
     0x44 f32 sneak_sideways
     0x48 f32 sneak_acceleration
     0x4c f32 airborne_acceleration
-    0x50 unknown 0x10
+    0x50 pad 0x10
     0x60 f32[3] grenade_origin
-    0x6c unknown 0xc
+    0x6c pad 0xc
     0x78 f32 stun_movement_penalty
     0x7c f32 stun_turning_penalty
     0x80 f32 stun_jumping_penalty
     0x84 f32 minimum_stun_time
     0x88 f32 maximum_stun_time
-    0x8c unknown 0x8
+    0x8c pad 0x8
     0x94 f32[2] first_person_idle_time
     0x9c f32 first_person_skip_fraction
-    0xa0 unknown 0x10
+    0xa0 pad 0x10
     0xb0 tagref coop_respawn_effect
     0xb8 i32 binoculars_zoom_count
     0xbc f32[2] binoculars_zoom_range
-    0xc4 unknown 0x20
+    0xc4 u8[8] binoculars_zoom_in_sound_reference reserved=1 -- V null on Xbox, no cache fixup
+    0xcc u8[8] binoculars_zoom_out_sound_reference reserved=1 -- V null on Xbox, no cache fixup
+    0xd4 pad 0x10
     0xe4 tagref active_camouflage_on
     0xec tagref active_camouflage_off
     0xf4 tagref active_camouflage_error
     0xfc tagref active_camouflage_ready
     0x104 tagref flashlight_on
     0x10c tagref flashlight_off
-    0x114 tagref tagref_114
+    0x114 tagref ice_cream_sound groups=snd! -- V sound tag path matches the retail name
   0x138 block player_representations 0xbc align 4 -- E 0x0014f040: the player unit by representation index; h1-convert/src/globals.rs:5,37
     0x0 tagref first_person_hands groups=mode -- E 0x001676aa: first-person arms model; V; h1-convert/src/globals.rs:44-50
     0x8 tagref first_person_body -- V every retail element names its fp_body here; h1-convert/src/globals.rs:48
-    0x10 unknown 0xa0
+    0x10 pad 0xa0
     0xb0 tagref unit applies=creation -- E 0x0014f0c2: the unit a player spawns as; h1-convert/src/globals.rs:12-14,42
-    0xb8 unknown 0x4
+    0xb8 u32 third_person_variant_string_id reserved=1 -- V unused on Xbox, no string fixup
   0x140 block falling_damage 0x68 align 4
-    0x0 unknown 0x8
+    0x0 pad 0x8
     0x8 f32[2] harmful_falling_distance
     0x10 tagref falling_damage
-    0x18 unknown 0x8
+    0x18 pad 0x8
     0x20 f32 maximum_falling_distance
     0x24 tagref distance_damage
     0x2c tagref vehicle_environment_collision_damage_effect
     0x34 tagref vehicle_killed_unit_damage_effect
     0x3c tagref vehicle_collision_damage
     0x44 tagref flaming_death_damage
-    0x4c unknown 0x10
+    0x4c pad 0x10
     0x5c f32 maximum_falling_velocity
     0x60 f32[2] harmful_falling_velocity
   0x148 block old_materials 0x24 align 4
@@ -356,7 +379,7 @@ group matg 0x304 align 16 retail=0x284
     0x10 f32 ground_friction_normal_k0_scale
     0x14 f32 ground_depth_scale
     0x18 f32 ground_damp_fraction_scale
-    0x1c unknown 0x8
+    0x1c u8[8] melee_hit_sound_reference reserved=1 -- V null on Xbox, no cache fixup
   0x150 block materials 0xb4 align 8 -- V a material index is its position here; h1-objects/src/base.rs:24
     # A Halo 3 build appends Halo 3's materials after these (h1_convert::materials::sheet,
     # docs/games/h3/geometry.md "Global materials"). Their sheet element is this element plus a
@@ -366,29 +389,39 @@ group matg 0x304 align 16 retail=0x284
     # medium, large), +0x10c u32 Halo 3 inheritance flags, +0x110 i16[2] first underwater proxy.
     0x0 string name -- V; h1-objects/src/base.rs:25
     0x4 string parent_name -- h1_convert::materials::sheet::PARENT_NAME
-    0x8 unknown 0x2
+    0x8 i16 parent_index reserved=1 -- V indexes parent_name in this material table, -1 at the root
     0xa flags16 flags bits=flammable|biomass
     0xc enum16 old_material_type values=dirt|sand|stone|snow|wood|metal_hollow|metal_thin|metal_thick|rubber|glass|force_field|grunt|hunter_armor|hunter_skin|elite|jackal|jackal_energy_shield|engineer_skin|engineer_force_field|flood_combat_form|flood_carrier_form|cyborg_armor|cyborg_energy_shield|human_armor|human_skin|sentinel|monitor|plastic|water|leaves|elite_energy_shield|ice|hunter_shield
-    0xe unknown 0x2
+    0xe i16 inheritance_depth reserved=1 -- V number of parent links to the root
     0x10 string general_armor -- h1_convert::materials::sheet::GENERAL_ARMOR
     0x14 string specific_armor -- h1_convert::materials::sheet::SPECIFIC_ARMOR
-    0x18 unknown 0x4
+    0x18 pad 0x4
     0x1c f32 friction -- E 0x00182b90 reads it by index after a bound check on the count; sim-havok/src/halo/callback.rs
     0x20 f32 restitution -- E 0x00182b90; sim-havok/src/halo/callback.rs
     0x24 f32 density -- h1_convert::materials::sheet::DENSITY
-    0x28 unknown 0x8
+    0x28 u8[8] old_material_physics_reference reserved=1 -- V null on Xbox, no cache fixup
     0x30 tagref breakable_surface
     0x38 tagref sound_sweetener_small -- the sweeteners: h1_convert::materials::sheet::SWEETENERS
     0x40 tagref sound_sweetener_medium
     0x48 tagref sound_sweetener_large
     0x50 tagref sound_sweetener_rolling
-    0x58 unknown 0x8
+    0x58 u8[8] sound_sweetener_grinding_reference reserved=1 -- V null on Xbox, no cache fixup
     0x60 tagref sound_sweetener_melee
-    0x68 unknown 0x40
+    0x68 u8[8] unused_sound_sweetener_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x70 u8[8] effect_sweetener_small_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x78 u8[8] effect_sweetener_medium_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x80 u8[8] effect_sweetener_large_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x88 u8[8] effect_sweetener_rolling_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x90 u8[8] effect_sweetener_grinding_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x98 u8[8] effect_sweetener_melee_reference reserved=1 -- V null on Xbox, no cache fixup
+    0xa0 u8[8] unused_effect_sweetener_reference reserved=1 -- V null on Xbox, no cache fixup
     0xa8 flags32 sweetener_inheritance_flags bits=sound_small|sound_medium|sound_large|sound_rolling|sound_grinding|sound_melee|_|effect_small|effect_medium|effect_large|effect_rolling|effect_grinding|effect_melee
     0xac tagref material_effects
   0x158 block multiplayer_ui 0x20 align 4
-    0x0 unknown 0x20
+    0x0 u8[8] random_player_names_reference reserved=1 -- V null on Xbox, no cache fixup
+    0x8 u8[8] obsolete_profile_colors_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+    0x10 u8[8] team_colors_descriptor reserved=1 -- Empty on disc, no Xbox cache fixup
+    0x18 u8[8] team_names_reference reserved=1 -- V null on Xbox, no cache fixup
   0x160 block profile_colors 0xc align 4
     0x0 f32[3] color view=rgb -- retail reference, RGB float triplet
   0x168 tagref multiplayer_globals groups=mulg -- E (weapon list via 0x0015eb80); h1-convert/src/globals.rs:331
@@ -464,7 +497,7 @@ group matg 0x304 align 16 retail=0x284
       0xb4c u8[256] scenario_path -- E 0x19c5f0; level_boot.rs:101-104; live_catalog.rs:62
       0xc4c i32 sort_order -- ui_levels.rs
       0xc50 flags8 flags bits=unlockable
-      0xc51 unknown 0x3
+      0xc51 pad 0x3
       0xc54 i8 max_teams_none
       0xc55 i8 max_teams_ctf
       0xc56 i8 max_teams_slayer
@@ -489,7 +522,7 @@ group matg 0x304 align 16 retail=0x284
   0x198 raw english_index_offset -- E/D map-relative file offset of the index; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:254
   0x19c raw english_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x1a0 u8 english_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
-  0x1a1 unknown 0x3
+  0x1a1 u8[3] english_loaded_alignment reserved=1 -- V preserved bytes after the language loaded flag, not reliably zero on Xbox
   0x1a4 u32 japanese_index_pointer -- E 0x1a01e0 writes the resident index pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x1a8 u32 japanese_blob_pointer -- E 0x1a01e0 writes the resident blob pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x1ac u32 japanese_index_count -- E/D count of eight-byte index rows; localization.md:55-66; engine/src/locale.rs:21-38
@@ -497,7 +530,7 @@ group matg 0x304 align 16 retail=0x284
   0x1b4 raw japanese_index_offset -- E/D map-relative file offset of the index; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:254
   0x1b8 raw japanese_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x1bc u8 japanese_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
-  0x1bd unknown 0x3
+  0x1bd u8[3] japanese_loaded_alignment reserved=1 -- V preserved bytes after the language loaded flag, not reliably zero on Xbox
   0x1c0 u32 german_index_pointer -- E 0x1a01e0 writes the resident index pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x1c4 u32 german_blob_pointer -- E 0x1a01e0 writes the resident blob pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x1c8 u32 german_index_count -- E/D count of eight-byte index rows; localization.md:55-66; engine/src/locale.rs:21-38
@@ -505,7 +538,7 @@ group matg 0x304 align 16 retail=0x284
   0x1d0 raw german_index_offset -- E/D map-relative file offset of the index; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:254
   0x1d4 raw german_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x1d8 u8 german_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
-  0x1d9 unknown 0x3
+  0x1d9 u8[3] german_loaded_alignment reserved=1 -- V preserved bytes after the language loaded flag, not reliably zero on Xbox
   0x1dc u32 french_index_pointer -- E 0x1a01e0 writes the resident index pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x1e0 u32 french_blob_pointer -- E 0x1a01e0 writes the resident blob pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x1e4 u32 french_index_count -- E/D count of eight-byte index rows; localization.md:55-66; engine/src/locale.rs:21-38
@@ -513,7 +546,7 @@ group matg 0x304 align 16 retail=0x284
   0x1ec raw french_index_offset -- E/D map-relative file offset of the index; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:254
   0x1f0 raw french_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x1f4 u8 french_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
-  0x1f5 unknown 0x3
+  0x1f5 u8[3] french_loaded_alignment reserved=1 -- V preserved bytes after the language loaded flag, not reliably zero on Xbox
   0x1f8 u32 spanish_index_pointer -- E 0x1a01e0 writes the resident index pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x1fc u32 spanish_blob_pointer -- E 0x1a01e0 writes the resident blob pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x200 u32 spanish_index_count -- E/D count of eight-byte index rows; localization.md:55-66; engine/src/locale.rs:21-38
@@ -521,7 +554,7 @@ group matg 0x304 align 16 retail=0x284
   0x208 raw spanish_index_offset -- E/D map-relative file offset of the index; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:254
   0x20c raw spanish_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x210 u8 spanish_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
-  0x211 unknown 0x3
+  0x211 u8[3] spanish_loaded_alignment reserved=1 -- V preserved bytes after the language loaded flag, not reliably zero on Xbox
   0x214 u32 italian_index_pointer -- E 0x1a01e0 writes the resident index pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x218 u32 italian_blob_pointer -- E 0x1a01e0 writes the resident blob pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x21c u32 italian_index_count -- E/D count of eight-byte index rows; localization.md:55-66; engine/src/locale.rs:21-38
@@ -529,7 +562,7 @@ group matg 0x304 align 16 retail=0x284
   0x224 raw italian_index_offset -- E/D map-relative file offset of the index; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:254
   0x228 raw italian_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x22c u8 italian_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
-  0x22d unknown 0x3
+  0x22d u8[3] italian_loaded_alignment reserved=1 -- V preserved bytes after the language loaded flag, not reliably zero on Xbox
   0x230 u32 korean_index_pointer -- E 0x1a01e0 writes the resident index pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x234 u32 korean_blob_pointer -- E 0x1a01e0 writes the resident blob pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x238 u32 korean_index_count -- E/D count of eight-byte index rows; localization.md:55-66; engine/src/locale.rs:21-38
@@ -537,7 +570,7 @@ group matg 0x304 align 16 retail=0x284
   0x240 raw korean_index_offset -- E/D map-relative file offset of the index; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:254
   0x244 raw korean_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x248 u8 korean_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
-  0x249 unknown 0x3
+  0x249 u8[3] korean_loaded_alignment reserved=1 -- V preserved bytes after the language loaded flag, not reliably zero on Xbox
   0x24c u32 chinese_index_pointer -- E 0x1a01e0 writes the resident index pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x250 u32 chinese_blob_pointer -- E 0x1a01e0 writes the resident blob pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x254 u32 chinese_index_count -- E/D count of eight-byte index rows; localization.md:55-66; engine/src/locale.rs:21-38
@@ -545,7 +578,7 @@ group matg 0x304 align 16 retail=0x284
   0x25c raw chinese_index_offset -- E/D map-relative file offset of the index; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:254
   0x260 raw chinese_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x264 u8 chinese_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
-  0x265 unknown 0x3
+  0x265 u8[3] chinese_loaded_alignment reserved=1 -- V preserved bytes after the language loaded flag, not reliably zero on Xbox
   0x268 u32 language_8_index_pointer -- E 0x1a01e0 writes the resident index pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x26c u32 language_8_blob_pointer -- E 0x1a01e0 writes the resident blob pointer; zero on disc; localization.md:55-66; engine/src/locale.rs:21-38
   0x270 u32 language_8_index_count -- E/D eight-byte index rows; localization.md:55-66; engine/src/locale.rs:21-38
@@ -553,7 +586,7 @@ group matg 0x304 align 16 retail=0x284
   0x278 raw language_8_index_offset -- E/D map-relative file offset of the index; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:254
   0x27c raw language_8_blob_offset -- E/D map-relative file offset of the blob; localization.md:55-66; engine/src/locale.rs:21-38; localization.rs:259
   0x280 u8 language_8_loaded -- E loader writes 1, callers test the byte; localization.md:55-66; engine/src/locale.rs:21-38
-  0x281 unknown 0x3
+  0x281 u8[3] language_8_loaded_alignment reserved=1 -- V preserved bytes after the language loaded flag, not reliably zero on Xbox
   0x284 u32 extension_signature -- D engine extension: h2ex (tags::defs::EXTENSION_SIGNATURE) when the area below is present; a retail matg ends at 0x284
   0x288 f32 h3_walking_speed beside=player_information -- D engine extension: Halo 3 matg player_information `walking_speed`
   0x28c f32 h3_run_forward beside=player_information -- D engine extension: Halo 3 matg player_information `run_forward`
@@ -578,7 +611,7 @@ group matg 0x304 align 16 retail=0x284
   0x2ec tagref h3_distance_damage groups=jpt! beside=falling_damage -- D engine extension: Halo 3 matg falling_damage `distance_damage`
   0x2f4 block h3_grenades 0x1c align 4 beside=grenades -- D engine extension: Halo 3 matg grenades (`matg +0x11c`), the slots past Halo 2's: element 0 is slot 2 (brute spike), element 1 slot 3 (firebomb); Halo 2's grenades block holds slots 0 and 1 (human fragmentation, covenant plasma)
     0x0 i16 maximum_count -- D Halo 3 grenades +0x0
-    0x2 unknown 0x2
+    0x2 pad 0x2 -- Alignment between the H3 extension count and throwing effect
     0x4 tagref throwing_effect groups=effe -- D Halo 3 grenades +0x4
     0xc tagref equipment groups=eqip -- D Halo 3 grenades +0x24, the pickup
     0x14 tagref projectile groups=proj -- D Halo 3 grenades +0x34
