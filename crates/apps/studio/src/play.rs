@@ -2654,6 +2654,32 @@ impl Play {
             return;
         }
         let pos = at.unwrap_or_else(|| ground(app, app.session.camera().target));
+        // The first local unit can be created by a simulation tick. A
+        // preview held at tick zero cannot supply that unit until Play.
+        // Use the same guarded spawn handoff as a fresh launch, preserving
+        // the requested camera pose until the local player actually exists.
+        if app.pairing.held && self.rests() && !self.paused
+            && self.status.as_ref().is_some_and(|s| s.at.phase == Phase::Gameplay && s.at.map_ticks == 0)
+            && app.pairing.player().is_none()
+            && self.map_match(app) == MapMatch::Same
+            && self.player_move_scope(app, self.edits_blocked(app).as_deref()).is_ok()
+            && self.has_method(agent_proto::live::SUBSCRIBE)
+            && pos.iter().all(|v| v.is_finite())
+            && let Some((yaw, pitch)) = agent_proto::sim::yaw_pitch(app.session.camera().forward().map(f64::from))
+        {
+            self.mount(app, true);
+            app.pairing.play_state = app.pairing.play_state.next(WarmEvent::Resumed);
+            app.pairing.view.choose(camera::Mode::Player, None);
+            app.frame.world.asked = crate::app::world::Source::Game;
+            self.pending_spawn = Some(Destination::Place(playtest::Place {
+                pos, yaw, pitch: pitch.clamp(-89.0, 89.0),
+            }));
+            self.spawn_after_tick = 0;
+            self.waiting = Waiting::Launch;
+            self.arm_spawn_wait();
+            self.apply_superbounce(app.pairing.superbounce);
+            return;
+        }
         // The whole walk is checked first (the pairing, the session's writes,
         // the map, the local unit, a resumable session): a refusal changes
         // neither the camera nor the mount and emits nothing.

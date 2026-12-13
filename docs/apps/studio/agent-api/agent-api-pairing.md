@@ -108,7 +108,8 @@ One game session per Studio instance, launched or connected locally or through a
   at rest starts again with the change), and `spawn` (`auto`, `level`, `resume`, `camera` or
   `selection`). `play.state` reads where Studio's own game is: `idle`,
   `booting`, `playing` or `warm` ([game-view.md](../game-view.md), "Play and
-  the warm game"). `game.stop` ends the game even when it would be kept.
+  the warm game"). A loaded preview held at tick zero reports `warm` until
+  Play releases it. `game.stop` ends the game even when it would be kept.
   `play.state` also reports `paused` (the game frozen, by `game.pause` or
   the game's own pause) and `figure`: the Spartan Stop or Pause left standing
   (`tick`, `unit`, `definition`, `position`, `forward`, `up`, `scale`,

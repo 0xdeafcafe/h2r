@@ -56,6 +56,11 @@ The Play bar shows **Edit** while he plays and **Play** while he is frozen;
 with no Spartan yet its **Walk here** button is the Play. **P** with no text
 field focused is the key (Shift+P is Spartan to camera; at rest it walks).
 
+At tick zero a held level can still be waiting for its first local player.
+Walk here mounts the simulation and keeps the camera position and facing
+until the game supplies that player. F5 releases the same held game after
+any pending edits finish.
+
 Tab is not used: the model, mesh and block-out editors take it for their own
 Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
 stop the game, `game.stop` ends it.

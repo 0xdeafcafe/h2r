@@ -160,7 +160,11 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::GAME_LIST => Ok(list(app)),
         m::PLAY_STATE => Ok(json!({
-            "state": app.pairing.play_state.name(),
+            "state": if app.pairing.held && app.pairing.play_state == crate::play::warm::PlayState::Playing {
+                "warm"
+            } else {
+                app.pairing.play_state.name()
+            },
             "keep_game_loaded": app.pairing.keep_game_loaded,
             "paused": app.pairing.published.as_ref().is_some_and(|v| v["paused"] == true),
             "figure": app.pairing.figure.as_ref().map(|f| f.wire()),

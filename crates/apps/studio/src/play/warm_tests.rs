@@ -126,6 +126,40 @@ fn stop_keeps_live_edits_flowing_without_mounting_the_simulation() {
 }
 
 #[test]
+fn the_background_launch_holds_until_an_explicit_play_releases_it() {
+    let (_t, game, mut app, mut play) = playing("first-held-play");
+    app.pairing.held = true;
+    app.pairing.play_state = PlayState::Booting;
+    play.waiting = Waiting::Launch;
+    play.continue_playtest(&mut app);
+    assert!(app.pairing.held && game.calls(SIM_MOUNT).is_empty());
+    let state = crate::api::Api::new().call(&mut app, "play.state", json!({})).unwrap();
+    assert_eq!(state["state"], "warm");
+    play.request(Request::Play);
+    until(&mut play, &mut app, "Play mounted the held start", |_, _| !game.calls(SIM_MOUNT).is_empty());
+    assert_eq!(game.calls(SIM_MOUNT), [json!({"mounted":true})]);
+    assert!(play.is_playing(&app));
+    assert_eq!(app.pairing.view.mode(), camera::Mode::Player);
+}
+
+#[test]
+fn a_tick_zero_walk_waits_for_the_first_local_player_after_mounting() {
+    let (_t, game, mut app, mut play) = playing("tick-zero-walk");
+    play.live_edits = true;
+    app.pairing.held = true;
+    app.pairing.shown = None;
+    play.status.as_mut().unwrap().at.map_ticks = 0;
+    play.walk_here(&mut app, Some([3., 4., 5.]));
+    assert!(play.pending_spawn.is_some());
+    assert!(!app.pairing.held);
+    until(&mut play, &mut app, "the first unit placed", |_, _| !game.calls("sim.state.set").is_empty());
+    assert_eq!(game.calls(SIM_MOUNT), [json!({"mounted":true})]);
+    let moves = game.calls("sim.state.set");
+    assert_eq!(moves[0]["pos"], json!([3.0, 4.0, 5.0]));
+    assert!(moves[0]["yaw"].is_number() && moves[0]["pitch"].is_number());
+}
+
+#[test]
 fn edits_made_during_a_session_pause_wait_and_are_sent_on_play() {
     let (_t, game, mut app, mut play) = warm_paused("warm-edits");
     move_flag(&mut app, [5.0, 6.0, 7.0]);
