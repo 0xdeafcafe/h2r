@@ -86,6 +86,13 @@ struct PortForm {
 #[derive(Default)]
 pub struct ModelUi {
     shown: Option<(String, Result<Drawn, String>)>,
+    map: Option<String>,
+    forms: std::collections::HashMap<TagId, ModelForm>,
+}
+
+#[derive(Default)]
+struct ModelForm {
+    target_graph: Option<TagId>,
     search: String,
     new_name: String,
     rename: String,
@@ -94,6 +101,19 @@ pub struct ModelUi {
 }
 
 impl ModelUi {
+    fn form(&mut self, map: Option<&str>, tag: TagId, graph: Option<TagId>) -> &mut ModelForm {
+        if self.map.as_deref() != map {
+            self.map = map.map(str::to_owned);
+            self.forms.clear();
+        }
+        let form = self.forms.entry(tag).or_default();
+        if form.target_graph != graph {
+            form.port = PortForm::default();
+            form.target_graph = graph;
+        }
+        form
+    }
+
     fn forget(&mut self, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         if let Some((_, Ok(drawn))) = self.shown.take() {
             match drawn.texture {
@@ -130,6 +150,7 @@ pub fn draw(ui: &Ui, app: &mut App, tag: TagId, gpu: &mut Gpu<'_>, pictures: &mu
     theme::panel_body(ui, "##model-tab", || {
         view_bar(ui, app, st);
         picture(ui, app, tag, gpu, pictures, st);
+        let st = st.form(app.shown_map_name(), tag, setup.target.graph);
         theme::section(ui, "Model Setup");
         model_setup(ui, app, tag, &setup, st);
         theme::section(ui, "Animation Player");
@@ -333,11 +354,11 @@ fn cpu(canvas: model_view::raster::Canvas) -> Texture {
 }
 
 /// Applies a setup change and keeps what it said for the line below.
-fn edit(app: &mut App, tag: TagId, st: &mut ModelUi, e: SetupEdit) {
+fn edit(app: &mut App, tag: TagId, st: &mut ModelForm, e: SetupEdit) {
     st.said = Some(app.model_setup_edit(tag, e));
 }
 
-fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut ModelUi) {
+fn model_setup(ui: &Ui, app: &mut App, tag: TagId, setup: &Setup, st: &mut ModelForm) {
     if setup.variants.is_empty() {
         ui.text_disabled(if setup.target.hlmt.is_some() {
             "The model has no variant: each region draws its first permutation."
@@ -442,7 +463,7 @@ fn said(ui: &Ui, said: &Option<Result<String, String>>) {
 }
 
 /// The player: the animation dropdown, the transport and the scrub bar.
-fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st: &mut ModelUi) {
+fn player(ui: &Ui, app: &mut App, tag: TagId, list: &[Entry], frames: usize, st: &mut ModelForm) {
     let state = &mut app.model_view.state;
     let current = state.animation.clone().unwrap_or_else(|| "Rest pose".into());
     let preview = format!("{current}  ({})", list.len());
@@ -569,7 +590,7 @@ fn scrub(ui: &Ui, at: f32, last: f32, width: f32) -> Option<f32> {
 }
 
 /// **Port animations**: from another graph onto this model's (`to`).
-fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelUi) {
+fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelForm) {
     theme::section(ui, "Port animations");
     let f = &mut st.port;
     controls::toggle(ui, "Show", "model-port-open", &mut f.open);
@@ -756,5 +777,25 @@ fn port(ui: &Ui, app: &mut App, to: TagId, st: &mut ModelUi) {
         if !f.map.is_empty() && controls::ghost(ui, "Match by name again", "model-port-clear-map") {
             f.map.clear();
         }
+    }
+}
+
+#[cfg(test)]
+mod form_tests {
+    use super::*;
+
+    #[test]
+    fn model_port_drafts_belong_to_the_map_tag_and_target_graph() {
+        let mut ui = ModelUi::default();
+        let draft = ui.form(Some("a"), TagId(1), Some(TagId(5)));
+        draft.rename = "red".to_owned();
+        draft.port.map.insert(3, Some(7));
+        let next = ui.form(Some("a"), TagId(2), Some(TagId(5)));
+        assert!(next.rename.is_empty() && next.port.map.is_empty());
+        assert_eq!(ui.form(Some("a"), TagId(1), Some(TagId(5))).port.map[&3], Some(7));
+        let changed = ui.form(Some("a"), TagId(1), Some(TagId(6)));
+        assert!(changed.port.map.is_empty());
+        assert_eq!(changed.rename, "red");
+        assert!(ui.form(Some("b"), TagId(1), Some(TagId(6))).rename.is_empty());
     }
 }
