@@ -378,7 +378,8 @@ the window and the API stay one path.
   (`surfaces`, `planes`, `leaves`, `file_surfaces`); a box with no volume,
   outside the level's open space or on a tag that is not a structure is
   refused with the reason. `geometry.collision.clear {structure}` drops the
-  structure's boxes (`cleared` whether it had any). A paired game gets
+  structure's boxes (`cleared` whether it had any). Adding a box and
+  clearing a nonempty set each record one geometry undo step. A paired game gets
   both live as the `collision` row; the save writes the boxes;
   docs/tools/mesh-edit/modeling.md, "Interfaces".
 - **Interaction.** `api/interact.rs`: `clipboard.*`, `drop.check`,

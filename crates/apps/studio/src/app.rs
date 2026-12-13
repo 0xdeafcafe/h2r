@@ -2855,7 +2855,7 @@ impl App {
                 self.info(format!("the edits are lines in {id}"));
                 // Level geometry is no edit line: it goes in as a map patch
                 // (docs/apps/studio/bsp-editing.md, "Saving").
-                if self.modeling.session.has_changes() || !self.modeling.level_collision.is_empty() {
+                if self.modeling.session.has_changes() || !self.modeling.session.collision_boxes().is_empty() {
                     self.run_bsp(bsp_edit::BspAction::Save { package: Some(id) });
                 }
             }

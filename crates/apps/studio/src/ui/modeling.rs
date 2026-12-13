@@ -325,10 +325,10 @@ fn collision_box(
     if ui.is_item_hovered() {
         preview = wrap;
     }
-    if let Some(edit) = app.modeling.level_collision.get(&structure) {
+    if let Some(edit) = app.modeling.session.collision_boxes().get(&structure) {
         ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
         let tip = format!(
-            "Clear the added boxes: {} surfaces back to the file's {}",
+            "Clear all added boxes (Undo restores them). {} surfaces return to {}",
             edit.added.level.bsp.surfaces.len(),
             edit.source.level.bsp.surfaces.len()
         );
