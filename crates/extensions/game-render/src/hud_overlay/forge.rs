@@ -2,14 +2,14 @@
 //! The game owns list focus. Leave the world and its markers unobscured.
 use super::{Arc, Fonts, Overlay, ViewSlot};
 use frame_scene::{ClipRect, OverlayBlend, OverlayGlyph, OverlayMaterial, OverlayVertex};
-use game_core::forge_view::{self, Monitor, Panel};
+use game_core::forge_view::{self, Monitor, Panel, PanelAction};
 
 type Colour = [f32; 4];
 const TEXT: Colour = [0.96, 0.99, 1., 1.];
 const ICE: Colour = [0.68, 0.86, 1., 1.];
 const SOFT: Colour = [0.59, 0.73, 0.93, 1.];
 const EDGE: Colour = [0.45, 0.72, 1., 0.75];
-const DIM: Colour = [0.34, 0.49, 0.69, 1.];
+const DIM: Colour = [0.52, 0.63, 0.77, 1.];
 const GOLD: Colour = [1., 0.77, 0.34, 1.];
 const FONT: i16 = 1;
 const WIDTH: f32 = Panel::WIDTH;
@@ -58,34 +58,44 @@ impl Canvas<'_> {
         );
     }
 
-    fn glass(&mut self, x: f32, y: f32, h: f32, accent: Colour) {
-        let navy = [0.015, 0.052, 0.16, 0.94];
-        let blue = [0.035, 0.12, 0.28, 0.86];
-        let bevel = 9.;
-        self.band([x, y, WIDTH, bevel], bevel, navy, blue);
-        self.band([x, y + bevel, WIDTH - bevel, h - bevel], 0., navy, blue);
-        self.fill(x + bevel, y, WIDTH - bevel, 1., accent);
-        self.fill(x, y + h - 1., WIDTH - bevel, 1., EDGE);
-        self.fill(x, y + bevel, 1., h - bevel, EDGE);
-        self.fill(x + WIDTH - bevel, y + bevel, 1., h - bevel, EDGE);
-        self.band([x, y, bevel + 1., bevel], bevel, accent, EDGE);
-        self.band([x + WIDTH - bevel, y, bevel + 1., bevel], bevel, EDGE, EDGE);
+    fn glass(&mut self, x: f32, y: f32, h: f32) {
+        // The upper-left and lower-right cuts frame the panel without
+        // extending any hit target beyond its visible border.
+        let deep = [0.008, 0.035, 0.105, 0.96];
+        let blue = [0.023, 0.091, 0.216, 0.90];
+        let cut = 10.;
+        self.band([x, y, WIDTH, cut], cut, deep, blue);
+        self.fill(x + WIDTH - cut, y, cut, cut, blue);
+        self.band([x, y + cut, WIDTH, h - 2. * cut], 0., deep, blue);
+        self.band([x, y + h - cut, WIDTH, cut], cut, deep, blue);
+        self.fill(x, y + h - cut, cut, cut, deep);
+        self.fill(x + cut, y, WIDTH - cut, 1., EDGE);
+        self.fill(x, y + cut, 1., h - cut, EDGE);
+        self.fill(x + WIDTH - 1., y, 1., h - cut, EDGE);
+        self.fill(x, y + h - 1., WIDTH - cut, 1., EDGE);
+        self.band([x, y, cut + 1., cut], cut, ICE, EDGE);
+        self.band(
+            [x + WIDTH - cut - 1., y + h - cut, cut + 1., cut],
+            cut,
+            EDGE,
+            ICE,
+        );
     }
 
     fn highlight(&mut self, x: f32, y: f32, enabled: bool) {
-        let edge = if enabled { ICE } else { GOLD };
-        let w = WIDTH - 18.;
-        self.band(
-            [x + 4., y, w, ROW - 1.],
-            0.,
-            [0.16, 0.44, 0.8, 0.97],
-            [0.1, 0.26, 0.56, 0.64],
-        );
-        self.fill(x + 4., y, w, 1., edge);
-        self.fill(x + 4., y + ROW - 2., w, 1., EDGE);
-        // The arrow and both rules stay visible over a bright sky.
-        self.band([x + 9., y + 9., 10., 6.], -6., edge, edge);
-        self.band([x + 9., y + 15., 10., 6.], 6., edge, edge);
+        let edge = if enabled { ICE } else { DIM };
+        let w = WIDTH - 2. * Panel::INSET;
+        let x = x + Panel::INSET;
+        let tint = if enabled {
+            [0.12, 0.37, 0.73, 1.]
+        } else {
+            [0.13, 0.2, 0.32, 1.]
+        };
+        self.band([x, y + 1., w, ROW - 2.], 0., tint, [0.08, 0.20, 0.43, 0.78]);
+        self.fill(x, y + 1., w, 1., edge);
+        self.fill(x, y + ROW - 2., w, 1., EDGE);
+        self.band([x + 6., y + 10., 11., 7.], -7., edge, edge);
+        self.band([x + 6., y + 17., 11., 7.], 7., edge, edge);
     }
 
     fn text(
@@ -129,200 +139,298 @@ impl Canvas<'_> {
         width
     }
 
-    fn lines(&self, text: &str) -> Vec<String> {
-        let mut lines = Vec::new();
-        let mut line = String::new();
-        for word in text.split_whitespace() {
-            let next = if line.is_empty() {
-                word.to_owned()
-            } else {
-                format!("{line} {word}")
-            };
-            if !line.is_empty()
-                && self
-                    .fonts
-                    .layout(FONT, &next)
-                    .is_some_and(|(l, h)| l.width as f32 * 17. > (WIDTH - 39.) * h as f32)
-            {
-                lines.push(line);
-                line = word.to_owned();
-            } else {
-                line = next;
+    fn fits(&self, text: &str, room: f32, height: f32) -> bool {
+        self.fonts
+            .layout(FONT, text)
+            .is_some_and(|(l, h)| l.width as f32 * height <= room * h as f32)
+    }
+
+    /// Avoid shrinking a long row to an illegible size. Selected rows can
+    /// use the help area for the full name.
+    fn fitted(&self, text: &str, room: f32, min_height: f32) -> String {
+        if self.fits(text, room, min_height) {
+            return text.into();
+        }
+        let mut out = String::new();
+        for ch in text.chars() {
+            out.push(ch);
+            if !self.fits(&format!("{out}..."), room, min_height) {
+                out.pop();
+                break;
             }
         }
-        if !line.is_empty() {
-            lines.push(line)
+        format!("{}...", out.trim_end())
+    }
+
+    fn help(&mut self, text: &str, x: f32, y: f32) {
+        let room = WIDTH - 36.;
+        let mut lines: Vec<String> = Vec::new();
+        for para in text.lines() {
+            let mut line = String::new();
+            for word in para.split_whitespace() {
+                if !line.is_empty() && !self.fits(&format!("{line} {word}"), room, 18.) {
+                    lines.push(std::mem::take(&mut line));
+                }
+                if !line.is_empty() {
+                    line.push(' ');
+                }
+                line.push_str(word);
+            }
+            if !line.is_empty() {
+                lines.push(line);
+            }
         }
-        lines
+        if lines.len() > 3 {
+            let rest = lines.split_off(2).join(" ");
+            lines.push(self.fitted(&rest, room, 18.));
+        }
+        for (i, line) in lines.iter().enumerate() {
+            let line = self.fitted(line, room, 17.);
+            self.text(&line, [x, y + 19. * i as f32], room, 18., SOFT, false);
+        }
+    }
+
+    fn key(&mut self, x: f32, y: f32, w: f32, key: &str) {
+        self.band(
+            [x, y, w, 22.],
+            0.,
+            [0.14, 0.28, 0.49, 1.],
+            [0.085, 0.18, 0.35, 1.],
+        );
+        self.fill(x, y + 21., w, 1., EDGE);
+        let natural = self
+            .fonts
+            .layout(FONT, key)
+            .map_or(0., |(l, h)| l.width as f32 * 17. / h.max(1) as f32);
+        let offset = (w - natural.min(w - 6.)) / 2.;
+        self.text(key, [x + offset, y + 2.], w - 6., 17., TEXT, false);
     }
 
     fn panel(&mut self, p: &Panel, keyboard: bool) {
         let x = self.overlay.size[0] as f32 - MARGIN - WIDTH;
         let y = Panel::TOP;
-        let left = x + 16.;
-        let right = x + WIDTH - 23.;
-        let help = self.lines(&p.help);
+        let left = x + 18.;
+        let right = x + WIDTH - 18.;
         let base = y + Panel::HEADER;
-        let end = base + ROW * p.rows.len() as f32;
-        let footer = end
-            + if help.is_empty() {
-                4.
-            } else {
-                16. + 18. * help.len() as f32
-            };
-        self.glass(x, y, footer + 34. - y, ICE);
+        let end = p.rows_end();
+        let footer = p.footer();
+        self.glass(x, y, footer + Panel::FOOTER - y);
         self.band(
-            [x + 2., y + 10., WIDTH - 13., Panel::HEADER - 16.],
+            [x + 2., y + 11., WIDTH - 4., Panel::HEADER - 17.],
             0.,
-            [0.13, 0.32, 0.64, 0.55],
-            [0.07, 0.19, 0.46, 0.08],
+            [0.09, 0.26, 0.52, 0.65],
+            [0.06, 0.16, 0.35, 0.08],
         );
-        self.fill(x + 2., base - 6., WIDTH - 13., 1., EDGE);
-        let mut label = "F O R G E";
-        let mut title = p.title.as_str();
-        if let Some((tab, current, count)) = p.tab {
-            title = tab;
-            label = "F O R G E   M E N U";
+        self.fill(x + 2., base - 6., WIDTH - 4., 1., EDGE);
+        let title = p.tab.map_or(p.title.as_str(), |(name, ..)| name);
+        let section = if p.tab.is_some() {
+            "FORGE MENU"
+        } else if p.current.is_some() {
+            "SELECT VALUE"
+        } else {
+            "FORGE"
+        };
+        self.text(section, [left, y + 10.], 121., 16., ICE, false);
+        self.text(
+            &format!("{} / {}", (p.focus + 1).min(p.total), p.total),
+            [right, y + 10.],
+            94.,
+            17.,
+            ICE,
+            true,
+        );
+        if let Some((_, current, count)) = p.tab {
             for i in 0..count {
+                let focus = i == current;
                 self.fill(
-                    left + 124. + i as f32 * 12.,
-                    y + 16.,
-                    9.,
-                    3.,
-                    if i == current { ICE } else { EDGE },
+                    x + WIDTH * 0.5 - 8. * count as f32 + 16. * i as f32,
+                    y + 17.,
+                    12.,
+                    if focus { 4. } else { 2. },
+                    if focus { TEXT } else { EDGE },
                 );
             }
         }
-        self.text(label, [left, y + 8.], 120., 15., ICE, false);
-        self.text(
-            &format!("{:02}   /   {:02}", (p.focus + 1).min(p.total), p.total),
-            [right, y + 8.],
-            80.,
-            16.,
-            SOFT,
-            true,
-        );
-        self.text(
-            &title.to_uppercase(),
-            [left, y + 24.],
-            WIDTH - 39.,
-            26.,
-            TEXT,
-            false,
-        );
-        let mut selectable = false;
+        let title = self.fitted(&title.to_uppercase(), right - left, 21.);
+        self.text(&title, [left, y + 27.], right - left, 28., TEXT, false);
+        let mut help = p.help.clone();
         for (i, r) in p.rows.iter().enumerate() {
             let top = base + ROW * i as f32;
-            let selected = p.start + i == p.focus;
-            let colour = if selected {
-                selectable = r.enabled;
+            let index = p.start + i;
+            let selected = index == p.focus;
+            let current = p.current == Some(index);
+            if selected {
                 self.highlight(x, top, r.enabled);
-                if r.enabled { TEXT } else { GOLD }
-            } else if r.enabled {
+            }
+            let colour = if selected {
+                TEXT
+            } else if r.enabled || r.value.is_some() {
                 ICE
             } else {
                 DIM
             };
-            let row_left = left + 9.;
-            let room = right - row_left;
-            let extra = r.value.as_deref().map_or(0., |value| {
-                self.text(value, [right, top + 5.], room * 0.47, 20., colour, true) + 12.
-            });
-            self.text(
-                &r.label,
-                [row_left, top + 5.],
-                room - extra,
-                20.,
-                colour,
-                false,
-            );
+            let label = if r.opens {
+                r.label.trim_end_matches("...")
+            } else {
+                &r.label
+            };
+            let mut row_right = right;
+            if current {
+                self.text("Current", [right, top + 8.], 70., 17., ICE, true);
+                row_right -= 73.;
+            } else if r.opens && r.value.is_none() {
+                self.band([right - 8., top + 11., 8., 6.], -6., colour, colour);
+                self.band([right - 8., top + 17., 8., 6.], 6., colour, colour);
+                row_right -= 18.;
+            }
+            if let Some(v) = r.value.as_deref().filter(|v| !v.is_empty()) {
+                let room = (row_right - left) * 0.47;
+                let value = self.fitted(v, room, 17.);
+                row_right -= self.text(
+                    &value,
+                    [row_right, top + 6.],
+                    room,
+                    21.,
+                    if selected { TEXT } else { SOFT },
+                    true,
+                ) + 14.;
+                if selected && value != v {
+                    help = format!("{label}   {v}");
+                }
+            }
+            let row_left = x + 31.;
+            let room = row_right - row_left;
+            let short = self.fitted(label, room, 18.);
+            if selected && short != label {
+                help = label.into();
+            }
+            self.text(&short, [row_left, top + 6.], room, 21., colour, false);
         }
         if p.total > p.rows.len() {
             let track = end - base;
             let thumb = (track * p.rows.len() as f32 / p.total as f32).max(10.);
             let offset = (track - thumb) * p.start as f32 / (p.total - p.rows.len()) as f32;
-            self.fill(x + WIDTH - 13., base, 2., track, EDGE);
-            self.fill(x + WIDTH - 13., base + offset, 2., thumb, ICE);
+            self.fill(x + WIDTH - 5., base, 2., track, EDGE);
+            self.fill(x + WIDTH - 5., base + offset, 2., thumb, TEXT);
         }
-        for (i, line) in help.iter().enumerate() {
-            self.text(
-                line,
-                [left, end + 8. + 18. * i as f32],
-                WIDTH - 39.,
-                17.,
-                SOFT,
-                false,
-            );
+        if p.has_help() {
+            self.fill(left, end + 2., right - left, 1., [0.35, 0.61, 0.92, 0.35]);
+            self.help(&help, left, end + 9.);
         }
-        self.fill(left, footer, WIDTH - 39., 1., EDGE);
-        let legend = match (keyboard, selectable) {
-            (true, true) => "Enter   Select       Esc   Back",
-            (false, true) => "A   Select       B   Back",
-            (true, false) => "Esc   Back",
-            (false, false) => "B   Back",
-        };
-        self.text(legend, [left, footer + 8.], 190., 17., TEXT, false);
-        if p.tab.is_some() {
-            self.text(
-                if keyboard { "Left / Right" } else { "LB / RB" },
-                [right, footer + 8.],
-                83.,
-                17.,
-                ICE,
-                true,
-            );
+        self.fill(x + 2., footer, WIDTH - 4., 1., EDGE);
+        for (action, [l, t, r, _]) in p.commands() {
+            let (button, label) = match action {
+                PanelAction::Select => (
+                    if keyboard { "Enter" } else { "A" },
+                    if p.selected().is_some_and(|r| r.opens) {
+                        "Open"
+                    } else {
+                        "Select"
+                    },
+                ),
+                PanelAction::Back => (if keyboard { "Esc" } else { "B" }, "Back"),
+                PanelAction::Left => (if keyboard || p.nudge { "Left" } else { "LB" }, ""),
+                PanelAction::Right => (if keyboard || p.nudge { "Right" } else { "RB" }, ""),
+            };
+            let w = if label.is_empty() {
+                r - l
+            } else if keyboard {
+                45.
+            } else {
+                24.
+            };
+            self.key(x + l, t + 6., w, button);
+            if !label.is_empty() {
+                self.text(
+                    label,
+                    [x + l + w + 6., t + 8.],
+                    r - l - w - 6.,
+                    18.,
+                    ICE,
+                    false,
+                );
+            }
         }
     }
 
     fn monitor(&mut self, m: &Monitor) {
         let width = self.overlay.size[0] as f32;
         let x = width - WIDTH - MARGIN;
-        let right = width - MARGIN - 21.;
-        let top = 606.;
-        self.glass(x, top, 80., if m.dirty { GOLD } else { ICE });
+        let left = x + 14.;
+        let right = x + WIDTH - 14.;
+        let height = if m.detail.is_some() { 124. } else { 103. };
+        let top = 720. - MARGIN - height;
+        self.glass(x, top, height);
         let title = if m.target.is_empty() {
             m.tool
         } else {
             &m.target
         };
-        self.text(title, [x + 14., top + 6.], 195., 21., TEXT, false);
+        let title = self.fitted(title, 202., 18.);
+        self.text(&title, [left, top + 9.], 202., 22., TEXT, false);
+        let meter = if m.used >= m.limit { GOLD } else { ICE };
         self.text(
             &format!("{} / {}", m.used, m.limit),
-            [right, top + 7.],
-            82.,
-            18.,
-            if m.used >= m.limit { GOLD } else { SOFT },
+            [right, top + 9.],
+            96.,
+            17.,
+            meter,
             true,
         );
+        self.fill(right - 90., top + 30., 90., 2., [0.22, 0.36, 0.57, 1.]);
+        if m.used > 0 {
+            let n = m.used as f32 / m.limit.max(1) as f32;
+            self.fill(right - 90., top + 30., (90. * n).clamp(2., 90.), 2., meter);
+        }
+        if let Some(detail) = &m.detail {
+            let line = self.fitted(detail, right - left, 16.);
+            self.text(&line, [left, top + 35.], right - left, 18., SOFT, false);
+        }
+        let y = top + height - 63.;
         let grid = if m.grid == 0. {
             "Free".into()
         } else {
             format!("Grid {}", m.grid)
         };
+        let angle = if m.angle == 0. {
+            "Free turn".into()
+        } else {
+            format!("{} deg", m.angle)
+        };
         let axes = if m.local { "Local" } else { "World" };
-        let fine = if m.fine { "     FINE" } else { "" };
+        let fine = if m.fine { "    Fine" } else { "" };
         self.text(
-            &format!("{grid}     {} deg     {axes}{fine}", m.angle),
-            [x + 14., top + 29.],
-            WIDTH - 35.,
-            17.,
+            &format!("{grid}    {angle}    {axes}{fine}"),
+            [left, y],
+            226.,
+            18.,
             ICE,
             false,
         );
-        self.fill(x + 14., top + 51., WIDTH - 35., 1., EDGE);
-        self.text(
-            &m.action,
-            [x + 14., top + 56.],
-            WIDTH - 35.,
-            17.,
-            TEXT,
-            false,
-        );
+        if m.dirty {
+            self.text("Unsaved", [right, y], 76., 17., GOLD, true);
+        }
+        self.fill(left, y + 24., right - left, 1., EDGE);
+        let cell = (right - left) / m.actions.len().max(1) as f32;
+        for (i, (button, label)) in m.actions.iter().enumerate() {
+            let button = button.strip_prefix("D-pad ").unwrap_or(button);
+            let w = (button.chars().count() as f32 * 8. + 10.).clamp(22., 48.);
+            let start = left + cell * i as f32;
+            self.key(start, y + 31., w, button);
+            self.text(
+                label,
+                [start + w + 5., y + 33.],
+                cell - w - 7.,
+                17.,
+                TEXT,
+                false,
+            );
+        }
         let cx = width * 0.5;
-        let c = if m.target.is_empty() { TEXT } else { ICE };
-        for offset in [-10., 5.] {
-            self.fill(cx + offset, 359., 5., 2., c);
-            self.fill(cx - 1., 360. + offset, 2., 5., c);
+        let c = if m.target.is_empty() { ICE } else { TEXT };
+        for offset in [-11., 5.] {
+            self.fill(cx + offset, 359., 6., 2., c);
+            self.fill(cx - 1., 360. + offset, 2., 6., c);
         }
     }
 }

@@ -105,6 +105,9 @@ pub struct Pick {
     /// A picker launched by a dialog must not evict that dialog from
     /// its channel. Use the top window until the selection is settled.
     pub over_dialog: bool,
+    /// Whether the picker represents a persistent value, as opposed to
+    /// an action list such as placing another item from a palette.
+    pub show_current: bool,
     /// Stores value `i`; what to log.
     pub set: Arc<dyn Fn(usize) -> String + Send + Sync>,
     /// Run once a value is set and the picker has closed, with the guest
@@ -142,6 +145,7 @@ impl Pick {
             blocked: Vec::new(),
             opener: Opener::MAIN_MENU,
             over_dialog: false,
+            show_current: true,
             set,
             after: None,
         }

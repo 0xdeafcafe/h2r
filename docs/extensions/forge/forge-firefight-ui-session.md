@@ -16,8 +16,17 @@ the view clear and the rest of the image at its normal brightness.
 
 The native renderer draws a centre crosshair and a compact tool strip
 at the lower right (`game-render/src/hud_overlay/forge.rs`). It shows
-the target, usage, grid, angle, axes and the current actions. A gold
-top edge marks unsaved work. The strip hides when a screen takes input.
+the target, object count and budget bar, grid, angle and axes. Keycaps
+describe the current action, including placement, resizing, linking and
+path editing.
+
+A gold **Unsaved** label marks pending edits. The strip
+hides when a screen takes input.
+
+`forge_readout` supplies one line of context, such as position and
+heading for a held object. The editing seat hides the duplicate title,
+facts and ordinary guide in the lower left. Refusals, warnings and
+world marks stay visible.
 
 `forge_glue` also registers the HUD kit named `forge` and publishes
 its values when the tool's state changes. The tool strip covers actions,
@@ -40,11 +49,9 @@ monitor widgets within that definition.
 | `forge.nav.monitor.1`, `.2` | Navpoint | over the nearest two other monitors | while another seat's monitor is up |
 | `forge.gizmo.x`, `.y`, `.z` | world mark, `Shape::Segment` in `Style::Axis(0..3)` | from the held or aimed object's origin to its end along each axis, in world space | in the Objects tool while an object is held, placed or aimed at |
 
-- **The retail widgets are off in the monitor, but the motion tracker.**
-  A monitor has no shield, weapon or grenades. The kit's gate hook
-  answers for the retail widgets of a user whose HUD is in monitor mode
-  (`Handle::retail(user, false)`, slice K1), except the motion
-  tracker, which stays drawn (decision 3). The grenade row's origins
+- **The editing seat** hides the retail widgets through the kit's gate
+  (`Handle::retail(user, false)`, slice K1). The native sensor pass skips
+  this seat's motion tracker outside wave tests. The grenade row's origins
   (`Origin::NextGrenadePill`) then resolve to the row's first place.
 - **Copy** is the game's form: sentence case, the button as the font's
   glyph, one line. The count is digits only, as the LCD font has no
@@ -64,9 +71,19 @@ monitor widgets within that definition.
 ### The screens
 
 Forge keeps the world in focus and shows up to seven rows in a
-translucent right-hand panel. The count, scroll thumb and help follow
-the cursor. A child picker uses the same space and restores the
-parent's selection when the player goes back.
+translucent right-hand panel. Moving between visible rows leaves
+the list in place. Moving beyond its edge scrolls the list.
+
+The count,
+scroll thumb and help follow the cursor. A child picker uses the same
+space and restores the parent's selection when the player goes back.
+
+The highlight follows focus. **Current** stays beside the saved item
+while browsing a setting. An arrow on the right opens another list.
+
+The footer keys also take pointer clicks. Left and right change tabs
+or nudge coordinates. The body picker shares this panel in Settings
+and Game Setup.
 
 `forge_screens::panel` reads the active screen and list focus after
 each UI update. `forge_view` passes the visible rows to the native

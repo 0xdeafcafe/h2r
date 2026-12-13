@@ -401,14 +401,14 @@ The owner's choices, which the sections above follow.
 2. **The axis gizmo stays** for precise turning. It gets a HUD kit
    version (slices K4 and U6) instead of being removed; no screen
    assumes it is gone.
-3. **The motion tracker stays visible in monitor mode.** K1 gates every
-   other retail widget off for a monitor user.
+3. **The motion tracker shows actors during wave tests.** The editing
+   seat hides it during ordinary placement.
 4. **Forge and Firefight are lobby modes**, as Halo 3 and Reach have
    Forge, picked in the party lobby's GAME MODE picker
    ([party-lobby.md](../game/party-lobby.md)). The main menu has six rows, with
    Theater as the one of ours.
-5. **Halo 2's look, the later games' behaviour.** Screens and HUD are
-   Halo 2's widgets; what they do takes after Halo 3, Reach and
+5. **Forge keeps the game visible.** A Halo 1-inspired panel follows
+   the game's widgets. The tools take after Halo 3, Reach and
    Infinite ([forge-editing.md](forge-editing.md), "What it takes
    after").
 6. **Player features are on by default.** A mode, tool or row shows

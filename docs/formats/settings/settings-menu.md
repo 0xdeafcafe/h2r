@@ -19,7 +19,9 @@ simulation memory except through a hook that says so (the clamp global in
 - **Forge Body** opens a picker for Monitor, Sentinel and Prophet.
   The choice belongs to the first local player's profile. A choice made
   before sign-in supplies the default for profiles without one. The Forge
-  lobby offers the same picker under **Game Setup**.
+  lobby offers the same picker under **Game Setup**. **Current** marks
+  the saved body while the highlight moves. Back leaves the preference
+  unchanged. Game Setup names the chosen body after confirmation.
 - The Controls screen has rows for the controller speaker, the Steam
   Controller (speaker, trackpad aim, left trackpad) and, on iOS, the touch
   controls and Aim Assist ([playstation-audio.md](../../platform/audio/playstation-audio.md)

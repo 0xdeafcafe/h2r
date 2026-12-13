@@ -107,8 +107,12 @@ pub struct ForgeScreen {
 }
 
 impl ForgeScreen {
-    pub(super) fn panel(&self, focus: Option<usize>) -> crate::forge_view::Panel {
-        super::panel::sheet(&lock(&self.sheet), focus)
+    pub(super) fn panel(
+        &self,
+        focus: Option<usize>,
+        previous: Option<usize>,
+    ) -> crate::forge_view::Panel {
+        super::panel::sheet(&lock(&self.sheet), focus, previous)
     }
 
     pub fn new(kind: Kind) -> Self {
@@ -331,6 +335,7 @@ impl ForgeScreen {
         let mut pick = Pick::new(&p.title, p.values.clone(), p.current, &p.description, set)
             .details(p.details.clone())
             .over(Opener { name: self.kind.screen(), ..OPENER });
+        pick.show_current = !p.closes;
         pick.over_dialog = matches!(self.kind.look(), Look::Picker | Look::Question);
         picker::offer_list(pick).map_or_else(
             || Chosen::Stepped(format!("{label}: nothing to pick from")),

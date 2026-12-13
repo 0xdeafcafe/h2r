@@ -812,6 +812,10 @@ fn screen(
 }
 
 fn inspect(m: &dyn GuestMemory) -> Value {
+    inspect_with_panel(m, crate::forge_view::panel().as_deref())
+}
+
+fn inspect_with_panel(m: &dyn GuestMemory, panel: Option<&crate::forge_view::Panel>) -> Value {
     let owner = owner(m, None);
     let mut issues = Vec::new();
     let mut current = Value::Null;
@@ -849,7 +853,13 @@ fn inspect(m: &dyn GuestMemory) -> Value {
             }
         }
     }
+    // Keep the backing widgets for diagnostics. Only attach the visible
+    // Forge presentation if the live input owner still matches its page.
+    let panel = panel.filter(|p| {
+        owner.as_ref().is_some_and(|o| o.target.screen == p.screen)
+    });
     json!({"screen":current, "dialogs":dialogs, "active":active, "issues":issues,
+        "forge_panel":panel.map(|p| p.describe()),
         "target":owner.as_ref().map(|o| &o.target.token),
         "focused_row":owner.as_ref().and_then(|o| o.target.focused_row),
         "focused_widget":owner.as_ref().map(|o| o.focus.widget)})
@@ -1030,6 +1040,36 @@ mod tests {
             .iter()
             .map(|issue| issue["kind"].as_str().unwrap())
             .collect()
+    }
+
+    #[test]
+    fn forge_presentation_belongs_only_to_the_live_receiver() {
+        use crate::forge_view::{Panel, PanelRow};
+        let m = fixture();
+        let mut panel = Panel {
+            screen: SCREEN,
+            title: "Tools".into(),
+            focus: 0,
+            start: 0,
+            current: None,
+            tab: None,
+            nudge: false,
+            total: 1,
+            rows: vec![PanelRow {
+                label: "Objects".into(),
+                value: None,
+                enabled: true,
+                opens: false,
+            }],
+            help: "Place an object.".into(),
+        };
+        let audit = inspect_with_panel(&m, Some(&panel));
+        assert_eq!(audit["forge_panel"]["rows"][0]["label"], "Objects");
+        assert_eq!(audit["forge_panel"]["focus"], audit["focused_row"]);
+        panel.screen += 1;
+        let other = inspect_with_panel(&m, Some(&panel));
+        assert!(other["forge_panel"].is_null());
+        assert_eq!(audit["target"], other["target"]);
     }
 
     #[test]

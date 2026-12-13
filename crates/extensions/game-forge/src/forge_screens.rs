@@ -325,7 +325,22 @@ pub fn ours_up() -> bool {
 
 /// The sheet of the screen of ours that is up, for `forge.status`.
 pub fn shown() -> Option<Sheet> {
-    hub().screens.iter().find(|s| s.is_up()).map(|s| s.sheet())
+    let pages = &hub().screens;
+    let active = crate::forge_view::panel();
+    let visible = active.as_ref().and_then(|p| {
+        pages
+            .iter()
+            .find(|s| s.is_up() && s.screen() == Some(p.screen))
+    });
+    // A value picker is a separate kit class. Report its own opener as
+    // the underlying sheet even if that page is nested inside the menu.
+    visible
+        .or_else(|| {
+            let opener = crate::ui_kit::picker::inspect(|p| Kind::of_screen(p.opener.name))??;
+            pages.iter().find(|s| s.kind() == opener && s.is_up())
+        })
+        .or_else(|| pages.iter().find(|s| s.is_up()))
+        .map(|s| s.sheet())
 }
 
 /// Whether a screen is up over the world, ours or the game's (GAME MENU,

@@ -192,6 +192,10 @@ pub fn placement_ghost() -> Option<PlacementGhost> {
 pub struct Panel {
     pub screen: u32,
     pub title: String,
+    /// The saved choice, independent of the highlighted row.
+    pub current: Option<usize>,
+    /// Left and right nudge a coordinate instead of switching tabs.
+    pub nudge: bool,
     pub tab: Option<(&'static str, usize, usize)>,
     pub start: usize,
     pub focus: usize,
@@ -200,25 +204,97 @@ pub struct Panel {
     pub help: String,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelAction {
+    Select,
+    Back,
+    Left,
+    Right,
+}
+
 /// Shared display and pointer geometry in a 720-line, aspect-correct frame.
 impl Panel {
-    pub const WIDTH: f32 = 312.;
+    pub const WIDTH: f32 = 338.;
     pub const MARGIN: f32 = 32.;
-    pub const TOP: f32 = 108.;
-    pub const HEADER: f32 = 60.;
-    pub const ROW: f32 = 31.;
+    pub const TOP: f32 = 84.;
+    pub const HEADER: f32 = 68.;
+    pub const ROW: f32 = 34.;
+    pub const INSET: f32 = 7.;
+    pub const FOOTER: f32 = 40.;
+    pub const HELP: f32 = 72.;
+
+    pub fn rows_end(&self) -> f32 {
+        Self::TOP + Self::HEADER + Self::ROW * self.rows.len() as f32
+    }
+
+    pub fn has_help(&self) -> bool {
+        !self.help.is_empty()
+            || self.rows.iter().any(|r| {
+                let value = r.value.as_deref().unwrap_or_default();
+                r.label.chars().count() + value.chars().count() > 28 || value.chars().count() > 15
+            })
+    }
+
+    pub fn footer(&self) -> f32 {
+        self.rows_end() + if self.has_help() { Self::HELP } else { 6. }
+    }
+
+    pub fn selected(&self) -> Option<&PanelRow> {
+        self.rows.get(self.focus.checked_sub(self.start)?)
+    }
+
+    /// Both agent endpoints report the actual presentation, including the
+    /// viewport and the saved choice beneath a moving highlight.
+    pub fn describe(&self) -> serde_json::Value {
+        serde_json::json!({
+            "title":self.title, "tab":self.tab.map(|(name, ..)| name),
+            "focus":self.focus, "start":self.start, "current":self.current,
+            "total":self.total, "help":self.help, "nudge":self.nudge,
+            "rows":self.rows.iter().map(|r| serde_json::json!({
+                "label":r.label, "value":r.value, "enabled":r.enabled, "opens":r.opens
+            })).collect::<Vec<_>>()
+        })
+    }
 
     pub fn canvas((w, h): (u32, u32)) -> [u32; 2] {
         let width = (720. * w as f32 / h.max(1) as f32).round().max(640.);
         [width as u32, 720]
     }
 
+    /// Visible footer commands with their exact hit rectangles, in panel
+    /// coordinates (horizontal offset from the left edge, absolute y).
+    pub fn commands(&self) -> impl Iterator<Item = (PanelAction, [f32; 4])> {
+        let t = self.footer() + 3.;
+        let b = self.footer() + Self::FOOTER - 3.;
+        let selectable = self.selected().is_some_and(|row| row.enabled);
+        let sideways = self.tab.is_some() || self.nudge;
+        [
+            selectable.then_some((PanelAction::Select, [10., t, 116., b])),
+            Some((PanelAction::Back, [120., t, 211., b])),
+            sideways.then_some((PanelAction::Left, [225., t, 274., b])),
+            sideways.then_some((PanelAction::Right, [278., t, 327., b])),
+        ]
+        .into_iter()
+        .flatten()
+    }
+
+    pub fn command_at(&self, pos: [f32; 2], output: (u32, u32)) -> Option<(PanelAction, [f32; 4])> {
+        let [w, h] = Self::canvas(output).map(|n| n as f32);
+        let left = w - Self::MARGIN - Self::WIDTH;
+        let x = pos[0] * w - left;
+        let y = pos[1] * h;
+        self.commands().find_map(|(cmd, [l, t, r, b])| {
+            ((l..r).contains(&x) && (t..b).contains(&y))
+                .then_some((cmd, [(left + l) / w, t / h, (left + r) / w, b / h]))
+        })
+    }
+
     /// The hovered absolute row, including rows outside the original
     /// dialog's visible range. All coordinates are normalized to the frame.
     pub fn hit(&self, pos: [f32; 2], output: (u32, u32)) -> Option<(usize, [f32; 4])> {
         let [width, height] = Self::canvas(output).map(|n| n as f32);
-        let right = 1. - Self::MARGIN / width;
-        let left = right - Self::WIDTH / width;
+        let right = 1. - (Self::MARGIN + Self::INSET) / width;
+        let left = 1. - (Self::MARGIN + Self::WIDTH - Self::INSET) / width;
         let top = Self::TOP + Self::HEADER;
         if !(left..right).contains(&pos[0]) {
             return None;
@@ -228,7 +304,10 @@ impl Panel {
             return None;
         }
         let y = top + row.floor() * Self::ROW;
-        Some((self.start + row as usize, [left, y / height, right, (y + Self::ROW) / height]))
+        Some((
+            self.start + row as usize,
+            [left, y / height, right, (y + Self::ROW) / height],
+        ))
     }
 }
 
@@ -237,6 +316,7 @@ pub struct PanelRow {
     pub label: String,
     pub value: Option<String>,
     pub enabled: bool,
+    pub opens: bool,
 }
 
 /// Editing feedback in addition to the world anchors in the HUD kit.
@@ -244,6 +324,8 @@ pub struct PanelRow {
 pub struct Monitor {
     pub tool: &'static str,
     pub target: String,
+    pub detail: Option<String>,
+    pub testing_waves: bool,
     pub grid: f32,
     pub angle: f32,
     pub local: bool,
@@ -251,7 +333,7 @@ pub struct Monitor {
     pub dirty: bool,
     pub used: u32,
     pub limit: u32,
-    pub action: String,
+    pub actions: Vec<(String, &'static str)>,
 }
 
 static PANEL: Mutex<Option<Arc<Panel>>> = Mutex::new(None);
@@ -277,9 +359,23 @@ pub fn publish_hud(hud: Option<Monitor>) {
     }
 }
 
+/// Keep the tracker for combat and for wave testing, where actors are
+/// live. Only the editing seat can have a published monitor strip.
+pub fn hide_tracker(user: u32) -> bool {
+    user == USER
+        && MONITOR_HUD
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .is_some_and(|m| !m.testing_waves)
+}
+
 pub fn monitor_hud() -> Option<Arc<Monitor>> {
     if UI_BUSY.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
     }
-    MONITOR_HUD.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    MONITOR_HUD
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
 }

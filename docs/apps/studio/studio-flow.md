@@ -252,10 +252,12 @@ A thing is an entry the variant adds (`added:<op>`) or an entry of the
 base map it edits or removes (`base:<block>:<index>`). Its fields are the
 fields the variant writes for it.
 
-The Forge document identifies the map, variant, source and save state. Its
-placement search matches the row, target and full tag path; the selected
-placement remains visible when the query changes. **Add placement** opens a
-searchable palette with weapons, vehicles, scenery, blockout pieces, prefabs,
+The Forge document identifies the map, variant, source and save state.
+Studio and the in-game palette use the same object and block-out names
+from `forge::palette`. Placement search matches the row, target and full
+tag path. The selected placement remains visible when the query changes.
+
+**Add placement** opens a searchable palette with weapons, vehicles, scenery, blockout pieces, prefabs,
 spawns and goals. Choosing an item arms it for a surface on the variant's
 loaded map.
 

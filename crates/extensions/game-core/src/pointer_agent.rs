@@ -105,7 +105,7 @@ fn check_pos(pos: Option<[f32; 2]>) -> Result<(), RpcError> {
 fn kind_name(k: pointer_tap::Kind) -> &'static str {
     match k {
         pointer_tap::Kind::Row => "row",
-        pointer_tap::Kind::Button => "button",
+        pointer_tap::Kind::Button | pointer_tap::Kind::Panel(_) => "button",
         pointer_tap::Kind::Tabs => "tabs",
     }
 }

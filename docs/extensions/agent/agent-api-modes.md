@@ -67,8 +67,13 @@ is up, with its rows and opening focus.
 `null` while hidden. It gives `title`, the menu `tab` or `null`, the
 zero-based cursor `focus`, the first visible index `start`, the row
 count `total`, the focused `help` and up to seven visible `rows`.
-Each row gives its `label`, optional `value` and whether it is `enabled`.
-The selected row is at `focus - start` in this window.
+Each row gives its `label`, optional `value`, whether it is `enabled`
+and whether it `opens` another control.
+
+The highlighted row is at
+`focus - start` in this window. The saved choice index is `current`,
+or `null` for an action list. With `nudge` set, left and right adjust
+the focused coordinate.
 
 Choose **Edit area** in the Properties of a goal with an area (a hill,
 a territory, a site, a flag return, a bomb goal or a siege goal) before

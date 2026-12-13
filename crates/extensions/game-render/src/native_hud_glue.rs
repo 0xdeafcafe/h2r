@@ -74,6 +74,10 @@ impl Host for Glue {
     }
 
     fn motion_sensor(&self, mem: &mut dyn GuestMemory, draw: &render_bridge::native_hud::sensor::Draw) -> bool {
+        // The editing camera has no player radar. Keep other seats intact.
+        if crate::forge_view::hide_tracker(draw.user) {
+            return true;
+        }
         let overlay = render_bridge::native_hud::sensor::overlay(&*mem, draw)
             .unwrap_or_else(|why| unimplemented!("hud: the motion sensor does not draw ({why})"));
         if !crate::hud_overlay::place_hud(mem, overlay) {

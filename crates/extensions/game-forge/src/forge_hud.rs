@@ -271,7 +271,8 @@ pub fn publish(p: Published) {
         crate::forge_view::Monitor {
             tool: v.tool.name(),
             target: v.target.clone(),
-            detail: detail(&p),
+            detail: v.changing.clone().or_else(|| detail(&p)),
+            testing_waves: v.enemies.is_some(),
             grid,
             angle,
             local,
@@ -279,7 +280,7 @@ pub fn publish(p: Published) {
             fine: crate::forge_controls::fine(),
             used: v.used,
             limit: v.limit,
-            action: shortcuts(&p, crate::icons::keyboard_select_word_now().is_some()),
+            actions: shortcuts(&p, crate::icons::keyboard_select_word_now().is_some()),
         }
     }));
     *lock(&PUBLISHED) = Some(p);
@@ -324,7 +325,7 @@ fn key_label(does: Does, keyboard: bool) -> String {
     }
 }
 
-fn shortcuts(p: &Published, keyboard: bool) -> String {
+fn shortcuts(p: &Published, keyboard: bool) -> Vec<(String, &'static str)> {
     use kit::{Hand, Tool};
     let button = |d| key_label(d, keyboard);
     let act = |a| button(Does::Act(Gesture::Do(a)));
@@ -334,14 +335,14 @@ fn shortcuts(p: &Published, keyboard: bool) -> String {
     match (p.view.tool, p.view.hand) {
         _ if p.area == Some(AreaMode::Path) => {
             let close = if keyboard { "Enter" } else { "Start" };
-            format!("{a}  Point     {close}  Close     {b}  Cancel")
+            vec![(a, "Point"), (close.into(), "Close"), (b, "Cancel")]
         }
-        _ if p.area.is_some() => format!("{a}  Save     Y  Shape     {b}  Cancel"),
-        _ if p.resizing => format!("{a}  Apply     {x}  Size     {b}  Cancel"),
-        (Tool::Nav, _) => format!("{a}  Generate nav     {}  Tools", act(Action::Tools)),
-        (Tool::Links, Hand::Aimed) => format!("{a}  Start link     {x}  Options"),
-        (Tool::Links, Hand::Linking) if p.view.target.is_empty() => format!("{b}  Cancel"),
-        (Tool::Links, Hand::Linking) => format!("{a}  Link     {b}  Cancel"),
+        _ if p.area.is_some() => vec![(a, "Save"), ("Y".into(), "Shape"), (b, "Cancel")],
+        _ if p.resizing => vec![(a, "Apply"), (x, "Size"), (b, "Cancel")],
+        (Tool::Nav, _) => vec![(a, "Generate nav"), (act(Action::Tools), "Tools")],
+        (Tool::Links, Hand::Aimed) => vec![(a, "Start link"), (x, "Options")],
+        (Tool::Links, Hand::Linking) if p.view.target.is_empty() => vec![(b, "Cancel")],
+        (Tool::Links, Hand::Linking) => vec![(a, "Link"), (b, "Cancel")],
         (_, Hand::Placing | Hand::Holding) => {
             let verb = if p.view.hand == Hand::Holding {
                 "Drop"
@@ -349,20 +350,19 @@ fn shortcuts(p: &Published, keyboard: bool) -> String {
                 "Place"
             };
             let turn = button(Does::Hold(Held::Manipulate));
-            format!("{a}  {verb}     {turn}  Rotate     {b}  Cancel")
+            vec![(a, verb), (turn, "Rotate"), (b, "Cancel")]
         }
-        (Tool::Objects, Hand::Aimed) => {
-            format!(
-                "{a}  Grab     {x}  Actions     {}  Duplicate",
-                act(Action::Duplicate)
-            )
-        }
-        (Tool::Ai, Hand::Aimed) => format!("{a}  Grab     {x}  Options"),
-        _ => format!(
-            "{x}  Objects     {}  Tools     {}  Menu",
-            act(Action::Tools),
-            act(Action::Menu)
-        ),
+        (Tool::Objects, Hand::Aimed) => vec![
+            (a, "Grab"),
+            (x, "Actions"),
+            (act(Action::Duplicate), "Duplicate"),
+        ],
+        (Tool::Ai, Hand::Aimed) => vec![(a, "Grab"), (x, "Options")],
+        _ => vec![
+            (x, "Objects"),
+            (act(Action::Tools), "Tools"),
+            (act(Action::Menu), "Menu"),
+        ],
     }
 }
 

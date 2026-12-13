@@ -258,8 +258,11 @@ map. `forge_map::scenario_block` reads the active rows through the
 scenario's address and count. Spare rows stay available for new entries.
 
 Empty groups stay hidden. The monitor and Studio share group names,
-order and tag labels in `forge::palette`. Objects with matching names
-show the nearest distinct folder, then the full path if needed.
+order and tag labels in `forge::palette`. Recent picks, previews and
+placed objects use the same names, such as **Boulder (granite, small)**.
+
+Objects with matching names show the nearest distinct folder, then
+the full path if needed. The tag path remains the search key.
 
 | Group | Lists | Made as | Slice |
 |---|---|---|---|

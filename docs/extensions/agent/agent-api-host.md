@@ -657,6 +657,12 @@ item. A transition or ambiguous input receiver can leave these fields null. Each
 has a numeric `id`, `window`, controller `slot`, current `pane` and
 the kit class `name` when available. Kit dialogs can share a retail ID.
 
+`forge_panel` gives the visible Forge list when the panel belongs to
+the active receiver, including the body picker in Settings and Game
+Setup. Otherwise it is `null`. Its fields match
+[`forge.status.panel`](agent-api-modes.md). The widget tree still
+describes the underlying screens.
+
 Inspect `panes[].labels` and `panes[].lists[].rows` for the text at the
 widget. The audit reads the UTF-16 buffer *after* retail's localized
 string lookup. A row includes its datum index, text and individual labels.

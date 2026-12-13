@@ -117,7 +117,7 @@ pub struct TapShared {
     reads: AtomicU64,
     /// A hover, a click or a pulse is still being walked.
     pending: AtomicBool,
-    /// A and B pulses the tap has held and released.
+    /// Click pulses the tap has held and released, including Forge tab changes.
     delivered: AtomicU64,
     out_w: AtomicU32,
     out_h: AtomicU32,
@@ -152,6 +152,8 @@ pub enum Kind {
     Row,
     /// A button (type 3).
     Button,
+    /// An in-game Forge footer control, owned by the list screen.
+    Panel(crate::forge_view::PanelAction),
     /// The tab strip (type 5) where no selected-child widget is.
     Tabs,
 }
@@ -253,6 +255,18 @@ fn rect_of(m: &dyn GuestMemory, widget: u32) -> Option<[f32; 4]> {
 pub fn hit(m: &dyn GuestMemory, pos: [f32; 2], output: (u32, u32)) -> Option<Under> {
     let owner = ui_audit::pointed(m)?;
     if let Some(panel) = crate::forge_view::panel().filter(|p| p.screen == owner.target.screen) {
+        if let Some((action, [l, t, r, b])) = panel.command_at(pos, output) {
+            let [x0, y0] = frame_to_canvas([l, t], output);
+            let [x1, y1] = frame_to_canvas([r, b], output);
+            return Some(Under {
+                widget: panel.screen,
+                kind: Kind::Panel(action),
+                target: owner.target,
+                list: None,
+                row: None,
+                rect: [x0, y0, x1, y1],
+            });
+        }
         let (row, [l, t, r, b]) = panel.hit(pos, output)?;
         let [x0, y0] = frame_to_canvas([l, t], output);
         let [x1, y1] = frame_to_canvas([r, b], output);
@@ -260,8 +274,12 @@ pub fn hit(m: &dyn GuestMemory, pos: [f32; 2], output: (u32, u32)) -> Option<Und
         // Aim at the logical list row and let the usual handler select it.
         let list = owner.list?;
         return Some(Under {
-            target: owner.target, widget: list, kind: Kind::Row, list: Some(list),
-            row: Some(row as u32), rect: [x0, y0, x1, y1],
+            target: owner.target,
+            widget: list,
+            kind: Kind::Row,
+            list: Some(list),
+            row: Some(row as u32),
+            rect: [x0, y0, x1, y1],
         });
     }
     let tree = Widget::read(m, owner.target.screen, &mut HashSet::new(), 0, true)?;
@@ -411,11 +429,32 @@ impl PointerTap {
                 self.queued = Some(if p.scroll > 0 { Dir::Up } else { Dir::Down }.bits());
             }
             let under = p.pos.and_then(|pos| hit(m, pos, output));
-            if p.moved && self.goal.as_ref().is_none_or(|goal| goal.click_at.is_none()) {
-                self.goal = under.as_ref().map(|u| Self::goal_of(u, None));
+            if p.moved
+                && self
+                    .goal
+                    .as_ref()
+                    .is_none_or(|goal| goal.click_at.is_none())
+            {
+                self.goal = under
+                    .as_ref()
+                    .filter(|u| !matches!(u.kind, Kind::Panel(_)))
+                    .map(|u| Self::goal_of(u, None));
             }
-            if p.primary_edge == Some(true) {
-                if let Some(u) = under { self.goal = Some(Self::goal_of(&u, Some(now))) }
+            if p.primary_edge == Some(true)
+                && let Some(u) = under
+            {
+                if let Kind::Panel(command) = u.kind {
+                    use crate::forge_view::PanelAction;
+                    self.goal = None;
+                    self.queued = Some(match command {
+                        PanelAction::Back => B,
+                        PanelAction::Select => A,
+                        PanelAction::Left => Dir::Left.bits(),
+                        PanelAction::Right => Dir::Right.bits(),
+                    });
+                } else {
+                    self.goal = Some(Self::goal_of(&u, Some(now)));
+                }
             }
         }
 
@@ -423,7 +462,10 @@ impl PointerTap {
             self.hold = (left > 1).then_some((bits, left - 1));
             if self.hold.is_none() {
                 self.gap = HOLD_READS;
-                if bits & (A | B) != 0 {
+                if bits & (A | B) != 0
+                    || (self.goal.is_none()
+                        && (bits == Dir::Left.bits() || bits == Dir::Right.bits()))
+                {
                     self.shared.delivered.fetch_add(1, Relaxed);
                 }
             }

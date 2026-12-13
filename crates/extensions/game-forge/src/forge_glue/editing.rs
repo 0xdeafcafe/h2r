@@ -734,11 +734,7 @@ impl Editor {
     }
 
     fn local_status(&self) -> Value {
-        let panel = crate::forge_view::panel().map(|p| json!({
-            "title":p.title, "tab":p.tab.map(|(name, ..)| name), "focus":p.focus, "start":p.start,
-            "total":p.total, "help":p.help,
-            "rows":p.rows.iter().map(|r| json!({"label":r.label,"value":r.value,"enabled":r.enabled})).collect::<Vec<_>>()
-        }));
+        let panel = crate::forge_view::panel().map(|p| p.describe());
         let screen = screens::shown().map(|s| {
             json!({
                 "name":s.kind.screen(), "title":s.title, "focus":(!s.rows.is_empty()).then_some(s.focus),
@@ -1605,6 +1601,8 @@ impl Editor {
             .flatten()
             .map(|frame| format!("Heading {}", heading_degrees(frame.rotation[0])));
         crate::forge_hud::Published {
+            area: self.area.as_ref().map(area::Draft::mode),
+            resizing: self.tool.draft.is_some(),
             view: View {
                 monitor: true,
                 tool,
