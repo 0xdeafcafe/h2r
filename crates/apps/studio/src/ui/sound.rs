@@ -210,9 +210,15 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     ui.dummy([width, WAVE_HEIGHT]);
     draw_waveform(ui, origin, width, peaks);
     ui.text_disabled("Source waveform · playback includes saved edits");
-    let play = ui.button("Play draft");
-    ui.same_line();
-    let looping = ui.button("Loop draft");
+    let (play, looping, stop) = crate::ui::controls::action_group(ui, |row| {
+        let button_width = |ui: &Ui, text: &str| {
+            ui.calc_text_size(text)[0] + 2.0 * ui.clone_style().frame_padding()[0]
+        };
+        let play = row.item(button_width(ui, "Play draft"), |ui| ui.button("Play draft"));
+        let looping = row.item(button_width(ui, "Loop draft"), |ui| ui.button("Loop draft"));
+        let stop = row.item(button_width(ui, "Stop"), |ui| ui.button("Stop"));
+        (play, looping, stop)
+    });
     if play || looping {
         let source = index.and_then(|index| {
             let dir = crate::app::sound_import::package_dir(&app.data_root(), &package).ok()?;
@@ -226,8 +232,7 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
             None => app.error("Cannot find this package sound's source".to_string()),
         }
     }
-    ui.same_line();
-    if ui.button("Stop") {
+    if stop {
         app.sound_stop();
     }
 }
@@ -339,29 +344,40 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     header_fields(ui, &info);
     ui.separator();
     if let Some((_, Ok(rows))) = &st.rows {
-        for row in rows {
-            let pick = (row.range, row.permutation);
-            let gain = info
-                .ranges
-                .get(row.range)
-                .and_then(|r| r.get(row.permutation))
-                .map_or(0, |p| p.gain_db);
-            let label = format!(
-                "{}{}##sound-perm-{}-{}",
-                row_text(row),
-                if gain != 0 { format!("  gain {gain:+} dB") } else { String::new() },
-                row.range,
-                row.permutation
-            );
-            if ui
-                .selectable_config(label)
-                .selected(st.pick == pick)
-                .build()
-            {
-                st.pick = pick;
-                st.problem = None;
-                st.selection = None;
+        // A long bank of takes must leave room to inspect the waveform and keys.
+        const VISIBLE_TAKES: usize = 6;
+        let mut list = || {
+            for row in rows {
+                let pick = (row.range, row.permutation);
+                let gain = info
+                    .ranges
+                    .get(row.range)
+                    .and_then(|r| r.get(row.permutation))
+                    .map_or(0, |p| p.gain_db);
+                let label = format!(
+                    "{}{}##sound-perm-{}-{}",
+                    row_text(row),
+                    if gain != 0 { format!("  gain {gain:+} dB") } else { String::new() },
+                    row.range,
+                    row.permutation
+                );
+                if ui
+                    .selectable_config(label)
+                    .selected(st.pick == pick)
+                    .build()
+                {
+                    st.pick = pick;
+                    st.problem = None;
+                    st.selection = None;
+                }
             }
+        };
+        if rows.len() > VISIBLE_TAKES {
+            let h = VISIBLE_TAKES as f32 * ui.text_line_height_with_spacing();
+            let _tag = ui.push_id(id.0 as usize);
+            theme::fixed_pane(ui, "##sound-takes", [0.0, h], list);
+        } else {
+            list();
         }
     }
     ui.separator();
@@ -438,6 +454,7 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             .build();
         }
 
+        drop(dl);
         if heard {
             if ui.button("Stop##sound-stop") {
                 app.sound_stop();
@@ -446,26 +463,28 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
             let from = st.selection.map_or(0, |s| s.0);
             play_from(app, st, id, from, duration);
         }
-        ui.same_line();
+        crate::ui::controls::same_line_with_room(ui, crate::ui::controls::switch_width(ui, "Loop"));
         crate::ui::controls::toggle(ui, "Loop", "sound-loop", &mut st.looping);
-        ui.same_line();
         let position = if here {
             state.position_ms.min(duration)
         } else {
             0
         };
-        ui.text_disabled(format!(
+        let status = format!(
             "{} / {}   {} Hz, {} channel{}",
             clock(position),
             clock(duration),
             clip.rate,
             clip.channels,
             if clip.channels == 1 { "" } else { "s" }
-        ));
+        );
+        crate::ui::controls::same_line_with_room(ui, ui.calc_text_size(&status)[0]);
+        ui.text_disabled(status);
         if let Some((a, b)) = st.selection {
-            ui.same_line();
-            ui.text_disabled(format!("  selected {} to {}", clock(a), clock(b)));
-            ui.same_line();
+            let selected = format!("selected {} to {}", clock(a), clock(b));
+            crate::ui::controls::same_line_with_room(ui, ui.calc_text_size(&selected)[0]);
+            ui.text_disabled(selected);
+            crate::ui::controls::same_line_if_fits(ui, "Clear");
             if ui.button("Clear##sound-sel-clear") {
                 st.selection = None;
             }
@@ -507,6 +526,14 @@ fn body(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut SoundUi, id: TagId, 
     }
 }
 
+/// Place another button on the track's row only when it fits beside the face.
+pub(super) fn track_same_line(ui: &Ui, edge: f32, label: &str) {
+    let width = ui.calc_text_size(label)[0] + 2.0 * ui.clone_style().frame_padding()[0];
+    if ui.item_rect_max()[0] + ui.clone_style().item_spacing()[0] + width <= edge {
+        ui.same_line();
+    }
+}
+
 /// The mouth track (one filled column per 30 Hz tick, the playhead over
 /// it, a drag redraws it), its buttons and the lipsync keys, `width` wide.
 /// Gives the curve as drawn this frame when a stroke or a key drag is
@@ -522,6 +549,7 @@ fn mouth(
     playhead: Option<u64>,
     width: f32,
 ) -> Option<Vec<u8>> {
+    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     // The mouth track, under the waveform on the same time axis: one
     // filled column per 30 Hz tick, the playhead over it, a drag redraws it.
     // A permutation with no curve says so in its place; the track shows
@@ -600,10 +628,19 @@ fn mouth(
             .filled(true)
             .build();
         }
+        drop(dl);
         // From the sound: the curve of the sound's own loudness.
         let decoded = clip.is_some();
-        ui.slider_f32("Gain##mouth-gain", &mut st.gain, 0.0, 4.0);
-        ui.slider_f32("Smoothing##mouth-smooth", &mut st.smoothing, 0.0, 0.95);
+        // ImGui draws the label after the slider; leave it room within the track.
+        for (label, value, max) in [
+            ("Gain##mouth-gain", &mut st.gain, 4.0),
+            ("Smoothing##mouth-smooth", &mut st.smoothing, 0.95),
+        ] {
+            let text = label.split("##").next().unwrap_or(label);
+            let label_w = ui.calc_text_size(text)[0] + ui.clone_style().item_inner_spacing()[0];
+            ui.set_next_item_width((width - label_w).max(1.0));
+            ui.slider_f32(label, value, 0.0, max);
+        }
         let off = ui.begin_disabled_with_cond(!decoded);
         if ui.button("From the sound##mouth-from") {
             match app.sound_mouth_from_sound(id, range, permutation, st.gain, st.smoothing) {
@@ -612,14 +649,14 @@ fn mouth(
             }
         }
         drop(off);
-        ui.same_line();
+        track_same_line(ui, origin[0] + width, "Revert");
         if ui.button("Revert##mouth-revert") {
             match app.sound_mouth_revert(id, range, permutation) {
                 Ok(_) => st.problem = None,
                 Err(e) => st.problem = Some(e.to_string()),
             }
         }
-        ui.same_line();
+        track_same_line(ui, origin[0] + width, "Undo");
         // One undo for the sound's document (docs/apps/studio/studio-flow.md,
         // "Shared patterns"): the newest of its steps, the mouth curve's or
         // a field's, as Cmd+Z takes.
@@ -660,6 +697,39 @@ mod tests {
         );
         app.audition.headless = true;
         (app, dir)
+    }
+
+    /// Draw the same voiced track and controls in one frame: each painter must
+    /// release its draw list before the next painter or custom toggle uses it.
+    #[test]
+    fn voiced_take_draws_mouth_keys_and_toggles() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([1000.0, 900.0], 1.0) else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("h2s-sound-draw-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = tag_tests::app_with_registry(
+            &dir, crate::api::sound::tests::mouth_map(), tag_tests::registry(),
+        );
+        app.audition.headless = true;
+        app.dispatch(Action::OpenAsset { asset: format!("tag:{SND}"), map: None });
+        let (id, _) = target(&app).unwrap();
+        let mut st = SoundUi::new();
+        assert!(!app.lipsync_read(id, 0, 0, None).unwrap().curve.is_empty());
+        st.mouth = Some((((None, id), (0, 0)), app.sound_mouth(id, 0, 0)));
+        let clip = app.sound_clip(id, 0, 0).ok();
+        h.draw(|ui| {
+            ui.window("Sound test").size([900.0, 800.0], dear_imgui_rs::Condition::Always).build(|| {
+                let origin = ui.cursor_screen_pos();
+                ui.dummy([400.0, WAVE_HEIGHT]);
+                draw_waveform(ui, origin, 400.0, &[[0, 1000]]);
+                crate::ui::controls::toggle(ui, "Loop", "sound-loop", &mut st.looping);
+                mouth(ui, &mut app, &mut st, id, (0, 0), clip.as_deref(), Some(0), 400.0);
+            });
+        }).unwrap();
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// An invented sound opens as a tab in the sound editor, which draws

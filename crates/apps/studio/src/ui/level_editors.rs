@@ -56,6 +56,37 @@ impl Studio {
         let _dense = theme::density(ui, theme::Density::Compact);
         let [x, y] = rect.pos;
         let [w, h] = rect.size;
+        if app.halo1_view().is_none() {
+            let mut stage_actions = Vec::new();
+            let request = cinematics::document(ui, app, [x, y, w, h], actions, &mut |ui, app, stage| {
+                let [x, y, w, h] = stage;
+                theme::placed_pane(ui, "##cine-stage", [x, y], [w, h],
+                    WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
+                    dear_imgui_rs::ChildFlags::NONE, || {
+                        self.play.prepare_world(app, [w, h]);
+                        let now = std::time::Instant::now();
+                        if let Some(picture) = app.pairing.picture.as_mut() {
+                            picture.show(now);
+                            picture.poll(now);
+                        }
+                        if self.play.show_engine_picture(app) {
+                            self.play.level_game(ui, app, gpu, &mut self.viewport, &mut self.hint,
+                                false, &mut stage_actions);
+                        } else {
+                            self.viewport.hide_surface();
+                            ui.invisible_button("##cine-empty", [w, h]);
+                            self.play.overlay(ui, app, Some(stage));
+                        }
+                        theme::settle_cursor(ui);
+                    });
+            });
+            actions.extend(stage_actions);
+            if let Some(cinematics::GameRequest::Start) = request {
+                self.play.play.request(crate::play::pair::Request::Play);
+            }
+            return;
+        }
+        // Raw Halo 1 exposes camera tracks as read-only references.
         let stage_h = (h * 0.42).round();
         let stage = Rect { pos: [x, y], size: [w, stage_h.max(1.0)] };
         let tracks = Rect { pos: [x, y + stage_h + 1.0], size: [w, (h - stage_h - 1.0).max(1.0)] };

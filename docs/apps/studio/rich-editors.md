@@ -228,7 +228,9 @@ are picker rows.
 `Function::evaluate` with `Tables` ports the engine's evaluator
 (`0x0013b390`, **E**), so the plot is the game's curve, not an
 approximation. `Property::evaluate` maps the result onto the header
-range. Function fields are data references named `function*` in the
+range.
+
+Function fields are data references named `function*` in the
 definitions (`effe`, `ligh`, `lens`, `prt3`, `shad`, `pmov`, `obje`);
 `view=function` marks them. Types 6 and 8 have no evaluator in the
 engine and an unknown type has no layout, so all three are shown
@@ -557,9 +559,12 @@ global (external globals are not links). A symbol literal of an object
 name type (`object_name` to `scenery_name`) is an object link, resolved
 by its text through the scenario's object names block
 (`scenario_edit::Names::name`) to the placement block whose object type
-the name holds. A symbol of the executable's `trigger_volume` type is a
+the name holds.
+
+A symbol of the executable's `trigger_volume` type is a
 volume link, resolved by name among the trigger volumes. A symbol whose
 value is the id of a tag in the scripts' tag references is a tag link.
+
 Links are resolved against the session's scenario as it is now, so a
 removed placement shows as a link that goes nowhere. Other scenario
 names (AI, cutscene flags and camera points, starting profiles) are not
@@ -573,7 +578,9 @@ copy each time it is chosen or the map opens, never stored, logged or
 committed. An entry names a builtin only when the builtin's return type
 and parameter types, in order, are the entry's, and the pairing is
 unambiguous ([haloscript.md](../../formats/hs/haloscript.md), "Builtin names
-from a documentation listing"). Every other builtin stays
+from a documentation listing").
+
+Every other builtin stays
 `#builtin:<index>`; nothing guesses a name. The listing is chosen with
 **Choose...**, `h2-editor --hs-doc <file>` or `script.doc`. Projects
 built from leaked builds are not a source for any name.
@@ -608,7 +615,9 @@ as the evidence that the type rules match retail.
 `vm::mock` only and the game's scripts run on the retail interpreter
 ([hs_vm.md](../../formats/hs/hs_vm.md)). With a game connected the tool shows
 live threads and globals beside the source (`hs.threads`, `hs.globals`).
-A changed script has the `reload` effect. The expression box under the
+A changed script has the `reload` effect.
+
+The expression box under the
 search (**Evaluate in game**, `script.eval`) sends one expression to the
 paired game's `hs.eval`, which compiles it against the loaded map and runs
 it at a tick boundary over a snapshot of the map's globals; the last answer
@@ -691,18 +700,18 @@ So facial animation in Halo 2 is a jaw track per line of dialogue plus
 one authored overlay per character, and an editor for it is a sound
 editor with a face preview.
 
-**What the user does.** Opening a `snd!` tag shows a **Sound** tab: pitch
-ranges and permutations as a list; for the selected permutation the
-waveform, **Play**, a scrub bar, and under the waveform the mouth curve
-as a filled track on the same time axis. An **Actor** row picks whose
-face shows; a close-up of its head draws beside the track with its
-`talk` overlay driven by the curve while the sound plays or is scrubbed
-("Lipsync face", below).
-Editing the curve is drawing on the track; **From the sound** fills it
-from the sound's loudness envelope, with a gain and a smoothing number
-(**Design**: our own generator; it claims nothing about how the retail
-curves were made). A `udlg` tag shows its vocalisations as a list that
-opens each sound here.
+**What the user does.** Open a `snd!` tag and select **Wave**. Choose a
+take by pitch range and permutation. Lists longer than six rows scroll
+independently so the waveform stays within reach.
+
+The selected take shows its waveform, **Play** and a scrub bar. A mouth
+curve, when present, appears on the same time axis. **Actor** selects a
+head for preview. The face caption identifies the animation source or
+explains why the mouth cannot move.
+
+Draw directly on the mouth track or use **From the sound** to generate
+a curve from loudness with adjustable gain and smoothing. A `udlg` tag
+lists its vocalisations and opens each sound here.
 
 **The data.** `crates/formats/tags/src/sound.rs` (`SoundHeader`,
 `Gestalt::read`, `Gestalt::mouth_curve`, `Sound`) reads pitch ranges,
@@ -773,14 +782,18 @@ extra-info resource's raw pointer and size and the curve's offset in it.
 A redraw is a `RawPatch` of exactly those bytes, handed to the map's save
 as the session's sound changes (`Scenario::set_sound_changes`, merged with
 the other tools' raw patches), so a saved map differs from its source in
-the curve's bytes and the checksum only. The edits are kept until the save,
+the curve's bytes and the checksum only.
+
+The edits are kept until the save,
 shown by every read (`sound.mouth`, `sound.read`, the track, the face
 preview), and each is one step of the sound's document beside the sound's
 own writes: **Undo** in the window takes the document's newest step as
 Cmd+Z does (`doc.undo` on the sound's tab), while `undo` in the API takes
 the last redraw of the shown map; `revert` gives the file's curve back,
 also one step ([studio-flow.md](studio-flow.md), "Shared patterns"). A
-curve drawn back to the file's values is no edit. Two permutations that
+curve drawn back to the file's values is no edit.
+
+Two permutations that
 share a descriptor share its bytes, so the last drawing wins for both. A
 refusal (`check_writable`) names the cause. On the Sound window, a drag
 along the track draws (one stroke is one write), **From the sound** fills
@@ -882,9 +895,10 @@ loudest, times the gain, smoothed).
 
 #### Lipsync face
 
-Above the mouth track, the **Actor** row; beside the track and its keys
-(under them in a window under 720 pixels), a close-up of the actor's head
-whose mouth follows the curve (`ui/lipsync_face.rs`,
+Pick a dialogue take with mouth data in **Sound**. The **Actor** row
+above the mouth track selects the head whose mouth follows the curve.
+The track controls wrap within their column beside the head. Below 720
+pixels of available width the face sits under the keys (`ui/lipsync_face.rs`,
 `app/lipsync_face.rs`, `lipsync.face`).
 
 ```
@@ -1037,7 +1051,9 @@ read`). Selecting one shows its stream and control versions, the scripts
 that play it, the unit control state it starts from, and every event as a
 line: tick, type name, values. A stream that does not read shows the
 reason with the offset of the event that broke it; a map with an empty
-block shows `This scenario has no recordings.`. Without the executable the
+block shows `This scenario has no recordings.`.
+
+Without the executable the
 list still shows and says that the scripts that play each need it. With
 a game paired, **Play on unit** plays the recording on the first
 player's unit (`recording.play`) and the Scene viewport draws the path
@@ -1077,7 +1093,9 @@ give the result.
 unit goes depends on the simulation. The editor does not integrate
 movement itself, because a path drawn from a private approximation would
 be wrong and look right. The timeline needs no game; the path on the map
-needs one. Playing is the game's `recording.play`: it finds the recording
+needs one.
+
+Playing is the game's `recording.play`: it finds the recording
 by name in the loaded scenario's block (`scnr +0x110`) and calls the
 engine's recording player (`0x1fb360`: EAX the unit, CX the index, the
 play flags on the stack, which the evaluators of `recording_play`,
@@ -1119,7 +1137,9 @@ element bytes that differ, a stream no longer than its source's written
 over it with the size patched, and a longer stream as a
 `scenario_edit::TagGrown` at the slot's `(size, address)` pair, appended
 to the metadata on save behind **Allow growing full blocks**. The old
-streams stay as dead bytes. Nothing is written by the tag editor, which
+streams stay as dead bytes.
+
+Nothing is written by the tag editor, which
 does not own the scenario tag's bytes; the diff counts as an unsaved
 change and goes out with the placement edits. A refused diff changes
 nothing.
