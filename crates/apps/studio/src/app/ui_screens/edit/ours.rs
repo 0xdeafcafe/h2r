@@ -373,6 +373,16 @@ impl Ours {
         self.checkout.as_deref()
     }
 
+    /// The HUD bench and headless API can open before the first UI screen.
+    /// An explicit checkout (including an explicit None) takes precedence.
+    pub(crate) fn package_checkout(&self) -> Option<PathBuf> {
+        if self.looked {
+            self.checkout.clone()
+        } else {
+            find_checkout()
+        }
+    }
+
     fn checkout(&mut self) -> Option<PathBuf> {
         if !self.looked {
             self.checkout = find_checkout();

@@ -1,0 +1,19 @@
+# Distances in the 640 x 480 HUD frame. Authored offsets use the halo2
+# frame. A converted map supplies its measured sensor centre at load.
+halo2:
+  sensor: [41, -42]
+  split_sensor: [31, -31]
+  pogo_offset: [0, 0]
+  score_offset: [0, 0]
+halo1:
+  sensor: [45, -43]
+  split_sensor: [45, -43]
+  # The shield and health meters occupy the top of the weapon corner.
+  pogo_offset: [0, 54]
+  score_offset: [0, 0]
+halo3:
+  sensor: [33, -35]
+  split_sensor: [33, -35]
+  pogo_offset: [0, 0]
+  # Two 26-pixel score rows instead of two 21-pixel rows.
+  score_offset: [0, -10]

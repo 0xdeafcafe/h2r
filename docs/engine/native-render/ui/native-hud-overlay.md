@@ -336,6 +336,16 @@ The HUD render (`0x0013954b`) fills the player's HUD record and calls `0x001394b
 
 A word of -1 names no definition and is skipped.
 
+Before the walks, `Host::replace_weapon_panel` can draw one panel for the
+local user. When it succeeds, the weapon slots (1–4) omit top-right
+bitmap and text widgets. Screen effects, reticles and slot 0 still draw.
+
+The [Pogo Stick](../../../live/superbounce/pogo-stick.md) uses this path
+in `game-render/src/native_hud_glue/pogo.rs`. Its silhouette and nine
+battery cells share the HUD's corner fit, colour and fade. An optional
+trick name uses the HUD font. `game_core::hud::set_pogo` takes a charge
+of 0–9 while equipped and `None` when unequipped.
+
 | Rule | Why |
 |---|---|
 | Rust writes the record to `[0x00510c4c] + 0x1bc` (`definitions::bind`) and walks each definition with its own walk (`walk::enter`, `own_walk`) | the walks read nothing else the body sets |

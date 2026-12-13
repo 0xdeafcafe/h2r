@@ -77,6 +77,7 @@ pub struct HudUi {
 /// packages, so the lists below keep the height), the open map's HUDs by
 /// who uses them, and the HUD's widgets.
 pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut Vec<Action>) {
+    super::frame::stage_lens::kit_menu(ui, app, None);
     let target = app.hud.session.as_mut().map(|session| session.map_mut().header().name.clone());
     let clicked = {
         let _disabled = ui.begin_disabled_with_cond(target.as_ref().is_none_or(String::is_empty));

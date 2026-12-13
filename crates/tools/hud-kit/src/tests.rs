@@ -1207,10 +1207,7 @@ fn the_prompt_and_message_carry_the_steps_and_landings() {
         superbounce::PROMPT_HELD
     );
     assert!(!get("primed-full", superbounce::PROMPT).shown);
-    assert_eq!(
-        get("primed-full", superbounce::MESSAGE).text,
-        superbounce::MESSAGE_PRIMED
-    );
+    assert!(!get("primed-full", superbounce::MESSAGE).shown);
     assert_eq!(
         get("lost", superbounce::MESSAGE).text,
         superbounce::MESSAGE_LOST
@@ -1545,6 +1542,51 @@ impl Describe for Apart {
     }
     fn never_with(&self) -> &'static [&'static str] {
         self.never
+    }
+}
+
+#[test]
+fn superbounce_preview_moves_the_tracker_with_the_ring_and_keeps_the_grenade_row() {
+    let mut src = synthetic();
+    let mut retail = hud_edit::model::read(&mut src.map, src.player).unwrap();
+    let profile = crate::layout::Profile {
+        sensor: [33, -35],
+        split_sensor: [45, -43],
+        pogo_offset: [0, 0],
+        score_offset: [0, 0],
+    };
+    for (mode, shift) in [(Mode::Full, (-8, 7)), (Mode::Half, (14, -12))] {
+        let before: Vec<_> = retail.widgets.iter().map(|w| w.offset(mode)).collect();
+        preview::place_sensor(&mut retail, mode, profile);
+        let mut moved = 0;
+        for (w, (x, y)) in retail.widgets.iter().zip(before) {
+            if matches!(w.name.as_str(), "motion_sensor" | "shield_meter") {
+                assert_eq!(w.offset(mode), (x + shift.0, y + shift.1));
+                moved += 1;
+            } else {
+                assert_eq!(w.offset(mode), (x, y));
+            }
+        }
+        assert_eq!(moved, 2);
+    }
+}
+
+#[test]
+fn party_score_and_superbounce_records_can_share_a_row_only_in_separate_states() {
+    let row = |id| Element::text(id, Font::Hud, Justify::Start, "AB", bl(10, -150));
+    let mut c = case(vec![row("a"), row("b")], &[("b", Value::hidden())]);
+    c.states
+        .push(("other", shown(&c.hud, &[("a", Value::hidden())])));
+    let separate = findings(&c);
+    c.states.push(("both", shown(&c.hud, &[])));
+    let together = findings(&c);
+    for check in [Check::Fit, Check::Own] {
+        assert!(
+            separate.of(check).next().is_none(),
+            "{:?}",
+            separate.findings
+        );
+        assert!(together.of(check).next().is_some(), "missed {check:?}");
     }
 }
 
