@@ -305,6 +305,7 @@ fn the_host_arms_co_op_and_advertises_its_campaign_and_skulls() {
     assert_eq!((want.campaign, want.map, want.difficulty), (1, 10, 0));
     let campaign = Campaign {
         level: "01x_first".into(),
+        campaign: None,
         name: Some("First Level".into()),
         difficulty: 0,
     };
@@ -467,6 +468,7 @@ fn coop_session(skulls: Option<Vec<u8>>) -> live_proto::session::Session {
             skulls,
             campaign: Some(Campaign {
                 level: "03a_oldmombasa".into(),
+                campaign: None,
                 name: Some("Outskirts".into()),
                 difficulty: 2,
             }),
@@ -1521,4 +1523,107 @@ fn only_the_observed_live_host_supplies_slots() {
         lobby.ping_once();
         assert_eq!(live.slots.lock().unwrap().last().unwrap().public_open, open);
     }
+}
+
+// ---- imported campaigns ----
+
+fn built_halo1() -> Vec<content::campaign_list::Built> {
+    let names = |n: &str| std::array::from_fn(|_| n.to_owned());
+    vec![content::campaign_list::Built {
+        key: "halo1".into(),
+        campaign_id: 9,
+        order: None,
+        names: names("Halo"),
+        descriptions: names(""),
+        levels: vec![
+            content::campaign_list::BuiltLevel {
+                map: "a10".into(),
+                map_id: 0x1001,
+                scenario: "scenarios\\solo\\halo1_a10\\halo1_a10".into(),
+                names: names("Pillar of Autumn"),
+                descriptions: names(""),
+                picture: None,
+            },
+            content::campaign_list::BuiltLevel {
+                map: "a30".into(),
+                map_id: 0x1002,
+                scenario: "halo1_a30".into(),
+                names: names(" "),
+                descriptions: names(""),
+                picture: None,
+            },
+        ],
+    }]
+}
+
+fn lobby_with_imported() -> Arc<Lobby> {
+    let mut all = levels_fixture();
+    all.extend(imported_levels(&built_halo1()));
+    Arc::new(Lobby::new(all, None, None, Box::new(|_| Vec::new())))
+}
+
+#[test]
+fn imported_levels_carry_their_campaign_key_ids_and_names() {
+    let l = imported_levels(&built_halo1());
+    assert_eq!(l.len(), 2);
+    assert_eq!(l[0].stem, "halo1_a10");
+    assert_eq!(l[0].label(), "Pillar of Autumn");
+    assert_eq!((l[0].campaign, l[0].map), (9, 0x1001));
+    assert_eq!(l[0].campaign_key.as_deref(), Some("halo1"));
+    assert_eq!(l[1].name, None, "a blank name falls back to the stem");
+    assert_eq!(l[1].label(), "halo1_a30");
+}
+
+#[test]
+fn the_host_advertises_an_imported_level_with_its_campaign_key() {
+    let lobby = lobby_with_imported();
+    // Levels 0 and 1 are Halo 2's; 2 is the first imported.
+    lobby.lock().level = 2;
+    let c = lobby.campaign().unwrap();
+    assert_eq!(c.campaign.as_deref(), Some("halo1"));
+    assert_eq!(c.level, "halo1_a10");
+    c.validate().unwrap();
+    assert_eq!(lobby.want().map(|w| (w.campaign, w.map)), Some((9, 0x1001)));
+    // A Halo 2 level carries no key.
+    lobby.lock().level = 0;
+    assert_eq!(lobby.campaign().unwrap().campaign, None);
+}
+
+#[test]
+fn a_guest_resolves_an_imported_level_by_key_and_stem_and_refuses_otherwise() {
+    let lobby = lobby_with_imported();
+    let c = |key: Option<&str>, level: &str| Campaign {
+        level: level.into(),
+        campaign: key.map(Into::into),
+        name: None,
+        difficulty: 1,
+    };
+    assert!(lobby.resolve_level(&c(Some("halo1"), "halo1_a30")).is_ok());
+    assert!(lobby.resolve_level(&c(None, "03a_oldmombasa")).is_ok());
+    let missing_level = lobby.resolve_level(&c(Some("halo1"), "halo1_b40")).unwrap_err();
+    assert!(missing_level.contains("halo1_b40"), "{missing_level}");
+    let missing_campaign = lobby.resolve_level(&c(Some("halo3"), "halo1_a30")).unwrap_err();
+    assert!(missing_campaign.contains("halo3"), "{missing_campaign}");
+}
+
+#[test]
+fn a_guest_without_the_hosts_campaign_does_not_join_and_says_why() {
+    let (lobby, arm) = lobby_with(Arc::default());
+    let mut session = coop_session(None);
+    session.advertisement.campaign = Some(Campaign {
+        level: "halo1_a30".into(),
+        campaign: Some("halo1".into()),
+        name: None,
+        difficulty: 1,
+    });
+    let j = live_hle::Joined::Known { session: Box::new(session), refreshed: true };
+    assert!(!lobby.joined(&j), "no join: the campaign is not installed here");
+    assert_eq!(lobby.role(), Role::Idle);
+    assert!(!arm.active(), "no hooks for a session we cannot play");
+    assert!(lobby.line_ours(), "the lobby line carries the reason");
+    lobby.refresh_line();
+    assert!(!lobby.take_open_join());
+    // Leaving the session clears the refusal.
+    assert!(!lobby.joined(&live_hle::Joined::NotJoined));
+    assert!(!lobby.line_ours());
 }

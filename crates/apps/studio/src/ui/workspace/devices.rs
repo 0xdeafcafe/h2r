@@ -587,6 +587,11 @@ fn path_input(
     dialog: impl FnOnce() -> rfd::FileDialog,
 ) -> bool {
     let mut picked = false;
+    // Reserve one column for the widest picker, even in API captures
+    // where the file dialogs are unavailable. Stack on small windows.
+    let column = theme::action_width(ui, "Map Pack…", theme::ButtonKind::Ghost) + 10.;
+    let start = ui.cursor_pos()[0];
+    let inline = ui.content_region_avail()[0] >= column + 160.;
     if dialogs {
         if controls::picker(ui, label, &format!("{id}-browse"))
             && let Some(path) = dialog().set_title(hint).pick_file()
@@ -595,9 +600,12 @@ fn path_input(
             picked = true;
         }
     } else {
+        ui.align_text_to_frame_padding();
         ui.text(label);
     }
-    controls::same_line_with_room(ui, 160.0);
+    if inline {
+        ui.same_line_with_pos(start + column);
+    }
     ui.set_next_item_width(ui.content_region_avail()[0]);
     ui.input_text(format!("##{id}"), value).hint(hint).build() || picked
 }

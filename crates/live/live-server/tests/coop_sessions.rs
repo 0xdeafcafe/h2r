@@ -35,6 +35,7 @@ fn coop(visibility: session::Visibility) -> NewSession {
         skulls: None,
         campaign: Some(Campaign {
             level: "03a_oldmombasa".into(),
+            campaign: None,
             name: Some("Outskirts".into()),
             difficulty: 2,
         }),
@@ -129,6 +130,7 @@ async fn coop_sessions_round_trip_and_filter() {
     let up = serde_json::to_value(Update {
         campaign: Some(Campaign {
             level: "03a_oldmombasa".into(),
+            campaign: None,
             name: Some("Outskirts".into()),
             difficulty: 3,
         }),
