@@ -34,6 +34,7 @@ use serde_json::{Value, json};
 
 mod cache_template;
 mod cloud;
+mod tune;
 
 static HELP: Help = Help {
     name: "h2 sim",
@@ -41,7 +42,7 @@ static HELP: Help = Help {
         "h2 sim run MATCH.toml [OPTIONS]",
         "h2 sim batch BATCH.toml [OPTIONS]",
         "h2 sim compare RESULTS_DIR",
-        "h2 sim sweep SWEEP.toml [--dry-run] [BATCH OPTIONS]",
+        "h2 sim sweep SWEEP.toml [--dry-run] [--out-params FILE] [BATCH OPTIONS]",
         "h2 sim harvest RESULTS_DIR [--data DIR] [--dry-run]",
         "h2 sim train TRAIN.toml [OPTIONS]",
         "h2 sim drops|bounces FILE.toml [OPTIONS]",
@@ -56,7 +57,7 @@ static HELP: Help = Help {
         ("run <match>", "one match in this process; write a JSON report"),
         ("batch <batch>", "many matches as child processes or on dedicated hosts, then the A/B comparison"),
         ("compare <dir>", "print a batch's comparison again"),
-        ("sweep <sweep>", "one batch per candidate bounce tuning, ranked"),
+        ("sweep <sweep>", "one batch per candidate bounce tuning, ranked; target = \"bot\": Clanker parameters, arm swaps against a baseline"),
         ("harvest <dir>", "merge the bounce files a batch's runs kept into the shared bots folder"),
         ("train <train>", "search the bounce knobs of each map's sites, then merge what was learned"),
         ("drops <file>", "drop every seat onto candidate collision edges; pool the report"),
@@ -77,6 +78,7 @@ static HELP: Help = Help {
         ("--as <GAMERTAG>", "the stored Live account to upload as (needs --upload)"),
         ("--server <URL>", "the Live server to upload to (needs --upload)"),
         ("--dry-run", "batch, sweep, harvest, train, drops, bounces: list what would run"),
+        ("--out-params <FILE>", "sweep with target = \"bot\": write the best BotParams TOML here (also <out>/best-params.toml)"),
         ("--keep-data", "batch, train, drops, bounces: keep each run's data folder"),
         ("--parallel <N>", "runs at once (default: half the cores)"),
         ("--max-parallel <N>", "same as --parallel (batch, train, drops, bounces)"),
@@ -1210,16 +1212,33 @@ fn sweep(args: Vec<String>) -> Result<()> {
     let mut file = None;
     let mut dry = false;
     let mut pass = Vec::new();
-    for a in args {
+    let mut out_params: Option<PathBuf> = None;
+    let mut it = args.into_iter();
+    while let Some(a) = it.next() {
         match a.as_str() {
             "--dry-run" => dry = true,
+            "--out-params" => {
+                let v = it
+                    .next()
+                    .ok_or_else(|| HELP.error("--out-params needs a file"))?;
+                out_params = Some(std::path::absolute(v)?);
+            }
             "-h" | "--help" => HELP.exit(),
             _ if file.is_none() && !a.starts_with('-') => file = Some(PathBuf::from(a)),
             _ => pass.push(a),
         }
     }
     let file = std::path::absolute(file.ok_or_else(|| HELP.error("sweep needs a sweep file"))?)?;
-    let s = sw::load_sweep(&file).map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
+    let config = sw::read_config(&file).map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
+    if config.is_bot() {
+        return tune::sweep_bot(&file, config, dry, &pass, out_params);
+    }
+    anyhow::ensure!(
+        out_params.is_none(),
+        "--out-params is for a sweep with target = \"bot\""
+    );
+    let s = sw::plan(config, file.parent().unwrap_or(Path::new(".")))
+        .map_err(|e| anyhow::anyhow!("{}:\n{e}", file.display()))?;
     let checked = sim_bench::config::load_batch(&s.batch)
         .map_err(|e| anyhow::anyhow!("{}:\n{e}", s.batch.display()))?;
     anyhow::ensure!(
