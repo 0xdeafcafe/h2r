@@ -60,6 +60,7 @@ use map::FourCC;
 mod first_person;
 mod rider;
 mod seat_modes;
+mod weapon_modes;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
 use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
 
@@ -415,7 +416,8 @@ impl<S: TagSource> SandboxSource<S> {
                 .filter(|k| k.group == FourCC(group))
                 .ok_or_else(|| self.fail(&key, format!("player.campaign_seats needs a {} reference", FourCC(group))))?;
         }
-        let mut graph = self.inner.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
+        // Keep the selected weapon bindings when the rider graph is cached.
+        let mut graph = self.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
         rider::complete(store, &mut graph, wanted).map_err(|e| self.fail(&key, e))?;
         let Body::Tree(tree) = &mut graph.body else {
             return Err(self.fail(&key, "expected a campaign animation graph"));
@@ -1729,6 +1731,10 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         };
         if let Some(remap) = self.material_remap {
             remap.apply(&mut tag, self.applied.materials).map_err(|why| self.fail(key, why))?;
+        }
+        if key.group == FourCC(*b"jmad") {
+            weapon_modes::bind(&self.resolved, &self.target, &mut tag)
+                .map_err(|why| self.fail(key, why))?;
         }
         let out = if key == &self.scenario && key.group == FourCC(*b"scnr") {
             self.swap_scenario(tag)?
