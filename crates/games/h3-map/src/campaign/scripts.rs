@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 
 mod opening;
 mod progression;
+pub(super) use opening::{objectives, player_wait, wait};
 pub use opening::{Dependencies, JungleRoute, Objective, OpeningScripts, Wait, sierra_117_scripts};
 pub use progression::{EncounterStage, MissionRoute, ScriptSite, ZoneAction, ZoneTrigger};
 

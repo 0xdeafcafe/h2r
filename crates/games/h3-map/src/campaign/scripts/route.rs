@@ -51,7 +51,7 @@ fn assignment(body: &[Expr], name: &str, global: usize, expected: i16) -> Result
         .is_some_and(|e| e.builtin("game_save") && e.args.is_empty()))
 }
 
-fn objectives<R: Read + Seek>(
+pub(in crate::campaign) fn objectives<R: Read + Seek>(
     map: &H3Map<R>,
     volumes: &[Struct],
     body: &[Expr],

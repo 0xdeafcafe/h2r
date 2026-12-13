@@ -8,6 +8,7 @@ use std::io::{Read, Seek};
 #[path = "route.rs"]
 mod route;
 pub use route::{JungleRoute, Objective};
+pub(in crate::campaign) use route::objectives;
 
 /// A sleep_until on a named player volume.
 #[derive(Debug)]
@@ -71,28 +72,28 @@ pub struct OpeningScripts {
 }
 
 impl Expr {
-    fn named(&self, name: &str) -> bool {
+    pub(in crate::campaign) fn named(&self, name: &str) -> bool {
         self.name.as_deref() == Some(name)
     }
 
-    fn builtin(&self, name: &str) -> bool {
+    pub(in crate::campaign) fn builtin(&self, name: &str) -> bool {
         self.kind == Kind::Builtin && self.named(name)
     }
 
-    fn arg(&self, i: usize) -> Result<&Expr> {
+    pub(in crate::campaign) fn arg(&self, i: usize) -> Result<&Expr> {
         self.args
             .get(i)
             .ok_or_else(|| invalid(format!("missing argument {i} at {:?}", self.id)))
     }
 
-    fn short(&self) -> Option<i16> {
+    pub(in crate::campaign) fn short(&self) -> Option<i16> {
         match self.kind {
             Kind::Literal(v) if self.ty == "short" => Some((v >> 16) as i16),
             _ => None,
         }
     }
 
-    fn wakes(&self, index: usize) -> bool {
+    pub(in crate::campaign) fn wakes(&self, index: usize) -> bool {
         self.builtin("wake")
             && self
                 .args
@@ -100,7 +101,7 @@ impl Expr {
                 .is_some_and(|a| a.kind == Kind::Script(index))
     }
 
-    fn global_set(&self, name: &str) -> Result<usize> {
+    pub(in crate::campaign) fn global_set(&self, name: &str) -> Result<usize> {
         if self.builtin("set") && self.args.len() == 2 && self.arg(1)?.short() == Some(1) {
             let var = self.arg(0)?;
             if let Kind::Global(i) = var.kind
@@ -118,7 +119,7 @@ impl Expr {
 }
 
 impl Program {
-    fn script(&self, name: &str, kind: &str) -> Result<usize> {
+    pub(in crate::campaign) fn script(&self, name: &str, kind: &str) -> Result<usize> {
         let mut hits = self
             .scripts
             .iter()
@@ -166,7 +167,7 @@ impl Program {
     }
 }
 
-fn wait<R: Read + Seek>(
+pub(in crate::campaign) fn wait<R: Read + Seek>(
     map: &H3Map<R>,
     volumes: &[Struct],
     expr: &Expr,
@@ -175,7 +176,7 @@ fn wait<R: Read + Seek>(
     player_wait(map, volumes, expr, expr.arg(0)?, name)
 }
 
-fn player_wait<R: Read + Seek>(
+pub(in crate::campaign) fn player_wait<R: Read + Seek>(
     map: &H3Map<R>,
     volumes: &[Struct],
     expr: &Expr,

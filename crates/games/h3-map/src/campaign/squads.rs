@@ -1,4 +1,4 @@
-//! Source squads placed in Sierra 117's Chief's Crater and Jungle Walk. This module
+//! Source squads placed in Sierra 117 and Floodgate. This module
 //! checks the actual call predicates, then follows the selected source
 //! blocks and their tag references. It does not schedule or spawn AI.
 
@@ -6,6 +6,10 @@ use super::scripts::{Expr, Kind, sierra_117_scripts};
 use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, reference};
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
+
+#[path = "squads_workertown.rs"]
+mod workertown;
+pub use workertown::{Wave, Workertown, WorkertownWaves, read_workertown, read_workertown_waves};
 
 /// The source condition enclosing one ai_place call.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,6 +157,10 @@ pub struct Start {
     pub loadout: Loadout,
     /// Actor variant name, empty if unset.
     pub actor_variant: String,
+    /// Initial movement distance in source world units.
+    pub movement_distance: f32,
+    /// Number of swarm members at this location.
+    pub swarm_count: i16,
     /// Placement script index, or -1.
     pub script: i16,
     /// Authored activity name, empty if unset.
@@ -164,7 +172,7 @@ pub struct Start {
 }
 
 fn invalid(reason: impl std::fmt::Display) -> Error {
-    Error::Invalid(format!("Sierra 117 squads: {reason}"))
+    Error::Invalid(format!("campaign squads: {reason}"))
 }
 
 fn builtin(e: &Expr, name: &str, ty: &str, arity: usize) -> bool {
@@ -455,11 +463,16 @@ impl<R: Read + Seek> Reader<'_, R> {
             )));
         }
         let roll = f.f32("roll")?;
+        let movement_distance = f.f32("initial_movement_distance")?;
+        let swarm_count = number(row, "swarm_count")?;
         if !roll.is_finite()
             || number(row, "reference_frame_index")? != -1
-            || f.f32("initial_movement_distance")? != 0.0
+            || !movement_distance.is_finite()
+            || movement_distance < 0.0
+            || swarm_count < 0
+            || (self.map.header().name != "050_floodvoi"
+                && (movement_distance != 0.0 || swarm_count != 0))
             || number(row, "initial_movement_mode")? != 0
-            || number(row, "swarm_count")? != 0
             || number(row, "emitter_vehicle_index")? != -1
             || number(row, "giant_body_index")? != -1
             || number(row, "biped_body_index")? != -1
@@ -472,6 +485,8 @@ impl<R: Read + Seek> Reader<'_, R> {
             index,
             bsp,
             roll,
+            movement_distance,
+            swarm_count,
             name: self.string(row, "name")?,
             name_sid: f.u32("name")?,
             place_on: difficulty_mask(row)?,
@@ -539,7 +554,16 @@ impl<R: Read + Seek> Reader<'_, R> {
         let zone = number(row, "initial_zone_index")?;
         checked(zone, scenario.block("zones")?.len(), "zone")?;
         let trigger = number(row, "trigger_index")?;
-        checked(trigger, scenario.block("triggers")?.len(), "trigger")?;
+        let triggers = scenario.block("triggers")?;
+        // Floodgate's script-placed squads carry a zero in this word
+        // despite having no AI trigger table. Never bind that to row 0.
+        let trigger =
+            if self.map.header().name == "050_floodvoi" && triggers.is_empty() && trigger == 0 {
+                -1
+            } else {
+                checked(trigger, triggers.len(), "trigger")?;
+                trigger
+            };
         let objective = number(row, "initial_objective_index")?;
         let task = number(row, "initial_task_index")?;
         let objectives = scenario.block("ai_objectives")?;
