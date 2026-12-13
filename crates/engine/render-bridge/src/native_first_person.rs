@@ -200,6 +200,7 @@ pub struct SeenPart {
     pub shader: u32,
     pub auxiliary_depth: bool,
     pub palette: Option<SeenPalette>,
+    pub change_colours: Option<[[f32; 3]; 4]>,
     pub admission: Option<Admission>,
 }
 
@@ -279,6 +280,7 @@ pub fn note_family(family: &'static str, parts: &[crate::native_scene_lists::Fir
                 section: p.section, part: p.part, shader: p.shader, layer: 0,
                 auxiliary_depth: auxiliary && p.flags.contains(frame_scene::PartFlags::AUX_DEPTH),
                 palette: palette(&p.rows),
+                change_colours: Some(p.change_colours),
                 admission: Some(Admission::Pending),
             });
         }
@@ -319,6 +321,7 @@ fn seen_instances(scene: &FrameScene, view: &View) -> Vec<SeenInstance> {
                     section: p.key.section, part: p.key.part, layer: p.layer, shader: p.key.shader,
                     auxiliary_depth: view.aux_depth.is_some() && p.flags.contains(frame_scene::PartFlags::AUX_DEPTH),
                     palette: palette(scene.rows_of(p)),
+                    change_colours: None,
                     admission: None,
                 })
                 .collect(),

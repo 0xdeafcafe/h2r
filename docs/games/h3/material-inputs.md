@@ -230,7 +230,7 @@ A Halo 3 material on an object reads the object's change colours where Halo 2's 
 | Draw | Colours from |
 |---|---|
 | A third-person object (`native_objects_glue/frame.rs`, `H3Draws::add`) | its published lighting copy and the inputs' defaults |
-| The first person (`FirstPersonNative::change_colours`) | the private record's lighting the first-person walk refreshed for the record's owner: the record's owner (the unit for the arms), as Halo 2's first-person shaders read them |
+| The first person (`FirstPersonNative::change_colours`) | the private record's owner (the unit for arms). The walk refreshes colour slots from the live body even on a static tag because a profile change can recolour the player |
 | The sky, a structure part | white (`h3::reference::WHITE_CHANGE_COLOURS`); a structure material that reads them is logged once |
 
 The object pass puts them in the batch's `change_colors` (`h3::world::put_change_colours`), one material group per material and colour set (`h3::objects::GroupKey`) for a material that reads them (`h3::world::reads_change_colours`).

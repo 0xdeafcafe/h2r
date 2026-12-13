@@ -671,6 +671,11 @@ h2 agent render.parity '{"arm": true}'
   longest basis vector across the palette. Compare those lengths between
   arms and held models when investigating scale or stretching.
 
+  Native parts expose `change_colours` as four RGB triples in shader order.
+  Compare the arm part's first two triples with the live primary and secondary
+  palette values from [player.appearance](agent-api-sim.md#the-appearance-playerappearance).
+  Held models have their own colour slots.
+
   Arms that do not show: an instance whose `model_path` is the arms you
   expect (the Elite's `halo1\characters\elite\fp\fp`) with `load.failed`
   or `load.loaded` false (the model never loaded); no instance with that

@@ -59,6 +59,9 @@ pub struct FirstPersonPart {
     pub auxiliary_depth: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub palette: Option<FirstPersonPalette>,
+    /// Native material inputs in primary through quaternary order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub change_colours: Option<[[f32; 3]; 4]>,
     /// The draw kept the part this frame.
     pub drawn: bool,
     /// Why it did not draw; absent when drawn.
