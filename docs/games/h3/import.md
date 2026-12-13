@@ -212,10 +212,14 @@ The campaign player export reads both the Chief’s and the Arbiter’s first-pe
 
 Campaign templates come from Halo 2's exported `single_player_shared` tags. All Halo 3 exports use the same material indices from `shared`, which the builder maps to the target globals once. The opening uses source atmosphere without an authored cloud layer, fog or fallback sky fill.
 
-The experimental level export schedules the [opening display transition](scenario.md#opening-display-transition). Encounter scripting, cast and subsequent zone switches remain outside it. It does not select a campaign on launch.
+The experimental level export schedules the [opening display transition](scenario.md#opening-display-transition). When the opening squad dependencies resolve, the mission runs the crater encounter and the initial Jungle Walk objectives. Subsequent zone switches remain outside the opening export. It does not select a campaign on launch.
 
 `read_mission` checks the scenario path, campaign ID and map ID against the inventory entry.
 It keeps the typed scenario in source order, including starts, profiles, objects, devices, trigger volumes, squads, objectives and cinematics.
+
+`Program::mission_route` in `crates/games/h3-map/src/campaign/scripts/progression.rs` groups consecutive startup waits with the actions they guard. It checks volume indices against their source names, keeps conditional wake targets with their branches and records the zone preparation, switch and enable operations alongside the scenario’s automatic triggers.
+
+The route includes the script location of each `game_won` call. These are possible paths through the source program. Only the statements linked into the exported scenario run in the game.
 
 Each zone mask selects scenario BSP indices. Each BSP must have exactly one `sLdT.lightmap_bsp_s` row with its `bsp_reference_index`.
 Epilogue stores these references in order 1, 3, 0, 2. The reader records surplus rows separately on Floodgate, The Ark and Halo.
