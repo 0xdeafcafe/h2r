@@ -212,7 +212,7 @@ fn primed_tracks_the_approach_even_without_segments_or_miss_info() {
         [rd::KINDS, INFO].map(|id| values.get(id).unwrap().text.clone())
     };
     let [header, target] = rows(&s);
-    assert_eq!(header, "Primed / Likely (25)  \u{e105}\u{e105}");
+    assert_eq!(header, "Primed / Likely (25)");
     assert_eq!(target, "Target drop 7.4 m");
     s.verb = Some(mode::Verb::KeepMoving);
     assert_eq!(rows(&s), [header.clone(), String::new()]);

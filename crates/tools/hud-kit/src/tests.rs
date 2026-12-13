@@ -1207,10 +1207,7 @@ fn the_prompt_and_message_carry_the_steps_and_landings() {
         superbounce::PROMPT_HELD
     );
     assert!(!get("primed-full", superbounce::PROMPT).shown);
-    assert_eq!(
-        get("primed-full", superbounce::MESSAGE).text,
-        superbounce::MESSAGE_PRIMED
-    );
+    assert!(!get("primed-full", superbounce::MESSAGE).shown);
     assert_eq!(
         get("lost", superbounce::MESSAGE).text,
         superbounce::MESSAGE_LOST

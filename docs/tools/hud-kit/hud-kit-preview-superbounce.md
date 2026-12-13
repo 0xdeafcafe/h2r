@@ -471,9 +471,9 @@ target.
 | `near` | 0, ease | Hold (crouch) and walk under | crouch spot, "1" | |
 | `under` | 1/3, ease | Let go of (crouch) | crouch spot, "1" | |
 | `held` | 2/3, ease | Walk out to stand up | crouch spot, "1" | |
-| `primed-ending` | 1, ending | Primed! | strip, "3" | |
+| `primed-ending` | 1, ending | | strip, "3" | |
 | `left-early` | 0, run out | | crouch spot, "12" | |
-| `primed-full` | hidden | Primed! | strip, "3" | |
+| `primed-full` | hidden | | strip, "3" | |
 | `primed-draining` | hidden | | strip, "3" | |
 | `primed-still-warning` | hidden | Keep moving or lose the charge | strip, "3" | |
 | `lost` | 0, blink | Find a crouch spot to charge again; Charge lost | crouch spot, "12" | |
@@ -490,7 +490,7 @@ target.
 | `scanning` | hidden | | hidden | |
 | `no-strips` | hidden | | hidden | |
 | `tutorial-1` | hidden | | crouch spot | step 1 |
-| `tutorial-2`, `-3`, `-4` | hidden | Primed! | strip | steps 2 to 4 |
+| `tutorial-2`, `-3`, `-4` | hidden | | strip | steps 2 to 4 |
 
 The charge segments in each of these are the readout's, by the state's
 charge ("The charge segments").

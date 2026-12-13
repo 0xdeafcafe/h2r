@@ -107,6 +107,11 @@ bounces instead, spread over the map's sites, proven ones first
 ([bots.md](../bots/bots.md#practising-bounces)). The nearest
 bounce spot is the one with the nearest edge.
 
+The native scoreboard keeps the match score, including fall penalties.
+Above it, the viewer’s personal bests show longest chain, fastest vertical
+launch in m/s and highest rise above a launch point in metres. The records
+use measured bounces, persist through respawns and reset with the game.
+
 **The HUD.** Drawn by Halo 2's own HUD through the HUD kit
 ([hud-kit.md](../../tools/hud-kit/hud-kit.md), "The superbounce HUD on the kit"), for the
 first local player, in one block at the bottom left beside the motion

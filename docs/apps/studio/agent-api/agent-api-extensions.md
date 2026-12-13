@@ -318,8 +318,15 @@ the window and the API stay one path.
   kind?, package?}` (an element made from the template `<hud>:<widget>`,
   copying its anchor, offsets and registration; no blank element; a new HUD
   needs `package` and is listed as a `hud` item of its manifest) and
-  `hud.kit.render {hud, state?, mode?, out?}` (the Draft: the kit's preview
-  over the retail player HUD, a PNG outside Git). `check.run`'s `hud.kit`
+  `hud.kit.render {hud, state?, mode?, layout?, out?}` (the Draft PNG
+  outside Git). `layout` accepts `halo1`, `halo2` (default) or `halo3`.
+  Each element reports the translated offset for the selected mode,
+  anchor, rectangle, text and visibility. The HUD editor's **Extra HUD
+  fields** selector shows the same named states. Use `base` with
+  `superbounce` for records or `superbounce-all` with `3-primed-targets`
+  for the combined fullscreen guide. The synthetic preview translates
+  added fields and keeps its reference backdrop. The game supplies its
+  loaded sensor positions and actual map artwork. `check.run`'s `hud.kit`
   adds `hud.kit.differs` for a departure of a checkout HUD with no `why:`
   (the HUDs the build carries are checked against the disc by `h2 hud
   sheet`).

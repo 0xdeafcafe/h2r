@@ -363,8 +363,11 @@ pub fn kinds_text(r: &KindsRow) -> String {
 }
 
 fn target_line(r: &KindsRow, primed: bool) -> String {
-    // Both leads fit the same eight-character space. Keep the selector
-    // and both bound glyphs visible even during a switch.
+    // The double-tap hint is useful while browsing. Leave the approach
+    // clear unless the player has just switched targets.
+    if primed && r.switched.is_none() {
+        return format!("Primed / {} ({})", r.kinds.name(), r.count.min(COUNT_MAX));
+    }
     let lead = if primed { "Primed /" } else { "Targets:" };
     let b = r.button;
     format!(

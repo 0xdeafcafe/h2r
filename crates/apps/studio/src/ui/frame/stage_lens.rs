@@ -5,8 +5,8 @@
 //! `hud.render` and `ui.render` write from (`App::hud`, `App::ui_screens`):
 //! a retail `nhdt` or `wgit` and a screen of ours show the tool's own
 //! picture, a kit HUD of ours the picture `hud.kit.render` writes, drawn
-//! again when its file changes. Game is the capture `game.preview` took
-//! (`bench.stage` asks for it, and the two views share one capture), and
+//! again when its file, layout or named state changes. Game shows the
+//! capture from `game.preview` requested by `bench.stage`, and
 //! Diff the difference picture `bench.compare` writes between the two.
 //! Where they differ the game is right.
 //!
@@ -80,7 +80,44 @@ pub struct StageImage {
     texture: Option<(wgpu::Texture, ExternalTextureId, [u32; 2])>,
     uploaded: String,
     /// The kit HUD's rail, read again when its file changes.
-    rail: Option<(String, Value)>,
+    rail: Option<KitRail>,
+    layout: Option<usize>,
+    state: String,
+    rendered: Value,
+}
+
+struct KitRail {
+    name: String,
+    file: Option<PathBuf>,
+    key: String,
+    read: Value,
+}
+
+impl StageImage {
+    fn refresh_kit(&mut self, app: &mut App, name: &str) {
+        let builtin = name == hud_kit::views::superbounce_all::NAME;
+        let current = self.rail.as_ref().filter(|r| r.name == name);
+        // Watching one path avoids parsing every package on every frame.
+        let file = if builtin {
+            None
+        } else {
+            current
+                .and_then(|r| r.file.clone())
+                .filter(|p| p.exists())
+                .or_else(|| crate::api::kit_file(app, name))
+        };
+        let key = file.as_deref().map(stamp).unwrap_or_else(|| name.to_owned());
+        if current.is_some_and(|r| r.key == key) {
+            return;
+        }
+        let read = crate::api::kit_read(app, name).unwrap_or_else(|e| json!({"error": e}));
+        let states = read["states"].as_array().map(Vec::as_slice).unwrap_or_default();
+        if current.is_none() || !states.iter().any(|s| s.as_str() == Some(self.state.as_str())) {
+            self.state = states.first().and_then(Value::as_str).unwrap_or_default().to_owned();
+        }
+        self.rail = Some(KitRail { name: name.to_owned(), file, key, read });
+        self.rendered = Value::Null;
+    }
 }
 
 fn read_png(path: &Path) -> Result<([u32; 2], Vec<u8>), String> {
@@ -206,7 +243,11 @@ impl Studio {
     ) {
         let is_hud = t == NodeType::HUD;
         let kit = is_hud && matches!(address, Address::Other { .. });
-        let key = format!("{}:{}", t.name, frame::short_name(address));
+        let name = frame::short_name(address);
+        let key = format!("{}:{name}", t.name);
+        if kit {
+            self.stage_image.refresh_kit(app, &name);
+        }
         // Something is picked: a kit HUD always is, the rest once the tool has a picture.
         let picked = kit || if is_hud { app.hud.shot().is_some() } else { app.ui_screens.shot().is_some() };
         let (stage, rail) = if !picked {
@@ -232,8 +273,11 @@ impl Studio {
         let screens_ui = &mut self.ui_screens;
         window.build(|| match strip(ui, app, &key, paired) {
             StageView::Draft => {
+                if is_hud {
+                    kit_menu(ui, app, kit.then_some(name.as_str()));
+                }
                 if kit {
-                    kit_draft(ui, app, gpu, image, &frame::short_name(address));
+                    kit_draft(ui, app, gpu, image);
                 } else if is_hud && app.hud.shot().is_none() && hud_failed(app) {
                     if crate::theme::empty_state_action(ui, crate::theme::icon::ALERT, "This HUD did not open", "The tool has no picture of it.", "Show fields") {
                         show_fields = true;
@@ -257,7 +301,7 @@ impl Studio {
         let image = &mut self.stage_image;
         window.build(|| {
             if kit {
-                kit_rail(ui, app, image, &frame::short_name(address));
+                kit_rail(ui, image, app.bench_stage.view);
             } else if is_hud {
                 hud::inspector(ui, app, hud_ui, fonts, dialogs, actions);
             } else {
@@ -267,48 +311,93 @@ impl Studio {
     }
 }
 
-/// The kit HUD's Draft: the picture `hud.kit.render` writes, made again when
-/// the file changes.
-fn kit_draft(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, image: &mut StageImage, name: &str) {
-    let Some(file) = crate::api::kit_file(app, name) else {
-        ui.text_disabled(format!("{name}: no file of that HUD in the checkout"));
-        return;
+/// The same picker on a retail HUD and a kit HUD keeps the editor on
+/// the chain, so Back returns to the original widget.
+pub(in crate::ui) fn kit_menu(ui: &Ui, app: &mut App, current: Option<&str>) {
+    let title = current.map_or_else(|| "Extra HUD fields".into(), |name| format!("Extra HUD fields · {name}"));
+    let Some(_menu) = controls::menu(ui, &title, "kit-picker", "Preview extra HUD fields") else { return };
+    let list = crate::api::kit_list(app);
+    let mut entry = |name: &str, package: &str, label: &str| {
+        if ui.selectable_config(format!("{label}##kit-{package}-{name}")).selected(current == Some(name)).build() {
+            app.bench_stage.view = StageView::Draft;
+            super::hop(app, Address::Other { kind: "hud".into(), rest: format!("{package}/{name}") });
+        }
     };
-    let key = format!("kit:{}", stamp(&file));
-    if image.key != key {
-        match crate::api::kit_draft(app, name) {
-            Ok(png) => {
+    if let Ok(list) = &list {
+        for row in list["huds"].as_array().into_iter().flatten() {
+            if let (Some(name), Some(package)) = (row["name"].as_str(), row["package"].as_str()) {
+                entry(name, package, name);
+            }
+        }
+        ui.separator();
+    } else {
+        ui.text_disabled("Open a checkout for package HUDs.");
+    }
+    entry(hud_kit::views::superbounce_all::NAME, "superbounce", "Superbounce · combined preview");
+}
+
+/// Choose a profile and a named moment before drawing the same PNG as the API.
+fn kit_draft(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, image: &mut StageImage) {
+    const LAYOUTS: [&str; 3] = ["halo1", "halo2", "halo3"];
+    let Some(rail) = &image.rail else { return };
+    if rail.read["error"].is_string() {
+        return;
+    }
+    let selected = image.layout.get_or_insert(1);
+    if let Some(i) = controls::segmented(ui, &["Halo 1", "Halo 2", "Halo 3"], "kit-layout", *selected) {
+        *selected = i;
+    }
+    let layout = LAYOUTS[*selected];
+    let width = ui.content_region_avail()[0];
+    if width > 510.0 {
+        ui.same_line();
+    }
+    let label = format!("State · {}", image.state);
+    if let Some(_combo) = theme::combo(ui, "##kit-state", &label, ui.content_region_avail()[0].min(300.0)) {
+        for state in rail.read["states"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+            if ui.selectable_config(state).selected(state == image.state).build() {
+                image.state = state.to_owned();
+            }
+        }
+    }
+    let key = format!("kit:{}:{layout}:{}", rail.key, image.state);
+    if image.key != key || image.rendered.is_null() {
+        image.rendered = Value::Null;
+        match crate::api::kit_draft(app, &rail.name, layout, &image.state) {
+            Ok((png, rendered)) => {
                 if let Err(e) = image.load(&key, &png) {
                     ui.text_colored(theme::WARN, e);
                     return;
                 }
+                image.rendered = rendered;
             }
             Err(e) => {
-                ui.text_colored(theme::WARN, format!("{name} could not be drawn: {e}"));
+                ui.text_colored(theme::WARN, format!("Could not draw this HUD: {e}"));
                 return;
             }
         }
     }
-    image.draw(ui, gpu, 1.0);
+    let [w, h] = ui.content_region_avail();
+    let zoom = (w / image.size[0] as f32).min(h / image.size[1] as f32).clamp(0.25, 1.0);
+    image.draw(ui, gpu, zoom);
 }
 
-/// The kit HUD's rail: its elements, and where each departs from its
-/// template.
-fn kit_rail(ui: &Ui, app: &mut App, image: &mut StageImage, name: &str) {
-    let Some(file) = crate::api::kit_file(app, name) else {
-        return;
-    };
-    let key = stamp(&file);
-    if image.rail.as_ref().is_none_or(|(k, _)| *k != key) {
-        let read = crate::api::kit_read(app, name).unwrap_or_else(|e| json!({"error": e}));
-        image.rail = Some((key, read));
-    }
-    let Some((_, read)) = image.rail.as_ref() else {
-        return;
-    };
+/// Show the visible values even without disc fonts, then the complete file.
+fn kit_rail(ui: &Ui, image: &StageImage, view: StageView) {
+    let Some(KitRail { read, .. }) = &image.rail else { return };
     if let Some(e) = read["error"].as_str() {
         ui.text_colored(theme::WARN, e);
         return;
+    }
+    if view == StageView::Draft && let Some(elements) = image.rendered["elements"].as_array() {
+        theme::section(ui, "VISIBLE FIELDS");
+        if !elements.iter().any(|e| e["drawn"] == true) {
+            ui.text_disabled("No fields in this state.");
+        }
+        for field in elements.iter().filter(|e| e["drawn"] == true) {
+            let label = field["text"].as_str().filter(|s| !s.is_empty()).or_else(|| field["id"].as_str());
+            ui.text_wrapped(label.unwrap_or_default());
+        }
     }
     theme::section(ui, "ELEMENTS");
     for el in read["elements"].as_array().into_iter().flatten() {
