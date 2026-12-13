@@ -506,7 +506,12 @@ pub fn storm<R: Read + Seek>(
 const GUARD: &str = r"objects\characters\brute\ai\brute_bodyguard";
 const CHIEFTAIN: &str = r"objects\characters\brute\ai\brute_chieftain_armor";
 
-/// First shield generator defenders, Marine pilots and their parent roles.
+const CHIEF_WEAPON: &str = r"objects\characters\brute\ai\brute_chieftain_weapon";
+const HUNTER: &str = r"objects\characters\hunter\ai\hunter";
+const DRONE: &str = r"objects\characters\bugger\ai\bugger";
+const DRONE_MAJOR: &str = r"objects\characters\bugger\ai\bugger_major";
+
+/// The Covenant's tower defenders, Hornet pilots and shoreline teams.
 pub fn tower<R: Read + Seek>(
     map: &mut H3Map<R>,
     prefix: &str,
@@ -522,6 +527,12 @@ pub fn tower<R: Read + Seek>(
         (BRUTE_ULTRA, Some(BRUTE_MAJOR), None),
         (GUARD, Some(BRUTE_MAJOR), None),
         (CHIEFTAIN, Some(BRUTE), None),
+        (CHIEF_WEAPON, Some(BRUTE), None),
+        (HUNTER, Some(GENERIC), None),
+        (DRONE, Some(GENERIC), Some(DRONE_MAJOR)),
+        (DRONE_MAJOR, Some(DRONE), None),
+        (ELITE, Some(GENERIC), Some(MAJOR)),
+        (MAJOR, Some(ELITE), None),
     ])
 }
 
@@ -560,7 +571,8 @@ fn export<R: Read + Seek>(
             JOHNSON_BOSS => JOHNSON,
             MARINE_PILOT => MARINE,
             BRUTE_ULTRA | GUARD => BRUTE_MAJOR,
-            CHIEFTAIN => CAPTAIN,
+            CHIEFTAIN | CHIEF_WEAPON => CAPTAIN,
+            DRONE_MAJOR => DRONE,
             CAPTAIN_MAJOR | CAPTAIN_ULTRA | NO_GRENADE | CAMP_CAPTAIN => CAPTAIN,
             _ => path,
         };

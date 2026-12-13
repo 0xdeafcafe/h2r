@@ -270,7 +270,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
     if stem == "100_citadel" {
         let mut changes =
             campaign::transition::opening_switches(&set.main, &mission, &opening).unwrap();
-        assert_eq!(changes.len(), 4);
+        assert_eq!(changes.len(), 5);
         let triggers = root.block("trigger_volumes").unwrap();
         for (i, change) in changes.iter().enumerate() {
             let shared = change.retained().trailing_zeros() as usize;
@@ -307,6 +307,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
                     let after = match change.to {
                         2 => &target[j],
                         5 => target.iter().find(|s| s.full[1])?,
+                        6 => target.iter().find(|s| s.full[0])?,
                         _ => &target[0],
                     };
                     change.members.iter().find_map(|m| {
@@ -375,11 +376,19 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert!(slots[arrival].full[1]);
         let air = (2..4).find(|&i| slots[i].full[1]).unwrap();
         assert!(crossing_point(&triggers[172], &slots[air].geometry, &slots[arrival].geometry, 1).is_some());
-        assert!(!actual.iter().any(|&(id, _, _)| id == 69));
+        assert!(!actual.iter().any(|&(id, _, _)| matches!(id, 51 | 69)));
+        let water: Vec<_> = slots.iter().enumerate().filter(|(_,slot)|slot.zone==5)
+            .map(|(i,_)|i).collect();
+        let (183, _, interior) = actual[9] else {panic!("missing third tower entry")};
+        assert_eq!(slots[interior].zone, 6);
+        assert!(slots[interior].full[0]);
+        assert!(actual.iter().filter(|r|r.0==183).copied().eq(water.iter().map(|&i|(183,i,interior))));
+        let shore = water.iter().copied().find(|&i|slots[i].full[2]).unwrap();
+        assert!(crossing_point(&triggers[183], &slots[shore].geometry, &slots[interior].geometry, 5).is_some());
         use map::scenario_layout::cluster_switch;
         let field = scenario.root.fixups.iter().find(|f| f.offset == 0x108).unwrap();
         let map::build::FixupKind::Block { child, .. } = &field.kind else { panic!() };
-        for id in [69, 172] {
+        for id in [69, 172, 51, 183] {
             let v = child.bytes.chunks_exact(cluster_switch::SIZE).nth(id).unwrap();
             assert_eq!(cluster_switch::range(v), None);
             for (j, name) in ["forward", "up", "position", "extents"].iter().enumerate() {
@@ -412,13 +421,20 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert_eq!(tower.actors.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [33, 34]);
         let flight = campaign::transition::read_hornets(&set.main, &mission, &program).unwrap();
         assert_eq!(flight.actors.squads.iter().map(|s| s.index).collect::<Vec<_>>(), [171, 172, 245, 246, 94]);
+        let cell = campaign::squads::cell_c::read(&set.main,&mission,&program).unwrap();
+        assert_eq!(cell.volumes,[70,251,43,109,79,81,101,102]);
         let mut written = squads::required(&tower.actors).unwrap();
+        written.extend(squads::required(&cell.actors).unwrap());
         written.extend(squads::required(&flight.actors).unwrap());
         let schedule = |c: &mut crate::scenario::Converted, tags: &_| {
             schedule_tower(c, &set.main, &mission, &opening, &changes, &slots, tags)
         };
         let mut missing = written.clone();
-        missing.retain(|key| key.group != map::FourCC(*b"vehi"));
+        missing.retain(|key| !key.path.ends_with(r"\hornet\hornet"));
+        let mut no_shade=written.clone();
+        no_shade.retain(|key| !key.path.ends_with(r"\shade\shade"));
+        assert_eq!(no_shade.len()+1,written.len());
+        assert!(schedule(&mut scenario,&no_shade).is_err());
         assert_eq!(missing.len() + 1, written.len());
         assert!(schedule(&mut scenario, &missing).is_err());
         let missing = written.iter().skip(1).cloned().collect();
@@ -430,7 +446,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
         assert!(schedule(&mut wrong, &written).is_err());
         schedule(&mut scenario, &written).unwrap();
         assert!(schedule(&mut scenario, &written).is_err());
-        crate::scenario::campaign::check_tower(&scenario.root, upper, back, arrival);
+        crate::scenario::campaign::check_tower(&scenario.root, upper, back, arrival, interior);
         scenario.to_store().unwrap();
         // The cinematic insertion has the same mask as the beach, but
         // has no script return and is not the flight origin.

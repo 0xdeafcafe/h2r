@@ -1148,9 +1148,10 @@ fn disc_the_bitmap_index_resolves_blank_rows() {
         ("cyberdyne", r"levels\shared\decals\stains\bitmaps\ustdamage_old_oil", true),
         ("shrine", r"levels\multi\shrine\bitmaps\sand_mound_decal_dif", false),
         ("shrine", r"rasterizer\invalid", false),
-        // Campaign zone rows with empty play segments. The disc has a
-        // matching image for the vehicle, but none for the particle.
+        // Owned campaign rows with empty segments, with and without pixels elsewhere.
         ("020_base", r"objects\vehicles\lod\bitmaps\lod_pelican_hull", true),
+        ("020_base", r"fx\particles\steam\_bitmaps\spout", false),
+        ("020_base", r"levels\solo\020_base\fx\wind_tunnel\particles\_bitmaps\dust", false),
         ("110_hc", r"fx\particles\dripping\_bitmaps\bubble_drip", false),
     ] {
         let Some(mut set) = disc_indexed_set(stem) else { return };
@@ -1165,6 +1166,57 @@ fn disc_the_bitmap_index_resolves_blank_rows() {
             assert!(levels[0].data.windows(2).any(|w| w[0] != w[1]), "{stem} {name}: a flat picture");
         } else {
             assert!(matches!(read, Err(Error::NoData(_))), "{stem} {name}: {read:?}");
+        }
+    }
+}
+
+/// A populated zone row with an empty segment must recover the complete
+/// image, including all mip levels or all six cube faces. Compare against a
+/// direct read of the same tag from a map with pages of its own.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_campaign_empty_segments_match_the_source_pixels() {
+    let group = crate::FourCc::new("bitm").unwrap();
+    let cases: &[(&str, &str, &[&str])] = &[
+        ("020_base", "010_jungle", &[
+            r"fx\particles\weather\_bitmaps\rain_alpha",
+            r"objects\levels\solo\010_jungle\dam_plasma_jail\bitmaps\jail_shield_mask",
+            r"objects\levels\solo\010_jungle\dam_plasma_jail\bitmaps\plasma_jail",
+            r"objects\levels\solo\010_jungle\dam_plasma_jail\bitmaps\plasma_jail_bump",
+            r"objects\levels\solo\010_jungle\dam_plasma_jail\bitmaps\plasma_jail_illum",
+        ]),
+        ("020_base", "100_citadel", &[
+            r"objects\vehicles\lod\bitmaps\lod_pelican",
+            r"objects\vehicles\lod\bitmaps\lod_pelican_hull",
+            r"objects\vehicles\lod\bitmaps\lod_phantom",
+            r"objects\vehicles\lod\bitmaps\lod_phantom_diffuse",
+        ]),
+        ("010_jungle", "005_intro", &[
+            r"levels\solo\010_jungle\bitmaps\water\cubemap_junglewalk_river_night",
+            r"levels\solo\010_jungle\bitmaps\water\cubemap_junglewalk_stream_night",
+        ]),
+    ];
+    for &(stem, source, names) in cases {
+        let Some(mut indexed) = disc_indexed_set(stem) else { return };
+        let mut direct = disc_set(source).unwrap();
+        let (play, zone) = (indexed.main.play().unwrap(), indexed.main.zone().unwrap());
+        let (src_play, src_zone) = (direct.main.play().unwrap(), direct.main.zone().unwrap());
+        let mut pages = Pages::default();
+        for &name in names {
+            let id = indexed.main.find_tag(name, group).unwrap();
+            let bm = Bitmap::read(&indexed.main.read_typed(id).unwrap()).unwrap();
+            assert!(matches!(bm.locate(&zone, &play, id, 0), Err(Error::NoData(_))), "{stem} {name}");
+            let src_id = direct.main.find_tag(name, group).unwrap();
+            let src = Bitmap::read(&direct.main.read_typed(src_id).unwrap()).unwrap();
+            src.locate(&src_zone, &src_play, src_id, 0).unwrap();
+            let expected = read_levels(&mut direct, &src_play, &src_zone, &mut pages, &src, src_id, 0).unwrap();
+            let got = read_levels(&mut indexed, &play, &zone, &mut Pages::default(), &bm, id, 0).unwrap();
+            if bm.images[0].kind == Kind::Cube {
+                assert_eq!(got.len(), 6, "{name}");
+            } else {
+                assert!(got.len() > 1, "{name}");
+            }
+            assert!(got == expected, "{stem} {name} differs from {source}");
         }
     }
 }

@@ -375,7 +375,11 @@ fn disc_covenant_hornet_pilot_keeps_its_variant_and_parent() {
         assert_ne!(k.path, MARINE_PILOT);
         style_template(k)
     }).unwrap();
-    assert_eq!(output.tags.len(), 8);
+    assert_eq!(output.tags.len(), 14);
+    let chief = output.tags.iter().find(|t| t.key == key(prefix, CHAR, CHIEF_WEAPON)).unwrap();
+    let chief = defs::decode(Defs::builtin().group(CHAR).unwrap(), chief).unwrap();
+    assert_eq!(chief.at("variants[0].variant_index"), Some(&Val::Int(5)));
+    assert_eq!(chief.at("variants[0].string_0"), Some(&Val::text("chieftain_weapon")));
     let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, MARINE_PILOT)).unwrap();
     let pilot = defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap();
     assert_eq!(pilot.at("variants[0].string_0"), Some(&Val::text("pilot")));

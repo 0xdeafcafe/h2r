@@ -90,7 +90,21 @@ The exporter builds one bitmap index for the entire disc (`disc::resource_index`
 
 On the disc this gives pixels to 57 of the 76 bitmaps the eleven multiplayer maps blank (`masterchief_new_bump` and the Shade's maps from every campaign map, `decal_damage_cracker_2` from `030_outskirts` and `040_voi`, `alpha_grey50` from `zanzibar`, `reference_grids` from `chill`); `mortar_blast_large` and its bump come from `mainmenu.map` ([evidence](notes/2026-12-10-mainmenu-resident-bitmaps-evidence.md), [bitmap coverage](notes/2026-12-11-h3-donor-bitmaps-and-2d-pairs-evidence.md)).
 
-The bitmaps blank in every map of the disc (39 tags, listed in the bitmap coverage note) have no pixels anywhere: the import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"), and a texture pack that wants one names it as a by-design loss (`h3_map::bitmap::NOWHERE_BY_DESIGN`: in `losses.txt`, not an error) and draws the family default, as retail has nothing to draw either. The debug and default ones (`rasterizer\invalid`, `fx\particles\debug`, `shaders\default_bitmaps`) are in `import.log` only, and on the console with `--verbose`: nothing draws them. The rest, by map:
+The disc test `disc_campaign_empty_segments_match_the_source_pixels` compares
+each recovered level or cube face with a direct read from a populated map.
+
+| Empty segment in | Matching picture | Direct source used by the test |
+|---|---|---|
+| `020_base` | `rain_alpha` and the four `dam_plasma_jail` bitmaps | `010_jungle` |
+| `020_base` | Four Pelican and Phantom LOD bitmaps | `100_citadel` |
+| `010_jungle` | Jungle Walk night river and stream cube maps | `005_intro` |
+
+The index selects by tag path and image layout. These example sources impose
+no map order. The steam particle `spout` and the wind tunnel's `dust` in
+`020_base` have empty segments without a populated match, so they stay
+`Error::NoData`.
+
+The 39 bitmaps with blank zone rows on every map that names them (listed in the bitmap coverage note) have no pixels anywhere: the import leaves each out by name (`left out`, [import.md](import.md), "Import CLI"), and a texture pack that wants one names it as a by-design loss (`h3_map::bitmap::NOWHERE_BY_DESIGN`: in `losses.txt`, not an error) and draws the family default, as retail has nothing to draw either. The debug and default ones (`rasterizer\invalid`, `fx\particles\debug`, `shaders\default_bitmaps`) are in `import.log` only, and on the console with `--verbose`: nothing draws them. The rest, by map:
 
 | Bitmap | Maps blank | What names it, and why nothing loads it |
 |---|---|---|

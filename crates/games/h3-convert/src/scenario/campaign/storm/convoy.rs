@@ -35,7 +35,7 @@ pub(super) fn install(c: &mut Converted, plan: &Plan, written: &BTreeSet<TagKey>
         })
         .collect();
     put_block(&mut c.root, MAPPINGS, 8, rows);
-    super::super::points::append(&mut c.root, [
+    crate::scenario::campaign::points::append(&mut c.root, [
         (SETS[0], 0, plan.points[0].iter().chain([&plan.goal]).collect()),
         (SETS[1], 1, plan.points[1].iter().collect()),
     ])

@@ -26,6 +26,7 @@ pub(super) fn bind<'a>(
     source: Hornets<'a>,
     bindings: &squads::Bindings<'_>,
     slots: &[ActiveSlot],
+    water: std::ops::Range<usize>,
 ) -> Result<Link<'a>> {
     let bad = || invalid("missing Hornet start, command point or driver mapping");
     let mut aircraft = [(0, 0, 0); 5];
@@ -54,7 +55,6 @@ pub(super) fn bind<'a>(
                 .any(|g| g.index == 0 && g.name == "all_allies")
         })
         .ok_or_else(bad)?;
-    let first = slots.iter().position(|s| s.zone == 5).ok_or_else(bad)?;
     let home = |i: usize| {
         slots
             .iter()
@@ -84,7 +84,7 @@ pub(super) fn bind<'a>(
         source,
         aircraft,
         allies: 0x4000_0000 | allies as u32,
-        water: first..slots.len(),
+        water,
     })
 }
 

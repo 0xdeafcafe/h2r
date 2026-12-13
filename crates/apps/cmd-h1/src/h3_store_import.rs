@@ -69,7 +69,7 @@ use crate::h3_store_losses::{self, Loss};
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
 /// Revision 176 retains two-lobe lighting and the local reflection parameters.
-pub const CONVERTER: u32 = 183;
+pub const CONVERTER: u32 = 184;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -443,6 +443,28 @@ pub fn run(args: &[String]) -> Result<()> {
     Ok(())
 }
 
+/// Start a converter run and report whether its stored receipts are stale.
+fn begin_import(store: &mut Store, version: &str, force: bool) -> Result<bool> {
+    // Stale under another converter, and also when the store holds a level
+    // but not the global materials sheet: every level reads it, so a store
+    // that lacks it (an import whose sheet did not store, still stamped
+    // current) converts again on the next `h2 play`, `serve` or Studio import.
+    // A store with no level entered (no Halo 2 extracted) has no sheet to hold.
+    let sheet = h3_convert::materials::sheet_key();
+    let sheet_missing = !store.level_names().is_empty()
+        && tags::repo::TagSource::read(store.repo(), &sheet).ok().flatten().is_none();
+    let stale = store.converter().as_deref() != Some(version) || sheet_missing;
+    // A partial export can read campaign tags from maps it never enters.
+    // Version their diagnostics too, before committing the reset receipts.
+    store.start_import(version, force || stale);
+    // The store's sources were done under the converter it records; under
+    // a new one none is, the maps this run leaves alone included.
+    if stale {
+        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
+    }
+    Ok(stale)
+}
+
 /// The import. `Err` only when nothing could start (the disc or a map
 /// unreadable); a tag that fails is in the report and the store.
 pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
@@ -462,20 +484,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
     };
     let mut store = Store::open_repo(Game::Halo3, repo).map_err(|e| anyhow!("{}: {e}", root.display()))?;
     let version = converter_version();
-    // Stale under another converter, and also when the store holds a level
-    // but not the global materials sheet: every level reads it, so a store
-    // that lacks it (an import whose sheet did not store, still stamped
-    // current) converts again on the next `h2 play`, `serve` or Studio import.
-    // A store with no level entered (no Halo 2 extracted) has no sheet to hold.
-    let sheet = h3_convert::materials::sheet_key();
-    let sheet_missing = !store.level_names().is_empty()
-        && tags::repo::TagSource::read(store.repo(), &sheet).ok().flatten().is_none();
-    let stale = store.converter().as_deref() != Some(version.as_str()) || sheet_missing;
-    // The store's sources were done under the converter it records; under
-    // a new one none is, the maps this run leaves alone included.
-    if stale {
-        store.forget_sources().map_err(|e| anyhow!("{e}"))?;
-    }
+    let stale = begin_import(&mut store, &version, r.force)?;
     let mut active: Option<Gameplay> = None;
     let mut glyphs = WeaponGlyphs::start(r.data, r.force);
     let mut run = Run::default();

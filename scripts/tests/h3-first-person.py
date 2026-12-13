@@ -43,7 +43,7 @@ class Movement(unittest.TestCase):
     def test_ledge_capture_covers_the_whole_input_sequence(self):
         run = checks["last_resort_ledges"]
         call = Mock()
-        with patch.dict(run.__globals__, check_ledge=Mock(return_value=(2, 1))):
+        with patch("builtins.print"), patch.dict(run.__globals__, check_ledge=Mock(return_value=(2, 1))):
             run(call, None)
         moves = [c.kwargs for c in call.call_args_list if c.args[0] == "probe.move"]
         self.assertEqual([m["ticks"] for m in moves], [40, 104, 104, 104, 104])
@@ -123,6 +123,96 @@ class Movement(unittest.TestCase):
             report["ticks"][52]["airborne"] = True
             move()
             self.assertFalse(record.call_args.args[1]["jumped"])
+
+
+class LastResortGate(unittest.TestCase):
+    def setUp(self):
+        self.calls = []
+        self.switch = dict(kind="control", tag_name=checks["GATE_CONTROL"], id="control.e1ab00c2",
+                           pos=[0.897056, -23.7826, 5.35911])
+        self.offer = dict(kind=3, object="0xe1ab00c2")
+        self.selected = self.offer
+        self.settled = None
+        self.pad_open = True
+        self.timeout = False
+        self.eyes = [0.897056, -23.2326, 5.73]
+
+        def machine(i, name, value):
+            return dict(kind="machine", id=f"machine.e1ab00c{i}", position=value,
+                        tag_name=f"{checks['GATE_TAGS']}\\{name}\\{name}", pos=checks["GATE_MACHINES"][name])
+
+        self.before = [machine(0, "house_gate", 0), machine(1, "zan_barricade", 0)]
+        self.after = [machine(1, "zan_barricade", 1), machine(0, "house_gate", 1)]
+        self.wheel = dict(kind="machine", id="machine.e1ab00c4", tag_name=checks["GATE_TAGS"] + r"\big_wheel\big_wheel",
+                          position=0.3)
+
+    def call(self, method, **params):
+        self.calls.append((method, params))
+        pressed = any(name == "input.pad" for name, _ in self.calls)
+        if method == "world.query":
+            if params["kind"] == ["control"]:
+                return dict(objects=[self.switch], total=1)
+            return dict(objects=[self.wheel, *(self.after if pressed else self.before)], total=3)
+        if method == "render.capture":
+            return dict(path="switch.png")
+        if method == "sim.interaction":
+            return dict(eye=self.eyes, unit="0xe1000021", record=self.settled if pressed else self.selected)
+        if method == "sim.state.set":
+            self.assertEqual(params["player"], "player.0")
+            self.assertLessEqual(set(params), {"player", "pos", "exact", "facing"})
+        elif method == "input.pad":
+            self.assertEqual(params, dict(player=0, steps=[dict(buttons=["x"], ticks=45)]))
+            return dict(open=self.pad_open)
+        elif method == "session.wait" and pressed and self.timeout:
+            raise RuntimeError("timeout")
+        else:
+            self.assertIn(method, ("session.wait", "input.release", "probe.move"))
+
+    def exercise(self, captures=None):
+        checks["last_resort_gate"](self.call, "halo1:halo3/zanzibar", captures)
+
+    def test_aim_at_the_panel_and_press_x_for_both_live_machines(self):
+        self.exercise()
+        self.assertEqual([m for m, p in self.calls if m.startswith("input.")], ["input.pad", "input.release"])
+        aim, = [p["facing"] for m, p in self.calls if m == "sim.state.set" and "facing" in p]
+        self.assertAlmostEqual(aim[0], 0)
+        self.assertLess(aim[1], 0)
+        self.assertAlmostEqual(aim[2] / aim[1], (5.60911 - self.eyes[2]) / -0.55)
+        self.assertTrue(any(p.get("until") == {"ticks": 180} for m, p in self.calls))
+
+    def test_refuse_wrong_handle_kind_and_preopened_gate_before_input(self):
+        for record in (None, dict(kind=3, object="0xe1ab00c3"), dict(self.offer, kind=1)):
+            self.selected = record
+            with self.subTest(record=record), self.assertRaisesRegex(ValueError, "did not select"):
+                self.exercise()
+        self.selected = self.offer
+        self.before[1]["position"] = 1
+        with self.assertRaisesRegex(ValueError, "zan_barricade travel"):
+            self.exercise()
+        self.assertFalse(any(m == "input.pad" for m, _ in self.calls))
+
+    def test_require_both_endpoints_and_the_same_salted_handles(self):
+        for i, change in [(0, dict(position=0.8)), (1, dict(position=None)), (1, dict(position=float("nan"))),
+                          (1, dict(id="machine.e1ac00c0")), (1, dict(tag_name="other"))]:
+            with self.subTest(change=change), patch.dict(self.after[i], change), self.assertRaises(ValueError):
+                self.calls.clear()
+                self.exercise()
+        self.calls.clear()
+        self.settled = self.offer
+        with self.assertRaisesRegex(ValueError, "one-use"):
+            self.exercise()
+
+    def test_release_pad_and_keep_evidence_when_input_fails(self):
+        import json
+        import tempfile
+        for self.pad_open, self.timeout, error in [(False, False, ValueError), (True, True, RuntimeError)]:
+            self.calls.clear()
+            with tempfile.TemporaryDirectory() as tmp, patch("shutil.copyfile"):
+                with self.assertRaises(error):
+                    self.exercise(Path(tmp))
+                self.assertEqual(self.calls[-1], ("input.release", {"player": 0}))
+                row = json.loads((Path(tmp) / "halo1-last-resort-gate.json").read_text())
+                self.assertEqual(row["selected"]["record"], self.offer)
 
 
 class CampaignCheckpoint(unittest.TestCase):
@@ -312,6 +402,40 @@ class CampaignCheckpoint(unittest.TestCase):
             exercise(stall=4)
         with self.assertRaisesRegex(ValueError, "eight Warehouse"):
             exercise(requests=7)
+
+    def test_path_and_substation_require_controls_and_live_waves(self):
+        def run(prefix, slot, gates, *, dead=False, wrong=False):
+            positions = iter(gates)
+            seen = []
+            def crossing(label, pos, targets):
+                self.assertEqual(targets, {slot: (slot,)})
+                control, centre = next(positions)
+                self.assertEqual(centre, pos)
+                row = dict(label=label)
+                seen.append(control)
+                return row, lambda: None
+            def call(method, **params):
+                if method == "hs.globals":
+                    value = -1 if wrong else seen[-1]
+                    return dict(globals=[dict(name=f"g_{prefix}_obj_control", value=dict(number=value))])
+                if method == "hs.calls":
+                    return dict(calls=[])
+                if method == "campaign.checkpoint":
+                    return {}
+                if method == "sim.ai.squads":
+                    return dict(squads=[dict(name=f"sq_{prefix}_cov_01_ft1", actors=int(not dead)),
+                                        dict(name=f"sq_{prefix}_cov_010", actors=4)])
+                self.fail(method)
+            checks["sierra_encounter"](call, crossing, prefix, slot, gates,
+                                        {0: (f"sq_{prefix}_cov_01",)})
+            return seen
+
+        self.assertEqual(run("pa", 4, checks["PATH_A"]), list(range(10)))
+        self.assertEqual(run("ss", 5, checks["SUBSTATION"]), [0, 1, 2, 3, 4, 5, 6, 8, 10])
+        with self.assertRaisesRegex(ValueError, "no living actors"):
+            run("pa", 4, checks["PATH_A"], dead=True)
+        with self.assertRaisesRegex(ValueError, "expected g_ss_obj_control"):
+            run("ss", 5, checks["SUBSTATION"], wrong=True)
 
     def test_grunt_camp_checks_both_branches_and_living_squads(self):
         def run(alt, missing=False, wrong=False):
@@ -653,6 +777,18 @@ class FirstPerson(unittest.TestCase):
             with self.subTest(stale=stale), self.assertRaisesRegex(ValueError, "arm tint"):
                 arms["change_colours"] = stale
                 check(frame, [190, 44, 44])
+
+    def test_sierra_mixed_spawn_requires_both_halo1_models(self):
+        frame = spawn()
+        arms, held = frame["instances"]
+        arms.update(family="translated", model_path=r"halo1\characters\cyborg\fp\fp")
+        with self.assertRaisesRegex(ValueError, "held model"):
+            check(frame, sandbox="halo1")
+        held.update(family="translated", model_path=r"halo1\weapons\assault rifle\fp\fp")
+        check(frame, sandbox="halo1")
+        arms["model_path"] = r"halo3\characters\player\fp\fp"
+        with self.assertRaisesRegex(ValueError, "arms"):
+            check(frame, sandbox="halo1")
 
     def test_missing_or_unsubmitted_parts(self):
         for field, value in (("family", "translated"), ("parts_drawn", 0), ("model_path", None)):

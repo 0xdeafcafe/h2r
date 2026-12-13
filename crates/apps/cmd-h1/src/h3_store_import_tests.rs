@@ -65,6 +65,37 @@ fn a_halo3_store_keeps_halo3_keys_in_its_own_folder_and_refuses_halo1_ones() {
 }
 
 #[test]
+fn converter_changes_expire_obsolete_errors_even_for_maps_outside_the_export() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let key = TagKey::new(FourCC(*b"bitm"), r"halo3\levels\solo\010_jungle\bitmaps\water\cubemap_junglewalk_river_night");
+    let mut store = open();
+    // An earlier, unversioned failure and a level that depended on its key.
+    store.record_error("010_jungle", &key, "no optional data").unwrap();
+    store.refuse_level("010_jungle", std::slice::from_ref(&key)).unwrap();
+    store.set_converter("h3.1").unwrap();
+    drop(store);
+
+    let mut store = open();
+    assert!(begin_import(&mut store, "h3.2", false).unwrap());
+    assert!(store.error_lines().is_empty());
+    assert!(open().error_lines().is_empty());
+    store.record_error("010_jungle", &key, "invalid span").unwrap();
+    store.refuse_level("010_jungle", std::slice::from_ref(&key)).unwrap();
+    store.set_converter("h3.2").unwrap();
+    drop(store);
+
+    let mut store = open();
+    assert_eq!(store.error_converter("010_jungle", &key), Some("h3.2"));
+    assert!(!begin_import(&mut store, "h3.2", false).unwrap());
+    assert!(!begin_import(&mut store, "h3.2", true).unwrap());
+    assert!(store.is_errored_in("010_jungle", &key));
+    assert!(store.refused_levels().contains_key("010_jungle"));
+    assert!(begin_import(&mut store, "h3.3", false).unwrap());
+    assert!(open().error_lines().is_empty());
+}
+
+#[test]
 fn reused_sounds_select_the_right_variant_for_each_source() {
     use h1_assets::sounds::convert::{ConvertedSound, snd};
     use h3_assets::sounds::SoundOut;

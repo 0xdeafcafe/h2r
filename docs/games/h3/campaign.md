@@ -338,7 +338,7 @@ After two resets and the third hit, the activation handoff restores `post_spark_
 | `cinematic_fade_to_gameplay` | Release camera, input and movement, then request a normal save |
 | `beach_pelican_setup` | Wait 20 ticks, run the four authored random unload delays, wait 30 ticks and request an immediate save |
 
-The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower, back to the beach and on to the waterfront. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
+The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach through the first tower, back to the beach, across the waterfront and into the third tower. The mission disables the return preparation boxes 33 and 34 before selecting the insertion. The vehicle flag on the remaining preparation boxes does not mark a change as a vehicle transfer.
 
 | Source change | Commit volumes | Halo 2 destination |
 |---|---|---|
@@ -348,6 +348,7 @@ The route in `h3-map/src/campaign/transition_citadel.rs` follows the beach throu
 | `set_cell_a_int02` → `set_cell_a_int` | 1 | After the generator switch, descend to the same lower tower slot. |
 | `set_cell_a_int` → `set_beach` | 170 | Return to the beach slot that owns BSP 2. |
 | `set_beach` → `set_waterfront` | 172 | Retain BSPs 0 and 1, release BSP 2 and load BSP 5. The crossing lies in BSP 1. |
+| `set_waterfront` → `set_cell_c_int` | 183 | Retain BSP 5 and load BSPs 6 and 7. Only the preparation box 51 carries the vehicle flag. |
 
 Volume 170 touches both collision homes. For equal structure masks, `campaign_slots.rs` preserves the current partition only after comparing the full and resident members, seam crossings, collision trees and leaf assignments. Each beach zone has its own internal switches.
 
@@ -369,7 +370,13 @@ A player must occupy `hornet_d` on one of the four pickup craft. The flight thre
 
 The pilot role inherits from the Marine and retains its source model variant. Halo 2 supplies Marine behaviour and stores yaw and pitch for aircraft starts. Storm and The Covenant share the command point writer in `campaign/points.rs`.
 
-The converter omits ground-floor and departure squads, pilot task conditions, Pelican escort, other air forces, respawns, dialogue and cinematics. The independent `cellc_start` dispatch and the next air encounter remain unlinked. Physical lift movement, flight, boarding and transfer need a game check.
+The main script dispatches `cellc_start` on waterfront activation and `lockc_start` on third tower activation. These waits run independently of Hornet occupancy after the first generator. The flight thread recognises only waterfront slots.
+
+`h3-map/src/campaign/squads_cell_c.rs` resolves the four shore batteries, their vehicle variants and three Brute groups. `campaign/covenant/tower/cell_c.rs` waits for `vol_cell_c_init` and the authored 60 ticks. The next two groups and save require the reinforcement volume or living Elites in either of the two landing squads. The Phantom drops remain unlinked, so neither landing squad spawns automatically.
+
+The lower hall starts the Hunters and three Drone groups one tick apart. The Halo 2 starts retain initial movement distance and flying mode. Either entrance volume releases the two lower Brute squads. The recurring hall save requires the save volume and `game_safe_to_save`, then sleeps for 2,700 ticks.
+
+The converter omits first tower ground-floor and departure squads, pilot task conditions, Pelican escort, other air forces, respawns, dialogue and cinematics. Later task-dependent waves, combat-clear saves and the third elevator remain unlinked. Physical lift movement, flight, boarding and transfer need a game check.
 
 The recurring beach save requires a live `beach_pelican`, a player in `vol_beach_saves` and a safe save. Path A requires the beach combat tasks to clear. Its vehicle save also requires a mounted player in `vol_beach_banshee_fight`.
 
@@ -400,7 +407,11 @@ Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with 
 The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame.
 The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
 
+The `--sierra-route` check uses the navigation sector inside Jungle Walk 02 because the centre of the volume can refuse the player. It records the requested position and the script control after each placement.
+
 Add `--grunt-camp` to check the initial three Grunt squads and both objective forks on the way. The check records the live actors, save calls and checkpoint state after each placement.
+
+Use `--substation` with either dam route to include Grunt Camp, both Path A waves and the Substation ground squads. The final two pairs of Substation volumes overlap on walkable ground. Each pair must reach its second control in one placement.
 
 `scenario::campaign::convert_with_source` in `crates/games/h3-convert/src/scenario/campaign.rs` builds a fresh type-0 scenario.
 The [campaign reader](import.md#campaign-reader) supplies Sierra's opening, including its four starts and both members of `set_chief_crater`.

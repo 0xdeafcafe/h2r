@@ -44,6 +44,7 @@ fn fixture() -> (Converted, Allies) {
         facing: [0.25, -0.5],
         roll: 0.1,
         movement_distance: 0.0,
+        movement_mode: 0,
         swarm_count: 0,
         bsp: 0,
         reference_frame: -1,

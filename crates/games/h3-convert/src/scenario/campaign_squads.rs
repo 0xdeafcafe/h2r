@@ -188,6 +188,7 @@ fn palette_keys(allies: &Allies, storm: bool) -> Result<BTreeMap<SourceSlot, Tag
                 || (load.vehicle.is_some() && !storm && !jungle::phantom(squad)
                     && !(i == 0 && h3_map::campaign::transition::AIRCRAFT.contains(&squad.name.as_str())
                         && load.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet"))
+                    && !(i == 0 && h3_map::campaign::squads::cell_c::battery(&squad.name, team))
                     && !(substation::dock(squad) && team.index == 2 && i == 1
                         && load.vehicle.as_ref().is_some_and(|v| v.index == 3)))
                 || (load.grenades != 0
@@ -323,6 +324,8 @@ fn location(
     // Floodgate readers check each start against its own encounter.
     // Xbox rows use world coordinates and have no source BSP field.
     let storm = encounter == Encounter::Storm;
+    let interior = encounter == Encounter::Tower && matches!(s.bsp, 6 | 7);
+    let battery = encounter == Encounter::Tower && s.bsp == 5 && team.loadout.vehicle.is_some();
     let valid_bsp = if encounter == Encounter::SierraGround {
         matches!(s.bsp, -1 | 3..=6) && s.seat == 0 && s.script == -1
     } else if storm {
@@ -330,7 +333,8 @@ fn location(
     } else if encounter == Encounter::Summit {
         matches!(s.bsp, 2 | 5) && s.script == -1
     } else if encounter == Encounter::Tower {
-        s.script == -1 && ((s.bsp == 4 && s.seat == 0)
+        s.script == -1 && ((matches!(s.bsp, 4..=7) && s.seat == 0)
+            || (battery && matches!(s.seat, 2 | 3))
             || (s.bsp == 0 && matches!(s.seat, 0 | 3 | 6)
                 && team.loadout.vehicle.as_ref().is_some_and(|v| v.path == r"objects\vehicles\hornet\hornet")))
     } else if warehouse {
@@ -346,8 +350,9 @@ fn location(
         || s.movement_distance < 0.0
         || s.swarm_count < 0
         || (encounter != Encounter::Workertown
-            && (s.movement_distance != 0.0 || s.swarm_count != 0))
-        || s.flags & !(if storm { 4 | 16 } else { 4 }) != 0
+            && ((!interior && s.movement_distance != 0.0) || s.swarm_count != 0))
+        || (s.movement_mode != 0 && !(interior && s.bsp == 7 && s.movement_mode == 2))
+        || s.flags & !(if storm || battery { 4 | 16 } else { 4 }) != 0
         || !s.position.iter().chain(&s.facing).all(|v| v.is_finite())
     {
         return Err(invalid(format!(
@@ -396,11 +401,12 @@ fn location(
         .put_u16(0x2e, s.swarm_count as u16)
         .put_f32(0x38, s.movement_distance)
         .put_u16(0x3c, u16::MAX)
+        .put_u16(0x3e, s.movement_mode as u16)
         .put_u16(0x60, u16::MAX);
     for (off, value) in [
         (0, &s.name),
         (0x30, &s.actor_variant),
-        (0x34, if storm && b.vehicle_variant.is_empty() {
+        (0x34, if (storm || battery) && b.vehicle_variant.is_empty() {
             &a.vehicle_variant
         } else {
             &b.vehicle_variant
@@ -608,7 +614,8 @@ fn write_rows<'a>(
         let jungle = encounter == Encounter::JungleWalk;
         let i = index(squad_rows.len())?;
         if squads.insert(s.index, i).is_some()
-            || (!jungle && s.flags != 0)
+            || (!jungle && s.flags != 0 && !(encounter == Encounter::Tower && s.flags == 32
+                && matches!(s.name.as_str(), "cell_c_aa_right" | "cell_c_aa_left")))
             || (s.team != 0 && !(encounter == Encounter::Workertown && s.team == 4))
             || s.fireteams.is_empty()
         {

@@ -334,8 +334,17 @@ pub const JUNGLE_ACTORS: [Character<'static>; 2] = [
     },
 ];
 
-/// The first generator's defenders and the beach Hornet crews.
-pub const TOWER_ACTORS: [Character<'static>; 3] = [
+/// Units referenced through the third tower's lower hall.
+pub const TOWER_ACTORS: [Character<'static>; 6] = [
+    ELITE_ACTOR,
+    Character::Actor {
+        biped: r"objects\characters\hunter\hunter",
+        halo2_template: r"objects\characters\hunter\hunter",
+    },
+    Character::Actor {
+        biped: r"objects\characters\bugger\bugger",
+        halo2_template: r"objects\characters\bugger\bugger",
+    },
     MARINE_ACTOR,
     JUNGLE_ACTORS[1],
     Character::Actor {

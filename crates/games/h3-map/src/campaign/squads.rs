@@ -32,6 +32,9 @@ pub use summit::{Summit, SummitAction, SummitGate, read_summit};
 #[path = "squads_tower.rs"]
 pub mod tower;
 
+#[path = "squads_cell_c.rs"]
+pub mod cell_c;
+
 #[path = "squads_workertown.rs"]
 mod workertown;
 pub use workertown::{
@@ -197,6 +200,8 @@ pub struct Start {
     pub actor_variant: String,
     /// Initial movement distance in source world units.
     pub movement_distance: f32,
+    /// Authored initial movement mode, including flying Drone starts.
+    pub movement_mode: i16,
     /// Number of swarm members at this location.
     pub swarm_count: i16,
     /// Placement script index, or -1.
@@ -509,6 +514,9 @@ impl<R: Read + Seek> Reader<'_, R> {
         let bsp = number(row, "bsp_index")?;
         let roll = f.f32("roll")?;
         let movement_distance = f.f32("initial_movement_distance")?;
+        let movement_mode = number(row, "initial_movement_mode")?;
+        let interior = self.map.header().name == "100_citadel"
+            && self.members.iter().map(|m| m.bsp_index).eq([5, 6, 7]);
         let swarm_count = number(row, "swarm_count")?;
         // Floodgate and the Substation rear Jackals have starts without a BSP hint.
         // The encounter readers check the precise squad and BSP after decoding.
@@ -524,8 +532,8 @@ impl<R: Read + Seek> Reader<'_, R> {
             || movement_distance < 0.0
             || swarm_count < 0
             || (self.map.header().name != "050_floodvoi"
-                && (movement_distance != 0.0 || swarm_count != 0))
-            || number(row, "initial_movement_mode")? != 0
+                && ((!interior && movement_distance != 0.0) || swarm_count != 0))
+            || (movement_mode != 0 && !(interior && bsp == 7 && movement_mode == 2))
             || number(row, "emitter_vehicle_index")? != -1
             || number(row, "giant_body_index")? != -1
             || number(row, "biped_body_index")? != -1
@@ -539,6 +547,7 @@ impl<R: Read + Seek> Reader<'_, R> {
             bsp,
             roll,
             movement_distance,
+            movement_mode,
             swarm_count,
             name: self.string(row, "name")?,
             name_sid: f.u32("name")?,

@@ -154,7 +154,26 @@ pub(super) fn read<R: Read + Seek>(
     // would allocate a second set of devices and bypass the objective.
     let generator = super::super::squads::tower::read(map, mission, program)?;
     let flight = flight::waterfront(map, mission, program, &route, generator.flag)?;
-    Ok(vec![to_beach, to_tower, ascent, flight])
+    let interior = zone(mission, "set_cell_c_int")?;
+    let cell = route.automatic_switch(mission, flight.to, interior)?;
+    check(&cell.prepare, &[("begin_zone_set:set_cell_c_int:*", true)])?;
+    check(&cell.commit, &[("zone_set:set_cell_c_int", false)])?;
+    let index = control(program, "g_insertion_index")?;
+    let c = program.script("cellc_start", "dormant")?;
+    let lock = program.script("lockc_start", "dormant")?;
+    let (gate, active) = dispatch(startup, index, c, lock, 8)?;
+    if (cell.from, cell.to, cell.retained(), cell.added(), cell.removed()) != (5, 6, 0x20, 0xc0, 3)
+        || gate.arg(1)?.short() != Some(1)
+        || !active.builtin("=")
+        || !matches!(active.args.as_slice(), [get, zone]
+            if get.builtin("current_zone_set_fully_active") && get.args.is_empty()
+            && zone.kind == Kind::Literal(interior as u32))
+        || route.zones.iter().any(|(_, action)| matches!(action,
+            ZoneAction::Enable { name_id, .. } if cell.prepare.iter().chain(&cell.commit).any(|v|v.name_id == *name_id)))
+    {
+        return Err(invalid("unexpected third tower approach or insertion guard"));
+    }
+    Ok(vec![to_beach, to_tower, ascent, flight, cell])
 }
 
 #[cfg(test)]
@@ -174,7 +193,7 @@ mod tests {
         let mission = crate::campaign::read_mission(&mut set.main, &entry).unwrap();
         let opening = crate::campaign::mission_opening(&set.main, &mission).unwrap();
         let changes = opening_switches(&set.main, &mission, &opening).unwrap();
-        let [beach, tower, upper, flight] = changes.as_slice() else {
+        let [beach, tower, upper, flight, cell] = changes.as_slice() else {
             panic!("expected the first tower and waterfront")
         };
         let rows = |v: &[EntryVolume]| {
@@ -208,6 +227,10 @@ mod tests {
         assert_eq!(rows(&flight.prepare), [(7, 69, true)]);
         assert_eq!(rows(&flight.commit), [(11, 172, false)]);
         assert_eq!(flight.vehicle_member().unwrap(), None);
+        assert_eq!((cell.from, cell.to, cell.retained()), (5, 6, 0x20));
+        assert_eq!(rows(&cell.prepare), [(6, 51, true)]);
+        assert_eq!(rows(&cell.commit), [(12, 183, false)]);
+        assert_eq!(cell.vehicle_member().unwrap(), None);
         assert_eq!(
             flight
                 .members
@@ -235,6 +258,7 @@ mod tests {
         // extra co-op craft at two players, or fabricated landing point.
         for (script, path, bad) in [
             (main, &[59, 0, 0][..], Kind::Literal(1)),
+            (main, &[63, 0, 0, 1], Kind::Literal(5)),
             (flight, &[0, 0, 0, 0, 0], Kind::Literal(0x805e_0000)),
             (flight, &[0, 0, 2, 1], Kind::Literal(0)),
             (flight, &[30, 0, 1], Kind::Literal(4)),
@@ -252,6 +276,43 @@ mod tests {
             let original = replace(&mut program, bad);
             assert!(
                 read(&set.main, &mission, &opening, &program).is_err(),
+                "{script} {path:?}"
+            );
+            replace(&mut program, original);
+        }
+        use crate::campaign::squads::cell_c;
+        let beach = program.script("cellc_start", "dormant").unwrap();
+        let tower = program.script("lockc_start", "dormant").unwrap();
+        let safe = program.script("lock_c01_saves", "dormant").unwrap();
+        let cell = cell_c::read(&set.main, &mission, &program).unwrap();
+        assert_eq!(
+            cell.actors
+                .squads
+                .iter()
+                .map(|s| s.index)
+                .collect::<Vec<_>>(),
+            [
+                155, 168, 169, 149, 56, 73, 189, 95, 96, 97, 98, 101, 102, 186, 55
+            ]
+        );
+        for (script, path, bad) in [
+            (beach, &[15, 0, 1, 0, 0][..], Kind::Literal(0x20000037)),
+            (beach, &[15, 1], Kind::Literal(1 << 16)),
+            (beach, &[9, 0, 0], Kind::Literal(66 << 16)),
+            (tower, &[30, 0, 1, 0], Kind::Literal(81 << 16)),
+            (tower, &[25, 0], Kind::Literal(5 << 16)),
+            (safe, &[0, 0, 2, 0, 1], Kind::Literal(0)),
+        ] {
+            let replace = |p: &mut Program, value| {
+                let mut e = &mut p.scripts[script].root;
+                for &i in path {
+                    e = &mut e.args[i];
+                }
+                std::mem::replace(&mut e.kind, value)
+            };
+            let original = replace(&mut program, bad);
+            assert!(
+                cell_c::read(&set.main, &mission, &program).is_err(),
                 "{script} {path:?}"
             );
             replace(&mut program, original);

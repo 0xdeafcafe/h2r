@@ -28,6 +28,12 @@ Only the initial position and facing are set. The walk must stop at the lip.
 The jump must finish on the upper surface and remain grounded there for
 eight ticks. Both traces and final views are saved for each ledge.
 
+Use `python3 -I scripts/h3-mp-check.py --gate SOCKET` to check Last Resort in each sandbox. Append `halo1:halo3/zanzibar` to check just the Halo 1 player. The probe places the player on the upper walkway and aims from the measured eye at the switch. It requires the player’s interaction record to select `house_gate_control` before holding X for 45 ticks.
+
+The one-use `gate` group drives `house_gate` and `zan_barricade`. Both live machines must travel from zero to one and the switch must stop offering the action. The check reads the animated device positions through `world.query`. It does not test vehicle clearance through the opening.
+
+With `--captures DIR`, the probe saves the switch view and `<sandbox>-last-resort-gate.json` with the interaction, input and machine readings. A failed check keeps the readings collected so far.
+
 Use `--jump` on an open spawn to measure a standing jump before walking. The check requires a rise of at least half a world unit and a grounded return within 0.1 units of the start height.
 
 For Halo 3, the movement probe’s `store.h3` must show a grounded start, an airborne transition with `since_jump = 0` and a grounded finish. The guest flag alone does not report this motor’s jump state. The capture includes the 80-tick trajectory even when the check fails.
@@ -85,6 +91,10 @@ At the Jungle Walk 03 trigger, the probe traces two world units down
 through the structure, then includes instances. Both rays must hit.
 The combined query may hit an instance sooner but must never pass
 through the floor found by the structure query.
+
+For a mixed spawn, use `--campaign --first-person --captures DIR SOCKET halo1:halo3/010_jungle`.
+The draw must contain both Halo 1 arms and a Halo 1 held model, with all parts submitted and unit-scale transforms.
+The verifier checks the model paths as well as the renderer family because translated models share a renderer.
 
 For a visual regression, check `halo3:halo3/guardian` and `halo3:halo2/zanzibar` first. Inspect the shield, counts, motion tracker, first-person textures and level geometry before running the full set. A passing movement check says nothing about those pixels.
 
