@@ -3,7 +3,7 @@
 apple := ios iphone ipad tvos
 quest := quest quest-viewer
 devices := $(apple) $(quest) xbox
-targets := doctor $(devices) $(addsuffix -setup,$(apple) $(quest)) \
+targets := doctor quest-check $(devices) $(addsuffix -setup,$(apple) $(quest)) \
            $(addsuffix -install,$(devices)) $(addsuffix -run,$(devices)) \
            $(addsuffix -debug,$(devices)) $(addsuffix -data,$(apple) quest) \
            $(addsuffix -reload,$(apple) xbox) $(addsuffix -kit,$(quest)) xbox-deploy
