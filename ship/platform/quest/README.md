@@ -11,7 +11,8 @@ Setup installs missing Android tools, offers the SDK license in Terminal
 and creates a signing key if necessary. The native apps have no Java
 bytecode. SDK and signing tools use a JDK on the build Mac.
 
-For another Mac, `just quest-kit` builds a private installer. Copy the
+For another Mac, use `just quest-viewer-kit` for streaming VR or
+`just quest-kit` for the standalone game. Copy the
 whole output folder and double-click `install.command`. Only Python and
 ADB are needed there. The installer can get both from Homebrew.
 

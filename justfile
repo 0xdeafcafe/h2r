@@ -176,6 +176,11 @@ quest-debug *args:
 quest-viewer *args:
     @scripts/device.sh quest-viewer build "$@"
 
+# Prepare the small VR viewer installer for another Mac, no ISO needed
+[group('quest')]
+quest-viewer-kit:
+    @scripts/device.sh quest-viewer kit
+
 # Build, install and launch the Quest streaming viewer [device=]
 [group('quest')]
 quest-viewer-install *args:

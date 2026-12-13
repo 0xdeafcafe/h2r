@@ -150,6 +150,7 @@ FAIL_ISO=1 EXPECTED_RC=1 NOT_WANT=/Incoming/ready expect "interrupted copy canno
 EXPECTED_RC=2 expect "Data refuses wrong family" "no paired iOS device" -- ipad-data
 EXPECTED_RC=2 expect "external is Apple-only" "requires an Apple target" -- quest maps=external
 expect "Quest data only" "quest/push-game.sh" -- quest-data
+NOT_WANT="adb " expect "Portable VR viewer" "quest/kit.sh --viewer" -- quest-viewer-kit
 NOT_WANT="adb " expect "Portable Quest kit" "quest/kit.sh" -- quest-kit
 expect "Quest setup without a device" "setup game" -- quest-setup
 expect "Quest viewer skips Rust" "setup viewer" -- quest-viewer
