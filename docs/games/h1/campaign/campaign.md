@@ -68,7 +68,29 @@ disc/halo1.iso ──xiso──▶ maps/*.map (cache v5, zlib)
 | `ustr`, `hmt ` | string IDs, `unic` | [text.md](text.md) |
 | recorded animations | recorded animations | versions differ |
 
-**Shaders.** No Halo 2 `shad` bytes are copied. Each Halo 1 type (and flags) picks a stem in `shared.map`; `h1_convert::shad` fills its parameters from Halo 1's maps and tiling. The look is close, not exact. Per-type rules and the proof: [reference](notes/2026-12-05-campaign-reference.md#shaders).
+**Shaders.** Each Halo 1 material selects a Halo 2 template. The converter
+fills its parameters from the source textures and tiling. See the
+[per-type rules](notes/2026-12-05-campaign-reference.md#shaders).
+
+For an opaque environment shader (`senv`) with a base and an illumination
+map, the BSP converter extends the selected lighting template with an
+additive RGB pass on layer 7 at every LOD. The original base, detail,
+lightmap, cube reflection and fog passes keep their bindings. The reflection
+uses the same half-alpha base as the asset converter. The illumination
+sampler has its own UV scale.
+
+| Illumination channel | Contribution |
+|---|---|
+| Red and green | Weight the primary and secondary animated colours independently |
+| Blue | Weighs the plasma pulse and its colour offset |
+| Alpha | Shifts the pulse in time at that texel |
+
+`h1_convert::shad::program::environment` encodes the Xbox lighting
+combiner (`0x78261` to `0x78523`) and uses Halo 2 pixel-constant animations
+for the three waves. The pass writes only where the surface wrote depth.
+An alpha-tested surface or one with a custom detail program retains its
+existing shader. A monitor with just an illumination map uses the
+self-illuminated template.
 
 
 ## 3. Order of work
