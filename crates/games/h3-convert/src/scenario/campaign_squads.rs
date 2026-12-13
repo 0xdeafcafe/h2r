@@ -253,7 +253,7 @@ fn location(
     s: &Start,
     slots: &BTreeMap<SourceSlot, i16>,
     jungle: bool,
-) -> Result<Block> {
+) -> Result<(Block, i16)> {
     // The encounter validator checks every Jungle Walk script, difficulty
     // mask and seat against the source branch before any rows are written.
     if s.bsp != i16::from(jungle)
@@ -316,7 +316,7 @@ fn location(
             row.string_id(off, value);
         }
     }
-    Ok(row)
+    Ok((row, character))
 }
 
 /// Add the encounter to a converted Sierra opening once the caller has
@@ -409,6 +409,7 @@ pub fn write<'a>(
         }
         for (name, teams, mask) in jungle::rows(s, jungle) {
             let mut locations = Vec::new();
+            let mut common_character = None;
             let upgrade = teams[0].major_upgrade;
             for team in teams {
                 let before = locations.len();
@@ -436,7 +437,12 @@ pub fn write<'a>(
                             s.name
                         )));
                     }
-                    locations.push(location(team, start, &slots, jungle)?);
+                    let (row, character) = location(team, start, &slots, jungle)?;
+                    common_character = Some(match common_character {
+                        Some(prior) if prior != character => -1,
+                        _ => character,
+                    });
+                    locations.push(row);
                 }
                 if locations.len() - before != team.count as usize {
                     return Err(invalid(format!(
@@ -452,9 +458,12 @@ pub fn write<'a>(
                 .put_u16(0x26, parent(s.parent)? as u16)
                 .put_u16(0x2c, count)
                 .put_u16(0x2e, count)
-                .put_u16(0x30, upgrade as u16);
+                .put_u16(0x30, upgrade as u16)
+                // Squad-level consumers read +0x36 without visiting starts.
+                // Only a single effective character can describe this row.
+                .put_u16(0x36, common_character.unwrap_or(-1) as u16);
             // Resolve gear on each start. An H3 objective is not an H2 order.
-            for off in [0x34, 0x36, 0x38, 0x3c, 0x3e, 0x42, 0x70] {
+            for off in [0x34, 0x38, 0x3c, 0x3e, 0x42, 0x70] {
                 row.put_u16(off, u16::MAX);
             }
             put_block(&mut row, 0x48, 0x64, locations);

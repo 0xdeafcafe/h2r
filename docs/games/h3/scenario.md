@@ -76,6 +76,7 @@ A `bipd` or another game's character with the same name cannot fill a missing `c
 |---|---|
 | `+0x158` squad groups | Five groups with remapped parent indices. |
 | `+0x160` squads | One row per script operand in placement order. The Johnson group, Arbiter and Marine squad have four, one and four starts respectively. |
+| Squad `+0x36` character | The common character palette index after applying starting location overrides and difficulty masks. Mixed squads keep −1. |
 | Squad `+0x48` starting locations | Each of the six fireteams places all its starts. Both difficulty counts use the sum. Each location carries its effective character and two weapon indices, name, variants, flags, position, yaw and pitch. |
 | `+0x178` characters and `+0x98` weapons | Direct references under `halo3\`. Existing weapon placements keep their indices. |
 

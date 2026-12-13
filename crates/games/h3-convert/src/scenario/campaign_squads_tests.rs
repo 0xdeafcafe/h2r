@@ -145,6 +145,19 @@ fn remaps_sparse_slots_and_keeps_script_placement() {
 }
 
 #[test]
+fn squad_character_uses_resolved_starts_including_overrides() {
+    let (mut c, mut a) = fixture();
+    let team = &mut a.squads[0].fireteams[0];
+    team.starts[0].loadout.character = Some(entry(0, "marine"));
+    write(&mut c, &a, &required(&a).unwrap()).unwrap();
+    let (_, squads) = child(&c.root, SQUADS);
+    let (_, locations) = child(squads, 0x48);
+    assert_eq!(half(squads, 0x36), 0);
+    assert_eq!(half(locations, 0x20), 0);
+    assert_eq!(half(locations, 0x64 + 0x20), 0);
+}
+
+#[test]
 fn no_unit_or_other_game_substitution_and_no_partial_writes() {
     let (mut c, mut a) = fixture();
     let before = c.root.clone();
@@ -456,7 +469,20 @@ fn jungle_walk_resolves_palettes_and_keeps_one_brute_per_difficulty() {
     let b = write(&mut c, &ground, &ground_keys).unwrap();
     assert!(b.has_jungle_walk());
     assert_eq!(b.starting_location((13, 0, 1)), Some((4, 0)));
-    assert_eq!(child(&c.root, SQUADS).0, 7);
+    let (count, squads) = child(&c.root, SQUADS);
+    assert_eq!(count, 7);
+    let [low, high, common, bonus] = [3, 4, 5, 6].map(|i| {
+        let character = half(squads, i * 0x74 + 0x36);
+        let (n, starts) = child(squads, i as u32 * 0x74 + 0x48);
+        assert!(character >= 0);
+        for index in 0..n as usize {
+            assert_eq!(half(starts, index * 0x64 + 0x20), character);
+        }
+        character
+    });
+    assert_eq!(low, high);
+    assert_eq!(common, bonus);
+    assert_ne!(low, common);
     assert!(
         b.jungle_walk_losses()
             .iter()
