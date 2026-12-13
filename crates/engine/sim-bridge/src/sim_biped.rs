@@ -510,6 +510,8 @@ impl FrameHost for BipedCalls {
     }
 }
 
+mod surface;
+
 impl BipedHost for BipedCalls {
     fn table(&self) -> &ObjectTable {
         &self.table
@@ -893,7 +895,7 @@ impl BipedHost for BipedCalls {
         self.solid = on;
     }
 
-    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32) -> Option<[f32; 3]> {
+    async fn step_surface_near(&mut self, center: [f32; 3], radius: f32, direction: [f32; 3]) -> Option<[f32; 3]> {
         // The sphere contact query `16a8e0` (a guest callout, as the light
         // link's: `entry/live_in/table.rs` has it): flags, the centre, the
         // radius, the object it ignores, none, a point out at `+10` and a
@@ -928,8 +930,7 @@ impl BipedHost for BipedCalls {
             return None;
         }
         let back = push.map(|x| -x / len * radius);
-        let hit = self.step_ray(center, back).await?;
-        Some([0, 1, 2].map(|i| center[i] + back[i] * hit.fraction))
+        surface::nearest(center, back, direction, async |delta| self.step_ray(center, delta).await).await
     }
 
     async fn step_root_motion(&mut self, object: u32) -> Option<[f32; 3]> {
