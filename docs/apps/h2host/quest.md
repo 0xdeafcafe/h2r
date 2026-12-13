@@ -30,6 +30,10 @@ CMake 3.22.1 and platform-tools. The setup script keeps the existing
 Android debug keystore or creates one. Standalone uses Rust's Android
 standard library or builds it from rust-src.
 
+The Android runtime builds in
+`target/quest-cross`. The Mac packer keeps its own build files in
+`target/release` so changing the Android toolchain leaves them intact.
+
 Both apps use a native C/OpenXR activity. Standalone also links the Rust
 game host and generated module. The JDK runs SDK tools and the APK signer
 on the build Mac. Neither app ships Java bytecode.
