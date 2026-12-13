@@ -66,6 +66,18 @@ class PortableKitTest(unittest.TestCase):
              mock.patch.object(subprocess, "Popen", side_effect=AssertionError("offline verification ran a tool")):
             verify.main()
 
+    def test_unresolved_ndk_builtin_stops_installation(self):
+        lib = self.kit / "libquest_host.so"
+        info = "Machine: AArch64\nType: DYN\nLOAD segment 0x4000\n"
+        info += "".join(f"1: 000100 16 FUNC GLOBAL DEFAULT 11 {name}\n"
+                        for name in verify.LIBS[lib.name])
+        info += "2: 000000 0 FUNC GLOBAL DEFAULT UND __aarch64_cas4_acq_rel\n"
+        with mock.patch.object(subprocess, "check_output", return_value=info):
+            with self.assertRaisesRegex(SystemExit, "__aarch64_cas4_acq_rel"):
+                verify.verify_elf(lib, self.kit)
+        with mock.patch.object(subprocess, "check_output", return_value=info.replace(" UND ", " 11 ")):
+            verify.verify_elf(lib, self.kit)
+
     def test_receipt_requires_full_verification(self):
         with mock.patch.object(sys, "argv", self.args + ["--write-sidecar"]), \
              mock.patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "apksigner")), \

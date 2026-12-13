@@ -137,9 +137,19 @@ if [[ "$target" == quest* ]]; then
   if [ "$action" = check ]; then exec python3 -I "$dir/check_launch.py"; fi
   if [ "$action" = data ]; then exec "$dir/push-game.sh"; fi
   if [ "$action" = debug ]; then
-    pid=$(adb shell pidof -s "$bundle" | tr -d '\r') || h2_die "start the app with just $target-run first"
-    [[ $pid =~ ^[0-9]+$ ]] || h2_die "start the app with just $target-run first"
-    exec adb logcat --pid="$pid" -v threadtime
+    pid=$(adb shell pidof -s "$bundle" | tr -d '\r') || pid=
+    if [[ $pid =~ ^[0-9]+$ ]]; then
+      exec adb logcat --pid="$pid" -v threadtime
+    fi
+    # A native loader failure ends the process before a live log can attach.
+    # Leave the buffers intact and show only lines identifying this app.
+    echo "App closed. Recent Quest launch and crash messages:"
+    adb logcat -d -b main -b system -b crash -v threadtime \
+      h2quest:V AndroidRuntime:E linker:E libc:F DEBUG:F ActivityManager:I '*:S' |
+      awk -v pkg="$bundle" 'index($0, pkg) || /h2quest[ :]|lib(h2quest|quest_host|h2game)\.so/ {print; found=1}
+        END {if (!found) print "No matching messages retained. Launch the app and try again."}' |
+      tail -n 80
+    exit 0
   fi
   if [ "$action" != run ]; then
     if [ "$target" = quest ]; then

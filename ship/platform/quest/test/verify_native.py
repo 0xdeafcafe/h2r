@@ -92,11 +92,21 @@ def verify_elf(lib, ndk):
     segments = [line.split()[-1] for line in info.splitlines() if line.lstrip().startswith("LOAD ")]
     require(segments and all(int(align, 0) >= 16384 for align in segments),
             f"{name} has no 16 KiB segment alignment")
+    # The Android loader cannot supply compiler-rt's outline atomic helpers.
+    # A Rust cdylib may still link successfully with those imports unresolved.
+    builtins = set()
     exports = set()
     for line in info.splitlines():
         row = line.split()
-        if len(row) >= 8 and row[4] in ("GLOBAL", "WEAK") and row[5] == "DEFAULT" and row[6] != "UND":
-            exports.add(row[7].split("@")[0])
+        if len(row) < 8 or row[4] not in ("GLOBAL", "WEAK") or row[5] != "DEFAULT":
+            continue
+        symbol = row[7].split("@")[0]
+        if row[6] != "UND":
+            exports.add(symbol)
+        elif row[4] == "GLOBAL" and symbol.startswith("__aarch64_"):
+            builtins.add(symbol)
+    require(not builtins, f"{name} needs unresolved NDK builtins {sorted(builtins)}. "
+            "Rebuild the standalone APK with the NDK compiler-rt archive.")
     missing = LIBS[name] - exports
     require(not missing, f"{name} lacks exports {sorted(missing)}")
     needed = set(re.findall(r"\(NEEDED\)\s+Shared library: \[([^]]+)\]", info))

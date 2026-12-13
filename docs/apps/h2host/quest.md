@@ -47,7 +47,8 @@ just quest-install
 ```
 
 `just quest-run` launches the installed game. `just quest-debug` follows
-its logs. Studio exposes the same actions under **Home → Device builds**.
+its logs. If it has already closed, the same command shows up to 80
+matching launch and crash lines retained by Android. Studio exposes the same actions under **Home → Device builds**.
 
 To check the package without a headset, run
 `python3 ship/platform/quest/test/verify_native.py`. To resume an
@@ -132,7 +133,11 @@ for `H2_ANDROID_NDK`, `H2_EMIT_TARGET` and the shared object cache.
 ### The Rust runtime
 
 `native.sh` builds the host packer first, then cross-compiles the Rust
-runtime. CMake links the activity against it. Android extracts native
+runtime. The linker receives the NDK compiler-rt archive for arm64
+atomic operations. The APK verifier rejects unresolved `__aarch64_`
+helper imports before installation.
+
+CMake links the activity against the runtime. Android extracts native
 libraries into the installed app's library directory.
 
 | APK path | Purpose |
