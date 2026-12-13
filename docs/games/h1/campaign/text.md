@@ -77,6 +77,11 @@ checkpoints. CE help and objectives keep their own visibility controls.
 
 Across all HUD styles, `h1_hud_text::mission_ink` gives scripted help and objectives a black one-pixel shadow. Help takes the mission's flash colour and opacity. Objectives keep their own colour and fade. Contextual prompts such as a vehicle exit use Halo 2's own prompt colours.
 
+At `HUD_TEXT_SETUP` the fourth stack argument points to the face colour
+(`0x13edbc` → `0x13ec70`) and EDI supplies the shadow (`0x13edd6`).
+The substitution hook restores both caller locals after setup because
+the countdown reuses them in the opposite order.
+
 The exit prompt disappears when the rider starts leaving the seat.
 `h1_hud_text::prompts::exit_subject` checks the unit's active exit action
 (`0x1d`, tested at `0xeaba2`) because the parent and seat remain set
