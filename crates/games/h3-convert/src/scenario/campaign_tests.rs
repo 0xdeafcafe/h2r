@@ -65,7 +65,11 @@ fn starts_keep_pitch_and_remap_section_without_mp_fields() {
         assert_eq!(word(starts, at + 0xc), start.facing[0].to_bits());
         assert_eq!(half(starts, at + 0x12), 1);
         assert_eq!(half(starts, at + 0x2c), start.player_type);
+        // The typed co-op binding: seat 0 the co-op profile row, the rest none.
+        let bound = half(starts, at + coop_start::PROFILE) as i16;
+        assert_eq!(bound, if i == 0 { 1 } else { coop_start::NO_PROFILE });
         assert!(starts.bytes[at + 0x14..at + 0x24].iter().all(|&x| x == 0));
+        assert_eq!(coop_start::STARTS, 0x100);
         assert_eq!(word(points, i * 0x3c + 0x38), start.facing[1].to_bits());
     }
     assert!(root.fixups.iter().all(|f| !matches!(f.offset, 0x118 | 0x120 | 0x128)));
@@ -74,7 +78,7 @@ fn starts_keep_pitch_and_remap_section_without_mp_fields() {
 }
 
 #[test]
-fn four_seats_name_their_bodies_and_seat_zero_its_coop_profile() {
+fn four_seats_name_their_roles_and_the_starts_bind_seat_zero_its_coop_profile() {
     let mut root = fresh_root();
     let opening = opening();
     let sections = Sections {
@@ -84,7 +88,7 @@ fn four_seats_name_their_bodies_and_seat_zero_its_coop_profile() {
     write_starts(&mut root, &opening, sections).unwrap();
     let points = child(child(child(&root, SCRIPTING_DATA).1, 0).1, 0x20).1;
     assert_eq!(points.bytes.len(), 8 * 0x3c);
-    for (seat, name) in ["coop0_chief_p1", "coop1_arbiter", "coop2_elite", "coop3_elite"]
+    for (seat, name) in ["coop0_chief", "coop1_arbiter", "coop2_elite", "coop3_elite"]
         .into_iter()
         .enumerate()
     {

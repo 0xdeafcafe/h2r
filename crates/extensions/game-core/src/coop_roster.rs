@@ -259,6 +259,12 @@ pub trait RosterProvider: Send + Sync {
     /// The seat's look on the loaded level whose own hero unit datum is
     /// `hero`; `None` when the level is not this game's.
     fn seat(&self, m: &dyn GuestMemory, seat: u16, hero: u32) -> Option<SeatLook>;
+    /// The scenario starting profile (an index of the scenario's profile
+    /// block) the seat's spawn applies on this level, spawn or respawn;
+    /// `None` keeps the profile the spawn would take.
+    fn profile(&self, _m: &dyn GuestMemory, _seat: u16, _hero: u32) -> Option<i16> {
+        None
+    }
 }
 
 /// The registered providers, asked in registration order.
@@ -285,6 +291,12 @@ impl Providers {
     pub fn seat(&self, m: &dyn GuestMemory, seat: u16, hero: u32) -> Option<SeatLook> {
         let v = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
         v.iter().find_map(|p| p.seat(m, seat, hero))
+    }
+
+    /// The first provider's starting profile for the seat.
+    pub fn profile(&self, m: &dyn GuestMemory, seat: u16, hero: u32) -> Option<i16> {
+        let v = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        v.iter().find_map(|p| p.profile(m, seat, hero))
     }
 }
 
@@ -486,6 +498,28 @@ pub fn spawn_colour_in(
     Ok(Some((at, primary)))
 }
 
+/// The starting profile a provider gives the player's seat, for the
+/// spawn's profile application ([`CoopRoster`] rewrites the profile the
+/// spawn passes to `UNIT_PROFILE_APPLY`). Retail levels keep theirs.
+pub fn spawn_profile(m: &dyn GuestMemory, handle: u32) -> Result<Option<i16>, MemFault> {
+    spawn_profile_in(m, handle, &PROVIDERS)
+}
+
+/// [`spawn_profile`] against a given provider set.
+pub fn spawn_profile_in(
+    m: &dyn GuestMemory,
+    handle: u32,
+    providers: &Providers,
+) -> Result<Option<i16>, MemFault> {
+    let Some((p, _, hero)) = seat_of(m, handle)? else {
+        return Ok(None);
+    };
+    if roster_of(hero).is_some() {
+        return Ok(None);
+    }
+    Ok(providers.profile(m, p.index, hero))
+}
+
 /// The campaign player of `handle`, with the hero element and datum.
 fn seat_of(m: &dyn GuestMemory, handle: u32) -> Result<Option<(Player, u32, u32)>, MemFault> {
     if !is_campaign(m) {
@@ -532,8 +566,12 @@ impl hooks::Feature for CoopRoster {
         // pops its own (the rules' `set_body` window keeps the same
         // discipline).
         let swaps = Arc::new(Mutex::new(Vec::<(Option<Swap>, Option<(u32, u8)>)>::new()));
+        // One entry per spawn running too: the seat's starting profile,
+        // which the spawn's `UNIT_PROFILE_APPLY` takes in place of its own.
+        let profiles = Arc::new(Mutex::new(Vec::<Option<i16>>::new()));
         let arm = Arc::clone(&self.arm);
         let open = Arc::clone(&swaps);
+        let open_profiles = Arc::clone(&profiles);
         b.raw()
             .before(
                 &points::PLAYER_SPAWN,
@@ -541,6 +579,7 @@ impl hooks::Feature for CoopRoster {
                 move |c| {
                     let mut swap = None;
                     let mut colour = None;
+                    let mut profile = None;
                     if arm.active() {
                         if let Some(handle) = c.arg_u32("player") {
                             let rt = Arc::clone(c.ctx.runtime());
@@ -553,6 +592,10 @@ impl hooks::Feature for CoopRoster {
                                 },
                                 Err(e) => eprintln!("coop-roster: body not read: {e:?}"),
                                 Ok(None) => {}
+                            }
+                            match spawn_profile(m, handle) {
+                                Ok(p) => profile = p,
+                                Err(e) => eprintln!("coop-roster: profile not read: {e:?}"),
                             }
                             // A provider's armour colour, the byte put back after.
                             match spawn_colour(m, handle) {
@@ -568,6 +611,7 @@ impl hooks::Feature for CoopRoster {
                             }
                         }
                     }
+                    open_profiles.lock().unwrap_or_else(|e| e.into_inner()).push(profile);
                     open.lock().unwrap_or_else(|e| e.into_inner()).push((swap, colour));
                     Ok(Flow::Continue)
                 },
@@ -578,11 +622,26 @@ impl hooks::Feature for CoopRoster {
             // what it found, this one first).
             .after_feature(crate::coop_players::FEATURE)
             .after_feature(crate::feature_ids::RULES);
+        // The profile the spawn applies is the seat's, while its window is open.
+        let applying = Arc::clone(&profiles);
+        b.raw().before(
+            &points::UNIT_PROFILE_APPLY,
+            "roster: the seat's starting profile",
+            move |c| {
+                let top = applying.lock().unwrap_or_else(|e| e.into_inner()).last().copied();
+                if let Some(Some(profile)) = top {
+                    c.cpu.eax = (c.cpu.eax & !0xffff) | u32::from(profile as u16);
+                }
+                Ok(Flow::Continue)
+            },
+        );
         let open = Arc::clone(&swaps);
+        let closing = Arc::clone(&profiles);
         b.raw().after(
             &points::PLAYER_SPAWN,
             "roster: the player's own body again",
             move |c| {
+                closing.lock().unwrap_or_else(|e| e.into_inner()).pop();
                 let Some((swap, colour)) = open.lock().unwrap_or_else(|e| e.into_inner()).pop()
                 else {
                     return Ok(());

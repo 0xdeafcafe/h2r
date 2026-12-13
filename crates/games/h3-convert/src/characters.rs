@@ -315,6 +315,12 @@ pub fn h3_coop_seat_body(seat: usize) -> &'static str {
     }
 }
 
+/// The tag key a seat's biped has in the store and so in the loaded map's
+/// tag names: its path under the Halo 3 import prefix.
+pub fn h3_coop_seat_key(seat: usize) -> String {
+    format!("{}{}", h1_store::key::Game::Halo3.prefix(), h3_coop_seat_body(seat))
+}
+
 /// The role a start's `campaign_player_type` (0 Chief, 1 Arbiter, 4 Elite)
 /// plays; `None` for any other value.
 pub fn coop_seat_role(player_type: u16) -> Option<&'static str> {

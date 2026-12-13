@@ -131,9 +131,17 @@ fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> 
         }
         let mut b = Block::zeroed(layout.stride as usize);
         put3(&mut b, 0, start.position);
+        // Seat 0 starts with the co-op Chief's profile (`chief_coop_initial`);
+        // the other seats take none of their own.
+        let profile = if i == 0 {
+            i16::try_from(opening.coop_profile).map_err(|_| invalid("co-op profile index out of range"))?
+        } else {
+            coop_start::NO_PROFILE
+        };
         b.put_f32(0xc, start.facing[0])
             .put_u16(start::BSP, section)
-            .put_u16(0x2c, start.player_type);
+            .put_u16(0x2c, start.player_type)
+            .put_u16(coop_start::PROFILE, profile as u16);
         starts.push(b);
 
         // H2's player start stores only yaw. A named H2 scripting point
@@ -147,17 +155,13 @@ fn write_starts(root: &mut Block, opening: &Opening, sections: Sections<'_>) -> 
             .put_f32(0x38, start.facing[1]);
         points.push(p);
     }
-    // One scripting point per seat names the body it plays (see
-    // `characters::h3_coop_seat_body`) and, for seat 0, the starting profile
-    // its co-op Chief gets (`p<row>`, the `chief_coop_initial` row).
+    // One scripting point per seat names the role it plays (the body is
+    // `characters::h3_coop_seat_body`; the starting profile is the start's
+    // own `coop_start::PROFILE`).
     for (seat, start) in opening.starts.iter().enumerate() {
         let role = coop_seat_role(start.player_type)
             .ok_or_else(|| invalid(format!("seat {seat} has player type {}", start.player_type)))?;
-        let name = if seat == 0 {
-            format!("coop0_{role}_p{}", opening.coop_profile)
-        } else {
-            format!("coop{seat}_{role}")
-        };
+        let name = format!("coop{seat}_{role}");
         let mut p = Block::zeroed(0x3c);
         name32(&mut p, 0, &name)?;
         put3(&mut p, 0x20, start.position);

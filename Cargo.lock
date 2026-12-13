@@ -4826,6 +4826,10 @@ dependencies = [
 name = "h3-sim"
 version = "0.1.0"
 dependencies = [
+ "game-core",
+ "guest-layout",
+ "h3-convert",
+ "sim-bridge",
  "sim-collision",
  "sim-objects",
  "sim-tags",
