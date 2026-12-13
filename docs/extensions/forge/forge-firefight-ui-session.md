@@ -104,10 +104,12 @@ Tools and with a body for Link and the questions; the in-game Controller
 Settings (screen 200) for the list pages. Both are in `shared.map`
 (`each_base_resolves_in_shared`).
 
-A screen asked for opens at the next
-UI update for player one, once nothing is pending on the dialogs'
-window (`forge_screens::step`): a dialog class over the screen beneath,
-a list page through the game's screen opener. While a screen is up, ours
+A root request opens at the next UI update for player one, once nothing
+is pending on the dialogs' window (`forge_screens::step`). For a child
+such as **Edit**, `forge_screens::push` prepares the sheet and returns
+`Chosen::Push`. The list handler opens it once on the current stack.
+
+While a screen is up, ours
 or the game's (GAME MENU, the picker, the keyboard), the monitor's
 camera and tool take no input (`forge_screens::ui_up`, published to
 `forge_controls::State`, `screen`).

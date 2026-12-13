@@ -13,6 +13,16 @@ use pages::SheetPage;
 use sheet::{Act, Group, Prop, Tool};
 
 #[test]
+fn object_actions_push_one_child_without_reopening_it_on_the_next_update() {
+    let actions = ForgeScreen::new(Kind::ObjectActions);
+    actions.show(object_menu::sample()).unwrap();
+    for (row, kind) in [(0, Kind::Coordinates), (3, Kind::Properties)] {
+        assert_eq!(actions.press(row), Chosen::Push(kind.screen()));
+        assert_eq!(requested(), None, "duplicate root request for {kind:?}");
+    }
+}
+
+#[test]
 fn snap_labels_use_the_same_units_as_heading() {
     let page = sheet::settings(0, 0, false);
     assert_eq!(page.rows[0].value.as_deref(), Some("1 degree"));

@@ -379,12 +379,12 @@ pub fn ask_over(sheet: Sheet) -> Result<(), String> {
     Ok(())
 }
 
-/// Shows `sheet` above the screen beneath: B comes back to it.
+/// The list handler pushes this child on the current stack. Queuing a
+/// root request too would replace it and fire its close action twice.
 pub fn push(sheet: Sheet) -> Result<crate::ui::Chosen, String> {
     usable()?;
     let kind = sheet.kind;
     screen(kind).show(sheet)?;
-    *lock(&hub().request) = Some(kind);
     Ok(crate::ui::Chosen::Push(kind.screen()))
 }
 
