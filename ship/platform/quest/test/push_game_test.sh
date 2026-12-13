@@ -2,10 +2,11 @@
 # Host-only check of push-game.sh with a recording adb.
 set -eu
 source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
-scratch=$(mktemp -d "${TMPDIR:?}/quest-push.XXXXXXXX")
+: "${TMPDIR:?}"
+scratch=$(mktemp -d "${TMPDIR%/}/quest-push.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 push="$scratch/push-game.sh"
-cp "$source_dir/push-game.sh" "$push"
+cp "$source_dir/push-game.sh" "$source_dir/verify_transfer.py" "$scratch/"
 mkdir "$scratch/test"
 echo 'import os, sys
 assert sys.argv[1:] == [os.path.join(os.environ["APK_DIR"], "h2quest-game.apk"), "--pack", os.path.join(os.environ["APK_DIR"], "game pack")]
@@ -30,9 +31,19 @@ case "$1 $2" in
     "shell pidof") [ "${FAIL:-}" = running ] || [ "${FAIL:-}" = first ] ;;
     "shell test") [ "${FAIL:-}" = running ] ;;
     "shell mkdir"*) exit 0 ;;
+    "shell cd "*)
+        cd "$APK_DIR/game pack"
+        [ "${FAIL:-}" != checksum ] || exit 1
+        shasum -a 256 disc/default.xbe
+        if [ "${FAIL:-}" = corrupted ] || { [ "${FAIL:-}" = repair ] && [ ! -f "$APK_DIR/retried" ]; }; then
+            echo 'bad  disc/maps/mainmenu.map'
+        else
+            shasum -a 256 disc/maps/mainmenu.map
+        fi ;;
+    "push "*/disc/maps/mainmenu.map) touch "$APK_DIR/retried" ;;
     "push --sync") [ "$#" = 5 ] && [ -d "$3" ] && [ -d "$4" ] && [ "${FAIL:-}" != transfer ] ;;
     "push "*) [ "$#" = 3 ] && [ -f "$2" ] && [ "${FAIL:-}" != stamp ] ;;
-    "shell mv") exit 0 ;;
+    "shell if "*) exit 0 ;;
     *) exit 1 ;;
 esac
 ADB
@@ -48,13 +59,15 @@ done
 "$push" --install "$pack" >/dev/null
 grep -Fqx "install -r $scratch/h2quest-game.apk" "$ADB_LOG"
 grep -Fqx "push --sync $pack/disc $pack/bootcache /sdcard/Android/data/com.h2recomp.quest.game/files/" "$ADB_LOG"
-for fail in missing running transfer stamp; do
+FAIL=repair "$push" "$pack" > /dev/null
+grep -Fqx "push $pack/disc/maps/mainmenu.map /sdcard/Android/data/com.h2recomp.quest.game/files/disc/maps/mainmenu.map" "$ADB_LOG"
+for fail in missing running transfer stamp checksum corrupted; do
     : > "$ADB_LOG"
     if FAIL=$fail "$push" "$pack" > /dev/null 2>&1; then
         echo "Unexpected success for $fail" >&2
         exit 1
     fi
-    if grep -q '^shell mv ' "$ADB_LOG"; then exit 1; fi
+    if grep -q '^shell if ' "$ADB_LOG"; then exit 1; fi
     case "$fail" in
         missing|running) if grep -q '^push ' "$ADB_LOG"; then exit 1; fi ;;
     esac
@@ -65,7 +78,8 @@ files=/sdcard/Android/data/com.h2recomp.quest.game/files
 stamp=libh2game.so.stamp
 grep -Fqx "push --sync $pack/disc $pack/bootcache $files/" "$ADB_LOG"
 grep -Fqx "push $pack/$stamp $files/$stamp.pending" "$ADB_LOG"
-[ "$(tail -1 "$ADB_LOG")" = "shell mv -f $files/$stamp.pending $files/$stamp" ]
+tail -1 "$ADB_LOG" | grep -Fq "mv -f $files/quest-launch.txt $files/quest-launch.previous"
+tail -1 "$ADB_LOG" | grep -Fq "mv -f $files/$stamp.pending $files/$stamp"
 [ "$(grep -c '^push ' "$ADB_LOG")" = 2 ]
 : > "$ADB_LOG"
 echo 'image target x86_64-unknown-linux-gnu' > "$pack/$stamp"

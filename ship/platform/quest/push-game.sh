@@ -28,18 +28,18 @@ if command -v adb >/dev/null 2>&1; then
 else
     adb=${ANDROID_HOME:-"$HOME/Library/Android/sdk"}/platform-tools/adb
 fi
+# Pin every call to one headset, even if another device is plugged in
+# between the APK install and the disc transfer.
+if [ -z "${ANDROID_SERIAL:-}" ]; then
+    ANDROID_SERIAL=$("$adb" -d get-serialno)
+    [ -n "$ANDROID_SERIAL" ] && [ "$ANDROID_SERIAL" != unknown ] || exit 1
+    export ANDROID_SERIAL
+fi
+case "$("$adb" shell getprop ro.product.model)" in
+    *Quest*) ;;
+    *) echo "Select one authorised Quest headset for installation." >&2; exit 1 ;;
+esac
 if [ "$install" = yes ]; then
-    # Pin every call to one headset, even if another device is plugged in
-    # between the APK install and the disc transfer.
-    if [ -z "${ANDROID_SERIAL:-}" ]; then
-        ANDROID_SERIAL=$("$adb" -d get-serialno)
-        [ -n "$ANDROID_SERIAL" ] && [ "$ANDROID_SERIAL" != unknown ] || exit 1
-        export ANDROID_SERIAL
-    fi
-    case "$("$adb" shell getprop ro.product.model)" in
-        *Quest*) ;;
-        *) echo "Select one authorised Quest headset for installation." >&2; exit 1 ;;
-    esac
     if "$adb" shell pidof "$package" >/dev/null; then
         echo "Close H2 Standalone before installing an update." >&2
         exit 1
@@ -62,10 +62,11 @@ fi
 
 # A partial update must not boot. Move the previous stamp out of the
 # launch path and publish the new one only after both transfers succeed.
-# Only ever touch the installed disc, the seed cache and the stamp. The
+# Keep the last launch report separate from the new installation. The
 # player's saves live in h2data and the writable cache in h2boot-cache.
 "$adb" shell "mkdir -p $files && if [ -f $files/$stamp ]; then mv -f $files/$stamp $files/$stamp.pending; fi"
 "$adb" push --sync "$pack/disc" "$pack/bootcache" "$files/"
+python3 "$root/verify_transfer.py" "$adb" "$files" "$pack"
 "$adb" push "$pack/$stamp" "$files/$stamp.pending"
-"$adb" shell mv -f "$files/$stamp.pending" "$files/$stamp"
+"$adb" shell "if [ -f $files/quest-launch.txt ]; then mv -f $files/quest-launch.txt $files/quest-launch.previous || exit 1; fi; mv -f $files/$stamp.pending $files/$stamp"
 echo "Quest game files installed in $files"

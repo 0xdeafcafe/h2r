@@ -39,11 +39,16 @@ To check the package without a headset, run
 `python3 ship/platform/quest/test/verify_native.py`. To resume an
 interrupted data transfer, run `ship/platform/quest/push-game.sh`.
 
+The installer compares SHA-256 hashes for each disc and boot cache file
+on the Mac and headset. It recopies mismatches once and checks again.
+A failed check leaves the game locked until a successful transfer.
+Each successful transfer clears the launch report shown in Studio.
+
 Open **H2 Standalone**. The app reads the installation from the headset.
 It needs no stream, reverse route or paired computer.
 
-In Studio, **Check
-Quest apps** checks the two packages and basic file presence over USB
+In Studio, **Check Quest apps** checks both packages and basic file
+presence over USB
 ([VR editor](../studio/vr-editor.md)). Only the host verifies the stamp
 and boots the guest.
 
@@ -51,9 +56,8 @@ The default build packs all maps. Append `--maps demo` after the ISO for
 a smaller development pack containing the menu, The Heretic, Zanzibar
 and shared resources. Other levels need the full pack.
 
-Close the game
-before replacing its data. Use the same signing key for updates to keep
-the app's saved data.
+Close the game before replacing its data. Use the same signing key for
+updates to keep the app's saved data.
 
 ### The emit target
 
@@ -84,7 +88,7 @@ once without changing the JVM process environment. The APK stamp must
 match the transferred stamp. The host also computes the expected stamp
 from the XBE and build inputs before starting the game.
 
-### wgpu on OpenXR's Vulkan device
+### wgpu and the OpenXR surface
 
 The local screen uses a Vulkan window surface. The OpenXR session has
 a GLES binding for its status cards.
