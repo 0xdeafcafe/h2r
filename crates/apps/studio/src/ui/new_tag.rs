@@ -1,6 +1,6 @@
 //! Create a package-authored tag using the context of the opening editor.
 use crate::theme;
-use dear_imgui_rs::{Key, Ui, WindowFlags};
+use dear_imgui_rs::{Key, Ui};
 
 use crate::app::assets::{CreateAsset, NewTagDraft, NewTagScope, new_tag_path};
 use crate::app::new_asset::keep_words;
@@ -40,41 +40,44 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             draft.checked = Some((asked, why));
         }
     }
-    let draft = app.edits.new_tag.as_mut().expect("the new tag dialog is open");
     let opening = !ui.is_popup_open(POPUP);
     if opening {
         ui.open_popup(POPUP);
     }
-    let Some(_popup) = ui.begin_modal_popup_config(POPUP)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let mut shown = true;
+    let Some(_popup) = controls::auto_dialog(ui, POPUP, Some(&mut shown)) else {
+        if !shown {
+            app.edits.new_tag = None;
+        }
         return;
     };
+    let draft = app.edits.new_tag.as_mut().expect("the new tag dialog is open");
     let scope: &str = match &draft.scope {
         NewTagScope::Repository => "All scenarios",
         NewTagScope::Map(map) | NewTagScope::Hud(map) => map,
         NewTagScope::Screens => "Main menu",
     };
     ui.text_disabled(format!("Applies to {scope}"));
-    let width = (ui.main_viewport().work_size()[0] * 0.8).min(360.0);
+    let width = controls::dialog_width(ui, 360.0);
     // The tag types are many: a button that opens a searchable list.
     if controls::picker(ui, &group_label(draft.group), "create-tag-group") {
         draft.query.clear();
         ui.open_popup(GROUP_POPUP);
     }
     ui.set_item_tooltip("The kind of tag to create");
-    if let Some(_list) = ui.begin_modal_popup_config(GROUP_POPUP).flags(WindowFlags::ALWAYS_AUTO_RESIZE).begin() {
+    let choosing = ui.is_popup_open(GROUP_POPUP);
+    let mut show_group = true;
+    if let Some(_list) = controls::auto_dialog(ui, GROUP_POPUP, Some(&mut show_group)) {
         theme::search(ui, "create-tag-group-search", "Search the tag types", &mut draft.query, width);
         let words: Vec<String> = draft.query.split_whitespace().map(str::to_lowercase).collect();
         let mut groups: Vec<_> = draft.scope.groups().map(|g| (group_label(g), g)).collect();
         groups.sort_by(|a, b| a.0.cmp(&b.0));
         groups.retain(|(label, _)| words.iter().all(|w| label.to_lowercase().contains(w.as_str())));
         let mut picked = false;
-        let row_height = ui.text_line_height_with_spacing();
+        let row_height = theme::row_h();
         theme::bounded_list(ui, "##create-tag-groups", width, row_height, groups.len(), 12, || {
             for (label, group) in &groups {
-                if ui.selectable_config(format!("{label}##g-{}", kinds::group_id(*group))).selected(*group == draft.group).build() {
+                if controls::list_row(ui, &format!("{label}##g-{}", kinds::group_id(*group)), *group == draft.group) {
                     draft.group = *group;
                     picked = true;
                 }
@@ -113,7 +116,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         _ => controls::readout(ui, "Starts with every field at its default, then opens in the editor", Some(theme::FAINT)),
     }
     // Cancel on the left, the primary on the right.
-    let cancel = controls::action(ui, "Cancel", "create-tag-cancel") || ui.is_key_pressed(Key::Escape);
+    let cancel = controls::action(ui, "Cancel", "create-tag-cancel") || (!choosing && ui.is_key_pressed(Key::Escape));
     ui.same_line();
     let off = why.as_deref().or(path.as_ref().err().map(String::as_str));
     let create = controls::primary_action_off(ui, "Create", "create-tag-submit", off);

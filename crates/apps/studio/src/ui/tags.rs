@@ -286,7 +286,7 @@ const GRIP: f32 = 8.0;
 fn form_and_aside(ui: &Ui, left: f32, mut body: impl FnMut(usize)) -> Option<f32> {
     let height = (ui.content_region_avail()[1] - 1.0).max(ui.text_line_height_with_spacing() * 8.0);
     let right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
-    theme::fixed_pane(ui, "##tag-form", [left, height], || body(0));
+    theme::inset_pane(ui, "##tag-form", [left, height], || body(0));
     ui.same_line_with_spacing(0.0, 0.0);
     ui.invisible_button("##tag-aside-grip", [GRIP, height]);
     let active = ui.is_item_active();
@@ -300,7 +300,7 @@ fn form_and_aside(ui: &Ui, left: f32, mut body: impl FnMut(usize)) -> Option<f32
     let dragged = (active && ui.is_mouse_dragging(dear_imgui_rs::MouseButton::Left))
         .then(|| right - ui.io().mouse_pos()[0] - GRIP * 0.5);
     ui.same_line_with_spacing(0.0, 0.0);
-    theme::fixed_pane(ui, "##tag-aside", [0.0, height], || body(1));
+    theme::inset_pane(ui, "##tag-aside", [0.0, height], || body(1));
     dragged
 }
 

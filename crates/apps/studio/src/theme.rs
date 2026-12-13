@@ -3298,9 +3298,27 @@ pub(crate) fn cell_right_coloured(ui: &Ui, text: &str, colour: [f32; 4]) {
     ui.text_colored(colour, text);
 }
 
-/// Draw a modal with a native, draggable title and close button. The
-/// title stays above the scrolling content. Returns true on dismissal.
-pub(crate) fn dialog_surface(ui: &Ui, id: &str, body: impl FnOnce() -> bool) -> bool {
+/// Guards drop in declaration order. Restore the body first, then end
+/// the modal before popping the title styles in the parent window.
+#[must_use]
+pub(crate) struct DialogSurface<'ui> {
+    _controls: dear_imgui_rs::ColorStackToken<'ui>,
+    _density: DensityGuard,
+    _body: dear_imgui_rs::FontStackToken<'ui>,
+    _modal: dear_imgui_rs::ModalPopupToken<'ui>,
+    _frame: [dear_imgui_rs::StyleStackToken<'ui>; 4],
+    _colours: [dear_imgui_rs::ColorStackToken<'ui>; 3],
+    _title: dear_imgui_rs::FontStackToken<'ui>,
+}
+
+/// A draggable, pinned title over the scrolling body. A modal that
+/// requires an explicit decision omits the title's dismiss button.
+pub(crate) fn dialog_surface<'ui>(
+    ui: &'ui Ui,
+    id: &'ui str,
+    open: Option<&'ui mut bool>,
+    flags: WindowFlags,
+) -> Option<DialogSurface<'ui>> {
     use dear_imgui_rs::StyleVar;
 
     // ImGui reads window rounding and border (not the popup settings)
@@ -3314,21 +3332,21 @@ pub(crate) fn dialog_surface(ui: &Ui, id: &str, body: impl FnOnce() -> bool) -> 
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
     let _inset = ui.push_style_var(StyleVar::WindowPadding(DIALOG_PADDING));
     let _header = ui.push_style_var(StyleVar::FramePadding([DIALOG_PADDING[0], (DIALOG_HEADER_H - TITLE_SIZE) * 0.5]));
-    let mut open = true;
-    let Some(_modal) = ui.begin_modal_popup_config(id).opened(&mut open).flags(WindowFlags::NO_SAVED_SETTINGS).begin() else {
-        return true;
-    };
+    let popup = ui.begin_modal_popup_config(id).flags(flags | WindowFlags::NO_SAVED_SETTINGS);
+    let _modal = match open {
+        Some(open) => popup.opened(open),
+        None => popup,
+    }.begin()?;
 
-    // Each stack guard belongs to the window where it was pushed.
-    // Restore normal controls inside the modal, before drawing its body.
-    let _body = ui.push_font(regular);
-    let _density = density(ui, Density::Comfortable);
-    let _controls = ui.push_style_color(StyleColor::Border, CONTROL_BORDER);
-    let close = body();
-    if close {
-        ui.close_current_popup();
-    }
-    close
+    Some(DialogSurface {
+        _body: ui.push_font(regular),
+        _density: density(ui, Density::Comfortable),
+        _controls: ui.push_style_color(StyleColor::Border, CONTROL_BORDER),
+        _modal,
+        _frame: [_header, _inset, _border, _radius],
+        _colours: [_edge, _active, _bar],
+        _title,
+    })
 }
 
 /// The popup look pushed while it lives: the popup fill, the strong

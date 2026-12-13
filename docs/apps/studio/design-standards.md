@@ -35,6 +35,7 @@ items. All dimensions are in logical points.
 | `theme::panel_pane` and `panel_body` | A scrolling control column or body below pinned tools. Both keep the pane inset and room for four lines of content | Console jobs, Review, Playlists |
 | `theme::fixed_pane` | A flush canvas or a scrolling region inside a padded column | Motion viewport, skeleton rows |
 | `controls::dialog` | A picker or confirmation with a pinned title and a scrolling body | Game types and modes, sky presets, restore changes |
+| `controls::auto_dialog` | A form that sizes to its contents and manages its own edits and close logic | Edit target, new map, field pickers, lightmaps |
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
 | `controls::list_row` and `ListRow` | Give a choice one full-width hit area. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
@@ -65,6 +66,15 @@ uses comfortable controls. A 1 pt border follows the 6 pt corners.
 
 The body scrolls under the header on small screens. Escape and the close
 button dismiss the dialog without applying a choice.
+
+Use `controls::dialog_width` to fit inputs and lists before a form's first
+layout. Give the field picker and its list clipper the same row pitch.
+When a picker opens inside a form, Escape dismisses just the picker.
+
+Unsaved changes and the edit target require an explicit answer. Both
+keep Cancel and Escape and omit the title bar close button. While a new
+map builds, the dialog disables Cancel and stays open until the job ends.
+Closing the lightmap queue leaves its jobs running.
 
 `ui/controls/actions.rs`, `form.rs` and `list.rs` test wrapping, label
 widths, pane edges and row pitch. Use `shell.capture` at 1024 × 700 and

@@ -150,7 +150,7 @@ impl Results {
         let Some(Ok(found)) = &self.found else { return };
         let hit = &found.hits[next];
         let tag = ::workspace::edits::key_text(&hit.key);
-        crate::theme::fixed_pane(ui, "##detail", [0., 0.], || {
+        crate::theme::inset_pane(ui, "##detail", [0., 0.], || {
             if controls::ghost(ui, "Copy", "path") {
                 crate::ui::console::copy_text(ui, &tag);
             }

@@ -7,7 +7,7 @@
 //! **To**, a row names its field alone, and every column wraps, so old and
 //! new values stay in view.
 use dear_imgui_rs::{
-    Key, TableColumnFlags, TableColumnWidth, TableOptions, TableSizingPolicy, Ui, WindowFlags,
+    Key, TableColumnFlags, TableColumnWidth, TableOptions, TableSizingPolicy, Ui,
 };
 use map::TagId;
 use serde_json::Value;
@@ -80,11 +80,8 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     if std::mem::take(&mut review.opening) {
         ui.open_popup(&title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(&title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let mut shown = true;
+    let Some(_modal) = crate::ui::controls::auto_dialog(ui, &title, Some(&mut shown)) else {
         return;
     };
     // Recompute while open so the review reflects edits made since it opened.
@@ -96,7 +93,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     ui.text_disabled(format!("From: {source}"));
     ui.text_disabled(format!("To: {}", field_clip::tag_path(doc, review.tag, &review.element)));
     ui.text_disabled(review.clip.summary());
-    let mut apply = false;
+    let mut count = None;
     match &review.plan {
         Err(why) => {
             ui.text_colored(theme::WARN, why);
@@ -148,19 +145,21 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                     ui.text(format!("{}: {}", s.from, s.why));
                 }
             }
-            ui.separator();
-            let k = plan.changes.len();
-            let _off = ui.begin_disabled_with_cond(k == 0);
-            apply = ui.button(format!(
-                "Paste {k} field{}##review-apply",
-                if k == 1 { "" } else { "s" }
-            ));
+            count = Some(plan.changes.len());
         }
     }
     drop(wrap);
-    ui.same_line();
-    let cancel = ui.button("Cancel##review-cancel") || ui.is_key_pressed(Key::Escape);
-    if apply {
+    ui.separator();
+    let (cancel, apply) = crate::ui::controls::action_group(ui, |row| {
+        let cancel = row.button("Cancel##review-cancel", theme::ButtonKind::Ghost) || ui.is_key_pressed(Key::Escape);
+        let apply = count.is_some_and(|k| {
+            let _off = ui.begin_disabled_with_cond(k == 0);
+            let label = format!("Paste {k} field{}##review-apply", if k == 1 { "" } else { "s" });
+            row.button(&label, theme::ButtonKind::Primary)
+        });
+        (cancel, apply)
+    });
+    if apply && !cancel {
         actions.push(Action::Clipboard(ClipAction::Paste {
             to: PasteTo::Fields { tag: review.tag, element: review.element.clone() },
             system: Some(crate::app::interact::Clip::Fields(review.clip.clone()).to_text()),

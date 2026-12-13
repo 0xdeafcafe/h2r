@@ -171,7 +171,7 @@ pub fn draw(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut PixelsUi, tag: &
     if panes.beside {
         ui.same_line();
     }
-    theme::fixed_pane(ui, "##px-right", panes.in_use, || in_use(ui, app, gpu, st));
+    theme::inset_pane(ui, "##px-right", panes.in_use, || in_use(ui, app, gpu, st));
     layers(ui, app);
     image(ui, app, gpu, st);
     file(ui, app);

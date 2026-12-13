@@ -1955,11 +1955,7 @@ impl Studio {
         if app.pending().is_some() && app.edits.picker.is_none() && !ui.is_popup_open(UNSAVED) {
             ui.open_popup(UNSAVED);
         }
-        if let Some(_m) = ui
-            .begin_modal_popup_config(UNSAVED)
-            .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
-            .begin()
-        {
+        if let Some(_m) = controls::auto_dialog(ui, UNSAVED, None) {
             let what = match app.pending() {
                 Some(Action::Quit) => "quitting",
                 Some(Action::RestartStudio) => "restarting",
@@ -1993,47 +1989,38 @@ impl Studio {
                 Surface::Textures => "The scenario's bitmaps".to_owned(),
                 Surface::Package => "The package".to_owned(),
             };
+            use theme::ButtonKind::{Danger, Ghost, Primary};
+            let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
             ui.text_disabled(format!("Save them before {what}?"));
+            drop(wrap);
             ui.spacing();
-            let mut answer = None;
-            // Cancel and Discard, then the save: the primary on the right.
-            if ui.button("Cancel") || ui.is_key_pressed(Key::Escape) {
-                answer = Some(Answer::Cancel);
-            }
-            ui.same_line();
-            if ui.button("Discard") {
-                answer = Some(Answer::Discard);
-            }
-            match tool {
-                Surface::Scene => {
-                    ui.same_line();
-                    if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) {
-                        if ui.button(format!("{} Save", icon::SAVE)) {
-                            answer = Some(Answer::Save);
+            let answer = controls::action_group(ui, |row| {
+                let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
+                let discard = row.button("Discard", Danger);
+                let save = match tool {
+                    Surface::Scene if matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(Some(_))) => {
+                        row.button(&format!("{} Save", icon::SAVE), Primary).then_some(Answer::Save)
+                    }
+                    Surface::Scene => {
+                        if row.button(&format!("{} Export map...", icon::SAVE), Primary) {
+                            self.save_path_dialog(app).map(Answer::SaveAs)
+                        } else {
+                            None
                         }
-                    } else if ui.button(format!("{} Export map...", icon::SAVE))
-                        && let Some(p) = self.save_path_dialog(app)
-                    {
-                        answer = Some(Answer::SaveAs(p));
                     }
-                }
-                Surface::Playlists => {
-                    ui.same_line();
-                    if ui.button(format!("{} Save", icon::SAVE)) {
-                        answer = Some(Answer::Save);
+                    Surface::Playlists => row.button(&format!("{} Save", icon::SAVE), Primary).then_some(Answer::Save),
+                    Surface::Hud => {
+                        if row.button(&format!("{} Save as...", icon::SAVE), Primary) {
+                            hud::save_dialog(self.dialogs, app).map(Answer::SaveAs)
+                        } else {
+                            None
+                        }
                     }
-                }
-                Surface::Hud => {
-                    ui.same_line();
-                    if ui.button(format!("{} Save as...", icon::SAVE))
-                        && let Some(p) = hud::save_dialog(self.dialogs, app)
-                    {
-                        answer = Some(Answer::SaveAs(p));
-                    }
-                }
-                Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package => {}
-            }
+                    Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Textures | Surface::Package => None,
+                };
+                if cancel { Some(Answer::Cancel) } else if discard { Some(Answer::Discard) } else { save }
+            });
             if let Some(a) = answer {
                 app.resolve(a);
                 if app.pending().is_none() || app.edits.picker.is_some() {
@@ -2046,39 +2033,35 @@ impl Studio {
         if app.edits.picker.is_some() && !ui.is_popup_open(EDIT_TARGET) {
             ui.open_popup(EDIT_TARGET);
         }
-        if let Some(_m) = ui
-            .begin_modal_popup_config(EDIT_TARGET)
-            .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
-            .begin()
-        {
+        if let Some(_m) = controls::auto_dialog(ui, EDIT_TARGET, None) {
             match app.edits.picker.take() {
                 None => ui.close_current_popup(),
                 Some(mut picker) => {
-                    ui.text("Which package gets your edits?");
-                    ui.spacing();
+                    let width = controls::dialog_width(ui, 400.0);
                     let mut answer = None;
-                    for (id, name) in app.local_packages() {
-                        if ui.button(format!("{id}##edit-target-{id}")) {
-                            answer = Some(EditChoice::Existing(id.clone()));
+                    let packages = app.local_packages();
+                    if !packages.is_empty() {
+                        theme::section(ui, "Use a local package");
+                        for (id, name) in packages {
+                            if package_row(ui, "edit-target", &id, &name, width) {
+                                answer = Some(EditChoice::Existing(id));
+                            }
                         }
-                        ui.same_line();
-                        ui.text_disabled(name);
                     }
-                    ui.spacing();
-                    ui.set_next_item_width(240.0);
+                    theme::section(ui, "Create a package");
+                    ui.set_next_item_width(width);
                     ui.input_text("##new-package-name", &mut picker.new_name)
                         .hint("New package name")
                         .build();
-                    ui.same_line();
-                    let d = ui.begin_disabled_with_cond(picker.new_name.trim().is_empty());
-                    if ui.button(format!("{} New package...", icon::PACKAGE)) {
-                        answer = Some(EditChoice::New(picker.new_name.clone()));
-                    }
-                    d.end();
-                    ui.spacing();
-                    if ui.button("Cancel") || ui.is_key_pressed(Key::Escape) {
-                        answer = Some(EditChoice::Cancel);
-                    }
+                    let off = picker.new_name.trim().is_empty().then_some("Enter a package name");
+                    controls::action_group(ui, |row| {
+                        if row.ghost("Cancel", "edit-target-cancel") || ui.is_key_pressed(Key::Escape) {
+                            answer = Some(EditChoice::Cancel);
+                        }
+                        if row.primary_action_off("Create package", "edit-target-new", off) {
+                            answer = Some(EditChoice::New(picker.new_name.clone()));
+                        }
+                    });
                     match answer {
                         Some(choice) => {
                             ui.close_current_popup();
@@ -2097,19 +2080,9 @@ impl Studio {
 
         // Open package.
         let asked = app.dialogs.take_want("open-package");
-        if std::mem::take(&mut self.show_open_package) || asked == Some(true) {
-            ui.open_popup(OPEN_PACKAGE);
-        }
-        let open_now = ui.is_popup_open(OPEN_PACKAGE);
-        app.dialogs.show("open-package", open_now && asked != Some(false));
-        if let Some(_m) = ui
-            .begin_modal_popup_config(OPEN_PACKAGE)
-            .flags(WindowFlags::ALWAYS_AUTO_RESIZE)
-            .begin()
-        {
-            if asked == Some(false) {
-                ui.close_current_popup();
-            }
+        let requested = std::mem::take(&mut self.show_open_package);
+        let mut want = asked.unwrap_or(requested || ui.is_popup_open(OPEN_PACKAGE));
+        controls::dialog(ui, OPEN_PACKAGE, &mut want, [400.0, 120.0], [560.0, 560.0], || {
             let list = app.session.packages();
             if list.is_empty() {
                 states::empty(
@@ -2121,22 +2094,26 @@ impl Studio {
                     ),
                 );
             }
+            let width = ui.content_region_avail()[0];
             for p in &list {
-                if ui.button(format!("Open##{}", p.dir_name())) {
+                if package_row(ui, "open-package", p.dir_name(), &p.manifest.display_name(), width) {
                     actions.push(Action::OpenPackage(p.dir_name().to_owned()));
-                    ui.close_current_popup();
+                    return true;
                 }
-                ui.same_line();
-                ui.text(&p.manifest.display_name());
-                ui.same_line();
-                ui.text_disabled(p.dir_name());
             }
-            ui.spacing();
-            if ui.button("Close") || ui.is_key_pressed(Key::Escape) {
-                ui.close_current_popup();
-            }
-        }
+            false
+        });
+        app.dialogs.show("open-package", want);
     }
+}
+
+/// Both package pickers use the whole row as the target. Show the
+/// directory only when it adds information to the display name.
+fn package_row(ui: &Ui, prefix: &str, id: &str, name: &str, width: f32) -> bool {
+    let title = if name.is_empty() { id } else { name };
+    let detail = if title == id { "" } else { id };
+    let row = controls::MenuItem::new((), format!("{prefix}-{id}"), icon::PACKAGE, title, detail);
+    controls::rich_row(ui, &row, width)
 }
 
 /// Dispatch the window's frame queue in order, including the placement inspector switch.

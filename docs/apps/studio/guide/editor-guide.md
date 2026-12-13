@@ -74,7 +74,7 @@ full resolution so their text reads. Section 13 says how they are made.
   its asset or location. [Code](../../../../crates/apps/studio/src/app/problems.rs)
 - **Apply.** Make edits in the document, then use **File > Save** (Cmd/Ctrl+S)
   to keep them. Package saves ask for a local package when the edit target
-  is unset. Pick one or enter a name and click **New package...**.
+  is unset. Pick one or enter a name and click **Create package**.
   Scripts, variants, playlist files, selected animation clips and
   generated lines save as package items. Use the editor's export
   control when you want a standalone file.

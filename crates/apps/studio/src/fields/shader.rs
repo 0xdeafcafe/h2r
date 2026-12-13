@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use dear_imgui_rs::{
-    ColorButtonFlags, InputTextMultilineFlags, ListClipper, Ui, WindowFlags,
+    ColorButtonFlags, InputTextMultilineFlags, ListClipper, Ui,
 };
 use dear_imgui_wgpu::ExternalTextureId;
 use map::{FourCC, TagId};
@@ -794,15 +794,13 @@ fn bitmap_picker(
     if std::mem::take(&mut pick.opening) {
         ui.open_popup(&title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(&title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let width = crate::ui::controls::dialog_width(ui, PICK_WIDTH);
+    let mut shown = true;
+    let Some(_modal) = crate::ui::controls::auto_dialog(ui, &title, Some(&mut shown)) else {
         return;
     };
     let doc = app.shown_tags();
-    ui.set_next_item_width(PICK_WIDTH);
+    ui.set_next_item_width(width);
     ui.input_text("##shader-pick-search", &mut pick.query)
         .hint("Search")
         .build();
@@ -821,7 +819,7 @@ fn bitmap_picker(
     theme::bounded_list(
         ui,
         "##shader-pick-list",
-        PICK_WIDTH,
+        width,
         height,
         list.len() + 1,
         PICK_ROWS,
@@ -861,7 +859,7 @@ fn bitmap_picker(
         },
     );
     ui.separator();
-    let cancel = ui.button("Cancel##shader-pick-cancel");
+    let cancel = theme::button(ui, "Cancel##shader-pick-cancel", theme::ButtonKind::Ghost);
     if let Some(v) = chosen {
         let path = SlotKind::Bitmap.path(pick.slot);
         match tag_api::set_field(doc, read.tag, &path, &v) {
@@ -891,11 +889,9 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
     if std::mem::take(&mut pick.opening) {
         ui.open_popup(title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let width = crate::ui::controls::dialog_width(ui, PICK_WIDTH);
+    let mut shown = true;
+    let Some(_modal) = crate::ui::controls::auto_dialog(ui, title, Some(&mut shown)) else {
         return;
     };
     let mut chosen = None;
@@ -914,7 +910,7 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
         ui.separator();
         ui.text_disabled("In use:");
         let height = ui.text_line_height_with_spacing();
-        theme::bounded_list(ui, "##shader-in-use-list", PICK_WIDTH, height, users.len(), PICK_ROWS.min(8), || {
+        theme::bounded_list(ui, "##shader-in-use-list", width, height, users.len(), PICK_ROWS.min(8), || {
             for (i, u) in users.iter().enumerate() {
                 let slots: Vec<String> = u.materials.iter().map(u16::to_string).collect();
                 let label = format!(
@@ -934,7 +930,7 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
     }
     ui.separator();
     ui.text_disabled("Or an object's model:");
-    ui.set_next_item_width(PICK_WIDTH);
+    ui.set_next_item_width(width);
     ui.input_text("##shader-shape-search", &mut pick.query)
         .hint("Search")
         .build();
@@ -943,7 +939,7 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
     groups.extend(COLLECTIONS);
     let list = picker::tags(doc, &groups, None, &pick.query);
     let height = ui.text_line_height_with_spacing();
-    theme::bounded_list(ui, "##shader-shape-list", PICK_WIDTH, height, list.len(), PICK_ROWS, || {
+    theme::bounded_list(ui, "##shader-shape-list", width, height, list.len(), PICK_ROWS, || {
         for i in ListClipper::new(list.len()).items_height(height).begin(ui).iter() {
             let t = list[i];
             let label = format!("{}##shape-o{i}", doc.tag_label(t.id.0));
@@ -957,7 +953,7 @@ fn shape_picker(ui: &Ui, app: &App, st: &mut ShaderUi) {
         }
     });
     ui.separator();
-    let cancel = ui.button("Cancel##shader-shape-cancel");
+    let cancel = theme::button(ui, "Cancel##shader-shape-cancel", theme::ButtonKind::Ghost);
     if let Some(s) = chosen {
         st.shape = s;
         ui.close_current_popup();

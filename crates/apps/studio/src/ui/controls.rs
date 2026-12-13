@@ -564,20 +564,6 @@ fn next_window_bounds(min: [f32; 2], max: [f32; 2]) {
     }
 }
 
-/// Put the next window in the middle of the screen (every frame, so its own size is known), so a
-/// popup that sizes itself opens centred, not against an edge.
-pub fn next_popup_centred(ui: &Ui) {
-    let size = ui.io().display_size();
-    // SAFETY: sets the next window's position on the UI thread's context.
-    unsafe {
-        dear_imgui_rs::sys::igSetNextWindowPos(
-            dear_imgui_rs::sys::ImVec2_c { x: size[0] * 0.5, y: size[1] * 0.5 },
-            dear_imgui_rs::sys::ImGuiCond_Always as i32,
-            dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
-        );
-    }
-}
-
 /// What a [`MenuItem`] marks (an icon control's glyph is a [`Mark`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MenuMark {
@@ -1135,11 +1121,20 @@ pub fn check_glyphs(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String
     out
 }
 
+const DIALOG_MARGIN: f32 = 16.0;
+
+/// Width available to a content-sized form before its first layout.
+/// Keep a practical minimum for inputs. Narrower screens can scroll.
+pub(crate) fn dialog_width(ui: &Ui, preferred: f32) -> f32 {
+    let outer = DIALOG_MARGIN + theme::DIALOG_PADDING[0];
+    (ui.main_viewport().work_size()[0] - 2.0 * outer).max(180.0).min(preferred)
+}
+
 /// Leave room for the shadow and keep the title bar reachable even
 /// when the requested minimum is larger than the work area.
 fn dialog_bounds(work: [f32; 2], mut min: [f32; 2], mut max: [f32; 2]) -> ([f32; 2], [f32; 2]) {
     for axis in 0..2 {
-        let room = (work[axis] - 32.0).max(1.0);
+        let room = (work[axis] - 2.0 * DIALOG_MARGIN).max(1.0);
         max[axis] = max[axis].min(room);
         min[axis] = min[axis].min(max[axis]);
     }
@@ -1158,6 +1153,33 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
     } else if !*want && !up {
         return;
     }
+    place_dialog(ui, min, max);
+    let mut open = true;
+    let Some(modal) = theme::dialog_surface(ui, id, Some(&mut open), dear_imgui_rs::WindowFlags::empty()) else {
+        *want = false;
+        return;
+    };
+    let close = !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) || body();
+    if close {
+        ui.close_current_popup();
+    }
+    drop(modal);
+    *want = open && !close;
+}
+
+/// A content-sized dialog whose caller owns its popup and close logic.
+/// Pass a flag for title-bar dismissal, or None when an explicit answer
+/// is required. Fixed-width canvases remain reachable on small screens.
+pub(crate) fn auto_dialog<'ui>(ui: &'ui Ui, id: &'ui str, open: Option<&'ui mut bool>) -> Option<theme::DialogSurface<'ui>> {
+    use dear_imgui_rs::WindowFlags;
+    if !ui.is_popup_open(id) {
+        return None;
+    }
+    place_dialog(ui, [0.0; 2], [f32::MAX; 2]);
+    theme::dialog_surface(ui, id, open, WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::HORIZONTAL_SCROLLBAR)
+}
+
+fn place_dialog(ui: &Ui, min: [f32; 2], max: [f32; 2]) {
     let viewport = ui.main_viewport();
     let [x, y] = viewport.work_pos();
     let [w, h] = viewport.work_size();
@@ -1172,9 +1194,6 @@ pub fn dialog(ui: &Ui, id: &str, want: &mut bool, min: [f32; 2], max: [f32; 2], 
             dear_imgui_rs::sys::ImVec2_c { x: 0.5, y: 0.5 },
         );
     }
-    if theme::dialog_surface(ui, id, || !*want || ui.is_key_pressed(dear_imgui_rs::Key::Escape) || body()) {
-        *want = false;
-    }
 }
 
 #[cfg(test)]
@@ -1187,6 +1206,58 @@ mod tests {
         assert_eq!(dialog_bounds([1280.0, 900.0], picker.0, picker.1), picker);
         assert_eq!(dialog_bounds([500.0, 360.0], picker.0, picker.1), ([468.0, 328.0], [468.0, 328.0]));
         assert_eq!(dialog_bounds([640.0, 360.0], [360.0, 0.0], [560.0, 400.0]), ([360.0, 0.0], [560.0, 328.0]));
+    }
+
+    #[test]
+    fn dismissing_a_nested_picker_keeps_the_decision_dialog_and_its_inset() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = crate::headless::Headless::new([500.0, 360.0], 1.0) else {
+            return;
+        };
+        let outer = "Edit target###test-target";
+        let inner = "Choose###test-picker";
+        let mut frames = 0;
+        for frame in 0..3 {
+            h.draw(|ui| {
+                ui.window("Host###nested-test").build(|| {
+                    if frame == 0 {
+                        ui.open_popup(outer);
+                    }
+                    let font = ui.current_font();
+                    let parent = auto_dialog(ui, outer, None).expect("still awaiting an explicit answer");
+                    assert_eq!(ui.current_font(), font);
+                    assert_eq!(dialog_width(ui, 760.0), 436.0);
+                    assert_eq!(dialog_width(ui, 300.0), 300.0);
+                    let origin = ui.cursor_pos();
+                    assert_eq!(origin, [16.0, 54.0]);
+                    ui.dummy([310.0, 30.0]);
+                    let next = ui.cursor_pos();
+                    if frame == 0 {
+                        ui.open_popup(inner);
+                    }
+                    // ImGui closes the child when its open flag clears.
+                    let mut show_child = frame == 0;
+                    {
+                        let child = auto_dialog(ui, inner, Some(&mut show_child));
+                        assert_eq!(child.is_some(), frame == 0);
+                        if child.is_some() {
+                            assert_eq!(ui.cursor_pos(), origin);
+                            ui.dummy([200.0, 50.0]);
+                        }
+                    }
+                    assert_eq!(ui.cursor_pos(), next);
+                    assert_eq!(ui.current_font(), font);
+                    if frame == 2 {
+                        assert!(!ui.is_popup_open(inner));
+                        ui.close_current_popup();
+                    }
+                    drop(parent);
+                    assert_eq!(ui.is_popup_open(outer), frame != 2);
+                    frames += 1;
+                });
+            }).unwrap();
+        }
+        assert_eq!(frames, 3);
     }
 
     #[test]

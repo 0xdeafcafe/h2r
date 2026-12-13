@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use dear_imgui_rs::{Key, Ui, WindowFlags};
+use dear_imgui_rs::{Key, Ui};
 use serde_json::json;
 
 use crate::app::{App, jobs::CATALOG};
+use crate::ui::controls;
 
 const TITLE: &str = "Run job###console-run-job";
 
@@ -32,10 +33,8 @@ impl Form {
         if std::mem::take(&mut self.opening) {
             ui.open_popup(TITLE);
         }
-        let popup = ui
-            .begin_modal_popup_config(TITLE)
-            .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-            .begin();
+        let mut shown = true;
+        let popup = controls::auto_dialog(ui, TITLE, Some(&mut shown));
         self.active = popup.is_some();
         let _popup = popup?;
         if ui.is_key_pressed(Key::Escape) {
@@ -76,12 +75,11 @@ impl Form {
             .params
             .iter()
             .any(|p| p.required && self.values.get(p.name).is_none_or(|v| v.trim().is_empty()));
-        let cancel = ui.button("Cancel");
-        ui.same_line();
-        let run = {
-            let _disabled = ui.begin_disabled_with_cond(missing);
-            ui.button("Run")
-        };
+        let (cancel, run) = controls::action_group(ui, |row| {
+            let cancel = row.ghost("Cancel", "job-cancel");
+            let run = row.primary_action_off("Run", "job-start", missing.then_some("Fill in the required parameters"));
+            (cancel, run)
+        });
         if run {
             let params = self
                 .values

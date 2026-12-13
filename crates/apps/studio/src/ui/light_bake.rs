@@ -133,7 +133,6 @@ fn confirm_dialog(ui: &Ui, app: &mut App) {
         return;
     };
     let mut want = true;
-    controls::next_popup_centred(ui);
     controls::dialog(ui, CONFIRM_POPUP, &mut want, [380.0, 110.0], [520.0, 260.0], || {
         ui.text_wrapped(ask.question());
         ui.spacing();

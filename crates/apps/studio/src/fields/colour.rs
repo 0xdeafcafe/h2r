@@ -20,7 +20,7 @@
 //! lists them.
 
 use crate::ui::controls;
-use dear_imgui_rs::{ColorButtonFlags, ColorPickerFlags, Key, MouseButton, Ui, WindowFlags};
+use dear_imgui_rs::{ColorButtonFlags, ColorPickerFlags, Key, MouseButton, Ui};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, FieldView, Hint, Kind};
@@ -547,11 +547,8 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
     if opening {
         ui.open_popup(&title);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(&title)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let mut shown = true;
+    let Some(_modal) = controls::auto_dialog(ui, &title, Some(&mut shown)) else {
         let mut s = st.settings.clone();
         if let Some(a) = finish(&mut open, &mut s) {
             actions.push(a);
@@ -661,7 +658,7 @@ fn editor(
     drop(off);
 
     ui.separator();
-    let close = ui.button("Done") || ui.is_key_pressed(Key::Escape);
+    let close = theme::button(ui, "Done", theme::ButtonKind::Primary) || ui.is_key_pressed(Key::Escape);
     if close {
         actions.extend(finish(open, settings));
     }

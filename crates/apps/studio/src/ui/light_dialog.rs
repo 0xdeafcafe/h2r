@@ -4,7 +4,7 @@
 //! memory profile. Once started it shows each map's bar and the whole
 //! queue's; closing it leaves the queue running. Opened from the
 //! Environment tool's Bake group and the Content menu.
-use dear_imgui_rs::{Key, StyleColor, Ui, WindowFlags};
+use dear_imgui_rs::{Key, StyleColor, Ui};
 
 use super::controls;
 use crate::app::App;
@@ -27,16 +27,13 @@ pub(super) fn modal(ui: &Ui, app: &mut App) {
     if !ui.is_popup_open(POPUP) {
         ui.open_popup(POPUP);
     }
-    let Some(_modal) = ui
-        .begin_modal_popup_config(POPUP)
-        .flags(WindowFlags::ALWAYS_AUTO_RESIZE | WindowFlags::NO_SAVED_SETTINGS)
-        .begin()
-    else {
+    let mut shown = true;
+    let Some(_modal) = controls::auto_dialog(ui, POPUP, Some(&mut shown)) else {
+        if !shown {
+            app.light_bake.dialog.open = false;
+        }
         return;
     };
-    ui.text("Generate lightmaps");
-    ui.text_disabled("Bakes each map's lightmaps one after another with h2 lighting lightmaps");
-    ui.separator();
     let show_queue = !app.light_bake.queue.items.is_empty() && !app.light_bake.dialog.setup;
     let close = if show_queue { queue_view(ui, app) } else { form(ui, app) };
     if close || ui.is_key_pressed(Key::Escape) {
@@ -56,7 +53,7 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     let queued = app.light_bake.queue.active();
     let d = &mut app.light_bake.dialog;
 
-    ui.text_disabled("Maps");
+    theme::section(ui, "Maps");
     if let Some(i) = controls::segmented(ui, &SCOPE_LABELS, "lq-scope", d.scope as usize) {
         d.scope = [Scope::Current, Scope::Maps, Scope::All][i];
     }
@@ -72,8 +69,7 @@ fn form(ui: &Ui, app: &mut App) -> bool {
         }
     }
 
-    ui.spacing();
-    ui.text_disabled("Tier");
+    theme::section(ui, "Tier");
     if let Some(i) = controls::segmented(ui, &TIER_LABELS, "lq-tier", d.tier) {
         d.tier = i;
     }
@@ -83,7 +79,7 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     ui.set_item_tooltip(
         "On keeps BSPs already baked at this tier or higher; off bakes this tier again",
     );
-    ui.text_disabled("Memory");
+    theme::section(ui, "Memory");
     if let Some(i) = controls::segmented(ui, &MEMORY_LABELS, "lq-memory", d.memory) {
         d.memory = i;
     }
@@ -156,11 +152,12 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
     let spacing = ui.clone_style().item_spacing()[1];
     let row = theme::control_h() + spacing;
     let rows: usize = sections.iter().map(|s| s.maps.len() + 1).sum();
-    theme::bounded_list(ui, "##lq-maps", WIDTH, row, rows, 12, || {
+    let width = controls::dialog_width(ui, WIDTH);
+    theme::bounded_list(ui, "##lq-maps", width, row, rows, 12, || {
         for (n, section) in sections.iter().enumerate() {
             let all_on = section.maps.iter().all(|(stem, _)| d.picked.contains(stem));
             controls::readout(ui, &section.label.to_uppercase(), Some(theme::FAINT));
-            ui.same_line_with_pos(WIDTH - 110.0);
+            ui.same_line_with_pos(width - 110.0);
             if controls::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}")) {
                 for (stem, _) in &section.maps {
                     if all_on {
@@ -197,10 +194,11 @@ fn queue_view(ui: &Ui, app: &mut App) -> bool {
         _ => format!("Done: {} baked, {} up to date, {} failed", c[2], c[3], c[4]),
     };
     controls::readout(ui, &head, None);
-    bar(ui, f32::from(q.percent()) / 100.0, WIDTH, 14.0, theme::ACCENT, Some(format!("{}%", q.percent())));
+    let width = controls::dialog_width(ui, WIDTH);
+    bar(ui, f32::from(q.percent()) / 100.0, width, 14.0, theme::ACCENT, Some(format!("{}%", q.percent())));
     ui.spacing();
     let row = ui.text_line_height_with_spacing() + 12.0;
-    theme::bounded_list(ui, "##lq-queue", WIDTH, row, q.items.len(), 12, || {
+    theme::bounded_list(ui, "##lq-queue", width, row, q.items.len(), 12, || {
         for item in &q.items {
             item_row(ui, item);
         }
@@ -238,13 +236,14 @@ fn item_row(ui: &Ui, item: &Item) {
         ItemState::Failed(_) => ("failed".to_owned(), theme::ERROR),
         ItemState::Cancelled => ("cancelled".to_owned(), theme::WARN),
     };
-    ui.text(&item.map);
-    ui.same_line_with_pos(WIDTH - 110.0);
+    let width = ui.content_region_avail()[0];
+    ui.text(controls::fit_text(ui, &item.map, width - 118.0));
+    ui.same_line_with_pos(width - 110.0);
     ui.text_colored(colour, &word);
     if let ItemState::Failed(why) = &item.state {
         ui.set_item_tooltip(why);
     }
-    bar(ui, f32::from(item.percent) / 100.0, WIDTH - 16.0, 6.0, colour, None);
+    bar(ui, f32::from(item.percent) / 100.0, width, 6.0, colour, None);
 }
 
 /// A bar `fraction` full, in `colour`.
