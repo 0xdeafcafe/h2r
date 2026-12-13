@@ -7,7 +7,8 @@ use std::cell::{Cell, RefCell};
 use guest_layout::handle::DatumHandle;
 use guest_layout::memory::{GuestMemory, MemFault};
 use guest_layout::points::{
-    HUD_TEXT_BOUNDS, HUD_TEXT_DRAW, HUD_TEXT_MEASURE, HUD_TEXT_SETUP, HUD_TEXT_SUBSTITUTE, SCENARIO,
+    HUD_TEXT_BOUNDS, HUD_TEXT_DRAW, HUD_TEXT_MEASURE, HUD_TEXT_SETUP, HUD_TEXT_SUBSTITUTE,
+    HUD_TRAINING_DRAW, SCENARIO,
 };
 use guest_layout::tags::{entry_layout, tag_entry_checked};
 use hooks::{BuildError, Builder, Manifest};
@@ -31,6 +32,20 @@ const HELP_SHOWN: u32 = 1;
 const HELP_MESSAGE: u32 = 0x138c;
 const OBJECTIVE_MESSAGE: u32 = 0x1390;
 const OBJECTIVE_TIME: u32 = 0x1394;
+
+// Only suppress automatic lessons. Setting hud_enable_training to false
+// also hides the scripted box. Match the draw's check at 0x1e70c3 so
+// explicit text (including the HUD kit) still wins over automatic lessons.
+fn hide_automatic_training(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
+    use crate::hud_kit::{TRAINING, TRAINING_ID, TRAINING_SHOWN};
+    if !crate::h1_script_builtins::converted_campaign(mem) {
+        return Ok(false);
+    }
+    let state = mem.u32(TRAINING)?;
+    Ok(state != 0
+        && (mem.u8(state + TRAINING_SHOWN)? == 0
+            || matches!(mem.u32(state + TRAINING_ID)?, 0 | u32::MAX)))
+}
 
 // Locals of the draw at 0x24cf66, and its two native call return addresses.
 const SCREEN_LOCAL: u32 = 0x40;
@@ -285,6 +300,14 @@ pub fn install(registry: &mut hooks::Registry) -> Result<(), BuildError> {
         manifest: Manifest::new(FEATURE, "Halo 1 help and objectives"),
         build: |b: &mut Builder| {
             b.snapshot(hooks::SnapshotPolicy::Stateless);
+            b.raw()
+                .before(&HUD_TRAINING_DRAW, "use scripted campaign lessons", |c| {
+                    if hide_automatic_training(&*c.ctx.memory()).unwrap_or(false) {
+                        return c.ret(0).map(hooks::Flow::Return);
+                    }
+                    Ok(hooks::Flow::Continue)
+                })
+                .context_only();
             let scratch = b.guest_alloc(
                 4 * TEXT_CAPACITY as u32 * 2,
                 runtime::guest::Permissions::RW,
@@ -380,6 +403,33 @@ pub fn install(registry: &mut hooks::Registry) -> Result<(), BuildError> {
 mod tests {
     use super::*;
     use guest_layout::memory::FlatMemory;
+
+    #[test]
+    fn only_campaign_lessons_replace_automatic_training() {
+        use crate::health::CACHE_MAP_NAME;
+        use crate::hud_kit::{TRAINING, TRAINING_ID, TRAINING_SHOWN};
+        let mut mem = FlatMemory::new(0x0051_0000, 0x0004_0000);
+        let state = 0x0051_8000;
+        mem.set_u32(TRAINING, state).unwrap();
+        for (name, hide) in [
+            ("a10", true),
+            ("b30", true),
+            ("bloodgulch", false),
+            ("01a_tutorial", false),
+        ] {
+            mem.write(CACHE_MAP_NAME, format!("{name}\0").as_bytes())
+                .unwrap();
+            mem.set_u32(state + TRAINING_ID, 123).unwrap();
+            mem.set_u8(state + TRAINING_SHOWN, 0).unwrap();
+            assert_eq!(hide_automatic_training(&mem).unwrap(), hide, "{name}");
+            mem.set_u8(state + TRAINING_SHOWN, 1).unwrap();
+            assert!(!hide_automatic_training(&mem).unwrap(), "{name}");
+            for empty in [0, u32::MAX] {
+                mem.set_u32(state + TRAINING_ID, empty).unwrap();
+                assert_eq!(hide_automatic_training(&mem).unwrap(), hide, "{name}");
+            }
+        }
+    }
 
     #[test]
     fn legacy_message_copies_text_and_controller_action() {

@@ -69,6 +69,12 @@ The pickup argument can name an [installed font glyph](../../../platform/input/b
 
 ## Script control and the native HUD draw
 
+Halo 1 campaign scripts control tutorial timing, including the cryotube
+calibration. On these levels, `h1_runtime::h1_hud_text` skips Halo 2's automatic
+lessons at `HUD_TRAINING_DRAW` (`0x1e6fe0`) unless the box has an explicit
+scripted message. This applies across HUD and sandbox choices and to resumed
+checkpoints. CE help and objectives keep their own visibility controls.
+
 Every HUD builtin slot (664 to 672 messages and timers, 657 to 663 controls, 903 `display_scenario_help`) has a native evaluator that `h1_campaign::scripts::hud::BUILTINS` checks by address and signature in the retail XBE. `h1_runtime::h1_hud_text` draws the selected message through Halo 2's legacy HUD path, with the countdown, help flashing and widget colours handled in its hooks. Slot table, evaluator addresses and draw path: [reference](notes/2026-12-05-text-reference.md#script-control-and-the-native-hud-draw).
 
 ## Commands
