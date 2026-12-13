@@ -68,16 +68,6 @@ The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_el
 
 The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
 
-For actors with converted model variants, `characters::actor_variants::colours`
-copies the biped’s default variant and initial colour permutations from
-`bipd +0x30` and `+0xd4` into Halo 2’s `obje.default_variant` and
-`obje.change_colors`. Halo 2 selects eligible rows by **variant name**
-(`0xbe3c7..0xbe44d`), then applies their weights and RGB bounds. Both
-Brute armour channels have twelve named choices. For example,
-`captain_major` is model variant 11 and colour row 8. The
-[material](material-inputs.md#change-colours) reads both channels.
-Multiplayer players keep their profile colour slots.
-
 `ai::warehouse_carrier` and `ai::lakebed` read Floodgate's carrier, combat forms and Stalker from `050_floodvoi`. The carrier has its own biped and inherits from `ai\generic`. Each graph requires the matching exported units from this mission. The carrier and lakebed graphs can succeed independently.
 
 `ai::summit` reads the human, Brute and Elite Flood combat forms and the Stalker from `120_halo`. The shielded Elite shares the Elite biped and keeps its promotion link. The unitless Pure Form supplies the Flood actor class for the Stalker. The converter records the missing Stalker class and transformations as a loss.
@@ -91,14 +81,13 @@ Halo 2 supplies styles and the other behaviour tables, including combat. The con
 
 ## Data read from Halo 3
 
-The converter reads Halo 3's tags through `h3-map`'s definitions and
-writes each number to the converted tags. A Halo 3 field with a Halo 2
-field of the same name and meaning goes to that retail byte; a field
-Halo 2 has no byte for goes to the `bipd` engine extension. Field by field:
-[the research note](notes/2026-12-06-h3-bipeds-research.md#halo-3-tag-fields).
+The converter reads Halo 3 tags through `h3-map`. It writes compatible
+values to Halo 2’s retail fields and keeps extra fields in the `bipd`
+extension. See [the research note](notes/2026-12-06-h3-bipeds-research.md#halo-3-tag-fields).
 
 | Halo 3 source | Fields the system reads | Lands in |
 |---|---|---|
+| `bipd +0x30` and `+0xd4` | default variant and [actor colours](material-inputs.md#change-colours) | retail `obje.default_variant` and `obje.change_colors` for actors with converted model variants |
 | `bipd` biped part `+0x30c..+0x37c` | turning speeds and threshold, `biped_flags`, jump velocity, soft and hard landing times and velocities, death landing velocity, stun duration, crouch transition time and velocity | retail `bipd +0x1ec..+0x250` |
 | `bipd +0x338..+0x358` | standing and crouching eye heights (0.62 and 0.45 world units for both multiplayer bipeds), crouch transition time, camera interpolation angles, movement scales and exclusion distance | retail `+0x218..+0x238`. On foot, `0xcafc0` interpolates the heights by the crouch fraction at unit `+0x2c4` and applies the unit scale at `+0xa0` |
 | `bipd` character physics `+0x38c..+0x3fc` | `biped_flags_2`, standing and crouching height, radius, mass, living and dead materials, slope angles with their cosines and sines, uphill and downhill scales | retail `+0x264..+0x2c8`; flag bits Halo 2 lacks to the extension |
