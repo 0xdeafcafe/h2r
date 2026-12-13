@@ -1211,6 +1211,20 @@ pub struct ModelLayouts {
 }
 
 impl ModelLayouts {
+    /// Commit an independently prepared object's choices in placement order.
+    /// A conflict needs the level's original keys during conversion, so leave
+    /// this table untouched and let the caller rebind that object in order.
+    #[must_use]
+    pub fn accept(&mut self, prepared: Self) -> bool {
+        if prepared.first.iter().any(|(key, layout)| {
+            self.first.get(key).is_some_and(|first| first != layout)
+        }) {
+            return false;
+        }
+        self.first.extend(prepared.first);
+        true
+    }
+
     fn assign(&mut self, key: &mut TagKey, layout: &'static str) {
         if *self.first.entry(key.clone()).or_insert(layout) != layout {
             key.path.push_str(layout);

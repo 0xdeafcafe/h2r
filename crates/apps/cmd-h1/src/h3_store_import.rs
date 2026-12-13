@@ -580,13 +580,31 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
 
 /// The most threads that build lightmaps and texture packs at once: each
 /// holds a map set and a structure's worth of lighting in memory.
-const MAX_WORKERS: usize = 4;
+pub(crate) const MAX_WORKERS: usize = 4;
 /// The shared default bitmaps' folder: the same tags in every map, read
 /// from the shared maps.
 const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
 
-type SourceReader = xiso::FileSlice<BufReader<File>>;
+pub(crate) type SourceReader = xiso::FileSlice<BufReader<File>>;
 type SourceResources = Arc<h3_map::resource_index::ResourceIndex<SourceReader>>;
+
+/// Each worker needs its own seek position. Share the resource catalogue
+/// and already inflated pages without holding the writer's map borrowed.
+fn worker_reader<'a>(
+    iso: &'a Path,
+    stem: &'a str,
+    set: &h3_map::resource::MapSet<SourceReader>,
+) -> impl Fn() -> Result<h3_map::resource::MapSet<SourceReader>, String> + Sync + use<'a> {
+    let resources = set.resources.clone();
+    let cache = set.cache.clone();
+    move || {
+        let mut reader = disc::open_set(|| File::open(iso).map(BufReader::new), stem)
+            .map_err(|e| e.to_string())?;
+        reader.resources.clone_from(&resources);
+        reader.cache.clone_from(&cache);
+        Ok(reader)
+    }
+}
 
 /// Build the source table on the first actual conversion. A dry run or a
 /// run that skips every map has no bitmap tags to read.
@@ -1189,7 +1207,9 @@ fn import_map(r: &Request, shared: &Shared, store: &mut Store, glyphs: &mut Weap
             say(line);
         }
     }
+    let open = worker_reader(r.iso, &source.stem, &set);
     let inputs = LevelInputs {
+        open: &open,
         data: r.data,
         campaign: campaign.as_ref(),
         content: r.content,
@@ -1688,15 +1708,7 @@ fn structures(
     } else {
         // Independent cursors, shared resource index. Only this thread owns
         // the store, water files, report and selection of active structures.
-        let resources = set.resources.clone();
-        let open = || {
-            disc::open_set(|| File::open(iso).map(BufReader::new), &source.stem)
-                .map(|mut reader| {
-                    reader.resources.clone_from(&resources);
-                    reader
-                })
-                .map_err(|e| e.to_string())
-        };
+        let open = worker_reader(iso, &source.stem, set);
         let Ok(()) = crate::import_workers::ordered_init(
             0..names.len(),
             MAX_WORKERS,

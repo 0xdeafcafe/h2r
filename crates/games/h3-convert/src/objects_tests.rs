@@ -720,6 +720,30 @@ fn disc_the_pines_leaves_have_a_native_family() {
 }
 
 #[test]
+fn shared_model_layouts_commit_prepared_objects_in_placement_order() {
+    let mut first = ModelLayouts::default();
+    let a = TagKey::new(FourCC(*b"hlmt"), r"halo3\model");
+    let b = TagKey::new(FourCC(*b"coll"), r"halo3\collision");
+    let prepare = |physics: bool| {
+        let mut local = ModelLayouts::default();
+        local.bind(&mut a.clone(), Some(&mut b.clone()), !physics, physics);
+        local
+    };
+    for physics in [false, true] {
+        let later = prepare(!physics);
+        assert!(first.accept(prepare(physics)));
+        assert!(first.accept(prepare(physics)));
+        assert!(!first.accept(later));
+        let (mut model, mut collision) = (a.clone(), b.clone());
+        first.bind(&mut model, Some(&mut collision), physics, !physics);
+        assert_ne!(model, a);
+        assert_ne!(collision, b);
+        assert!(first.accept(prepare(physics)));
+        first = ModelLayouts::default();
+    }
+}
+
+#[test]
 fn shared_model_layouts_keep_the_first_key_and_reuse_each_other_layout() {
     let model = TagKey::new(FourCC(*b"hlmt"), r"halo3\shared");
     let collision = TagKey::new(FourCC(*b"coll"), r"halo3\shared");

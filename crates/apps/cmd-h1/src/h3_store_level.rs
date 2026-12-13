@@ -36,7 +36,7 @@ use map::build::Block;
 use tags::repo::{LooseTag, TagKey, TagSource, Value};
 use workspace::sandbox::{Row, Sandbox};
 
-use crate::h3_store_import::{CONVERTER, Counts};
+use crate::h3_store_import::{CONVERTER, Counts, MAX_WORKERS, SourceReader};
 
 /// A Halo 3 level's native sandbox: its items are Halo 2's, and a `halo1`
 /// or `halo3` build swaps them by role (the level step converts Halo 3's
@@ -540,6 +540,8 @@ impl Campaign {
 
 /// What the level step is given.
 pub struct LevelInputs<'a> {
+    /// Independent map cursors for placement and library workers.
+    pub open: &'a (dyn Fn() -> Result<MapSet<SourceReader>, String> + Sync),
     /// Root for the composed campaign texture pack.
     pub data: &'a Path,
     /// Required for campaign and forbidden for multiplayer.
@@ -1790,63 +1792,99 @@ fn object_step<R: Read + Seek>(
     let jobs = wanted.into_iter().map(|o| (o, false, true))
         .chain(skies.into_iter().map(|o| (o, true, true)))
         .chain(library.into_iter().map(|o| (o, false, false)));
+    let (globals, sounds, particles) = (inputs.globals, inputs.sounds, inputs.particles);
     let mut layouts = h3_convert::objects::ModelLayouts::default();
-    for (o, sky, placed) in jobs {
-        let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
-        let done = match id {
-            None => Err(format!("{}: not in the map", o.key(prefix))),
-            Some(id) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                if sky {
-                    h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
-                } else {
-                    let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(inputs.sounds, set, id);
-                    h3_convert::objects::convert_level_object(
-                        set, id, prefix, inputs.globals, Some(&mut store_sound), inputs.particles, &mut layouts,
-                    )
-                }
-            }))
-            .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
-            .map_err(|e| e.to_string()),
-        };
-        let result = done.and_then(|c| {
-            for t in &c.tags {
-                let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
-                let bytes = tags::repo::format::encode(&built.tag);
-                if let Some(had) = out.written.get(&t.key) {
-                    if *had != bytes {
-                        out.losses.push((
-                            t.key.clone(),
-                            "converted two ways (by two objects); the first is kept".into(),
-                        ));
+    // The same ordered queue as the Halo 1 export. Only the writer can
+    // select a shared model's first layout or commit a store variant.
+    let Ok(()) = crate::import_workers::ordered_init(
+        jobs.collect::<Vec<_>>(),
+        MAX_WORKERS,
+        inputs.open,
+        |reader, (o, sky, placed)| {
+            let mut local = h3_convert::objects::ModelLayouts::default();
+            let prepared = reader.as_mut().ok().map(|reader| {
+                prepare_object(reader, &o, sky, sky_fallback, globals, sounds, particles, &mut local)
+            });
+            (o, sky, placed, local, prepared)
+        },
+        |(o, sky, placed, local, prepared)| {
+            // A shared model can require a second collision layout. Only
+            // rebind that chain, or use the warm map if no cursor opened.
+            let done = match prepared {
+                Some(done) if layouts.accept(local) => done,
+                _ => prepare_object(set, &o, sky, sky_fallback, globals, sounds, particles, &mut layouts),
+            };
+            let result = done.and_then(|c| {
+                for t in &c.tags {
+                    let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
+                    let bytes = tags::repo::format::encode(&built.tag);
+                    if let Some(had) = out.written.get(&t.key) {
+                        if *had != bytes {
+                            out.losses.push((
+                                t.key.clone(),
+                                "converted two ways (by two objects); the first is kept".into(),
+                            ));
+                        }
+                        continue;
                     }
-                    continue;
+                    let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
+                    step.objects.add(&put);
+                    note_variant(variants, &t.key, &put);
+                    out.written.insert(t.key.clone(), bytes);
                 }
-                let put = store.put_built(source, CONVERTER, &built).map_err(|e| format!("{}: {e}", t.key))?;
-                step.objects.add(&put);
-                note_variant(variants, &t.key, &put);
-                out.written.insert(t.key.clone(), bytes);
+                let materials = out.object_materials(&o.group, placed, inputs.campaign.is_some());
+                materials.extend(c.materials.iter().cloned());
+                out.losses.extend(c.losses.iter().cloned());
+                Ok(c.key)
+            });
+            if result.is_ok() {
+                step.objects_converted += 1;
+            } else {
+                step.objects_failed += 1;
             }
-            let materials = out.object_materials(&o.group, placed, inputs.campaign.is_some());
-            materials.extend(c.materials.iter().cloned());
-            out.losses.extend(c.losses.iter().cloned());
-            Ok(c.key)
-        });
-        if result.is_ok() {
-            step.objects_converted += 1;
-        } else {
-            step.objects_failed += 1;
-        }
-        if !placed {
-            if let Err(why) = result {
-                out.losses.push((o.key(prefix), format!("object export: {why}")));
+            if !placed {
+                if let Err(why) = result {
+                    out.losses.push((o.key(prefix), format!("object export: {why}")));
+                }
+            } else if sky {
+                out.skies.insert(o, result);
+            } else {
+                out.placed.insert(o, result);
             }
-        } else if sky {
-            out.skies.insert(o, result);
-        } else {
-            out.placed.insert(o, result);
-        }
-    }
+            Ok::<_, std::convert::Infallible>(())
+        },
+    );
     out
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_object<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    o: &Object,
+    sky: bool,
+    sky_fallback: [f32; 3],
+    globals: &[String],
+    sounds: &BTreeSet<TagKey>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+    layouts: &mut h3_convert::objects::ModelLayouts,
+) -> Result<h3_convert::objects::Object, String> {
+    let prefix = Game::Halo3.prefix();
+    let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
+    match id {
+        None => Err(format!("{}: not in the map", o.key(prefix))),
+        Some(id) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            if sky {
+                h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
+            } else {
+                let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(sounds, set, id);
+                h3_convert::objects::convert_level_object(
+                    set, id, prefix, globals, Some(&mut store_sound), particles, layouts,
+                )
+            }
+        }))
+        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
+        .map_err(|e| e.to_string()),
+    }
 }
 
 /// Exports all sound scenery and resolves each placement
