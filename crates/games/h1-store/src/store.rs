@@ -790,12 +790,51 @@ impl Store {
         converter: u32,
         built: &crate::Built,
     ) -> Result<Outcome> {
-        let key = &built.tag.key;
+        let tag = self.marked(&built.tag)?;
+        self.put_generated(source, converter, &tag, &built.raws)
+    }
+
+    /// A new visual model on an extracted Halo 2 biped keeps that biped's
+    /// native simulation. The Halo 1 marker would request an `h1mv` movement
+    /// definition that the rig does not have. Only accept a complete retail
+    /// biped tree. Its render resources belong to the separate model tag.
+    pub fn put_generated_halo2_biped(
+        &mut self,
+        source: &Source,
+        converter: u32,
+        tag: &LooseTag,
+    ) -> Result<Outcome> {
+        if self.game != Game::Halo1
+            || tag.key.group != map::FourCC(*b"bipd")
+            || !tag.tree().is_some_and(|tree| {
+                tree.format == TagFormat::Halo2
+                    && tree.raws.is_empty()
+                    && tree
+                        .nodes
+                        .first()
+                        .is_some_and(|n| n.count == 1 && n.size == 0x314 && n.bytes.len() == 0x314)
+            })
+        {
+            return Err(Error::Unsupported {
+                key: tag.key.clone(),
+                what: "expected a native Halo 2 biped for the Halo 1 cast".into(),
+            });
+        }
+        self.put_generated(source, converter, tag, &[])
+    }
+
+    fn put_generated(
+        &mut self,
+        source: &Source,
+        converter: u32,
+        tag: &LooseTag,
+        raws: &[Vec<u8>],
+    ) -> Result<Outcome> {
+        let key = &tag.key;
         if !self.game.owns(key) {
             return Err(Error::NotOwn { game: self.game, key: key.clone() });
         }
-        let tag = self.marked(&built.tag)?;
-        let bytes = tags::repo::format::encode(&tag);
+        let bytes = tags::repo::format::encode(tag);
         let inputs = self.built_inputs(key, converter, &bytes);
         let entries = self.entries(key);
         let main_version = entries.iter().filter(|e| e.variant.is_none()).map(|e| e.converter).max();
@@ -805,10 +844,10 @@ impl Store {
             self.clear_errors(key);
             return Ok(Outcome::Reused { variant });
         }
-        for raw in &built.raws {
+        for raw in raws {
             self.repo.put_raw(raw)?;
         }
-        let mut stored = self.repo.put(&tag)?;
+        let mut stored = self.repo.put(tag)?;
         if upgrade && matches!(stored, Stored::Variant(_)) {
             // Archive the outgoing bytes before replacing main. A hash variant
             // remains readable across upgrades, including one that a previous

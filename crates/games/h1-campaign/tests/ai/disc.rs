@@ -198,7 +198,7 @@ fn h1_actor_variants_and_their_characters() {
     }
 }
 
-/// Both retained species occur together on this disc map. Follow the
+/// Both source rigs occur together on this gameplay disc map. Follow the
 /// character's actual unit and model links so a same-named but unrelated
 /// tag elsewhere in the cache cannot satisfy the check.
 #[test]

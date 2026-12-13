@@ -259,8 +259,8 @@ fn campaign_character_variants_keep_their_identity_and_swap_only_the_unit() {
     let private = LooseTag { key: variant.clone(), body: Body::Tree(tree) };
     let mut aa = sandbox("aa", "", "halo2", "rifle");
     let mut bb = sandbox("bb", r"b\", "halo1", r"b\rifle");
-    aa.characters.insert("guard".into(), CharRow::Pair { biped: body.clone(), char: None });
-    bb.characters.insert("guard".into(), CharRow::Pair { biped: base.clone(), char: None });
+    aa.characters.insert("guard".into(), CharRow::Pair { biped: body.clone(), char: None, keep_if_missing: false });
+    bb.characters.insert("guard".into(), CharRow::Pair { biped: base.clone(), char: None, keep_if_missing: false });
     let held = BTreeSet::from([base, body.clone(), k(b"bipd", "unit"), k(b"bipd", r"b\unit"),
         k(b"weap", "rifle"), k(b"weap", r"b\rifle")]);
     for (player, cast, expected) in [("aa", "bb", &variant), ("bb", "aa", &body)] {

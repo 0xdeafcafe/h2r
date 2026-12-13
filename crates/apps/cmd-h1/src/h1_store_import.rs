@@ -46,6 +46,7 @@ use crate::h1_cmd;
 use crate::h1_store_console::{Log, MAX_NOTES, Notes, map_line};
 use crate::h3_store_console::Timings;
 
+mod cast;
 mod elite_hands;
 
 /// The converters' version, recorded in the store: the assets', the
@@ -60,7 +61,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 40;
+pub const LEVEL_CONVERTER: u32 = 41;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -672,6 +673,13 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     }
     for l in store.memo_bad_lines() {
         say(l.clone());
+    }
+    // The CE roster also applies to other games' campaigns. Generate it
+    // once, including for a multiplayer-only import, from loose tags.
+    if halo2_extracted(&root) {
+        let mut repo = TagRepo::gameplay(&root, map::CacheType::Campaign)?;
+        let counts = cast::install(&mut repo, &mut store, wanted[0])?;
+        say(format!("Brute and Drone: {} new, {} reused", counts.new, counts.reused));
     }
     let mut bases = Bases {
         root: root.clone(),

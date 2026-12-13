@@ -20,6 +20,7 @@
     clippy::type_complexity
 )]
 
+pub mod cast;
 pub mod compressed;
 pub mod emblem;
 pub mod h1;
