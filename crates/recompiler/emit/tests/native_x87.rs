@@ -17,6 +17,11 @@ H2_EXPORT uint32_t n_arith(X87Abi *s, uint32_t op, uint32_t dst, uint32_t kind, 
     return H2X87_AT(7u, arith, s, op, dst, kind, src);
 }
 H2_EXPORT uint32_t n_unary(X87Abi *s, uint32_t op) { return h2x87n_unary(s, op); }
+/* The forms for modules whose PE and C1 are unread. */
+H2_EXPORT uint32_t n_arith_nf(X87Abi *s, uint32_t op, uint32_t dst, uint32_t kind, uint64_t src) {
+    return H2X87_AT(7u, arith_nf, s, op, dst, kind, src);
+}
+H2_EXPORT uint32_t n_unary_nf(X87Abi *s, uint32_t op) { return h2x87n_unary_nf(s, op); }
 H2_EXPORT uint32_t n_load(X87Abi *s, uint64_t bits) { return H2X87_AT(5u, ld_f64, s, bits); }
 H2_EXPORT uint32_t n_copy(X87Abi *s, uint32_t i) { return h2x87n_ld_st(s, i); }
 H2_EXPORT uint32_t n_load32(X87Abi *s, uint32_t b) { return H2X87_AT(5u, ld_f32, s, b); }
@@ -584,6 +589,57 @@ fn randomized_native_sweep_matches_the_authority() {
         "only {hits} of {count} states were native-eligible"
     );
     eprintln!("{count} random x87 operations; {hits} with a native-eligible ST(0)");
+}
+
+/// docs/recompiler/emit/fp-unread-flags.md: the arithmetic and `fsqrt` forms for
+/// modules whose PE and C1 are unread match the authority on registers,
+/// tags, TOP, every other status bit and the return code, and differ only
+/// in PE and C1, which the native path leaves as they were.
+#[test]
+fn unread_flag_forms_match_the_authority_but_pe_and_c1() {
+    const UNREAD: u16 = 0x220;
+    // SAFETY: each type matches its wrapper's declaration.
+    let (arith, unary) =
+        unsafe { (native().get::<Arith>(b"n_arith_nf").unwrap(), native().get::<Unary>(b"n_unary_nf").unwrap()) };
+    let count: u64 = std::env::var("H2X87_SWEEP").ok().and_then(|v| v.parse().ok()).unwrap_or(500_000);
+    let mut r = 0x6e66_0bad_c0de_1234;
+    let mut skipped = 0u64;
+    for i in 0..count {
+        let (a, b) = (sweep_value(&mut r), sweep_value(&mut r));
+        let cw = match next(&mut r) % 16 {
+            0 => [0x007f, 0x037f, 0x067f, 0x0a7f, 0x025f][(i % 5) as usize],
+            _ => 0x027f,
+        };
+        let mut want = state(a, b, cw, (next(&mut r) % 8) as u16);
+        // Sticky flags, PE and C1 included, either way.
+        want.status = (want.status & !0x23f) | (next(&mut r) & 0x23f) as u16;
+        let before = want.status;
+        let mut got = want;
+        let (expected, actual) = if next(&mut r).is_multiple_of(6) {
+            let e = abi::unary(&mut want, 0);
+            // SAFETY: matching signature and valid state.
+            (e, unsafe { unary(&mut got, 0) })
+        } else {
+            let kind = (next(&mut r) % 5) as u32;
+            let op = (next(&mut r) % 6) as u32 | if next(&mut r).is_multiple_of(2) { 0x100 } else { 0 };
+            let dst = if kind == 0 { (next(&mut r) % 2) as u32 } else { 0 };
+            let src = if kind == 0 { 1 - dst as u64 } else { sweep_source(&mut r, kind) };
+            let e = abi::arith(&mut want, op, dst, kind, src);
+            // SAFETY: matching signature and valid state.
+            (e, unsafe { arith(&mut got, op, dst, kind, src) })
+        };
+        assert_eq!(actual, expected, "i={i} a={a:?} b={b:?} cw={cw:x}");
+        if got.status != want.status {
+            skipped += 1;
+            assert_eq!(got.status & UNREAD, before & UNREAD, "the native path leaves PE and C1 alone");
+        }
+        let strip = |mut s: X87Abi| {
+            s.status &= !UNREAD;
+            s
+        };
+        assert_eq!(strip(got), strip(want), "i={i} a={a:?} b={b:?} cw={cw:x}");
+    }
+    assert!(skipped * 20 > count, "the _nf forms left PE or C1 alone only {skipped} of {count} times");
 }
 
 /// The guarded native operations must inline into a non-strict caller

@@ -38,6 +38,7 @@ fn c_of(body: impl FnOnce(&mut CodeAssembler) -> Result<(), IcedError>) -> Strin
         loops: &o.loops,
         accounting: false,
         block_clock: false,
+        fp: Default::default(),
         functions: None,
     };
     emit::c::function(&o.func, &shape)

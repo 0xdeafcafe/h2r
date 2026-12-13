@@ -46,6 +46,8 @@ pub mod budget;
 pub mod c;
 pub mod clock;
 pub mod compile;
+#[cfg(test)]
+mod fp_unread_tests;
 // Loading generated dylibs is a host service: none on wasm32.
 #[cfg(all(feature = "host", not(target_arch = "wasm32")))]
 pub mod host;
@@ -325,16 +327,43 @@ pub struct Codegen {
     /// implies `accounting`): the handler's count is the plan's block costs
     /// ([`clock`]), not its accesses. See h2gen.h, "Block clock".
     pub block_clock: bool,
+    /// Drop floating-point exception flags no guest code reads
+    /// (`H2_FP_DEAD_FLAGS`; on in [`Codegen::from_env`] and the
+    /// constructors unless set to `0`, off in `Codegen::default()`). It
+    /// only permits: [`Codegen::for_image`] decides [`Codegen::fp`] from the
+    /// image (docs/recompiler/emit/fp-unread-flags.md).
+    pub fp_dead_flags: bool,
+    /// Which native fast paths skip their exception flags in this module.
+    pub fp: FpForms,
 }
 
-/// `Codegen { accounting: .. }` for the access clock, with `block_clock`
-/// added only when it is on: the dylib stamp and emit cache key name it.
+/// The native fast paths whose exception flags no live guest code reads,
+/// so the generated C stops computing them (module features
+/// `H2GEN_FEATURE_SSE_FLAGS_UNREAD` and `H2GEN_FEATURE_X87_FLAGS_UNREAD`).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct FpForms {
+    /// Native SSE arithmetic leaves MXCSR's PE alone (`H2_SSE_RUN_NF`).
+    pub sse: bool,
+    /// Native x87 arithmetic and `fsqrt` leave PE and C1 alone
+    /// (`h2x87n_arith_nf`, `h2x87n_unary_nf`).
+    pub x87: bool,
+}
+
+/// `Codegen { accounting: .. }` for the access clock, with `block_clock`,
+/// `fp_dead_flags: false` and decided [`FpForms`] added only when they
+/// apply: the dylib stamp and emit cache key name them.
 impl std::fmt::Debug for Codegen {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut d = f.debug_struct("Codegen");
         d.field("accounting", &self.accounting);
         if self.block_clock {
             d.field("block_clock", &self.block_clock);
+        }
+        if !self.fp_dead_flags {
+            d.field("fp_dead_flags", &self.fp_dead_flags);
+        }
+        if self.fp != FpForms::default() {
+            d.field("fp", &self.fp);
         }
         d.finish()
     }
@@ -344,8 +373,11 @@ impl Codegen {
     /// The block clock unless `H2_ACCESS_COUNT` says otherwise: `access`
     /// is the access clock, counted by the handler, and `0` the access
     /// clock charged by the runtime per accessor call.
+    /// `H2_FP_DEAD_FLAGS=0` keeps every floating-point exception flag exact.
     pub fn from_env() -> Result<Codegen, String> {
-        Codegen::parse(std::env::var("H2_ACCESS_COUNT").ok().as_deref())
+        let mut c = Codegen::parse(std::env::var("H2_ACCESS_COUNT").ok().as_deref())?;
+        c.fp_dead_flags = switch("H2_FP_DEAD_FLAGS", std::env::var("H2_FP_DEAD_FLAGS").ok().as_deref())?;
+        Ok(c)
     }
 
     /// [`Codegen::from_env`] for a given `H2_ACCESS_COUNT` value: unset,
@@ -362,11 +394,26 @@ impl Codegen {
 
     /// The access clock, counting or not.
     pub const fn accesses(accounting: bool) -> Codegen {
-        Codegen { accounting, block_clock: false }
+        Codegen { accounting, block_clock: false, fp_dead_flags: true, fp: FpForms { sse: false, x87: false } }
     }
 
     /// The block clock.
-    pub const BLOCK_CLOCK: Codegen = Codegen { accounting: true, block_clock: true };
+    pub const BLOCK_CLOCK: Codegen =
+        Codegen { accounting: true, block_clock: true, fp_dead_flags: true, fp: FpForms { sse: false, x87: false } };
+
+    /// Decide [`Codegen::fp`] for one image from its census
+    /// ([`analyze::fpfacts`]): a group's fast path skips its flags only
+    /// when the switch allows it and no live code reads them. It is a pure
+    /// function of the image and the switch, which the image's build stamp
+    /// and emit receipt already cover.
+    pub fn for_image(mut self, facts: &analyze::fpfacts::FpFacts) -> Codegen {
+        self.fp = if self.fp_dead_flags {
+            FpForms { sse: facts.mxcsr_flags_unread(), x87: facts.x87_flags_unread() }
+        } else {
+            FpForms::default()
+        };
+        self
+    }
 
     /// What the generated files define ahead of `h2gen.h`.
     fn defines(&self) -> &'static str {
@@ -378,12 +425,22 @@ impl Codegen {
     }
 
     /// The registry's `features` expression.
-    fn features(&self) -> &'static str {
-        match (self.accounting, self.block_clock) {
+    fn features(&self) -> String {
+        let mut s = match (self.accounting, self.block_clock) {
             (_, true) => "H2GEN_FEATURE_ACCOUNTING | H2GEN_FEATURE_BLOCK_CLOCK | H2GEN_FEATURE_DIRECT",
             (true, false) => "H2GEN_FEATURE_ACCOUNTING | H2GEN_FEATURE_DIRECT",
             (false, false) => "H2GEN_FEATURE_DIRECT",
         }
+        .to_owned();
+        // Each expands to 0 when the build turns that native fast path off
+        // (h2gen.h): the module then computes every flag.
+        if self.fp.sse {
+            s.push_str(" | H2GEN_FEATURE_SSE_FLAGS_UNREAD");
+        }
+        if self.fp.x87 {
+            s.push_str(" | H2GEN_FEATURE_X87_FLAGS_UNREAD");
+        }
+        s
     }
 }
 
@@ -467,6 +524,7 @@ fn write_selected(
             loops: &o.loops,
             accounting: codegen.accounting,
             block_clock: codegen.block_clock,
+            fp: codegen.fp,
             functions: Some(&functions),
         };
         c::function_emitted(&o.func, &shape, split)
@@ -623,7 +681,7 @@ fn registry(
     let features = if owners.iter().any(|o| o.opt.imprecise_faults) {
         format!("{} | H2GEN_FEATURE_IMPRECISE_FAULTS", codegen.features())
     } else {
-        codegen.features().to_owned()
+        codegen.features()
     };
     // pcmap: the entry index of the entry at each byte of [lo, hi), as
     // designated initialisers, so the source lists only the entries.
@@ -790,12 +848,38 @@ mod tests {
         assert_eq!(Codegen::parse(Some("0")), Ok(Codegen::accesses(false)));
         assert!(Codegen::parse(Some("1")).is_err());
         assert!(Codegen::parse(Some("on")).is_err());
-        let want = match std::env::var("H2_ACCESS_COUNT").as_deref() {
+        let mut want = match std::env::var("H2_ACCESS_COUNT").as_deref() {
             Ok("0") => Codegen::accesses(false),
             Ok("access") => Codegen::accesses(true),
             _ => Codegen::BLOCK_CLOCK,
         };
+        want.fp_dead_flags = std::env::var("H2_FP_DEAD_FLAGS").as_deref() != Ok("0");
         assert_eq!(Codegen::from_env(), Ok(want));
+    }
+
+    /// The switch only permits: each group's form follows the image's
+    /// census, and the module declares the forms it uses.
+    #[test]
+    fn unread_fp_flags_follow_the_census_and_the_switch() {
+        use analyze::fpfacts::{FpFacts, Observer, Why};
+        let unread = FpFacts::default();
+        let x87_read = FpFacts { x87: vec![Observer { va: 0x1000, why: Why::Read }], ..Default::default() };
+        let on = Codegen::accesses(true);
+        assert_eq!(on.for_image(&unread).fp, FpForms { sse: true, x87: true });
+        assert_eq!(on.for_image(&x87_read).fp, FpForms { sse: true, x87: false });
+        let off = Codegen { fp_dead_flags: false, ..on };
+        assert_eq!(off.for_image(&unread).fp, FpForms::default());
+        assert_eq!(format!("{off:?}"), "Codegen { accounting: true, fp_dead_flags: false }");
+        assert_eq!(
+            format!("{:?}", on.for_image(&x87_read)),
+            "Codegen { accounting: true, fp: FpForms { sse: true, x87: false } }"
+        );
+        let table = |c: Codegen| registry(&[], &[], &BTreeMap::new(), "", c);
+        let both = table(on.for_image(&unread));
+        assert!(both.contains("H2GEN_FEATURE_DIRECT | H2GEN_FEATURE_SSE_FLAGS_UNREAD | H2GEN_FEATURE_X87_FLAGS_UNREAD"), "{both}");
+        let sse = table(on.for_image(&x87_read));
+        assert!(sse.contains("H2GEN_FEATURE_SSE_FLAGS_UNREAD") && !sse.contains("X87_FLAGS"), "{sse}");
+        assert!(!table(off.for_image(&unread)).contains("FLAGS_UNREAD"));
     }
 
     /// The stamp text of access-clock images is what it was before the
