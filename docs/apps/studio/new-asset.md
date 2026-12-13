@@ -67,7 +67,9 @@ asks for a destination again and keeps the draft.
 **New package** reveals the name field. It opens automatically when there
 are no local packages. **Create package** creates an empty package and
 selects it for this draft. The workspace edit target stays unchanged.
-**Keep** or **Create tag** writes the asset in a separate step.
+**Make picture** and **Try again** need a selected package before they
+can start a generation. **Keep** or **Create tag** writes the asset in a
+separate step.
 
 ## Rules
 
