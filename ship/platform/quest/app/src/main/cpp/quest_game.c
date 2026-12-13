@@ -165,7 +165,7 @@ const XrCompositionLayerBaseHeader *game_layer(
     game.layer = (XrCompositionLayerQuad){
         .type = XR_TYPE_COMPOSITION_LAYER_QUAD, .space = local,
         .eyeVisibility = XR_EYE_VISIBILITY_BOTH, .pose = game.pose,
-        .size = game.ready ? (XrExtent2Df){3.36f, 1.89f} : (XrExtent2Df){2.4f, 1.0f},
+        .size = game.ready ? (XrExtent2Df){3.36f, 1.89f} : (XrExtent2Df){2.4f, 2.4f * CARD_H / CARD_W},
         .subImage = {
             .swapchain = game.ready ? game.screen : game.card.sc,
             .imageRect.extent = game.ready ? (XrExtent2Di){WIDTH, HEIGHT} : (XrExtent2Di){CARD_W, CARD_H},

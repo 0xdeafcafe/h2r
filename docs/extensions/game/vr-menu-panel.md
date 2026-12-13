@@ -56,6 +56,25 @@ immersive frames, and the headset switches with no input.
 The layers rule holds: the HUD layer, the pickup bracket and the scope are not
 drawn in a menu frame ([vr-head-look.md](vr-head-look.md#the-hud-layer-mac-side)).
 
+## The app's own screens
+
+The Quest apps' menu and cards (`ui_draw.c`, `game_card.h`, `ui_text.c`) copy
+Halo 2's dialogs, drawn procedurally in C at two pixels a game unit
+(`UI_U`); no disc art is read or kept. `ship/platform/quest/test/ui_render.c`
+draws every screen to PNG on the host.
+
+| Screen | Copies | Numbers from |
+|---|---|---|
+| App menu (604 by 410 units, 1.2 m wide) | Quick Options (screen 222): header [190 -253 170 30], white name line [163 -224 143 0], pale help line [143 -224 123 270], list skin 2 from (-254, 87), 26-unit rows, hilite at (-12, -4), footer [-178 -200 -198 259] | [ui-builder-dialogs.md](ui-builder-dialogs.md), "Quick Options inside" |
+| Status and first-launch cards, game card | error_dialog_large (screen 240): panel [153 -273 -161 331], title [93 -243 73 255], body from y 72 at 19 units a line, legend [-83 -243 -103 240] right-justified | ui-builder-dialogs.md, "What the retail dialogs are" |
+| Everywhere | dim `{0,20,44,217}` (`SYNTHETIC_DIM`), edge glow peak alpha 87, drop shadow, unfocused rows at 55 %, legend `<glyph> SELECT  <glyph> BACK` | `ui_kit/preview.rs`, ui-builder-dialogs.md, [ui-screens.md](ui-screens.md) |
+| Colours | `hint_blue`, `pale_blue`, `item_blue`, `white`, `alert` | `content/ui/design.yaml` |
+
+In the menu, A selects the hovered row and B closes it, as the legend says.
+Not measured: the row bar's art and its lit state, the dialog corner pieces
+(left out), the A and B glyph colours. The font is the app's own 5 by 7
+bitmap: the retail `conduit` faces are disc files and are not shipped.
+
 ## Tuning
 
 `menu` in the `vr-tuning` item (`content/vr/tuning.vr.yaml`,

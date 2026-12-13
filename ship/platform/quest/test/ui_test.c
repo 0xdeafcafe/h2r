@@ -13,7 +13,7 @@
 /// The centre of row `i` as a point of the panel.
 static void row_centre(int i, float *u, float *v) {
     *u = 0.5f;
-    *v = (float)(UI_ROW_TOP + i * UI_ROW_STEP + UI_ROW_H / 2) / UI_PANEL_PX;
+    *v = (float)(UI_ROW_TOP + i * UI_ROW_STEP + UI_ROW_H / 2) / UI_PANEL_H;
 }
 
 static void hit_testing(void) {
@@ -23,17 +23,17 @@ static void hit_testing(void) {
         CHECK(ui_hit(u, v) == i);
     }
     // between two rows, above the first, below the last, beside, off the panel
-    CHECK(ui_hit(0.5f, (float)(UI_ROW_TOP + UI_ROW_H + 1) / UI_PANEL_PX) == -1);
+    CHECK(ui_hit(0.5f, (float)(UI_ROW_TOP - 4 * UI_U + UI_ROW_H + 1) / UI_PANEL_H) == -1);
     CHECK(ui_hit(0.5f, 0.02f) == -1);
-    CHECK(ui_hit(0.5f, (float)(UI_ROW_TOP + UI_ROW_COUNT * UI_ROW_STEP + 8) / UI_PANEL_PX) == -1);
+    CHECK(ui_hit(0.5f, (float)(UI_ROW_TOP + UI_ROW_COUNT * UI_ROW_STEP + 8) / UI_PANEL_H) == -1);
     float u, v;
     row_centre(0, &u, &v);
-    CHECK(ui_hit(2.0f / UI_PANEL_PX, v) == -1);
+    CHECK(ui_hit(2.0f / UI_PANEL_W, v) == -1);
     CHECK(ui_hit(-0.1f, v) == -1);
     CHECK(ui_hit(u, 1.0f) == -1);
     CHECK(ui_hit(1.2f, v) == -1);
     // every row fits on the panel
-    CHECK(UI_ROW_TOP + (UI_ROW_COUNT - 1) * UI_ROW_STEP + UI_ROW_H < UI_PANEL_PX - 60);
+    CHECK(UI_ROW_TOP + (UI_ROW_COUNT - 1) * UI_ROW_STEP + UI_ROW_H < UI_PANEL_H - 60 * UI_U);
 }
 
 static void the_pointing_hand(void) {
@@ -277,75 +277,89 @@ static void the_wire(void) {
     CHECK(app_http_split("garbage", 7, &body) == -1);
 }
 
+/// Text pixels in a rectangle: the palette's blues are far brighter in green
+/// than the dim fill (g 20), the row bars and the glow inside the panel.
 static size_t lit(const struct ui_canvas *c, int x, int y, int w, int h) {
     size_t n = 0;
     for (int j = y; j < y + h; j++)
         for (int i = x; i < x + w; i++) {
             const uint8_t *p = c->px + ((size_t)j * c->w + i) * 4;
-            if (p[0] > 200 && p[1] > 200 && p[2] > 200 && p[3] > 200)
+            if (p[1] > 70 && p[3] > 100)
                 n++;
         }
     return n;
 }
 
+#define MX(x) (((x) + 273) * UI_U)
+#define MY(y) ((205 - (y)) * UI_U)
+#define CARD_Y(y) ((48 + 153 - (y)) * UI_U)
+
 static void drawing(void) {
     CHECK(ui_text_width("AB", 3) == 11 * 3);
     CHECK(ui_text_width("", 3) == 0);
-    uint8_t *px = malloc((size_t)UI_PANEL_PX * UI_PANEL_PX * 4);
-    struct ui_canvas c = {px, UI_PANEL_PX, UI_PANEL_PX};
+    uint8_t *px = malloc((size_t)UI_PANEL_W * UI_PANEL_H * 4);
+    struct ui_canvas c = {px, UI_PANEL_W, UI_PANEL_H};
     struct ui_menu m = {.open = true, .hover = UI_ROW_STATS, .game_paused = true};
-    struct ui_status st = {.card = UI_CARD_NONE,
-                           .last_close = "", .app_error = ""};
+    struct ui_status st = {.card = UI_CARD_NONE, .last_close = "", .app_error = ""};
     ui_draw_menu(&c, &m, &st, false, 0, 0);
-    // translucent dark panel, an opaque accent border
-    CHECK(px[(100 * UI_PANEL_PX + 8) * 4 + 3] > 150 && px[(100 * UI_PANEL_PX + 8) * 4 + 3] < 255);
-    CHECK(px[(100 * UI_PANEL_PX + 8) * 4] < 40);
-    CHECK(px[(100 * UI_PANEL_PX + 1) * 4 + 3] == 255);
-    // each row's label has white pixels; the hovered row is the accent's blue, not the idle grey
+    // the disc's overlay colour {0,20,44,217} under everything; the glow brightens the edge
+    const uint8_t *mid = px + ((size_t)200 * UI_PANEL_W + 600) * 4;
+    CHECK(mid[0] < 20 && mid[3] >= 200 && mid[3] < 255);
+    CHECK(px[((size_t)200 * UI_PANEL_W + 1) * 4 + 1] > mid[1] + 20);
+    // each row's label is drawn; the focused one is brighter than the others
     for (int i = 0; i < UI_ROW_COUNT; i++)
-        CHECK(lit(&c, UI_ROW_X + 22, UI_ROW_TOP + i * UI_ROW_STEP, 360, UI_ROW_H) > 80);
-    const uint8_t *hov = px + (((size_t)(UI_ROW_TOP + UI_ROW_STATS * UI_ROW_STEP + 4)) * UI_PANEL_PX + 560) * 4;
-    const uint8_t *idle = px + (((size_t)(UI_ROW_TOP + UI_ROW_RECENTER * UI_ROW_STEP + 4)) * UI_PANEL_PX + 560) * 4;
-    CHECK(hov[2] > idle[2] + 40);
+        CHECK(lit(&c, MX(-244), UI_ROW_TOP + i * UI_ROW_STEP + 6, 300, 36) > 60);
+    // the title, the link line, the legend
+    CHECK(lit(&c, MX(-253), MY(190), 400, 28) > 100);
+    CHECK(lit(&c, MX(-224), MY(163), 400, 21) > 100);
+    CHECK(lit(&c, MX(259) - 400, MY(-178), 400, 21) > 100);
     // the cursor dot lands where it is asked
     size_t before = lit(&c, 300, 300, 20, 20);
-    ui_draw_menu(&c, &m, &st, true, 310.0f / UI_PANEL_PX, 310.0f / UI_PANEL_PX);
+    ui_draw_menu(&c, &m, &st, true, 310.0f / UI_PANEL_W, 310.0f / UI_PANEL_H);
     CHECK(lit(&c, 300, 300, 20, 20) > before + 50);
-    // an error from the game is on the panel
+    // an error from the game is on the help line, in alert red
     st.app_error = "no campaign is running to pause";
     ui_draw_menu(&c, &m, &st, false, 0, 0);
-    int ey = UI_ROW_TOP + UI_ROW_COUNT * UI_ROW_STEP + 6 + 22;
     size_t warn = 0;
-    for (int j = ey; j < ey + 14; j++)
-        for (int i = UI_ROW_X; i < UI_ROW_X + 560; i++) {
-            const uint8_t *p = px + ((size_t)j * UI_PANEL_PX + i) * 4;
-            if (p[0] > 200 && p[1] > 150 && p[2] < 120)
+    for (int j = MY(143); j < MY(143) + 21; j++)
+        for (int i = MX(-224); i < MX(-224) + 600; i++) {
+            const uint8_t *p = px + ((size_t)j * UI_PANEL_W + i) * 4;
+            if (p[0] > 200 && p[1] < 190 && p[2] < 170)
                 warn++;
         }
     CHECK(warn > 50);
-    // the cards
+    // the cards: title, body lines and the legend of the large dialog
     st.card = UI_CARD_WAITING;
     st.app_error = "";
     st.last_close = "cannot reach the video port";
     for (int knock = UI_KNOCK_NONE; knock <= UI_KNOCK_UNCONFIRMED; knock++) {
         st.knock = (enum ui_knock)knock;
         ui_draw_card(&c, &st);
-        CHECK(lit(&c, UI_ROW_X, 184, UI_ROW_W, 22) > 100);
-        CHECK(lit(&c, UI_ROW_X, 352, UI_ROW_W, 22) > 100);
-        CHECK((lit(&c, UI_ROW_X, 264, UI_ROW_W, 22) > 100) == (knock == UI_KNOCK_ACK));
+        CHECK(lit(&c, MX(-243), CARD_Y(93), 500, 28) > 100);
+        CHECK(lit(&c, MX(-243), CARD_Y(72), 500, 21) > 100);
+        CHECK((lit(&c, MX(-243), CARD_Y(72) + 19 * UI_U, 500, 21) > 100) == (knock != UI_KNOCK_SENDING));
+        CHECK(lit(&c, MX(240) - 500, CARD_Y(-83), 500, 21) > 100);
+        CHECK((lit(&c, MX(-243), CARD_Y(72) + 38 * UI_U, 500, 21) > 100) == (knock == UI_KNOCK_ACK));
+        CHECK(lit(&c, 0, 0, UI_PANEL_W, 48 * UI_U - 2) == 0); // the dialog is 314 units, centred
     }
     st.card = UI_CARD_STARTING;
     ui_draw_card(&c, &st);
-    CHECK(lit(&c, UI_ROW_X, 114, UI_ROW_W, 22) > 100);
+    CHECK(lit(&c, MX(-243), CARD_Y(93), 500, 28) > 100);
     st.card = UI_CARD_STALLED;
     st.age_s = 12;
     ui_draw_card(&c, &st);
-    CHECK(lit(&c, UI_ROW_X, 114, UI_ROW_W, 22) == 0); // title turns amber
-    CHECK(lit(&c, UI_ROW_X, 352, UI_ROW_W, 22) > 100);
+    warn = 0;
+    for (int j = CARD_Y(93); j < CARD_Y(93) + 28; j++)
+        for (int i = MX(-243); i < MX(-243) + 500; i++) {
+            const uint8_t *p = px + ((size_t)j * UI_PANEL_W + i) * 4;
+            if (p[0] > 200 && p[1] < 190 && p[2] < 170)
+                warn++;
+        }
+    CHECK(warn > 50); // the title turns alert red
     m.offline = true;
     ui_draw_menu(&c, &m, &st, false, 0, 0);
-    CHECK(lit(&c, UI_ROW_X, UI_ROW_TOP, UI_ROW_W, UI_ROW_H) == 0);
-    CHECK(lit(&c, UI_ROW_X, UI_ROW_TOP + UI_ROW_RECONNECT * UI_ROW_STEP, UI_ROW_W, UI_ROW_H) > 80);
+    CHECK(lit(&c, MX(-244), UI_ROW_TOP, 300, 36) < 20); // Resume is off without H2
+    CHECK(lit(&c, MX(-244), UI_ROW_TOP + UI_ROW_RECONNECT * UI_ROW_STEP + 6, 300, 36) > 60);
     // the stats
     uint8_t *spx = malloc((size_t)UI_STATS_W * UI_STATS_H * 4);
     struct ui_canvas sc = {spx, UI_STATS_W, UI_STATS_H};

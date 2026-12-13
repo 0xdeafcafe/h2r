@@ -16,9 +16,18 @@
 
 // ---- the panel ----
 
-/// The panel's texture, square, and its size standing in the room.
-#define UI_PANEL_PX 640
-#define UI_PANEL_M 0.80f
+/// The panel's texture and its size standing in the room. The texture is
+/// Halo 2's Quick Options screen cropped to its panel, 604 by 410 of the
+/// game's 640 by 480 units, two pixels a unit; the dialog cards are the
+/// 604 by 314 large dialog drawn in the middle of it. ui_draw.c, "Where the
+/// numbers come from".
+#ifndef UI_U
+#define UI_U 2
+#endif
+#define UI_PANEL_W (604 * UI_U)
+#define UI_PANEL_H (410 * UI_U)
+#define UI_PANEL_M_W 1.20f
+#define UI_PANEL_M_H (UI_PANEL_M_W * UI_PANEL_H / UI_PANEL_W)
 #define UI_PANEL_DISTANCE_M 1.4f
 
 enum ui_row {
@@ -33,24 +42,26 @@ enum ui_row {
     UI_ROW_COUNT
 };
 
-/// Rows in texture pixels: the title above, a status line below.
-#define UI_TITLE_H 72
-#define UI_ROW_TOP 80
-#define UI_ROW_H 56
-#define UI_ROW_STEP 60
-#define UI_ROW_X 24
-#define UI_ROW_W (UI_PANEL_PX - 2 * UI_ROW_X)
+/// Rows in texture pixels: Quick Options' list, skin 2 (setting_lists): rows
+/// from (-254, 87), 26 units each, the lit bar `hilite` 12 left of the item
+/// and 4 above it; the screen's panel is 604 wide from x -273, 205 down from
+/// y 205 (so a unit's x is 273 more, its y 205 less).
+#define UI_ROW_X ((273 - 254 - 12) * UI_U)
+#define UI_ROW_W ((604 - 2 * (273 - 254 - 12)) * UI_U)
+#define UI_ROW_TOP ((205 - 87) * UI_U)
+#define UI_ROW_H (26 * UI_U - 2)
+#define UI_ROW_STEP (26 * UI_U)
 
 /// The row under a point of the panel, `u` and `v` 0..1 from its top left;
 /// -1 between rows or off the panel.
 static inline int ui_hit(float u, float v) {
     if (!(u >= 0.0f && u < 1.0f && v >= 0.0f && v < 1.0f))
         return -1;
-    float x = u * UI_PANEL_PX, y = v * UI_PANEL_PX;
+    float x = u * UI_PANEL_W, y = v * UI_PANEL_H;
     if (x < UI_ROW_X || x >= UI_ROW_X + UI_ROW_W)
         return -1;
     for (int i = 0; i < UI_ROW_COUNT; i++) {
-        float top = (float)(UI_ROW_TOP + i * UI_ROW_STEP);
+        float top = (float)(UI_ROW_TOP - 4 * UI_U + i * UI_ROW_STEP); // the bar starts 4 units above the item
         if (y >= top && y < top + UI_ROW_H)
             return i;
     }
