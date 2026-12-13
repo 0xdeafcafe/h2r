@@ -53,6 +53,11 @@ To check the package without a headset, run
 `python3 ship/platform/quest/test/verify_native.py`. To resume an
 interrupted data transfer, close the game and run `just quest-data`.
 
+The installer creates the disc and staged boot cache directories with
+`adb shell` before copying files. This avoids the Quest sync service's
+`remote secure_mkdirs failed` error on nested paths. After a successful
+APK install, `just quest-data` followed by `just quest-run` needs no rebuild.
+
 The installer compares SHA-256 hashes for each disc and boot cache file
 on the Mac and headset. It recopies mismatches once and checks again.
 A failed check leaves the game locked until a successful transfer.
@@ -117,8 +122,8 @@ Open `check.command` in the standalone folder to read the same status as
 
 ### The emit target
 
-The Mac packer (`crates/apps/h2host/examples/pack.rs`, `--platform quest`)
-uses `boot::build` with the Android target. `emit::compile::Arch::Arm64Android`
+The Mac packer (`crates/apps/device-pack/src/main.rs`, `--platform quest`)
+uses `recomp::build` with the Android target. `emit::compile::Arch::Arm64Android`
 selects NDK clang and the API 32 sysroot. The module is an arm64 ELF shared
 library with a 16 KiB maximum page size. Its default optimisation level is
 2 on both the builder and the device. See [switches](../../runtime/switches.md)

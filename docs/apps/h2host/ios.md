@@ -14,8 +14,8 @@ device (arm64, iOS 17 or later); there is no simulator build. Horizontal orienta
 | Piece | What it is | Built by |
 | --- | --- | --- |
 | `crates/apps/h2host` | the runtime as a static library (`libh2host.a`), shared with tvOS: `boot::run_hosted` inside `app::embedded::Embedded` | `cargo build -Zbuild-std --target aarch64-apple-ios` |
-| `h2game.framework` | the generated module built for `arm64-apple-ios17.0`, embedded and signed by Xcode, loaded with `dlopen` | `boot::build` with `H2_EMIT_TARGET=ios` (`crates/apps/h2host/examples/pack.rs --platform ios`) |
-| `disc/`, `bootcache/` | the bundled disc (empty in external mode) and boot analysis | `pack` |
+| `h2game.framework` | the generated module built for `arm64-apple-ios17.0`, embedded and signed by Xcode, loaded with `dlopen` | `recomp::build` with `H2_EMIT_TARGET=ios` (`crates/apps/device-pack/src/main.rs --platform ios`) |
+| `disc/`, `bootcache/` | the bundled disc (empty in external mode) and boot analysis | `device-pack` |
 | `ship/platform/ios/H2iOS` | a UIKit host: a view controller whose view is a `CAMetalLayer`, a 30 Hz `CADisplayLink`, the on-screen controls and the keyboard | Xcode |
 | `H2iOS/Assets.xcassets` | the app icon: `AppIcon.appiconset`, one 1024 universal image with dark and tinted appearances (iOS 18 and later use them; 17 shows the default) ([content/app-icon](../../../content/app-icon/README.md)) | Xcode (actool), named by `ASSETCATALOG_COMPILER_APPICON_NAME` in `project.yml` |
 | `ship/platform/apple` | what both apps share: the C API (`h2host.h`), the keyboard view (`GameKeyInput.swift`) and `build.sh` | |

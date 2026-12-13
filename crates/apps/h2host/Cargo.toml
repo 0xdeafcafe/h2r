@@ -17,6 +17,7 @@ crate-type = ["staticlib", "rlib"]
 [dependencies]
 anyhow.workspace = true
 boot.workspace = true
+device-pack = { path = "../device-pack" }
 vfs.workspace = true
 xiso.workspace = true
 kernel.workspace = true
@@ -38,11 +39,6 @@ input = { path = "../../platform/input", default-features = false, features = ["
 # The in-process sampling profiler (boot's perf; the agent API's
 # profile.sample.*). The Xbox app turns it on (crates/apps/uwp-host).
 perf = ["boot/perf"]
-
-[[example]]
-# Mac-side packer: the trimmed disc, the device module framework and the
-# boot cache for an app bundle (ship/platform/tvos/build.sh, ship/platform/ios/build.sh).
-name = "pack"
 
 [lints]
 workspace = true

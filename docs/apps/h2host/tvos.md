@@ -12,9 +12,9 @@ real arm64 Apple TV on tvOS 17 or later. Level performance is experimental.
 | Piece | What it is | Built by |
 | --- | --- | --- |
 | `crates/apps/h2host` | the runtime as a static library (`libh2host.a`), shared with the iOS app ([ios.md](ios.md)): `boot::run_hosted` as `h2 play` runs it, inside `app::embedded::Embedded`, the shell for a host that owns the window | `cargo build -Zbuild-std --target aarch64-apple-tvos` |
-| `h2game.framework` | the generated module (`libh2game.dylib` built for `arm64-apple-tvos17.0`), embedded and signed by Xcode, loaded with `dlopen` as on the Mac | `boot::build` with `H2_EMIT_TARGET=tvos` (`crates/apps/h2host/examples/pack.rs --platform tvos`) |
-| `disc/` | the disc files the app needs, as a directory (`vfs::DirDiscBackend` serves it as D:) | `pack` (`h2host::layout::DISC_FILES`) |
-| `bootcache/` | the XBE's analysis, copied to Caches on first launch so the fallback interpreter need not redo it | `pack` |
+| `h2game.framework` | the generated module (`libh2game.dylib` built for `arm64-apple-tvos17.0`), embedded and signed by Xcode, loaded with `dlopen` as on the Mac | `recomp::build` with `H2_EMIT_TARGET=tvos` (`crates/apps/device-pack/src/main.rs --platform tvos`) |
+| `disc/` | the disc files the app needs, as a directory (`vfs::DirDiscBackend` serves it as D:) | `device-pack` (`h2host::layout::DISC_FILES`) |
+| `bootcache/` | the XBE's analysis, copied to Caches on first launch so the fallback interpreter need not redo it | `device-pack` |
 | `ship/platform/tvos/H2TV` | a UIKit host: a `GCEventViewController` whose view is a `CAMetalLayer`; a 30 Hz `CADisplayLink` calls `h2host_redraw` | Xcode |
 | `H2TV/Assets.xcassets` | the app icon and Top Shelf images: `App Icon & Top Shelf Image.brandassets`, with the layered App Icon (400x240 @1x/@2x) and App Store (1280x768) stacks, Front, Middle and Back, and Top Shelf Image and Top Shelf Image Wide at @1x/@2x ([content/app-icon](../../../content/app-icon/README.md)) | Xcode (actool), named by `ASSETCATALOG_COMPILER_APPICON_NAME` in `project.yml` |
 
