@@ -53,10 +53,11 @@
 //! named a placement. A role with no row, alias or `none` in the target is an
 //! error naming the role and the sandbox file; nothing falls back to another
 //! game's tag.
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use map::FourCC;
 
+mod first_person;
 mod rider;
 mod seat_modes;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
@@ -200,6 +201,8 @@ pub struct SandboxSource<S> {
     applied: Applied,
     material_remap: Option<sheets::MaterialRemap>,
     done: HashMap<TagKey, LooseTag>,
+    /// Graphs created for the first-person slots of individual ported items.
+    port_graphs: BTreeMap<TagKey, LooseTag>,
     /// The inner source's keys, read once when a sheet asks.
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
@@ -251,6 +254,7 @@ impl<S: TagSource> SandboxSource<S> {
             applied: Applied::default(),
             material_remap: None,
             done: HashMap::new(),
+            port_graphs: BTreeMap::new(),
             held: None,
             hud_globals: None,
             player_huds: None,
@@ -1709,11 +1713,12 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     fn keys(&self) -> Vec<TagKey> {
         let mut keys = self.inner.keys();
         keys.extend(self.numbers_apart.clone());
+        keys.extend(self.port_graphs.keys().cloned());
         keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
-        if let Some(t) = self.done.get(key) {
+        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)) {
             return Ok(Some(t.clone()));
         }
         if self.numbers_apart.as_ref() == Some(key) {
@@ -1744,6 +1749,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.alarms(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
             self.player_hud(tag)?
+        } else if key.group == FourCC(*b"weap") && self.ported_weapon(key) {
+            let tag = self.fill(tag)?;
+            self.bind_ported_weapon(tag)?
         } else if self.steps.iter().any(|s| s.object == *key && s.rung.fills()) {
             self.fill(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {

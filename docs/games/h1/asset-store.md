@@ -182,9 +182,7 @@ step's time, keys and memo use (`hit`, `miss`, `off`, and `checked`,
 
 ## The sandbox table
 
-A sandbox is a content item (kind `sandbox`), one YAML file per game. It is
-data: no Rust names a weapon, vehicle or character. Every row names a full
-tag path of the store (`crates/tools/workspace/src/sandbox.rs`).
+Each game defines a YAML content item of kind `sandbox` (`crates/tools/workspace/src/sandbox.rs`). A native row gives its full tag path in the store.
 
 | File | Sandbox |
 |---|---|
@@ -193,6 +191,16 @@ tag path of the store (`crates/tools/workspace/src/sandbox.rs`).
 | `content/halo3/sandboxes/halo3.sandbox.yaml` | Halo 3's (offered when the store has `halo3\` tags and its player bipeds, the Spartan and the Elite; [weapons.md](../h3/weapons.md)) |
 
 A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, [`weapon_list`](multiplayer/multiplayer-sandbox.md#starting-weapons-built), `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
+
+A `weapon_ports` row prefers an installed weapon over a required local alias. A `path` names a generated weapon under the package prefix. A `from` field selects the same role in another sandbox after the resolver indexes its native keys.
+
+The Weapons axis brings the source's store variants into the build. Missing ports use the alias, which also supplies the local HUD for a borrowed item.
+
+| Halo 1 role | Preferred item | Local alias |
+|---|---|---|
+| `weapon.brute.plasma` | Brute Plasma Pistol (crimson CE finish) | Plasma Pistol |
+| `weapon.spiker` | Halo 3 Spiker | Needler |
+| `weapon.brute.shot` | Halo 2 Brute Shot | Rocket Launcher |
 
 The resolver checks player dependencies separately for each mode. Multiplayer needs `player.multiplayer` and the configured `player.arms`. Campaign needs `player.campaign` and uses `player.campaign_arms` when the sandbox defines separate hands, or `player.arms` otherwise. An absent player model blocks only its own mode.
 
@@ -208,11 +216,7 @@ The `materials` row names the global materials sheet whose elements a build appe
 
 ## Mixed sandboxes
 
-A mixed sandbox id starts with six axes
-(`mix:hud=A,weapons=B,vehicles=C,bipeds=D,gameplay=E,campaign=F`).
-Each value names a sandbox in the set or `native`, the level’s own game.
-`vfs::level_map::Mix` appends the optional campaign choices that differ
-from the defaults in the table.
+A mixed sandbox ID starts with `mix:hud=A,weapons=B,vehicles=C,bipeds=D,gameplay=E,campaign=F`. Each value names an installed sandbox or `native` for the level's game. `vfs::level_map::Mix` appends optional campaign choices when they differ from the defaults below.
 
 | Axis | Rows taken |
 |---|---|
@@ -242,13 +246,9 @@ A player unit, the multiplayer Elite and each weapon draw the `hud` axis's HUD. 
 
 A donor must itself be at home under the `hud` sandbox's model. The build gives a unit the donor's HUD interfaces, `unit +0x1a0`, and a weapon the donor's HUD reference, `weap +0x2b0` (`SandboxSource::fill`); the Elite is filled in a multiplayer build only. Each fill is in `Applied::fills` and each resolved object's home in the image entry's `homes`. `h2 sandbox explain <mix>` prints every step.
 
-Store maps bind each player to the unit HUD chosen at build time.
-Standalone maps still use the package's swap records on activation.
-The active slot identifies the built image even when maps share a basename.
+Store maps bind the player HUD at build time. Standalone maps apply package swap records on activation. The active slot identifies the built image even when maps share a basename.
 
-Under Halo 1's HUD both multiplayer species draw the cyborg interfaces.
-Under Halo 2's and Halo 3's HUDs, the Elite takes that game's Elite interfaces.
-The body and its vitality follow Bipeds. The arms follow Weapons.
+Both multiplayer species use the cyborg interfaces under Halo 1's HUD. Under Halo 2's and Halo 3's HUDs the Elite takes that game's Elite interfaces. Bipeds controls the body and vitality. Weapons supplies the arms.
 
 Halo 1's assault rifle under Halo 2's HUD draws the SMG's panel at the top right, not Halo 1's panel at the top left over Halo 2's grenades. The weapon fill also copies the donor's pickup and swap prompt strings (`item +0xcc..+0xf0`): Halo 2's HUD code finds a prompt by string id in the HUD globals' own `unic` (`0x13925f`), where Halo 1's routes into its level's `hmt ` and Halo 3's absent strings have no row, so "Hold X to pick up" shows the donor weapon's text (its name and glyph). A weapon under its own HUD model keeps its strings.
 

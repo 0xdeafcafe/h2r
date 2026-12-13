@@ -848,6 +848,51 @@ fn shipped3() -> Resolved {
     resolve(set, &store).unwrap()
 }
 
+#[test]
+fn sandbox_weapon_ports_keep_source_identity_and_leave_other_aliases_alone() {
+    use level_store::key::Game as G;
+    let r = shipped3();
+    let shot = k("weap", r"objects\weapons\support_low\brute_shot\brute_shot");
+    let h3_shot = k("weap", r"halo3\objects\weapons\support_low\brute_shot\brute_shot");
+    let spiker = k("weap", r"halo3\objects\weapons\rifle\spike_rifle\spike_rifle");
+    let rifle = k("weap", r"objects\weapons\rifle\brute_plasma_rifle\brute_plasma_rifle");
+    let pistol = k("weap", r"halo1\weapons\brute plasma pistol\brute plasma pistol");
+    let mauler = k("weap", r"halo3\objects\weapons\pistol\excavator\excavator");
+    let replace = |key| Swap::Replace { key, variant: None };
+    let ce = |key: &TagKey| r.object("halo1", key, false).unwrap();
+    assert_eq!(r.role_of(&shot).unwrap().sandbox, "halo2");
+    assert_eq!(r.role_of(&spiker).unwrap().sandbox, "halo3");
+    assert_eq!(ce(&shot), Swap::Itself);
+    assert_eq!(ce(&h3_shot), replace(shot.clone()));
+    assert_eq!(ce(&spiker), Swap::Itself);
+    assert_eq!(ce(&rifle), replace(pistol.clone()));
+    assert_eq!(r.object("halo2", &pistol, false).unwrap(), replace(rifle.clone()));
+    assert_eq!(ce(&mauler), replace(k("weap", r"halo1\weapons\shotgun\shotgun")));
+    assert_eq!(r.games_of(&Mix::uniform("halo1")), vec![G::Halo1, G::Halo3]);
+    assert_eq!(r.games_of(&mix("halo1", "halo2", "halo2", "halo2")), vec![G::Halo1]);
+
+    let mut store = full_store();
+    assert!(store.remove(&pistol));
+    let partial = resolve(shipped(), &store).unwrap();
+    let h1 = partial.get("halo1").unwrap();
+    assert_eq!(h1.role_row("weapon.spiker"), h1.role_row("weapon.needler"));
+    assert_eq!(h1.role_row("weapon.brute.plasma"), h1.role_row("weapon.plasma.pistol"));
+    assert_eq!(partial.games_of(&Mix::uniform("halo1")), vec![G::Halo1]);
+}
+
+#[test]
+fn sandbox_weapon_ports_require_a_local_alias_and_preserve_path_ownership() {
+    for bad in [
+        H1.replace("weapon.spiker:             weapon.needler", ""),
+        H1.replace("from: halo3", "from: halo1"),
+        H1.replace(r"halo1\weapons\brute plasma pistol", r"halo3\weapons\brute plasma pistol"),
+        H1.replace("from: halo3", "from: halo3, path: wrong"),
+    ] {
+        assert_ne!(bad, H1);
+        assert!(Sandbox::parse("bad.sandbox.yaml", &bad).is_err());
+    }
+}
+
 /// The ladder's steps for `m` (multiplayer, so the Elite is a subject).
 fn ladder_of(r: &mut Resolved, m: &Mix) -> Vec<crate::facets::Step> {
     r.add_mix(m).unwrap();
@@ -876,7 +921,9 @@ fn sandbox_mix_weapons_take_the_hud_axis_weapons_hud() {
     let steps = ladder_of(&mut r, &mix("halo2", "halo1", "halo2", "halo2"));
     let m = fills_of(&steps, "weapon.hud");
     assert_eq!(m.get(&ar), Some(&smg));
-    assert!(m.keys().all(|w| w.path.starts_with(r"halo1\")));
+    let spiker = k("weap", r"halo3\objects\weapons\rifle\spike_rifle\spike_rifle");
+    assert_eq!(m.get(&spiker), Some(&k("weap", r"objects\weapons\rifle\plasma_rifle\plasma_rifle")));
+    assert!(m.keys().all(|w| w.path.starts_with(r"halo1\") || *w == spiker));
     assert!(m.values().all(|h| !h.path.starts_with(r"halo1\")));
     // And the other way: the battle rifle is the precision tag of Halo 2's
     // automatic rifle (rung 2), the carbine Halo 1's alias for its pistol
@@ -898,7 +945,11 @@ fn sandbox_mix_weapons_take_the_hud_axis_weapons_hud() {
     let steps = ladder_of(&mut r, &mix("halo2", "halo2", "halo1", "halo1"));
     assert!(fills_of(&steps, "weapon.hud").is_empty());
     let steps = ladder_of(&mut r, &Mix::uniform("halo1"));
-    assert!(steps.iter().all(|s| s.facet != "weapon.hud" || s.rung == Rung::Own), "{steps:?}");
+    let fills = fills_of(&steps, "weapon.hud");
+    assert_eq!(fills.len(), 2);
+    assert_eq!(fills.get(&spiker), Some(&k("weap", r"halo1\weapons\needler\needler")));
+    let shot = k("weap", r"objects\weapons\support_low\brute_shot\brute_shot");
+    assert_eq!(fills.get(&shot), Some(&k("weap", r"halo1\weapons\rocket launcher\rocket launcher")));
 }
 
 /// The HUD axis supplies the equivalent player and weapon HUDs across
@@ -929,19 +980,21 @@ fn sandbox_the_ladder_fills_todays_mixes_as_the_patches_did() {
                 assert_eq!(ladder_units, units, "{}: unit.hud", m.id());
                 // The weapon patch.
                 let mut weapons_map = std::collections::BTreeMap::new();
-                if w.id != h.id {
+                // A port uses a local HUD even if both axes name the importing sandbox.
+                {
                     for (name, row) in &w.roles {
                         if !name.starts_with("weapon.") {
                             continue;
                         }
-                        let (crate::sandbox::Row::Tag(p), Some(crate::sandbox::Row::Tag(d))) = (row, h.role_row(name)) else {
+                        let panel = if h.weapon_sources.contains_key(name) { &h.aliases[name] } else { name };
+                        let (crate::sandbox::Row::Tag(p), Some(crate::sandbox::Row::Tag(d))) = (row, h.role_row(panel)) else {
                             continue;
                         };
                         if p.key.group != FourCC(*b"weap") || d.key.group != FourCC(*b"weap") {
                             continue;
                         }
                         for x in std::iter::once(&p.key).chain(&p.precision) {
-                            if *x != d.key {
+                            if *x != d.key && crate::facets::owner(&r, x, &h).id != h.id {
                                 weapons_map.entry(x.clone()).or_insert_with(|| d.key.clone());
                             }
                         }
