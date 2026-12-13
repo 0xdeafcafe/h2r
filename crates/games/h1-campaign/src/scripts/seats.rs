@@ -113,7 +113,7 @@ fn built_labels(set: &TagSet, b: &Block) -> Option<Vec<String>> {
 
 /// Whether `label` is the Halo 2 mode a Halo 1 seat label containing `text`
 /// (lower case) was renamed to (`h1_assets::models::names::MODES`:
-/// `P-riderLF` became `pelican_p_l01`).
+/// `P-riderLF` became `pelican_p_l05`).
 fn h1_label_contains(label: &str, text: &str) -> bool {
     h1_assets::models::names::MODES
         .iter()
@@ -133,12 +133,6 @@ pub fn h2_label_matches(token: &str, label: &str) -> bool {
     // A Halo 1 vehicle built from its definition keeps Halo 1's own labels
     // (a10's cryotube: `CT-driver`), which the script's text names exactly.
     if l == t {
-        return true;
-    }
-    // Rebuilt aerial transports can retain a distinct Halo 1 seat mode
-    // for each position, such as p_riderlm. A substring call for that
-    // position must not pick other rows on the same side.
-    if t.starts_with("rider") && l.strip_prefix("p_") == Some(t.as_str()) {
         return true;
     }
     // A vehicle rebuilt from its definition labels each seat with the
@@ -164,11 +158,13 @@ pub fn h2_label_matches(token: &str, label: &str) -> bool {
         if boarding {
             return false;
         }
-        // Halo 1 matches the text anywhere in a seat's label: `rider`
-        // names every `p-rider..` seat of a Pelican (cutscene_insertion's
-        // `vehicle_load_magic` and `vehicle_unload`). A rebuilt seat that
-        // kept its Halo 1 label (`p_riderlm`) carries it; one renamed to
-        // Halo 2's (`pelican_p_l01`) is found through the role table.
+        // A Pelican's ten numbered modes have distinct Halo 1 names.
+        // "rider" selects all ten for vehicle_load_magic and unload, but
+        // "riderLM" only selects the middle left seat. Do not widen a
+        // missed row to every passenger on the same side.
+        if t.contains("rider") && l.starts_with("pelican_p_") {
+            return h1_label_contains(label, &t);
+        }
         if l.contains(&t.replace('-', "_")) || h1_label_contains(label, &t) {
             return true;
         }

@@ -118,9 +118,9 @@ fn platoon_actions_share_a_static_body_and_use_a_persistent_switch() {
 fn rebuilt_transport_seat_substrings_keep_the_row_and_side() {
     use crate::scripts::seats::h2_label_matches;
 
-    assert!(h2_label_matches("riderLM", "p_riderlm"));
-    assert!(!h2_label_matches("riderLM", "p_riderlb"));
-    assert!(!h2_label_matches("riderLM", "p_riderrm"));
+    assert!(h2_label_matches("riderLM", "pelican_p_l04"));
+    assert!(!h2_label_matches("riderLM", "pelican_p_l03"));
+    assert!(!h2_label_matches("riderLM", "pelican_p_r04"));
 }
 
 #[test]
