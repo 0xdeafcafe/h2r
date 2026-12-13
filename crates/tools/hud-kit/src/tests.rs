@@ -1651,7 +1651,8 @@ fn script_objective_clears_the_tallest_base_score_block() {
     use crate::views::{objective::Base, script_objective::ScriptObjective};
 
     let r = check::together(&mut synthetic(), &[&Base, &ScriptObjective], &[Mode::Full]).unwrap();
-    let conflicts: Vec<_> = r.of(Check::Own).map(ToString::to_string).collect();
+    let conflicts: Vec<_> = r.of(Check::Own).chain(r.of(Check::Retail))
+        .map(ToString::to_string).collect();
     assert!(conflicts.is_empty(), "{conflicts:?}");
 }
 

@@ -316,7 +316,7 @@ hidden again once a script stops feeding it. It is multiplayer only.
 |---|---|---|
 | `so.banner` | banner | the objective line, started again by the kit when the text changes (a phase change); a text the banner cannot take (`banner_fault`) is left out |
 | `so.clock` | right-aligned HUD text below the reticle in fullscreen, along the top in split screen | `m:ss` of the countdown, rounded up; the help flash from 30 s down |
-| `so.line` | right-aligned HUD text below the clock, clear of the Siege score block | the objective line as resting text |
+| `so.line` | right-aligned text left of the clock, between the training box and the tallest score stack | the objective line as resting text |
 | `so.meter` | retail strip under the first grenade pill, clear of the Theater timeline | `value` of `of`; not drawn for an `of` of 0 or less |
 | `so.nav.1` to `so.nav.3` | navpoint | the first three marked zones, each with its distance in metres from the viewer's unit; the point is the zone's middle |
 
