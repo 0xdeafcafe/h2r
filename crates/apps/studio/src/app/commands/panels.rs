@@ -73,6 +73,12 @@ impl Panel {
             app.choose_level_tab(tab);
             return;
         }
+        if let Some(drawer) = crate::app::frame::Drawer::parse(self.id) {
+            app.frame.home = false;
+            app.frame.drawer = Some(drawer);
+            app.command_panel = None;
+            return;
+        }
         let scope = app.scope();
         let window = match self.at {
             Location::Scope(scope) => {
@@ -101,7 +107,7 @@ impl Panel {
                     "vr-poses" => Scope::Disc,
                     "packages" => Scope::Package,
                     "live-vr-poses" => Scope::Level,
-                    "game" | "patches" => Scope::Level,
+                    "game" => Scope::Level,
                     "viewport" | "inspector" if !matches!(scope, Scope::Level | Scope::Disc) => {
                         Scope::Level
                     }
@@ -152,8 +158,10 @@ pub(crate) const PANELS: &[Panel] = &[
     Panel::new("viewport", "Viewport", Shared),
     Panel::new("inspector", "Inspector", Shared),
     Panel::new("game", "Game", Shared),
-    Panel::new("patches", "Patches", Shared),
-    Panel::new("log", "Log", Shared),
+    Panel::new("patches", "Pending edits", Shared),
+    Panel::new("jobs", "Jobs", Shared),
+    Panel::new("imports", "Imports", Shared),
+    Panel::new("console", "Console", Shared),
     Panel::new("problems", "Problems", Shared),
     Panel::new("review", "Review", Shared),
     Panel::new("chat", "Chat", Shared),

@@ -734,6 +734,7 @@ impl Studio {
             _ => None,
         };
         if let Some(d) = drawer {
+            app.frame.home = false;
             app.frame.drawer = Some(d);
             return;
         }

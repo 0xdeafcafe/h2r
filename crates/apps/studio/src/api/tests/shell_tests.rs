@@ -651,3 +651,18 @@ fn shell_menu_runs_the_content_rows_that_had_no_id() {
     let maps = api.call(&mut app, m::SHELL_MENU, json!({"item": "maps"})).unwrap_err();
     assert_eq!(maps.code, code::REFUSED);
 }
+
+#[test]
+fn shell_panel_opens_each_footer_drawer_without_changing_scope() {
+    use crate::app::frame::Drawer;
+    let mut app = App::new();
+    let mut api = Api::new();
+    let scope = app.scope();
+    for d in Drawer::ALL {
+        app.frame.home = true;
+        call(&mut api, &mut app, m::SHELL_PANEL, json!({"panel":d.id()}));
+        assert!(!app.frame.home);
+        assert_eq!(app.frame.drawer, Some(d));
+        assert_eq!(app.scope(), scope);
+    }
+}
