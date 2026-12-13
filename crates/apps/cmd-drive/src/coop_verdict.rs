@@ -113,6 +113,46 @@ impl Roles {
     }
 }
 
+/// The game and level a run played, from the log's `# game` and
+/// `# level` header lines (`h2 coop test --game halo1 --level a30`). A log
+/// without them is a Halo 2 run on the lobby's default level.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunInfo {
+    pub game: String,
+    pub level: Option<String>,
+}
+
+impl RunInfo {
+    pub fn header(&self) -> String {
+        let mut s = format!("# game {}\n", self.game);
+        if let Some(l) = &self.level {
+            let _ = writeln!(s, "# level {l}");
+        }
+        s
+    }
+
+    pub fn read(log: &str) -> Option<RunInfo> {
+        let mut game = None;
+        let mut level = None;
+        for line in log.lines().take_while(|l| l.starts_with("# ")) {
+            if let Some(t) = line.strip_prefix("# game ") {
+                game = Some(t.trim().to_owned());
+            } else if let Some(t) = line.strip_prefix("# level ") {
+                level = Some(t.trim().to_owned());
+            }
+        }
+        game.map(|game| RunInfo { game, level })
+    }
+
+    /// `halo1, level a30 (Halo)`.
+    pub fn says(&self) -> String {
+        match &self.level {
+            Some(l) => format!("{}, level {l}", self.game),
+            None => format!("{}, the lobby's first level", self.game),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Who {
     Host,
@@ -331,6 +371,8 @@ pub struct Verdict {
     pub solo: Vec<Join>,
     /// Merged lines that look like trouble, as they are.
     pub trouble: Vec<String>,
+    /// The game and level the log's header names, when it does.
+    pub run: Option<RunInfo>,
 }
 
 /// The checklist `log` (a merged log) shows. `auto` says whether the run
@@ -467,6 +509,7 @@ pub fn verdict(log: &str, auto: bool) -> Option<Verdict> {
         joins,
         solo,
         trouble,
+        run: RunInfo::read(log),
     })
 }
 
@@ -827,6 +870,9 @@ impl Verdict {
     pub fn render(&self) -> String {
         let mut s =
             String::from("co-op over Live, as the logs show it (docs/live/coop/live-coop.md 11.3):\n");
+        if let Some(run) = &self.run {
+            let _ = writeln!(s, "run: {}", run.says());
+        }
         for step in &self.steps {
             let (mark, note) = match &step.seen {
                 Seen::Yes => ("x", String::new()),
