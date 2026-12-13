@@ -65,6 +65,7 @@ covers all nine playable missions, the intro, the epilogue and Guardian.
 |---|---|---|
 | `[info.names]`, by list language code | `levl` names | `new_maps::store_packages`: `[package] name` is the English one, `[list] name` the rest |
 | `[info.descriptions]` | `levl` descriptions | likewise |
+| `[[info.rally_points]]` | Enabled campaign insertion records, excluding mission start | The importer preserves `ordinal`, `initial_zone`, `names` and `descriptions` in source order. Launch requires the matching insertion script. |
 | `halo3\level_pictures\<stem>.bitm` | `mapi` JPEG covered to 220x207 (`content::map_list::picture_rgba`), as a Halo 2 `bitm` (`h1_store::picture`) | the built map carries it; `new_maps` reads it first (below) |
 | `preview.jpg` in the level's folder | `mapi` JPEG, as it is | `level_store::preview_path`: `preview.png` first, then `preview.jpg`; the list scales it to the 220x207 preview when the level has no `bitm` |
 | `[info] teams` (16 bytes) | the converted scenario | the list entry's team counts, below |

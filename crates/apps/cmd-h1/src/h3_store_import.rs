@@ -69,7 +69,7 @@ use crate::h3_store_losses::{self, Loss};
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
 /// Revision 176 retains two-lobe lighting and the local reflection parameters.
-pub const CONVERTER: u32 = 182;
+pub const CONVERTER: u32 = 183;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -986,9 +986,12 @@ fn read_campaign(
     stem: &str,
 ) -> Result<(Campaign, crate::h3_store_info::Menu)> {
     use h3_map::campaign::{inventory, mission_opening, read_mission};
-    let entry = inventory(BufReader::new(File::open(iso)?))?.into_iter()
+    let mut image = BufReader::new(File::open(iso)?);
+    let entry = inventory(&mut image)?.into_iter()
         .find(|entry| entry.info.scenario == stem)
         .with_context(|| format!("{stem} missing from the campaign manifest"))?;
+    let points = h3_map::level_info::read_rally_points(&mut image, stem)
+        .with_context(|| format!("{stem}: reading campaign rally points"))?;
     let mission = read_mission(&mut set.main, &entry)?;
     let opening = mission_opening(&set.main, &mission)?;
     if opening.members.len() == 1 {
@@ -996,7 +999,7 @@ fn read_campaign(
             "{stem}: a single opening structure must occupy slot zero");
     }
     let onward = h3_map::campaign::transition::opening_switches(&set.main, &mission, &opening)?;
-    Ok((Campaign { mission, opening, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry)))
+    Ok((Campaign { mission, opening, onward, slots: Vec::new() }, crate::h3_store_info::campaign(entry, points)))
 }
 
 fn compose_opening(
