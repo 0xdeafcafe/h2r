@@ -137,9 +137,9 @@ of its module import (`firefight::script::editable_source`). The built-in
 launch uses the wave-set record so the game can supply the AI host.
 
 Firefight and Siege have extra placement tools (`app::game_setup::MapMode`).
-Only the selected rule shows **Map setup**. With a multiplayer map open,
-the editor and its test are available. Otherwise **Open multiplayer map**
-opens the scenario picker. Editing the script needs no open map.
+Selecting either script reveals **Map setup**, where you can edit and test
+placements on an open multiplayer map. **Open multiplayer map** opens the
+scenario picker. You can edit the script with no map open.
 
 Each editor's head has **Save**, its test (**Test my waves** or **Walk
 phases**) and **Overlay**, then where the variant is saved or "Unsaved

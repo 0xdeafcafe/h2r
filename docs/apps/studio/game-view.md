@@ -567,6 +567,7 @@ Opening a map starts its game in the background, once per map, with the
 simulation unmounted (`Play::drive_rest`, `Request::StartAtRest`,
 `--editor-hold`). The game draws the World through the editor camera.
 `Play::live_pump` sends Environment and Lighting changes as they happen.
+
 After Stop, an unmounted game keeps receiving live edits. Changes that
 require a layout reload wait for Play. A game with only session pause
 also waits for Play to receive edits.
@@ -588,19 +589,24 @@ Live, no Theater film and no telemetry, on the pinned store level or play
 copy (`H2_MAP_DIR`), and without the bots' nav worker. `--editor-hold` with no
 `--bots` leaves that worker for the first mount: `sim.mount {mounted: true}`
 starts it for the level (`sim_mount::defers_bot_nav`, `on_next_mount`).
+
 Its visibility grids were the single largest cost of the level's load, and
 a game at rest runs no bot. The background lighting rebuild (the scan and
 the bakes, `auto_rebake::wait_for_play`) waits for the same first mount, as
 it competes with the first frames and nothing at rest reads its bakes.
+
 An editor game imports nothing, whatever the store holds: no Halo 2, Map
 Pack, Halo 1 or Halo 3 import, no "Finishing" step (store levels, nav
 meshes, variant port) and no built-in Firefight kit build run before the
 boot (`play_cmd::editor::boot_work`). It plays the store as it is. A store
 the current converter would call stale (a new converter version, a missing
-sheet) still boots. Studio qualifies disc filenames such as
+sheet) still boots.
+
+Studio qualifies disc filenames such as
 `halo2/zanzibar` while keeping `zanzibar` for the map override.
 Imported documents keep the game's prefix, such as `halo3_zanzibar`.
 An editor launch reports the resolver's actual reason for a failure.
+
 Studio opening a disc or map starts no import either: its content scan and
 tag extraction run on workers and an install is a job the owner starts.
 Theater's film, Live, telemetry and the host lobby start nothing in an

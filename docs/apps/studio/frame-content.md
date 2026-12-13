@@ -83,12 +83,15 @@ The footer (`ui/frame/footer.rs`) shares one vertical centre across its
 tabs, counts and status. Tabs collapse to icons when the labels would
 crowd the status. Hover to see counts or a full message. Clicking the
 message opens Console and its context menu copies the message.
+
 Drawer-only panels use the footer as their tab strip, with dragging
 and a context menu for docking. Mixed docks keep their own strip.
 
 **Pending edits** lists changes waiting for the game. **Console** has
 separate Terminal, Agent and Job output views. **Imports** tracks map
-conversions. **Problems** groups identical messages by source, check
+conversions.
+
+**Problems** groups identical messages by source, check
 and severity. Expand a group to open an individual location. Counts
 include every occurrence, and `problems.list` returns each one.
 

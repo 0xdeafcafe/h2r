@@ -83,6 +83,7 @@ editor camera and showing live edits. The next Play mounts it in place
 ([game-view.md](game-view.md#the-game-at-rest)). A game with no
 `sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
 game either way.
+
 Stop is refused for a connected game, which `game.disconnect` releases. With no game,
 Play launches the document in editor mode, with no window of its own.
 A launch that needs a play copy uses this command.

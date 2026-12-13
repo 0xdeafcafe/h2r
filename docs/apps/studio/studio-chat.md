@@ -4,7 +4,7 @@ Status: Built. Studio draws native conversations with Claude and Codex. Rush kee
 Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`, the sign-in card, `pump`), `crates/apps/studio/src/app/chat_session.rs` (command lines, sign-in state, binding, first message, session id, `script_edit_message`, the outbox), `crates/apps/studio/src/ui/script_ai.rs` (Ask AI), `crates/apps/studio/src/ui/console/ask.rs` (Ask Agent's box and request card), `crates/apps/studio/src/app/agent_edit.rs` (Agent requests: gate, attribution, comparison, grouping, rollback), `crates/apps/studio/src/api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`, `chat_refusal`), `api/server.rs` (`Listener::chat`). Tests: the `chat_` tests in `ui/console/chat.rs` and `app/chat_session.rs`, `app/agent_edit_tests.rs`, the tests in `ui/console/ask.rs`, and `crates/apps/studio/src/api/tests/chat_scope_tests.rs`.
 Switch: none. The environment Studio gives the session is under Interfaces; Studio reads none of it.
 
-Open **Console → Agent**. Choose Claude or Codex for a new conversation,
+Open **Console → Agent** and choose Claude or Codex for a new conversation,
 or select a previous Studio session. Opening an empty history sends no
 prompt. Studio remembers the selected session in the workspace. Closing
 the view leaves the Rush host running.
@@ -21,7 +21,7 @@ the view leaves the Rush host running.
 is visible. Studio filters Rush sessions by the checkout and a digest of
 the tool socket and data directory. A response for a previous session
 cannot populate another session's view. Studio stores no transcript or
-provider key. The active id also lets the workspace reopen an older chat.
+provider key.
 
 ## Ask Agent
 
