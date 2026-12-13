@@ -27,6 +27,7 @@ mod game_tests;
 mod stage_tests;
 mod playtest_tests;
 mod image_gen_tests;
+#[cfg(unix)] // fakes Codex with a Unix-permission script (codex_link::tests)
 mod new_asset_tests;
 mod review_tests;
 mod scope_tests;

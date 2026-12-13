@@ -589,5 +589,6 @@ impl Provider for CodexProvider {
     }
 }
 
-#[cfg(test)]
+// The tests fake a Codex binary with Unix permissions.
+#[cfg(all(test, unix))]
 pub(crate) mod tests;
