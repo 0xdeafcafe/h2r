@@ -108,8 +108,12 @@ Sections 5 and 6 describe the join and action path.
     `Build` for multiplayer. `Handle::want` skips a `Never` map.
     The frame hook checks the loaded cache type (`0x547840`) and
     clears the previous map. Its worker releases the retired mesh,
-    including when returning to the menu. A campaign map loads a
-    hand-built file if there is one.
+    including when returning to the menu. Ordinary campaign loads read
+    a cached mesh when present. With automatic navigation enabled,
+    `player.bot` and `player.goto` can request the active campaign's
+    mesh through `Handle::want_active`. The worker checks the mounted
+    map's fingerprint and builds a missing or stale mesh. Import scans
+    and menu hints leave campaign meshes alone.
   - **Packaged maps.** A map a package serves resolves on its first
     look, reading its whole base inside the VFS lock. The lookup checks
     `Vfs::resolves_on_use` and defers a cold package until the game

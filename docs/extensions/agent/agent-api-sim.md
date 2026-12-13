@@ -309,7 +309,13 @@ waypoints are found in the scenario by `agent::campaign_route::resolve`.
 Each tick the brain's goal is the current waypoint, given as an outside
 order (`bots::brain::Order::Go`, the one a rules script's `bot_go`
 gives): it walks there along the nav mesh and fights from it as from any
-goal. A trigger volume's goal is the middle of its floor.
+goal. A trigger volume's goal is the middle of its floor. For a volume
+that spans a pit, give a reachable point inside it before the trigger.
+
+With automatic navigation enabled, a player drive requests the active
+campaign's mesh and the worker builds it if missing or stale. Until it
+loads, the bot walks straight towards the goal. With automatic navigation
+off, `h2 bots nav <map>` supplies a cached mesh.
 
 ```text
    step (each tick, player.0's position)
