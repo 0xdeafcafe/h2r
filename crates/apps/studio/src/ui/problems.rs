@@ -124,12 +124,12 @@ pub fn draw(ui: &Ui, app: &App, st: &mut ProblemsUi, actions: &mut Vec<Action>) 
         }
     }
     ui.separator();
-    // A job's row: its log, in the Console, in the Finder, or as a path.
+    // A job's row: its log, in Jobs, in the Finder, or as a path.
     if let Some((i, path)) = st.selected.and_then(|i| job_log(list.rows.get(i)?).map(|p| (i, p))) {
         if crate::ui::controls::action(ui, "Open log", "problems-open-log") {
             actions.push(Action::OpenProblem(i));
         }
-        ui.set_item_tooltip("Open the job's log in the Console, at this line");
+        ui.set_item_tooltip("Open the job's log in Jobs, at this line");
         ui.same_line();
         if crate::ui::controls::action(ui, "Reveal in Finder", "problems-reveal-log") {
             actions.push(Action::RevealPath(path.to_owned()));

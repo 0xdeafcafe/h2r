@@ -76,7 +76,7 @@ A squad's edits are steps of the map's own undo (`encounters.edit`): they are ga
 ## Sign-in
 
 ```text
-┌ Console ─ Terminal | Agent | Job output ────────────────────────── ┐
+┌ Console ─ Terminal | Agent ──────────── ────────────────────────── ┐
 │ Sign in to Claude or Codex in Rush                                │
 │ The Chat runs on your own Claude or Codex account, signed in      │
 │ through Rush, and drives Studio for you. Studio keeps no key.     │

@@ -185,11 +185,11 @@ fn drawer_height(app: &App, above: f32) -> f32 {
 }
 
 /// The height the open drawer's content asks for when the user has not
-/// dragged it: the Jobs drawer is a short table under a heading, the
+/// dragged it: the pending edits drawer is a short table under a heading, the
 /// others take the share.
 fn content_height(app: &App) -> f32 {
     match active_drawer(app) {
-        Some(Drawer::Jobs) => 190.0,
+        Some(Drawer::Patches) => 190.0,
         _ => f32::MAX,
     }
 }
@@ -1381,9 +1381,11 @@ impl Studio {
                 next(r);
                 self.problems_window(ui, app, actions);
             }
-            // The work waiting or running: the edits not yet in the game,
-            // and the generation jobs beside them.
             Drawer::Jobs => {
+                next(r);
+                self.console.jobs_window(ui, app, &self.fonts);
+            }
+            Drawer::Patches => {
                 // The generation pane is there only while an image is
                 // picked; the waiting edits take the whole drawer else.
                 if app.image_panel.slot.is_none() {

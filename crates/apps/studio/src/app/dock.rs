@@ -39,12 +39,13 @@ pub enum Panel {
     Console,
     Problems,
     Jobs,
+    Patches,
     /// The Halo 1 and Halo 3 conversions.
     Imports,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 17] = [
+    pub const ALL: [Panel; 18] = [
         Panel::World,
         Panel::Library,
         Panel::Bench,
@@ -61,6 +62,7 @@ impl Panel {
         Panel::Console,
         Panel::Problems,
         Panel::Jobs,
+        Panel::Patches,
         Panel::Imports,
     ];
 
@@ -73,6 +75,7 @@ impl Panel {
             Panel::Console => "console",
             Panel::Problems => "problems",
             Panel::Jobs => "jobs",
+            Panel::Patches => "patches",
             Panel::Imports => "imports",
             other => other.tool().map_or("", LevelTab::id),
         }
@@ -85,7 +88,8 @@ impl Panel {
             Panel::Bench => "Inspector",
             Panel::Console => "Console",
             Panel::Problems => "Problems",
-            Panel::Jobs => "Pending edits",
+            Panel::Jobs => "Jobs",
+            Panel::Patches => "Pending edits",
             Panel::Imports => "Imports",
             other => other.tool().map_or("", LevelTab::label),
         }
@@ -129,6 +133,7 @@ impl Panel {
             Panel::Console => Some(Drawer::Console),
             Panel::Problems => Some(Drawer::Problems),
             Panel::Jobs => Some(Drawer::Jobs),
+            Panel::Patches => Some(Drawer::Patches),
             Panel::Imports => Some(Drawer::Imports),
             _ => None,
         }
@@ -139,6 +144,7 @@ impl Panel {
             Drawer::Console => Panel::Console,
             Drawer::Problems => Panel::Problems,
             Drawer::Jobs => Panel::Jobs,
+            Drawer::Patches => Panel::Patches,
             Drawer::Imports => Panel::Imports,
         }
     }
@@ -372,7 +378,7 @@ const TOOLS: [Panel; 10] = [
     Panel::Scripts,
     Panel::Cinematics,
 ];
-const DRAWERS: [Panel; 4] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Imports];
+const DRAWERS: [Panel; 5] = [Panel::Console, Panel::Problems, Panel::Jobs, Panel::Patches, Panel::Imports];
 
 fn with_tools(first: &[Panel]) -> Vec<Panel> {
     first.iter().copied().chain(TOOLS).collect()
@@ -981,7 +987,14 @@ impl Dock {
             if p == Panel::Imports || seen.contains(&p) {
                 continue;
             }
-            let to = if dock.is_docked(Panel::Bench) { Drop::Tab(Panel::Bench) } else { Drop::Window(Side::Right) };
+            let to = if DRAWERS.contains(&p) {
+                DRAWERS.iter().copied().find(|&d| d != Panel::Imports && dock.is_docked(d))
+                    .map_or(Drop::Window(Side::Bottom), Drop::Tab)
+            } else if dock.is_docked(Panel::Bench) {
+                Drop::Tab(Panel::Bench)
+            } else {
+                Drop::Window(Side::Right)
+            };
             dock.dock(p, to);
             // Docking opens a panel, so a drawer is closed after it.
             if DRAWERS.contains(&p) {
@@ -1066,6 +1079,9 @@ impl super::App {
         if self.frame.docks[index].is_open(panel) {
             self.frame.docks[index].close(panel);
         } else {
+            if panel.drawer().is_some() {
+                self.frame.home = false;
+            }
             self.frame.docks[index].open(panel);
             if let Some(tab) = panel.tool() {
                 self.choose_level_tab(tab);

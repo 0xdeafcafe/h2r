@@ -1035,7 +1035,7 @@ impl PlayUi {
         use crate::play::Apply;
         let mut action = None;
         if std::mem::take(&mut app.pairing.open_pending) {
-            app.frame.drawer = Some(crate::app::frame::Drawer::Jobs);
+            app.frame.drawer = Some(crate::app::frame::Drawer::Patches);
         }
         super::frame::pane(ui.window(key), dear_imgui_rs::WindowFlags::empty()).build(|| {
             self.game_details(ui, app);

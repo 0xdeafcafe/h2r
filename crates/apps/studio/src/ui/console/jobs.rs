@@ -1,4 +1,4 @@
-//! The Console’s job history. Each job has one row with its
+//! The Jobs drawer’s history. Each job has one row with its
 //! status pill, its name and its time, and a thin moving bar while it runs.
 use dear_imgui_rs::Ui;
 use serde_json::Value;
@@ -47,7 +47,7 @@ fn now_ms() -> u64 {
 pub(super) fn job_row(ui: &Ui, job: &Value, selected: bool) -> bool {
     let id = job["id"].as_u64().unwrap_or_default();
     let state = job["state"].as_str().unwrap_or_default();
-    let label = format!("#{id}  {}", job["label"].as_str().unwrap_or_default());
+    let label = job["label"].as_str().unwrap_or_default();
     let time = time_of(job, now_ms());
     let width = ui.content_region_avail()[0].max(1.0);
     let [x, y] = ui.cursor_screen_pos();
@@ -64,7 +64,7 @@ pub(super) fn job_row(ui: &Ui, job: &Value, selected: bool) -> bool {
     let at = x + PAD * 2.0 + badge;
     let time_w = ui.calc_text_size(&time)[0];
     let room = (x + width - PAD - time_w - PAD - at).max(0.0);
-    let shown = crate::ui::controls::fit_text(ui, &label, room);
+    let shown = crate::ui::controls::fit_text(ui, label, room);
     let top = y + (ROW - ui.text_line_height()) * 0.5;
     dl.add_text([at, top], theme::TEXT, &shown);
     dl.add_text([x + width - PAD - time_w, top], theme::FAINT, &time);
@@ -78,8 +78,8 @@ pub(super) fn job_row(ui: &Ui, job: &Value, selected: bool) -> bool {
             dl.add_rect([a, y + ROW - BAR_H], [b, y + ROW], theme::ACCENT).filled(true).build();
         }
     }
-    if hovered && shown != label {
-        ui.set_item_tooltip(label);
+    if hovered {
+        ui.set_item_tooltip(format!("#{id}  {label} · {word} · {time}"));
     }
     clicked
 }

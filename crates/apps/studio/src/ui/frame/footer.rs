@@ -19,7 +19,7 @@ struct Tab {
 }
 
 impl Tab {
-    fn all(app: &mut App) -> [Self; 4] {
+    fn all(app: &mut App) -> [Self; 5] {
         use crate::api::checks::Severity;
         let count = |n: usize| if n == 0 { String::new() } else { n.to_string() };
         let (problems, worst) = app.problems.badge();
@@ -53,6 +53,12 @@ impl Tab {
             },
             Self {
                 drawer: Drawer::Jobs,
+                glyph: icon::LOG,
+                count: count(app.jobs.running_count()),
+                tone: theme::ACCENT,
+            },
+            Self {
+                drawer: Drawer::Patches,
                 glyph: icon::LAYERS,
                 count: count(app.patch_view().rows.len()),
                 tone: theme::ACCENT,
@@ -165,19 +171,20 @@ impl Cell {
 }
 
 struct Layout {
-    tabs: [Cell; 4],
+    tabs: [Cell; 5],
     compact: bool,
     status: Cell,
 }
 
-fn layout(row: Rect, widths: [f32; 4], has_status: bool) -> Layout {
+fn layout(row: Rect, widths: [f32; 5], has_status: bool) -> Layout {
     let cy = row.pos[1] + row.size[1] * 0.5;
     let mut x = row.pos[0] + theme::BAR_PAD_X;
     let right = row.pos[0] + row.size[0] - theme::BAR_PAD_X;
     let room = right - x;
     let reserve = if has_status { 100.0 } else { 0.0 };
-    let compact = widths.iter().sum::<f32>() + BETWEEN * 3.0 + reserve > room;
-    let small = ((room - BETWEEN * 3.0 - if has_status { 44.0 } else { 0.0 }) / 4.0)
+    let gaps = BETWEEN * (widths.len() - 1) as f32;
+    let compact = widths.iter().sum::<f32>() + gaps + reserve > room;
+    let small = ((room - gaps - if has_status { 44.0 } else { 0.0 }) / widths.len() as f32)
         .floor()
         .clamp(1.0, 34.0);
     let tabs = widths.map(|width| {
@@ -303,7 +310,7 @@ mod tests {
     fn footer_buttons_and_status_share_one_center_without_overlaps() {
         for width in [240.0, 360.0, 600.0, 960.0, 1840.0] {
             let row = Rect::new(17.0, 301.0, width, theme::DRAWER_ROW);
-            let bounds = layout(row, [110.0, 165.0, 175.0, 145.0], true);
+            let bounds = layout(row, [110.0, 165.0, 83.0, 175.0, 145.0], true);
             let mut edge = row.pos[0];
             for cell in bounds.tabs.into_iter().chain([bounds.status]) {
                 assert!(cell.min()[0] >= edge);

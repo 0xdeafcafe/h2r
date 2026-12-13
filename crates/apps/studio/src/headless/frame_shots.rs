@@ -458,14 +458,14 @@ fn the_frame_screens_render_with_one_shape() {
         .map(|d| crate::ui::controls::visible(&d.label).to_owned())
         .collect();
     assert!(
-        footer.iter().all(|label| ["Console", "Problems", "Pending edits", "Imports"].iter().any(|tab| label.starts_with(tab))),
+        footer.iter().all(|label| ["Console", "Problems", "Jobs", "Pending edits", "Imports"].iter().any(|tab| label.starts_with(tab))),
         "the footer is the console, problems, jobs and imports: {footer:?}"
     );
     app.frame.repository = false;
     app.frame.chain.restore(kept);
 
     // Packages: the [K] bench.
-    app.frame.drawer = Some(Drawer::Jobs);
+    app.frame.drawer = Some(Drawer::Patches);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
@@ -495,11 +495,11 @@ fn the_frame_screens_render_with_one_shape() {
     shot(&mut h, &mut app, &dir, "8-engine");
     assert!(rect(&h, "bench").is_some());
 
-    // The Jobs drawer, at Here on the level: the edits waiting for the
+    // The Pending edits drawer, at Here on the level: the edits waiting for the
     // game take it whole; the generation pane stands beside them only
     // while an image is picked.
     app.frame.chain.restore(None);
-    app.frame.drawer = Some(Drawer::Jobs);
+    app.frame.drawer = Some(Drawer::Patches);
     assert!(app.image_panel.slot.is_none());
     shot(&mut h, &mut app, &dir, "9-jobs-drawer");
     assert!(rect(&h, "drawer-generate").is_none());

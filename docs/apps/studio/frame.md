@@ -25,7 +25,7 @@ The words, one each across the window and the guide:
 | Chain | your path | breadcrumbs for followed links at the right end of the document row (`ui/chain_row.rs`, drawn by `ui/document_tabs.rs`). The level tab represents the root scenario |
 | Here | the Scenario home, or the Tags home | the scenario viewport, or the tag tree of every map and package |
 | Bench | one asset | the active editor. A tag of the open level stands beside the [Scenario tags column](#map-tags-column); tag forms include the edit line with its scope chip, a preview, Links and the fields |
-| Drawer | work waiting or running | Pending edits (the edits not yet in the game, and generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
+| Drawer | work waiting or running | Jobs (background tasks and logs), Pending edits (the edits not yet in the game, and generation), Problems, Console, Imports (Halo 1 and 3 conversions, [imports.md](imports.md)) |
 
 ## The window
 
@@ -43,7 +43,7 @@ The words, one each across the window and the guide:
  | [▶] |▒▒░░☀░░▒▒| 14:20  …  ☁ 40%     | ▸ Placement tool                    |
  | Pointer · Camera · Speed · Sel · px  |                                     |
  +-------------------------------------+-------------------------------------+
- | Pending edits   Problems   Console                                                 |
+ | Console   Problems   Jobs   Pending edits   Imports                                                 |
  +---------------------------------------------------------------------------+
 ```
 
@@ -81,7 +81,7 @@ Every panel is a tab of a place in the window's dock (`app::dock`, drawn by
 `ui/frame/docking.rs`): World, Tags (the tag tree), Inspector (the Bench),
 the Map home's tools (Outliner, Scenario tags, Environment, Geometry,
 Encounters, Firefight, Siege, Playtests and Simulations, Scripts, Cinematics) and the drawer's
-Console, Problems, Pending edits and Imports. A place is a strip of tabs over the front panel;
+Console, Problems, Jobs, Pending edits and Imports. Imports stays at the foot of the workspace, including when restoring layouts that place it beside Inspector or in a floating window. A place is a strip of tabs over the front panel;
 places are split side by side or one over the other.
 
 | Do | Result |
@@ -126,7 +126,7 @@ closes it, a tool's row also picks the tool.
 | Two homes | The [workspace switch](studio-redesign.md#the-document-strip) groups **World**, **Tags**, **Scripts** and **Cinematics** ahead of documents. The viewport and tag tree share a place by default. In separate places both show |
 | The front tab | The tool or document in front (`chain.open`, a click in the viewport, a lens that names a tool) brings its tab forward |
 | Width | The main divider follows the window until a drag pins it: a quarter of the room between 340 and 420 points for the tools in front, the share the Bench asks for (` and `chain.layout {here}` let go of a pinned share) |
-| Drawer | The row's tabs open and close Console, Problems, Pending edits and Imports; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
+| Drawer | The row's tabs open and close Console, Problems, Jobs, Pending edits and Imports; the row stays at the window's foot with its note. A page with no dock (Home, a full-width editor) keeps the drawer under it |
 | Kept | One dock for the repository and one for the map, with the floats and the closed panels, in the session (`Frame::docks`, `app/restore.rs`); a panel a session did not know sits beside the Inspector |
 | Lock | **Lock layout** stops the drags, the menu rows and `layout.set` |
 

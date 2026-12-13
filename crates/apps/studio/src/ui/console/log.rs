@@ -171,7 +171,7 @@ impl Stream {
         };
         // The head fits the pane, the whole line its tooltip; the buttons
         // are the row under it.
-        let head = format!("{label}  ·  {state}{elapsed}");
+        let head = format!("#{id}  {label}  ·  {state}{elapsed}");
         let room = ui.content_region_avail()[0].max(60.0);
         let shown = crate::ui::controls::fit_text(ui, &head, room);
         ui.text(&shown);
@@ -218,7 +218,7 @@ impl Stream {
         });
         let displayed = self.saved.as_deref().unwrap_or(&self.lines);
         if let Some(why) = &self.error {
-            crate::ui::states::failed(ui, "The job did not do that", why);
+            crate::ui::states::failed(ui, "Job output unavailable", why);
         }
         if Pick::copy_pressed(ui) {
             copy_lines(ui, picked_rows(&self.pick, displayed).unwrap_or(displayed));

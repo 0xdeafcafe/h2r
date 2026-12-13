@@ -401,7 +401,7 @@ impl Studio {
                     }
                 }
                 if ui.selectable_config("Show pending edits").build() {
-                    app.frame.drawer = Some(Drawer::Jobs);
+                    app.frame.drawer = Some(Drawer::Patches);
                 }
             }
         }

@@ -595,7 +595,7 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
-        if app.frame.home || app.frame.drawer != Some(crate::app::frame::Drawer::Console) {
+        if app.frame.home || !matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs)) {
             self.console.hidden();
         }
         self.shortcuts(ui, app, &mut actions);
@@ -641,10 +641,18 @@ impl Studio {
         let own = link.own.is_some();
         if let Some(job) = app.light_bake.show_log.take() {
             self.console.select_job(job, None);
-            self.show_drawer = Some(crate::app::frame::Drawer::Console);
+            self.show_drawer = Some(crate::app::frame::Drawer::Jobs);
         }
-        if std::mem::take(&mut app.imports.show_console) || app.jobs.reveal.is_some() {
-            self.show_drawer = Some(crate::app::frame::Drawer::Console);
+        if std::mem::take(&mut app.imports.show_console) {
+            self.show_drawer = Some(if let Some(job) = app.jobs.last_install() {
+                self.console.select_job(job, None);
+                crate::app::frame::Drawer::Jobs
+            } else {
+                crate::app::frame::Drawer::Console
+            });
+        }
+        if app.jobs.reveal.is_some() {
+            self.show_drawer = Some(crate::app::frame::Drawer::Jobs);
         }
         if let Some(d) = self.show_drawer.take() {
             app.frame.home = false;
@@ -726,7 +734,8 @@ impl Studio {
         };
         let bare = id.rsplit_once('-').map_or(id.as_str(), |(_, b)| b).to_owned();
         let drawer = match bare.as_str() {
-            "patches" | "jobs" | "generate" => Some(Drawer::Jobs),
+            "patches" | "generate" => Some(Drawer::Patches),
+            "jobs" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
             "imports" => Some(Drawer::Imports),
             "log" | "console" => Some(Drawer::Console),
