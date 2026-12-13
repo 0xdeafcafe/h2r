@@ -48,6 +48,8 @@ The [campaign converter](campaign.md) builds a type-0 scenario from the selected
 
 Starts, flags and items start as zeroed records of the size in `map::scenario_layout`. The converter writes the scenario's positions, directions and teams. Each item's collection determines its equipment class at `+0x14`.
 
+A generic respawn with a zero mode mask admits all games. A restricted mask becomes groups of up to four starting-location types at the same position, with each mode in exactly one group. For example, High Ground’s mask 0x3fd excludes Slayer. Target training has no corresponding type, so the converter reports a target-training-only location as dropped.
+
 The [rules host](../../formats/rules/rules-engine-host.md) checks each initial spawn’s game type and phase on a standard mode pick. A Slayer start and an Oddball start at nearly the same position remain separate records.
 
 Guardian's red CTF flag spawn is a team 0 crate with palette `objects\multi\ctf\ctf_flag_spawn_point`; it becomes a type 0, team 0 netgame flag at its position and yaw.
