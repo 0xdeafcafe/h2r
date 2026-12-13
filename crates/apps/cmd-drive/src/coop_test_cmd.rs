@@ -679,7 +679,12 @@ pub fn resolve_target(opts: &Opts, host_data: &Path) -> Result<Option<Target>> {
     if opts.game == Title::Halo2 {
         return coop_level::resolve(opts.game, opts.level.as_deref(), &[]);
     }
-    let manifests = coop_level::installed(host_data, opts.extras);
+    // The disc's maps, as the game's picker filters its levels; a disc that
+    // can't be read here (a dry run without one) filters nothing, and the
+    // run itself refuses it.
+    let names = game_core::campaigns::read_disc(&opts.disc).map(|d| d.0).ok();
+    let disc_has = |m: &str| names.as_ref().is_none_or(|n| n.iter().any(|x| x == m));
+    let manifests = coop_level::installed(host_data, &disc_has, opts.extras);
     coop_level::resolve(opts.game, opts.level.as_deref(), &manifests)
 }
 

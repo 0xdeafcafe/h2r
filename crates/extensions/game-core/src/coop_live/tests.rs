@@ -1627,3 +1627,22 @@ fn a_guest_without_the_hosts_campaign_does_not_join_and_says_why() {
     assert!(!lobby.joined(&live_hle::Joined::NotJoined));
     assert!(!lobby.line_ours());
 }
+
+#[test]
+fn the_loaded_level_line_names_the_campaign_and_stem_of_the_scenario() {
+    let lv = |stem: &str, key: Option<&str>| Level {
+        stem: stem.into(),
+        campaign: 0,
+        map: 0,
+        name: None,
+        campaign_key: key.map(Into::into),
+    };
+    let levels = [lv("03a_oldmombasa", None), lv("a30", Some("halo1")), lv("sierra117", Some("halo3"))];
+    assert_eq!(
+        loaded_level_line(&levels, "scenarios\\solo\\03a_oldmombasa\\03a_oldmombasa"),
+        "level loaded: campaign halo2 stem 03a_oldmombasa (scenario scenarios\\solo\\03a_oldmombasa\\03a_oldmombasa)"
+    );
+    assert!(loaded_level_line(&levels, "levels\\a30\\halo1_a30").starts_with("level loaded: campaign halo1 stem a30 "));
+    assert!(loaded_level_line(&levels, "x/Halo3_Sierra117").starts_with("level loaded: campaign halo3 stem sierra117 "));
+    assert!(loaded_level_line(&levels, "levels\\zz\\zz").starts_with("level loaded: campaign ? stem zz "));
+}

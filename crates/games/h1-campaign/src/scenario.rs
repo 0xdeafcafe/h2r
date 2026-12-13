@@ -2075,21 +2075,32 @@ pub const MIN_STARTS: usize = 4;
 
 /// What the start padding asks of the level's collision.
 pub trait Ground {
-    /// Height of the first solid below `from`, searching `depth` down, or
-    /// `None` when there is none in reach or `from` is inside solid.
-    fn floor_below(&self, from: [f32; 3], depth: f32) -> Option<f32>;
+    /// The first solid below `from`, searching `depth` down, or `None` when
+    /// there is none in reach or `from` is inside solid.
+    fn floor_below(&self, from: [f32; 3], depth: f32) -> Option<Floor>;
     /// Whether solid stands between `a` and `b`.
     fn blocked(&self, a: [f32; 3], b: [f32; 3]) -> bool;
+}
+
+/// A downward ray's hit: the surface height, and the z of its unit normal
+/// (1 is flat floor, 0 a wall).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Floor {
+    pub z: f32,
+    pub normal_z: f32,
 }
 
 /// The converted collision BSP as [`Ground`].
 pub struct CollisionGround<'a>(pub &'a tags::collision::Bsp);
 
 impl Ground for CollisionGround<'_> {
-    fn floor_below(&self, from: [f32; 3], depth: f32) -> Option<f32> {
+    fn floor_below(&self, from: [f32; 3], depth: f32) -> Option<Floor> {
         let to = [from[0], from[1], from[2] - depth];
-        let f = h1_convert::query::first_hit(self.0, from, to)?;
-        (f > 0.0).then(|| from[2] - depth * f as f32)
+        let (f, n) = h1_convert::query::first_hit_normal(self.0, from, to)?;
+        (f > 0.0).then(|| Floor {
+            z: from[2] - depth * f as f32,
+            normal_z: n[2],
+        })
     }
     fn blocked(&self, a: [f32; 3], b: [f32; 3]) -> bool {
         h1_convert::query::first_hit(self.0, a, b).is_some()
@@ -2102,6 +2113,15 @@ const PAD_EYE: f32 = 0.3;
 /// from there to count as standing on that floor.
 const PAD_DROP_FROM: f32 = 1.0;
 const PAD_DROP_REACH: f32 = 2.0;
+/// A floor takes a start when its surface normal is at least this upright
+/// (about 45 degrees of slope).
+const PAD_MIN_NORMAL_Z: f32 = 0.7;
+/// Headroom a standing start needs: nothing solid within this above the floor.
+const PAD_STAND: f32 = 0.7;
+/// Support: rays this far to each side (x and y) down onto the spot must
+/// meet floor within [`PAD_SUPPORT_Z`] of the spot's height.
+const PAD_SUPPORT: f32 = 0.25;
+const PAD_SUPPORT_Z: f32 = 0.3;
 /// Closest two padded starts may be (a body's width, about 0.6).
 const PAD_APART: f32 = 0.5;
 /// Ring radii tried, and angles per ring.
@@ -2111,9 +2131,11 @@ const PAD_ANGLES: usize = 16;
 /// Pads `points` (position, facing) to `min` entries with starts near
 /// start 0, each on walkable floor: candidates run on rings of growing
 /// radius at 16 angles; one is taken when a ray down from 1 unit above
-/// start 0's height meets floor within 2 units, no wall lies between it
-/// and start 0, and it is 0.5 clear of every start so far. The point takes
-/// the floor's height. Halo 1 world units are about three metres. Returns
+/// start 0's height meets floor within 2 units whose normal has z of at
+/// least 0.7, nothing solid stands within 0.7 above that point, rays 0.25
+/// to each side (x and y) also meet floor within 0.3 of its height, no wall
+/// lies between it and start 0, and it is 0.5 clear of every start so far.
+/// The point takes the floor's height. Halo 1 world units are about three metres. Returns
 /// how many starts are still missing (0 when padded).
 pub fn pad_start_points(points: &mut Vec<([f32; 3], f32)>, min: usize, ground: &dyn Ground) -> usize {
     let Some(&(origin, facing)) = points.first() else {
@@ -2131,10 +2153,33 @@ pub fn pad_start_points(points: &mut Vec<([f32; 3], f32)>, min: usize, ground: &
                 origin[1] + radius * angle.sin(),
             ];
             let top = [at[0], at[1], origin[2] + PAD_DROP_FROM];
-            let Some(z) = ground.floor_below(top, PAD_DROP_REACH) else {
+            let Some(floor) = ground.floor_below(top, PAD_DROP_REACH) else {
                 continue;
             };
+            if floor.normal_z < PAD_MIN_NORMAL_Z {
+                continue;
+            }
+            let z = floor.z;
             let spot = [at[0], at[1], z];
+            // Room to stand: the ray starts a hair above the floor.
+            if ground.blocked([spot[0], spot[1], z + 0.02], [spot[0], spot[1], z + PAD_STAND]) {
+                continue;
+            }
+            let supported = [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
+                .iter()
+                .all(|(dx, dy)| {
+                    let from = [
+                        spot[0] + dx * PAD_SUPPORT,
+                        spot[1] + dy * PAD_SUPPORT,
+                        z + PAD_SUPPORT_Z,
+                    ];
+                    ground
+                        .floor_below(from, 2.0 * PAD_SUPPORT_Z)
+                        .is_some_and(|f| (f.z - z).abs() <= PAD_SUPPORT_Z)
+                });
+            if !supported {
+                continue;
+            }
             if ground.blocked(eye(origin), eye(spot)) {
                 continue;
             }
@@ -2159,20 +2204,29 @@ mod start_pad_tests {
         z: f32,
         reach: f32,
         wall: Option<f32>,
+        /// The floor's normal z.
+        normal_z: f32,
+        /// A ceiling plane at this height.
+        ceiling: Option<f32>,
+        /// Floor exists only where x is at most this.
+        ledge_x: Option<f32>,
     }
 
     impl Ground for Stub {
-        fn floor_below(&self, from: [f32; 3], depth: f32) -> Option<f32> {
-            let in_reach = (from[0] - 10.0).hypot(from[1] - 20.0) <= self.reach;
-            (in_reach && self.z <= from[2] && from[2] - self.z <= depth).then_some(self.z)
+        fn floor_below(&self, from: [f32; 3], depth: f32) -> Option<Floor> {
+            let in_reach = (from[0] - 10.0).hypot(from[1] - 20.0) <= self.reach
+                && self.ledge_x.is_none_or(|l| from[0] <= l);
+            (in_reach && self.z <= from[2] && from[2] - self.z <= depth)
+                .then_some(Floor { z: self.z, normal_z: self.normal_z })
         }
         fn blocked(&self, a: [f32; 3], b: [f32; 3]) -> bool {
             self.wall.is_some_and(|w| (a[0] - w) * (b[0] - w) < 0.0)
+                || self.ceiling.is_some_and(|c| (a[2] - c) * (b[2] - c) < 0.0)
         }
     }
 
     fn open() -> Stub {
-        Stub { z: 3.0, reach: 100.0, wall: None }
+        Stub { z: 3.0, reach: 100.0, wall: None, normal_z: 1.0, ceiling: None, ledge_x: None }
     }
 
     #[test]
@@ -2194,21 +2248,56 @@ mod start_pad_tests {
     fn points_over_a_drop_or_behind_a_wall_are_rejected() {
         // Floor only within 1.5 of start 0: the 0.6 and 1.2 rings fit, not 1.8+.
         let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
-        let near = Stub { z: 3.0, reach: 1.5, wall: None };
+        let near = Stub { reach: 1.5, ..open() };
         assert_eq!(pad_start_points(&mut p, 40, &near), 40 - p.len());
         for (pos, _) in &p {
             assert!((pos[0] - 10.0).hypot(pos[1] - 20.0) <= 1.5 + 1e-4);
         }
         // A wall at x = 10.4 keeps every pad on start 0's side.
         let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
-        let walled = Stub { z: 3.0, reach: 100.0, wall: Some(10.4) };
+        let walled = Stub { wall: Some(10.4), ..open() };
         assert_eq!(pad_start_points(&mut p, 6, &walled), 0);
         assert!(p.iter().all(|(pos, _)| pos[0] < 10.4));
         // Floor too far below (more than 2 under the ray's start) is no ground.
         let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
-        let pit = Stub { z: -5.0, reach: 100.0, wall: None };
+        let pit = Stub { z: -5.0, ..open() };
         assert_eq!(pad_start_points(&mut p, 4, &pit), 3);
         assert_eq!(p.len(), 1);
+    }
+
+    #[test]
+    fn a_steep_surface_is_no_floor() {
+        let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
+        let steep = Stub { normal_z: 0.5, ..open() };
+        assert_eq!(pad_start_points(&mut p, 4, &steep), 3);
+        assert_eq!(p.len(), 1);
+        // 0.7 is walkable.
+        let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
+        assert_eq!(pad_start_points(&mut p, 4, &Stub { normal_z: 0.7, ..open() }), 0);
+    }
+
+    #[test]
+    fn a_start_under_a_low_ceiling_is_rejected() {
+        // Solid 0.5 above the floor: no room to stand (0.7).
+        let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
+        let low = Stub { ceiling: Some(3.5), ..open() };
+        assert_eq!(pad_start_points(&mut p, 4, &low), 3);
+        assert_eq!(p.len(), 1);
+        // 0.9 above is enough.
+        let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
+        let ok = Stub { ceiling: Some(3.9), ..open() };
+        assert_eq!(pad_start_points(&mut p, 4, &ok), 0);
+    }
+
+    #[test]
+    fn a_start_on_a_ledge_with_no_floor_beside_it_is_rejected() {
+        let mut p = vec![([10.0, 20.0, 3.0], 0.0)];
+        let ledge = Stub { ledge_x: Some(10.5), ..open() };
+        pad_start_points(&mut p, 40, &ledge);
+        assert!(p.len() > 1, "the far side of start 0 has floor");
+        for (pos, _) in p.iter().skip(1) {
+            assert!(pos[0] + PAD_SUPPORT <= 10.5, "{pos:?} hangs over the edge");
+        }
     }
 
     #[test]

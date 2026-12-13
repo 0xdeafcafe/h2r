@@ -263,6 +263,25 @@ pub fn imported_levels(built: &[content::campaign_list::Built]) -> Vec<Level> {
         .collect()
 }
 
+/// The campaign key and level stem a loaded game names, for the log line
+/// `h2 coop test` checks against its request. `path` is the active game's
+/// scenario path; a level of the list whose stem is that file's name (or
+/// the name the game opens it by, `halo1_a30` for `a30`) names its
+/// campaign: `halo2` for Halo 2's own, `?` for a level no list holds.
+pub fn loaded_level_line(levels: &[Level], path: &str) -> String {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase();
+    let file = file.strip_suffix(".scenario").unwrap_or(&file).to_owned();
+    let hit = levels.iter().find(|l| {
+        let stem = l.stem.to_ascii_lowercase();
+        stem == file || file.ends_with(&format!("_{stem}"))
+    });
+    let (key, stem) = match hit {
+        Some(l) => (l.campaign_key.as_deref().unwrap_or("halo2"), l.stem.as_str()),
+        None => ("?", file.as_str()),
+    };
+    format!("level loaded: campaign {key} stem {stem} (scenario {path})")
+}
+
 /// The imported campaigns' co-op levels under `data_root`, built against
 /// the disc's lists exactly as the picker is ([`crate::campaigns::boot_state`]),
 /// so host and guest agree on the ids. Empty when none is installed.
@@ -1834,6 +1853,16 @@ impl hooks::Feature for CoopScreens {
         self.lobby.set_text_base(base);
         let lobby = Arc::clone(&self.lobby);
         b.locale().source("co-op texts", move |id| lobby.string(id));
+        // What the game loaded, in the log: `h2 coop test` fails a run whose
+        // peers did not all load the level it asked for.
+        let lobby = Arc::clone(&self.lobby);
+        b.game().on_start("say the loaded level", move |o| {
+            if let Some((mode, path)) = crate::level_boot::active_game(&*o.guest())
+                && mode != crate::level_boot::MODE_MAINMENU
+            {
+                logging::info!(target: "coop_live", "{}", loaded_level_line(lobby.levels(), &path));
+            }
+        });
         let lobby = Arc::clone(&self.lobby);
         b.frame().on_tick("co-op texts and lobby", move |o| {
             let mut g = o.guest();

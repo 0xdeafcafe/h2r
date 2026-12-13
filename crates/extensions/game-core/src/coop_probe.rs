@@ -871,6 +871,22 @@ pub fn tick_lines(
 const BLOCK_LEN: u32 = 0x003f_e000;
 /// Flush the log this often (ticks), so a crash loses little.
 const FLUSH_EVERY: u32 = 300;
+/// The whole-block hash goes to the game's own log (and so the co-op test's
+/// merged log) every this many ticks, and at the first tick after a
+/// checkpoint save or revert or a BSP switch, so `h2 coop verdict` can
+/// compare the peers' simulation state tick by tick.
+const SAY_HASH_EVERY: u32 = 60;
+
+/// The log line holding a tick's whole-block hash.
+pub fn hash_line(tick: u32, whole: u64) -> String {
+    format!("sim hash at tick {tick}: {whole:016x}")
+}
+
+/// Whether a tick's hash goes to the log: every [`SAY_HASH_EVERY`] ticks,
+/// or when an event asked for the next one.
+pub fn says_hash(tick: u32, event_pending: bool) -> bool {
+    event_pending || tick.is_multiple_of(SAY_HASH_EVERY)
+}
 
 struct HashLog {
     out: BufWriter<File>,
@@ -879,6 +895,8 @@ struct HashLog {
     base: u32,
     buf: Vec<u8>,
     ticks: u32,
+    /// A checkpoint or BSP event happened: the next tick's hash is logged.
+    say_next: bool,
 }
 
 impl HashLog {
@@ -900,6 +918,7 @@ impl HashLog {
             base: 0,
             buf: vec![0; BLOCK_LEN as usize],
             ticks: 0,
+            say_next: false,
         })
     }
 
@@ -930,6 +949,9 @@ impl HashLog {
         }
         let hashes = lockstep::pools::hash_pools(&self.buf, &self.pools);
         let whole = lockstep::pools::hash_block(&self.buf);
+        if says_hash(tick, std::mem::take(&mut self.say_next)) {
+            say(&hash_line(tick, whole));
+        }
         self.out
             .write_all(tick_lines(tick, whole, &self.pools, &hashes).as_bytes())
             .map_err(|e| e.to_string())?;
@@ -1199,6 +1221,7 @@ fn event(state: &Mutex<State>, g: &runtime::Guest, what: &str) {
     if let (Some(t), Some(log)) = (tick, lock(state).log.as_mut()) {
         log.note(&format!("tick {t} {what}"));
         let _ = log.out.flush();
+        log.say_next = true;
     }
 }
 

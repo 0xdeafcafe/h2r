@@ -250,6 +250,9 @@ pub struct Driver {
     /// Halo 2's default.
     target: Option<Target>,
     picked: Picked,
+    /// Game-picker retries so far: kept across the trips back through
+    /// [`Step::Boot`], so [`TRIES`] bounds them.
+    pick_tries: u32,
 }
 
 impl Driver {
@@ -282,6 +285,7 @@ impl Driver {
             fallback: false,
             target: None,
             picked: Picked::Todo,
+            pick_tries: 0,
         }
     }
 
@@ -781,7 +785,7 @@ impl Driver {
         self.queue = vec![press("a", "Campaign: the game picker")];
         self.step = Step::PickGame {
             at: now,
-            tries: 0,
+            tries: self.pick_tries,
             phase: PickPhase::Opened,
         };
     }
@@ -840,6 +844,7 @@ impl Driver {
             } else {
                 self.queue = vec![press("b", "the game picker, again")];
                 self.picked = Picked::Todo;
+                self.pick_tries = tries + 1;
                 self.step = Step::Boot;
                 self.screen_since = now;
             }

@@ -374,8 +374,11 @@ campaign picker's own list: the Halo 1 parts first, then what both share.
   `MIN_STARTS` (4) in `h1-campaign` `scenario.rs` (`pad_start_points`).
   Candidates sit on rings around start 0 (radii 0.6 to 6, 16 angles); one
   is kept when a ray down from 1 unit above start 0 meets the converted
-  collision BSP (`Ground`, `CollisionGround`) within 2 units, no wall
-  lies between start 0 and it, and it is 0.5 clear of the starts so far.
+  collision BSP (`Ground`, `CollisionGround`) within 2 units on a surface
+  whose normal has z of at least 0.7, nothing solid stands within 0.7 above
+  the point, rays 0.25 to each side (x and y) also meet floor within 0.3 of
+  its height, no wall lies between start 0 and it, and it is 0.5 clear of
+  the starts so far.
   The start takes the floor's height and start 0's facing. A level with
   no such floor for every seat fails to convert, naming the shortfall.
 - **Players.** h1-runtime reads the players table through

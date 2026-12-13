@@ -19,6 +19,8 @@ cmd-h1 = { path = "../cmd-h1", default-features = false }
 cmd-live = { path = "../cmd-live", default-features = false }
 # The default data root (`content::store::default_data_root`).
 content.workspace = true
+# The runtime's installed-campaign resolver (`game_core::campaigns::installed`), so a run lists the levels the game lists.
+game-core = { path = "../../extensions/game-core", default-features = false, features = ["rules"] }
 # The app data, cache and config directories (coop, Live, lab, follow).
 host-dirs.workspace = true
 map = { workspace = true, optional = true }
