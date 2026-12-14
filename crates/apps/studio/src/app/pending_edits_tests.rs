@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use scenario_edit::{BlockKind, Command, Value, fixture};
 
 use super::super::string_drafts::DraftKey;
-use super::{PendingEdit, leaves_map};
+use super::{PendingEdit, PendingList, leaves_map, strings_failure};
 use crate::app::{Action, Answer, App, Doc, ToolKind};
 
 struct Temp(PathBuf);
@@ -227,4 +227,53 @@ fn leaving_the_map_matches_what_drops_its_edits() {
     ] {
         assert_eq!(leaves_map(&app, &action), action.discards(&app).is_some(), "{action:?}");
     }
+}
+
+#[test]
+fn a_string_group_that_saves_in_part_keeps_its_row_and_names_the_string_that_failed() {
+    let t = Temp::new("strings-partial");
+    let mut app = app_with(&t);
+    app.string_drafts.set(draft("alpha", "en"), "Hi".into());
+    // Over the game's 255 UTF-16 units: strings.draft.save keeps it.
+    let long = DraftKey { id: "0x08000002".into(), ..draft("alpha", "en") };
+    app.string_drafts.set(long.clone(), "x".repeat(256));
+    app.dispatch(Action::Quit);
+    assert_eq!(rows(&app), [PendingEdit::Strings {
+        map: "alpha".into(),
+        language: "en".into(),
+        package: "scratch".into(),
+        count: 2,
+    }]);
+    app.resolve(Answer::Save);
+    assert!(!app.should_quit());
+    let list = app.pending_list().expect("the list stays");
+    // The same group, one draft fewer, still says why and which string.
+    let left = PendingEdit::Strings { map: "alpha".into(), language: "en".into(), package: "scratch".into(), count: 1 };
+    assert_eq!(list.edits, [left.clone()]);
+    let why = list.failure(&left).expect("the row keeps its reason");
+    assert!(why.starts_with("0x08000002: "), "{why}");
+    assert_eq!(app.string_drafts.len(), 1);
+    assert!(app.string_drafts.get(&long).is_some());
+}
+
+#[test]
+fn a_row_is_its_group_whatever_it_counts() {
+    let group = |map: &str, count| PendingEdit::Strings {
+        map: map.into(),
+        language: "en".into(),
+        package: "scratch".into(),
+        count,
+    };
+    assert!(group("alpha", 3).same_row(&group("alpha", 1)));
+    assert!(!group("alpha", 1).same_row(&group("beta", 1)));
+    assert!(PendingEdit::Draft("a".into()).same_row(&PendingEdit::Draft("a".into())));
+    let list = PendingList { edits: vec![group("alpha", 1)], failed: vec![(group("alpha", 3), "why".into())] };
+    assert_eq!(list.failure(&group("alpha", 1)), Some("why"));
+    assert_eq!(list.failure(&group("beta", 1)), None);
+    // The reply's reason names the first string that failed and counts the rest.
+    let one = serde_json::json!({"failed": [{"id": "0x08000002", "error": "too long"}]});
+    assert_eq!(strings_failure(&one).as_deref(), Some("0x08000002: too long"));
+    let two = serde_json::json!({"failed": [{"id": "0x1", "error": "a"}, {"id": "0x2", "error": "b"}]});
+    assert_eq!(strings_failure(&two).as_deref(), Some("0x1: a (and 1 more)"));
+    assert_eq!(strings_failure(&serde_json::json!({"failed": []})), None);
 }

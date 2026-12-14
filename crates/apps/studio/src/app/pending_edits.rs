@@ -66,6 +66,33 @@ impl PendingEdit {
     pub fn saves_here(&self) -> bool {
         !matches!(self, Self::Draft(_) | Self::Script(_))
     }
+
+    /// Whether `other` is this row, whatever either counts: a string group
+    /// is its map, language and package, so a save that wrote some of its
+    /// drafts leaves the same row with a smaller count.
+    pub fn same_row(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Strings { map, language, package, .. },
+                Self::Strings { map: m, language: l, package: p, .. },
+            ) => map == m && language == l && package == p,
+            _ => self == other,
+        }
+    }
+}
+
+/// Why a `strings.draft.save` reply did not write everything: the first
+/// string that failed, its reason, and how many more failed. None when
+/// every draft was written.
+fn strings_failure(done: &serde_json::Value) -> Option<String> {
+    let failed = done["failed"].as_array().filter(|f| !f.is_empty())?;
+    let first = &failed[0];
+    let id = first["id"].as_str().unwrap_or("a string");
+    let why = first["error"].as_str().unwrap_or("it did not save");
+    Some(match failed.len() - 1 {
+        0 => format!("{id}: {why}"),
+        more => format!("{id}: {why} (and {more} more)"),
+    })
 }
 
 /// The list a held action shows: the rows, and the reason each row that
@@ -77,9 +104,10 @@ pub struct PendingList {
 }
 
 impl PendingList {
-    /// Why `edit` did not save, if it did not.
+    /// Why `edit` did not save, if it did not ([`PendingEdit::same_row`]:
+    /// a string group's count may have changed since).
     pub fn failure(&self, edit: &PendingEdit) -> Option<&str> {
-        self.failed.iter().find(|(e, _)| e == edit).map(|(_, why)| why.as_str())
+        self.failed.iter().find(|(e, _)| e.same_row(edit)).map(|(_, why)| why.as_str())
     }
 }
 
@@ -203,7 +231,9 @@ impl App {
                     self.dispatch(action);
                     return;
                 }
-                let failed = failed.into_iter().filter(|(e, _)| edits.contains(e)).collect();
+                // A string group that saved in part is the same row with a
+                // smaller count: its reason stays with it.
+                let failed = failed.into_iter().filter(|(e, _)| edits.iter().any(|x| x.same_row(e))).collect();
                 self.pending = Some((action, Unsaved::List(PendingList { edits, failed })));
             }
         }
@@ -231,10 +261,7 @@ impl App {
                 let done = crate::api::Api::new()
                     .call(self, method::STRINGS_DRAFT_SAVE, params)
                     .map_err(|e| e.message)?;
-                match done["failed"].as_array().and_then(|f| f.first()) {
-                    Some(f) => Err(f["error"].as_str().unwrap_or("a draft did not save").to_owned()),
-                    None => Ok(()),
-                }
+                strings_failure(&done).map_or(Ok(()), Err)
             }
             PendingEdit::Environment { map } => {
                 if self.pairing.environment.map.as_deref() != Some(map.as_str()) {
