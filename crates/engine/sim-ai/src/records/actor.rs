@@ -497,6 +497,34 @@ impl Actor {
         self.put16(0x320, 0);
     }
 
+    /// Shared by 1e22d0 and the two selectors that reset all four records.
+    pub(crate) fn reset_behaviour_entries(&mut self, flag: bool) {
+        let mut table = self.o402();
+        for entry in table.chunks_exact_mut(6) {
+            let second = u16::from_le_bytes([entry[2], entry[3]]);
+            if !flag || second & 0x8000 != 0 {
+                entry[0..4].copy_from_slice(&crate::actors::WORD_470FA0.to_le_bytes());
+            }
+        }
+        self.set_o402(table);
+    }
+
+    /// Clear the target and its pending state on entry and on 1e23c0's reset.
+    pub(crate) fn clear_behaviour_target(&mut self) {
+        self.set_o50c(0);
+        self.set_o5ac(u32::MAX);
+        self.set_o5b0(-1);
+        self.set_o5b4(0);
+        self.set_o5b6(0);
+        self.set_o4ac(0);
+        self.set_o504(0);
+    }
+
+    pub(crate) fn layer(&self, layer: i16) -> &[u8] {
+        let at = STACK + layer as usize * LAYER;
+        &self.bytes[at..at + LAYER]
+    }
+
     pub(crate) fn layer_mut(&mut self, layer: i16) -> &mut [u8] {
         let at = STACK + layer as usize * LAYER;
         &mut self.bytes[at..at + LAYER]

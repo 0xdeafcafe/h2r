@@ -271,14 +271,7 @@ pub async fn f1e22d0(cx: &mut AiCx<'_>, flag: bool, actor: Handle) {
         x::ai::f1f86a0(cx, actor).await;
     }
     let a = cx.actor_mut(actor);
-    let mut table = a.o402();
-    for entry in table.chunks_exact_mut(6) {
-        let second = u16::from_le_bytes([entry[2], entry[3]]);
-        if !flag || second & 0x8000 != 0 {
-            entry[0..4].copy_from_slice(&WORD_470FA0.to_le_bytes());
-        }
-    }
-    a.set_o402(table);
+    a.reset_behaviour_entries(flag);
     let mut layer: i16 = 0;
     while cx.actor(actor).stack_top() >= layer {
         let id = cx.actor(actor).layer_behaviour(layer);
@@ -1528,13 +1521,7 @@ pub async fn f1e23c0(cx: &mut AiCx<'_>, actor: Handle) {
         a.set_o254(-1);
         a.set_o278(0);
         a.set_o28c(NONE);
-        a.set_o50c(0);
-        a.set_o5ac(NONE);
-        a.set_o5b0(-1);
-        a.set_o5b4(0);
-        a.set_o5b6(0);
-        a.set_o4ac(0);
-        a.set_o504(0);
+        a.clear_behaviour_target();
         // Retail tests the word it has just cleared against 2 and skips a write to `+0x4c8`.
         a.set_o4fc(NONE);
     }
