@@ -20,8 +20,9 @@ use crate::source::PcSource;
 use map::{FourCC, ResourceFile, TagId};
 use map_pc::{PcKind, PcMap};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::path::Path;
 use tag_repo_build::build::{BuildOptions, from_source};
-use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Result, TagKey, TagSource, sha256};
+use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Result, TagKey, TagRepo, TagSource, sha256};
 
 /// Groups never taken from the Vista map: their Vista form is not a
 /// conversion of the Xbox one, so the base's tag of the same key is used.
@@ -436,4 +437,53 @@ fn settle_own_sounds(set: &mut map::build::TagSet, import: &mut VistaImport<'_>)
             gestalts.len()
         ))),
     }
+}
+
+/// [`to_xbox_map`] over the Xbox tag store at `store`. The base is the
+/// store as the shared map of the Vista map's mode reads it
+/// (`TagRepo::gameplay`): a `snd!` is indices into its own map's gestalt,
+/// so the sounds and the gestalt the import takes from the base must be
+/// one map's. String IDs start from the store's; no header template and
+/// no low-detail region are carried, so every low-detail picture is laid
+/// into the new map's own region.
+///
+/// A main menu has no gameplay view and is refused. A `snd!` taken from
+/// the base that the shared map does not hold would index another map's
+/// gestalt: each is named and nothing is returned.
+pub fn to_xbox_map_over_store(
+    map: &PcMap,
+    caches: &[(ResourceFile, &PcMap)],
+    store: &Path,
+) -> Result<(Vec<u8>, ImportReport)> {
+    let cache_type = map.header().cache_type;
+    let mut base = TagRepo::gameplay(store, cache_type)?;
+    let shared = base.gameplay_manifest(cache_type)?;
+    let unset = TagKey::new(FourCC(*b"scnr"), "");
+    let template = BuildOptions {
+        cache_type,
+        name: String::new(),
+        scenario: unset.clone(),
+        globals: unset,
+        strings: base.strings()?,
+        header_template: None,
+        low_detail: None,
+        index_word_14: shared.index_word_14,
+    };
+    let (bytes, report) = to_xbox_map(map, caches, &mut base, &template)?;
+    let held: HashSet<&TagKey> = shared.tags.iter().map(|(k, _)| k).collect();
+    let strays: Vec<String> = report
+        .from_base
+        .iter()
+        .filter(|k| k.group == SND && !held.contains(k))
+        .map(|k| k.to_string())
+        .collect();
+    if !strays.is_empty() {
+        return Err(Error::Invalid(format!(
+            "{}: {} sounds are not the shared map's, so their gestalt rows are another map's:\n{}",
+            map.header().name,
+            strays.len(),
+            strays.join("\n")
+        )));
+    }
+    Ok((bytes, report))
 }
