@@ -17,6 +17,7 @@ pub mod clusters;
 pub mod gi_volume;
 pub mod materials;
 pub mod sky_view;
+pub mod wall_light;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -609,7 +610,8 @@ impl GameWorld {
             let light = install_light(&mut set, device, queue, &self.world, bake, unread.as_deref(), || self.sky_sun);
             let mut day = self.clusters.day;
             day.light = light.cluster_sun(bake);
-            let records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            let mut records = crate::cluster_light::ClusterSet::new(&self.clusters.clusters);
+            wall_light::install(&mut records, &self.world, &self.pages);
             set.install_clusters(device, Arc::new(std::sync::Mutex::new(records)), day);
             if let Some(volume) = &self.volume {
                 set.install_volume(device, queue, Arc::clone(volume));

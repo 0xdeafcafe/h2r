@@ -5038,7 +5038,8 @@ impl ProgramSet {
             sky = sky.with_night(n);
         }
         let mut set = state.set.lock().unwrap_or_else(|e| e.into_inner());
-        set.follow(&sky);
+        let gain = crate::cluster_light::dials::ambient() / crate::cluster_light::dials::AMBIENT;
+        set.follow_tinted(&sky, tint.map(|c| c * gain), night.map_or(0.0, |n| n.night.clamp(0.0, 1.0)));
         // The probe volume's header follows the dials each frame.
         let header = crate::cluster_light::gi_header(self.volume.as_ref().filter(|v| v.ready()).map(|v| v.layout.atlas));
         let mut writes = vec![state.shared.clusters.header_write(&header)];

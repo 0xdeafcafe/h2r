@@ -3,6 +3,10 @@
 // view rows as the sun's fragment reconstruction without requiring its
 // depth maps or the same eye. Matrix columns are cofactors here.
 fn object_scatter(a: SurfaceAtmosphere, p: vec4f) -> SurfaceScatter {
+    // The first-person surface uses the sky change without world fog.
+    if (a.rows[1].w == -2.0) {
+        return SurfaceScatter(a.rows[0].rgb, vec3f(0.0));
+    }
     if (a.rows[1].w < 0.0) {
         return SurfaceScatter(vec3f(1.0), vec3f(0.0));
     }
