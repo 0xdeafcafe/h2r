@@ -14,7 +14,9 @@
 use tags::collision::Bsp;
 use tags::repo::TagKey;
 
+use crate::stage::kit::{BITM, Keys, SHAD};
 use crate::stage::mesh::{Mesh, Surface};
+use crate::stage::texture::Image;
 use crate::stage::{Error, Result};
 
 /// What a material is: a shader the stage makes, or one the base holds.
@@ -24,6 +26,17 @@ pub enum Material {
     Stage(Surface),
     /// A `shad` of the base, by key; the build keeps it in the map.
     Base(TagKey),
+    /// A material drawn with a picture of its own: the build makes a `bitm`
+    /// and a `shad` from it.
+    Picture(Picture),
+}
+
+/// A material drawn with a picture of its own. `name` is the leaf of its
+/// bitmap and shader tag paths.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Picture {
+    pub name: String,
+    pub image: Image,
 }
 
 /// A structure made of brushes.
@@ -34,6 +47,10 @@ pub struct Brushed {
     /// Per face of `mesh`, its index in `materials`.
     pub material: Vec<u16>,
     pub materials: Vec<Material>,
+    /// Per face of `mesh`, a unit normal per corner. An inner list that is
+    /// empty is a flat face, drawn with its `Face::normal` at every corner;
+    /// the outer list is empty when every face is flat.
+    pub normals: Vec<Vec<[f32; 3]>>,
     /// The level's collision, its materials the indices of `materials`.
     pub collision: Bsp,
 }
@@ -50,6 +67,22 @@ impl Brushed {
             }
         }
         out
+    }
+
+    /// The bitmap and shader keys of each picture material, in material
+    /// order: `<dir>\bitmaps\import\<name>` and `<dir>\shaders\import\<name>`,
+    /// `<dir>` the scenario path's folder.
+    pub fn picture_keys(&self, keys: &Keys) -> Vec<(TagKey, TagKey)> {
+        self.materials
+            .iter()
+            .filter_map(|m| match m {
+                Material::Picture(p) => Some((
+                    TagKey::new(BITM, keys.beside(&format!("bitmaps\\import\\{}", p.name))),
+                    TagKey::new(SHAD, keys.beside(&format!("shaders\\import\\{}", p.name))),
+                )),
+                _ => None,
+            })
+            .collect()
     }
 
     /// Whether the parts agree: a material for each face, every index in range.
@@ -76,6 +109,59 @@ impl Brushed {
         }
         if self.mesh.faces.iter().any(|f| f.bay != 0) {
             return Err(Error::Build("a brushed face is not in bay 0".into()));
+        }
+        if !self.normals.is_empty() {
+            if self.normals.len() != self.mesh.faces.len() {
+                return Err(Error::Build(format!(
+                    "{} faces and {} lists of normals",
+                    self.mesh.faces.len(),
+                    self.normals.len()
+                )));
+            }
+            for (i, (n, f)) in self.normals.iter().zip(&self.mesh.faces).enumerate() {
+                if !n.is_empty() && n.len() != f.points.len() {
+                    return Err(Error::Build(format!(
+                        "face {i} has {} corners and {} normals",
+                        f.points.len(),
+                        n.len()
+                    )));
+                }
+            }
+        }
+        let mut names: Vec<&str> = Vec::new();
+        for m in &self.materials {
+            let Material::Picture(p) = m else { continue };
+            let ok_side = |s: u32| (4..=2048).contains(&s) && s.is_power_of_two();
+            if !ok_side(p.image.width) || !ok_side(p.image.height) {
+                return Err(Error::Build(format!(
+                    "picture {}: {} by {} is not a power of two from 4 to 2048",
+                    p.name, p.image.width, p.image.height
+                )));
+            }
+            if p.image.pixels.len() != p.image.width as usize * p.image.height as usize * 4 {
+                return Err(Error::Build(format!(
+                    "picture {}: {} bytes of pixels for {} by {}",
+                    p.name,
+                    p.image.pixels.len(),
+                    p.image.width,
+                    p.image.height
+                )));
+            }
+            if p.name.is_empty()
+                || !p
+                    .name
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+            {
+                return Err(Error::Build(format!(
+                    "picture name {:?} is not a-z, 0-9 and _",
+                    p.name
+                )));
+            }
+            if names.contains(&p.name.as_str()) {
+                return Err(Error::Build(format!("two pictures named {}", p.name)));
+            }
+            names.push(&p.name);
         }
         Ok(())
     }

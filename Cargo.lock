@@ -10702,6 +10702,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "structure-import"
+version = "0.1.0"
+dependencies = [
+ "collision-build",
+ "content",
+ "content-kit",
+ "png 0.18.1",
+ "serde",
+ "serde_json",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "strum"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

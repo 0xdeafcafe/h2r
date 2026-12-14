@@ -1110,4 +1110,156 @@ fn occluders_match_a_generated_mesh() {
 fn an_empty_mesh_never_occludes() {
     let mesh = Mesh { faces: vec![] };
     assert!(!mesh.occluders().occluded(0, 0, [0.0; 3], [0.0, 0.0, 1.0]));
+} 
+/// Brushed structures: per-corner normals and pictures of their own.
+mod brushed_parts {
+    use crate::stage::brushed::{Brushed, Material, Picture};
+    use crate::stage::kit::{BITM, Keys, SHAD, render_brushed};
+    use crate::stage::mesh::{Mesh, Surface};
+    use crate::stage::texture::Image;
+    use tags::collision::Bsp;
+    use tags::repo::TagKey;
+
+    fn picture(name: &str, side: u32) -> Picture {
+        Picture {
+            name: name.to_owned(),
+            image: Image {
+                width: side,
+                height: side,
+                pixels: vec![255; (side * side * 4) as usize],
+            },
+        }
+    }
+
+    /// A structure of the stage's first `faces` faces, all in bay 0, one
+    /// material each of `materials`.
+    fn brushed(faces: usize, materials: Vec<Material>) -> Brushed {
+        let mut mesh = Mesh::build(&super::layout());
+        mesh.faces.truncate(faces);
+        for f in &mut mesh.faces {
+            f.bay = 0;
+        }
+        Brushed {
+            material: vec![0; mesh.faces.len()],
+            mesh,
+            materials,
+            normals: Vec::new(),
+            collision: Bsp::default(),
+        }
+    }
+
+    fn refused(b: &Brushed) -> bool {
+        b.check().is_err()
+    }
+
+    #[test]
+    fn check_takes_flat_and_cornered_normals() {
+        let mut b = brushed(2, vec![Material::Stage(Surface::ALL[0])]);
+        assert!(b.check().is_ok());
+        b.normals = vec![Vec::new(); 2];
+        assert!(b.check().is_ok());
+        let n = b.mesh.faces[1].points.len();
+        b.normals[1] = vec![[0.0, 0.0, 1.0]; n];
+        assert!(b.check().is_ok());
+    }
+
+    #[test]
+    fn check_refuses_normals_of_the_wrong_count() {
+        let mut b = brushed(2, vec![Material::Stage(Surface::ALL[0])]);
+        b.normals = vec![Vec::new()];
+        assert!(refused(&b));
+        b.normals = vec![Vec::new(), vec![[0.0, 0.0, 1.0]]];
+        assert!(refused(&b));
+    }
+
+    #[test]
+    fn check_refuses_bad_pictures() {
+        let with = |p: Picture| brushed(1, vec![Material::Picture(p)]);
+        assert!(with(picture("brick_2", 8)).check().is_ok());
+        assert!(refused(&with(picture("brick", 3))));
+        assert!(refused(&with(picture("brick", 6))));
+        assert!(refused(&with(picture("brick", 4096))));
+        let mut short = picture("brick", 8);
+        short.image.pixels.pop();
+        assert!(refused(&with(short)));
+        let mut wide = picture("brick", 8);
+        wide.image.width = 16;
+        assert!(refused(&with(wide)));
+        assert!(refused(&with(picture("", 8))));
+        assert!(refused(&with(picture("Brick", 8))));
+        assert!(refused(&with(picture("br-ick", 8))));
+        assert!(refused(&with(picture("br ick", 8))));
+        let twice = brushed(
+            1,
+            vec![
+                Material::Picture(picture("brick", 8)),
+                Material::Picture(picture("brick", 16)),
+            ],
+        );
+        assert!(refused(&twice));
+    }
+
+    #[test]
+    fn picture_keys_sit_beside_the_scenario() {
+        let b = brushed(
+            1,
+            vec![
+                Material::Stage(Surface::ALL[0]),
+                Material::Picture(picture("brick", 8)),
+                Material::Picture(picture("moss", 8)),
+            ],
+        );
+        let keys = Keys::new(r"levels\test\demo\demo");
+        assert_eq!(
+            b.picture_keys(&keys),
+            vec![
+                (
+                    TagKey::new(BITM, r"levels\test\demo\bitmaps\import\brick"),
+                    TagKey::new(SHAD, r"levels\test\demo\shaders\import\brick")
+                ),
+                (
+                    TagKey::new(BITM, r"levels\test\demo\bitmaps\import\moss"),
+                    TagKey::new(SHAD, r"levels\test\demo\shaders\import\moss")
+                ),
+            ]
+        );
+        assert_eq!(keys.beside("x"), r"levels\test\demo\x");
+        assert_eq!(Keys::new("demo").beside("x"), "x");
+    }
+
+    #[test]
+    fn corner_normals_change_the_frame_per_corner() {
+        let l = super::layout();
+        let mesh = Mesh::build(&l);
+        let baked = crate::stage::light::bake(&l, &mesh).unwrap();
+        let material = vec![0u16; mesh.faces.len()];
+        let flat = render_brushed(&mesh, &baked, &material, &[], 1);
+        let all_flat = vec![Vec::new(); mesh.faces.len()];
+        let same = render_brushed(&mesh, &baked, &material, &all_flat, 1);
+        let frames = |parts: &[h1_convert::structure::Mesh]| -> Vec<[u32; 3]> {
+            parts.iter().flat_map(|p| p.vertices.iter().map(|v| v.frame)).collect()
+        };
+        assert_eq!(frames(&flat), frames(&same));
+
+        let mut normals = all_flat;
+        let n = mesh.faces[0].points.len();
+        normals[0] = (0..n)
+            .map(|i| {
+                let v = [0.3 * i as f32, 0.1, 1.0];
+                let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+                [v[0] / l, v[1] / l, v[2] / l]
+            })
+            .collect();
+        let rounded = render_brushed(&mesh, &baked, &material, &normals, 1);
+        let first: Vec<u32> = rounded[0].vertices[..n].iter().map(|v| v.frame[0]).collect();
+        assert!(first.windows(2).any(|w| w[0] != w[1]));
+        // Faces without normals are what they were.
+        assert_eq!(
+            rounded[0].vertices[n..]
+                .iter()
+                .map(|v| v.frame)
+                .collect::<Vec<_>>(),
+            frames(&flat)[n..].to_vec()
+        );
+    }
 }

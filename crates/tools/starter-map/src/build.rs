@@ -15,7 +15,7 @@ use serde::Serialize;
 use content_kit::stage::kit::{Facts, Keys};
 use content_kit::stage::map::{
     Base, Over, Project, Report as StageReport, edit_scenario, empty_block, git_checkout,
-    keys_free, lost_block,
+    keys_free_with, lost_block,
 };
 use tags::repo::{Body, TagKey, TagSource};
 use tag_repo_build::{MapSource, SharedFiles};
@@ -241,7 +241,11 @@ pub fn build_over(
     let layout = template.lit_layout(facts.player)?;
     let scenario = common.scenario_path(&req.name);
     let keys = Keys::new(&scenario);
-    keys_free(base, &keys)?;
+    let pictures = brushed
+        .as_ref()
+        .map(|b| content_kit::stage::map::picture_keys(b, &keys))
+        .unwrap_or_default();
+    keys_free_with(base, &keys, &pictures)?;
     let mut scnr = src
         .read(&base.scenario)
         .map_err(content_kit::stage::Error::from)?
