@@ -1835,7 +1835,40 @@ pub fn kit_reply(m: &dyn GuestMemory) -> Result<wire::Kit, MemFault> {
         characters: kit.characters,
         hunt_orders: kit.hunt_orders.clone(),
         hold_orders: kit.hold_orders.clone(),
+        ships: kit_ships(&kit),
+        pods: kit_pods(&kit),
     })
+}
+
+/// The drop ships the kit parks, with the zones whose path is cleared for
+/// each; a kind the kit does not park is left out.
+fn kit_ships(kit: &guest::KitLayout) -> Vec<wire::KitShip> {
+    ::firefight::ShipKind::ALL
+        .iter()
+        .filter_map(|k| {
+            kit.ships[k.index()]?;
+            let zones_with_path =
+                kit.paths.iter().flatten().filter(|p| p.hovers[k.index()].is_some()).count();
+            Some(wire::KitShip {
+                kind: match k {
+                    ::firefight::ShipKind::Phantom => wire::ShipKind::Phantom,
+                    ::firefight::ShipKind::Pelican => wire::ShipKind::Pelican,
+                },
+                ready: zones_with_path > 0,
+                zones_with_path,
+            })
+        })
+        .collect()
+}
+
+/// The pods the kit parks (squad pods include the Flood's) and the zones
+/// with a fall.
+fn kit_pods(kit: &guest::KitLayout) -> wire::KitPods {
+    wire::KitPods {
+        squad: kit.pods.len() + kit.flood_pods.len(),
+        player: kit.player_pods.len(),
+        falls: kit.falls.iter().flatten().count(),
+    }
 }
 
 /// The wire command as the director's: they share one shape.

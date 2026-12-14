@@ -255,7 +255,7 @@ registered; with the `firefight` feature off
 |---|---|---|
 | `firefight.state` (read) | `{}` or omitted | `{running, test, refused?, map?, role?, team?, director?, log?, errors, placements_unseen, hunt_renewals, pods?}` |
 | `firefight.command` (act) | `{command?, director?: "hold" \| "run"}`, at least one | `{appended?: {seq, tick}, held, log}` |
-| `firefight.kit` (read) | `{}` or omitted | `{kit, slots, team?, zones: [{index, point, starts}], classes, bases, characters, hunt_orders}` |
+| `firefight.kit` (read) | `{}` or omitted | `{kit, slots, team?, zones: [{index, point, starts}], classes, bases, characters, hunt_orders, hold_orders?, ships: [{kind, ready, zones_with_path}], pods: {squad, player, falls}}` |
 
 **State.** `running` is false outside a multiplayer game, on a map
 without the kit, and with the feature off; `refused` names which (a map
@@ -328,6 +328,14 @@ firing position count, `classes` each kit class's character palette row,
 the scenario order for each base's hunt (`ff_hunt_00`, `ff_hunt_01`;
 `null` where the kit has none), and `hold_orders` the same for the allies'
 hold (`ff_hold_00`, `ff_hold_01`; left out when the kit has none).
+`ships` lists each drop ship the kit parks (`ff_ship_<kind>`): `kind`
+(`phantom`, `pelican`), `zones_with_path` the drop zones whose `ff_path_NN`
+has a hover point for that kind, and `ready` is true when that is more
+than none; a kit with no ship has `[]`, and its squads arrive on foot.
+`pods` counts the parked squad pods (`squad`, the Flood's included) and
+player pods (`player`), and `falls` the drop zones with an `ff_fall_NN`;
+all zero is a kit whose `drop_squad` with `arrival: pod` falls back to a
+walk-in (`firefight.state`'s `pods.squad_fallbacks`).
 A map without the kit answers `{"kit": false, ...}` with empty lists.
 The kit's version string is not read: the game has no reader for the
 loaded map's string IDs.
