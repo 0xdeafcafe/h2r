@@ -598,6 +598,34 @@ fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
 }
 
 #[test]
+fn opaque_fragments_match_the_general_entry_at_zero_and_partial_layer_weights() {
+    let b = bundle(&[SH], 1);
+    let mut m = maps([Curve::Gamma2; 2]);
+    m.insert(90, ([0, 127, 0, 255], Curve::Linear));
+    m.insert(91, ([173, 20, 32, 255], Curve::Srgb));
+    let wall = Halo3Shader {
+        page: Some(0),
+        layers: vec![standard(true, 1.0, KEYS.map(Some))],
+        ..Default::default()
+    };
+    let mut ground = Halo3Shader {
+        family: Family::Terrain, blend: Some(90), page: Some(0),
+        layers: vec![wall.layers[0].clone(); 4], ..Default::default()
+    };
+    ground.layers[1].maps[0] = Some(91);
+    ground.layers[3].diffuse_coefficient = 0.3;
+    for mut shader in [wall, ground] {
+        let Some(fast) = draw(shader.clone(), Some(&b), &m) else { return };
+        // A zero-period scrolling row leaves all coordinates unchanged
+        // and routes this same material through the general program.
+        shader.scroll = Some([[0.0; 3]; 6]);
+        let full = draw(shader, Some(&b), &m).unwrap();
+        close(fast, [full[0], full[1], full[2]], "opaque entry");
+        assert_eq!(fast[3], full[3]);
+    }
+}
+
+#[test]
 fn h3_world_terrain_detail_uses_the_spare_triplet_in_channel_order() {
     use h3_tags::shader::DetailBump;
     let b = bundle(&[SH], 1);
