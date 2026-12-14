@@ -2890,8 +2890,11 @@ impl LitObjects {
                 vertex.write_bytes(v);
                 let (base, tail) = p.split_at_mut(PixelUniforms::SIZE);
                 pixel.write_bytes(base);
+                // bind_live_light negates the direct share, including zero
+                // when a fitted probe contributes only ambient light.
+                let fitted = pixel.eye[3].is_sign_negative();
                 let air = atmosphere.filter(|a| crate::surface_fog::for_projection(a, planned.1.drawn_aux_depth().is_some()))
-                    .and_then(|a| crate::surface_fog::for_material(a, &self.models[&planned.0].programs[planned.1.program].pass))
+                    .and_then(|a| crate::surface_fog::for_material(a, &self.models[&planned.0].programs[planned.1.program].pass, fitted))
                     .and_then(|a| crate::surface_fog::for_blend(a, planned.1.state.blend));
                 tail.copy_from_slice(bytemuck::bytes_of(air.as_ref().unwrap_or(&crate::surface_fog::OFF)));
             },

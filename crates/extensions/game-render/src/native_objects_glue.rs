@@ -3837,11 +3837,7 @@ impl ObjectsPass {
         lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic && !self.far());
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         let live = self.live_objects(t.lighting);
-        let atmosphere = if !self.sky && self.slot == ViewSlot::OpaqueBase {
-            native_render::surface_fog::current().or_else(|| self.object_scale(t.lighting, live.is_some()))
-        } else {
-            None
-        };
+        let atmosphere = self.object_scale(t.lighting, true);
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
             crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, atmosphere,
             live.as_ref().map(|f| f as &native_render::object_program_gpu::LiveLighting<'_>), false)?;
@@ -3851,12 +3847,13 @@ impl ObjectsPass {
 
 impl ObjectsPass {
     /// Views and their mirror/probe replays share the body's sky change.
-    /// A fitted live probe has already applied it to the object's light.
-    fn object_scale(&self, lighting: gfx::external::Lighting, fitted: bool) -> Option<native_render::surface_fog::Atmosphere> {
-        if self.sky || self.slot != ViewSlot::OpaqueBase || fitted {
+    /// The upload removes the scale for individual draws with live probes.
+    fn object_scale(&self, lighting: gfx::external::Lighting, camera_fog: bool) -> Option<native_render::surface_fog::Atmosphere> {
+        if self.sky || self.slot != ViewSlot::OpaqueBase {
             return None;
         }
-        native_render::surface_fog::scene_scale(lighting)
+        let camera = if camera_fog { native_render::surface_fog::current() } else { None };
+        native_render::surface_fog::scene_scale(lighting, camera)
     }
 
     /// The world has published this view's sun. Sample the same sphere as
@@ -3942,7 +3939,7 @@ impl ObjectsPass {
         native_render::object_tap::set_pass(Some(self.tap_label(true)));
         let live = self.live_objects(t.lighting);
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, self.object_scale(t.lighting, live.is_some()),
+            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, self.object_scale(t.lighting, false),
             live.as_ref().map(|f| f as &native_render::object_program_gpu::LiveLighting<'_>), true)
     }
 }

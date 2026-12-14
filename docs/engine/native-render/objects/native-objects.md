@@ -480,6 +480,8 @@ The method for comparing the walk with `impl.render.native=off` is in [notes/nat
 
 For opaque layer-3 objects and their scene colour layers (5, 8, 20, 7 and 2), `native_render::surface_fog::install` supplies the level's camera atmosphere once per run. The vertex program reconstructs the skinned position from the view's clip rows before pixel snapping (`object_surface.wgsl`). The fragment applies extinction and inscattered light in exposed linear colour, preserving alpha and depth.
 
+Under Dynamic, a lit body with a baked lighting record and its separate environment reflection follow the sky. With camera fog, `surface_fog::scene_scale` stores the mean sky tint minus white in the last atmosphere row's spare components. The vertex program applies it to surface extinction alone, keeping the camera's inscatter intact. Without camera fog, the scale follows the first-person sky. The upload checks each draw for a live probe fit, which already accounts for the moving sky. Unlit and emissive passes keep their own radiance.
+
 A replacement writes both terms. Additive RGB (`One` or `SrcAlpha` into `One`, operation `Add`) keeps the extinction and zeroes the atmospheric radiance so the base contributes inscatter once. `surface_fog::for_blend` uses the final inherited blend state. Other blends, auxiliary projections, the sky, first person, accumulation targets, separate light volumes, sorted transparents and mirror replays keep their own fog. A level with screen fog leaves the provider off.
 
 ### Layer-3 masks
