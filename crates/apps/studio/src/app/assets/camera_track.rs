@@ -428,6 +428,18 @@ pub struct Edit {
     pub redo: Vec<Vec<Point>>,
     /// The last thing a commit or preview said.
     pub said: Option<String>,
+    /// Each other track's anchor and live preview, kept while another is
+    /// open and given back when it opens again.
+    pub kept: Vec<Kept>,
+}
+
+/// A track's anchor and live preview while another track is open.
+#[derive(Clone, Debug, Default)]
+pub struct Kept {
+    /// The track's package item.
+    pub asset: String,
+    pub anchor: Option<Anchor>,
+    pub live: Option<String>,
 }
 
 thread_local! {
@@ -676,8 +688,9 @@ impl App {
     }
 
     /// Applies `edit` to the package track `name` as one undo step of the
-    /// editor (when it is the open one), then previews it on the paired
-    /// game when live preview is on.
+    /// editor (when it is the open one), then, when it is the open one and
+    /// live preview is on, previews it on the paired game. An edit of a
+    /// track that is not open previews nothing.
     pub fn camera_track_edit(&mut self, name: &str, edit: &PointEdit) -> Result<Found, CopyRefusal> {
         let mut found = self.camera_track_find(name)?;
         let before = found.track.points.clone();
@@ -685,18 +698,26 @@ impl App {
         apply(&mut track.points, edit).map_err(CopyRefusal::Params)?;
         self.camera_track_write(&found, &track)?;
         let id = found.origin.asset();
-        with(|e| {
-            if e.open.as_ref().map(|(o, _)| Some(o.clone())) == Some(id.clone()) {
+        let open = with(|e| {
+            let open = e.open.as_ref().map(|(o, _)| Some(o.clone())) == Some(id.clone());
+            if open {
                 e.undo.push(before);
                 e.redo.clear();
             }
+            open
         });
         found.track = track;
-        self.camera_track_follow();
+        if open {
+            self.camera_track_follow();
+        }
         Ok(found)
     }
 
-    /// Opens a package track in the editor: its points, no selection.
+    /// Opens a package track in the editor: its points, no selection. A
+    /// track other than the open one comes with its own anchor and live
+    /// preview (none until set for it), so one track's edits are never
+    /// written onto the game track another was previewed on; the open
+    /// one's are kept for when it opens again, and what it said is dropped.
     pub fn camera_track_open(&mut self, name: &str) -> Result<Found, CopyRefusal> {
         let found = self.camera_track_find(name)?;
         let Some(id) = found.origin.asset() else {
@@ -706,11 +727,25 @@ impl App {
             )));
         };
         with(|e| {
-            if e.open.as_ref().map(|(o, _)| o.as_str()) != Some(id.as_str()) {
+            let was = e.open.as_ref().map(|(o, _)| o.clone());
+            if was.as_deref() != Some(id.as_str()) {
                 e.undo.clear();
                 e.redo.clear();
                 e.selected = None;
                 e.drag = None;
+                e.said = None;
+                let (anchor, live) = (e.anchor.take(), e.live.take());
+                if let Some(asset) = was
+                    && (anchor.is_some() || live.is_some())
+                {
+                    e.kept.retain(|k| k.asset != asset);
+                    e.kept.push(Kept { asset, anchor, live });
+                }
+                if let Some(i) = e.kept.iter().position(|k| k.asset == id) {
+                    let back = e.kept.remove(i);
+                    e.anchor = back.anchor;
+                    e.live = back.live;
+                }
             }
             e.open = Some((id, found.key.clone()));
             e.track = found.track.clone();

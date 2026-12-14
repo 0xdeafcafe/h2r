@@ -301,3 +301,33 @@ fn a_click_on_another_side_view_handle_selects_it_and_writes_nothing() {
     assert_eq!(v["editor"]["undo"], 1);
     assert_ne!(source(&t, "tags/camera/test.trak.yaml"), written);
 }
+
+#[test]
+fn another_track_opens_with_its_own_live_preview_and_anchor() {
+    let (_t, mut app, mut api) = setup("ct-live");
+    call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_SELECT,
+        json!({"track": ITEM, "live": "camera\\test", "anchor": {"position": [1.0, 2.0, 3.0], "yaw": 0.5}}),
+    );
+    track::with(|e| e.said = Some("previewed on camera\\test: 0 rows refused".into()));
+    // An edit of a track that is not open previews nothing onto the open one's.
+    call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"track": "item:track-test:1", "flip": true}));
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({}));
+    assert_eq!(v["said"], "previewed on camera\\test: 0 rows refused");
+    // Opening the other: no live preview, no anchor, nothing said.
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": "item:track-test:1"}));
+    assert_eq!(v["open"], "item:track-test:1");
+    assert_eq!(v["live"], Value::Null);
+    assert_eq!(v["anchor"], Value::Null);
+    assert_eq!(v["said"], Value::Null);
+    call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"flip": true}));
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({}));
+    assert_eq!(v["said"], Value::Null, "no preview without its own live choice");
+    // Back to the first: its choices come back with it.
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": ITEM}));
+    assert_eq!(v["live"], "camera\\test");
+    assert_eq!(v["anchor"]["position"], json!([1.0, 2.0, 3.0]));
+    assert_eq!(v["said"], Value::Null);
+}

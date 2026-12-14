@@ -53,8 +53,10 @@ camera reads the track every frame it places itself (`0x0023cbb0`,
    `position` and `orientation` (`source_text`, `parse_source`, `build`).
 3. **Edit.** `App::camera_track_edit` applies a `PointEdit` (all, one,
    insert, remove, swap, flip), pushes the points before it on the undo
-   stack, writes the source, refreshes the open tab and, with live preview
-   on, follows on the paired game (`camera_track_follow`).
+   stack, writes the source, refreshes the open tab and, when it is the
+   open track and live preview is on, follows on the paired game
+   (`camera_track_follow`). An edit of a track that is not open previews
+   nothing.
 4. **Drag.** `camera_track_gesture` moves one point's offset each frame
    and keeps the points from before the drag; `camera_track_end_gesture`
    writes once and pushes one undo step. The side view and the World
@@ -178,7 +180,13 @@ track's gizmo takes precedence over the placement gizmo, as a picked
 cinematic camera point's does. **Hide in World** drops the anchor. With
 live preview on, each committed edit (a drag's end, a typed value, a menu
 edit, undo and redo) is written onto the paired game's loaded track, so
-its third-person camera follows.
+its third-person camera follows. Live preview and the anchor belong to
+the open track: opening another (another tab, `camera_track.select
+{track}`) keeps them for the first and starts the other with its own
+(none until set for it), and drops what the editor last said
+(`App::camera_track_open`, `Edit::kept`). Previewing onto a game track
+other than the open track's own path takes `camera_track.select {live}`
+naming it.
 
 ## Interfaces
 
