@@ -763,6 +763,29 @@ fn a_game_type_request_waits_whole_on_the_scripts_question() {
     assert!(app.game_setup.game_type.held.is_none());
 }
 
+/// Game content's inspector follows the rows shown: a pick the search or
+/// the kind hides has no inspector, and comes back with its row.
+#[test]
+fn the_game_content_inspector_follows_the_filtered_rows() {
+    use crate::app::game_setup::game_content::RowKind;
+    let t = Temp::new("shell-content-filter");
+    let mut app = app(&t);
+    app.open_page("game-content").unwrap();
+    let row = app.game_content_shown().into_iter().next().expect("the built-in game types are listed");
+    app.game_setup.content_pick = Some(row.id.clone());
+    assert_eq!(app.game_content_selected().map(|r| r.id), Some(row.id.clone()));
+
+    app.game_setup.content_query = "no row is called this".into();
+    assert!(app.game_content_shown().is_empty());
+    assert_eq!(app.game_content_selected(), None, "no inspector for a hidden row");
+    app.game_setup.content_query.clear();
+    assert_eq!(app.game_content_selected().map(|r| r.id), Some(row.id.clone()), "it comes back");
+
+    let other = RowKind::ALL.into_iter().find(|k| *k != row.kind).unwrap();
+    app.game_setup.content_kind = Some(other);
+    assert_eq!(app.game_content_selected(), None, "nor for a row of a kind not shown");
+}
+
 /// A tab that holds its own edits closes through the one unsaved-edits
 /// list: Cancel keeps it, Discard drops the edits and closes it.
 #[test]

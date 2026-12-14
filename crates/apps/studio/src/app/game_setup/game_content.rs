@@ -570,6 +570,26 @@ impl App {
         &self.game_setup.rows.as_ref().expect("just read").1
     }
 
+    /// The rows Game content shows now: [`Self::game_content_cached`]
+    /// with its kind and search applied.
+    pub fn game_content_shown(&mut self) -> Vec<Row> {
+        let kind = self.game_setup.content_kind;
+        let query = self.game_setup.content_query.clone();
+        self.game_content_cached()
+            .iter()
+            .filter(|r| kind.is_none_or(|k| r.kind == k) && r.matches(&query))
+            .cloned()
+            .collect()
+    }
+
+    /// The row the inspector shows: the pick while it is among the rows
+    /// shown. A pick the kind or the search hides has no inspector, so no
+    /// action runs on a row out of sight; it comes back with the row.
+    pub fn game_content_selected(&mut self) -> Option<Row> {
+        let pick = self.game_setup.content_pick.clone()?;
+        self.game_content_shown().into_iter().find(|r| r.id == pick)
+    }
+
     /// Why `act` cannot run on `row` now, in words; `None` when it can. A
     /// changed script or variant is no refusal: opening another asks
     /// Save, Discard or Cancel first.

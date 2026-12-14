@@ -1,6 +1,6 @@
 //! Game setup's pages and tools (docs/apps/studio/game-setup.md): the
-//! Skulls, Campaigns and Game variants pages of the Game setup document
-//! on the Engine bench, Game content (one list of game types, scripts,
+//! Skulls, Campaigns and Game variants tabs on the Engine bench, each a
+//! page of its own, Game content (one list of game types, scripts,
 //! variants, map variants and films), the game type page's Variants and
 //! Map setup lenses, and the Firefight and Siege editors of the Map home.
 //! Every
@@ -569,10 +569,8 @@ pub fn content_filters(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// Game content's rows: a row each, its title and where it comes from,
 /// with what it sets underneath. Selecting one shows it in the detail.
 pub fn content_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let kind = app.game_setup.content_kind;
     let query = app.game_setup.content_query.clone();
-    let rows: Vec<Row> =
-        app.game_content_cached().iter().filter(|r| kind.is_none_or(|k| r.kind == k) && r.matches(&query)).cloned().collect();
+    let rows: Vec<Row> = app.game_content_shown();
     if rows.is_empty() {
         states::empty(ui, if query.trim().is_empty() { "Nothing of this kind yet" } else { "Nothing matches the search" });
         return;
@@ -593,9 +591,18 @@ pub fn content_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// and usage, then its actions, each off with its reason when it cannot
 /// run now.
 pub fn content_detail(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    let pick = app.game_setup.content_pick.clone();
-    let Some(row) = pick.and_then(|id| app.game_content_cached().iter().find(|r| r.id == id).cloned()) else {
-        states::empty(ui, "Select a row to see where it comes from, what it sets and where it is used");
+    // The inspector follows the rows shown: a pick the search or the kind
+    // hides shows nothing, and offers no action on it.
+    let Some(row) = app.game_content_selected() else {
+        let hidden = app.game_setup.content_pick.is_some();
+        states::empty(
+            ui,
+            if hidden {
+                "The selected row is not among the results: clear the search or show its kind"
+            } else {
+                "Select a row to see where it comes from, what it sets and where it is used"
+            },
+        );
         return;
     };
     ui.text_colored(theme::ACCENT, row_icon(row.kind));
