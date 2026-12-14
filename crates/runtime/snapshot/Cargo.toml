@@ -12,6 +12,8 @@ default = ["zstd"]
 zstd = ["dep:zstd"]
 
 [dependencies]
+# The host clock and process number (`timeline::host_clock`, `process_id`): std's panic in the browser.
+timeline = { path = "../timeline" }
 runtime.workspace = true
 thiserror.workspace = true
 # Already in the lock file through sse-oracle; level 1 compresses a 64 MB

@@ -96,11 +96,8 @@ static PREPARED: OnceLock<Arc<State>> = OnceLock::new();
 static STORE: OnceLock<Arc<settings::Store>> = OnceLock::new();
 static STRINGS: OnceLock<Vec<(u32, &'static str)>> = OnceLock::new();
 
-/// Reads the installed campaigns and builds their records against the
-/// disc's lists. Returns the state when there is at least one, after
-/// which [`strings`] and [`class`] answer. Retail ids come from the disc
-/// (`retail`: campaign ids, map ids), so ours never meet them. `store`
-/// supplies the local profiles' collected skulls.
+/// Prepare the Halo 2 row and any imported campaigns for [`strings`] and
+/// [`class`]. `store` supplies the local profiles' collected skulls.
 pub fn prepare(state: State, store: Option<Arc<settings::Store>>) -> Arc<State> {
     let state = Arc::new(state);
     let picker = Picker::new(&state.built);
@@ -422,7 +419,7 @@ static REGION: AtomicU32 = AtomicU32::new(0);
 
 fn ensure(c: &mut Call, state: &State) {
     let base = REGION.load(Ordering::SeqCst);
-    if base == 0 {
+    if base == 0 || state.built.is_empty() {
         return;
     }
     let rt = Arc::clone(c.ctx.runtime());
@@ -607,8 +604,7 @@ impl hooks::Feature for Campaigns {
     }
 }
 
-/// Adds the feature when at least one campaign is installed. Returns
-/// whether it was added.
+/// Install the picker and campaign hooks when boot prepared their state.
 pub fn install(
     rt: &runtime::Runtime,
     registry: &mut hooks::Registry,

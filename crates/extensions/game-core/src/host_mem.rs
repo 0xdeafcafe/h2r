@@ -86,7 +86,7 @@ fn peak_rss_mib() -> u64 {
 /// Returns a snapshot of the calling process's resource use.
 #[cfg(target_os = "macos")]
 pub fn process_rusage() -> Option<libc::rusage_info_v4> {
-    mem_watch::process_rusage(std::process::id())
+    mem_watch::process_rusage(timeline::process_id())
 }
 
 /// The physical footprint in MiB on macOS.

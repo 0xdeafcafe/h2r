@@ -157,7 +157,7 @@ impl DiscBases {
         };
         let write = || -> std::io::Result<()> {
             std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
-            let tmp = file.with_extension(format!("tmp-{}", std::process::id()));
+            let tmp = file.with_extension(format!("tmp-{}", timeline::process_id()));
             std::fs::write(&tmp, text)?;
             std::fs::rename(&tmp, file)
         };
@@ -452,7 +452,7 @@ impl MapPackBases {
 
 fn write_stamp(file: &Path, text: &str) -> std::io::Result<()> {
     std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
-    let tmp = file.with_extension(format!("tmp-{}", std::process::id()));
+    let tmp = file.with_extension(format!("tmp-{}", timeline::process_id()));
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, file)
 }

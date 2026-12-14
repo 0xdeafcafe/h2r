@@ -231,7 +231,7 @@ fn name_in(units: &[u16], hash: u64) -> Option<Vec<u16>> {
 
 /// Writes `bytes` to a temporary file beside `path`, then renames it over.
 fn write_replacing(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let tmp = path.with_file_name(format!(".h2repair-{}", std::process::id()));
+    let tmp = path.with_file_name(format!(".h2repair-{}", timeline::process_id()));
     std::fs::write(&tmp, bytes)?;
     std::fs::File::open(&tmp)?.sync_all()?;
     std::fs::rename(&tmp, path)

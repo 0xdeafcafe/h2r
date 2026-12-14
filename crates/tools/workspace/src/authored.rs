@@ -155,7 +155,7 @@ pub fn keep(workspace: &Path, made: &Made) -> tags::repo::Result<(TagRepo, PathB
     let root = workspace.join(GENERATED_DIR);
     let dir = root.join(&made.fingerprint);
     if !dir.join(COMPLETE_FILE).is_file() {
-        let tmp = root.join(format!("{}.tmp{}", made.fingerprint, std::process::id()));
+        let tmp = root.join(format!("{}.tmp{}", made.fingerprint, timeline::process_id()));
         let _ = std::fs::remove_dir_all(&tmp);
         let mut repo = TagRepo::create(&tmp)?;
         for t in &made.tags {

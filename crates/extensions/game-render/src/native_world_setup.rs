@@ -40,7 +40,7 @@ pub struct MapState {
     serving: Option<(BspKey, Arc<Ready>)>,
     /// When a load that waited for the editor map's activation
     /// ([`StageReady::Waiting`]) is started again.
-    retry_at: Option<std::time::Instant>,
+    retry_at: Option<timeline::host_clock::Instant>,
     /// That this activation's load has waited, so the wait is logged once.
     waited: bool,
 }
@@ -60,7 +60,7 @@ impl MapState {
     /// Whether this load waited for the editor map's activation and is due
     /// to start again ([`RETRY`]).
     pub(super) fn retry_due(&self) -> bool {
-        self.retry_at.is_some_and(|at| std::time::Instant::now() >= at)
+        self.retry_at.is_some_and(|at| timeline::host_clock::Instant::now() >= at)
     }
 
     /// A load started again for the same key keeps that it has waited.
@@ -151,7 +151,7 @@ impl MapState {
                     }
                     self.waited = true;
                     self.pending = None;
-                    self.retry_at = Some(std::time::Instant::now() + RETRY);
+                    self.retry_at = Some(timeline::host_clock::Instant::now() + RETRY);
                     return;
                 }
                 Ok(StageReady::Failed(why)) => {

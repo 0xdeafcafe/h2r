@@ -323,7 +323,7 @@ impl Local {
                 let path = self.path(key);
                 let dir = path.parent().expect("an item has a parent");
                 std::fs::create_dir_all(dir)?;
-                let tmp = dir.join(format!("{TMP_PREFIX}{}", std::process::id()));
+                let tmp = dir.join(format!("{TMP_PREFIX}{}", timeline::process_id()));
                 std::fs::write(&tmp, bytes)?;
                 if modified > 0 {
                     let t = std::time::UNIX_EPOCH + std::time::Duration::from_millis(modified as u64);
@@ -403,7 +403,7 @@ pub(crate) mod tests {
     pub fn temp(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
             "h2-cloud-{name}-{}-{}",
-            std::process::id(),
+            timeline::process_id(),
             live_proto::sign::random_id()
         ));
         std::fs::create_dir_all(&dir).unwrap();

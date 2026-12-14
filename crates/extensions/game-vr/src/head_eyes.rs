@@ -44,7 +44,8 @@ use crate::render_record::Codec;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration};
+use timeline::host_clock::Instant;
 
 /// The answer a readback carries for one presented frame: its size and
 /// the tightly packed RGBA8 rows, top row first (the shape of
@@ -945,8 +946,8 @@ fn stamp_with(
 /// `head eyes: fed` line while a client is on.
 static FED: AtomicU64 = AtomicU64::new(0);
 static LAST_TELL: AtomicU64 = AtomicU64::new(0);
-static START: std::sync::LazyLock<std::time::Instant> =
-    std::sync::LazyLock::new(std::time::Instant::now);
+static START: std::sync::LazyLock<timeline::host_clock::Instant> =
+    std::sync::LazyLock::new(timeline::host_clock::Instant::now);
 
 /// A heartbeat while the stream runs: what the tap fed, and how old the
 /// pose was at each stage ([`latency`]), once a second.
@@ -1020,7 +1021,7 @@ mod latency {
     use std::collections::VecDeque;
     use std::sync::Mutex;
     use std::sync::atomic::Ordering;
-    use std::time::Instant;
+    use timeline::host_clock::Instant;
     use agent_proto_vr::{VrStageMs, VrStreamDelayStats, VrStreamMetricsReply, VrStreamMetricsWindow, VrStreamTiming};
 
     struct Stage {
@@ -1733,7 +1734,7 @@ mod encoder {
     use crate::render_record::RenderRecord;
     use std::collections::VecDeque;
     use std::sync::Mutex;
-    use std::time::Instant;
+    use timeline::host_clock::Instant;
 
     /// The records of the frames the live sidecar was fed and has not
     /// yet answered, oldest first.

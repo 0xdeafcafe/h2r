@@ -11,7 +11,8 @@ use std::collections::VecDeque;
 use std::io::{self, BufReader, IoSlice, Read, Write};
 use std::net::TcpStream;
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use agent_proto_vr::{VrPerfWire, VrStageMs};
 
@@ -589,7 +590,7 @@ mod tests {
     #[test]
     fn the_wire_clock_runs_forward_and_maps_instants_before_now() {
         let a = super::wire_now_ns();
-        let earlier = std::time::Instant::now() - std::time::Duration::from_millis(1);
+        let earlier = timeline::host_clock::Instant::now() - std::time::Duration::from_millis(1);
         let b = super::wire_now_ns();
         assert!(b >= a);
         assert!(super::ns_of(earlier) <= b);

@@ -36,7 +36,7 @@ impl Timestamp {
     pub fn now() -> Self {
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         {
-            Self::from_system(SystemTime::now()).fatx()
+            Self::from_system(timeline::host_clock::system_now()).fatx()
         }
         // `SystemTime::now` panics in the browser: the web runtime sets
         // the page's wall clock before each step (docs/apps/web-runtime/web-runtime.md).

@@ -188,6 +188,29 @@ fn a_brush_dab_needs_no_selection() {
 }
 
 #[test]
+fn whole_bsp_retry_waits_for_drag_end_and_rebuilds_the_edited_floor() {
+    let t = Temp::new("bsp-whole-rebuild");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    let drag = json!({"kind": "soft", "translate": [0, 0, 0.25], "radius": 0.0});
+    call(&mut api, &mut app, m::BSP_WHOLE_DRAG, drag);
+    let retry = m::BSP_MESH_REBUILD_COLLISION;
+    let error = api.call(&mut app, retry, json!({})).unwrap_err();
+    assert_eq!(error.code, code::REFUSED);
+    assert!(error.message.contains("drag"));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_DRAG_END, json!({}));
+    assert_eq!(s["collision"]["state"], "stale");
+    call(&mut api, &mut app, retry, json!({}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}));
+    assert_eq!(s["collision"]["state"], "in_step");
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(z_of(&app, 0.0, 0.0), 0.25);
+    assert!(app.modeling.session.level_change(fixture::id(4)).is_none());
+}
+
+#[test]
 fn a_live_drag_is_made_from_where_it_began_and_is_one_step() {
     let t = Temp::new("bsp-whole-drag");
     let (mut api, mut app) = level(&t);

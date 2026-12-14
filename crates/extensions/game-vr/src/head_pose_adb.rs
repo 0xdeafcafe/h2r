@@ -19,7 +19,8 @@
 #[cfg(test)]
 use std::net::TcpListener;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 /// `/eyes` streams being served now (see [`EyesGuard`]).
 static EYES_OPEN: AtomicUsize = AtomicUsize::new(0);

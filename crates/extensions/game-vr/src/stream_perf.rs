@@ -14,7 +14,8 @@
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex};
-use std::time::{Duration, Instant};
+use std::time::Duration;
+use timeline::host_clock::Instant;
 
 use agent_proto_vr::{
     IntervalStats, VrPerfEncoding, VrPerfFrames, VrPerfProcess, VrPerfTransport, VrStageMs, VrStreamPerf,

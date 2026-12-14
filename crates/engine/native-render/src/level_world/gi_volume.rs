@@ -439,6 +439,11 @@ pub fn for_level<R: Read + Seek>(
 fn par_map<T: Send, F: Fn(usize) -> T + Sync>(n: usize, threads: usize, f: F) -> Vec<T> {
     let threads = threads.clamp(1, 8);
     let chunk = n.div_ceil(threads).max(1);
+    // One thread is the caller's: the browser has no other, and std's
+    // spawn panics there (docs/apps/web-runtime/wasm32-port.md).
+    if threads == 1 || cfg!(target_arch = "wasm32") {
+        return (0..n).map(f).collect();
+    }
     std::thread::scope(|s| {
         let f = &f;
         let handles: Vec<_> = (0..n)

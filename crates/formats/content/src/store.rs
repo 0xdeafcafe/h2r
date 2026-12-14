@@ -31,6 +31,12 @@ pub fn default_data_root() -> PathBuf {
     if let Some(d) = std::env::var_os("H2_DATA").filter(|d| !d.is_empty()) {
         return PathBuf::from(d);
     }
+    // The browser has no app data directory and no `$TMPDIR` (std's
+    // `temp_dir` panics there): its data root is a fixed path in the page's
+    // file system.
+    #[cfg(target_arch = "wasm32")]
+    return host_dirs::data().map_or_else(|| PathBuf::from("/data"), |b| b.join("data"));
+    #[cfg(not(target_arch = "wasm32"))]
     host_dirs::data().map_or_else(|| std::env::temp_dir().join("h2boot-data"), |b| b.join("data"))
 }
 
@@ -137,7 +143,7 @@ pub fn write_package(
     }
     static NEXT_PACKAGE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT_PACKAGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = maps.join(format!(".{dir}.{}.{n}.new", std::process::id()));
+    let tmp = maps.join(format!(".{dir}.{}.{n}.new", timeline::process_id()));
     std::fs::create_dir(&tmp)?;
     let result = (|| {
         for (name, bytes) in files {
@@ -213,7 +219,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     static NEXT_FILE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()));
+    let tmp = path.with_file_name(format!(".{name}.{}.{n}.tmp", timeline::process_id()));
     let mut file = File::create_new(&tmp)?;
     let result = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);

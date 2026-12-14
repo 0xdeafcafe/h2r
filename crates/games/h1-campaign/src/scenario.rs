@@ -780,13 +780,10 @@ pub fn write(
         return Err(invalid("the Halo 1 level has no player starting location"));
     }
     // Co-op seats each need a start (docs/live/coop/live-coop.md, "Halo 1").
-    let at0 = points[0].0;
-    if let Some(bsp) = structures
-        .iter()
-        .find(|s| h1_convert::query::leaf_at(&s.collision, at0).is_some())
-        .or(structures.first())
-    {
-        let missing = pad_start_points(&mut points, MIN_STARTS, &CollisionGround(&bsp.collision));
+    if points.len() < MIN_STARTS {
+        let ground = start_ground(points[0].0, structures.iter().map(|s| &s.collision))
+            .ok_or_else(|| invalid("no collision BSP contains the Halo 1 co-op start at eye height"))?;
+        let missing = pad_start_points(&mut points, MIN_STARTS, &ground);
         if missing > 0 {
             return Err(invalid(format!(
                 "the Halo 1 level has no walkable floor near its start for {missing} co-op start(s)"
@@ -2186,6 +2183,21 @@ impl Ground for CollisionGround<'_> {
 
 /// Height above the floor the padding's rays run at.
 const PAD_EYE: f32 = 0.3;
+
+fn pad_eye([x, y, z]: [f32; 3]) -> [f32; 3] {
+    [x, y, z + PAD_EYE]
+}
+
+// The authored feet can be just below the floor (c40). Select the BSP
+// containing the open end of the visibility ray used by pad_start_points.
+fn start_ground<'a>(
+    origin: [f32; 3],
+    mut bsps: impl Iterator<Item = &'a tags::collision::Bsp>,
+) -> Option<CollisionGround<'a>> {
+    bsps.find(|bsp| h1_convert::query::leaf_at(*bsp, pad_eye(origin)).is_some())
+        .map(CollisionGround)
+}
+
 /// How far above start 0 the downward ray begins, and how far it reaches
 /// from there to count as standing on that floor.
 const PAD_DROP_FROM: f32 = 1.0;
@@ -2218,7 +2230,6 @@ pub fn pad_start_points(points: &mut Vec<([f32; 3], f32)>, min: usize, ground: &
     let Some(&(origin, facing)) = points.first() else {
         return 0;
     };
-    let eye = |p: [f32; 3]| [p[0], p[1], p[2] + PAD_EYE];
     'ring: for radius in PAD_RADII {
         for k in 0..PAD_ANGLES {
             if points.len() >= min {
@@ -2257,7 +2268,7 @@ pub fn pad_start_points(points: &mut Vec<([f32; 3], f32)>, min: usize, ground: &
             if !supported {
                 continue;
             }
-            if ground.blocked(eye(origin), eye(spot)) {
+            if ground.blocked(pad_eye(origin), pad_eye(spot)) {
                 continue;
             }
             let clear = points.iter().all(|(q, _)| {
@@ -2274,6 +2285,33 @@ pub fn pad_start_points(points: &mut Vec<([f32; 3], f32)>, min: usize, ground: &
 #[cfg(test)]
 mod start_pad_tests {
     use super::*;
+
+    #[test]
+    #[ignore = "reads H1_ISO"]
+    fn snow_missions_fit_four_starts_on_their_own_floor() {
+        let file = std::fs::File::open(std::env::var_os("H1_ISO").expect("set H1_ISO")).unwrap();
+        let mut iso = xiso::Xiso::open(std::io::BufReader::new(file)).unwrap();
+        let disc = h1_map::disc::Disc::open(&mut iso).unwrap();
+        for name in ["b40", "c40"] {
+            let map = disc.read_map(&mut iso, name).unwrap();
+            let mut points: Vec<_> = map
+                .multiplayer()
+                .unwrap()
+                .starting_locations
+                .iter()
+                .map(|s| (s.position, s.facing))
+                .collect();
+            let mut bsps = Vec::new();
+            for r in map.structure_bsps().unwrap() {
+                let src = map.structure_bsp(&r).unwrap().collision_bsps().unwrap();
+                bsps.push(h1_convert::collision::convert(&src[0]).unwrap());
+            }
+            let origin = points[0].0;
+            let ground = start_ground(origin, bsps.iter()).unwrap();
+            assert_eq!(pad_start_points(&mut points, MIN_STARTS, &ground), 0, "{name}");
+            assert_eq!(points.len(), MIN_STARTS);
+        }
+    }
 
     /// Flat floor at `z` inside a disc of `reach` around the origin, with an
     /// optional wall plane at `x = wall`.

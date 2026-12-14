@@ -156,6 +156,79 @@ fn a_moved_floor_is_where_the_level_collides_and_saves_round_trip() {
 }
 
 #[test]
+fn explicit_collision_rebuild_is_an_undoable_step_without_another_mesh_op() {
+    let src = fixture::fixture_with_textured_level();
+    let mut s = session(&src);
+    s.keep_collision(structure(), false);
+    assert!(s.rebuild_collision(structure()).is_err());
+    assert!(!s.can_undo());
+    let mut ops = all_faces().to_vec();
+    ops.push(up(0.25));
+    s.apply(cluster(), &ops, None).unwrap();
+    let mesh = s.mesh(cluster()).unwrap().clone();
+    let revision = s.rev();
+    s.rebuild_collision(structure()).unwrap();
+    assert_eq!(s.rev(), revision + 1);
+    assert!(std::sync::Arc::ptr_eq(&mesh, s.mesh(cluster()).unwrap()));
+    assert_eq!(s.ops(cluster()).len(), ops.len());
+    assert!(!s.keeps_collision(structure()));
+    assert!((floor_at(&rebuilt(&s), 1.0, 1.0).unwrap() - 0.25).abs() < 1e-3);
+    let out = saved(&src, &s.changes().unwrap());
+    let back = level_rebuild::read(&mut open(&out), structure()).unwrap();
+    assert_eq!(query::locate(&back.level.level.bsp, [1.0, 1.0, 0.1]), None);
+    assert!(s.rebuild_collision(structure()).is_err(), "already current");
+    assert!(s.undo());
+    assert_eq!(s.collision_state(cluster()), CollisionState::Stale);
+    assert!(std::sync::Arc::ptr_eq(&mesh, s.mesh(cluster()).unwrap()));
+    assert!(s.redo());
+    assert!(matches!(s.collision_state(cluster()), CollisionState::InStep { .. }));
+}
+
+#[test]
+fn retry_cannot_replace_separately_added_collision_boxes() {
+    let src = fixture::fixture_with_textured_level();
+    let mut s = session(&src);
+    s.keep_collision(structure(), false);
+    let mut ops = all_faces().to_vec();
+    ops.push(up(0.25));
+    s.apply(cluster(), &ops, None).unwrap();
+    let level = crate::level_collision::read(&mut open(&src), structure()).unwrap();
+    let solid = crate::level_collision::box_solid([0.5, 0.5, 1.0], [1.5, 1.5, 2.0], 0);
+    let edit = level.add_solid(&solid, &Default::default()).unwrap();
+    s.set_collision_boxes(structure(), Some(edit));
+    let rev = s.rev();
+    assert!(s.rebuild_collision(structure()).unwrap_err().contains("boxes"));
+    assert_eq!(s.rev(), rev);
+    assert!(s.collision_boxes().contains_key(&structure()));
+    assert!(s.level_change(structure()).is_none());
+    assert!(s.undo());
+    assert!(s.collision_boxes().is_empty());
+    s.rebuild_collision(structure()).unwrap();
+}
+
+#[test]
+fn refused_collision_retry_keeps_the_mesh_and_redo() {
+    let src = fixture::fixture_with_textured_level();
+    let mut s = session(&src);
+    s.keep_collision(structure(), false);
+    let mut ops = all_faces().to_vec();
+    ops.push(MeshOp::Delete { what: DeleteWhat::Faces });
+    s.apply(cluster(), &ops, None).unwrap();
+    s.apply(cluster(), &[MeshOp::SelectNone], None).unwrap();
+    assert!(s.undo());
+    let revision = s.rev();
+    let message = s.rebuild_collision(structure()).unwrap_err();
+    assert!(!message.is_empty());
+    assert_eq!(s.rev(), revision);
+    assert!(s.level_change(structure()).is_none());
+    assert_eq!(s.mesh(cluster()).unwrap().face_count(), 0);
+    assert_eq!(s.collision_state(cluster()), CollisionState::Stale);
+    assert!(s.redo());
+    assert!(s.undo() && s.undo());
+    assert_eq!(s.mesh(cluster()).unwrap().face_count(), 2);
+}
+
+#[test]
 fn an_extruded_floor_collides_at_its_top() {
     let src = fixture::fixture_with_textured_level();
     let mut s = session(&src);
@@ -217,6 +290,8 @@ fn a_drag_rebuilds_once_when_it_is_sealed() {
         assert_eq!(s.collision_state(cluster()), CollisionState::Pending);
         assert!(s.level_change(structure()).is_none(), "no rebuild mid-drag");
     }
+    assert!(s.rebuild_collision(structure()).unwrap_err().contains("drag"));
+    assert_eq!(s.collision_state(cluster()), CollisionState::Pending);
     s.seal();
     assert!(s.take_refusal().is_none());
     let z = floor_at(&rebuilt(&s), 1.0, 1.0).unwrap();

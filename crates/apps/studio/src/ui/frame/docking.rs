@@ -513,6 +513,7 @@ impl Studio {
         let _pad = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
         let _min = ui.push_style_var(StyleVar::WindowMinSize([1.0, 1.0]));
         let name = format!("##dock-rail-{}", leaf.path.iter().map(|b| if *b { '1' } else { '0' }).collect::<String>());
+        let _surface = ui.push_style_color(StyleColor::WindowBg, theme::INPUT);
         pinned(ui.window(&name), rail, flags)
             .build(|| {
                 let _popups = theme::popup_padding(ui);

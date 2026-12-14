@@ -51,7 +51,7 @@ fn create_unique(dir: &Path, base: &str, ext: &str, bytes: &[u8]) -> Result<Stri
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let (tmp, mut file) = loop {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
-        let tmp = dir.join(format!(".forge-{}-{n}.tmp", std::process::id()));
+        let tmp = dir.join(format!(".forge-{}-{n}.tmp", timeline::process_id()));
         match fs::File::create_new(&tmp) {
             Ok(file) => break (tmp, file),
             Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,

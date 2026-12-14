@@ -1,7 +1,7 @@
 # Editing the level's geometry in the Geometry tool
 
 Status: Partly built (the whole BSP: selection, soft shaping and the strip are built; the viewport gizmo, retexture picker and painting are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). Tested on the invented level map only; no game run has loaded a saved geometry patch.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. Tests: `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. Tests: `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
 The Scenario home's Geometry tool edits the structure BSP's own render geometry in
@@ -82,10 +82,12 @@ value has a number box, and what is not in use is not drawn. Code:
 | Select coplanar | `BspAction::SelectCoplanar` | `bsp.mesh.select {coplanar}` |
 | Modeling keys, gizmo, tool icons | Modeling ops | `bsp.mesh.op` |
 | Keep collision in step | `BspAction::KeepCollision` | state `keep_collision` |
+| Rebuild now / Retry rebuild | `BspAction::RebuildCollision` | `bsp.mesh.rebuild_collision` |
 | Collision view (three icons) | `BspAction::CollisionView` | `area.mode {collision_view}` |
 | Collision box | `ModelAction::AddCollisionBox` | `geometry.collision.add_box` |
 | Bake in Environment | opens the Environment tool; a custom map's only ([light-bake-background.md](light-bake-background.md#which-maps-bake)) | `lighting.bake` |
-| Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.undo` |
+| Undo / Redo | `UndoDoc(Doc::Map)` | `bsp.mesh.rebuild_collision` | | retry the open area or whole BSP, returning `bsp` (hex) and `collision {state, removed, added}` |
+| `bsp.mesh.undo` |
 | Done editing (Tab) | `ModelAction::Close` | `geometry.close` |
 | Save to *target* | `BspAction::Save` | `bsp.mesh.save` |
 | Surgery rows: Sealed, Select connected, Snip, Move, Copy | `BspAction::Surgery` | `bsp.mesh.snip`, `transform`, `sealed` ([bsp-surgery.md](bsp-surgery.md)) |
@@ -151,6 +153,19 @@ rebuilt. The rebuilt level reaches the live view on the existing path
 | `pending` | a drag (merge key) not yet sealed: rebuilt at the seal |
 | `stale` | edits made with keep off: players collide with the old surface |
 
+**Rebuild now** appears beside **Stale collision** in either the area
+or whole BSP. It compiles all edited clusters of this structure, including
+portals and pathfinding, without changing the selection, mesh or Keep
+setting. A successful rebuild takes one undo step. Later edits update
+that rebuilt level just as they do after a sculpt stroke.
+
+If the compiler refuses the surface, its reason appears beside **Retry
+rebuild**. Geometry, collision and undo history stay intact.
+
+Finish a drag before a manual rebuild. Separate collision boxes cannot
+share a rebuild of the same level. Instance definitions have their own
+collision and cannot be rebuilt from the surrounding clusters.
+
 A drag rebuilds once, when it is sealed (`settle_level`); a seal the
 compiler refuses undoes the drag and the reason is the error line.
 
@@ -188,10 +203,11 @@ geometry this way.
 | `bsp.mesh.pick` | `origin, dir, mode?, extend?` | a World click |
 | `bsp.mesh.select` | `mode?` and `ids`/`all`/`none`/`invert`/`coplanar`/`box` | selection, one step |
 | `bsp.mesh.op` | `op` (move, extrude, delete, merge, dissolve, flip) or `ops` | one step, collision in step |
+| `bsp.mesh.rebuild_collision` | | retry the open area or whole BSP, returning `bsp` (hex) and `collision {state, removed, added}` |
 | `bsp.mesh.undo` | `redo?` | the map's undo |
 | `bsp.mesh.save` | `package?` | as Save |
 
-Each answers the state: `target, geometry, area, mode, selected, verts,
+Area status, picks, selection, edits and undo return `target, geometry, area, mode, selected, verts,
 faces, ops, collision, keep_collision, lightmap_stale, needs_rebake,
 class, save_refusal`. `geometry` is `both` while Keep collision in step
 is on for a cluster, else `render`, and null with no area open.

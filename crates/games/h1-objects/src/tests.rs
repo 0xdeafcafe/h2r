@@ -2073,6 +2073,22 @@ fn dialogue_takes_the_first_slot_holding_a_sound_per_vocalization() {
 }
 
 #[test]
+fn a_single_voice_model_uses_the_default_dialogue_slot() {
+    use tags::defs::{self, Defs, Val};
+
+    let hlmt = Defs::builtin().group(FourCC(*b"hlmt")).unwrap();
+    let mut model = defs::default_record(hlmt);
+    let voice = local(1);
+    crate::rebuild::model_dialogue(&mut model, &[(0, voice)]).unwrap();
+    let block = defs::to_built(hlmt, &model, &mut |_| None).unwrap();
+    let decoded = defs::from_built(hlmt, &block).unwrap();
+    assert!(matches!(
+        decoded.at("default_dialogue"),
+        Some(Val::Ref { target: defs::Target::Id(id), .. }) if *id == voice
+    ));
+}
+
+#[test]
 fn a_multi_voice_model_keeps_selectors_and_duplicate_generic_alternatives() {
     use crate::rebuild::model_dialogue;
     use tags::defs::{self, Defs, Val};

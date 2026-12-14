@@ -19,6 +19,13 @@ use cli_help::Help;
 use input::backend::scripted::{ScriptedInput, Timeline};
 use input::bindings::{Bindings, Control, Input};
 
+/// Studio prepares the same cached module that Play will open.
+pub(crate) fn default_image_dir() -> PathBuf {
+    std::env::var_os("H2_IMAGE")
+        .filter(|value| !value.is_empty())
+        .map_or_else(|| std::env::temp_dir().join("h2boot"), PathBuf::from)
+}
+
 static HELP: Help = Help {
     name: "h2 play",
     usage: &[
@@ -601,10 +608,7 @@ pub(crate) fn run_with_theater(
     // rows and `--set voice.microphone=...`: listed once, before any
     // setting is read.
     boot::voice_settings::use_host_devices(&audio::voice::HostDevices);
-    let tmp = std::env::temp_dir();
-    let mut out = std::env::var_os("H2_IMAGE")
-        .filter(|value| !value.is_empty())
-        .map_or_else(|| tmp.join("h2boot"), PathBuf::from);
+    let mut out = default_image_dir();
     let mut data = content::store::default_data_root();
     let mut slices = u64::MAX;
     let mut transfers = 50_000_000u64;

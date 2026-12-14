@@ -14,17 +14,18 @@
 //! and type `any`, which on a converted biped is where the converter
 //! puts `talk` (`h1-assets` `jmad::biped`). The base under it is the
 //! `idle` action the same lookup finds, at frame zero, else the model's
-//! rest pose. The unit's `lip_sync_onset_weight` and
+//! rest pose. The Sound editor always uses the rest pose, keeping the
+//! head steady while the author adjusts the mouth. The unit's `lip_sync_onset_weight` and
 //! `lip_sync_release_weight` are not applied: the weight is the tick's
-//! byte as stored. An overlay that lives in an inherited graph is refused
-//! by name, not followed.
+//! byte as stored. Portraits sample the graph referenced by an inherited
+//! talk entry and map its channels to the actor's nodes by name.
 //!
 //! **No `talk` (Schematic).** A graph with no `talk` overlay but a node
 //! named like `jaw` drives that node instead: a turn of up to
 //! [`JAW_OPEN`] about its local y axis, scaled by the weight. Nothing in
 //! the game is known to do this; the axis and the angle are guesses, and
 //! [`Drive::Jaw`] says so. With neither, `sound.face` is refused; the
-//! lipsync face ([`App::face_pose_with`] with `still`) draws the face
+//! lipsync face ([`App::face_pose_with`] with `portrait`) draws the face
 //! unmoved and says why ([`Drive::None`]).
 
 use map::TagId;
@@ -275,18 +276,17 @@ impl App {
         self.face_pose_with(object, weight, overlay, false)
     }
 
-    /// [`Self::face_pose`]; with no `talk` the schematic jaw drive, and
-    /// with neither (and `still`) the face unmoved in place of the
-    /// refusal (module docs).
+    /// A portrait uses the rest pose beneath the mouth overlay. Without
+    /// either a talk clip or a schematic jaw it shows the unmoving face.
     pub fn face_pose_with(
         &mut self,
         object: TagId,
         weight: f32,
         overlay: Option<usize>,
-        still: bool,
+        portrait: bool,
     ) -> Result<FacePose, AnimError> {
         let graph = self.face_graph(object)?;
-        self.ensure_anim(graph)?;
+        self.ensure_anim_view(graph, portrait.then_some(object))?;
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
@@ -315,9 +315,10 @@ impl App {
                 })
         };
         // What drives the mouth: the animation named, else `talk`, else
-        // (schematic) a jaw node, else (with `still`) nothing.
+        // (schematic) a jaw node, else (with `portrait`) nothing.
         enum Source {
             Clip(usize),
+            Inherited,
             Jaw(usize),
             Still,
         }
@@ -332,6 +333,7 @@ impl App {
                 (Source::Clip(i), name, Drive::Overlay)
             }
             None => match find(&loaded.tree, LOOKUP, TALK, true) {
+                Some(e) if portrait && e.graph_index >= 0 => (Source::Inherited, e.path(), Drive::Talk),
                 Some(e) => (Source::Clip(own(e, "talk overlay")?), e.path(), Drive::Talk),
                 None => {
                     let refusal = format!(
@@ -346,7 +348,7 @@ impl App {
                             let name = loaded.node_names[j].clone().unwrap_or_default();
                             (Source::Jaw(j), format!("node {name} (schematic)"), Drive::Jaw(name))
                         }
-                        None if still => {
+                        None if portrait => {
                             (Source::Still, format!("{refusal} and no jaw node"), Drive::None)
                         }
                         None => return Err(AnimError::Refused(refusal)),
@@ -354,26 +356,29 @@ impl App {
                 }
             },
         };
-        let base = match find(&loaded.tree, LOOKUP, IDLE, false) {
+        let base = match find(&loaded.tree, LOOKUP, IDLE, false).filter(|_| !portrait) {
             Some(e) => Some((own(e, "idle")?, e.path())),
             None => None,
         };
         let nodes = loaded.graph.nodes.len();
         // Frame zero of the overlay, as the game blends it.
-        let (sample, summary_index) = match source {
-            Source::Clip(i) => (loaded.sample_clip(i, 0.0, &mut reader)?, i),
-            Source::Jaw(j) => (jaw_overlay(nodes, j), base.as_ref().map_or(0, |b| b.0)),
-            Source::Still => (
-                jaw_overlay(nodes, usize::MAX),
-                base.as_ref().map_or(0, |b| b.0),
-            ),
+        let (sample, summary) = match source {
+            Source::Inherited => loaded.inherited_talk.clone().ok_or_else(|| {
+                AnimError::Refused(format!("{} has no inherited talk sample", loaded.name))
+            })??,
+            Source::Clip(i) => (loaded.sample_clip(i, 0.0, &mut reader)?, loaded.summary(i)),
+            Source::Jaw(_) | Source::Still => {
+                let index = base.as_ref().map_or(0, |b| b.0);
+                if index >= loaded.graph.animations.len() {
+                    return Err(AnimError::Refused(format!(
+                        "{}: the graph has no animations to pose the face on",
+                        loaded.name
+                    )));
+                }
+                let jaw = if let Source::Jaw(j) = source { j } else { usize::MAX };
+                (jaw_overlay(nodes, jaw), loaded.summary(index))
+            }
         };
-        if summary_index >= loaded.graph.animations.len() {
-            return Err(AnimError::Refused(format!(
-                "{}: the graph has no animations to pose the face on",
-                loaded.name
-            )));
-        }
         let base_pose = match &base {
             Some((i, _)) => loaded.sample_clip(*i, 0.0, &mut reader)?,
             None => Pose {
@@ -386,13 +391,13 @@ impl App {
             0.0
         };
         let mut pose = loaded.pose(
-            loaded.summary(summary_index),
+            summary,
             0.0,
             base_pose,
             Some((&sample, weight)),
             Some(&id_text(object)),
         )?;
-        if base.is_none() {
+        if base.is_none() && !portrait {
             pose.notes.push(format!(
                 "no {IDLE} action: the overlay is on the model's rest pose"
             ));

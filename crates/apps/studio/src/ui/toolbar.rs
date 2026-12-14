@@ -1,4 +1,4 @@
-//! The labelled tools shared by the scenario canvas and the test preview.
+//! The grouped tools shared by the scenario canvas and the test preview.
 //! Secondary tools sit in More. See docs/apps/studio/frame.md.
 
 use dear_imgui_rs::{SliderFlags, Ui};
@@ -137,31 +137,88 @@ pub(super) struct Asked {
     pub bsps: bool,
 }
 
-/// The right edge keeps the layer menu visible for as long as it fits.
-fn header_menus(room: f32, view: f32, camera: f32) -> &'static [Tool] {
-    if room >= view + camera {
-        &[Tool::Camera, Tool::View]
-    } else if room >= view {
-        &[Tool::View]
-    } else {
-        &[]
+const TRANSFORM: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Scale];
+const PLACEMENT: &[Tool] = &[Tool::Place, Tool::Axes, Tool::Drop];
+const FORGE: &[Tool] = &[Tool::Forge];
+const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan];
+
+struct Strip {
+    transform: &'static [Tool],
+    placement: &'static [Tool],
+    mode: &'static [Tool],
+    menus: &'static [Tool],
+}
+
+impl Strip {
+    fn hidden(&self) -> impl Iterator<Item = Tool> + '_ {
+        Tool::ALL.into_iter().filter(move |t| {
+            !self.transform.contains(t)
+                && !self.placement.contains(t)
+                && !self.mode.contains(t)
+                && !self.menus.contains(t)
+        })
     }
 }
 
-/// Keep Select, Move and Rotate together. Reserve space for their three
-/// icons before placing optional menus. A smaller rail keeps them in More.
-fn transform_icons(room: f32, pitch: f32) -> f32 {
-    if room >= 3.0 * pitch { 3.0 * pitch } else { 0.0 }
+/// More is already reserved. Every width includes a trailing gap, with
+/// a divider replacing that gap between groups. Keep Select, Move and
+/// Rotate together, then the active mode, before optional commands.
+fn layout(
+    mut room: f32,
+    pitch: f32,
+    divider: f32,
+    mode: &'static [Tool],
+    mode_width: f32,
+    view: f32,
+    camera: f32,
+) -> Strip {
+    let mut take = |width: f32| {
+        if room < width {
+            return false;
+        }
+        room -= width;
+        true
+    };
+    let core = take(3.0 * pitch);
+    let mode = if core && !mode.is_empty() && take(mode_width + divider) {
+        mode
+    } else {
+        &[]
+    };
+    let menus: &[Tool] = if take(view + camera) {
+        &[Tool::Camera, Tool::View]
+    } else if take(view) {
+        &[Tool::View]
+    } else {
+        &[]
+    };
+    let transform: &[Tool] = if !core {
+        &[]
+    } else if take(pitch) {
+        TRANSFORM
+    } else {
+        &TRANSFORM[..3]
+    };
+    let placement: &[Tool] = if core && take(2.0 * pitch + divider) {
+        if take(pitch) { PLACEMENT } else { &PLACEMENT[..2] }
+    } else {
+        &[]
+    };
+    Strip { transform, placement, mode, menus }
 }
 
-/// Maximum BSP label after accounting for the actual play controls, both
-/// pickers, the transform icons and the right-hand menus. If even "BSPs"
-/// won't fit, both pickers move into More together.
+/// Leave room for the transform and placement groups before growing the
+/// BSP label. Below that threshold both pickers move into More together.
 pub(super) fn picker_budget(ui: &Ui, room: f32) -> Option<f32> {
     let spacing = ui.clone_style().item_spacing()[0];
-    let needed = controls::strip_rule_width() + controls::button_width(ui, "Find placements…")
-        + controls::menu_width(ui, "BSPs") + 3.0 * (theme::control_h() + spacing)
-        + controls::menu_width(ui, "More") + controls::menu_width(ui, "Camera") + controls::menu_width(ui, "View");
+    let icons = (TRANSFORM.len() + PLACEMENT.len()) as f32 * (theme::control_h() + spacing);
+    let pickers = controls::strip_rule_width()
+        + controls::button_width(ui, "Find placements…")
+        + controls::menu_width(ui, "BSPs");
+    let menus = controls::menu_width(ui, "More")
+        + controls::menu_width(ui, "Camera")
+        + controls::menu_width(ui, "View") - spacing;
+    let needed = pickers + icons + (controls::strip_rule_width() - spacing) + menus;
     (room >= needed).then(|| (room - needed + ui.calc_text_size("BSPs")[0]).min(160.0))
 }
 
@@ -177,132 +234,39 @@ pub(super) fn draw(
     narrow: bool,
 ) -> Asked {
     let mut asked = Asked::default();
-    const COMMON: &[Tool] = &[Tool::Objects, Tool::Move, Tool::Rotate, Tool::Axes, Tool::Drop, Tool::Place];
-    const BLOCKOUT: &[Tool] = &[Tool::Blockout, Tool::BlockoutBrush, Tool::BlockoutCut, Tool::BlockoutPlan];
     let spacing = ui.clone_style().item_spacing()[0];
     let more = controls::menu_width(ui, "More") - spacing;
     let left = ui.cursor_screen_pos()[0];
-    let icon_pitch = theme::control_h() + spacing;
-    let tools = transform_icons(right - left - more, icon_pitch);
-    let menus = header_menus(
-        right - left - more - tools,
+    let pitch = theme::control_h() + spacing;
+    let (mode, mode_width): (&'static [Tool], f32) = if app.forge_mode_on() {
+        (FORGE, controls::button_width(ui, "Forge"))
+    } else if app.blockout.on {
+        (BLOCKOUT, 3.0 * pitch + controls::menu_width(ui, &capitalised(&app.blockout.tool)))
+    } else {
+        (&[], 0.0)
+    };
+    let strip = layout(
+        right - left - more,
+        pitch,
+        controls::strip_rule_width() - spacing,
+        mode,
+        mode_width,
         controls::menu_width(ui, "View"),
         controls::menu_width(ui, "Camera"),
     );
+    let menus = strip.menus;
     let right_width = more + menus.iter().map(|tool| controls::menu_width(ui, tool.title())).sum::<f32>();
-    let available = (right - left - right_width).max(0.0);
-    // Width helpers include the normal item gap. A group boundary replaces
-    // that gap with the rule and both of its margins.
-    let rule_extra = controls::strip_rule_width() - spacing;
-    let blockout_width = controls::button_width(ui, "Blockout")
-        + controls::menu_width(ui, &brush_label(&app.blockout.tool))
-        + controls::switch_width(ui, "Cut brush") + spacing
-        + controls::button_width(ui, "Plan")
-        + rule_extra;
-    const FORGE: &[Tool] = &[Tool::Forge];
-    let forge_width = controls::button_width(ui, "Forge") + rule_extra;
-    let extra: &[Tool] = if app.forge_mode_on() && !narrow
-        && available >= forge_width + controls::button_width(ui, "Select")
-    {
-        FORGE
-    } else if app.blockout.on && !narrow
-        && available >= blockout_width + controls::button_width(ui, "Select")
-    {
-        BLOCKOUT
-    } else {
-        &[]
-    };
-    let tool_room = available - match extra {
-        [] => 0.0,
-        [Tool::Forge] => forge_width,
-        _ => blockout_width,
-    };
-    let mut room = tool_room;
-    let axes = if viewport.local { "Local axes" } else { "World axes" };
-    let named = ["Select", "Move", "Rotate", axes, "To ground", "Add placement…"].into_iter()
-        .enumerate()
-        .take_while(|(i, label)| {
-            room -= controls::button_width(ui, label);
-            if matches!(*i, 1 | 5) {
-                room -= rule_extra;
-            }
-            room >= 0.0
-        })
-        .count();
-    let icons = named < 3;
-    let shown = if icons {
-        if transform_icons(tool_room, icon_pitch) > 0.0 { 3 } else { 0 }
-    } else {
-        named
-    };
-    let common = &COMMON[..shown];
-    // The editing tools run left to right with a rule between groups.
-    let group_of = |tool: Tool| match tool {
-        Tool::Objects => 0,
-        Tool::Move | Tool::Rotate | Tool::Axes | Tool::Drop => 1,
-        _ => 2,
-    };
     let mut drawn = false;
-    let mut last_group = 0;
-    for &tool in common {
-        if drawn {
-            if icons || group_of(tool) == last_group {
+    for group in [strip.transform, strip.placement, strip.mode] {
+        for (i, &tool) in group.iter().enumerate() {
+            if i > 0 {
                 ui.same_line();
-            } else {
+            } else if drawn {
                 controls::strip_rule(ui);
             }
+            draw_tool(ui, app, viewport, actions, hint, tool);
+            drawn = true;
         }
-        drawn = true;
-        last_group = group_of(tool);
-        let forge_why = forge_off(app, tool);
-        let forge_guard = ui.begin_disabled_with_cond(forge_why.is_some());
-        match tool {
-            Tool::Objects | Tool::Move | Tool::Rotate if icons => draw_tool(ui, app, viewport, actions, hint, tool),
-            Tool::Objects => {
-                if controls::named_tool(ui, "Select", "area-objects", app.areas.mode == AreaMode::Objects) {
-                    actions.push(Action::Area(AreaAction::Mode(AreaMode::Objects)));
-                }
-                describe(ui, hint, "Select objects, spawns and volumes");
-            }
-            Tool::Move | Tool::Rotate => {
-                let (label, id, op, tip) = if tool == Tool::Move {
-                    ("Move", "toolbar-transform-0", GizmoOp::Translate, "Move (W)")
-                } else {
-                    ("Rotate", "toolbar-transform-1", GizmoOp::Rotate, "Rotate (E)")
-                };
-                if controls::named_tool(ui, label, id, viewport.op == op) {
-                    viewport.op = op;
-                }
-                describe(ui, hint, tip);
-            }
-            Tool::Drop => {
-                let nothing = app.session.selection().is_empty() && app.encounter_selected().is_none();
-                let off = ui.begin_disabled_with_cond(nothing);
-                if controls::named_tool(ui, "To ground", "toolbar-to-ground", false) {
-                    actions.push(super::snap_to_ground_action(app));
-                }
-                describe(ui, hint, "Snap to ground (End): put the selection on the surface below it");
-                drop(off);
-            }
-            Tool::Axes => {
-                if controls::named_tool(ui, axes, "toolbar-axes", viewport.local) {
-                    viewport.local = !viewport.local;
-                }
-                describe(ui, hint, "Switch between world axes and the placement's local axes (Alt+X)");
-            }
-            _ => draw_tool(ui, app, viewport, actions, hint, tool),
-        }
-        drop(forge_guard);
-        forge_hint(ui, hint, forge_why);
-    }
-    for (i, &tool) in extra.iter().enumerate() {
-        if drawn && i == 0 {
-            controls::strip_rule(ui);
-        } else if drawn {
-            ui.same_line();
-        }
-        drawn = true;
-        draw_tool(ui, app, viewport, actions, hint, tool);
     }
     // Anchor the menus even if none of the editing tools fit.
     let at = (right - right_width).max(left);
@@ -314,10 +278,7 @@ pub(super) fn draw(
     if let Some(_popup) = controls::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", || {
         !menus.contains(&Tool::View) && layers::placement_drag_over(ui)
     }) {
-        let hidden: Vec<Tool> = Tool::ALL
-            .into_iter()
-            .filter(|t| !common.contains(t) && !extra.contains(t) && !menus.contains(t))
-            .collect();
+        let hidden: Vec<Tool> = strip.hidden().collect();
         let rows = more_rows(app, viewport, narrow, &hidden);
         match controls::rich_rows(ui, &rows, false) {
             Some(More::Find) => asked.find = true,
@@ -355,13 +316,6 @@ pub(super) fn draw(
         draw_tool(ui, app, viewport, actions, hint, tool);
     }
     asked
-}
-
-fn brush_label(tool: &str) -> String {
-    let mut chars = tool.chars();
-    chars.next().map_or_else(|| "Brush".to_owned(), |first| {
-        format!("Brush · {}{}", first.to_uppercase(), chars.as_str())
-    })
 }
 
 /// What a row of More asks for.
@@ -465,18 +419,31 @@ fn forge_off(app: &App, tool: Tool) -> Option<&'static str> {
     }
 }
 
+/// The same refusal applies on the strip and in both overflow lists.
+fn tool_off(app: &App, tool: Tool) -> Option<&'static str> {
+    forge_off(app, tool).or_else(|| match tool {
+        Tool::Drop if app.session.selection().is_empty() && app.encounter_selected().is_none() => {
+            Some("Select a placement or encounter first")
+        }
+        Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan if !app.blockout.on => {
+            Some("Turn Block-out on first")
+        }
+        _ => None,
+    })
+}
+
 /// The reason a tool is off, as the status hint and a tooltip over it.
-fn forge_hint(ui: &Ui, hint: &mut Option<String>, why: Option<&str>) {
+fn disabled_hint(ui: &Ui, hint: &mut Option<String>, why: Option<&str>) {
     let Some(why) = why else { return };
     if ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         *hint = Some(why.to_owned());
-        ui.set_item_tooltip(why);
+        ui.tooltip_text(why);
     }
 }
 
 /// A tool as a rich row: its icon, name, what it does and its state.
 fn tool_row(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem<More> {
-    let why = forge_off(app, tool);
+    let why = tool_off(app, tool);
     // The key is the one table's (`app::shortcuts`).
     let row = tool_row_base(app, viewport, tool).shortcut(key_text(tool));
     if why.is_some() { row.off(why) } else { row }
@@ -570,12 +537,8 @@ pub(super) fn keyed(app: &mut App, viewport: &mut ViewportView, actions: &mut Ve
         _ => {}
     }
     let Some(tool) = tool_of(id) else { return Keyed::Done };
-    if let Some(why) = forge_off(app, tool) {
+    if let Some(why) = tool_off(app, tool) {
         app.info(why);
-        return Keyed::Done;
-    }
-    if matches!(tool, Tool::BlockoutBrush | Tool::BlockoutCut | Tool::BlockoutPlan) && !app.blockout.on {
-        app.info("Turn Block-out on first");
         return Keyed::Done;
     }
     if sub_popup(tool).is_some() {
@@ -604,26 +567,22 @@ fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem
     let item = |id: &str, glyph: &'static str, title: &str, explain: &str| {
         MenuItem::new(More::Tool(tool), id, glyph, title, explain)
     };
-    let blockout_off = (!app.blockout.on).then_some("Turn Block-out on first");
     let nothing = app.session.selection().is_empty();
     match tool {
-        Tool::Objects => item("more-objects", icon::CROSSHAIR, "Select objects", "Click picks a placement; the gizmo moves it")
+        Tool::Objects => item("more-objects", icon::POINTER, "Select objects", "Click picks a placement; the gizmo moves it")
             .current(app.areas.mode == AreaMode::Objects),
         Tool::Geometry => item("more-geometry", icon::BOX, "Edit area geometry", "Click picks a BSP area and opens it to edit")
             .current(app.areas.mode == AreaMode::Geometry),
         Tool::Blockout => item("more-blockout", icon::PENCIL_RULER, "Block-out", "Lay brushes on a grid to sketch the level")
             .switch(app.blockout.on),
         Tool::BlockoutBrush => item("more-brush", icon::BOX, "Brush", "The shape the next drag on the grid draws")
-            .value(capitalised(&app.blockout.tool))
-            .off(blockout_off),
+            .value(capitalised(&app.blockout.tool)),
         Tool::BlockoutCut => item("more-cut", icon::DIFF, "Cut brush", "New brushes cut a hole in the geometry")
-            .switch(app.blockout.new_cut)
-            .off(blockout_off),
+            .switch(app.blockout.new_cut),
         Tool::Forge => item("more-forge", icon::PENCIL_RULER, "Forge", "Edit the map as a map variant, with what a variant can hold")
             .switch(app.forge_mode_on()),
         Tool::BlockoutPlan => item("more-plan", icon::MAP_PLUS, "Plan", "Draw regions, paths and points on the top view")
-            .switch(app.plan.tool.kind.is_some())
-            .off(blockout_off),
+            .switch(app.plan.tool.kind.is_some()),
         Tool::Move => item("more-move", icon::MOVE, "Move", "Drag the selection along its axes")
             .shortcut("W")
             .current(viewport.op == GizmoOp::Translate),
@@ -631,14 +590,11 @@ fn tool_row_base(app: &mut App, viewport: &ViewportView, tool: Tool) -> MenuItem
             .shortcut("E")
             .current(viewport.op == GizmoOp::Rotate),
         Tool::Scale => item("more-scale", icon::MAXIMIZE, "Scale", "Grow or shrink the selection")
-            .shortcut("R")
             .current(viewport.op == GizmoOp::Scale),
         Tool::Axes => item("more-axes", icon::BOX, "Local axes", "The gizmo follows the placement, not the world")
             .shortcut("Alt+X")
             .switch(viewport.local),
-        Tool::Drop => item("more-ground-snap", icon::MOVE, "Snap to ground", "Put the selection on the surface below it")
-            .shortcut("End")
-            .off(nothing.then_some("Select a placement first")),
+        Tool::Drop => item("more-ground-snap", icon::MOUNTAIN, "Snap to ground", "Put the selection on the surface below it"),
         Tool::Snap => {
             let snap = &viewport.snap;
             let value = match (snap.grid, snap.angle) {
@@ -747,11 +703,11 @@ fn draw_tool(
     hint: &mut Option<String>,
     tool: Tool,
 ) {
-    let why = forge_off(app, tool);
+    let why = tool_off(app, tool);
     let guard = ui.begin_disabled_with_cond(why.is_some());
     draw_tool_base(ui, app, viewport, actions, hint, tool);
     drop(guard);
-    forge_hint(ui, hint, why);
+    disabled_hint(ui, hint, why);
 }
 
 fn draw_tool_base(
@@ -774,40 +730,32 @@ fn draw_tool_base(
         }
         Tool::Objects | Tool::Geometry => {
             let mode = if tool == Tool::Objects { AreaMode::Objects } else { AreaMode::Geometry };
-            let glyph = if tool == Tool::Objects { icon::CROSSHAIR } else { icon::BOX };
+            let glyph = if tool == Tool::Objects { icon::POINTER } else { icon::BOX };
             let on = app.areas.mode == mode;
             let id = if tool == Tool::Objects { "#area-objects" } else { "#area-geometry" };
-            if button(ui, hint, glyph, id, mode.hint(), on) && !on {
+            let tip = if tool == Tool::Objects { "Select objects, spawns and volumes" } else { mode.hint() };
+            if button(ui, hint, glyph, id, tip, on) && !on {
                 actions.push(Action::Area(AreaAction::Mode(mode)));
             }
         }
-        Tool::Blockout => {
-            let on = app.blockout.on;
-            let tip = "Block-out: drag on the grid to place a box, click a brush to pick it";
-            if controls::named_tool(ui, "Blockout", "blockout-mode", on) {
-                app.blockout_toggle(!on);
+        Tool::Blockout | Tool::BlockoutCut | Tool::BlockoutPlan => {
+            let (glyph, id, tip, on) = match tool {
+                Tool::Blockout => (
+                    icon::PENCIL_RULER, "#blockout-mode", "Block-out · Drag on the grid to lay brushes", app.blockout.on,
+                ),
+                Tool::BlockoutCut => (
+                    icon::DIFF, "#blockout-cut", "Cut brush · Cut holes with new brushes", app.blockout.new_cut,
+                ),
+                _ => (
+                    icon::MAP_PLUS, "#blockout-plan-tool", "Plan · Draw regions, paths and points", app.plan.tool.kind.is_some(),
+                ),
+            };
+            if button(ui, hint, glyph, id, tip, on) {
+                run_tool(app, viewport, actions, tool);
             }
-            describe(ui, hint, tip);
-        }
-        Tool::BlockoutCut => {
-            let off = ui.begin_disabled_with_cond(!app.blockout.on);
-            controls::toggle(ui, "Cut brush", "blockout-cut", &mut app.blockout.new_cut);
-            describe(ui, hint, "New brushes cut a hole in the geometry");
-            drop(off);
-        }
-        Tool::BlockoutPlan => {
-            let off = ui.begin_disabled_with_cond(!app.blockout.on);
-            let on = app.plan.tool.kind.is_some();
-            if controls::named_tool(ui, "Plan", "blockout-plan-tool", on) {
-                let kind = if on { None } else { Some(plan_gen::Section::Regions) };
-                app.plan_tool(kind);
-            }
-            describe(ui, hint, "Plan: draw regions, paths and points on the top view");
-            drop(off);
         }
         Tool::BlockoutBrush => {
-            let _off = ui.begin_disabled_with_cond(!app.blockout.on);
-            if let Some(_popup) = controls::menu(ui, &brush_label(&app.blockout.tool), "blockout-brush", "Choose a brush shape") {
+            if let Some(_popup) = controls::menu(ui, &capitalised(&app.blockout.tool), "blockout-brush", "Choose a brush shape") {
                 brush_body(ui, app);
             }
         }
@@ -816,11 +764,11 @@ fn draw_tool_base(
         Tool::Scale => gizmo(ui, viewport, hint, GizmoOp::Scale, icon::MAXIMIZE, "Scale (Shift+S)"),
         Tool::Axes => {
             let (glyph, name) = if viewport.local {
-                (icon::BOX, "Local axes (Alt+X)")
+                (icon::BOX, "Local axes · Switch to world axes (Alt+X)")
             } else {
-                (icon::CROSSHAIR, "World axes (Alt+X)")
+                (icon::CROSSHAIR, "World axes · Switch to local axes (Alt+X)")
             };
-            if button(ui, hint, glyph, name, name, viewport.local) {
+            if button(ui, hint, glyph, "#toolbar-axes", name, viewport.local) {
                 viewport.local = !viewport.local;
             }
         }
@@ -832,12 +780,10 @@ fn draw_tool_base(
             }
         }
         Tool::Drop => {
-            let off = ui.begin_disabled_with_cond(app.session.selection().is_empty() && app.encounter_selected().is_none());
-            let name = "Snap to ground (End)";
-            if button(ui, hint, icon::MOVE, "##toolbar-to-ground", name, false) {
+            let tip = "Snap the selection to the ground below it (End)";
+            if button(ui, hint, icon::MOUNTAIN, "#toolbar-to-ground", tip, false) {
                 actions.push(super::snap_to_ground_action(app));
             }
-            drop(off);
         }
         Tool::Snap => snap(ui, app, viewport, actions, hint),
         Tool::Options => {
@@ -908,8 +854,7 @@ fn gizmo(
     glyph: &str,
     name: &str,
 ) {
-    // The icon helper adds two hashes. Keep the same stable ID as the
-    // text tool when the rail changes width.
+    // The icon helper adds two hashes. The third keeps the ID independent of the glyph.
     let id = match op {
         GizmoOp::Translate => "#toolbar-transform-0",
         GizmoOp::Rotate => "#toolbar-transform-1",
@@ -970,10 +915,9 @@ fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
         snap.angle = true;
     }
     // The ground: one action and two switches, each with its key.
-    let nothing = app.session.selection().is_empty() && app.encounter_selected().is_none();
-    let drop = MenuItem::new((), "Snap to ground", icon::MOVE, "Snap to ground", "Put the selection on the surface below it")
+    let drop = MenuItem::new((), "Snap to ground", icon::MOUNTAIN, "Snap to ground", "Put the selection on the surface below it")
         .shortcut(crate::app::shortcuts::text(crate::app::shortcuts::Command::SnapToGround))
-        .off(nothing.then_some("Select a placement first"));
+        .off(tool_off(app, Tool::Drop));
     let slide = MenuItem::new((), "Slide along the ground", icon::MOVE, "Slide along the ground", "Dragging the gizmo slides over the surface under the pointer; hold Shift to slide for one drag")
         .shortcut("Shift")
         .switch(app.tool_options.slide);
@@ -1011,13 +955,12 @@ fn place(ui: &Ui, app: &App, viewport: &mut ViewportView, hint: &mut Option<Stri
         .iter()
         .find(|(kind, _)| Some(*kind) == armed)
         .map_or_else(
-            || "Place at the next click on the level".to_owned(),
+            || "Add placement · Choose what to place at the next click".to_owned(),
             |(_, name)| format!("Placing {name}: click on the level"),
         );
-    if controls::picker(ui, "Add placement", "viewport-place") {
+    if list_button(ui, hint, icon::PLUS, "#viewport-place", &tip, armed.is_some()) {
         ui.open_popup("##toolbar-place");
     }
-    describe(ui, hint, &tip);
     if let Some(_popup) = begin_sub(ui, "##toolbar-place") {
         place_body(ui, app, viewport);
     }
@@ -1252,22 +1195,61 @@ mod tests {
         assert_eq!(groups, [Group::Mode, Group::Transform, Group::Snap, Group::Place, Group::View]);
     }
 
+    fn strip(room: f32) -> Strip {
+        layout(room, 30.0, 9.0, &[], 0.0, 48.0, 70.0)
+    }
+
     #[test]
     fn the_transform_group_fits_as_one_unit_before_optional_menus() {
-        assert_eq!(transform_icons(89.0, 30.0), 0.0);
-        assert_eq!(transform_icons(90.0, 30.0), 90.0);
-        assert_eq!(transform_icons(900.0, 30.0), 90.0);
-        let room = 180.0;
-        assert_eq!(header_menus(room - transform_icons(room, 30.0), 48.0, 70.0), &[Tool::View]);
+        assert!(strip(89.0).transform.is_empty());
+        assert_eq!(strip(90.0).transform, &[Tool::Objects, Tool::Move, Tool::Rotate]);
+        assert_eq!(strip(180.0).menus, &[Tool::View]);
+        assert_eq!(strip(900.0).transform, TRANSFORM);
     }
 
     #[test]
     fn viewport_menus_fit_at_their_exact_width_and_overflow_below_it() {
-        let (view, camera) = (48.0, 70.0);
-        assert_eq!(header_menus(118.0, view, camera), [Tool::Camera, Tool::View].as_slice());
-        assert_eq!(header_menus(117.0, view, camera), [Tool::View].as_slice());
-        assert_eq!(header_menus(48.0, view, camera), [Tool::View].as_slice());
-        assert!(header_menus(47.0, view, camera).is_empty());
+        assert_eq!(strip(208.0).menus, &[Tool::Camera, Tool::View]);
+        assert_eq!(strip(207.0).menus, &[Tool::View]);
+        assert_eq!(strip(138.0).menus, &[Tool::View]);
+        assert!(strip(137.0).menus.is_empty());
+    }
+
+    #[test]
+    fn placement_and_axes_share_one_group_with_room_for_its_divider() {
+        // Four transforms, two menus, a divider replacing one gap and two icons.
+        let width = 120.0 + 118.0 + 9.0 + 60.0;
+        assert!(strip(width - 1.0).placement.is_empty());
+        assert_eq!(strip(width).placement, &[Tool::Place, Tool::Axes]);
+        assert_eq!(strip(width + 30.0).placement, PLACEMENT);
+    }
+
+    #[test]
+    fn every_world_tool_is_on_the_strip_or_in_more_at_every_width() {
+        const MODES: [(&[Tool], f32); 3] = [(&[], 0.0), (FORGE, 56.0), (BLOCKOUT, 145.0)];
+        for (mode, width) in MODES {
+            for room in 0..=600 {
+                let strip = layout(room as f32, 30.0, 9.0, mode, width, 48.0, 70.0);
+                let mut used = (strip.transform.len() + strip.placement.len()) as f32 * 30.0;
+                if !strip.placement.is_empty() { used += 9.0; }
+                if !strip.mode.is_empty() {
+                    assert_eq!(strip.mode, mode);
+                    used += width + 9.0;
+                }
+                if strip.menus.contains(&Tool::View) { used += 48.0; }
+                if strip.menus.contains(&Tool::Camera) { used += 70.0; }
+                assert!(used <= room as f32, "overflow at {room} with {mode:?}");
+                let mut tools = [strip.transform, strip.placement, strip.mode, strip.menus].concat();
+                // Add placement is in Find and add, outside MORE_GROUPS.
+                let hidden = strip.hidden().collect::<Vec<_>>();
+                if hidden.contains(&Tool::Place) { tools.push(Tool::Place); }
+                for (_, group) in MORE_GROUPS {
+                    tools.extend(group.iter().copied().filter(|t| hidden.contains(t)));
+                }
+                assert_eq!(tools.len(), Tool::ALL.len());
+                assert!(Tool::ALL.iter().all(|tool| tools.contains(tool)));
+            }
+        }
     }
 
     /// Every row More lists has a key in the table, and a key that is the
