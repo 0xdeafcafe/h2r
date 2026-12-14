@@ -143,6 +143,9 @@ pub struct LightUi {
     sky: super::light_sky::SkyTagsUi,
     /// The BSPs' atlas thumbnails in Bake (`ui::light_bake`).
     pics: super::map_list::MapListUi,
+    /// Why the last Save of the environment failed, shown as a Failed band
+    /// under the header until a save goes through or nothing is unsaved.
+    failed: Option<String>,
 }
 
 /// Whether a dial has a value to show: one the game has not said draws
@@ -169,7 +172,7 @@ pub fn draw(
             .collect::<Vec<&Dial>>()
     };
 
-    head(ui, app);
+    head(ui, app, st);
 
     // The subject: the day's sky, and the times of day as tiles.
     super::light_env::day(ui, app, &mut st.clock);
@@ -289,21 +292,52 @@ pub fn draw(
     }
 }
 
-/// The head row: the lighting as segments, then Save environment and
-/// Revert as icons.
-fn head(ui: &Ui, app: &mut App) {
-    let chosen = Some(app.pairing.engine.lighting_shown());
+/// The other lighting: the one a mode is compared against.
+pub(super) fn other_lighting(l: Lighting) -> Lighting {
+    match l {
+        Lighting::Retail => Lighting::Dynamic,
+        Lighting::Dynamic => Lighting::Retail,
+    }
+}
+
+/// What a lighting draws, in a few plain words.
+pub(super) fn lighting_words(l: Lighting) -> &'static str {
+    match l {
+        Lighting::Retail => "the game's own lighting, as it shipped",
+        Lighting::Dynamic => "a live sun that follows the time of day, over the level's lightmaps",
+    }
+}
+
+/// The line under the lighting choice: the mode shown, what it draws, and
+/// the mode it is compared against.
+pub(super) fn mode_line(shown: Lighting) -> String {
+    let other = other_lighting(shown);
+    format!(
+        "{}: {}. Compared against {}: {}.",
+        shown.label(),
+        lighting_words(shown),
+        other.label(),
+        lighting_words(other),
+    )
+}
+
+/// The head: the kit's header (the tool's name, the environment's file,
+/// the write chip, Save, Revert and Reset to game; a failed save's band),
+/// then the lighting as named segments with the line that says what the
+/// one shown draws and what it is compared against.
+fn head(ui: &Ui, app: &mut App, st: &mut LightUi) {
+    super::light_env::header(ui, app, &mut st.failed);
+    let shown = app.pairing.engine.lighting_shown();
     let names: Vec<&str> = Lighting::ALL.iter().map(|l| l.label()).collect();
-    let mut at = chosen.and_then(|c| Lighting::ALL.iter().position(|l| *l == c)).unwrap_or(usize::MAX);
+    let mut at = Lighting::ALL.iter().position(|l| *l == shown).unwrap_or(usize::MAX);
     if theme::segmented(ui, "light-lighting", &names, &mut at)
         && let Some(l) = Lighting::ALL.get(at)
     {
         app.pairing.engine.choose_lighting(*l);
     }
-    // Each lighting in a line; Dynamic's says what it turns on.
-    let about: Vec<String> = Lighting::ALL.iter().map(|l| format!("{}: {}", l.label(), l.blurb())).collect();
-    ui.set_item_tooltip(about.join(" \u{b7} "));
-    super::light_env::save_tools(ui, app);
+    ui.same_line();
+    theme::caption_label(ui, "Lighting");
+    controls::note(ui, &mode_line(app.pairing.engine.lighting_shown()), Some(theme::DIM));
 }
 
 /// A section with no dial to draw: one quiet line.
@@ -656,6 +690,20 @@ mod tests {
         assert_eq!(ids, crate::app::env_tab::IDS);
         for t in Tab::ALL {
             assert!(!t.about().is_empty() && t.about().len() <= 90, "{}", t.label());
+        }
+    }
+
+    /// Each lighting is named on screen with what it draws and the one it
+    /// is compared against, and the compare goes to that other one.
+    #[test]
+    fn each_lighting_names_what_it_is_compared_against() {
+        for l in Lighting::ALL {
+            let other = other_lighting(l);
+            assert_ne!(other, l);
+            assert_eq!(other_lighting(other), l);
+            let line = mode_line(l);
+            assert!(line.starts_with(&format!("{}: ", l.label())), "{line}");
+            assert!(line.contains(&format!("Compared against {}: {}", other.label(), lighting_words(other))), "{line}");
         }
     }
 }
