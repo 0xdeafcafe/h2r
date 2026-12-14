@@ -5,7 +5,39 @@
 //! ae2a51dd8260f6805038f78dd6314fe6c84d65f9cc5ef7ee206b099da6cd6df5
 //! 723de5383bf16760cbc73f9bbee1a3da9fddffa8fc14a8e5fc9a11973fe9df8f
 
-use super::super::{BED, EDGE, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section, TECH};
+use super::super::{BED, EDGE, Hull, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section, TECH};
+
+// Clip the convex stone to the chord's end planes. Its lateral projection
+// is an interval whose extrema are original vertices or edge crossings.
+// The wall can step at a joint, so neither chord can rely on vertices alone.
+fn enters_cut(hull: &Hull, [x, y, _]: [f32; 3], slope: f32, side: f32, wall: f32) -> bool {
+    let mut low = f32::INFINITY;
+    let mut high = f32::NEG_INFINITY;
+    for face in &hull.faces {
+        let ring = &face.ring;
+        for (p, q) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            let (a, b) = if p[0] <= q[0] { (p, q) } else { (q, p) };
+            if b[0] < x || a[0] > x + 4. {
+                continue;
+            }
+            let at = |u: f32, v: f32| side * (y + (u - x) * slope - v);
+            let mut left = at(a[0], a[1]);
+            let mut right = at(b[0], b[1]);
+            // An edge parallel to the end planes is already inside.
+            if a[0] < x || b[0] > x + 4. {
+                let rate = (right - left) / (b[0] - a[0]);
+                left += rate * (x - a[0]).max(0.);
+                right -= rate * (b[0] - x - 4.).max(0.);
+            }
+            low = low.min(left).min(right);
+            high = high.max(left).max(right);
+            if low <= wall && high >= 0. {
+                return true;
+            }
+        }
+    }
+    false
+}
 
 impl Layout {
     pub(super) fn fork_gallery(&self, kit: &mut Kit, shape: [u8; 8]) {
@@ -62,13 +94,8 @@ impl Layout {
                 if !item.id.starts_with(&stone) {
                     return true;
                 }
-                item.hulls.retain(|hull| {
-                    !hull.faces.iter().flat_map(|f| &f.ring).any(|&[x, y, _]| {
-                        let dx = x - a[0];
-                        let offset = s * (a[1] + dx * slope[0] - y);
-                        (0.0..=4.0).contains(&dx) && (0.0..=wall).contains(&offset)
-                    })
-                });
+                item.hulls
+                    .retain(|hull| !enters_cut(hull, a, slope[0], s, wall));
                 !item.hulls.is_empty()
             });
             let end = matches!(start, 20 | 44);
@@ -315,6 +342,31 @@ fn shell(
 mod tests {
     use super::*;
     use crate::director::live::place::{Design, MAX_INDEX, Side};
+
+    #[test]
+    fn stone_edge_crossing_the_lining_before_station_24_is_excavated() {
+        let shape = [255, 0, 25, 0, 0, 0, 0, 255];
+        let layout = Layout::destination(
+            4,
+            Design {
+                side: Side::North,
+                shape: Some(shape),
+                ..Design::default()
+            },
+        );
+        let mut kit = Kit {
+            prefix: "test".into(),
+            origin: [layout.x, 0., BED],
+            items: vec![],
+        };
+        layout.rocks(&mut kit, &layout.ground().unwrap()).unwrap();
+        let cluster = kit.items.iter().find(|i| i.id == "test.stone:0").unwrap();
+        assert_eq!(cluster.hulls.len(), 3);
+        // The large fragment has no vertex inside either chord, but an
+        // edge enters the wider cut just upstream of the change in width.
+        layout.fork_gallery(&mut kit, shape);
+        assert!(!kit.items.iter().any(|i| i.id == "test.stone:0"));
+    }
 
     #[test]
     fn coffer_opens_between_cross_ribs_and_the_cut_removes_only_intruding_stone() {
