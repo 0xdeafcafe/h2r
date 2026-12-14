@@ -35,7 +35,8 @@ zoom_donors: [weapon.rifle.battle, weapon.carbine, weapon.sniper, weapon.beam.ri
 # `ui\hud\bitmaps\new_hud\backgrounds\smg_bkd`), in the blue channel
 # (docs/dev/cross-game-data.md, "Weapon icons"). A row may say
 # `hud_icon: donor` to keep the donor's picture instead.
-weapon_icon: { widgets: background }
+# Off until every panel is measured: the magnum panel has no picture where the SMG panel has one.
+# weapon_icon: { widgets: background }
 # The zoom label of a Halo 2 weapon HUD is baked art (a bitmap widget named
 # for its number), so a weapon of another game whose zoom is not these
 # numbers draws a text widget of its own magnification in its place. Per
