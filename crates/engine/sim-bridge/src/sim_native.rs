@@ -560,6 +560,9 @@ fn install_collision(b: &mut Builder) {
     // read both, so they register after both.
     install_live_keys(b);
     sim_collision::live_faces::register_bodies();
+    // The lighting's structure hit resolves nothing for a live hull's hit;
+    // any other record runs the lifted routine.
+    install_hull_light(b);
     // The MOPP ray's body runs its callbacks in Rust; no arm runs the guest.
     b.raw().implement(&points::COLLISION_MOPP_RAY, COLLISION, mopp_ray).optional().replaces_guest();
     // The MOPP box walk's low-side calls and the array's grow run through
@@ -641,6 +644,35 @@ fn install_live_child(b: &mut Builder) {
                 let mut mem = rt.memory();
                 let g: &mut Guest = &mut mem;
                 if let Some(transfer) = sim_collision_bridge::mopp::live_child::level_child_live(cpu, g)? {
+                    return Ok(transfer);
+                }
+            }
+            if let Some(original) = ctx.runtime().resolve_original(addr) {
+                return Ok(original.invoke(cpu, ctx, addr));
+            }
+            let event = ctx.emit(runtime::Event::UnsupportedTarget {
+                pc: cpu.eip,
+                target: addr,
+                kind: runtime::abi::JUMP,
+                route: runtime::abi::ENTRY,
+            });
+            Ok(TransferAbi::fault(event))
+        })
+        .optional();
+}
+
+/// `0x0014ac60`: a live hull's hit resolves nothing
+/// (`sim_collision_bridge::queries::hull_light`); every other call runs the
+/// lifted original.
+fn install_hull_light(b: &mut Builder) {
+    let point = &points::LIGHTING_STRUCTURE_HIT;
+    b.raw()
+        .implement(point, COLLISION, move |cpu, ctx, addr| {
+            if addr == point.base {
+                let rt = Arc::clone(ctx.runtime());
+                let mut mem = rt.memory();
+                let g: &mut Guest = &mut mem;
+                if let Some(transfer) = sim_collision_bridge::queries::hull_light::structure_hit_live(cpu, g)? {
                     return Ok(transfer);
                 }
             }

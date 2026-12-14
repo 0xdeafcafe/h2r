@@ -384,10 +384,13 @@ pub(crate) mod tests {
         call(&mut g, key, SHAPE);
         let (live, level) = (words(&g, SHAPE, 0x18), words(&g, OTHER, 0x18));
         // Every word but the surface word (`+0x10`), which holds the surface
-        // number there and the key here.
+        // number there and the key here, and the material half-word of
+        // `+0x18`: the surface's own there, the table's valid row here.
         for i in (0..0x18).filter(|&i| i != 4) {
-            assert_eq!(live[i], level[i], "word {i:#x}");
+            let mask = if i == 6 { 0xffff_0000 } else { u32::MAX };
+            assert_eq!(live[i] & mask, level[i] & mask, "word {i:#x}");
         }
+        assert_eq!((live[6] & 0xffff, level[6] & 0xffff), (0, 0xffff));
         // Counter-clockwise seen from outside: the first corners' normal is
         // the face's.
         let v = |i: u32| {

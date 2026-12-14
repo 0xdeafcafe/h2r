@@ -826,6 +826,13 @@ points! { ALL;
     /// (docs/engine/sim-havok/havok-structure.md). A type 6 key is a live
     /// hull face's.
     HAVOK_LEVEL_CHILD @ 0x001e_f950: [fn(this: ecx, key: stack 0, buffer: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-structure.md";
+    /// The lighting's structure hit: the lightmap triangle under a structure
+    /// or instance hit of the collision record. Called by the decal builder's
+    /// vertex shade (`0x000d47d0`, return `0x000d4808`) and the object
+    /// lighting ray (`0x0014af40`, return `0x0014b212`). A live hull's hit
+    /// (a structure hit with no leaf run) resolves nothing
+    /// (docs/engine/sim-collision/collision-queries.md, "Extra hulls").
+    LIGHTING_STRUCTURE_HIT @ 0x0014_ac60: [fn(record: stack 0, hit: stack 1) -> al ret 8], Hot; "docs/engine/sim-collision/collision-queries.md";
     /// The level shape's key filter pass: every key of the array run through
     /// the filter `0x001ef3e0`, the ones it rejects removed. Called by the
     /// box query `0x001eea50` (return `0x001eea78`) and the oriented query

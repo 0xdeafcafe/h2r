@@ -355,6 +355,19 @@ calls `sim_collision::hulls::register`, which is what `world.instance.*`
 answers `collides: true` from. Tests: `hulls::tests`,
 `agent::hot::instances::tests`.
 
+A hull's hit has no leaf run (`+0x4c` is -1), and the lighting's structure
+hit `0x0014ac60` indexes the structure's run table with that word. Both of
+its callers get the same answer for such a hit, nothing resolved, as for a
+section that is not resident:
+
+| Caller | Answered by |
+|---|---|
+| The object lighting ray `0x0014af40` | its port, `engine::sim_lightmap::object::ray::structure_hit` |
+| The decal builder's vertex shade `0x000d47d0`, and any other guest call | the entry `LIGHTING_STRUCTURE_HIT` (`sim_collision_bridge::queries::hull_light`): `[hit + 0x18]` 0, AL 0, `ret 8`; any other record runs the lifted routine |
+
+So an object over a hull takes its light from its next ray or the sky, and
+a decal on a hull takes its default shade.
+
 The same publish hands the hulls to `sim_collision::live_faces`, which
 turns every hull's planes into convex face polygons (`hulls::faces`: a
 ring wound counter-clockwise seen from outside, at most 8 corners, a
