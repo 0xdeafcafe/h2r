@@ -82,7 +82,7 @@ pub struct Target<'a> {
 }
 
 /// What [`ensure`] did for one map.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     /// The package was current; the disc was not read.
     Current,
@@ -98,7 +98,7 @@ pub enum Outcome {
     Refused(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Report {
     pub map: String,
     pub outcome: Outcome,
