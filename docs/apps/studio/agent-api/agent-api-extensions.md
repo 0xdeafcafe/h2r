@@ -179,6 +179,10 @@ the window and the API stay one path.
   player?, look?, movement?}`, `screenshot`, `state` and `close`, and
   answers with the player: phase, tick, length, speed, camera and, while a
   jump back restarts the film's game, `seeking {target, progress, line}`.
+  `films.clips.list`, `.open`, `.add`, `.rename` and `.delete` read and
+  edit Theater's saved clips (`<root>/films/theater-clips.json`), each
+  found by its film and tick range. `.open` plays the film from the
+  clip's in and pauses it at the out ([films.md](../films.md), "Clips").
 - **Main menu.** `api/menu.rs` registers `Menu` for `menu.read` and
   `menu.set` over `app/ui_screens/menu.rs` ([main-menu.md](../main-menu.md),
   "Interfaces"): a retail screen of `mainmenu.map` as elements, model
