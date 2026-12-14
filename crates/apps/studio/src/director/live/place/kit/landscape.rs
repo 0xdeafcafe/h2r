@@ -1,4 +1,4 @@
-//! Natural cover and overhanging beds along the drive. Each fragment
+//! Natural cover and fractured beds along the drive. Each fragment
 //! lands on the same half-unit surface sent to the game.
 
 use super::{Kind, Kit, Layout, MAX_INDEX, Patch, site};
@@ -33,10 +33,16 @@ fn shard(rng: &mut Stream, at: [f32; 3], width: f32, height: f32, mat: &str) -> 
     loft(at, [base, waist, cap], mat)
 }
 
-// The long axis follows the wall. The upper lip projects towards the
-// valley, with a short bevel that catches the sun above the undercut.
-// Each ring is a scaled copy in the same inclined bedding plane.
-fn ledge(rng: &mut Stream, at: [f32; 3], span: f32, rise: f32, mat: &str) -> site::Hull {
+// The full shelf footprint belongs to the buried toe. Above it the
+// fracture recedes into the bank towards the high end of the bed.
+fn ledge(
+    rng: &mut Stream,
+    ground: &Ground,
+    at: [f32; 3],
+    span: f32,
+    rise: f32,
+    mat: &str,
+) -> Result<site::Hull, String> {
     let side = at[1].signum();
     let skew = rng.range(-0.18, 0.18);
     let dip = rng.range(-0.15, 0.15);
@@ -45,19 +51,37 @@ fn ledge(rng: &mut Stream, at: [f32; 3], span: f32, rise: f32, mat: &str) -> sit
         let angle = (i as f32 + rng.signed() * 0.16) * (TAU / 6.);
         angle.sin_cos()
     });
-    let ring = |r: f32, h: f32| {
+    let reach = rng.range(0.66, 0.87);
+    let crown = rng.range(0.17, 0.39);
+    // Shrink about one eccentric point inside the hexagon. The closest
+    // possible edge is cos(1.32 * pi/6) from the centre, beyond this pivot.
+    // Every section thus stays inside the same projected route clearance.
+    let strike = dip.signum();
+    let ring = |r: f32, z: f32| {
         points.map(|(v, u)| {
+            let along = r * u + (1. - r) * strike * 0.48;
+            let across = r * v + (1. - r) * side * 0.4;
             [
-                span * (r * u + h * lean),
-                span * (r * (0.51 * v + skew * u) - side * h * 0.14),
-                rise * h + span * r * (dip * u + side * 0.08 * v),
+                span * (along + reach * lean),
+                span * (0.51 * across + skew * along - side * reach * 0.14),
+                z + span.min(rise) * r * ((dip + strike * 0.23) * u + side * 0.24 * v),
             ]
         })
     };
-    let base = ring(0.82, -0.38);
-    let lip = ring(1., rng.range(0.66, 0.87));
-    let cap = ring(rng.range(0.64, 0.88), 1.);
-    loft(at, [base, lip, cap], mat)
+    // Sink the whole plane, never individual vertices. A single low
+    // corner on the downhill side can otherwise expose the underside.
+    let mut bed = -0.5 * rise;
+    for [dx, dy, dz] in ring(1., 0.) {
+        let (x, y) = (at[0] + dx, at[1] + dy);
+        let floor = ground
+            .sample(x, y)
+            .ok_or_else(|| format!("cliff toe beyond terrain at {x},{y}"))?;
+        bed = bed.min(floor - at[2] - dz - 0.5);
+    }
+    let toe = ring(1., bed);
+    let shoulder = ring(0.79, rise * (2. * reach - 1.));
+    let crest = ring(crown, rise);
+    Ok(loft(at, [toe, shoulder, crest], mat))
 }
 
 // Matching convex rings, wound outwards at the last section.
@@ -354,9 +378,8 @@ impl Layout {
                 hulls,
             });
         }
-        // A projecting lower shelf, broken return and taller backing
-        // stone. Each has its own dip and strike, with no coincident
-        // contact faces. The exit cheeks enclose the gallery approaches.
+        // A deep rib, its lower spur and the taller backing stone.
+        // The exit cheeks enclose the gallery approaches.
         let end = self.len;
         let cheeks = [
             (end - 86., 31., 11., 12.),
@@ -375,8 +398,8 @@ impl Layout {
             let foot = anchor(u - span * 0.19, y - s * span * 0.32)?;
             let back = anchor(u + span * 0.53, y + s * span * 0.24)?;
             let hulls = vec![
-                ledge(&mut rng, main, span, rise, mat),
-                ledge(&mut rng, foot, span * 0.83, rise * 0.48, mat),
+                ledge(&mut rng, &ground, main, span, rise, mat)?,
+                ledge(&mut rng, &ground, foot, span * 0.83, rise * 0.48, mat)?,
                 shard(&mut rng, back, span * 0.56, rise * 1.21, mat),
             ];
             kit.items.push(site::Instance {
@@ -397,14 +420,32 @@ impl Layout {
 #[test]
 fn fractured_faces_match_their_collision_even_in_the_last_slot() {
     let mut rng = Stream::new(313);
+    let ground = Ground {
+        at: [1180., -100.],
+        size: [2, 3],
+        step: 100.,
+        z: [6., 30., 38., 60., 8., 45.].map(Some).to_vec(),
+    };
     for _ in 0..64 {
         let radius = rng.range(0.35, 9.2);
         let rise = rng.range(0.15, 28.);
-        for hull in [
-            shard(&mut rng, [1240., -76., 48.], radius, rise, "stone"),
-            ledge(&mut rng, [1220., 62., 35.], 20., 6., "stone"),
-            ledge(&mut rng, [1220., -70., 42.], 12., 31., "stone"),
-        ] {
+        let rock = shard(&mut rng, [1240., -76., 48.], radius, rise, "stone");
+        let mut next = rng.clone();
+        let ribs = [
+            ledge(&mut rng, &ground, [1220., 62., 35.], 20., 6., "stone").unwrap(),
+            ledge(&mut rng, &ground, [1220., -70., 42.], 12., 31., "stone").unwrap(),
+        ];
+        for rib in &ribs {
+            for &[x, y, z] in &rib.faces[0].ring {
+                assert!(z <= ground.sample(x, y).unwrap() - 0.49);
+            }
+            // Eleven draws per rib keep the next wall's seed sequence intact.
+            for _ in 0..11 {
+                next.next_u32();
+            }
+        }
+        assert_eq!(next.next_u32(), rng.clone().next_u32());
+        for hull in std::iter::once(rock).chain(ribs) {
             assert_eq!(hull.planes.len(), hull.faces.len());
             for (face, &[a, b, c, d]) in hull.faces.iter().zip(&hull.planes) {
                 let distance = |&[x, y, z]: &[f32; 3]| a * x + b * y + c * z - d;
