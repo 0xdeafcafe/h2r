@@ -484,6 +484,11 @@ impl Studio {
                     .selectable_config(format!("Back to {label}###bench-crumb-behind"))
                     .build();
             }
+            if ui.selectable_config("New tag\u{2026}###tag-head-new").build() {
+                // The one New tag flow, prefilled from this tag (C10).
+                let scope = here.clone().map_or(crate::app::assets::NewTagScope::Repository, crate::app::assets::NewTagScope::Map);
+                crate::ui::new_tag::open(app, scope);
+            }
             crate::ui::bring::strip(ui, app, &tag);
             if let Some(t) = &entry {
                 ui.separator();

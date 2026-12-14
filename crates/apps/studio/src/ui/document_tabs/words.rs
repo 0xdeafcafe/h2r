@@ -1,12 +1,4 @@
-            // The part nearest the end, counted from the end, where every
-            // twin's key differs from this one, else where one of them does.
-            let differ = |j: usize, back: usize| {
-                let theirs: &Vec<String> = &parts[j];
-                theirs.len() < back || theirs[theirs.len() - back] != mine[mine.len() - back]
-            };
-            let differs = (1..=mine.len())
-                .find(|&back| twins.iter().all(|&j| differ(j, back)))
-                .or_else(|| (1..=mine.len()).find(|&back| twins.iter().any(|&j| differ(j, back))));//! What the document strip says about a tab: the mark it carries, its
+//! What the document strip says about a tab: the mark it carries, its
 //! hover note and its row in the `+n` menu
 //! (docs/apps/studio/studio-redesign.md, "The document strip").
 use crate::app::frame::Scope;

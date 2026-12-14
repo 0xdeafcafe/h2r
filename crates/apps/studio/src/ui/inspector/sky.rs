@@ -103,7 +103,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut SkyUi, pick: SkyPick) {
 
 /// Saves the environment, as the Environment tool's Save does.
 fn save_env(app: &mut App) -> Wrote {
-    Wrote::Env(env::save(app).map(|place| crate::ui::light_env::short_file(&place)))
+    Wrote::Env(env::save_for_target(app).map(|s| format!("{} \u{b7} {}", s.package, crate::ui::light_env::short_file(&s.place))))
 }
 
 /// A saved line, a long path in it cut in the middle (whole on hover).
