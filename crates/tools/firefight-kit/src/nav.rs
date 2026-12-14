@@ -1,11 +1,4 @@
-//! Generate the engine sectors and choose dro            // An open build's sky is not closed by its collision.
-            let plan: fn(&crate::sky::Roof, &[V3]) -> Vec<Option<crate::sky::Fall>> =
-                if open { crate::sky::plan_open } else { crate::sky::plan };
-            crate::sky::Falls {
-                zones: plan(&roof, &means),
-                starts: plan(&roof, &starts),
-                park: park.and_then(|p| plan(&roof, &[p]).into_iter().next().flatten()),
-            } zones and base zones on the
+//! Generate the engine sectors and choose drop zones and base zones on the
 //! same polygons.
 use std::io::{Read, Seek};
 
@@ -339,10 +332,12 @@ pub(crate) fn prepare_with<R: Read + Seek>(
                 .iter()
                 .map(|z| z.areas.first().map_or([f32::NAN; 3], |a| a.mean))
                 .collect();
+            // An open build has no collision ceiling.
+            let plan = if open { crate::sky::plan_open } else { crate::sky::plan };
             crate::sky::Falls {
-                zones: crate::sky::plan(&roof, &means),
-                starts: crate::sky::plan(&roof, &starts),
-                park: park.and_then(|p| crate::sky::plan(&roof, &[p]).into_iter().next().flatten()),
+                zones: plan(&roof, &means),
+                starts: plan(&roof, &starts),
+                park: park.and_then(|p| plan(&roof, &[p]).into_iter().next().flatten()),
             }
         }
         None => crate::sky::Falls::default(),
