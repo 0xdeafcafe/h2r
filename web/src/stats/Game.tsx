@@ -2,7 +2,7 @@ import { JoinLink } from "../components/JoinLink";
 import { joinHref } from "../lib/join";
 import { useGameJoin } from "../state/sessions";
 import { gameMapTitle, packageLookup } from "../state/maps";
-import { isHalo1Map, mapTitle } from "../state/gameart";
+import { mapGameLabel, mapTitle } from "../state/gameart";
 import { identity } from "../state/identity";
 import { reportMap } from "../admin/content";
 import { For, Show, createMemo, createSignal, createEffect, createResource, on, onCleanup, onMount } from "solid-js";
@@ -238,7 +238,7 @@ function CustomMapLine(props: { game: GameState }) {
     <Show when={props.game.map_id}>
       {(id) => (
         <li class="s-custom-map">
-          <Show when={pkg()} fallback={lookup()?.state === "gone" ? "Custom map, unavailable" : isHalo1Map(props.game.map) ? "Halo 1 map" : `Custom map on ${mapTitle(props.game.map)}`}>
+          <Show when={pkg()} fallback={lookup()?.state === "gone" ? "Custom map, unavailable" : mapGameLabel(props.game.map) ? `${mapGameLabel(props.game.map)} map` : `Custom map on ${mapTitle(props.game.map)}`}>
             {(m) => <>Custom map by {m().author.gamertag} on {mapTitle(m().base.map)}</>}
           </Show>
           <Show when={identity.me() && pkg() && !said()}>

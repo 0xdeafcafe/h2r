@@ -42,6 +42,14 @@ pub const VARIANT_ENGINE: u32 = guest_layout::GameVariant::ENGINE.offset;
 pub const VARIANT_FLAGS: u32 = guest_layout::GameVariant::FLAGS.offset;
 pub const VARIANT_SCORE_LIMIT: u32 = guest_layout::GameVariant::SCORE_LIMIT.offset;
 pub const VARIANT_TIME_LIMIT: u32 = guest_layout::GameVariant::TIME_LIMIT.offset;
+/// The variant's UTF-16 name ("Team Slayer"), NUL-ended, in the record
+/// (`variants::record::NAME_AT`, `NAME_UNITS`).
+pub const VARIANT_NAME: u32 = 0x04;
+pub const VARIANT_NAME_UNITS: usize = 32;
+/// The engine index every multiplayer game plays on once its record moves
+/// to its rules script (`engine::game_seam::engine::SCRIPT_INDEX`). It
+/// names no game type: the record's name does.
+pub const SCRIPT_ENGINE: i32 = engine::game_seam::engine::SCRIPT_INDEX as i32;
 pub const GAME_ENDED: u32 = guest_layout::GameGlobals::GAME_ENDED.offset;
 pub const TIME_TICK: u32 = guest_layout::GameTime::TICK.offset;
 
@@ -606,14 +614,15 @@ pub const fn campaign_team(index: i16) -> Option<&'static str> {
 /// creates 2,048).
 pub const OBJECT_CAPACITY: u32 = 2048;
 
+/// A retail engine index's game type, for a record with no name. Index 6
+/// is [`SCRIPT_ENGINE`], which every scripted game plays on whatever its
+/// type, so it names none.
 pub const fn variant_name(index: i32) -> Option<&'static str> {
     match index {
         1 => Some("CTF"),
         2 => Some("Slayer"),
         3 => Some("Oddball"),
         4 => Some("King of the Hill"),
-        5 => Some("Race"),
-        6 => Some("Headhunter"),
         7 => Some("Juggernaut"),
         8 => Some("Territories"),
         9 => Some("Assault"),

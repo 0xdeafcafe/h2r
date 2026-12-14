@@ -48,6 +48,18 @@ fn text(guest: &Guest, address: u32, capacity: usize) -> ReadResult<String> {
     Ok(String::from_utf8_lossy(&bytes[..len]).into_owned())
 }
 
+/// A NUL-ended UTF-16 string of at most `units` units.
+fn wide_text(guest: &Guest, address: u32, units: usize) -> ReadResult<String> {
+    let mut bytes = vec![0; units * 2];
+    guest.read_bytes(address, &mut bytes, 1)?;
+    let wide: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        .take_while(|u| *u != 0)
+        .collect();
+    Ok(String::from_utf16_lossy(&wide))
+}
+
 /// The loaded map's short name, from the cache header (`lockout`).
 pub fn loaded_map_name(guest: &Guest) -> ReadResult<String> {
     text(guest, layout::CACHE_MAP_NAME, 32)
@@ -83,9 +95,13 @@ pub fn game_info(guest: &Guest) -> ReadResult<GameInfo> {
         }
     };
     let engine = i32(guest.u32(variant + layout::VARIANT_ENGINE)?);
-    let variant_name = layout::variant_name(engine)
-        .map(str::to_owned)
-        .or_else(|| (engine > 0).then(|| format!("engine_{engine}")));
+    // The record's own name ("Team Slayer", "Rockets"): every scripted game
+    // plays on the script index, so the index alone says nothing of its type.
+    let named = wide_text(guest, variant + layout::VARIANT_NAME, layout::VARIANT_NAME_UNITS)?;
+    let variant_name = Some(named.trim().to_owned())
+        .filter(|n| !n.is_empty())
+        .or_else(|| layout::variant_name(engine).map(str::to_owned))
+        .or_else(|| (engine > 0 && engine != layout::SCRIPT_ENGINE).then(|| format!("engine_{engine}")));
     let difficulty = if mode == "campaign" {
         let value = guest.u16(options + layout::OPTIONS_DIFFICULTY)? as i16;
         layout::difficulty_name(value).map(str::to_owned)
@@ -1810,6 +1826,19 @@ mod tests {
         assert_eq!(object.vehicle, Some(vehicle));
         assert_eq!(yaw(object.forward), std::f64::consts::PI);
         assert!(snapshot.objects[1].is_none());
+
+        // A scripted game plays on the script index: the record's name
+        // says what it is, and an unnamed one says nothing.
+        guest
+            .set_u32(variant + layout::VARIANT_ENGINE, layout::SCRIPT_ENGINE as u32)
+            .unwrap();
+        assert_eq!(game_info(&guest).unwrap().variant, None);
+        for (i, u) in "Team Slayer".encode_utf16().enumerate() {
+            guest
+                .set_u16(variant + layout::VARIANT_NAME + 2 * i as u32, u)
+                .unwrap();
+        }
+        assert_eq!(game_info(&guest).unwrap().variant.as_deref(), Some("Team Slayer"));
     }
 
     #[test]
