@@ -27,7 +27,7 @@
 #
 #   scene             level            settings
 #   mix-oldmombasa    03a_oldmombasa   game.sandbox=halo1, campaign=halo1
-#   mix-cartographer  b30              characters=halo2, campaign.weapons=halo3
+#   mix-cartographer  halo1_b30             characters=halo2, campaign.weapons=halo3
 #   mix-guardian      halo3_guardian   hud=halo1, gameplay=halo1
 #   mix-coagulation   coagulation      vehicles=halo3, weapons=halo1
 #
@@ -40,7 +40,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 . "$root/scripts/readme-scenes.sh"
 mix_names=(mix-oldmombasa mix-cartographer mix-guardian mix-coagulation)
-mix_levels=(03a_oldmombasa b30 halo3_guardian coagulation)
+mix_levels=(03a_oldmombasa halo1_b30 halo3_guardian coagulation)
 mix_sets=(
   "game.sandbox=halo1 game.sandbox.campaign=halo1"
   "game.sandbox.characters=halo2 game.sandbox.campaign.weapons=halo3"
@@ -65,8 +65,8 @@ preps+=("")
 acts+=(daynight)
 drives+=(none)
 huds+=(0)
-sets+=("graphics.lighting=dynamic graphics.shadows=ultra graphics.clouds=on graphics.ambient_occlusion=contact graphics.reflections=full graphics.sun_glare=on graphics.lod_distance=highest graphics.texture_filtering=16x graphics.anti_aliasing=edge")
-stores+=(0)
+sets+=("graphics.lighting=dynamic graphics.clouds=on graphics.glamour=on graphics.reflections=full graphics.sun_glare=on graphics.lod_distance=highest graphics.texture_filtering=16x graphics.anti_aliasing=edge")
+stores+=(1)
 views+=("$coagulation_view")
 clip_ticks=180
 
@@ -219,7 +219,7 @@ capture() {
   local clip_ticks="$clip_ticks"
   [[ "$name" == daynight ]] && clip_ticks=300
   local clip_frames=$((clip_ticks * fps / 30))
-  local -a options=(--no-mappack --no-halo1)
+  local -a options=(--no-mappack --no-halo1 --no-halo3)
   local i ready map tick start_tick capture_tick params queued armed clip_id result recorded
   # A Clanker playing the seat needs the level's nav mesh, built on the way in.
   [[ "$drive" == bot ]] && nav=1
@@ -243,8 +243,8 @@ capture() {
   echo "$name: starting $level at ${scale}x, $fps fps${size:+, $size output}"
   (
     cd "$scratch"
-    unset H2_BOOT_GFX_SIZE
-    if [[ -n "$size" ]]; then export H2_BOOT_GFX_SIZE="$size"; fi
+    unset H2_RESOLUTION
+    if [[ -n "$size" ]]; then export H2_RESOLUTION="$size"; fi
     exec env H2_OPT="${H2_OPT:-2}" H2_LEVEL="$level" H2_RENDER_SCALE="$scale" H2_FPS="$fps" \
       H2_FEATURES="$features" H2_BOTS_NAV_AUTO="$nav" \
       H2_BOOT_GFX="$gfx" H2_BOOT_GFX_EVERY=never H2_BOOT_GFX_LIGHTING_AB=0 \
