@@ -68,9 +68,13 @@ pub struct WalkWidget {
     /// A seam's colour (ARGB) for the shader's combiner constants
     /// ([`seam::colour`]).
     pub colour: Option<u32>,
-    /// Empty legacy meter warning, RGB only. Its alpha holds the fill
-    /// threshold and must stay as the material evaluated it.
+    /// A legacy meter's colour (an empty one's warning, a vitality meter's
+    /// level), RGB only. Its alpha holds the fill threshold and must stay
+    /// as the material evaluated it.
     pub meter_colour: Option<u32>,
+    /// The warning of an empty meter's frame (`walk::frame_warning`), ARGB:
+    /// the RGB its shader's colours move to, the alpha how far.
+    pub warning: Option<u32>,
     pub quads: Vec<WalkQuad>,
 }
 
@@ -428,8 +432,9 @@ fn lay_out(
         anchor: u32::from(draw.anchor), point: draw.point, bitmap: draw.bitmap, shader: draw.shader,
         // On a target a converted reticle is red, over any seam colour.
         colour: walk::target_colour(&w, inputs).or_else(|| seam::colour(mem, at)),
-        // An empty shield meter's pulse, or the health meter's low colours.
-        meter_colour: walk::depletion_colour(&w, inputs).or_else(|| walk::vitality_colour(&w, inputs)),
+        // An empty shield meter's flash, or the health meter's colour for its level.
+        meter_colour: walk::depletion_colour(&w, inputs).or_else(|| walk::vitality_colour(&w, inputs, art.user_state)),
+        warning: walk::frame_warning(&w, inputs),
         quads,
     };
     Ok(Some((widget, draw.writes)))

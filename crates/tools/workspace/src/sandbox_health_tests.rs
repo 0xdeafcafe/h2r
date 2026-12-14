@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 
 use h1_convert::health_hud::{INPUT_BODY, INPUT_SHIELD, METER_SUFFIX, SPECIAL_SHIELD_METER, STRIP_BITMAP};
-use hud_kit_core::walk::{DEPLETION_METER, VITALITY_METER};
+use hud_kit_core::walk::{DEPLETION_FRAME, DEPLETION_METER, LAYERED_VITALITY_METER, VITALITY_METER};
 use map::FourCC;
 use tags::defs::{Record, Target, Val, decode, default_record, encode};
 use tags::repo::{Body, LooseTag, RawRes, Region, TagKey, TagSource};
@@ -219,7 +219,8 @@ fn the_health_widget_is_the_shield_meters_with_the_body_and_the_clock_as_its_inp
     assert_eq!(health.get("input_2"), Some(&Val::Int(2)));
     assert_eq!(health.get("input_3"), Some(&Val::Int(0)));
     assert_eq!(health.get("input_4"), Some(&Val::Int(0)));
-    assert_eq!(health.get("special"), Some(&Val::Int(VITALITY_METER.into())));
+    // Beside the layered shield meter it takes that meter's colours.
+    assert_eq!(health.get("special"), Some(&Val::Int(LAYERED_VITALITY_METER.into())));
     assert_eq!(health.get("bitmap"), Some(&as_ref(&meter.bitmap.key)));
     assert_eq!(health.get("shader"), Some(&as_ref(&ammo)));
     assert!(meter.bitmap.key.path.ends_with(METER_SUFFIX));
@@ -235,8 +236,9 @@ fn the_health_widget_is_the_shield_meters_with_the_body_and_the_clock_as_its_inp
         let at = meter.modes[mode].registration;
         assert_eq!(health.get(registration), Some(&point(at.0, at.1)));
     }
-    // Fullscreen: 6 texels right of the fill's top left and 9 above it.
-    assert_eq!(health.get("registration_full"), Some(&point(-5.5 / 71.0, 9.5 / 7.0)));
+    // Fullscreen: the band starts 4 texels left of the fill's top left and
+    // 5 above it.
+    assert_eq!(health.get("registration_full"), Some(&point(4.5 / 91.0, 5.5 / 28.0)));
     // A second add changes nothing; a remove undoes the first.
     assert_eq!(add_health(&mut rec, &meter, &ammo), Ok(false));
     assert_eq!(plate_of(&rec, &ammo), Ok(None));
@@ -261,17 +263,17 @@ fn a_halo2_biped_under_halo1_health_gets_the_meter() {
     let meter = k(b"bitm", &format!("{}{METER_SUFFIX}", hud.path));
     assert_eq!(w[4].get("bitmap"), Some(&as_ref(&meter)));
     assert_eq!(w[4].get("shader"), Some(&as_ref(&shader())));
-    assert_eq!(w[4].get("registration_full"), Some(&point(-5.5 / 71.0, 9.5 / 7.0)));
-    assert_eq!(w[4].get("registration_half"), Some(&point(-3.5 / 56.0, 8.5 / 7.0)));
+    assert_eq!(w[4].get("registration_full"), Some(&point(4.5 / 91.0, 5.5 / 28.0)));
+    assert_eq!(w[4].get("registration_half"), Some(&point(4.5 / 72.0, 4.5 / 26.0)));
     assert_eq!(src.applied().health_huds, 1);
     // The build serves the bitmap it wrote, with its pixels: the
-    // fullscreen meter (71 x 7) and the split-screen one (56 x 7).
+    // fullscreen band (91 x 28) and the split-screen one (72 x 26).
     assert!(src.keys().contains(&meter));
     let tag = src.read(&meter).unwrap().expect("the written bitmap");
     let rec = decode(def_of(meter.group).unwrap(), &tag).unwrap();
     let Some(Val::Block(images)) = rec.get("images") else { panic!("images") };
     let sizes: Vec<_> = images.iter().map(|i| (i.get("width").cloned(), i.get("height").cloned())).collect();
-    assert_eq!(sizes, [(Some(Val::Int(71)), Some(Val::Int(7))), (Some(Val::Int(56)), Some(Val::Int(7)))]);
+    assert_eq!(sizes, [(Some(Val::Int(91)), Some(Val::Int(28))), (Some(Val::Int(72)), Some(Val::Int(26)))]);
     for image in images {
         let Some(Val::Raw(tags::defs::RawVal::Res(res))) = image.get("lod_0") else { panic!("pixels") };
         assert_eq!(src.raw(res).unwrap().len(), res.len as usize);
@@ -284,7 +286,11 @@ fn a_plain_shield_with_regenerating_health_gets_a_warning_without_a_body_meter()
     let mut src = source("halo2", "halo3", r"halo3\objects\characters\masterchief", tag_of(&hud, &h3_record()));
     let w = widgets(&src.read(&hud).unwrap().unwrap());
     assert_eq!(w.len(), 2);
-    assert_eq!(w[0].get("special"), Some(&Val::Int(0)));
+    // The border laid on the meter turns red with it: the meter's inputs.
+    assert_eq!(w[0].get("special"), Some(&Val::Int(DEPLETION_FRAME.into())));
+    assert_eq!(input(&w[0]), i64::from(INPUT_SHIELD));
+    assert_eq!(w[0].get("input_2"), Some(&Val::Int(2)));
+    assert_eq!(w[0].get("bitmap"), Some(&as_ref(&h3_border_key())));
     assert_eq!(input(&w[1]), i64::from(INPUT_SHIELD));
     assert_eq!(w[1].get("input_2"), Some(&Val::Int(2)));
     assert_eq!(w[1].get("special"), Some(&Val::Int(DEPLETION_METER.into())));
@@ -292,7 +298,7 @@ fn a_plain_shield_with_regenerating_health_gets_a_warning_without_a_body_meter()
 }
 
 #[test]
-fn halo1_health_with_the_halo3_hud_seats_the_meter_under_the_shield_border_at_the_shields_scale() {
+fn halo1_health_with_the_halo3_hud_wraps_the_band_under_the_shield_border_at_the_shields_scale() {
     let hud = h3_hud();
     let ammo = shader();
     // The plate is the ramp, through the legacy shader, and its border.
@@ -309,8 +315,9 @@ fn halo1_health_with_the_halo3_hud_seats_the_meter_under_the_shield_border_at_th
     assert_eq!(shield.get("special"), Some(&Val::Int(DEPLETION_METER.into())));
     assert_eq!(input(health), i64::from(INPUT_BODY));
     assert_eq!(health.get("special"), Some(&Val::Int(VITALITY_METER.into())));
-    // The shield's scale effect, fit flags and point: the meter is scaled
-    // about the same point as the plate it sits under.
+    assert_eq!(w[0].get("special"), Some(&Val::Int(DEPLETION_FRAME.into())));
+    // The shield's scale effect, fit flags and point: the band is scaled
+    // about the same point as the plate it wraps.
     let Some(Val::Block(effects)) = health.get("effects") else { panic!("effects") };
     assert_eq!(effects.len(), 1);
     assert_eq!(health.get("effects"), shield.get("effects"));
@@ -319,16 +326,15 @@ fn halo1_health_with_the_halo3_hud_seats_the_meter_under_the_shield_border_at_th
     for (sequence, offset, registration) in MODES {
         assert_eq!(health.get(sequence), Some(&Val::Int(0)));
         assert_eq!(health.get(offset), Some(&pair(272, -2)));
-        // Centred as the ramp is; its top row 29 texels under the ramp's
-        // (the border's bottom row is 27, then a clear row).
-        assert_eq!(health.get(registration), Some(&point(155.5 / 311.0, -28.5 / 7.0)));
+        // The band starts 5 texels left of the ramp's image, on its top row.
+        assert_eq!(health.get(registration), Some(&point(160.5 / 321.0, 0.5 / 33.0)));
     }
     let meter = k(b"bitm", &format!("{}{METER_SUFFIX}", hud.path));
     assert_eq!(health.get("bitmap"), Some(&as_ref(&meter)));
     let rec = decode(def_of(meter.group).unwrap(), &src.read(&meter).unwrap().expect("the written bitmap")).unwrap();
     let Some(Val::Block(images)) = rec.get("images") else { panic!("images") };
     assert_eq!(images.len(), 1);
-    assert_eq!((images[0].get("width"), images[0].get("height")), (Some(&Val::Int(311)), Some(&Val::Int(7))));
+    assert_eq!((images[0].get("width"), images[0].get("height")), (Some(&Val::Int(321)), Some(&Val::Int(33))));
 }
 
 #[test]
@@ -350,7 +356,7 @@ fn a_special_shield_takes_priority_and_a_shield_mask_alone_is_insufficient() {
 }
 
 #[test]
-fn the_meter_goes_on_the_side_of_the_plate_that_faces_the_middle_of_the_screen() {
+fn the_band_wraps_the_side_of_the_plate_that_faces_the_middle_of_the_screen() {
     let ammo = shader();
     for (anchor, side) in [(0, Side::Below), (1, Side::Below), (2, Side::Above), (3, Side::Above)] {
         let mut rec = hud_record();

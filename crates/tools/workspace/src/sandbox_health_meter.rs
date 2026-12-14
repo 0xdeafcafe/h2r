@@ -1,21 +1,24 @@
 //! The health meter's bitmap, fitted to the shield plate of the HUD it is
 //! added to (docs/games/h1-runtime/health.md, "The health meter in the HUD").
 //!
-//! One generator for every HUD. For each screen mode it:
+//! The meter is a band around the shield plate, so the two read as one
+//! instrument: the shield fills the plate, the health the band. One
+//! generator makes it for every HUD. For each screen mode it:
 //!
 //! 1. **Measures the plate.** The shield meter's image and the image of
 //!    every widget drawn with it ([`Plate`]) are read from their bitmaps
 //!    and laid in the shield image's texel space ([`shift`]); a texel is
-//!    part of the plate when it draws with an alpha of [`SHOWN_ALPHA`] or
-//!    more ([`Outline`]).
-//! 2. **Finds the edge.** The meter sits on the plate's edge that faces
-//!    the middle of the screen ([`Side`]): its longest flat run
-//!    ([`Outline::run`]).
-//! 3. **Lays the meter out** on that run ([`layout`]): a cross as high as
-//!    the meter, then [`SEGMENTS`] segments that end where the run does.
-//!    The meter is a third of the shield meter's shown rows high and
-//!    [`SEAT`] clear rows off the edge ([`fit`]).
-//! 4. **Writes the image** ([`meter_rgba`]) for Halo 2's legacy meter
+//!    shown when it draws with an alpha of [`SHOWN_ALPHA`] or more. The
+//!    plate is the shield meter and each widget whose shown texels enclose
+//!    the shield meter's (its frame, its border); the rest (the motion
+//!    tracker) only have to stay clear of the band ([`measure`]).
+//! 2. **Wraps it** ([`fit`], [`crate::sandbox_health_band`]): the band
+//!    follows the plate's outline [`BAND_GAP`] clear texels off it, around
+//!    the side that faces the middle of the screen ([`Side`]) and down both
+//!    ends to the plate's far edge. It is an eighth of the plate's rows
+//!    thick ([`thickness`]), in [`SEGMENTS`] segments cut on the diagonal,
+//!    with a cross at their middle.
+//! 3. **Writes the image** ([`meter_rgba`]) for Halo 2's legacy meter
 //!    shader: a segment's blue is the fill it lights at ([`threshold`]),
 //!    its alpha a quarter of the plate's own opacity and its green the
 //!    rest ([`split`]), so an unlit segment shows dim and a lit one as the
@@ -23,14 +26,14 @@
 //!
 //! The widget keeps the shield meter's offset and effects; its
 //! registration puts the image where the fit says ([`registration`]), so
-//! the meter follows the plate under any scale.
+//! the band follows the plate under any scale.
 //!
 //! The pixels are linear `ARGB8888` through `tags::rgba_bitmap`'s encoder,
 //! the writer of the `bitmap` builder.
 
 use std::collections::BTreeMap;
 
-use h1_convert::health_hud::{METER_SUFFIX, MIN_HEIGHT, MIN_SEGMENT, SEAT, SEGMENTS, SHOWN_ALPHA};
+use h1_convert::health_hud::{BAND_GAP, BAND_MIN, BAND_ROWS, METER_SUFFIX, SEGMENTS, SHOWN_ALPHA};
 use map::FourCC;
 use tags::defs::{Record, Target, Val, decode, default_record, encode};
 use tags::records::BitmapImage;
@@ -39,6 +42,7 @@ use tags::rgba_bitmap::{FORMAT_ARGB8888, argb8888_linear};
 use tags::wire::{BinaryRecord, Flags16};
 
 use crate::edit::def_of;
+use crate::sandbox_health_band::{Band, Cell, wrap};
 
 const BITM: FourCC = FourCC(*b"bitm");
 /// The image flags of a linear picture (the `bitmap` builder's).
@@ -47,13 +51,15 @@ const LINEAR: i64 = 0x290;
 const INTERFACE: i64 = 4;
 const COLOUR_32: i64 = 4;
 
-/// The side of the plate the meter sits on: the one that faces the middle
-/// of the screen.
+/// The side of the plate the band wraps: the one that faces the middle of
+/// the screen. The band is open on the other side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
-    /// Over the plate's top edge (a plate anchored at the bottom).
+    /// Over the plate's top and down its ends (a plate anchored at the
+    /// bottom).
     Above,
-    /// Under the plate's bottom edge (a plate anchored at the top).
+    /// Under the plate's bottom and up its ends (a plate anchored at the
+    /// top).
     Below,
 }
 
@@ -122,19 +128,11 @@ impl Picture {
     }
 }
 
-/// The shown texels of a plate, in the shield image's texel space: for
-/// each column, its first and last shown row.
+/// Shown texels in the shield image's texel space: for each row, its first
+/// and last shown column.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Outline {
-    columns: BTreeMap<i32, (i32, i32)>,
-}
-
-/// A flat run of a plate's edge: its row, first column and length.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Run {
-    pub edge: i32,
-    pub start: i32,
-    pub len: usize,
+    rows: BTreeMap<i32, (i32, i32)>,
 }
 
 impl Outline {
@@ -145,137 +143,74 @@ impl Outline {
                 if picture.shown(x, y, legacy) < SHOWN_ALPHA {
                     continue;
                 }
-                let row = at.1 + y as i32;
-                let span = self.columns.entry(at.0 + x as i32).or_insert((row, row));
-                span.0 = span.0.min(row);
-                span.1 = span.1.max(row);
+                let column = at.0 + x as i32;
+                let span = self.rows.entry(at.1 + y as i32).or_insert((column, column));
+                span.0 = span.0.min(column);
+                span.1 = span.1.max(column);
             }
         }
     }
 
-    /// The first and last shown row; `None` when nothing shows.
-    pub fn rows(&self) -> Option<(i32, i32)> {
-        let top = self.columns.values().map(|span| span.0).min()?;
-        let bottom = self.columns.values().map(|span| span.1).max()?;
-        Some((top, bottom))
+    /// Adds every row of `other`.
+    pub fn join(&mut self, other: &Outline) {
+        for (&y, &(first, last)) in &other.rows {
+            let span = self.rows.entry(y).or_insert((first, last));
+            span.0 = span.0.min(first);
+            span.1 = span.1.max(last);
+        }
     }
 
-    /// Whether (`x`, `y`) is within column `x`'s shown rows.
+    /// Each shown row's first and last column.
+    pub fn rows(&self) -> &BTreeMap<i32, (i32, i32)> {
+        &self.rows
+    }
+
+    /// The first and last shown column and row: left, top, right, bottom.
+    /// `None` when nothing shows.
+    pub fn bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        let (&top, _) = self.rows.first_key_value()?;
+        let (&bottom, _) = self.rows.last_key_value()?;
+        let left = self.rows.values().map(|span| span.0).min()?;
+        let right = self.rows.values().map(|span| span.1).max()?;
+        Some((left, top, right, bottom))
+    }
+
+    /// Whether every shown texel of `other` is within these bounds.
+    pub fn encloses(&self, other: &Outline) -> bool {
+        match (self.bounds(), other.bounds()) {
+            (Some(a), Some(b)) => a.0 <= b.0 && a.1 <= b.1 && a.2 >= b.2 && a.3 >= b.3,
+            _ => false,
+        }
+    }
+
+    /// Whether (`x`, `y`) is within row `y`'s shown columns.
     pub fn covers(&self, x: i32, y: i32) -> bool {
-        self.columns.get(&x).is_some_and(|&(top, bottom)| top <= y && y <= bottom)
+        self.rows.get(&y).is_some_and(|&(first, last)| (first..=last).contains(&x))
     }
 
-    /// The longest run of columns whose shown rows reach the plate's edge
-    /// on `side` (its top row for [`Side::Above`], its bottom row for
-    /// [`Side::Below`]); the leftmost of equals.
-    pub fn run(&self, side: Side) -> Option<Run> {
-        let (top, bottom) = self.rows()?;
-        let edge = match side {
-            Side::Above => top,
-            Side::Below => bottom,
+    /// The body: the rows around the widest one that are half as wide as
+    /// it or more, which leaves out a stray texel under a plate.
+    pub fn body(&self) -> Outline {
+        let width = |span: &(i32, i32)| span.1 - span.0 + 1;
+        let Some((&widest, most)) = self.rows.iter().max_by_key(|&(&y, span)| (width(span), std::cmp::Reverse(y))) else {
+            return Outline::default();
         };
-        let mut best: Option<(i32, usize)> = None;
-        let mut current: Option<(i32, usize)> = None;
-        for (&x, &(first, last)) in &self.columns {
-            let reaches = edge == match side {
-                Side::Above => first,
-                Side::Below => last,
-            };
-            current = match current {
-                Some((start, len)) if reaches && start + len as i32 == x => Some((start, len + 1)),
-                _ if reaches => Some((x, 1)),
-                _ => None,
-            };
-            if let Some((start, len)) = current {
-                if best.is_none_or(|(_, longest)| len > longest) {
-                    best = Some((start, len));
-                }
-            }
+        let wide = |y: i32| self.rows.get(&y).is_some_and(|span| 2 * width(span) >= width(most));
+        let (mut top, mut bottom) = (widest, widest);
+        while wide(top - 1) {
+            top -= 1;
         }
-        best.map(|(start, len)| Run { edge, start, len })
-    }
-}
-
-/// The meter's parts, in texels from its image's top left.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Layout {
-    pub width: usize,
-    pub height: usize,
-    /// How wide the cross's arms are.
-    pub arm: usize,
-    /// Clear columns between two segments (one more after the cross).
-    pub gap: usize,
-    /// Each segment's first column and width, left to right.
-    pub segments: Vec<(usize, usize)>,
-}
-
-/// The meter's height for a shield meter of `band` shown rows: a third,
-/// to the nearest texel, and [`MIN_HEIGHT`] at least.
-pub fn height(band: usize) -> usize {
-    ((band + 1) / 3).max(MIN_HEIGHT)
-}
-
-/// The clear columns between two segments of a meter `height` high.
-pub fn gap(height: usize) -> usize {
-    ((height + 2) / 4).max(1)
-}
-
-/// The width of the cross's arms: a third of its height, one more where
-/// that would leave the arms off centre.
-pub fn arm(height: usize) -> usize {
-    let third = (height / 3).max(1);
-    if (height - third) % 2 == 0 { third } else { third + 1 }
-}
-
-/// The meter on a run of `run` texels, beside a shield meter of `band`
-/// shown rows: the cross at the run's start, a gap, then [`SEGMENTS`]
-/// segments ending at the run's end, the left ones a texel wider where
-/// the run does not divide.
-pub fn layout(run: usize, band: usize) -> Result<Layout, String> {
-    let height = height(band);
-    let gap = gap(height);
-    let first = height + gap + 1;
-    let fixed = first + (SEGMENTS - 1) * gap;
-    let least = fixed + SEGMENTS * MIN_SEGMENT;
-    if run < least {
-        return Err(format!(
-            "the shield plate's edge is {run} texels long: the health meter needs {least}"
-        ));
-    }
-    let room = run - fixed;
-    let (each, extra) = (room / SEGMENTS, room % SEGMENTS);
-    let mut segments = Vec::with_capacity(SEGMENTS);
-    let mut x = first;
-    for i in 0..SEGMENTS {
-        let width = each + usize::from(i < extra);
-        segments.push((x, width));
-        x += width + gap;
-    }
-    Ok(Layout { width: run, height, arm: arm(height), gap, segments })
-}
-
-impl Layout {
-    /// Whether texel (`x`, `y`) is part of the cross.
-    pub fn cross(&self, x: usize, y: usize) -> bool {
-        let lo = (self.height - self.arm) / 2;
-        let arm = lo..lo + self.arm;
-        x < self.height && y < self.height && (arm.contains(&x) || arm.contains(&y))
-    }
-
-    /// The segment column `x` is part of.
-    pub fn segment(&self, x: usize) -> Option<usize> {
-        self.segments.iter().position(|&(start, width)| (start..start + width).contains(&x))
-    }
-
-    /// The segment whose fill order column `x` carries: its own, and in a
-    /// gap the nearer segment's (the left one's first), so a filtered edge
-    /// texel never takes a neighbour's order. None left of the segments.
-    fn order(&self, x: usize) -> Option<usize> {
-        if x < self.segments.first()?.0 {
-            return None;
+        while wide(bottom + 1) {
+            bottom += 1;
         }
-        self.segments.iter().rposition(|&(start, _)| start <= x + self.gap / 2)
+        Outline { rows: self.rows.range(top..=bottom).map(|(&y, &span)| (y, span)).collect() }
     }
+}
+
+/// The band's thickness for a plate of `rows` rows: one in [`BAND_ROWS`]
+/// of them, to the nearest texel, and [`BAND_MIN`] at least.
+pub fn thickness(rows: usize) -> usize {
+    ((rows + BAND_ROWS / 2) / BAND_ROWS).max(BAND_MIN)
 }
 
 /// The blue of segment `segment` (0 the first): the legacy meter shader
@@ -294,19 +229,18 @@ pub fn split(lit: u8) -> (u8, u8) {
     (lit - alpha, alpha)
 }
 
-/// The meter's R, G, B, A rows for `layout` at the lit opacity `lit`.
-pub fn meter_rgba(layout: &Layout, lit: u8) -> Vec<u8> {
+/// The band's R, G, B, A rows at the lit opacity `lit`. A clear texel
+/// beside a segment carries that segment's blue ([`Band::order`]).
+pub fn meter_rgba(band: &Band, lit: u8) -> Vec<u8> {
     let (green, alpha) = split(lit);
-    let mut out = Vec::with_capacity(layout.width * layout.height * 4);
-    for y in 0..layout.height {
-        for x in 0..layout.width {
-            let blue = layout.order(x).map_or(0, threshold);
-            let texel = if layout.cross(x, y) {
-                [0, 0, 0, lit]
-            } else if layout.segment(x).is_some() {
-                [0, green, blue, alpha]
-            } else {
-                [0, 0, blue, 0]
+    let mut out = Vec::with_capacity(band.width * band.height * 4);
+    for y in 0..band.height {
+        for x in 0..band.width {
+            let blue = band.order(x, y).map_or(0, |n| threshold(usize::from(n)));
+            let texel = match band.cells[y * band.width + x] {
+                Cell::Cross => [0, 0, 0, lit],
+                Cell::Segment(_) => [0, green, blue, alpha],
+                Cell::Clear => [0, 0, blue, 0],
             };
             out.extend_from_slice(&texel);
         }
@@ -314,27 +248,30 @@ pub fn meter_rgba(layout: &Layout, lit: u8) -> Vec<u8> {
     out
 }
 
-/// Where the meter goes on one plate.
+/// The band of one plate.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Fit {
-    /// The meter image's top left texel, in the shield image's texel space.
-    pub origin: (i32, i32),
-    pub layout: Layout,
+    /// The band; its origin is in the shield image's texel space.
+    pub band: Band,
     /// The opacity of a lit texel: the shield meter's own (the median of
     /// its shown texels).
     pub lit: u8,
 }
 
-/// The meter on `plate`'s edge on `side`, for a shield meter of `band`
-/// shown rows and opacity `lit`.
-pub fn fit(side: Side, plate: &Outline, band: usize, lit: u8) -> Result<Fit, String> {
-    let run = plate.run(side).ok_or("the shield plate shows no texel")?;
-    let layout = layout(run.len, band)?;
-    let top = match side {
-        Side::Above => run.edge - (SEAT + layout.height) as i32,
-        Side::Below => run.edge + 1 + SEAT as i32,
-    };
-    Ok(Fit { origin: (run.start, top), layout, lit })
+/// The band around the plate `measured` on `side`, clear of everything
+/// else drawn with the shield meter.
+pub fn fit(side: Side, measured: &Measured) -> Result<Fit, String> {
+    let rows = measured.plate.rows();
+    let band = wrap(rows, side, BAND_GAP, thickness(rows.len()), SEGMENTS)?;
+    for y in 0..band.height {
+        for x in 0..band.width {
+            let (px, py) = (band.origin.0 + x as i32, band.origin.1 + y as i32);
+            if band.cells[y * band.width + x] != Cell::Clear && measured.others.iter().any(|other| other.covers(px, py)) {
+                return Err(format!("the health band meets a widget drawn with the shield meter at ({px}, {py})"));
+            }
+        }
+    }
+    Ok(Fit { band, lit: measured.lit })
 }
 
 /// Where the top left texel of an image of size `other` is in the shield
@@ -361,8 +298,8 @@ pub fn registration(shield: (f32, f32), size: (usize, usize), fit: &Fit) -> (f32
         (point + 0.5) / meter as f32
     };
     (
-        axis(shield.0, size.0, fit.origin.0, fit.layout.width),
-        axis(shield.1, size.1, fit.origin.1, fit.layout.height),
+        axis(shield.0, size.0, fit.band.origin.0, fit.band.width),
+        axis(shield.1, size.1, fit.band.origin.1, fit.band.height),
     )
 }
 
@@ -536,10 +473,10 @@ fn meets(at: (i32, i32), size: (usize, usize), shield: (usize, usize)) -> bool {
 }
 
 /// The plate of screen mode `mode` (0 fullscreen, 1 half, 2 quarter): the
-/// shield meter's image size, its own outline and opacity, and the
-/// outline of everything drawn with it. `drawn` holds the pictures of
-/// each layer's sequence; a layer whose image does not meet the shield
-/// image's rectangle is no part of the plate.
+/// shield meter's image size and opacity, the plate's outline and the
+/// outline of each other widget drawn with it. `drawn` holds the pictures
+/// of each layer's sequence; a layer whose image does not meet the shield
+/// image's rectangle is left out.
 pub fn measure(
     plate: &Plate,
     mode: usize,
@@ -560,15 +497,16 @@ pub fn measure(
         meter.add(picture, shield.legacy, (0, 0));
         levels.extend(picture.levels(shield.legacy));
     }
-    let Some((top, bottom)) = meter.rows() else {
+    if meter.bounds().is_none() {
         return Err(format!(
             "{}: the shield meter shows no texel (none draws with alpha {SHOWN_ALPHA} or more)",
             shield.bitmap
         ));
-    };
+    }
     levels.sort_unstable();
     let lit = levels[levels.len() / 2];
-    let mut all = meter.clone();
+    let mut whole = meter.clone();
+    let mut others = Vec::new();
     for layer in &plate.others {
         let Some(found) = of(layer) else { continue };
         let moved = (
@@ -578,12 +516,19 @@ pub fn measure(
         for picture in found {
             let other = (picture.width, picture.height);
             let at = shift(plate.registration[mode], size, other, moved);
-            if meets(at, other, size) {
-                all.add(picture, layer.legacy, at);
+            if !meets(at, other, size) {
+                continue;
+            }
+            let mut one = Outline::default();
+            one.add(picture, layer.legacy, at);
+            if one.encloses(&meter) {
+                whole.join(&one);
+            } else if one.bounds().is_some() {
+                others.push(one);
             }
         }
     }
-    Ok(Measured { size, band: (bottom - top + 1) as usize, lit, plate: all })
+    Ok(Measured { size, lit, plate: whole.body(), others })
 }
 
 /// What [`measure`] reads of one screen mode's plate.
@@ -591,12 +536,13 @@ pub fn measure(
 pub struct Measured {
     /// The shield meter's image size.
     pub size: (usize, usize),
-    /// The shield meter's shown rows.
-    pub band: usize,
     /// The median alpha of the shield meter's shown texels.
     pub lit: u8,
-    /// Everything shown of the plate.
+    /// The plate: the shield meter and what encloses it, less stray rows
+    /// ([`Outline::body`]).
     pub plate: Outline,
+    /// Each other picture drawn with the shield meter.
+    pub others: Vec<Outline>,
 }
 
 /// The pictures of every sequence `plate`'s layers draw, by bitmap and
@@ -641,8 +587,7 @@ pub fn make(
     let mut modes = [Placed { sequence: 0, registration: (0.0, 0.0) }; 3];
     for (mode, placed) in modes.iter_mut().enumerate() {
         let measured = measure(plate, mode, &drawn)?;
-        let fit = fit(plate.side, &measured.plate, measured.band, measured.lit)
-            .map_err(|e| format!("{}: {e}", plate.shield.bitmap))?;
+        let fit = fit(plate.side, &measured).map_err(|e| format!("{}: {e}", plate.shield.bitmap))?;
         let at = registration(plate.registration[mode], measured.size, &fit);
         let sequence = match fits.iter().position(|known| *known == fit) {
             Some(known) => known,
@@ -654,10 +599,8 @@ pub fn make(
         *placed = Placed { sequence: sequence as i64, registration: at };
     }
     let key = TagKey::new(BITM, format!("{}{METER_SUFFIX}", hud.path));
-    let images: Vec<(usize, usize, Vec<u8>)> = fits
-        .iter()
-        .map(|fit| (fit.layout.width, fit.layout.height, meter_rgba(&fit.layout, fit.lit)))
-        .collect();
+    let images: Vec<(usize, usize, Vec<u8>)> =
+        fits.iter().map(|fit| (fit.band.width, fit.band.height, meter_rgba(&fit.band, fit.lit))).collect();
     let mut raws = Vec::new();
     let bitmap = picture(&key, &images, &mut raws)?;
     Ok(Meter { bitmap, raws, modes, fits })

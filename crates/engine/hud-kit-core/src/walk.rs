@@ -272,12 +272,25 @@ pub const SCOPE_BORDER: u16 = 0x0804;
 /// the HUD clock.
 pub const VITALITY_METER: u16 = 0x0805;
 
+/// Bitmap special type of a widget laid on a [`DEPLETION_METER`]: its
+/// frame. The first input is the meter's fill and the second the HUD
+/// clock, as the meter's are; its shader is given neither. While the meter
+/// is empty its colours move to [`WARNING_PEAK`] and back
+/// ([`frame_warning`]).
+pub const DEPLETION_FRAME: u16 = 0x0806;
+
+/// Bitmap special type of a [`VITALITY_METER`] on a HUD whose shield is the
+/// layered meter (special type 5): it is drawn in that meter's own colour
+/// for the user's state ([`shield_layer_colours`]) and warns in that HUD's
+/// red ([`LAYERED_DANGER`]).
+pub const LAYERED_VITALITY_METER: u16 = 0x0807;
+
 /// At or under this fill a [`VITALITY_METER`] is drawn in
 /// [`CAUTION_COLOUR`]: half, four of its eight segments.
 pub const VITALITY_CAUTION: f32 = 0.5;
 
-/// At or under this fill a [`VITALITY_METER`] pulses the warning red an
-/// empty [`DEPLETION_METER`] does: a quarter, two of its eight segments.
+/// At or under this fill a [`VITALITY_METER`] flashes red as an empty
+/// [`DEPLETION_METER`] does: a quarter, two of its eight segments.
 pub const VITALITY_DANGER: f32 = 0.25;
 
 /// The colour of a [`VITALITY_METER`] at or under [`VITALITY_CAUTION`],
@@ -327,35 +340,114 @@ pub fn target_shown(widget: &[u8], inputs: &[f32; 4]) -> bool {
     }
 }
 
-/// Pulse the empty meter's colour without filling it or changing its mask.
+/// The colour an empty meter rests at between flashes, RGB: Halo 3's shield
+/// meter past its fill (V `ui\chud\spartan`, `shield_meter`, widget
+/// `meter`: colour output d, its custom colour b, `#032037`).
+pub const WARNING_REST: u32 = 0x0003_2037;
+
+/// The colour of a warning flash at its peak, RGB: Halo 3's `flash`
+/// (V `ui\chud\globals`, `#f02525`), colour output e of the shield
+/// meter and of its border.
+pub const WARNING_PEAK: u32 = 0x00f0_2525;
+
+/// Seconds a warning flash takes from rest to peak, and as long back: Halo
+/// 3's `ui\chud\animations\shields_out` (V: its flash track runs 0 to 1
+/// in 150 ms and loops there and back).
+pub const WARNING_RISE: f32 = 0.15;
+
+/// What a low [`VITALITY_METER`] rests at between flashes, RGB: a dim
+/// [`WARNING_PEAK`], so its lit segments stay red.
+pub const DANGER_REST: u32 = 0x0060_2525;
+
+/// The rest and peak of a low [`LAYERED_VITALITY_METER`], RGB: the flash
+/// pair of Halo 2's own HUD (V `shared.map`:
+/// `ui\hud\shaders\widget_gradient_flash`, `#910000` and `#ff0000`;
+/// the shield mask's `widget_flash_red_pulse` peaks at the same red).
+pub const LAYERED_DANGER: (u32, u32) = (0x0091_0000, 0x00ff_0000);
+
+/// Whether a meter's fill (its first input) reads as none at all.
+fn empty(inputs: &[f32; 4]) -> bool {
+    inputs[0].is_finite() && inputs[0] <= 0.0
+}
+
+/// How far a warning flash is from rest (0) to peak (1), `clock` seconds
+/// on the HUD clock: up in [`WARNING_RISE`], down in as long, again.
+pub fn warning_strength(clock: f32) -> f32 {
+    if !clock.is_finite() {
+        return 0.0;
+    }
+    let turn = (clock / WARNING_RISE).rem_euclid(2.0);
+    if turn > 1.0 { 2.0 - turn } else { turn }
+}
+
+/// The opaque colour `by` of the way from `from` to `to` (both RGB).
+fn mix(from: u32, to: u32, by: f32) -> u32 {
+    let channel = |shift: u32| {
+        let (a, b) = (((from >> shift) & 0xff) as f32, ((to >> shift) & 0xff) as f32);
+        ((a + (b - a) * by).round() as u32).min(255) << shift
+    };
+    0xff00_0000 | channel(16) | channel(8) | channel(0)
+}
+
+/// The colour of an empty [`DEPLETION_METER`], which [`bitmap_widget`]
+/// draws whole: from [`WARNING_REST`] to [`WARNING_PEAK`] and back.
 /// Read the displayed inputs so a held HUD value and split-screen players
 /// each get the warning for their own meter.
 pub fn depletion_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
-    if u16_at(widget, 0x60) != DEPLETION_METER || !inputs[0].is_finite() || inputs[0] > 0.0 {
+    if special(widget) != Some(DEPLETION_METER) || !empty(inputs) {
         return None;
     }
-    Some(warning_pulse(inputs[1]))
+    Some(mix(WARNING_REST, WARNING_PEAK, warning_strength(inputs[1])))
 }
 
-/// The warning red of a meter, ARGB, `clock` seconds on the HUD clock: a
-/// 0.6 second pulse from `#602525` to `#f02525`.
-fn warning_pulse(clock: f32) -> u32 {
-    let pulse = crate::flash::strength(clock, 0.6, 0.0, 0.6, 1);
-    let red = (96.0 + 144.0 * pulse).round() as u8;
-    u32::from_be_bytes([255, red, 37, 37])
+/// What a [`DEPLETION_FRAME`] moves to while its meter is empty, ARGB: the
+/// RGB is [`WARNING_PEAK`] and the alpha how far its own colours are moved
+/// to it (255 all the way).
+pub fn frame_warning(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    if special(widget) != Some(DEPLETION_FRAME) || !empty(inputs) {
+        return None;
+    }
+    let by = (warning_strength(inputs[1]) * 255.0).round() as u32;
+    Some((by.min(255) << 24) | WARNING_PEAK)
 }
 
-/// The colour a [`VITALITY_METER`] takes for its fill (`inputs[0]`; the
-/// HUD clock is `inputs[1]`): none above [`VITALITY_CAUTION`], where the
-/// shader's own colour stands; [`CAUTION_COLOUR`] down to
-/// [`VITALITY_DANGER`]; at or under that the warning pulse. Any other
-/// widget, and a fill that is not a number, has none.
-pub fn vitality_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+/// The second and third colours of the layered shield meter's first layer
+/// (`0x0022aff1`, special type 5), RGB: the Elite's for a user in its
+/// state, else the Master Chief's.
+pub fn shield_layer_colours(user_state: bool) -> (u32, u32) {
+    if user_state { (0x0045_059a, 0x009c_46c1) } else { (0x0000_55aa, 0x0000_78f0) }
+}
+
+/// The colour a vitality meter takes for its fill (`inputs[0]`; the HUD
+/// clock is `inputs[1]`), ARGB.
+///
+/// | Fill | [`VITALITY_METER`] | [`LAYERED_VITALITY_METER`] |
+/// |---|---|---|
+/// | above [`VITALITY_CAUTION`] | none: the shader's own | the layered shield meter's for `user_state` |
+/// | down to [`VITALITY_DANGER`] | [`CAUTION_COLOUR`] | [`CAUTION_COLOUR`] |
+/// | at or under it | [`DANGER_REST`] to [`WARNING_PEAK`] | [`LAYERED_DANGER`] |
+///
+/// The low colours flash as an empty [`DEPLETION_METER`] does
+/// ([`warning_strength`]). Any other widget, and a fill that is not a
+/// number, has none.
+pub fn vitality_colour(widget: &[u8], inputs: &[f32; 4], user_state: bool) -> Option<u32> {
+    let layered = match special(widget) {
+        Some(VITALITY_METER) => false,
+        Some(LAYERED_VITALITY_METER) => true,
+        _ => return None,
+    };
     let fill = inputs[0];
-    if special(widget) != Some(VITALITY_METER) || !fill.is_finite() || fill > VITALITY_CAUTION {
+    if !fill.is_finite() {
         return None;
     }
-    Some(if fill > VITALITY_DANGER { CAUTION_COLOUR } else { warning_pulse(inputs[1]) })
+    if fill > VITALITY_CAUTION {
+        return layered.then(|| 0xff00_0000 | shield_layer_colours(user_state).1);
+    }
+    if fill > VITALITY_DANGER {
+        return Some(CAUTION_COLOUR);
+    }
+    let (rest, peak) = if layered { LAYERED_DANGER } else { (DANGER_REST, WARNING_PEAK) };
+    Some(mix(rest, peak, warning_strength(inputs[1])))
 }
 
 /// `0x0013ad48`: a widget's four inputs from its four input bytes. The
@@ -745,6 +837,17 @@ pub fn bitmap_widget(
     let reg_x = (right - left) * f32_at(w, registration) + left;
     let reg_y = (bottom - top) * f32_at(w, registration + 4) + top;
     let mut pending: Vec<(u32, u32)> = inputs.iter().enumerate().map(|(i, v)| (global::INPUTS + 4 * i as u32, v.to_bits())).collect();
+    // An empty depletion meter is drawn whole, in its warning colour
+    // ([`depletion_colour`]). Its frame reads the meter's inputs, which its
+    // shader is not given.
+    match u16_at(w, 0x60) {
+        DEPLETION_METER if empty(inputs) => pending[0].1 = 1.0f32.to_bits(),
+        DEPLETION_FRAME => {
+            pending[0].1 = 0;
+            pending[1].1 = 0;
+        }
+        _ => {}
+    }
     let mut basis = Basis { origin, x: [1.0, 0.0], y: [0.0, 1.0] };
     effects((u32_at(w, 0x58), u32_at(w, 0x5c)), inputs, &mut basis)?;
     let (height, width) = (sprite.height as f32, sprite.width as f32);
@@ -806,11 +909,7 @@ pub fn bitmap_widget(
                 pending.push((global::INPUTS, shown.to_bits()));
                 pending.push((global::INPUTS + 4, level.to_bits()));
                 write3(&mut pending, global::COLOUR_A, colour);
-                let (second, third) = match (k, art.user_state) {
-                    (0, true) => (0x0045_059a, 0x009c_46c1),
-                    (0, false) => (0x0000_55aa, 0x0000_78f0),
-                    _ => (layer, layer),
-                };
+                let (second, third) = if k == 0 { shield_layer_colours(art.user_state) } else { (layer, layer) };
                 write3(&mut pending, global::COLOUR_B, rgb(second));
                 write3(&mut pending, global::COLOUR_C, rgb(third));
                 quads.push(Quad { writes: std::mem::take(&mut pending), corners, bounds: [left, right, top, bottom] });

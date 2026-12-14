@@ -91,7 +91,7 @@ For centred grenade counts, `hud::piece` places the ink at (8, 11) HUD pixels fr
 
 | Source | Halo 2 piece | Rule |
 |---|---|---|
-| `shield` collection | the meter on input 16 and its border, at the top centre | `plan_unit`; widgets without `shield_available` (the overshield layers) and the flash-only `flahsy` are losses |
+| `shield` collection | the meter on input 16 and its border, at the top centre | `plan_unit`; widgets without `shield_available` (the overshield layers) and the flash-only `flahsy` (the red glow around an empty shield) are losses |
 | `in_helmet_top`, `in_helmet_bottom` | nothing: the corner plates drew as big translucent panels at the top corners and Halo 3's first-person multiplayer HUD shows none; each widget is a named loss | `plan_unit` |
 | `motion_sensor` collection | the tracker frame and the 25 m range label | the ping (its sweep) and the meters are losses: Halo 2's sensor draws its own |
 | `grenades` collections (frag, plasma) and the `spike_grenade` and `fire_grenade` collections | schematic and count always; the highlight while the slot is selected (`h1hud::GRENADE_STATES` for frag and plasma, `hud::HIGH_GRENADE_STATES` for spike and firebomb) | each slot at its own grenade anchor |
@@ -130,23 +130,30 @@ The magnum reticle stays between the rifle scope’s side marks. The mask extend
 
 ### Meters
 
-When the shield empties, the assembled meter pulses red until it starts
-recharging. `sandbox_health::shield_warning` assigns the legacy meter
-special type `0x0800` with the shield on input 1 and the HUD clock on
-input 2. `hud_kit_core::walk::depletion_colour` uses a 0.6 second pulse
-peaking at the default palette's flash red. The cadence is approximate.
-The native HUD walk applies the colour while keeping the empty ramp.
+Halo 3 flashes an empty shield red: its meter, its border and a glow around
+them, 150 ms up and 150 ms down
+([the note](notes/2026-12-15-shield-empty-evidence.md)). The plan converts
+no animation, so the build marks the pieces and the walk flashes them
+(`sandbox_health::shield_warning`,
+[native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md)
+"Empty shield warning"):
 
-Under `health: halo1` the build adds Halo 1's health meter under the shield
-border ([health.md](../h1-runtime/health.md), "The health meter in the
-HUD"): a cross and eight segments, 311 x 7 texels, one clear texel row
-under the border's bottom row. The widget is the shield meter's with
-another bitmap and registration: its top-centre point, fit flags and scale
-effect are the shield's, so the meter is as wide as the border and stays
-under it at every aspect. It draws through `ammo_meter` with the shield
-ramp's own split (`0xb7` lit: alpha `0x2d`, green `0x8a`), is yellow from
-half health down and pulses the flash red from a quarter
-(`hud_kit_core::walk::vitality_colour`).
+| Halo 3, shield empty | Drawn |
+|---|---|
+| `meter`: past its fill, `#032037` to the `flash` colour `#f02525` | the legacy meter, special type `0x0800`: drawn whole, in the same two colours on the same flash |
+| `border`: highlight `#5da9ff` to `#f02525` | the border, special type `0x0806`: its colours moved to `#f02525` on the same flash |
+| `flahsy`: a `#ff1111` glow (`shield_flash_bleed`), alpha 0.1 to 1 | not drawn: a named loss of the plan |
+
+Under `health: halo1` the build adds Halo 1's health meter as a band around
+the shield border ([health.md](../h1-runtime/health.md), "The health meter
+in the HUD"): 321 x 33 texels, 4 thick, one clear texel off the border,
+down its left end, under its bottom and up its right end. The widget is the
+shield meter's with another bitmap and registration: its top-centre point,
+fit flags and scale effect are the shield's, so the band stays around the
+border at every aspect. It draws through `ammo_meter` with the shield
+ramp's own split (`0xb7` lit: alpha `0x2d`, green `0x8a`) in the shield
+meter's colour, is yellow from half health down and flashes the flash red
+from a quarter (`hud_kit_core::walk::vitality_colour`).
 
 Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape (`ramp::mask`: the art's alpha, or the brighter of its red and green when the alpha is flat or next to nothing; never blue, which Halo 3 reads as the fill order), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.
 
@@ -286,7 +293,7 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 | Weapon panel: icon, ammo meter (ticks), reserve count, divider; stowed weapon's icon; crosshair | planned |
 | Halo 3's colours of static sprites and crosshairs | planned: baked at rest ([Colours](#colours)) |
 | Halo 3's colours of meters and texts | not planned: Halo 2's meter and text shaders colour from their constants |
-| Animations (`chad`: dimming, flashes, ping), warning flashes | not planned: Halo 2's widgets have no animation tags |
+| Animations (`chad`: dimming, flashes, ping) | not planned: Halo 2's widgets have no animation tags. The empty shield's flash is the walk's ([Meters](#meters)) |
 | Overshield layers (`shield_meter` and `meter_sup2..4`, gated by `unit_misc_state.overshield_2..4`) | not drawn, named: Halo 2's HUD has no overshield state word; its one shield meter takes the shield on input 16 (past 1 while an over shield stands, the retail sheet's overshield state in `hud-kit`) and shows on word A `0x1000` at every level, so a stacked layer has no widget of its own (`hud::OVERSHIELD_REASON`). Not yet seen in a game: a retail overshield HUD capture would settle whether a state bit exists |
 | Spike and fire grenades | built: the plan writes their collections with inputs `0x28`, `0x29` and highlight bits `0x4000`, `0x8000` of state word A; the engine answers both ([Grenade slots](#grenade-slots-past-halo-2s-two)); the pickup flash is not drawn |
 | Zoom-level widgets | weapon scopes keep their zoom gates. Scope masks extend their border texels. Binoculars remain unimplemented |

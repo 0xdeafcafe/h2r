@@ -132,6 +132,7 @@ pub mod sandbox_globals;
 mod sandbox_health;
 mod sandbox_reticle;
 mod sandbox_zoom_hud;
+mod sandbox_health_band;
 mod sandbox_health_meter;
 pub mod sandbox_source;
 pub mod level_sandbox;

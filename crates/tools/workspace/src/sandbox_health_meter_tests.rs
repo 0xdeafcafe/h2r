@@ -10,15 +10,16 @@
 
 use std::collections::BTreeMap;
 
-use h1_convert::health_hud::{METER_SUFFIX, MIN_HEIGHT, MIN_SEGMENT, SEAT, SEGMENTS};
+use h1_convert::health_hud::{BAND_GAP, BAND_MIN, BAND_ROWS, METER_SUFFIX, SEGMENTS};
 use map::FourCC;
 use tags::defs::{Val, decode, default_record};
 use tags::repo::{LooseTag, RawRes, TagKey};
 
 use crate::edit::def_of;
+use crate::sandbox_health_band::{Band, Cell, path, wrap};
 use crate::sandbox_health_meter::{
-    Fit, Layer, Layout, Meter, Outline, Picture, Plate, Run, Side, arm, draw, fit, gap, height, image_rgba, layout,
-    make, measure, meter_rgba, pictures, registration, sheet, shift, split, threshold,
+    Fit, Layer, Measured, Meter, Outline, Picture, Plate, Side, draw, fit, image_rgba, make, measure, meter_rgba,
+    pictures, registration, sheet, shift, split, thickness, threshold,
 };
 
 /// Rows of one image: the first row, then each row's first and last shown
@@ -219,30 +220,134 @@ fn hud(path: &str) -> TagKey {
 
 fn fit_of(fixture: &Fixture, mode: usize) -> Fit {
     let measured = measure(&fixture.plate, mode, &fixture.drawn()).unwrap();
-    fit(fixture.plate.side, &measured.plate, measured.band, measured.lit).unwrap()
+    fit(fixture.plate.side, &measured).unwrap()
 }
 
-fn widths(layout: &Layout) -> Vec<usize> {
-    layout.segments.iter().map(|s| s.1).collect()
+/// Halo 2's fullscreen band, 91 x 28 from (-4, -5) of the fill's texels: a
+/// segment's number on each of its texels, `+` on the cross.
+const H2_BAND: [&str; 28] = [
+    "        11111 2222222222222 333333333333333  +  444444444444444 5555555555555 66666        ",
+    "       11111 2222222222222 3333333333333333 +++ 4444444444444444 5555555555555 66666       ",
+    "      11111 2222222222222 33333333333333333  +  44444444444444444 5555555555555 66666      ",
+    "     1111                                                                         6666     ",
+    "    1111                                                                           6666    ",
+    "   1111                                                                             6666   ",
+    "  1111                                                                               6666  ",
+    " 1111                                                                                 6666 ",
+    "1111                                                                                   6666",
+    "111                                                                                     666",
+    "111                                                                                     666",
+    "111                                                                                     666",
+    "111                                                                                     666",
+    "11                                                                                       66",
+    "1 0                                                                                     7 6",
+    " 00                                                                                     77 ",
+    "000                                                                                     777",
+    "000                                                                                     777",
+    "000                                                                                     777",
+    "0000                                                                                   7777",
+    " 0000                                                                                 7777 ",
+    "  0000                                                                               7777  ",
+    "   0000                                                                             7777   ",
+    "    0000                                                                           7777    ",
+    "     0000                                                                         7777     ",
+    "      0000                                                                       7777      ",
+    "       0000                                                                     7777       ",
+    "        0000                                                                   7777        ",
+];
+
+/// Halo 2's split-screen band, 72 x 26 from (-4, -4).
+const H2_SPLIT_BAND: [&str; 26] = [
+    "      11111 222222222 33333333333  +  444444444444 555555555 66666      ",
+    "     11111 222222222 333333333333 +++ 4444444444444 555555555 66666     ",
+    "    11111 222222222 3333333333333  +  44444444444444 555555555 66666    ",
+    "   1111                                                          6666   ",
+    "  1111                                                            6666  ",
+    " 1111                                                              6666 ",
+    "1111                                                                6666",
+    "111                                                                  666",
+    "111                                                                  666",
+    "111                                                                  666",
+    "111                                                                  666",
+    "111                                                                  666",
+    "111                                                                  666",
+    "11                                                                    66",
+    "1 0                                                                  7 6",
+    " 00                                                                  77 ",
+    "000                                                                  777",
+    "000                                                                  777",
+    "000                                                                  777",
+    "000                                                                  777",
+    "000                                                                  777",
+    "000                                                                  777",
+    "000                                                                 7777",
+    "0000                                                               7777 ",
+    " 0000                                                             7777  ",
+    "  0000                                                           7777   ",
+];
+
+/// The left 48 columns of Halo 3's band, 321 x 33 from (-5, 0) of the
+/// ramp's texels: rows 0..7 beside the border's chamfer, 8..28 beside its
+/// end, 29..32 under it.
+const H3_BAND_LEFT: [&str; 33] = [
+    "     000000                                     ",
+    "    000000                                      ",
+    "   000000                                       ",
+    "  000000                                        ",
+    " 000000                                         ",
+    "000000                                          ",
+    "00000                                           ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "0000                                            ",
+    "000000000000000000000 11111111111111111111111111",
+    "00000000000000000000 111111111111111111111111111",
+    "0000000000000000000 1111111111111111111111111111",
+    "000000000000000000 11111111111111111111111111111",
+];
+
+fn counts(band: &Band) -> Vec<usize> {
+    (0..SEGMENTS as u8).map(|segment| band.count(segment)).collect()
 }
 
 #[test]
 fn the_halo2_plate_measures_as_the_retail_images_do() {
     let fixture = h2();
     let drawn = fixture.drawn();
-    // Fullscreen: the fill is 22 rows of 0xb0; the frame is a row above
-    // it, so its flat top (columns 6..76) is the plate's top edge.
+    // Fullscreen: the fill is 0xb0; the frame is a row above it, so the
+    // plate runs from row -1 to 22. The frame's stray texel on its last
+    // row is no part of the body, and the tracker is no part of the plate.
     let full = measure(&fixture.plate, 0, &drawn).unwrap();
-    assert_eq!((full.size, full.band, full.lit), ((128, 32), 22, 0xb0));
-    assert_eq!(full.plate.rows(), Some((-1, 14 + 82)));
-    assert_eq!(full.plate.run(Side::Above), Some(Run { edge: -1, start: 6, len: 71 }));
-    // Split screen: the frame starts on the image's top row, a row above
-    // the fill's 20.
+    assert_eq!((full.size, full.lit), ((128, 32), 0xb0));
+    assert_eq!(full.plate.bounds(), Some((0, -1, 82, 22)));
+    let rows = full.plate.rows();
+    assert_eq!((rows[&-1], rows[&5], rows[&12], rows[&22]), ((6, 76), (0, 82), (0, 82), (10, 72)));
+    assert_eq!(full.others.iter().map(Outline::bounds).collect::<Vec<_>>(), [Some((0, 14, 82, 96))]);
+    // Split screen: the frame starts on the image's top row.
     for mode in [1, 2] {
         let split = measure(&fixture.plate, mode, &drawn).unwrap();
-        assert_eq!((split.size, split.band, split.lit), ((64, 32), 20, 0x6b));
-        assert_eq!(split.plate.rows(), Some((0, 13 + 63)));
-        assert_eq!(split.plate.run(Side::Above), Some(Run { edge: 0, start: 4, len: 56 }));
+        assert_eq!((split.size, split.lit), ((64, 32), 0x6b));
+        assert_eq!(split.plate.bounds(), Some((0, 0, 63, 21)));
+        assert_eq!(split.others.iter().map(Outline::bounds).collect::<Vec<_>>(), [Some((0, 13, 63, 76))]);
     }
 }
 
@@ -252,86 +357,76 @@ fn the_halo3_plate_measures_as_the_converted_images_do() {
     let drawn = fixture.drawn();
     for mode in 0..3 {
         // The ramp shows through the legacy shader as its alpha plus its
-        // green: 20 rows of 0xb7. The border's flat bottom is the edge.
+        // green, 0xb7. The border encloses it: the plate is the border's.
         let m = measure(&fixture.plate, mode, &drawn).unwrap();
-        assert_eq!((m.size, m.band, m.lit), ((311, 28), 20, 0xb7));
-        assert_eq!(m.plate.rows(), Some((0, 27)));
-        assert_eq!(m.plate.run(Side::Below), Some(Run { edge: 27, start: 0, len: 311 }));
-        // Its top is chamfered: the flat run there is shorter.
-        assert_eq!(m.plate.run(Side::Above), Some(Run { edge: 0, start: 8, len: 295 }));
+        assert_eq!((m.size, m.lit), ((311, 28), 0xb7));
+        assert_eq!(m.plate.bounds(), Some((0, 0, 310, 27)));
+        assert_eq!((m.plate.rows()[&0], m.plate.rows()[&8], m.plate.rows()[&27]), ((8, 302), (0, 310), (0, 310)));
+        assert!(m.others.is_empty());
     }
 }
 
 #[test]
-fn the_meter_is_a_third_of_the_shield_band_high() {
-    assert_eq!((height(22), height(20)), (7, 7));
-    assert_eq!(height(9), MIN_HEIGHT);
-    assert_eq!(height(0), MIN_HEIGHT);
-    assert_eq!((gap(7), gap(4), gap(12)), (2, 1, 3));
-    // The cross's arms are centred in its square at every height.
-    for h in MIN_HEIGHT..40 {
-        let a = arm(h);
-        assert!(a >= 1 && a < h, "arm {a} of {h}");
-        assert_eq!((h - a) % 2, 0, "centred at {h}");
-    }
-    assert_eq!((arm(7), arm(4), arm(9)), (3, 2, 3));
+fn the_band_is_an_eighth_of_the_plates_rows_thick_and_one_texel_off_it() {
+    assert_eq!((BAND_GAP, BAND_ROWS, BAND_MIN), (1, 8, 3));
+    // Halo 2 fullscreen and split screen, Halo 3.
+    assert_eq!((thickness(24), thickness(22), thickness(28)), (3, 3, 4));
+    assert_eq!((thickness(0), thickness(8), thickness(36), thickness(40)), (3, 3, 5, 5));
 }
 
 #[test]
-fn the_meter_is_a_cross_and_eight_segments_that_end_where_the_run_does() {
+fn the_halo2_band_wraps_the_frame_from_foot_to_foot() {
     assert_eq!(SEGMENTS, 8);
-    // Halo 2 fullscreen, Halo 2 split screen, Halo 3.
-    let cases: [(usize, usize, &[usize]); 3] =
-        [(71, 22, &[6, 6, 6, 6, 6, 6, 6, 5]), (56, 20, &[4; 8]), (311, 20, &[36, 36, 36, 36, 36, 36, 36, 35])];
-    for (run, band, expected) in cases {
-        let l = layout(run, band).unwrap();
-        assert_eq!((l.width, l.height, l.arm, l.gap), (run, 7, 3, 2));
-        assert_eq!(widths(&l), expected);
-        // The cross, one gap and a texel, then the segments a gap apart.
-        assert_eq!(l.segments[0].0, 7 + 2 + 1);
-        for pair in l.segments.windows(2) {
-            assert_eq!(pair[1].0, pair[0].0 + pair[0].1 + l.gap);
-        }
-        let last = l.segments[SEGMENTS - 1];
-        assert_eq!(last.0 + last.1, run);
+    let halo2 = h2();
+    let full = fit_of(&halo2, 0);
+    assert_eq!((full.band.origin, full.band.width, full.band.height, full.lit), ((-4, -5), 91, 28, 0xb0));
+    assert_eq!(full.band.rows(), H2_BAND);
+    assert_eq!(counts(&full.band), [48, 54, 39, 48, 48, 39, 54, 48]);
+    let split = fit_of(&halo2, 1);
+    assert_eq!((split.band.origin, split.band.width, split.band.height, split.lit), ((-4, -4), 72, 26, 0x6b));
+    assert_eq!(split.band.rows(), H2_SPLIT_BAND);
+    assert_eq!(fit_of(&halo2, 2), split);
+}
+
+#[test]
+fn the_halo3_band_cradles_the_border_from_chamfer_to_chamfer() {
+    let under = fit_of(&h3(), 0);
+    assert_eq!((under.band.origin, under.band.width, under.band.height, under.lit), ((-5, 0), 321, 33, 0xb7));
+    let rows = under.band.rows();
+    assert_eq!(rows.iter().map(|row| &row[..48]).collect::<Vec<_>>(), H3_BAND_LEFT);
+    // The right end mirrors the left; the cross is under the middle.
+    for (row, left) in rows.iter().zip(H3_BAND_LEFT) {
+        let right: String = row[321 - 6..].chars().rev().collect();
+        assert_eq!(right.replace('7', "0"), &left[..6]);
+    }
+    assert_eq!(&rows[29][155..165], "333  ++  4");
+    assert_eq!(&rows[30][155..165], "333 ++++ 4");
+    assert_eq!(counts(&under.band), [207, 180, 180, 182, 178, 180, 180, 207]);
+    assert_eq!(under.band.cells.iter().filter(|&&c| c == Cell::Cross).count(), 12);
+}
+
+#[test]
+fn the_segments_light_from_the_left_end_around_to_the_right() {
+    for fixture in [h2(), h3()] {
+        let band = fit_of(&fixture, 0).band;
+        // Each segment's leftmost column is right of the one before's.
+        let left = |segment: u8| {
+            (0..band.width).find(|&x| (0..band.height).any(|y| band.cells[y * band.width + x] == Cell::Segment(segment)))
+        };
+        let starts: Vec<_> = (0..SEGMENTS as u8).map(left).collect();
+        assert!(starts.iter().all(Option::is_some), "{starts:?}");
+        assert!(starts.windows(2).all(|pair| pair[0] <= pair[1]), "{starts:?}");
+        // The cross is between the fourth and fifth, on the wrapped edge.
+        let cross: Vec<usize> = (0..band.width)
+            .filter(|&x| (0..band.height).any(|y| band.cells[y * band.width + x] == Cell::Cross))
+            .collect();
+        assert_eq!(cross.len(), thickness(fit_rows(&fixture)));
+        assert!(starts[3].unwrap() < cross[0] && cross[cross.len() - 1] < starts[4].unwrap());
     }
 }
 
-#[test]
-fn the_cross_is_a_plus_as_high_as_the_meter() {
-    let l = layout(71, 22).unwrap();
-    let rows: Vec<String> =
-        (0..l.height).map(|y| (0..9).map(|x| if l.cross(x, y) { '#' } else { '.' }).collect()).collect();
-    assert_eq!(rows, ["..###....", "..###....", "#######..", "#######..", "#######..", "..###....", "..###...."]);
-    // No segment starts inside it or against it.
-    assert!((0..l.segments[0].0).all(|x| l.segment(x).is_none()));
-}
-
-#[test]
-fn a_plate_too_short_for_the_meter_is_refused_by_name() {
-    // The cross (7), its gap (3), seven gaps (14) and eight segments of 2.
-    let least = 7 + 3 + 14 + SEGMENTS * MIN_SEGMENT;
-    let l = layout(least, 22).unwrap();
-    assert_eq!(widths(&l), [MIN_SEGMENT; 8]);
-    let err = layout(least - 1, 22).unwrap_err();
-    assert!(err.contains("39 texels long") && err.contains("needs 40"), "{err}");
-    assert_eq!(fit(Side::Above, &Outline::default(), 22, 0xb0), Err("the shield plate shows no texel".into()));
-}
-
-#[test]
-fn the_meter_sits_one_clear_row_off_the_plates_edge() {
-    assert_eq!(SEAT, 1);
-    let halo2 = h2();
-    // Over the frame's top row (-1 in the fill's texels): rows -9..-3.
-    let full = fit_of(&halo2, 0);
-    assert_eq!((full.origin, full.layout.width, full.layout.height, full.lit), ((6, -9), 71, 7, 0xb0));
-    let split = fit_of(&halo2, 1);
-    assert_eq!((split.origin, split.layout.width, split.layout.height, split.lit), ((4, -8), 56, 7, 0x6b));
-    assert_eq!(fit_of(&halo2, 2), split);
-    // Under the border's bottom row (27): rows 29..35.
-    let halo3 = h3();
-    let under = fit_of(&halo3, 0);
-    assert_eq!((under.origin, under.layout.width, under.layout.height, under.lit), ((0, 29), 311, 7, 0xb7));
+fn fit_rows(fixture: &Fixture) -> usize {
+    measure(&fixture.plate, 0, &fixture.drawn()).unwrap().plate.rows().len()
 }
 
 /// Whether the layer's pictures show a texel at (`x`, `y`) of the shield
@@ -355,29 +450,33 @@ fn shows(fixture: &Fixture, drawn: &BTreeMap<(TagKey, i64), Vec<Picture>>, layer
 }
 
 #[test]
-fn no_texel_of_the_meter_is_on_the_shield_plate_or_the_tracker() {
+fn no_texel_of_the_band_is_on_or_against_the_shield_plate_or_on_the_tracker() {
     for fixture in [h2(), h3()] {
         let drawn = fixture.drawn();
         for mode in 0..3 {
             let measured = measure(&fixture.plate, mode, &drawn).unwrap();
-            let fit = fit_of(&fixture, mode);
-            let (x0, y0) = fit.origin;
-            for y in y0 - SEAT as i32..y0 + (fit.layout.height + SEAT) as i32 {
-                for x in x0..x0 + fit.layout.width as i32 {
-                    // Nothing of the plate in the meter's rows or the
-                    // clear row on either side of them.
-                    assert!(!measured.plate.covers(x, y), "mode {mode}: ({x}, {y}) is within the plate");
+            let band = fit_of(&fixture, mode).band;
+            let (top, bottom) = (*measured.plate.rows().keys().next().unwrap(), *measured.plate.rows().keys().next_back().unwrap());
+            for by in 0..band.height {
+                for bx in 0..band.width {
+                    if band.cells[by * band.width + bx] == Cell::Clear {
+                        continue;
+                    }
+                    let (x, y) = (band.origin.0 + bx as i32, band.origin.1 + by as i32);
+                    // A clear texel all around it, corners too.
+                    for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (0, 0), (1, 0), (-1, 1), (0, 1), (1, 1)] {
+                        assert!(!measured.plate.covers(x + dx, y + dy), "mode {mode}: ({x}, {y}) is against the plate");
+                    }
                     for layer in fixture.plate.layers() {
                         assert!(!shows(&fixture, &drawn, layer, mode, x, y), "mode {mode}: {} shows at ({x}, {y})", layer.bitmap);
                     }
+                    // It ends level with the plate's far edge.
+                    match fixture.plate.side {
+                        Side::Above => assert!(y <= bottom, "mode {mode}: ({x}, {y}) is under the plate"),
+                        Side::Below => assert!(y >= top, "mode {mode}: ({x}, {y}) is over the plate"),
+                    }
                 }
             }
-            // And the meter is seated: the row past the clear one is the plate's edge.
-            let edge = match fixture.plate.side {
-                Side::Above => y0 + (fit.layout.height + SEAT) as i32,
-                Side::Below => y0 - 1 - SEAT as i32,
-            };
-            assert!((x0..x0 + fit.layout.width as i32).all(|x| measured.plate.covers(x, edge)), "mode {mode}");
         }
     }
 }
@@ -407,21 +506,22 @@ fn the_registration_draws_the_image_at_the_fit_through_the_walks_corners() {
             let fit = fit_of(&fixture, mode);
             let shield = corners(fixture.plate.registration[mode], measured.size);
             let at = registration(fixture.plate.registration[mode], measured.size, &fit);
-            let meter = corners(at, (fit.layout.width, fit.layout.height));
-            // From the same point, the meter starts at its origin in the
+            let meter = corners(at, (fit.band.width, fit.band.height));
+            // From the same point, the band starts at its origin in the
             // shield image's texels and is its own size.
-            assert_eq!(meter[0], shield[0] + fit.origin.0 as f32, "mode {mode}");
-            assert_eq!(meter[2], shield[2] + fit.origin.1 as f32, "mode {mode}");
-            assert_eq!(meter[1] - meter[0], fit.layout.width as f32);
-            assert_eq!(meter[3] - meter[2], fit.layout.height as f32);
+            assert_eq!(meter[0], shield[0] + fit.band.origin.0 as f32, "mode {mode}");
+            assert_eq!(meter[2], shield[2] + fit.band.origin.1 as f32, "mode {mode}");
+            assert_eq!(meter[1] - meter[0], fit.band.width as f32);
+            assert_eq!(meter[3] - meter[2], fit.band.height as f32);
         }
     }
-    // Halo 2 fullscreen: 6 right of and 9 above the fill's top left.
+    // Halo 2 fullscreen: 4 left of and 5 above the fill's top left.
     let full = fit_of(&h2(), 0);
-    assert_eq!(registration((0.0, 0.0), (128, 32), &full), (-5.5 / 71.0, 9.5 / 7.0));
-    // Halo 3: centred as the ramp is, 29 rows down.
+    assert_eq!(registration((0.0, 0.0), (128, 32), &full), (4.5 / 91.0, 5.5 / 28.0));
+    // Halo 3: 5 left of the ramp's image, whose middle is the point, and
+    // on its top row.
     let under = fit_of(&h3(), 0);
-    assert_eq!(registration((0.5, 0.0), (311, 28), &under), (155.5 / 311.0, -28.5 / 7.0));
+    assert_eq!(registration((0.5, 0.0), (311, 28), &under), (160.5 / 321.0, 0.5 / 33.0));
 }
 
 /// The segments the legacy meter shader lights at `fill`: a texel is lit
@@ -455,26 +555,27 @@ fn the_image_is_lit_as_the_plate_and_dim_where_unlit() {
         let (green, alpha) = split(value);
         assert_eq!(u16::from(green) + u16::from(alpha), u16::from(value));
     }
-    let l = layout(71, 22).unwrap();
-    let rgba = meter_rgba(&l, 0xb0);
-    assert_eq!(rgba.len(), 71 * 7 * 4);
-    let texel = |x: usize, y: usize| <[u8; 4]>::try_from(&rgba[(y * 71 + x) * 4..][..4]).unwrap();
-    for y in 0..l.height {
-        for x in 0..l.width {
+    let band = fit_of(&h2(), 0).band;
+    let rgba = meter_rgba(&band, 0xb0);
+    assert_eq!(rgba.len(), 91 * 28 * 4);
+    let texel = |x: usize, y: usize| <[u8; 4]>::try_from(&rgba[(y * 91 + x) * 4..][..4]).unwrap();
+    for y in 0..band.height {
+        for x in 0..band.width {
             let t = texel(x, y);
-            match (l.cross(x, y), l.segment(x)) {
+            match band.cells[y * band.width + x] {
                 // The cross is always lit: nothing in the blue or green.
-                (true, _) => assert_eq!(t, [0, 0, 0, 0xb0]),
-                (false, Some(i)) => assert_eq!(t, [0, 0x84, threshold(i), 0x2c]),
-                (false, None) => assert_eq!((t[0], t[1], t[3]), (0, 0, 0), "({x}, {y})"),
+                Cell::Cross => assert_eq!(t, [0, 0, 0, 0xb0]),
+                Cell::Segment(i) => assert_eq!(t, [0, 0x84, threshold(usize::from(i)), 0x2c]),
+                Cell::Clear => assert_eq!((t[0], t[1], t[3]), (0, 0, 0), "({x}, {y})"),
             }
         }
     }
-    // A gap's texels carry the nearer segment's order, so a filtered edge
-    // never takes its neighbour's: after segment 0 (10..16) the gap is 16, 17.
-    assert_eq!((texel(15, 3)[2], texel(16, 3)[2], texel(17, 3)[2], texel(18, 3)[2]), (1, 1, 32, 32));
-    // Left of the segments nothing is ordered.
-    assert!((0..10).all(|x| texel(x, 0)[2] == 0));
+    // A clear texel beside a segment carries its order, and in a cut the
+    // later segment's, so a filtered edge of an unlit segment never reads
+    // as lit: the top row is segment 1 on columns 8..12, a cut, segment 2.
+    assert_eq!((texel(7, 0)[2], texel(12, 0)[2], texel(13, 0)[2], texel(14, 0)[2]), (32, 32, 64, 64));
+    // Far from any segment nothing is ordered.
+    assert_eq!((texel(0, 0)[2], texel(40, 10)[2]), (0, 0));
 }
 
 #[test]
@@ -486,8 +587,8 @@ fn the_build_writes_one_image_for_each_distinct_fit() {
     // Fullscreen, then the one split-screen fit both split modes share.
     assert_eq!(meter.fits, [fit_of(&halo2, 0), fit_of(&halo2, 1)]);
     assert_eq!(meter.modes.map(|m| m.sequence), [0, 1, 1]);
-    assert_eq!(meter.modes[0].registration, (-5.5 / 71.0, 9.5 / 7.0));
-    assert_eq!(meter.modes[1].registration, (-3.5 / 56.0, 8.5 / 7.0));
+    assert_eq!(meter.modes[0].registration, (4.5 / 91.0, 5.5 / 28.0));
+    assert_eq!(meter.modes[1].registration, (4.5 / 72.0, 4.5 / 26.0));
     assert_eq!(meter.modes[2], meter.modes[1]);
     let rec = decode(def_of(FourCC(*b"bitm")).unwrap(), &meter.bitmap).unwrap();
     let Some(Val::Block(sequences)) = rec.get("sequences") else { panic!("sequences") };
@@ -497,15 +598,15 @@ fn the_build_writes_one_image_for_each_distinct_fit() {
     };
     for (index, fit) in meter.fits.iter().enumerate() {
         let (w, h, rgba) = image_rgba(&rec, index, &mut fetch).unwrap();
-        assert_eq!((w, h), (fit.layout.width, fit.layout.height));
-        assert_eq!(rgba, meter_rgba(&fit.layout, fit.lit));
+        assert_eq!((w, h), (fit.band.width, fit.band.height));
+        assert_eq!(rgba, meter_rgba(&fit.band, fit.lit));
     }
     // Halo 3 draws one plate in every screen mode: one image.
     let halo3 = h3();
     let meter = halo3.meter(&hud(r"halo3\ui\chud\spartan_h3_hud"));
     assert_eq!(meter.fits, [fit_of(&halo3, 0)]);
     assert_eq!(meter.modes.map(|m| m.sequence), [0, 0, 0]);
-    assert!(meter.modes.iter().all(|m| m.registration == (155.5 / 311.0, -28.5 / 7.0)));
+    assert!(meter.modes.iter().all(|m| m.registration == (160.5 / 321.0, 0.5 / 33.0)));
 }
 
 #[test]
@@ -514,7 +615,7 @@ fn a_store_lacking_a_bitmap_of_the_plate_is_refused_by_name() {
     fixture.art.remove(&h2_tracker_key());
     let err = make(&hud(r"ui\hud\masterchief"), &fixture.plate, &fixture.art, &mut fixture.fetch()).err().unwrap();
     assert!(err.contains("motion_sensor") && err.contains("which the store lacks"), "{err}");
-    // A shield meter that shows nothing has no band to size the meter from.
+    // A shield meter that shows nothing has no plate to wrap.
     let mut fixture = h3();
     let blank = [0, 0, 0x40, 0];
     let mut raws = Vec::new();
@@ -523,6 +624,53 @@ fn a_store_lacking_a_bitmap_of_the_plate_is_refused_by_name() {
     fixture.raws.extend(raws);
     let err = make(&hud("h"), &fixture.plate, &fixture.art, &mut fixture.fetch()).err().unwrap();
     assert!(err.contains("shows no texel"), "{err}");
+}
+
+#[test]
+fn a_band_that_cannot_be_made_is_refused_by_name() {
+    let fixture = h2();
+    let measured = measure(&fixture.plate, 0, &fixture.drawn()).unwrap();
+    // Something else drawn with the shield meter where the band goes: the
+    // left end, 4 texels left of the fill on its sixth row.
+    let dot = Picture { width: 1, height: 1, rgba: vec![255; 4] };
+    let mut other = Outline::default();
+    other.add(&dot, false, (-4, 5));
+    let mut blocked = measured.clone();
+    blocked.others.push(other);
+    let err = fit(Side::Above, &blocked).unwrap_err();
+    assert!(err.contains("meets a widget drawn with the shield meter at (-4, 5)"), "{err}");
+    // No plate at all.
+    let none = Measured { plate: Outline::default(), ..measured.clone() };
+    assert_eq!(fit(Side::Above, &none), Err("the shield plate shows no texel".into()));
+    // A plate too small for eight segments: 6 texels by 3.
+    let slab = Picture { width: 6, height: 3, rgba: vec![255; 6 * 3 * 4] };
+    let mut small = Outline::default();
+    small.add(&slab, false, (0, 0));
+    let err = wrap(small.rows(), Side::Above, BAND_GAP, BAND_MIN, SEGMENTS).unwrap_err();
+    assert!(err.contains("the health band"), "{err}");
+    // And a diamond: its slanted sides take no cut, so the cuts fall on one
+    // another.
+    let mut diamond = Outline::default();
+    for (row, half) in [0, 10, 20, 30, 40, 30, 20, 10, 0].into_iter().enumerate() {
+        let line = Picture { width: 2 * half + 2, height: 1, rgba: vec![255; (2 * half + 2) * 4] };
+        diamond.add(&line, false, (40 - half as i32, row as i32));
+    }
+    assert!(wrap(diamond.rows(), Side::Above, BAND_GAP, BAND_MIN, SEGMENTS).is_err());
+}
+
+#[test]
+fn the_outline_runs_from_the_far_edges_left_end_around_to_its_right() {
+    let measured = measure(&h2().plate, 0, &h2().drawn()).unwrap();
+    // Texel corners: up the lower chamfer and the end, over the top, down.
+    assert_eq!(
+        path(measured.plate.rows(), Side::Above).unwrap(),
+        [(10, 23), (0, 13), (0, 5), (6, -1), (77, -1), (83, 5), (83, 13), (73, 23)]
+    );
+    let measured = measure(&h3().plate, 0, &h3().drawn()).unwrap();
+    assert_eq!(
+        path(measured.plate.rows(), Side::Below).unwrap(),
+        [(8, 0), (0, 8), (0, 28), (311, 28), (311, 8), (303, 0)]
+    );
 }
 
 #[test]
@@ -557,10 +705,11 @@ fn a_sequence_of_sprites_is_measured_by_each_sprites_part_of_its_sheet() {
     assert_eq!(found.iter().map(|p| (p.width, p.height)).collect::<Vec<_>>(), [(4, 4), (4, 4)]);
     let mut outline = Outline::default();
     outline.add(&found[0], false, (0, 0));
-    assert_eq!(outline.rows(), Some((0, 0)));
+    assert_eq!(outline.bounds(), Some((0, 0, 3, 0)));
     outline.add(&found[1], false, (0, 0));
-    assert_eq!(outline.rows(), Some((0, 3)));
-    assert_eq!(outline.run(Side::Above), Some(Run { edge: 0, start: 0, len: 4 }));
+    assert_eq!(outline.bounds(), Some((0, 0, 3, 3)));
+    assert_eq!(outline.rows().get(&3), Some(&(0, 3)));
+    assert!(outline.covers(2, 3) && !outline.covers(2, 1));
     assert!(pictures(&rec, 1, &mut fetch).is_err());
     assert!(pictures(&rec, -1, &mut fetch).is_err());
 }
