@@ -301,7 +301,13 @@ capture() {
   agent_wait "$socket" "$(jq -cn --arg map "$map" \
     --argjson tick "$((capture_tick + clip_ticks + 3))" '{phase:"gameplay", $map, $tick}')" \
     >/dev/null
-  if ! result="$(agent "$socket" render.capture_clip.status "$clip_id")" ||
+  # The PNGs are written on their own thread, which can trail the game.
+  for ((i = 0; i < 300; i++)); do
+    result="$(agent "$socket" render.capture_clip.status "$clip_id")" || break
+    jq -e '.written == .frames' <<< "$result" >/dev/null && break
+    sleep 1
+  done
+  if [[ -z "${result:-}" ]] ||
      ! jq -e --argjson count "$clip_frames" '.written == $count and .frames == $count' \
        <<< "$result" >/dev/null; then
     agent "$socket" render.stats >&2 || true

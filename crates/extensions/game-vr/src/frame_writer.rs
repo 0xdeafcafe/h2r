@@ -184,6 +184,16 @@ fn readback_for(
         });
     }
     let window = native_render::Readback::new(move |result| {
+        // A clip's frame is encoded and written on the clip writer's own
+        // thread, so the render thread only reads it back.
+        let result = match (clip, shot.is_none() && write.is_none()) {
+            (true, true) => return clip_writer::send(clips, n, result),
+            (true, false) => {
+                clip_writer::send(clips, n, result.clone());
+                result
+            }
+            (false, _) => result,
+        };
         let png = result.and_then(|((w, h), rgba)| {
             let mut png = Vec::new();
             crate::png_out::encode_png(&mut png, &rgba, w, h)
@@ -200,12 +210,6 @@ fn readback_for(
                 Err(e) => eprintln!("{DIR_ENV}: present {n}: {e}"),
             }
         }
-        if clip {
-            clips.write(n, 0, |path| match &png {
-                Ok(png) => std::fs::write(path, png).map_err(|e| e.to_string()),
-                Err(e) => Err(e.clone()),
-            });
-        }
         if let Some(write) = write {
             let written = png.and_then(|png| {
                 if let Some(dir) = write.path.parent() {
@@ -219,6 +223,52 @@ fn readback_for(
         }
     });
     Some(if eyes { window.with_eyes(move |r| eye_answer(r, native_render::EyeFormat::Rgba)) } else { window })
+}
+
+/// Encodes and writes clip frames off the render thread. A clip's frames
+/// are kept scenes in the render mailbox (`frame_scene::mailbox`), which
+/// holds only a few: PNG work on the render thread let a busy machine fall
+/// that far behind and drop frames, failing the clip. The thread takes
+/// them in present order, which [`ClipCapture::write`] requires.
+mod clip_writer {
+    use std::sync::Mutex;
+    use std::sync::mpsc::{Sender, channel};
+
+    use game_render::render_agent::clip::ClipCapture;
+
+    type Job = (&'static ClipCapture, u64, native_render::ReadbackResult);
+
+    static JOBS: Mutex<Option<Sender<Job>>> = Mutex::new(None);
+
+    pub fn send(clips: &'static ClipCapture, n: u64, result: native_render::ReadbackResult) {
+        let mut jobs = JOBS.lock().unwrap_or_else(|e| e.into_inner());
+        let tx = jobs.get_or_insert_with(|| {
+            let (tx, rx) = channel::<Job>();
+            std::thread::Builder::new()
+                .name("clip writer".into())
+                .spawn(move || {
+                    for (clips, n, result) in rx {
+                        write(clips, n, result);
+                    }
+                })
+                .expect("clip writer thread");
+            tx
+        });
+        if let Err(e) = tx.send((clips, n, result)) {
+            let (clips, n, result) = e.0;
+            write(clips, n, result);
+        }
+    }
+
+    pub fn write(clips: &ClipCapture, n: u64, result: native_render::ReadbackResult) {
+        clips.write(n, 0, |path| {
+            let ((w, h), rgba) = result?;
+            let mut png = Vec::new();
+            crate::png_out::encode_png(&mut png, &rgba, w, h)
+                .map_err(|e| format!("encoding the PNG: {e}"))?;
+            std::fs::write(path, png).map_err(|e| e.to_string())
+        });
+    }
 }
 
 #[cfg(test)]
@@ -337,7 +387,15 @@ mod tests {
         CLIP.bind(43, Some(13));
         assert!(readback_for(&NO_CAPTURE, &CLIP, None, false, 43).is_none(), "after the clip");
 
-        let done = CLIP.status(p.id).unwrap();
+        // The clip writer's thread writes them.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let done = loop {
+            let done = CLIP.status(p.id).unwrap();
+            if done.written == done.frames || std::time::Instant::now() > deadline {
+                break done;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
         assert_eq!((done.written, done.frames), (2, 2));
         for index in 0..2 {
             let png = std::fs::read(p.path.join(format!("frame-{index:05}.png"))).unwrap();
