@@ -23,6 +23,9 @@
 //! - [`map`](self::map): the map: the base's scenario made the stage's, a `fresh`
 //!   build over a `TagSource` (the disc map or the tag tree), the report
 //!   and the package.
+//! - [`memo`]: the base's tags kept across builds in the process, by the
+//!   fingerprint of its files, so a later build over the same disc map
+//!   neither extracts nor hashes them again.
 //!
 //! - [`fits`]: the `fits` table, the tag memory content takes against the
 //!   room in each multiplayer map on the user's disc.
@@ -47,9 +50,11 @@ pub mod kit;
 pub mod layout;
 pub mod light;
 pub mod map;
+pub mod memo;
 pub mod mesh;
 pub mod sky;
 pub mod texture;
+pub mod timing;
 
 pub use self::map::{Base, Built, Project, build};
 pub use layout::{Layout, Lights, Player, SubjectPlace};

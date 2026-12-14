@@ -272,7 +272,7 @@ glue is `crates/extensions/game-superbounce/src/player_bot.rs`.
 | The seat | stays the player's: no sign-in, no bot account, and the game record does not mark it a bot |
 | Where it plays | multiplayer games and campaign levels; elsewhere (menus, loads) the real pad goes through and the brain waits |
 | In a campaign | the seat is played alone (`bots::coop::set_solo`): the brain reads the campaign as a co-op Clanker does, its enemies the level's AI actors on teams the engine counts hostile to the player (`bots::coop::read_enemies`), never Marines; with no people to assist it plays free, fighting, picking up weapons and ammo |
-| Nav mesh | asked for as `player.goto` asks, so no phantom need be in the game |
+| Nav mesh | asked for as `player.goto` asks, so no phantom need be in the game, under `player_goto::nav_name`: the map's own name, a Firefight kit's alias included, which the nav worker builds under |
 
 With `on: true`, set `difficulty` (`easy`, `normal` (default),
 `heroic`, `legendary`), `style`, the Clankers page's Aggression
@@ -280,7 +280,7 @@ With `on: true`, set `difficulty` (`easy`, `normal` (default),
 reads the state; a new ask starts a new brain.
 
 The reply includes `on`, `driving`, `difficulty`, `style`, `engage`, `name`,
-`ticks`, `off`, `game` and `route`.
+`ticks`, `off`, `game`, `route`, `nav`, `brain` and `firefight`.
 
 - `driving`: the brain's pad reached the game at the last read.
 - `name`: the name its personality comes from.
@@ -291,6 +291,15 @@ The reply includes `on`, `driving`, `difficulty`, `style`, `engage`, `name`,
 - `game`: `campaign` or `multiplayer`, at the last read.
 - `route`: the route's progress, while one is set and after the seat is
   handed back (as it stood then).
+
+A seat that is `driving` and stands still is read from the last three,
+present while the brain has the seat:
+
+| Field | Says |
+|---|---|
+| `nav` | `{map, state, why?}`: the name the map's nav mesh is kept under and `ready`, `loading` (being read or built) or `failed`. Without a ready mesh the brain cannot walk |
+| `brain` | the brain's diagnostics at its last decision (`bots::stats::CombatStats`, a sim report's `combat`): `sight` (`alive`, `no_living_unit`, `no_player`, `read_fault`), `goal`, `target`, `range`, `last_decisions`, and `goal_decisions` beside `standing_decisions`, the decisions by goal and how many of them stood still |
+| `firefight` | in a Firefight match, what the plan last asked (`bots::firefight::State::view`): `goal` (`hunt`, `hold`, `free`), `at`, `radius`, `actor` (the hunted actor's datum index, as `ai.actors` lists it), `hunting_since`, `quiet_since` and `returning` |
 
 ### One destination
 
@@ -632,6 +641,7 @@ boundary while the game ticks. The wire types are `agent_proto::sim`.
 | `sim.state.set` | act | `{player, pos?, exact?, yaw?, pitch?, facing? (or forward?), team?, health?, shield?, grenades?, ammo?}`: host writes; `pos` and the facing go through the game's own teleport, answered after the next tick |
 | `sim.give` | act | `{player, weapon, ammo?, keep?}`: the game makes a weapon from a `weap` tag (datum or name) and gives it to the player's unit; answered after the next tick |
 | `sim.spawn` | act | `{tag, pos, yaw?}`: the game makes an object from its tag at `pos`; answered after the next tick |
+| `sim.unit.enter` | act | `{unit, vehicle, seat?}`: the game's seat entry puts a unit in a vehicle; answered after the next tick ([below](#simunitenter-seat-a-unit-in-a-vehicle)) |
 | `sim.bsp.switch` | act | `{bsp}`: switches the structure BSP as HaloScript `switch_bsp` does; answered after the switch with `{from, to, bsp}` ([BSP switch](#the-games-own-functions-teleport-give-spawn)) |
 | `sim.map_cache` | read | `{}` returns `current`, copier `state` (0 idle), `destination` and six `slots` with `slot`, `path` and numeric header `checksum`. Missing indices and an idle destination are null. An empty path prevents reuse even if the slot still holds a checksum. Compare the current slot with `edit.map` after a sandbox switch. See [cache slots](../../runtime/cache-slots.md#changed-maps). |
 | `sim.bsps` | read | `{}`: `{loaded, active, count}`, the loaded and active structure BSP (-1 for none) and the scenario's count; the debug menu's World > Switch BSP lists them |
@@ -1098,6 +1108,37 @@ game renders the editor view. A session pause alone keeps calls queued.
 
 All four are host writes: refused in a co-op session or on a multiplayer
 client, and only at a tick boundary, as `sim.state.set`.
+
+### `sim.unit.enter`: seat a unit in a vehicle
+
+`sim.unit.enter {unit, vehicle, seat?}` seats a unit as the script call
+`unit_enter_vehicle` does: the guest's seat entry (`UNIT_ENTER_VEHICLE`,
+`0x11ade0`) with the vehicle in EBX and the unit and the seat label on the
+stack (`Call::UnitEnter` in `crates/extensions/agent/src/sim/calls.rs`,
+`Sim::unit_enter`). The Studio stage's `seat` and `drive` actions wait for
+this method.
+
+- **`unit`** is `player.<n>` (that player's unit) or a unit spelled as
+  `world.object` spells it (`actor.12340000`). **`vehicle`** is
+  `vehicle.<8 hex digits>`.
+- **`seat`** is the seat's label in the vehicle tag (`warthog_d` for a
+  Warthog's driver), a string ID the loaded map names. Without it the
+  vehicle's first seat is used, which is the driver's.
+- The routine answers nothing and seats no one when the seat is taken or
+  the unit's animation graph has no mode for the label, so the call checks
+  the unit's parent afterwards. The answer is `{unit, vehicle, seat,
+  session}` (handles in hex), or `UNAVAILABLE` with the reason when the
+  unit or vehicle is gone, the vehicle has no seats, or no one was seated.
+- A host write: refused in a co-op session or on a multiplayer client
+  (`INVALID_REQUEST`), as `sim.give`. A seat the map has no string ID for,
+  a vehicle id that is not a vehicle, a bad id or an unknown field is
+  `INVALID_PARAMS`.
+
+```sh
+h2 agent sim.objects '{"kinds":["vehi"]}'            # the vehicle's id
+h2 agent sim.unit.enter '{"unit":"player.0","vehicle":"vehicle.12340000"}'
+h2 agent sim.unit.enter '{"unit":"player.0","vehicle":"vehicle.12340000","seat":"warthog_p"}'
+```
 
 ### AI squads: `sim.ai.squads` and `sim.ai.place`
 

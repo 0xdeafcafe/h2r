@@ -101,7 +101,7 @@ source block `encode(decode(block))` is the block.
   BSP"). `unknown_0c`, the opaque vertex count, sizes lightmap bucket
   ranges ([structure-bsp.md](../../formats/tags/structure-bsp.md)): a section
   that a lightmap bucket reference reaches keeps its vertex count and
-  order, so it is refused for the grown class. A definition is reached
+  order, so an edit that changes either is refused when it is made (`GeometrySession::stage`), and a selection or a move never is. A definition is reached
   through its placements' instance references; a cluster's reference is
   chosen by a render-key field that is not mapped to clusters, so any
   cluster reference with an offset in a flagged bucket refuses every
@@ -311,7 +311,16 @@ only (above). Rewriting bucket streams is deferred.
   `bsp_mopp` write them for converted objects). The object's small trees
   make this the compiler's first user. **From render** makes a
   collision mesh from a render section's faces, welded and joined into
-  convex polygons. The session opens a BSP as `coll_bsp:<tag>:<n>`
+  convex polygons (`collision_build::from_render`). Faces drawn in
+  layers (an overlay on a wall) overlap on one plane, which a 2D tree
+  cannot hold; `collision_build::disjoint` cuts them apart first. Larger
+  polygons are kept first (ties by index); a polygon that overlaps a kept
+  one with the same facing (either facing when one is two-sided) loses
+  the part under it, its rest cut into convex pieces along the kept
+  polygon's edge lines, and one wholly under is left out. The result
+  lists each output's source, the inputs cut and the inputs left out. A
+  pair the compiler still cannot separate is named in its
+  `Overlap` error (`tree2d.rs`). The session opens a BSP as `coll_bsp:<tag>:<n>`
   (`geometry-edit/src/coll_target.rs`); modeling.md, "The collision
   compiler", has its write.
 - **`phmo`.** The Modeling panel and `model.physics.set` edit the local

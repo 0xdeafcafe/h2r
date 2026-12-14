@@ -213,6 +213,14 @@ opt-level = 2
 [profile.dev.package.light-bake]
 opt-level = 2
 
+# The structure import compiles a level's collision BSP and cuts its faces
+# into rooms (the starter-map disc tests); unoptimised that is half a minute
+# for a multiplayer level and minutes for a campaign one.
+[profile.dev.package.collision-build]
+opt-level = 2
+[profile.dev.package.structure-import]
+opt-level = 2
+
 # Small codec and checksum crates that tests push whole images and maps
 # through. Unoptimised they run 10 to 50 times slower, and they compile in
 # seconds either way.

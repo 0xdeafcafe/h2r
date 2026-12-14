@@ -584,6 +584,50 @@ impl App {
 /// cache of `source` that has a tag of the same group and name with data.
 /// Nothing is opened when every tag has its data.
 pub fn resolve_elsewhere(source: &MapSource, doc: &mut TagDoc, own: &str) {
+    resolve_elsewhere_with(doc, own, |cache| source.open_map(cache).ok());
+}
+
+/// Where `source`'s shared caches are, found on the UI thread (no file is
+/// opened), so a level's open can resolve [`resolve_elsewhere`] on its
+/// worker (`app::loading`). A cache the source has no file for is left out,
+/// as [`MapSource::open_map`] would fail it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SharedCacheFiles(Vec<(&'static str, PathBuf, Option<(u64, u64)>)>);
+
+impl SharedCacheFiles {
+    pub fn of(source: &MapSource) -> Self {
+        let found = SHARED_CACHES
+            .iter()
+            .filter_map(|(_, cache)| {
+                let (path, region) = source.location(cache).ok()?;
+                Some((*cache, path, region))
+            })
+            .collect();
+        Self(found)
+    }
+
+    /// [`resolve_elsewhere`] over these files.
+    pub fn resolve(&self, doc: &mut TagDoc, own: &str) {
+        resolve_elsewhere_with(doc, own, |cache| self.open(cache));
+    }
+
+    /// The cache `name` as [`MapSource::open_map`] opens it.
+    pub(super) fn open(&self, name: &str) -> Option<Map<BufReader<File>>> {
+        let (_, path, region) = self.0.iter().find(|(cache, ..)| *cache == name)?;
+        let (base, len) = match *region {
+            Some(region) => region,
+            None => (0, std::fs::metadata(path).ok()?.len()),
+        };
+        Map::from_region(BufReader::new(File::open(path).ok()?), base, len).ok()
+    }
+}
+
+/// [`resolve_elsewhere`] with each shared cache opened by `open`.
+fn resolve_elsewhere_with(
+    doc: &mut TagDoc,
+    own: &str,
+    mut open: impl FnMut(&str) -> Option<Map<BufReader<File>>>,
+) {
     let lacking: Vec<(TagId, map::FourCC, String)> = doc
         .tags()
         .iter()
@@ -597,7 +641,7 @@ pub fn resolve_elsewhere(source: &MapSource, doc: &mut TagDoc, own: &str) {
         if cache.eq_ignore_ascii_case(own) {
             continue;
         }
-        let Ok(m) = source.open_map(cache) else {
+        let Some(m) = open(cache) else {
             continue;
         };
         let have: std::collections::HashSet<(map::FourCC, &str)> = m

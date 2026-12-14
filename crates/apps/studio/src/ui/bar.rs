@@ -17,6 +17,9 @@ use crate::play::pair::Request;
 use crate::theme::{self, Fonts, icon};
 use crate::update::Restart;
 
+/// Why the World's rows in the Workspace menu are off (`Panel::closable`).
+const WORLD_OPEN: &str = "The World is always open";
+
 /// The window's padding at its left and right edges.
 pub(super) const EDGE: f32 = theme::BAR_PAD_X;
 
@@ -267,8 +270,6 @@ fn tile(id: &'static str) -> MenuItem<&'static str> {
     };
     item.title = match id {
         "films" => "Captures",
-        "engine-simulations" => "Playtests",
-        "engine-benchmarking" => "Timing",
         "game-modes" => "Browse rules",
         "game-variants" => "Variants",
         "imports" => "Imports",
@@ -285,8 +286,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let item = tile(id);
         match id {
             "maps" => item.current(app.session.is_open() && !app.frame.home && !app.frame.repository),
-            "map-tags" | "sky" | "lightmaps" | "forge" => item.off((!app.session.is_open()).then_some("Open a scenario first")),
-            "water" => item.off(app.water_off().as_deref()),
+            "lightmaps" | "forge" => item.off((!app.session.is_open()).then_some("Open a scenario first")),
             "tags" => item.current(app.frame.repository && !app.frame.home),
             "films" => item.current(!app.frame.home && films_shown(app)),
             "games" => item.current(app.frame.home && !app.frame.devices),
@@ -309,12 +309,8 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         }
         Some("new-map") => app.dialogs.new_map = Some(Default::default()),
         Some("games") => actions.push(Action::Row(Row::Games)),
-        Some("new-asset") => app.new_asset.form.open = true,
         Some("tags") => actions.push(Action::Row(Row::Tags)),
-        Some("map-tags") => actions.push(Action::Row(Row::MapTags)),
         Some("text") => actions.push(Action::OpenText),
-        Some("sky") => actions.push(Action::OpenSky),
-        Some("water") => actions.push(Action::PlaceWater),
         Some("fonts") => actions.push(Action::OpenFonts),
         Some("lightmaps") => actions.push(Action::OpenLightmaps),
         Some("imports") => actions.push(Action::Row(Row::Imports)),
@@ -348,7 +344,7 @@ fn films_shown(app: &App) -> bool {
 /// running game.
 fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let picked = controls::ribbon(ui, "Engine", "bar-engine", "Interface, live game and testing tools", ENGINE_GROUPS, |id| {
-        let needs_level = matches!(id, "engine-physics" | "map-review" | "engine-simulations" | "engine-benchmarking" | "engine-patches");
+        let needs_level = matches!(id, "engine-patches");
         tile(id).off((needs_level && !app.session.is_open()).then_some("Open a scenario first"))
     });
     use crate::ui::content_rows::Row;
@@ -361,10 +357,6 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("engine-session") => actions.push(Action::Row(Row::EngineSession)),
         Some("engine-rendering") => actions.push(Action::Row(Row::EngineRendering)),
         Some("engine-objects") => actions.push(Action::Row(Row::EngineObjects)),
-        Some("engine-physics") => actions.push(Action::Row(Row::EnginePhysics)),
-        Some("map-review") => actions.push(Action::Row(Row::MapReview)),
-        Some("engine-simulations") => actions.push(Action::Row(Row::EngineSimulations)),
-        Some("engine-benchmarking") => actions.push(Action::OpenEngineBench),
         Some("engine-patches") => actions.push(Action::Row(Row::EnginePatches)),
         _ => {}
     }
@@ -497,7 +489,7 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
                 .row(),
             MenuItem::new(Pane::Browser, "workspace-browser", icon::TREE, browser, about)
                 .checked(dock.is_open(home))
-                .off(locked)
+                .off(locked.or((!home.closable()).then_some(WORLD_OPEN)))
                 .row(),
             MenuItem::new(Pane::Inspector, "workspace-inspector", icon::SLIDERS, "Inspector", "Show the selection's fields and tools")
                 .checked(dock.is_open(Panel::Bench))
@@ -527,6 +519,7 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
         rows.extend(Panel::ALL.into_iter().map(|p| {
             MenuItem::new(Pane::Panel(p), format!("workspace-panel-{}", p.id()), panel_icon(p), p.label(), "Show or close this panel")
                 .checked(dock.is_open(p))
+                .off((!p.closable()).then_some(WORLD_OPEN))
                 .row()
         }));
         rows
@@ -544,6 +537,7 @@ fn workspace_menu(ui: &Ui, app: &mut App) {
         }
         Pane::Lock => app.frame.panels[index].locked = !app.frame.panels[index].locked,
         Pane::Browser => {
+            // The World never closes; in the map workspace this row is off.
             let home = if index == 0 { Panel::Library } else { Panel::World };
             let dock = &mut app.frame.docks[index];
             let on = dock.is_open(home);

@@ -1,38 +1,35 @@
-//! The Firefight HUD (docs/formats/firefight/firefight.md, "The HUD"): the block at the
-//! bottom right, above Halo 2's score plate, as kit elements, in Halo 2's
-//! own HUD font and colour. What it shows and how is Halo 3: ODST's
-//! Firefight (a lives count, the set's numeral, a circle a round and a
-//! bar a wave filling from the left, the skulls on, a centred line for
-//! what begins); every piece is Halo 2's or drawn from strokes of ours.
+//! The Firefight HUD (docs/formats/firefight/firefight.md, "The HUD"): two lines of
+//! words over Halo 2's score plate at the frame's bottom right, as kit
+//! elements, in the plate's own font, colour and case, ending where the
+//! plate's own text ends ([`crate::plate::TEXT_END`]). Every readout is a
+//! word and its number, so each says what it is; the score is the plate's.
 //!
-//! - `ff.score`, `ff.lives`, `ff.progress`: three right-justified lines,
-//!   14 pixels apart, from the frame's bottom right corner up. The
-//!   progress line has words only for what the pips cannot say: a bonus
-//!   round's clock, and the round of a definition with over three;
-//! - `ff.enemies`: a strip meter (`Art::StripMeter`, 92 by 8) over them,
-//!   the enemies left over the wave's total, or the bonus round's time;
-//! - `ff.set`, `ff.round.0..2`, `ff.wave.0..4`: the set's numeral, then a
-//!   circle a round and a slanted bar a wave ([`pip_glyphs`],
-//!   `font::skulls::Pip`), each a gauge of two steps: faint for a round or
-//!   wave to come, lit for the one on and those done;
+//! - `ff.lives`: the lives left, `Lives 4`, right-justified at the block's
+//!   right end;
+//! - `ff.enemies`: the enemies left in the wave, `Enemies 12`, left of the
+//!   lives on the same line;
+//! - `ff.wave`: the wave of the round, `Wave 3 of 5`, on the line above, or
+//!   a bonus round's clock, `Bonus 0:42`;
+//! - `ff.round`: the round of the set, `Round 2 of 3`, left of the wave,
+//!   after the set's number where sets repeat, `Set 2  Round 2 of 3`;
 //! - `ff.skull.0..6`: seven gauges of two steps, off and on, one fixed slot
-//!   a skull ([`SKULL_SLOTS`]), the pictures drawn from the skulls' strokes
-//!   (`font::skulls`, from `game::skull_glyphs`'s strokes);
+//!   a skull ([`SKULL_SLOTS`]) in a row over the lines, the pictures drawn
+//!   from the skulls' strokes (`font::skulls`, from `game::skull_glyphs`'s
+//!   strokes);
 //! - `ff.banner`: the game's own timed centred line (`Kind::Banner`, the
 //!   line the respawn timer sits under): the set, the round, the skull or
 //!   the wave that begins, and the ends. The game draws and fades it.
 //!
-//! One layout: a state never adds, removes or moves an element, so the
-//! skull slots, the pips and the meter keep their places. The quarter
-//! screen (three or four players) draws the lives and progress lines and
-//! the pips alone, one line lower. Where the lines' words and the places
-//! differ by screen the game (`game::firefight::hud::layout`) is the
-//! source and the HUD takes its numbers; the game gives one [`State`] for
-//! each local user's screen.
+//! One layout: a state never adds, removes or moves an element, so each
+//! readout and each skull keeps its place. The quarter screen (three or
+//! four players) draws the lives, the enemies and the wave, one plate line
+//! lower. The game (`game::firefight::hud::layout`) is the source of the
+//! words and checks the places against the plate; it gives one [`State`]
+//! for each local user's screen.
 //!
 //! A skull switched on blinks three times ([`Motion::Arrive`]) and stays
-//! lit, and so does a pip as its round or wave begins; the last life
-//! blinks the same way; the meter eases.
+//! lit; the last life blinks the same way; no lives left is the warning
+//! colour.
 //!
 //! The forge monitor's pills ([`super::forge`]) keep this module's count
 //! constants ([`COUNT_MAX`], [`COUNT_LONGEST`], [`PILL_STEP`]).
@@ -42,10 +39,10 @@ use crate::motion::Motion;
 
 pub const NAME: &str = "firefight";
 
-pub const SCORE: &str = "ff.score";
 pub const LIVES: &str = "ff.lives";
-pub const PROGRESS: &str = "ff.progress";
 pub const ENEMIES: &str = "ff.enemies";
+pub const WAVE: &str = "ff.wave";
+pub const ROUND: &str = "ff.round";
 pub const BANNER: &str = "ff.banner";
 
 /// How many skull slots: Ghost, Catch, Black Eye, Thunderstorm, Famine,
@@ -63,44 +60,29 @@ pub const SKULLS: [&str; SKULL_SLOTS] = [
     "ff.skull.6",
 ];
 
-/// The set's numeral, left of the pips.
-pub const SET: &str = "ff.set";
-/// The round pips: a set's rounds, ODST's three.
-pub const ROUND_PIPS: usize = 3;
-pub const ROUNDS: [&str; ROUND_PIPS] = ["ff.round.0", "ff.round.1", "ff.round.2"];
-/// The wave pips: a round's waves, five in every definition
-/// (`firefight::validate`).
-pub const WAVE_PIPS: usize = 5;
-pub const WAVES: [&str; WAVE_PIPS] = [
-    "ff.wave.0",
-    "ff.wave.1",
-    "ff.wave.2",
-    "ff.wave.3",
-    "ff.wave.4",
-];
-
 /// The elements' ids, in draw order.
-pub const IDS: [&str; 4 + SKULL_SLOTS + 1 + 1 + ROUND_PIPS + WAVE_PIPS] = [
-    SCORE, LIVES, PROGRESS, ENEMIES, SKULLS[0], SKULLS[1], SKULLS[2], SKULLS[3], SKULLS[4],
-    SKULLS[5], SKULLS[6], BANNER, SET, ROUNDS[0], ROUNDS[1], ROUNDS[2], WAVES[0], WAVES[1],
-    WAVES[2], WAVES[3], WAVES[4],
+pub const IDS: [&str; 4 + SKULL_SLOTS + 1] = [
+    LIVES, ENEMIES, WAVE, ROUND, SKULLS[0], SKULLS[1], SKULLS[2], SKULLS[3], SKULLS[4], SKULLS[5],
+    SKULLS[6], BANNER,
 ];
 
-/// The widest score line: two teams at the most points.
-pub const SCORE_LONGEST: &str = "RED 9999999 BLUE 9999999";
-/// The widest lives line.
-pub const LIVES_LONGEST: &str = "LIVES 999";
-/// The widest progress line: the round of a definition with the most.
-pub const PROGRESS_LONGEST: &str = "ROUND 12 OF 12";
-/// The widest set numeral.
-pub const SET_LONGEST: &str = "256";
+/// The widest lives words: 64 pixels in font 6, the room the enemies
+/// stand clear of.
+pub const LIVES_LONGEST: &str = "Lives 999";
+/// The widest enemies words.
+pub const ENEMIES_LONGEST: &str = "Enemies 999";
+/// The widest wave words: 92 pixels in font 6, the room the round stands
+/// clear of (a bonus round's clock, `Bonus 99:59`, is 83).
+pub const WAVE_LONGEST: &str = "Wave 16 of 16";
+/// The widest round words: the last set of a definition with the most
+/// rounds.
+pub const ROUND_LONGEST: &str = "Set 256  Round 12 of 12";
 /// The widest banner.
 pub const BANNER_LONGEST: &str = "BONUS OVER 99 LIVES";
 
 /// The skull pictures' first code unit, U+E600 (`font::skulls::FIRST`).
 pub const SKULL_FIRST: u16 = font::skulls::FIRST;
-/// The skull pictures' size, wide and tall: inside the full screen's 16
-/// pixel slots and the half screen's 14.
+/// The skull pictures' size, wide and tall.
 pub const SKULL_PICTURE: i16 = font::skulls::PICTURE as i16;
 
 /// Skull slot `slot`'s pictures: step 0 off, step 1 on.
@@ -109,15 +91,6 @@ pub const fn skull_glyphs(slot: usize) -> Glyphs {
         first: font::skulls::unit(slot, false),
         steps: 1,
         size: (SKULL_PICTURE, SKULL_PICTURE),
-    }
-}
-
-/// A pip's pictures: step 0 faint, step 1 lit (`font::skulls::Pip`).
-pub const fn pip_glyphs(pip: font::skulls::Pip) -> Glyphs {
-    Glyphs {
-        first: pip.unit(false),
-        steps: 1,
-        size: (pip.width() as i16, font::skulls::PIP as i16),
     }
 }
 
@@ -225,24 +198,18 @@ pub enum LivesLook {
 /// What the HUD shows one local user.
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct State {
-    /// The score line's words; none when it is hidden.
-    pub score: Option<String>,
-    /// The lives line's words and look; none for a viewer with no count.
+    /// The lives' words and look; none for a viewer with no count.
     pub lives: Option<(String, LivesLook)>,
-    pub progress: Option<String>,
-    /// The enemies meter's fill, 0 to 1; none when it is hidden.
-    pub enemies: Option<f32>,
+    /// The enemies' words; none while no wave is on.
+    pub enemies: Option<String>,
+    /// The wave's words, or a bonus round's clock.
+    pub wave: Option<String>,
+    /// The round's words, after the set's where sets repeat.
+    pub round: Option<String>,
     /// Which skull slots are on.
     pub skulls: [bool; SKULL_SLOTS],
     /// The banner's words.
     pub banner: Option<String>,
-    /// The set's numeral; none in a definition whose sets do not repeat.
-    pub set: Option<String>,
-    /// The round pips: none for one not shown, else whether it is lit
-    /// (the round on, or one done).
-    pub rounds: [Option<bool>; ROUND_PIPS],
-    /// The wave pips, as the rounds'.
-    pub waves: [Option<bool>; WAVE_PIPS],
 }
 
 /// Every element hidden: no match runs.
@@ -254,7 +221,6 @@ pub fn hidden() -> Values {
 pub fn values(state: &State) -> Values {
     let mut out = Values::default();
     let text = |t: &Option<String>| t.as_ref().map_or_else(Value::hidden, |t| Value::text(t.clone()));
-    out.set(SCORE, text(&state.score));
     out.set(
         LIVES,
         match &state.lives {
@@ -266,14 +232,9 @@ pub fn values(state: &State) -> Values {
             }
         },
     );
-    out.set(PROGRESS, text(&state.progress));
-    out.set(
-        ENEMIES,
-        match state.enemies {
-            Some(f) => Value::fill(f.clamp(0.0, 1.0)).moving(Motion::Ease),
-            None => Value::hidden(),
-        },
-    );
+    out.set(ENEMIES, text(&state.enemies));
+    out.set(WAVE, text(&state.wave));
+    out.set(ROUND, text(&state.round));
     for (id, on) in SKULLS.into_iter().zip(state.skulls) {
         out.set(
             id,
@@ -285,18 +246,6 @@ pub fn values(state: &State) -> Values {
         );
     }
     out.set(BANNER, text(&state.banner));
-    out.set(SET, text(&state.set));
-    let pips = ROUNDS.into_iter().zip(state.rounds).chain(WAVES.into_iter().zip(state.waves));
-    for (id, lit) in pips {
-        out.set(
-            id,
-            match lit {
-                Some(true) => Value::fill(1.0).moving(Motion::Arrive),
-                Some(false) => Value::fill(0.0),
-                None => Value::hidden(),
-            },
-        );
-    }
     out
 }
 
@@ -309,20 +258,18 @@ fn some(t: &str) -> Option<String> {
     Some(t.to_owned())
 }
 
-/// The named states: the match as it goes, each look of the lives line, a
-/// bonus round, two teams, the end, and the widest words.
+/// The named states: the match as it goes, each look of the lives, a
+/// skull coming on, a bonus round, a definition whose sets do not repeat,
+/// the end, and the widest words.
 pub fn states() -> Vec<(&'static str, State)> {
+    // Set 2, round 2, wave 3, no skull on.
     let fighting = State {
-        score: some("SCORE 3400"),
-        lives: Some(("LIVES 4".into(), LivesLook::Normal)),
-        progress: None,
-        enemies: Some(0.75),
-        skulls: [true, false, false, false, false, true, false],
+        lives: Some(("Lives 4".into(), LivesLook::Normal)),
+        enemies: some("Enemies 9"),
+        wave: some("Wave 3 of 5"),
+        round: some("Set 2  Round 2 of 3"),
+        skulls: [false; SKULL_SLOTS],
         banner: None,
-        // Set 2, round 2, wave 3.
-        set: some("2"),
-        rounds: [Some(true), Some(true), Some(false)],
-        waves: [Some(true), Some(true), Some(true), Some(false), Some(false)],
     };
     let with = |f: &dyn Fn(&mut State)| {
         let mut s = fighting.clone();
@@ -332,46 +279,37 @@ pub fn states() -> Vec<(&'static str, State)> {
     vec![
         ("fighting", fighting.clone()),
         ("wave-banner", with(&|s| s.banner = some("WAVE 3"))),
-        ("skull-banner", with(&|s| s.banner = some("MYTHIC ON"))),
+        ("skull-banner", with(&|s| {
+            s.skulls[5] = true;
+            s.banner = some("MYTHIC ON");
+        })),
         ("between-waves", with(&|s| {
             s.enemies = None;
             s.banner = some("WAVE CLEAR");
         })),
-        ("last-life", with(&|s| s.lives = Some(("LAST LIFE".into(), LivesLook::Last)))),
-        ("no-lives", with(&|s| s.lives = Some(("NO LIVES".into(), LivesLook::Out)))),
+        ("last-life", with(&|s| s.lives = Some(("Last life".into(), LivesLook::Last)))),
+        ("no-lives", with(&|s| s.lives = Some(("No lives".into(), LivesLook::Out)))),
         ("no-own-lives", with(&|s| s.lives = None)),
         ("bonus", with(&|s| {
-            s.progress = some("BONUS 0:42");
-            s.waves = [None; WAVE_PIPS];
-            s.enemies = Some(0.4);
+            s.wave = some("Bonus 0:42");
+            s.enemies = None;
             s.banner = some("BONUS ROUND");
         })),
-        ("two-teams", with(&|s| {
-            s.score = some("RED 450 BLUE 1100");
-            s.set = None;
-        })),
-        ("many-rounds", with(&|s| {
-            s.progress = some("ROUND 7 OF 12");
-            s.set = None;
-            s.rounds = [None; ROUND_PIPS];
-        })),
+        ("no-sets", with(&|s| s.round = some("Round 2 of 3"))),
+        ("many-rounds", with(&|s| s.round = some("Round 7 of 12"))),
         ("all-skulls", with(&|s| s.skulls = [true; SKULL_SLOTS])),
         ("game-over", State {
-            score: some("SCORE 3400"),
             banner: some("GAME OVER"),
             ..State::default()
         }),
         ("none", State::default()),
         ("widest", State {
-            score: some(SCORE_LONGEST),
             lives: Some((LIVES_LONGEST.into(), LivesLook::Normal)),
-            progress: some(PROGRESS_LONGEST),
-            enemies: Some(1.0),
+            enemies: some(ENEMIES_LONGEST),
+            wave: some(WAVE_LONGEST),
+            round: some(ROUND_LONGEST),
             skulls: [true; SKULL_SLOTS],
             banner: some(BANNER_LONGEST),
-            set: some(SET_LONGEST),
-            rounds: [Some(true); ROUND_PIPS],
-            waves: [Some(true); WAVE_PIPS],
         }),
     ]
 }
@@ -389,19 +327,25 @@ impl Describe for Firefight {
     }
 
     fn multiplayer_only(&self) -> Option<&'static str> {
-        Some("Firefight runs on multiplayer maps; its enemies meter is the energy sword's battery strip, which a campaign player HUD may lack")
+        Some("Firefight runs on multiplayer maps, over the score plate a campaign game does not draw")
     }
 
-    /// The quarter screen draws the lives and progress lines and the pips
-    /// alone (the file's header).
+    /// The quarter screen draws the lives, the enemies and the wave alone
+    /// (the file's header).
     fn partial_modes(&self) -> &'static [crate::Mode] {
         &[crate::Mode::Quarter]
     }
 
-    /// The block rises 125 pixels from the corner, through the prompt
+    /// The block rises 127 pixels from the corner, through the prompt
     /// line's box, in the split screens.
     fn over_prompt_modes(&self) -> &'static [crate::Mode] {
         &[crate::Mode::Half, crate::Mode::Quarter]
+    }
+
+    /// The block is over the score plate: held off it, its second row and
+    /// its time left, and drawn over it in a picture.
+    fn over_plate(&self) -> bool {
+        true
     }
 
     /// Firefight is a game of its own: never on the screen with a
@@ -419,9 +363,10 @@ impl Describe for Firefight {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::model::{Anchor, Art, Font, Justify, Kind};
+    use crate::model::{Anchor, Font, Justify, Kind};
+    use crate::plate::{self, When};
     use crate::records::{self, NO_FONT, WidgetKind, text as tf};
-    use crate::templates::{ArtTemplate, GrenadeRow, TextTemplate, Templates};
+    use crate::templates::{GrenadeRow, TextTemplate, Templates};
     use crate::{Mode, compile};
     use map::{FourCC, TagId};
 
@@ -437,16 +382,7 @@ mod tests {
                 shader: (shad, TagId(0xe000_0003)),
                 string: 0x0400_0123,
             }),
-            art: vec![(
-                Art::StripMeter,
-                Ok(ArtTemplate {
-                    bitmap: TagId(0xe000_0010),
-                    shader: (shad, TagId(0xe000_0002)),
-                    sequences: [3, 4, 5],
-                    crop: None,
-                    ramp: None,
-                }),
-            )],
+            art: Vec::new(),
             row: Ok(GrenadeRow {
                 pill_anchor: 1,
                 pill: [(106, 0), (80, 1), (60, 2)],
@@ -459,12 +395,12 @@ mod tests {
         }
     }
 
-    /// The HUD compiles against the player's templates: nineteen text
-    /// records (three lines, seven skull gauges, the set's numeral, eight
-    /// pips), the meter's bitmap and one channel, the banner; each text
-    /// has its font in the modes it has an offset in and none in the
-    /// others (the quarter screen draws the lives and progress lines and
-    /// the pips alone); every place is from the bottom right corner.
+    /// The HUD compiles against the player's templates with no art of the
+    /// map's: eleven text records (four lines and seven skull gauges) and
+    /// the banner's channel; each text has its font in the modes it has an
+    /// offset in and none in the others (the quarter screen draws the
+    /// lives, the enemies and the wave alone); every place is from the
+    /// bottom right corner.
     #[test]
     fn the_firefight_hud_compiles_to_records_in_every_mode() {
         let hud = hud();
@@ -473,26 +409,22 @@ mod tests {
         assert!(!hud.uses_grenade_row() && hud.has_text());
         let c = compile(&hud, &templates()).unwrap();
         assert_eq!(c.channels, [BANNER]);
-        assert_eq!(c.widgets.len(), 20);
+        assert_eq!(c.widgets.len(), 11);
         // The banner is the game's timed line, at full and half size.
         let banner = hud.element(BANNER).unwrap();
         assert_eq!(banner.kind, Kind::Banner { longest: BANNER_LONGEST });
         let modes = Mode::ALL.map(|m| banner.at.offset(m).is_some());
         assert_eq!(modes, [true, true, false]);
-        let meter = c.widgets.iter().find(|w| w.id == ENEMIES).unwrap();
-        assert_eq!(meter.kind, WidgetKind::Bitmap);
         let font = |w: &records::Widget, mode: Mode| w.bytes[tf::FONTS + mode.index()] as i8;
         let shown = |id: &str| -> [bool; 3] {
             let w = c.widgets.iter().find(|w| w.id == id).unwrap();
             assert_eq!(w.kind, WidgetKind::Text, "{id}");
             Mode::ALL.map(|m| font(w, m) != NO_FONT)
         };
-        assert_eq!(shown(SCORE), [true, true, false]);
-        assert_eq!(shown(LIVES), [true, true, true]);
-        assert_eq!(shown(PROGRESS), [true, true, true]);
-        for id in [SET].into_iter().chain(ROUNDS).chain(WAVES) {
+        for id in [LIVES, ENEMIES, WAVE] {
             assert_eq!(shown(id), [true, true, true], "{id}");
         }
+        assert_eq!(shown(ROUND), [true, true, false]);
         for id in SKULLS {
             assert_eq!(shown(id), [true, true, false], "{id}");
         }
@@ -504,40 +436,50 @@ mod tests {
             )
         };
         let corner = Anchor::BottomRight as u16;
-        assert_eq!(at(SCORE).0, corner);
-        assert_eq!(at(SCORE).1[0], (0, -58));
-        assert_eq!(at(LIVES).1, [(0, -72), (0, -72), (0, -58)]);
-        assert_eq!(at(PROGRESS).1, [(0, -86), (0, -86), (0, -72)]);
-        // The pips' row, right to left: the waves' bars 6 wide on a 7
-        // pixel pitch, a gap of 6, the rounds' circles 8 wide on 9, a gap
-        // of 6, the set's numeral; one line lower in a quarter.
-        for (i, id) in WAVES.into_iter().enumerate() {
-            let x = -(6 + 7 * (WAVE_PIPS - 1 - i) as i16);
-            assert_eq!(at(id), (corner, [(x, -108), (x, -108), (x, -84)]), "{id}");
+        // Two lines, a line of the font apart, each ending 6 short of the
+        // corner as the plate's own text does; one plate line lower in a
+        // quarter.
+        assert_eq!(at(LIVES), (corner, [(-6, -91), (-6, -91), (-6, -77)]));
+        assert_eq!(at(ENEMIES), (corner, [(-80, -91), (-80, -91), (-80, -77)]));
+        assert_eq!(at(WAVE), (corner, [(-6, -112), (-6, -112), (-6, -98)]));
+        assert_eq!(at(ROUND).0, corner);
+        assert_eq!(at(ROUND).1[..2], [(-108, -112), (-108, -112)]);
+        // Every line is right-justified in the plate's font.
+        for id in [LIVES, ENEMIES, WAVE, ROUND] {
             let e = hud.element(id).unwrap();
-            assert_eq!(e.kind, Kind::Gauge { glyphs: pip_glyphs(font::skulls::Pip::Wave) });
-        }
-        for (i, id) in ROUNDS.into_iter().enumerate() {
-            let x = -(48 + 9 * (ROUND_PIPS - 1 - i) as i16);
-            assert_eq!(at(id), (corner, [(x, -108), (x, -108), (x, -84)]), "{id}");
-            let e = hud.element(id).unwrap();
-            assert_eq!(e.kind, Kind::Gauge { glyphs: pip_glyphs(font::skulls::Pip::Round) });
-        }
-        assert_eq!(at(SET), (corner, [(-72, -110), (-72, -110), (-72, -86)]));
-        // Every line is right-justified at the corner.
-        for (id, justify) in [(SCORE, Justify::End), (LIVES, Justify::End), (SET, Justify::End)] {
-            let e = hud.element(id).unwrap();
-            assert!(matches!(e.kind, Kind::Text { font: Font::Hud, justify: j, .. } if j == justify), "{id}");
+            assert!(
+                matches!(e.kind, Kind::Text { font: Font::Hud, justify: Justify::End, .. }),
+                "{id}"
+            );
         }
         for (i, id) in SKULLS.into_iter().enumerate() {
+            // A fixed slot a skull, 16 pixels on, over the lines.
+            let x = -(16 * i as i16 + 20);
             assert_eq!(at(id).0, corner, "{id}");
-            // A fixed slot a skull: 18 pixels on at full size, 14 at half.
-            let (x, y) = (-(18 * i as i16 + 15), -125);
-            let (hx, hy) = (-(14 * i as i16 + 14), -124);
-            assert_eq!(at(id).1[..2], [(x, y), (hx, hy)], "{id}");
+            assert_eq!(at(id).1[..2], [(x, -127), (x, -127)], "{id}");
             let e = hud.element(id).unwrap();
             assert_eq!(e.kind, Kind::Gauge { glyphs: skull_glyphs(i) });
         }
+    }
+
+    /// The block's places against the plate's own: the lines end where the
+    /// plate's text ends, the lower line's top is one line of the font
+    /// above the plate's highest line with a time limit (the time left), in
+    /// every mode, and each line is a line of the font above the one under
+    /// it.
+    #[test]
+    fn the_lines_stand_a_line_over_the_plate() {
+        let hud = hud();
+        let at = |id: &str, m: Mode| hud.element(id).unwrap().at.offset(m);
+        for m in Mode::ALL {
+            let top = plate::top(m, |w| w != When::Talking);
+            assert_eq!(at(LIVES, m), Some((-plate::TEXT_END, -(top + plate::LINE))), "{m:?}");
+            let (_, lower) = at(LIVES, m).unwrap();
+            assert_eq!(at(ENEMIES, m).map(|p| p.1), Some(lower), "{m:?}");
+            assert_eq!(at(WAVE, m), Some((-plate::TEXT_END, lower - plate::LINE)), "{m:?}");
+        }
+        assert_eq!(at(ROUND, Mode::Full).map(|p| p.1), at(WAVE, Mode::Full).map(|p| p.1));
+        assert_eq!(at(ROUND, Mode::Quarter), None);
     }
 
     /// Every state is the one layout, and a skull's slot is the same
@@ -568,13 +510,16 @@ mod tests {
         }
     }
 
+
     /// A skull on arrives blinking and stays lit; the last life blinks as
-    /// it appears; none left is the warning colour; the meter eases.
+    /// it appears; none left is the warning colour; a readout is its words,
+    /// steady.
     #[test]
     fn the_looks_move_as_designed() {
         let s = State {
-            lives: Some(("LAST LIFE".into(), LivesLook::Last)),
-            enemies: Some(2.0),
+            lives: Some(("Last life".into(), LivesLook::Last)),
+            enemies: Some("Enemies 9".into()),
+            wave: Some("Wave 3 of 5".into()),
             skulls: [false, false, true, false, false, false, false],
             ..State::default()
         };
@@ -583,47 +528,34 @@ mod tests {
         assert!(skull.shown && skull.fill == 1.0 && skull.motion == Motion::Arrive);
         assert!(!v.get(SKULLS[3]).unwrap().shown);
         assert_eq!(v.get(LIVES).unwrap().motion, Motion::Arrive);
-        let meter = v.get(ENEMIES).unwrap();
-        assert_eq!((meter.fill, meter.motion), (1.0, Motion::Ease));
+        let enemies = v.get(ENEMIES).unwrap();
+        assert_eq!((enemies.text.as_str(), enemies.motion), ("Enemies 9", Motion::None));
+        assert_eq!(v.get(WAVE).unwrap().text, "Wave 3 of 5");
+        assert!(!v.get(ROUND).unwrap().shown);
         let out = values(&State {
-            lives: Some(("NO LIVES".into(), LivesLook::Out)),
+            lives: Some(("No lives".into(), LivesLook::Out)),
             ..State::default()
         });
         assert_eq!(out.get(LIVES).unwrap().style, Style::Flash(Pulse::TimeWarning));
         assert_eq!(out.get(LIVES).unwrap().motion, Motion::None);
     }
 
-    /// A pip is lit for the round or wave on and those done (it blinks as
-    /// it lights), faint for one to come and hidden when it is not shown;
-    /// the set's numeral is its words.
+    /// Each named state's words are no wider than the element's longest, in
+    /// characters: the room the neighbour on the line stands clear of.
     #[test]
-    fn the_pips_fill_from_the_left() {
-        let v = values(&State {
-            set: Some("2".into()),
-            rounds: [Some(true), Some(false), None],
-            waves: [Some(true), Some(true), Some(false), Some(false), Some(false)],
-            ..State::default()
-        });
-        assert_eq!(v.get(SET).unwrap().text, "2");
-        let pip = |id: &str| {
-            let p = v.get(id).unwrap();
-            (p.shown, p.fill, p.motion)
-        };
-        assert_eq!(pip(ROUNDS[0]), (true, 1.0, Motion::Arrive));
-        assert_eq!(pip(ROUNDS[1]), (true, 0.0, Motion::None));
-        assert!(!pip(ROUNDS[2]).0);
-        assert_eq!(pip(WAVES[1]), (true, 1.0, Motion::Arrive));
-        assert_eq!(pip(WAVES[4]), (true, 0.0, Motion::None));
-        // Faint is the first picture, lit the second, of the pip's two.
-        let g = pip_glyphs(font::skulls::Pip::Wave);
-        assert_eq!((g.unit(0.0), g.unit(1.0)), (0xe610, 0xe611));
-        assert_eq!(g.size, (6, 10));
-        let g = pip_glyphs(font::skulls::Pip::Round);
-        assert_eq!((g.unit(0.0), g.unit(1.0)), (0xe60e, 0xe60f));
-        assert!(g.picture(1.0).is_some() && g.picture(0.0).is_some());
-        // Hidden with no match.
-        for id in [SET].into_iter().chain(ROUNDS).chain(WAVES) {
-            assert!(!hidden().get(id).unwrap().shown, "{id}");
+    fn no_states_words_outgrow_their_longest() {
+        for (name, s) in states() {
+            let lives = s.lives.as_ref().map(|(t, _)| t.clone());
+            for (words, longest) in [
+                (&lives, LIVES_LONGEST),
+                (&s.enemies, ENEMIES_LONGEST),
+                (&s.wave, WAVE_LONGEST),
+                (&s.round, ROUND_LONGEST),
+                (&s.banner, BANNER_LONGEST),
+            ] {
+                let n = words.as_ref().map_or(0, |t| t.chars().count());
+                assert!(n <= longest.chars().count(), "{name}: {words:?}");
+            }
         }
     }
 

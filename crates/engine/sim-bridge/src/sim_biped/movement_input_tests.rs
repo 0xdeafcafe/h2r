@@ -56,7 +56,7 @@ fn check(seed: u32, state: u8) -> bool {
     fill(&mut w, BODY, 0x600, &mut rng);
     fill(&mut w, BODY2, 0x600, &mut rng);
     fill(&mut w, DEF, 0x300, &mut rng);
-    fill(&mut w, OUT, 0x100, &mut rng);
+    fill(&mut w, OUT, 0x180, &mut rng);
     fill(&mut w, VEC, 0x40, &mut rng);
     fill(&mut w, VIEW3, 0x80, &mut rng);
     fill(&mut w, CELLS, 0x200, &mut rng);
@@ -132,9 +132,24 @@ fn check(seed: u32, state: u8) -> bool {
         (0x0045_dbbc, 0.25),
         (0x0044_ae90, 0.75),
         (0x0045_df20, 0.1),
+        (0x0045_e528, 1.0),
+        (0x0045_e0dc, 0.5),
+        (0x0044_aed4, 0.1),
+        (0x0045_dc5c, 0.5),
+        (0x0045_dbcc, -1.0),
     ] {
         putf(&mut w, at, v);
     }
+    // The part plays nothing, so the prepare stops before the animation's
+    // motion (`unit_differential`'s `movement_block` runs the turn). The
+    // blocks' debug bytes and globals.
+    put(&mut w, BODY + 0x300 + 0x68, u32::MAX);
+    put(&mut w, BODY + 0x300, rng.pick(&[0, u32::MAX]));
+    w.push((0x0046_fcc4, vec![0]));
+    w.push((0x0051_e9bc, vec![rng.pick(&[0, 1]) as u8]));
+    put(&mut w, CLOCK_AT + 8, rng.next());
+    put(&mut w, UNITS + UNIT_INDEX * 160 + 4, rng.pick(&[0, 2]));
+    put(&mut w, 0x0046_87b0, VEC);
     let stubs = [
         Stub::new(a::POSITION, 0, 0, 0),
         Stub::new(a::TARGET_ROOT, 0, 0, OBJECT2),
@@ -151,12 +166,6 @@ fn check(seed: u32, state: u8) -> bool {
         Stub::new(a::REFERENCE, 0, 0, 0),
         Stub::new(a::BODY_VELOCITY, 0, 0, 0),
         Stub::new(a::COMPONENT, 0, 0, VEC),
-        Stub::new(a::PREPARE, 21, 0x54, rng.pick(&[0, 1, 0x1234_5678])),
-        Stub::new(a::STATE1, 4, 16, 0),
-        Stub::new(a::STATE2, 2, 8, 0),
-        Stub::new(a::STATE3, 2, 8, 0),
-        Stub { edx_low: true, ..Stub::new(a::STATE4, 1, 4, 0) },
-        Stub::new(a::STATE5, 2, 8, 0),
         Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::DIFFICULTY_SCALE, 1, 4, 0) },
     ];
     let case = Case {
@@ -167,7 +176,7 @@ fn check(seed: u32, state: u8) -> bool {
         stubs: &stubs,
         // The frame lowest 0x10 bytes hold retail pushed callee-saved registers
         // (the caller's, dead after return); the kernel has none to spill.
-        watch: &[(t + 0x10, FRAME_BYTES - 0x10), (BODY, 0x600), (BODY2, 0x600), (OUT, 0x100), (CELLS, 0x200)],
+        watch: &[(t + 0x10, FRAME_BYTES - 0x10), (BODY, 0x600), (BODY2, 0x600), (OUT, 0x180), (CELLS, 0x200)],
     };
     check_masked(&format!("dc5c0 seed {seed} state {state}"), &case, &entry_fn, 0)
 }

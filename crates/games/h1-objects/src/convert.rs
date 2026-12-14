@@ -1086,9 +1086,8 @@ pub struct Converter<'a> {
     sprite_bitmaps: HashMap<(u32, i16, usize), TagId>,
     /// Meter copies of Halo 1 bitmaps ([`Self::meter_bitmap`]), by tag.
     meter_bitmaps: HashMap<u32, TagId>,
-    /// Base maps with a reflection mask as their alpha
-    /// ([`Self::masked_bitmap`]), by (base, mask) tag.
-    masked_bitmaps: HashMap<(u32, u32), Option<TagId>>,
+    /// Reflection and cut-out masks by source tag and derived part.
+    masked_bitmaps: HashMap<(u32, String), Option<TagId>>,
     /// Plasma pictures with their brightness as alpha
     /// ([`Self::brightest_bitmap`]), by (bitmap tag, gain bits).
     brightest_bitmaps: HashMap<(u32, u32), Option<TagId>>,
@@ -1119,8 +1118,9 @@ pub struct Converter<'a> {
     /// ([`Self::effect_after_detonation`]), so one that leads back to
     /// itself is a named error instead of a recursion.
     detonations_open: Vec<u32>,
-    /// Projectile effects whose primary damage is applied by the projectile.
-    detonation_effects: HashMap<(u32, usize), TagId>,
+    /// Projectile detonation effects, by source and the primary damage part
+    /// the projectile applies itself.
+    detonation_effects: HashMap<(u32, Option<usize>), TagId>,
     /// Per Halo 1 `pctl`, its emitter types and converted particle states.
     pctl_done: HashMap<u32, particles_conv::ParticleTypes>,
     /// Looping effects that carry a particle system at a given object marker.
@@ -1530,7 +1530,7 @@ impl<'a> Converter<'a> {
     /// converts here: sounds, projectiles, decals, lights, debris and
     /// particle systems. Parts without a converter are listed in the report.
     pub fn effect(&mut self, tag: &Tag) -> Result<TagId> {
-        self.with_dependencies(tag, |c| c.effect_uncached(tag, None))
+        self.with_dependencies(tag, |c| c.effect_uncached(tag, false, None))
     }
 
     fn with_dependencies(
@@ -1565,7 +1565,9 @@ impl<'a> Converter<'a> {
         Ok(id)
     }
 
-    fn effect_after_detonation(&mut self, tag: &Tag, primary: usize) -> Result<TagId> {
+    /// Effect `tag` as a projectile's detonation makes it (`_detonation`),
+    /// without its `primary` damage part when the projectile applies it.
+    fn effect_after_detonation(&mut self, tag: &Tag, primary: Option<usize>) -> Result<TagId> {
         let key = (tag.id.0, primary);
         if let Some(id) = self.detonation_effects.get(&key) {
             return Ok(*id);
@@ -1579,16 +1581,21 @@ impl<'a> Converter<'a> {
             .into());
         }
         self.detonations_open.push(tag.id.0);
-        let got = self.effect_uncached(tag, Some(primary));
+        let got = self.effect_uncached(tag, true, primary);
         self.detonations_open.pop();
         let id = got.map_err(|e| h1_convert::Error::no_rebuild(&self.h1.header().name, &tag.name, e))?;
         self.detonation_effects.insert(key, id);
         Ok(id)
     }
 
+    /// Halo 1 effect `tag` built. A projectile's detonation effect
+    /// (`detonation`) takes the detonation's location names
+    /// ([`crate::rebuild::detonation_place`]) and leaves out the part
+    /// `primary_detonation_part`, the damage the projectile applies itself.
     fn effect_uncached(
         &mut self,
         tag: &Tag,
+        detonation: bool,
         primary_detonation_part: Option<usize>,
     ) -> Result<TagId> {
         let (e, particles) = crate::particles::effect_for_conversion(self.h1, tag)?;
@@ -1630,12 +1637,17 @@ impl<'a> Converter<'a> {
             }));
         }
         let mut next = targets.into_iter();
-        let root = crate::rebuild::effect(&e, &mut |_| next.next().flatten())?;
+        let place = if detonation {
+            crate::rebuild::detonation_place(&e.locations)
+        } else {
+            crate::rebuild::effect_place(&e.locations)
+        };
+        let root = crate::rebuild::effect_at(&e, place, &mut |_| next.next().flatten())?;
         let (root, roles) =
             crate::provenance::capture(|| self.effect_particle_systems(tag, &e, &particles, root, &mut rep));
         let root = root?;
         self.tree.reports.push(rep);
-        let name = if primary_detonation_part.is_some() {
+        let name = if detonation {
             format!("{}_detonation", tag.name)
         } else {
             tag.name.clone()
@@ -2295,7 +2307,9 @@ impl<'a> Converter<'a> {
         for b in &bindings {
             let m = b.map;
             let id = match b.derive {
-                Derive::ReflectionMask(mask) => self.masked_bitmap(m.bitmap, mask),
+                Derive::ReflectionMask(_) | Derive::CutoutMask(_) => {
+                    self.masked_bitmap(m.bitmap, b.derive)
+                }
                 Derive::Brightest(gain) => self.brightest_bitmap(m.bitmap, gain),
                 Derive::ChangeColour(slot) => self.change_colour_bitmap(m.bitmap, slot),
                 Derive::CutoutBump => self.cutout_bump(m.bitmap),
@@ -2418,17 +2432,16 @@ impl<'a> Converter<'a> {
         self.cached(tag, conv).ok()
     }
 
-    /// The Halo 1 base map `base` with half the red channel of `mask` (a
-    /// `soso`'s multipurpose map) as its alpha, DXT5, on every image
-    /// (`h1_assets::bitmaps::mask::convert_reflection_mask`), `<base
-    /// name>_reflection_<mask leaf>`, built once per pair. `None` when
-    /// either does not read or decode, or their images do not pair.
-    fn masked_bitmap(&mut self, base: h1_map::TagId, mask: h1_map::TagId) -> Option<TagId> {
-        let key = (base.0, mask.0);
+    /// Apply the same mask and name as a structure material.
+    fn masked_bitmap(&mut self, base: h1_map::TagId, derive: h1_convert::shad::Derive) -> Option<TagId> {
+        let key = (base.0, h1_convert::textures::derived_part(self.h1, derive)?);
         if let Some(t) = self.masked_bitmaps.get(&key) {
             return *t;
         }
-        let out = self.bake_mask(base, mask);
+        let tag = self.h1.tag(base).ok()?;
+        let out = h1_convert::textures::bake_derived(self.h1, tag, derive)
+            .ok()
+            .map(|conv| self.tree.push(&format!("{}_{}", tag.name, key.1), conv));
         self.masked_bitmaps.insert(key, out);
         out
     }
@@ -2509,14 +2522,6 @@ impl<'a> Converter<'a> {
             .map(|conv| self.tree.push(&format!("{}_reflection_half", tag.name), conv));
         self.half_alphas.insert(base.0, out);
         out
-    }
-
-    fn bake_mask(&mut self, base: h1_map::TagId, mask: h1_map::TagId) -> Option<TagId> {
-        let tag = self.h1.tag(base).ok()?.clone();
-        let mtag = self.h1.tag(mask).ok()?.clone();
-        let conv = h1_assets::bitmaps::mask::convert_reflection_mask(self.h1, &tag, &mtag).ok()?;
-        let leaf = mtag.name.rsplit('\\').next().unwrap_or(&mtag.name);
-        Some(self.tree.push(&format!("{}_reflection_{leaf}", tag.name), conv))
     }
 
     /// Puts `obj`'s change colours in Halo 2's slots

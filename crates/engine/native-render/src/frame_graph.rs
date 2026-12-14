@@ -987,7 +987,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         };
         // The view's live environment probe, which its marked passes read
         // where its probe row says it is drawn.
-        if let Some(copies) = reflections.as_mut()
+        if self.probes && let Some(copies) = reflections.as_mut()
             && let Some(probe) = self.targets.probe_view(slot.view)
         {
             copies.probe = probe;
@@ -1042,13 +1042,28 @@ impl<'a, 'g> Walk<'a, 'g> {
                 o.stage(stage.name());
             }
         }
-        let work = match mirrored {
-            Some(_) => stage.record_mirrored(&attachments, &inputs),
-            None if self.stereo.is_some() => stage.record_stereo(&attachments, &inputs),
-            None => stage.record(&attachments, &inputs),
+        let work = {
+            // Opaque material families read the previous complete cube.
+            // No probe on a replay, even when this same stage requested it.
+            let _binding = stage.live_probe().then(|| {
+                let ready = scene_view && mirrored.is_none() && crate::hot_params::probe_interval() != 0
+                    && self.early_rows.iter().any(|(v, rows)| *v == slot.view && rows.probe);
+                probe::bind(if ready { self.targets.probe_view(slot.view) } else { None })
+            });
+            match mirrored {
+                Some(mirror::Replay::Mirror { scissor: Some(rect), .. }) => stage.record_mirrored_in(&attachments, &inputs, rect),
+                Some(_) => stage.record_mirrored(&attachments, &inputs),
+                None if self.stereo.is_some() => stage.record_stereo(&attachments, &inputs),
+                None => stage.record(&attachments, &inputs),
+            }
         };
         match work {
-            StageWork::Draws(draws) => {
+            StageWork::Draws(mut draws) => {
+                if let Some(mirror::Replay::Mirror { scissor: Some(rect), .. }) = mirrored {
+                    for packet in &mut draws.packets {
+                        packet.intersect_scissor(rect);
+                    }
+                }
                 // Mirrors and probe faces replay the opaque world and objects
                 // with the same light and maps. Only layer 3 needs the sun's
                 // pixel-to-world rows, scoped to the replay's own target.
@@ -1303,7 +1318,7 @@ pub(crate) fn walk_eyes(
     // eyes keep a cube each.
     {
         let (first, second) = eyes.split_at_mut(1);
-        second[0].share_probes(&first[0], frame.scene.halo1);
+        second[0].share_probes(&first[0], probe::share_eyes(&frame.ops, &frame.scene, options));
     }
     let mut report = None;
     let pair = match immersive {
@@ -1669,7 +1684,7 @@ fn draw_scope(
     let scratch = gear.targets.get_or_insert_with(|| Targets::new(scale));
     scratch.set_scale(scale);
     // The ring reads its eye's probes and draws none of their faces.
-    scratch.share_probes(eye, frame.scene.halo1);
+    scratch.share_probes(eye, probe::share_eyes(&frame.ops, &frame.scene, options));
     walk_with(gpu, scratch, frame, cameras, options, gfx::timing::Source::Private, false);
     let (Some(src), Some(dst)) = (scratch.get(gpu.device, TargetRef::SceneColour), eye.get(gpu.device, TargetRef::SceneColour)) else {
         return;
@@ -1797,27 +1812,26 @@ impl<'a, 'g> Stepped<'a, 'g> {
         crate::cloud_cover::advance(frame.scene.id.tick);
         let observer = frame.observe.take().map(|make| make(frame.scene.id, options));
         let lakes = lake::plan(&frame.ops, cameras, options);
-        let probes = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);
-        // `render.stats` reads the display's probes, not a private capture's.
-        if source != gfx::timing::Source::Private {
-            probe::publish(targets.probe_stats(&probes));
-        }
-        let early = (frame.scene.halo1 && !probes.is_empty()).then(|| targets.early_view(gpu.device).view);
+        let (probes, family_only) = probe::plan(&frame.ops, cameras, options, &frame.scene, targets);
+        // A family-only probe reads no screen copy. Keep partial cubes
+        // out of the water and translated passes' late reflection rows.
+        let late_probes = if family_only { &[][..] } else { probes.as_slice() };
+        let early = (frame.scene.halo1 && !late_probes.is_empty()).then(|| targets.early_view(gpu.device).view);
         let contact_view = if options.glamour == Glamour::On {
             frame.particles.as_deref().and_then(|set| particles::contact_view(set, cameras))
         } else {
             None
         };
-        let extra = graph_stages(frame, cameras, &options, &lakes, &probes, early.as_ref());
+        let extra = graph_stages(frame, cameras, &options, &lakes, late_probes, early.as_ref());
         let cut = frame.scene.cut.0 != 0;
         let Frame { scene, ops, .. } = frame;
         let _ = reported;
         let mut walk = Walk::new(gpu, targets, options, scene.id, observer, source);
         walk.lakes = !lakes.is_empty();
-        walk.probes = !probes.is_empty();
+        walk.probes = !late_probes.is_empty();
         walk.early_frame = early.is_some();
         walk.early_rows = probes.iter().map(|p| (p.view, reflections::Rows { probe: p.ready, mirror: false })).collect();
-        walk.late_rows = rows_of_views(ops, &lakes, &probes);
+        walk.late_rows = rows_of_views(ops, &lakes, late_probes);
         // The graph opens every frame on the scene's targets, cleared: no
         // guest view setup binds or clears them (`render_bridge::one_frame`).
         let (colour, depth) = FRAME_TARGETS;
@@ -1886,7 +1900,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
     fn after(&mut self, i: usize, ops: &mut [FrameOp], cameras: &Cameras, view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs) {
         let lakes: Vec<lake::LakeMirror> = self.lakes.iter().filter(|m| m.at == i).copied().collect();
         for m in &lakes {
-            self.walk.lake_mirror(ops, m, self.lake_clear, view);
+            self.walk.lake_mirror(ops, m, self.lake_clear, view, cameras, self.cut);
         }
         let probes: Vec<probe::ProbePlan> = self.probes.iter().filter(|p| p.at == i).cloned().collect();
         for p in &probes {
@@ -1945,6 +1959,10 @@ impl<'a, 'g> Stepped<'a, 'g> {
     }
 
     fn finish(self, frame: &Frame) -> (FrameReport, Option<gfx::timing::ActiveFrame>) {
+        // Include the face's object count once its draws have been recorded.
+        if self.walk.source != gfx::timing::Source::Private {
+            probe::publish(self.walk.targets.probe_stats(&self.probes));
+        }
         self.walk.finish(&frame.scene)
     }
 }

@@ -686,7 +686,7 @@ impl Sim {
     }
 
     /// Resolve the match's multiplayer map for the System Link lobby: a
-    /// disc map, store level or installed Firefight kit package ([`kit_request`]).
+    /// disc map, store level or installed Firefight kit package ([`level_boot::kit_request`]).
     pub fn select_map(&self, disc: &Path, data_root: &Path) -> Result<()> {
         let m = &self.0.matched;
         let req = level_boot::resolve_in(
@@ -695,7 +695,7 @@ impl Sim {
             &m.config.map,
             level_boot::Difficulty::Normal,
         )
-        .or_else(|e| kit_request(&m.config.map).ok_or(e))
+        .or_else(|e| level_boot::kit_request(&m.config.map).ok_or(e))
         .with_context(|| format!("sim: map {:?}", m.config.map))?;
         // An imported level carries no list id of its own: the lobby hosts
         // it by the installed map list's entry.
@@ -1337,6 +1337,9 @@ fn build_report(inner: &Inner, s: &State) -> Report {
         if let Some(phases) = &mut report.tick_phases {
             let outside = now.outside.since(start.outside);
             phases.set_outside(outside.gaps, outside.slices, outside.preemptions, outside.rows());
+            phases.set_nest(&now.nest.since(&start.nest), |addr| {
+                (engine::guest_owner::system(addr), engine::guest_owner::name(addr))
+            });
             for (name, delta) in engine::store_stats::changes(&now.callouts, &start.callouts) {
                 phases.detail(format!("call/{name}"), delta.ns, delta.calls, None);
             }
@@ -1534,6 +1537,8 @@ struct Costs {
     /// The tick driver's ledger (`sim_bridge::tick::ledger`): time per phase.
     ticks: engine::sim_tick::Ledger,
     outside: timeline::sim_loop::Totals,
+    /// `H2_SIM_NEST=1`: the rows' time by call target (`timeline::nest`).
+    nest: timeline::nest::Totals,
 }
 
 fn costs_now() -> Costs {
@@ -1546,6 +1551,7 @@ fn costs_now() -> Costs {
         phantom: crate::bot_glue::phantom_build_costs(),
         ticks: sim_bridge::tick::ledger(),
         outside: timeline::sim_loop::totals(),
+        nest: timeline::nest::totals(),
     }
 }
 
@@ -1564,6 +1570,10 @@ pub struct Metered {
 impl PadSource for Metered {
     fn combat_stats(&self) -> Option<&bots::stats::CombatStats> {
         Some(self.brain.combat_stats())
+    }
+
+    fn firefight_view(&self) -> Option<bots::firefight::PlanView> {
+        PadSource::firefight_view(&self.brain)
     }
 
     fn brain_view(&self) -> Option<bots::BrainView> {
@@ -2074,6 +2084,27 @@ impl hooks::Feature for SimMetrics {
             .observe_before(&points::GAME_ACTIVATE, "sim: new game", move |_| {
                 me.lock().spawn_seeded = false;
             });
+        // The same words in the options the game is activated with, before
+        // the new-map driver copies them to the globals and the game-state
+        // arena's header keeps its own copy ([`OPTIONS_SPAWN_WORDS`]): the
+        // header's is arena `+0x138`, in `arena.00`, and every tick's arena
+        // hash covers it.
+        let me = Arc::clone(&self.sim);
+        b.raw()
+            .before(&points::GAME_ACTIVATE, "sim: the options' spawn words", move |c| {
+                let options = c.cpu.eax;
+                let rt = Arc::clone(c.ctx.runtime());
+                let mut mem = rt.memory();
+                if let Err(e) = write_option_spawn_words(&mut *mem, options, me.matched.config.seed) {
+                    logging::warn!(target: "sim", "the options' spawn words were not written at {options:#x}: {e:?}");
+                }
+                Ok(Flow::Continue)
+            })
+            // The last class's other start hooks (the skulls', the rules
+            // runtime's) read nothing at the words; the plan wants an order.
+            .last()
+            .after_feature(crate::skulls_mp::FEATURE)
+            .after_feature(crate::feature_ids::RULES);
         let me = Arc::clone(&self.sim);
         b.raw()
             .before(&points::PLAYER_SPAWN, "sim: spawn words", move |c| {
@@ -2283,7 +2314,30 @@ pub fn spawn_words(seed: u64) -> [u32; 2] {
     [seed32(seed), seed32(x ^ (x >> 31))]
 }
 
-const GAME_OPTIONS_SPAWN_WORDS: u32 = 0x10;
+/// The spawn words in an options block. `OPTIONS_NEW` (`0x138110`) fills
+/// these 8 bytes through `0x7ad80`: `XNetRandom` (`0x3cd0c0`) once the
+/// network is up, else `rand` seeded from the clock, so every run's game
+/// has its own. The new-map driver copies the options to the game globals
+/// (`+0x8`, [`level_boot::GLOBALS_OPTIONS`]), and the game-state arena's
+/// header copies those to its `+0x130` (`0x123c20`): the words sit at
+/// arena `+0x138..+0x140`, in `arena.00`
+/// (docs/live/sim-bench/sim.md, "Same seed, same arena").
+pub const OPTIONS_SPAWN_WORDS: u32 = 0x8;
+const GAME_OPTIONS_SPAWN_WORDS: u32 = level_boot::GLOBALS_OPTIONS + OPTIONS_SPAWN_WORDS;
+
+/// Write the match seed's [`spawn_words`] into the options block at
+/// `options`, the block `GAME_ACTIVATE` takes in EAX.
+fn write_option_spawn_words(
+    m: &mut dyn guest_layout::GuestMemory,
+    options: u32,
+    seed: u64,
+) -> std::result::Result<(), guest_layout::MemFault> {
+    let [a, b] = spawn_words(seed);
+    let mut bytes = [0u8; 8];
+    bytes[..4].copy_from_slice(&a.to_le_bytes());
+    bytes[4..].copy_from_slice(&b.to_le_bytes());
+    m.write(options.wrapping_add(OPTIONS_SPAWN_WORDS), &bytes)
+}
 
 fn write_spawn_words(g: &mut runtime::Guest, seed: u64) -> std::result::Result<(), runtime::GuestFault> {
     let globals = g.u32(telemetry::layout::GAME_GLOBALS_PTR)?;
@@ -2341,6 +2395,35 @@ mod tests {
         assert_eq!(spawn_words(1)[0], seed32(1));
         assert_ne!(spawn_words(1), spawn_words(2));
         assert_ne!(spawn_words(7)[0], spawn_words(7)[1]);
+    }
+
+    /// The activation's options get the match seed's words over whatever
+    /// `OPTIONS_NEW` drew, at the offset the globals' copy has past the
+    /// options' start, and no other byte changes.
+    #[test]
+    fn the_options_spawn_words_overwrite_the_drawn_ones_alone() {
+        use guest_layout::FlatMemory;
+        assert_eq!(GAME_OPTIONS_SPAWN_WORDS, 0x10, "[[0x4e6948]+0x10] is options +8");
+        let options = 0x4ed3a8;
+        let run = |drawn: u8| {
+            let mut m = FlatMemory::new(options, 0x1118);
+            m.bytes.fill(0x5a);
+            m.bytes[8..16].fill(drawn);
+            write_option_spawn_words(&mut m, options, 1).unwrap();
+            m.bytes
+        };
+        // Two runs drew other words; once written they are the same block.
+        let (a, b) = (run(0x11), run(0xee));
+        assert_eq!(a, b);
+        let word = |at: usize| u32::from_le_bytes(a[at..at + 4].try_into().unwrap());
+        assert_eq!([word(8), word(12)], spawn_words(1));
+        assert!(a[..8].iter().chain(&a[16..]).all(|&x| x == 0x5a));
+        // Another seed, other words.
+        let mut m = FlatMemory::new(options, 0x1118);
+        write_option_spawn_words(&mut m, options, 2).unwrap();
+        assert_ne!(m.bytes[8..16], a[8..16]);
+        // Options the guest cannot hold are an error, not a quiet skip.
+        assert!(write_option_spawn_words(&mut FlatMemory::new(options, 0xc), options, 1).is_err());
     }
 
     #[test]
@@ -2812,36 +2895,6 @@ mod tests {
         bind_lobby_map(&mut req, maps.iter()).unwrap();
         assert_eq!(req.map, 52);
         assert_eq!(req.scenario, maps[1].path);
-    }
-
-    /// A match file names a kit package by its directory or its list name;
-    /// the disc map it is built on and the probe are not it.
-    #[test]
-    fn a_firefight_match_finds_its_kit_package() {
-        use crate::map_select::Map;
-        let map = |id, name: &str| Map {
-            id,
-            name: name.into(),
-            sort: 0,
-            path: format!("t:\\$C\\0000000{id}\\m-{id:08x}"),
-            custom: false,
-            community: false,
-        };
-        let maps = [
-            map(1, "Beaver Creek"),
-            map(2, "Firefight Probe \u{b7} beavercreek"),
-            map(3, "Firefight \u{b7} beavercreek"),
-            map(4, "Firefight \u{b7} lockout"),
-        ];
-        for name in [
-            "firefight-beavercreek",
-            "Firefight-BeaverCreek.map",
-            "Firefight \u{b7} beavercreek",
-        ] {
-            assert_eq!(kit_map_named(maps.iter(), name).map(|m| m.id), Some(3), "{name}");
-        }
-        assert!(kit_map_named(maps.iter(), "beavercreek").is_none());
-        assert!(kit_map_named(maps.iter(), "firefight-midship").is_none());
     }
 
     /// The `[firefight]` table becomes the page's choices, which the

@@ -40,7 +40,8 @@ recipe defaults for Halo 2 and the Map Pack, including `disc/halo2.iso`
 and optional `disc/mappack.iso`. Enter `off` to omit the Map Pack.
 
 **Halo 1** and **Halo 3** take optional, absolute ISO paths. The device
-packer imports Halo 1 levels and Halo 3 multiplayer maps for the Halo 2
+packer imports Halo 1 levels, Halo 3 multiplayer maps and experimental
+Halo 3 campaign missions for the Halo 2
 engine. Conversion and installation need space for the generated store
 and a second copy on the device. For a separate Apple ISO, choose the
 extra discs under **Data**.

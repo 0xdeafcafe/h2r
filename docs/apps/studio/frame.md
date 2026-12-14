@@ -176,9 +176,9 @@ stack use the full work area. The Drawer uses the space above its row when it is
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | how to fill it | nothing open |
 
-**Content → Scenario tags** shows the tags of the current map: the Scenario tags
-column beside a tag on the Bench, else the Scenario home's **Scenario tags** tool
-([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tags**
+The Scenario home's **Scenario tags** tool shows the tags of the current map, and
+the Scenario tags column beside a tag on the Bench
+([Scenario tags](#map-tags), `ui::frame::show_map_tags`). **Content → Tag repo**
 or the **Tags** tab opens the Tags home while the map stays open; the
 **Scenario** tab or **Workspace → Return to scenario** goes back to the scenario.
 In a map Cmd+L shows or hides the Scenario tags column beside a tag, and
@@ -194,6 +194,23 @@ copy, else the first map in reach, read only.
 sets the divider, the home, the Scenario home's tool, the drawer and the [Scenario tags](#map-tags) filters; `chain.get`
 answers them as `layout`, with `here_by: "user" | "kind"` saying who set the
 share.
+
+### The session and a safe start
+
+The window keeps what a restart and the next start show in
+`<data>/studio/session.json` (`App::restore_snapshot`, `app/restore.rs`).
+
+| Piece | Behaviour |
+|---|---|
+| Write | At a clean close, to a temporary file in the same folder and then a rename, so a crash never leaves half a file |
+| Last good copy | Each write first copies the readable `session.json` it replaces to `session.last-good.json` |
+| Damaged file | A `session.json` that is not JSON is logged and the last good copy is read in its place |
+| Run marker | `running.marker` (the process id) is written when a window run starts (`App::begin_run`) and removed at its clean close (`App::end_run`). A marker left by a process that is gone means the run did not end; one whose process is alive belongs to another Studio and is left alone |
+| Safe start | After a run that did not end, a start that would restore the session applies nothing: Home shows over the default layout, no game window is reopened and no game starts. Home offers **Start safe** (keep the defaults) or **Restore last session** (apply the held session, `App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
+| While offered | The session on disk is not rewritten, so quitting without choosing keeps it |
+
+A start that names a document or a `--restore` file never offers it: it does
+not read the session.
 
 ## Controls
 
@@ -224,7 +241,7 @@ text as its tooltip; the gate reads it as cut, not as a picker.
 | Row menus | a row with many commands has one **Filter v** or ellipsis menu, not a run of inline words: the field panel's filters are one **Filter** menu beside its search, and a list's commands one ellipsis menu on its hovered line ([tag-editing.md](tag-editing.md#lists-blocks)) |
 | Names | fixed controls have distinct names. Breadcrumb labels come from the project and their position gives them context |
 | Actions | keep commands out of navigation groups. The **Documents** overflow menu follows the document tabs; the Maps picker is in the bar's **Content** menu |
-| Global bar | **Workspace** opens Home and layouts. **Content**, **Rules** and **Engine** open grouped command ribbons. Content groups Scenario, Environment, Library and Sources. Rules holds scripts, variants and rotation. Engine groups Interface, Live game and Test and measure. **Live** shows the signed-in name and account controls. Package, Search and the game link follow. |
+| Global bar | **Workspace** opens Home and layouts. **Content**, **Rules** and **Engine** open grouped command ribbons. Content groups Scenario, Environment, Library and Sources. Rules holds scripts, variants and rotation. Engine groups Interface and Live game. **Live** shows the signed-in name and account controls. Package, Search and the game link follow. |
 | Chain row | shares the document row. A hairline precedes the breadcrumbs when any are shown. The current breadcrumb is underlined |
 | Document strip | the **Scenario** \| **Tags** switch, a divider, then the tag and tool tabs, with **Documents** if they overflow. **Scenario** is on the switch while a map is open; a click on it is the way back to the level from any tag |
 | Bench header | view tabs, with a picker at narrow widths. A tag's title band groups name and actions, path and edit destination above its lenses ([tag-editing.md](tag-editing.md#the-tag-sheet)) |
@@ -447,7 +464,7 @@ the path filter, the row of type chips and the groups, sharing the Scenario tags
 filters. The tag in front is its selected row. The column narrows, down to
 180 points, to keep 420 points for the tag beside it, and shows while the
 Bench has room for both; its close button or Cmd+L hides it, and
-Cmd+L or **Content → Scenario tags** shows it again.
+Cmd+L shows it again.
 
 ### Tag hover card
 

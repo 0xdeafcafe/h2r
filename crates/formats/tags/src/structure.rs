@@ -234,6 +234,38 @@ pub fn instance_definitions<'a>(view: &TagView<'a>) -> Result<Vec<&'a [u8]>> {
     )
 }
 
+/// The world-space vertex ring of every collision surface of every
+/// instanced-geometry placement of a structure BSP, in placement order
+/// then surface order. A placement whose definition has no collision
+/// gives none. The walls the structure's own collision does not hold:
+/// rocks and pillars the AI and the bots' nav mesh must treat as solid.
+pub fn instance_collision_rings(view: &TagView<'_>) -> Result<Vec<Vec<[f32; 3]>>> {
+    let definitions = instance_definitions(view)?;
+    let placements = InstancedGeometryInstance::placements(view, definitions.len())?;
+    let mut local: Vec<Option<Vec<Vec<[f32; 3]>>>> = vec![None; definitions.len()];
+    let mut out = Vec::new();
+    for p in &placements {
+        let d = p.definition as usize;
+        if local[d].is_none() {
+            let bsp = InstancedGeometryDefinition::collision(view, definitions[d])?;
+            local[d] = Some(
+                (0..bsp.surfaces.len())
+                    .map(|s| {
+                        bsp.surface_ring(s)
+                            .into_iter()
+                            .filter_map(|v| bsp.vertices.get(v).map(|v| v.point))
+                            .collect()
+                    })
+                    .collect(),
+            );
+        }
+        for ring in local[d].iter().flatten() {
+            out.push(ring.iter().map(|&q| p.transform(q)).collect());
+        }
+    }
+    Ok(out)
+}
+
 /// One placement of a definition (0x58 bytes).
 #[derive(Clone, Debug)]
 pub struct InstancedGeometryInstance {

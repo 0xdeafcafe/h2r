@@ -220,9 +220,9 @@ fn read<R: Read + Seek>(m: &mut H3Map<R>, id: TagId, index: usize) -> Result<Sys
 
 /// The stored material of decal system `id` drawn through `chart`, and
 /// what it draws as a simpler option.
-pub fn stored<R: Read + Seek>(m: &mut H3Map<R>, id: TagId, chart: Chart) -> std::result::Result<(Stored, Vec<String>), String> {
-    let s = system(m, id).map_err(|e| e.to_string())?;
-    let family = s.family.clone()?;
+pub fn stored<R: Read + Seek>(m: &mut H3Map<R>, id: TagId, chart: Chart) -> Result<(Stored, Vec<String>)> {
+    let s = system(m, id)?;
+    let family = s.family.map_err(crate::Error::Unsupported)?;
     let mut out = shader::stored(family, &s.method.picks, &s.method.params, chart);
     out.shader.fade = Some(s.fade);
     let lost = render_pass_loss(&s.method.picks)

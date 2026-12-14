@@ -146,6 +146,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::light_tools::LightToolsApi));
     // The Environment tool's time of day: time of day and cycle type.
     api.register(Box::new(super::environment::EnvApi));
+    // The 3D sky's preset library: sky.list, .get, .set, .revert, .save, .new.
+    api.register(Box::new(super::sky::SkyApi));
     // Scatter and launchers: the Scenario lens's placement power tools.
     api.register(Box::new(super::place::PlaceApi));
     // The Water tool: surfaces placed on any open level (app::water).
@@ -242,6 +244,9 @@ pub fn register(api: &mut Api) {
     // tune.*: typed tag edits sent to the paired game with the refresh
     // each needs, waited on (api::tune).
     api.register(Box::new(super::tune::Tune::default()));
+    // director.*: watch the paired Firefight game, then nudge it
+    // (api::director).
+    api.register(Box::new(super::director::DirectorApi));
     // The game type script editor: open, check, save and reload a .rules
     // script (app::rules_edit).
     api.register(Box::new(super::game_script::GameScript));
@@ -291,6 +296,9 @@ pub fn register(api: &mut Api) {
     // blockout.gauges, .measure, .get and .build: a level's brushes judged
     // against the base's gauges and built into its map.
     api.register(Box::new(super::blockout_doc::BlockoutDoc));
+    // structure.import, .get and .export: a mesh file as a map's structure,
+    // what was imported, and a structure BSP written as a GLB.
+    api.register(Box::new(super::structure::Structure));
     // blockout.mode, .add, .set and .remove: the brushes edited as block-out
     // mode edits them, one undo step an edit, the Draft preview rebuilt.
     api.register(Box::new(super::blockout_edit::BlockoutEdit));
@@ -318,7 +326,7 @@ pub fn register(api: &mut Api) {
     // New lines: a character's clone says a line the disc lacks, the Chat
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
-    // map.new: File > New map, a starter map built and opened
+    // map.new: File > New scenario, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));
     // history.*: the authoring folder's Git history, status, diff, stage,

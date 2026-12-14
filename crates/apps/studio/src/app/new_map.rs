@@ -1,4 +1,4 @@
-//! File > New map (docs/apps/studio/editor.md, "New maps"): a starter map built
+//! File > New scenario (docs/apps/studio/editor.md, "New maps"): a starter map built
 //! by `starter_map` from its template over the open Halo 2 source's tags,
 //! off the UI thread, and written as a derived package in the data
 //! directory. The window's dialog and `map.new` start the same build;
@@ -19,6 +19,9 @@ pub struct Running {
     pub title: String,
     pub kind: Kind,
     pub started: Instant,
+    /// Start the GPU bake of the structure when the build is done (the
+    /// window's import, `App::bake_when_built`).
+    pub bake: bool,
     rx: mpsc::Receiver<Result<Written, String>>,
 }
 
@@ -74,6 +77,19 @@ impl App {
         replace: bool,
         template: Template,
     ) -> Result<(), String> {
+        self.start_new_map_mesh(title, kind, replace, template, None)
+    }
+
+    /// [`Self::start_new_map_with`] over an imported mesh as the level's
+    /// structure (`structure.import`), or none.
+    pub fn start_new_map_mesh(
+        &mut self,
+        title: &str,
+        kind: Kind,
+        replace: bool,
+        template: Template,
+        mesh: Option<starter_map::Mesh>,
+    ) -> Result<(), String> {
         if self.new_map.is_some() {
             return Err("a new map is already building".into());
         }
@@ -108,7 +124,7 @@ impl App {
                     .read_base()
                     .map_err(|e| format!("reading {stem}: {e}"))
             };
-            let r = starter_map::build(&template, &req, &disc)
+            let r = starter_map::build_with(&template, &req, &disc, mesh.as_ref())
                 .and_then(|built| starter_map::write(&built, &data, replace))
                 .map_err(|e| e.to_string());
             let _ = tx.send(r);
@@ -119,6 +135,60 @@ impl App {
             title: title.trim().to_owned(),
             kind,
             started: Instant::now(),
+            bake: false,
+            rx,
+        });
+        Ok(())
+    }
+
+    /// Start replacing the structure of package `name`, a map made by New
+    /// map, with `mesh`; its scenario stays as saved
+    /// (`structure.import {map}`, `starter_map::restructure`). The map is
+    /// the package's own; the open source gives the shared caches. The
+    /// package opens again when the build is done, as a new map does.
+    pub fn start_restructure(
+        &mut self,
+        name: &str,
+        kind: Kind,
+        mesh: starter_map::Mesh,
+    ) -> Result<(), String> {
+        if self.new_map.is_some() {
+            return Err("a new map is already building".into());
+        }
+        let source = self.source.as_ref().ok_or_else(|| {
+            "Open your Halo 2 disc first: a rebuilt map reads the shared caches from it.".to_owned()
+        })?;
+        let names = source.map_names();
+        let mut locations = Vec::new();
+        for stem in SHARED.iter().map(|(s, _)| *s) {
+            if let Some(n) = names.iter().find(|n| n.eq_ignore_ascii_case(stem)) {
+                let at = source.location(n).map_err(|e| format!("{n}: {e:#}"))?;
+                locations.push((stem.to_owned(), at));
+            }
+        }
+        let data = self.data_root();
+        let package = name.to_owned();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let disc = |stem: &str| -> Result<Vec<u8>, String> {
+                let (_, (path, region)) = locations
+                    .iter()
+                    .find(|(s, _)| s == stem)
+                    .ok_or_else(|| format!("the open source has no {stem}"))?;
+                scenario_edit::MapSource::region(path.clone(), *region)
+                    .read_base()
+                    .map_err(|e| format!("reading {stem}: {e}"))
+            };
+            let r = starter_map::restructure(&data, &package, &mesh, &disc).map_err(|e| e.to_string());
+            let _ = tx.send(r);
+        });
+        self.new_map_error = None;
+        self.info(format!("replacing the structure of {name}..."));
+        self.new_map = Some(Running {
+            title: name.to_owned(),
+            kind,
+            started: Instant::now(),
+            bake: false,
             rx,
         });
         Ok(())
@@ -215,6 +285,18 @@ impl App {
                 self.dispatch(Action::OpenPackageEntry(key));
                 if std::mem::take(&mut self.dialogs.land) {
                     self.land_new_map(&w.name);
+                }
+                // The window's import: the level is lit flat until the GPU
+                // bake lights it (docs/apps/studio/structure-import.md, "Lighting").
+                if r.bake {
+                    match self.bake_imported(&w) {
+                        super::structure::ImportBake::Job(job) => {
+                            self.info(format!("baking the lighting of {} on the GPU (job {job})", w.name))
+                        }
+                        super::structure::ImportBake::Skipped(why) => {
+                            self.info(format!("{} is lit flat; its lighting is not baked: {why}", w.name))
+                        }
+                    }
                 }
                 self.new_map_written = Some(w);
                 self.game_maps_stale = true;

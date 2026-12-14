@@ -196,7 +196,8 @@ no menu bar of its own: the menus are the system's
 - **Status bar**: the latest message, a hint for the viewport or toolbar
   control under the pointer, and the frame rate.
 - **Unsaved changes**: anything that would drop a tool's unsaved edits
-  asks first, naming the tool: another source or map (scenario), another
+  asks first, naming the tool and listing the other editors with unsaved
+  changes (`App::dirty_names`): another source or map (scenario), another
   or new playlist file (playlists). Save (Save as...
   for an untitled playlist file), Discard or Cancel.
   Quitting asks about each tool with unsaved edits in turn.

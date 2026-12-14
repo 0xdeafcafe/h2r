@@ -413,6 +413,8 @@ pub struct Bridge {
     /// What `Play` last published: `None` until a window has drawn a
     /// frame (headless, there is no pairing).
     pub published: Option<Value>,
+    /// The World's frame boundary for the currently paired game.
+    pub(crate) cut: super::world_cut::Cut,
     /// The same game-link state the bar and Game panel read.
     pub link: Option<Arc<LinkView>>,
     /// Where Studio's own game is around Play (`play::warm`): `play.state`.
@@ -457,6 +459,15 @@ pub struct Bridge {
     /// How the own game last ended when Studio did not end it
     /// (`play::exit`): `game.status` and `view.stats` give it.
     pub exited: Option<super::exit::Exited>,
+    /// What the World draws over itself while the game starts, is lost,
+    /// restarts or is gone (`play::recovery`), set once a frame by
+    /// `Play::publish`; `game.status` gives it as `recovery`.
+    pub recovery: super::recovery::Recovery,
+    /// The own game's runs, the first failure kept before any retry and
+    /// the deliberate stop (`play::run`); `game.status` gives it as `world`.
+    pub run: super::run::Record,
+    /// The World's phase (`recovery::Phase`), set once a frame by `Play::publish`.
+    pub phase: super::recovery::Phase,
     /// How many times in a row the game at rest was started again on its
     /// own after an exit.
     pub restarts: u32,
@@ -547,6 +558,7 @@ impl Default for Bridge {
             peer_confirmation: None,
             requests: Vec::new(),
             published: None,
+            cut: Default::default(),
             link: None,
             play_state: Default::default(),
             keep_game_loaded: true,
@@ -563,6 +575,9 @@ impl Default for Bridge {
             game_audio: false,
             start_failure: None,
             exited: None,
+            recovery: Default::default(),
+            run: Default::default(),
+            phase: Default::default(),
             restarts: 0,
             flight: None,
             pending: Default::default(),

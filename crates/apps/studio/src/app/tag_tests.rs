@@ -1342,3 +1342,19 @@ group mode 0x8
     app.sync_tags();
     app
 }
+
+#[test]
+fn scenario_undo_reaches_the_tag_edits_the_dirty_mark_counts() {
+    let t = Temp::new("undo-other-stack");
+    let (mut app, ..) = app(&t.0);
+    set(&mut app, "speed", json!(4.0));
+    assert!(app.session.is_dirty());
+    // The Scenario tool's own stack is empty, yet Discard is offered.
+    app.tool = ToolKind::Scenario;
+    assert!(!app.session.can_undo());
+    app.dispatch(Action::Undo);
+    assert_eq!(fields(&app)["speed"], json!(2.5));
+    assert!(!app.session.is_dirty());
+    app.dispatch(Action::Redo);
+    assert_eq!(fields(&app)["speed"], json!(4.0));
+}

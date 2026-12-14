@@ -555,8 +555,14 @@ fn a_class_whose_character_has_no_movement_row_is_not_placed() {
 #[test]
 fn hunt_gives_the_bases_order_and_erase_takes_the_squad() {
     let kit = layout();
+    // Slots 2 and 5 hold living players, slot 4 a player between lives.
+    let mut m = with_players(scenario());
+    let record = |slot: u32| PLAYER_DATA + slot * 0x21c;
+    m.put_u32(record(2) + 0x2c, 0x1234_0007);
+    m.put_u16(record(4), 0xe1a6).put_u32(record(4) + 0x2c, u32::MAX);
+    m.put_u16(record(5), 0xe1a7).put_u32(record(5) + 0x2c, 0x1234_0009);
     let (result, calls, _) = drive(
-        scenario(),
+        m,
         move |cx| {
             let kit = kit.clone();
             Box::pin(async move {
@@ -572,7 +578,11 @@ fn hunt_gives_the_bases_order_and_erase_takes_the_squad() {
         calls,
         [
             GuestCall::new(points::AI_SET_ORDERS.base).eax(2).ecx(2),
+            GuestCall::new(AI_SEE_OBJECT).eax(2).args([0x1234_0007]),
+            GuestCall::new(AI_SEE_OBJECT).eax(2).args([0x1234_0009]),
             GuestCall::new(points::AI_SET_ORDERS.base).eax(1).ecx(1),
+            GuestCall::new(AI_SEE_OBJECT).eax(1).args([0x1234_0007]),
+            GuestCall::new(AI_SEE_OBJECT).eax(1).args([0x1234_0009]),
             GuestCall::new(points::AI_ERASE.base).args([2]),
         ]
     );
@@ -632,7 +642,10 @@ fn ally_sets_the_players_team_then_the_bases_hold_order() {
 }
 
 fn players() -> FakeGuest {
-    let mut m = FakeGuest::new();
+    with_players(FakeGuest::new())
+}
+
+fn with_players(mut m: FakeGuest) -> FakeGuest {
     m.put_u32(points::PLAYERS.base, PLAYERS)
         .put_u32(PLAYERS + 0x44, PLAYER_DATA);
     m.map(PLAYER_DATA, 16 * 0x21c);

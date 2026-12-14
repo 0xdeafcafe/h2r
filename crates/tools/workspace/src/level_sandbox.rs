@@ -73,7 +73,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 27;
+pub const SANDBOX_BUILD_VERSION: u32 = 30;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -737,7 +737,9 @@ fn prepare(
         src.pin_templates_to(Box::new(main));
     }
     src.prepare_materials(store).map_err(|e| fail(&e))?;
-    if level.game.is_some() && level.cache_type == CacheType::Campaign {
+    if level.cache_type == CacheType::Multiplayer {
+        src.multiplayer_seats(store).map_err(|e| fail(&e))?;
+    } else if level.game.is_some() && level.cache_type == CacheType::Campaign {
         src.campaign_seats(store).map_err(|e| fail(&e))?;
     }
     let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;
@@ -890,11 +892,19 @@ fn settle<S: TagSource>(
                 sounds += 1;
             }
             UNIC => {
-                let rows = tag_writers::locales::rows_of(&bytes)
-                    .ok_or_else(|| why("the payload is not a string list's rows"))?;
-                tag_writers::locales::place(&rows, &mut locales, set, &mut block)
-                    .map_err(|e| why(&e.to_string()))?;
-                strings += rows.len();
+                // A stored list's rows are the list; the HUD's list served
+                // with carried vehicle prompts keeps its own rows and gains
+                // them (`SandboxSource::prompt_list`).
+                if let Some(rows) = tag_writers::locales::rows_of(&bytes) {
+                    tag_writers::locales::place(&rows, &mut locales, set, &mut block)
+                        .map_err(|e| why(&e.to_string()))?;
+                    strings += rows.len();
+                } else {
+                    let rows = tag_writers::locales::appended_rows_of(&bytes)
+                        .ok_or_else(|| why("the payload is not a string list's rows"))?;
+                    strings += tag_writers::locales::place_appended(&rows, &mut locales, set, &mut block)
+                        .map_err(|e| why(&e.to_string()))?;
+                }
             }
             _ => {
                 tag_writers::sky::place(&bytes, reach, &mut block)

@@ -63,7 +63,8 @@ impl Studio {
                 theme::placed_pane(ui, "##cine-stage", [x, y], [w, h],
                     WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE,
                     dear_imgui_rs::ChildFlags::NONE, || {
-                        self.play.prepare_world(app, [w, h]);
+                        self.play.prepare_world(app);
+                        self.play.size_world(ui, app);
                         let now = std::time::Instant::now();
                         if let Some(picture) = app.pairing.picture.as_mut() {
                             picture.show(now);

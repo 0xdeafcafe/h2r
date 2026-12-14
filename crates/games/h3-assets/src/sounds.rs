@@ -24,7 +24,7 @@ use h1_assets::sounds::looping::{Detail, Looping, SNDE_LEN, Track};
 use h1_store::key::Game;
 use h1_store::{Built, Inputs, InputsHash, Outcome, Refs};
 use h3_map::resource::{MapSet, Play, Zone};
-use h3_map::sound::{Gestalt, Permutation, Sound, XMA2, samples};
+use h3_map::sound::{Chunk, Gestalt, Permutation, Sound, XMA2, available_samples};
 use h3_map::tag::{Struct, Tag, TagRef};
 use h3_map::{FourCc, H3Map, TagId};
 use map::FourCC;
@@ -278,6 +278,24 @@ pub fn convert(
     s: &Sound,
     mut bytes_of: impl FnMut(&Permutation) -> Result<Vec<u8>>,
 ) -> Result<SoundOut> {
+    // The campaign Grunt jump has a segment, but every permutation
+    // explicitly names a null chunk. There are no take boundaries to
+    // read. Do not infer them from the segment or skip a partial table.
+    if s.codec.compression == 1
+        && s.max_play_time == 0
+        && !s.ranges.is_empty()
+        && s.ranges.iter().all(|r| {
+            !r.permutations.is_empty()
+                && r.permutations.iter().all(|p| {
+                    p.sample_size == 0
+                        && matches!(p.chunks.as_slice(), [Chunk {
+                            offset: u32::MAX, size: 0, flags: 0, buffer_start: 0, buffer_end: 0,
+                        }])
+                })
+        })
+    {
+        return Err(Error::EmptySound("all Xbox ADPCM takes have null chunks and zero samples".into()));
+    }
     if s.codec.compression != XMA2 {
         return Err(Error::Unsupported(format!(
             "{}: compression {} (only XMA2, 7, decodes)",
@@ -788,8 +806,12 @@ impl SoundSource {
         let key = key(SND, &name)?;
         let tag = set.main.read_typed(id)?;
         let sound = gestalt.sound(&set.main, &tag, &name)?;
-        let resource = samples(set, zone, play, id, &sound)
-            .map_err(|e| Error::Invalid(format!("{name}: its samples: {e}")))?;
+        let resource = available_samples(set, zone, play, id, &sound)
+            .map_err(|e| Error::Invalid(format!("{name}: its samples: {e}")))?
+            .ok_or_else(|| Error::EmptySound(format!(
+                "empty resource {}, no populated entry in the disc index",
+                sound.resource & 0xffff
+            )))?;
         Ok(Self { key, sound, resource })
     }
 

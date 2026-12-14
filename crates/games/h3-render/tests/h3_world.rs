@@ -92,7 +92,31 @@ fn draw_with(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure
 /// [`draw_with`] on a level whose fog is `fog`. The triangle lies in the
 /// plane `z = 0` around the origin, the eye at the origin.
 fn draw_in(shader: Halo3Shader, bundle: Option<&Bundle>, maps: &Maps, exposure: f32, lightmap_uv: [f32; 2], fog: LevelFog) -> Option<[u8; 4]> {
-    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None, [0, 1, 2], None)
+    draw_packed(shader, bundle, maps, exposure, lightmap_uv, fog, None, [0, 1, 2], None, false)
+}
+
+/// A live cube with a single green face at the dam's last authored mip.
+/// The wrong direction or any other level reads magenta.
+fn panel_cube(ctx: &gfx::GfxContext) -> wgpu::TextureView {
+    use wgpu::util::{DeviceExt, TextureDataOrder};
+    let mut data = Vec::new();
+    for face in 0..6 {
+        for mip in 0..4 {
+            let c = if (face, mip) == (5, 2) { [0, 128, 0, 255] } else { [255, 0, 255, 255] };
+            data.extend(c.repeat((8usize >> mip) * (8usize >> mip)));
+        }
+    }
+    let tex = ctx.device.create_texture_with_data(&ctx.queue, &wgpu::TextureDescriptor {
+        label: Some("test live panel cube"),
+        size: wgpu::Extent3d { width: 8, height: 8, depth_or_array_layers: 6 },
+        mip_level_count: 4,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING,
+        view_formats: &[],
+    }, TextureDataOrder::LayerMajor, &data);
+    tex.create_view(&wgpu::TextureViewDescriptor { dimension: Some(wgpu::TextureViewDimension::Cube), ..Default::default() })
 }
 
 fn draw_packed(
@@ -105,6 +129,7 @@ fn draw_packed(
     pack: Option<&level_packs::texture_pack::Pack>,
     order: [usize; 3],
     sky: Option<([f32; 3], f32)>,
+    live: bool,
 ) -> Option<[u8; 4]> {
     use native_render::program::{VIEW_CONSTANTS, ViewInputs};
     use native_render::world::{Batch, World, WorldVertex};
@@ -142,6 +167,10 @@ fn draw_packed(
         .or_else(|| h3_render::world::pack_image(pack?, key, false));
     let mut h3 = H3World::with_reflections(&ctx.device, &ctx.queue, &world, looks, &mut images,
         bundle, None, Camera::at(exposure), fog, &reflections).expect("a batch of the look");
+    let _probe = live.then(|| {
+        assert!(h3.live_probe(3));
+        native_render::frame_graph::probe::bind(Some(panel_cube(&ctx)))
+    });
     let (color_format, depth_format) = (wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Depth32Float);
     assert!(h3.pipelines(&ctx.device, color_format, depth_format, &wgpu::StencilState::default()));
     let half = SIZE as f32 / 2.0;
@@ -149,6 +178,9 @@ fn draw_packed(
     constants[0] = [1.0, 0.0, 0.0, 0.0];
     constants[1] = [0.0, 1.0, 0.0, 0.0];
     constants[3] = [0.0, 0.0, 0.0, 1.0];
+    if live {
+        constants[7][2] = 1.0;
+    }
     constants[10] = [half, -half, 0.0, 0.0];
     constants[11] = [half, half, 0.0, 0.0];
     let z = sky.map_or(16_777_215.0, |(_, scale)| scale);
@@ -233,7 +265,7 @@ fn h3_world_additive_sheet_lights_only_its_front() {
     };
     let Some(front) = draw(shader.clone(), Some(&b), &m) else { return };
     assert!(front[..3].iter().any(|&v| v > 0), "front face should light the target");
-    let back = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, None, [0, 2, 1], None).unwrap();
+    let back = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, None, [0, 2, 1], None, false).unwrap();
     assert_eq!(&back[..3], &[0; 3], "back face should leave the target clear");
 }
 
@@ -348,9 +380,22 @@ fn h3_world_phong_blends_two_probes_at_the_last_authored_mip() {
         ..Default::default()
     };
     let m = maps([Curve::Linear; 2]);
-    let Some([r, g, b, _]) = draw_packed(shader, Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack), [0, 1, 2], None)
+    let Some([r, g, blue, _]) = draw_packed(shader.clone(), Some(&b), &m, 1., [0.5; 2], LevelFog::Halo2, Some(&pack), [0, 1, 2], None, false)
         else { return };
-    assert!(r > 20 && b > 20 && g <= 1 && r.abs_diff(b) <= 1, "reflection RGB {r}, {g}, {b}");
+    assert!(r > 20 && blue > 20 && g <= 1 && r.abs_diff(blue) <= 1, "reflection RGB {r}, {g}, {blue}");
+
+    // A live view replaces both red/blue probes. Half-alpha metal and a
+    // half-green tint attenuate the captured light once, even with a
+    // camera at quarter exposure and a non-unit baked SH response.
+    let mut panel = shader;
+    panel.albedo_color[3] = 0.5;
+    let phong = panel.phong.as_mut().unwrap();
+    phong.coefficient = 1.;
+    phong.dynamic = Some([1., 0.5, 1., 1.]);
+    let live = draw_packed(panel, Some(&b), &m, 0.25, [0.5; 2], LevelFog::Halo2, Some(&pack), [0, 1, 2], None, true).unwrap();
+    let captured = 2. * ((128.0_f32 / 255.).powi(2).asin() / 3.).sin();
+    let green = (255. * reference::to_screen(captured * 0.25)).round() as u8;
+    close(live, [0, green, 0], "masked live reflection");
 }
 
 /// Last Resort's water and islands are opaque sky parts. A dome at
@@ -368,7 +413,7 @@ fn sky_horizon_tints_only_the_opaque_depth_the_sky_pass_misses() {
     assert!(day[..3].iter().all(|&c| c > 4 && c < 255), "unclipped reference {day:?}");
     let tint = [0.75, 0.5, 0.25];
     let sky = |colour, scale| {
-        draw_packed(shader.clone(), Some(&b), &maps, 1.0, [0.5; 2], LevelFog::Halo2, None, [0, 1, 2], Some((colour, scale))).unwrap()
+        draw_packed(shader.clone(), Some(&b), &maps, 1.0, [0.5; 2], LevelFog::Halo2, None, [0, 1, 2], Some((colour, scale)), false).unwrap()
     };
     assert_eq!(sky(tint, 1.0), day, "the dome keeps its one fullscreen tint");
     assert_eq!(sky([1.0; 3], 4.0), day, "authored daylight is unchanged");
@@ -553,6 +598,34 @@ fn h3_world_a_terrain_mixes_its_layers_by_the_blend_map() {
 }
 
 #[test]
+fn opaque_fragments_match_the_general_entry_at_zero_and_partial_layer_weights() {
+    let b = bundle(&[SH], 1);
+    let mut m = maps([Curve::Gamma2; 2]);
+    m.insert(90, ([0, 127, 0, 255], Curve::Linear));
+    m.insert(91, ([173, 20, 32, 255], Curve::Srgb));
+    let wall = Halo3Shader {
+        page: Some(0),
+        layers: vec![standard(true, 1.0, KEYS.map(Some))],
+        ..Default::default()
+    };
+    let mut ground = Halo3Shader {
+        family: Family::Terrain, blend: Some(90), page: Some(0),
+        layers: vec![wall.layers[0].clone(); 4], ..Default::default()
+    };
+    ground.layers[1].maps[0] = Some(91);
+    ground.layers[3].diffuse_coefficient = 0.3;
+    for mut shader in [wall, ground] {
+        let Some(fast) = draw(shader.clone(), Some(&b), &m) else { return };
+        // A zero-period scrolling row leaves all coordinates unchanged
+        // and routes this same material through the general program.
+        shader.scroll = Some([[0.0; 3]; 6]);
+        let full = draw(shader, Some(&b), &m).unwrap();
+        close(fast, [full[0], full[1], full[2]], "opaque entry");
+        assert_eq!(fast[3], full[3]);
+    }
+}
+
+#[test]
 fn h3_world_terrain_detail_uses_the_spare_triplet_in_channel_order() {
     use h3_tags::shader::DetailBump;
     let b = bundle(&[SH], 1);
@@ -667,6 +740,28 @@ fn two_change_color_tints_by_the_change_colour_map() {
 
 fn want_plain(bd: [f32; 3]) -> [f32; 3] {
     bd.map(|v| v * reference::DETAIL_MULTIPLIER)
+}
+
+#[test]
+fn simple_cutouts_match_the_general_entry_either_side_of_the_alpha_reference() {
+    let b = bundle(&[SH], 1);
+    let mut m = maps([Curve::Srgb, Curve::Gamma2]);
+    for alpha in [127, 128] {
+        m.insert(80, ([0, 0, 0, alpha], Curve::Linear));
+        let mut leaf = Halo3Shader {
+            page: Some(0),
+            layers: vec![standard(false, 0.73, KEYS.map(Some))],
+            alpha_test: Some(Some(80)),
+            albedo_color: [0.3, 0.8, 0.4, 1.0],
+            ..Default::default()
+        };
+        let Some(fast) = draw(leaf.clone(), Some(&b), &m) else { return };
+        // A stationary scrolling row selects the general entry.
+        leaf.scroll = Some([[0.0; 3]; 6]);
+        let full = draw(leaf, Some(&b), &m).unwrap();
+        assert_eq!(fast == [0, 0, 0, 255], alpha == 127);
+        close(fast, [full[0], full[1], full[2]], "simple cutout");
+    }
 }
 
 #[test]
@@ -1118,6 +1213,20 @@ fn h3_world_a_culled_game_view_draws_the_halo3_batch() {
     let at = ((SIZE / 2 * SIZE + SIZE / 2) * 4) as usize;
     let got: [u8; 4] = pixels[at..at + 4].try_into().unwrap();
     close(got, [want[0], want[1], want[2]], "culled packets");
+
+    // A mirror replays the same batch with its own eye. Any camera or
+    // light-list write here would overwrite the main pass's live state.
+    let mut mirror = view;
+    mirror.constants[7] = [1.0, 2.0, -5.0, 1.0];
+    let mut selection = selection;
+    selection.replay = true;
+    let replay = gpu.selection_draws_lit(F::Rgba8Unorm, F::Depth32Float, (SIZE, SIZE),
+        &selection, &mirror, native_render::lighting::Lighting::Dynamic).expect("mirror packets");
+    assert_eq!(replay.packets.len(), 1);
+    assert_eq!(replay.writes.len(), 1, "only the view block changes");
+    let (_, offset, bytes) = &replay.writes[0];
+    assert_eq!(*offset, 0);
+    assert!(bytes.ends_with(bytemuck::bytes_of(&mirror.constants[7])), "mirror eye");
 }
 
 /// The family's maps read through a sampler whose anisotropy follows the

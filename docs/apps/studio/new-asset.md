@@ -4,7 +4,7 @@ Status: Built (headless and API; the window's painting in a windowed Studio is n
 
 ```mermaid
 flowchart LR
-  E[Content > New picture..., File, command bar] --> K[pick a kind]
+  E[File > New picture..., command bar] --> K[pick a kind]
   K --> P[say what it shows]
   P --> Z[size, art brief, package]
   Z -->|Make picture| G[image job at the size, Codex by default]

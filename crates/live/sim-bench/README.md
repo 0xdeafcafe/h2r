@@ -13,6 +13,7 @@ Sim mode's pure parts: match and batch files, bot tuning files, the paced clock 
 - `src/clock.rs`: pacing and speed-up.
 - `src/metrics.rs`: the tally and the match report.
 - `src/compare.rs`, `src/diff.rs`: the A/B comparison.
+- `src/golden.rs`: pinned golden state series.
 
 ## Tests
 

@@ -54,10 +54,30 @@ Stores set physical dirty bits (`dirty_lo`, `dirty_hi`) so write watches
 see them, and the hold remembers the last page it marked.
 
 In the paged model, `c/span.rs` groups three or more straight-line
-accesses with one unchanged base and constant offsets. `H2_SPAN` in
-`h2gen.h` inlines one range and permissions check under the gate, so
-Clang can use the group's constant size and access rights. A watched
-group with a store marks the physical page once.
+accesses whose addresses are one register's value at the group's first
+instruction plus a constant. It follows every register through the run
+as an entry register plus a constant, so the base may move inside the
+group:
+
+| Inside a group | Base |
+|---|---|
+| `push`, `pop`, `add`/`sub esp, imm`, `leave` | follows ESP |
+| `add esi, 4`, `inc`, `lea esi, [esi+8]` | follows the register |
+| `mov ebp, esp` | EBP is entry ESP plus a constant |
+| SSE arithmetic (`Intrinsic::Sse`) | unchanged; no store member after it |
+| a register loaded, masked (`and esp, -16`) or partly written | unknown: a site through it ends the group |
+
+SSE arithmetic is inline on CpuAbi and leaves the handler when it
+raises; a store may not follow it in the group because the check marks
+a watched page dirty up front, which is exact only while every store
+member after the check runs. Helpers, branches, atomics, REP, x87 and
+MMX statements, selectors and a range over 4096 bytes end the group.
+`H2_SPAN` in `h2gen.h` inlines one range and permissions check under
+the gate, so Clang can use the group's constant size and access rights.
+A watched group with a store marks the physical page once.
+Tests: `c::span::tests` (the shapes) and
+`generated_c_matches_the_interpreter_for_moving_span_bases` in
+`crates/recompiler/emit/tests/differential.rs`.
 
 Each instruction still executes and charges its own access. A page
 crossing or failed check retries each site in order through

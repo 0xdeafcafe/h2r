@@ -1627,6 +1627,14 @@ impl Mind {
                 // never gets closer (the stuck machine's repath loop).
                 let there = dist_xy(me.position, to) <= near_enough.max(crate::nav::REACHED)
                     && (me.position[2] - to[2]).abs() <= near_enough.max(objective::TAKE_HEIGHT);
+                // Hunting a Firefight actor close by: face where it is, so
+                // the notice cone finds it.
+                if let Goal::Hunt(id, at) = g
+                    && crate::firefight::is_actor(id)
+                    && len(sub(at, me.position)) < crate::firefight::HUNT_FACE
+                {
+                    look = Some(up(at, CHEST));
+                }
                 let precise = matches!(g, Goal::Go(_))
                     && self.decisions.order() == Some(crate::brain::Order::GoUntilCleared(to));
                 if precise || !there {

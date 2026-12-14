@@ -1,6 +1,8 @@
 //! Whole collision query (entry J). All marks and result bytes are planned in
 //! private storage before any is written. The installed entry ([`query`])
 //! and the agent's read-only trace use the same walk.
+use sim_collision::hulls::{Hull, HullHit};
+use sim_collision::patches::Set as PatchSet;
 use sim_collision::{Hit, Outcome, Segment};
 use sim_collision::bsp::NONE;
 use crate::bsp::{Read, consts};
@@ -197,6 +199,22 @@ impl Record {
         Ok(())
     }
 
+    /// An extra hit as a structure hit with no surface: type 1, the
+    /// fraction, `material` (the default's), the plane, no leaf or surface.
+    fn write_extra(&mut self, hit: &HullHit, material: u16) {
+        self.put(0, 1);
+        self.put(4, hit.fraction.to_bits());
+        self.store(0x24, &material.to_le_bytes());
+        for (i, x) in hit.plane.into_iter().enumerate() {
+            self.put(0x28 + 4 * i as u32, x.to_bits());
+        }
+        self.put(0x4c, NONE);
+        self.put(0x50, NONE);
+        self.put(0x54, 0);
+        self.store(0x58, &[0, 0]);
+        self.store(0x5a, &0xffffu16.to_le_bytes());
+    }
+
     fn set_position(&mut self, pos: [u32; 3]) {
         for (i, x) in pos.into_iter().enumerate() {
             self.put(8 + i as u32 * 4, x);
@@ -204,32 +222,55 @@ impl Record {
     }
 }
 
-/// The extra convex hulls ([`sim_collision::hulls`], the live instances), consulted
-/// after the structure and the objects: a hull the segment enters before
-/// what it has hit so far is the hit, as a structure hit with no surface
-/// (`+0x4c`, `+0x50`, `+0x54` as a miss leaves them, the default material).
-/// Whether it was taken.
-fn hulls_hit(g: &impl GuestRead, ray: &Ray, record: &mut Record) -> Result<bool, Bail> {
-    let Some(hulls) = sim_collision::hulls::current() else {
+/// The extra arm beside the structure: the live hulls ([`sim_collision::hulls`])
+/// and the terrain patches ([`sim_collision::patches`]), consulted after the
+/// structure and the objects. A hit nearer than what the structure or an
+/// object gave (`record` word 4) is the hit, written as a structure hit
+/// with no surface (`+0x4c`, `+0x50`, `+0x54` as a miss leaves them, the
+/// default material). Whether it was taken.
+fn extra_hit(g: &impl GuestRead, ray: &Ray, record: &mut Record) -> Result<bool, Bail> {
+    let hulls = sim_collision::hulls::current();
+    let patches = sim_collision::patches::current();
+    if hulls.is_none() && patches.is_none() {
         return Ok(false);
-    };
+    }
     let f = |w: u32| f32::from_bits(w);
     let limit = f(record.word(4));
-    let Some(hit) = sim_collision::hulls::segment(&hulls, ray.start.map(f), ray.delta.map(f), limit) else {
+    let Some(hit) = extra_nearest(
+        hulls.as_deref().map(Vec::as_slice),
+        patches.as_deref(),
+        ray.start.map(f),
+        ray.delta.map(f),
+        limit,
+    ) else {
         return Ok(false);
     };
-    record.put(0, 1);
-    record.put(4, hit.fraction.to_bits());
-    record.store(0x24, &g.u16(DEFAULT_MATERIAL)?.to_le_bytes());
-    for (i, x) in hit.plane.into_iter().enumerate() {
-        record.put(0x28 + 4 * i as u32, x.to_bits());
-    }
-    record.put(0x4c, NONE);
-    record.put(0x50, NONE);
-    record.put(0x54, 0);
-    record.store(0x58, &[0, 0]);
-    record.store(0x5a, &0xffffu16.to_le_bytes());
+    let material = g.u16(DEFAULT_MATERIAL)?;
+    record.write_extra(&hit, material);
     Ok(true)
+}
+
+/// Hulls first with `limit`, then patches with the hull's fraction as the
+/// limit; the nearer of the two.
+fn extra_nearest(
+    hulls: Option<&[Hull]>,
+    patches: Option<&PatchSet>,
+    start: [f32; 3],
+    delta: [f32; 3],
+    limit: f32,
+) -> Option<HullHit> {
+    let hull = hulls.and_then(|h| sim_collision::hulls::segment(h, start, delta, limit));
+    let bound = hull.map_or(limit, |h| h.fraction);
+    let patch = patches.and_then(|p| sim_collision::patches::segment(p, start, delta, bound));
+    nearest(hull, patch)
+}
+
+/// The lower fraction of the two; the hull on a tie.
+fn nearest(hull: Option<HullHit>, patch: Option<HullHit>) -> Option<HullHit> {
+    match (hull, patch) {
+        (Some(h), Some(p)) => Some(if p.fraction < h.fraction { p } else { h }),
+        (h, p) => h.or(p),
+    }
 }
 
 fn plane_at(g: &impl GuestRead, at: u32) -> Result<[u32; 4], Bail> {
@@ -272,8 +313,21 @@ fn plan(
     cpu: &CpuAbi,
     g: &mut impl CollisionMemory,
     world: &CollisionWorld,
+    ray: Ray,
+    record: Record,
+) -> Result<Plan, Bail> {
+    plan_with(cpu, g, world, ray, record, true)
+}
+
+/// [`plan`], with the extra arm (live hulls and terrain patches) taken only
+/// when `live`.
+fn plan_with(
+    cpu: &CpuAbi,
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
     mut ray: Ray,
     mut record: Record,
+    live: bool,
 ) -> Result<Plan, Bail> {
     crate::bsp::vector_env(cpu)?;
     // Shape and model transforms can use forward string stores.
@@ -363,9 +417,9 @@ fn plan(
             )?;
         }
     }
-    let hull_hit = ray.flags & 1 != 0 && hulls_hit(&Read(&*g, (0, 0)), &ray, &mut record)?;
+    let extra = live && ray.flags & 1 != 0 && extra_hit(&Read(&*g, (0, 0)), &ray, &mut record)?;
     record.set_position(ray.position(&mut env, record.word(4))?);
-    if ray.flags & RELOCATE != 0 && record.word(0) != 0 && !hull_hit {
+    if ray.flags & RELOCATE != 0 && record.word(0) != 0 && !extra {
         relocate::nudge(&mut env, g, world, ray, structure, index, hit_bsp, &mut record)?;
     }
     Ok(Plan {
@@ -387,11 +441,36 @@ pub fn trace(
     flags: u32,
     ignore: [u32; 2],
 ) -> Result<QueryResult, Bail> {
+    trace_with(g, world, start, delta, flags, ignore, true)
+}
+
+/// [`trace`] against the level's own structure only: the live hulls and terrain
+/// patches are left out (`world.ground` with `live: false`).
+pub fn trace_structure(
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
+    start: [u32; 3],
+    delta: [u32; 3],
+    flags: u32,
+    ignore: [u32; 2],
+) -> Result<QueryResult, Bail> {
+    trace_with(g, world, start, delta, flags, ignore, false)
+}
+
+fn trace_with(
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
+    start: [u32; 3],
+    delta: [u32; 3],
+    flags: u32,
+    ignore: [u32; 2],
+    live: bool,
+) -> Result<QueryResult, Bail> {
     let cpu = CpuAbi {
         mxcsr: 0x1fa0,
         ..CpuAbi::xbox_thread()
     };
-    let p = plan(
+    let p = plan_with(
         &cpu,
         g,
         world,
@@ -402,6 +481,7 @@ pub fn trace(
             ignore,
         },
         Record([0; RECORD_SIZE]),
+        live,
     )?;
     Ok(p.into_result())
 }
@@ -424,5 +504,115 @@ impl Plan {
             instance_marks: self.marks.instances,
             object_marks: self.marks.objects,
         }
+    }
+}
+
+#[cfg(test)]
+mod extra_tests {
+    use super::*;
+    use sim_collision::patches::Grid;
+
+    fn hit(fraction: f32, nz: f32) -> HullHit {
+        HullHit {
+            fraction,
+            plane: [0.0, 0.0, nz, 1.0],
+        }
+    }
+
+    /// The box `[0, 4]^2` in x and y, `[bottom, top]` in z.
+    fn slab(bottom: f32, top: f32) -> Hull {
+        Hull {
+            planes: vec![
+                [1.0, 0.0, 0.0, 4.0],
+                [-1.0, 0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0, 4.0],
+                [0.0, -1.0, 0.0, 0.0],
+                [0.0, 0.0, 1.0, top],
+                [0.0, 0.0, -1.0, -bottom],
+            ],
+        }
+    }
+
+    /// One flat patch at lattice cell `[0, 0]`, 2 wu high.
+    fn ground() -> PatchSet {
+        let grid = Grid::new([0, 0], 2 * 512, vec![0; 65 * 65], [0; 64]).expect("a full grid");
+        PatchSet::new().with(&[Arc::new(grid)])
+    }
+
+    const START: [f32; 3] = [1.0, 1.0, 10.0];
+    const DOWN: [f32; 3] = [0.0, 0.0, -20.0];
+
+    #[test]
+    fn nearest_picks_the_lower_fraction() {
+        let (h, p) = (hit(0.5, 1.0), hit(0.25, -1.0));
+        assert_eq!(nearest(Some(h), Some(p)), Some(p));
+        assert_eq!(nearest(Some(p), Some(h)), Some(p));
+        assert_eq!(nearest(Some(h), None), Some(h));
+        assert_eq!(nearest(None, Some(p)), Some(p));
+        assert_eq!(nearest(None, None), None);
+    }
+
+    #[test]
+    fn nearest_takes_the_hull_on_a_tie() {
+        let (h, p) = (hit(0.5, 1.0), hit(0.5, -1.0));
+        assert_eq!(nearest(Some(h), Some(p)), Some(h));
+    }
+
+    #[test]
+    fn write_extra_fills_the_words_a_hull_hit_has_always_written() {
+        let mut r = Record([0; RECORD_SIZE]);
+        let h = HullHit {
+            fraction: 0.25,
+            plane: [0.0, 0.5, 1.0, 2.0],
+        };
+        r.write_extra(&h, 0x1234);
+        assert_eq!(r.word(0), 1);
+        assert_eq!(r.word(4), 0.25f32.to_bits());
+        assert_eq!(r.half(0x24), 0x1234);
+        for (i, x) in h.plane.into_iter().enumerate() {
+            assert_eq!(r.word(0x28 + 4 * i), x.to_bits());
+        }
+        assert_eq!(r.word(0x4c), NONE);
+        assert_eq!(r.word(0x50), NONE);
+        assert_eq!(r.word(0x54), 0);
+        assert_eq!(&r.0[0x58..0x5a], &[0, 0]);
+        assert_eq!(r.half(0x5a), 0xffff);
+    }
+
+    #[test]
+    fn with_no_patch_the_arm_is_the_hulls_answer() {
+        let hulls = [slab(5.0, 6.0)];
+        let want = sim_collision::hulls::segment(&hulls, START, DOWN, 1.0);
+        assert!(want.is_some());
+        assert_eq!(extra_nearest(Some(&hulls), None, START, DOWN, 1.0), want);
+        let empty = PatchSet::new();
+        assert_eq!(extra_nearest(Some(&hulls), Some(&empty), START, DOWN, 1.0), want);
+        assert_eq!(extra_nearest(None, None, START, DOWN, 1.0), None);
+    }
+
+    #[test]
+    fn a_patch_hit_nearer_than_the_structure_hit_replaces_it() {
+        let set = ground();
+        // The structure hit at 0.9; the ground is at 0.4.
+        let got = extra_nearest(None, Some(&set), START, DOWN, 0.9).expect("the ground");
+        assert!((got.fraction - 0.4).abs() < 1e-6);
+        assert_eq!(got.plane, [0.0, 0.0, 1.0, 2.0]);
+    }
+
+    #[test]
+    fn a_patch_hit_farther_than_the_structure_hit_does_not() {
+        let set = ground();
+        assert_eq!(extra_nearest(None, Some(&set), START, DOWN, 0.3), None);
+    }
+
+    #[test]
+    fn a_hull_nearer_than_the_patch_wins_and_a_farther_one_loses() {
+        let set = ground();
+        let near = [slab(5.0, 6.0)];
+        let got = extra_nearest(Some(&near), Some(&set), START, DOWN, 1.0).expect("the slab");
+        assert!((got.fraction - 0.2).abs() < 1e-6);
+        let far = [slab(-3.0, -2.0)];
+        let got = extra_nearest(Some(&far), Some(&set), START, DOWN, 1.0).expect("the ground");
+        assert!((got.fraction - 0.4).abs() < 1e-6);
     }
 }

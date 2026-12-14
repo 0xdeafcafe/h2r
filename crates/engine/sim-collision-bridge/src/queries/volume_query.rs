@@ -234,17 +234,26 @@ fn cluster(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
     objects(c, g)
 }
 
-/// `0x16a5e0`: one of the cluster's instance keys; `edx` is the instance
-/// counter.
+/// `0x16a5e0`: the cluster's instance keys from `edi`; `edx` is the
+/// instance counter.
 fn instance(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
-    c.eax = g.u32(c.esi.wrapping_add(0x9c))?;
-    c.ecx = g.u16(c.eax.wrapping_add(c.edi.wrapping_mul(2)))? as i16 as i32 as u32;
-    c.eax = c.ecx as u16 as i16 as i32 as u32;
-    let mark = INSTANCE_MARKS.wrapping_add(c.eax.wrapping_mul(4));
-    if g.u32(mark)? == c.edx {
-        return instance_next(c, g);
+    // Mark every first visit before culling, as the retail loop does.
+    let query = bounds::Query::read(c, g);
+    loop {
+        c.eax = g.u32(c.esi.wrapping_add(0x9c))?;
+        c.ecx = g.u16(c.eax.wrapping_add(c.edi.wrapping_mul(2)))? as i16 as i32 as u32;
+        c.eax = c.ecx as u16 as i16 as i32 as u32;
+        let mark = INSTANCE_MARKS.wrapping_add(c.eax.wrapping_mul(4));
+        if g.u32(mark)? != c.edx {
+            g.set_u32(mark, c.edx)?;
+            if !query.as_ref().is_some_and(|q| q.instance_disjoint(g, c.eax)) {
+                break;
+            }
+        }
+        if !next_key(c, g)? {
+            return objects(c, g);
+        }
     }
-    g.set_u32(mark, c.edx)?;
     // The frame's arguments again, six of them: flags, a1, a2, a3, a4, a7.
     c.edx = g.u32(c.esp.wrapping_add(0x1048))?;
     c.eax = g.u32(c.esp.wrapping_add(0x103c))?;
@@ -262,13 +271,22 @@ fn instance(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
 
 /// `0x16a637`: the next instance key, or the cluster's objects.
 fn instance_next(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
+    if next_key(c, g)? {
+        return instance(c, g);
+    }
+    objects(c, g)
+}
+
+/// Advance `edi`; past the last key, `ecx` takes the cluster's mark offset
+/// back.
+fn next_key(c: &mut CpuAbi, g: &mut impl Memory) -> Result<bool, GuestFault> {
     c.eax = g.u32(c.esi.wrapping_add(0x98))?;
     c.edi = c.edi.wrapping_add(1);
     if (c.edi as i32) < (c.eax as i32) {
-        return instance(c, g);
+        return Ok(true);
     }
     c.ecx = g.u32(c.esp.wrapping_add(0x14))?;
-    objects(c, g)
+    Ok(false)
 }
 
 /// `0x16a646`: the cluster's object list, when the flags ask for objects.
@@ -317,7 +335,7 @@ fn object(c: &mut CpuAbi, g: &mut impl Memory) -> Out {
         let mark = OBJECT_MARKS.wrapping_add(c.eax.wrapping_mul(4));
         if g.u32(mark)? != c.edx {
             g.set_u32(mark, c.edx)?;
-            if !query.as_ref().is_some_and(|q| q.disjoint(g, c.ecx)) {
+            if !query.as_ref().is_some_and(|q| q.object_disjoint(g, c.ecx)) {
                 break;
             }
         }

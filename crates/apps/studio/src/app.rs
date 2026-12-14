@@ -19,6 +19,7 @@ pub mod sound_replace;
 pub mod bot_nav;
 pub mod ground;
 pub mod commands;
+pub mod edit_owner;
 pub mod content_sources;
 pub mod disc;
 pub mod disc_search;
@@ -28,6 +29,7 @@ pub mod game_window;
 pub mod window_capture;
 mod favourites;
 pub(crate) mod new_map;
+pub mod structure;
 pub mod history;
 mod restore;
 pub mod hud;
@@ -54,6 +56,7 @@ mod map_facts;
 pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
+pub mod string_drafts;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -83,6 +86,7 @@ pub mod environment_undo;
 pub mod sky3d;
 pub mod sky_pick;
 pub mod sky_presets;
+pub mod sky_library;
 pub mod place_tools;
 pub mod water;
 pub mod mesh_tool;
@@ -145,6 +149,7 @@ pub mod review;
 pub mod agent_edit;
 pub mod chat_session;
 pub mod rush_bin;
+pub mod rush_run;
 pub mod jobs;
 pub mod imports;
 pub mod imports_titles;
@@ -346,10 +351,10 @@ pub enum Action {
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
     OpenSky,
-    /// Content > Water: the Water tool in hand on the open level
+    /// Environment > World > Place water: the Water tool in hand on the open level
     /// (`water.tool {on: true}`; docs/apps/studio/water.md).
     PlaceWater,
-    /// File > New map: build a starter map of the kind, called `title`,
+    /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
         title: String,
@@ -847,6 +852,9 @@ pub struct App {
     /// The Chat's listener beside it, the socket the Chat's session is
     /// given (`app::chat_session`).
     chat_socket: Option<PathBuf>,
+    /// The Director's listener beside it, the socket the Director's
+    /// session is given (`director.act`, `director.obs`).
+    director_socket: Option<PathBuf>,
     /// The Chat's session id, kept in the workspace (`app::chat_session`).
     chat_session: Option<String>,
     /// Messages for the Chat's session, sent once it runs (`app::chat_session`, `ask_chat`).
@@ -955,7 +963,9 @@ pub struct App {
     new_map: Option<new_map::Running>,
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
-    /// A map package was written under `<data>/maps` (File > New map, a
+    /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
+    structure_read: f32,
+    /// A map package was written under `<data>/maps` (File > New scenario, a
     /// block-out build, a package saved again): the paired game reads its
     /// map list again (`maps.rescan`, `play::send_maps_rescan`), so the
     /// map is in Custom Maps at once.
@@ -973,6 +983,9 @@ pub struct App {
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
     pub map_text: map_text::MapText,
+    /// Unsaved string edits, kept across a switch of map, language or
+    /// package (`app/string_drafts.rs`).
+    pub string_drafts: string_drafts::StringDrafts,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -999,6 +1012,8 @@ pub struct App {
     content: content_sources::ContentSources,
     /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
+    /// A mesh waiting on the owner's answer (`structure::MeshAsk`).
+    pub mesh_ask: Option<structure::MeshAsk>,
     /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
     pub imports: imports::Imports,
     /// The playtest result the layers draw and the Playtest panel lists
@@ -1056,10 +1071,15 @@ pub struct App {
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The Environment tool's section (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
+    /// The 3D sky's preset library: the drafts `sky.*` edits and the root
+    /// its local packages live under (`app::sky_library`).
+    pub sky_library: sky_library::SkyLibrary,
     /// The New map dialog and the popups agents open (`app::dialogs`).
     pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
     pub ai: crate::ai::Hub,
+    /// The Director: watch the paired Firefight game, then nudge it (`crate::director`).
+    pub director: crate::director::Handle,
     /// The Generate window (`app::image_gen`).
     pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
@@ -1152,6 +1172,7 @@ impl App {
             new_asset: Default::default(),
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
+            sky_library: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
@@ -1165,6 +1186,7 @@ impl App {
             jobs: Default::default(),
             content: Default::default(),
             light_bake: Default::default(),
+            mesh_ask: None,
             imports: Default::default(),
             playtest: Default::default(),
             readiness: Default::default(),
@@ -1176,6 +1198,7 @@ impl App {
             camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
             chat_socket: None,
+            director_socket: None,
             chat_session: None,
             chat_outbox: Vec::new(),
             agent_edits: Default::default(),
@@ -1229,6 +1252,7 @@ impl App {
             new_map: None,
             new_map_error: None,
             new_map_written: None,
+            structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: UiScreens::default(),
             hud: HudTool::default(),
@@ -1237,6 +1261,7 @@ impl App {
             font_edit: font_edit::FontEdit::default(),
             films: films::Films::default(),
             map_text: map_text::MapText::default(),
+            string_drafts: string_drafts::StringDrafts::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             game_setup: game_setup::GameSetup::default(),
@@ -1264,6 +1289,7 @@ impl App {
             pixels: Default::default(),
             bitmap_preview: Default::default(),
             ai: Default::default(),
+            director: Default::default(),
             image_panel: Default::default(),
             reviews: Default::default(),
             maker: Default::default(),
@@ -1375,7 +1401,7 @@ impl App {
 
     /// Any tool has unsaved edits.
     pub fn is_dirty(&self) -> bool {
-        ToolKind::ALL.into_iter().any(|t| self.tool_dirty(t)) || !self.unsaved_drafts().is_empty()
+        !self.dirty_names().is_empty()
     }
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
@@ -1454,61 +1480,6 @@ impl App {
         }
         names
     }
-    /// The active tool can undo or redo: the document `Self::undo_target`
-    /// names (a tag tab in front, the bitmap on the Textures canvas), else
-    /// the tool's own stack.
-    pub fn can_undo(&self) -> bool {
-        if let Some(doc) = self.undo_target() {
-            return self.doc_can(doc).0;
-        }
-        if self.water.takes_undo() {
-            return self.water.can_undo();
-        }
-        if self.environment_takes_undo() && self.environment_can_undo(true) {
-            return true;
-        }
-        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
-            return self.blockout.can_undo();
-        }
-        match self.tool {
-            ToolKind::Scenario if self.modeling.session.active.is_some() => {
-                self.modeling.session.can_undo()
-            }
-            ToolKind::Scenario => self.session.can_undo(),
-            ToolKind::Playlists => self.hoppers.can_undo(),
-            ToolKind::UiScreens => self.ui_can_undo_redo(false),
-            ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_undo()),
-            ToolKind::Tags => self.tags.can_undo(),
-            // The compiles into the map's scripts.
-            ToolKind::Scripts => self.scripts.edit.as_ref().is_some_and(|d| d.depth().0 > 0),
-            ToolKind::Textures => self.textures.can_undo(),
-            ToolKind::Package => false,
-        }
-    }
-    pub fn can_redo(&self) -> bool {
-        if let Some(doc) = self.undo_target() {
-            return self.doc_can(doc).1;
-        }
-        if self.water.takes_undo() {
-            return self.water.can_redo();
-        }
-        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
-            return self.blockout.can_redo();
-        }
-        match self.tool {
-            ToolKind::Scenario if self.modeling.session.active.is_some() => {
-                self.modeling.session.can_redo()
-            }
-            ToolKind::Scenario => self.session.can_redo(),
-            ToolKind::Playlists => self.hoppers.can_redo(),
-            ToolKind::UiScreens => self.ui_can_undo_redo(true),
-            ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_redo()),
-            ToolKind::Tags => self.tags.can_redo(),
-            ToolKind::Scripts => self.scripts.edit.as_ref().is_some_and(|d| d.depth().1 > 0),
-            ToolKind::Textures => self.textures.can_redo(),
-            ToolKind::Package => false,
-        }
-    }
     /// The agent API socket the status bar names in a tooltip.
     pub fn agent_socket(&self) -> Option<&std::path::Path> {
         self.agent_socket.as_deref()
@@ -1518,6 +1489,13 @@ impl App {
     }
     pub fn set_chat_socket(&mut self, socket: Option<PathBuf>) {
         self.chat_socket = socket;
+    }
+    pub fn set_director_socket(&mut self, socket: Option<PathBuf>) {
+        self.director_socket = socket;
+    }
+    /// The socket the Director's session is given, when Studio listens.
+    pub fn director_socket(&self) -> Option<&std::path::Path> {
+        self.director_socket.as_deref()
     }
     pub fn fly_speed(&self) -> f32 {
         self.fly_speed
@@ -1906,18 +1884,10 @@ impl App {
                     self.opened_package = Some(dir);
                 }
             }
-            Action::Undo => match self.undo_target() {
-                Some(doc) => self.undo_redo_doc(doc, true),
-                None if self.water.takes_undo() && self.water_undo_redo(true) => {}
-                None if self.environment_takes_undo() && self.environment_undo_redo(true) => {}
-                None => self.undo_redo(self.tool, true),
-            },
-            Action::Redo => match self.undo_target() {
-                Some(doc) => self.undo_redo_doc(doc, false),
-                None if self.water.takes_undo() && self.water_undo_redo(false) => {}
-                None if self.environment_takes_undo() && self.environment_undo_redo(false) => {}
-                None => self.undo_redo(self.tool, false),
-            },
+            // One owner answers the menu, the key and the API
+            // (`app::edit_owner`).
+            Action::Undo => self.edit_run(true),
+            Action::Redo => self.edit_run(false),
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
             Action::CreateAsset(request) => self.create_in_target(request),
@@ -2427,9 +2397,12 @@ impl App {
                 r.is_some()
             }
         };
+        // The map's unsaved mark counts the tag editor's, the textures' and
+        // the scripts' edits as well as the scenario's own steps: the owner
+        // lookup (`App::edit_owner`) reaches those stacks before this runs,
+        // so an empty stack here only happens for an explicit `UndoIn`.
         match (done, undo) {
-            (false, true) => self.info("nothing to undo"),
-            (false, false) => self.info("nothing to redo"),
+            (false, _) => self.edit_nothing(undo),
             (true, _)
                 if !matches!(
                     tool,

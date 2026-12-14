@@ -28,6 +28,9 @@ static EMITTED: AtomicBool = AtomicBool::new(true);
 /// `flashlight.spot`: the first-person flashlight drawn as a spot
 /// (docs/engine/native-render/lighting/flashlight-spot.md), 1 on (the default).
 static SPOT: AtomicBool = AtomicBool::new(true);
+/// Magnification of the first-person flashlight's angular falloff.
+pub const DEFAULT_FOCUS: f32 = 1.2;
+static FOCUS: AtomicU32 = AtomicU32::new(DEFAULT_FOCUS.to_bits());
 /// `lights.budget`: how many of the game's own lights a Dynamic view ranks at
 /// full weight (retail fades all but three out; the default is [`DEFAULT_BUDGET`]).
 static BUDGET: AtomicU32 = AtomicU32::new(DEFAULT_BUDGET);
@@ -102,6 +105,16 @@ pub fn set_spot_enabled(v: f32) {
 
 pub fn spot_enabled() -> bool {
     SPOT.load(Ordering::Relaxed)
+}
+
+/// Keep the beam inside the volume used to select its lit geometry.
+pub fn set_spot_focus(v: f32) {
+    let focus = if v.is_finite() { v.clamp(1.0, 2.0) } else { DEFAULT_FOCUS };
+    FOCUS.store(focus.to_bits(), Ordering::Relaxed);
+}
+
+pub fn spot_focus() -> f32 {
+    f32::from_bits(FOCUS.load(Ordering::Relaxed))
 }
 
 /// Whether the frame step makes the flashlight's spot: the param is on and
@@ -182,6 +195,12 @@ mod tests {
         assert!(!spot_enabled());
         set_spot_enabled(f32::NAN);
         assert!(spot_enabled(), "NaN is not 0 or less: on");
+        set_spot_focus(0.2);
+        assert_eq!(spot_focus(), 1.0);
+        set_spot_focus(3.0);
+        assert_eq!(spot_focus(), 2.0);
+        set_spot_focus(f32::NAN);
+        assert_eq!(spot_focus(), DEFAULT_FOCUS);
         // Every light the renderer makes beyond the game's (glow, emitted,
         // spot) is off under Retail and on under Dynamic.
         set_enabled(1.0);

@@ -253,9 +253,9 @@ registered; with the `firefight` feature off
 
 | Method and access | Parameters | Result |
 |---|---|---|
-| `firefight.state` (read) | `{}` or omitted | `{running, test, refused?, map?, role?, team?, director?, log?, errors, placements_unseen, pods?}` |
+| `firefight.state` (read) | `{}` or omitted | `{running, test, refused?, map?, role?, team?, director?, log?, errors, placements_unseen, hunt_renewals, pods?}` |
 | `firefight.command` (act) | `{command?, director?: "hold" \| "run"}`, at least one | `{appended?: {seq, tick}, held, log}` |
-| `firefight.kit` (read) | `{}` or omitted | `{kit, slots, team?, zones: [{index, point, starts}], classes, bases, characters, hunt_orders}` |
+| `firefight.kit` (read) | `{}` or omitted | `{kit, slots, team?, zones: [{index, point, starts}], classes, bases, characters, hunt_orders, hold_orders?, ships: [{kind, ready, zones_with_path}], pods: {squad, player, falls}}` |
 
 **State.** `running` is false outside a multiplayer game, on a map
 without the kit, and with the feature off; `refused` names which (a map
@@ -278,7 +278,7 @@ and `live_allies` (the round's allied squads, which also count toward
 `log` is the head (`seq`, `tick`, `hash` in hex) and `applied`, the last
 entry applied here. `errors` holds the latest 16 entries the engine
 refused, each with its `seq` (none for the AI switch), `tick` and
-`error`. `pods` is the players' drop pods: `on`, `hidden` (why the kit has none), `open_starts`, `pod_spawns` and `pod_fallbacks` by reason, and the squads' pods: `squad_falls`, `squad_fallbacks` by reason (`no_fall`, `no_free_pod`) and `squad_reparks` (docs/formats/firefight/firefight.md, "Drop pods"). `placements_unseen` counts the squad placements applied here whose
+`error`. `pods` is the players' drop pods: `on`, `hidden` (why the kit has none), `open_starts`, `pod_spawns` and `pod_fallbacks` by reason, and the squads' pods: `squad_falls`, `squad_fallbacks` by reason (`no_fall`, `no_free_pod`) and `squad_reparks` (docs/formats/firefight/firefight.md, "Drop pods"). `hunt_renewals` counts the hunt orders the host renewed for idle squads (docs/formats/firefight/firefight.md, "Advance"). `placements_unseen` counts the squad placements applied here whose
 slot showed no actor within 90 ticks (the director's slot timeout), each
 also one row in `errors` ("slot N: C placed at tick T, none seen"); a wave
 that clears at once with this above 0 means the game never made, or the
@@ -302,7 +302,10 @@ round), and its next `hunt` heads for that
 team's base (team 0's until one is set); `team_lives` sets one team's
 shared pool and `lives` the one-team pool or a player's own lives, in
 the director, so its next respawns spend from the new count (a team at 0
-waits for the wave to end). It is appended at the tick after the last one
+waits for the wave to end). `skull` sets the skull in the game and in the
+director's mask, so `director.skulls`, the HUD's skull slots and the
+score's skull factor have it; a new set switches it off if it is one of
+the set's round skulls and the match did not begin with it. It is appended at the tick after the last one
 the runtime stepped, with the author `agent`, and applied before that
 tick like the director's own. `director: "hold"` stops the director
 stepping, so only appended commands reach the game; `"run"` starts it
@@ -325,6 +328,14 @@ firing position count, `classes` each kit class's character palette row,
 the scenario order for each base's hunt (`ff_hunt_00`, `ff_hunt_01`;
 `null` where the kit has none), and `hold_orders` the same for the allies'
 hold (`ff_hold_00`, `ff_hold_01`; left out when the kit has none).
+`ships` lists each drop ship the kit parks (`ff_ship_<kind>`): `kind`
+(`phantom`, `pelican`), `zones_with_path` the drop zones whose `ff_path_NN`
+has a hover point for that kind, and `ready` is true when that is more
+than none; a kit with no ship has `[]`, and its squads arrive on foot.
+`pods` counts the parked squad pods (`squad`, the Flood's included) and
+player pods (`player`), and `falls` the drop zones with an `ff_fall_NN`;
+all zero is a kit whose `drop_squad` with `arrival: pod` falls back to a
+walk-in (`firefight.state`'s `pods.squad_fallbacks`).
 A map without the kit answers `{"kit": false, ...}` with empty lists.
 The kit's version string is not read: the game has no reader for the
 loaded map's string IDs.

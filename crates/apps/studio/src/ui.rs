@@ -25,6 +25,7 @@ mod inspect;
 mod layout;
 mod light;
 mod light_bake;
+mod mesh_ask;
 mod imports_panel;
 mod light_dialog;
 mod lightmaps_window;
@@ -167,8 +168,10 @@ struct Held {
 
 /// The notice's step for a command that stops the window while it runs
 /// (a source or a map read from disk, every check run), else nothing.
-fn slow_step(action: &Action) -> Option<String> {
+/// The footer handles background reads without a preceding notice.
+fn slow_step(action: &Action, background: bool) -> Option<String> {
     match action {
+        Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) if background => None,
         Action::OpenSource(path) => {
             let name = path
                 .file_name()
@@ -328,10 +331,10 @@ impl Studio {
             return;
         }
         if self.defer_slow
-            && let Some(at) = actions.iter().position(|a| slow_step(a).is_some())
+            && let Some(at) = actions.iter().position(|a| slow_step(a, app.loads.background).is_some())
         {
             let held = actions.split_off(at);
-            let step = slow_step(&held[0]).unwrap_or_default();
+            let step = slow_step(&held[0], app.loads.background).unwrap_or_default();
             self.held = Some(Held { actions: held, step, shown: false });
         }
         dispatch_actions(app, actions);
@@ -348,23 +351,14 @@ impl Studio {
 
     /// The notice of the held commands: a small window over the middle of
     /// the work area with the step they are on.
-    /// A level loading on its worker (`app::loading`) shows here too, with
-    /// its stage, a bar and Cancel, while the window stays live.
-    fn busy_notice(&mut self, ui: &Ui, app: &mut App) {
-        let loading = match (&mut self.held, app.loading()) {
-            (Some(held), _) => {
-                held.shown = true;
-                crate::app::panel_state::Loading::step(held.step.clone())
-            }
-            (None, Some(p)) => crate::app::panel_state::Loading::step(p.step_text())
-                .fraction(p.step as f32 / p.of.max(1) as f32)
-                .cancellable(),
-            (None, None) => return,
-        };
-        let step = loading.step.clone();
+    /// Background reads leave the workspace alone. The footer owns Cancel.
+    fn busy_notice(&mut self, ui: &Ui) {
+        let Some(held) = &mut self.held else { return };
+        held.shown = true;
+        let step = &held.step;
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
-        let width = ui.calc_text_size(&step)[0] + 80.0;
+        let width = ui.calc_text_size(step)[0] + 80.0;
         let flags = WindowFlags::NO_DECORATION
             | WindowFlags::NO_MOVE
             | WindowFlags::NO_DOCKING
@@ -377,11 +371,7 @@ impl Studio {
                 [pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] * 0.4],
                 Condition::Always,
             )
-            .build(|| {
-                if states::loading(ui, &loading) {
-                    app.cancel_load();
-                }
-            });
+            .build(|| states::loading_step(ui, step));
     }
 
     /// Run a state's button (`app::panel_state::Fix`).
@@ -701,7 +691,7 @@ impl Studio {
         }
         self.perf.draw(ui);
         toast::draw(ui);
-        self.busy_notice(ui, app);
+        self.busy_notice(ui);
         // Every popup and tooltip of the frame floats on its shadow.
         theme::float_shadows();
         // The states drawn, and the buttons pressed on them.
@@ -1207,6 +1197,10 @@ impl Studio {
         };
         if let Some(_m) = ui.begin_menu("File") {
             for item in [NewMap, NewAsset, OpenSource, OpenFolder] {
+                self.window_menu_item(ui, app, item, actions);
+            }
+            ui.separator();
+            for item in [ImportMesh, ReplaceStructure, ExportStructure] {
                 self.window_menu_item(ui, app, item, actions);
             }
             ui.separator();
@@ -1770,10 +1764,9 @@ impl Studio {
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
                 // The strip's menus act as one: see `controls::Bar`.
                 let strip_menus = controls::Bar::begin();
-                let world_size = ui.content_region_avail();
                 let map_visible = map_is_visible(app);
                 let has_run = app.session.map_name().is_some();
-                self.play.preview_header(ui, app, world_size);
+                self.play.preview_header(ui, app);
                 // The document tab already names the World. Use the space
                 // left by this map's actual run commands, including Setup.
                 let right = r.pos[0] + r.size[0] - theme::STRIP_INSET_X;
@@ -1849,6 +1842,7 @@ impl Studio {
                 let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
                 let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };
                 ui.set_cursor_pos([0.0, below]);
+                play.size_world(ui, app);
                 if engine_picture {
                     let cancel = !self.popup_was_open
                         && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
@@ -1863,7 +1857,7 @@ impl Studio {
                 // World shows launch progress or explains why the
                 // game is not there (`PlayUi::overlay`): Studio draws no
                 // picture of the level (docs/apps/studio/frame.md, "One
-                // World").
+                // World"). The footer owns the cancellable read.
                 viewport.hide_surface();
                 if map_visible {
                     let origin = ui.cursor_screen_pos();
@@ -1998,6 +1992,7 @@ impl Studio {
     }
 
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        mesh_ask::draw(ui, app);
         // Unsaved changes.
         if app.pending().is_some() && app.edits.picker.is_none() && !ui.is_popup_open(UNSAVED) {
             ui.open_popup(UNSAVED);
@@ -2066,6 +2061,12 @@ impl Studio {
             let wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + controls::dialog_width(ui, 420.0));
             ui.text(format!("{} {who} has unsaved edits.", icon::ALERT));
             ui.text_disabled(format!("Save them before {what}?"));
+            // The other editors that hold unsaved changes: Discard here
+            // leaves them, and the prompt comes back for each.
+            let others = app.pending_tool().map(|t| app.other_dirty_names(t)).unwrap_or_default();
+            if !others.is_empty() {
+                ui.text_disabled(format!("Also unsaved: {}.", others.join(", ")));
+            }
             drop(wrap);
             ui.spacing();
             let answer = controls::action_group(ui, |row| {
@@ -2577,4 +2578,18 @@ pub(crate) fn snap_to_ground_action(app: &App) -> Action {
         return Action::Encounter(crate::app::EncounterAction::Ground(target));
     }
     Action::SnapToGround { align: None }
+}
+
+#[cfg(test)]
+mod slow_step_tests {
+    use super::*;
+
+    #[test]
+    fn a_level_read_on_a_worker_gets_no_notice_before_it() {
+        let open = Action::SelectMap("alpha".into());
+        assert_eq!(slow_step(&open, true), None);
+        assert_eq!(slow_step(&open, false).as_deref(), Some("Opening alpha"));
+        let source = Action::OpenSource("discs/invented.map".into());
+        assert_eq!(slow_step(&source, true).as_deref(), Some("Opening invented.map"));
+    }
 }

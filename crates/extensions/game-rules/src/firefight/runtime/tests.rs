@@ -1607,3 +1607,35 @@ fn a_new_map_ends_the_test() {
     );
     assert!(!shared.lock().testing());
 }
+
+#[test]
+fn the_kit_reply_names_the_ships_paths_and_pods() {
+    use crate::firefight::ship::ShipPath;
+    let (m, _) = guest(true, 1);
+    let mut layout = guest::read_kit(&m).unwrap().unwrap();
+    // A kit with no ship and no pod says so: nothing listed, nothing counted.
+    assert!(kit_ships(&layout).is_empty());
+    assert_eq!(kit_pods(&layout), wire::KitPods::default());
+    assert!(kit_reply(&m).unwrap().ships.is_empty());
+    // The Phantom is parked with a path in one of two zones; the Pelican is
+    // parked but no path is cleared for it.
+    let path = |hovers| ShipPath { run_in: [0.0; 3], hovers, run_out: [0.0; 3] };
+    layout.ships = [Some(3), Some(4)];
+    layout.paths = vec![Some(path([Some([1.0; 3]), None])), None, Some(path([Some([2.0; 3]), None]))];
+    assert_eq!(
+        kit_ships(&layout),
+        [
+            wire::KitShip { kind: wire::ShipKind::Phantom, ready: true, zones_with_path: 2 },
+            wire::KitShip { kind: wire::ShipKind::Pelican, ready: false, zones_with_path: 0 },
+        ]
+    );
+    // A kind that is not parked is not listed, whatever its paths.
+    layout.ships = [None, Some(4)];
+    assert_eq!(kit_ships(&layout).len(), 1);
+    layout.pods = vec![1, 2];
+    layout.flood_pods = vec![3];
+    layout.player_pods = vec![4, 5, 6, 7];
+    let fall = guest::PodFall { top: [0.0; 3], ground: [0.0; 3] };
+    layout.falls = vec![None, Some(fall), Some(fall)];
+    assert_eq!(kit_pods(&layout), wire::KitPods { squad: 3, player: 4, falls: 2 });
+}

@@ -51,6 +51,8 @@ pub const RUN_ENV: &[&str] = &[
     "H2_SIM_CACHE_TEMPLATE",
     "H2_BOT_THREADS",
     "H2_BOT_PIPELINE",
+    // Nested timing by call target in the report (`timeline::nest`).
+    "H2_SIM_NEST",
 ];
 
 /// The host's own variables a `--own-data` run keeps (the others are
@@ -865,7 +867,7 @@ const PLAYER_ACT_METHODS: &[&str] = &[
     "map.reload", "sandbox.apply", "match.stop", "audio.play", "pogo.test", "render.toggle", "render.param",
     "render.pass.set", "render.pass.reset", "render.sun",
     "render.reload", "render.overrides", "render.spawn_view", "render.view", "render.view.live", "render.flycam",
-    "render.picture.open", "render.picture.close", "debug.view", "havok.pair.set",
+    "render.picture.open", "render.picture.close", "render.record.start", "render.record.stop", "debug.view", "havok.pair.set",
     "flight.start", "flight.stop", "trace.start", "trace.stop", "collision.sources.clear",
     "guest.watch", "cheat.set", "ui.input", "ui.press", "ui.attract", "ui.audit", "ui.campaign",
     "ui.lobby_options", "ui.open", "ui.reload", "hud.kit.reload", "hud.inputs.set", "live.close", "live.join.open", "profile.sample.start", "profile.sample.stop",
@@ -1459,11 +1461,16 @@ pub fn check_name(what: &str, s: &str) -> Result<()> {
     Ok(())
 }
 
-/// A map file name from the disc (`03a_oldmombasa`, `ascension`).
+/// A map file name from the disc (`03a_oldmombasa`, `ascension`) or a
+/// Firefight kit map's (`firefight-coagulation`). It never starts with a
+/// `-`: the host passes it to the game as an argument.
 pub fn check_level(s: &str) -> Result<()> {
     ensure!(
-        !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
-        "level {s:?} must be a map name (letters, digits, '_')"
+        !s.is_empty()
+            && s.len() <= 64
+            && !s.starts_with('-')
+            && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')),
+        "level {s:?} must be a map name (letters, digits, '_', '-', not starting with '-')"
     );
     Ok(())
 }
@@ -1588,7 +1595,8 @@ mod tests {
         assert!(check_run_level("coagulation").is_ok());
         assert!(check_run_level("halo2/zanzibar").is_ok());
         assert!(check_run_level("halo3/guardian").is_ok());
-        for bad in ["halo2/", "/zanzibar", "halo2/a/b", "../x", "a b", ""] {
+        assert!(check_run_level("firefight-coagulation").is_ok(), "a Firefight kit map");
+        for bad in ["halo2/", "/zanzibar", "halo2/a/b", "../x", "a b", "", "-x", "halo2/-x"] {
             assert!(check_run_level(bad).is_err(), "{bad:?}");
         }
         assert!(check_level("halo2/zanzibar").is_err(), "other map fields stay bare names");

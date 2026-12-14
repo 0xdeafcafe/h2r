@@ -141,7 +141,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
     let row_h = theme::DRAWER_ROW;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
-    let above = if app.frame.home { all } else { above };
+    let above = if app.frame.home && !app.loads.busy() { all } else { above };
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
             let h = drawer_height(app, above.size[1]);
@@ -567,6 +567,7 @@ impl Studio {
             .build();
         if app.frame.home || self.first_start(app) {
             let _t = crate::perf::span("ui.first_start");
+            app.frame.body_drawn = Some("first_start");
             let can_resume = app.front_doc().is_some() || app.frame.repository || bench_of(app) != Bench::Empty || !app.home_front();
             let window = pinned(ui.window("##first-start"), r.main, WindowFlags::empty());
             let exit = window.build(|| {
@@ -603,6 +604,7 @@ impl Studio {
                 None => {}
             }
         } else if scripts_in_front(app) {
+            app.frame.body_drawn = Some("scripts");
             self.sidebar_tags.release(app);
             if app.pairing.input.captured() && !app.game_window.popped() {
                 app.pairing.input.request_release();
@@ -610,15 +612,21 @@ impl Studio {
             let _dense = theme::density(ui, theme::Density::Compact);
             self.scripts_bench(ui, app, r.main, actions);
         } else if cinematics_in_front(app) {
+            app.frame.body_drawn = Some("cinematics");
             self.sidebar_tags.release(app);
             self.cinematics_document(ui, app, gpu, r.main, actions);
         } else if full_width_editor(app) {
+            app.frame.body_drawn = Some("bench");
             self.bench(ui, app, gpu, r.main, actions);
         } else {
             let _t = crate::perf::span("ui.dock");
+            app.frame.body_drawn = Some("dock");
             self.dock_body(ui, app, gpu, r.above, actions);
         }
-        if !app.frame.home {
+        if app.frame.home && app.loads.busy() {
+            // Returning Home during an open must leave Cancel reachable.
+            self.footer(ui, app, r.drawer_row);
+        } else if !app.frame.home {
             let _t = crate::perf::span("ui.drawer");
             // The dock draws the drawer's panels itself; a page that has no
             // dock keeps the drawer under it.

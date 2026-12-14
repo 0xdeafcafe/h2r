@@ -98,7 +98,10 @@ pub(super) struct Edits {
     pub peers: Option<u32>,
     pub(super) confirmed: Option<u32>,
     pub(super) journal_ready: bool,
-    journal_requested: bool,
+    pub(super) journal_requested: bool,
+    /// Walk here pressed while this held launch is checking its first
+    /// journal. Discarded with the map, session, or a superseding command.
+    pub(super) opening_walk: Option<super::Vec3>,
     reverting: bool,
     pub(super) restore_after_batch: bool,
     taking: Option<u64>,
@@ -144,6 +147,7 @@ impl Edits {
     pub(super) fn transport_lost(&mut self) {
         self.map_requested = false;
         self.journal_requested = false;
+        self.opening_walk = None;
         self.reverting = false;
         self.taking = None;
         self.sent = None;
@@ -334,6 +338,7 @@ impl Play {
             self.edits.bsp.refused.clear();
             self.edits.confirmed = None;
             self.edits.journal_ready = false;
+            self.edits.opening_walk = None;
             self.edits.reverting = false;
             app.pairing.journal.clear();
             self.reset_baseline(app);
@@ -354,6 +359,10 @@ impl Play {
         if self.map_refusal(app).is_none() {
             app.tags.live_datums = self.edits.loaded.clone();
         }
+        self.settle_edit_access(app);
+    }
+
+    fn settle_edit_access(&mut self, app: &App) {
         if self.map_refusal(app).is_some() || self.edits.session_reason.is_some() {
             self.enter_view();
         } else if self.edits.own_start && self.edits.journal_ready {
@@ -486,12 +495,20 @@ impl Play {
                     self.enter_view();
                     self.edits.own_start = false;
                 }
+                // The map may already have answered. Do not wait for the
+                // next map poll to finish the same ownership check.
+                self.settle_edit_access(app);
             }
             Ok(_) => {
+                self.edits.opening_walk = None;
                 self.waiting = Waiting::Idle;
                 app.error("game returned an unreadable edit journal");
             }
+            // A game still standing its level's objects answers late: the
+            // journal is asked again, not left unread with the error shown.
+            Err(e) if super::link::timed_out(&e) => self.request_journal(epoch),
             Err(e) => {
+                self.edits.opening_walk = None;
                 self.waiting = Waiting::Idle;
                 app.error(format!("edit.changes: {e}"));
             }

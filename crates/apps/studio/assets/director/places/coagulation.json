@@ -1,0 +1,26 @@
+{
+  "map": "coagulation",
+  "places": [
+    {
+      "id": "knoll",
+      "note": "A raised knoll with a flat top and a ramp up from the south-west: high ground to fight over.",
+      "spec": {
+        "seed": 2004,
+        "cells": [[2, -4], [3, -4]],
+        "base": 1.2,
+        "relief": {"amplitude": 1.6, "scale": 18.0, "octaves": 4},
+        "features": [
+          {"kind": "hill", "at": [84.0, -112.0], "radius": 10.0, "height": 3.0},
+          {"kind": "pad", "at": [84.0, -112.0], "radius": 5.0, "z": 5.4},
+          {"kind": "ramp", "from": [70.0, -120.0, 1.0], "to": [81.0, -113.0, 5.4], "width": 6.0}
+        ],
+        "blend": 7.0,
+        "materials": {
+          "flat": "shad:scenarios\\shaders\\multi\\halo\\coagulation\\coag_ground",
+          "steep": "shad:scenarios\\shaders\\multi\\halo\\coagulation\\blood_cliffs",
+          "steep_deg": 32.0
+        }
+      }
+    }
+  ]
+}

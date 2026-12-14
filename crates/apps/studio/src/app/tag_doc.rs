@@ -303,6 +303,16 @@ fn conflicts(a: &Step, b: &Step) -> bool {
     })
 }
 
+/// A map's tags as [`TagDoc::load`] reads them, with no edits: made off the
+/// UI thread ([`TagDoc::into_read`]) and taken by [`TagDoc::adopt`].
+pub(crate) struct TagRead(Loaded);
+
+// A read crosses from the open's worker to the UI thread.
+const _: fn() = || {
+    fn send<T: Send>() {}
+    send::<TagRead>();
+};
+
 /// The open map's tags and the edits over them.
 #[derive(Clone)]
 struct Loaded {
@@ -537,6 +547,23 @@ impl TagDoc {
         snapshot.loaded = self.loaded.clone();
         snapshot.rev = self.rev;
         snapshot
+    }
+
+    /// What [`Self::load`] read, taken out to cross threads: a level's
+    /// open reads the tags on its worker and the landing makes them the
+    /// document ([`Self::adopt`], docs/apps/studio/loading.md, "The tag
+    /// document"). `None` when nothing is loaded.
+    pub(crate) fn into_read(mut self) -> Option<TagRead> {
+        self.loaded.take().map(TagRead)
+    }
+
+    /// Make `read` the document, as [`Self::load`] of the same map leaves
+    /// it: every edit of the old one dropped.
+    pub(crate) fn adopt(&mut self, read: TagRead) {
+        self.close();
+        self.loaded = Some(read.0);
+        self.rev += 1;
+        self.shape_rev += 1;
     }
 
     /// Read `map`'s tags, ordinary metadata and BSP regions. Drops every edit.

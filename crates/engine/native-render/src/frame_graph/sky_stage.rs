@@ -214,12 +214,13 @@ fn note_order(ops: &[FrameOp], skies: &[(usize, u8)], anchors: &[(usize, u8)]) {
 
 /// The sky stages of each game view with a usable camera, by the index of
 /// the op each follows: the bodies after the sky (or, with none, before the
-/// view's first fog), and under Lighting Dynamic the sun's disc at the
+/// view's first fog), and under Lighting Dynamic or a 3D sky the sun's disc at the
 /// view's last stage before its transparents. None with no 3D sky and no
 /// live sun to draw.
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, lighting: Lighting) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     // The frame's own tint and sun, not the level's own hour.
-    let live = matches!(lighting, Lighting::Dynamic);
+    // A mesh-only 3D sky has no analytic bodies to schedule its sun.
+    let live = crate::sky_draw::sky_stage_live(matches!(lighting, Lighting::Dynamic), crate::day_cycle::sky_3d());
     // A far model's layer is laid by the sky stage, with bodies or none.
     let far = has_far_layer(ops);
     let bodies = !crate::sky_bodies::drawn().is_empty() || far;
@@ -411,10 +412,19 @@ fn replay_core(places: &[(usize, u32)], split: bool, last_sky: Option<usize>) ->
         .collect()
 }
 
-/// [`replay_places`] for `count` bodies drawn.
-fn replay_places_of(ops: &[FrameOp], view: u8, count: usize) -> Vec<Replayed> {
+/// [`replay_places`] for `count` bodies drawn and a live sky tint.
+fn replay_places_of(ops: &[FrameOp], view: u8, count: usize, tinted: bool) -> Vec<Replayed> {
     if count == 0 {
-        return Vec::new();
+        // A painted sky has no body runs. The main view tints it at
+        // the anchor, but a reflection ends after its last sky draw.
+        if !tinted {
+            return Vec::new();
+        }
+        let last = ops.iter().rposition(|op| {
+            matches!(op, FrameOp::Stage { slot, stage }
+                if slot.view == view && before_transparents(slot.slot) && stage.mirrors() && stage.draws_sky())
+        });
+        return last.map_or_else(Vec::new, |at| replay_core(&[(at, 0)], false, Some(at)));
     }
     let places: Vec<(usize, u32)> = body_runs(ops, count).into_iter().filter(|&(_, v, _)| v == view).map(|(at, _, mask)| (at, mask)).collect();
     if places.is_empty() {
@@ -424,14 +434,15 @@ fn replay_places_of(ops: &[FrameOp], view: u8, count: usize) -> Vec<Replayed> {
     replay_core(&places, split_views(ops).contains(&view), last_sky)
 }
 
-/// The 3D sky's stages a replay of game view `view`'s sky lays (a lake's
+/// The sky stages a replay of game view `view`'s sky lays (a lake's
 /// mirror, the live probe's face), each after the op it names: the same
 /// places, order and tint as the view's own ([`plan`]), so a reflection
 /// shows the live bodies, the tint for the sun, the air and the disc, under
-/// its own rays ([`replayed`]). Empty without bodies (the original sky) or a
-/// sky op for them to follow.
+/// its own rays ([`replayed`]). The original sky needs a stage only
+/// when the live sun has moved away from the painted one.
 pub(crate) fn replay_places(ops: &[FrameOp], view: u8) -> Vec<Replayed> {
-    replay_places_of(ops, view, crate::sky_bodies::drawn().len())
+    let count = crate::sky_bodies::drawn().len();
+    replay_places_of(ops, view, count, count == 0 && crate::atmosphere::noted_tint().is_some())
 }
 
 /// The ocean's reflection's runs of the sky (`masks`, the bodies each names,
@@ -557,7 +568,7 @@ mod tests {
             run(Slot::AfterLights, 0, moon2),
             fog(Slot::AfterLights, 0),
         ];
-        let got = replay_places_of(&ops, 0, MAX);
+        let got = replay_places_of(&ops, 0, MAX, true);
         let kinds: Vec<_> = got.iter().map(|r| (r.at, r.mask, r.tinting, r.first_body, r.disc)).collect();
         assert_eq!(
             kinds,
@@ -567,14 +578,30 @@ mod tests {
                 (3, moon2, SkyTinting::After, false, SkyDisc::With),
             ]
         );
-        assert!(replay_places_of(&ops, 1, MAX).is_empty(), "another view has no sky here");
-        assert!(replay_places_of(&ops, 0, 0).is_empty(), "no bodies: the original sky, nothing to replay");
+        assert!(replay_places_of(&ops, 1, MAX, true).is_empty(), "another view has no sky here");
         // A sky in one run with no body named: the bodies go after it, the
         // tint before them, the disc with them.
         let ops = vec![stage(Slot::Opaque, 0), run(Slot::AfterLights, 0, 0), fog(Slot::AfterLights, 0)];
-        let got = replay_places_of(&ops, 0, 2);
+        let got = replay_places_of(&ops, 0, 2, false);
         assert_eq!(got.len(), 1);
         assert_eq!((got[0].at, got[0].mask, got[0].tinting, got[0].first_body, got[0].disc), (1, 0b11, SkyTinting::Before, true, SkyDisc::With));
+    }
+
+    #[test]
+    fn a_reflection_tints_the_original_sky_once_after_its_last_mirrored_run() {
+        let ops = vec![
+            stage(Slot::Opaque, 0),
+            run(Slot::AfterLights, 0, 0),
+            run(Slot::AfterLights, 0, 0),
+            sky(Slot::AfterLights, 0, false),
+            run(Slot::AfterLights, 1, 0),
+            fog(Slot::AfterLights, 0),
+        ];
+        assert_eq!(replay_places_of(&ops, 0, 0, true), [
+            Replayed { at: 2, mask: 0, tinting: SkyTinting::Before, first_body: false, disc: SkyDisc::With }
+        ]);
+        assert!(replay_places_of(&ops, 0, 0, false).is_empty(), "at the authored sun the painting stands");
+        assert!(replay_places_of(&ops, 2, 0, true).is_empty(), "no sky in this view");
     }
 
     /// The ocean's reflection puts the sky's stages after its runs the same
@@ -752,8 +779,7 @@ mod tests {
         FrameOp::Stage { slot: SlotAt { slot, view }, stage: Box::new(Fog) }
     }
 
-    /// A sky stage that does not mirror but says it draws the sky (a
-    /// Halo 3 sky's parts).
+    /// A sky stage that does not mirror but says it draws the sky.
     struct OwnSky;
     impl Stage for OwnSky {
         fn name(&self) -> &'static str {

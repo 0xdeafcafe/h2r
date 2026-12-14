@@ -453,6 +453,10 @@ fn run_cpu(code: &mut lifted::Original, mem: &mut FlatMemory, eip: u32, fpu: Fpu
 /// The first byte where `a` (the lifted run) and `b` (the model) differ,
 /// with the aligned word on each side.
 fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
+    assert_eq!(a.bytes.len(), b.bytes.len());
+    if a.bytes == b.bytes {
+        return None;
+    }
     a.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y).map(|f| {
         let at = f as u32 & !3;
         format!("{f:#x} (word {at:#x}: lifted {:08x?}, model {:08x?})", a.read_u32(at), b.read_u32(at))
@@ -9127,6 +9131,98 @@ fn list_pair_pass_matches_lifted() {
         clear_frame([&mut m, &mut expected], 4);
         assert_eq!(first_difference(&m, &expected), None, "seed {seed}");
     }
+}
+
+/// The plain pair pass over one convex pair (`0x2eeb40`, the shapes and
+/// bounds of the closest-feature test) against the lifted pass. The pass
+/// answers the process call itself. A call the model declines, here one
+/// whose manager add or removal is the harness's stub rather than Halo's
+/// commit or removal, writes nothing and becomes the agent's guest call,
+/// run lifted at the stack pointer the lifted pass gives it. Memory then
+/// equals the lifted pass's outside the dead stack, the manager's process
+/// call included.
+#[test]
+fn convex_pair_pass_matches_lifted() {
+    use engine::havok_passes::{PairStep, Pairs};
+    use sim_havok::halo::process;
+    const PASS: u32 = 0x0031_7c00;
+    /// The lifted pass's esp at its agent call: its prologue's 0x60
+    /// bytes, then the four arguments and the return address. The port's
+    /// block sits so that its call has the same esp.
+    const LEAF_ESP: u32 = STACK - 0x74;
+    const AGENT_TABLE: u32 = CL_VTABLE + 0x40;
+    /// The manager's ID map, all zero, and the point slots it selects.
+    const IDS: u32 = 0x007d_0000;
+    const SLOTS: u32 = 0x007c_8000;
+    let Some((image, base)) = ram() else { return };
+    let mut code = closest_code(image);
+    for entry in [PASS, 0x0031_7060, 0x0031_7100, process::PROCESS] {
+        code.prime(entry);
+    }
+    let fpu = Fpu { mxcsr: shell::MXCSR_MASKS, control: shell::X87_CONTROL };
+    let pair = ISLAND + 0x100;
+    let stubbed = |m: &FlatMemory| m.read_u32(ADD_LOG).unwrap() + m.read_u32(REMOVE_LOG).unwrap();
+    let (mut inline, mut managed, mut other) = (0, 0, 0);
+    for seed in 0..512u64 {
+        let mut r = Rng(0x2eeb_d000 + seed);
+        let mut m = base.clone();
+        closest_world(&mut r, &mut m, seed);
+        if seed % 5 == 4 {
+            // A bound the motions cannot spend: the separated path.
+            word(&mut m, CL_AGENT + convex::field::BOUND, 8.0f32.to_bits());
+        }
+        m.bytes[IDS as usize..(IDS + 0x1_0000) as usize].fill(0);
+        for (at, value) in [
+            (0x0048_0118, BUFFER_OBJECT), (BUFFER_OBJECT + 8, BUFFER), (BUFFER_OBJECT + 12, BUFFER_BYTES), (BUFFER_OBJECT + 0x14, BUFFER - 16),
+            (ISLAND + 0x68, pair), (ISLAND + 0x6c, 1), (pair, CL_A + 16), (pair + 4, CL_B + 16), (pair + 8, CL_AGENT),
+            (CL_AGENT, AGENT_TABLE), (AGENT_TABLE + 0x10, CONVEX),
+            (CL_VTABLE + 12, process::PROCESS), (CL_MANAGER + 12, 2), (CL_MANAGER + 0x30, IDS), (CL_MANAGER + 0x44, SLOTS),
+        ] {
+            word(&mut m, at, value);
+        }
+        let mut port = guest_layout::FlatMemory { base: m.base, bytes: m.bytes.clone() };
+        let mut pass = Pairs::new(STACK - 0x60, ISLAND, CL_INPUT, false);
+        let (mut eax, mut leaves, mut touched) = (0, 0, 0);
+        loop {
+            match pass.advance(&mut port, eax).unwrap() {
+                PairStep::Done => break,
+                PairStep::Call(call) => {
+                    let why = format!("seed {seed}, leaf {leaves}");
+                    assert_eq!((call.callee, call.target, call.ecx), (ShellCallee::AgentCollide, CONVEX, Some(CL_AGENT)), "{why}");
+                    assert_eq!(&call.args[..3], &[CL_A, CL_B, CL_INPUT][..], "{why}");
+                    leaves += 1;
+                    let mut leaf = FlatMemory { base: port.base, bytes: std::mem::take(&mut port.bytes) };
+                    for (i, v) in std::iter::once(EXIT).chain(call.args.iter().copied()).enumerate() {
+                        word(&mut leaf, LEAF_ESP + 4 * i as u32, v);
+                    }
+                    let before = stubbed(&leaf);
+                    let mut cpu = Cpu { gpr: [0, CL_AGENT, 0, 0x1111, LEAF_ESP, 0x2222, 0x3333, 0x4444], eip: CONVEX, ..Cpu::default() };
+                    cpu.mxcsr = fpu.mxcsr;
+                    cpu.x87.control = fpu.control;
+                    run(&mut code, &mut cpu, &mut leaf);
+                    assert_eq!(cpu.gpr[4], LEAF_ESP + 0x14, "{why}: ret 0x10");
+                    touched += stubbed(&leaf) - before;
+                    eax = cpu.gpr[0];
+                    port.bytes = leaf.bytes;
+                }
+                step => panic!("seed {seed}: {step:?}"),
+            }
+        }
+        let mut expected = FlatMemory { base: m.base, bytes: port.bytes };
+        let regs = run_this(&mut code, &mut m, PASS, ISLAND, &[CL_INPUT], fpu);
+        assert_eq!(regs.esp, STACK + 8, "seed {seed}: ret 4");
+        // The dead stack, and the port's block above the lifted frame.
+        for mem in [&mut m, &mut expected] {
+            mem.bytes[(STACK - 0x1_0000) as usize..(STACK + 0x200) as usize].fill(0);
+        }
+        assert_eq!(first_difference(&m, &expected), None, "seed {seed}: {leaves} guest calls");
+        match (leaves, touched) {
+            (0, _) => inline += 1,
+            (_, 0) => other += 1,
+            _ => managed += 1,
+        }
+    }
+    assert!(inline >= 16 && managed >= 16, "{inline} answered in the pass, {managed} declined at a stub manager, {other} declined otherwise");
 }
 
 /// The adaptive pass and every motion retime run in full. The first

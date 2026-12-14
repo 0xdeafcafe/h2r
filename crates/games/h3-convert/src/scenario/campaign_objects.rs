@@ -12,6 +12,16 @@ struct Layout {
 
 fn layout(group: &[u8; 4]) -> Option<Layout> {
     let kind = match group {
+        // scnr.txt: the two blocks immediately before vehicles.
+        b"bipd" => {
+            return Some(Layout {
+                ty: object_type::BIPED,
+                at: 0x60,
+                stride: 0x54,
+                palette: 0x68,
+                limit: i16::MAX as usize,
+            });
+        }
         b"scen" => BlockKind::Scenery,
         b"bloc" => BlockKind::Crates,
         b"mach" => BlockKind::Machines,
@@ -40,11 +50,51 @@ fn layout(group: &[u8; 4]) -> Option<Layout> {
     })
 }
 
+/// The biped tail after the placement and variant. Colours are packed
+/// words in the source tag. Unit flag 1 (closed) has no target bit.
+fn biped_fields(b: &mut Block, row: &Struct, losses: &mut Vec<String>) -> Result<()> {
+    b.put_u32(0x38, int(row, "active_change_colors")? as u32);
+    for (i, field) in [
+        "primary_color",
+        "secondary_color",
+        "tertiary_color",
+        "quaternary_color",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let raw = row
+            .bytes(field)
+            .and_then(|bytes| bytes.try_into().ok())
+            .ok_or_else(|| invalid(format!("invalid biped {field}")))?;
+        b.put_u32(0x3c + i * 4, u32::from_be_bytes(raw));
+    }
+    let flags = int(row, "unit_flags")? as u32;
+    if flags & !5 != 0 {
+        losses.push(format!("unsupported biped unit flags {:#x}", flags & !5));
+    }
+    b.put_f32(0x4c, float_named(row, "body_vitality_percentage")?)
+        .put_u32(0x50, flags & 5);
+    Ok(())
+}
+
 // Scenario ownership and placement eligibility differ. In particular both
 // of the crater's scripted weapon placements have origin BSP -1.
 fn active(row: &Struct, mask: u32) -> Result<bool> {
     Ok(sky_children::placement_mask(row)? & mask != 0)
 }
+
+/// Placement flag bits with no Halo 2 counterpart whose loss leaves
+/// nothing out of what is shown or played (docs/games/h3/scenario.md,
+/// "By-design differences"): the environment locks (4, 5, 7) tie the
+/// editor's copy to a BSP environment object, whose type, transform and
+/// name the placement already holds; `store_orientations` (9) only says to
+/// apply `node_orientations`, named on their own when present; `pvs_bound`
+/// (10) lists the object in its cluster's `pvs_bound_object_references`,
+/// where Halo 2 activates and draws every object by its own cluster.
+const BY_DESIGN_BITS: u32 = (1 << 4) | (1 << 5) | (1 << 7) | (1 << 9) | (1 << 10);
+/// What [`BY_DESIGN_BITS`]' loss says, so the import keeps it out of the errors.
+const BY_DESIGN_WHY: &str = "(by design: editor locks, an orientation switch and a cluster activation list, where Halo 2 activates each object by its cluster)";
 
 // The source key stays on the loss. A crate without a solid body can be
 // written as scenery, so also name the group that received the placement.
@@ -59,26 +109,34 @@ fn placement_flags(
     // also agree. The environment locks have no target binding here.
     const SHARED: u32 = 0xf | (1 << 6) | (1 << 8);
     let omitted = flags & !SHARED;
-    if omitted != 0 {
+    // Keep the numeric mask even for bits the schema does not name.
+    let label = |bits: u32| {
         let mut names = Vec::new();
         if let Some(row) = row
             && let Some(i) = row.def.index("placement_flags")
-            && let h3_map::def::Kind::Flags(_, bits) = &row.def.fields[i].kind
+            && let h3_map::def::Kind::Flags(_, named) = &row.def.fields[i].kind
         {
-            for (bit, name) in bits {
-                if *bit < 32 && omitted & (1 << *bit) != 0 {
+            for (bit, name) in named {
+                if *bit < 32 && bits & (1 << *bit) != 0 {
                     names.push(name.as_str());
                 }
             }
         }
-        // Keep the numeric mask even for bits the schema does not name.
-        let label = if names.is_empty() {
+        if names.is_empty() {
             String::new()
         } else {
             format!(" ({})", names.join(", "))
-        };
+        }
+    };
+    let lost = omitted & !BY_DESIGN_BITS;
+    if lost != 0 {
+        losses.push(format!("campaign placement flags {lost:#x}{} on {group}", label(lost)));
+    }
+    let design = omitted & BY_DESIGN_BITS;
+    if design != 0 {
         losses.push(format!(
-            "campaign placement flags {omitted:#x}{label} on {group}"
+            "campaign placement flags {design:#x}{} on {group} {BY_DESIGN_WHY}",
+            label(design)
         ));
     }
     // A flag alone does not establish that the row contains node data.
@@ -162,7 +220,9 @@ pub(super) fn write<R: Read + Seek>(
         let key = object.key(prefix);
         let mut sound = None;
         let target = match p.block {
-            "weapons" | "vehicles" | "equipment" => (level.items)(object),
+            // The actor step exports the biped for this mission. Require
+            // that export just as we require a campaign vehicle's own tag.
+            "bipeds" | "weapons" | "vehicles" | "equipment" => (level.items)(object),
             "sound_scenery" => (level.sound_scenery)(object).map(|(key, bounds)| {
                 sound = Some(bounds);
                 key
@@ -176,7 +236,7 @@ pub(super) fn write<R: Read + Seek>(
                 continue;
             }
         };
-        if matches!(p.block, "weapons" | "vehicles" | "equipment") && to != key {
+        if matches!(p.block, "bipeds" | "weapons" | "vehicles" | "equipment") && to != key {
             return Err(invalid(format!("campaign placement requires {key}, got {to}")));
         }
         if matches!(p.block, "controls" | BSP_CONTROLS) && &to.group.0 == b"mach" {
@@ -233,7 +293,10 @@ pub(super) fn write<R: Read + Seek>(
                     .put_u16(0x22, placed.placements.len() as u16);
                 b.put_u16(placement::NAME, i as u16);
             }
-            if matches!(l.ty, object_type::SCENERY | object_type::CRATE)
+            if l.ty == object_type::BIPED {
+                biped_fields(&mut b, row, &mut losses)?;
+            }
+            if matches!(l.ty, object_type::SCENERY | object_type::CRATE | object_type::BIPED)
                 && row.int("variant_name").is_some_and(|id| id != 0)
             {
                 b.string_id(0x34, string(map, row, "variant_name")?);
@@ -309,6 +372,36 @@ mod tests {
     }
 
     #[test]
+    fn campaign_biped_preserves_dead_state_vitality_and_colours() {
+        let scnr = h3_map::def::group(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+        let def = child(&scnr.root, "bipeds");
+        let mut row = Struct {
+            def,
+            values: vec![Value::Int(0); def.fields.len()],
+        };
+        for name in [
+            "primary_color",
+            "secondary_color",
+            "tertiary_color",
+            "quaternary_color",
+        ] {
+            row.values[def.index(name).unwrap()] = Value::Bytes(vec![0, 1, 2, 3]);
+        }
+        row.values[def.index("active_change_colors").unwrap()] = Value::Flags(1);
+        row.values[def.index("body_vitality_percentage").unwrap()] = Value::Float(0.5);
+        row.values[def.index("unit_flags").unwrap()] = Value::Flags(7);
+        let l = layout(b"bipd").unwrap();
+        assert_eq!((l.ty, l.at, l.palette, l.stride), (0, 0x60, 0x68, 0x54));
+        let mut b = Block::zeroed(l.stride);
+        let mut losses = Vec::new();
+        biped_fields(&mut b, &row, &mut losses).unwrap();
+        assert_eq!(&b.bytes[0x38..0x40], &[1, 0, 0, 0, 3, 2, 1, 0]);
+        assert_eq!(&b.bytes[0x4c..0x50], &0.5f32.to_le_bytes());
+        assert_eq!(&b.bytes[0x50..], &[5, 0, 0, 0]);
+        assert_eq!(losses, ["unsupported biped unit flags 0x2"]);
+    }
+
+    #[test]
     fn campaign_placements_keep_difficulty_exclusions_independently() {
         // Sierra's turbines and turbine room use not_on_hard on sound scenery.
         let group = FourCC(*b"ssce");
@@ -320,7 +413,8 @@ mod tests {
         }
         let mut losses = Vec::new();
         assert_eq!(placement_flags(0x559, None, group, &mut losses), 0x149);
-        assert_eq!(losses, ["campaign placement flags 0x410 on ssce"]);
+        // lock_type_to_environment_object and pvs_bound: by design.
+        assert_eq!(losses, [format!("campaign placement flags 0x410 on ssce {BY_DESIGN_WHY}")]);
     }
 
     #[test]
@@ -350,7 +444,10 @@ mod tests {
         );
         assert_eq!(
             losses,
-            ["campaign placement flags 0x80000600 (store_orientations, pvs_bound) on scen"]
+            [
+                "campaign placement flags 0x80000000 on scen".to_owned(),
+                format!("campaign placement flags 0x600 (store_orientations, pvs_bound) on scen {BY_DESIGN_WHY}"),
+            ]
         );
         losses.clear();
         let Value::Block(block) = &mut row.values[i] else {
@@ -367,8 +464,8 @@ mod tests {
         assert_eq!(
             losses,
             [
-                "campaign placement flags 0x200 (store_orientations) on scen",
-                "node_orientations on scen (record count 1)",
+                format!("campaign placement flags 0x200 (store_orientations) on scen {BY_DESIGN_WHY}"),
+                "node_orientations on scen (record count 1)".to_owned(),
             ]
         );
         losses.clear();

@@ -38,6 +38,7 @@ mod bitmaps;
 mod card;
 pub(crate) mod blockout;
 mod blockout_doc;
+mod structure;
 mod blockout_edit;
 mod plan;
 mod concepts;
@@ -102,6 +103,7 @@ mod world;
 mod light_tools;
 mod physics_lab;
 mod environment;
+mod sky;
 mod place;
 mod water;
 mod inspect;
@@ -113,6 +115,7 @@ mod nav;
 mod new_map;
 pub(crate) use new_map::holds_line as new_map_holds_line;
 mod game;
+mod game_wait;
 mod ground;
 mod jobs;
 mod siege;
@@ -126,6 +129,7 @@ mod update;
 pub(crate) mod packages;
 pub(crate) mod preview;
 mod tune;
+mod director;
 mod playlists;
 mod playtest;
 mod scenario;
@@ -291,9 +295,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::STATUS,
-        "The editor: protocol, window or headless, the tool shown, the source and every document",
+        "The editor: protocol, window or headless, the tool shown, the source, every document, and the safe start on offer after a run that did not end (null when none; held: a session waits for Restore)",
         "{}",
-        r#"{"protocol":"integer","window":"boolean","tool":"string","source":"string|null","docs":"[doc.list entry]"}"#,
+        r#"{"protocol":"integer","window":"boolean","tool":"string","source":"string|null","docs":"[doc.list entry]","safe_start":"null|{held:boolean}"}"#,
         "null",
     ),
     def(
@@ -316,6 +320,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"last?":"integer (default 20)"}"#,
         r#"[{"at":"number","error":"boolean","text":"string"}]"#,
         r#"{"last":5}"#,
+    ),
+    def(
+        m::SESSION_SAFE_START,
+        "Answer the safe start Studio offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
+        r#"{"choice":"safe|restore"}"#,
+        r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
+        r#"{"choice":"safe"}"#,
     ),
     def(
         m::SOURCE_OPEN,
@@ -767,9 +778,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_TABS,
-        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it)",
+        "The document tabs in order and the one in front (null, with home true, when the Home tab is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`first_start`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame)",
         "{}",
-        r#"{"front":"string|null","home":"boolean","tool":"string","scope":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?,preview?,scope?}]"}"#,
+        r#"{"front":"string|null","home":"boolean","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,kind,title,tool,dirty,can_undo,can_redo,front,editor?,id?,group?,map?,preview?,scope?}]"}"#,
         "null",
     ),
     def(
@@ -788,15 +799,15 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_CAPTURE,
-        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, menu opens a command ribbon in this capture only. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; the call waits for the frame (15 s at most). NO_GPU with no renderer",
-        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"content|rules|engine","components?":"comfortable|compact"}"#,
-        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","windows":"[{name,rect,docked,transient}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
+        "Draw the shell as it is for the open state, at `size` points (default 1440 x 900) and `scale` (1, 1.5 or 2), over `frames` settling frames, write the picture (a PNG, by default under studio/shell in the cache directory; refused inside a Git checkout) and check its geometry: `findings` lists each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `windows` are the panels drawn. `chat` (milliseconds) opens the Chat in the Console first and draws for that long in real time, so its `rush open` view has painted. In serve mode, menu opens a command ribbon in this capture only. Use components to draw the native control catalogue in either density instead of the shell. In the window the picture is the window's own next frame (covered or not), at the window's size: `size`, `scale`, `frames` and `chat` are not used there, and the answer is `{path, size, source: \"window\", scope, tool}` with no findings; In a serve capture `panels` lists each docked panel the frame drew with its `rect` and `width`, `items` every labelled widget with its `label`, `window` and `rect` (`items: false` leaves them out), and `body` the body drawn (as shell.tabs). the call waits for the frame (15 s at most). NO_GPU with no renderer",
+        r#"{"size?":"[w, h]","scale?":"1|1.5|2","frames?":"integer","out?":"string (a path outside Git)","chat?":"integer (ms, 100..20000)","menu?":"content|rules|engine","components?":"comfortable|compact","items?":"boolean (default true)"}"#,
+        r#"{"path":"string","size":"[w, h]","scale":"number","scope":"string","tool":"string","body":"string|null","windows":"[{name,rect,docked,transient}]","panels":"[{id,rect,width}]","items":"[{label,window,rect}]","widgets":"integer","findings":"[{kind,window,item,other,rect}]"}"#,
         r#"{"size":[1024,700],"scale":2,"out":"$OUT/shell.png"}"#,
     ),
     def(
         m::SHELL_OPEN,
-        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `fields` a `tag:` asset opens as fields: its tab shows the field panel in place of its group's editor (`editor` field_panel and `fields` true on the tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab)",
-        r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","fields?":"boolean","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean","preview?":"boolean"}"#,
+        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `fields` a `tag:` asset opens as fields: its tab shows the field panel in place of its group's editor (`editor` field_panel and `fields` true on the tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab). `page` opens a page by its tab id, as shell.tabs lists it, and takes nothing else: `home` shows the Home tab, an open tab comes forward, and a tool document's name (`map`, `playlists`, `ui`, `hud`, `rules`, `voice`, `game-setup`, `forge`, `package`) opens it when it is not open; any other id is refused with the open ones",
+        r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","fields?":"boolean","page?":"string (home, a tab id from shell.tabs or a tool document's name)","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean","preview?":"boolean"}"#,
         r#"{"tab":"{doc,kind,title,tool,dirty,can_undo,can_redo,front,...}","front":"string|null","log":"[string]"}"#,
         r#"{"tag":"itmc:objects\\test\\kit"}"#,
     ),
@@ -1317,6 +1328,9 @@ pub struct Api {
     /// The socket's `review.wait` calls with no verdict yet, answered
     /// between frames ([`Self::settle_waits`]).
     waits: Vec<review::Parked>,
+    /// The socket's `game.wait_frame` calls with no frame yet, answered
+    /// between frames ([`Self::settle_waits`]).
+    frame_waits: Vec<game_wait::Parked>,
     /// `shell.capture` calls the window has yet to draw: the connection and
     /// the file it will write ([`shell_capture::window_answer`]).
     captures: Vec<(server::Incoming, String)>,
@@ -1351,6 +1365,7 @@ impl Api {
             gpu: None,
             window: false,
             waits: Vec::new(),
+            frame_waits: Vec::new(),
             captures: Vec::new(),
             held: Default::default(),
             lent: None,
@@ -1545,7 +1560,9 @@ impl Api {
                 "tool": tool_name(app.tool),
                 "source": app.source().map(|s| s.path().display().to_string()),
                 "docs": docs::list(app),
+                "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             })),
+            m::SESSION_SAFE_START => safe_start(app, p),
             m::METHODS => methods_list(&self.methods(), p),
             // A grant is checked on the agent listener (`scope::gate`).
             // Here it binds nothing: a client that meant to bind has the
@@ -1761,11 +1778,13 @@ impl Api {
     }
 
     /// Answers one request from the socket. A `review.wait` with no
-    /// verdict yet is not answered here: it is parked, so the window stays
-    /// live for the owner to give the verdict ([`Self::settle_waits`]).
+    /// verdict yet, or a `game.wait_frame` with no frame yet, is not
+    /// answered here: it is parked, so the window stays live
+    /// ([`Self::settle_waits`]).
     fn take(&mut self, app: &mut App, inc: server::Incoming) {
         // An agent connection's call: the scope, before anything else
-        // (review.wait is not on its list, so is never parked for it).
+        // (review.wait and game.wait_frame are not on its list, so are
+        // never parked for it).
         let generation = app.loads.generation();
         if let scope::Actor::Agent(b) = &inc.actor {
             let b = b.clone();
@@ -1782,6 +1801,13 @@ impl Api {
                 Err(e) => Response::err(id, e),
             }));
         }
+        // The Director's call: its three methods, and nothing the Chat's
+        // `agent_gate` and `agent_watch` steps below would bound.
+        if matches!(inc.actor, scope::Actor::Director)
+            && let Some(e) = scope::director_refusal(&inc.request.method)
+        {
+            return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
+        }
         // The Chat's call: the owner's API, but never an owner's verdict.
         let chat = matches!(inc.actor, scope::Actor::Chat);
         if chat && let Some(e) = scope::chat_refusal(&inc.request.method) {
@@ -1792,8 +1818,13 @@ impl Api {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
         let watch = if chat { app.agent_watch() } else { None };
-        if inc.request.method != m::REVIEW_WAIT || inc.request.id.is_none() {
-            let mut r = self.handle(app, inc.request.clone());
+        let parks = matches!(inc.request.method.as_str(), m::REVIEW_WAIT | m::GAME_WAIT_FRAME);
+        if !parks || inc.request.id.is_none() {
+            let mut r = if matches!(inc.actor, scope::Actor::Director) {
+                director::as_director(|| self.handle(app, inc.request.clone()))
+            } else {
+                self.handle(app, inc.request.clone())
+            };
             if let Some(w) = watch {
                 app.agent_attribute(w, &inc.request.method, &inc.request.params, &mut r);
             }
@@ -1804,6 +1835,18 @@ impl Api {
                 return;
             };
             return inc.answer(r);
+        }
+        // A frame wait: the frame there now answers it, else it is parked.
+        if inc.request.method == m::GAME_WAIT_FRAME {
+            let (inc, reply) = match game_wait::Parked::take(app, inc) {
+                Ok(parked) => return self.frame_waits.push(parked),
+                Err(answered) => answered,
+            };
+            let id = inc.request.id.clone().expect("a request with an id, checked above");
+            return inc.answer(Some(match reply {
+                Ok(v) => Response::ok(id, v),
+                Err(e) => Response::err(id, e),
+            }));
         }
         // The shape check, and the answer as the list is now.
         let (inc, reply) = match self.call(app, m::REVIEW_WAIT, inc.request.params.clone()) {
@@ -1834,11 +1877,13 @@ impl Api {
         None
     }
 
-    /// Answers the parked `review.wait` calls whose verdict is in or whose
-    /// time is up, then steps the sweeps. The window runs this between frames and
+    /// Answers the parked `review.wait` calls whose verdict is in, and the
+    /// `game.wait_frame` calls whose frame is in, or whose time is up,
+    /// then steps the sweeps. The window runs this between frames and
     /// `h2-editor --serve` each turn ([`Self::pump`], [`Self::serve_once`]).
     pub fn settle_waits(&mut self, app: &mut App) {
         self.waits.retain(|parked| !parked.settle(app));
+        self.frame_waits.retain(|parked| !parked.settle(app));
         if let Some((_, path)) = self.captures.first()
             && let Some(reply) = shell_capture::window_answer(app, path)
         {
@@ -1857,6 +1902,38 @@ impl Api {
     pub fn waiting(&self) -> usize {
         self.waits.len()
     }
+
+    /// How many `game.wait_frame` calls are parked.
+    pub fn frame_waiting(&self) -> usize {
+        self.frame_waits.len()
+    }
+}
+
+/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
+/// Restore last session ([`App::restore_after_crash`]).
+fn safe_start(app: &mut App, p: &P) -> Reply {
+    let choice = p.str("choice")?;
+    if !matches!(choice, "safe" | "restore") {
+        return Err(err(code::INVALID_PARAMS, "choice is safe or restore"));
+    }
+    let Some(offer) = app.frame.safe_start.as_ref() else {
+        return Err(err(
+            code::REFUSED,
+            "no safe start is on offer: Studio offers one only after a run that did not end",
+        ));
+    };
+    let held = offer.json()["held"].as_bool().unwrap_or_default();
+    if choice == "safe" {
+        app.keep_safe_start();
+    } else {
+        app.restore_after_crash();
+    }
+    Ok(json!({
+        "choice": choice,
+        "restored": choice == "restore" && held,
+        "tool": tool_name(app.tool),
+        "home": app.frame.home,
+    }))
 }
 
 /// `session.methods`: the methods named by `prefix` and `match`, whole or

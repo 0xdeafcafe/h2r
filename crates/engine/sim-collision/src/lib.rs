@@ -22,8 +22,10 @@ pub mod bsp;
 pub mod clusters;
 pub mod hulls;
 pub mod layout;
+pub mod live_faces;
 pub mod mem;
 pub mod mopp;
+pub mod patches;
 pub mod pill;
 pub mod queries;
 mod store;
@@ -37,7 +39,7 @@ pub use bsp::{Bsp, Consts};
 pub use clusters::{Flood, FloodQuery, Topology, TopologyKey, Visit, VisitQuery};
 pub use mem::{Fault, GuestRead};
 pub use world::{
-    CONVEX_CASTS, CollisionWorld, EPOCH, Entry, EntryStats, RayParity, SourceFingerprint, Stats,
+    CONVEX_CASTS, CollisionWorld, EPOCH, Entry, EntryStats, LiveEvent, LiveStats, RayParity, SourceFingerprint, Stats,
     VectorParity, WORLD, invalidate, stats, take_bail,
 };
 

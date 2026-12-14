@@ -13,8 +13,12 @@
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health meter (a backing and a fill, drawing two bitmaps the build writes from the shield meter's image) added; Halo 2 or 3, the meter removed ([`crate::sandbox_health`], [`crate::sandbox_health_strip`]) |
+//! | any HUD (`nhdt`), the zoom copies too | its converted Halo 1 and Halo 3 crosshairs marked to turn red on an aim target ([`crate::sandbox_reticle`]) |
 //! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
 //! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias; a weapon that zooms gets its own copy of that HUD when its donor HUD has no zoom piece (the zoom pieces of the `hud` sandbox's nearest-zoom weapon added) or has baked zoom labels (`5x`, `10x`, `2x`) that are not the weapon's magnifications (each label a text of the held weapon's magnification) ([`crate::sandbox_zoom_hud`]) |
+//! | a vehicle (`vehi`) whose `vehicle.drive` the role ladder fills, and its render and physics models | with a reader registered for its own model, the donor's drive refitted onto the vehicle's own ground points, markers for them on node 0, and its own mass; else, with a maker registered for the gameplay's model, that model's own drive record made from the vehicle's friction points and mass and the donor's tuning, and the vehicle marked as naming it; with neither, an error ([`vehicle_drive`]) |
+//! | a vehicle (`vehi`) | each seat's entry prompt and the flip prompt another game names: its name in the HUD's string list (`<prefix><name>`) where a stored string list of its prefix holds its text; else the Halo 2 role donor's when the ladder fills `vehicle.prompts`, else its own ([`prompt_text`]) |
+//! | the HUD's string list (`unic`, `hudg +0x3f8`) | the carried prompt rows, as a payload the build places after its own English rows ([`prompt_text`]) |
 //! | a Halo 1 shader (`shad`) in a retail Halo 2 level | the `stem` and `spas` it names, where the level's copy (or a pass under it) is not the store's main file the shader was built on, become `halo1\<path>` copies of the main file ([`templates`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
@@ -60,10 +64,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use map::FourCC;
 
 mod first_person;
+mod prompt_text;
 mod rider;
 mod seat_modes;
 mod templates;
+mod vehicle_drive;
 mod weapon_modes;
+pub use prompt_text::PromptGap;
 pub use templates::PinnedTemplate;
 use templates::TemplatePins;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
@@ -74,6 +81,7 @@ use crate::facets::{self, Step};
 use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
 use crate::sandbox_zoom_hud as zoom;
+use crate::sandbox_reticle;
 use crate::sandbox_health_strip;
 use crate::sandbox_globals::{self as sheets, Copied};
 
@@ -107,18 +115,25 @@ enum SeatKind {
     Passenger,
 }
 
+impl SeatKind {
+    /// The kind of a seat whose flags are `flags`.
+    fn of(flags: u32) -> SeatKind {
+        if flags & (1 << 2) != 0 {
+            SeatKind::Driver
+        } else if flags & (1 << 3) != 0 {
+            SeatKind::Gunner
+        } else {
+            SeatKind::Passenger
+        }
+    }
+}
+
 fn seat_kind(seat: &Record) -> SeatKind {
     let flags = seat
         .bytes("flags", 4)
         .and_then(|b| <[u8; 4]>::try_from(b).ok())
         .map_or(0, u32::from_le_bytes);
-    if flags & (1 << 2) != 0 {
-        SeatKind::Driver
-    } else if flags & (1 << 3) != 0 {
-        SeatKind::Gunner
-    } else {
-        SeatKind::Passenger
-    }
+    SeatKind::of(flags)
 }
 
 /// The donor's seat that seat `i` of `kinds` takes its prompt from: the
@@ -187,6 +202,9 @@ pub struct Applied {
     pub sheet_fields: usize,
     /// Player HUDs (`nhdt`) that gained or lost the health widget.
     pub health_huds: usize,
+    /// HUDs (`nhdt`) whose converted reticles were marked to turn red on
+    /// an aim target ([`crate::sandbox_reticle`]).
+    pub reticle_huds: usize,
     /// Weapons given a HUD of their own with zoom pieces copied in
     /// ([`crate::sandbox_zoom_hud`]).
     pub zoom_huds: Vec<ZoomHud>,
@@ -198,11 +216,46 @@ pub struct Applied {
     /// facet, rung and donor. A fill whose donor's value the object already
     /// has is not listed.
     pub fills: Vec<Step>,
+    /// Vehicle prompts whose text no stored string list holds
+    /// ([`prompt_text`]): each shows its Halo 2 role donor's prompt, or none.
+    pub prompt_gaps: Vec<PromptGap>,
+    /// Rows the HUD's string list gained: vehicle prompts in their own
+    /// game's text ([`prompt_text`]).
+    pub carried_prompts: usize,
     /// Event responses left with no sound: Halo 1 has no line for them.
     pub silenced: usize,
     /// Halo 1 tags the sheets name that the store lacks: each slot is
     /// empty (logged once).
     pub missing: Vec<TagKey>,
+    /// Seat labels a multiplayer player's graph took as a second name for
+    /// one of its own modes of the same seat kind ([`rider::share`]).
+    pub seat_modes: Vec<SeatMode>,
+    /// Seat labels a multiplayer player's graph has no mode for and no
+    /// mode of the seat's kind to share: that player cannot take the seat
+    /// (logged once).
+    pub seat_gaps: Vec<SeatGap>,
+}
+
+/// A seat label a player's graph answers with one of its own modes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatMode {
+    /// The rider graph (`jmad`).
+    pub graph: TagKey,
+    /// The seat's label, the new mode name.
+    pub seat: String,
+    /// The graph's mode it shares.
+    pub mode: String,
+}
+
+/// A seat a player's graph has no mode for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatGap {
+    /// The rider graph (`jmad`).
+    pub graph: TagKey,
+    /// The vehicle whose seat it is.
+    pub vehicle: TagKey,
+    /// The seat's label.
+    pub seat: String,
 }
 
 /// A zooming weapon's own copy of the donor's weapon HUD, with the zoom
@@ -268,6 +321,15 @@ pub struct SandboxSource<S> {
     /// globals.
     numbers_apart: Option<TagKey>,
     steps: Vec<Step>,
+    /// The registered readers of a vehicle's own drive and makers of a
+    /// model's own drive record (`tags::facets::drives`), and the
+    /// `vehicle.drive` fills planned with them ([`vehicle_drive`]).
+    drive_set: tags::facets::Drives,
+    drives: vehicle_drive::Plans,
+    /// The vehicles' prompts and the HUD's list, once planned ([`prompt_text`]).
+    prompt_plan: Option<prompt_text::Plan>,
+    /// The payloads of the HUD's list served with carried prompts, by hash.
+    prompt_payloads: HashMap<[u8; 32], Vec<u8>>,
 }
 
 fn invalid(why: impl Into<String>) -> Error {
@@ -283,6 +345,20 @@ impl<S: TagSource> SandboxSource<S> {
         target: &str,
         scenario: TagKey,
         globals: TagKey,
+    ) -> Result<Self> {
+        Self::new_with_drives(inner, resolved, target, scenario, globals, tags::facets::drives())
+    }
+
+    /// [`Self::new`] with `drives` as the readers of a vehicle's own drive
+    /// and makers of a model's record in place of the registered ones (`vehicle.drive`,
+    /// [`vehicle_drive`]). A `vehicle.drive` fill with no donor fails here.
+    pub fn new_with_drives(
+        inner: S,
+        resolved: Resolved,
+        target: &str,
+        scenario: TagKey,
+        globals: TagKey,
+        drives: tags::facets::Drives,
     ) -> Result<Self> {
         if resolved.get(target).is_none() {
             return Err(invalid(format!(
@@ -318,9 +394,14 @@ impl<S: TagSource> SandboxSource<S> {
             elite_camera: None,
             steps: Vec::new(),
             numbers_apart: None,
+            drive_set: drives,
+            drives: Default::default(),
+            prompt_plan: None,
+            prompt_payloads: HashMap::new(),
         };
         source.resolve_elite()?;
         source.resolve_facets()?;
+        source.plan_drives()?;
         Ok(source)
     }
 
@@ -370,9 +451,21 @@ impl<S: TagSource> SandboxSource<S> {
 
     /// Writes each fill of `tag`'s object, by its facet's writer.
     fn fill(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
-        let fills: Vec<Step> =
-            self.steps.iter().filter(|s| s.object == tag.key && s.rung.fills()).cloned().collect();
+        let fills: Vec<Step> = self
+            .steps
+            .iter()
+            .filter(|s| s.object == tag.key && (s.rung.fills() || self.drive_planned(s)))
+            .cloned()
+            .collect();
         for step in fills {
+            // `vehicle.drive` writes its planned fill, which records its
+            // own step (a kind donor's when the ladder found none).
+            if step.facet == vehicle_drive::FACET {
+                let (out, done) = self.vehicle_drive(tag)?;
+                tag = out;
+                self.applied.fills.extend(done);
+                continue;
+            }
             let Some(donor) = step.donor.clone() else { continue };
             let (out, changed) = match step.facet.as_str() {
                 "unit.hud" => self.unit_hud(tag, &donor)?,
@@ -386,6 +479,11 @@ impl<S: TagSource> SandboxSource<S> {
             }
         }
         Ok(tag)
+    }
+
+    /// Whether `step` is a `vehicle.drive` fill planned for its vehicle.
+    fn drive_planned(&self, step: &Step) -> bool {
+        step.facet == vehicle_drive::FACET && self.drives.vehicles.contains_key(&step.object)
     }
 
     /// What the swaps did so far (the tags read).
@@ -433,6 +531,160 @@ impl<S: TagSource> SandboxSource<S> {
         })
     }
 
+    /// Multiplayer players can spawn in either representation. Read the
+    /// resolved lists and collections before the closure visits their graphs.
+    /// Each player's graph first takes the seats installed copies of itself
+    /// hold ([`rider::complete`]), then shares its own modes for the rest
+    /// ([`Self::share_seats`]).
+    pub(crate) fn multiplayer_seats(&mut self, store: &std::path::Path) -> Result<()> {
+        let globals = self.globals.clone();
+        let scenario = self.scenario.clone();
+        let (players, vehicles) = rider::multiplayer(&globals, &scenario, |key| self.read(key))?;
+        let wanted: BTreeSet<String> =
+            vehicles.values().flatten().map(|s| s.label.clone()).collect();
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        let mut seats = vehicles.clone();
+        for player in players {
+            let graph = self.complete_rider(store, player.clone(), wanted.clone(), BTreeMap::new())?;
+            self.share_seats(&player, &graph, &vehicles, &mut seats)?;
+        }
+        Ok(())
+    }
+
+    /// Gives each seat label of `vehicles` that `player`'s graph still has
+    /// no mode for one of the graph's own modes of the same seat kind
+    /// ([`rider::share`], [`seat_modes::add`]). The donor seats are looked
+    /// for, in order: on the vehicle of the seat's vehicle's role in the
+    /// player's own sandbox (its row, or its alias's row: Halo 2's
+    /// Mongoose is its Ghost); on every vehicle whose role has the same
+    /// type word (`vehicle.warthog.troop`: `warthog`); on every vehicle. The
+    /// player's own sandbox's rows come first in each, then the other
+    /// sources', then the level's vehicles. A label that finds no mode is
+    /// listed in [`Applied::seat_gaps`] and logged.
+    fn share_seats(
+        &mut self,
+        player: &TagKey,
+        graph: &TagKey,
+        vehicles: &BTreeMap<TagKey, Vec<rider::Seat>>,
+        seats: &mut BTreeMap<TagKey, Vec<rider::Seat>>,
+    ) -> Result<()> {
+        let Some(have) = self.done.get(graph).and_then(LooseTag::tree).map(rider::modes) else {
+            return Ok(());
+        };
+        let missing = vehicles
+            .values()
+            .flatten()
+            .any(|s| !have.contains(&s.label));
+        if !missing {
+            return Ok(());
+        }
+        // The vehicles a rung can name, owned, with their roles.
+        let game = level_store::key::Game::ALL.into_iter().find(|g| g.owns(player));
+        let own = self
+            .resolved
+            .sources()
+            .find(|s| {
+                s.player_multiplayer == *player
+                    || s.player_elite.as_ref().is_some_and(|e| e.unit == *player)
+            })
+            .or_else(|| self.resolved.sources().find(|s| s.store_game() == game));
+        let vehicle_rows = |s: &crate::sandbox::Sandbox| -> Vec<(String, TagKey)> {
+            s.roles
+                .iter()
+                .filter_map(|(role, row)| match row {
+                    crate::sandbox::Row::Tag(p) if p.key.group == FourCC(*b"vehi") => {
+                        Some((role.clone(), p.key.clone()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut pool: Vec<(Option<String>, TagKey)> = Vec::new();
+        for s in own.into_iter().chain(self.resolved.sources()) {
+            for (role, key) in vehicle_rows(s) {
+                if !pool.iter().any(|(_, k)| *k == key) {
+                    pool.push((Some(role), key));
+                }
+            }
+        }
+        for key in vehicles.keys() {
+            if !pool.iter().any(|(_, k)| k == key) {
+                let role = self.resolved.role_of(key).map(|r| r.role.to_owned());
+                pool.push((role, key.clone()));
+            }
+        }
+        fn type_word(role: &str) -> Option<&str> {
+            role.strip_prefix("vehicle.")?.split('.').next()
+        }
+        let mut ladders: Vec<(TagKey, [Vec<TagKey>; 3])> = Vec::new();
+        for vehicle in vehicles.keys() {
+            let role = self.resolved.role_of(vehicle).map(|r| r.role.to_owned());
+            let donor = role
+                .as_deref()
+                .and_then(|r| own.and_then(|s| s.role_row(r)))
+                .and_then(|row| match row {
+                    crate::sandbox::Row::Tag(p) => Some(p.key.clone()),
+                    crate::sandbox::Row::None => None,
+                });
+            let word = role.as_deref().and_then(type_word);
+            let kin = pool
+                .iter()
+                .filter(|(r, _)| word.is_some() && r.as_deref().and_then(type_word) == word)
+                .map(|(_, k)| k.clone())
+                .collect();
+            let any = pool.iter().map(|(_, k)| k.clone()).collect();
+            ladders.push((vehicle.clone(), [donor.into_iter().collect(), kin, any]));
+        }
+        // A donor seat list read once per build; a vehicle the store cannot
+        // read gives no seats.
+        for key in pool.iter().map(|(_, k)| k) {
+            if !seats.contains_key(key) {
+                let rows = match self.inner.read(key) {
+                    Ok(Some(tag)) => tag.tree().map(rider::seat_rows).unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                seats.insert(key.clone(), rows);
+            }
+        }
+        let mut aliases = BTreeMap::new();
+        let mut gaps = Vec::new();
+        for (vehicle, rungs) in &ladders {
+            let ladder: Vec<Vec<&[rider::Seat]>> = rungs
+                .iter()
+                .map(|rung| rung.iter().filter_map(|k| seats.get(k).map(Vec::as_slice)).collect())
+                .collect();
+            for seat in rider::share(&have, &vehicles[vehicle], &ladder, &mut aliases) {
+                gaps.push((vehicle.clone(), seat));
+            }
+        }
+        for (vehicle, seat) in gaps {
+            if aliases.contains_key(&seat) {
+                continue;
+            }
+            logging::log_once!(
+                warn,
+                target: "sandbox_seats",
+                "sandbox {}: {graph}: no mode of {vehicle}'s seat {seat:?}'s kind to share; the player cannot take it",
+                self.target
+            );
+            self.applied.seat_gaps.push(SeatGap { graph: graph.clone(), vehicle, seat });
+        }
+        if aliases.is_empty() {
+            return Ok(());
+        }
+        let added = match self.done.get_mut(graph).map(|t| &mut t.body) {
+            Some(Body::Tree(tree)) => seat_modes::add(tree, &aliases),
+            _ => Err("expected a rider animation graph".into()),
+        };
+        added.map_err(|e| self.fail(graph, e))?;
+        for (seat, mode) in aliases {
+            self.applied.seat_modes.push(SeatMode { graph: graph.clone(), seat, mode });
+        }
+        Ok(())
+    }
+
     /// A script asks for a seat by its label. The admission check
     /// (0xc8200) requires a mode of that name on the rider's own graph.
     /// Keep the seat and the script intact, and share the rider's matching
@@ -442,7 +694,7 @@ impl<S: TagSource> SandboxSource<S> {
         if sandbox.campaign_seats.is_empty() {
             return Ok(());
         }
-        let mut key = sandbox.player_campaign.clone();
+        let key = sandbox.player_campaign.clone();
         let configured = sandbox.campaign_seats.clone();
         // Read the palette after swapping roles. Named or scripted vehicles
         // can still belong to the mission even under a different preset.
@@ -465,23 +717,36 @@ impl<S: TagSource> SandboxSource<S> {
         if aliases.is_empty() && wanted.is_empty() {
             return Ok(());
         }
+        self.complete_rider(store, key, wanted, aliases)?;
+        Ok(())
+    }
+
+    /// Completes the rider graph of player unit `key` and returns the
+    /// graph's key.
+    fn complete_rider(
+        &mut self,
+        store: &std::path::Path,
+        mut key: TagKey,
+        wanted: BTreeSet<String>,
+        aliases: BTreeMap<String, String>,
+    ) -> Result<TagKey> {
         for (offset, group) in [(0x34, *b"hlmt"), (0x10, *b"jmad")] {
             key = self.inner.read(&key)?
                 .and_then(|t| t.tree()?.nodes.first().and_then(|n| sheets::ref_at(n, offset)))
                 .filter(|k| k.group == FourCC(group))
-                .ok_or_else(|| self.fail(&key, format!("player.campaign_seats needs a {} reference", FourCC(group))))?;
+                .ok_or_else(|| self.fail(&key, format!("rider needs a {} reference", FourCC(group))))?;
         }
         // Keep the selected weapon bindings when the rider graph is cached.
-        let mut graph = self.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
+        let mut graph = self.read(&key)?.ok_or_else(|| self.fail(&key, "missing rider graph"))?;
         rider::complete(store, &mut graph, wanted).map_err(|e| self.fail(&key, e))?;
         let Body::Tree(tree) = &mut graph.body else {
-            return Err(self.fail(&key, "expected a campaign animation graph"));
+            return Err(self.fail(&key, "expected a rider animation graph"));
         };
         if !aliases.is_empty() {
             seat_modes::add(tree, &aliases).map_err(|e| self.fail(&key, e))?;
         }
-        self.done.insert(key, graph);
-        Ok(())
+        self.done.insert(key.clone(), graph);
+        Ok(key)
     }
 
     fn resolve_elite(&mut self) -> Result<()> {
@@ -1520,13 +1785,14 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     /// A player unit's HUD: Halo 1's health widget added when the target's
-    /// health is Halo 1's, removed otherwise.
+    /// health is Halo 1's, removed otherwise. A plain shield meter also
+    /// needs the depletion warning, independently of the health rules.
     fn player_hud(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let key = tag.key.clone();
         let health = self.resolved.get(&self.target).expect("checked in new").health;
         let mut rec = self.rec_of(&tag)?;
+        let (ammo, backing) = sandbox_health::shaders();
         let changed = if health == Game::Halo1 {
-            let (ammo, backing) = sandbox_health::shaders();
             if self.held.is_none() {
                 self.held = Some(self.inner.keys().into_iter().collect());
             }
@@ -1560,10 +1826,29 @@ impl<S: TagSource> SandboxSource<S> {
         } else {
             sandbox_health::remove_health(&mut rec)
         };
-        if !changed {
+        let warning = sandbox_health::shield_warning(&mut rec, &ammo).map_err(|e| self.fail(&key, e))?;
+        if !changed && !warning {
             return Ok(tag);
         }
         self.applied.health_huds += 1;
+        self.tag_of(&key, &tag, &rec)
+    }
+
+    /// An imported HUD: its converted reticles marked to turn red on an aim target
+    /// ([`crate::sandbox_reticle`]). The tag as it was when none is.
+    fn reticles(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        if !level_store::key::Game::ALL.into_iter().any(|game| game.owns(&tag.key)) {
+            return Ok(tag);
+        }
+        // An alias draws the tag it names, which is marked when read.
+        let Body::Tree(_) = &tag.body else { return Ok(tag) };
+        let key = tag.key.clone();
+        let mut rec = self.rec_of(&tag)?;
+        let marked = sandbox_reticle::mark(&mut rec, &key.path).map_err(|e| self.fail(&key, e))?;
+        if marked.reticles == 0 && marked.borders == 0 {
+            return Ok(tag);
+        }
+        self.applied.reticle_huds += 1;
         self.tag_of(&key, &tag, &rec)
     }
 
@@ -1660,6 +1945,9 @@ impl<S: TagSource> SandboxSource<S> {
         let derived = TagKey::new(FourCC(*b"nhdt"), format!("{}_zoom_hud", key.path));
         if self.inner.read(&derived)?.is_some() {
             return Err(self.fail(&key, format!("a generated HUD would replace {derived}")));
+        }
+        if sandbox_reticle::mark(&mut hud, &base.path).map_err(|e| self.fail(&derived, e))?.reticles > 0 {
+            self.applied.reticle_huds += 1;
         }
         let out = self.tag_of(&derived, &base_tag, &hud)?;
         self.zoom_huds.insert(derived.clone(), out);
@@ -1786,48 +2074,23 @@ impl<S: TagSource> SandboxSource<S> {
 
     /// `vehicle.prompts`' writer: the entry prompt of each seat
     /// (`vehi seats[].enter_seat_string`) and the flip prompt
-    /// (`vehi +0x21c`) of `from`, the HUD sandbox's vehicle of the role.
-    /// Halo 2's HUD code looks them up in the HUD globals' own `unic` by
-    /// string id, so a vehicle whose strings name another game's rows
-    /// (Halo 3's names) draws no "Hold X to enter". A seat takes the
-    /// donor's seat of its kind (driver, gunner, passenger), the nth of
-    /// that kind as it is the nth of its kind here, else the last of the
-    /// kind, else the donor's first. Whether it changed the tag.
+    /// (`vehi +0x21c`). Halo 2's HUD code looks them up in the HUD globals'
+    /// own `unic` by string id, so a prompt another game names is carried
+    /// into that list with its own text where a stored string list holds it
+    /// ([`prompt_text`]); a prompt that is not takes the one of `from`, the
+    /// Halo 2 role donor. A seat takes the donor's seat of its kind (driver,
+    /// gunner, passenger), the nth of that kind as it is the nth of its kind
+    /// here, else the last of the kind, else the donor's first. Whether it
+    /// took any of the donor's prompts (a vehicle whose prompts are all its
+    /// own carried ones is not a fill).
     fn vehicle_prompts(&mut self, tag: LooseTag, from: &TagKey) -> Result<(LooseTag, bool)> {
         let key = tag.key.clone();
         let Some(source) = self.inner.read(from)? else {
             return Err(self.fail(&key, format!("its prompts are {from}'s, which the store lacks")));
         };
         let theirs = self.rec_of(&source)?;
-        let mut rec = self.rec_of(&tag)?;
-        let mut changed = false;
-        if let Some(value) = theirs.at(VEHICLE_FLIP).cloned()
-            && rec.at(VEHICLE_FLIP) != Some(&value)
-        {
-            rec.set(VEHICLE_FLIP, value).map_err(|e| self.fail(&key, format!("{VEHICLE_FLIP}: {e}")))?;
-            changed = true;
-        }
-        let donor_seats: &[Record] = match theirs.at(VEHICLE_SEATS) {
-            Some(Val::Block(b)) => b,
-            _ => &[],
-        };
-        let mine: Vec<SeatKind> = match rec.at(VEHICLE_SEATS) {
-            Some(Val::Block(b)) => b.iter().map(seat_kind).collect(),
-            _ => Vec::new(),
-        };
-        for i in 0..mine.len() {
-            let Some(from_seat) = paired_seat(donor_seats, &mine, i) else { continue };
-            let Some(value) = from_seat.at(SEAT_PROMPT).cloned() else { continue };
-            let path = format!("{VEHICLE_SEATS}[{i}].{SEAT_PROMPT}");
-            if rec.at(&path) != Some(&value) {
-                rec.set(&path, value).map_err(|e| self.fail(&key, format!("{path}: {e}")))?;
-                changed = true;
-            }
-        }
-        if !changed {
-            return Ok((tag, false));
-        }
-        Ok((self.tag_of(&key, &tag, &rec)?, true))
+        let (tag, _, took) = self.write_prompts(tag, Some(&theirs))?;
+        Ok((tag, took))
     }
 
     /// The HUD globals the level's globals name (interface `+0x110`,
@@ -1954,6 +2217,7 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         keys.extend(self.pins.iter().flat_map(|p| p.made().keys().cloned()));
         keys.extend(self.strip_bitmaps.keys().cloned());
         keys.extend(self.kit.keys().cloned());
+        keys.extend(self.drives.made.keys().cloned());
         keys
     }
 
@@ -1966,6 +2230,7 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             .or_else(|| self.pins.as_ref().and_then(|p| p.made().get(key)))
             .or_else(|| self.strip_bitmaps.get(key))
             .or_else(|| self.kit.get(key))
+            .or_else(|| self.drives.made.get(key))
         {
             return Ok(Some(t.clone()));
         }
@@ -2018,13 +2283,22 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
             self.scoreboard(tag)?
         } else if key.group == FourCC(*b"hudg") && self.hud_globals()?.as_ref() == Some(key) {
             self.alarms(tag)?
+        } else if key.group == FourCC(*b"unic") && self.is_prompt_list(key)? {
+            self.prompt_list(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
-            self.player_hud(tag)?
+            let tag = self.player_hud(tag)?;
+            self.reticles(tag)?
+        } else if key.group == FourCC(*b"nhdt") {
+            self.reticles(tag)?
         } else if key.group == FourCC(*b"weap") && self.ported_weapon(key) {
             let tag = self.fill(tag)?;
             self.bind_ported_weapon(tag)?
-        } else if self.steps.iter().any(|s| s.object == *key && s.rung.fills()) {
+        } else if self.steps.iter().any(|s| s.object == *key && (s.rung.fills() || self.drive_planned(s))) {
             self.fill(tag)?
+        } else if self.drives.parts.contains_key(key) {
+            self.drive_part(tag)?
+        } else if self.carries_prompts(key)? {
+            self.own_prompts(tag)?
         } else if key.group == FourCC(*b"itmc") || key.group == FourCC(*b"vehc") {
             self.swap_collection(tag)?
         } else if self.pins_templates(key) {
@@ -2037,6 +2311,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     }
 
     fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> {
+        if let Some(bytes) = self.prompt_payloads.get(&raw.hash) {
+            return Ok(bytes.clone());
+        }
         if let Some(bytes) = self.strip_pixels.get(&raw.hash).filter(|b| b.len() == raw.len as usize) {
             return Ok(bytes.clone());
         }

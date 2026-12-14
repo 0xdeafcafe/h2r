@@ -21,11 +21,11 @@ use crate::query;
 use crate::{Error, Limits, Result};
 
 /// How far past a line a surface must reach to be on that side.
-const LINE_EPS: f64 = 1e-4;
+pub(crate) const LINE_EPS: f64 = 1e-4;
 /// Candidate lines tried per node before trying every one.
 const SAMPLE: usize = 96;
 
-type P2 = [f64; 2];
+pub(crate) type P2 = [f64; 2];
 
 pub(crate) struct Trees2d<'a> {
     prep: &'a Prepared,
@@ -34,10 +34,10 @@ pub(crate) struct Trees2d<'a> {
     cache: HashMap<(usize, bool, Vec<u32>), Child2d>,
 }
 
-struct Line {
-    owner: usize,
-    n: P2,
-    d: f64,
+pub(crate) struct Line {
+    pub(crate) owner: usize,
+    pub(crate) n: P2,
+    pub(crate) d: f64,
 }
 
 impl<'a> Trees2d<'a> {
@@ -103,9 +103,10 @@ impl<'a> Trees2d<'a> {
         };
         let best = pick(&lines, stride).or_else(|| if stride > 1 { pick(&lines, 1) } else { None });
         let Some((_, i, front, back)) = best else {
+            let (a, b) = overlapping_pair(polys, &set).unwrap_or((set[0], set[1]));
             return Err(Error::Overlap {
-                a: polys[set[0]].0 as usize,
-                b: polys[set[1]].0 as usize,
+                a: polys[a].0 as usize,
+                b: polys[b].0 as usize,
             });
         };
         let at = self.nodes.len();
@@ -124,9 +125,32 @@ impl<'a> Trees2d<'a> {
     }
 }
 
+/// Two polygons of the set that no edge line of either separates: the
+/// pair a refused node names. `None` when every pair is separable (the
+/// set as a whole still found no line).
+fn overlapping_pair(polys: &[(u32, Vec<P2>)], set: &[usize]) -> Option<(usize, usize)> {
+    for (k, &a) in set.iter().enumerate() {
+        for &b in &set[k + 1..] {
+            if !separable(polys, &[a, b]) {
+                return Some((a, b));
+            }
+        }
+    }
+    None
+}
+
+/// Whether an edge line of one of a pair of polygons leaves each on its
+/// own side.
+pub(crate) fn separable(polys: &[(u32, Vec<P2>)], pair: &[usize; 2]) -> bool {
+    candidates(polys, pair).iter().any(|l| {
+        let (front, back) = sides(polys, pair, l);
+        !front.is_empty() && back.len() == 1
+    })
+}
+
 /// Every edge line of the set's polygons, each facing away from its own
 /// polygon.
-fn candidates(polys: &[(u32, Vec<P2>)], set: &[usize]) -> Vec<Line> {
+pub(crate) fn candidates(polys: &[(u32, Vec<P2>)], set: &[usize]) -> Vec<Line> {
     let mut out = Vec::new();
     for &i in set {
         let pts = &polys[i].1;
@@ -153,7 +177,7 @@ fn candidates(polys: &[(u32, Vec<P2>)], set: &[usize]) -> Vec<Line> {
 
 /// The set's polygons in front of and behind a line; the line's own
 /// polygon is behind it.
-fn sides(polys: &[(u32, Vec<P2>)], set: &[usize], l: &Line) -> (Vec<usize>, Vec<usize>) {
+pub(crate) fn sides(polys: &[(u32, Vec<P2>)], set: &[usize], l: &Line) -> (Vec<usize>, Vec<usize>) {
     let (mut front, mut back) = (Vec::new(), Vec::new());
     for &i in set {
         if i == l.owner {

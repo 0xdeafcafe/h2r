@@ -17,6 +17,7 @@ mod bitmaps_tests;
 mod texture_editor_tests;
 mod tool_options_tests;
 mod blockout_doc_tests;
+mod structure_tests;
 mod blockout_edit_tests;
 mod plan_tests;
 mod plan_draft_tests;
@@ -32,6 +33,7 @@ mod new_asset_tests;
 mod review_tests;
 mod scope_tests;
 mod chat_scope_tests;
+mod director_scope_tests;
 mod ai_tests;
 mod asset_maker_tests;
 mod markers_tests;
@@ -46,6 +48,7 @@ mod world_tests;
 mod encounters_tests;
 mod light_tools_tests;
 mod env_tests;
+mod sky_tests;
 mod view_pick_tests;
 mod inspect_tests;
 mod disc_tests;
@@ -90,6 +93,7 @@ mod perf_tests;
 mod place_tests;
 mod water_tests;
 mod update_tests;
+mod gate1_tests;
 
 struct Temp(PathBuf);
 impl Temp {
@@ -194,6 +198,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        // A run's trace to make the page from (`director::replay::tests`).
+        m::DIRECTOR_REPLAY => {
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            std::fs::write(t.path("out/trace.jsonl"), crate::director::replay::tests::sample()).unwrap();
+        }
         m::LIGHTING_BAKE | m::LIGHTING_RECIPE_SET => {
             let map = if name == m::LIGHTING_BAKE { "example" } else { "ascension" };
             crate::app::light_bake::gate::studio_map(&t.path("data"), map);
@@ -232,6 +241,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::VARIANTS_SET
         | m::VARIANTS_SAVE
         | m::VARIANTS_USE => game_setup_tests::setup(api, app, t, name),
+        // A sky package of the test's own and a local root (api/tests/sky_tests.rs).
+        m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
         m::WATER_SET | m::WATER_REMOVE => c(m::WATER_ADD, json!({"rect": [0, 0, 8, 6], "height": 1.5, "look": "plain"})),
         // A level to nudge over and drop onto, a spawn point selected and
@@ -1849,6 +1860,7 @@ fn every_method_in_methods_has_a_test() {
                 if matches!(
                     d.name,
                     m::GAME_STOP
+                        | m::GAME_DEBUG_DROP_LINK
                         | m::GAME_EDIT
                         | m::GAME_CONTROL
                         | m::GAME_PAUSE
@@ -2040,6 +2052,11 @@ fn every_method_in_methods_has_a_test() {
                         | m::BLOCKOUT_GROUP
                         | m::BLOCKOUT_MOVE
                 ) && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // A mesh file is read from the caller's path, a structure read
+            // from the open map (api/structure.rs; `structure_tests`).
+            (None, Err(e))
+                if matches!(d.name, m::STRUCTURE_IMPORT | m::STRUCTURE_GET | m::STRUCTURE_EXPORT)
+                    && matches!(e.code, code::INVALID_PARAMS | code::REFUSED | code::NO_DOCUMENT | code::FAILED) => {}
             // A plan needs a package with a block-out document, and Accept
             // and Discard a proposal (`plan_tests` runs them).
             (None, Err(e))
@@ -2087,6 +2104,8 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e)) if d.name == m::PLAYTEST_RUN && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
+            // No run was left unended here (`gate1_tests` offers a safe start).
+            (None, Err(e)) if d.name == m::SESSION_SAFE_START && e.code == code::REFUSED => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).
@@ -2098,6 +2117,11 @@ fn every_method_in_methods_has_a_test() {
             // No bake ran in this session, so its example id names none
             // (`light_bake_tests` runs one).
             (None, Err(e)) if matches!(d.name, m::LIGHTING_BAKE_RESULT | m::LIGHTING_STATUS | m::LIGHTING_BAKE_CANCEL | m::LIGHTING_BAKE_RELOAD) && e.code == code::REFUSED => {}
+            // A run needs a paired Firefight host, and a rating a finished run
+            // (`director::run::tests` runs them on a fake link).
+            (None, Err(e))
+                if matches!(d.name, m::DIRECTOR_START | m::DIRECTOR_STOP | m::DIRECTOR_OBS | m::DIRECTOR_ACT | m::DIRECTOR_RATE)
+                    && e.code == code::REFUSED => {}
             (None, Err(e)) => failures.push(format!("{} {params}: {e}", d.name)),
             (None, Ok(v)) => {
                 assert!(

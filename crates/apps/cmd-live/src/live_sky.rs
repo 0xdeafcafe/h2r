@@ -263,10 +263,17 @@ pub fn sky_glb(
         p.colours.clear();
     }
     let geo = tags::model::RenderModelGeometry::read(map, mode, &mut Raw(files))?;
+    let library = tags_material::ShaderLibrary::read(map).ok();
     let blend: Vec<&str> = geo
         .materials
         .iter()
-        .map(|m| shader_template(map, m.shader.id).map_or("opaque", |t| sky_blend(&t)))
+        .map(|m| {
+            library
+                .as_ref()
+                .and_then(|l| crate::live_store_looks::sky_blend(l, m.shader.id))
+                .or_else(|| shader_template(map, m.shader.id).map(|t| sky_blend(&t)))
+                .unwrap_or("opaque")
+        })
         .collect();
     model.extras.insert("sky".into(), serde_json::json!(name));
     model

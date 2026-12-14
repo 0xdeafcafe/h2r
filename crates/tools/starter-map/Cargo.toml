@@ -22,6 +22,8 @@ content-kit = { path = "../content-kit" }
 forge-shapes = { path = "../../formats/forge-shapes" }
 # The structure: brushes built to faces, materials and collision.
 blockout-build = { path = "../blockout-build" }
+# The structure from a mesh file: the scene, its build and its record.
+structure-import = { path = "../structure-import" }
 forge-build = { path = "../forge-build" }
 # The placements and the derived package.
 scenario-edit = { path = "../scenario-edit", default-features = false }
@@ -32,6 +34,13 @@ content.workspace = true
 
 [dev-dependencies]
 tag-defs-data.workspace = true
+# The flood over a structure's portals, and the leaf a point is in.
+h1-convert = { path = "../../games/h1-convert" }
+collision-build = { path = "../collision-build" }
+# The disc test reads the ISO's maps and writes a package to a temporary
+# directory.
+xiso.workspace = true
+tempfile.workspace = true
 # The pieces' collision compiled as the kit compiles it, and the invented
 # map the placement tests build on.
 content-kit = { path = "../content-kit", features = ["fixture"] }

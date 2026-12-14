@@ -924,6 +924,11 @@ fn layer_uniforms<'a>(
 ) -> (std::borrow::Cow<'a, VertexUniforms>, psh::PixelUniforms) {
     let vertex = layer_vertex(sample, &base.vertex, base, texaccum_guest_size);
     let mut pixel = sample.map_or(base.pixel, |s| s.pixel(&base.pixel));
+    if base.sky_modulated {
+        // The frame graph clears the tint under Retail and at the authored
+        // sun. The final combiner reads only RGB, preserving source alpha.
+        pixel.c0[8][..3].copy_from_slice(&crate::atmosphere::sky_mean_tint());
+    }
     if let Some(size) = texaccum_guest_size {
         crate::object_program_gpu::texaccum_scale(&mut pixel, base.texaccum_stages(), size);
     }

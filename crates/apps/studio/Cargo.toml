@@ -23,17 +23,17 @@ default = ["native", "decline"]
 # test-engine: the item hooks the headless screenshots aim input with.
 # Native only: dear-imgui-rs refuses it on wasm32.
 native = [
-    "dear-imgui-rs/test-engine",
+    "dear-imgui-rs/test-engine", "dear-imgui-rs/system-clipboard",
     "dep:resvg", "dep:mem-watch", "dep:dear-imguizmo", "dep:gfx", "dep:pollster", "dep:png", "dep:portable-pty",
     "dep:vt100", "dep:tempfile", "dep:app-icon", "dep:rfd", "dep:content", "dep:content-hash", "dep:level-packs", "dep:level-light", "dep:workspace",
-    "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:geometry-edit", "dep:bitmap-edit", "dep:font",
+    "dep:editor-core", "dep:scenario-edit", "dep:starter-map", "dep:structure-import", "dep:serde_yaml_ng", "dep:geometry-edit", "dep:bitmap-edit", "dep:font",
     "dep:hud-edit", "dep:hud-kit", "dep:content-kit", "dep:variants", "dep:rules", "dep:hopper-edit",
     "dep:live-proto", "dep:h1-convert", "dep:h1-objects", "dep:h1-map", "dep:h1-view", "dep:assets", "dep:audio",
     "dep:wma", "dep:sound-clips", "dep:sim-sound", "dep:anim-edit", "dep:sound-edit", "dep:xiso", "dep:hs", "dep:xbe",
     "dep:boot", "dep:bots", "dep:superbounce", "dep:sim-bench", "dep:vfs", "dep:sha2", "dep:base64",
     "dep:forge-doc", "dep:forge-shapes", "dep:dev-texture", "dep:forge", "dep:forge-build", "dep:firefight-kit", "dep:firefight",
     "dep:ureq", "dep:agent-proto", "dep:agent-proto-render", "dep:agent-proto-vr", "dep:input", "dep:live-mirror", "dep:guest-layout", "dep:ab_glyph",
-    "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film",
+    "dep:serde", "dep:studio-proto", "dep:live-hle", "dep:native-render", "dep:cmd-import", "dep:ark-install", "dep:level-sources", "dep:h1-store", "dep:h3-map", "dep:h1-render", "dep:blockout-build", "dep:reference-kit", "dep:plan-gen", "dep:image", "dep:sky-light", "dep:sky-clouds", "dep:hot-render", "level-light/gpu", "dep:frame-types", "dep:level-frame", "dep:game-render", "dep:frame-scene", "dep:film",
 ]
 # The disposable Rules child is only constructed by a macOS window.
 rules-web = ["native", "dep:wry", "dep:serde"]
@@ -87,6 +87,9 @@ workspace = { path = "../../tools/workspace", optional = true }
 editor-core = { path = "../../tools/editor-core", optional = true }
 scenario-edit = { path = "../../tools/scenario-edit", optional = true }
 starter-map = { path = "../../tools/starter-map", optional = true }
+# Mesh files in and out of a map's structure (src/api/structure.rs).
+structure-import = { path = "../../tools/structure-import", optional = true }
+serde_yaml_ng = { workspace = true, optional = true }
 # The Modeling tool's targets, undo and in-place writes (docs/tools/mesh-edit/modeling.md).
 geometry-edit = { path = "../../tools/geometry-edit", optional = true }
 # The Textures tool's canvas, brush, fill and PNG in and out (docs/tools/mesh-edit/modeling.md).
@@ -192,6 +195,7 @@ vfs = { workspace = true, optional = true }
 serde_json.workspace = true
 # The AI layer's cache keys (src/ai/cache.rs).
 sha2 = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
 base64 = { version = "0.22", optional = true }
 # Playtest's static checks (src/app/playtest_static.rs): the start gate's
 # census of the open scenario (docs/formats/rules/rules-start-gate.md).

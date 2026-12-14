@@ -159,7 +159,7 @@ fn the_game_says_the_looks_the_level_has_and_they_come_before_plain() {
     assert_eq!(call(&mut api, &mut app, m::WATER_LIST, json!({}))["surfaces"][0]["look"], json!("plain"));
 }
 
-/// Content > Water puts the tool in hand and brings the World (the game's
+/// Place water puts the tool in hand and brings the World (the game's
 /// picture) forward with it.
 #[test]
 fn content_water_brings_the_world_forward() {

@@ -204,15 +204,16 @@ runs inline from its two callers with the return address pushed and popped.
 ### Volume search
 
 For the private sphere-contact result at `0x16a994`, the volume query
-can reject a distant object before calling `0x16a280`.
-`queries/volume_query/bounds.rs` tests the live collision sphere at body
-`+0x40` against the widened search sphere in the instruction order at
-`0x16a2cd`. Only a strict separation with the MXCSR precision flag
-already set skips a call. The filter can bypass the arithmetic that sets it.
+can reject an out-of-reach instance before calling `0x16a0a0` and a distant
+object before calling `0x16a280`. `queries/volume_query/bounds.rs` tests the
+live sphere (placement `+0x3c`, body `+0x40`) against the widened search
+sphere in the instruction order at `0x16a0f3` and `0x16a2cd`. Only a strict
+separation with the MXCSR precision flag already set skips a call. A filter
+(`0x1689b0`, `0x168a10`) can bypass the arithmetic that sets it.
 
-The loop still marks each visited object and follows the cluster list in order.
-A sibling at body `+0xc`, an unsupported float environment or an unreadable
-bound sends the object through the full call.
+Both loops still mark each visited key and follow the cluster's lists in
+order. An unsupported float environment or an unreadable bound sends the
+instance or object through the full call, as does a sibling at body `+0xc`.
 The caller consumes the volume records and discards the rejected call's
 volatile registers and stack scratch.
 
@@ -388,7 +389,7 @@ structure's walk and the objects' marks, before the position and the
 relocation: the live instances ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md),
 "Live instances"). `agent::hot::instances` publishes each hull's outward
 planes after every change (`sim_collision::hulls::publish`); with none
-published the query is untouched. `sim_collision_bridge::queries::query::hulls_hit` clips
+published the query is untouched. `sim_collision_bridge::queries::query::extra_hit` clips
 the segment (`flags & 1`, start to `min(limit, 1)`) against each hull in
 `f32` and, when a hull is entered before the fraction the structure or an
 object gave, writes a structure hit: type 1, that fraction, the entering
@@ -399,6 +400,67 @@ This arm is not retail and not bit-exact. `sim_native::install_collision`
 calls `sim_collision::hulls::register`, which is what `world.instance.*`
 answers `collides: true` from. Tests: `hulls::tests`,
 `agent::hot::instances::tests`.
+
+The terrain patches ([`sim_collision::patches`](terrain-patches.md)) answer
+in the same arm. `query::extra_hit` asks the hulls first, with the
+structure's fraction as the limit, then asks `patches::segment` with the
+hull's fraction as the limit when there is one, so the patch answers only
+for a crossing nearer than everything before it. `extra_nearest` joins the
+two answers through `nearest`: the lower fraction, the hull on a tie.
+`Record::write_extra` writes the winner once, as a hull's hit is written
+above: type 1, the fraction, the default material, the plane, `+0x4c` and
+`+0x50` of -1, material word `0xffff`. A patch hit therefore has no leaf
+run, the lighting's structure hit resolves nothing for it, and the
+relocation nudge is skipped. Only a crossing from above hits, so a patch
+that appears under a body does not catch it from below. With no hulls and
+no patches published, both `current()` calls return `None` behind one
+atomic load each and the query is untouched. Not retail and not bit-exact.
+`sim_native::install_collision` calls `sim_collision::patches::register`
+beside `hulls::register`; the patch methods read `registered()` for
+`collides`. Tests: `query::extra_tests`.
+
+The level's Havok ray (entry I) also sees the hulls' faces, as extra keys after the tree's own ([havok-structure.md](../sim-havok/havok-structure.md), "Live hull faces"), so a vehicle's wheel rays find a live hull as ground.
+
+`collision.stats` counts this path in its `live` block, per world and since
+boot: `casts` (casts that reached the live keys with live bodies
+registered), `not_level` (of those, casts over a collection that is not the
+level's, which skip the live faces), `offered` (keys handed to the walk's
+callbacks), `children` and `stale` (a live key's child answered with the
+polygon or the empty shape), `hits` (a live face's cast that shortened the
+fraction) and `bails` (a fault gathering the keys, a refused child). Each
+counts where it happens: `CollectorCast::gather_live` and `live_key`,
+`callbacks::level_child_counted` and the `Resume::Ray` step of
+`CollectorCast::next`. See [agent-api-checks.md](../../extensions/agent/agent-api-checks.md#collision-the-native-collision-world).
+
+A hull's hit has no leaf run (`+0x4c` is -1), and the lighting's structure
+hit `0x0014ac60` indexes the structure's run table with that word. Both of
+its callers get the same answer for such a hit, nothing resolved, as for a
+section that is not resident:
+
+| Caller | Answered by |
+|---|---|
+| The object lighting ray `0x0014af40` | its port, `engine::sim_lightmap::object::ray::structure_hit` |
+| The decal builder's vertex shade `0x000d47d0`, and any other guest call | the entry `LIGHTING_STRUCTURE_HIT` (`sim_collision_bridge::queries::hull_light`): `[hit + 0x18]` 0, AL 0, `ret 8`; any other record runs the lifted routine |
+
+So an object over a hull takes its light from its next ray or the sky, and
+a decal on a hull takes its default shade.
+
+The same publish hands the hulls to `sim_collision::live_faces`, which
+turns every hull's planes into convex face polygons (`hulls::faces`: a
+ring wound counter-clockwise seen from outside, at most 8 corners, a
+larger face cut into fans) and gives each a key,
+`6 << 29 | generation << 16 | slot` (generation 13 bits, slot 16 bits, the
+split retail uses for a level key's part field; retail emits types 1 to 5).
+A hull identical to one held, by its planes' bits, keeps its slots and
+keys.
+
+A hull that went frees its slots and bumps their generation, so a
+key still held for it answers stale, even when a new hull takes the slot.
+At most 65,536 faces are held; the rest are counted as dropped.
+`live_faces::stats` reports faces, queries, keys, children, stale and
+dropped; `register_bodies` is what the collision world calls to say it reads
+the faces, and `bodies()` is what `world.instance.*` answers `bodies` from.
+Tests: `live_faces::tests`.
 
 The same hulls take a pill (`sim_collision::pill`: `sweep`, `slide`,
 `contacts`), the move of a Halo 3 biped's `pill_shapes`

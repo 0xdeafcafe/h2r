@@ -14,7 +14,7 @@
 //! | collection `vt[+0x38]` (from the filter) | `0x0011ca70`, filter info 0 | [`group_filter`] |
 //! | collection `vt[+0x38]` (from the filter) | `0x002fc1e0`, a list collection's element info | [`group_filter`] |
 //! | collection `vt[+0x34]` | `0x002fc1d0`, a list collection's element (vtables `0x00455e00`, `0x00455fc0`) | [`list_child`] |
-//! | collection `vt[+0x34]` | `0x001ef950`, the level (vtable `0x004560f8`) | [`level_child`]: key types 1, 2, 5 and filtered keys; 3 and 4 through `0x001ef070` ([`object_child`]) |
+//! | collection `vt[+0x34]` | `0x001ef950`, the level (vtable `0x004560f8`) | [`level_child`]: key types 1, 2, 5 and filtered keys; 3 and 4 through `0x001ef070` ([`object_child`]); 6, a live hull's face (not retail) |
 //! | collection `vt[+0x34]` | `0x001ee4d0`, an object BSP (vtable `0x00456194`) | [`bsp_child`] |
 //! | collection `vt[+0x34]` | `0x00244bb0`, instanced geometry (vtable `0x00459e0c`) | [`instance_child`] |
 //! | child `vt[+0x24]` | `0x002df110`, the convex ray with a collector | [`convex_ray`] |
@@ -56,7 +56,7 @@ use crate::glue::Memory;
 use sim_collision::mopp::ray::Precision;
 use crate::preflight::CollisionMemory;
 use crate::queries::instance::{self, Query};
-use sim_collision::{Bail, CollisionWorld, data_bail, layout};
+use sim_collision::{Bail, CollisionWorld, LiveEvent, data_bail, layout};
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
 use sim_core::det::{Fp, St, X87};
@@ -234,7 +234,7 @@ pub fn call(
     let mut fp = Fp::guest(cpu.mxcsr);
     let eax = match c.target {
         target::GROUP_FILTER => group_filter(g, this, arg(0)?, arg(1)?, arg(2)?, arg(3)?)?,
-        target::LEVEL_CHILD => level_child(g, &mut fp, arg(0)?, arg(1)?)?,
+        target::LEVEL_CHILD => level_child_counted(g, world, &mut fp, arg(0)?, arg(1)?)?,
         target::BSP_CHILD => bsp_child(g, this, arg(0)?, arg(1)?, cpu.mxcsr)?,
         target::INSTANCE_CHILD => instance_child(g, this, arg(0)?, arg(1)?)?,
         target::LIST_CHILD => list_element(g, this, arg(0)?, 0)?,
@@ -687,7 +687,8 @@ fn breakable_intact(g: &impl Memory, index: u32, instance: u32) -> Result<bool, 
 
 /// `0x001ef3e0` (edx the key): whether the level's key names something
 /// still there. Type 1 a structure surface, intact unless breakable and
-/// broken; 2 always; 3 and 4 an object key; 5 an instance surface.
+/// broken; 2 always; 3 and 4 an object key; 5 an instance surface; 6 (not
+/// retail) a face of a live hull that is still published.
 pub fn level_key(g: &impl Memory, key: u32) -> Result<bool, Bail> {
     let index = key & 0xffff;
     let part = (key >> 16) & 0x1fff;
@@ -733,14 +734,17 @@ pub fn level_key(g: &impl Memory, key: u32) -> Result<bool, Bail> {
             let breakable = u32::from(rd_u8(g, surface.wrapping_add(5))?);
             breakable_intact(g, breakable, index)
         }
-        // Types 0, 6 and 7 index past retail's jump table.
-        // Retail jumps through garbage for these (table[-1], table[5], table[6]).
+        // A live hull's face ([`sim_collision::live_faces`]), not retail's: only
+        // the ray collector's live keys have this type.
+        6 => Ok(matches!(sim_collision::live_faces::face(key), sim_collision::live_faces::Lookup::Live(_))),
+        // Types 0 and 7 index past retail's jump table.
+        // Retail jumps through garbage for these (table[-1], table[6]).
         kind => Err(data_bail("level_key", format_args!("key {key:#010x} has type {kind}, retail's jump table covers 1..=5"))),
     }
 }
 
 /// The empty shape a rejected key gets: references 1, then the vtable.
-fn empty_shape(g: &mut impl CollisionMemory, buffer: u32) -> Result<u32, Bail> {
+pub(crate) fn empty_shape(g: &mut impl CollisionMemory, buffer: u32) -> Result<u32, Bail> {
     if buffer == 0 {
         return Ok(0);
     }
@@ -856,15 +860,40 @@ fn transform_shape(g: &mut impl CollisionMemory, buffer: u32, child: u32) -> Res
     Ok(())
 }
 
+/// [`level_child`] for the ray collector's callback, counting a live key's
+/// answer for `collision.stats` ([`LiveEvent`]): a live face's child, the
+/// empty shape a stale key gets, or a bail.
+fn level_child_counted(
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
+    fp: &mut Fp,
+    key: u32,
+    buffer: u32,
+) -> Result<u32, Bail> {
+    if key >> 29 != sim_collision::live_faces::KEY_TYPE {
+        return level_child(g, fp, key, buffer);
+    }
+    let stale = matches!(sim_collision::live_faces::face(key), sim_collision::live_faces::Lookup::Stale);
+    let child = level_child(g, fp, key, buffer);
+    world.count_live(match (&child, stale) {
+        (Err(_), _) => LiveEvent::Bail,
+        (Ok(_), true) => LiveEvent::Stale,
+        (Ok(_), false) => LiveEvent::Child,
+    });
+    child
+}
+
 /// `0x001ef950`, `ret 8`: the level collection's child for `key` in
 /// `buffer`. A rejected key gets the empty shape; type 1 the surface's
 /// polygon (flag 1, owner -1, tail the key); type 2 a transform shape
 /// (`0x002de890`) over the instance definition's tree with the instance's
 /// placement (`0x00181f80`); type 5 (`0x001ee500`) the definition
 /// surface's polygon under the instance's transform (flag 0, the
-/// collection's owner, tail the key); any other type `0x001ef070`
-/// ([`object_child`]). [`level_key`] has refused 0, 6 and 7, so that is 3
-/// and 4. `fp` carries the guest's MXCSR in and the flags raised out.
+/// collection's owner, tail the key); type 6 (not retail) the polygon of a
+/// live hull's face (no tail); any other type `0x001ef070` ([`object_child`]), after [`level_key`] has refused 0 and 7 and a stale 6
+/// (so that is 3 and 4). The type 6 polygon is the one
+/// [`crate::mopp::live_child::write_face`] writes for a box query's live key.
+/// `fp` carries the guest's MXCSR in and the flags raised out.
 pub fn level_child(g: &mut impl CollisionMemory, fp: &mut Fp, key: u32, buffer: u32) -> Result<u32, Bail> {
     if !level_key(&*g, key)? {
         return empty_shape(g, buffer);
@@ -893,6 +922,12 @@ pub fn level_child(g: &mut impl CollisionMemory, fp: &mut Fp, key: u32, buffer: 
             Ok(buffer)
         }
         5 if buffer == 0 => Ok(0),
+        6 if buffer == 0 => Ok(0),
+        6 => match crate::mopp::live_child::write_face(g, key, buffer) {
+            Ok(true) => Ok(buffer),
+            Ok(false) => Err(data_bail("level child 0x001ef950", format_args!("live key {key:#010x}: its polygon could not be written to {buffer:#010x}"))),
+            Err(_) => Err(Bail::Fault),
+        },
         5 => {
             let (instance, collection) = instance_collection(&*g, index)?;
             let a = Args {

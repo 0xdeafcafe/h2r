@@ -20,11 +20,13 @@
 //! so the host and a client agree by construction, and a test can show it.
 //!
 //! **The layout.** [`layout`] places the elements of the Firefight block
-//! in a viewer's viewport from the blob alone, at the bottom right above
-//! Halo 2's score plate, with the seven fixed skull slots, and
-//! [`layout::check`] holds them off the weapon, grenades, tracker and plate
-//! rectangles. [`banners`] reads what began between two blobs (set, round,
-//! skull, wave, the ends) and queues it, three seconds each.
+//! in a viewer's viewport from the blob alone: two lines of words at the
+//! bottom right over Halo 2's score plate (the enemies and the lives, and
+//! above them the round and the wave), with the seven fixed skull slots
+//! over them. [`layout::check`] holds them off the weapon, the grenades,
+//! the tracker and every widget of the plate, as measured
+//! (`hud_kit_core::plate`). [`banners`] reads what began between two blobs
+//! (set, round, skull, wave, the ends) and queues it, three seconds each.
 //!
 //! **The HUD.** The HUD kit's `firefight` HUD
 //! (`hud_kit_core::views::firefight`, `content/modes/huds/firefight.hud.yaml`)
@@ -106,13 +108,13 @@ pub struct Mode {
     /// The zero-based set; 0 in a finite definition.
     pub set: u8,
     /// The definition's sets go on until the players are out
-    /// (`SetRules::endless`): the progress line names the set.
+    /// (`SetRules::endless`): the round's words name the set.
     pub endless: bool,
     /// Ticks left of the bonus round; 0 when none is on.
     pub bonus_left: u16,
     /// The wave's actors, placed and still to be placed, while a wave is
-    /// on: the enemies meter's full length; in a bonus round the bonus
-    /// round's length in ticks; else 0.
+    /// on; in a bonus round the bonus round's length in ticks; else 0.
+    /// The HUD draws no meter of it.
     pub total: u16,
     /// The team's points with one team; 0 with two (`teams` has theirs).
     pub score: u32,
@@ -615,15 +617,13 @@ fn lives_of(m: &Mode, local: u8) -> Option<u16> {
     }
 }
 
-/// The kit's state for the elements [`layout::layout`] made: each line's
-/// words, the meter's fill, the skulls on, the banner's words, the set's
-/// numeral and which round and wave pips show and are lit.
+/// The kit's state for the elements [`layout::layout`] made: each
+/// readout's words, the lives' look, the skulls on and the banner's words.
 pub fn state_of(elements: &[layout::Element]) -> State {
     let mut out = State::default();
     for e in elements.iter().filter(|e| e.shown) {
         let words = || Some(e.text.clone());
         match e.id {
-            layout::SCORE => out.score = words(),
             layout::LIVES => {
                 let look = match (e.look, e.text.as_str()) {
                     (layout::Look::Warning, _) => LivesLook::Out,
@@ -632,25 +632,13 @@ pub fn state_of(elements: &[layout::Element]) -> State {
                 };
                 out.lives = Some((e.text.clone(), look));
             }
-            layout::PROGRESS => out.progress = words(),
-            layout::ENEMIES => {
-                let (now, total) = e.fill;
-                out.enemies = Some(if total == 0 {
-                    0.0
-                } else {
-                    f32::from(now) / f32::from(total)
-                });
-            }
+            layout::ENEMIES => out.enemies = words(),
+            layout::WAVE => out.wave = words(),
+            layout::ROUND => out.round = words(),
             layout::BANNER => out.banner = words(),
-            layout::SET => out.set = words(),
             id => {
-                let at = |ids: &[&str]| ids.iter().position(|s| *s == id);
-                if let Some(i) = at(&layout::SKULL_IDS) {
+                if let Some(i) = layout::SKULL_IDS.iter().position(|s| *s == id) {
                     out.skulls[i] = true;
-                } else if let Some(i) = at(&layout::ROUND_IDS) {
-                    out.rounds[i] = Some(e.fill.0 > 0);
-                } else if let Some(i) = at(&layout::WAVE_IDS) {
-                    out.waves[i] = Some(e.fill.0 > 0);
                 }
             }
         }

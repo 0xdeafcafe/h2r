@@ -96,7 +96,7 @@ impl Tab {
             Tab::Sun => "Where the sun stands and the light it gives",
             Tab::Sky => "The level's sky: original or 3D, and its atmosphere",
             Tab::Clouds => "The cloud layer: styles, cover and wind",
-            Tab::World => "The world's moon, stars and horizon",
+            Tab::World => "The world's moon, stars and horizon, and its water",
             Tab::Bounce => "The lightmap dials",
             Tab::Bake => "Bake the level's lightmaps and edit their recipe",
             Tab::More => "Every other value, and A/B compare",
@@ -224,6 +224,17 @@ pub fn draw(
                 st.said = said;
             }
             super::light_env::night_controls(ui, app);
+            // Water is the level's own (docs/apps/studio/water.md): the
+            // World tab is its home, with the tool's own off reason.
+            theme::group_header(ui, "Water");
+            match app.water_off() {
+                Some(why) => controls::note(ui, &why, Some(theme::FAINT)),
+                None => {
+                    if controls::ghost(ui, "Place water", "env-place-water") {
+                        app.dispatch(crate::app::Action::PlaceWater);
+                    }
+                }
+            }
         }
         Tab::Sky | Tab::Bounce => {
             // The Sky section leads with the map's sky: the original, or

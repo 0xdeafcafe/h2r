@@ -30,7 +30,9 @@ pub use area::AreaFrom;
 pub use multi::FieldEdit;
 pub use props::{GROUND_LIFT, yaw_towards};
 pub use slide::{SlideHit, SlideOffsets, SlideOpts, ray_marker_box};
-pub use read::{ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map};
+pub use read::{
+    ReadMap, ReadOptions, ReadStage, SUPERSEDED, package_source, read_map, read_map_offering,
+};
 pub use volume_edit::NEW_VOLUME_SIZE;
 
 /// An open map.
@@ -592,6 +594,12 @@ impl Session {
     /// Whether the open map is a new map (no disc base).
     pub fn is_derived(&self) -> bool {
         self.doc.as_ref().is_some_and(|d| d.derived)
+    }
+
+    /// Whether the open map is a level the tag store serves, opened through
+    /// the import (not a new map, whatever its package state).
+    pub fn is_store_import(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| d.imported && d.source.is_store())
     }
 
     /// Show a map read-only (closing any open map).

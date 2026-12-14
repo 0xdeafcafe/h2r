@@ -2,7 +2,9 @@
 # Named: the global materials block (h3_convert::materials; docs/games/h3/geometry.md, "Global materials"),
 # and the bipeds' reads (h3_map::biped; docs/games/h3/bipeds.md): damage_table, player_control,
 # player_information and falling_damage, and the grenade slots (h3_map::weapon; docs/games/h3/weapon-sim.md),
-# laid out from Assembly's retail plugin. Every other byte is raw.
+# laid out from Assembly's retail plugin; and the twelve language tables (h3_map::locale), 0x44 bytes each
+# from +0x1bc in h3_map::level_info::LANGUAGES order, read on salvation.map
+# (docs/games/h3/notes/2026-12-14-locale-layout.md); their addresses are in the locale section. Every other byte is raw.
 group matg 0x554 globals
   0xd4 block damage_table 0xc
     0x0 block damage_groups 0x10
@@ -124,3 +126,51 @@ group matg 0x554 globals
       0x4 stringid proxy_material
       0x8 i16 underwater_material_index
       0xa i16 proxy_material_index
+  0x1c4 u32 en_string_count
+  0x1c8 u32 en_string_data_size
+  0x1cc u32 en_index_address
+  0x1d0 u32 en_data_address
+  0x208 u32 ja_string_count
+  0x20c u32 ja_string_data_size
+  0x210 u32 ja_index_address
+  0x214 u32 ja_data_address
+  0x24c u32 de_string_count
+  0x250 u32 de_string_data_size
+  0x254 u32 de_index_address
+  0x258 u32 de_data_address
+  0x290 u32 fr_string_count
+  0x294 u32 fr_string_data_size
+  0x298 u32 fr_index_address
+  0x29c u32 fr_data_address
+  0x2d4 u32 es_string_count
+  0x2d8 u32 es_string_data_size
+  0x2dc u32 es_index_address
+  0x2e0 u32 es_data_address
+  0x318 u32 es_mx_string_count
+  0x31c u32 es_mx_string_data_size
+  0x320 u32 es_mx_index_address
+  0x324 u32 es_mx_data_address
+  0x35c u32 it_string_count
+  0x360 u32 it_string_data_size
+  0x364 u32 it_index_address
+  0x368 u32 it_data_address
+  0x3a0 u32 ko_string_count
+  0x3a4 u32 ko_string_data_size
+  0x3a8 u32 ko_index_address
+  0x3ac u32 ko_data_address
+  0x3e4 u32 zh_tw_string_count
+  0x3e8 u32 zh_tw_string_data_size
+  0x3ec u32 zh_tw_index_address
+  0x3f0 u32 zh_tw_data_address
+  0x428 u32 zh_cn_string_count
+  0x42c u32 zh_cn_string_data_size
+  0x430 u32 zh_cn_index_address
+  0x434 u32 zh_cn_data_address
+  0x46c u32 pt_string_count
+  0x470 u32 pt_string_data_size
+  0x474 u32 pt_index_address
+  0x478 u32 pt_data_address
+  0x4b0 u32 pl_string_count
+  0x4b4 u32 pl_string_data_size
+  0x4b8 u32 pl_index_address
+  0x4bc u32 pl_data_address

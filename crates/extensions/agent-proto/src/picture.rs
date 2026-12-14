@@ -37,7 +37,98 @@ pub const OPEN: &str = "render.picture.open";
 pub const CLOSE: &str = "render.picture.close";
 /// The open pictures' frames, the copies and the handoff's counters.
 pub const STATUS: &str = "render.picture.status";
-pub const METHODS: &[&str] = &[OPEN, CLOSE, STATUS];
+pub const METHODS: &[&str] = &[OPEN, CLOSE, STATUS, RECORD_START, RECORD_STATUS, RECORD_STOP];
+
+/// Starts, reads and stops a recording of the presented picture
+/// (docs/extensions/agent/agent-api-render.md, "render.record").
+pub const RECORD_START: &str = "render.record.start";
+pub const RECORD_STATUS: &str = "render.record.status";
+pub const RECORD_STOP: &str = "render.record.stop";
+
+/// A recording's rate and width when none is asked for, and their bounds.
+pub const RECORD_FPS: u32 = 15;
+pub const RECORD_WIDTH: u32 = 960;
+pub const RECORD_MAX_FPS: u32 = 30;
+pub const RECORD_MIN_WIDTH: u32 = 320;
+pub const RECORD_MAX_WIDTH: u32 = 1920;
+
+/// `render.record.start`'s params.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RecordParams {
+    /// Frames a second, 1 to 30 (default 15).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fps: Option<u32>,
+    /// The widest the video is, 320 to 1920 (default 960).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u32>,
+    /// The folder's name: `[a-z0-9-]{1,40}` (default `rec-<id>`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+impl RecordParams {
+    /// The rate and width asked for, defaults filled in, or why the params
+    /// are refused (the name included).
+    pub fn resolve(&self) -> Result<(u32, u32), String> {
+        let fps = self.fps.unwrap_or(RECORD_FPS);
+        let width = self.width.unwrap_or(RECORD_WIDTH);
+        if !(1..=RECORD_MAX_FPS).contains(&fps) {
+            return Err(format!("fps must be 1 to {RECORD_MAX_FPS}"));
+        }
+        if !(RECORD_MIN_WIDTH..=RECORD_MAX_WIDTH).contains(&width) {
+            return Err(format!(
+                "width must be {RECORD_MIN_WIDTH} to {RECORD_MAX_WIDTH}"
+            ));
+        }
+        if let Some(name) = &self.name
+            && !Self::valid_name(name)
+        {
+            return Err("name must be 1 to 40 of a-z, 0-9 and -".into());
+        }
+        Ok((fps, width))
+    }
+
+    /// A folder name: 1 to 40 of `a-z`, `0-9` and `-`.
+    pub fn valid_name(name: &str) -> bool {
+        (1..=40).contains(&name.len())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+    }
+}
+
+/// `render.record.start`'s result.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecordStarted {
+    pub id: u64,
+    /// The recording's folder.
+    pub path: PathBuf,
+    pub fps: u32,
+    /// The video's size: both even.
+    pub width: u32,
+    pub height: u32,
+    /// `ffmpeg` (`video.mp4`) or `jpeg` (`frame-NNNNNN.jpg`).
+    pub encoder: String,
+}
+
+/// `render.record.status`'s and `render.record.stop`'s result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RecordStatus {
+    pub recording: bool,
+    /// The newest recording's id, running or finished; none before the first.
+    pub id: Option<u64>,
+    pub path: Option<PathBuf>,
+    /// Frames the sink took (the lines in `frames.jsonl`).
+    pub frames: u64,
+    /// Frames skipped because the writer's queue was full.
+    pub dropped: u64,
+    /// The video's length: frames over the rate.
+    pub seconds: f64,
+    pub encoder: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
 
 /// Ring defaults: the asked rate and width when none is given.
 pub const RING_FPS: u32 = 60;
@@ -598,6 +689,10 @@ pub struct Grabbed {
     pub rgba: Vec<u8>,
     /// The camera this frame was drawn with, when the source knows it.
     pub camera: Option<PictureCamera>,
+    /// Where the readback's time went, in microseconds: the copy's
+    /// submit, the wait for the GPU to map it, and the copy out of the
+    /// mapping. Zeros from a source that does not time itself.
+    pub read_us: [u32; 3],
 }
 
 /// The frame handoff's counters (`app::FrameStats`): what the game
@@ -927,6 +1022,7 @@ mod tests {
                 size: (1, 1),
                 rgba: vec![0; 4],
                 camera: None,
+                read_us: [0; 3],
             }))
         }));
         assert!(hub.attached());

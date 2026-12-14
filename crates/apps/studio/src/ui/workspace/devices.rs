@@ -344,7 +344,7 @@ impl Panel {
                     (
                         "Halo 3",
                         "device-halo3",
-                        "Optional · Halo 3 multiplayer ISO",
+                        "Optional · Halo 3 ISO",
                         &mut self.halo3,
                     ),
                 ] {

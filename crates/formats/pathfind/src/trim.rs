@@ -133,3 +133,96 @@ pub fn keep_sectors(
         sector_of,
     ))
 }
+
+/// The data with every two-sided link whose flag in `cut` (one per link)
+/// is set split into two one-sided links: the original keeps its left
+/// sector and its vertex order, and a new link at the end of the links
+/// keeps the right sector, with the same vertices, flags and hint and
+/// [`NONE`] on the other side. Each unused side's next-link field points
+/// at the link itself, as the generator writes it. The sectors' rings
+/// stay closed: the link after a cut one, round either sector, is the
+/// link that holds that sector's side. Sectors, refs and vertices are
+/// unchanged, so sector indices stay. One-sided links and links with no
+/// flag are copied. A sector whose ring does not close in `pf` is left as
+/// it is.
+pub fn cut_links(pf: &PathfindingData, cut: &[bool]) -> PathfindingData {
+    let none = |l: &Link, left: bool| (if left { l.left_sector } else { l.right_sector }) == NONE;
+    let is_cut = |i: usize| {
+        let l = &pf.links[i];
+        cut.get(i).copied().unwrap_or(false) && !none(l, true) && !none(l, false)
+    };
+    let mut links = pf.links.clone();
+    // The new link of each cut link's right side.
+    let mut right_of = vec![NONE; pf.links.len()];
+    for i in (0..pf.links.len()).filter(|&i| is_cut(i)) {
+        let Ok(j) = u16::try_from(links.len()) else {
+            break;
+        };
+        if j == NONE {
+            break;
+        }
+        let l = pf.links[i];
+        right_of[i] = j;
+        links[i].right_sector = NONE;
+        links[i].reverse_link = i as u16;
+        links.push(Link {
+            left_sector: NONE,
+            forward_link: j,
+            reverse_link: l.reverse_link,
+            ..l
+        });
+    }
+    // The index a sector's side of link `i` has now.
+    let index = |i: u16, left: bool| {
+        if !left && right_of[usize::from(i)] != NONE {
+            right_of[usize::from(i)]
+        } else {
+            i
+        }
+    };
+    let mut sectors = pf.sectors.clone();
+    for (k, sector) in sectors.iter_mut().enumerate() {
+        let side = |i: u16| usize::from(pf.links[usize::from(i)].left_sector) == k;
+        let first = sector.first_link;
+        let Ok(first) = u16::try_from(first) else {
+            continue;
+        };
+        let mut ring = Vec::new();
+        let mut at = first;
+        let closed = loop {
+            let Some(l) = pf.links.get(usize::from(at)) else {
+                break false;
+            };
+            let left = side(at);
+            if !left && usize::from(l.right_sector) != k {
+                break false;
+            }
+            ring.push((at, left));
+            at = if left { l.forward_link } else { l.reverse_link };
+            if at == first {
+                break true;
+            }
+            if ring.len() > pf.links.len() {
+                break false;
+            }
+        };
+        if !closed {
+            continue;
+        }
+        for (n, &(i, left)) in ring.iter().enumerate() {
+            let (next, next_left) = ring[(n + 1) % ring.len()];
+            let (me, to) = (usize::from(index(i, left)), index(next, next_left));
+            if left {
+                links[me].forward_link = to;
+            } else {
+                links[me].reverse_link = to;
+            }
+        }
+        sector.first_link = u32::from(index(first, side(first)));
+    }
+    PathfindingData {
+        sectors,
+        links,
+        ..pf.clone()
+    }
+}

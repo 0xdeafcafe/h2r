@@ -1,0 +1,927 @@
+//! `director.*`: watch the paired Firefight game, then nudge it
+//! (`crate::director`; docs/apps/studio/director.md).
+//!
+//! The run itself is `crate::director::run`; these methods only parse
+//! params, lock its shared state and send it a command. `start`, `act` and
+//! `rate` are the owner's (`scope::OWNER_ONLY`): the first spends the
+//! owner's Rush account, the second changes the owner's game, the third is
+//! the owner's verdict. `act` is open to the Director's own actor
+//! (`scope::DIRECTOR_ADMITTED`), as is `obs`.
+
+use std::cell::Cell;
+use std::path::{Path, PathBuf};
+
+use agent_proto::RpcError;
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::{MethodDef, Provider, Reply, def, err};
+use crate::App;
+use crate::app::chat_session::{Accounts, Harness};
+use crate::app::rush_run::{
+    Invocation, Probe, Runner, list_args, path_env, stop_args, system_runner,
+};
+use crate::director::actions::{Action, Reply as ModelReply, Source};
+use crate::director::brain::rush::{RushBrain, StartSpec};
+use crate::director::brain::{BrainError, BrainEvent, Scripted};
+use crate::director::obs::ClientLink;
+use crate::director::places;
+use crate::director::plan::{self, Plan};
+use crate::director::replay;
+use crate::director::run::{BrainCtx, Made, Mode, Seat, StartOpts, State};
+use crate::director::site;
+use crate::director::terrain::{self, Fail, Spec};
+use crate::director::trace;
+
+thread_local! {
+    /// The call being answered came in on the Director's socket.
+    static FROM_DIRECTOR: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `f` as the answer to a call from the Director's session: inside it,
+/// `director.act` is judged as source `rush` and needs the run's id. The
+/// server wraps the Director's connection's calls in this
+/// (`Api::take`); no call can claim it by its params.
+pub(crate) fn as_director<R>(f: impl FnOnce() -> R) -> R {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FROM_DIRECTOR.with(|c| c.set(self.0));
+        }
+    }
+    let _restore = Restore(FROM_DIRECTOR.with(|c| c.replace(true)));
+    f()
+}
+
+fn from_director() -> bool {
+    FROM_DIRECTOR.with(Cell::get)
+}
+
+/// Codex's default model and effort for a run, and Claude's.
+const CODEX_DEFAULT: (&str, &str) = ("gpt-6-luna", "low");
+const CLAUDE_DEFAULT: (&str, &str) = ("haiku", "low");
+
+/// The `director.*` provider.
+pub struct DirectorApi;
+
+const METHODS: &[MethodDef] = &[
+    def(
+        m::DIRECTOR_STATUS,
+        "The Director's state: idle, watching, running or stopping, the run and its source, the paired game (paired, firefight), the account the model is reached through (never a key: Studio holds none) and, in a run, the latest observation, the pace, the last decisions, the meter and the trace",
+        "{}",
+        r#"{"state":"idle|watching|running|stopping","source?":"off|policy|rush|scripted","run?":"string","t?":"integer","plan?":"string","game":"{paired,firefight,role?,refused?}","account":"{state:checking|ready|no_rush|old_rush|signed_out,rush?,version?,why?,claude,codex,agent?,model?,session?,socket}","obs?":"obs/1","pace":"[[t,now,target]]","decisions":"[..8]","meter":"{pushes,mid_turn,skipped,turns,acts,ok,clipped,refused,stale,waits,interrupts,fallbacks,act_ms_p50,act_ms_p95,turn_ms_p50,turn_ms_p95,cadence_s,slow,turns_left}","trace?":"string"}"#,
+        "null",
+    ),
+    def(
+        m::DIRECTOR_PLANS,
+        "The room plans a run may name: id, mood note, pace target a wave, threat points, the verbs the model may use, the skulls and the local rules",
+        "{}",
+        r#"{"plans":"[{id,note,pace_target,threat_points,verbs,skulls,rules}]"}"#,
+        "null",
+    ),
+    def(
+        m::DIRECTOR_PLACES,
+        "The places `open_place` may open on a map, by id: {map?} (default the paired game's map in a run; the name is matched without case). Each is `{id, note, cells, open}`; the spec is never listed. Open to the Director's session. INVALID_PARAMS with no map named and no run on",
+        r#"{"map?":"string"}"#,
+        r#"{"map":"string","places":"[{id,note,cells,open}]"}"#,
+        "null",
+    ),
+    def(
+        m::DIRECTOR_START,
+        "Owner only. Start a run on the paired Firefight host: {source: off|policy|rush|scripted, agent? (claude|codex), model?, effort?, plan?, max_turns? (1..400, default 150), cadence_s? (5..60, default 15), dry_run?, replies?}. off only watches; policy acts from the plan's rules; rush talks to a model through the owner's Rush session; scripted plays `replies` (a list of replies) and needs no account. A rush run takes `agent` when named, else Codex when it is signed in to Rush, else Claude; the model and effort default to gpt-6-luna and low for Codex, haiku and low for Claude. REFUSED when not paired, the game lists no firefight.state, Firefight is not running, the game is not the host, or a run is on; for rush also when there is no rush, a Rush older than the Director's minimum, no account signed in, the named agent is not signed in, no director socket (Studio started with --no-listen or --serve), or the account check has not answered yet (it runs on a thread: call again)",
+        r#"{"source":"off|policy|rush|scripted","agent?":"claude|codex","model?":"string","effort?":"string","plan?":"string","max_turns?":"integer","cadence_s?":"integer","dry_run?":"boolean","replies?":"[Reply]"}"#,
+        r#"{"run":"string","trace":"path","source":"off|policy|rush|scripted","plan":"string","agent?":"string","model?":"string","effort?":"string","catalogue":"{zones,classes}"}"#,
+        r#"{"source":"policy","plan":"open-field-1","dry_run":true}"#,
+    ),
+    def(
+        m::DIRECTOR_STOP,
+        "Stop the run and join its threads: {run, seconds, decisions, applied, turns, score}. REFUSED when none is on",
+        "{}",
+        r#"{"run":"string","seconds":"integer","decisions":"integer","applied":"integer","turns":"integer","score":"object"}"#,
+        "null",
+    ),
+    def(
+        m::DIRECTOR_OBS,
+        "The latest observation (obs/1). REFUSED when idle",
+        "{}",
+        r#""obs/1""#,
+        "null",
+    ),
+    def(
+        m::DIRECTOR_DECISIONS,
+        "The run's decisions with their gate rows, applies and outcomes: {since? (a decision id), limit? (1..100, default 20)}",
+        r#"{"since?":"integer","limit?":"integer"}"#,
+        r#"{"rows":"[{decision,gate,applies,outcomes,dry}]","next":"integer"}"#,
+        "null",
+    ),
+    def(
+        m::DIRECTOR_ACT,
+        "Owner and the Director's session. Send actions through the same gate as a decision: source manual from the owner, rush from the Director's socket, where `run` is required. A run id that is not the run on, or no run on, is REFUSED: {run?, actions, why?}",
+        r#"{"run?":"string","actions":"[Action]","why?":"string"}"#,
+        r#"{"decision":"integer","verdicts":"[Verdict]","now":"{tick,phase,wave,pace,actors_free,threat_left,actions_left_10s}"}"#,
+        r#"{"actions":[{"verb":"set_skull","id":"low_gravity","on":true}],"why":"demo"}"#,
+    ),
+    def(
+        m::DIRECTOR_RATE,
+        "Owner only. The owner's verdict on a run (default: the last one): {run?, good, feel? (easy|right|hard), note?}",
+        r#"{"run?":"string","good":"boolean","feel?":"easy|right|hard","note?":"string"}"#,
+        r#"{"run":"string","score":"object"}"#,
+        r#"{"good":true,"feel":"right"}"#,
+    ),
+    def(
+        m::DIRECTOR_RUNS,
+        "The runs on disk, newest first: {limit?}",
+        r#"{"limit?":"integer"}"#,
+        r#"{"runs":"[{run,started,seconds,source,agent?,turns,total,rating?}]"}"#,
+        "null",
+    ),
+    def(
+        m::DIRECTOR_REPLAY,
+        "Write the replay page for a run's trace: one self-contained HTML file, the video (or a scrubber) beside the model's words, the decisions, the gate's verdicts and the pace over the run. `trace` is a director-trace/1 file (director/runs/<run>.jsonl), `out` the page. `video` is referenced by a path relative to `out`; `frames` (a JSONL of {frame, tick}) or `video_start_tick` and `video_fps` (default 30) map video frames to game ticks, and all three need `video`. Reads `trace`, `frames` and writes only `out`. INVALID_PARAMS for a missing file or a bad row, with its line",
+        r#"{"trace":"string (a path)","out":"string (a path)","video?":"string (a path)","frames?":"string (a path)","video_start_tick?":"integer","video_fps?":"number"}"#,
+        r#"{"out":"string","cards":"integer","decisions":"integer","bytes":"integer"}"#,
+        r#"{"trace":"$OUT/trace.jsonl","out":"$OUT/replay.html"}"#,
+    ),
+    def(
+        m::DIRECTOR_TERRAIN,
+        "Owner and the Director's session. Build live terrain patches from a small spec: {spec, prefix? (default terrain), apply?}. The spec is {seed?, cells: [[i, j]] (1 to 64 lattice cells of 32 wu), base?, relief?: {amplitude, scale, octaves, ridged?, warp?}, features?: [hill {at, radius, height} | pad {at, radius, z} | ramp {from: [x, y, z], to: [x, y, z], width} | hole {at, radius} | road {points: [[x, y]] (2 to 16), width (3 to 16), shoulder?, grade_deg?, z?: [first, last]} | ridge {from, to, width, height} | basin {at, radius, depth, floor} | terrace {at, radius, z, steps, rise}] applied in order, blend? (wu, default 6), materials?: {flat, steep, steep_deg, road?, peak?, peak_z?}}; one noise and the features give every sample, so patches that meet agree. Without apply it only builds and answers; with it the paired game gets the patches (`world.patch.set`, in chunks of 16) after `edit.map` gives the epoch and, when the game lists `world.ground`, the level's ground is read so the outer band of `blend` wu meets it. INVALID_PARAMS for a spec that cannot be built; REFUSED for apply when not paired or the game refuses. With apply from the Director's session a run must be on, and the call is refused as an `open_place` is: while a live player is within 12 wu of the cells, or over 64 cells open (a `place` row in the trace says which)",
+        r#"{"spec":"Spec","prefix?":"string","apply?":"boolean"}"#,
+        r#"{"report":"{min,max,steepest_deg,steep_cells,cells,seams_ok}","patches":"[{id,at,z0,min,max}]","applied?":"integer","ground?":"boolean","game?":"[world.patch.set replies]"}"#,
+        r#"{"spec":{"seed":7,"cells":[[0,0],[1,0]],"base":2,"features":[{"kind":"hill","at":[32,16],"radius":10,"height":4}]},"prefix":"den"}"#,
+    ),
+    def(
+        m::DIRECTOR_SITE,
+        "Owner and the Director's session. Build live structures (rooms, cover, walls, ramps, towers, rocks) from a small spec: {spec, prefix? (default site), apply?}. The spec is {seed?, at? [x, y], yaw_deg?, parts: [wall {from, to, height, thick?} | cover {at, yaw_deg?, length, height, thick?} | slab {at, size, z, thick?} | room {at, yaw_deg?, size, height, wall?, doors?: [{side n|e|s|w, offset?, width, height?}], roof?, floor?} | ramp {from: [x, y, z], to: [x, y, z], width} | tower {at, size, height, legs?} | rocks {at, radius, count, size: [min, max]}] (1 to 32; part positions are local to the site, x right, y forward), materials?: {wall, floor, trim, rock}, sink? (wu, default 0.3)}. Each part becomes convex hulls. Without apply it only builds and answers; with it the paired game gets the instances (`world.instance.set`, ids <prefix>:<part>, 16 a call) after `edit.map` gives the epoch, the instances it holds under <prefix>: are removed and, when the game lists `world.ground`, the live ground is read so each part sits `sink` wu under the lowest ground of its footprint. INVALID_PARAMS for a spec that cannot be built; REFUSED for apply when not paired or the game refuses",
+        r#"{"spec":"Spec","prefix?":"string","apply?":"boolean"}"#,
+        r#"{"report":"{parts,instances,hulls,faces,bounds}","instances":"[{id,hulls,faces}]","applied?":"integer","removed?":"integer","ground?":"boolean","game?":"[world.instance.set replies]"}"#,
+        r#"{"spec":{"seed":3,"parts":[{"kind":"room","at":[0,0],"size":[12,8],"height":3.2,"doors":[{"side":"s","width":2.4}]},{"kind":"cover","at":[8,-6],"length":3,"height":1.1}]},"prefix":"outpost"}"#,
+    ),
+];
+
+impl Provider for DirectorApi {
+    fn methods(&self) -> Vec<MethodDef> {
+        METHODS.to_vec()
+    }
+
+    fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
+        if !method.starts_with("director.") {
+            return None;
+        }
+        Some(match method {
+            m::DIRECTOR_STATUS => Ok(status(app)),
+            m::DIRECTOR_PLANS => Ok(json!({
+                "plans": plan::load().iter().map(Plan::to_json).collect::<Vec<_>>(),
+            })),
+            m::DIRECTOR_PLACES => place_list(app, params),
+            m::DIRECTOR_START => start(app, params),
+            m::DIRECTOR_STOP => app.director.stop().map_err(|e| err(code::REFUSED, e)),
+            m::DIRECTOR_OBS => app
+                .director
+                .obs()
+                .and_then(|o| serde_json::to_value(o).ok())
+                .ok_or_else(|| err(code::REFUSED, "no run is on")),
+            m::DIRECTOR_DECISIONS => decisions(app, params),
+            m::DIRECTOR_ACT => act(app, params),
+            m::DIRECTOR_RATE => rate(app, params),
+            m::DIRECTOR_RUNS => {
+                trace::runs(&runs_dir(app), params).map_err(|e| err(code::INVALID_PARAMS, e))
+            }
+            m::DIRECTOR_REPLAY => replay(params),
+            m::DIRECTOR_TERRAIN => build_terrain(app, params),
+            m::DIRECTOR_SITE => build_site(app, params),
+            _ => return None,
+        })
+    }
+}
+
+fn runs_dir(app: &App) -> PathBuf {
+    app.data_root().join("director").join("runs")
+}
+
+fn invalid(why: impl Into<String>) -> RpcError {
+    err(code::INVALID_PARAMS, why)
+}
+
+/// `director.replay`: reads the trace (and the frames file), writes the
+/// page to `out`; nothing else on disk changes.
+fn replay(p: &Value) -> Reply {
+    let path = |k: &str| -> Result<Option<PathBuf>, RpcError> {
+        match p.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if !s.is_empty() => Ok(Some(PathBuf::from(s))),
+            Some(_) => Err(invalid(format!("{k}: a path"))),
+        }
+    };
+    let trace = path("trace")?.ok_or_else(|| invalid("trace: a director-trace/1 file"))?;
+    let out = path("out")?.ok_or_else(|| invalid("out: the page to write"))?;
+    let video = path("video")?;
+    let frames = path("frames")?;
+    let start_tick = match p.get("video_start_tick") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| invalid("video_start_tick: a whole number of ticks"))?,
+        ),
+    };
+    let fps = match p.get("video_fps") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_f64()
+                .filter(|f| f.is_finite() && *f > 0.0)
+                .ok_or_else(|| invalid("video_fps: a number above 0"))? as f32,
+        ),
+    };
+    if video.is_none() && (frames.is_some() || start_tick.is_some() || fps.is_some()) {
+        return Err(invalid("frames, video_start_tick and video_fps need video"));
+    }
+    let text = std::fs::read_to_string(&trace)
+        .map_err(|e| invalid(format!("trace: {}: {e}", trace.display())))?;
+    let frames = match frames {
+        None => None,
+        Some(f) => {
+            let text = std::fs::read_to_string(&f)
+                .map_err(|e| invalid(format!("frames: {}: {e}", f.display())))?;
+            Some(read_frames(&text).map_err(|e| invalid(format!("{}: {e}", f.display())))?)
+        }
+    };
+    let video = match video {
+        None => None,
+        Some(v) => Some(replay::Video {
+            href: relative(&out, &v),
+            frames,
+            start_tick,
+            fps,
+        }),
+    };
+    let made = replay::render(&text, video.as_ref())
+        .map_err(|e| invalid(format!("{}: {e}", trace.display())))?;
+    std::fs::write(&out, &made.html)
+        .map_err(|e| err(code::FAILED, format!("write {}: {e}", out.display())))?;
+    Ok(json!({
+        "out": out.display().to_string(),
+        "cards": made.cards,
+        "decisions": made.decisions,
+        "bytes": made.html.len(),
+    }))
+}
+
+/// `director.places`: the bank of a map, with which of its places are open.
+fn place_list(app: &App, p: &Value) -> Reply {
+    let run = app.director.places_open();
+    let named = match p.get("map") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(_) => return Err(invalid("map: a map name")),
+    };
+    let map = named
+        .clone()
+        .or_else(|| run.as_ref().and_then(|(m, _)| m.clone()))
+        .ok_or_else(|| invalid("map: name a map (no run is on, or its game gave no map name)"))?;
+    let open: Vec<String> = match &run {
+        Some((Some(m), open)) if m.eq_ignore_ascii_case(&map) => open.clone(),
+        _ => Vec::new(),
+    };
+    let list: Vec<Value> = places::for_map(&map)
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "note": p.note,
+                "cells": p.cells(),
+                "open": open.contains(&p.id),
+            })
+        })
+        .collect();
+    Ok(json!({ "map": map, "places": list }))
+}
+
+/// `director.terrain`: builds the spec; with `apply` it asks the paired
+/// game for its epoch and ground and sends the patches
+/// (`director/terrain.rs`).
+fn build_terrain(app: &App, p: &Value) -> Reply {
+    let spec: Spec = serde_json::from_value(
+        p.get("spec")
+            .cloned()
+            .ok_or_else(|| invalid("spec: the terrain to build"))?,
+    )
+    .map_err(|e| invalid(format!("spec: {e}")))?;
+    let prefix = match p.get("prefix") {
+        None | Some(Value::Null) => "terrain".to_owned(),
+        Some(Value::String(s)) => s.clone(),
+        Some(_) => return Err(invalid("prefix: a string")),
+    };
+    let apply = match p.get("apply") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| invalid("apply: true or false"))?,
+    };
+    let fail = |f: Fail| match f {
+        Fail::Invalid(e) => invalid(e),
+        Fail::Game(e) => err(code::REFUSED, e),
+    };
+    if !apply {
+        return terrain::run(None, &spec, &prefix).map_err(fail);
+    }
+    // A spec that cannot be built is refused before any game is asked.
+    terrain::validate(&spec, &prefix).map_err(invalid)?;
+    // The Director's session meets the gate's clear and cell checks, on the
+    // run's own link (`director/run.rs`, `Core::terrain`).
+    if from_director() {
+        return app.director.terrain(spec, prefix).map_err(fail);
+    }
+    let (endpoint, _paused) = super::preview::paired(app)?;
+    let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
+    terrain::run(Some(&mut link), &spec, &prefix).map_err(fail)
+}
+
+/// `director.site`: builds the spec; with `apply` it asks the paired game
+/// for its epoch and ground and sends the instances (`director/site.rs`).
+fn build_site(app: &App, p: &Value) -> Reply {
+    let spec: site::Spec = serde_json::from_value(
+        p.get("spec")
+            .cloned()
+            .ok_or_else(|| invalid("spec: the site to build"))?,
+    )
+    .map_err(|e| invalid(format!("spec: {e}")))?;
+    let prefix = match p.get("prefix") {
+        None | Some(Value::Null) => "site".to_owned(),
+        Some(Value::String(s)) => s.clone(),
+        Some(_) => return Err(invalid("prefix: a string")),
+    };
+    let apply = match p.get("apply") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| invalid("apply: true or false"))?,
+    };
+    let fail = |f: Fail| match f {
+        Fail::Invalid(e) => invalid(e),
+        Fail::Game(e) => err(code::REFUSED, e),
+    };
+    if !apply {
+        return site::run(None, &spec, &prefix).map_err(fail);
+    }
+    // A spec that cannot be built is refused before any game is asked.
+    site::validate(&spec, &prefix).map_err(invalid)?;
+    let (endpoint, _paused) = super::preview::paired(app)?;
+    let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
+    site::run(Some(&mut link), &spec, &prefix).map_err(fail)
+}
+
+/// A frames file: one `{frame, tick}` line a video frame, sorted.
+fn read_frames(text: &str) -> Result<Vec<(u32, u32)>, String> {
+    let mut frames = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let row: Value =
+            serde_json::from_str(line).map_err(|e| format!("line {}: not JSON: {e}", i + 1))?;
+        let n = |k: &str| {
+            row.get(k)
+                .and_then(Value::as_f64)
+                .filter(|x| *x >= 0.0 && *x <= f64::from(u32::MAX))
+                .map(|x| x as u32)
+                .ok_or_else(|| format!("line {}: `{k}` is not a whole number", i + 1))
+        };
+        frames.push((n("frame")?, n("tick")?));
+    }
+    frames.sort_unstable();
+    Ok(frames)
+}
+
+/// `to` as a path from the directory of `from`, with `/` separators, both
+/// made absolute and tidied of `.` and `..` first (as Python's `relpath`).
+fn relative(from: &Path, to: &Path) -> String {
+    fn parts(p: &Path) -> Vec<std::ffi::OsString> {
+        let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+        let mut out: Vec<std::ffi::OsString> = Vec::new();
+        for c in abs.components() {
+            match c {
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                std::path::Component::CurDir | std::path::Component::RootDir => {}
+                other => out.push(other.as_os_str().to_owned()),
+            }
+        }
+        out
+    }
+    let mut dir = parts(from);
+    dir.pop();
+    let to = parts(to);
+    let same = dir.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut out: Vec<String> = vec!["..".to_owned(); dir.len() - same];
+    out.extend(to[same..].iter().map(|c| c.to_string_lossy().into_owned()));
+    out.join("/")
+}
+
+fn start(app: &mut App, p: &Value) -> Reply {
+    let source = p
+        .get("source")
+        .and_then(Value::as_str)
+        .ok_or_else(|| invalid("source: off, policy, rush or scripted"))?;
+    let mode =
+        Mode::parse(source).ok_or_else(|| invalid("source: off, policy, rush or scripted"))?;
+    let number = |k: &str, lo: f64, hi: f64, default: f64| -> Result<f64, RpcError> {
+        match p.get(k) {
+            None | Some(Value::Null) => Ok(default),
+            Some(v) => v
+                .as_f64()
+                .filter(|n| (lo..=hi).contains(n))
+                .ok_or_else(|| invalid(format!("{k}: a number from {lo} to {hi}"))),
+        }
+    };
+    let text = |k: &str, what: &str| -> Result<Option<String>, RpcError> {
+        match p.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(v) => v
+                .as_str()
+                .map(|s| Some(s.to_owned()))
+                .ok_or_else(|| invalid(format!("{k}: {what}"))),
+        }
+    };
+    let max_turns = number("max_turns", 1.0, 400.0, 150.0)?.round() as u16;
+    let cadence_s = number("cadence_s", 5.0, 60.0, 15.0)?.round() as u16;
+    let mut agent = text("agent", "claude or codex")?;
+    if agent
+        .as_deref()
+        .is_some_and(|a| !matches!(a, "claude" | "codex"))
+    {
+        return Err(invalid("agent: claude or codex"));
+    }
+    let mut model = text("model", "a model name")?;
+    let mut effort = text("effort", "an effort")?;
+    let dry_run = match p.get("dry_run") {
+        None | Some(Value::Null) => false,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| invalid("dry_run: true or false"))?,
+    };
+    let plan = text("plan", "a plan id")?;
+    let replies: Vec<ModelReply> = match p.get("replies") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(v) if mode == Mode::Scripted => serde_json::from_value(v.clone())
+            .map_err(|e| invalid(format!("replies: a list of replies: {e}")))?,
+        Some(_) => return Err(invalid("replies: only a scripted run takes them")),
+    };
+    let (endpoint, _paused) = super::preview::paired(app)?;
+    let seat = match mode {
+        Mode::Rush => {
+            let socket = app
+                .director_socket()
+                .map(Path::to_path_buf)
+                .ok_or_else(|| {
+                    err(
+                        code::REFUSED,
+                        "no director socket: Studio was started with --no-listen",
+                    )
+                })?;
+            app.director.check_account(system_runner());
+            let probe = app.director.account().ok_or_else(|| {
+                err(
+                    code::REFUSED,
+                    "the Rush account check is under way: call director.start again in a moment",
+                )
+            })?;
+            let (harness, default) =
+                pick_agent(&probe, agent.as_deref()).map_err(|e| err(code::REFUSED, e))?;
+            agent = Some(harness.id().to_owned());
+            model.get_or_insert_with(|| default.0.to_owned());
+            effort.get_or_insert_with(|| default.1.to_owned());
+            let rush = probe.rush.clone().map_err(|e| err(code::REFUSED, e))?;
+            Some(Seat::Make(rush_maker(
+                rush,
+                harness,
+                model.clone().unwrap_or_default(),
+                effort.clone().unwrap_or_default(),
+                socket,
+                app.data_root().join("director"),
+            )))
+        }
+        Mode::Scripted => Some(Seat::Make(scripted_maker(replies))),
+        _ => None,
+    };
+    let opts = StartOpts {
+        mode,
+        plan,
+        max_turns,
+        cadence_s,
+        dry_run,
+        agent,
+        model,
+        effort,
+        ..StartOpts::default()
+    };
+    let dir = runs_dir(app);
+    app.director
+        .start_seat(&endpoint, opts, seat, dir)
+        .map_err(|e| err(code::REFUSED, e))
+}
+
+/// What the account check allows for a start: the agent to use and its
+/// default model and effort, or the refusal. A named agent must be signed
+/// in; with none named, Codex when it is signed in, else Claude.
+fn pick_agent(
+    probe: &Probe,
+    named: Option<&str>,
+) -> Result<(Harness, (&'static str, &'static str)), String> {
+    probe.rush.as_ref().map_err(Clone::clone)?;
+    if !probe.current {
+        let found = probe
+            .version
+            .as_ref()
+            .map_or_else(|| "its version is not readable".to_owned(), |v| v.show());
+        return Err(format!(
+            "this Rush is too old for the Director ({found}): update it to {} or newer",
+            crate::app::rush_bin::Version::min_director().show()
+        ));
+    }
+    let Accounts { claude, codex } = probe.accounts;
+    let harness = match named {
+        Some("codex") if codex => Harness::Codex,
+        Some("claude") if claude => Harness::Claude,
+        Some(other) => {
+            return Err(format!(
+                "{other} is not signed in to Rush (rush spawn {other} ...)"
+            ));
+        }
+        None if codex => Harness::Codex,
+        None if claude => Harness::Claude,
+        None => {
+            return Err("no account is signed in to Rush: sign in to Codex or Claude".to_owned());
+        }
+    };
+    let default = match harness {
+        Harness::Codex => CODEX_DEFAULT,
+        Harness::Claude => CLAUDE_DEFAULT,
+    };
+    Ok((harness, default))
+}
+
+/// Builds the Rush session on the brain's thread: stops what an earlier
+/// Studio left running, then starts this run's session.
+fn rush_maker(
+    rush: PathBuf,
+    agent: Harness,
+    model: String,
+    effort: String,
+    socket: PathBuf,
+    dir: PathBuf,
+) -> crate::director::run::MakeBrain {
+    Box::new(move |ctx: &BrainCtx| {
+        let run = system_runner();
+        let env = path_env(&rush);
+        stop_leftovers(&run, &rush, &env);
+        let editor = std::env::current_exe().map_err(|e| BrainError::Send(e.to_string()))?;
+        let spec = StartSpec {
+            run_id: ctx.run_id.clone(),
+            agent,
+            model,
+            effort,
+            socket,
+            editor,
+            dir,
+            catalogue: ctx.catalogue.clone(),
+            plan: ctx.plan.clone(),
+            places: ctx.places.clone(),
+        };
+        let brain = RushBrain::start(rush, run, spec)?;
+        let session = brain.session();
+        Ok(Made {
+            brain: Box::new(brain),
+            session: Some(session),
+        })
+    })
+}
+
+/// Stops every session an earlier Studio left running with the Director's
+/// mark (`rush session list --meta studio=director`). A session that is
+/// already stopped is left alone.
+fn stop_leftovers(run: &Runner, rush: &Path, env: &[(String, String)]) {
+    let Ok((true, out)) = run(&Invocation::new(rush, list_args("studio=director"), env)) else {
+        return;
+    };
+    let Ok(list) = serde_json::from_str::<Value>(&out) else {
+        return;
+    };
+    let rows = list
+        .as_array()
+        .or_else(|| list["sessions"].as_array())
+        .cloned()
+        .unwrap_or_default();
+    for row in rows {
+        let Some(id) = row["id"].as_str().or_else(|| row["sessionId"].as_str()) else {
+            continue;
+        };
+        if matches!(row["state"].as_str(), Some("stopped")) {
+            continue;
+        }
+        let _ = run(&Invocation::new(rush, stop_args(id), env));
+    }
+}
+
+/// A brain that plays `replies`, one for each push, as the Director's
+/// socket would: each one is a `director.act` call of the run, then the turn
+/// ends. A push with no reply left is an empty turn.
+fn scripted_maker(replies: Vec<ModelReply>) -> crate::director::run::MakeBrain {
+    Box::new(move |ctx: &BrainCtx| {
+        let (run, port) = (ctx.run_id.clone(), ctx.acts.clone());
+        let mut replies = replies.into_iter();
+        Ok(Made {
+            brain: Box::new(Scripted::new(move |_| {
+                let Some(r) = replies.next() else {
+                    return vec![BrainEvent::TurnEnded {
+                        reply: String::new(),
+                    }];
+                };
+                if let Some(port) = &port {
+                    let _ = port.act(&run, r.actions, Some(r.why.clone()));
+                }
+                vec![BrainEvent::TurnEnded { reply: r.why }]
+            })),
+            session: None,
+        })
+    })
+}
+
+fn decisions(app: &App, p: &Value) -> Reply {
+    let since = match p.get("since") {
+        None | Some(Value::Null) => 0,
+        Some(v) => v.as_u64().ok_or_else(|| invalid("since: a decision id"))?,
+    };
+    let limit = match p.get("limit") {
+        None | Some(Value::Null) => 20,
+        Some(v) => v
+            .as_u64()
+            .filter(|n| (1..=100).contains(n))
+            .ok_or_else(|| invalid("limit: 1 to 100"))?,
+    };
+    Ok(app
+        .director
+        .decisions(u32::try_from(since).unwrap_or(u32::MAX), limit as usize))
+}
+
+fn act(app: &App, p: &Value) -> Reply {
+    let on = app.director.snapshot().run;
+    let asked = p.get("run").and_then(Value::as_str);
+    let director = from_director();
+    match (asked, on) {
+        (_, None) => return Err(err(code::REFUSED, "no run is on")),
+        (Some(asked), Some(on)) if asked != on => {
+            return Err(err(
+                code::REFUSED,
+                format!("run {asked} is not the run on ({on})"),
+            ));
+        }
+        (None, Some(on)) if director => {
+            return Err(err(
+                code::REFUSED,
+                format!("run is required from the Director's session: this run is {on}"),
+            ));
+        }
+        _ => {}
+    }
+    let actions: Vec<Action> =
+        serde_json::from_value(p.get("actions").cloned().unwrap_or_default())
+            .map_err(|e| invalid(format!("actions: a list of actions: {e}")))?;
+    let why = p.get("why").and_then(Value::as_str).map(str::to_owned);
+    let source = if director {
+        Source::Rush
+    } else {
+        Source::Manual
+    };
+    app.director
+        .act(asked.map(str::to_owned), actions, why, source)
+        .map_err(|e| err(code::REFUSED, e))
+}
+
+fn rate(app: &App, p: &Value) -> Reply {
+    let mut params = p.clone();
+    if params.get("run").is_none_or(Value::is_null) {
+        let run = app
+            .director
+            .last_run()
+            .ok_or_else(|| err(code::REFUSED, "no run to rate (run: a run id)"))?;
+        params["run"] = json!(run);
+    }
+    trace::rate(&runs_dir(app), &params).map_err(invalid)
+}
+
+fn status(app: &App) -> Value {
+    let paired = app
+        .pairing
+        .published
+        .as_ref()
+        .is_some_and(|v| v["state"] == "connected");
+    let mut v = app.director.status();
+    if v["state"].is_null() {
+        v["state"] = json!(State::Idle);
+    }
+    let on = v["state"] != "idle";
+    // The run's own reads say what the game is; with none on, the game is
+    // not asked (the API thread never waits on it).
+    v["game"] = if on {
+        json!({ "paired": paired, "firefight": true, "role": "host" })
+    } else {
+        json!({ "paired": paired, "firefight": false })
+    };
+    v["account"] = account(app);
+    v
+}
+
+/// `director.status`'s `account`: what the Rush account check found, the
+/// agent, model and session of the run on, and the director socket. Starts
+/// the check on a thread when it is stale (Studio is listening) and never
+/// waits for it: until the first answer the state is `checking`.
+fn account(app: &App) -> Value {
+    let socket = app.director_socket().map(|p| p.display().to_string());
+    if socket.is_some() {
+        app.director.check_account(system_runner());
+    }
+    let mut v = account_of(app.director.account().as_ref());
+    v["socket"] = json!(socket);
+    let (agent, model, session) = app.director.brain_info();
+    for (k, x) in [("agent", agent), ("model", model), ("session", session)] {
+        if let Some(x) = x {
+            v[k] = json!(x);
+        }
+    }
+    v
+}
+
+/// The account's state and fields from a check's answer.
+fn account_of(probe: Option<&Probe>) -> Value {
+    let Some(probe) = probe else {
+        return json!({ "state": "checking", "claude": false, "codex": false });
+    };
+    let state = match (&probe.rush, probe.current, probe.accounts.any()) {
+        (Err(_), _, _) => "no_rush",
+        (Ok(_), false, _) => "old_rush",
+        (Ok(_), true, true) => "ready",
+        (Ok(_), true, false) => "signed_out",
+    };
+    let mut v = json!({
+        "state": state,
+        "claude": probe.accounts.claude,
+        "codex": probe.accounts.codex,
+    });
+    match &probe.rush {
+        Ok(path) => v["rush"] = json!(path.display().to_string()),
+        Err(why) => v["why"] = json!(why),
+    }
+    if let Some(version) = &probe.version {
+        v["version"] = json!(version.show());
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+
+    use super::*;
+    use crate::app::rush_bin::Version;
+
+    fn probe(current: bool, claude: bool, codex: bool) -> Probe {
+        Probe {
+            rush: Ok(PathBuf::from("/x/rush")),
+            version: Version::parse("rush 0.1.0-beta.48 (abc)"),
+            current,
+            accounts: Accounts { claude, codex },
+        }
+    }
+
+    #[test]
+    fn the_first_agent_is_codex_then_claude_and_a_named_one_must_be_signed_in() {
+        let both = probe(true, true, true);
+        assert_eq!(pick_agent(&both, None).unwrap().0, Harness::Codex);
+        assert_eq!(
+            pick_agent(&both, Some("claude")).unwrap().0,
+            Harness::Claude
+        );
+        let only_claude = probe(true, true, false);
+        assert_eq!(pick_agent(&only_claude, None).unwrap().0, Harness::Claude);
+        let e = pick_agent(&only_claude, Some("codex")).unwrap_err();
+        assert!(e.contains("codex is not signed in"), "{e}");
+        let e = pick_agent(&probe(true, false, false), None).unwrap_err();
+        assert!(e.contains("no account is signed in"), "{e}");
+    }
+
+    #[test]
+    fn each_agent_has_its_default_model_and_effort() {
+        let both = probe(true, true, true);
+        assert_eq!(pick_agent(&both, None).unwrap().1, ("gpt-6-luna", "low"));
+        assert_eq!(
+            pick_agent(&both, Some("claude")).unwrap().1,
+            ("haiku", "low")
+        );
+    }
+
+    #[test]
+    fn a_missing_or_old_rush_is_refused_with_its_reason() {
+        let mut none = probe(true, true, true);
+        none.rush = Err("no rush in /opt/homebrew/bin".to_owned());
+        assert!(pick_agent(&none, None).unwrap_err().contains("no rush"));
+        let old = probe(false, true, true);
+        let e = pick_agent(&old, None).unwrap_err();
+        assert!(e.contains("too old") && e.contains("0.1.0-beta.48"), "{e}");
+    }
+
+    #[test]
+    fn the_account_states_are_the_checks_answers() {
+        assert_eq!(account_of(None)["state"], "checking");
+        let mut none = probe(true, true, true);
+        none.rush = Err("no rush".to_owned());
+        none.version = None;
+        let v = account_of(Some(&none));
+        assert_eq!(
+            (v["state"].as_str(), v["why"].as_str()),
+            (Some("no_rush"), Some("no rush"))
+        );
+        assert_eq!(
+            account_of(Some(&probe(false, true, true)))["state"],
+            "old_rush"
+        );
+        assert_eq!(
+            account_of(Some(&probe(true, false, false)))["state"],
+            "signed_out"
+        );
+        let ready = account_of(Some(&probe(true, false, true)));
+        assert_eq!(ready["state"], "ready");
+        assert_eq!(
+            (ready["claude"] == true, ready["codex"] == true),
+            (false, true)
+        );
+        assert_eq!(ready["version"], "0.1.0-beta.48");
+        assert_eq!(ready["rush"], "/x/rush");
+    }
+
+    #[test]
+    fn leftover_sessions_that_are_not_stopped_are_stopped() {
+        let log: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
+        let seen = log.clone();
+        let run: Runner = Arc::new(move |inv: &Invocation| {
+            seen.lock().unwrap().push(inv.args.clone());
+            Ok(if inv.args[1] == "list" {
+                (
+                    true,
+                    r#"[{"id":"aaaaaaaa","state":"idle"},{"id":"bbbbbbbb","state":"stopped"},
+                       {"id":"cccccccc","state":"working"}]"#
+                        .to_owned(),
+                )
+            } else {
+                (true, "stopped".to_owned())
+            })
+        });
+        stop_leftovers(&run, Path::new("/x/rush"), &[]);
+        let calls = log.lock().unwrap().clone();
+        assert_eq!(calls[0], list_args("studio=director"));
+        assert_eq!(calls[1], stop_args("aaaaaaaa"));
+        assert_eq!(calls[2], stop_args("cccccccc"));
+        assert_eq!(calls.len(), 3);
+    }
+
+    #[test]
+    fn a_list_that_fails_stops_nothing() {
+        let log: Arc<Mutex<Vec<Vec<String>>>> = Arc::default();
+        let seen = log.clone();
+        let run: Runner = Arc::new(move |inv: &Invocation| {
+            seen.lock().unwrap().push(inv.args.clone());
+            Ok((false, "boom".to_owned()))
+        });
+        stop_leftovers(&run, Path::new("/x/rush"), &[]);
+        assert_eq!(log.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn only_the_servers_wrapper_makes_a_call_the_directors() {
+        assert!(!from_director());
+        as_director(|| {
+            assert!(from_director());
+            as_director(|| assert!(from_director()));
+            assert!(from_director());
+        });
+        assert!(!from_director());
+    }
+
+    #[test]
+    fn the_directors_terrain_with_apply_needs_a_run() {
+        let app = App::new();
+        let p = json!({"spec": {"cells": [[0, 0]]}, "apply": true});
+        let e = as_director(|| build_terrain(&app, &p)).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("no run"), "{}", e.message);
+        // The owner's call is unchanged: unpaired, it is refused for that.
+        let e = build_terrain(&app, &p).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(!e.message.contains("no run"), "{}", e.message);
+    }
+
+    #[test]
+    fn a_rush_start_asks_the_pairing_first() {
+        let mut app = App::new();
+        let p = json!({"source": "rush"});
+        // Not paired first: the pairing refusal comes before the account's.
+        assert!(start(&mut app, &p).is_err());
+        assert!(app.director.account().is_none(), "no check ran");
+    }
+}

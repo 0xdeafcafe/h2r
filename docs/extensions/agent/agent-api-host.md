@@ -38,11 +38,11 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' && h2 agent loads 1
   frames; one that does not shows the stall's time only. With frame stats
   off, `no_frame_stats` says the counts are missing.
 - **Object preparation.** `sets_ms.objects` measures elapsed time until
-  residency. `setup_object_lane_wait_ns` covers waiting for the model
-  lane and resource retirement. `setup_object_read_ns` covers the reader's
-  work before sending each message. `setup_object_read_wait_ns` measures
+  residency. `setup_object_lane_wait_ns` covers waiting for the objects'
+  lane and resource retirement. `setup_object_read_ns` sums work across
+  readers and can exceed wall time. `setup_object_read_wait_ns` measures
   the uploader waiting for those messages and `setup_object_upload_ns`
-  covers model uploads including shader waits. The reader and uploader
+  covers model uploads including shader waits. The readers and uploader
   overlap. Use the individual timings to locate a bottleneck and the
   residency time to compare launches.
 - **Now.** While no tick has come for 500 ms, `current` is the stall so far,
@@ -132,7 +132,7 @@ h2 agent wait '{"map":"mainmenu"}' 120000 && h2 agent loads 1
 
 ## Loading a level
 
-`game.load {scenario, difficulty?, variant?}` (act) queues any campaign
+`game.load {scenario, difficulty?, variant?, set?}` (act) queues any campaign
 mission or multiplayer map on the disc as the next game, from the main
 menu or a running game. `scenario` is a map file's stem
 (`03a_oldmombasa`, `lockout`) or a scenario path, any case, or a level of
@@ -143,7 +143,14 @@ a campaign installed under the data root (`a30`), resolved as
 `oddball`, `juggernaut`, `king`, `ctf`, `assault` or `territories`: a
 local game on that game type's default variant, built by
 `VARIANT_DEFAULTS` as the level boot builds Slayer's
-([community-gametypes.md](../../formats/variants/community-gametypes.md)). The options
+([community-gametypes.md](../../formats/variants/community-gametypes.md)). An installed Firefight kit map (`firefight-<map>`,
+its list name `Firefight · <map>` or its `m-…` alias; `game.levels` lists them) is a
+Firefight match: `variant` `firefight` or none writes the Firefight variant
+record of the wave set `set` names (a built-in set that suits the map;
+default the first, `game.levels`' `sets`), so the director runs as it does
+from the lobby. A retail game type on a kit map plays that type on it as
+above. Difficulty and skulls come from the settings' `firefight.*` choices,
+not from `game.load`. The options
 are the level boot's ([level-boot.md](../../apps/app/level-boot.md)), made by the
 agent's guest calls at the next tick (`Call::QueueGame`), as
 `maps.test.load` queues a test map. A store level loads in the sandbox in
@@ -154,28 +161,33 @@ copies the new build, since the queue retires the running slot's key
 feature.
 
 The answer comes after the next tick: `{name, scenario, kind, difficulty?,
-variant?, check, queued}`, `kind` being `campaign` or `multiplayer`,
+variant?, set?, check, queued}`, `kind` being `campaign` or `multiplayer`,
 `check` the game's options check and `queued` whether the options went to
 the next transition. Wait for the level with `session.wait` on its `map`
 and `phase: "gameplay"`.
 
 Refusals: an unknown level is `INVALID_PARAMS` listing the disc's
 levels; so are a `difficulty` for a multiplayer map, a `variant` for a
-campaign mission and an unknown difficulty or game type. A co-op or
+campaign mission, an unknown difficulty or game type, `firefight` on a map
+that is not an installed kit, and an unknown `set`, a set the map's kit does not take or a
+`set` without Firefight (each names the valid choices). A co-op or
 networked session (simulation modes 2 to 5) is `UNAVAILABLE`: every
 machine plays its game, so leave it first with `game.menu`. Without the
 `agent-calls` feature, `UNAVAILABLE`.
 
 `game.levels` (read, no params) lists what `scenario` takes:
 `{campaign: [{name, scenario}], multiplayer: [{name, scenario}],
-difficulties, variants}`, the disc's maps sorted by name (read once and
-kept). Installed campaigns' levels are not listed but load by name.
+firefight: [{name, scenario}], difficulties, variants, sets}`, the disc's
+maps sorted by name (read once and kept); `firefight` is the installed kits
+as `firefight-<base>`, read at each call, and `sets` the built-in wave set
+names. Installed campaigns' levels are not listed but load by name.
 
 ```sh
 h2 agent game.levels
 h2 agent game.load '{"scenario":"03a_oldmombasa","difficulty":"heroic"}'
 h2 agent wait '{"map":"03a_oldmombasa","phase":"gameplay","map_ticks":30}' 120000
 h2 agent game.load '{"scenario":"lockout","variant":"ctf"}'
+h2 agent game.load '{"scenario":"firefight-coagulation","set":"holdout"}'
 ```
 
 ## Live session links
@@ -583,6 +595,8 @@ or the game's UI state without UI watch. All are read-only except
   A Halo 2-only installation also reports `page`
   (`home`, `picker`, `options`, `levels`, `rally`, `difficulty`, `skulls`, `sandbox`, `review`, `dialog` or `other`),
   `game` (the selected campaign key on the game-specific pages),
+  `selected` (the campaign key the level lists follow, on every page, the
+  co-op lobby's Select Level dialog included),
   `rows`, `focused_row` (zero-based) and `focused`; unknown selection or
   focus is null. Home rows are `resume.<game>` for each available save,
   `new_campaign` and `co_op`. A focused save reports `card.save` with

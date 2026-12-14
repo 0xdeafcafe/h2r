@@ -517,10 +517,16 @@ modeling-targets.md's ("Structure collision", step 1):
 - **References and 2D trees** (`tree.rs`, `tree2d.rs`): an open leaf
   takes one reference per plane of its path where a fragment kept at that
   node, seen from its side, still has area clipped to the leaf; the flip
-  bit is set on the back. The 2D tree over those surfaces splits on their
+  bit is set on the back. Those clips run on the way down, each kept
+  fragment clipped once per node below its own, so a leaf reads its
+  surfaces off what its parent hands it. The 2D tree over those surfaces splits on their
   edge lines; a surface reaching both sides goes to both, unsplit.
   Overlapping coplanar surfaces have no separating line and are refused.
   Leaf flag bit 0 is set where a reference reaches a two-sided surface.
+
+`Limits::STRUCTURE` is `HALO2` with 2D references up to the 23 bits a
+leaf's first reference holds (16 at `+2` and 7 in its flags byte, which
+every query reads); the mesh importer compiles a level with it.
 
 `Limits::HALO2` refuses what the packed fields cannot hold: 32,767
 surfaces, 65,535 edges and vertices, 32,768 planes and 2D nodes, 65,535
@@ -529,7 +535,28 @@ as the "none" child), 255 references a leaf. `verify::check` is the
 acceptance and the check an edited BSP gets: `Bsp::validate`, rings of
 at most eight, every centroid walking its reference's 2D tree back to
 its surface, every reference on its leaf's path on its flip bit's side,
-and the leaf flag rule.
+and the leaf flag rule. A surface with no material (`NO_MATERIAL`, `0xffff`) passes, as retail structure surfaces carry it.
+
+**Clusters from portals** (`zones.rs`).
+`build_zoned(polygons, portals, options)` compiles the polygons with
+each portal polygon as a splitter and says which cluster (room) each
+leaf is in and which clusters each portal joins.
+
+| Step | Rule | Code |
+|---|---|---|
+| Prepare | A portal is welded with the surfaces' welder and takes a plane in the shared list after every surface's, so the surfaces, vertices and plane indices are those `build_with` gives | `prep.rs` |
+| Tree | A splitter fragment is partitioned like a surface fragment but never decides a solid side and gives a leaf no reference. A node holding a surface fragment picks its plane from the surface fragments alone. A side left with splitters only is solid when the node's surfaces make it so, and otherwise splits on them, so no open leaf has portal area inside it | `tree.rs` |
+| Links | Each node's cross-section (a quad over the surface points' bounds grown by 10% plus 1.0, clipped by its ancestors) goes down its front subtree, then its back. Of a piece between two open leaves, what the node's surfaces leave uncovered is a portal link under a splitter the node kept and an open link elsewhere | `links` |
+| Width | A part counts when its area is over 1e-4 and its area over perimeter over 5e-3, so a hairline gap joins nothing | `MIN_AREA`, `MIN_WIDTH` |
+| Clusters | Leaves joined by open links are one cluster, numbered by their lowest leaf | `build_zoned` |
+| Portals | A `ZonePortal` (welded polygon, the node's plane, the clusters behind and in front) for each distinct pair of clusters a portal's links join. One that joins none, floating in a room or short of its doorway, is idle | `Zoned::portals`, `Zoned::idle` |
+| Sides seen | For each cluster, the area of one-sided surface its leaves border on the surface's front and on its back. A leaf borders a back only inside a solid | `Zoned::facing`, `Zoned::behind` |
+
+With no portals every leaf is in cluster 0 and the BSP is `build_with`'s.
+A portal larger than the level covers a whole cross-section, so it cuts
+an open level in two. `Zoned::cluster_at` gives the cluster at a point,
+`None` in solid; `Zoned::areas` sends a polygon down the tree and gives
+its area in each cluster.
 
 **`coll`** (`coll.rs`). `mesh_from_bsp` opens a BSP as a mesh: a vert per
 BSP vertex, a face per surface wound about its open side, the material

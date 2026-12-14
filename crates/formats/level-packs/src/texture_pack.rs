@@ -344,12 +344,8 @@ impl Pack {
 
     /// Writes the pack to `path`, making its directory.
     pub fn write(&self, path: &Path) -> Result<(), PackError> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension("h2tp.tmp");
-        fs::write(&tmp, self.to_bytes()?)?;
-        fs::rename(&tmp, path)?;
+        let bytes = self.to_bytes()?;
+        crate::write_whole(path, "h2tp.tmp", &bytes)?;
         Ok(())
     }
 

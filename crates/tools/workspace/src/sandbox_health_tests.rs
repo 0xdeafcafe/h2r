@@ -217,6 +217,24 @@ fn a_halo2_biped_under_halo1_health_gets_the_meter() {
 }
 
 #[test]
+fn a_plain_shield_with_regenerating_health_gets_a_warning_without_a_body_meter() {
+    let hud = k(b"nhdt", r"halo3\ui\chud\spartan_h3_hud");
+    let mut rec = hud_record();
+    let Some(Val::Block(w)) = rec.get_mut("bitmap_widgets") else { panic!("widgets") };
+    w[0].set("input_1", Val::Int(INPUT_SHIELD.into())).unwrap();
+    w[1].set("special", Val::Int(0)).unwrap();
+    w[1].set("shader", as_ref(&shaders().0)).unwrap();
+    let mut src = source("halo2", "halo3", r"halo3\objects\characters\masterchief", tag_of(&hud, &rec));
+    let w = widgets(&src.read(&hud).unwrap().unwrap());
+    assert_eq!(w.len(), 2);
+    assert_eq!(w[0].get("special"), Some(&Val::Int(0)));
+    assert_eq!(input(&w[1]), i64::from(INPUT_SHIELD));
+    assert_eq!(w[1].get("input_2"), Some(&Val::Int(2)));
+    assert_eq!(w[1].get("special"), Some(&Val::Int(hud_kit_core::walk::DEPLETION_METER.into())));
+    assert_eq!(w[1].get("bitmap"), Some(&as_ref(&shield_key())));
+}
+
+#[test]
 fn halo1_health_with_the_halo3_hud_centres_the_strip_on_the_ordinary_shield_meter() {
     let hud = k(b"nhdt", r"halo3\ui\chud\spartan_h3_hud");
     let ammo_shader = shaders().0;

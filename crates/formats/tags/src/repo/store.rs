@@ -830,7 +830,9 @@ impl TagRepo {
 
     /// Empty the tree for a re-extraction under new versions: tag files,
     /// manifests, the group and string tables, `conflicts.txt` and the
-    /// asset catalogue go; raw resources (by hash) stay. Then the record
+    /// asset catalogue go; raw resources (by hash) stay, so the extraction
+    /// need not write them again, and `tag_repo_build::extract::update`
+    /// prunes those the new tree does not name ([`super::prune`]). Then the record
     /// says `extractor` and `format` with no map, so an interrupted reset
     /// runs again only if it did not get that far.
     pub fn reset(&mut self, extractor: u32, format: u16) -> Result<()> {

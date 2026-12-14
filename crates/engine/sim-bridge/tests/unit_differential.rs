@@ -271,7 +271,14 @@ fn ours_at(f: &entry::EntryFn, esp: u32, init: Init, callees: &[Callee], answer:
         let s = seen(callee, &raw, &Guest(m));
         let eax = answer(log.len(), &raw, &mut Guest(m));
         log.push(s);
-        Regs { eax, xmm0: if matches!(c.target, 0x1e20b0 | 0x30bf0) { u128::from(eax) } else { 0 }, ..Default::default() }
+        // The lifted stub only writes the integer result and, for two
+        // callees, XMM0. Preserve the caller's high lanes on both sides.
+        Regs {
+            eax,
+            xmm0: if matches!(c.target, 0x1e20b0 | 0x30bf0) { u128::from(eax) } else { c.xmm0.unwrap_or(0) },
+            xmm_hi: c.xmm_hi.map(Option::unwrap_or_default),
+            ..Default::default()
+        }
     });
     let ret = run.result.expect("the typed entry finished");
     (log, ret.eax, run.guest)
@@ -282,8 +289,15 @@ fn same_ram(lifted: &FlatMemory, ours: &FakeGuest, why: &str) {
     let mut got = vec![0u8; lifted.bytes.len()];
     ours.read(0, &mut got).unwrap();
     let dead = (STACK as usize - 0x1000)..(STACK as usize + 0x40);
-    let first = lifted.bytes.iter().zip(&got).enumerate().find(|(i, (a, b))| a != b && !dead.contains(i));
-    assert_eq!(first.map(|(i, _)| format!("{i:#x}")), None, "{why}: first differing byte");
+    // Compare the live slices in bulk. Only scan for a diagnostic byte
+    // on a mismatch (eight MiB per seed in an unoptimised test build).
+    for live in [0..dead.start, dead.end..got.len()] {
+        let (expected, actual) = (&lifted.bytes[live.clone()], &got[live.clone()]);
+        if expected != actual {
+            let i = expected.iter().zip(actual).position(|(a, b)| a != b).unwrap();
+            panic!("{why}: byte at {:#x}, lifted {:#04x}, native {:#04x}", live.start + i, expected[i], actual[i]);
+        }
+    }
 }
 
 /// One case: the typed entry and the lifted one from the same RAM.
@@ -778,6 +792,9 @@ mod leaves {
     }
 }
 
+#[path = "unit_differential/biped_update.rs"]
+mod biped_update;
+
 /// The biped update's systems with guest callees (slice K3).
 mod biped {
     use super::*;
@@ -1164,7 +1181,7 @@ mod biped {
     /// look update and action callbacks run lifted on one side and typed on
     /// the other (their own guest callees are stubs, and no action is set,
     /// so no action callback runs); the seat updates, the movement and
-    /// animation steps, the post state, the entity event, the unit
+    /// animation steps, fall impact, the post state, the entity event, the unit
     /// animation state, the wake and the normalise are stubs on both.
     mod update {
         use super::*;
@@ -1172,6 +1189,7 @@ mod biped {
 
         const TIME: u32 = 0x0063_0000;
         const GLOBALS: u32 = 0x0063_0100;
+        const RANDOM_WORD: u32 = 0x0063_0600;
         const BLOCK: u32 = 0x200;
         const MATRICES: u32 = 0x600;
         const ACTION_RECORD: u32 = 0x500;
@@ -1195,10 +1213,14 @@ mod biped {
                 c(0xba350, 1, &[ESI], &[], &[]),
                 c(0x113410, 1, &[], &[], &[]),
                 // The action request, the fall update and the animation state.
+                // e6910 wakes the unit before the request handler at e6917.
+                c(points::OBJECT_WAKE.base, 0, &[EAX], &[], &[]),
                 // Every action descriptor names this handler (`dress`).
                 c(0x001c_9500, 2, &[], &[(1, 0)], &[(Src::Arg(1), 8)]),
                 c(0xba1d0, 1, &[EAX], &[], &[]),
-                // The fall impact `e4d90` runs typed and lifted (no callee).
+                // sim_biped::impact_tests covers the position, leaf and
+                // sweep queries and effect spawning inside the impact.
+                c(0xe4d90, 3, &[EDX], &[], &[]),
                 // The look update.
                 // `b8d30` overwrites `eax` and `esi` before reading them,
                 // and at its second call the lifted `eax` is the first
@@ -1277,6 +1299,11 @@ mod biped {
             put(mem, points::GAME_GLOBALS.base, GLOBALS);
             put8(mem, GLOBALS + 0xc, &[r.pick(&[4, 1, 2]) as u8]);
             put(mem, 0x0046_87a8, VECTOR);
+            // e414d advances the generator in place. e419e takes the
+            // cross product with the reference vector on the low-speed path.
+            put(mem, 0x004e_7408, RANDOM_WORD);
+            put(mem, RANDOM_WORD, r.0 as u32);
+            put(mem, 0x0046_87b0, VECTOR);
             // The parent: a vehicle, a biped or another type, its own
             // carrier or (flagged bit 26) none.
             put8(mem, OBJ_DATA + 12 + 3, &[r.pick(&[0, 1, 1, 1, 2]) as u8]);
@@ -1367,7 +1394,7 @@ mod biped {
         #[test]
         fn the_biped_update_matches_lifted() {
             let Some(ram) = image_ram() else { return };
-            let f = |cx: entry::Cx| -> EntryFuture { Box::pin(typed::update(cx)) };
+            let f = crate::biped_update::entry;
             let callees = callees();
             for seed in 1..=800u64 {
                 let mut r = Rng(seed * 0x9e37_79b9 + 1);
@@ -2002,3 +2029,6 @@ mod creature {
 
 #[path = "unit_differential/jump.rs"]
 mod jump;
+
+#[path = "unit_differential/movement_block.rs"]
+mod movement_block;

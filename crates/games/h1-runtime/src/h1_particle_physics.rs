@@ -133,10 +133,15 @@ fn birth_motion(kind: u32, constants: [f32; 3], u: f32, v: f32) -> ([f32; 3], [f
     let (sin, cos) = (std::f32::consts::TAU * v).sin_cos();
     let direction = [r * cos, r * sin, z];
     if kind == RADIAL_BIRTH {
-        // Halo 1 0x0010f2d0 scales each axis once for offset and again
-        // for the radial component of velocity.
-        let offset = std::array::from_fn(|i| direction[i] * constants[i]);
-        let velocity = std::array::from_fn(|i| offset[i] * constants[i]);
+        // Halo 1 0x0010f2d0 (explosion): the offset is the direction
+        // with x and y times the first constant and z times the second
+        // (`0x0010f356..0x0010f36a`), the velocity that offset times the
+        // third (`0x0010f3b9..0x0010f3e1`), plus the system's velocity,
+        // which the native emitter adds. Its byte at system `+0x54` folds
+        // z up (`fabs`, `0x0010f377`); nothing here sets it (D).
+        let [horizontal, vertical, speed] = constants;
+        let offset = [direction[0] * horizontal, direction[1] * horizontal, direction[2] * vertical];
+        let velocity = offset.map(|x| x * speed);
         (offset, velocity)
     } else {
         // Halo 1 0x0010f150 mixes a uniform random direction and the
@@ -742,10 +747,31 @@ mod tests {
             birth_motion(DIRECTIONAL_BIRTH, [80.0, 0.0, 0.0], 0.5, 0.0),
             ([0.0; 3], [4.0, 0.0, 0.0]),
         );
+        // `burning big debris` (0.25, 0, 1.25): a flat ring.
+        assert_eq!(
+            birth_motion(RADIAL_BIRTH, [0.25, 0.0, 1.25], 0.5, 0.0),
+            ([0.25, 0.0, 0.0], [0.3125, 0.0, 0.0]),
+        );
         assert_eq!(
             birth_motion(RADIAL_BIRTH, [0.25, 0.0, 1.25], 1.0, 0.0),
-            ([0.0, 0.0, 1.25], [0.0, 0.0, 1.5625]),
+            ([0.0, 0.0, 0.0], [0.0, 0.0, 0.0]),
         );
+    }
+
+    /// Halo 1's explosion creation (`0x0010f2d0`) on the frag grenade's
+    /// `explosion med` (0.012, 0.08, 200): x and y scale by the first
+    /// constant, z by the second, the velocity is the offset times the
+    /// third. Straight up a particle starts 0.08 above the detonation at
+    /// 16 a second; sideways 0.012 out at 2.4 a second.
+    #[test]
+    fn explosion_birth_scales_x_y_by_the_first_z_by_the_second_speed_by_the_third() {
+        let frag = [0.012, 0.08, 200.0];
+        let (up, up_speed) = birth_motion(RADIAL_BIRTH, frag, 1.0, 0.0);
+        assert_eq!(up, [0.0, 0.0, 0.08]);
+        assert!((up_speed[2] - 16.0).abs() < 1e-4 && up_speed[0] == 0.0);
+        let (side, side_speed) = birth_motion(RADIAL_BIRTH, frag, 0.5, 0.0);
+        assert!((side[0] - 0.012).abs() < 1e-7 && side[2] == 0.0);
+        assert!((side_speed[0] - 2.4).abs() < 1e-5);
     }
 
     #[test]

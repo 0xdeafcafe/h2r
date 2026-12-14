@@ -118,6 +118,14 @@ impl Stage for H3WaterStage {
         Some(native_render::passes::Pass::Water)
     }
 
+    fn filtered_water_mirrors(&self) -> bool {
+        true
+    }
+
+    fn water_mirror_scissor(&self, camera: &frame_scene::RenderCamera, height: f32, size: (u32, u32)) -> Option<gfx::ScissorRect> {
+        self.ready.gpu().as_ref()?.level_water()?.mirror_scissor(camera, height, size)
+    }
+
     fn water_planes(&self) -> Vec<native_render::world::WaterPlane> {
         if !native_render::passes::drawn(native_render::passes::Pass::Water) {
             return Vec::new();

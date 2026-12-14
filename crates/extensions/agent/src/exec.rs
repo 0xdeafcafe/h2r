@@ -332,6 +332,9 @@ struct Shared {
     /// Told of every structure collision commit
     /// ([`Agent::on_structure_collision`]).
     structure_listeners: crate::hot::collision::StructureListeners,
+    /// The guest calls that wake objects near changed live hulls
+    /// ([`Agent::set_instance_wake`]).
+    instance_wake: crate::hot::instances::Waker,
     editor_calls: OnceLock<crate::sim::calls::Shared>,
     mount: Arc<MountFlag>,
     state: Mutex<State>,
@@ -803,6 +806,17 @@ impl Agent {
         self.shared.collision_activation.clone()
     }
 
+    pub(crate) fn instance_waker(&self) -> crate::hot::instances::Waker {
+        self.shared.instance_wake.clone()
+    }
+
+    /// The guest calls `world.instance.set`, `.remove` and `.clear` queue a
+    /// wake on (docs/extensions/agent/agent-api-edit.md, "Live instances").
+    /// Without them the edits wake nothing.
+    pub fn set_instance_wake(&self, calls: crate::sim::calls::Shared) {
+        *self.shared.instance_wake.lock().unwrap_or_else(|e| e.into_inner()) = Some(calls);
+    }
+
     /// The BSP activation a collision commit with `activate` or `mode:
     /// rebuild` runs (docs/apps/studio/realtime-edits.md, "Collision"). Without
     /// one those commits are refused.
@@ -867,6 +881,7 @@ impl Agent {
         s.advance_live_epoch();
         s.map_epoch = s.live_epoch;
         crate::hot::instances::at_epoch(s.map_epoch);
+        crate::hot::patches::at_epoch(s.map_epoch);
         input::lock(&s.input).clear_routes("checkpoint_restored");
     }
 
@@ -910,6 +925,7 @@ impl Agent {
         s.advance_live_epoch();
         s.map_epoch = s.live_epoch;
         crate::hot::instances::at_epoch(s.map_epoch);
+        crate::hot::patches::at_epoch(s.map_epoch);
         input::lock(&s.input).clear_routes("snapshot_loaded");
         Ok(())
     }
@@ -930,6 +946,8 @@ impl Agent {
         s.live.close_all();
         // Ring files go with the game.
         s.pictures.retain_conns(|_| false);
+        // A recording ends with the game: its encoder closes.
+        s.pictures.stop_recording();
         s.fail_snapshots();
         s.shutdown = true;
         s.paused = None;
@@ -1386,6 +1404,7 @@ impl State {
             if map_changed || rewound {
                 self.map_epoch = self.live_epoch;
                 crate::hot::instances::at_epoch(self.map_epoch);
+                crate::hot::patches::at_epoch(self.map_epoch);
             }
         }
         if map_changed {
@@ -2492,7 +2511,7 @@ mod tick_count_tests {
         l.add(Step::TickSound, 500_000);
         l.add(Step::TickPoses, 500_000);
         l.add(Step::DrawView, 5_000_000);
-        l.begin_frame(t0 + std::time::Duration::from_millis(33));
+        l.begin_frame(t0.checked_add(std::time::Duration::from_millis(33)).unwrap());
         let c = super::frame_counts(&l.rows());
         assert_eq!(c["sim_frame_ns"], 33_000_000.0);
         assert_eq!(c["sim_frame_draw_view_ns"], 5_000_000.0);

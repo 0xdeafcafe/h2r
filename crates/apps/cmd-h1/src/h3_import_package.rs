@@ -1,7 +1,7 @@
 //! The `halo3` converter of `convert` items (docs/apps/studio/studio-redesign.md,
 //! "Conversions"): the Halo 3 tag store import ([`crate::h3_store_import`])
 //! as a [`workspace::Converter`], the same as `h2 import halo3` with no
-//! arguments: `halo3.iso` beside the Halo 2 disc, and every multiplayer
+//! arguments: `halo3.iso` beside the Halo 2 disc, and every playable
 //! map of that disc ([`disc_maps`]). Each map is one unit; the store skips each map it
 //! recorded under the current converter, so a run after a finished one
 //! converts nothing.
@@ -168,7 +168,8 @@ impl Converter for Halo3 {
 }
 
 impl Halo3 {
-    fn run(&self, h3: &Path, maps: &[String], say: &mut dyn FnMut(String)) -> Result<Summary> {
+    /// Convert the selected maps without marking the whole disc as current.
+    pub fn run(&self, h3: &Path, maps: &[String], say: &mut dyn FnMut(String)) -> Result<Summary> {
         crate::safe_out::protect(h3);
         crate::safe_out::protect(&self.game_disc);
         let content = crate::repo_root().join("content");

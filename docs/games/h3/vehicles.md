@@ -235,7 +235,7 @@ The unit update's trigger then counts the held ticks; a release before `hold_tic
 ## Interfaces
 
 - `h3_convert::vehicles::convert_vehicle(set, id, prefix, halo2_globals, templates)` (`convert_vehicle_with(.., sounds)` with the sound store) returns `Converted`: an `objects::Object` (the chain of every vehicle converted, material keys, losses) and each `vehi`, the row's first. `templates` reads a Halo 2 `vehi` by key, or says why not.
-- `h3_store_level::vehicle_item` looks up exported sounds, reads the templates with `TagSource::read` on `store.repo()`, writes `LevelStep::items`, and adds its losses to the item step's, recorded under `items_key`.
+- `h3_store_level::vehicle_item` looks up exported sounds, reads the templates with `TagSource::read` on `store.repo()`, writes `LevelStep::items`, and returns losses under the affected tag keys for `losses.txt`.
 - `Rows::halo2` and `Rows::halo1` send a placed Halo 3 vehicle to the other sandboxes by its role ([scenario.md](scenario.md), "Items: the sandbox rows").
 
 ## Buoyancy

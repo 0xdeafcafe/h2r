@@ -454,6 +454,11 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         "0xccffc saves ebx. 0xcd017 sets bl to 0xff with or bl,0xff. Only that byte is compared and stored at 0xcd01a, 0xcd01d, 0xcd05f and 0xcd065. The callees 0xe6900 and 0xccf20 save ebx and overwrite it at 0xe6907 and 0xccf25. 0xcd0b1 restores ebx.",
     ),
     n(
+        0x000e3380,
+        EBX | ESI | EDI,
+        "0xdd424 pushes the object handle and 0xe338f reads that stack argument into ebp. The pushes at 0xe33a0, 0xe340c and 0xe3413 save edi, ebx and esi. Each next instruction replaces the register with the object body (0xe33a1), seat timestamp (0xe340d) or tick (0xe3414) before the first call at 0xe3470. Early exits skip the ebx and esi saves and restores together. The pops at 0xe36f1 to 0xe36f3 restore the saved values.",
+    ),
+    n(
         0x000e3700,
         ECX | EBX | ESI | EDI,
         "The entry saves ebx, esi and edi at 0xe370c, 0xe3717 and 0xe3718. It loads ecx at 0xe3714, edi at 0xe3719 and esi at 0xe3723 before the first branch. Both arms initialise bl at 0xe376e or 0xe3772. Only bl is tested at 0xe37d3 and 0xe385a before the full ebx load at 0xe389a.",
@@ -557,6 +562,11 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         0x001c7bb0,
         EBX | ESI | EDI,
         "The pushes save esi, ebx and edi. The code loads esi from [4F55D0h] at 0x1c7bb4, edi from [51E9D8h] at 0x1c7bcd and ebx from edi at 0x1c7bd3 before any use. After the pops, the tail jump at 0x1c7e5b reaches 0x292f10, which reloads esi at 0x292f11, zeroes edi at 0x292f1e and compares only bx loaded at 0x292f25. Its callee zeroes ebx at 0x2930c7.",
+    ),
+    n(
+        0x001cc0a0,
+        ECX | EDI,
+        "0x10f54a passes the animation block in esi. The push ecx at 0x1cc0a0 reserves an output slot and 0x1cc0a4 reloads ecx from [4E3B44h]. The first call at 0x1cc0d4 passes the slot to 0x1dbc80, which writes it at 0x1dc75e, 0x1dc772 or 0x1dc780 on every exit before the test at 0x1cc0d9. The push edi at 0x1cc0ad saves the caller's channels pointer. 0x1cc0bc loads edi from the tag index before any use and 0x1cc14a restores it.",
     ),
     n(
         0x001cc3f0,

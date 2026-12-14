@@ -436,3 +436,93 @@ fn a_vehicle_entry_carries_its_tail_and_a_biped_none() {
     short.tail.clear();
     assert!(matches!(short.read(), Err(Error::TooShort { .. })));
 }
+
+/// A donor entry of type `kind` with a mass of 3000 and its three mass
+/// points placed back, middle and front.
+fn donor_entry(kind: u16) -> Entry {
+    let mut e = vehicle_entry(kind).unwrap();
+    putf(&mut e.phys, phys::MASS, 3000.0);
+    let at = |i: usize| phys::ROOT_LEN + 2 * phys::MATRIX_LEN + phys::POWERED_LEN + i * phys::MASS_POINT_LEN;
+    for (i, x) in [-1.0f32, 0.0, 1.0].into_iter().enumerate() {
+        for (a, v) in [x, 0.5, 0.25].into_iter().enumerate() {
+            putf(&mut e.phys, at(i) + phys::point::POSITION + 4 * a, v);
+        }
+        putf(&mut e.phys, at(i) + phys::point::MASS, 100.0);
+    }
+    e
+}
+
+fn ground() -> entry::GroundPoints {
+    let p = |x: f32, y: f32, powered: bool| entry::GroundPoint { position: [x, y, 0.3], radius: 0.4, powered, lifts: false };
+    entry::GroundPoints {
+        mass: 1200.0,
+        root_node: "frame".into(),
+        points: vec![p(1.2, 0.8, true), p(1.2, -0.8, true), p(-1.0, 0.8, false), p(-1.0, -0.8, false)],
+    }
+}
+
+/// A Halo 2 vehicle's own points and mass, the donor's tuning: the entry
+/// reads back, its points are the vehicle's in its order, and the donor's
+/// vehicle, unit, materials and player words are its own.
+#[test]
+fn an_entry_from_halo_2_points_reads_back_with_the_donors_tuning() {
+    let donor = donor_entry(1);
+    let e = entry::from_halo2_points(&ground(), &donor).unwrap();
+    let r = e.read().unwrap();
+    let p = r.phys.unwrap();
+    assert_eq!(p.mass, 1200.0);
+    assert_eq!(p.points.len(), 4);
+    let places: Vec<[f32; 3]> = p.points.iter().map(|m| m.position).collect();
+    assert_eq!(places, [[1.2, 0.8, 0.3], [1.2, -0.8, 0.3], [-1.0, 0.8, 0.3], [-1.0, -0.8, 0.3]]);
+    assert!(p.points.iter().all(|m| m.radius == 0.4 && m.node == 0));
+    // Powered points ride a powered mass point; the others none.
+    assert!(p.points[0].powered >= 0 && p.points[1].powered >= 0);
+    assert_eq!((p.points[2].powered, p.points[3].powered), (-1, -1));
+    // Each point's mass scaled by 1200 / 3000.
+    assert!(p.points.iter().all(|m| m.mass == 100.0 * (1200.0 / 3000.0)));
+    assert_eq!(p.powered.len(), 1, "the donor's powered points");
+    assert_eq!((e.words.clone(), e.unit.clone()), (donor.words.clone(), donor.unit.clone()));
+    assert_eq!((e.materials.clone(), e.player.clone()), (donor.materials.clone(), donor.player.clone()));
+    assert_eq!(r.nodes, ["frame"]);
+    assert_eq!(r.vehicle.unwrap().kind, vehicle::Type::Wheeled);
+    assert!(r.tail.suspension.is_empty());
+    // Through its tag and back.
+    let (root, data) = lay_out(&e.to_block());
+    let back = Entry::from_root(&root, &|len, address| {
+        data.iter().find(|(a, d)| *a == address && d.len() == len as usize).map(|(_, d)| d.clone())
+    })
+    .unwrap();
+    assert_eq!(back, e);
+}
+
+#[test]
+fn an_entry_from_halo_2_points_needs_points_and_a_donor_with_physics() {
+    let mut none = ground();
+    none.points.clear();
+    assert!(entry::from_halo2_points(&none, &donor_entry(1)).is_err());
+    let mut bare = donor_entry(1);
+    bare.phys.clear();
+    assert_eq!(entry::from_halo2_points(&ground(), &bare).unwrap_err(), Error::Entry("the donor has no phys"));
+}
+
+/// A hover vehicle's lift points take the donor's lift points (those on
+/// an antigravity powered point) and ride that powered point; its other
+/// points ride none.
+#[test]
+fn lifting_points_ride_the_donors_antigravity_point() {
+    let mut donor = donor_entry(4);
+    let flags = phys::ROOT_LEN + 2 * phys::MATRIX_LEN + phys::powered::FLAGS;
+    donor.phys[flags..flags + 4].copy_from_slice(&0x40u32.to_le_bytes());
+    let p = |x: f32, lifts: bool| entry::GroundPoint { position: [x, 0.0, 0.2], radius: 0.5, powered: false, lifts };
+    let body = entry::GroundPoints {
+        mass: 600.0,
+        root_node: "hull".into(),
+        points: vec![p(1.0, true), p(-1.0, true), p(0.0, false)],
+    };
+    let e = entry::from_halo2_points(&body, &donor).unwrap();
+    let r = e.read().unwrap();
+    let points = r.phys.unwrap().points;
+    let rides: Vec<i16> = points.iter().map(|m| m.powered).collect();
+    assert_eq!(rides, [0, 0, -1]);
+    assert_eq!(r.vehicle.unwrap().kind, vehicle::Type::Hover);
+}

@@ -100,6 +100,16 @@ before anything reads them.
 - Writes nothing outside the loop's own write set: the matrices of posed
   nodes, `[55ebb4]` and `[55ebb0]`, and the 16 bytes below `esp`.
 - `engine::sim_anim::skeleton::stats()` counts walks and nodes posed.
+- The tick end's render-only evaluation (`engine::tick_poses::RenderOnly::walk`,
+  [sim-render-split.md](../sim-bridge/sim-render-split.md#2-node-matrices))
+  runs `sim_anim::build_matrices` over the nodes the model's render-only
+  mask names, in place of a pose and a composition guest call per node.
+  It is not inside a guest function, so it writes only the matrices and
+  the cutoff: no dead stack, XMM registers or MXCSR flags. It runs under
+  round to nearest with every exception masked, the game's MXCSR between
+  guest calls, takes XMM1's dead lanes as zero, and checks overlap by
+  guest address; it declines as the walk does, and then the guest calls
+  run (`impl.sim.tick-poses`).
 - The pose and composition entries (`OBJECT_POSE_MATRIX`,
   `OBJECT_TRANSFORM_COMPOSE`) and their ports stay: other
   callers, among them `1dd1c0`, still reach them.
@@ -240,6 +250,13 @@ that is not mapped declines a call the guest would complete.
   synthetic objects, comparing all memory and registers at every
   boundary. The per-node loop is the oracle the walk replaces: that test
   and `sim_native_differential` hold it equal to the guest.
+- `tick_poses/tests.rs` (engine, no image): the render-only evaluation's
+  walk against the same loop through the guest calls answered by the
+  leaf ports `sim_native::pose::{pose_matrix, compose}`, 40 nodes over
+  two mask words, forward, backward and self parents, a zero rotation,
+  both cutoff states; the matrices and the cutoff byte for byte. A
+  denormal record, a parent outside the nodes and matrices over the
+  records decline to the guest calls.
 - `graph_walk_tests.rs`: the queue order (children before siblings, node
   0's sibling, a node queued twice), out-of-range links, a cycle, exactly
   255 entries and one more; the walk against the leaves called in queue

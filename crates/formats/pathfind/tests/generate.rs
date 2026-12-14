@@ -521,3 +521,64 @@ fn retail_levels_are_covered() {
         }
     }
 }
+
+#[test]
+fn cutting_a_two_sided_link_makes_two_one_sided_links_and_keeps_both_rings() {
+    use pathfind::trim::{NONE, cut_links};
+    // Three squares in a row: two shared sides.
+    let bsp = grid(3, 1, |_, _| 0.0);
+    let pf = generate(&bsp, 0, 4, &Options::default()).unwrap();
+    assert_eq!(pf.sectors.len(), 3);
+    assert_eq!(pf.links.len(), 10);
+    let two_sided: Vec<usize> = (0..pf.links.len())
+        .filter(|&i| pf.links[i].left_sector != NONE && pf.links[i].right_sector != NONE)
+        .collect();
+    assert_eq!(two_sided.len(), 2);
+
+    // Nothing flagged changes nothing, and a flag on a one-sided link is ignored.
+    assert_eq!(cut_links(&pf, &vec![false; pf.links.len()]), pf);
+    let one_sided = (0..pf.links.len()).find(|i| !two_sided.contains(i)).unwrap();
+    let mut only = vec![false; pf.links.len()];
+    only[one_sided] = true;
+    assert_eq!(cut_links(&pf, &only), pf);
+
+    // Cut the first shared side.
+    let mut cut = vec![false; pf.links.len()];
+    cut[two_sided[0]] = true;
+    let cut_pf = cut_links(&pf, &cut);
+    assert_eq!(cut_pf.links.len(), 11);
+    assert_eq!(cut_pf.vertices, pf.vertices);
+    assert_eq!(cut_pf.sectors.len(), 3);
+    assert_eq!(cut_pf.refs, pf.refs);
+    let problems = cut_pf.validate(Some(bsp.surfaces.len()));
+    assert!(problems.is_empty(), "{problems:?}");
+    // Both sectors still walk the same polygon they did.
+    for s in 0..3 {
+        assert_eq!(cut_pf.sector_polygon(s), pf.sector_polygon(s), "sector {s}");
+    }
+    // The cut side is two links now, each with one sector and the old
+    // vertices; the unused side loops on the link itself.
+    let old = pf.links[two_sided[0]];
+    let left = cut_pf.links[two_sided[0]];
+    let right = cut_pf.links[10];
+    assert_eq!((left.left_sector, left.right_sector), (old.left_sector, NONE));
+    assert_eq!((right.left_sector, right.right_sector), (NONE, old.right_sector));
+    for l in [left, right] {
+        assert_eq!((l.vertex1, l.vertex2), (old.vertex1, old.vertex2));
+    }
+    assert_eq!(usize::from(left.reverse_link), two_sided[0]);
+    assert_eq!(usize::from(right.forward_link), 10);
+    // The other shared side is untouched.
+    assert_eq!(cut_pf.links[two_sided[1]], pf.links[two_sided[1]]);
+    assert_eq!(round_trip(&cut_pf), cut_pf);
+
+    // Cutting every link leaves no two-sided link and closed rings.
+    let all = cut_links(&pf, &vec![true; pf.links.len()]);
+    assert_eq!(all.links.len(), 12);
+    assert!(all.links.iter().all(|l| (l.left_sector == NONE) != (l.right_sector == NONE)));
+    let problems = all.validate(Some(bsp.surfaces.len()));
+    assert!(problems.is_empty(), "{problems:?}");
+    for s in 0..3 {
+        assert_eq!(all.sector_polygon(s), pf.sector_polygon(s), "sector {s}");
+    }
+}

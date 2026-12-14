@@ -59,7 +59,7 @@ pub struct Dialogs {
     /// Initial text and whether to restrict the bar to destinations.
     pub command_query: Option<(String, bool)>,
     pub new_map: Option<NewMapForm>,
-    /// The build running was asked for by the dialog (or File > New map):
+    /// The build running was asked for by the dialog (or File > New scenario):
     /// the new map opens in block-out ([`App::land_new_map`]).
     pub land: bool,
     /// Popups the window draws: `(id, open)`, in the order asked.

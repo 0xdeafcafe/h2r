@@ -195,7 +195,7 @@ polygons, so a bin off the mesh still draws at its mean place.
 
 ### Map Review
 
-Open **Engine → Map Review** or **Playtest → Map Review** before a long simulation. The review runs
+Open **Playtest → Map Review** before a long simulation. The review runs
 without starting a game, writing a map or baking lightmaps. Choose **Go to**
 on a finding to frame it in World. When several checks have findings,
 filter by **Starts**, **BSP**, **Light** or **Nav**.
@@ -391,6 +391,36 @@ ends the pending work. Studio checks the game instance and map before
 sending a request or applying a reply because another game can reuse
 the same job number.
 
+### Where a run died
+
+A crash names where it happened. Both kinds of playtest keep a record that
+outlives the failure.
+
+| Playtest | Record | Where |
+|---|---|---|
+| Live simulation | `Trail` (`app/simulation.rs`), rewritten by each `superbounce.verify_status` reply and by `fail` | `playtest.simulation` result `trail` |
+| Batch match | `Died` (`app/playtest.rs`), one per failed match, built by `SimSource::poll` (`app/playtest_sim.rs`) | `playtest.status` `failed[].died` |
+
+The live `trail` is `{job, trial, tick, phase, done, total, outcome,
+seen_s}`:
+
+- `job` is the game's job number, `trial` the newest trial any seat ran.
+- `tick` is the last tick of the `trace` trial when the game sent one, else
+  null; `phase` is the first seat's phase (`in`, `release`, `fall`, ...) or
+  the trial's `current`.
+- `outcome` is the game's state (`running`, `done`, `cancelled`) or
+  `failed: <why>` once Studio gives up on the run: the game lost, the map
+  changed, `LOST` unreadable or failed polls. The trail then still holds the
+  last job, trial and phase seen, with `seen_s` the seconds into the run.
+- Run starts with an empty trail.
+
+A batch `died` is `{run, trial, tick, phase, outcome, wall_s}`: `run` is the
+sim's run directory, `trial` the match (`slayer s3`, `slayer s3 swapped`),
+`tick` the last event of its `spatial.bin` when one was written, `phase` how
+far it got (`not started`, `playing`, `writing`, `report`, `bounce block`) and
+`outcome` the child's exit status or the file error. The log tail stays in
+`why`.
+
 ### How an edit gets in
 
 A sim match plays one build from its first tick, so an edit never goes
@@ -501,7 +531,7 @@ and the stuck-spot measure to be tested against.
 |---|---|---|---|
 | `playtest.static` (**Code**) | read | `{wait?}` | `{ok, nav, problems: [{kind, text, target, at, plain}], ready: [{game_type, engine, ok, verdict, missing, needs: [{text, blocks, fix}]}]}`; `verdict` is `ready`, `needs_work` or `cant_run`; a `fix` is `{add: netgame_flag, type, team}` or `{add: starting_location, team}`; a placement `target` goes to `nav.go`, a polygon's to `nav.pick`. It checks the open map; a project param comes with the workspace's projects |
 | `playtest.run` (**Code**) | act | `{preset?, game_types?, seeds?, minutes?, bots?, compare_to?}` | `{run, build, matches, parallel, cached}` at once |
-| `playtest.status` (**Code**) | read | `{run?}` | `{run, state, preset, build, done, total, speedup, stale, coarse, failed: [{game_type, seed, swapped, why}]}` |
+| `playtest.status` (**Code**) | read | `{run?}` | `{run, state, preset, build, done, total, speedup, stale, coarse, failed: [{game_type, seed, swapped, why, died}]}`; `died` is [Where a run died](#where-a-run-died) |
 | `playtest.result` (**Code**) | read | `{run?, game_type?, measure?}` | the run's build, match file and seeds, and the measures each `ok` or refused; or one in full with its bins |
 | `playtest.compare` (**Code**) | read | `{a?, b?, game_type?}`: `a` is the run's `compare_to`, else `baseline`; `b` the newest run | `{compared, a, b, game_type, measures: [{name, a, b, spread, n_a, n_b, changed}], changed, traces, layers: {layer: {marks, top, refused?}}, static: {gained, lost}}`; `{compared: false, why}` with nothing to compare |
 | `playtest.cancel` (**Code**) | act | `{run?}` | `{cancelled}` |

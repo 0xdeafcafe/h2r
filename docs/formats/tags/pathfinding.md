@@ -165,7 +165,11 @@ Design, kept simple so the engine's lookups have nothing unusual to meet:
 
 `generate_with_surfaces` also passes valid collision rings in BSP order
 to callers that need the non-walkable geometry. The bots' cache builder
-uses the same ring to make wall triangles.
+uses the same ring to make wall triangles, and adds the rings of the
+BSP's instanced geometry (`tags::structure::instance_collision_rings`) to them
+(`bots::cache::build_with_pathfinding`), so the nav mesh sees the rocks and
+pillars the structure's collision lacks. The generator itself makes sectors from
+the structure's surfaces only.
 
 `build::element` turns the result into a `map::build::Block` of `0x74`
 bytes with a `Block` fixup per table; a caller writes
@@ -187,7 +191,13 @@ collision surface (the count the engine and the validator expect); a
 surface whose sector went gets `ffffffff`, as every non-walkable surface
 has. It refuses data with 2D BSP nodes, object refs or compiled hints,
 which name sectors in ways it does not rewrite, so it is for generated
-data.
+`trim::cut_links(pf, cut)` splits each two-sided link whose flag in `cut`
+(one per link) is set into two one-sided links. The original keeps its left
+sector and vertex order. A new link at the end of the links keeps the right
+sector with the same vertices, flags and hint, `ffff` on the other side, and
+its own side's next link. An unused side points at its own link. Both sectors'
+rings stay closed and walk the same polygons; sectors, refs and vertices are
+unchanged. The Firefight kit cuts the links the walls block.
 
 A surface with no sector is normal in retail data: walkable surfaces on
 instanced geometry and objects have no ref from the structure, and

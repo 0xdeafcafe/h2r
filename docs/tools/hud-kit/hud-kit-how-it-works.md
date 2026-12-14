@@ -407,7 +407,8 @@ does the rest:
    the steps at any frame rate. A kit text is one line: the walk shapes a
    seam's string in the measure's room at its rectangle's place, since
    the game's line measure takes a last word to a row the string's own
-   rectangle does not draw
+   rectangle does not draw, and the line draw skips the row of a picture
+   that ends above the baseline (a skull, a pip, most of the ring's arcs)
    ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md), "The
    override seam").
 6. **Crop** (the seam's sprite): for a cropped widget the seam
@@ -562,32 +563,57 @@ asks the ring first and the skulls after.
 ### The Firefight HUD
 
 `views::firefight` (`content/modes/huds/firefight.hud.yaml`,
-[firefight.md](../../formats/firefight/firefight.md), "The HUD") is one layout of twenty-one
-elements at the frame's bottom right, above the retail score plate, in the
-HUD font, offsets from anchor 3 (bottom right) in 14 pixel lines. What it
-shows follows Halo 3: ODST's Firefight HUD; the pieces are Halo 2's and
-pictures of ours.
+[firefight.md](../../formats/firefight/firefight.md), "The HUD") is one layout of twelve
+elements at the frame's bottom right, over the retail score plate: two
+lines of words in the HUD font, the plate's own font 6, ending where the
+plate's text ends, and a row of skull pictures over them. Offsets are from
+anchor 3 (bottom right); the lines are 21 pixels apart, a line of the font,
+so a text's claim never meets the next line's.
 
-| Element | Kind | Place (full) | Screens |
+| Element | Kind | Place (full and half) | Quarter |
 |---|---|---|---|
-| `ff.score`, `ff.lives`, `ff.progress` | text, right-justified | (0, -58), (0, -72), (0, -86) | score not in a quarter; lives and progress one line lower there |
-| `ff.enemies` | meter, `Art::StripMeter` (92 by 8), registered at its right edge | (0, -94) | not in a quarter |
-| `ff.set` | text, right-justified | (-72, -110) | one line lower in a quarter |
-| `ff.round.0` to `ff.round.2` | gauge of `font::skulls::Pip::Round` (8 by 10), two steps | (-(66 - 9 i), -108) | one line lower in a quarter |
-| `ff.wave.0` to `ff.wave.4` | gauge of `font::skulls::Pip::Wave` (6 by 10), two steps | (-(34 - 7 i), -108) | one line lower in a quarter |
-| `ff.skull.0` to `ff.skull.6` | gauge of `font::skulls`, two steps | (-(18 i + 15), -125); half (-(14 i + 14), -124) | not in a quarter |
-| `ff.banner` | `Banner`, the game's timed centred line | the game's | not in a quarter |
+| `ff.lives` | text, right-justified | (-6, -91) | (-6, -77) |
+| `ff.enemies` | text, right-justified | (-80, -91) | (-80, -77) |
+| `ff.wave` | text, right-justified | (-6, -112) | (-6, -98) |
+| `ff.round` | text, right-justified | (-108, -112) | none |
+| `ff.skull.0` to `ff.skull.6` | gauge of `font::skulls` (14 by 14), two steps | (-(16 i + 20), -127) | none |
+| `ff.banner` | `Banner`, the game's timed centred line | the game's | none |
 
-A skull on is `Value::fill(1.0)` with `Motion::Arrive`, so it blinks three
-times when it first shows and stays lit; off is hidden, so a slot never
-moves. A pip is `Value::fill(1.0)` with `Motion::Arrive` when lit,
-`Value::fill(0.0)` (the faint picture) for a round or wave to come, and
-hidden where the definition has none. The last life's line has
-`Motion::Arrive` too, no lives left is `Style::Flash(TimeWarning)`, and the
-meter eases. The banner is the game's line, so the game fades it. `State` is
-what the game gives one local user (`game::firefight::hud::state_of`, from
-the layout for that user's screen: full for one local user, half for two,
-quarter for three or four); `values` turns it into the kit's `Values`.
+```
+                    [s][s][s]     ff.skull.2, .1, .0
+ Set 2  Round 2 of 3   Wave 3 of 5     ff.round, ff.wave
+          Enemies 12       Lives 4     ff.enemies, ff.lives
+                           (5:00)      the plate's time left, with a time limit
+                          Holdout      the plate's variant name
+         110 [e][===========] <        the plate's score rows
+```
+
+The score plate is the scoreboard `nhdt`'s, which the kit's map source does
+not place. `hud_kit_core::plate` holds its widgets' offsets, measured from
+the tag and the frames of a match
+([the note](../../formats/firefight/notes/2026-12-14-score-plate.md)): the two score rows at
+-34 and -16, the variant's name at -56, the time left at -70 (-56 in a
+quarter) and the talking player's line at -88. A HUD that says it is over
+the plate (`Describe::over_plate`) gets two things. A picture of it draws a
+stand-in of the plate under it (`preview::paint_plate`): the pieces every
+game draws solid, the second score row and the time left faint, each bar
+and emblem a box and each text a sample in the font. The `retail` check
+fails any element whose claim meets a piece of the plate, the second row
+and the time left included
+(`the_firefight_block_clears_the_score_plate_and_the_check_says_when_not`).
+The talking player's pieces are in neither: voice is not built.
+
+Each line has a `longest` (`Lives 999`, `Enemies 999`, `Wave 16 of 16`,
+`Set 256  Round 12 of 12`), and the one left of it on the line ends 10
+pixels short of its widest words in font 6 (64 and 92 pixels). A skull on
+is `Value::fill(1.0)` with `Motion::Arrive`, so it blinks three times when
+it first shows and stays lit; off is hidden, so a slot never moves. The
+last life's words have `Motion::Arrive` too, and no lives left is
+`Style::Flash(TimeWarning)`; the other lines are steady. The banner is the
+game's line, so the game fades it. `State` is what the game gives one local
+user (`game::firefight::hud::state_of`, from the layout for that user's
+screen: full for one local user, half for two, quarter for three or four);
+`values` turns it into the kit's `Values`.
 
 ### Cost
 

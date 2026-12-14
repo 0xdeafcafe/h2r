@@ -11,7 +11,23 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, bail};
 use content::MapId;
 
-use crate::{Config, EliteRows, Fit, KIT_VERSION, Mode};
+use crate::ship::HoverSurvey;
+use crate::{Classes, Config, EliteRows, Fit, KIT_VERSION, Mode, PodReport, ShipReport};
+
+/// The campaign maps a kit's ships and pod are copied from, in preference
+/// order: the Phantom and the pod from Outskirts, the Pelican from Delta
+/// Halo's approach. A donor is used when the tag tree has its manifest
+/// (`h2 tags extract`); with none the kits carry no ship and no pod, and
+/// their report says why.
+pub const SHIP_DONORS: [&str; 2] = ["03a_oldmombasa", "05a_deltaapproach"];
+
+/// The campaign maps whose scenarios fly the ships: their waypoints give
+/// each kind's hover ([`HoverSurvey`]).
+pub const HOVER_MAPS: [&str; 14] = [
+    "01a_tutorial", "01b_spacestation", "03a_oldmombasa", "03b_newmombasa", "04a_gasgiant",
+    "04b_floodlab", "05a_deltaapproach", "05b_deltatowers", "06a_sentinelwalls",
+    "06b_floodzone", "07a_highcharity", "07b_forerunnership", "08a_deltacliffs", "08b_deltacontrol",
+];
 
 /// The built-in maps' base names, in the order the lobby prefers them.
 /// Coagulation and Zanzibar have authored layouts; the rest are built by
@@ -66,16 +82,23 @@ pub struct Target<'a> {
 }
 
 /// What [`ensure`] did for one map.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Outcome {
     /// The package was current; the disc was not read.
     Current,
-    Built { id: MapId, fitted: Vec<Fit> },
+    Built {
+        id: MapId,
+        fitted: Vec<Fit>,
+        /// The Phantom, the Pelican and the pods, kept or cut with the reason.
+        ship: Option<ShipReport>,
+        pelican: Option<ShipReport>,
+        pods: Option<PodReport>,
+    },
     /// The map cannot be built; the sentence says why.
     Refused(String),
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Report {
     pub map: String,
     pub outcome: Outcome,
@@ -89,6 +112,26 @@ impl Report {
             Outcome::Refused(reason) => Some(format!("{}: {reason}", title(&self.map))),
             Outcome::Current | Outcome::Built { .. } => None,
         }
+    }
+
+    /// What a built kit lacks, one line each (`Coagulation: no Phantom (no
+    /// donor map's tags carry ...)`); empty for a kit with its ship and
+    /// pods, and for one that was not built now.
+    pub fn notes(&self) -> Vec<String> {
+        let Outcome::Built { ship, pelican, pods, .. } = &self.outcome else {
+            return Vec::new();
+        };
+        let name = title(&self.map);
+        let mut out = Vec::new();
+        for (what, r) in [("Phantom", ship), ("Pelican", pelican)] {
+            if let Some(r) = r.as_ref().filter(|r| !r.kept) {
+                out.push(format!("{name}: no {what} ({})", r.why.as_deref().unwrap_or("cut")));
+            }
+        }
+        if let Some(r) = pods.as_ref().filter(|r| !r.kept) {
+            out.push(format!("{name}: no drop pods ({})", r.why.as_deref().unwrap_or("cut")));
+        }
+        out
     }
 }
 
@@ -112,8 +155,9 @@ fn stamp_path(maps_dir: &Path, map: &str) -> PathBuf {
 fn stamp(t: &Target<'_>) -> String {
     // `variant` marks the shape: the kit is its base map's Firefight
     // variant (`[package] mode`), not a map named `Firefight · <map>`; a
-    // stamp of the old shape is stale.
-    format!("firefight kit {KIT_VERSION} layout {:016x} variant\n", t.layout_hash)
+    // stamp of the old shape is stale. `ships` marks a kit built with the
+    // dropship and pod donors ([`SHIP_DONORS`]); one without it is stale.
+    format!("firefight kit {KIT_VERSION} layout {:016x} variant ships\n", t.layout_hash)
 }
 
 fn current(t: &Target<'_>, maps_dir: &Path) -> bool {
@@ -191,7 +235,8 @@ pub fn pending_with<'a>(targets: &[Target<'a>], maps_dir: &Path) -> Vec<&'a str>
 /// tree without it refuses each kit built, by name. One map's refusal does
 /// not stop the others.
 pub fn ensure(disc: &dyn DiscMaps, tree: &Path, maps_dir: &Path) -> Vec<Report> {
-    let mut reports = ensure_with(&targets(), disc, &|| EliteRows::from_tree(tree), maps_dir);
+    let mut reports =
+        ensure_in(&targets(), disc, &|| EliteRows::from_tree(tree), Some(tree), maps_dir);
     for (map, why) in REFUSED {
         reports.push(Report {
             map: map.to_owned(),
@@ -210,7 +255,50 @@ pub fn ensure_with(
     elite: &dyn Fn() -> Result<EliteRows, String>,
     maps_dir: &Path,
 ) -> Vec<Report> {
+    ensure_in(targets, disc, elite, None, maps_dir)
+}
+
+/// The donors a kit's ships and pod are copied from, and how high the
+/// campaign holds the ships; read once per run.
+struct Ships<'a> {
+    tree: &'a Path,
+    donors: Vec<&'static str>,
+    hovers: &'static HoverSurvey,
+}
+
+impl<'a> Ships<'a> {
+    /// The donors of [`SHIP_DONORS`] the tag tree at `tree` has extracted
+    /// (none: no ship and no pod), with the hover survey of the disc's
+    /// campaign maps; a map that cannot be read adds no sample.
+    fn read(tree: &'a Path, disc: &dyn DiscMaps) -> Option<Self> {
+        let repo = tags::repo::TagRepo::open(tree).ok()?;
+        let donors: Vec<&'static str> =
+            SHIP_DONORS.into_iter().filter(|d| repo.has_manifest(d)).collect();
+        if donors.is_empty() {
+            return None;
+        }
+        let mut survey = HoverSurvey::default();
+        for name in HOVER_MAPS {
+            let Ok(bytes) = disc.read_map(name) else { continue };
+            let Ok(mut map) = map::Map::from_reader(std::io::Cursor::new(bytes)) else { continue };
+            let _ = survey.add_map(name, &mut map);
+        }
+        // Read once a run, and a run builds at most a dozen kits.
+        Some(Ships { tree, donors, hovers: Box::leak(Box::new(survey)) })
+    }
+}
+
+/// [`ensure_with`] with the ship and pod donors read from the tag tree at
+/// `tree`, when given.
+fn ensure_in(
+    targets: &[Target<'_>],
+    disc: &dyn DiscMaps,
+    elite: &dyn Fn() -> Result<EliteRows, String>,
+    tree: Option<&Path>,
+    maps_dir: &Path,
+) -> Vec<Report> {
     let mut rows: Option<Result<EliteRows, String>> = None;
+    let mut ships: Option<Option<Ships<'_>>> = None;
     targets
         .iter()
         .map(|t| {
@@ -220,8 +308,11 @@ pub fn ensure_with(
                 match rows.get_or_insert_with(elite) {
                     Err(why) => Outcome::Refused(first_line(why)),
                     Ok(rows) => {
+                        let ships = ships
+                            .get_or_insert_with(|| tree.and_then(|tree| Ships::read(tree, disc)))
+                            .as_ref();
                         let built = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            build_one(t, disc, rows, maps_dir)
+                            build_one(t, disc, rows, ships, maps_dir)
                         }));
                         match built {
                             Ok(Ok(built)) => built,
@@ -244,6 +335,7 @@ fn build_one(
     t: &Target<'_>,
     disc: &dyn DiscMaps,
     elite: &EliteRows,
+    ships: Option<&Ships<'_>>,
     maps_dir: &Path,
 ) -> Result<Outcome> {
     let base = disc.read_map(t.map)?;
@@ -253,11 +345,21 @@ fn build_one(
     // A stale package of this name is replaced; the stamp is written last,
     // so a build that stopped part way is stale next time.
     let _ = std::fs::remove_file(stamp_path(maps_dir, t.map));
-    let package = crate::build_package(
+    // The build `h2 firefight kit` makes: the dropship and the pod come
+    // from the donors that are extracted, and no classes are added.
+    let classes = ships.map(|s| Classes {
+        tree: s.tree,
+        donors: s.donors.clone(),
+        specs: Vec::new(),
+        cut_to_fit: false,
+    });
+    let config = Config { ship_hovers: ships.map(|s| s.hovers), ..t.config };
+    let package = crate::build_package_with(
         &base,
         t.map,
         Mode::Kit,
-        &t.config,
+        &config,
+        classes.as_ref(),
         elite,
         maps_dir,
         &package_dir(t.map),
@@ -267,6 +369,9 @@ fn build_one(
     Ok(Outcome::Built {
         id: package.id,
         fitted: package.fitted,
+        ship: package.ship,
+        pelican: package.pelican,
+        pods: package.pods,
     })
 }
 

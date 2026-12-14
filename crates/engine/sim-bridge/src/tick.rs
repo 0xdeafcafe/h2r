@@ -213,10 +213,14 @@ async fn build_poses(
     objects: &Mutex<sim_objects::ObjectTable>,
 ) -> Result<usize, guest_layout::entry::EntryError> {
     let _poses = timeline::sim_loop::work("poses");
-    cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    {
+        let _t = engine::seam_static!("tick poses scatter", "poses", "").time();
+        cx.write(|m| crate::world::scatter_object_table(m, objects))?;
+    }
     let built = engine::tick_poses::run(cx, sim_tick::GUEST_RESERVE).await?;
     engine::tick_poses::preload_overlays(cx, sim_tick::GUEST_RESERVE).await?;
     if built > 0 {
+        let _t = engine::seam_static!("tick poses import", "poses", "").time();
         cx.write(|m| crate::world::import_object_table_watched(m, objects));
     }
     Ok(built)
@@ -309,6 +313,13 @@ impl sim_tick::Seam for WorldSeam {
             // The object functions that step every tick, read or not
             // (docs/engine/sim-objects/object-functions-native.md).
             engine::sim_objects::functions::arm::tick(&*m);
+        } else if row.entry == sim_tick::EFFECTS {
+            // First-person slot notifications (168896 -> 166992) install
+            // reload and switch clips in the arena during the object
+            // walks, including the final pass over new objects. Take
+            // those writes once, before effects publishes the players'
+            // block back to the arena and would restore the old clip.
+            world.get_mut::<sim_players::PlayersState>().capture_first_person(&*m)?;
         }
         engine::ai_update::row::enter(row, world, &*m)?;
         engine::players_seam::enter(row, record, world, m)
@@ -494,6 +505,7 @@ impl Feature for TickDriver {
         sim_objects::table::SHARE_TREE_HEAD.store(b.switches().implementation("sim.tick-trees", false), std::sync::atomic::Ordering::Relaxed);
         sim_players::REUSE_VIEW_INPUTS.store(b.switches().implementation("sim.tick-views", false), std::sync::atomic::Ordering::Relaxed);
         GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
+        engine::tick_poses::NATIVE_RENDER_ONLY.store(b.switches().implementation("sim.tick-poses", true), std::sync::atomic::Ordering::Relaxed);
         crate::physics_store::WATCH_HEAP.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
         let present = crate::present::mode(b.switches());
         let bodies = BODIES;
@@ -581,6 +593,39 @@ pub(crate) mod tests {
     /// The tick clock, where `TICK_CLOCK` points.
     const CLOCK: u32 = 0x0052_0100;
     const RECORD: u32 = STACK - sim_tick::RECORD_SIZE;
+
+    #[test]
+    fn effects_publication_preserves_the_object_walks_reload_and_weapon_switch() {
+        use engine::sim_tick::Seam;
+        use sim_players::PlayersState;
+        use sim_players::seats::first_person::block::SLOT_BASE;
+
+        let mut g = guest(0);
+        let mut world = sim_world::World::new(1);
+        world.attach(Box::new(PlayersState::default())).unwrap();
+        let effects = SYSTEMS.iter().find(|row| row.entry == sim_tick::EFFECTS).unwrap();
+        let slot = g.u32(engine::players_phases::BLOCK).unwrap() + SLOT_BASE as u32;
+        let old = 0xe001_0001;
+        let new = 0xe002_0002;
+        g.put_u32(slot + 4, old).put_u32(slot + 0x84, 0x0400_000c); // idle
+        world.get_mut::<PlayersState>().capture_first_person(&g).unwrap();
+
+        // Each notification updates guest memory after the last player
+        // import. Exercise the first publication even with reuse off.
+        for (weapon, clip) in [
+            (old, 0x0c00_0064), // reload_empty
+            (old, 0x0b00_0065), // reload_full
+            (old, 0x0800_0025), // put_away
+            (new, 0x0500_0024), // ready
+        ] {
+            g.put_u32(slot + 4, weapon).put_u32(slot + 0x84, clip);
+            WorldSeam.enter(effects, RECORD, &mut world, &mut g).unwrap();
+            let players = world.get::<PlayersState>();
+            players.scatter_first_person(&mut g).unwrap();
+            assert_eq!(g.u32(slot + 4).unwrap(), weapon);
+            assert_eq!(g.u32(slot + 0x84).unwrap(), clip);
+        }
+    }
 
     pub(crate) fn guest(tick: u32) -> FakeGuest {
         let mut g = FakeGuest::new();

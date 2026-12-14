@@ -76,7 +76,7 @@ static HELP: Help = Help {
         (
             "LEVEL OPTIONS",
             &[
-                ("--level <MAP>", "start this level instead of the main menu (or $H2_LEVEL)"),
+                ("--level <MAP>", "start this level (or $H2_LEVEL), or - for Studio's held stdin launch"),
                 ("--difficulty <easy|normal|heroic|legendary>", "a campaign level's difficulty (default: normal, or $H2_DIFFICULTY)"),
                 ("--game-variant <PATH>", "play a multiplayer level with this .h2variant"),
                 ("--variant <NAME>", "play this stock game type (slayer, ctf, ...)"),
@@ -120,6 +120,7 @@ static HELP: Help = Help {
                 ("--window", "show the window in --editor mode"),
                 ("--editor-size <WxH>", "the hidden window's size, so the tool reads that picture"),
                 ("--editor-hold", "pause as soon as the level is loaded, for the tool to resume"),
+                ("--editor-view <JSON|->", "opening render.view pose for --editor --editor-hold, or - to await the preview on stdin"),
                 ("--editor-walkthrough", "keep mission scripts running, with no AI and no cutscenes"),
                 ("--bots <N>", "seat N Clankers (1 to 15) in an --editor multiplayer level"),
                 ("--bot-difficulty <easy|normal|heroic|legendary|mixed>", "the bots' difficulty (default: normal)"),
@@ -486,6 +487,7 @@ fn hosted(
             }
         })),
         // `run` sets it when cloud saves are on.
+        before_map: None,
         on_vfs: None,
     }
 }
@@ -679,6 +681,7 @@ pub(crate) fn run_with_theater(
     let mut window_flag = false;
     let mut editor_size: Option<(u32, u32)> = None;
     let mut editor_hold = false;
+    let mut editor_view = None;
     let mut editor_walkthrough = false;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
@@ -776,6 +779,7 @@ pub(crate) fn run_with_theater(
             "--map-variant" => map_variant = Some(PathBuf::from(val()?)),
             "--window" => window_flag = true,
             "--editor-hold" => editor_hold = true,
+            "--editor-view" => editor_view = Some(val()?),
             "--editor-walkthrough" => editor_walkthrough = true,
             "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
@@ -847,6 +851,26 @@ pub(crate) fn run_with_theater(
         hold: editor_hold,
         walkthrough: editor_walkthrough,
     })?;
+    let await_view = editor_view.as_deref() == Some("-");
+    let await_level = level_flag.as_deref() == Some("-");
+    if await_level {
+        ensure!(
+            editor.is_some() && editor_hold && await_view,
+            "--level - requires --editor --editor-hold --editor-view -"
+        );
+        ensure!(
+            !window_flag && !forge_flag && !editor_walkthrough && bots_flag.is_none()
+                && !variant_flags.is_set() && game_variant.is_none(),
+            "--level - is for the hidden Studio preview without Forge, walkthrough, bots or a variant"
+        );
+    }
+    if let Some(view) = editor_view {
+        ensure!(editor.is_some() && editor_hold, "--editor-view requires --editor --editor-hold");
+        if !await_view {
+            boot::agent_spawn_view::set_editor_view(&view)
+                .map_err(anyhow::Error::msg).context("--editor-view")?;
+        }
+    }
     let editor_bots = editor::bots(
         editor.is_some(),
         bots_flag.as_deref(),
@@ -870,7 +894,7 @@ pub(crate) fn run_with_theater(
         config.pause_on_focus_loss = false;
         if let Some(size) = editor_size {
             // The picture is the size of the tool's view, not the default window.
-            config.window_size = size;
+            config.editor_pixels = Some(size);
             config.window_matches_monitor_aspect = false;
         }
     }
@@ -952,17 +976,40 @@ pub(crate) fn run_with_theater(
         no_halo1 = true;
         no_halo3 = true;
     }
+    // Keep the level and material pack on the same converter. Preparing
+    // every sibling map can cost considerably more than the lab job.
+    let lab_map = lab_levels.as_ref().and(requested.as_ref())
+        .filter(|_| crate::import_cmd::start_enabled(no_import)
+            && crate::h3_store_import::package::auto_enabled(no_halo3))
+        .and_then(|(name, _)| lab_disc_map(name, &disc));
+    if lab_map.is_some() {
+        no_halo1 = true;
+        no_halo3 = true;
+    }
     // Imported levels still need their source prepared before resolution.
     if work.imports {
         timeline::launch::timed("package prepare", || crate::package_prepare::before_boot(&disc, &data, no_halo1, no_halo3, no_mappack, no_import));
+        if let Some((iso, stem)) = lab_map {
+            let source = crate::h3_store_import::package::Halo3 {
+                game_disc: disc.clone(), data: data.clone(), force: false, iso: None,
+            };
+            let report = source.run(&iso, &[stem], &mut |s| eprintln!("import: {s}"))?;
+            for map in report.maps {
+                if let Some(why) = map.failed {
+                    anyhow::bail!("lab import of {} failed: {why}", map.stem);
+                }
+            }
+        }
         // The built-in Firefight kits build on a worker while the game boots.
         crate::firefight_kits::start(&disc, &data);
     } else {
         eprintln!("import: none for the editor game; it uses the installed content");
     }
-    // Before the build and the window, so a bad name stops here with the
-    // disc's list.
+    // Only Studio's parked renderer has no selected level yet. Every named
+    // launch still reports a bad name before the build and the window.
+    let deferred = requested.as_ref().filter(|_| await_level).map(|(_, d)| *d);
     let mut level = match requested {
+        Some(_) if await_level => None,
         Some((name, difficulty)) => Some(if editor.is_some() {
             editor::resolve_level(&disc, &data, &name, difficulty)?
         } else if let Some(levels) = &lab_levels {
@@ -1058,7 +1105,7 @@ pub(crate) fn run_with_theater(
     let timeline = config.scripted_input.clone();
     let closer = app::Closer::new();
     config.closer = Some(closer.clone());
-    let interrupted = watch_signals(closer);
+    let interrupted = watch_signals(closer.clone());
     crate::boot_cmd::start_memory_watch(&opts.data_root);
     // The console and frame timing, kept in <data>/logs/play for the next
     // look (docs/apps/cli/play-session.md).
@@ -1156,6 +1203,33 @@ pub(crate) fn run_with_theater(
         host.film_auto = film_auto;
         host.film_out = film_out;
         host.level = level;
+        if let Some(difficulty) = deferred {
+            let disc = opts.disc.clone();
+            let data = opts.data_root.clone();
+            host.before_map = Some(Box::new(move || {
+                // Stdin's shared buffer keeps any camera bytes already sent
+                // behind the level line. The game can load until first draw.
+                let name = editor::opening_level(std::io::stdin().lock())?;
+                let level = editor::resolve_level(&disc, &data, &name, difficulty)
+                    .map_err(|e| format!("{e:#}"))?;
+                eprintln!("play: starting {} {} ({})", level.name, level.game(), level.scenario);
+                boot::agent_spawn_view::defer_editor_view(
+                    || editor::opening_view(std::io::stdin().lock()),
+                    move |error| {
+                        eprintln!("play: Studio opening view: {error}");
+                        closer.close();
+                    },
+                )?;
+                Ok(Some(level))
+            }));
+        } else if await_view {
+            host.before_map = Some(Box::new(|| {
+                if let Some(view) = editor::opening_view(std::io::stdin().lock())? {
+                    boot::agent_spawn_view::set_editor_view(&view)?;
+                }
+                Ok(None)
+            }));
+        }
         host.level_local_profile = editor.is_none();
         host.on_vfs = on_vfs;
         // The menu sees every pad first, and hides them from the game while
@@ -1236,6 +1310,18 @@ pub(crate) fn run_with_theater(
     #[cfg(not(unix))]
     let _ = followed;
     Ok(())
+}
+
+fn lab_disc_map(name: &str, disc: &std::path::Path) -> Option<(std::path::PathBuf, String)> {
+    let stem = lab_map_stem(name)?;
+    let iso = crate::h3_store_import::package::discover(disc)?;
+    let map = crate::h3_store_import::disc_maps(&iso).ok()?.into_iter().find(|m| m.eq_ignore_ascii_case(stem))?;
+    Some((iso, map))
+}
+
+fn lab_map_stem(name: &str) -> Option<&str> {
+    let (game, stem) = name.trim().trim_end_matches(".map").split_once(['/', '\\'])?;
+    (game.eq_ignore_ascii_case("halo3") && !stem.is_empty() && !stem.contains(['/', '\\'])).then_some(stem)
 }
 
 /// The level to start and its difficulty: `--level`/`--difficulty`, else
@@ -1697,6 +1783,15 @@ fn restart_in_place() -> Option<boot::game_code::Restart> {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn only_qualified_single_map_lab_starts_select_an_import() {
+        assert_eq!(super::lab_map_stem("halo3/riverworld"), Some("riverworld"));
+        assert_eq!(super::lab_map_stem("halo3\\guardian.map"), Some("guardian"));
+        for name in ["riverworld", "halo2/lockout", "halo3/", "halo3/a/b"] {
+            assert_eq!(super::lab_map_stem(name), None);
+        }
+    }
+
+    #[test]
     fn variant_flags_become_limits() {
         use super::VariantFlags;
         let f = |name: Option<&str>, time_limit, endless| VariantFlags {
@@ -1965,6 +2060,13 @@ mod tests {
         };
         // Each stops before the disc is read.
         if std::env::var_os("H2_LEVEL").is_none() && std::env::var_os("H2_FILM_OUT").is_none() {
+            let e = run_err(&["/nonexistent/halo2.iso", "--editor", "--level", "-"]);
+            assert!(e.contains("--level - requires"), "{e}");
+            let e = run_err(&[
+                "/nonexistent/halo2.iso", "--editor", "--level", "-", "--editor-hold",
+                "--editor-view", "-", "--window",
+            ]);
+            assert!(e.contains("--level - is for the hidden Studio preview"), "{e}");
             let e = run_err(&["/nonexistent/halo2.iso", "--editor"]);
             assert!(e.contains("--editor needs --level"), "{e}");
             let e = run_err(&["/nonexistent/halo2.iso", "--window", "--level", "a10"]);

@@ -546,3 +546,78 @@ fn a_skipped_destination_reports_stuck_instead_of_arrival() {
     assert_eq!(route.handback(true), Some("stuck"));
     assert_eq!(route.status().reached, 0);
 }
+
+/// A stand-in brain with diagnostics to show: it holds home in a Firefight
+/// match, standing, with nobody in sight.
+struct Telling(bots::stats::CombatStats);
+
+impl PadSource for Telling {
+    fn pad(&mut self, f: &Frame<'_>) -> HostPadState {
+        script_pad(f.frame)
+    }
+    fn combat_stats(&self) -> Option<&bots::stats::CombatStats> {
+        Some(&self.0)
+    }
+    fn firefight_view(&self) -> Option<bots::firefight::PlanView> {
+        Some(bots::firefight::PlanView {
+            goal: "hold",
+            at: Some([96.0, -159.5, 1.0]),
+            radius: Some(8.0),
+            actor: None,
+            hunting_since: None,
+            quiet_since: Some(40),
+            returning: false,
+        })
+    }
+}
+
+fn telling(_: Ask, _: &str) -> Box<dyn PadSource> {
+    Box::new(Telling(bots::stats::CombatStats {
+        goal: Some("play"),
+        sight: Some("alive"),
+        ..Default::default()
+    }))
+}
+
+#[test]
+fn the_status_carries_the_brains_own_view_once_it_plays() {
+    let _g = fresh();
+    turn_on_with(
+        Ask::default(),
+        Hooks {
+            make: telling,
+            view: fake_view,
+        },
+        None,
+    );
+    // No brain yet: nothing to show.
+    let s = status();
+    assert_eq!((s.nav, s.brain, s.firefight), (None, None, None));
+    let mut t = tap();
+    read(&mut t, Gamepad::default());
+    let s = status();
+    let brain = s.brain.expect("the brain's diagnostics");
+    assert_eq!(brain["goal"], "play");
+    assert_eq!(brain["sight"], "alive");
+    let ff = s.firefight.expect("the Firefight plan");
+    assert_eq!(ff["goal"], "hold");
+    assert_eq!(ff["radius"], 8.0);
+    assert_eq!(ff["quiet_since"], 40);
+    // The stand-in view names no map, so no mesh was asked for.
+    assert_eq!(s.nav, None);
+    turn_off("test");
+    let s = status();
+    assert_eq!((s.nav, s.brain, s.firefight), (None, None, None));
+}
+
+#[test]
+fn the_nav_status_says_ready_loading_or_why_it_failed() {
+    use crate::player_goto::Nav;
+    let s = nav_status("coagulation".into(), &Nav::Loading);
+    assert_eq!((s.map.as_str(), s.state.as_str(), s.why), ("coagulation", "loading", None));
+    let s = nav_status("coagulation".into(), &Nav::Failed("no file".into()));
+    assert_eq!((s.state.as_str(), s.why.as_deref()), ("failed", Some("no file")));
+    assert_ne!(s.state, NAV_READY);
+    // A map that is no mounted Firefight kit keeps its own name.
+    assert_eq!(crate::player_goto::nav_name("lockout"), "lockout");
+}

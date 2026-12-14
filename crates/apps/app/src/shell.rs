@@ -431,6 +431,14 @@ impl Shell {
             .with_inner_size(LogicalSize::new(w.max(160), h.max(120)))
             .with_min_inner_size(LogicalSize::new(160, 120))
             .with_visible(!self.config.hidden);
+        // The editor measures its picture pane in framebuffer pixels, the
+        // same units as a later host.window.resize. Scaling a second time
+        // allocates four times the requested pixels on a 2x display.
+        if let Some((width, height)) = self.config.editor_pixels {
+            attrs = attrs
+                .with_min_inner_size(PhysicalSize::new(64_u32, 64))
+                .with_inner_size(PhysicalSize::new(width, height));
+        }
         if let Some((index, count)) = self.config.tile
             && let Some(monitor) = event_loop.primary_monitor()
         {
@@ -515,7 +523,6 @@ impl Shell {
             native_size: surface.native_size.clone(),
             gfx: crate::share_context(&ctx),
             sink,
-            hidden_editor: self.config.hidden && self.config.tool_owned,
             input: Some(input),
             keyboard,
             mixer: Arc::clone(audio.mixer()),

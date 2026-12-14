@@ -181,7 +181,8 @@ pub(crate) fn prepare<R: Read + Seek>(
         let collision = Bsp::decode_structure(&bytes, loc.address, at)?;
         let checksum = u32::from_le_bytes(root[8..12].try_into().unwrap());
         let instances = v.block(root, 0x140, InstancedGeometryInstance::SIZE)?.len();
-        let (pf, data) = build_with_pathfinding(&collision, instances, checksum)
+        let obstacles = tags::structure::instance_collision_rings(&v)?;
+        let (pf, data) = build_with_pathfinding(&collision, &obstacles, instances, checksum)
             .map_err(anyhow::Error::msg)
             .with_context(|| format!("generating sectors for BSP {index}"))?;
         let leaves = v.block(root, 0x2c, 8)?;
@@ -292,6 +293,10 @@ pub(crate) fn prepare<R: Read + Seek>(
         } else {
             Vec::new()
         };
+        // Links the walls block (an instance's rock or pillar across a seam)
+        // are one-sided in what the AI gets, so no path and no sector's
+        // reach crosses them.
+        let pf = pathfind::trim::cut_links(&pf, &blocked_links(&pf, &data.nav));
         let keep = usable_sectors(&pf, &data.nav, &seeds);
         let (kept, mut sector_of) =
             pathfind::trim::keep_sectors(&pf, &keep).map_err(anyhow::Error::msg)?;
@@ -473,6 +478,27 @@ fn usable_sectors(pf: &PathfindingData, nav: &NavMesh, arena: &[usize]) -> Vec<b
     keep
 }
 
+/// Whether the bot mesh walks across the shared portal of the two-sided
+/// `link`: both sectors have standing room and no wall stands on it.
+fn walks_across(pf: &PathfindingData, nav: &NavMesh, link: &tags::pathfinding::Link) -> bool {
+    let portal = pf.vertices[usize::from(link.vertex1)];
+    let end = pf.vertices[usize::from(link.vertex2)];
+    nav.out(u32::from(link.left_sector))
+        .any(|e| e.to == u32::from(link.right_sector) && e.a == portal && e.b == end)
+}
+
+/// One flag per link: set for a two-sided link the walls block (the bot
+/// mesh has no Walk edge across it), which the engine's path search must
+/// not follow either ([`pathfind::trim::cut_links`]).
+fn blocked_links(pf: &PathfindingData, nav: &NavMesh) -> Vec<bool> {
+    pf.links
+        .iter()
+        .map(|l| {
+            l.left_sector != u16::MAX && l.right_sector != u16::MAX && !walks_across(pf, nav, l)
+        })
+        .collect()
+}
+
 /// The retail AI graph has no step, jump or drop links across seams. Keep
 /// shared sector portals that also passed the bot mesh's headroom check.
 fn walk_graph(pf: &PathfindingData, nav: &NavMesh) -> (Vec<Vec<usize>>, Vec<bool>) {
@@ -482,12 +508,7 @@ fn walk_graph(pf: &PathfindingData, nav: &NavMesh) -> (Vec<Vec<usize>>, Vec<bool
         let (a, b) = (link.left_sector, link.right_sector);
         match (a == u16::MAX, b == u16::MAX) {
             (false, false) => {
-                let portal = pf.vertices[usize::from(link.vertex1)];
-                let end = pf.vertices[usize::from(link.vertex2)];
-                if nav
-                    .out(u32::from(a))
-                    .any(|e| e.to == u32::from(b) && e.a == portal && e.b == end)
-                {
+                if walks_across(pf, nav, link) {
                     graph[usize::from(a)].push(usize::from(b));
                     graph[usize::from(b)].push(usize::from(a));
                 }

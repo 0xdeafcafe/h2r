@@ -29,6 +29,7 @@ fn look(
 ) -> HostPadState {
     m.step(
         &Perception {
+            quarry: Vec::new(),
             observations: Default::default(),
             me: me([0.0; 3], aim),
             others,
@@ -133,6 +134,7 @@ fn an_outside_hold_order_is_the_goal_and_plans_to_the_zone() {
     let mut mind = Mind::new(Skill::Normal, 1);
     mind.decisions.set_order(Some(Order::Hold(zone, 1.0)));
     let p = Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: me([2.0, 5.0, 0.0], X),
         others: vec![],
@@ -173,6 +175,7 @@ fn a_scripts_goal_for_its_team_is_the_objective_and_plans_to_the_site() {
     };
     let mut mind = Mind::new(Skill::Normal, 1);
     let p = Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: me([2.0, 5.0, 0.0], X),
         others: vec![],
@@ -207,6 +210,7 @@ fn freeing_the_order_plays_the_map_again() {
     let zone = [15.0, 5.0, 0.0];
     let mut mind = Mind::new(Skill::Normal, 1);
     let p = Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: me([2.0, 5.0, 0.0], X),
         others: vec![],
@@ -259,6 +263,7 @@ fn a_wall_hides_an_enemy_and_so_does_its_back() {
         walls: wall(),
     };
     let p = |aim, at| Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: me([0.0, 0.0, 0.0], aim),
         others: vec![enemy(1, at)],
@@ -493,6 +498,7 @@ fn with_a_nav_mesh_it_roams_somewhere_it_can_reach() {
     };
     let mut m = Mind::new(Skill::Normal, 42);
     let p = Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: me([1.0, 1.0, 0.0], X),
         others: vec![],
@@ -514,6 +520,7 @@ fn with_a_nav_mesh_it_roams_somewhere_it_can_reach() {
 fn a_teammate_is_never_a_target() {
     let mut m = Mind::new(Skill::Legendary, 1);
     let p = Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: me([0.0; 3], X),
         others: vec![Seen {
@@ -723,6 +730,7 @@ fn with(
 ) -> HostPadState {
     m.step(
         &Perception {
+            quarry: Vec::new(),
             observations: Default::default(),
             me: Some(Me {
                 position: at,
@@ -919,6 +927,7 @@ fn without_grenades_it_throws_none() {
 fn shields_down_it_backs_off_instead_of_chasing() {
     let mut m = Mind::new(Skill::Normal, 1);
     let p = |shield, others, tick| Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: Some(Me {
             position: [0.0; 3],
@@ -1062,6 +1071,7 @@ fn a_bot_that_gets_free_walks_on() {
     // Moved on toward it: walking straight again.
     let pad = m.step(
         &Perception {
+            quarry: Vec::new(),
             observations: Default::default(),
             me: me([1.0, 0.0, 0.0], X),
             others: vec![],
@@ -1155,6 +1165,7 @@ fn roaming_goes_where_it_last_saw_an_enemy() {
     };
     let mut m = Mind::new(Skill::Legendary, 5);
     let p = |others, tick| Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: me([2.0, 5.0, 0.0], X),
         others,
@@ -1182,6 +1193,7 @@ fn it_chases_someone_last_seen_in_the_air() {
     };
     let mut m = Mind::new(Skill::Normal, 1);
     let p = |others, tick| Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: me([2.0, 5.0, 0.0], X),
         others,
@@ -1208,6 +1220,7 @@ fn fighting_on_a_narrow_bridge_it_does_not_strafe_off() {
     for t in 0..120 {
         let pad = m.step(
             &Perception {
+                quarry: Vec::new(),
                 observations: Default::default(),
                 me: me([0.0, 0.0, 2.0], X),
                 others: vec![enemy(1, [6.0, 0.0, 2.0])],
@@ -1415,6 +1428,7 @@ fn play(
 ) -> HostPadState {
     m.step(
         &Perception {
+            quarry: Vec::new(),
             observations: Default::default(),
             me: Some(Me {
                 position: at,
@@ -1528,6 +1542,7 @@ fn without_the_flag_a_dry_bot_still_rearms_first() {
     let mut m = Mind::new(Skill::Normal, 3);
     m.step(
         &Perception {
+            quarry: Vec::new(),
             observations: Default::default(),
             me: Some(Me {
                 position: [10.0, 5.0, 0.0],
@@ -1954,6 +1969,7 @@ fn a_teammates_call_far_across_a_large_map_becomes_the_roam_goal() {
         }];
         m.step(
             &Perception {
+                quarry: Vec::new(),
                 observations: Default::default(),
                 me: me([5.0, 5.0, 0.0], X),
                 others: vec![],
@@ -1992,6 +2008,7 @@ fn a_killed_targets_respawn_guess_hunts_past_the_search_window() {
     let mut m = Mind::new(Skill::Legendary, 1);
     m.last_seen = Some((1, [5.0, 5.0, 0.0], 5));
     let p = Perception {
+        quarry: Vec::new(),
         observations: Default::default(),
         me: me([5.0, 5.0, 0.0], [-1.0, 0.0, 0.0]),
         others: vec![],

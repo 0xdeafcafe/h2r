@@ -83,6 +83,9 @@ pub struct State {
     /// (each also one row in `errors`).
     #[serde(default)]
     pub placements_unseen: u32,
+    /// Hunt orders the host renewed for squads that had gone idle.
+    #[serde(default)]
+    pub hunt_renewals: u32,
     /// The players' drop pods; none until a match runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pods: Option<Pods>,
@@ -419,6 +422,34 @@ pub struct Kit {
     /// that predates allies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hold_orders: Vec<Option<u16>>,
+    /// The drop ships the kit parks, one a kind it carries.
+    #[serde(default)]
+    pub ships: Vec<KitShip>,
+    /// The drop pods the kit parks and the falls it authors.
+    #[serde(default)]
+    pub pods: KitPods,
+}
+
+/// One drop ship the kit carries (`ff_ship_<kind>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KitShip {
+    pub kind: ShipKind,
+    /// The ship is parked and at least one zone has a path cleared for it:
+    /// a `drop_squad` with this ship can fly.
+    pub ready: bool,
+    /// Drop zones whose `ff_path_NN` has a hover point for this kind.
+    pub zones_with_path: usize,
+}
+
+/// The kit's drop pods (docs/formats/firefight/firefight.md, "Drop pods").
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KitPods {
+    /// Parked squad pods: `ff_pod_NN` and the Flood's `ff_fpod_NN`.
+    pub squad: usize,
+    /// Parked player pods, `ff_ppod_NN`.
+    pub player: usize,
+    /// Drop zones with a fall, `ff_fall_NN`.
+    pub falls: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -533,3 +564,26 @@ pub struct WavesTestReply {
 /// How many game ticks `forge.waves.test` waits for its answer: the
 /// runtime takes a start or a stop at its next tick boundary.
 pub const WAVES_TEST_WAIT_TICKS: u64 = 30;
+
+#[cfg(test)]
+mod kit_tests {
+    use super::*;
+    use serde_json::{from_value, json, to_value};
+
+    #[test]
+    fn a_kit_reports_its_ships_and_pods_and_an_older_answer_has_none() {
+        let kit = Kit {
+            kit: true,
+            ships: vec![KitShip { kind: ShipKind::Pelican, ready: false, zones_with_path: 0 }],
+            pods: KitPods { squad: 4, player: 8, falls: 5 },
+            ..Kit::default()
+        };
+        let v = to_value(&kit).unwrap();
+        assert_eq!(v["ships"], json!([{"kind": "pelican", "ready": false, "zones_with_path": 0}]));
+        assert_eq!(v["pods"], json!({"squad": 4, "player": 8, "falls": 5}));
+        assert_eq!(from_value::<Kit>(v).unwrap(), kit);
+        let old: Kit = from_value(json!({"kit": true, "characters": 1})).unwrap();
+        assert!(old.ships.is_empty());
+        assert_eq!(old.pods, KitPods::default());
+    }
+}

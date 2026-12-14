@@ -731,8 +731,9 @@ pub fn blue_zenith(z: [f32; 3], elevation_deg: f32) -> [f32; 3] {
 /// sunset"): the model's radiance at the live sun over that at the
 /// authored one a channel, at the zenith, along each side's horizon at
 /// [`TINT_ELEVATIONS`] and round the sun, never under the night's floor.
-/// The sky tint pass multiplies sky pixels by [`Self::at`]
-/// (`fs_sky_tint`); the fog takes [`Self::haze`], the clouds
+/// The sky tint pass multiplies sky pixels by [`Self::at`] with the
+/// display floor from `sky_draw::painted_floor` (`fs_sky_tint`).
+/// The fog takes [`Self::haze`], the clouds
 /// [`Self::mean`] and [`cloud_sun`]. At the authored sun every term is 1,
 /// so the sky is the map's own.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1197,6 +1198,23 @@ pub fn built() -> Built {
 
 fn note_built(f: impl FnOnce(&mut Built)) {
     f(&mut BUILT.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+/// The original sky's fog is a screen blend. Convert the low sky's linear
+/// light ratio to a display multiplier on the added colour only. Its
+/// authored colour already carries the map's haze, so keep the hue.
+fn painted_fog_gain(t: &SkyTint) -> f32 {
+    let night = crate::day_cycle::smoothstep(0.0, -6.0, crate::day_cycle::angles(t.to_sun).1.to_degrees());
+    1.0 + night * (lum(t.haze).clamp(0.0, 1.0).sqrt() - 1.0)
+}
+
+/// Multiplier for the screen blend's source RGB. The 3D sky adjusts its
+/// own ramp, plate and combiner before the blend.
+pub fn screen_fog_gain() -> f32 {
+    if crate::day_cycle::sky_3d() {
+        return 1.0;
+    }
+    noted_tint().as_ref().map_or(1.0, painted_fog_gain)
 }
 
 /// The share of the sky's screen fog in force: the dome's under the 3D sky
@@ -2098,6 +2116,18 @@ mod tests {
 
     /// The screen fog is the map's by day and gone at night (its colour the
     /// air's), so it cannot veil the sky and its bodies.
+    #[test]
+    fn painted_fog_follows_low_sky_light_through_twilight() {
+        let at = |elevation: f32| {
+            let (z, x) = elevation.to_radians().sin_cos();
+            painted_fog_gain(&SkyTint { to_sun: [x, 0.0, z], haze: [0.04; 3], ..SkyTint::NONE })
+        };
+        assert_eq!(at(25.0), 1.0);
+        assert_eq!(at(0.0), 1.0);
+        assert!((at(-3.0) - 0.6).abs() < 1e-5);
+        assert!((at(-20.0) - 0.2).abs() < 1e-5);
+    }
+
     #[test]
     fn the_screen_fog_goes_with_the_dome() {
         let t = model::Tables::new(model::Air::of(&Look::default()));

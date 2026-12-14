@@ -151,7 +151,6 @@ impl Embedded {
             native_size: surface.native_size.clone(),
             gfx: crate::share_context(&ctx),
             sink,
-            hidden_editor: false,
             input: Some(input),
             keyboard,
             mixer: Arc::clone(audio.mixer()),

@@ -129,6 +129,9 @@ pub enum Error {
     /// conversion has no reading for.
     #[error("unsupported: {0}")]
     Unsupported(String),
+    /// The library found a charged pickup where only an inert body can be exported.
+    #[error("{0}: pickup needs an equipment role")]
+    EquipmentRoleRequired(String),
     /// A Halo 1 conversion step the structure writer shares failed.
     #[error(transparent)]
     Convert(#[from] h1_convert::Error),

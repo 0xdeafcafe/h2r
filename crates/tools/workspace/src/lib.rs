@@ -130,6 +130,7 @@ pub mod facets;
 pub mod sandbox;
 pub mod sandbox_globals;
 mod sandbox_health;
+mod sandbox_reticle;
 mod sandbox_zoom_hud;
 mod sandbox_health_strip;
 pub mod sandbox_source;
@@ -182,6 +183,8 @@ mod recipe_tests;
 #[cfg(test)]
 mod sandbox_health_tests;
 #[cfg(test)]
+mod sandbox_reticle_tests;
+#[cfg(test)]
 mod sandbox_health_strip_tests;
 #[cfg(test)]
 mod sandbox_tests;
@@ -191,6 +194,8 @@ mod sandbox_weapon_hud_tests;
 mod sandbox_zoom_hud_tests;
 #[cfg(test)]
 mod sandbox_vehicle_prompts_tests;
+#[cfg(test)]
+mod sandbox_vehicle_drive_tests;
 #[cfg(test)]
 mod sandbox_unit_hud_tests;
 #[cfg(test)]

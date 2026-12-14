@@ -16,6 +16,9 @@ pub mod bytes;
 pub mod cache_export;
 /// The effects family (`effe`, `prt3`, `pmov`, ...); see `docs/formats/tags/effects.md`.
 pub mod effects;
+/// Facet readers a game registers (a vehicle's own drive points), in
+/// neutral terms; see `docs/dev/cross-game-data.md`.
+pub mod facets;
 /// Reviewed edits using the lossless cache writer.
 pub mod edit;
 /// Relocatable block trees for the whole-cache builder (`map::build`).

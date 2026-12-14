@@ -17,11 +17,11 @@ static HELP: Help = Help {
     summary: "Import Halo 3 levels into the tag store, converted to Halo 2 tags.",
     commands: &[],
     options: &[
-        ("--map <NAME>", "select a multiplayer map or a campaign mission (experimental opening), repeatable. Default is all multiplayer maps"),
+        ("--map <NAME>", "select a multiplayer map or a campaign mission (experimental opening), repeatable. Default is all multiplayer maps and the nine gameplay missions"),
         ("--data <DIR>", "the data root, as for `h2 play`"),
         ("--force", "convert maps again, even one already imported"),
         ("--dry-run", "say what would be imported; write nothing"),
-        ("--verbose", "print every conversion loss and every detail line of every map, repeats included (default: one line per map and each loss once; the detail is in <data>/tags/halo3/import.log, the losses in losses.txt)"),
+        ("--verbose", "also print per-tag notes, conversion losses and phase timings (saved in <data>/tags/halo3/import.log and losses.txt)"),
         ("--lightmaps-only", "write only each BSP's lightmap bundles; no tag, store or pack is touched"),
     ],
     sections: &[
@@ -47,7 +47,7 @@ pub struct Args {
     pub iso: Option<PathBuf>,
     /// The data root.
     pub data: Option<PathBuf>,
-    /// The maps (`--map`); none is every multiplayer map ([`disc_maps`]).
+    /// The maps (`--map`); none selects every playable map ([`disc_maps`]).
     pub maps: Vec<String>,
     /// `--force`.
     pub force: bool,

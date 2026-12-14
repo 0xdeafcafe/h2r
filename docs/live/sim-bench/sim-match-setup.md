@@ -30,7 +30,7 @@ regular phantom uplink and remote gather.
 | `map` | the lobby's map row, resolved against the disc |
 | `game_type` | the lobby's variant built from the type's built-in list index (`VARIANT_DEFAULTS`, `0x19d220`) |
 | `time_limit_s`, `score_limit`, `team_play`, more `settings` | edits of the variant record with `variants::GameVariant::set` (setting 10 the time limit, the type's score setting, 91 team play, any other id) |
-| `seed` | written to the engine's shared random seed `[0x004e7408]+0` at the first tick, to the game options' two spawn words (`[[0x004e6948]+0x10]`, `+0x14`; `sim_glue::spawn_words`) ahead of the game's first spawn, and folded into each brain's seed |
+| `seed` | written to the engine's shared random seed `[0x004e7408]+0` at the first tick, to the game options' two spawn words (`sim_glue::spawn_words`): in the options `GAME_ACTIVATE` takes (`+0x8`, `+0xc`) and in the globals' copy (`[[0x004e6948]+0x10]`, `+0x14`) ahead of the game's first spawn, and folded into each brain's seed |
 
 ### The playerless start
 
@@ -247,8 +247,9 @@ again when the game's end returns (`sim_glue`, `on_end`).
 
 `game_type = "firefight"` plays a Firefight match
 ([firefight.md](../../formats/firefight/firefight.md)) on a map that carries the kit:
-a Slayer game with team play on and, unless the file sets one, no time
-limit. The bots are the players.
+a Slayer game with team play on, no score to win (a `score_limit` above 0
+is refused) and, unless the file sets one, no time limit, so only
+Firefight's own rules end the match. The bots are the players.
 
 ```toml
 map = "firefight-beavercreek"   # the kit package `h2 firefight kit beavercreek` installs

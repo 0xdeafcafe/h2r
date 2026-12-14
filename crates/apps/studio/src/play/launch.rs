@@ -513,12 +513,15 @@ pub struct Launch {
     /// `--map-variant`: the `.h2mapvariant` the Forge session opens with.
     pub map_variant_file: Option<PathBuf>,
     /// `--editor-size WxH`: the size of the World view the picture fills,
-    /// in points (only with `editor`).
+    /// in pixels (only with `editor`).
     pub size: Option<[u32; 2]>,
     /// `--editor-hold`: the game pauses as its level loads, before the World
     /// is told it runs (docs/apps/studio/game-view.md, "Own mode"). Only
     /// with `editor`.
     pub hold: bool,
+    /// `--editor-view`: the camera a held game draws its first frame from,
+    /// sent as `render.view` params. Only with `editor` and `hold`.
+    pub editor_view: Option<super::camera::Pose>,
     /// A campaign test with AI and cinematic presentation suppressed.
     pub walkthrough: bool,
     /// The game plays its sound: the light engine's `--no-audio` is left
@@ -569,6 +572,9 @@ impl Launch {
             }
             if self.hold {
                 args.push("--editor-hold".to_owned());
+                if let Some(pose) = self.editor_view {
+                    args.extend(["--editor-view".to_owned(), pose.params().to_string()]);
+                }
             }
             if self.walkthrough {
                 args.push("--editor-walkthrough".to_owned());
@@ -656,7 +662,22 @@ impl Launch {
     }
 
     pub fn spawn(&self, log: &Path) -> std::io::Result<OwnedChild> {
-        let (prog, args, env) = self.command();
+        self.spawn_inner(log, false)
+    }
+
+    /// Warm the renderer before a level is known. The first line on the
+    /// pipe selects the level, the remaining bytes supply its opening view.
+    pub(super) fn spawn_opening(&self, log: &Path) -> std::io::Result<OwnedChild> {
+        debug_assert!(self.editor && self.hold && self.editor_view.is_none());
+        let parked = Self { level: "-".into(), disc_level: false, ..self.clone() };
+        parked.spawn_inner(log, true)
+    }
+
+    fn spawn_inner(&self, log: &Path, opening: bool) -> std::io::Result<OwnedChild> {
+        let (prog, mut args, env) = self.command();
+        if opening {
+            args.extend(["--editor-view".into(), "-".into()]);
+        }
         let out = std::fs::File::create(log)?;
         let err = out.try_clone()?;
         std::process::Command::new(prog)
@@ -665,11 +686,11 @@ impl Launch {
             // the parent inherited an override. Explicit copies follow.
             .env_remove("H2_MAP_DIR")
             .envs(env)
-            .stdin(std::process::Stdio::null())
+            .stdin(if opening { std::process::Stdio::piped() } else { std::process::Stdio::null() })
             .stdout(out)
             .stderr(err)
             .spawn()
-            .map(OwnedChild)
+            .map(OwnedChild::from)
     }
 }
 
@@ -678,11 +699,11 @@ impl Launch {
 /// game watches for Studio's own end ([`agent_proto::editor::PARENT_ENV`])
 /// for a quit that never drops it.
 #[derive(Debug)]
-pub struct OwnedChild(pub std::process::Child);
+pub struct OwnedChild(pub std::process::Child, pub(super) Option<tempfile::TempDir>);
 
 impl From<std::process::Child> for OwnedChild {
     fn from(child: std::process::Child) -> Self {
-        OwnedChild(child)
+        OwnedChild(child, None)
     }
 }
 
@@ -1127,6 +1148,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1178,6 +1200,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1251,6 +1274,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1281,6 +1305,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1320,6 +1345,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1368,6 +1394,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: true,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1377,6 +1404,18 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         // Not an editor game: h2 play refuses the flag, so it is not passed.
         let plain = Launch { editor: false, ..l.clone() };
         assert!(!plain.command().1.iter().any(|a| a == "--editor-hold"));
+        let pose = super::super::camera::Pose { eye: [1.0, -2.0, 3.5], yaw: 0.5, pitch: -0.25, fov: 70.0 };
+        let seen = Launch { editor_view: Some(pose), ..l.clone() };
+        use super::super::warm_copy::same_launch;
+        assert!(same_launch(&l, &Launch { size: None, ..seen.clone() }));
+        assert!(!same_launch(&l, &Launch { level: "other".into(), ..seen.clone() }));
+        assert!(!same_launch(&l, &Launch { audio: true, ..seen.clone() }));
+        assert!(!same_launch(&l, &Launch { map_dir: Some("/other".into()), ..seen.clone() }));
+        assert!(!same_launch(&l, &plain));
+        assert!(seen.command().1.ends_with(&["--editor-hold".into(), "--editor-view".into(), pose.params().to_string()]));
+        for without in [Launch { editor: false, ..seen.clone() }, Launch { hold: false, ..seen }] {
+            assert!(!without.command().1.iter().any(|a| a == "--editor-view"));
+        }
         let running = Launch { hold: false, ..l };
         assert!(!running.command().1.iter().any(|a| a == "--editor-hold"));
     }
@@ -1400,6 +1439,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1470,6 +1510,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: Some("/d/films/auto-1.h2film".into()),

@@ -81,6 +81,9 @@ pub mod method {
     /// (docs/apps/studio/studio-agent.md, "Fence 3: the scope").
     pub const SESSION_BIND: &str = "session.bind";
     pub const LOG: &str = "session.log";
+    /// Take or decline the safe start offered after a run that did not end
+    /// (docs/apps/studio/frame.md, "The session and a safe start").
+    pub const SESSION_SAFE_START: &str = "session.safe_start";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";
@@ -288,6 +291,14 @@ pub mod method {
     pub const ENV_SUN: &str = "env.sun";
     pub const ENV_SKY: &str = "env.sky";
     pub const ENV_TAB: &str = "env.tab";
+    // The 3D sky's preset library (api/sky.rs; docs/apps/studio/sky-library.md):
+    // every preset, its draft, live on the worn sky, saved into a local package.
+    pub const SKY_LIST: &str = "sky.list";
+    pub const SKY_GET: &str = "sky.get";
+    pub const SKY_SET: &str = "sky.set";
+    pub const SKY_REVERT: &str = "sky.revert";
+    pub const SKY_SAVE: &str = "sky.save";
+    pub const SKY_NEW: &str = "sky.new";
     // The World's projection of the game's picture (api/world.rs;
     // docs/apps/studio/inspect.md, "Views"): `render.mode` on the paired game.
     pub const INSPECT_MODE: &str = "inspect.mode";
@@ -352,6 +363,9 @@ pub mod method {
     pub const STRINGS_LIST: &str = "strings.list";
     pub const STRINGS_SET: &str = "strings.set";
     pub const STRINGS_RESET: &str = "strings.reset";
+    pub const STRINGS_DRAFT_LIST: &str = "strings.draft.list";
+    pub const STRINGS_DRAFT_SAVE: &str = "strings.draft.save";
+    pub const STRINGS_DRAFT_DISCARD: &str = "strings.draft.discard";
     pub const TAG_CHAIN: &str = "tag.chain";
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";
@@ -634,6 +648,7 @@ pub mod method {
     pub const GAME_DISCONNECT: &str = "game.disconnect";
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
+    pub const GAME_DEBUG_DROP_LINK: &str = "game.debug.drop_link";
     pub const GAME_PLAY: &str = "game.play";
     pub const GAME_EDIT: &str = "game.edit";
     pub const GAME_CONTROL: &str = "game.control";
@@ -674,6 +689,7 @@ pub mod method {
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
     pub const GAME_PLACEMENT: &str = "game.placement";
+    pub const GAME_WAIT_FRAME: &str = "game.wait_frame";
     // Typed tag edits sent to the paired game with its refresh, waited on
     // (docs/apps/studio/agent-api/agent-api-live.md; api/tune.rs). `tune`,
     // since the game owns `edit.*` and `live.*`.
@@ -681,6 +697,23 @@ pub mod method {
     pub const TUNE_APPLY: &str = "tune.apply";
     pub const TUNE_KEEP: &str = "tune.keep";
     pub const TUNE_DROP: &str = "tune.drop";
+
+    // The Director: watch the paired Firefight game, then nudge it
+    // (docs/apps/studio/director.md; api/director.rs). `start`, `act` and
+    // `rate` are the owner's (api/scope.rs).
+    pub const DIRECTOR_STATUS: &str = "director.status";
+    pub const DIRECTOR_PLANS: &str = "director.plans";
+    pub const DIRECTOR_PLACES: &str = "director.places";
+    pub const DIRECTOR_START: &str = "director.start";
+    pub const DIRECTOR_STOP: &str = "director.stop";
+    pub const DIRECTOR_OBS: &str = "director.obs";
+    pub const DIRECTOR_DECISIONS: &str = "director.decisions";
+    pub const DIRECTOR_ACT: &str = "director.act";
+    pub const DIRECTOR_RATE: &str = "director.rate";
+    pub const DIRECTOR_RUNS: &str = "director.runs";
+    pub const DIRECTOR_REPLAY: &str = "director.replay";
+    pub const DIRECTOR_TERRAIN: &str = "director.terrain";
+    pub const DIRECTOR_SITE: &str = "director.site";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";
@@ -735,6 +768,9 @@ pub mod method {
     pub const BLOCKOUT_MEASURE: &str = "blockout.measure";
     pub const BLOCKOUT_GET: &str = "blockout.get";
     pub const BLOCKOUT_BUILD: &str = "blockout.build";
+    pub const STRUCTURE_IMPORT: &str = "structure.import";
+    pub const STRUCTURE_GET: &str = "structure.get";
+    pub const STRUCTURE_EXPORT: &str = "structure.export";
     pub const BLOCKOUT_MODE: &str = "blockout.mode";
     pub const BLOCKOUT_ADD: &str = "blockout.add";
     pub const BLOCKOUT_SET: &str = "blockout.set";

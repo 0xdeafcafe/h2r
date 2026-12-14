@@ -340,7 +340,8 @@ fn build_map_with<R: Read + Seek>(
         let at =
             coll.first().ok_or("a BSP has no collision")?.as_ptr() as usize - b.as_ptr() as usize;
         let bsp = tags::collision::Bsp::decode_structure(&b, loc.address, at).map_err(|x| e(&x))?;
-        let mut data = cache::build_with(&bsp, threads)?;
+        let obstacles = tags::structure::instance_collision_rings(&v).map_err(|x| e(&x))?;
+        let mut data = cache::build_with(&bsp, &obstacles, threads)?;
         link_and_mark(&mut data, &placements, &starts, &pads);
         data.places = crate::places::Places::build_with(&data.nav, &data.walls, &starts, threads);
         data.places.pads = pads

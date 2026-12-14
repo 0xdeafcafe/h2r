@@ -53,7 +53,7 @@ const SKY: MethodDef = def(
 
 const TAB: MethodDef = def(
     m::ENV_TAB,
-    "The Environment tool's section (docs/apps/studio/light-lens.md, \"Sections\"): `tab` shows sun, sky, clouds, world, bounce, bake (Studio custom maps only) or more; without it only reads. Content > Sky is `tab: sky`. The tool draws it at its next frame. Answers the section shown and every id",
+    "The Environment tool's section (docs/apps/studio/light-lens.md, \"Sections\"): `tab` shows sun, sky, clouds, world, bounce, bake (Studio custom maps only) or more; without it only reads. The tool draws it at its next frame. Answers the section shown and every id",
     r#"{"tab?":"sun|sky|clouds|world|bounce|bake|more"}"#,
     r#"{"tab":"string","tabs":"[string]"}"#,
     r#"{"tab":"sky"}"#,

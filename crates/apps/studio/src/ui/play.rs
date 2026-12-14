@@ -1,6 +1,8 @@
 //! The Game panel and the controls shared with the bar and Game menu.
 
 mod lab;
+mod loading;
+mod recovery;
 pub(super) mod possession;
 mod toasts;
 mod vr_bench;
@@ -92,7 +94,7 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
         .collect()
 }
 
-/// The line along the World's foot while the game asked for in Play is not
+/// The World's line while the game asked for in Play is not
 /// shown: why it ended or did not start, the restart under way, or the
 /// level being prepared (`PlayUi::world_note`).
 pub(crate) fn render_wait_line(app: &App, restarting: bool, level: &str) -> String {
@@ -362,7 +364,7 @@ impl PlayUi {
         app.game_window.raise();
     }
 
-    /// **Walk here**: the Spartan at `at` (else the camera's ground point)
+    /// **Walk here**: the Spartan at `at` (else the camera's position)
     /// in the game at rest, its simulation mounted; the World shows his view.
     pub(super) fn walk_here(&mut self, app: &mut App, at: Option<scenario_edit::geometry::Vec3>) {
         use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -432,7 +434,7 @@ impl PlayUi {
     /// Keep a menu, a different level, a load or a stale frame out of the
     /// scenario canvas: the game's picture shows only from its first frame
     /// in the level (`play::world_cut`); until then the canvas keeps
-    /// the empty pane (docs/apps/studio/game-view.md, "No loading screens").
+    /// Studio's waiting line (docs/apps/studio/game-view.md, "No loading screens").
     pub(super) fn show_engine_picture(&self, app: &App) -> bool {
         self.level_game
             && !app.game_window.popped()
@@ -447,7 +449,7 @@ impl PlayUi {
     }
 
     /// Both World and the cinematic stage show the same editor game.
-    pub(super) fn prepare_world(&mut self, app: &mut App, world_size: [f32; 2]) {
+    pub(super) fn prepare_world(&mut self, app: &mut App) {
         let asked = app.frame.world.asked;
         if asked != self.world_seen {
             self.world_seen = asked;
@@ -457,12 +459,16 @@ impl PlayUi {
                 app.pairing.input.request_release();
             }
         }
-        let [w, h] = world_size;
-        self.play.world_size = Some([w.clamp(64.0, 8192.0) as u32, h.clamp(64.0, 8192.0) as u32]);
     }
 
-    pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App, world_size: [f32; 2]) {
-        self.prepare_world(app, world_size);
+    /// The strip may wrap. Measure below it, even before we have a frame.
+    pub(super) fn size_world(&mut self, ui: &Ui, app: &App) {
+        let (_, px) = super::game_view::pane(ui, app);
+        self.play.world_size = Some(px.map(|side| side.clamp(64, 8192)));
+    }
+
+    pub(super) fn preview_header(&mut self, ui: &Ui, app: &mut App) {
+        self.prepare_world(app);
         if app.session.map_name().is_none() {
             return;
         }
@@ -599,11 +605,7 @@ impl PlayUi {
         // game's details in the Jobs drawer (`PlayUi::game_details`).
         // Walk here and Launch are on the strip; a click on the Spartan's
         // picture takes control and Escape gives it back.
-        let view = self.play.displayed_link(app);
-        let still = view.paused
-            || self.play.status.as_ref().is_some_and(|s| s.at.paused)
-            || app.pairing.play_state == crate::play::warm::PlayState::Warm;
-        self.game_view.draw(ui, app, gpu, viewport, still, cancel, actions);
+        self.game_view.draw(ui, app, gpu, viewport, &self.play, cancel, actions);
         self.walk_key(ui, app, ui.is_window_hovered());
         if app.pairing.input.captured() && let Some(keys) = app.pairing.possession.input_hint() {
             *hint = Some(keys);
@@ -906,18 +908,36 @@ impl PlayUi {
             }
             return;
         }
+        // Starting, lost, restarting or gone: the loading and recovery
+        // screen (`play::recovery`), set by `Play::publish` this frame.
+        if !matches!(app.pairing.recovery, play::recovery::Recovery::None) {
+            let shown = app.pairing.recovery.clone();
+            let off = recovery::retry_off(
+                app.pairing.phase,
+                Request::StartOwn.refusal(&link),
+                app.pairing.resolver.may_replace_map().err(),
+                link.paired || link.can_stop,
+            );
+            let run = app.pairing.run.clone();
+            let screen = recovery::Screen { recovery: &shown, phase: app.pairing.phase, run: &run, map: Some(level), retry_off: off };
+            match recovery::draw(ui, [x, y, w, h], &screen) {
+                Some(recovery::Act::Retry) => self.play.retry_world(app, std::time::Instant::now()),
+                Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
+                Some(recovery::Act::Stop) => self.play.stop_world(app),
+                None => {}
+            }
+            return;
+        }
         let idle = !app.pairing.live_world && app.pairing.play_state == play::warm::PlayState::Idle
             && !link.paired && !link.can_stop && !self.play.restarting();
         if !failed && !idle {
-            let text = if app.pairing.exited.is_some() {
-                render_wait_line(app, self.play.restarting(), level)
-            } else if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) {
-                link.text.clone()
-            } else {
-                play::STARTING.to_owned()
+            // The game starting, loading or about to present: one quiet
+            // line, and why when it ended or stopped answering.
+            let line = match &link.state {
+                LinkState::Reconnecting { .. } if app.pairing.exited.is_none() => link.text.clone(),
+                _ => render_wait_line(app, self.play.restarting(), level),
             };
-            let label = theme::fit(ui, &text, (w - ui.text_line_height() - 36.0).max(1.0));
-            toasts::loading(ui, [x, y, w, h], &label);
+            loading::draw(ui, [x, y, w, h], &line);
             return;
         }
         let (glyph, title, hint, label, id) = if let Some(why) = app.pairing.start_failure.as_deref() {
@@ -936,6 +956,9 @@ impl PlayUi {
 
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
         let Some([x, y, w, h]) = rect else { return };
+        if app.loads.busy() {
+            return;
+        }
         self.world_note(ui, app, [x, y, w, h]);
         toasts::draw(ui, &self.play, [x, y, w, h]);
         let m = ui.io().mouse_pos();

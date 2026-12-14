@@ -291,15 +291,19 @@ path; only a map that is not the running one (a disc map named by a
 caller) is found by `<cdrom>\maps\<name>.map` or the disc's headers.
 
 The mount lives as long as the boot (`boot::run_configured`). The map
-builds take turns in two lanes (`native_map::begin_load`):
+builds take turns in three lanes (`native_map::begin_load`), one build at
+a time in each, grouped by the state they share:
 
-| Lane | Builds | Waits for |
-|---|---|---|
-| World | BSP, screen effects | an older world build |
-| Models | object definitions, first person, light models | an older model build |
+| Lane | Builds | Shares | Waits for |
+|---|---|---|---|
+| World | BSP, screen effects | nothing with the others | an older world build |
+| Objects | object definitions, first person | the object pass memo (`object_program::clear_pass_memo`), which an object load empties as it starts and ends | an older object build |
+| Lights | light models (`native_lights_glue::models`) | nothing: its own map reader, shader library and buffers | an older light model build |
 
-The world shares no state with the model builds, so it starts while a
-long object preload walks every definition. A build queued in its lane
+A long object preload walks every definition; the world and the light
+models start beside it. Each lane's builds still take turns, so its
+scratch headroom holds one build at a time. A stage without a lane of
+its own waits in the objects'. A build queued in its lane
 can still run after the guest has ended; its open then fails with "the
 game ended before the load ran", not "the map's VFS is not mounted",
 which means no boot mounted one.

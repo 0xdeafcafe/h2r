@@ -1,6 +1,8 @@
 //! The movement seam (docs/dev/multi-game.md, "Seams"): the step
-//! `sim-objects` dispatches to under the `halo1` movement key, claimed by
-//! the definition's format (a converted Halo 1 tag, `TagFormat::Halo1`).
+//! `sim-objects` dispatches to under the `halo1` movement key. It claims a
+//! biped by the definition's format (a converted Halo 1 tag,
+//! `TagFormat::Halo1`) and a vehicle by the `h1mv` entry its definition
+//! names, native or made by the level build, whatever its format.
 //! The composition root calls [`register`] once at startup: it registers
 //! the step and the world's `H1` store ([`H1Store`]), which the process
 //! holds for the hosts and the world saves as its `H1` section.
@@ -109,8 +111,39 @@ impl MovementStep for Halo1Movement {
         true
     }
 
+    /// A biped's Halo 1 data is its format's (the actor rule covers the
+    /// rest, docs/games/h1/physics.md, "Which objects").
     fn claims(&self, format: TagFormat) -> bool {
         format == TagFormat::Halo1
+    }
+
+    /// A vehicle carries Halo 1's data when its definition names a
+    /// readable `h1mv` entry: a converted one's, or one the level build
+    /// made for a Halo 2 or Halo 3 vehicle (`vehicle.drive`), whatever the
+    /// definition's format.
+    fn claims_vehicle(&self, definition: u32, host: &mut dyn StepHost) -> bool {
+        if h1(host).is_some_and(|s| s.knows(definition)) {
+            return true;
+        }
+        let mut found = None;
+        host.with_tags(&mut |tags: &dyn TagBytes| {
+            found = entry_from(tags, definition).ok();
+        });
+        let Some((datum, read)) = found else {
+            return false;
+        };
+        if let Some(store) = h1(host) {
+            store.remember(definition, datum, read);
+        }
+        true
+    }
+
+    /// A converted Halo 1 vehicle runs Halo 1's step under every gameplay
+    /// model: the Halo 2 drive the level build refits onto it (its Havok
+    /// body included) does not drive it yet (docs/games/h1/physics.md,
+    /// "Which objects").
+    fn pins_vehicles(&self) -> bool {
+        true
     }
 
     fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step {
@@ -464,6 +497,7 @@ pub const REPORT: &str = "h1";
 /// [`sim_objects::grenade_steps::register_launch`]).
 pub fn register() {
     steps::register(Arc::new(Halo1Movement));
+    sim_objects::weapon_steps::register_release_cancels_repeat(TagFormat::Halo1);
     sim_objects::object_floats::register(Arc::new(crate::floats::Halo1Floats));
     sim_objects::grenade_steps::register_launch(Arc::new(crate::grenade::Halo1Launch));
     steps::register_store(store::KIND, || Box::new(H1Store::new()));

@@ -160,7 +160,7 @@ pub fn read_base_map(path: &str, maps: &[String]) -> Option<Image> {
 
 /// Starts the base map of each of `names` not yet asked for, on a thread
 /// each: the map's file is read away from the frame.
-fn request(names: &[String], running: Option<&str>) {
+pub(crate) fn request(names: &[String], running: Option<&str>) {
     let Some(starter) = starter() else { return };
     let key = running.unwrap_or_default().to_owned();
     let mut held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
@@ -192,7 +192,12 @@ fn request(names: &[String], running: Option<&str>) {
     }
 }
 
-fn image_of(material: &str, running: Option<&str>) -> Option<Image> {
+/// How many base map loads have finished.
+pub(crate) fn loads() -> u64 {
+    IMAGE_VERSION.load(Ordering::Acquire)
+}
+
+pub(crate) fn image_of(material: &str, running: Option<&str>) -> Option<Image> {
     let held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
     match held.as_ref()?.get(&(running.unwrap_or_default().to_owned(), material.to_owned()))? {
         Slot::Ready(image) => image.clone(),
@@ -236,7 +241,7 @@ pub fn frame() {
         request(&materials_of(&all), running.as_deref());
         *held = Some(((rev, loads), groups(group_rev(rev, loads), &all, to_sun, ambient, &|m| image_of(m, running.as_deref()))));
     }
-    let out = held
+    let mut out: Vec<InstanceGroup> = held
         .as_ref()
         .map(|(_, g)| {
             g.iter()
@@ -245,6 +250,7 @@ pub fn frame() {
         })
         .unwrap_or_default();
     drop(held);
+    out.extend(crate::terrain_draw::frame(to_sun, ambient, running.as_deref()));
     bodies::publish_instances(out);
 }
 

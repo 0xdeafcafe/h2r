@@ -35,7 +35,8 @@ The Halo 2 `effe` fields checked on retail and Halo 1's `effe` layout (root, eve
 (E `0x00178360`; a part with no location record is skipped, `0x0017a380`).
 Name 0 resolves to nothing. Any other name is looked up in the creator's
 list (a projectile impact, `0x001763a0`: normal, forward, backward,
-reflection, gravity, up; an object effect, `0x00176330`: gravity, up), then
+reflection, gravity, up; a projectile detonation, `0x000fcbc0`: forward,
+gravity, up, backward; an object effect, `0x00176330`: gravity, up), then
 as an object marker (`0x000b8d30`; `root` is the origin). Halo 1 has its
 own point names and gives an empty or unknown name its first, "normal"
 (H1 E `0x00094c70`). `rebuild::effect_location` writes the name Halo 2
@@ -48,11 +49,16 @@ resolves to the same place:
 | "" in an effect of point names only | normal | Halo 1's entry 0 |
 | "" in an effect naming a marker | root | an object effect (D) |
 | "" in an effect with no other name | up | in both creators' lists (D) |
+| "", normal or reflection in a projectile's detonation effect | up | a detonation gives no normal or reflection; up is a resting grenade's normal (D) |
 | any other | unchanged | normal, reflection, gravity and markers mean the same |
 
 `rebuild::effect_place` sorts an effect by its names. Without this, Halo 1
 bullet decals (at negative incident) and every part at "" (impact sounds,
-explosion lights, debris) never play. Object attachments' particle effects
+explosion lights, debris) never play. A projectile's detonation effect of
+point names is its own `_detonation` copy (`Converter::effect_after_detonation`,
+`rebuild::detonation_place`), so the same effect at an impact keeps
+normal; with normal at a detonation, a grenade's or rocket's explosion
+(frag: "", normal, gravity) plays nothing. Object attachments' particle effects
 map their marker the same way (`particles::attached_particle_effect`).
 
 **Audio placeholders.** Converted sounds and looping sounds need the map's
@@ -428,6 +434,46 @@ sets the size's output modifier to multiply by selector 9, the effect's
 primary function, as the rate does. V: the flamethrower's `defoliant
 flames` (2.4).
 
+### Particle creation physics
+
+A `pctl` type's creation physics (`+0x54`: 0 default, 1 explosion, 2 jet)
+places and launches each particle it makes, from three constants
+(`+0x5c`). The converter writes the kind and constants into the emitter's
+initial speed (magic `H1R1` or `H1R2`, `particles::H1ParticleBirth`), on
+the systems an effect's `pctl` part makes and on attached systems alike;
+`h1_runtime::h1_particle_physics` applies them to each particle born
+(`apply_birth`, after `0x00249170`). With creation physics 0 the speed
+stays a plain constant.
+
+| Explosion (H1 E `0x0010f2d0`) | Value |
+|---|---|
+| direction | a random unit vector `d` (the table at `0x00277698`) |
+| offset from the location | `(c0 d.x, c0 d.y, c1 d.z)` (`0x0010f356..0x0010f36a`) |
+| velocity | the offset times `c2`, plus the system's velocity (`0x0010f3b9..0x0010f3e1`) |
+| system byte `+0x54` | folds `z` up (`fabs`, `0x0010f377`); not carried (D: its source is not found) |
+
+Jet (`0x0010f150`) mixes a random direction and the location's forward
+by `c1` at `0.05 c0` (`birth_motion`).
+
+V (Gephyrophobia, the disc's `pctl` words):
+
+| `pctl` | Type, count | Kind, constants | Halo 1 burst |
+|---|---|---|---|
+| frag grenade `explosion med` (the frag's and the rocket's) | `fire to smoke`, 35 | 1: 0.012, 0.08, 200 | 0.08 up or down at up to 16 a second, 0.012 out at up to 2.4, then drag (`fire explosion`) |
+| plasma grenade `explosion` | `c fire`, 10 | 1: 0.02, 0.035, 250 | 0.035 up or down at up to 8.75, 0.02 out at up to 5 |
+
+Without it every particle of the burst was made still at the grenade: the
+frag's 35 `fire` sprites (span 0.72, additive) drew as one blob half
+under the floor, and the explosion looked like its smoke alone (live
+2026-12-14: 35 live, `particle_additive`, colour 1, 0.71, 0.46, every
+particle at one point).
+
+Proof: `a_detonation_pctl_system_keeps_its_creation_physics` in
+`particles.rs`;
+`explosion_birth_scales_x_y_by_the_first_z_by_the_second_speed_by_the_third`
+and `birth_velocity_uses_the_marker_axis_and_source_scatter` in
+`h1_particle_physics.rs`.
+
 ### Particle life
 
 A Halo 1 `part` dies at its lifespan or when its sprite sequences have
@@ -595,5 +641,7 @@ Proof: `physics_tests` in `particles.rs`;
 | Water current (`0x00057810`, the medium's velocity in liquid) | not carried: drag in liquid pulls toward rest | `h1_particle_physics` |
 | Halo 1 level wind into the converted structure's wind palette | open: converted structures have none, so Halo 1 levels have still air | `h1-convert` structure |
 | Particle minimum and cull sizes in pixels, sprite frame animation | not carried (D) | [Particle size](#particle-size) |
+| `pctl` in an effect: the state sequence (fire to smoke: each state is its own system from the start), the random sprite a particle takes at its first draw (frame `-1`, `0x001108d4..0x00110910`; a rotational type counts the next sequence's sprites, `0x001108b5`), the rotation rate, and the system states' emission after the burst (the plasma grenade's `birth`: 15 a second for 0.25 s, then a 1 s ramp down) | not carried: each converted system draws its sequence's first sprite, all alike | `Converter::effect_particle_systems` |
+| The system byte `+0x54` that folds an explosion's scatter upward | not carried; source not found | [Particle creation physics](#particle-creation-physics) |
 | Maximum-blend (6) and premultiplied (7) particles: glass, goo, ice | converted on stems under `h1\transparent\` that the native particle draw has no template for: each system is refused as `template_particle_maximum` and the like, counted in `render.stats` `effects.particles.refused` and logged once with its `prt3` path | `native_particle_systems::TEMPLATES` |
 | Particle explosions, muzzle flashes and impacts in a game run | built (`EMIT_FADE`, `EMIT_LOD`); not yet seen in a game run. Read `render.stats` `effects` (`systems`, `unseen`, `sorted_draws`, `particles.walks`, `particles.refused`) to see where a system is lost. Fire the scorpion at the ground and watch the shell explode | `particles::particle_system_at_rate` |

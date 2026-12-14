@@ -19,6 +19,8 @@ pub struct ActorView {
     pub squad: u16,
     pub team: u8,
     pub posture: u8,
+    /// The actor's combat status (0 asleep, 1 idle, higher is alert or in combat).
+    pub combat_status: i16,
     pub position: [f32; 3],
     pub control: Option<ActorControl>,
 }
@@ -116,6 +118,7 @@ pub fn visit_ai_units(
             character: actor.character(m)?.map_or(u16::MAX, |h| h.index()),
             squad: actor.squad(m)? as u16,
             team: u8::try_from(actor.team(m)?).unwrap_or(u8::MAX),
+            combat_status: actor.combat_status(m)?,
             posture: guest_layout::actor::posture(m, actor.animation_mode(m)?, crouch)?,
             position,
             control: if controls {

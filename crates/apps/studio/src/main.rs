@@ -374,6 +374,12 @@ fn main() -> Result<()> {
         || args.camera.is_some()
         || args.nudge.is_some()
         || args.dialog.is_some();
+    // A run that did not end last time offers a safe start (Home, the
+    // default layout, no game) in place of its session; this run's marker
+    // goes down now and comes up at a clean exit (`App::begin_run`).
+    if normal_session {
+        app.begin_run(!explicit_document && args.restore.is_none());
+    }
     // A plain start shows the window first, then opens the sources and the
     // last level from it, the level on its worker (docs/apps/studio/loading.md,
     // "Starting"). A start that names what to show reads it all here.
@@ -557,6 +563,7 @@ fn main() -> Result<()> {
     }
     // The window listens too, so an agent drives what the user sees.
     let mut chat_listener = None;
+    let mut director_listener = None;
     let listening = if args.no_listen {
         None
     } else {
@@ -572,6 +579,16 @@ fn main() -> Result<()> {
                         chat_listener = Some(c);
                     }
                     Err(e) => app.info(format!("the Chat's socket is off: {e}")),
+                }
+                // The Director's listener: director.act, director.obs, director.terrain and director.places
+                // only (docs/apps/studio/director.md).
+                let director = studio::api::server::director_socket(&socket);
+                match l.0.director(&director) {
+                    Ok(d) => {
+                        app.set_director_socket(Some(director));
+                        director_listener = Some(d);
+                    }
+                    Err(e) => app.info(format!("the Director's socket is off: {e}")),
                 }
                 Some(l)
             }
@@ -598,6 +615,7 @@ fn main() -> Result<()> {
     // The window reads levels on a worker and stays live while they load
     // (docs/apps/studio/loading.md).
     app.loads.background = true;
+    app.loads.keep_renderer_warm = normal_session;
     let mut runner = Runner {
         startup,
         drawn: false,
@@ -606,6 +624,7 @@ fn main() -> Result<()> {
         api,
         listening,
         _chat_listener: chat_listener,
+        _director_listener: director_listener,
         redraw,
         redraw_covered_at: std::time::Instant::now(),
         save_session: normal_session,
@@ -632,9 +651,22 @@ const SERVE_FRAME: std::time::Duration = std::time::Duration::from_millis(16);
 
 /// `h2-editor --serve`: the agent API with no window, until killed.
 fn serve(mut app: App, socket: &std::path::Path) -> Result<()> {
-    let (_listener, rx) = studio::api::server::listen(socket)
+    let (listener, rx) = studio::api::server::listen(socket)
         .map_err(|e| anyhow!("listening on {}: {e}", socket.display()))?;
     eprintln!("h2-editor: agent API on {} (no window)", socket.display());
+    // The Director's listener, as the window opens it: a headless run can
+    // put the Director's own session on a game (docs/apps/studio/director.md).
+    let director = studio::api::server::director_socket(socket);
+    let _director_listener = match listener.director(&director) {
+        Ok(d) => {
+            app.set_director_socket(Some(director));
+            Some(d)
+        }
+        Err(e) => {
+            eprintln!("h2-editor: the Director's socket is off: {e}");
+            None
+        }
+    };
     let mut api = studio::api::Api::new();
     // The game link runs here as it does between the window's frames.
     let mut play = studio::play::Play::discovering();
@@ -695,6 +727,8 @@ struct Runner {
     )>,
     /// The Chat's listener, beside the agent API's socket on its queue.
     _chat_listener: Option<studio::api::server::Listener>,
+    /// The Director's listener, beside the agent API's socket on its queue.
+    _director_listener: Option<studio::api::server::Listener>,
     /// When the window draws: on input, agent requests and motion.
     redraw: studio::perf::Redraw,
     /// The next frame tried while the window is covered ([`Win::covered`]).
@@ -1558,6 +1592,9 @@ impl ApplicationHandler for Runner {
         if self.app.should_quit() {
             if self.save_session && let Err(why) = self.app.save_session_snapshot() {
                 eprintln!("h2-editor: the workspace was not saved: {why}");
+            }
+            if self.save_session {
+                self.app.end_run();
             }
             win.shutdown(&self.app);
             event_loop.exit();

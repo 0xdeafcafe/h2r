@@ -233,6 +233,31 @@ struct SimLink {
     paused: bool,
 }
 
+/// Where the run last was, kept past a failure so a crash names where the
+/// game died: the job, the trial the seats ran, the trial's last tick and
+/// phase, and how the run ended (docs/apps/studio/playtest.md, "Where a run
+/// died").
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Trail {
+    /// The game's job number.
+    pub job: Option<u32>,
+    /// The newest trial a seat ran.
+    pub trial: Option<usize>,
+    /// The trial's last tick (`superbounce.verify_status` `trace`), when the
+    /// game reported one.
+    pub tick: Option<u32>,
+    /// The seat or trial phase last seen.
+    pub phase: Option<String>,
+    /// Trials finished and planned at the last report.
+    pub done: usize,
+    pub total: usize,
+    /// `running`, `done`, `cancelled`, or `failed: <why>`; empty before a
+    /// start.
+    pub outcome: String,
+    /// Seconds from the run's start to the last report.
+    pub seen_s: Option<f32>,
+}
+
 /// The panel's simulation: its choices and the run's state.
 pub struct Sim {
     pub kind: Kind,
@@ -268,6 +293,8 @@ pub struct Sim {
     pub done: usize,
     pub total: usize,
     pub saved: Option<String>,
+    /// Where the run last was; survives a failure.
+    pub trail: Trail,
     /// The mode was asked for this run (or the game started in it), so the
     /// scan is being waited for and not asked for again.
     mode_asked: bool,
@@ -312,6 +339,7 @@ impl Default for Sim {
             done: 0,
             total: 0,
             saved: None,
+            trail: Trail::default(),
             mode_asked: false,
             scan_started: false,
             inflight: None,
@@ -373,8 +401,11 @@ impl Sim {
     fn fail(&mut self, why: impl Into<String>) {
         self.want = None;
         self.inflight = None;
+        let why = why.into();
+        self.trail.outcome = format!("failed: {why}");
+        self.trail.seen_s = self.started.map(|t| t.elapsed().as_secs_f32());
         self.phase = Phase::Failed;
-        self.status = why.into();
+        self.status = why;
         self.spartans.clear();
     }
 }
@@ -533,6 +564,22 @@ fn page_slice(order: &[usize], capacity: usize, page: usize) -> &[usize] {
     let start = page.saturating_mul(capacity);
     let rest = order.get(start..).unwrap_or_default();
     &rest[..rest.len().min(capacity)]
+}
+
+/// The run's targets for `picked`, read from the bots' data as it is now.
+/// A reload or edit of that data between the pick and Run can leave a
+/// picked spot out of range: that is refused, not indexed.
+fn targets_for(nav: &BotNav, picked: &[usize]) -> Result<Vec<Target>, String> {
+    picked
+        .iter()
+        .map(|&spot| match nav.spots.get(spot) {
+            Some(s) => Ok(Target { spot, stand: s.stand }),
+            None => Err(format!(
+                "the bots' data changed since spot {spot} was picked ({} spots now); pick again",
+                nav.spots.len()
+            )),
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -740,13 +787,7 @@ impl App {
                 Scope::All => format!("the level has no {} spots", kind.spot_kind().name()),
             });
         }
-        let targets: Vec<Target> = picked
-            .iter()
-            .map(|&spot| Target {
-                spot,
-                stand: nav.spots[spot].stand,
-            })
-            .collect();
+        let targets = targets_for(nav, picked)?;
         let sim = &mut self.sim;
         let restore = sim.restore(nav);
         sim.run_page = sim.page;
@@ -758,10 +799,9 @@ impl App {
             .map(|t| {
                 (
                     t.spot,
-                    restore
-                        .get(&t.spot)
-                        .copied()
-                        .unwrap_or_else(|| nav.spots[t.spot].state()),
+                    restore.get(&t.spot).copied().unwrap_or_else(|| {
+                        nav.spots.get(t.spot).map_or(SpotState::Likely, |s| s.state())
+                    }),
                 )
             })
             .collect();
@@ -785,6 +825,7 @@ impl App {
         sim.spartans.clear();
         sim.done = 0;
         sim.total = 0;
+        sim.trail = Trail::default();
         sim.saved = None;
         sim.misses = 0;
         sim.last = None;
@@ -1144,6 +1185,26 @@ impl App {
         }
         sim.done = report.done;
         sim.total = report.total;
+        sim.trail = Trail {
+            job: report.job,
+            trial: report
+                .seats
+                .iter()
+                .filter_map(|s| s.trial)
+                .max()
+                .or(sim.trail.trial),
+            tick: report.trace.last().map(|t| t.t).or(sim.trail.tick),
+            phase: report
+                .seats
+                .iter()
+                .find_map(|s| s.phase.clone())
+                .or_else(|| report.current.clone())
+                .or_else(|| sim.trail.phase.clone()),
+            done: report.done,
+            total: report.total,
+            outcome: report.state.clone(),
+            seen_s: sim.started.map(|t| t.elapsed().as_secs_f32()),
+        };
         sim.spartans = report
             .seats
             .iter()
@@ -1245,6 +1306,18 @@ mod tests {
             assert_eq!(choose(&n, kind, Scope::Selected, Some(4)).0, [4]);
         }
         assert_eq!(choose(&n, Kind::Crouch, Scope::All, None).0, [2]);
+    }
+
+    #[test]
+    fn a_pick_past_reloaded_bots_data_is_refused_not_indexed() {
+        let n = nav();
+        let targets = targets_for(&n, &[3, 1]).unwrap();
+        assert_eq!(targets.iter().map(|t| t.spot).collect::<Vec<_>>(), [3, 1]);
+        assert_eq!(targets[0].stand, [3.0, 0.0, 0.0]);
+        let mut shrunk = nav();
+        shrunk.spots.truncate(2);
+        let err = targets_for(&shrunk, &[3, 1]).unwrap_err();
+        assert!(err.contains("spot 3"), "{err}");
     }
 
     #[test]

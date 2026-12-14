@@ -339,11 +339,15 @@ fn a_bucket_lit_cluster_keeps_its_counts() {
     fixture::put(&mut source, file(group) + 0x60, 1);
     fixture::put(&mut source, file(group) + 0x64, addr(reference));
     let mut s = opened_on(&source);
-    s.apply(cluster(), &extrude(), None).unwrap();
-    let why = s.check(None)[0].refused.clone().unwrap();
-    assert!(why.contains("lightmap bucket"), "{why}");
-    let e = s.changes().unwrap_err().to_string();
-    assert!(e.contains(&cluster().id()), "{e}");
+    // A selection exports what the untouched mesh does: nothing to refuse.
+    s.apply(cluster(), &[MeshOp::SelectAll], None).unwrap();
+    let check = &s.check(None)[0];
+    assert_eq!((check.class, check.refused.clone()), (WriteClass::Unchanged, None));
+    assert_eq!(s.changes().unwrap(), Patches::default());
+    // A count change is refused when it is made, and leaves nothing behind.
+    let e = s.apply(cluster(), &extrude(), None).unwrap_err().to_string();
+    assert!(e.contains("lightmap bucket"), "{e}");
+    assert!(s.check(None)[0].refused.is_none());
     // A moved vertex is still in place.
     assert!(s.undo());
     lift(&mut s, [4.0, 4.0, 0.0], 1.0);

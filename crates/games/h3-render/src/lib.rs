@@ -28,6 +28,7 @@ pub mod object_light;
 pub mod objects;
 pub mod probe;
 pub mod reference;
+pub mod sky_sun;
 pub mod water;
 pub mod world;
 

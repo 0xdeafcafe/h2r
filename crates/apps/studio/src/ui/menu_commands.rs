@@ -20,9 +20,13 @@ impl Studio {
     fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
         match item {
             OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | OpenPlaylist | ExportPlaylist
+            | ImportMesh | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open a Studio window to choose files"),
             OpenSource | OpenFolder => None,
             ExportMap | OpenPackage => (!app.session.is_open()).then_some("Open a scenario first"),
+            ImportMesh => app.import_mesh_off(),
+            ReplaceStructure => app.replace_structure_off(),
+            ExportStructure => app.export_structure_off(),
             ExportHud if app.surface() != Surface::Hud => Some("Switch to the HUD editor"),
             ExportHud => (!app.hud.session.as_ref().is_some_and(|s| !s.edited().is_empty()))
                 .then_some("Edit a HUD widget before exporting"),
@@ -81,10 +85,10 @@ impl Studio {
             NewMap => Some(icon::PLUS),
             NewAsset => Some(icon::IMAGE),
             OpenFolder => Some(icon::FOLDER),
-            OpenSource | OpenPlaylist | ImportPng => Some(icon::FOLDER_OPEN),
+            OpenSource | OpenPlaylist | ImportPng | ImportMesh | ReplaceStructure => Some(icon::FOLDER_OPEN),
             OpenPackage => Some(icon::PACKAGE_OPEN),
             DeviceBuilds => Some(icon::PACKAGE),
-            ExportPng | ExportHud => Some(icon::SAVE),
+            ExportPng | ExportHud | ExportStructure => Some(icon::SAVE),
             Move => Some(icon::MOVE),
             Rotate => Some(icon::ROTATE),
             Scale => Some(icon::MAXIMIZE),
@@ -118,6 +122,7 @@ impl Studio {
             OpenPackage => self.show_open_package = true,
             DeviceBuilds => self.workspace.device_builds(app),
             ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
+            ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
             ImportPng | ExportPng => {
                 textures::file_command(app, self.dialogs, item == ImportPng, actions)
             }
@@ -199,5 +204,62 @@ impl Studio {
                 self.window_menu_item(ui, app, item, actions);
             }
         }
+    }
+}
+
+/// File > New map from mesh, Replace structure from mesh and Export
+/// structure as GLB (docs/apps/studio/structure-import.md, "In the
+/// window"): a file dialog, then the same `App` method the `structure.*`
+/// call runs. The build does not block the window; `poll_new_map` finishes
+/// it. Results and errors go to the status line.
+fn structure_command(app: &mut App, dialogs: bool, item: WindowItem) {
+    if !dialogs {
+        return;
+    }
+    match item {
+        ImportMesh | ReplaceStructure => {
+            let Some(file) = rfd::FileDialog::new()
+                .set_title("Choose a mesh")
+                .add_filter("Mesh", &["glb", "gltf", "obj"])
+                .pick_file()
+            else {
+                return;
+            };
+            if item == ImportMesh {
+                app.run_import_mesh(&file);
+            } else {
+                // Replace overwrites the level's edits: ask first
+                // (ui/mesh_ask.rs).
+                app.mesh_ask = Some(crate::app::structure::MeshAsk { file, new_map: false });
+            }
+        }
+        ExportStructure => {
+            let name = app
+                .opened_package()
+                .map(str::to_owned)
+                .unwrap_or_else(|| "structure".to_owned());
+            let Some(mut file) = rfd::FileDialog::new()
+                .set_title("Export the structure as GLB")
+                .set_file_name(format!("{name}.glb"))
+                .add_filter("GLB", &["glb"])
+                .save_file()
+            else {
+                return;
+            };
+            if file.extension().is_none() {
+                file.set_extension("glb");
+            }
+            match app.export_structure(&file, 0, &structure_import::level::ExportOptions::default()) {
+                Ok(out) => app.info(format!(
+                    "wrote {}: {} meshes, {} triangles, {} materials",
+                    out.file.display(),
+                    out.meshes,
+                    out.triangles,
+                    out.materials
+                )),
+                Err(why) => app.error(why.to_string()),
+            }
+        }
+        _ => {}
     }
 }
