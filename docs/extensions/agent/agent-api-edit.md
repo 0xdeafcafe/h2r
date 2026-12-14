@@ -532,7 +532,7 @@ draws (the top weight, the lowest index on a tie), `Patch::weight(c, r, k)`
 the weight, and `patch.grid` the heights and holes.
 
 ```sh
-h2 agent world.patch.set '{"patches":[{"id":"hill","at":[2,-4],"z0":0.5,"flat":0,"materials":["starter/grass"]}]}'
+h2 agent world.patch.set '{"patches":[{"id":"hill","at":[2,-4],"z0":0.5,"flat":0,"materials":["starter/covenant_rock"]}]}'
 h2 agent world.patch.stroke '{"tool":"raise","at":[76,-116],"radius":10,"amount":3}'
 h2 agent world.patch.at '{"at":[76,-116]}'
 h2 agent world.patch.remove '{"ids":["hill"]}'
