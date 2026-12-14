@@ -651,4 +651,32 @@ mod tests {
         assert!(app.frame.safe_start.is_none());
         app.end_run();
     }
+
+    /// Open level is the one level picker; with nothing to list, its empty
+    /// state opens a source, so a first start reaches a level without tags,
+    /// packages or the Maps page.
+    #[test]
+    fn open_level_is_the_level_picker_and_its_empty_state_opens_a_source() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(mut h) = Headless::new([1280.0, 1400.0], 2.0) else {
+            return;
+        };
+        let click = |label: &str| Step::Click(label.into(), Button::Left);
+        let t = crate::app::map_cards_tests::Temp::new("ws-open-level");
+        let mut app = crate::App::new();
+        app.set_data_root(t.0.join("data"));
+        app.load_session_snapshot();
+        h.capture(&mut app, 4).unwrap();
+        h.step(&mut app, &click("Open level###get-started-open")).unwrap();
+        h.capture(&mut app, 3).unwrap();
+        assert!(h.scene.find("##here-source-path").is_ok(), "the picker's empty state");
+        let source = t.0.join("source");
+        std::fs::create_dir(&source).unwrap();
+        std::fs::write(source.join("loose.map"), scenario_edit::fixture::fixture()).unwrap();
+        h.step(&mut app, &click("##here-source-path")).unwrap();
+        h.step(&mut app, &Step::Type(source.display().to_string())).unwrap();
+        h.step(&mut app, &click("Open###here-source-open")).unwrap();
+        app.wait_loads();
+        assert_eq!(app.source().map(|s| s.path().to_owned()), Some(source));
+    }
 }

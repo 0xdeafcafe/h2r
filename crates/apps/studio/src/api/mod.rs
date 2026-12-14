@@ -329,6 +329,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"choice":"safe"}"#,
     ),
     def(
+        m::GET_STARTED_READ,
+        "Get Started as the window shows it: whether it is showing (home), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off and the parts left out. continue is null when no session is held",
+        "{}",
+        r#"{"home":"boolean","content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string]}","continue_failed":"string|null"}"#,
+        "{}",
+    ),
+    def(
+        m::GET_STARTED_CONTINUE,
+        "Get Started's Continue: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
+        "{}",
+        r#"{"continue":"the plan it applied, as get_started.read words it","home":"boolean","tool":"string"}"#,
+        "{}",
+    ),
+    def(
         m::SOURCE_OPEN,
         "Open a disc image, a .map file or a folder of maps as the source (a lone .map opens straight into the scenario tool)",
         r#"{"path":"string","discard?":"boolean"}"#,
@@ -1481,6 +1495,7 @@ impl Api {
         let p = P(&params);
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
+            "get_started" => get_started(app, method),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
             "command" => self.command(app, method, &p, &methods),
@@ -1909,7 +1924,26 @@ impl Api {
     }
 }
 
-/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
+/// `get_started.read` and `get_started.continue`: Get Started's state and
+/// its Continue (`ui/workspace/get_started.rs`, `app/restore.rs`).
+fn get_started(app: &mut App, method: &str) -> Reply {
+    match method {
+        m::GET_STARTED_READ => Ok(json!({
+            "home": app.frame.home,
+            "content": app.content_summary().json(),
+            "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
+            "continue": app.continue_check().map(|plan| plan.json()),
+            "continue_failed": app.continue_failed(),
+        })),
+        m::GET_STARTED_CONTINUE => {
+            let plan = app.continue_session().map_err(|why| err(code::REFUSED, why))?;
+            Ok(json!({"continue": plan.json(), "home": app.frame.home, "tool": tool_name(app.tool)}))
+        }
+        _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
+    }
+}
+
+/// `session.safe_start`: Get Started's Start safe ([`App::keep_safe_start`]) or
 /// Restore last session ([`App::restore_after_crash`]).
 fn safe_start(app: &mut App, p: &P) -> Reply {
     let choice = p.str("choice")?;

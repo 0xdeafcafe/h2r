@@ -1,13 +1,18 @@
 //! Get Started: the page every ordinary launch opens on, and Home after it
-//! (docs/apps/studio/home.md, "Get Started").
+//! (docs/apps/studio/home.md, "Get Started"). A first-time user reaches a
+//! level without knowing about tags, packages or scenarios:
 //!
+//! - An open in flight, with what it is waiting on, while it lasts.
 //! - The safe start after a run that did not end, and where the install
 //!   stands: looking, empty, installing or missing content
 //!   (`App::content_summary`).
-//! - **Continue**: what the held session reopens and whether it checks out
-//!   (`App::continue_check`); off, with why, when it does not.
-//! - **Recent scenarios**, **New scenario**, **Open disc or maps**.
-//! - **Devices**, **Game content**, **Rules** and **Tag repo**.
+//! - **Open level** (the one level picker, `ui::chain_row`, whose empty
+//!   state sets up a source) and **New scenario**.
+//! - **Recent levels**: **Continue** first, with what the held session
+//!   reopens and whether it checks out (`App::continue_check`), then the
+//!   levels last opened.
+//! - Below: **Devices**, **Game content**, **Rules**, **Tag repo** and
+//!   **Disc and maps**.
 use std::sync::Arc;
 
 use dear_imgui_rs::{StyleColor, StyleVar, Ui};
@@ -22,10 +27,10 @@ use crate::ui::chain_row::{crop, entry_glyph, open_action};
 use crate::ui::controls;
 use crate::viewport::Gpu;
 
-/// Recent scenarios shown: the last one too, since Continue is the session.
+/// Recent levels shown: the last one too, since Continue is the session.
 const RECENT_MAX: usize = RECENT_SHOWN + 1;
 
-/// A recent scenario as its card shows it.
+/// A recent level as its card shows it.
 struct Recent {
     id: String,
     title: String,
@@ -48,22 +53,18 @@ pub(super) fn draw(
     pictures: &mut crate::ui::map_list::MapListUi,
     gpu: &mut Gpu<'_>,
 ) -> Option<HomeExit> {
+    opening(ui, app);
     interrupted(ui, app);
-    install_state(ui, app, st);
-    if let Some(exit) = continue_card(ui, app, st, fonts) {
-        return Some(exit);
-    }
-    if let Some(exit) = recent(ui, app, actions, pictures, gpu) {
-        return Some(exit);
-    }
-    theme::section(ui, "Start");
-    if controls::picker(ui, "New scenario", "get-started-new") {
-        return Some(HomeExit::NewScenario);
+    install_state(ui, app);
+    {
+        let _font = ui.push_font(fonts.medium);
+        if theme::button(ui, "Open level###get-started-open", theme::ButtonKind::Primary) {
+            open_picker(app);
+        }
     }
     ui.same_line();
-    if controls::picker(ui, "Open disc or maps", "home-maps") {
-        st.page = Page::Maps;
-        return None;
+    if controls::picker(ui, "New scenario", "get-started-new") {
+        return Some(HomeExit::NewScenario);
     }
     if can_resume {
         controls::same_line_if_fits(ui, "Return to editor");
@@ -71,21 +72,51 @@ pub(super) fn draw(
             return Some(HomeExit::Editor);
         }
     }
+    theme::section(ui, "Recent levels");
+    if let Some(exit) = continue_card(ui, app, st, fonts) {
+        return Some(exit);
+    }
+    if let Some(exit) = recent(ui, app, actions, pictures, gpu) {
+        return Some(exit);
+    }
     theme::section(ui, "More");
     entries(ui, app, st, fonts)
 }
 
+/// The one level picker, the bar's (`shell.dialog {id: "scenarios"}`): it
+/// opens on the window's next frame.
+fn open_picker(app: &mut App) {
+    let _ = app.dialog_set("scenarios", true, &serde_json::Value::Null, true);
+}
+
+/// An open in flight stays in view with what it waits on, however long it
+/// takes (a quick one does not flash), and can be cancelled.
+fn opening(ui: &Ui, app: &mut App) {
+    let Some(progress) = app.loading().filter(|p| p.show_notice()) else { return };
+    let fraction = progress.step as f32 / progress.of.max(1) as f32;
+    ui.progress_bar(fraction).size([ui.content_region_avail()[0], 0.0]).build();
+    ui.text_wrapped(progress.step_text());
+    if controls::action(ui, "Cancel", "get-started-cancel-open") {
+        app.cancel_load();
+    }
+    ui.spacing();
+}
+
 /// After a run that did not end: nothing was reopened and no game started.
-/// Continue (below) restores, checked; Start safe keeps the defaults.
+/// Continue (below) shows what Restore brings back and restores it, checked;
+/// Start safe keeps the defaults. Either way saving resumes.
 fn interrupted(ui: &Ui, app: &mut App) {
     if app.frame.safe_start.is_none() {
         return;
     }
+    let held = app.continue_check().is_some();
     {
         let _warn = ui.push_style_color(StyleColor::Text, theme::WARN);
-        ui.text_wrapped(
-            "Studio did not close properly last time. Nothing was reopened and no game started. Continue restores the last session once it checks out, or start safe with the default layout.",
-        );
+        ui.text_wrapped(if held {
+            "Studio did not close properly last time. Nothing was reopened and no game started. Continue below shows what the last session brings back; or start safe with the default layout."
+        } else {
+            "Studio did not close properly last time and left no session to restore. It starts with the default layout and no game."
+        });
     }
     if controls::action(ui, "Start safe", "workspace-safe-start") {
         app.keep_safe_start();
@@ -93,8 +124,9 @@ fn interrupted(ui: &Ui, app: &mut App) {
     ui.spacing();
 }
 
-/// Looking, empty install, installing or missing content, with the next step.
-fn install_state(ui: &Ui, app: &App, st: &mut WorkspaceUi) {
+/// Looking, empty install, installing or missing content. The next step is
+/// the level picker: it imports, and its empty state opens a source.
+fn install_state(ui: &Ui, app: &mut App) {
     let summary = app.content_summary();
     match summary.state() {
         StartState::Ready => {}
@@ -102,32 +134,18 @@ fn install_state(ui: &Ui, app: &App, st: &mut WorkspaceUi) {
         StartState::Installing => {
             let (_, line) = summary.installing.as_ref().expect("installing");
             ui.text_wrapped(format!("Installing: {line}"));
-            if controls::action(ui, "View the install", "get-started-install") {
-                st.page = Page::Maps;
-            }
         }
         StartState::MissingContent => {
-            {
-                let _warn = ui.push_style_color(StyleColor::Text, theme::WARN);
-                ui.text_wrapped(format!(
-                    "{} found and not imported yet. Import to open their levels.",
-                    crate::app::frame::plural(summary.to_import, "source is", "sources are"),
-                ));
-            }
-            if controls::action(ui, "Import", "get-started-import") {
-                st.page = Page::Maps;
-            }
+            let _warn = ui.push_style_color(StyleColor::Text, theme::WARN);
+            ui.text_wrapped(format!(
+                "{} found and not imported yet. Open level to import them.",
+                crate::app::frame::plural(summary.to_import, "source is", "sources are"),
+            ));
         }
         StartState::Empty => {
             ui.text_wrapped(
-                "Studio has no Halo content yet. Open a disc image, a map or a folder of maps, or put them in the disc folder.",
+                "Studio has no Halo content yet. Open level to open a disc image, a map or a folder of maps.",
             );
-            if let Some(folder) = app.content_folder() {
-                ui.text_disabled(format!("Disc folder \u{b7} {}", folder.display()));
-            }
-            if controls::action(ui, "Set up Tags", "get-started-extract") {
-                st.page = Page::Extract;
-            }
         }
     }
 }
@@ -136,10 +154,9 @@ fn install_state(ui: &Ui, app: &App, st: &mut WorkspaceUi) {
 /// will not come back, and the last Continue's failure.
 fn continue_card(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts) -> Option<HomeExit> {
     let plan = app.continue_check()?;
-    theme::section(ui, "Continue");
     {
         let _font = ui.push_font(fonts.medium);
-        ui.text(plan.title());
+        ui.text(format!("Continue \u{b7} {}", plan.title()));
     }
     ui.text_disabled(plan.line());
     if plan.ok() {
@@ -212,9 +229,10 @@ fn recent(
             })
             .collect()
     };
-    theme::section(ui, "Recent scenarios");
     if cards.is_empty() {
-        ui.text_disabled("The levels you open show here.");
+        if app.continue_check().is_none() {
+            ui.text_disabled("The levels you open show here.");
+        }
         return None;
     }
     let now = recents::now();
@@ -249,7 +267,8 @@ fn recent(
     Some(HomeExit::Editor)
 }
 
-/// Devices, Game content, Rules and Tag repo.
+/// The secondary entries: Devices, Game content, Rules, Tag repo, and Disc
+/// and maps (the disc folder by game, its installs, and paths to open).
 fn entries(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts) -> Option<HomeExit> {
     let devices = if app.device_build.busy() {
         "A device job is running. View its output or cancel it."
@@ -277,6 +296,9 @@ fn entries(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts) -> Optio
             return Some(HomeExit::Repository);
         }
         st.page = Page::Extract;
+    }
+    if destination(ui, fonts, "Disc and maps###home-maps", "The disc folder by game, its imports, and a path to open.") {
+        st.page = Page::Maps;
     }
     None
 }

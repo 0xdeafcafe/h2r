@@ -353,11 +353,21 @@ impl App {
         Ok(plan)
     }
 
-    /// Between frames, after a Continue: once nothing is opening, a level
+    /// Between frames. A safe start the user moved on from, or with nothing
+    /// held, is withdrawn. After a Continue, once nothing is opening, a level
     /// that landed ends the held session; one that did not brings Get
     /// Started back with why, the session still held and on disk. True when
     /// it changed what shows.
     pub fn settle_continue(&mut self) -> bool {
+        // A safe start the user moved on from, or one with nothing to
+        // restore, is answered: the offer goes.
+        if self.frame.safe_start.is_some() && !self.holding_session() {
+            self.frame.safe_start = None;
+            if self.frame.held_session.as_ref().is_none_or(|held| !held.continuing) {
+                self.frame.held_session = None;
+                return true;
+            }
+        }
         let Some(held) = self.frame.held_session.as_ref() else { return false };
         if !held.continuing || self.loads.busy() || self.pending().is_some() {
             return false;
@@ -386,11 +396,12 @@ impl App {
 
     /// Write the session atomically (a temporary file, then a rename) and
     /// keep the one it replaces, when readable, as `session.last-good.json`.
-    /// While a safe start is still on offer, or a held session has not been
-    /// replaced by something the user opened, the session on disk stays as
-    /// it is.
+    /// While a held session (a safe start's included) has not been replaced
+    /// by something the user opened, the session on disk stays as it is.
+    /// Saving is never off otherwise: a safe start with nothing held, or one
+    /// the user moved on from, saves as any run does.
     pub fn save_session_snapshot(&self) -> std::io::Result<()> {
-        if self.frame.safe_start.is_some() || self.holding_session() {
+        if self.holding_session() {
             return Ok(());
         }
         let dir = self.session_dir();
@@ -845,5 +856,51 @@ mod tests {
         assert_eq!(written["package"], "street-pass");
         app.forget_held_session();
         assert!(app.continue_check().is_none());
+    }
+
+    /// The crash offer never leaves saving off: with nothing to restore it
+    /// saves at once, and once the user opens something else the offer goes
+    /// and the new session is the one saved.
+    #[test]
+    fn a_safe_start_never_leaves_saving_off() {
+        // A crashed run that left no session: nothing is held, saving runs.
+        let data = tempfile::tempdir().unwrap();
+        let marker = data.path().join("studio").join(RUNNING);
+        std::fs::create_dir_all(marker.parent().unwrap()).unwrap();
+        std::fs::write(&marker, "not a process").unwrap();
+        let mut empty = App::new();
+        empty.set_data_root(data.path().to_owned());
+        empty.begin_run(true);
+        empty.load_session_snapshot();
+        assert_eq!(empty.frame.safe_start.as_ref().map(SafeStart::json), Some(json!({"held": false})));
+        assert!(empty.continue_check().is_none(), "Restore would bring nothing back");
+        empty.dispatch(Action::SetTool(ToolKind::Hud));
+        empty.save_session_snapshot().unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(data.path().join("studio").join(SESSION)).unwrap()).unwrap();
+        assert_eq!(written["tool"], ToolKind::Hud.title());
+        assert!(empty.settle_continue(), "the empty offer is withdrawn");
+        assert!(empty.frame.safe_start.is_none());
+        empty.end_run();
+
+        // A crashed run with a session: what Restore brings back is named,
+        // and opening something else ends the offer and saves the new one.
+        let data = tempfile::tempdir().unwrap();
+        saved(data.path());
+        let marker = data.path().join("studio").join(RUNNING);
+        std::fs::write(&marker, "not a process").unwrap();
+        let mut app = App::new();
+        app.set_data_root(data.path().to_owned());
+        app.begin_run(true);
+        app.load_session_snapshot();
+        let plan = app.continue_check().expect("Restore names what it brings back");
+        assert!(plan.interrupted);
+        assert_eq!(plan.tool.as_deref(), Some(ToolKind::UiScreens.title()));
+        app.opened_package = Some("street-pass".into());
+        app.save_session_snapshot().unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(data.path().join("studio").join(SESSION)).unwrap()).unwrap();
+        assert_eq!(written["package"], "street-pass", "moving on saves the new session");
+        assert!(app.settle_continue());
+        assert!(app.frame.safe_start.is_none() && app.continue_check().is_none());
+        app.end_run();
     }
 }
