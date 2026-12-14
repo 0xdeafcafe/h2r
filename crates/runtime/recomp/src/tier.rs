@@ -169,6 +169,7 @@ fn plan_from(best: Option<Tier>, fast_ok: bool, out: &Path, choice: Choice) -> P
     let fast = |build, background_clang| Plan { dylib: fast_dylib(out), tier: Tier::Fast, build, background_clang };
     let clang = |build| Plan { dylib: clang_dylib(out), tier: Tier::Clang, build, background_clang: false };
     match choice {
+        Choice::Auto if best != Some(Tier::Clang) && no_clang_on_windows() => fast(!fast_ok, false),
         Choice::Clang | Choice::Auto => clang(best != Some(Tier::Clang)),
         Choice::Fast => fast(!fast_ok, false),
         Choice::Bridge => match best {
@@ -178,6 +179,13 @@ fn plan_from(best: Option<Tier>, fast_ok: bool, out: &Path, choice: Choice) -> P
             None => fast(true, true),
         },
     }
+}
+
+/// A Windows start with no `clang` on `PATH` (the downloadable package
+/// carries `lld-link` but not clang) runs the fast tier, whose link needs
+/// only `lld-link`. `--tier clang` still asks for clang and says so.
+fn no_clang_on_windows() -> bool {
+    cfg!(all(windows, feature = "desktop-runtime")) && !emit::compile::clang_available()
 }
 
 /// Make ready the module a start of `disc` runs, by [`plan`]: build it if

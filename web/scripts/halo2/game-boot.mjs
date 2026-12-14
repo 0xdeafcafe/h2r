@@ -7,6 +7,7 @@
 //
 //   bun add --no-save puppeteer-core
 //   bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --out DIR [--seconds 90] [--headed]
+//     [--keys Space@100,Enter@130]   press a key that many seconds after the start
 //
 // Writes DIR/console.log (every console line and page error), DIR/shot-<s>.png
 // (the page every --every seconds) and DIR/result.json. Exits 0 when the game
@@ -28,6 +29,7 @@ const out = resolve(arg("out", "boot"));
 const seconds = Number(arg("seconds", 90));
 const every = Number(arg("every", 15));
 const port = Number(arg("port", 5174));
+const keys = arg("keys", "").split(",").filter(Boolean).map((k) => { const [key, when] = k.split("@"); return { key, when: Number(when) }; });
 const chrome = arg("chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome");
 if (!existsSync(iso)) throw new Error(`no disc image at ${iso}; pass --iso PATH`);
 if (!existsSync(chrome)) throw new Error(`no browser at ${chrome}; pass --chrome PATH`);
@@ -53,7 +55,8 @@ const log = (kind, text) => {
 const pause = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const web = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-const base = `http://localhost:${port}`;
+// --base URL checks a deployed site (no dev server, no agent relay).
+const base = arg("base", `http://localhost:${port}`);
 const up = async () => { try { return (await fetch(`${base}/couch`)).ok; } catch { return false; } };
 let server = null;
 if (!(await up())) {
@@ -93,6 +96,12 @@ try {
   let shots = 0;
   for (let s = 0; s < seconds && !failed(); s++) {
     await pause(1000);
+    for (const k of keys) {
+      if (k.when !== s + 1) continue;
+      await page.mouse.click(640, 360);
+      await page.keyboard.press(k.key, { delay: 120 });
+      log("log", `pressed ${k.key}`);
+    }
     if ((s + 1) % every === 0) {
       try { await page.screenshot({ path: join(out, `shot-${String(s + 1).padStart(3, "0")}.png`) }); shots++; } catch (e) { log("warn", `screenshot: ${e.message}`); }
     }

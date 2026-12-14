@@ -1851,9 +1851,9 @@ impl LitObjects {
     /// Whether the draws that follow take the live sun's shadow
     /// (docs/engine/native-render/lighting/dynamic-lighting.md, slice 5): true in a game view
     /// whose world drew the sun's cascades and block
-    /// ([`crate::gpu::GpuWorld::sun_frame`]), false anywhere the block
-    /// holds other rows (the ocean's mirror) or the Lighting row is not
-    /// Dynamic. A pass compiled with `PixelOptions::sun_receive` then draws
+    /// ([`crate::gpu::GpuWorld::sun_frame`]) and in its opaque reflection
+    /// replays, false outside Dynamic. A pass compiled with
+    /// `PixelOptions::sun_receive` with the live sun off draws
     /// retail's colour: its share is zeroed per draw (`issued`).
     pub fn set_sun_live(&mut self, live: bool) {
         self.sun_live = live;

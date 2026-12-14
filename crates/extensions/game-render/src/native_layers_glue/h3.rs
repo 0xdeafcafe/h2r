@@ -137,9 +137,9 @@ impl Stage for H3WaterStage {
         let guard = self.ready.gpu();
         let Some(gpu) = guard.as_ref() else { return nothing() };
         let mode = native_render::water::Mode::of(native_render::options::reflections());
-        // The level's water is one game's: Halo 2's adapter where the load
-        // lifted its water parts, else Halo 3's.
-        let drawn = if self.ready.h2_water_parts.is_empty() {
+        // The preset can change the waves and reflections on any map.
+        // The installed pack determines the frame's light buffer layout.
+        let drawn = if self.ready.uses_h3_water_pack {
             h3_render::water::draw(gpu, t, view, water_time(), mode, &|_| true)
         } else {
             crate::native_water_h2::draw(gpu, t, view, water_time(), mode, &|_| true)

@@ -304,7 +304,13 @@ vertical one). Rust builds the records and writes them once its byte arm is prov
   the reflection loop, one `native_billboards::reflection_billboard`
   item for the open view per surviving reflection, and the late list.
   Then, in retail's order (`0x0002e1a8` to `0x0002e1d7`), one
-  `late_glow` per late-list entry. No guest call is made
+  `late_glow` per late-list entry. A reflection whose bitmap is refused
+  (`bitmap_decode`, `bitmap_tag`, ...) is a draw gap: skipped, logged once
+  per bitmap with its tag name and datum
+  (`flare reflection bitmap <name> (<datum> image <n>): <cause>`), and the
+  pass carries on; a pass that cannot be made is a gap too
+  (`gap::refusal`), and only an unreadable or unwritable word of guest
+  memory stops. No guest call is made
   (`one_frame::GUEST_CALLS` no longer names `0x00020bb0`).
 - `0x00013630` on every exit.
 - **Registers.** `xmm1` is set before `0x0002afa0` (which passes it on

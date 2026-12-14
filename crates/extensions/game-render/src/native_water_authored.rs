@@ -15,6 +15,8 @@
 //! answers [`state`], which `water.state` also answers: the looks the
 //! level's own water has (what an author may name), what the last load laid
 //! and what it left out.
+#[cfg(test)]
+mod reflection_tests;
 mod styles;
 mod surfaces;
 

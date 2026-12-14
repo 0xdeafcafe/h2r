@@ -91,7 +91,7 @@ A part naming a `lens`, and a `ligh`'s `lens_flare`, name the Halo 2 `lens` at t
 | reflection `+0` flags, `+4` bitmap index, `+8` rotation offset (degrees), `+0xc` radius bounds, `+0x14` brightness bounds, `+0x20` tint | the same fields; flag bits 0 to 3 only; position 0 (at the light); scales 1 |
 | root flags `+0x30`, `+0x32`; reflection flag bits above 3, `+0x1c` (modulation, 0 to 1) and `+0x2c` (0 to 12) | not written, named |
 
-**Not verified:** the reflection's `+0x1c` and `+0x2c` and the root's `+0xe` and flags have no retail reader traced; the first two are left out rather than guessed as Halo 2's position. Halo 2's lens flags are zero because bits 2 and 3 drop the flare by the caller's kind ([effects.md](../../formats/tags/effects.md), "lens").
+**Not verified:** a converted flare's reflection can name an image its `bitm` does not hold or decode (`flare reflection bitmap <name> ...: bitmap_decode` in the log, a skipped reflection, not a stop); whether Halo 3's `bitmap_index` counts images the way Halo 2's does is not traced (`Image::read` refuses an index past the image count). The reflection's `+0x1c` and `+0x2c` and the root's `+0xe` and flags have no retail reader traced; the first two are left out rather than guessed as Halo 2's position. Halo 2's lens flags are zero because bits 2 and 3 drop the flare by the caller's kind ([effects.md](../../formats/tags/effects.md), "lens").
 
 Tests: `h3-convert/src/effects_tests.rs` (`a_lens_flare_becomes_a_halo_2_lens`, `a_lens_with_no_angles_is_omni_and_its_flags_are_named`, `a_lens_part_is_kept`, `a_lights_lens_flare_becomes_the_halo_2_lens`).
 

@@ -12,9 +12,9 @@
 //! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera` (Halo 1's does not: the biped's own), its standing and crouched camera heights |
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
-//! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health widget added; Halo 2 or 3, the widget removed ([`crate::sandbox_health`]) |
+//! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health meter (a backing and a fill, drawing two bitmaps the build writes from the shield meter's image) added; Halo 2 or 3, the meter removed ([`crate::sandbox_health`], [`crate::sandbox_health_strip`]) |
 //! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
-//! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias |
+//! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias; a weapon that zooms, whose donor HUD has no zoom piece, gets its own copy of that HUD with the zoom pieces of the `hud` sandbox's nearest-zoom weapon added ([`crate::sandbox_zoom_hud`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
 //! With the target's damage table sheet (`damage`), the globals' damage
@@ -25,9 +25,10 @@
 //! The globals' materials (`matg +0x150`) take Halo 3's global materials
 //! after Halo 2's ([`sheets::append_materials`], docs/games/h3/geometry.md,
 //! "Global materials"): with the target's materials sheet (`materials`),
-//! with their own values; for a Halo 3 level in a sandbox with none, each
-//! as a copy of its Halo 2 alias, so the indices the level's collision and
-//! models hold resolve. A Halo 3 level whose store lacks the sheet is an
+//! with their own values; for a Halo 3 level, or a build that reads Halo 3
+//! tags (Halo 3 weapons on a Halo 2 level), in a sandbox with none, each
+//! as a copy of its Halo 2 alias, so the indices the level's collision,
+//! models and projectile material responses hold resolve. A Halo 3 level whose store lacks the sheet is an
 //! error naming it.
 //!
 //! With the target's player globals sheet (`player_globals`), the globals
@@ -68,6 +69,8 @@ use crate::edit::def_of;
 use crate::facets::{self, Step};
 use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
+use crate::sandbox_zoom_hud as zoom;
+use crate::sandbox_health_strip;
 use crate::sandbox_globals::{self as sheets, Copied};
 
 /// The item's prompt strings a weapon takes from its HUD donor
@@ -180,6 +183,9 @@ pub struct Applied {
     pub sheet_fields: usize,
     /// Player HUDs (`nhdt`) that gained or lost the health widget.
     pub health_huds: usize,
+    /// Weapons given a HUD of their own with zoom pieces copied in
+    /// ([`crate::sandbox_zoom_hud`]).
+    pub zoom_huds: Vec<ZoomHud>,
     /// The ladder's fills written into a tag ([`crate::facets`]): object,
     /// facet, rung and donor. A fill whose donor's value the object already
     /// has is not listed.
@@ -189,6 +195,22 @@ pub struct Applied {
     /// Halo 1 tags the sheets name that the store lacks: each slot is
     /// empty (logged once).
     pub missing: Vec<TagKey>,
+}
+
+/// A zooming weapon's own copy of the donor's weapon HUD, with the zoom
+/// pieces of another weapon's HUD added.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ZoomHud {
+    /// The weapon.
+    pub weapon: TagKey,
+    /// The new HUD, the weapon's `+0x2b0`.
+    pub hud: TagKey,
+    /// The donor's HUD it is a copy of.
+    pub base: TagKey,
+    /// The weapon whose HUD gave the zoom pieces.
+    pub zoom_from: TagKey,
+    /// How many pieces (widgets and screen effects) were added.
+    pub pieces: usize,
 }
 
 /// The scenario and globals of a level, read from `inner` with the swaps
@@ -201,9 +223,17 @@ pub struct SandboxSource<S> {
     globals: TagKey,
     applied: Applied,
     material_remap: Option<sheets::MaterialRemap>,
+    /// The built globals' material names, once prepared ([`Self::prepare_materials`]).
+    material_names: Option<Vec<String>>,
     done: HashMap<TagKey, LooseTag>,
     /// Graphs created for the first-person slots of individual ported items.
     port_graphs: BTreeMap<TagKey, LooseTag>,
+    /// Weapon HUDs made for zooming weapons ([`Self::zoom_hud`]).
+    zoom_huds: BTreeMap<TagKey, LooseTag>,
+    /// The health meter's bitmaps ([`crate::sandbox_health_strip`]), and
+    /// the pixels behind their raw resources by hash.
+    strip_bitmaps: BTreeMap<TagKey, LooseTag>,
+    strip_pixels: HashMap<[u8; 32], Vec<u8>>,
     /// The inner source's keys, read once when a sheet asks.
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
@@ -254,8 +284,12 @@ impl<S: TagSource> SandboxSource<S> {
             globals,
             applied: Applied::default(),
             material_remap: None,
+            material_names: None,
             done: HashMap::new(),
             port_graphs: BTreeMap::new(),
+            zoom_huds: BTreeMap::new(),
+            strip_bitmaps: BTreeMap::new(),
+            strip_pixels: HashMap::new(),
             held: None,
             hud_globals: None,
             player_huds: None,
@@ -321,7 +355,7 @@ impl<S: TagSource> SandboxSource<S> {
             let Some(donor) = step.donor.clone() else { continue };
             let (out, changed) = match step.facet.as_str() {
                 "unit.hud" => self.unit_hud(tag, &donor)?,
-                "weapon.hud" => self.weapon_hud(tag, &donor)?,
+                "weapon.hud" => self.weapon_hud(tag, &donor, &step.sandbox)?,
                 "vehicle.prompts" => self.vehicle_prompts(tag, &donor)?,
                 other => return Err(self.fail(&step.object, format!("facet {other}: the build has no writer for it"))),
             };
@@ -1174,15 +1208,30 @@ impl<S: TagSource> SandboxSource<S> {
         self.copy_into(tag, |t, has, out| sheets::copy_globals_from(t, parts, has, out))
     }
 
+    /// Whether the globals take Halo 3's global materials: the target
+    /// names a materials sheet, the level is Halo 3's, or the build reads
+    /// Halo 3 tags (a mix with Halo 3 weapons on a Halo 2 level). Those
+    /// tags index the materials past Halo 2's; without the appended
+    /// materials a projectile's response rows and a `foot`'s effects name
+    /// no material of the level, and no impact effect plays.
+    fn halo3_materials(&self) -> bool {
+        let target = self.resolved.get(&self.target);
+        target.is_some_and(|s| s.materials.is_some() || self.resolved.takes_halo3_tags(s))
+            || level_store::key::Game::Halo3.owns(&self.scenario)
+    }
+
     /// Establish the material indices before the closure can read an
     /// object, even when its key precedes the globals in the roots.
     pub(crate) fn prepare_materials(&mut self, store: &std::path::Path) -> Result<()> {
-        if self.resolved.get(&self.target).is_none_or(|s| s.materials.is_none())
-            && !level_store::key::Game::Halo3.owns(&self.scenario)
-        {
+        let key = self.globals.clone();
+        if !self.halo3_materials() {
+            // No material is appended: the level's own table is the one
+            // converted responses are resolved against.
+            if let Some(LooseTag { body: Body::Tree(level), .. }) = self.inner.read(&key)? {
+                self.material_names = Some(sheets::material_names(&level).map_err(|e| self.fail(&key, e))?);
+            }
             return Ok(());
         }
-        let key = self.globals.clone();
         let mut export = tags::repo::TagRepo::gameplay(store, map::CacheType::Multiplayer)?;
         let Some(LooseTag { body: Body::Tree(base), .. }) = export.read(&key)? else {
             return Err(self.fail(&key, "missing exported multiplayer globals"));
@@ -1196,6 +1245,9 @@ impl<S: TagSource> SandboxSource<S> {
         self.material_remap = sheets::MaterialRemap::prepare(&base, level).map_err(|e| self.fail(&key, e))?;
         // Keep the prepared globals through the normal swaps and closure.
         let built = self.build_globals(tag)?;
+        if let Body::Tree(t) = &built.body {
+            self.material_names = Some(sheets::material_names(t).map_err(|e| self.fail(&key, e))?);
+        }
         self.done.insert(key, built);
         Ok(())
     }
@@ -1215,7 +1267,9 @@ impl<S: TagSource> SandboxSource<S> {
     /// collision and models index past Halo 2's materials.
     fn materials(&mut self, mut tag: LooseTag) -> Result<LooseTag> {
         let named = self.resolved.get(&self.target).and_then(|s| s.materials.clone());
-        let halo3 = level_store::key::Game::Halo3.owns(&self.scenario);
+        // A Halo 3 level, or a build that reads Halo 3 tags (Halo 3 weapons
+        // on a Halo 2 level), whose sandbox has no sheet takes the aliases.
+        let halo3 = self.halo3_materials();
         let (key, port) = match named {
             Some(k) => (k, true),
             None if halo3 => (TagKey::new(FourCC(*b"matg"), h1_convert::materials::sheet::PATH.to_owned()), false),
@@ -1453,17 +1507,37 @@ impl<S: TagSource> SandboxSource<S> {
         let health = self.resolved.get(&self.target).expect("checked in new").health;
         let mut rec = self.rec_of(&tag)?;
         let changed = if health == Game::Halo1 {
-            let (bitmap, shader) = sandbox_health::strip();
+            let (ammo, backing) = sandbox_health::shaders();
             if self.held.is_none() {
                 self.held = Some(self.inner.keys().into_iter().collect());
             }
             let held = self.held.as_ref().expect("read above");
-            for k in [&bitmap, &shader] {
+            for k in [&ammo, &backing] {
                 if !held.contains(k) {
                     return Err(self.fail(&key, format!("the health meter draws {k}, which the store lacks")));
                 }
             }
-            sandbox_health::add_health(&mut rec, &bitmap, &shader).map_err(|e| self.fail(&key, e))?
+            match sandbox_health::shield_of(&rec, &ammo).map_err(|e| self.fail(&key, e))? {
+                None => false,
+                Some(shield) => {
+                    let Some(art) = self.inner.read(&shield.bitmap)? else {
+                        return Err(self.fail(&key, format!("the health meter is made from {}, which the store lacks", shield.bitmap)));
+                    };
+                    let strips = sandbox_health_strip::make(&shield.bitmap, &art, shield.sequences, &mut |r| {
+                        self.inner.raw(r).map_err(|e| e.to_string())
+                    })
+                    .map_err(|e| self.fail(&key, e))?;
+                    let changed = sandbox_health::add_health(&mut rec, &strips, &ammo, &backing)
+                        .map_err(|e| self.fail(&key, e))?;
+                    for (res, bytes) in strips.raws {
+                        self.strip_pixels.insert(res.hash, bytes);
+                    }
+                    for tag in [strips.fill, strips.backing] {
+                        self.strip_bitmaps.insert(tag.key.clone(), tag);
+                    }
+                    changed
+                }
+            }
         } else {
             sandbox_health::remove_health(&mut rec)
         };
@@ -1497,8 +1571,10 @@ impl<S: TagSource> SandboxSource<S> {
 
     /// `weapon.hud`'s writer: the HUD reference (`weap +0x2b0`) of `from`,
     /// the donor. A `from` with none leaves the weapon with none: the HUD
-    /// style has no panel for the role. Whether it changed the tag.
-    fn weapon_hud(&mut self, mut tag: LooseTag, from: &TagKey) -> Result<(LooseTag, bool)> {
+    /// style has no panel for the role. A weapon that zooms gets a HUD of
+    /// its own when the donor's has no zoom piece ([`Self::zoom_hud`]);
+    /// `hud_sandbox` is the `hud` axis's sandbox. Whether it changed the tag.
+    fn weapon_hud(&mut self, mut tag: LooseTag, from: &TagKey, hud_sandbox: &str) -> Result<(LooseTag, bool)> {
         let key = tag.key.clone();
         let Some(source) = self.inner.read(from)? else {
             return Err(self.fail(&key, format!("its HUD is {from}'s, which the store lacks")));
@@ -1510,6 +1586,10 @@ impl<S: TagSource> SandboxSource<S> {
                 .filter(|root| root.bytes.len() >= WEAPON_HUD + 8)
                 .and_then(|root| sheets::ref_at(root, WEAPON_HUD)),
             _ => return Err(self.fail(&key, format!("its HUD is {from}'s, an alias with no reference of its own"))),
+        };
+        let hud = match hud {
+            Some(h) => Some(self.zoom_hud(&tag, h, hud_sandbox)?),
+            None => None,
         };
         let Body::Tree(tree) = &mut tag.body else {
             return Err(self.fail(&key, "an alias has no HUD reference of its own"));
@@ -1523,6 +1603,90 @@ impl<S: TagSource> SandboxSource<S> {
         }
         let (tag, prompts_changed) = self.weapon_prompts(tag, &source)?;
         Ok((tag, hud_changed || prompts_changed))
+    }
+
+    /// The HUD a weapon draws, `base` being the donor's. A weapon that does
+    /// not zoom, or whose donor HUD has zoom pieces, or whose row says
+    /// `no_zoom_hud`, draws `base`. Otherwise it draws a copy of `base`
+    /// (`<weapon>_zoom_hud`) with the zoom pieces of the HUD sandbox's
+    /// weapon whose zoom is nearest ([`zoom::distance`], then the sandbox's
+    /// `zoom_donors`): the zoomed crosshair, zoom label and scope screen
+    /// effect, copied whole with their zoom state words. With no such
+    /// weapon it is an error naming the weapon.
+    fn zoom_hud(&mut self, weapon: &LooseTag, base: TagKey, hud_sandbox: &str) -> Result<TagKey> {
+        let key = weapon.key.clone();
+        let Some(mine) = zoom::zoom_of(&self.rec_of(weapon)?) else { return Ok(base) };
+        let Some(base_tag) = self.inner.read(&base)? else {
+            return Err(self.fail(&key, format!("its HUD is {base}, which the store lacks")));
+        };
+        let mut hud = self.rec_of(&base_tag)?;
+        if zoom::has_zoom(&hud) || self.opts_out_of_zoom_hud(&key) {
+            return Ok(base);
+        }
+        let (from, from_hud) = self.zoom_donor(&key, mine, hud_sandbox)?;
+        let pieces = zoom::add_zoom(&mut hud, &from_hud).map_err(|e| self.fail(&key, format!("{from}: {e}")))?;
+        let derived = TagKey::new(FourCC(*b"nhdt"), format!("{}_zoom_hud", key.path));
+        if self.inner.read(&derived)?.is_some() {
+            return Err(self.fail(&key, format!("a generated HUD would replace {derived}")));
+        }
+        let out = self.tag_of(&derived, &base_tag, &hud)?;
+        self.zoom_huds.insert(derived.clone(), out);
+        self.applied.zoom_huds.push(ZoomHud { weapon: key, hud: derived.clone(), base, zoom_from: from, pieces });
+        Ok(derived)
+    }
+
+    /// Whether a sandbox row names `weapon` with `no_zoom_hud`.
+    fn opts_out_of_zoom_hud(&self, weapon: &TagKey) -> bool {
+        self.resolved.sandboxes.iter().flat_map(|s| s.roles.values()).any(|row| {
+            matches!(row, crate::sandbox::Row::Tag(p)
+                if p.no_zoom_hud && (p.key == *weapon || p.precision.as_ref() == Some(weapon)))
+        })
+    }
+
+    /// The weapon of the `hud` axis's sandbox whose HUD has zoom pieces and
+    /// whose zoom is nearest `mine`, with its HUD's record.
+    fn zoom_donor(&mut self, weapon: &TagKey, mine: zoom::Zoom, hud_sandbox: &str) -> Result<(TagKey, Record)> {
+        let Some(x) = self.resolved.get(hud_sandbox) else {
+            return Err(self.fail(weapon, format!("the HUD sandbox {hud_sandbox:?} is not in the set")));
+        };
+        let mut cands: Vec<(usize, String, TagKey)> = Vec::new();
+        for (role, row) in &x.roles {
+            let crate::sandbox::Row::Tag(p) = row else { continue };
+            if !role.starts_with("weapon.") || p.key.group != FourCC(*b"weap") {
+                continue;
+            }
+            let rank = x.zoom_donors.iter().position(|r| r == role).unwrap_or(usize::MAX);
+            for k in std::iter::once(&p.key).chain(&p.precision) {
+                cands.push((rank, role.clone(), k.clone()));
+            }
+        }
+        let sandbox = x.id.clone();
+        let mut best: Option<((i64, i64), usize, String, TagKey, Record)> = None;
+        for (rank, role, k) in cands {
+            let Some(tag) = self.inner.read(&k)? else { continue };
+            let rec = self.rec_of(&tag)?;
+            let Some(theirs) = zoom::zoom_of(&rec) else { continue };
+            let Some(Val::Ref { target: Target::Key(h), .. }) = rec.get("hud") else { continue };
+            let Some(hud_tag) = self.inner.read(h)? else { continue };
+            let hud = self.rec_of(&hud_tag)?;
+            if !zoom::has_zoom(&hud) {
+                continue;
+            }
+            let order = (zoom::distance(mine, theirs), rank, role);
+            if best.as_ref().is_none_or(|(d, r, n, _, _)| order < (*d, *r, n.clone())) {
+                best = Some((order.0, order.1, order.2, k, hud));
+            }
+        }
+        match best {
+            Some((_, _, _, k, hud)) => Ok((k, hud)),
+            None => Err(self.fail(
+                weapon,
+                format!(
+                    "it zooms ({} levels, magnification {:?}) and its HUD has no zoom piece; sandbox {sandbox} has no weapon with a zoom HUD to take them from (a row with `no_zoom_hud: true` accepts the HUD as it is)",
+                    mine.levels, mine.range
+                ),
+            )),
+        }
     }
 
     /// `weapon.hud`'s other half: the item's prompt strings (`item +0xcc..
@@ -1716,11 +1880,13 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         let mut keys = self.inner.keys();
         keys.extend(self.numbers_apart.clone());
         keys.extend(self.port_graphs.keys().cloned());
+        keys.extend(self.zoom_huds.keys().cloned());
+        keys.extend(self.strip_bitmaps.keys().cloned());
         keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
-        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)) {
+        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)).or_else(|| self.zoom_huds.get(key)).or_else(|| self.strip_bitmaps.get(key)) {
             return Ok(Some(t.clone()));
         }
         if self.numbers_apart.as_ref() == Some(key) {
@@ -1731,6 +1897,11 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         };
         if let Some(remap) = self.material_remap {
             remap.apply(&mut tag, self.applied.materials).map_err(|why| self.fail(key, why))?;
+        }
+        // Whatever the gameplay axis, a response or material effect holds
+        // the index of its named material in the globals this build writes.
+        if let Some(names) = &self.material_names {
+            sheets::resolve_material_names(&mut tag, names).map_err(|why| self.fail(key, why))?;
         }
         if key.group == FourCC(*b"jmad") {
             weapon_modes::bind(&self.resolved, &self.target, &mut tag)
@@ -1770,6 +1941,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     }
 
     fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> {
+        if let Some(bytes) = self.strip_pixels.get(&raw.hash).filter(|b| b.len() == raw.len as usize) {
+            return Ok(bytes.clone());
+        }
         self.inner.raw(raw)
     }
 
@@ -1780,6 +1954,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     /// A swapped tag (scenario, globals, lists) is no bitmap: its region is
     /// the inner source's.
     fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<tags::repo::LowDetail>> {
+        if self.strip_bitmaps.contains_key(key) {
+            return Ok(None);
+        }
         self.inner.low_detail_region(key)
     }
 }

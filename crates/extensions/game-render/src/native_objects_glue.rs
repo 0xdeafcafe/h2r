@@ -3677,9 +3677,8 @@ impl ObjectsPass {
             return Ok(gfx::external::ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() });
         }
         let view = ViewInputs { size: t.size, ..*request };
-        // The sun's block holds the view's rows, not the mirror's: the
-        // reflection keeps retail's colour, as the world's does.
-        lit.set_sun_live(false);
+        // The frame graph installs the reflected projection for layer 3.
+        lit.set_sun_live(self.slot == ViewSlot::OpaqueBase && t.lighting == gfx::external::Lighting::Dynamic);
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         native_render::object_tap::set_pass(Some(self.tap_label(true)));
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
