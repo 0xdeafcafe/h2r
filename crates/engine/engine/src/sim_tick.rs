@@ -123,9 +123,8 @@ impl CallArgs {
 /// (docs/extensions/agent/agent-api-render.md, "`profile`: where a frame goes"):
 /// the target, the registers set and the first stack arguments, then what the
 /// callee's kind names. An AI callee (`ai_*`) names its actor (`eax`, the
-/// actor update's callees' argument). A Havok pair's substep
-/// (`havok_pair_substep`, the pair its second stack argument) and an agent's
-/// collide (`havok_agent_collide`, the bodies its first two) name the
+/// actor update's callees' argument). A Havok agent's collide
+/// (`havok_agent_collide`, the bodies its first two arguments) names the
 /// agent and its table, and each body's collidable, entity and Halo object
 /// (the entity's component record's object, as `0x1c3f30` reads it).
 /// A read that faults leaves its field out.
@@ -169,14 +168,6 @@ pub fn slow_args(name: &str, c: &CallArgs, m: &dyn GuestMemory) -> Vec<(&'static
         if let Some(actor) = c.regs[0] {
             v.push(("actor", actor));
         }
-    } else if name == "havok_pair_substep" {
-        // The pair: the two bodies' broadphase handles (`+0x10` into each collidable), then its agent.
-        let Some(pair) = c.stack[1] else { return v };
-        v.push(("pair", pair));
-        let (Ok(a), Ok(b), Ok(at)) = (m.u32(pair), m.u32(pair.wrapping_add(4)), m.u32(pair.wrapping_add(8))) else { return v };
-        agent(&mut v, at);
-        body(&mut v, a.wrapping_sub(0x10), A);
-        body(&mut v, b.wrapping_sub(0x10), B);
     } else if name == "havok_agent_collide" {
         if let Some(at) = c.regs[1] {
             agent(&mut v, at);
@@ -1432,30 +1423,26 @@ mod tests {
     use super::*;
 
     /// A slow callout is described by what it was given: an AI callee's
-    /// actor, a Havok pair's agent and both bodies with their objects.
+    /// actor, a Havok agent and both bodies with their objects.
     #[test]
-    fn a_slow_callout_names_its_actor_or_its_pair_and_bodies() {
+    fn a_slow_callout_names_its_actor_or_its_agent_and_bodies() {
         use guest_layout::testing::FakeGuest;
         let mut g = FakeGuest::new();
         g.map(0x0051_e000, 0x1000).map(0x0070_0000, 0x10000);
-        let (pair, agent, vt, entity_a, entity_b) = (0x0070_0000, 0x0070_0100, 0x0070_0200, 0x0070_1000, 0x0070_2000);
-        // The pair holds each body's broadphase handle (`+0x10` into its collidable, `+0xc` into its entity).
-        g.put_u32(pair, entity_a + 0x1c).put_u32(pair + 4, entity_b + 0x1c).put_u32(pair + 8, agent).put_u32(agent, vt);
+        let (agent, vt, entity_a, entity_b) = (0x0070_0100, 0x0070_0200, 0x0070_1000, 0x0070_2000);
+        g.put_u32(agent, vt);
         // Entity A's component property `0x2001` is component 3, whose record holds the object.
         let (props, pool, records) = (0x0070_3000, 0x0070_4000, 0x0070_5000);
         g.put_u32(entity_a + 0x30, props).put_u32(entity_a + 0x34, 1).put_u32(props, 0x2001).put_u32(props + 4, 0x0005_0003);
         g.put_u32(0x0051_e9b8, pool).put_u32(pool + 0x44, records).put_u32(records + 3 * 160 + 8, 0xe00a_0007);
-        let call = GuestCall::new(0x0031_6460).ecx(0x77).args([1, pair, 2, 3]);
-        let v = slow_args("havok_pair_substep", &CallArgs::of(&call), &g);
         let get = |v: &[(&str, u32)], k: &str| v.iter().find(|(n, _)| *n == k).map(|(_, w)| *w);
-        assert_eq!((get(&v, "target"), get(&v, "ecx"), get(&v, "arg1"), get(&v, "eax")), (Some(0x0031_6460), Some(0x77), Some(pair), None));
-        assert_eq!((get(&v, "pair"), get(&v, "agent"), get(&v, "agent_vt")), (Some(pair), Some(agent), Some(vt)));
-        assert_eq!((get(&v, "body_a"), get(&v, "entity_a"), get(&v, "object_a")), (Some(entity_a + 0xc), Some(entity_a), Some(0xe00a_0007)));
-        assert_eq!((get(&v, "entity_b"), get(&v, "object_b")), (Some(entity_b), None), "no component, no object");
         // An agent's collide: the agent in `ecx`, the bodies its first two arguments.
         let call = GuestCall::new(0x0040_0000).ecx(agent).args([entity_a + 0xc, entity_b + 0xc, 0, 0]);
         let v = slow_args("havok_agent_collide", &CallArgs::of(&call), &g);
-        assert_eq!((get(&v, "agent_vt"), get(&v, "object_a")), (Some(vt), Some(0xe00a_0007)));
+        assert_eq!((get(&v, "target"), get(&v, "ecx"), get(&v, "arg1")), (Some(0x0040_0000), Some(agent), Some(entity_b + 0xc)));
+        assert_eq!((get(&v, "agent"), get(&v, "agent_vt")), (Some(agent), Some(vt)));
+        assert_eq!((get(&v, "body_a"), get(&v, "entity_a"), get(&v, "object_a")), (Some(entity_a + 0xc), Some(entity_a), Some(0xe00a_0007)));
+        assert_eq!((get(&v, "entity_b"), get(&v, "object_b")), (Some(entity_b), None));
         let child = 0x0070_8000;
         g.put_u32(child + 0xc, entity_a + 0xc);
         let call = GuestCall::new(0x0040_0000).ecx(agent).args([child, entity_b + 0xc, 0, 0]);
@@ -1464,9 +1451,9 @@ mod tests {
         // An AI callee: its actor.
         let v = slow_args("ai_1f3190", &CallArgs::of(&GuestCall::new(0x001f_3190).eax(0xe001_0004)), &g);
         assert_eq!(get(&v, "actor"), Some(0xe001_0004));
-        // A pair that does not read: only what the call was given.
-        let v = slow_args("havok_pair_substep", &CallArgs::of(&GuestCall::new(1).args([0, 0x0900_0000])), &g);
-        assert_eq!((get(&v, "pair"), get(&v, "agent")), (Some(0x0900_0000), None));
+        // Unreadable bodies retain the supplied arguments.
+        let v = slow_args("havok_agent_collide", &CallArgs::of(&GuestCall::new(1).args([0, 0x0900_0000])), &g);
+        assert_eq!((get(&v, "arg1"), get(&v, "object_b")), (Some(0x0900_0000), None));
     }
 
     /// A tick's host usage adds up in the ledger.

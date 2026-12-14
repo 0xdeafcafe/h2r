@@ -78,12 +78,10 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   word: `target`, the registers it set (`eax` to `edi`), its first four
   stack arguments (`arg0` to `arg3`), and what the callee's kind names. An
   AI callee (`ai_*`) names `actor` (its `eax`, the actor update's callees'
-  argument). `havok_pair_substep` names its `pair` (its `arg1`), the
-  pair's `agent` and the agent's table `agent_vt`, and for each body
-  `body_a`/`body_b` (the collidable), `entity_a`/`entity_b` and
-  `object_a`/`object_b` (the Halo object of the entity's component, left
-  out when it has none). `havok_agent_collide` names the leaf agent
-  from `ecx` and the two collidables from its first two arguments.
+  argument). `havok_agent_collide` names its leaf `agent` from `ecx` and
+  its table `agent_vt`. For each of its first two arguments it reports
+  the collidable (`body_a` or `body_b`), the entity (`entity_a` or `entity_b`)
+  and its Halo object when present (`object_a` or `object_b`).
   Nested shapes report their own address and the root entity and object.
   The manager's process runs inside the pair pass. A new sphere contact's
   `havok_contact_add` reports the manager in `ecx` and the contact pointer
