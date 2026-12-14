@@ -369,6 +369,11 @@ multiplayer level resumed there played its round to the end, and the engine
 went to its main menu. View and lighting changes leave it held. Active
 tests keep running while a script or another editor is in front.
 
+The held game draws its first level frame from the launch pose. Studio
+waits for an in-level status before sending the latest camera over
+`render.view`. The game can report its map name before activation clears
+private views. A new connection starts with no camera retry delay.
+
 #### Follow the open map
 
 The live view shows the open map, and only it. Studio's own engine on its
@@ -524,7 +529,9 @@ mode nothing waits in Pending for a click.
 #### No loading screens
 
 The World waits for a frame of the level on every launch and reload.
-It skips menus, movies and the game's loading screens.
+It skips menus, movies and the game's loading screens; until the frame
+it shows Studio's own loading card ([loading.md](loading.md), "The World
+while a level loads").
 
 ```text
 World:  Launch and level progress                             ──► the game's render

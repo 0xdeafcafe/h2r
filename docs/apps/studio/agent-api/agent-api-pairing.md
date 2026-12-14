@@ -346,7 +346,10 @@ One game session per Studio instance, launched or connected locally or through a
   with `after_frames` (the `frames` of an earlier answer, exclusive) a
   frame taken after that many, and with `min_tick` one the game drew at
   that tick or later (a playing picture). With `level: true` the frame must also pass the World pane’s check for the open scenario, excluding load and menu frames. It answers `{ready, frames,
-  tick, state, elapsed_ms}`; `ready` is false when `timeout_ms` (at most
+  frame, present, tick, state, elapsed_ms}`. Compare `frame` with
+  `game.snapshot` to check that the capture shows the same frame.
+  `present` counts game presents. Both are null before a picture arrives.
+  `ready` is false when `timeout_ms` (at most
   120000, `game_wait::MAX_WAIT_MS`) passes first, and `state` is the
   picture's (`none` with no session). From the socket the call is held as
   `review.wait` is (`api::game_wait::Parked`, `Api::settle_waits`): each

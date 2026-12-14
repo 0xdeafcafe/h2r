@@ -278,7 +278,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 | Moment | What Studio shows |
 |---|---|
-| The live view starting | One quiet line, the same in the World's pill, the bar's link and the Game panel: `Preparing the live view of <level>…`. No load stage, percentage or engine map name (`mainmenu`) |
+| The live view starting | The World's loading card ([loading.md](loading.md), "The World while a level loads"): the level's name, the leg, a bar filled only by a measured share, the step in words. The bar's link and the Game panel keep the quiet line `Preparing the live view of <level>…`. No percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line, a thin progress line over the World's own frame; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
 | It failed | A centred explanation with **Restart** in the empty World |
 | Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |

@@ -13,10 +13,12 @@ pub mod actions;
 pub mod brain;
 pub mod gate;
 pub mod obs;
+pub mod places;
 pub mod plan;
 pub mod policy;
 pub mod replay;
 pub mod run;
+pub mod site;
 pub mod terrain;
 pub mod trace;
 

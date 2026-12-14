@@ -25,9 +25,11 @@ use crate::director::actions::{Action, Reply as ModelReply, Source};
 use crate::director::brain::rush::{RushBrain, StartSpec};
 use crate::director::brain::{BrainError, BrainEvent, Scripted};
 use crate::director::obs::ClientLink;
+use crate::director::places;
 use crate::director::plan::{self, Plan};
 use crate::director::replay;
 use crate::director::run::{BrainCtx, Made, Mode, Seat, StartOpts, State};
+use crate::director::site;
 use crate::director::terrain::{self, Fail, Spec};
 use crate::director::trace;
 
@@ -75,6 +77,13 @@ const METHODS: &[MethodDef] = &[
         "The room plans a run may name: id, mood note, pace target a wave, threat points, the verbs the model may use, the skulls and the local rules",
         "{}",
         r#"{"plans":"[{id,note,pace_target,threat_points,verbs,skulls,rules}]"}"#,
+        "null",
+    ),
+    def(
+        m::DIRECTOR_PLACES,
+        "The places `open_place` may open on a map, by id: {map?} (default the paired game's map in a run; the name is matched without case). Each is `{id, note, cells, open}`; the spec is never listed. Open to the Director's session. INVALID_PARAMS with no map named and no run on",
+        r#"{"map?":"string"}"#,
+        r#"{"map":"string","places":"[{id,note,cells,open}]"}"#,
         "null",
     ),
     def(
@@ -135,10 +144,17 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::DIRECTOR_TERRAIN,
-        "Owner and the Director's session. Build live terrain patches from a small spec: {spec, prefix? (default terrain), apply?}. The spec is {seed?, cells: [[i, j]] (1 to 64 lattice cells of 32 wu), base?, relief?: {amplitude, scale, octaves}, features?: [hill {at, radius, height} | pad {at, radius, z} | ramp {from: [x, y, z], to: [x, y, z], width} | hole {at, radius}] applied in order, blend? (wu, default 6), materials?: {flat, steep, steep_deg}}; one noise and the features give every sample, so patches that meet agree. Without apply it only builds and answers; with it the paired game gets the patches (`world.patch.set`, in chunks of 16) after `edit.map` gives the epoch and, when the game lists `world.ground`, the level's ground is read so the outer band of `blend` wu meets it. INVALID_PARAMS for a spec that cannot be built; REFUSED for apply when not paired or the game refuses",
+        "Owner and the Director's session. Build live terrain patches from a small spec: {spec, prefix? (default terrain), apply?}. The spec is {seed?, cells: [[i, j]] (1 to 64 lattice cells of 32 wu), base?, relief?: {amplitude, scale, octaves, ridged?, warp?}, features?: [hill {at, radius, height} | pad {at, radius, z} | ramp {from: [x, y, z], to: [x, y, z], width} | hole {at, radius} | road {points: [[x, y]] (2 to 16), width (3 to 16), shoulder?, grade_deg?, z?: [first, last]} | ridge {from, to, width, height} | basin {at, radius, depth, floor} | terrace {at, radius, z, steps, rise}] applied in order, blend? (wu, default 6), materials?: {flat, steep, steep_deg, road?, peak?, peak_z?}}; one noise and the features give every sample, so patches that meet agree. Without apply it only builds and answers; with it the paired game gets the patches (`world.patch.set`, in chunks of 16) after `edit.map` gives the epoch and, when the game lists `world.ground`, the level's ground is read so the outer band of `blend` wu meets it. INVALID_PARAMS for a spec that cannot be built; REFUSED for apply when not paired or the game refuses. With apply from the Director's session a run must be on, and the call is refused as an `open_place` is: while a live player is within 12 wu of the cells, or over 64 cells open (a `place` row in the trace says which)",
         r#"{"spec":"Spec","prefix?":"string","apply?":"boolean"}"#,
         r#"{"report":"{min,max,steepest_deg,steep_cells,cells,seams_ok}","patches":"[{id,at,z0,min,max}]","applied?":"integer","ground?":"boolean","game?":"[world.patch.set replies]"}"#,
         r#"{"spec":{"seed":7,"cells":[[0,0],[1,0]],"base":2,"features":[{"kind":"hill","at":[32,16],"radius":10,"height":4}]},"prefix":"den"}"#,
+    ),
+    def(
+        m::DIRECTOR_SITE,
+        "Owner and the Director's session. Build live structures (rooms, cover, walls, ramps, towers, rocks) from a small spec: {spec, prefix? (default site), apply?}. The spec is {seed?, at? [x, y], yaw_deg?, parts: [wall {from, to, height, thick?} | cover {at, yaw_deg?, length, height, thick?} | slab {at, size, z, thick?} | room {at, yaw_deg?, size, height, wall?, doors?: [{side n|e|s|w, offset?, width, height?}], roof?, floor?} | ramp {from: [x, y, z], to: [x, y, z], width} | tower {at, size, height, legs?} | rocks {at, radius, count, size: [min, max]}] (1 to 32; part positions are local to the site, x right, y forward), materials?: {wall, floor, trim, rock}, sink? (wu, default 0.3)}. Each part becomes convex hulls. Without apply it only builds and answers; with it the paired game gets the instances (`world.instance.set`, ids <prefix>:<part>, 16 a call) after `edit.map` gives the epoch, the instances it holds under <prefix>: are removed and, when the game lists `world.ground`, the live ground is read so each part sits `sink` wu under the lowest ground of its footprint. INVALID_PARAMS for a spec that cannot be built; REFUSED for apply when not paired or the game refuses",
+        r#"{"spec":"Spec","prefix?":"string","apply?":"boolean"}"#,
+        r#"{"report":"{parts,instances,hulls,faces,bounds}","instances":"[{id,hulls,faces}]","applied?":"integer","removed?":"integer","ground?":"boolean","game?":"[world.instance.set replies]"}"#,
+        r#"{"spec":{"seed":3,"parts":[{"kind":"room","at":[0,0],"size":[12,8],"height":3.2,"doors":[{"side":"s","width":2.4}]},{"kind":"cover","at":[8,-6],"length":3,"height":1.1}]},"prefix":"outpost"}"#,
     ),
 ];
 
@@ -156,6 +172,7 @@ impl Provider for DirectorApi {
             m::DIRECTOR_PLANS => Ok(json!({
                 "plans": plan::load().iter().map(Plan::to_json).collect::<Vec<_>>(),
             })),
+            m::DIRECTOR_PLACES => place_list(app, params),
             m::DIRECTOR_START => start(app, params),
             m::DIRECTOR_STOP => app.director.stop().map_err(|e| err(code::REFUSED, e)),
             m::DIRECTOR_OBS => app
@@ -171,6 +188,7 @@ impl Provider for DirectorApi {
             }
             m::DIRECTOR_REPLAY => replay(params),
             m::DIRECTOR_TERRAIN => build_terrain(app, params),
+            m::DIRECTOR_SITE => build_site(app, params),
             _ => return None,
         })
     }
@@ -248,6 +266,36 @@ fn replay(p: &Value) -> Reply {
     }))
 }
 
+/// `director.places`: the bank of a map, with which of its places are open.
+fn place_list(app: &App, p: &Value) -> Reply {
+    let run = app.director.places_open();
+    let named = match p.get("map") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(s)) => Some(s.clone()),
+        Some(_) => return Err(invalid("map: a map name")),
+    };
+    let map = named
+        .clone()
+        .or_else(|| run.as_ref().and_then(|(m, _)| m.clone()))
+        .ok_or_else(|| invalid("map: name a map (no run is on, or its game gave no map name)"))?;
+    let open: Vec<String> = match &run {
+        Some((Some(m), open)) if m.eq_ignore_ascii_case(&map) => open.clone(),
+        _ => Vec::new(),
+    };
+    let list: Vec<Value> = places::for_map(&map)
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "note": p.note,
+                "cells": p.cells(),
+                "open": open.contains(&p.id),
+            })
+        })
+        .collect();
+    Ok(json!({ "map": map, "places": list }))
+}
+
 /// `director.terrain`: builds the spec; with `apply` it asks the paired
 /// game for its epoch and ground and sends the patches
 /// (`director/terrain.rs`).
@@ -276,9 +324,46 @@ fn build_terrain(app: &App, p: &Value) -> Reply {
     }
     // A spec that cannot be built is refused before any game is asked.
     terrain::validate(&spec, &prefix).map_err(invalid)?;
+    // The Director's session meets the gate's clear and cell checks, on the
+    // run's own link (`director/run.rs`, `Core::terrain`).
+    if from_director() {
+        return app.director.terrain(spec, prefix).map_err(fail);
+    }
     let (endpoint, _paused) = super::preview::paired(app)?;
     let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
     terrain::run(Some(&mut link), &spec, &prefix).map_err(fail)
+}
+
+/// `director.site`: builds the spec; with `apply` it asks the paired game
+/// for its epoch and ground and sends the instances (`director/site.rs`).
+fn build_site(app: &App, p: &Value) -> Reply {
+    let spec: site::Spec = serde_json::from_value(
+        p.get("spec")
+            .cloned()
+            .ok_or_else(|| invalid("spec: the site to build"))?,
+    )
+    .map_err(|e| invalid(format!("spec: {e}")))?;
+    let prefix = match p.get("prefix") {
+        None | Some(Value::Null) => "site".to_owned(),
+        Some(Value::String(s)) => s.clone(),
+        Some(_) => return Err(invalid("prefix: a string")),
+    };
+    let apply = match p.get("apply") {
+        None | Some(Value::Null) => false,
+        Some(v) => v.as_bool().ok_or_else(|| invalid("apply: true or false"))?,
+    };
+    let fail = |f: Fail| match f {
+        Fail::Invalid(e) => invalid(e),
+        Fail::Game(e) => err(code::REFUSED, e),
+    };
+    if !apply {
+        return site::run(None, &spec, &prefix).map_err(fail);
+    }
+    // A spec that cannot be built is refused before any game is asked.
+    site::validate(&spec, &prefix).map_err(invalid)?;
+    let (endpoint, _paused) = super::preview::paired(app)?;
+    let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
+    site::run(Some(&mut link), &spec, &prefix).map_err(fail)
 }
 
 /// A frames file: one `{frame, tick}` line a video frame, sorted.
@@ -497,6 +582,7 @@ fn rush_maker(
             dir,
             catalogue: ctx.catalogue.clone(),
             plan: ctx.plan.clone(),
+            places: ctx.places.clone(),
         };
         let brain = RushBrain::start(rush, run, spec)?;
         let session = brain.session();
@@ -815,6 +901,19 @@ mod tests {
             assert!(from_director());
         });
         assert!(!from_director());
+    }
+
+    #[test]
+    fn the_directors_terrain_with_apply_needs_a_run() {
+        let app = App::new();
+        let p = json!({"spec": {"cells": [[0, 0]]}, "apply": true});
+        let e = as_director(|| build_terrain(&app, &p)).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("no run"), "{}", e.message);
+        // The owner's call is unchanged: unpaired, it is refused for that.
+        let e = build_terrain(&app, &p).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(!e.message.contains("no run"), "{}", e.message);
     }
 
     #[test]

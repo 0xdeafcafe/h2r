@@ -17,7 +17,8 @@
     "give_lives",
     "bring_back",
     "bonus_round",
-    "set_sun"
+    "set_sun",
+    "open_place"
   ],
   "skulls": [
     "famine",

@@ -22,6 +22,8 @@ struct Log {
     tick: u64,
     seq: u32,
     wave: u8,
+    /// The player's position.
+    pos: [f32; 3],
 }
 
 /// An invented Firefight host: one player standing still, no actors.
@@ -30,6 +32,8 @@ struct Fake {
     log: Arc<Mutex<Log>>,
     role: &'static str,
     running: bool,
+    /// The map `edit.map` names; none: the game lists no `edit.map`.
+    map: Option<&'static str>,
 }
 
 impl Fake {
@@ -38,6 +42,7 @@ impl Fake {
             log: Arc::default(),
             role: "host",
             running: true,
+            map: None,
         };
         fake.log.lock().unwrap().wave = 2;
         fake
@@ -45,6 +50,19 @@ impl Fake {
 
     fn set_wave(&self, wave: u8) {
         self.log.lock().unwrap().wave = wave;
+    }
+
+    fn set_pos(&self, pos: [f32; 3]) {
+        self.log.lock().unwrap().pos = pos;
+    }
+
+    fn patch_calls(&self) -> Vec<Value> {
+        let log = self.log.lock().unwrap();
+        log.calls
+            .iter()
+            .filter(|(m, _)| m == "world.patch.set")
+            .map(|(_, p)| p.clone())
+            .collect()
     }
 
     fn set_tick(&self, tick: u64) {
@@ -66,7 +84,7 @@ impl GameLink for Fake {
         matches!(
             method,
             "firefight.state" | "firefight.kit" | "world.ai" | "world.object" | "firefight.command"
-        )
+        ) || (self.map.is_some() && matches!(method, "edit.map" | "world.patch.set"))
     }
 
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
@@ -99,9 +117,11 @@ impl GameLink for Fake {
             }),
             "world.ai" => json!({"at": tick, "globals": null, "actors": []}),
             "world.object" => json!({"at": tick, "object": {
-                "pos": [0.0, 0.0, 0.0], "aim": [0.0, -1.0, 0.0], "body": 1.0, "shield": 1.0,
+                "pos": log.pos, "aim": [0.0, -1.0, 0.0], "body": 1.0, "shield": 1.0,
                 "alive": true,
             }}),
+            "edit.map" => json!({"name": self.map, "epoch": 3}),
+            "world.patch.set" => json!({"set": 1, "live": 1}),
             "firefight.command" => {
                 log.seq += 1;
                 json!({
@@ -145,7 +165,20 @@ fn make(
     Receiver<Ask>,
     Sender<Result<Vec<BrainEvent>, BrainError>>,
 ) {
-    let fake = Fake::new();
+    make_on(name, o, Fake::new())
+}
+
+/// [`make`] over a game the test set up.
+fn make_on(
+    name: &str,
+    o: &StartOpts,
+    fake: Fake,
+) -> (
+    Core,
+    Fake,
+    Receiver<Ask>,
+    Sender<Result<Vec<BrainEvent>, BrainError>>,
+) {
     let (ask_tx, ask_rx) = mpsc::channel();
     let (ans_tx, ans_rx) = mpsc::channel();
     let asks = matches!(o.mode, Mode::Scripted | Mode::Rush).then_some(ask_tx);
@@ -1038,4 +1071,116 @@ fn the_session_and_each_turns_words_are_in_the_trace() {
     assert_eq!(items[1].tool.as_deref(), Some("director.act"));
     assert_eq!(words[1].error.as_deref(), Some("rush session read: gone"));
     assert!(words[1].items.is_none());
+}
+
+fn open_knoll() -> Action {
+    Action::OpenPlace {
+        place: "knoll".into(),
+    }
+}
+
+/// A scripted run on the Coagulation fake, the brain's two channel ends leaked
+/// so no send to it fails.
+fn on_coagulation(name: &str, pos: [f32; 3]) -> (Core, Fake) {
+    let mut fake = Fake::new();
+    fake.map = Some("Coagulation");
+    fake.set_pos(pos);
+    let (core, fake, asks, ans) = make_on(name, &opts(Mode::Scripted), fake);
+    std::mem::forget((asks, ans));
+    (core, fake)
+}
+
+fn place_rows(core: &Core) -> Vec<PlaceRow> {
+    rows_where(core, |r| match r {
+        Row::Place(p) => Some(p),
+        _ => None,
+    })
+}
+
+#[test]
+fn open_place_opens_the_map_bank_through_the_gate_and_traces_it() {
+    let (mut core, fake) = on_coagulation("place-ok", [0.0, 0.0, 0.0]);
+    assert_eq!(core.gate.catalogue.places.len(), 1);
+    assert_eq!(
+        core.gate.place_lines(),
+        vec![format!(
+            "knoll: {} (2 cells, closed)",
+            core.gate.catalogue.places[0].note
+        )]
+    );
+    run_secs(&mut core, &fake, 0, 3);
+    let out = rush_act(&mut core, vec![open_knoll()]).unwrap();
+    assert_eq!(out["verdicts"][0]["kind"], "ok", "{out}");
+    assert_eq!(out["verdicts"][0]["applied"]["method"], "world.patch.set");
+    let patches = fake.patch_calls();
+    assert_eq!(patches.len(), 1);
+    assert_eq!(patches[0]["patches"][0]["id"], "knoll:2,-4");
+    assert!(
+        core.gate.place_lines()[0].ends_with("(2 cells, open)"),
+        "{:?}",
+        core.gate.place_lines()
+    );
+    assert_eq!(lock(&core.shared).open, vec!["knoll".to_owned()]);
+    let rows = place_rows(&core);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(
+        (rows[0].id.as_str(), rows[0].cells, rows[0].source, rows[0].verdict),
+        ("knoll", 2, Source::Rush, VerdictKind::Ok)
+    );
+    // A second open of the same place is refused and sends nothing.
+    run_secs(&mut core, &fake, 3, 5);
+    let out = rush_act(&mut core, vec![open_knoll()]).unwrap();
+    assert_eq!(out["verdicts"][0]["kind"], "refused");
+    assert_eq!(out["verdicts"][0]["check"], "ids");
+    assert_eq!(fake.patch_calls().len(), 1);
+    assert_eq!(place_rows(&core).len(), 2);
+}
+
+#[test]
+fn open_place_is_refused_while_a_player_stands_near_the_ground() {
+    let (mut core, fake) = on_coagulation("place-near", [80.0, -110.0, 0.0]);
+    run_secs(&mut core, &fake, 0, 3);
+    let out = rush_act(&mut core, vec![open_knoll()]).unwrap();
+    assert_eq!(out["verdicts"][0]["kind"], "refused", "{out}");
+    assert_eq!(out["verdicts"][0]["check"], "reach");
+    assert!(fake.patch_calls().is_empty());
+    let rows = place_rows(&core);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].verdict, VerdictKind::Refused);
+    assert!(rows[0].reason.contains("within 12 wu"), "{}", rows[0].reason);
+}
+
+#[test]
+fn the_directors_terrain_meets_the_same_clear_and_cell_checks() {
+    let spec: terrain::Spec = serde_json::from_value(json!({"cells": [[2, -4]]})).unwrap();
+    let (mut core, fake) = on_coagulation("terrain-near", [80.0, -110.0, 0.0]);
+    run_secs(&mut core, &fake, 0, 3);
+    let Err(Fail::Game(why)) = core.terrain(spec.clone(), "den".into()) else {
+        panic!("a player stands on the cell");
+    };
+    assert!(why.contains("within 12 wu"), "{why}");
+    assert!(fake.patch_calls().is_empty());
+    assert_eq!(place_rows(&core)[0].verdict, VerdictKind::Refused);
+
+    let (mut core, fake) = on_coagulation("terrain-far", [0.0, 0.0, 0.0]);
+    run_secs(&mut core, &fake, 0, 3);
+    let v = core.terrain(spec.clone(), "den".into()).unwrap();
+    assert_eq!(v["applied"], 1);
+    assert_eq!(fake.patch_calls().len(), 1);
+    assert_eq!(core.gate.open_cells(), 1);
+    assert_eq!(place_rows(&core)[0].verdict, VerdictKind::Ok);
+    // The cell budget: 64 cells are open at most.
+    let many: Vec<[i32; 2]> = (0..64).map(|i| [i, 40]).collect();
+    let big: terrain::Spec = serde_json::from_value(json!({"cells": many})).unwrap();
+    let Err(Fail::Game(why)) = core.terrain(big, "wide".into()) else {
+        panic!("over the budget");
+    };
+    assert!(why.contains("64 cells"), "{why}");
+}
+
+#[test]
+fn a_run_with_no_observation_refuses_the_directors_terrain() {
+    let (mut core, _fake) = on_coagulation("terrain-none", [0.0, 0.0, 0.0]);
+    let spec: terrain::Spec = serde_json::from_value(json!({"cells": [[0, 0]]})).unwrap();
+    assert!(matches!(core.terrain(spec, "den".into()), Err(Fail::Game(_))));
 }

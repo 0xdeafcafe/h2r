@@ -688,6 +688,7 @@ pub mod method {
     // `rate` are the owner's (api/scope.rs).
     pub const DIRECTOR_STATUS: &str = "director.status";
     pub const DIRECTOR_PLANS: &str = "director.plans";
+    pub const DIRECTOR_PLACES: &str = "director.places";
     pub const DIRECTOR_START: &str = "director.start";
     pub const DIRECTOR_STOP: &str = "director.stop";
     pub const DIRECTOR_OBS: &str = "director.obs";
@@ -697,6 +698,7 @@ pub mod method {
     pub const DIRECTOR_RUNS: &str = "director.runs";
     pub const DIRECTOR_REPLAY: &str = "director.replay";
     pub const DIRECTOR_TERRAIN: &str = "director.terrain";
+    pub const DIRECTOR_SITE: &str = "director.site";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";

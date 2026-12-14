@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use agent_proto::firefight::{
-    Appended, Command, CommandParams, CommandReply, Director, DirectorRun, Kit, KitZone, Log, Role,
-    State,
+    Appended, Command, CommandParams, CommandReply, Director, DirectorRun, Kit, KitPods, KitShip, KitZone, Log, Role,
+    ShipKind, State,
 };
 use agent_proto::{Object, code};
 use guest_layout::GuestMemory;
@@ -165,6 +165,8 @@ impl Source for Fake {
             characters: 1,
             hunt_orders: vec![Some(0), None],
             hold_orders: vec![Some(1), None],
+            ships: vec![KitShip { kind: ShipKind::Phantom, ready: true, zones_with_path: 2 }],
+            pods: KitPods { squad: 4, player: 8, falls: 5 },
         })
     }
 }
@@ -381,6 +383,11 @@ fn kit_reads_the_loaded_scenario() {
     assert_eq!(k["classes"], json!({"elite": 0}));
     assert_eq!(k["bases"], json!([[4.0, 5.0, 6.0], [-4.0, -5.0, 6.0]]));
     assert_eq!(k["hunt_orders"], json!([0, null]));
+    assert_eq!(
+        k["ships"],
+        json!([{"kind": "phantom", "ready": true, "zones_with_path": 2}])
+    );
+    assert_eq!(k["pods"], json!({"squad": 4, "player": 8, "falls": 5}));
     let e = h.err(&mut g, method::KIT, json!({"zone": 1}));
     assert_eq!(e["code"], code::INVALID_PARAMS);
     // A fault reading the scenario.

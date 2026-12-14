@@ -103,6 +103,15 @@ pub(super) fn judge(
     out
 }
 
+/// The spec of a place of the catalogue.
+fn place_spec(g: &Gate, id: &str) -> Option<crate::director::terrain::Spec> {
+    g.catalogue
+        .places
+        .iter()
+        .find(|p| p.id == id)
+        .map(|p| p.spec.clone())
+}
+
 fn shape(a: &Action, source: Source, plan: &RoomPlan, g: &Gate) -> Result<(), String> {
     if matches!(a, Action::Wait { .. }) {
         return Ok(());
@@ -177,6 +186,14 @@ fn one(
             }
             if !g.catalogue.zones.contains(zone) {
                 return no(i, Check::Ids, format!("the kit has no zone {zone}"));
+            }
+        }
+        Action::OpenPlace { place } => {
+            if !g.catalogue.places.iter().any(|p| p.id == *place) {
+                return no(i, Check::Ids, format!("this map has no place {place}"));
+            }
+            if g.opened.iter().any(|(id, _)| id == place) {
+                return no(i, Check::Ids, "that place is open already");
             }
         }
         Action::SendSquad { slot, .. } | Action::WithdrawSquad { slot } => {
@@ -276,6 +293,20 @@ fn one(
                     return no(i, Check::DirectorBudget, "that skull flipped a moment ago");
                 }
             }
+            Action::OpenPlace { place } => {
+                let spec = place_spec(g, place);
+                let gap = u64::from(g.tuning.place_gap_s) * TICKS_S;
+                if g.last_place
+                    .is_some_and(|t| obs.tick.saturating_sub(t) < gap)
+                {
+                    return no(i, Check::DirectorBudget, "a place opened a moment ago");
+                }
+                if let Some(spec) = spec
+                    && let Err((Check::DirectorBudget, why)) = g.terrain_check(obs, &spec)
+                {
+                    return no(i, Check::DirectorBudget, why);
+                }
+            }
             Action::GiveLives { .. } if g.lives_round == Some((obs.set, obs.round)) => {
                 return no(
                     i,
@@ -311,6 +342,14 @@ fn one(
                 return no(i, Check::Reach, "a player is looking at that squad");
             }
         }
+        Action::OpenPlace { place } => {
+            if let Some(spec) = place_spec(g, place)
+                && let Err(why) =
+                    crate::director::places::clear(&obs.players, &spec, g.tuning.place_clear_wu)
+            {
+                return no(i, Check::Reach, why);
+            }
+        }
         _ => {}
     }
 
@@ -333,6 +372,11 @@ fn one(
             g.skulls.push((*id, obs.tick));
         }
         Action::GiveLives { .. } => g.lives_round = Some((obs.set, obs.round)),
+        Action::OpenPlace { place } => {
+            let cells = place_spec(g, place).map_or(0, |s| s.cells.len());
+            g.opened.push((place.clone(), cells));
+            g.last_place = Some(obs.tick);
+        }
         _ => {}
     }
     g.recent.push_back(obs.tick);

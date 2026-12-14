@@ -49,6 +49,8 @@ pub struct StartSpec {
     pub catalogue: Value,
     /// The first plan as JSON.
     pub plan: Value,
+    /// The map's places, one line each (`places::line`).
+    pub places: Vec<String>,
 }
 
 /// State the threads share with the brain.
@@ -90,7 +92,7 @@ impl RushBrain {
         std::fs::create_dir_all(&cwd).map_err(|e| BrainError::Send(e.to_string()))?;
         std::fs::write(
             &prompt,
-            first_message(&spec.catalogue, &spec.plan, &spec.run_id),
+            first_message(&spec.catalogue, &spec.plan, &spec.places, &spec.run_id),
         )
         .map_err(|e| BrainError::Send(e.to_string()))?;
 

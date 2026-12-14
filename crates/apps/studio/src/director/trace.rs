@@ -18,7 +18,7 @@ pub use writer::{Writer, read_rows, run_id};
 use serde::{Deserialize, Serialize};
 
 use super::actions::{Reply, Source};
-use super::gate::{Applied, Verdict};
+use super::gate::{Applied, Verdict, VerdictKind};
 use super::obs::Obs;
 use super::plan::RoomPlan;
 
@@ -37,6 +37,7 @@ pub enum Row {
     Words(WordsRow),
     Outcome(WindowRow),
     Reaction(ReactionRow),
+    Place(PlaceRow),
     Fallback(FallbackRow),
     Score(Score),
 }
@@ -206,6 +207,21 @@ pub enum Moved {
     Toward,
     Away,
     Stayed,
+}
+
+/// One place or Director terrain judged: `open_place` and `director.terrain`
+/// with `apply` from the Director's socket each write one, besides their
+/// usual rows.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlaceRow {
+    /// The place's id, or the terrain's prefix.
+    pub id: String,
+    pub cells: usize,
+    pub source: Source,
+    /// `ok`, or `refused` (also an apply the game failed).
+    pub verdict: VerdictKind,
+    /// Empty for `ok`; at most 120 bytes.
+    pub reason: String,
 }
 
 /// `why`: "turn_timeout", "send_failed", "session_gone", "out_of_turns", "no_account".

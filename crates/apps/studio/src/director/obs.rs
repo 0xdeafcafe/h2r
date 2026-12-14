@@ -95,6 +95,10 @@ pub struct PlayerObs {
     /// The zone within 20 degrees of the aim vector, nearest by angle.
     pub look_zone: Option<u8>,
     pub look_at: Look,
+    /// World position; None when the game gave none. `open_place` is
+    /// refused while a live player has none.
+    #[serde(default)]
+    pub pos: Option<[f32; 3]>,
 }
 
 /// Enemy: an actor within 10 degrees of the aim vector.

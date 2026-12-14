@@ -1,7 +1,7 @@
 # Loading levels off the UI thread
 
 Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, an imported level, a Halo 1 map) and their tag documents read on a worker; a source's directory and executable, a browsed map's tags, bitmaps, models and saves still read on the UI thread.
-Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `Session::install`). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`.
+Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's loading card), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
 Switch: none (`Loads::background`, set by the window).
 
 Opening a level reads its scenario, structure, collision, pathfinding,
@@ -48,9 +48,10 @@ App::land -> Session::install / install_package / install_derived / open_referen
    (`Session::read_options`: whether scenes are built, the disc's scene
    palette, the cached scenes) and starts the worker. The old level
    closes at once; the Scene, Scripts, Viewport and Inspector panels show
-   the loading state with the stage and a bar (`App::panel_state`), and
-   a notice over the work area shows the same with **Cancel**
-   (`Studio::busy_notice`).
+   the loading state with the stage and a bar (`App::panel_state`), the
+   World holds the loading card with **Cancel** ("The World while a level
+   loads" below), and with the World off screen a notice over the work
+   area shows the same (`Studio::busy_notice`).
 3. The worker runs `work`: for a package, `session::package_source`
    resolves the patch over the disc's map (the disc's map alone, with
    the reason, when it does not resolve); for a new map,
@@ -112,6 +113,37 @@ stopped open leaves no thread behind. Inline opens (tests, `--serve`,
 replayed agent calls) read no tags ahead: `App::sync_tags` reads them
 when something first asks.
 
+### The play copy
+
+The World's own game boots at rest on the open level
+(`Play::begin_rest_copy`), and outside a store image it boots from a
+preview copy of the document (`warm_copy::Pending`). A background open
+starts that copy during the read instead of after the landing:
+`read_map_offering` hands the source and the `PreviewSnapshot` (saved
+areas loaded) to the worker once the scenario reads, and
+`Pending::offered` writes the private file on its own thread while the
+structure, collision and art read.
+
+```text
+read_map_offering: scenario -> load_areas -> offer ─> "Studio play copy" writes preparing-N.map
+                   structure, collision, ... art      (beside the read)
+App::land -> Loads::play_copy = (generation, copy @ new world_rev)
+Play::begin_rest_copy -> Loads::take_play_copy -> matches? -> rest_copy
+                                               \-> no: drop it, Pending::start as ever
+```
+
+| Case | What happens |
+|---|---|
+| background open of a map, package or new map, `live_world` on, nothing playing, native sandbox (`Pending::wanted`) | the copy starts at the offer |
+| store image, Halo 1 map, inline open (tests, `--serve`, replays) | none: the store launches without a copy, the rest as before |
+| the open is stopped, superseded or fails | the copy drops with the read; its file goes with it (`Ready`'s drop) |
+| another open starts before Play takes it | dropped (`Loads::supersede`, generation) |
+| Play takes it | rechecks `needs_rest_copy`, the sandbox, the direct store launch, then `Pending::matches`: same source, world revision, file stamp and snapshot. Otherwise dropped and a new copy starts |
+
+The copy never launches a game itself, and Play never waits on it longer
+than on its own copy: one still writing becomes `rest_copy` and
+`poll_rest_copy` takes it as ever.
+
 ### Reading the tag store
 
 The worker opens an imported level with `StoreLevels::store_file`. For a
@@ -131,6 +163,48 @@ its first layer. A Halo 2 disc package carries only the patch.
 `crates/apps/studio/src/app/store_levels_tests.rs` covers both sources and
 `crates/tools/scenario-edit/src/save_tests.rs` checks that an unrelated raw
 file can be missing during open.
+
+### The World while a level loads
+
+From the click to the game's first frame of the level the World shows
+one card, centred on the empty pane (`ui/play/loading.rs`, drawn by
+`PlayUi::overlay` and `PlayUi::world_note`). The game's picture replaces
+it at its first frame here (`play::world_cut`), as
+[game-view.md](game-view.md), "No loading screens", says.
+
+Studio sends the opening camera with the held launch (`--editor-view`).
+The game binds the eye to the requested scenario on its first loaded
+draw, after activation clears the old camera. A camera already placed
+by the tool takes precedence. Later frames follow `render.view` as usual.
+
+```text
+┌ ─────────────────────────────────────────┐
+  OPENING LEVEL
+  Ascension
+  ● Scenario ── ○ Game ── ○ First frame
+  ████████████▌░░░░│░░░░│░░░░│░░░░│░░░░
+  Reading the structure · stage 4 of 9  1.4 s
+                                    Cancel
+└ ─────────────────────────────────────────┘
+```
+
+| Leg | When | Bar | Step line | Cancel |
+|---|---|---|---|---|
+| Scenario | `App::loading` is `Some` | stage of stages, a mark per stage | `Reading <stage> · stage n of N`, elapsed | yes: `App::cancel_load` |
+| Game | the game starts or connects | a sweep: nothing measures it | `Starting the game`, the link's text, or the exit and restart | no |
+| Game | the game reports a map load (`Play::game_load`) | the game's own `LoadState::fraction` | the load's stage in words, elapsed | no |
+| Frame | paired, no load, no frame here yet | a sweep | `Waiting for the level's first frame` | no |
+
+Only measured shares fill the bar; no percentage is printed. The caption
+reads `OPENING LEVEL` for the read and `STARTING LIVE VIEW` after it; the
+hero line is the level's name. Done legs are OK green, the current one
+pulses in the accent. A pane too small for the card gets one line at its
+foot with the same bar and **Cancel**.
+
+A failed start keeps its own card with **Restart** (`PlayUi::world_note`);
+a failed read logs `<map>: <why>` and leaves no level, as above. With the
+World on screen the work area's busy notice leaves the read out
+(`PlayUi::took_read_card`); on any other tool it shows the read.
 
 ### One open at a time
 
@@ -153,10 +227,13 @@ open drops it.
 | Who | Does |
 |---|---|
 | `main.rs` | sets `app.loads.background` for the window; adds `"loading"` to the redraw's busy reasons; polls between frames |
-| `ui.rs` | `Studio::frame` polls; `Studio::busy_notice` draws the progress and Cancel; `Studio::moving` keeps frames coming |
+| `ui.rs` | `Studio::frame` polls; the World pane hands its rect to `PlayUi::overlay` while a level reads; `Studio::busy_notice` draws the progress and Cancel when the World did not (`PlayUi::took_read_card`); `Studio::moving` keeps frames coming |
+| `ui/play/loading.rs` | the World's loading card: `scenario`, `game_load`, `waiting`, `draw` |
 | `App::loading()` | the open in flight as a `Progress` (label, stage, step of total, elapsed) |
 | `App::wait_loads()` | blocks until the open in flight lands (tests) |
 | `scenario_edit::session::read_map` | the level read, no session; `ReadMap` |
+| `scenario_edit::session::read_map_offering` | the same, offering the source and `PreviewSnapshot` after the scenario reads |
+| `Loads::take_play_copy` | the landed open's play copy, for `Play::begin_rest_copy` |
 | `Session::install`, `install_package`, `install_derived` | make a read the open level |
 
 ## The agent API

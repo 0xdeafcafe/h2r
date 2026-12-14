@@ -8,12 +8,15 @@ use serde_json::{Value, json};
 use super::slots::Slots;
 use super::{Applied, Verdict};
 use crate::director::actions::{Action, Arrive, SendAt};
+use crate::director::places::Place;
+use crate::director::terrain;
 
 /// The game, as the gate sees it: the observation's link, so the loop
 /// hands one connection to both. A test scripts it.
 pub use crate::director::obs::GameLink;
 
 const SUN: &str = "render.sun";
+const PATCH_SET: &str = "world.patch.set";
 
 /// The `firefight.command` commands one action maps to, in order. `slot` is
 /// the slot a spawn took; `lives` the team's pool now.
@@ -74,7 +77,7 @@ pub fn commands(action: &Action, slot: Option<u8>, lives: u16) -> Vec<Command> {
             Command::Round { index: *round },
             Command::Wave { index: *wave },
         ],
-        Action::Wait { .. } | Action::SetSun { .. } => Vec::new(),
+        Action::Wait { .. } | Action::SetSun { .. } | Action::OpenPlace { .. } => Vec::new(),
     }
 }
 
@@ -122,6 +125,34 @@ fn failed(method: &str, slot: Option<u8>, why: String) -> Applied {
     }
 }
 
+/// An `open_place` that cannot be sent.
+pub(super) fn failed_place(why: &str) -> Applied {
+    failed(PATCH_SET, None, why.to_owned())
+}
+
+/// Opens `place` in the game: `terrain::run` with the place's id as the
+/// prefix. `tick` is the game's answer's, when it gives one; a failure comes
+/// back as `engine_error`.
+pub fn send_place(link: &mut dyn GameLink, place: &Place) -> Applied {
+    match terrain::run(Some(link), &place.spec, &place.id) {
+        Ok(v) => {
+            let tick = v["game"]
+                .as_array()
+                .and_then(|a| a.iter().rev().find_map(|r| r["tick"].as_u64()))
+                .or_else(|| v["tick"].as_u64())
+                .unwrap_or(0);
+            Applied {
+                tick,
+                seq: None,
+                method: PATCH_SET.into(),
+                slot: None,
+                engine_error: None,
+            }
+        }
+        Err(terrain::Fail::Invalid(e) | terrain::Fail::Game(e)) => failed(PATCH_SET, None, e),
+    }
+}
+
 /// Send one checked action to the game and read the answer. A spawn takes
 /// its slot from `slots`; a call that fails comes back as an `Applied`
 /// with `engine_error` and no `seq`, and gives the slot back.
@@ -137,6 +168,9 @@ pub fn send(link: &mut dyn GameLink, action: &Action, slots: &mut Slots) -> Appl
     }
     if let Action::SetSun { yaw, seconds, .. } = action {
         return send_sun(link, action, yaw.is_some() && *seconds > 0);
+    }
+    if matches!(action, Action::OpenPlace { .. }) {
+        return failed_place("an open_place is sent with its place");
     }
     if !link.has(method::COMMAND) {
         return failed(

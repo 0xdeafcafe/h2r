@@ -57,6 +57,15 @@ fn tuning() -> GateTuning {
     }
 }
 
+/// A place of the given lattice cells; the first player of `obs()` is far from all.
+fn place(id: &str, cells: &[[i32; 2]]) -> crate::director::places::Place {
+    crate::director::places::Place {
+        id: id.into(),
+        note: format!("the {id} ground"),
+        spec: serde_json::from_value(json!({"cells": cells})).unwrap(),
+    }
+}
+
 fn gate() -> Gate {
     Gate::new(
         Catalogue {
@@ -64,6 +73,7 @@ fn gate() -> Gate {
             zones: [1u8, 2, 3].into_iter().collect(),
             max_count: 8,
             max_tier: 3,
+            places: vec![place("a", &[[0, 0], [1, 0]]), place("b", &[[0, 5]]), place("c", &[[0, 9], [1, 9]])],
         },
         tuning(),
     )
@@ -96,7 +106,7 @@ fn plan() -> RoomPlan {
     serde_json::from_value(json!({
         "id": "calm", "note": "", "pace_target": [0.5, 0.5, 0.5, 0.5, 0.5], "threat_points": 20,
         "verbs": ["spawn_squad", "send_squad", "withdraw_squad", "set_skull", "give_lives",
-            "bring_back", "bonus_round", "set_sun"],
+            "bring_back", "bonus_round", "set_sun", "open_place"],
         "skulls": ["famine", "low_gravity"], "sun": null, "rules": []
     }))
     .unwrap()
@@ -770,4 +780,177 @@ fn judge_does_not_call_the_game() {
         Source::Policy,
     );
     assert!(l.calls.is_empty() && v[0].applied.is_none());
+}
+
+fn open(id: &str) -> Action {
+    Action::OpenPlace { place: id.into() }
+}
+
+/// `obs()` with its player at `pos` and the clock at `tick`.
+fn obs_at(pos: Option<[f32; 3]>, tick: u64) -> Obs {
+    let mut o = obs();
+    o.tick = tick;
+    o.players[0].pos = pos;
+    o
+}
+
+fn reply_at(o: &Obs, actions: Vec<Action>) -> Reply {
+    Reply {
+        based_on_tick: o.tick,
+        plan: "calm".into(),
+        actions,
+        why: "x".into(),
+    }
+}
+
+fn judge_at(g: &mut Gate, o: &Obs, a: Action, source: Source) -> Verdict {
+    g.judge(&reply_at(o, vec![a]), o, &plan(), source).remove(0)
+}
+
+/// Far from every cell of `place()`: the ground is around x 0..64, y 0..320.
+const FAR: [f32; 3] = [500.0, 500.0, 0.0];
+
+#[test]
+fn open_place_ids_names_a_place_of_the_map_not_open_already() {
+    let mut g = gate();
+    let o = obs_at(Some(FAR), 1000);
+    refused(&judge_at(&mut g, &o, open("nowhere"), Source::Policy), Check::Ids);
+    let v = judge_at(&mut g, &o, open("a"), Source::Policy);
+    assert_eq!((v.kind, v.check), (VerdictKind::Ok, Check::Confirm));
+    assert_eq!(g.open_ids().collect::<Vec<_>>(), ["a"]);
+    // Open: a second open of the same place is refused, later too.
+    let later = obs_at(Some(FAR), 1000 + 61 * 30);
+    let v = judge_at(&mut g, &later, open("a"), Source::Policy);
+    refused(&v, Check::Ids);
+    assert!(v.reason.contains("open already"));
+}
+
+#[test]
+fn open_place_needs_the_plan_to_list_the_verb_for_a_model() {
+    let mut g = gate();
+    let o = obs_at(Some(FAR), 1000);
+    let mut p = plan();
+    p.verbs.retain(|v| v != "open_place");
+    let v = g.judge(&reply_at(&o, vec![open("a")]), &o, &p, Source::Rush);
+    refused(&v[0], Check::Shape);
+    let v = g.judge(&reply_at(&o, vec![open("a")]), &o, &plan(), Source::Rush);
+    assert_eq!(v[0].kind, VerdictKind::Ok);
+}
+
+#[test]
+fn open_place_is_one_in_place_gap_s() {
+    let mut g = gate();
+    let o = obs_at(Some(FAR), 1000);
+    assert_eq!(judge_at(&mut g, &o, open("a"), Source::Policy).kind, VerdictKind::Ok);
+    let soon = obs_at(Some(FAR), 1000 + 59 * 30);
+    refused(&judge_at(&mut g, &soon, open("b"), Source::Policy), Check::DirectorBudget);
+    let then = obs_at(Some(FAR), 1000 + 60 * 30);
+    assert_eq!(judge_at(&mut g, &then, open("b"), Source::Policy).kind, VerdictKind::Ok);
+}
+
+#[test]
+fn open_place_stops_at_place_cells_open_in_all() {
+    let mut g = gate();
+    g.tuning.place_cells = 3;
+    g.tuning.place_gap_s = 0;
+    let o = obs_at(Some(FAR), 1000);
+    assert_eq!(judge_at(&mut g, &o, open("a"), Source::Policy).kind, VerdictKind::Ok);
+    assert_eq!(g.open_cells(), 2);
+    // `c` has two cells: 2 + 2 is over 3.
+    let v = judge_at(&mut g, &o, open("c"), Source::Policy);
+    refused(&v, Check::DirectorBudget);
+    assert!(v.reason.contains("3 cells"), "{}", v.reason);
+    // `b` has one: 2 + 1 fits.
+    assert_eq!(judge_at(&mut g, &o, open("b"), Source::Policy).kind, VerdictKind::Ok);
+    assert_eq!(g.open_cells(), 3);
+}
+
+#[test]
+fn open_place_reach_refuses_a_live_player_within_place_clear_wu() {
+    let mut g = gate();
+    // Cells [0, 0] and [1, 0] span x 0..64, y 0..32: 12 wu east of them is 76.
+    let near = obs_at(Some([76.0, 16.0, 3.0]), 1000);
+    let v = judge_at(&mut g, &near, open("a"), Source::Policy);
+    refused(&v, Check::Reach);
+    assert!(v.reason.contains("12 wu"), "{}", v.reason);
+    // The owner's own call meets it too.
+    refused(&judge_at(&mut g, &near, open("a"), Source::Manual), Check::Reach);
+    assert!(g.open_ids().next().is_none(), "a refusal opens nothing");
+    let clear = obs_at(Some([76.5, 16.0, 3.0]), 1000);
+    assert_eq!(judge_at(&mut g, &clear, open("a"), Source::Policy).kind, VerdictKind::Ok);
+}
+
+#[test]
+fn open_place_reach_ignores_the_dead_and_refuses_an_unknown_position() {
+    let mut g = gate();
+    let mut o = obs_at(None, 1000);
+    let v = judge_at(&mut g, &o, open("a"), Source::Policy);
+    refused(&v, Check::Reach);
+    assert!(v.reason.contains("not known"), "{}", v.reason);
+    o.players[0].alive = false;
+    assert_eq!(judge_at(&mut g, &o, open("a"), Source::Policy).kind, VerdictKind::Ok);
+}
+
+/// A game that lists what a place needs.
+struct PlaceLink {
+    calls: Vec<(String, Value)>,
+    fail_patch: bool,
+}
+
+impl GameLink for PlaceLink {
+    fn has(&self, method: &str) -> bool {
+        matches!(method, "edit.map" | "world.patch.set")
+    }
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.calls.push((method.to_owned(), params));
+        match method {
+            "edit.map" => Ok(json!({"epoch": 4})),
+            "world.patch.set" if self.fail_patch => Err("the game refused the patches".into()),
+            _ => Ok(json!({"set": 2, "tick": 777})),
+        }
+    }
+}
+
+#[test]
+fn open_place_is_sent_as_its_terrain_and_marked_open() {
+    let mut g = gate();
+    let mut l = PlaceLink { calls: Vec::new(), fail_patch: false };
+    let o = obs_at(Some(FAR), 1000);
+    let v = g.run(&mut l, &reply_at(&o, vec![open("a")]), &o, &plan(), Source::Policy);
+    assert_eq!(v[0].kind, VerdictKind::Ok);
+    let ap = v[0].applied.as_ref().unwrap();
+    assert_eq!((ap.method.as_str(), ap.tick, ap.seq, ap.engine_error.clone()), ("world.patch.set", 777, None, None));
+    let names: Vec<&str> = l.calls.iter().map(|c| c.0.as_str()).collect();
+    assert_eq!(names, ["edit.map", "world.patch.set"]);
+    let ids: Vec<&Value> = l.calls[1].1["patches"].as_array().unwrap().iter().map(|p| &p["id"]).collect();
+    assert_eq!(ids, [&json!("a:0,0"), &json!("a:1,0")]);
+    assert!(g.place_lines()[0].ends_with("(2 cells, open)"));
+    assert!(g.place_lines()[1].ends_with("(1 cells, closed)"));
+}
+
+#[test]
+fn a_failed_apply_leaves_the_place_closed_and_free_to_try_again() {
+    let mut g = gate();
+    let mut l = PlaceLink { calls: Vec::new(), fail_patch: true };
+    let o = obs_at(Some(FAR), 1000);
+    let v = g.run(&mut l, &reply_at(&o, vec![open("a")]), &o, &plan(), Source::Policy);
+    let ap = v[0].applied.as_ref().unwrap();
+    assert!(ap.engine_error.as_deref().unwrap().contains("refused the patches"));
+    assert_eq!(ap.method, "world.patch.set");
+    assert!(g.open_ids().next().is_none());
+    assert_eq!(g.open_cells(), 0);
+    l.fail_patch = false;
+    let v = g.run(&mut l, &reply_at(&o, vec![open("a")]), &o, &plan(), Source::Policy);
+    assert_eq!(v[0].applied.as_ref().unwrap().engine_error, None);
+    assert_eq!(g.open_cells(), 2);
+}
+
+#[test]
+fn a_game_without_the_patch_methods_fails_the_apply() {
+    let mut g = gate();
+    let mut l = Link::new();
+    let o = obs_at(Some(FAR), 1000);
+    let v = g.run(&mut l, &reply_at(&o, vec![open("a")]), &o, &plan(), Source::Policy);
+    assert!(v[0].applied.as_ref().unwrap().engine_error.is_some());
+    assert!(g.open_ids().next().is_none());
 }

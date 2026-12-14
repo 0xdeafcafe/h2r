@@ -70,6 +70,7 @@ fn obs() -> Obs {
             idle: 0,
             look_zone: Some(1),
             look_at: Look::Enemy,
+            pos: Some([10.0, -20.0, 1.5]),
         }],
         zones: vec![ZoneObs {
             id: 2,
@@ -121,7 +122,7 @@ fn obs() -> Obs {
 const OBS: &str = r#"{"v":1,"t":12,"tick":360,"phase":"fighting","set":1,"round":2,"wave":3,"plan":"open",
 "team":{"lives":5,"score":100,"alive":1,"down":0,"skulls":["famine"]},
 "players":[{"id":0,"alive":true,"hp":1.0,"shield":null,"zone":2,"zone_wu":30.5,"base_wu":80.0,"vehicle":null,
-"weapon":"rifle","speed":3.0,"hit_10s":0.0,"deaths":0,"since_death":12,"idle":0,"look_zone":1,"look_at":"enemy"}],
+"weapon":"rifle","speed":3.0,"hit_10s":0.0,"deaths":0,"since_death":12,"idle":0,"look_zone":1,"look_at":"enemy","pos":[10.0,-20.0,1.5]}],
 "zones":[{"id":2,"player_wu":30.5,"reach_s":12.25,"actors":3,"looked_30s":true,"visited":false}],
 "threat":{"live":3,"cap":20,"reserve":4,"allies":0,"mine":1,"by_class":{"grunt":3},"engaging":2,"nearest_wu":25.0,"far":0},
 "pace":{"now":0.5,"avg_30s":0.25,"avg_120s":0.125,"target":0.5,"kills_30s":2,"since_kill":4,"since_spawn":6,"since_action":8},
@@ -590,6 +591,7 @@ fn the_chat_is_refused_the_three_owner_only_methods() {
     for method in [
         m::DIRECTOR_STATUS,
         m::DIRECTOR_PLANS,
+        m::DIRECTOR_PLACES,
         m::DIRECTOR_STOP,
         m::DIRECTOR_OBS,
         m::DIRECTOR_DECISIONS,
@@ -664,3 +666,33 @@ fn director_terrain_builds_without_a_game_and_applying_needs_one() {
         .unwrap_err();
     assert_eq!(e.code, code::REFUSED);
 }
+
+#[test]
+fn director_places_lists_a_maps_bank_without_the_spec() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    let v = api
+        .call(&mut app, m::DIRECTOR_PLACES, json!({"map": "Coagulation"}))
+        .unwrap();
+    assert_eq!(v["map"], "Coagulation");
+    let places = v["places"].as_array().unwrap();
+    assert_eq!(places.len(), 1);
+    assert_eq!(places[0]["id"], "knoll");
+    assert_eq!(places[0]["cells"], 2);
+    assert_eq!(places[0]["open"], false);
+    assert!(places[0]["note"].as_str().unwrap().len() <= 120);
+    assert!(places[0].get("spec").is_none());
+    // An unknown map has none.
+    let v = api
+        .call(&mut app, m::DIRECTOR_PLACES, json!({"map": "nowhere"}))
+        .unwrap();
+    assert_eq!(v["places"], json!([]));
+    // With no run and no map there is nothing to name.
+    let e = api.call(&mut app, m::DIRECTOR_PLACES, json!({})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    let e = api
+        .call(&mut app, m::DIRECTOR_PLACES, json!({"map": 3}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
