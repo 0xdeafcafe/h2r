@@ -68,9 +68,9 @@ pub fn stamp(disc_len: u64, wanted: &[DiscEntry]) -> String {
     text
 }
 
-// The three campaign caches complete the character roster and AI styles
-// (including the Sentinel). Coagulation supplies terrain shader templates.
-const TEMPLATE_MAPS: [&str; 4] = ["01a_tutorial", "04b_floodlab", "07a_highcharity", "coagulation"];
+// These exports supply AI styles (including the Sentinel), Marine ranks
+// and terrain shaders missing from the shared caches.
+const TEMPLATE_MAPS: [&str; 4] = ["01a_tutorial", "03a_oldmombasa", "04b_floodlab", "07a_highcharity"];
 
 /// The extraction order also determines the stamp. A store made with an
 /// incomplete set of templates must be extended before the next import.
@@ -194,7 +194,7 @@ mod tests {
         let w = wanted(&all).unwrap();
         assert_eq!(
             w.iter().map(|x| x.stem.as_str()).collect::<Vec<_>>(),
-            ["mainmenu", "shared", "single_player_shared", "01a_tutorial", "04b_floodlab", "07a_highcharity", "coagulation"]
+            ["mainmenu", "shared", "single_player_shared", "01a_tutorial", "03a_oldmombasa", "04b_floodlab", "07a_highcharity"]
         );
         assert_ne!(caches, stamp(100, &w));
     }
