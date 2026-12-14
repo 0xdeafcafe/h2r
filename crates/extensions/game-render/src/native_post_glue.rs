@@ -1452,7 +1452,7 @@ pub fn map_effects(
 /// Loads map `name`'s screen effects on a thread of their own into
 /// `slot`; a map that does not load draws no screen effect, which the feature names.
 fn spawn_load(name: String, generation: u64, slot: Arc<Mutex<EffectsSlot>>) {
-    let spawned = background::spawn("native-post load", move || {
+    let spawned = background::spawn_load("native-post load", move || {
         let current = || generation == render_bridge::native_map_work::generation();
         let Some(_load) = native_map::begin_load(timeline::setup::Stage::World, current) else { return };
         let _scope = mem_watch::scope("native.post.load");

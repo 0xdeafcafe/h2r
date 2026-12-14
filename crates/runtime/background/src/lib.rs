@@ -84,17 +84,33 @@ where
     F: FnOnce() -> T + Send + 'static,
     T: Send + 'static,
 {
+    spawn_named(name.into(), lower_current, f)
+}
+
+/// One-shot work the map loader must join before the first frame. Use
+/// user-initiated QoS on Apple and normal thread priority elsewhere.
+/// The browser uses the same cooperative queue for both kinds of job.
+pub fn spawn_load<F, T>(name: impl Into<String>, f: F) -> io::Result<Job<T>>
+where
+    F: FnOnce() -> T + Send + 'static,
+    T: Send + 'static,
+{
+    spawn_named(name.into(), || {
+        #[cfg(target_vendor = "apple")]
+        imp::load();
+    }, f)
+}
+
+fn spawn_named<T: Send + 'static>(name: String, setup: fn(), f: impl FnOnce() -> T + Send + 'static) -> io::Result<Job<T>> {
     #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
-    return Builder::new()
-        .name(name.into())
-        .spawn(move || {
-            lower_current();
-            f()
-        })
-        .map(|thread| Job { thread });
+    return Builder::new().name(name).spawn(move || {
+        setup();
+        f()
+    }).map(|thread| Job { thread });
     #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
     {
-        Ok(Job { page: page::spawn(name.into(), f) })
+        let _ = setup;
+        Ok(Job { page: page::spawn(name, f) })
     }
 }
 
@@ -661,6 +677,14 @@ mod imp {
     /// `QOS_CLASS_UTILITY` from `sys/qos.h`.
     const QOS_CLASS_UTILITY: u32 = 0x11;
 
+    /// `QOS_CLASS_USER_INITIATED` from `sys/qos.h`.
+    const QOS_CLASS_USER_INITIATED: u32 = 0x19;
+
+    pub fn load() {
+        // SAFETY: sets the calling thread's own QoS class, with no pointers.
+        unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0); }
+    }
+
     /// `QOS_CLASS_USER_INTERACTIVE` from `sys/qos.h`.
     const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
 
@@ -771,6 +795,19 @@ mod tests {
         .join()
         .unwrap();
         assert_eq!(class, 0x21);
+    }
+
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_load_from_a_background_thread_runs_at_user_initiated_qos() {
+        unsafe extern "C" {
+            fn qos_class_self() -> u32;
+        }
+        let class = spawn("parent", || {
+            // SAFETY: reads the calling thread's own class.
+            spawn_load("loader", || unsafe { qos_class_self() }).unwrap().join().unwrap()
+        }).unwrap().join().unwrap();
+        assert_eq!(class, 0x19);
     }
 
     #[cfg(target_vendor = "apple")]

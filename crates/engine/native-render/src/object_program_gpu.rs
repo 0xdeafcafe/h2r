@@ -767,25 +767,16 @@ impl LitModelInput {
         self.parts.is_empty() && self.layers.is_empty()
     }
 
-    /// The distinct sources [`LitObjects::add_model`] asks the shader
-    /// cache for on `device`, in program order: each program's WGSL with
-    /// its stereo entry as `LitObjects::program` builds it. None when the
-    /// model's draws are refused before any program is made. A load hands
-    /// them to a [`crate::shader_cache::Prewarm`] ahead of the upload.
-    pub fn program_sources(&self, device: &wgpu::Device) -> Vec<String> {
-        if !self.valid_draw_references() {
-            return Vec::new();
+    /// Offer sources in upload order. The prewarm deduplicates across
+    /// the whole load, before allocating a copy of the shader source.
+    pub fn prewarm(&self, device: &wgpu::Device, prewarm: &mut crate::shader_cache::Prewarm) {
+        if !self.valid_draw_references() || prewarm.workers() == 0 {
+            return;
         }
-        let mut seen = std::collections::HashSet::new();
-        self.programs
-            .iter()
-            .map(|p| {
-                let p = &p.pass.program;
-                crate::stereo::single_pass::program_source(device, &p.wgsl, p.stereo_entry.as_deref())
-            })
-            .filter(|source| seen.insert(crate::shader_cache::key(source)))
-            .map(std::borrow::Cow::into_owned)
-            .collect()
+        for p in &self.programs {
+            let p = &p.pass.program;
+            prewarm.submit(crate::stereo::single_pass::program_source(device, &p.wgsl, p.stereo_entry.as_deref()));
+        }
     }
 
     fn valid_draw_references(&self) -> bool {
