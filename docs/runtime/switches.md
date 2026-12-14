@@ -141,7 +141,6 @@ the final result through that directory.
 | Switch | What |
 |---|---|
 | `cargo xtask prune --compact` | Opt in to trimming older library feature variants in one target. Preview with `--dry-run`. See [build output retention](../dev/build-speed.md#older-copies-of-workspace-units). |
-| `H2_SCRIPTS_DIR` | Set by `scripts/agent-drive` and `scripts/agent-hook` to the checkout’s scripts directory. The Forge screenshot tool uses it to locate the default output directory and the build hook uses it to find the pruning script. |
 | `H2_REPO_ROOT` | The checkout whose `content/`, `disc/` and other repository files `h2`, `h2-editor` and the tools read (`cli_common::repo_root`). Unset: the checkout the binary was built from. Set it when a worktree's build carries another checkout's path from the shared compile cache. |
 | `H2_SKULL_YAW`, `H2_SKULL_PITCH`, `H2_SKULL_ROLL` | Degrees that override the skull model's fine-tune constants (`MODEL_YAW_DEGREES`, `MODEL_PITCH_DEGREES`, `MODEL_ROLL_DEGREES`) in the `skulls_model::gpu::preview` test only, so angles can be tried without a code change. The game reads only the constants. [The model picture](../extensions/game/skulls.md#the-model-picture) |
 | `H2_SKULL_CANDIDATES` | `yaw/pitch/roll` triples in degrees, comma separated, added to the candidate orientations the `skulls_model::gpu::preview` test draws side by side in `candidates.png`. One that is not upright and face-on by the preview's measure is left off. [The model picture](../extensions/game/skulls.md#the-model-picture) |
