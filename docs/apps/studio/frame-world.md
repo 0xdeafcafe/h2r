@@ -293,8 +293,11 @@ method whose shape is not fixed yet.
 ## Engine pages
 
 Session, Rendering and Objects are pages about the running game, never
-the open scenario. Each is a draw of `(ui, app)` with no state of its own,
-so any tab can host it:
+the open scenario. Each is a page of the strip of its own, one of each,
+opened by its Engine menu row or `shell.open {page}` and drawn over the
+whole width whatever the dock shows or hides (`Studio::page` in
+`ui/frame.rs`; [frame.md](frame.md#pages-and-focus)). Each draw is
+`(ui, app)` with no state of its own:
 
 | Page | Code | Read from the game | Shown |
 |---|---|---|---|

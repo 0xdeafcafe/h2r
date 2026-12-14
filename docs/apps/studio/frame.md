@@ -62,9 +62,9 @@ place, and none is listed in two (`document_tabs.rs`, a test in
 | Item | Place |
 |---|---|
 | Menus (Workspace, Content, Rules, Engine, Live, Package, the game's session) | the global bar, and nothing else |
-| Device builds and job status | **Devices** in the global bar |
+| Device builds and job status | **Devices** in the global bar opens the Devices page; its job status stays on the button |
 | The two homes, **World** and **Tags** | the switch at the left of the document row; the default dock omits both tabs even when only Tags is available |
-| Open maps and documents (a tag, a script, a package), and the link pages (VR, Engine, Films, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
+| Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, VR, Captures, Packages, Strings, Fonts) | the document row: the link pages after the switch, then the documents, each in open order |
 | Documents that do not fit | the **+n** menu at the end of the tabs; no tab is drawn past the window's edge |
 | Chain links | the right end of the document row, when the row is 640 points or wider |
 | A Map home tool | its icon on the place's rail, or a tab where the place has no rail ([Docking](#docking)) |
@@ -89,7 +89,7 @@ app state ──► App::front_page ──► App::page_body ──► ui/frame.
 
 | # | When | Page |
 |---|---|---|
-| 1 | Home is shown (`frame.home`) | Home, or Devices |
+| 1 | Home is shown (`frame.home`) | Home |
 | 2 | the chain is on a link page's link | that link page |
 | 3 | the Tags home is shown with no tab's link in front | Tags |
 | 4 | an empty editor: Home's layout, nothing open, no maps to list | Home |
@@ -104,22 +104,43 @@ toggle.
 | Page | Key | Body it draws |
 |---|---|---|
 | Home | `home` | Home's page (`first_start`) |
-| Devices | `devices` | over Home's area (`first_start`) |
 | World | `world` | the dock. Pinned: first in the strip while a level is open; the strip never closes it. The map's tab is this page |
 | Tags | `tags` | the dock, with the tag tree |
 | Scripts, Cinematics | `scripts`, `cinematics` | their own body |
-| VR, Films, Packages | `vr`, `films`, `packages` | `bench` (full width) |
-| Engine, Strings, Fonts | `engine`, `strings`, `fonts` | the dock, the link in its Bench |
+| Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
+| Devices | `devices` | its own page (`page:devices`): device builds |
+| VR, Captures, Packages, Strings, Fonts | `vr`, `films`, `packages`, `strings`, `fonts` | `bench` (full width), the link with its head |
+| UI, HUD | `ui`, `hud` | `bench`: their tool's document tab, open with no screen or HUD in it |
 | A document | its tab's key | `bench` for playlists, a script, game setup, a screen, a HUD or a package, and for a voice, a Forge variant or a package item with no level open; the dock for the map, a tag, and a tool's document its tag's link brought |
 
 **Link pages.** A link page is a page a chain link opens with no document
-tab of its own (`LinkPage`): `game:vr`, any other `game:` link,
-`films:`/`film:`/`shot:`, `pkg:`, `text:`, `font:`. It joins the strip the
-first time its link is in front, from any open (`App::sync_pages`), and
-keeps the link it was left on. Its tab brings that link back
-(`App::open_page`); a middle-click or **Close page** takes it off the strip.
-The old open actions are translated into the page they open:
-`OpenEngineVr` is `vr`, `OpenEngineBench` `engine`, `OpenText` `strings`,
+tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
+`game:objects`, `devices:builds`, `films:`/`film:`/`shot:`, `pkg:`,
+`text:`, `font:`. A face of the game (`game:face/...`) is no page: it is
+the inspector's, on the Bench of the page in front. A link page joins the
+strip the first time its link is in front, from any open
+(`App::sync_pages`), and keeps the link it was left on. Its tab brings that
+link back; a middle-click or **Close page** takes it off the strip. None
+draws in the dock, whose Bench can be hidden: the Engine pages and Devices
+draw their own page, the others the full-width Bench.
+
+**Opening a page.** Every page opens one way, by its key
+(`App::open_page`, run as `Action::OpenPage`): the Content and Engine menu
+rows, the bar's **Devices**, the strip and `shell.open {page}`. There is one
+of each page; opening one that is open brings it forward.
+
+| Menu row | Key | With nothing to show |
+|---|---|---|
+| Engine > Session, Rendering, Objects | `session`, `rendering`, `objects` | no game paired: the page says how to start or connect one (`ui::engine_page::offline`) |
+| Engine > VR | `vr` | no headset: the VR page's own state |
+| Engine > UI, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
+| Devices (the bar) | `devices` | no device: the Devices panel says what is missing |
+| Content > Tag repo | `tags` | the Tags home, indexing or empty |
+| Content > Strings, Fonts, Captures | `strings`, `fonts`, `films` | their own empty states |
+
+`home`, `world`, `scripts` and `cinematics` open the same way; World,
+Scripts and Cinematics need a level (refused without one). The old open
+actions are the same opens: `OpenEngineVr` is `vr`, `OpenText` `strings`,
 `OpenFonts` `fonts`.
 
 The strip, in order: World (while a level is open), Tags, the level's
