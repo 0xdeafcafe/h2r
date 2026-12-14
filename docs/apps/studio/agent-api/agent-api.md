@@ -414,7 +414,9 @@ Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 
 ### Director
 
-`director.*`: watch the paired Firefight game, nudge it through a gate, trace and rate the run. `start`, `act` and `rate` are the owner's; `act`, `obs`, `terrain` and `places` are also the Director's session's, on its own socket. See [The Director](../director.md).
+`director.expedition {action?}` runs [Falls Road](../director.md#falls-road) on a paired Incursion game. Use `check` to build offline and `status` (default) for the current order and progress. Only the owner can `start` or `stop` the expedition.
+
+The other `director.*` methods watch a paired Firefight game, apply actions through a gate, and trace and rate the run. The Director's own socket admits `act`, `obs`, `terrain`, `site`, `places` and `templates` only. See [The Director](../director.md).
 
 ### Reviews
 

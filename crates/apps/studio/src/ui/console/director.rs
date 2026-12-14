@@ -504,6 +504,7 @@ impl Source {
 /// What a click asks the panel to do after the frame is drawn.
 enum Intent {
     Start(Source),
+    Expedition(&'static str),
     SignIn,
     Stop,
     Rate(bool),
@@ -522,6 +523,8 @@ pub(super) struct Panel {
     feel: Option<usize>,
     /// The last refusal or the last rating's answer.
     note: Option<String>,
+    /// A start refusal before the expedition worker could run.
+    expedition_note: Option<String>,
     /// The run already rated.
     rated: Option<String>,
     /// The agent picked when both are signed in (an index into
@@ -533,6 +536,56 @@ pub(super) struct Panel {
 
 fn runs_dir(app: &App) -> std::path::PathBuf {
     app.data_root().join("director").join("runs")
+}
+
+/// The game clock advances at 30 ticks per second. Round a countdown up so
+/// the last fractional second stays visible.
+fn order_line(j: &Value) -> Option<String> {
+    let n = j["retries"].as_u64()?;
+    let retries = if n == 1 { "retry" } else { "retries" };
+    let mut line = format!("{} · {n} {retries} left", j["order"].as_str()?);
+    if j["phase"] == "respawn" {
+        line.push_str(" · Returning to checkpoint");
+    } else if j["phase"] == "active" {
+        if let Some(left) = j["race"]["remaining_ticks"].as_u64() {
+            line.push_str(&format!(" · {} s left", left.div_ceil(30)));
+        } else if let Some(needed) = j["hold"]["required_ticks"].as_u64() {
+            if j["hold"]["activated"] == true {
+                line.push_str(" · Activated, head to the exit");
+            } else {
+                let held = j["hold"]["held_ticks"].as_u64().unwrap_or(0);
+                line.push_str(&format!(" · Optional hold on foot {}/{} s", held / 30, needed / 30));
+            }
+        }
+    }
+    Some(line)
+}
+
+fn falls_road(ui: &Ui, status: &Value, paired: bool) -> Option<Intent> {
+    theme::group_header(ui, "Incursion · Falls Road");
+    let state = status["state"].as_str().unwrap_or("idle");
+    let active = matches!(state, "building" | "driving");
+    let (label, action, off) = if active {
+        ("Stop Falls Road", "stop", None)
+    } else {
+        ("Start Falls Road", "start", (!paired).then_some("Pair with a game on Incursion first"))
+    };
+    let clicked = controls::action_off(ui, label, "director-expedition", off);
+    if state == "idle" {
+        ui.text_wrapped("Pair with Incursion and start on the pad to drive all five places.");
+    } else {
+        ui.text_disabled(format!(
+            "{} · {} patches · {} instances",
+            state, status["patches"], status["instances"]
+        ));
+        if active && let Some(order) = order_line(&status["journey"]) {
+            ui.text_wrapped(order);
+        }
+        if let Some(error) = status["error"].as_str() {
+            ui.text_colored(theme::ERROR, error);
+        }
+    }
+    clicked.then_some(Intent::Expedition(action))
 }
 
 impl Panel {
@@ -548,11 +601,23 @@ impl Panel {
         let mut status = app.director.status();
         status["account"] = account_json(app.director.account().as_ref(), app.director.brain_info());
         let model = Model::from_status(&status, paired, app.director.last_run());
+        let expedition = app.expedition.status();
         let mut intent = None;
         theme::panel_pane(ui, "##console-director", 0.0, WindowFlags::empty(), || {
-            intent = self.body(ui, &model);
+            let drive = falls_road(ui, &expedition, paired);
+            if let Some(note) = &self.expedition_note {
+                ui.text_colored(theme::ERROR, note);
+            }
+            theme::group_header(ui, "Firefight");
+            intent = self.body(ui, &model).or(drive);
         });
         match intent {
+            Some(Intent::Expedition(action)) => {
+                self.expedition_note = crate::api::Api::new()
+                    .call(app, studio_proto::method::DIRECTOR_EXPEDITION, json!({"action": action}))
+                    .err()
+                    .map(|e| e.message);
+            }
             Some(Intent::Start(source)) => {
                 let agent = (source == Source::Rush)
                     .then(|| model.account.pick(self.agent))
@@ -899,6 +964,20 @@ mod tests {
             "cadence_s": 15, "slow": false
         });
         v
+    }
+
+    #[test]
+    fn expedition_orders_show_the_clock_or_hold_progress() {
+        let mut j = json!({"order":"BEAT THE DROP", "phase":"active", "retries":2,
+            "race":{"remaining_ticks":31}});
+        assert_eq!(order_line(&j).unwrap(), "BEAT THE DROP · 2 retries left · 2 s left");
+        j["race"] = Value::Null;
+        j["hold"] = json!({"required_ticks":600,"held_ticks":299});
+        assert!(order_line(&j).unwrap().contains("9/20 s"));
+        j["hold"]["activated"] = json!(true);
+        assert!(order_line(&j).unwrap().contains("exit"));
+        j["phase"] = json!("respawn");
+        assert!(order_line(&j).unwrap().contains("checkpoint"));
     }
 
     #[test]

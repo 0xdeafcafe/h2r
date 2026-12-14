@@ -63,6 +63,7 @@ fn the_director_is_admitted_two_methods_and_refused_the_rest() {
             m::DIRECTOR_OBS,
             m::DIRECTOR_TEMPLATES,
             m::DIRECTOR_TEMPLATE,
+            m::DIRECTOR_EXPEDITION,
             m::DIRECTOR_START,
             "tag.set",
             m::METHODS,
@@ -76,6 +77,43 @@ fn the_director_is_admitted_two_methods_and_refused_the_rest() {
         } else {
             assert_eq!(scope.as_deref(), Some("director"), "{method}");
         }
+    }
+}
+
+#[test]
+fn falls_road_defaults_to_status_and_requires_a_pair_only_to_start() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    let mut request = |params| api.call(&mut app, m::DIRECTOR_EXPEDITION, params);
+    let status = request(json!({})).unwrap();
+    assert_eq!(status["state"], "idle");
+    assert_eq!(request(json!({"action":"status"})).unwrap(), status);
+    for action in [json!("run"), json!(true), Value::Null] {
+        let e = request(json!({"action":action})).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS);
+    }
+    let e = request(json!({"action":"start"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("pair"));
+    assert!(request(json!({"action":"stop"})).is_ok());
+}
+
+#[test]
+fn chat_may_inspect_falls_road_but_only_the_owner_controls_it() {
+    let refusal = |params| {
+        crate::api::scope::chat_call_refusal(&agent_proto::Request::new(
+            1, m::DIRECTOR_EXPEDITION, params,
+        ))
+    };
+    for params in [Value::Null, json!({}), json!({"action":"status"}), json!({"action":"check"})] {
+        assert!(refusal(params).is_none());
+    }
+    for action in ["start", "stop"] {
+        let e = refusal(json!({"action":action})).unwrap();
+        assert_eq!(e.code, code::REFUSED);
+        assert_eq!(e.data.unwrap(), json!({
+            "scope":"chat", "why":"owner_only", "method":m::DIRECTOR_EXPEDITION
+        }));
     }
 }
 

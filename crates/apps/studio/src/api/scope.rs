@@ -26,8 +26,8 @@
 //! this applies: the owner's tokenless clients keep the ordinary API.
 //!
 //! The Chat's listener (`server::Listener::chat`) carries [`Actor::Chat`]:
-//! the whole API as the owner has it, but [`OWNER_ONLY`] refused
-//! ([`chat_refusal`], docs/apps/studio/studio-chat.md).
+//! the whole API except [`OWNER_ONLY`] and writes to the expedition
+//! ([`chat_call_refusal`], docs/apps/studio/studio-chat.md).
 //!
 //! The Director's listener (`server::Listener::director`) carries
 //! [`Actor::Director`]: the Director's Rush session, which calls
@@ -159,6 +159,20 @@ pub const OWNER_ONLY: &[&str] = &[
     m::DIRECTOR_TEMPLATE,
     m::DIRECTOR_RATE,
 ];
+
+/// Expedition reads and writes share a method. Only status and offline
+/// checks are open to Chat, including status with omitted params.
+pub fn chat_call_refusal(request: &Request) -> Option<RpcError> {
+    let method = request.method.as_str();
+    if method == m::DIRECTOR_EXPEDITION
+        && request.params.get("action").is_some_and(|a| a != "status" && a != "check")
+    {
+        let mut e = err(code::REFUSED, "Only the owner can start or stop Falls Road in the Director tab");
+        e.data = Some(json!({"scope": "chat", "why": "owner_only", "method": method}));
+        return Some(e);
+    }
+    chat_refusal(method)
+}
 
 /// The Chat's refusal of an owner's verdict: `REFUSED` with
 /// `data: {scope: "chat", why: "owner_only", method}`; `None` for any

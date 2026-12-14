@@ -1,0 +1,340 @@
+//! Local solo player observations and recovery, through the paired game.
+//! A seated biped's position is relative to its parent. Use the chassis
+//! from the same object list for both position and observation time.
+
+use crate::director::obs::GameLink;
+use serde_json::{Value, json};
+
+const HOG: &str = r"objects\vehicles\warthog\warthog";
+const PAD: [f32; 3] = [2.0, 0.0, 0.8];
+
+#[derive(Debug)]
+pub(super) struct Sample {
+    pub tick: u64,
+    pub pos: Option<[f32; 3]>,
+    pub in_vehicle: bool,
+    pub dead: bool,
+}
+
+pub(super) fn epoch(link: &mut dyn GameLink) -> Result<u64, String> {
+    let map = link.call("edit.map", json!({}))?;
+    if map["name"] != "incursion" || map["at"]["phase"] != "gameplay" {
+        return Err("Falls Road needs the Incursion map in gameplay".into());
+    }
+    if map["session"]["kind"] != "local" || map["session"]["writes"] != true {
+        return Err("Falls Road needs a writable local game".into());
+    }
+    map["epoch"]
+        .as_u64()
+        .ok_or_else(|| "edit.map returned no epoch".into())
+}
+
+fn check(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
+    let current = epoch(link)?;
+    if current != expected {
+        return Err(format!(
+            "Incursion changed epoch from {expected} to {current}"
+        ));
+    }
+    Ok(())
+}
+
+fn handle(v: &Value) -> Option<&str> {
+    let id = v
+        .as_str()?
+        .trim_start_matches("vehicle.")
+        .trim_start_matches("0x");
+    (!id.is_empty() && id != "ffffffff").then_some(id)
+}
+
+fn position(row: &Value) -> Option<[f32; 3]> {
+    let xyz = serde_json::from_value::<[f32; 3]>(row["position"].clone()).ok()?;
+    xyz.iter().all(|v| v.is_finite()).then_some(xyz)
+}
+
+fn rows(reply: &Value) -> Result<&[Value], String> {
+    if reply["truncated"] == true {
+        return Err("sim.objects returned an incomplete list of vehicles and players".into());
+    }
+    reply["objects"]
+        .as_array()
+        .map(Vec::as_slice)
+        .ok_or_else(|| "sim.objects returned no list".into())
+}
+
+fn observe(player: &Value, objects: &Value) -> Result<Sample, String> {
+    let rows = rows(objects)?;
+    let mut sample = Sample {
+        tick: objects["at"]["map_ticks"]
+            .as_u64()
+            .ok_or("sim.objects returned no map tick")?,
+        pos: None,
+        in_vehicle: false,
+        dead: false,
+    };
+    let player = &player["object"];
+    if player["id"] != "player.0" || player["kind"] != "player" {
+        return Err("world.object did not return player.0".into());
+    }
+    let Some(id) = handle(&player["unit"]) else {
+        // The game's player record remains present between lives with its
+        // unit cleared. An absent row in the later list alone proves nothing.
+        sample.dead = player["unit"].is_null();
+        return Ok(sample);
+    };
+    let Some(body) = rows
+        .iter()
+        .find(|o| o["kind"] == "bipd" && handle(&o["id"]) == Some(id))
+    else {
+        return Ok(sample);
+    };
+    if body["vitality"]["depleted"] == true {
+        sample.dead = true;
+        return Ok(sample);
+    }
+    // Prefer the later attachment state, including an explicit dismount.
+    let parent = body.get("parent").unwrap_or(&player["vehicle"]);
+    if let Some(vehicle) = handle(parent) {
+        sample.in_vehicle = true;
+        sample.pos = rows
+            .iter()
+            .find(|o| {
+                o["kind"] == "vehi" && handle(&o["id"]) == Some(vehicle) && o["parent"].is_null()
+            })
+            .and_then(position);
+    } else {
+        sample.pos = position(body);
+    }
+    Ok(sample)
+}
+
+pub(super) fn sample(
+    link: &mut dyn GameLink,
+    expected: u64,
+    after: Option<u64>,
+) -> Result<Sample, String> {
+    if let Some(tick) = after {
+        link.call(
+            "session.when",
+            json!({
+                "until": {"map_ticks": tick.saturating_add(6)}, "timeout_ms": 5000
+            }),
+        )?;
+    }
+    let player = link.call("world.object", json!({"id": "player.0"}))?;
+    let objects = link.call("sim.objects", json!({"kinds": ["bipd", "vehi"]}))?;
+    // Detect a reload during the wait or between the two snapshots.
+    check(link, expected)?;
+    let sample = observe(&player, &objects)?;
+    if after.is_some_and(|previous| sample.tick <= previous) {
+        return Err("Incursion map ticks did not advance".into());
+    }
+    Ok(sample)
+}
+
+pub(super) fn start(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
+    check(link, expected)?;
+    ensure_ride(link, expected, PAD)
+}
+
+pub(super) fn restore(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<(), String> {
+    check(link, expected)?;
+    let [x, y, _] = at;
+    let pad = x < 0.0;
+    let (player, car) = if pad {
+        (at, PAD)
+    } else {
+        // Use the published surface, including the join's actual grade.
+        let ground = |link: &mut dyn GameLink, x: f32| -> Result<[f32; 3], String> {
+            let patch = link.call("world.patch.at", json!({"at": [x, y]}))?;
+            if patch["solid"] != true || patch["hole"] != false {
+                return Err(format!(
+                    "Incursion checkpoint at {x}, {y} has no solid road"
+                ));
+            }
+            let z = patch["z"]
+                .as_f64()
+                .ok_or("world.patch.at returned no height")?;
+            Ok([x, y, z as f32 + 0.8])
+        };
+        (ground(link, x)?, ground(link, x + 5.0)?)
+    };
+    check(link, expected)?;
+    link.call(
+        "sim.state.set",
+        json!({
+            "player": "player.0", "pos": player, "exact": true, "facing": [1, 0, 0]
+        }),
+    )?;
+    ensure_ride(link, expected, car)
+}
+
+fn ensure_ride(link: &mut dyn GameLink, expected: u64, at: [f32; 3]) -> Result<(), String> {
+    let tags = link.call("edit.tags", json!({"group": "vehi", "name": "warthog"}))?;
+    let tag = tags["tags"]
+        .as_array()
+        .and_then(|tags| tags.iter().find(|t| t["name"] == HOG))
+        .and_then(|t| t["tag"].as_str())
+        .ok_or("Incursion has no Warthog definition")?;
+    let objects = link.call("sim.objects", json!({"kinds": ["vehi", "bipd"]}))?;
+    // The pad and each entrance have room for another bay a car length
+    // ahead if a wreck or the player is still in the first one.
+    let mut bays = vec![at, [at[0] + 3.5, at[1], at[2]]];
+    for row in rows(&objects)? {
+        if !row["parent"].is_null() {
+            continue;
+        }
+        let [x, y, z] = position(row).ok_or("unreadable object position at checkpoint")?;
+        let distance = (x - at[0]).hypot(y - at[1]);
+        if (z - at[2]).abs() > 2.5 {
+            continue;
+        }
+        if row["kind"] == "vehi"
+            && handle(&row["definition"]) == Some(tag.trim_start_matches("0x"))
+            && distance < 7.0
+            && row["vitality"]["depleted"] == false
+            && row["up"][2].as_f64().is_some_and(|z| z > 0.5)
+        {
+            return check(link, expected);
+        }
+        bays.retain(|bay| (x - bay[0]).hypot(y - bay[1]) >= 2.5);
+    }
+    let at = bays
+        .first()
+        .ok_or("both Incursion vehicle bays are obstructed")?;
+    // sim.spawn and sim.state.set don't accept an epoch. Check immediately
+    // before the write as well as after it.
+    check(link, expected)?;
+    let reply = link.call("sim.spawn", json!({"tag": tag, "pos": at, "yaw": 0}))?;
+    handle(&reply["object"]).ok_or("sim.spawn returned no Warthog handle")?;
+    check(link, expected)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Link {
+        player: Value,
+        objects: Vec<Value>,
+        map: Value,
+        spawn_count: usize,
+        restored: Option<Value>,
+    }
+
+    impl Default for Link {
+        fn default() -> Self {
+            Self {
+                player: json!({"id":"player.0", "kind":"player", "unit":"e0010001"}),
+                objects: vec![json!({
+                    "id":"0xe0010001", "kind":"bipd", "position":[-4,2,0], "parent": null,
+                    "vitality":{"depleted":false}
+                })],
+                map: json!({"name":"incursion", "epoch":1, "at":{"phase":"gameplay"},
+                    "session":{"kind":"local", "writes":true}}),
+                spawn_count: 0,
+                restored: None,
+            }
+        }
+    }
+
+    impl GameLink for Link {
+        fn has(&self, _: &str) -> bool {
+            true
+        }
+
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+            Ok(match method {
+                "edit.map" => self.map.clone(),
+                "edit.tags" => json!({"tags":[{"name": HOG, "tag": "0xe1230004"}]}),
+                "world.patch.at" => json!({"solid":true, "hole":false, "z":7.0}),
+                "session.when" => {
+                    assert_eq!(params["until"]["map_ticks"], 106);
+                    json!({})
+                }
+                "world.object" => json!({"object":self.player}),
+                "sim.objects" => json!({"objects":self.objects,"truncated":false,
+                    "at":{"map_ticks":108}}),
+                "sim.state.set" => {
+                    assert_eq!(params["exact"], true);
+                    self.restored = Some(params["pos"].clone());
+                    json!({})
+                }
+                "sim.spawn" => {
+                    self.spawn_count += 1;
+                    self.objects.push(json!({
+                        "id":"0xe0020002", "kind":"vehi", "definition":params["tag"],
+                        "position":params["pos"], "up":[0,0,1], "vitality":{"depleted":false}
+                    }));
+                    json!({"object":"e0020002"})
+                }
+                _ => panic!("unexpected method {method}"),
+            })
+        }
+    }
+
+    #[test]
+    fn seated_player_tracks_chassis_and_then_dismounts() {
+        let mut link = Link::default();
+        start(&mut link, 1).unwrap();
+        link.objects[0]["parent"] = json!("0xe0020002");
+        let seat = sample(&mut link, 1, Some(100)).unwrap();
+        assert_eq!(seat.tick, 108);
+        assert!(seat.in_vehicle);
+        assert_eq!(seat.pos, Some(PAD));
+        link.player["vehicle"] = json!("vehicle.e0020002");
+        link.objects[0]["parent"] = Value::Null;
+        let foot = sample(&mut link, 1, None).unwrap();
+        assert!(!foot.in_vehicle);
+        assert_eq!(foot.pos, Some([-4.0, 2.0, 0.0]));
+    }
+
+    #[test]
+    fn a_missing_biped_in_the_second_read_is_not_a_death() {
+        let mut link = Link::default();
+        link.objects[0]["vitality"]["depleted"] = json!(true);
+        assert!(sample(&mut link, 1, None).unwrap().dead);
+        link.objects.clear();
+        let missing = sample(&mut link, 1, None).unwrap();
+        assert!(!missing.dead);
+        assert_eq!(missing.pos, None);
+        link.player.as_object_mut().unwrap().remove("unit");
+        assert!(sample(&mut link, 1, None).unwrap().dead);
+    }
+
+    #[test]
+    fn recovery_reuses_the_pad_car_and_reads_the_published_grade() {
+        let mut link = Link::default();
+        start(&mut link, 1).unwrap();
+        restore(&mut link, 1, [-4.5, 0.0, 1.0]).unwrap();
+        assert_eq!(link.spawn_count, 1);
+        restore(&mut link, 1, [256.0, 0.0, 8.0]).unwrap();
+        assert_eq!(link.spawn_count, 2);
+        assert_eq!(link.restored, Some(json!([256.0, 0.0, 7.8_f32])));
+    }
+
+    #[test]
+    fn a_wreck_frees_no_seat_and_cannot_be_spawned_through() {
+        let mut link = Link::default();
+        start(&mut link, 1).unwrap();
+        link.objects[1]["vitality"]["depleted"] = json!(true);
+        start(&mut link, 1).unwrap();
+        assert_eq!(link.objects[2]["position"], json!([5.5, 0.0, 0.8_f32]));
+        start(&mut link, 1).unwrap();
+        assert_eq!(link.spawn_count, 2);
+    }
+
+    #[test]
+    fn a_reload_or_wrong_session_stops_the_expedition() {
+        let mut link = Link::default();
+        assert!(sample(&mut link, 2, None).is_err());
+        assert!(restore(&mut link, 2, PAD).is_err());
+        assert!(link.restored.is_none());
+        link.map["session"]["writes"] = json!(false);
+        assert!(start(&mut link, 1).is_err());
+        link.map["session"]["writes"] = json!(true);
+        link.map["name"] = json!("another-map");
+        assert!(start(&mut link, 1).is_err());
+        assert_eq!(link.spawn_count, 0);
+    }
+}

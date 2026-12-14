@@ -1799,7 +1799,7 @@ impl Api {
         }
         // The Chat's call: the owner's API, but never an owner's verdict.
         let chat = matches!(inc.actor, scope::Actor::Chat);
-        if chat && let Some(e) = scope::chat_refusal(&inc.request.method) {
+        if chat && let Some(e) = scope::chat_call_refusal(&inc.request) {
             return inc.answer(inc.request.id.clone().map(|id| Response::err(id, e)));
         }
         // An open Agent request bounds the Chat's edits (app::agent_edit).

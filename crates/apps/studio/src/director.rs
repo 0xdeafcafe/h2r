@@ -11,6 +11,7 @@
 
 pub mod actions;
 pub mod brain;
+pub mod expedition;
 pub mod gate;
 pub mod obs;
 pub mod places;

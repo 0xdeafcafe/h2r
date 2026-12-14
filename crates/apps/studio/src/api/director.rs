@@ -67,6 +67,13 @@ pub struct DirectorApi;
 
 const METHODS: &[MethodDef] = &[
     def(
+        m::DIRECTOR_EXPEDITION,
+        "Falls Road on Incursion. Omit action for status. Check builds the route offline. Start uses the paired game and stop ends the run. Only the owner may start or stop. Read status for the current order, retries and build errors.",
+        r#"{"action?":"status|check|start|stop"}"#,
+        r#"{"state?":"idle|building|driving|stopped|failed|extracted","journey?":"{place,order,phase,target,retries,outcomes,...}","error?":"string","patches":"integer","instances":"integer","places?":"[{id,patches,instances,order,encounters,exit}]","seams?":"integer","waypoints?":"[[x,y]]"}"#,
+        r#"{"action":"status"}"#,
+    ),
+    def(
         m::DIRECTOR_STATUS,
         "The Director's state: idle, watching, running or stopping, the run and its source, the paired game (paired, firefight), the account the model is reached through (never a key: Studio holds none) and, in a run, the latest observation, the pace, the last decisions, the meter and the trace",
         "{}",
@@ -183,6 +190,7 @@ impl Provider for DirectorApi {
             return None;
         }
         Some(match method {
+            m::DIRECTOR_EXPEDITION => expedition(app, params),
             m::DIRECTOR_STATUS => Ok(status(app)),
             m::DIRECTOR_PLANS => Ok(json!({
                 "plans": plan::load().iter().map(Plan::to_json).collect::<Vec<_>>(),
@@ -208,6 +216,24 @@ impl Provider for DirectorApi {
             m::DIRECTOR_TEMPLATE => stamp_template(app, params),
             _ => return None,
         })
+    }
+}
+
+fn expedition(app: &mut App, p: &Value) -> Reply {
+    let action = match p.get("action") {
+        None => "status",
+        Some(Value::String(action)) => action.as_str(),
+        _ => return Err(invalid("action must be status, check, start or stop")),
+    };
+    match action {
+        "status" => Ok(app.expedition.status()),
+        "check" => crate::director::expedition::check().map_err(|e| err(code::FAILED, e)),
+        "start" => {
+            let (endpoint, _) = super::preview::paired(app)?;
+            app.expedition.start(endpoint).map_err(|e| err(code::REFUSED, e))
+        }
+        "stop" => Ok(app.expedition.stop()),
+        _ => Err(invalid("action must be status, check, start or stop")),
     }
 }
 

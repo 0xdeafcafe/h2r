@@ -1,0 +1,170 @@
+//! A region can exceed the game's 1 MiB request line. The lab relay keeps
+//! one game connection for this link, so it also keeps the stage alive.
+
+use agent_proto::hot::method::{EDIT_STAGE_PUT, WORLD_REGION_SET};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use crate::director::{obs::GameLink, site::Instance, terrain::Patch};
+
+/// About 683 KiB per request after base64, plus the JSON-RPC envelope.
+const CHUNK: usize = 512 << 10;
+
+#[derive(Serialize)]
+struct Region<'a> {
+    patches: Vec<Value>,
+    instances: &'a [Instance],
+    remove_patches: &'a [String],
+    remove_instances: &'a [String],
+}
+
+pub(super) fn publish(
+    link: &mut dyn GameLink,
+    epoch: u64,
+    patches: &[Patch],
+    instances: &[Instance],
+    remove_patches: &[String],
+    remove_instances: &[String],
+) -> Result<Value, String> {
+    for method in [WORLD_REGION_SET, EDIT_STAGE_PUT] {
+        if !link.has(method) {
+            return Err(format!("the paired game does not list {method}"));
+        }
+    }
+    let bytes = serde_json::to_vec(&Region {
+        patches: patches.iter().map(Patch::wire).collect(),
+        instances,
+        remove_patches,
+        remove_instances,
+    })
+    .map_err(|e| format!("encoding the Incursion region: {e}"))?;
+
+    let mut stage = None;
+    let mut sent = 0;
+    for chunk in bytes.chunks(CHUNK) {
+        let mut params = json!({"bytes": STANDARD.encode(chunk)});
+        if let Some(id) = stage {
+            params["stage"] = json!(id);
+        }
+        let reply = link.call(EDIT_STAGE_PUT, params)?;
+        let id = reply["stage"]
+            .as_u64()
+            .ok_or_else(|| format!("{EDIT_STAGE_PUT} returned no stage id"))?;
+        sent += chunk.len();
+        if stage.is_some_and(|previous| previous != id) || reply["len"].as_u64() != Some(sent as u64) {
+            return Err(format!(
+                "{EDIT_STAGE_PUT} did not confirm the same stage with {sent} bytes"
+            ));
+        }
+        stage = Some(id);
+    }
+    link.call(WORLD_REGION_SET, json!({"epoch":epoch, "stage":stage}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::director::{
+        site::{Face, Hull},
+        terrain::{CELLS, SAMPLES},
+    };
+
+    #[derive(Default)]
+    struct Link {
+        bytes: Vec<u8>,
+        commits: Vec<Value>,
+        missing: Option<&'static str>,
+        short: bool,
+    }
+
+    impl GameLink for Link {
+        fn has(&self, method: &str) -> bool {
+            self.missing != Some(method)
+        }
+
+        fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+            match method {
+                EDIT_STAGE_PUT => {
+                    assert!(serde_json::to_vec(&params).unwrap().len() + 128 < 1 << 20);
+                    if self.bytes.is_empty() {
+                        assert!(params.get("stage").is_none());
+                    } else {
+                        assert_eq!(params["stage"], 42);
+                    }
+                    self.bytes
+                        .extend(STANDARD.decode(params["bytes"].as_str().unwrap()).unwrap());
+                    let len = self.bytes.len() - usize::from(self.short);
+                    Ok(json!({"stage":42, "len":len}))
+                }
+                WORLD_REGION_SET => {
+                    self.commits.push(params);
+                    Ok(json!({"patches":32,"instances":1}))
+                }
+                _ => panic!("unexpected game call {method}"),
+            }
+        }
+    }
+
+    #[test]
+    fn multi_chunk_terrain_and_sites_share_one_commit_with_removals() {
+        let patches: Vec<_> = (0..32)
+            .map(|i| Patch {
+                id: format!("cell{i}"),
+                at: [i, 0],
+                z0: 256,
+                heights: vec![123; SAMPLES * SAMPLES],
+                holes: vec![0; CELLS * CELLS / 8],
+                materials: vec!["dev".into()],
+                weights: vec![0; CELLS * CELLS * 4],
+            })
+            .collect();
+        let site = Instance {
+            id: "site".into(),
+            hulls: vec![Hull {
+                faces: vec![Face {
+                    ring: vec![[0., 0., 0.], [1., 0., 0.], [0., 1., 0.]],
+                    material: "dev".into(),
+                }],
+                planes: vec![[0., 0., 1., 0.]],
+            }],
+        };
+        let mut link = Link::default();
+        let reply = publish(
+            &mut link,
+            9,
+            &patches,
+            std::slice::from_ref(&site),
+            &["old".into()],
+            &["shed".into()],
+        )
+        .unwrap();
+        assert_eq!(reply, json!({"patches":32,"instances":1}));
+        assert!(link.bytes.len() > 1 << 20);
+        assert_eq!(link.commits, [json!({"epoch":9, "stage":42})]);
+        let body: Value = serde_json::from_slice(&link.bytes).unwrap();
+        assert!(body.get("epoch").is_none());
+        assert_eq!(body["patches"][31], patches[31].wire());
+        assert_eq!(body["instances"], json!([site]));
+        assert_eq!(body["remove_patches"], json!(["old"]));
+        assert_eq!(body["remove_instances"], json!(["shed"]));
+    }
+
+    #[test]
+    fn missing_methods_and_short_uploads_never_commit() {
+        for method in [WORLD_REGION_SET, EDIT_STAGE_PUT] {
+            let mut link = Link {
+                missing: Some(method),
+                ..Link::default()
+            };
+            assert!(publish(&mut link, 2, &[], &[], &[], &[]).unwrap_err().contains(method));
+            assert!(link.bytes.is_empty() && link.commits.is_empty());
+        }
+        let mut link = Link {
+            short: true,
+            ..Link::default()
+        };
+        assert!(publish(&mut link, 2, &[], &[], &["old".into()], &[]).is_err());
+        assert!(!link.bytes.is_empty() && link.commits.is_empty());
+    }
+}

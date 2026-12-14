@@ -44,7 +44,7 @@
         "relief_wu": 22
       },
       "sketch": [
-        "y160 ^^^^^^^^^^^^^^^^^ rim road ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ",
+        "y128 ^^^^^^^^^^^^^^^^^ rim road ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ",
         "     ^^ start    ____----~~~~----____      gap    ____  pass ^^^ ",
         "y 80  outpost ==<                    >==jump==== >    >=====> E ",
         "     ^^          ----____riverbed____----- ford ---/         ^^^ ",
@@ -66,11 +66,11 @@
             "kind": "ridge",
             "from": [
               0,
-              150
+              128
             ],
             "to": [
               192,
-              150
+              128
             ],
             "width": 44,
             "height": 20
@@ -249,7 +249,7 @@
           "note": "the start: a human listening post on the terrace, the Warthog parked in its yard",
           "at": [
             22,
-            84
+            95
           ],
           "yaw_deg": 0,
           "materials": {
@@ -2534,7 +2534,7 @@
     {
       "id": "island>raised_coast",
       "kind": "road",
-      "length_wu": 30,
+      "length_wu": 40,
       "note": "the causeway rises from the sea, seen from the island before it can be reached"
     },
     {

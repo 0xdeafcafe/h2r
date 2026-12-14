@@ -18,6 +18,43 @@ The Director reads the paired game once a second, keeps a pace line against a ro
                                                   └──► trace file (director-trace/1)
 ```
 
+## Falls Road
+
+Open **Console → Director → Incursion · Falls Road**. Pair Studio with a
+writable solo game on the `incursion` map, locally or on the lab. Start
+with the player alive on the pad. **Start Falls Road** builds the route and
+shows the current order, countdown or hold progress and retries.
+**Stop Falls Road** ends the expedition. The Firefight controls below it
+operate independently.
+
+The route in [falls-road.json](../../../content/incursion/maps/falls-road.json)
+runs from the canyon to the cliff base, island, raised coast and forest.
+Studio keeps the ground behind the player in place. The complete route
+uses 155 terrain cells including the approach from the pad. Gates hold the
+player at crossings while the next place is being built.
+
+| Order | What to do |
+|---|---|
+| Beat the Drop | Reach the pass in under 30 seconds for a clear run into the hangar. A slower crossing leaves a chicane. |
+| Free the Freight | Hold the winch on foot for 20 seconds or take the haul road past it. |
+| Link the Islands | Hold the high pylon on foot for 15 seconds or take the low road. |
+| Break the Blockade | Cross the last barrier on the viaduct or the flats. |
+| Carry the Light | Reach the falls pad on foot or in the vehicle. |
+
+The run allows two checkpoint retries. The encounter descriptions stay
+in the route data. This driving run has no combat.
+
+`director.expedition {action?}` calls `director/expedition` through
+`api/director.rs`. Only the owner can start and stop. Chat can inspect
+the route and its progress. The Director's own socket excludes this method.
+
+| Action | Result |
+|---|---|
+| `check` | Builds offline without a pair and returns `{places: [{id, patches, instances, order, encounters, exit}], patches, instances, seams, low_road, waypoints: [[x, y]]}`. A build error returns `FAILED`. |
+| `start` | Starts work on the paired game and returns the run report. No pair returns `REFUSED`. Check status for errors the worker encounters. |
+| `status` (default) | Returns `{state, journey?, patches, instances, error?}`. States are `idle`, `building`, `driving`, `stopped`, `failed` and `extracted`. `journey` includes the place, phase, order, target, race or hold clock, retries and completed outcomes. Times are in game ticks at 30 ticks per second. |
+| `stop` | Requests a stop and returns the current report. The worker sets `stopped` when it exits. Ground stays under the player. Return to the start pad to restart. |
+
 ## Start a run
 
 Pair a game first (`game.list`, `game.connect`), with Firefight running and the game the host.
@@ -31,7 +68,7 @@ Pair a game first (`game.list`, `game.connect`), with Firefight running and the 
 
 `director.start` takes `agent` (`claude` or `codex`), `model`, `effort`, `plan`, `max_turns` (1 to 400, default 150), `cadence_s` (5 to 60, default 15), `dry_run` (judge and trace, send nothing) and, for `scripted`, `replies`. A rush run takes `agent` when named, else Codex when it is signed in to Rush, else Claude. Model and effort default to `gpt-6-luna` and `low` for Codex, `haiku` and `low` for Claude. It refuses when no game is paired, the game lists no `firefight.state`, Firefight is not running, the game is not the host or a run is on; for `rush` also when there is no `rush`, it is older than the Director's minimum, no account is signed in, the named agent is not, Studio has no director socket (`--no-listen`) or the account check has not answered yet (call again). `director.plans` lists the room plans; a run with no `plan` uses the first.
 
-`start`, `act`, `rate` and `template` are owner only (`scope::OWNER_ONLY`): the Chat's session is refused them with `owner_only`, since `start` opens a model session on the owner's account, `act` changes the owner's game and `rate` is the owner's verdict. The Director's own socket is admitted `director.act`, `director.obs`, `director.terrain` and `director.places` ([The fences](#the-fences)). A coding agent on the ordinary socket leaves the three to the owner too ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
+`scope::OWNER_ONLY` reserves `start`, `act`, `terrain`, `site`, `template` and `rate` for the owner. `scope::chat_call_refusal` also reserves the `start` and `stop` actions on `director.expedition`. The Director's own socket has its own [allowlist](#the-fences). A coding agent on the ordinary socket leaves owner actions to the owner ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
 
 ## The Rush conversation
 
@@ -114,7 +151,9 @@ A `session send` returns in 0.03 to 0.2 s. The meter keeps the live figures (bel
 
 ## Read the panel
 
-The Console's third tab, **Director** (`ui/console/director.rs`), is drawn from `director.status` and the account check; it makes no call to the game and runs no `rush` from the draw.
+The Console's third tab, **Director** (`ui/console/director.rs`), shows
+[Falls Road](#falls-road) above the Firefight panel. It reads the two run
+reports and the account check without calling the game from the draw.
 
 | Part | Shows |
 |---|---|
@@ -198,6 +237,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 
 | Method | Owner only | Answers |
 |---|---|---|
+| `director.expedition` | start and stop | Check, start, inspect or stop the solo [Falls Road](#falls-road) run on Incursion. Omit `action` for status. |
 | `director.status` | no | State, source, run, `t`, plan, `game` (`paired`, `firefight`, `role?`), `account` (`state`: `checking`, `ready`, `no_rush`, `old_rush`, `signed_out`; `claude`, `codex`, `socket`; `rush?`, `version?`, `why?`, `agent?`, `model?`, `session?`), `pace`, `decisions` (8), `meter`, and in a run `obs`, `trace`; `ended` after a self-ended run |
 | `director.plans` | no | `{plans: [{id, note, pace_target, threat_points, verbs, skulls, rules}]}` |
 | `director.places` | no | `{map, places: [{id, note, cells, open}]}`: the bank of `map` (default the run's game's map; case-insensitive), `open` for the run's own map; also the Director's own socket |
