@@ -559,6 +559,11 @@ pub(super) const NOT_NEEDED: &[NotNeeded] = &[
         "The pushes save esi, ebx and edi. The code loads esi from [4F55D0h] at 0x1c7bb4, edi from [51E9D8h] at 0x1c7bcd and ebx from edi at 0x1c7bd3 before any use. After the pops, the tail jump at 0x1c7e5b reaches 0x292f10, which reloads esi at 0x292f11, zeroes edi at 0x292f1e and compares only bx loaded at 0x292f25. Its callee zeroes ebx at 0x2930c7.",
     ),
     n(
+        0x001cc0a0,
+        ECX | EDI,
+        "0x10f54a passes the animation block in esi. The push ecx at 0x1cc0a0 reserves an output slot and 0x1cc0a4 reloads ecx from [4E3B44h]. The first call at 0x1cc0d4 passes the slot to 0x1dbc80, which writes it at 0x1dc75e, 0x1dc772 or 0x1dc780 on every exit before the test at 0x1cc0d9. The push edi at 0x1cc0ad saves the caller's channels pointer. 0x1cc0bc loads edi from the tag index before any use and 0x1cc14a restores it.",
+    ),
+    n(
         0x001cc3f0,
         EBX | ESI | EDI,
         "The pushes at 0x1cc3f3, 0x1cc3f5 and 0x1cc3f6 save ebx, esi and edi. The code sets edi from ecx at 0x1cc3f7 and esi from edx at 0x1cc402. The first call at 0x1cc42c reaches 0x1cc2f0, which saves ebx and loads it from [esp+8] at 0x1cc2f6. The caller sets ebx with lea ebx,[edi+4] at 0x1cc457 before using it.",
