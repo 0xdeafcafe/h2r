@@ -25,6 +25,8 @@ blockout-build = { path = "../blockout-build" }
 # The structure from a mesh file: the scene, its build and its record.
 structure-import = { path = "../structure-import" }
 forge-build = { path = "../forge-build" }
+# A structure imported from a mesh file (`build_with`, `restructure`).
+structure-import = { path = "../structure-import" }
 # The placements and the derived package.
 scenario-edit = { path = "../scenario-edit", default-features = false }
 map.workspace = true

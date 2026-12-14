@@ -124,3 +124,41 @@ fn the_mesh_a_package_keeps_loads_back() {
     assert_eq!(loaded.origin, "room.glb");
     let _: Mesh = loaded;
 }
+
+/// A mesh to restructure with, read from no file.
+fn mesh() -> Mesh {
+    Mesh {
+        scene: room(20.0),
+        options: Options { scale: None, up: Some(Up::Y), max_picture: 512 },
+        origin: "room.glb".into(),
+    }
+}
+
+fn no_disc(stem: &str) -> Result<Vec<u8>, String> {
+    Err(format!("no {stem}"))
+}
+
+#[test]
+fn restructuring_needs_a_package_with_its_report() {
+    let root = std::env::temp_dir().join(format!("starter-map-restructure-{}", std::process::id()));
+    let maps = content::store::maps_dir(&root);
+    // No package of the name.
+    let missing = build::restructure(&root, "yard", &mesh(), &no_disc);
+    assert!(matches!(missing, Err(crate::Error::Package(_))), "{:?}", missing.err());
+
+    // A derived package with no report.json.
+    let bytes = b"a map".to_vec();
+    let text = format!(
+        "[package]\nformat = 1\nname = \"Yard\"\n[base]\nmap = \"yard\"\nderived = true\n\
+         [[patch]]\nfile = \"yard.map\"\nsha256 = \"{}\"\n",
+        tags::repo::hex(&tags::repo::sha256(&bytes))
+    );
+    let manifest = content::Manifest::from_toml(&text).unwrap();
+    content::store::write_package(&maps, "yard", &manifest, &[("yard.map", bytes.as_slice())], false).unwrap();
+    let unreported = build::restructure(&root, "yard", &mesh(), &no_disc);
+    std::fs::remove_dir_all(&root).unwrap();
+    match unreported {
+        Err(crate::Error::Package(why)) => assert!(why.contains("report.json"), "{why}"),
+        other => panic!("{:?}", other.err()),
+    }
+}
