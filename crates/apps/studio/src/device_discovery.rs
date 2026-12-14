@@ -237,9 +237,9 @@ pub fn destination(found: Option<&Found>, target: Target, typed: &str) -> Result
         return Ok(Destination::AsTyped);
     };
     let typed = typed.trim();
-    let of_target = || found.devices.iter().filter(|d| d.target == Some(target));
+    let of_target: Vec<&Device> = found.devices.iter().filter(|d| d.target == Some(target)).collect();
     if !typed.is_empty() {
-        let Some(device) = of_target().find(|d| d.answers_to(typed)) else {
+        let Some(device) = of_target.iter().find(|d| d.answers_to(typed)) else {
             return Err(format!(
                 "{typed} is not among the devices the last lookup found. Connect it and press Refresh, or pick another."
             ));
@@ -249,7 +249,7 @@ pub fn destination(found: Option<&Found>, target: Target, typed: &str) -> Result
             None => Ok(Destination::Device(device.id.clone())),
         };
     }
-    let ready: Vec<&Device> = of_target().filter(|d| d.unavailable.is_none()).collect();
+    let ready: Vec<&Device> = of_target.into_iter().filter(|d| d.unavailable.is_none()).collect();
     match ready.as_slice() {
         [one] => Ok(Destination::Device(one.id.clone())),
         [] => Err(format!(
