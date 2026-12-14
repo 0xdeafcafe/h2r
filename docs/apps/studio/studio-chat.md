@@ -178,8 +178,8 @@ The socket is the fence for the session Studio starts. It is not a fence against
 | `rush spawn claude auth status --json`, `rush spawn codex login status` | `Harness::status_args` |
 | `rush spawn claude auth login`, `rush spawn codex login` (in the PTY) | `Harness::sign_in_args` |
 | `rush session info <short id> --json` | `chat_session::info_args` |
-| `rush session start --cwd <dir> [--agent claude\|codex] --session-id <uuid> --name Studio --prompt-file <data>/studio/chat/start.md --meta studio=chat --meta studioBinding=<digest> --env K=V ... --json` | `chat_session::start_args` |
-| `rush session list --meta studio=chat --json` | `chat::native::read` |
+| `rush session start --cwd <dir> [--agent claude\|codex] --session-id <uuid> --name Studio --prompt-file <data>/studio/chat/start.md --meta studio=chat --meta studioBinding=<digest> --env K=V ... --json` | `chat_session::start_args`, through `rush_run::SessionSpec::args` |
+| `rush session list --meta studio=chat --json` | `chat::native::read` (`rush_run::list_args` builds the same line) |
 | `rush session read <short id> --last 80 --json` | `chat::native::read` |
 | `rush open <short id> --hosted --bare` | `chat_session::open_args` |
 | `rush session send <short id>` (message on stdin) | `chat_session::send_args` |
@@ -193,6 +193,8 @@ The socket is the fence for the session Studio starts. It is not a fence against
 | `H2_STUDIO_CHAT` | `full`: the whole API but the owner's verdicts. |
 
 The first message (`chat_session::start_prompt`) says what the session is, the socket and the owner's verdicts, asks it to report refusals and pending reviews, and carries the [Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md) (compiled in with `include_str!`, frontmatter dropped). It asks for one line naming the open map and package, then a wait for the owner. The working folder is the checkout Studio was built from (`App::project_roots`), else Studio's working directory, so a session there also finds the repo's other skills.
+
+The `rush` plumbing is shared with the Director in `crates/apps/studio/src/app/rush_run.rs`: `find_rush`, `path_env`, `Invocation`, `Runner` and `system_runner` (which runs a command), `check_version`, `accounts`, `probe`, `SessionSpec` and the `wait_args`, `needs_args`, `answer_args`, `interrupt_args`, `stop_args`, `list_args` and `read_args` builders. The Chat uses everything up to `check_version` and `accounts`, plus `SessionSpec`; it builds none of `stop_args`.
 
 The `rush` children get PATH with `rush`'s folder first, and never an agent's own `RUSH_*` or `CLAUDE*` variables (`chat_session::inherited_agent_env`).
 

@@ -64,6 +64,12 @@ impl Version {
         })
     }
 
+    /// The first Rush whose `session wait`, `needs` and `answer` the
+    /// Director drives (0.1.0-beta.47, the version its commands were read from).
+    pub fn min_director() -> Self {
+        Self { major: 0, minor: 1, patch: 0, pre: Some(("beta".into(), 47)) }
+    }
+
     /// Takes `open --bare`.
     pub fn is_current(&self) -> bool {
         self.compare(&Self::min()) != Ordering::Less

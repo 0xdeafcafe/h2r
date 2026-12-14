@@ -145,6 +145,7 @@ pub mod review;
 pub mod agent_edit;
 pub mod chat_session;
 pub mod rush_bin;
+pub mod rush_run;
 pub mod jobs;
 pub mod imports;
 pub mod imports_titles;
