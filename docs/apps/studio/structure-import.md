@@ -47,7 +47,7 @@ Each scene material is matched in this order (`build::resolve`):
 | Order | Match | Result (`MaterialRow.kind`) |
 |---|---|---|
 | 0 | A special name, or a name that neither draws nor collides | `special`: left out of the structure |
-| 1 | The material's base name names a shader of the base map | `shader`: the base's shader, kept in the map |
+| 1 | The material's whole name, else its base name after a collection prefix, names a shader of the base map | `shader`: the base's shader, kept in the map |
 | 2 | The file gives the material a picture | `picture`: a bitmap and a shader built from it |
 | 3 | Neither | `dev`: the stage's ruler, with a row in `imported.problems` |
 
@@ -57,22 +57,35 @@ A picture is fitted to the nearest power-of-two sides within `max_picture` (`pic
 
 ### Material names
 
-`names::parse` reads a name in four steps: lightmap parameters at either end (`lm:2.5`) come off; Blender's duplicate suffix (`.001`) comes off; the symbols trailing the rest are collected; what is left, lower case, is the base name. The base is what step 1 of the match above looks up.
+`names::parse` reads a name in five steps: lightmap parameters at either end (`lm:2.5`) come off; Blender's duplicate suffix (`.001`) comes off; the symbols trailing the rest are collected; a shader collection prefix (a first word followed by a space and more, as in `city metal_roof`) is split off, unless the name starts with `+`; what is left, lower case, is the base name. Step 1 of the match above looks up the whole name (`Name::full`, prefix and base) first, then the base alone. A picture is named for the whole name.
 
-| Name part | Meaning here |
-|---|---|
-| `+portal` | A portal. Not drawn, no collision. Counted in `dropped`, with a note that the level is one cluster |
-| `+sky`, `+sky<n>` | Sky. Not drawn; collides |
-| `+seamsealer` | Seam sealer. Not drawn; collides |
-| `+weatherpoly`, `+media`, `+unused` | Not drawn, no collision |
-| `%`, `?` | Drawn from both sides: a back face is added and collision is two-sided |
-| `@` | Not drawn; collides |
-| `*` | Not drawn; collides |
-| `!` | Drawn; no collision |
-| `$` | Not drawn, no collision (a fog plane) |
-| `.`, `;` | Not drawn, no collision (ignored surface) |
-| `#` `^` `-` `&` `=` `)` `>` `<` `|` `~` `(` `{` `}` `[` | Read and ignored; listed in a note |
-| `lm:` `lp:` `hl:` `ds:` | Lightmap parameters, read and kept in `Name`; not used by the build |
+The symbols are the Halo 2 Editing Kit's. Each row gives the kit's meaning and what the import does with it.
+
+| Symbol | Kit's meaning | Import |
+|---|---|---|
+| `+portal` | Portal between clusters | Not drawn, no collision. Counted in `dropped`, with a note that the level is one cluster |
+| `+sky`, `+sky<n>` | Sky | Not drawn; collides |
+| `+seamsealer` | Seam sealer | Not drawn; collides |
+| `+weatherpoly`, `+media`, `+unused` | Weather polygon, media surface, unused | Not drawn, no collision |
+| `%` | Two-sided | A back face is added and collision is two-sided (surface flag `0x01`) |
+| `?` | Two-sided transparent | As `%`; the draw kind comes from the shader's template, not the symbol |
+| `-` | Breakable, two-sided | As `%`. Breaking is not built: the note lists `- (breakable: two-sided only)` |
+| `#` | One-sided transparent, collides | Read, no effect; listed in a note. The draw kind comes from the shader's template |
+| `!` | Render only | Drawn; no collision |
+| `@` | Collision only | Not drawn; collides, with surface flag `0x02` (invisible) |
+| `*` | Sphere collision only, not drawn | As `@`. Sphere collision is not built; the surface collides as a plane |
+| `$` | Fog plane | Not drawn, no collision |
+| `^` | Ladder | Drawn; collision has surface flag `0x04` (climbable) |
+| `=` | No real-time shadow | The material's part is drawn with the part kind that does not cast one (`MaterialProps::no_shadow`, `Brushed::props`). A transparent shader keeps its own kind |
+| `.` | Shadow only, not visible | Not drawn, no collision (ignored surface) |
+| `;` | Lightmap only, not drawn, no collision | Not drawn, no collision (ignored surface) |
+| `)` `>` `(` `{` `[` | Precise; conveyor; dislikes photons; ignored by the lightmapper; decal offset | Read, no effect; listed in a note |
+| `<` `\|` `~` `}` `&` | Portal: one-way; door; blocks sight; blocks sound; AI deafening | Read (`Name::one_way`, `door`, `blocks_sight`, `blocks_sound`). Portals are not built, so nothing is written |
+| `lm:` `lp:` `hl:` `ds:` | Lightmap parameters | Read and kept in `Name`; not used by the build |
+
+Collision is compiled in one group per set of surface flags (two-sided, invisible, climbable), so faces of different flags never join. `Report.climbable` and `Report.invisible` count the collision polygons that carry each flag.
+
+A base shader's draw kind and physics material come from the base's tags, not the name: the part kind is the one its template gives (`h1_convert::structure::part_kind`, so a transparent template draws as a transparent part), and the collision material row takes the global material the shader's material name (`shad +0x8`) names, falling back to the floor's stone when the globals have none of that name (`Facts::read_shaders`, `kit::install_with`). Pictures and the ruler are opaque stone.
 
 A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sided.
 
@@ -152,7 +165,7 @@ structure.export {file: level.glb}  -> edit in Blender -> export .glb or .gltf (
 structure.import {file, map, placements: keep}  <------------+
 ```
 
-Material names are shader tag paths, so a material left alone matches its shader on import. In a keep rebuild the hidden import shaders do not match, so a renamed or repainted material takes its picture. Blender's `.001` duplicate suffix and the symbols above are read from the name.
+Material names are shader tag paths, so a material left alone matches its shader on import. In a keep rebuild the hidden import shaders do not match, so a renamed or repainted material takes its picture. Blender's `.001` duplicate suffix, the collection prefix and the symbols above are read from the name.
 
 The disc test sends a level out and back this way: every material finds its shader again and the triangle count is unchanged ([the run](notes/2026-12-14-structure-import-disc-run.md)).
 

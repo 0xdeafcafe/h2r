@@ -343,3 +343,72 @@ fn a_quad_lying_on_a_wall_imports_and_reports_the_overlap() {
     ));
     assert_eq!(b.brushed.mesh.faces.len(), 7);
 }
+
+/// The collision surfaces that have flag bit `bit` (the ceiling is two
+/// triangles that join into one polygon: one surface).
+fn surfaces_with(b: &Built, bit: u8) -> usize {
+    b.brushed.collision.surfaces.iter().filter(|s| s.flags & bit != 0).count()
+}
+
+#[test]
+fn a_ladder_symbol_sets_the_climbable_flag() {
+    let b = built(&["wall", "rungs^"], with_ceiling(1));
+    assert_eq!(b.report.climbable, 1);
+    assert_eq!(b.report.invisible, 0);
+    assert_eq!(surfaces_with(&b, 0x04), 1);
+    assert_eq!(surfaces_with(&b, 0x02), 0);
+    // A ladder is drawn.
+    assert_eq!(b.brushed.mesh.faces.len(), 6);
+}
+
+#[test]
+fn invisible_symbols_set_the_invisible_flag() {
+    for name in ["lid@", "lid*"] {
+        let b = built(&["wall", name], with_ceiling(1));
+        assert_eq!(b.report.invisible, 1, "{name}");
+        assert_eq!(surfaces_with(&b, 0x02), 1, "{name}");
+        assert_eq!(surfaces_with(&b, 0x04), 0, "{name}");
+        assert_eq!(b.brushed.mesh.faces.len(), 5, "{name}");
+        // `*` is read, not ignored.
+        assert!(b.report.notes.iter().all(|n| !n.contains("ignored")), "{:?}", b.report.notes);
+    }
+}
+
+#[test]
+fn flags_are_kept_apart_and_combine() {
+    let b = built(&["wall", "pane%^@"], with_ceiling(1));
+    assert_eq!(surfaces_with(&b, 0x07), 1);
+    assert_eq!(surfaces_with(&b, 0x01), 1);
+    assert_eq!(b.report.climbable, 1);
+    assert_eq!(b.report.invisible, 1);
+    assert_eq!(b.report.collision_polygons, 6);
+    // A breakable name is two-sided, and the report says the rest is not done.
+    let b = built(&["wall", "glass-"], with_ceiling(1));
+    assert_eq!(surfaces_with(&b, 0x01), 1);
+    assert!(b.report.notes.iter().any(|n| n.contains("- (breakable: two-sided only)")));
+}
+
+#[test]
+fn a_collection_prefix_is_tried_after_the_whole_name() {
+    let only_base = |n: &str| (n == "metal_roof").then(|| key(n));
+    let scene = scene_of(&["City Metal_Roof"], vec![room(walls())]);
+    let b = build(&scene, &Options::default(), &only_base).unwrap();
+    assert_eq!(b.brushed.materials, vec![Material::Base(key("metal_roof"))]);
+    assert_eq!(b.report.materials[0].kind, "shader");
+    // A shader of the whole name wins.
+    let both = |n: &str| matches!(n, "city metal_roof" | "metal_roof").then(|| key(n));
+    let b = build(&scene, &Options::default(), &both).unwrap();
+    assert_eq!(b.brushed.materials, vec![Material::Base(key("city metal_roof"))]);
+}
+
+#[test]
+fn the_no_shadow_symbol_is_a_material_property() {
+    let b = built(&["wall", "lamp="], with_ceiling(1));
+    assert_eq!(b.brushed.materials.len(), 2);
+    assert_eq!(b.brushed.props.len(), 2);
+    assert!(!b.brushed.props[0].no_shadow);
+    assert!(b.brushed.props[1].no_shadow);
+    // Without one, the list stays empty.
+    let plain = built(&["wall"], walls());
+    assert!(plain.brushed.props.is_empty());
+}

@@ -445,3 +445,65 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     assert_eq!(back.scene.triangles(), imported.drawn_triangles);
     Ok(())
 }
+
+/// A level's collision census: how its surfaces are flagged, how many have
+/// no material, and per collision material row whether its shader is
+/// null, its global material and the surfaces that use it (the figures the
+/// import's name symbols are checked against). `H2_STRUCTURE_LEVEL` names
+/// the map's file stem (default as the test above).
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn a_disc_levels_collision_census() -> Res<()> {
+    use std::collections::BTreeMap;
+
+    /// `sbsp +0x0c`: the collision material block, `0x14` bytes an element.
+    const MATERIALS_FIELD: usize = 0x0c;
+    const MATERIAL_SIZE: usize = 0x14;
+
+    let maps = disc_maps()?;
+    let template = Template::named("empty")?;
+    let level = std::env::var("H2_STRUCTURE_LEVEL")
+        .unwrap_or_else(|_| template.common(Kind::Multiplayer).base.to_owned());
+    let (_, base, size) = maps
+        .iter()
+        .find(|(s, _, _)| *s == level)
+        .ok_or_else(|| format!("no {level}.map on the disc"))?;
+    let iso = std::path::PathBuf::from(std::env::var_os("H2_DISC").ok_or("set H2_DISC")?);
+    let mut source = scenario_edit::MapSource::region(iso.clone(), Some((*base, *size)));
+    source.shared = Some(iso);
+    let mut map = source.open()?;
+
+    let ids = scenario_edit::geometry::scenario_bsps(&mut map)?;
+    let id = *ids.first().ok_or("the level has no structure")?;
+    let address = map.tag(id)?.location.ok_or("the structure has no payload")?.address;
+    let bytes = map.read_tag_bytes(id)?;
+    let bsp = scenario_edit::collision_view::structure_collision(&bytes, address)?
+        .ok_or("the structure has no collision")?;
+    assert!(!bsp.surfaces.is_empty(), "no surfaces");
+
+    let mut flags: BTreeMap<u8, usize> = BTreeMap::new();
+    let mut per_row: BTreeMap<u16, usize> = BTreeMap::new();
+    for s in &bsp.surfaces {
+        *flags.entry(s.flags).or_default() += 1;
+        *per_row.entry(s.material).or_default() += 1;
+    }
+    say!("census of {level}: {} collision surfaces", bsp.surfaces.len());
+    for (f, n) in &flags {
+        say!("  flags {f:#04x}: {n} surfaces");
+    }
+    say!("  material 0xffff: {} surfaces", per_row.get(&0xffff).copied().unwrap_or(0));
+
+    let view = tags::geometry::TagView::new(&bytes, address);
+    let rows = view.block(view.bytes(), MATERIALS_FIELD, MATERIAL_SIZE)?;
+    say!("  {} collision material rows", rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        let shader = u32::from_le_bytes(row[16..20].try_into()?);
+        let global = i16::from_le_bytes(row[8..10].try_into()?);
+        say!(
+            "  row {i}: shader {}, global material {global}, {} surfaces",
+            if shader == u32::MAX { "null" } else { "set" },
+            per_row.get(&(i as u16)).copied().unwrap_or(0)
+        );
+    }
+    Ok(())
+}

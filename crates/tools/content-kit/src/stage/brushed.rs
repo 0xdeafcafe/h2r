@@ -39,6 +39,13 @@ pub struct Picture {
     pub image: Image,
 }
 
+/// How one material is drawn beyond its shader.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MaterialProps {
+    /// The faces cast no real-time shadow (the part kind that does not).
+    pub no_shadow: bool,
+}
+
 /// A structure made of brushes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Brushed {
@@ -47,6 +54,10 @@ pub struct Brushed {
     /// Per face of `mesh`, its index in `materials`.
     pub material: Vec<u16>,
     pub materials: Vec<Material>,
+    /// Per material, how it is drawn beyond its shader. Empty: every material
+    /// has the defaults ([`MaterialProps::default`]); else one for each of
+    /// `materials`.
+    pub props: Vec<MaterialProps>,
     /// Per face of `mesh`, a unit normal per corner. An inner list that is
     /// empty is a flat face, drawn with its `Face::normal` at every corner;
     /// the outer list is empty when every face is flat.
@@ -85,8 +96,20 @@ impl Brushed {
             .collect()
     }
 
+    /// The properties of material `i`.
+    pub fn props_of(&self, i: usize) -> MaterialProps {
+        self.props.get(i).copied().unwrap_or_default()
+    }
+
     /// Whether the parts agree: a material for each face, every index in range.
     pub fn check(&self) -> Result<()> {
+        if !self.props.is_empty() && self.props.len() != self.materials.len() {
+            return Err(Error::Build(format!(
+                "{} materials and {} sets of properties",
+                self.materials.len(),
+                self.props.len()
+            )));
+        }
         if self.material.len() != self.mesh.faces.len() {
             return Err(Error::Build(format!(
                 "{} faces and {} materials",

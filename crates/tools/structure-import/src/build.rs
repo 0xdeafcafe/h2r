@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use collision_build::Polygon;
 use collision_build::from_render::{FromRender, from_render};
-use content_kit::stage::brushed::{self, Brushed, Material};
+use content_kit::stage::brushed::{self, Brushed, Material, MaterialProps};
 use content_kit::stage::mesh::{Face, Mesh, Surface};
 use content_kit::stage::texture::Image;
 use tags::repo::TagKey;
@@ -104,6 +104,10 @@ pub struct Report {
     /// Colliding polygons wholly under others on one plane, left out of
     /// collision.
     pub overlaps_covered: usize,
+    /// Collision polygons that can be climbed (`^`).
+    pub climbable: usize,
+    /// Collision polygons that are not drawn (`@` and `*`).
+    pub invisible: usize,
     /// World units to the file's.
     pub scale: f32,
     /// The up axis the file was read with: `y` or `z`.
@@ -214,6 +218,10 @@ struct Resolved {
     name: Name,
     class: Class,
     two_sided: bool,
+    /// The surface flags its collision has: two-sided, invisible,
+    /// climbable ([`tags::collision::Surface::flags`]).
+    flags: u8,
+    no_shadow: bool,
 }
 
 impl Resolved {
@@ -285,6 +293,28 @@ fn tint(rgba: &[u8], colour: [f32; 4]) -> Vec<u8> {
         .collect()
 }
 
+/// Collision surface flag: both sides collide (`tags::collision`).
+const SURFACE_TWO_SIDED: u8 = 0x01;
+/// Collision surface flag: not drawn.
+const SURFACE_INVISIBLE: u8 = 0x02;
+/// Collision surface flag: can be climbed.
+const SURFACE_CLIMBABLE: u8 = 0x04;
+
+/// The collision surface flags of a material named `name`.
+fn surface_flags(name: &Name, two_sided: bool) -> u8 {
+    let mut flags = 0;
+    if two_sided {
+        flags |= SURFACE_TWO_SIDED;
+    }
+    if name.invisible() {
+        flags |= SURFACE_INVISIBLE;
+    }
+    if name.climbable() {
+        flags |= SURFACE_CLIMBABLE;
+    }
+    flags
+}
+
 fn resolve(
     m: &scene::Material,
     shader: &dyn Fn(&str) -> Option<TagKey>,
@@ -293,19 +323,22 @@ fn resolve(
 ) -> Resolved {
     let name = names::parse(&m.name);
     let two_sided = name.two_sided() || m.two_sided;
+    let flags = surface_flags(&name, two_sided);
     let class = if name.special.is_some() || !(name.drawn() || name.collides()) {
         Class::Special
-    } else if let Some(key) = shader(&name.base) {
+    } else if let Some(key) = shader(&name.full()).or_else(|| shader(&name.base)) {
         Class::Shader(key)
     } else if let Some(p) = &m.picture {
-        Class::Picture(pictures.make(&name.base, p, m.colour, opts.max_picture))
+        Class::Picture(pictures.make(&name.full(), p, m.colour, opts.max_picture))
     } else {
         Class::Dev
     };
     Resolved {
+        no_shadow: name.no_shadow(),
         name,
         class,
         two_sided,
+        flags,
     }
 }
 
@@ -326,6 +359,8 @@ fn resolve_all(
         name: names::parse(""),
         class: Class::Dev,
         two_sided: false,
+        flags: 0,
+        no_shadow: false,
     });
     out
 }
@@ -333,6 +368,8 @@ fn resolve_all(
 /// The structure's materials in first-use order.
 struct Palette {
     list: Vec<Material>,
+    /// Per material of `list`, its properties.
+    props: Vec<MaterialProps>,
     /// Per resolved material, its index once used.
     slots: Vec<Option<u16>>,
 }
@@ -341,6 +378,7 @@ impl Palette {
     fn new(resolved: usize) -> Self {
         Self {
             list: Vec::new(),
+            props: Vec::new(),
             slots: vec![None; resolved],
         }
     }
@@ -354,14 +392,18 @@ impl Palette {
             Class::Picture(p) => Material::Picture(p.clone()),
             Class::Special | Class::Dev => Material::Stage(Surface::Ruler),
         };
-        let s = self.intern(m);
+        let props = MaterialProps {
+            no_shadow: resolved[i].no_shadow,
+        };
+        let s = self.intern(m, props);
         self.slots[i] = Some(s);
         s
     }
 
-    fn intern(&mut self, m: Material) -> u16 {
-        let i = self.list.iter().position(|x| *x == m).unwrap_or_else(|| {
+    fn intern(&mut self, m: Material, props: MaterialProps) -> u16 {
+        let i = (0..self.list.len()).find(|&k| self.list[k] == m && self.props[k] == props).unwrap_or_else(|| {
             self.list.push(m);
+            self.props.push(props);
             self.list.len() - 1
         });
         u16::try_from(i).unwrap_or(u16::MAX)
@@ -661,19 +703,27 @@ fn make_faces(scene: &Scene, world: &World, tris: &[Tri], resolved: &[Resolved])
 
 // Collision.
 
-/// The colliding triangles as polygons: one-sided ones, then two-sided.
+/// The colliding triangles as polygons, a group for each set of surface
+/// flags (two-sided, invisible, climbable), in flag order; each polygon
+/// carries its group's flags.
 fn polygons(tris: &[Tri], resolved: &[Resolved]) -> Vec<Polygon> {
+    let groups: BTreeSet<u8> = tris
+        .iter()
+        .filter(|t| t.collides)
+        .map(|t| resolved[t.res].flags)
+        .collect();
     let mut out = Vec::new();
-    for two_sided in [false, true] {
+    for flags in groups {
         let (mut positions, mut triangles, mut materials) = (Vec::new(), Vec::new(), Vec::new());
-        for t in tris.iter().filter(|t| t.collides && resolved[t.res].two_sided == two_sided) {
+        for t in tris.iter().filter(|t| t.collides && resolved[t.res].flags == flags) {
             let base = positions.len() as u32;
             positions.extend(t.pts);
             triangles.push([base, base + 1, base + 2]);
             materials.push(t.slot);
         }
-        for p in from_render(&positions, &triangles, &materials, &FromRender::default()) {
-            out.push(if two_sided { p.two_sided() } else { p });
+        for mut p in from_render(&positions, &triangles, &materials, &FromRender::default()) {
+            p.flags |= flags;
+            out.push(p);
         }
     }
     out
@@ -692,6 +742,10 @@ struct Collision {
     cut: usize,
     /// Polygons wholly under others on one plane, left out.
     covered: usize,
+    /// Polygons that can be climbed.
+    climbable: usize,
+    /// Polygons that are not drawn.
+    invisible: usize,
     problems: Vec<String>,
 }
 
@@ -746,6 +800,8 @@ fn collision(tris: &[Tri], resolved: &[Resolved], materials: usize) -> Result<Co
         polygons: polys.len(),
         cut: apart.cut.len(),
         covered: apart.covered.len(),
+        climbable: polys.iter().filter(|p| p.flags & SURFACE_CLIMBABLE != 0).count(),
+        invisible: polys.iter().filter(|p| p.flags & SURFACE_INVISIBLE != 0).count(),
         problems,
     })
 }
@@ -846,7 +902,10 @@ fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts) 
         .flat_map(|(r, _)| r.name.inert())
         .collect();
     if !inert.is_empty() {
-        let list: Vec<String> = inert.iter().map(char::to_string).collect();
+        let list: Vec<String> = inert
+            .iter()
+            .map(|c| if *c == '-' { "- (breakable: two-sided only)".to_string() } else { c.to_string() })
+            .collect();
         notes.push(format!("material name symbols read and ignored: {}", list.join(" ")));
     }
     if let Some(n) = counts.dropped.get("portal") {
@@ -897,6 +956,8 @@ pub fn build(
         collision_surfaces: surfaces,
         overlaps_cut: coll.cut,
         overlaps_covered: coll.covered,
+        climbable: coll.climbable,
+        invisible: coll.invisible,
         scale: space.scale,
         up: if space.y_up { "y" } else { "z" }.into(),
         bounds: bounds(&tris),
@@ -910,6 +971,11 @@ pub fn build(
         mesh: Mesh { faces: faces.faces },
         material: faces.material,
         materials: palette.list,
+        props: if palette.props.iter().any(|p| *p != MaterialProps::default()) {
+            palette.props
+        } else {
+            Vec::new()
+        },
         collision: coll.bsp,
         normals: if flat { Vec::new() } else { faces.normals },
     };

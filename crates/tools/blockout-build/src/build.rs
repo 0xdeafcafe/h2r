@@ -415,6 +415,7 @@ pub fn build(doc: &Document, starter: &Starter) -> Result<Built> {
         mesh: Mesh { faces },
         material,
         materials: palette.materials,
+        props: Vec::new(),
         normals: Vec::new(),
         collision: level,
     };

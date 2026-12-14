@@ -1169,7 +1169,7 @@ struct Tail {
 fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) -> Result<Built> {
     let Tail {
         layout,
-        facts,
+        mut facts,
         keys,
         scenario: scnr,
         scenario_edit,
@@ -1189,6 +1189,9 @@ fn lay_out(src: &mut dyn TagSource, base: &Base, project: &Project, tail: Tail) 
         own,
         hidden,
     };
+    if let Some(b) = &brushed {
+        facts.read_shaders(&mut stage, &b.base_keys());
+    }
 
     // Roots: the globals, the scenario, the base's kept groups and
     // prefixes, and what the stage's shaders bind.

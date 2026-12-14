@@ -467,6 +467,11 @@ fn the_facts_come_from_the_base() {
     };
     assert_eq!(facts.player, want);
     assert_eq!(facts.material, 1);
+    assert_eq!(
+        facts.material_names.get(1).map(String::as_str),
+        Some(crate::stage::kit::floor_material())
+    );
+    assert!(facts.shaders.is_empty());
     assert_eq!(facts.fixed.len(), crate::stage::kit::FIXED.len());
     // A base without the floor's material is refused by name.
     let (mut src, base) = base::make();
@@ -1143,6 +1148,7 @@ mod brushed_parts {
             material: vec![0; mesh.faces.len()],
             mesh,
             materials,
+            props: Vec::new(),
             normals: Vec::new(),
             collision: Bsp::default(),
         }
@@ -1161,6 +1167,18 @@ mod brushed_parts {
         let n = b.mesh.faces[1].points.len();
         b.normals[1] = vec![[0.0, 0.0, 1.0]; n];
         assert!(b.check().is_ok());
+    }
+
+    #[test]
+    fn check_takes_properties_for_every_material_or_none() {
+        use crate::stage::brushed::MaterialProps;
+        let mut b = brushed(2, vec![Material::Stage(Surface::ALL[0])]);
+        b.props = vec![MaterialProps { no_shadow: true }];
+        assert!(b.check().is_ok());
+        assert!(b.props_of(0).no_shadow);
+        assert!(!b.props_of(1).no_shadow);
+        b.props = vec![MaterialProps::default(); 2];
+        assert!(refused(&b));
     }
 
     #[test]
