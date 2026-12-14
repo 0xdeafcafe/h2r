@@ -1228,7 +1228,9 @@ impl Default for SizeScale {
 
 /// [`particle_system_with_movement`] for a `pctl` particle state: its
 /// type's first system state's scale multiplier on the size (see
-/// "Particle systems' scale").
+/// "Particle systems' scale") and its creation physics `birth` (the
+/// type's `+0x54` and constants, "Particle creation physics"), which
+/// `h1_runtime::h1_particle_physics` applies to each particle born.
 pub fn particle_system_scaled(
     p: &H1EffectParticle,
     part: &H1Particle,
@@ -1236,6 +1238,7 @@ pub fn particle_system_scaled(
     duration: f32,
     movement: Option<TagId>,
     size: SizeScale,
+    birth: H1ParticleBirth,
 ) -> Result<Record> {
     particle_system_at_rate(
         p,
@@ -1244,7 +1247,7 @@ pub fn particle_system_scaled(
         [spawn_rate(p.count, duration); 2],
         None,
         movement,
-        H1ParticleBirth::default(),
+        birth,
         size,
     )
 }
@@ -1395,12 +1398,13 @@ fn particle_system_at_rate(
 // particle system, its `prt3` built from the state as a `part` ([`H1Particle`]), all created
 // with the effect part: the type's initial count each, the state's
 // duration plus transition as lifespan, its size (half its scale times
-// its longest sprite side) and colour. The
-// state sequence (fire turning to smoke), the creation physics and its
-// constants (no proven meaning: explosion `0.03 0.08 200`, jet
-// `45 0.0355 1`) and rotation rate are not carried. For object
-// attachments we also use the system states’ emission rates and timing
-// ([`attached_particle_effect`]).
+// its longest sprite side) and colour, and the type's creation physics
+// (`+0x54`, its constants `+0x5c`; [`H1ParticleBirth`]), which scatters
+// the burst (docs/games/h1/objects/rebuild-effects.md, "Particle creation
+// physics"). The state sequence (fire turning to smoke), the system
+// states' emission after the burst, the random sprite and the rotation
+// rate are not carried. For object attachments we also use the system
+// states’ emission rates and timing ([`attached_particle_effect`]).
 
 /// Halo 1 `pctl` sizes.
 pub const H1_PCTL_SIZE: usize = 0x68;
@@ -2536,13 +2540,70 @@ mod look_tests {
         let part = h1_part(0, [1.0; 2]);
         let p = effect_particle(0, [0.3, 0.42]);
         let size = SizeScale { scale: 2.4, with_effect: true };
-        let s = particle_system_scaled(&p, &part, TagId(0xe100_0008), 0.0, None, size).unwrap();
+        let s = particle_system_scaled(&p, &part, TagId(0xe100_0008), 0.0, None, size, H1ParticleBirth::default())
+            .unwrap();
         let Some(Val::Data(b)) = s.at("emitters[0].particle_size.function") else { panic!("size") };
         assert!(close(f32::from_le_bytes(b[4..8].try_into().unwrap()), 0.36 * 2.4));
         assert_eq!(s.at("emitters[0].particle_size.output_modifier"), Some(&Val::Int(2)));
         assert_eq!(s.at("emitters[0].particle_size.modifier_input"), Some(&Val::Int(9)));
         let plain = particle_system(&p, &part, TagId(0xe100_0008), 0.0).unwrap();
         assert_ne!(plain.at("emitters[0].particle_size.modifier_input"), Some(&Val::Int(9)));
+    }
+
+    /// The frag grenade's `explosion med` (V, Gephyrophobia): type `fire to
+    /// smoke`, 35 at once, creation physics 1 (explosion) with constants
+    /// 0.012, 0.08, 200. Its `fire` state, additive (blend 3), keeps the
+    /// scatter in its system's initial speed words, so its 35 particles
+    /// spread from the detonation as Halo 1's do (`0x0010f2d0`) rather
+    /// than sitting in one blob at the grenade.
+    #[test]
+    fn a_detonation_pctl_system_keeps_its_creation_physics() {
+        let fire = H1ParticleState {
+            name: "fire".into(),
+            duration: [0.1, 0.2],
+            transition: [0.1, 0.8],
+            bitmap: None,
+            sequence: 0,
+            scale: [0.01, 0.03],
+            sprite_pixels: Some(36.0),
+            colour: [[1.0, 1.0, 0.92, 0.64], [1.0, 1.0, 0.5, 0.28]],
+            blend: 3,
+            physics: None,
+            collision_radius_scale: 1.0,
+        };
+        let birth = H1ParticleBirth { kind: 1, constants: [0.012, 0.08, 200.0] };
+        let s = particle_system_scaled(
+            &fire.as_effect_particle(35, 0),
+            &fire.as_particle(),
+            TagId(0xe100_0009),
+            TICK,
+            None,
+            SizeScale::default(),
+            birth,
+        )
+        .unwrap();
+        let Some(Val::Data(b)) = s.at("emitters[0].initial_speed.function") else { panic!("speed") };
+        let word = |k: usize| u32::from_le_bytes(b[12 + 4 * k..16 + 4 * k].try_into().unwrap());
+        assert_eq!(b.len(), 0x1c, "the birth hook reads a 0x1c-byte constant");
+        assert_eq!(word(0), RADIAL_BIRTH);
+        assert_eq!([word(1), word(2), word(3)], [0.012f32, 0.08, 200.0].map(f32::to_bits));
+        // 35 in the event's one tick, additive.
+        let Some(Val::Data(r)) = s.at("emitters[0].spawn_rate.function") else { panic!("rate") };
+        assert!((f32::from_le_bytes(r[4..8].try_into().unwrap()) - 35.0).abs() < 1e-3);
+        assert_eq!(particle_stem(fire.blend).0, "shaders\\shader_templates\\transparent\\particle_additive");
+        // Creation physics 0 (default) leaves the speed a plain constant.
+        let still = particle_system_scaled(
+            &fire.as_effect_particle(35, 0),
+            &fire.as_particle(),
+            TagId(0xe100_0009),
+            TICK,
+            None,
+            SizeScale::default(),
+            H1ParticleBirth::default(),
+        )
+        .unwrap();
+        let Some(Val::Data(b)) = still.at("emitters[0].initial_speed.function") else { panic!("speed") };
+        assert_ne!(u32::from_le_bytes(b[12..16].try_into().unwrap()), RADIAL_BIRTH);
     }
 }
 
