@@ -10,7 +10,7 @@
 //! takes, so a row checks a drop with `App::drop_check` and the window
 //! and the agent API refuse for the same reason.
 use std::cell::RefCell;
-use std::ffi::{CStr, CString};
+use std::ffi::CStr;
 
 use dear_imgui_rs::{Condition, DragDropTargetFlags, FocusedFlags, Key, Ui, sys};
 use map::TagId;
@@ -491,10 +491,7 @@ pub(crate) fn system_text(ui: &Ui) -> Option<String> {
 
 /// Put `text` on the system clipboard.
 pub(crate) fn set_system_text(ui: &Ui, text: &str) {
-    if let Ok(text) = CString::new(text.replace('\0', "")) {
-        // SAFETY: the owned C string outlives the synchronous clipboard call.
-        ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
-    }
+    crate::ui::console::copy_text(ui, text);
 }
 
 // --- Keys ---
