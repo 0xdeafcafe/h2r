@@ -781,7 +781,7 @@ impl LayerViewPass {
         };
         lit.draws_with_view(
             &t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, view,
-            display_factor(), draws, texaccum, view_copy, scene_copy, None, atmosphere,
+            display_factor(), draws, texaccum, view_copy, scene_copy, None, atmosphere, None,
             self.layer == native_render::layers_load::TRANSPARENT_LAYER,
         )
     }

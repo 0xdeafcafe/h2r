@@ -1,0 +1,28 @@
+#!/bin/sh
+# scripts/agent-drive <subcommand> [args]: scripted drives of a running game
+# over the agent API (scripts/agentdrive; docs/extensions/agent/agent-api.md).
+#
+# Builds ~/Library/Caches/h2recomp/bin/h2-agentdrive when it is missing or
+# older than its sources, then runs it. Fails loudly when Go is missing or
+# the build fails.
+here=$(cd "$(dirname "$0")" && pwd)
+mod="$here/agentdrive"
+bin="${H2_CACHE_DIR:-$HOME/Library/Caches/h2recomp}/bin/h2-agentdrive"
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin"
+stale() {
+  [ ! -x "$bin" ] && return 0
+  [ -n "$(find "$mod" -type f \( -name '*.go' -o -name go.mod \) ! -name '*_test.go' -newer "$bin" 2>/dev/null | head -n 1)" ]
+}
+if stale; then
+  command -v go >/dev/null 2>&1 || { echo "agent-drive: Go is not installed" >&2; exit 1; }
+  mkdir -p "$(dirname "$bin")" 2>/dev/null
+  tmp="$bin.$$"
+  if (cd "$mod" && go build -o "$tmp" .); then
+    mv -f "$tmp" "$bin"
+  else
+    rm -f "$tmp"
+    echo "agent-drive: build failed" >&2
+    exit 1
+  fi
+fi
+H2_SCRIPTS_DIR="$here" exec "$bin" "$@"

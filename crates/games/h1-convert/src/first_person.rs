@@ -44,7 +44,9 @@ fn skeleton(node: &Node, stride: u32, parent: usize) -> Result<Vec<(&str, i16)>,
 /// nodes (jmad +0xc) against the selected hands (mode +0x48). An Elite
 /// graph omits the two middle fingers, so match by joint and parent,
 /// never by array index. Preserve the item, camera and all clip data.
-pub fn bind_hands(hands: &Node, graph: &mut Node) -> Result<(), String> {
+/// Returns whether every joint the hand model needs has a graph row.
+/// An incomplete graph can still own clips referenced by its companion.
+pub fn bind_hands(hands: &Node, graph: &mut Node) -> Result<bool, String> {
     let target = skeleton(hands, 0x60, 4)?;
     let source = skeleton(graph, 0x20, 8)?;
     let mut joints = BTreeMap::new();
@@ -84,10 +86,11 @@ pub fn bind_hands(hands: &Node, graph: &mut Node) -> Result<(), String> {
             return Err(format!("first-person graph has no primary {anchor:?}"));
         }
     }
+    let complete = bound.len() == target.len();
     for (i, label) in replacements {
         graph.fields[i].1 = Value::String(label);
     }
-    Ok(())
+    Ok(complete)
 }
 
 #[cfg(test)]
@@ -136,7 +139,7 @@ mod tests {
             ],
         );
         let original = graph.clone();
-        bind_hands(&arms, &mut graph).unwrap();
+        assert!(!bind_hands(&arms, &mut graph).unwrap());
         assert_eq!(graph.bytes, original.bytes);
         assert_eq!(&graph.fields[4..], &original.fields[4..]);
         for (i, j) in [0, 2, 1, 4].into_iter().enumerate() {
@@ -144,7 +147,18 @@ mod tests {
         }
         let mut five = original;
         five.fields[3].1 = Value::String("l_middle_low".into());
-        bind_hands(&arms, &mut five).unwrap();
+        assert!(!bind_hands(&arms, &mut five).unwrap());
+        let mut full = nodes(
+            0x20,
+            &[
+                ("base", -1, 5),
+                ("r_hand", 0, 17),
+                ("l_hand", 0, 41),
+                ("l_index_low", 2, 33),
+                ("l_middle_low", 2, 33),
+            ],
+        );
+        assert!(bind_hands(&arms, &mut full).unwrap());
         assert_eq!(five.fields[3].1, arms.fields[3].1);
     }
 

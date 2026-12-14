@@ -3645,13 +3645,33 @@ impl ObjectsPass {
         lit.set_sun_live(t.lighting == gfx::external::Lighting::Dynamic && !self.far());
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         let atmosphere = if !self.sky && self.slot == ViewSlot::OpaqueBase { native_render::surface_fog::current() } else { None };
+        let live = self.live_objects(t.lighting);
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, atmosphere, false)?;
+            crate::native_world_glue::projection_factor(), &self.draws, accumulation, None, None, picture, atmosphere,
+            live.as_ref().map(|f| f as &native_render::object_program_gpu::LiveLighting<'_>), false)?;
         Ok(draws)
     }
 }
 
 impl ObjectsPass {
+    /// The world has published this view's sun. Sample the same sphere as
+    /// the displayed body, including interpolation, without changing the
+    /// sealed scene or the guest's record shared with auxiliary draws.
+    fn live_objects(
+        &self, lighting: gfx::external::Lighting,
+    ) -> Option<impl Fn(frame_scene::InstanceKey) -> Option<frame_scene::Lighting> + '_> {
+        if self.sky || self.slot != ViewSlot::OpaqueBase || lighting != gfx::external::Lighting::Dynamic
+            || !native_render::sun_world::cascades_live() || self.spheres.is_empty()
+        {
+            return None;
+        }
+        let sample = engine::render::level_light::live_objects()?;
+        Some(move |key| {
+            let &(centre, radius) = self.spheres.get(&key)?;
+            Some(host::level_lighting(&sample(centre, radius)))
+        })
+    }
+
     /// [`Self::packets`] in a mirror (the ocean's or a lake's) or a face of
     /// the live environment probe (the sky's): the draws whose object's
     /// sphere meets the replay's volume (`mirror::frustum_of` of `request`;
@@ -3715,8 +3735,10 @@ impl ObjectsPass {
         lit.set_sun_live(self.slot == ViewSlot::OpaqueBase && t.lighting == gfx::external::Lighting::Dynamic);
         lit.set_debug_grey(!self.sky && native_render::debug_mode::objects_grey());
         native_render::object_tap::set_pass(Some(self.tap_label(true)));
+        let live = self.live_objects(t.lighting);
         lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, None, true)
+            crate::native_world_glue::projection_factor(), &turned, accumulation, None, None, picture, None,
+            live.as_ref().map(|f| f as &native_render::object_program_gpu::LiveLighting<'_>), true)
     }
 }
 

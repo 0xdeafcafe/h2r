@@ -11,8 +11,7 @@
 //! fire `fd910`, the delete `b83b0` and its tree pass `b8460`, and the
 //! collector `bf380`. Callbacks add, delete and relink objects during any
 //! pass, so the high-water mark, the bitmap and the data pointer are read
-//! where retail reads them (once per scan or per visited slot), never
-//! cached across a callout.
+//! once per uninterrupted scan, never cached across a callout.
 //!
 //! Each walk returns the `eax` retail leaves (the last scan's value, or
 //! the last callee's) so the differential against the lifted body can
@@ -20,13 +19,13 @@
 //!
 //! | Callee | Registers in | Stack |
 //! |---|---|---|
-//! | `bc470` | | handle |
-//! | `109580` | | handle |
+//! | `bc470` | `ebx`, `esi`, `edi` from the current visit | handle |
+//! | `109580` | `ebx` mover list | handle |
 //! | `bc820` | | handle |
 //! | `109660` | `eax` handle, `ecx` list index | |
 //! | `fd910` | | |
 //! | `b83b0`, `b8460` | | handle, 1 |
-//! | `bf380` | | |
+//! | `bf380` | restored `ebx` | |
 //! | the type slot `+40` | | object |
 
 use std::future::Future;
@@ -59,20 +58,29 @@ const TYPE_SLOT: u32 = 0x40;
 /// The byte of a body that names its type.
 const TYPE_BYTE: u32 = 0xaa;
 
+/// The three pre-update call sites carry different parts of the current
+/// traversal. Preserve the addresses from the scan across guest callouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreVisit {
+    Mover { list: u32, header: u32 },
+    Live { objects: u32, slot: u32 },
+    New { slot: u32, header: u32 },
+}
+
 /// The storage and callback boundary for the walk.
 pub trait WalkHost {
-    /// Continue scanning skipped slots in the same borrow until the first
-    /// mutation or callback. Reference hosts may request one slot at a time.
+    /// The comparison path releases the memory borrow after every live slot.
     fn batch_reads(&self) -> bool {
         true
     }
+
     /// Lends memory for one synchronous visit. The borrow ends before a callback.
     fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T;
     fn set_u8(&mut self, at: u32, v: u8);
     /// `bc470(handle)`.
-    fn pre_object(&mut self, handle: u32) -> impl Future<Output = ()> + Send;
+    fn pre_object(&mut self, handle: u32, visit: PreVisit) -> impl Future<Output = ()> + Send;
     /// `109580(handle)`.
-    fn early_mover(&mut self, handle: u32) -> impl Future<Output = ()> + Send;
+    fn early_mover(&mut self, handle: u32, list: u32) -> impl Future<Output = ()> + Send;
     /// `bc820(handle)`.
     fn post_object(&mut self, handle: u32) -> impl Future<Output = ()> + Send;
     /// `109660(eax: handle, ecx: index)`.
@@ -116,49 +124,52 @@ fn header_of(m: &dyn GuestMemory, objects: u32, handle: u32) -> Result<u32, MemF
     Ok(m.u32(objects.wrapping_add(layout::DATA))?.wrapping_add((handle & 0xffff).wrapping_mul(HEADER_BYTES)))
 }
 
-/// Read until the next slot with work. The end value is the EAX left by
-/// the retail scan. No bitmap word or pool pointer survives a write or call.
+/// Scan through skipped slots with one borrow. The array can change at
+/// every callback, including within a bitmap word. Stop before a callback
+/// and start a fresh scan on return. Err is the EAX of the exhausted scan.
 fn visit_next<T>(
     h: &impl WalkHost,
     objects: u32,
     last: u32,
-    visit: impl Fn(&dyn GuestMemory, Slot) -> Result<Option<T>, MemFault>,
-) -> Result<(u32, Option<T>), u32> {
-    let batch = h.batch_reads();
+    mut visit: impl FnMut(&dyn GuestMemory, Slot) -> Result<Option<T>, MemFault>,
+) -> Result<(u32, T), u32> {
     let mut from = last.wrapping_add(1);
     if (from as i32) < 0 {
         return Err(from);
     }
-    read(h, |m| {
-        let high = m.u32(objects.wrapping_add(layout::HIGH_WATER))?;
-        if from as i32 >= high as i32 {
-            return Ok(Err(from));
-        }
-        let bitmap = m.u32(objects.wrapping_add(layout::BITMAP))?;
-        let mut cached = None;
-        let mut next = |from| walk::next_live(from..high, |at| {
-            let word = at >> 5;
-            if let Some((key, bits)) = cached && key == word {
-                return Ok::<_, MemFault>(bits);
+    let batch = h.batch_reads();
+    loop {
+        let found = read(h, |m| {
+            let high = m.u32(objects.wrapping_add(layout::HIGH_WATER))?;
+            if from as i32 >= high as i32 {
+                return Ok(Err(from));
             }
-            let bits = m.u32(bitmap.wrapping_add(4 * word))?;
-            cached = Some((word, bits));
-            Ok(bits)
-        });
-        let Some(mut index) = next(from)? else { return Ok(Err(high)) };
-        let stride = m.u32(objects.wrapping_add(layout::ELEMENT_SIZE))?;
-        let data = m.u32(objects.wrapping_add(layout::DATA))?;
-        loop {
-            let header = data.wrapping_add(stride.wrapping_mul(index));
-            let work = visit(m, Slot { index, header })?;
-            if work.is_some() || !batch {
-                return Ok(Ok((index, work)));
+            let bitmap = m.u32(objects.wrapping_add(layout::BITMAP))?;
+            let mut shape = None;
+            while let Some(index) = walk::next_live(from..high, |at| m.u32(bitmap.wrapping_add(4 * (at >> 5))))? {
+                let (stride, data) = match shape {
+                    Some(pair) => pair,
+                    None => {
+                        let pair = (m.u32(objects.wrapping_add(layout::ELEMENT_SIZE))?, m.u32(objects.wrapping_add(layout::DATA))?);
+                        shape = Some(pair);
+                        pair
+                    }
+                };
+                let header = data.wrapping_add(stride.wrapping_mul(index));
+                if let Some(value) = visit(m, Slot { index, header })? {
+                    return Ok(Ok(Some((index, value))));
+                }
+                from = index + 1;
+                if !batch {
+                    return Ok(Ok(None));
+                }
             }
-            from = index + 1;
-            let Some(slot) = next(from)? else { return Ok(Err(high)) };
-            index = slot;
+            Ok(Err(high))
+        })?;
+        if let Some(visit) = found {
+            return Ok(visit);
         }
-    })
+    }
 }
 
 fn phase(h: &mut impl WalkHost, on: bool) {
@@ -182,10 +193,11 @@ pub async fn pre_physics<H: WalkHost>(h: &mut H) -> u32 {
         if flags & header::ACTIVE == 0 || flags & header::AWAKE == 0 || flags & header::NEW != 0 {
             continue;
         }
-        h.pre_object(handle).await;
+        let list = owner.wrapping_add(LIST);
+        h.pre_object(handle, PreVisit::Mover { list, header }).await;
         let flags = read(h, |m| m.u8(header + HEADER_FLAGS));
         if flags & header::POST != 0 && flags & header::NEW == 0 {
-            h.early_mover(handle).await;
+            h.early_mover(handle, list).await;
         }
     }
     let objects = read(h, |m| m.u32(OBJECTS));
@@ -205,9 +217,7 @@ pub async fn pre_physics<H: WalkHost>(h: &mut H) -> u32 {
             Err(eax) => break eax,
         };
         last = slot;
-        if let Some(handle) = handle {
-            h.pre_object(handle).await;
-        }
+        h.pre_object(handle, PreVisit::Live { objects, slot }).await;
     };
     phase(h, false);
     eax
@@ -245,9 +255,7 @@ pub async fn post_physics<H: WalkHost>(h: &mut H) -> u32 {
         Ok((m.u8(body + PHYSICS_FLAGS)? & SKIP_BIT == 0).then_some(handle))
     }) {
         last = slot;
-        if let Some(handle) = handle {
-            h.post_object(handle).await;
-        }
+        h.post_object(handle).await;
     }
     let eax = h.deferred_fire().await;
     phase(h, false);
@@ -261,26 +269,25 @@ pub async fn finalize<H: WalkHost>(h: &mut H) -> u32 {
     let (state, objects) = read(h, |m| Ok((m.u32(PHASE_STATE)?, m.u32(OBJECTS)?)));
     h.set_u8(state.wrapping_add(3), 1);
     let mut last = u32::MAX;
-    let due = header::NEW | header::ACTIVE | header::AWAKE;
-    while let Ok((slot, work)) = visit_next(h, objects, last, |m, slot| {
-        let (flags, handle) = (slot.flags(m)?, slot.handle(m)?);
-        let update = flags & (due | header::DELETE) == due;
-        Ok((update || flags & header::DEFER != 0).then_some((slot.header, flags, handle, update)))
+    while let Ok((slot, (header, flags, handle))) = visit_next(h, objects, last, |m, slot| {
+        let flags = slot.flags(m)?;
+        let handle = slot.handle(m)?;
+        Ok((flags & (header::DEFER | header::NEW) != 0).then_some((slot.header, flags, handle)))
     }) {
-        last = slot;
-        let Some((header, flags, handle, update)) = work else { continue };
         let cleared = flags & !header::DEFER;
+        last = slot;
         // The flag byte is ordinary pool memory. Preserve write-watch
         // coverage for actual changes without dirtying idle header pages.
         if cleared != flags {
             h.set_u8(header + HEADER_FLAGS, cleared);
         }
         let flags = cleared;
-        if !update {
+        let due = header::NEW | header::ACTIVE | header::AWAKE;
+        if flags & due != due || flags & header::DELETE != 0 {
             continue;
         }
         h.set_u8(header + HEADER_FLAGS, flags & !header::NEW);
-        h.pre_object(handle).await;
+        h.pre_object(handle, PreVisit::New { slot, header }).await;
         if read(h, |m| m.u8(header + HEADER_FLAGS)) & header::POST != 0 {
             h.post_object(handle).await;
         }
@@ -288,12 +295,11 @@ pub async fn finalize<H: WalkHost>(h: &mut H) -> u32 {
     h.deferred_fire().await;
     let objects = read(h, |m| m.u32(OBJECTS));
     let mut last = u32::MAX;
-    while let Ok((slot, work)) = visit_next(h, objects, last, |m, slot| {
+    while let Ok((slot, (header, handle))) = visit_next(h, objects, last, |m, slot| {
         let handle = slot.handle(m)?;
         Ok((slot.flags(m)? & header::DELETE != 0).then_some((slot.header, handle)))
     }) {
         last = slot;
-        let Some((header, handle)) = work else { continue };
         h.deleted(handle, header);
         h.delete_tree(handle).await;
         h.delete_finish(handle).await;

@@ -24,6 +24,10 @@ use crate::heap::{BlockPool, HeapError, Moved};
 /// Slots in retail's objects array; an import takes the guest array's own
 /// `maximum_count` instead.
 pub const OBJECT_CAPACITY: u32 = 2048;
+
+/// Share the array header for one synchronous tree traversal only.
+pub static SHARE_TREE_HEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The array's name seed: the first two bytes of retail's `"object"`
 /// (`data_new` at `0xb67e6` is given `0x800` slots of 12 bytes and the name at
 /// `0x45322c`), read as the little-endian word `data_initialize` `0x16b6da`
@@ -221,6 +225,7 @@ impl Baseline {
             self.0.resize_with(i + 1, || None);
         }
         match &mut self.0[i] {
+            Some(v) if v.as_slice() == body => {}
             Some(v) => {
                 v.clear();
                 v.extend_from_slice(body);
@@ -249,6 +254,26 @@ struct ReadBufs {
     children: Vec<u32>,
     /// The slots a listed read visits.
     visit: Vec<u16>,
+}
+
+/// Cover all edits with one store. Compare a fixed block at a time so a
+/// single field change also costs one small copy on a large unit body.
+fn changed_body_span(old: &[u8], new: &[u8]) -> Option<std::ops::Range<usize>> {
+    debug_assert_eq!(old.len(), new.len());
+    const BLOCK: usize = 64;
+    let (a, a_tail) = old.as_chunks::<BLOCK>();
+    let (b, b_tail) = new.as_chunks::<BLOCK>();
+    let mut blocks = a.iter().zip(b).enumerate();
+    let Some((first, _)) = blocks.find(|(_, (x, y))| x != y) else {
+        return (a_tail != b_tail).then_some(a.len() * BLOCK..old.len());
+    };
+    let end = if a_tail != b_tail {
+        old.len()
+    } else {
+        let last = blocks.rfind(|(_, (x, y))| x != y).map_or(first, |(i, _)| i);
+        (last + 1) * BLOCK
+    };
+    Some(first * BLOCK..end)
 }
 
 /// The table's bodies at its last read, by page ([`ObjectTable::read_listed`]):
@@ -422,6 +447,44 @@ impl ObjectTable {
         self.clear_dirty();
         Ok(())
     }
+    /// Publish an update to existing bodies with no intervening guest
+    /// writes (the caller's watch must prove this). Return false before
+    /// writing anything when the update also touches the heap or headers,
+    /// or the table lacks a baseline. Such edits need the full slot scatter.
+    pub fn publish_bodies<M: MemMut + ?Sized>(&mut self, m: &mut M) -> Result<bool, Fault> {
+        if self.heap.is_dirty() {
+            return Ok(false);
+        }
+        let slots = self.dirty_slots();
+        let shadow = self.shadow.get_mut().unwrap_or_else(|e| e.into_inner());
+        let Some(array) = shadow.array else { return Ok(false) };
+        if !shadow.is_of(array) || array.0 != self.data_addr || array.2 != self.pool.high_water() {
+            return Ok(false);
+        }
+        for &slot in &slots {
+            let Some(h) = self.pool.handle_at(slot) else { return Ok(false) };
+            let record = self.pool.get(h).expect("live slot");
+            let offset = usize::from(slot) * STRIDE as usize;
+            if shadow.headers[offset..offset + STRIDE as usize] != header_bytes(h, record)
+                || self.imported.get(slot).is_none_or(|b| b.len() != record.body.len())
+            {
+                return Ok(false);
+            }
+        }
+        for slot in slots {
+            let h = self.pool.handle_at(slot).expect("validated live slot");
+            let r = self.pool.get(h).expect("live record");
+            let base = self.imported.0[usize::from(slot)].as_mut().expect("validated baseline");
+            if let Some(span) = changed_body_span(base, &r.body) {
+                let bytes = &r.body[span.clone()];
+                m.write_bytes(r.body_addr.wrapping_add(span.start as u32), bytes)?;
+                base[span].copy_from_slice(bytes);
+            }
+        }
+        self.clear_dirty();
+        Ok(true)
+    }
+
     /// The guest array's data address, 0 before an import read it.
     pub fn data_addr(&self) -> u32 {
         self.data_addr
@@ -711,8 +774,12 @@ impl ObjectTable {
         let mut bufs = std::mem::take(&mut self.bufs);
         // Out of the table while the read runs: a read that fails leaves none.
         let mut shadow = std::mem::take(self.shadow.get_mut().unwrap_or_else(|e| e.into_inner()));
+        let mut recount = true;
         let read = match &listed {
-            Some(w) => self.read_listed(m, &mut bufs, &mut shadow, array, unwritten, w),
+            Some(w) => self.read_listed(m, &mut bufs, &mut shadow, array, unwritten, w).map(|changed| {
+                recount = changed;
+                true
+            }),
             None => self.read_slots(m, &mut bufs, &mut shadow, array, unwritten, strict),
         };
         self.bufs = bufs;
@@ -728,7 +795,12 @@ impl ObjectTable {
             self.bodies.array = None;
             self.bodies.stale = Some(array);
         }
-        self.pool.sync_state(high, next_salt, scan).map_err(ImportError::Corrupt)?;
+        // Only sync_slot can change a slot's liveness. A listed read of
+        // bodies alone preserves the count, the salts and the scan start,
+        // so even a busy object page costs no walk of the whole pool.
+        if recount || high != self.high_water() || next_salt != self.next_salt() || scan != self.free_scan_start() {
+            self.pool.sync_state(high, next_salt, scan).map_err(ImportError::Corrupt)?;
+        }
         // The guest's array is what the table now agrees with.
         self.graves.get_mut().unwrap().clear();
         self.imported.truncate(high as usize);
@@ -762,6 +834,7 @@ impl ObjectTable {
     /// Every other slot's header, bit and body lie on pages the guest did
     /// not write since the last read, which left the table as the guest
     /// had them. The index is rebuilt when a visited slot's body moved.
+    /// Returns whether any handle changed and the pool needs a recount.
     #[allow(clippy::too_many_arguments)]
     fn read_listed<M: Mem + ?Sized>(
         &mut self,
@@ -798,6 +871,9 @@ impl ObjectTable {
                 }
             }
         }
+        // No header or bit changed. The indexed bodies can be read
+        // directly, without fetching the headers and bitmap again.
+        let bodies_only = shadowed && visit.is_empty();
         for page in w.pages {
             visit.extend(self.bodies.on_page(*page));
         }
@@ -807,7 +883,7 @@ impl ObjectTable {
         LISTED_SLOTS.fetch_add(visit.len() as u64, std::sync::atomic::Ordering::Relaxed);
         // Many slots: the two bulk reads; a few: each slot's header and
         // bitmap word on its own.
-        let bulk = visit.len() as u32 * 8 > high;
+        let bulk = !bodies_only && visit.len() as u32 * 8 > high;
         if bulk {
             bufs.headers.resize((high * STRIDE) as usize, 0);
             bufs.words.resize(words_len as usize, 0);
@@ -815,7 +891,11 @@ impl ObjectTable {
             m.read_bytes(bitmap, &mut bufs.words)?;
         }
         let mut moved = false;
+        let mut changed = false;
         for &slot in &visit {
+            if bodies_only && self.read_watched_body(m, &mut bufs.body, slot, w)? {
+                continue;
+            }
             let s = u32::from(slot);
             let (mut h, mut word) = ([0u8; STRIDE as usize], [0u8; 4]);
             if bulk {
@@ -826,7 +906,9 @@ impl ObjectTable {
                 m.read_bytes(data + s * STRIDE, &mut h)?;
                 m.read_bytes(bitmap + (s >> 5) * 4, &mut word)?;
             }
+            let old = self.pool.handle_at(slot);
             self.read_slot(m, bufs, slot, &h, u32::from_le_bytes(word), unwritten, false)?;
+            changed |= old != self.pool.handle_at(slot);
             shadow.put((data, bitmap), slot, &h, word);
             let now = self
                 .pool
@@ -849,6 +931,55 @@ impl ObjectTable {
             if m.read_bytes(data, &mut bufs.headers).is_ok() && m.read_bytes(bitmap, &mut bufs.words).is_ok() {
                 shadow.set((data, bitmap, high), &bufs.headers, &bufs.words);
             }
+        }
+        Ok(changed)
+    }
+
+    /// A body on a listed page, with its header and occupancy unchanged.
+    /// A native scatter may have moved or replaced it, or left the record
+    /// ahead of the merge baseline. Let the slot reader reconcile those.
+    fn read_watched_body<M: Mem + ?Sized>(
+        &mut self,
+        m: &M,
+        scratch: &mut Vec<u8>,
+        slot: u16,
+        w: &crate::WrittenPages<'_>,
+    ) -> Result<bool, Fault> {
+        let Some(h) = self.pool.handle_at(slot) else { return Ok(false) };
+        let record = self.pool.get(h).expect("indexed live slot");
+        let (addr, len) = self.bodies.at[usize::from(slot)];
+        if record.body_addr != addr || u32::from(record.body_size) != len || record.body.len() != len as usize {
+            return Ok(false);
+        }
+        let Some(base) = self.imported.0.get_mut(usize::from(slot)).and_then(Option::as_mut) else { return Ok(false) };
+        if *base != record.body {
+            return Ok(false);
+        }
+
+        // The index puts this slot on at least one listed page. Read the
+        // intersection with the first through last touched pages in one go.
+        let Some(end) = addr.checked_add(len) else { return Ok(false) };
+        let (first, last) = (addr >> 12, (end - 1) >> 12);
+        let (lo, hi) = if first == last {
+            (addr, end)
+        } else {
+            let from = w.pages.partition_point(|&p| p < first);
+            let to = w.pages.partition_point(|&p| p <= last);
+            let page_end = (w.pages[to - 1] << 12).saturating_add(crate::unwritten::PAGE_SIZE);
+            (addr.max(w.pages[from] << 12), end.min(page_end))
+        };
+        let n = (hi - lo) as usize;
+        if scratch.len() < n {
+            scratch.resize(n, 0);
+        }
+        let guest = &mut scratch[..n];
+        m.read_bytes(lo, guest)?;
+        let offset = (lo - addr) as usize;
+        if let Some(span) = changed_body_span(&base[offset..offset + n], guest) {
+            let target = offset + span.start..offset + span.end;
+            let bytes = &guest[span];
+            self.pool.get_mut(h).expect("indexed live slot").body[target.clone()].copy_from_slice(bytes);
+            base[target].copy_from_slice(bytes);
         }
         Ok(true)
     }
@@ -985,6 +1116,15 @@ impl ObjectTable {
         Ok(true)
     }
 
+    /// Build the body index once when a whole read starts a watch.
+    /// Otherwise every clean return walks the entire pool for its extent
+    /// until the first written page triggers a listed read.
+    pub fn index_for_watch(&mut self) {
+        if let Some(array) = self.bodies.stale {
+            self.bodies.rebuild(&self.pool, array);
+        }
+    }
+
     /// The span a read's write watch should cover for the listed reads
     /// ([`crate::Unwritten::written_pages`]): the headers, the bitmap and
     /// the bodies as the last read found them. `None` before a read.
@@ -1049,7 +1189,7 @@ impl ObjectTable {
         const NONE: u32 = u32::MAX;
         let addr = guest_layout::global::OBJECTS.pointer(m)?.ok_or(ImportError::Corrupt("callout removed the objects array"))?;
         let head = ArrayHead::read(m, addr);
-        if !self.agrees_at(m, &head)? {
+        if !self.agrees_with_head(m, &head)? {
             *self = Self::import(m)?.ok_or(ImportError::Corrupt("callout removed the objects array"))?;
             return Ok(());
         }
@@ -1059,7 +1199,7 @@ impl ObjectTable {
         let cap = self.capacity();
         let mut root = raw;
         for _ in 0..cap {
-            self.resync_one(m, root, &head)?;
+            self.resync_one(m, root, Some(&head))?;
             let parent = link(self, root, crate::ObjectCore::PARENT);
             if parent == NONE {
                 break;
@@ -1074,7 +1214,7 @@ impl ObjectTable {
             assert!(seen <= cap, "the object tree of {raw:#x} loops");
             let mut child = link(self, o, crate::ObjectCore::FIRST_CHILD);
             while child != NONE {
-                self.resync_one(m, child, &head)?;
+                self.resync_one(m, child, Some(&head))?;
                 self.bufs.children.push(child);
                 child = link(self, child, crate::ObjectCore::NEXT_SIBLING);
                 seen += 1;
@@ -1096,19 +1236,24 @@ impl ObjectTable {
     /// tree keep what the table read before. The refreshed slots are marked
     /// changed, as [`Self::refresh`] leaves them.
     pub fn resync_tree<M: Mem + ?Sized>(&mut self, m: &M, raw: u32) -> Result<bool, Fault> {
+        self.resync_tree_with(m, raw, SHARE_TREE_HEAD.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn resync_tree_with<M: Mem + ?Sized>(&mut self, m: &M, raw: u32, share: bool) -> Result<bool, Fault> {
         const NONE: u32 = u32::MAX;
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
         let head = ArrayHead::read(m, addr);
-        if head.get(DatumArray::DATA)? != self.data_addr || !self.agrees_at(m, &head)? {
+        if head.get(DatumArray::DATA)? != self.data_addr || !self.agrees_with_head(m, &head)? {
             return Ok(false);
         }
+        let head = share.then_some(&head);
         let cap = self.capacity();
         let mut root = raw;
         let mut steps = 0u32;
         loop {
-            if !self.resync_one(m, root, &head)? {
+            if !self.resync_one(m, root, head)? {
                 return Ok(false);
             }
             let parent = self.tree_link(root, crate::ObjectCore::PARENT);
@@ -1128,7 +1273,7 @@ impl ObjectTable {
             let mut child = self.tree_link(o, crate::ObjectCore::FIRST_CHILD);
             while child != NONE {
                 seen += 1;
-                if seen > cap || !self.resync_one(m, child, &head)? {
+                if seen > cap || !self.resync_one(m, child, head)? {
                     return Ok(false);
                 }
                 self.bufs.children.push(child);
@@ -1187,9 +1332,12 @@ impl ObjectTable {
 
     /// The object in `raw`'s slot read again; `false` when the table holds
     /// none there or the guest's slot carries another salt.
-    fn resync_one<M: Mem + ?Sized>(&mut self, m: &M, raw: u32, head: &ArrayHead<'_, M>) -> Result<bool, Fault> {
+    fn resync_one<M: Mem + ?Sized>(&mut self, m: &M, raw: u32, head: Option<&ArrayHead<'_, M>>) -> Result<bool, Fault> {
         match self.pool.handle_at(raw as u16) {
-            Some(h) => self.refresh_at(m, h, head),
+            Some(h) => match head {
+                Some(head) => self.refresh_at(m, h, head),
+                None => self.refresh(m, h),
+            },
             None => Ok(false),
         }
     }
@@ -1297,7 +1445,7 @@ impl ObjectTable {
         if head.get(DatumArray::DATA)? != self.data_addr || head.get(DatumArray::MAXIMUM_COUNT)?.max(0) as u32 != self.capacity() {
             return Ok(false);
         }
-        if !self.agrees_at(m, &head)? {
+        if !self.agrees_with_head(m, &head)? {
             return Ok(false);
         }
         // Each part on its own, not the span around them all: a write to a
@@ -1337,10 +1485,11 @@ impl ObjectTable {
         let Some(addr) = guest_layout::global::OBJECTS.pointer(m)? else {
             return Ok(false);
         };
-        self.agrees_at(m, &ArrayHead::read(m, addr))
+        let head = ArrayHead::read(m, addr);
+        self.agrees_with_head(m, &head)
     }
 
-    fn agrees_at<M: Mem + ?Sized>(&self, m: &M, head: &ArrayHead<'_, M>) -> Result<bool, Fault> {
+    fn agrees_with_head<M: Mem + ?Sized>(&self, m: &M, head: &ArrayHead<'_, M>) -> Result<bool, Fault> {
         let scan = head.get(FREE_SCAN_START)?.max(0) as u32;
         let count = head.get(DatumArray::ACTIVE_COUNT)?.max(0) as u32;
         let next_salt = head.get(NEXT_SALT)?;

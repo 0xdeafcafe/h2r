@@ -1929,8 +1929,8 @@ fn seed_periods(r: &mut Rng, m: &mut FlatMemory) {
     word(m, STEP_IN + 4, m.read_u32(STEP + 4).unwrap());
 }
 
-/// The float state of a seed, with the DAZ bit on some, which the
-/// Pentium III ignores.
+/// The arithmetic probes vary bit 6 to check that it has no DAZ effect.
+/// Only use this synthetic state for entries that never reload MXCSR.
 fn test_fpu(seed: u64) -> Fpu {
     let f = fpu(seed);
     Fpu { mxcsr: f.mxcsr | if seed % 5 == 0 { 0x40 } else { 0 }, ..f }
@@ -2843,9 +2843,15 @@ fn separated_convex_pairs_match_the_lifted_process_call() {
         let view = Flat(&before);
         let mut j = Journal::new(&view);
         let args = convex::Args { agent: CONVEX_AGENT, a: CONVEX_A, b: CONVEX_B };
+        let cached = convex::cached_separation(&j, &args, fpu).unwrap();
+        assert_eq!(j.writes().count(), 0);
         match convex::process(&mut j, &args, fpu) {
-            Ok(_) => answered += 1,
+            Ok(result) => {
+                assert_eq!(cached, Some(result.bound));
+                answered += 1;
+            }
             Err(ConvexDecline::Closest) => {
+                assert_eq!(cached, None);
                 closest += 1;
                 continue;
             }
@@ -5643,7 +5649,7 @@ const SH_ENTRIES: u32 = SH_BASE + 0x3000;
 const SH_TABLE: u32 = SH_BASE + 0x3800;
 /// Halo's two overflow pools (`[0x47989c]`, `[0x4798a0]`) and their data, which `0x147090` sums.
 const SH_POOLS: u32 = SH_BASE + 0xc000;
-/// The pool word the Merge and broadphase stubs may raise: the first entry of pool 0.
+/// The broadphase stub allocates from the first entry of the seeded pool.
 const SH_POOL_WORD: u32 = SH_POOLS + 0x100 + 0x40 - 4;
 /// The destructor every entry's table names: a stub the harness answers.
 const SH_DESTRUCTOR: u32 = SH_BASE + 0xff00;
@@ -5653,11 +5659,15 @@ const SH_LISTENER: u32 = SH_BASE + 0xfe00;
 const SH_LISTENER1: u32 = SH_BASE + 0xfe80;
 /// The pair records a merge folds together, and the objects they name, past the shell's other words.
 const SH_RECORDS: u32 = SH_BASE + 0x10000;
+const SH_MERGE: u32 = SH_RECORDS + 0x4000;
+const SH_ACTIVE_ENTITIES: u32 = SH_MERGE + 0x1000;
+const SH_SHAPE: u32 = SH_MERGE + 0x2000;
+const SH_AABB: u32 = SH_BASE + 0xf780;
 /// The broadphase's virtual, slot 3: the proxies of a key into an array.
 const SH_BP_QUERY: u32 = SH_BASE + 0xfb80;
 /// What the query returns, and the pair manager's collector's second home.
 const SH_QDATA: u32 = SH_BASE + 0xb800;
-/// The three islands the pending pairs, the merges and the removals share, with their arrays.
+/// The removal islands and their arrays, separate from the pending pairs in SH_MERGE.
 const SH_ISLAND: u32 = SH_BASE + 0xd000;
 /// The island integrate's virtuals: a constraint's step, a body's `vt[+8]` and `vt[+4]`.
 const SH_CSTEP: u32 = SH_BASE + 0xfb00;
@@ -5773,8 +5783,8 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
     (SH_DESTRUCTOR, ShellCallee::Destroy, 1, 4),
     // What the island passes call (they and the agent pass run lifted in the oracle).
     (0x0037_28c0, ShellCallee::PairUpdate, 5, 0x14),
-    (0x0031_6460, ShellCallee::Substep, 4, 0x10),
     (SH_BP_UPDATE, ShellCallee::BroadphaseUpdate, 5, 0x14),
+    (SH_AABB, ShellCallee::Aabb, 3, 12),
     // What the integrate phase calls (it runs lifted in the oracle, with the islands to
     // deactivate first `0x30ce20`, the deactivation `0x30cc60` and its listener walk
     // `0x318620`, and the release `0x30d400`).
@@ -5866,6 +5876,13 @@ impl ShellScript {
     }
 }
 
+/// The world's wrappers reload MXCSR (e.g. 0x1c3dd7). Keep the sticky
+/// flags and vary flush-to-zero. On the Xbox Pentium III, bit 6 (DAZ)
+/// is reserved and would fault on LDMXCSR.
+fn sh_mxcsr(r: &mut Rng) -> u32 {
+    shell::MXCSR_MASKS | r.below(0x40) | (r.below(2) << 15)
+}
+
 /// The stubs' first three arguments as logged.
 fn sh_wide(_callee: ShellCallee, args: [u32; 3], _arg: &dyn Fn(u32) -> u32) -> [u32; 3] {
     args
@@ -5876,7 +5893,21 @@ fn sh_norm(v: u32) -> u32 {
     if (STACK - 0x1000..STACK + 0x10).contains(&v) { 0x5ac5_5ac5 } else { v }
 }
 
+/// The broadphase and integrate walk the same entity. Leave enough room
+/// for its listener headers as well as the collidable and motion pointer.
+fn sh_entity(mem: &mut FlatMemory, entity: u32, island: u32, slot: u32) {
+    let motion = entity + 0xa0;
+    word(mem, entity + 0xc, SH_SHAPE);
+    word(mem, entity + 0x14, motion);
+    word(mem, entity + 0x3c, motion);
+    word(mem, entity + 0x44, island);
+    word(mem, entity + 0x58, slot);
+    word(mem, motion, SH_INTEG + 0x700);
+}
+
 fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
+    word(mem, SH_SHAPE, SH_SHAPE + 0x40);
+    word(mem, SH_SHAPE + 0x58, SH_AABB);
     let (bodies, entities) = (3, 4);
     word(mem, shell::WORLD, SH_WORLD);
     word(mem, shell::TIME, SH_TIME);
@@ -5936,13 +5967,13 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 for k in 0..2 {
                     word(mem, at + 4 * k, at + 0x20 + 0x10 * k);
                     word(mem, at + 0x20 + 0x10 * k, SH_INTEG + 0x700);
-                    word(mem, at + 0x40 + 4 * k, at + 0x60 + 0x20 * k);
-                    word(mem, at + 0x60 + 0x20 * k + 0x3c, at + 0xa0 + 0x20 * k);
+                    let entity = SH_ACTIVE_ENTITIES + 0x100 * (2 * b + k);
+                    word(mem, at + 0x40 + 4 * k, entity);
+                    sh_entity(mem, entity, body, k);
                     // The deactivation test: a body of its own for most entities.
                     let quiet = at + 0xe0 + 0x10 * k;
-                    word(mem, at + 0x60 + 0x20 * k + 0x54, if r.below(5) == 0 { 0 } else { quiet });
+                    word(mem, entity + 0x54, if r.below(5) == 0 { 0 } else { quiet });
                     word(mem, quiet, SH_INTEG + 0x780);
-                    word(mem, at + 0xa0 + 0x20 * k, SH_INTEG + 0x700);
                 }
             }
             for e in 0..entities {
@@ -5962,12 +5993,12 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     // The pending pairs (some of one island, some of two) and the removal lists:
     // objects in an island or not, with reference counts that reach 0.
     word(mem, SH_WORLD + 0x20, SH_PAIRS);
-    for k in 0..3 {
-        word(mem, SH_PAIRS + 0x100 + 0x40 * k, SH_ISLAND + 0x200 * r.below(3));
-    }
+    // A pending pair must name real members. A merge rewrites every
+    // member's island (+0x44), including later pairs in the queue.
+    let members: [u32; 3] = std::array::from_fn(|_| SH_MERGE + 0x100 + 0x300 * r.below(3));
     for k in 0..4 {
-        word(mem, SH_PAIRS + 8 * k, SH_PAIRS + 0x100 - 0x44 + 0x40 * r.below(3));
-        word(mem, SH_PAIRS + 8 * k + 4, SH_PAIRS + 0x100 - 0x44 + 0x40 * r.below(3));
+        word(mem, SH_PAIRS + 8 * k, members[r.below(3) as usize]);
+        word(mem, SH_PAIRS + 8 * k + 4, members[r.below(3) as usize]);
     }
     word(mem, SH_WORLD + 0xf0, SH_PAIRS + 0x40);
     word(mem, SH_WORLD + 0xfc, SH_PAIRS + 0x60);
@@ -6013,24 +6044,39 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, island + 0x20, SH_WORLD);
         word(mem, island + 0x8c, SH_QDATA);
         word(mem, island + 0x90, r.below(3));
+        let pending = SH_MERGE + 0x300 * j;
         // The amounts a merge adds.
         for offset in [8, 0xc, 0x10, 0x14, 0x18] {
-            word(mem, island + offset, r.below(100));
+            let value = r.below(100);
+            word(mem, island + offset, value);
+            word(mem, pending + offset, value);
         }
-        // The pair records a merge folds together (sixteen bytes each, `+0x68`): sorted by the keys of
-        // their two objects, no two islands holding the same pair (a repeat would destroy an agent,
-        // whose classes are not ported).
+        // The pending islands can become active, unlike the separate
+        // removal fixtures with synthetic constraints. Give each a real
+        // member and sorted agent records. The island solve has its own
+        // fixtures, as for the other active islands above.
+        let entity = pending + 0x100;
+        sh_entity(mem, entity, pending, 0);
+        word(mem, pending, SH_TABLE);
+        word(mem, pending + 0x20, SH_WORLD);
+        word(mem, pending + 0x3c, pending + 0x200);
+        word(mem, pending + 0x40, 1);
+        word(mem, pending + 0x44, 0x8000_0001);
+        word(mem, pending + 0x200, entity);
         let records = SH_RECORDS + 0x400 * j;
         let count = r.below(4);
-        word(mem, island + 0x68, records);
-        word(mem, island + 0x6c, count);
-        word(mem, island + 0x70, (count + r.below(3)) | (r.below(4) / 3) << 31);
+        word(mem, pending + 0x68, records);
+        word(mem, pending + 0x6c, count);
+        word(mem, pending + 0x70, (count + r.below(3)) | (r.below(4) / 3) << 31);
         for k in 0..count {
             let first = SH_RECORDS + 0x1000 + 0x40 * (4 * j + k);
             let second = first + 0x20;
             word(mem, first + 4, 10 * k + j);
             word(mem, second + 4, r.below(5));
-            for (w, v) in [first, second, r.u32(), r.u32()].into_iter().enumerate() {
+            let agent = SH_RECORDS + 0x2000 + 0x20 * (4 * j + k);
+            word(mem, agent, 0x0041_357c); // the empty agent, ret 0x10
+            word(mem, agent + 4, r.u32());
+            for (w, v) in [first, second, agent, r.u32()].into_iter().enumerate() {
                 word(mem, records + 0x10 * k + 4 * w as u32, v);
             }
         }
@@ -6049,11 +6095,36 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
                 };
                 word(mem, array + 4 * e, entry);
             }
+            // Exercise both merge copies over the same randomized lengths
+            // and capacities, with distinct constraints and real proxy keys.
+            if data == 0x4c || data == 0x74 {
+                let storage = pending + if data == 0x4c { 0x210 } else { 0x220 };
+                word(mem, pending + data, storage);
+                let len = sh_word(&mem.bytes, island + count);
+                let cap = sh_word(&mem.bytes, island + capacity);
+                word(mem, pending + count, len);
+                word(mem, pending + capacity, (cap & 0x7fff_ffff).max(len) | (cap & 0x8000_0000));
+                for i in 0..len {
+                    if data == 0x4c {
+                        let constraint = pending + 0x240 + 0x20 * i;
+                        word(mem, storage + 4 * i, constraint);
+                        word(mem, constraint, SH_INTEG + 0x700);
+                        word(mem, constraint + 0x10, pending);
+                    } else {
+                        for k in [2 * i, 2 * i + 1] {
+                            let proxy = pending + 0x2a0 + 0x10 * k;
+                            let key = sh_word(&mem.bytes, array + 4 * k);
+                            word(mem, storage + 4 * k, proxy);
+                            word(mem, proxy + 4, key);
+                        }
+                    }
+                }
+            }
         }
     }
     for k in 0..4 {
-        let (object, constraint, entity) = (SH_PAIRS + 0x600 + 0x100 * k, SH_PAIRS + 0x300 + 0x40 * k, SH_PAIRS + 0x400 + 0x40 * k);
-        let entity2 = SH_PAIRS + 0xe00 + 0x40 * k;
+        let (object, constraint, entity) = (SH_PAIRS + 0x600 + 0x100 * k, SH_PAIRS + 0x300 + 0x40 * k, SH_PAIRS + 0x400 + 0x80 * k);
+        let entity2 = SH_PAIRS + 0xe00 + 0x80 * k;
         let island = |r: &mut Rng| SH_ISLAND + 0x200 * r.below(3);
         word(mem, SH_PAIRS + 0x40 + 4 * k, SH_PAIRS + 0x600 + 0x100 * r.below(4));
         word(mem, SH_PAIRS + 0x60 + 4 * k, SH_PAIRS + 0x300 + 0x40 * r.below(4));
@@ -6121,6 +6192,25 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, SH_RELEASES + 4 * k, SH_REL + 0x100 * r.below(4));
     }
     sh_island_bookkeeping(r, mem);
+    // A pending merge wakes its inactive members. The active and
+    // inactive indices must point back to the islands they describe.
+    if (sh_word(&mem.bytes, SH_WORLD + 0x24) as i32) > 0 {
+        let mut active = (sh_word(&mem.bytes, SH_WORLD + 0xc) as i32).max(0) as u32;
+        let mut inactive = sh_word(&mem.bytes, SH_WORLD + 0x18);
+        for j in 0..3 {
+            let island = SH_MERGE + 0x300 * j;
+            let awake = mem.bytes[(SH_ISLAND + 0x200 * j + 0x29) as usize];
+            let (array, count) = if awake != 0 { (SH_ARRAYS[0], &mut active) } else { (SH_ARRAYS[1], &mut inactive) };
+            word(mem, array + 4 * *count, island);
+            word(mem, island + 0x24, *count);
+            mem.bytes[(island + 0x29) as usize] = awake;
+            *count += 1;
+        }
+        word(mem, SH_WORLD + 0xc, active);
+        word(mem, SH_WORLD + 0x10, 0x8000_0000 | active);
+        word(mem, SH_WORLD + 0x18, inactive);
+        word(mem, SH_WORLD + 0x1c, 0x8000_0000 | inactive);
+    }
     word(mem, SH_BROADPHASE_TABLE + 0x14, SH_BP_UPDATE);
     word(mem, SH_WORLD + 0xcc, SH_INPUT);
     word(mem, SH_WORLD + 0xf4, [0u32, 1, 2, 4, u32::MAX][r.below(5) as usize]);
@@ -6135,11 +6225,11 @@ fn sh_world(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_TABLE, SH_DESTRUCTOR);
     sh_lifo(r, mem);
     for k in 0..8 {
-        let entry = SH_ENTRIES + 0x40 * k;
-        word(mem, SH_LIST + 4 * k, SH_ENTRIES + 0x40 * r.below(4));
+        let entry = SH_ENTRIES + 0x80 * k;
+        word(mem, SH_LIST + 4 * k, SH_ENTRIES + 0x80 * r.below(4));
         word(mem, entry, SH_TABLE);
         // The entry's component, sometimes none, with a random flag byte at `+0x29`.
-        word(mem, entry + 0x44, if r.below(3) == 0 { 0 } else { SH_ENTRIES + 0x40 * r.below(4) });
+        word(mem, entry + 0x44, if r.below(3) == 0 { 0 } else { SH_ENTRIES + 0x80 * r.below(4) });
         assert!(mem.load(entry + 0x29, &[r.below(2) as u8]));
         assert!(mem.load(entry + 6, &(1 + r.below(3) as u16).to_le_bytes()));
     }
@@ -6200,7 +6290,8 @@ fn sh_island_bookkeeping(r: &mut Rng, mem: &mut FlatMemory) {
     word(mem, SH_WORLD + 0x108, SH_DEACT + 0x1000);
     word(mem, SH_WORLD + 0x10c, [0u32, 1, 2, 3, 3, u32::MAX][r.below(6) as usize]);
     for k in 0..3u32 {
-        let item = SH_DEACT + 0x1100 + 0x40 * k;
+        // The island at +0x44 must not alias the next item's refcount at +6.
+        let item = SH_DEACT + 0x1100 + 0x80 * k;
         let islands = [0, SH_DEACT + 0x100 * r.below(3), SH_BODIES + 0x100 * r.below(3)];
         word(mem, SH_DEACT + 0x1000 + 4 * k, item);
         word(mem, item, SH_TABLE);
@@ -6282,9 +6373,20 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
             0xdead_beef
         }
         ShellReply::Bump(by) => {
-            let at = SH_POOL_WORD as usize;
-            let now = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()).wrapping_add(by);
-            bytes[at..at + 4].copy_from_slice(&now.to_le_bytes());
+            // Eviction can empty the pool before the first island. A new
+            // allocation then creates a live entry, starting at zero.
+            // A rebuilt pool no longer owns this fixture's backing store.
+            if by != 0 && sh_word(bytes, 0x0047_989c) == SH_POOLS {
+                let count = SH_POOLS + 0x20;
+                let used = if sh_word(bytes, count) as i32 > 0 {
+                    sh_word(bytes, SH_POOL_WORD)
+                } else {
+                    bytes[count as usize..count as usize + 4].copy_from_slice(&1u32.to_le_bytes());
+                    0
+                };
+                let at = SH_POOL_WORD as usize;
+                bytes[at..at + 4].copy_from_slice(&used.wrapping_add(by).to_le_bytes());
+            }
             0xdead_beef
         }
         ShellReply::Evicted(how) => {
@@ -6330,9 +6432,10 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, eax: u32, args:
         ShellCallee::Quiet | ShellCallee::QuietRest => (call.ecx, call.a0, call.a1) = (ecx, sh_norm(a0), a1),
         ShellCallee::ConstraintStep | ShellCallee::EntityFinish => (call.ecx, call.a0) = (ecx, a0),
         ShellCallee::EntityStep => (call.ecx, call.a0, call.a1) = (ecx, a0, a1),
+        ShellCallee::Aabb => (call.ecx, call.a0, call.a1, call.a2) = (ecx, a0, a1, a2),
         ShellCallee::BroadphaseQuery => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         // The island passes' callees: stack-held arrays and frames folded to one value.
-        ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate | ShellCallee::Substep => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
+        ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
         ShellCallee::Destroy => (call.ecx, call.a0) = (ecx, a0),
@@ -6376,7 +6479,7 @@ fn sh_model(bytes: Vec<u8>, mut script: ShellScript, mxcsr: u32) -> (Vec<ShellCa
     let mut port = guest_layout::FlatMemory { base: 0, bytes };
     let (mut shell, mut eax, mut mx, mut log) = (Shell::new(SH_BLOCK), 0, mxcsr, Vec::new());
     loop {
-        match shell.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's shell: {f:?}")) {
+        match shell.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's shell: {f:?}, {shell:?}")) {
             ShellNext::Done => return (log, mx, port.bytes),
             ShellNext::Call(want) => {
                 if let Some((and, or)) = want.mxcsr {
@@ -6420,15 +6523,16 @@ fn havok_shell_matches_lifted() {
     code.prime(0x0031_8830);
     code.prime(0x0031_8700);
     // The island bookkeeping the integrate phase calls runs lifted too, and the split pass
-    // (the islands here have no entity, so it only removes and destroys them).
+    // (the islands marked for splitting here have no entities).
     for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0027_8300, 0x0031_6a20, 0x0031_6b30, 0x0030_ed40, 0x0031_6060, 0x0031_bd90, 0x0031_5fb0] {
         code.prime(entry);
     }
     // The island passes run lifted beside the model's machines; their callees are stubbed.
-    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
+    for pass in [0x002e_d7f0, 0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
     let (mut walked, mut destroyed, mut empty, mut islands, mut listeners) = (0, 0, 0, 0, 0);
+    let (mut merged, mut shape_queries) = (0, 0);
     let (mut removed, mut grown, mut heard, mut flagged) = (0, 0, 0, 0);
     let (mut evicted, mut torn, mut remade) = (0, 0, 0);
     SH_REPORTS.with(|n| n.set(0));
@@ -6440,9 +6544,7 @@ fn havok_shell_matches_lifted() {
             word(&mut mem, shell::WORLD, 0);
         }
         let script = ShellScript::new(&mut r);
-        // The game's masked MXCSR with sticky flags left over, and with flush to zero and
-        // denormals are zero on or off.
-        let mxcsr = 0x1f80 | r.below(0x40) | [0, 0x8040][r.below(2) as usize];
+        let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
         let (model_log, model_mxcsr, mut model_bytes) = sh_model(mem.bytes.clone(), script.clone(), mxcsr);
@@ -6457,6 +6559,8 @@ fn havok_shell_matches_lifted() {
 
         walked += lifted_log.iter().filter(|c| c.target == 0x001c_4a20).count();
         destroyed += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR).count();
+        merged += lifted_log.iter().filter(|c| c.target == SH_DESTRUCTOR && (SH_MERGE..SH_MERGE + 0x900).contains(&c.ecx)).count();
+        shape_queries += lifted_log.iter().filter(|c| c.target == SH_AABB).count();
         empty += usize::from(lifted_log.is_empty());
         islands += lifted_log.iter().filter(|c| c.target == SH_BP_UPDATE).count();
         flagged += usize::from(mem.bytes[0x0055_e4fc] != 0);
@@ -6471,6 +6575,7 @@ fn havok_shell_matches_lifted() {
     // The pools hold entries in most seeds, so the check runs the level 3 path: a report, the
     // evictions, the teardowns and rebuilds, and the heap pool made again when a rebuild drops it.
     let reported = SH_REPORTS.with(|n| n.get());
+    assert!(merged > 16 && shape_queries > 64, "{merged} merged islands, {shape_queries} shape queries");
     assert!(reported > 128 && evicted > 128 && torn > 32 && remade > 8, "{reported} reports, {evicted} evictions, {torn} teardowns, {remade} heap pools remade");
     // A removal is one `vt[+0x0c]` query of the broadphase, made for an object of the world's removal
     // list (`W+0xf0`, `sh_world`) that is still in an island, with the world unlocked (`+0x12c` is 0
@@ -6567,7 +6672,7 @@ fn br_pressure(callee: BracketCallee) -> Option<ShellCallee> {
     }
 }
 
-fn br_world(r: &mut Rng, mem: &mut FlatMemory) {
+fn br_world(r: &mut Rng, mem: &mut FlatMemory, teardown: bool) {
     sh_world(r, mem);
     word(mem, 0x004e_0300, BR_POOL);
     word(mem, BR_POOL + 0x44, BR_DATA);
@@ -6581,9 +6686,15 @@ fn br_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, object + 0xb4, body);
         word(mem, BR_RECORDS + 0xa0 * i + 8, (r.below(0x100) << 16) | r.below(4));
     }
-    // Sometimes no component pool: the pass loop ends after one pass.
-    let pool = [BR_COMPONENTS, BR_COMPONENTS, 0][r.below(3) as usize];
+    // The teardown always walks a live pool. The bracket also covers
+    // the one-pass case with no pool and no component handles.
+    let pool = if r.below(3) == 2 && !teardown { 0 } else { BR_COMPONENTS };
     word(mem, 0x0051_e9b8, pool);
+    if pool == 0 {
+        for i in 0..4 {
+            word(mem, BR_OBJECTS + 0x100 * i + 0xb4, u32::MAX);
+        }
+    }
     word(mem, BR_COMPONENTS + 0x44, BR_RECORDS);
     word(mem, BR_COMPONENTS + 0x3c, r.below(3));
 }
@@ -6649,7 +6760,7 @@ fn prime_bracket(code: &mut lifted::Original) {
     for entry in [0x0030_ce20, 0x0030_cc60, 0x0031_8620, 0x0030_d400, 0x0030_d320, 0x0030_d390, 0x0030_e720, 0x0027_8e60, 0x0027_8e80, 0x0027_8eb0, 0x0027_8ed0, 0x0014_7090, 0x0030_bc40, 0x0027_9740, 0x0030_f800, 0x0030_ca30, 0x0031_80f0, 0x0031_82b0, 0x0031_5c90, 0x0030_e2c0, 0x0031_6000, 0x0030_e140, 0x0030_dc80, 0x0030_f030, 0x0030_ccd0, 0x0031_8540, 0x0031_6a20, 0x0031_6b30, 0x0030_ed40, 0x0031_6060, 0x0031_bd90, 0x0031_5fb0] {
         code.prime(entry);
     }
-    for pass in [0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
+    for pass in [0x002e_d7f0, 0x0031_75e0, 0x0031_73f0, 0x0031_7950, 0x0031_7c00, 0x0030_d870, 0x0030_d900, 0x002d_9160, 0x002d_91d0, 0x002d_8db0, 0x0037_2b50, 0x0037_2a80, 0x0030_d9a0, 0x0030_da30, 0x0031_7060, 0x0031_7100, 0x0031_63c0] {
         code.prime(pass);
     }
 }
@@ -6689,11 +6800,11 @@ fn br_handle(port: &mut guest_layout::FlatMemory, script: &mut BracketScript, lo
 }
 
 /// The model's bracket over a copy of the same memory, answered by the same script.
-fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32) -> (Vec<ShellCall>, u32, Vec<u8>) {
+fn br_model(bytes: Vec<u8>, mut script: BracketScript, mxcsr: u32, seed: u64) -> (Vec<ShellCall>, u32, Vec<u8>) {
     let mut port = guest_layout::FlatMemory { base: 0, bytes };
     let (mut model, mut eax, mut mx, mut log) = (Bracket::new(SH_BLOCK), 0, mxcsr, Vec::new());
     loop {
-        match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("the model's bracket: {f:?}")) {
+        match model.advance(&mut port, eax).unwrap_or_else(|f| panic!("seed {seed}: the model's bracket: {f:?}, {model:?}")) {
             BracketNext::Done => return (log, mx, port.bytes),
             next => eax = br_handle(&mut port, &mut script, &mut log, &mut mx, next),
         }
@@ -6715,12 +6826,12 @@ fn havok_bracket_matches_lifted() {
     for seed in 0..512u64 {
         let mut r = Rng(0x001c_2b10_0000 + seed);
         let mut mem = base.clone();
-        br_world(&mut r, &mut mem);
+        br_world(&mut r, &mut mem, false);
         let script = BracketScript::new(&mut r);
-        let mxcsr = 0x1f80 | r.below(0x40) | [0, 0x8040][r.below(2) as usize];
+        let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
-        let (model_log, model_mxcsr, mut model_bytes) = br_model(mem.bytes.clone(), script.clone(), mxcsr);
+        let (model_log, model_mxcsr, mut model_bytes) = br_model(mem.bytes.clone(), script.clone(), mxcsr, seed);
         let (lifted_log, lifted_mxcsr) = br_lifted(&mut code, &mut mem, script, mxcsr);
         assert_eq!(model_log, lifted_log, "{why}: the calls, in order");
         assert_eq!(model_mxcsr, lifted_mxcsr, "{why}: MXCSR at the return");
@@ -6798,7 +6909,7 @@ fn td_log(target: u32, ecx: u32, args: [u32; 2], mxcsr: u32) -> ShellCall {
 /// The world the teardown leaves: the bracket's world, with the level body, the listeners, the
 /// counted objects and the pools the teardown walks.
 fn td_world(r: &mut Rng, mem: &mut FlatMemory) {
-    br_world(r, mem);
+    br_world(r, mem, true);
     assert!(mem.load(0x0047_f05b, &[r.below(2) as u8]));
     assert!(mem.load(0x0051_0c58, &[r.below(2) as u8]));
     word(mem, 0x0046_1df4, 0x002d_7f00);
@@ -6840,7 +6951,6 @@ fn td_world(r: &mut Rng, mem: &mut FlatMemory) {
         word(mem, slot, pool);
         assert!(mem.load(pool + 0x29, &[1]));
     }
-    word(mem, 0x0051_e9b8, BR_COMPONENTS);
     word(mem, BR_COMPONENTS + 0x24, 0xa0);
     word(mem, BR_COMPONENTS + 0x38, r.below(5));
     word(mem, BR_COMPONENTS + 0x48, BR_COMPONENTS + 0x80);
@@ -6855,15 +6965,22 @@ fn td_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Tear
     cpu.mxcsr = mxcsr;
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
-    // The entry is in the shell's stub table (the pressure loop's callout); here it is the function run.
-    let sh_stub = |eip: u32| eip != teardown::ENTRY && SH_STUBS.iter().any(|s| s.0 == eip);
-    let stop = |c: &Cpu| c.eip == EXIT || c.eip == SH_REPORT || TD_STUBS.iter().any(|s| s.0 == c.eip) || BR_STUBS.iter().any(|s| s.0 == c.eip) || sh_stub(c.eip);
-    // The first stop is the entry's own: step past it by running with the entry exempt.
-    let mut first = true;
+    // Only the outer teardown runs here. A pressure call to this same
+    // entry inside the bracket is one of the shell's scripted callees.
+    lifted::code::step_original(code, &mut cpu, mem).unwrap();
+    // The bracket runs 0x30f800 and 0x279740 lifted. The teardown
+    // calls them as leaves only after the bracket returns at 0x1c27bd.
+    let mut after_bracket = false;
     loop {
-        let skip = first;
-        first = false;
-        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, |c: &Cpu| !(skip && c.eip == teardown::ENTRY) && stop(c)).unwrap_or_else(|e| panic!("the lifted teardown: {e}"));
+        let stop = |c: &Cpu| {
+            after_bracket |= c.eip == 0x001c_27bd;
+            c.eip == EXIT
+                || c.eip == SH_REPORT
+                || (after_bracket && TD_STUBS.iter().any(|s| s.0 == c.eip))
+                || BR_STUBS.iter().any(|s| s.0 == c.eip)
+                || SH_STUBS.iter().any(|s| s.0 == c.eip)
+        };
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted teardown: {e}"));
         if cpu.eip == EXIT {
             return (log, cpu.mxcsr);
         }
@@ -6958,7 +7075,7 @@ fn havok_teardown_matches_lifted() {
         let mut mem = base.clone();
         td_world(&mut r, &mut mem);
         let script = TeardownScript::new(&mut r);
-        let mxcsr = 0x1f80 | r.below(0x40) | [0, 0x8040][r.below(2) as usize];
+        let mxcsr = sh_mxcsr(&mut r);
         let why = format!("seed {seed}");
 
         let (model_log, model_mxcsr, mut model_bytes) = td_model(mem.bytes.clone(), script.clone(), mxcsr);
@@ -8769,4 +8886,388 @@ fn the_closest_path_matches_the_lifted_process_call() {
         }
     }
     assert!(refreshed > 64 && cached > 16, "{refreshed} refreshed, {cached} cached, {removed} removed, declined {declined:?}");
+}
+
+/// The manager's delayed refresh, including non-contiguous IDs, world and
+/// entity listeners, the null-slot squeeze and both contact orientations.
+#[test]
+fn contact_process_matches_lifted() {
+    use sim_havok::halo::{COMPONENTS, OBJECT_HEADERS, process};
+
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for entry in [process::PROCESS, 0x318440, 0x315e00, 0x278100, 0x1cf280, 0x1cf300, 0x1d0770, 0x1cf520,
+                  0x318f10, 0x318f30, 0x9bec0, 0x1cf8b0, 0x3198b0, 0x183dc0, 0x1d8ec0, 0x30bc40, 0x30bc60,
+                  0x30c560, 0x30ccd0, 0x318540, 0x319b20] {
+        code.prime(entry);
+    }
+    let (manager, world, a, b, handle) = (0x730000, 0x731000, 0x732000, 0x733000, 0x734000);
+    let (array, data, ids, points, properties) = (handle + 0x40, handle + 0x100, manager + 0x200, manager + 0x300, manager + 0x600);
+    let (listener, components, objects) = (world + 0x100, 0x735000, 0x736000);
+    for seed in 0..24u64 {
+        let mut m = base.clone();
+        let mut r = Rng(0x318f_b000 + seed);
+        let fpu = test_fpu(seed);
+        word(&mut m, manager, 0x415074);
+        word(&mut m, manager + 8, world);
+        word(&mut m, manager + 12, [1, 1, 0, 2][seed as usize % 4]);
+        word(&mut m, manager + 0x30, ids);
+        word(&mut m, manager + 0x44, points);
+        word(&mut m, manager + 0xa0, properties);
+        word(&mut m, handle, array);
+        word(&mut m, array, data);
+        word(&mut m, array + 4, (seed as u32 / 4) % 4);
+        for (slot, id) in [(0, 7), (1, 2), (2, 34)] {
+            random_bytes(&mut r, &mut m, data + slot * 48, 48);
+            word(&mut m, data + slot * 48 + 32, id);
+            m.bytes[(ids + id) as usize] = (2 - slot) as u8;
+        }
+        word(&mut m, listener, 0x45a74c);
+        word(&mut m, COMPONENTS, components);
+        word(&mut m, components + 0x44, components + 0x100);
+        word(&mut m, OBJECT_HEADERS, objects);
+        word(&mut m, objects + 0x44, objects + 0x100);
+        for (side, coll) in [(0, a), (1, b)] {
+            let entity = coll + 0x100;
+            let props = coll + 0x200;
+            let comp = components + 0x100 + 0xa0 * side;
+            let entry = coll + 0x300;
+            word(&mut m, coll + 0x18, 1);
+            word(&mut m, coll + 0x20, entity);
+            word(&mut m, entity + 0x5c, [0xffff, 0xfffe][side as usize]);
+            word(&mut m, entity + 0x30, props);
+            word(&mut m, entity + 0x34, 2);
+            word(&mut m, props, 0x2001);
+            word(&mut m, props + 4, 0x10000 + side);
+            word(&mut m, props + 8, 0x2002);
+            word(&mut m, props + 12, side);
+            word(&mut m, comp + 4, 1);
+            word(&mut m, comp + 8, side);
+            word(&mut m, comp + 0x70, coll + 0x400);
+            word(&mut m, comp + 0x88, entry);
+            word(&mut m, comp + 0x8c, 1);
+            word(&mut m, entry, 7);
+            word(&mut m, entry + 0x14, 0x10001 - side);
+            word(&mut m, entry + 0x44, 8 | (side << 8) | ((1 - side) << 16));
+            word(&mut m, coll + 0x440 + 0x60 * side, entity);
+            word(&mut m, entity + 0x3c, coll + 0x500);
+            word(&mut m, coll + 0x500, coll + 0x600);
+            word(&mut m, coll + 0x600 + 0x18, 0x9bec0);
+            word(&mut m, objects + 0x108 + side * 12, objects + 0x200 + side * 0x100);
+        }
+        for list in [world + 0xb4, a + 0x160, b + 0x160] {
+            word(&mut m, list, list + 0x800);
+            word(&mut m, list + 4, 3);
+            word(&mut m, list + 0x804, listener);
+        }
+        // A moving type-2 body applies an impulse at the contact. Drop
+        // its pending reference, then move its island to the active list.
+        let sleeping = matches!(seed, 12 | 13);
+        if sleeping {
+            let entity = a + 0x100;
+            let island = world + 0x400;
+            put_lanes(&mut m, data, [0.25, 0.5, 0.75, -0.125]);
+            for (at, value) in [
+                (a + 0x344, 0x1_0028), (a + 0x430, 2.0f32.to_bits()), (a + 0x444, 2),
+                (a + 0x52c, 1.0f32.to_bits()), (a + 0x510, 1.0f32.to_bits()),
+                (a + 0x658, 0x3198b0), (a + 0x660, 0x319b20),
+                (entity + 4, 2 << 16), (entity + 8, world), (entity + 0x44, island),
+                (world + 0x108, world + 0x200), (world + 0x10c, 2),
+                (world + 0x200, entity), (world + 0x204, b + 0x100),
+                (world + 8, world + 0x220), (world + 0x10, 4),
+                (world + 0x14, world + 0x240), (world + 0x18, 2),
+                (world + 0x240, island), (world + 0x244, island + 0x100),
+                (island + 0x30, 1), (island + 0x34, 7), (island + 0x38, 8),
+                (island + 0x3c, world + 0x260), (island + 0x40, 1), (world + 0x260, entity),
+            ] {
+                word(&mut m, at, value);
+            }
+        }
+        let mut expected = m.clone();
+        let view = Flat(&m);
+        let mut j = Journal::new(&view);
+        let mut activated = false;
+        if let Some(mut refresh) = process::begin(&mut j, manager, a, b, handle).unwrap() {
+            match refresh.advance(&mut j, fpu, STACK - 0x14).unwrap() {
+                process::Action::Done => {}
+                process::Action::Activate { world: w, island } => {
+                    assert_eq!((w, island), (world, world + 0x400));
+                    sim_havok::commit::activate(&mut j, w, island).unwrap();
+                    activated = true;
+                    assert!(matches!(refresh.advance(&mut j, fpu, STACK - 0x14).unwrap(), process::Action::Done));
+                }
+                other => panic!("seed {seed}: {other:?}"),
+            }
+        }
+        assert_eq!(activated, sleeping, "seed {seed}");
+        apply(&mut expected, j);
+        let regs = run_this(&mut code, &mut m, process::PROCESS, manager, &[a, b, 0, handle], fpu);
+        assert_eq!(regs.esp, STACK + 0x14);
+        clear_frame([&mut m, &mut expected], 0x10);
+        assert_eq!(first_difference(&m, &expected), None, "seed {seed}");
+    }
+}
+
+/// The manager's add and remove are observed independently of the sphere
+/// pair. Compare the geometry, array bytes, ID changes and callback order.
+#[test]
+fn sphere_agent_matches_lifted() {
+    use sim_havok::sphere;
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    code.prime(sphere::COLLIDE);
+    for seed in 0..64u64 {
+        let mut m = base.clone();
+        let mut r = Rng(0x2efe_6000 + seed);
+        let fpu = test_fpu(seed);
+        for global in [MONITOR_HEAD, MONITOR_END, ADD_LOG, REMOVE_LOG] {
+            word(&mut m, global, 0);
+        }
+        word(&mut m, CL_MANAGER, CL_VTABLE);
+        word(&mut m, CL_VTABLE + 4, ADD_STUB);
+        word(&mut m, CL_VTABLE + 8, REMOVE_STUB);
+        word(&mut m, ADD_NEXT, if seed & 8 == 0 { 0xffff } else { 37 });
+        word(&mut m, CL_AGENT + 8, CL_MANAGER);
+        word(&mut m, CL_AGENT + 12, 0xfeed0000 | if seed & 4 == 0 { 0xffff } else { 23 });
+        word(&mut m, CL_COLLECTOR, PT_SLOTS);
+        word(&mut m, PT_SLOTS, PT_POINT);
+        word(&mut m, PT_SLOTS + 4, 1);
+        word(&mut m, PT_SLOTS + 8, 4);
+        random_bytes(&mut r, &mut m, PT_POINT, 0xc0);
+        word(&mut m, CL_INPUT + 8, 0);
+        for (coll, motion, shape) in [(CL_A, CL_MOTION_A, QUERY_A), (CL_B, CL_MOTION_B, QUERY_B)] {
+            word(&mut m, coll, shape);
+            word(&mut m, coll + 8, motion);
+            word(&mut m, shape + 12, 0.5f32.to_bits());
+            put_lanes(&mut m, motion + 0x50, [0.0; 4]);
+        }
+        let centre = match seed % 4 {
+            0 => [0.0; 4],
+            1 => [1.0, 0.0, 0.0, 0.0],
+            2 => [2.0, -1.0, 0.0, 0.0],
+            _ => [float(&mut r, -0.5, 0.5), 0.1, 0.3, 1.0],
+        };
+        put_lanes(&mut m, CL_MOTION_A + 0x50, centre);
+        let mut expected = m.clone();
+        let view = Flat(&m);
+        let mut j = Journal::new(&view);
+        let args = convex::Full { agent: CL_AGENT, a: CL_A, b: CL_B, input: CL_INPUT, collector: CL_COLLECTOR, esp: STACK };
+        match sphere::collide(&mut j, fpu, args).unwrap() {
+            sphere::Action::Done => {}
+            sphere::Action::Remove { id } => {
+                StubManager.remove(&mut j, CL_MANAGER, id.into(), 0).unwrap();
+                j.store(CL_AGENT + 12, 2, 0xffff).unwrap();
+            }
+            sphere::Action::Add { point } => {
+                let id = StubManager.add(&mut j, CL_MANAGER, [CL_A, CL_B, CL_INPUT, point], 0).unwrap();
+                sphere::added(&mut j, CL_AGENT, CL_COLLECTOR, point, id as u16).unwrap();
+            }
+        }
+        apply(&mut expected, j);
+        let regs = run_this(&mut code, &mut m, sphere::COLLIDE, CL_AGENT, &CL_ARGS, fpu);
+        assert_eq!(regs.esp, STACK + 0x14);
+        clear_frame([&mut m, &mut expected], 0x10);
+        assert_eq!(first_difference(&m, &expected), None, "seed {seed}");
+    }
+}
+
+/// From island to manager with no call answered by the harness. One child
+/// wraps a sphere, one contributes nothing and one is a direct sphere. A
+/// reversed list must flip both normals before the manager sees them.
+#[test]
+fn list_pair_pass_matches_lifted() {
+    use engine::havok_passes::{PairStep, Pairs};
+    use sim_havok::{halo::process, sphere};
+    let Some((image, base)) = ram() else { return };
+    const PASS: u32 = 0x0031_7c00;
+    const LIST: u32 = 0x002e_da30;
+    const REVERSE: u32 = 0x002e_df90;
+    const WRAP: u32 = 0x002e_6690;
+    const EMPTY: u32 = 0x002e_d7f0;
+    let mut code = image.original();
+    for entry in [PASS, 0x0031_7060, 0x0031_7100, LIST, REVERSE, WRAP, EMPTY, sphere::COLLIDE, process::PROCESS] {
+        code.prime(entry);
+    }
+    let fpu = Fpu { mxcsr: shell::MXCSR_MASKS, control: shell::X87_CONTROL };
+    for seed in 0..16u64 {
+        let mut m = base.clone();
+        let mut r = Rng(0x2eda_3000 + seed);
+        let (pair, children, shapes) = (ISLAND + 0x100, CL_ARRAY, QUERY_A + 0x100);
+        let (wrap, empty, first, last) = (CL_AGENT + 0x80, CL_AGENT + 0x100, CL_AGENT + 0x180, CL_AGENT + 0x200);
+        let (a, b, method) = if seed & 1 == 0 { (CL_A, CL_B, LIST) } else { (CL_B, CL_A, REVERSE) };
+        for (at, value) in [
+            (MONITOR_HEAD, 0), (MONITOR_END, 0), (0x0048_0118, BUFFER_OBJECT),
+            (BUFFER_OBJECT + 8, BUFFER), (BUFFER_OBJECT + 12, BUFFER_BYTES), (BUFFER_OBJECT + 0x14, BUFFER - 16),
+            (ISLAND + 0x68, pair), (ISLAND + 0x6c, 1), (pair, a + 16), (pair + 4, b + 16), (pair + 8, CL_AGENT),
+            (CL_AGENT + 8, CL_MANAGER), (CL_AGENT + 12, children), (CL_AGENT + 16, ((seed / 2) % 4) as u32),
+            (children, wrap), (children + 4, empty), (children + 8, last), (wrap + 12, first),
+            (first + 12, 3), (last + 12, 1), (CL_A, QUERY_A), (CL_A + 8, CL_MOTION_A),
+            (CL_B, QUERY_B), (CL_B + 8, CL_MOTION_B), (QUERY_A + 12, shapes),
+            (shapes, QUERY_A + 0x40), (QUERY_A + 0x4c, QUERY_A + 0x80), (shapes + 16, QUERY_A + 0xc0),
+            (QUERY_A + 0x8c, 0.5f32.to_bits()), (QUERY_A + 0xcc, 0.75f32.to_bits()), (QUERY_B + 12, 0.5f32.to_bits()),
+            (CL_MANAGER, CL_VTABLE), (CL_VTABLE + 12, process::PROCESS), (CL_MANAGER + 12, 2),
+            (CL_MANAGER + 0x30, CL_DATA), (CL_DATA, 0x0100_0200), (CL_MANAGER + 0x44, CL_DATA + 0x100),
+        ] {
+            word(&mut m, at, value);
+        }
+        for (agent, target) in [(CL_AGENT, method), (wrap, WRAP), (empty, EMPTY), (first, sphere::COLLIDE), (last, sphere::COLLIDE)] {
+            word(&mut m, agent, agent + 0x40);
+            word(&mut m, agent + 0x50, target);
+        }
+        put_lanes(&mut m, CL_MOTION_A + 0x50, [float(&mut r, -0.3, 0.3), 0.1, 0.25, 0.0]);
+        put_lanes(&mut m, CL_MOTION_B + 0x50, [0.0; 4]);
+        random_bytes(&mut r, &mut m, BUFFER, 0x90);
+        let mut expected = m.clone();
+        let mut port = guest_layout::FlatMemory { base: 0, bytes: expected.bytes };
+        let mut pass = Pairs::new(STACK - 0x300, ISLAND, CL_INPUT, false);
+        assert_eq!(pass.advance(&mut port, 0).unwrap(), PairStep::Done);
+        expected.bytes = port.bytes;
+        let regs = run_this(&mut code, &mut m, PASS, ISLAND, &[CL_INPUT], fpu);
+        assert_eq!(regs.esp, STACK + 8);
+        clear_frame([&mut m, &mut expected], 4);
+        assert_eq!(first_difference(&m, &expected), None, "seed {seed}");
+    }
+}
+
+/// The adaptive pass and every motion retime run in full. The first
+/// cases drive an external leaf through the branches that depend on its
+/// answers. The final cases run the sphere agent itself on every retry.
+#[test]
+fn adaptive_substeps_match_lifted() {
+    use engine::havok_passes::{PairStep, Pairs};
+    use sim_havok::{halo::process, sphere};
+
+    const PASS: u32 = 0x0031_7950;
+    const LEAF: u32 = 0x0060_0fc0;
+    const PAIR: u32 = ISLAND + 0x100;
+    const INPUT: u32 = WORLD + 0x140;
+    const COLLIDE: u32 = WORLD + 0x300;
+    const MOTIONS: [u32; 2] = [MOTION, MOTION + 0x200];
+    const TABLES: [u32; 6] = [0x4143a8, 0x414428, 0x4152b0, 0x415230, 0x415130, 0x4151b0];
+
+    fn sample(bytes: &mut [u8], handle: u32, replies: &mut Vec<[u32; 5]>, scenario: usize) {
+        let array = sh_word(bytes, handle);
+        assert_eq!(sh_word(bytes, array + 4), 0, "each retry starts with an empty collector");
+        let log = [MOTIONS[0] + 0x7c, MOTIONS[1] + 0x7c, PAIR + 12, COLLIDE + 12, COLLIDE + 16];
+        let i = replies.len();
+        replies.push(log.map(|at| sh_word(bytes, at)));
+        let mut put = |at: u32, v: u32| bytes[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+        // Begin with a point below tolerance. Then drive the alignment,
+        // interval bisections and exits with contact, separation, a mode
+        // change or persistent penetration. Include a second point so
+        // the first one alone cannot decide the comparison.
+        if i != 0 {
+            match scenario {
+                0 | 1 => {
+                    put(COLLIDE + 12, 0);
+                    return;
+                }
+                2 | 3 if i == 1 => return,
+                4 if i % 2 == 0 => return,
+                5 | 6 => return,
+                _ => {}
+            }
+        }
+        let touching = i != 0 && (scenario == 7 || (scenario == 2 && i >= 3));
+        put(array + 4, 2);
+        put(BUFFER + 12, 1f32.to_bits());
+        put(BUFFER + 0x20, 0);
+        put(BUFFER + 0x30 + 12, if touching { 0 } else { (-1f32).to_bits() });
+        put(BUFFER + 0x30 + 0x20, 1);
+    }
+
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for entry in [
+        PASS, 0x317060, 0x317100, 0x316460, 0x3163c0, 0x31a2b0, 0x31b700, 0x24dc50,
+        0x319300, 0x1d8d60, 0x372500, 0x2db7a0, sphere::COLLIDE, process::PROCESS,
+    ] {
+        code.prime(entry);
+    }
+    for seed in 0..48usize {
+        let scenario = seed % 12;
+        let native_sphere = scenario >= 8;
+        let mut r = Rng(0x3164_6000 + seed as u64);
+        let mut m = base.clone();
+        seed_world(&mut r, &mut m);
+        let times = match (seed / 12 + scenario) % 3 {
+            0 => [1f32, 1.0],
+            1 => [0.37, 0.91],
+            _ => [0.89, 0.22],
+        };
+        for i in 0..2 {
+            let motion = MOTIONS[i];
+            let entity = ENTITY + i as u32 * 0x100;
+            let collidable = [CL_A, CL_B][i];
+            let shape = [QUERY_A, QUERY_B][i];
+            seed_motion(&mut r, &mut m, motion);
+            word(&mut m, motion, TABLES[(scenario + seed / 12 + i * 2) % TABLES.len()]);
+            word(&mut m, motion + 0x7c, times[i].to_bits());
+            word(&mut m, entity + 0x3c, motion);
+            word(&mut m, collidable, shape);
+            word(&mut m, shape + 12, 64f32.to_bits());
+            word(&mut m, collidable + 8, motion + 0x60);
+            word(&mut m, collidable + 0x20, entity);
+        }
+        for (at, value) in [
+            (MONITOR_HEAD, 0), (MONITOR_END, 0), (0x0048_0118, BUFFER_OBJECT),
+            (BUFFER_OBJECT + 8, BUFFER), (BUFFER_OBJECT + 12, BUFFER_BYTES), (BUFFER_OBJECT + 0x14, BUFFER - 16),
+            (ISLAND + 0x20, WORLD), (ISLAND + 0x68, PAIR), (ISLAND + 0x6c, 1),
+            (WORLD + 0x244, (-0.05f32).to_bits()), (WORLD + 0x248, (-0.04f32).to_bits()),
+            (WORLD + 0x24c, if scenario == 1 { 1f32 } else { 0.03f32 }.to_bits()), (WORLD + 0x254, COLLIDE),
+            (PAIR, CL_A + 16), (PAIR + 4, CL_B + 16), (PAIR + 8, CL_AGENT), (PAIR + 12, 0),
+            (CL_AGENT, CL_AGENT + 0x40), (CL_AGENT + 0x50, if native_sphere { sphere::COLLIDE } else { LEAF }),
+            (CL_AGENT + 8, CL_MANAGER), (CL_AGENT + 12, 0),
+            (CL_MANAGER, CL_VTABLE), (CL_VTABLE + 12, process::PROCESS), (CL_MANAGER + 12, 2),
+            (CL_MANAGER + 0x30, CL_DATA), (CL_DATA, 0x100), (CL_MANAGER + 0x44, CL_DATA + 0x100),
+        ] {
+            word(&mut m, at, value);
+        }
+        random_bytes(&mut r, &mut m, BUFFER, 0x60);
+        let mut expected = m.clone();
+        let mut port = guest_layout::FlatMemory { base: 0, bytes: expected.bytes };
+        let mut pass = Pairs::new(STACK - 0x300, ISLAND, INPUT, true);
+        let (mut model_log, mut lifted_log) = (Vec::new(), Vec::new());
+        loop {
+            match pass.advance(&mut port, 0).unwrap() {
+                PairStep::Done => break,
+                PairStep::Call(call) => {
+                    assert_eq!((call.target, call.ecx, &call.args[..3]), (LEAF, Some(CL_AGENT), &[CL_A, CL_B, INPUT][..]));
+                    sample(&mut port.bytes, call.args[3], &mut model_log, scenario);
+                }
+                other => panic!("seed {seed}: unexpected {other:?}"),
+            }
+        }
+        expected.bytes = port.bytes;
+
+        word(&mut m, STACK, EXIT);
+        word(&mut m, STACK + 4, INPUT);
+        let mut cpu = Cpu { gpr: [0, ISLAND, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: PASS, ..Cpu::default() };
+        cpu.mxcsr = shell::MXCSR_MASKS;
+        cpu.x87.control = shell::X87_CONTROL;
+        loop {
+            lifted::code::run_until(&mut code, &mut cpu, &mut m, 500_000, |c| matches!(c.eip, EXIT | LEAF))
+                .unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+            if cpu.eip == EXIT {
+                break;
+            }
+            let sp = cpu.gpr[4];
+            assert_eq!(cpu.gpr[1], CL_AGENT);
+            assert_eq!([4, 8, 12].map(|off| sh_word(&m.bytes, sp + off)), [CL_A, CL_B, INPUT]);
+            let handle = sh_word(&m.bytes, sp + 16);
+            sample(&mut m.bytes, handle, &mut lifted_log, scenario);
+            cpu.eip = sh_word(&m.bytes, sp);
+            cpu.gpr[4] += 20;
+        }
+        assert_eq!(cpu.gpr[4], STACK + 8);
+        assert_eq!(model_log, lifted_log, "seed {seed}: time samples");
+        if native_sphere {
+            assert!(model_log.is_empty());
+            assert_eq!(sh_word(&m.bytes, PAIR + 12), (-3i32) as u32);
+        } else {
+            assert!(model_log.len() > 1, "seed {seed}: no substep");
+        }
+        clear_frame([&mut m, &mut expected], 4);
+        assert_eq!(first_difference(&m, &expected), None, "seed {seed}: motion and contact writes");
+    }
 }

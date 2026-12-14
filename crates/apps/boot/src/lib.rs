@@ -1440,6 +1440,8 @@ fn run_configured(
         });
     }
     if let Some(audio) = &ds {
+        loaded.runtime.edit_dispatch(engine::voice_transform::register)
+            .map_err(anyhow::Error::msg)?;
         let mixer = audio.mixer();
         if clock_only_audio {
             mixer
@@ -2045,7 +2047,12 @@ fn run_configured(
     // Likewise the library entries the host answers need their layer.
     registration::check_host_answers(
         &module.pruned,
-        registration::HostAnswers { bink: opts.bink, d3d: opts.d3d, xapi: opts.xapi },
+        registration::HostAnswers {
+            bink: opts.bink,
+            d3d: opts.d3d,
+            dsound: ds.as_ref().is_some_and(|audio| audio.wma.is_some()),
+            xapi: opts.xapi,
+        },
     )?;
     let verbose_plan = hooks::plan_verbose();
     let installed = timeline::launch::timed("hook plan install", || plan.install(&loaded.runtime))

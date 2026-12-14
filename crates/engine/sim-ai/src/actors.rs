@@ -271,14 +271,7 @@ pub async fn f1e22d0(cx: &mut AiCx<'_>, flag: bool, actor: Handle) {
         x::ai::f1f86a0(cx, actor).await;
     }
     let a = cx.actor_mut(actor);
-    let mut table = a.o402();
-    for entry in table.chunks_exact_mut(6) {
-        let second = u16::from_le_bytes([entry[2], entry[3]]);
-        if !flag || second & 0x8000 != 0 {
-            entry[0..4].copy_from_slice(&WORD_470FA0.to_le_bytes());
-        }
-    }
-    a.set_o402(table);
+    a.reset_behaviour_entries(flag);
     let mut layer: i16 = 0;
     while cx.actor(actor).stack_top() >= layer {
         let id = cx.actor(actor).layer_behaviour(layer);
@@ -1089,7 +1082,7 @@ pub async fn f1e34e0(cx: &mut AiCx<'_>, actor: Handle) {
         cx.ai.current_actor = NONE;
         return;
     }
-    x::ai::f1a6f70(cx, actor).await;
+    crate::behaviour::table::f1a6f70(cx, actor);
     f1e3790(cx, actor).await;
     x::ai::f262ba0(cx, actor).await;
     x::ai::f204ca0(cx, actor).await;
@@ -1106,10 +1099,10 @@ pub async fn f1e34e0(cx: &mut AiCx<'_>, actor: Handle) {
         a.set_o456([0; 0x56]);
     }
     x::ai::f258660(cx, actor).await;
-    x::ai::f1a7cc0(cx, actor).await;
-    x::ai::f1a82d0(cx, actor).await;
+    crate::behaviour::table::f1a7cc0(cx, actor).await;
+    crate::behaviour::table::f1a82d0(cx, actor).await;
     f1e3860(cx, actor);
-    x::ai::f1a8320(cx, actor).await;
+    crate::behaviour::table::f1a8320(cx, actor).await;
     let (o7, other) = {
         let a = cx.actor(actor);
         (a.o7(), a.other())
@@ -1380,7 +1373,7 @@ pub async fn f1e2570(cx: &mut AiCx<'_>, actor: Handle, kind: i16, carrier: u32, 
     if (count as i16) < limit {
         return;
     }
-    x::ai::f1a8220(cx, actor, [0xc, 1, 3, 1, NONE, 0]).await;
+    crate::behaviour::table::f1a8220(cx, actor, [0xc, 1, 3, 1, NONE, 0]);
 }
 
 /// `1e4990` (`ecx` a character tag): the first dword of the first element of the nearest tag in the
@@ -1528,13 +1521,7 @@ pub async fn f1e23c0(cx: &mut AiCx<'_>, actor: Handle) {
         a.set_o254(-1);
         a.set_o278(0);
         a.set_o28c(NONE);
-        a.set_o50c(0);
-        a.set_o5ac(NONE);
-        a.set_o5b0(-1);
-        a.set_o5b4(0);
-        a.set_o5b6(0);
-        a.set_o4ac(0);
-        a.set_o504(0);
+        a.clear_behaviour_target();
         // Retail tests the word it has just cleared against 2 and skips a write to `+0x4c8`.
         a.set_o4fc(NONE);
     }

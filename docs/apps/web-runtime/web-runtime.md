@@ -232,16 +232,13 @@ present, with `Presented { frame, logical_ticks }`.
 `render_glue::install_game` installed ("The frame";
 [wasm32-port.md](wasm32-port.md), the draw).
 
-Storage (`src/storage.rs`, `vfs::MemoryBackend`): five partitions in
-memory, sized and laid out as `vfs::Vfs::with_storage` lays out the host's,
-each a `MemoryBackend` that follows `HostBackend`'s rules for names,
-capacity, clusters and attributes. The store blob is `H2RS`, a version,
-then each directory and file with its partition; timestamps are not kept.
-It holds Partition1 (E:) and Partition2 (C:) only (`storage::KEPT`):
-Partitions 3 to 5 are the console's scratch caches, which a title rebuilds
-when it finds them empty, and Halo 2 copies hundreds of megabytes of maps
-into its utility partition, so a change there is not a save and the caches
-live for the visit only.
+Storage (`src/storage.rs`, `vfs::MemoryBackend`) follows the host's FATX rules.
+The versioned `H2RS` blob keeps Partition1 (E:) and Partition2 (C:) files,
+directories and partition numbers, omitting timestamps.
+
+Partitions 3 to 5 use `MemoryBackend::new_sparse` for one visit. FATX counts the
+file's full length in 16 KiB clusters. Only clusters written with nonzero data
+consume memory. Holes read as zero. `grow_capacity` raises the quota in place.
 
 ## In the page
 
@@ -290,9 +287,8 @@ A load that ends with neither its world nor a reason panicked (its own
 | `web_runtime.js`, `web_runtime_bg.wasm` | the runtime with feature `draw` and `--export-table --growable-table` (the page binds imports from and adds handlers to its table), then `wasm-bindgen --target web --keep-lld-exports` (the CLI at the lock's `wasm-bindgen` version, 0.2.130; without the flag it drops `__indirect_function_table`) |
 | `lift_web.wasm` | the lifter with `--max-memory=4294967296` |
 
-The glue keeps the module's own exports: the worker takes the raw
-`h2rt_*` functions, `memory` and `__indirect_function_table` from what its
-init returns (`liftedRun.ts`, `functionTable`).
+The worker takes `h2rt_*`, `memory` and `__indirect_function_table` from the
+glue's init result (`liftedRun.ts`, `functionTable`).
 
 The runtime links zstd's C (through `zstd-sys`, for film and snapshot),
 which takes a clang with the WebAssembly backend and an `llvm-ar` that
@@ -306,6 +302,11 @@ On live.forbes.red the two `.wasm` files are blobs and the glue a static
 asset ([web-play.md](../h2-web/web-play.md#heavy-files)). The Pages
 workflow runs the script with `continue-on-error`; without the modules the
 room's failure message says they are not in the build.
+
+### Checking a boot
+
+From `web/` with `puppeteer-core` installed, run `bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --out DIR`.
+Chrome writes `console.log`, screenshots and `result.json` under `DIR`.
 
 ## Services
 
@@ -350,7 +351,7 @@ cannot start. The plan takes these services:
 
 | Service | The page's | The native host's |
 |---|---|---|
-| Files | the kernel's VFS, the disc served through the baked content set ("Content"); the settings from the page's kept `settings.toml` text (`page_settings::store`, `plan::text_settings`: one store for the plan and the renderer's rows and frame rate, each save into the text, "Kept between visits"); no data root | the VFS, the settings store, `<data>` and its packages |
+| Files | the kernel's VFS, the disc served through the baked content set ("Content"); the settings from the page's kept `settings.toml` text (`page_settings::store`, `plan::text_settings`: one store for the plan and the renderer's rows and frame rate, each save into the text, "Kept between visits"), and the browser data root when serving installed levels | the VFS, the settings store, `<data>` and its packages |
 | Network | the transport every Live client sends through: the worker's synchronous requests and its WebSockets (`net::install`, "The network"); the Live HLE when the page gives `live` (`install_live`: `live_glue::install_configured` with the page's server and accounts, at 127.0.0.1:3074, no map gate), else none; no telemetry transport; with option `agent=1` the agent with no listener, its connections relayed by the worker ("The agent API"), else none | the Live HLE over ureq, tungstenite and UDP sockets, telemetry, `H2_AGENT` |
 | Pads | XAPI over `PagePads` | XAPI over the host's backends |
 | Presenter | the canvas: with feature `draw` the plan is the `gpu` profile (`game/gpu`), the renderer and its glue are boot's (`render_glue::install_game`), and the frame step, the scene step and the native stages are in it; a `draw` build given no device installs no renderer and passes `presents: false`, so its plan has no frame step; without `draw` the plan is the Slim profile, as a native build without `gpu` | the window |
@@ -395,9 +396,9 @@ metrics, film and lockstep runs, the light host and `h2 sim`.
 ### Content
 
 The game's content packages are baked into the module and served through
-one rewrite of the disc, as natively (`content::mount`); what needs a data
-root (built maps, Forge's and Firefight's kits, saved map variants) does
-not reach the browser. See [web-content.md](web-content.md#content).
+one rewrite of the disc (`content::mount`). The data root also supplies
+installed levels and their campaign cards. See
+[web-content.md](web-content.md#listing-and-loading-the-levels).
 
 ### The agent API
 

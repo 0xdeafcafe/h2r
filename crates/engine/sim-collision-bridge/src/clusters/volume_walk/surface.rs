@@ -3,11 +3,12 @@
 //! ordered, bounded result list. Even a duplicate or an overflow counts as
 //! a hit for the surface, suppressing the projected inside test.
 use crate::glue::{Memory, Result, add_flags, at, call, pop, push, ret};
-use crate::queries::regs::{begin, end, load, set_lo};
+use crate::preflight::CollisionMemory;
+use crate::queries::regs::{load, set_lo};
 use runtime::{CpuAbi, GuestFault};
+use sim_core::det::Fp;
 use std::cmp::Ordering;
 
-const WHO: &str = "volume surface";
 pub(super) const TEST: u32 = 0x0011_e5e0;
 pub(super) const AFTER_TEST: u32 = 0x001d_e478;
 
@@ -25,10 +26,9 @@ fn exit(c: &mut CpuAbi, g: &impl Memory, saved_ebx: bool) -> Result {
 
 type Read<T> = std::result::Result<T, GuestFault>;
 
-fn side(g: &impl Memory, edge: u32, surface: u32) -> Read<u32> {
-    Ok(u32::from(
-        g.u16(at(edge, 10))? as i16 as i32 as u32 == surface,
-    ))
+fn side(g: &impl Memory, edge: u32, frame: u32) -> Read<u32> {
+    let owner = g.u16(at(edge, 10))? as i16 as i32 as u32;
+    Ok(u32::from(owner == g.u32(at(frame, 0x3c))?))
 }
 
 fn vertex(g: &impl Memory, edge: u32, side: u32) -> Read<u32> {
@@ -48,26 +48,40 @@ fn packed(g: &impl Memory, p: u32) -> Read<[u32; 4]> {
 
 // The final surface insertion leaves the count in EDX, the scan index
 // (or inserted ID) in ECX and the last comparison operand in EAX.
-fn insert(c: &mut CpuAbi, g: &mut impl Memory, list: u32, id: u32) -> Read<()> {
+fn insert<M: CollisionMemory>(
+    c: &mut CpuAbi,
+    g: &mut M,
+    list: u32,
+    id: impl Fn(&M) -> Read<u32>,
+) -> Read<()> {
+    let trapped = g.trapped();
     c.edx = g.u32(list)?;
     c.ecx = 0;
-    while (c.ecx as i32) < (c.edx as i32) {
+    let mut count = c.edx;
+    while (c.ecx as i32) < (count as i32) {
         c.eax = g.u32(at(list, at(4, c.ecx << 2)))?;
-        if c.eax == id {
+        if c.eax == id(g)? {
             return Ok(());
+        }
+        if trapped {
+            count = g.u32(list)?;
         }
         c.ecx += 1;
         c.eax = c.ecx;
     }
     if (c.edx as i32) < 256 {
-        c.ecx = id;
-        g.set_u32(at(list, at(4, c.edx << 2)), id)?;
-        g.set_u32(list, at(c.edx, 1))?;
+        c.ecx = id(g)?;
+        g.set_u32(at(list, at(4, c.edx << 2)), c.ecx)?;
+        let old = if trapped { g.u32(list)? } else { c.edx };
+        g.set_u32(list, at(old, 1))?;
     }
     Ok(())
 }
 
-pub(super) fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+pub(super) fn entry(c: &mut CpuAbi, g: &mut impl CollisionMemory) -> Result {
+    // Sticky watches count repeated reads. Keep the extra loads of the
+    // ring head, scratch pointers and list lengths on that path.
+    let trapped = g.trapped();
     c.esp = c.esp.wrapping_sub(0x28);
     c.edx = g.u32(at(c.esp, 0x2c))?;
     let surface = c.edx;
@@ -83,6 +97,11 @@ pub(super) fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     if flags & 8 != 0 {
         let index = u32::from(g.u8(at(c.ebp, 5))?);
         if (index as i16) < g.u16(at(c.esi, 4))? as i16 {
+            let index = if trapped {
+                u32::from(g.u8(at(c.ebp, 5))?)
+            } else {
+                index
+            };
             c.eax = g.u32(at(c.esi, 8))?;
             c.edx = index >> 5;
             c.ecx = index & 31;
@@ -91,11 +110,12 @@ pub(super) fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
             }
         }
     }
-    let mut fp = begin(c, WHO);
+    let mut fp = Fp::for_guest(c.mxcsr);
     let radius = g.u32(at(c.esi, 0x10))?;
     let first = u32::from(g.u16(at(c.ebp, 2))?);
     g.set_u8(at(c.esp, 0xf), 0)?;
     let radius_sq = fp.mul(radius, radius);
+    super::commit(c, &fp)?;
     load(c, 3, radius_sq);
     g.set_u32(at(c.esp, 0x20), at(c.esp, 0x10))?;
     push(c, g, c.ebx)?;
@@ -103,38 +123,79 @@ pub(super) fn entry(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     let mut index = first;
     // A valid ring must close within the range of its 16-bit links.
     for _ in 0..=u16::MAX {
+        let bsp = if trapped { g.u32(c.esi)? } else { bsp };
         let edge = at(g.u32(at(bsp, 0x34))?, index * 12);
-        let dir = side(g, edge, surface)?;
+        let owner = g.u16(at(edge, 10))? as i16 as i32 as u32;
+        let surface = if trapped {
+            g.u32(at(sp, 0x3c))?
+        } else {
+            surface
+        };
+        let mut dir = u32::from(owner == surface);
         let id = vertex(g, edge, dir)?;
         let p = at(g.u32(at(bsp, 0x3c))?, id << 4);
         let center = g.u32(at(c.esi, 0xc))?;
         g.set_u32(at(sp, 0x28), dir)?;
         g.set_u32(at(sp, 0x20), p)?;
         g.set_u32(at(sp, 0x1c), center)?;
-        let point = packed(g, p)?;
-        let center = packed(g, center)?;
+        let out = if trapped {
+            g.u32(at(sp, 0x24))?
+        } else {
+            at(sp, 0x14)
+        };
+        let point = packed(g, if trapped { g.u32(at(sp, 0x20))? } else { p })?;
+        let center = packed(
+            g,
+            if trapped {
+                g.u32(at(sp, 0x1c))?
+            } else {
+                center
+            },
+        )?;
         let delta = fp.sub4(point, center);
         let [x2, _, y2, z2] = fp.mul4(delta, delta);
         let xy = fp.add(x2, y2);
         let distance = fp.add(xy, z2);
-        g.set_u32(at(sp, 0x14), distance)?;
-        if matches!(
-            fp.comiss(radius_sq, distance),
-            Some(Ordering::Greater | Ordering::Equal)
-        ) {
+        if !fp.exact() {
+            super::commit(c, &fp)?;
+        }
+        g.set_u32(out, distance)?;
+        let measured = if trapped {
+            g.u32(at(sp, 0x14))?
+        } else {
+            distance
+        };
+        let order = fp.comiss(radius_sq, measured);
+        if !fp.exact() {
+            super::commit(c, &fp)?;
+        }
+        if matches!(order, Some(Ordering::Greater | Ordering::Equal)) {
             let list = at(g.u32(at(c.esi, 0x14))?, 0x808);
-            insert(c, g, list, id)?;
+            insert(c, g, list, |_| Ok(id))?;
+            if trapped {
+                dir = g.u32(at(sp, 0x28))?;
+                c.ebp = g.u32(at(sp, 0x18))?;
+            }
             g.set_u8(at(sp, 0x13), 1)?;
         }
         index = next(g, edge, dir)?;
+        let first = if trapped {
+            u32::from(g.u16(at(c.ebp, 2))?)
+        } else {
+            first
+        };
         if index == first {
             // The first segment test may be handed to the runner.
             load(c, 1, center[0]);
             c.xmm[1][8..12].copy_from_slice(&center[2].to_le_bytes());
             c.xmm[1][12..].copy_from_slice(&center[3].to_le_bytes());
             set_lo(c, 2, distance);
-            end(c, &fp, WHO);
-            c.ebx = first;
+            super::commit(c, &fp)?;
+            c.ebx = if trapped {
+                u32::from(g.u16(at(c.ebp, 2))?)
+            } else {
+                first
+            };
             return test_edge(c, g);
         }
     }
@@ -152,7 +213,7 @@ fn test_edge(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     let bsp = g.u32(c.esi)?;
     c.edi = at(g.u32(at(bsp, 0x34))?, c.ebx * 12);
     c.ebp = g.u32(at(bsp, 0x3c))?;
-    let dir = side(g, c.edi, g.u32(at(sp, 0x3c))?)?;
+    let dir = side(g, c.edi, sp)?;
     g.set_u32(at(sp, 0x28), dir)?;
     c.ecx = at(c.ebp, vertex(g, c.edi, dir)? << 4);
     let radius = g.u32(at(c.esi, 0x10))?;
@@ -161,22 +222,28 @@ fn test_edge(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     let offset = vertex(g, c.edi, dir ^ 1)? << 4;
     let p = at(c.ebp, offset);
     add_flags(c, offset, c.ebp);
-    let mut fp = begin(c, WHO);
+    let mut fp = Fp::for_guest(c.mxcsr);
     for k in [0, 4, 8] {
         let delta = fp.sub(g.u32(at(p, k))?, g.u32(at(c.ecx, k))?);
+        if !fp.exact() {
+            super::commit(c, &fp)?;
+        }
         load(c, 0, delta);
+        if k == 8 {
+            c.eax = g.u32(at(c.esi, 0xc))?;
+        }
         g.set_u32(at(c.edx, k), delta)?;
     }
-    c.eax = g.u32(at(c.esi, 0xc))?;
-    end(c, &fp, WHO);
+    super::commit(c, &fp)?;
     call(c, g, TEST, AFTER_TEST)
 }
 
-pub(super) fn after_test(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+pub(super) fn after_test(c: &mut CpuAbi, g: &mut impl CollisionMemory) -> Result {
     let sp = c.esp;
     if c.eax & 0xff != 0 {
         let list = at(g.u32(at(c.esi, 0x14))?, 0x404);
-        insert(c, g, list, c.ebx)?;
+        let id = c.ebx;
+        insert(c, g, list, |_| Ok(id))?;
         g.set_u8(at(sp, 0x13), 1)?;
     }
     c.eax = g.u32(at(sp, 0x28))?;
@@ -187,25 +254,34 @@ pub(super) fn after_test(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
         return test_edge(c, g);
     }
     c.eax = u32::from(g.u8(at(sp, 0x13))?);
-    let surface = g.u32(at(sp, 0x3c))?;
-    if c.eax != 0 || inside(c, g, surface)? {
+    if c.eax != 0 || inside(c, g)? {
         let list = g.u32(at(c.esi, 0x14))?;
-        insert(c, g, list, surface)?;
+        if g.trapped() {
+            insert(c, g, list, |g| g.u32(at(sp, 0x3c)))?;
+        } else {
+            let id = g.u32(at(sp, 0x3c))?;
+            insert(c, g, list, |_| Ok(id))?;
+        }
     }
     exit(c, g, true)
 }
 
 /// 0x1de4e4. Reject a projected centre strictly outside any half-plane.
 /// Preserve the final scalar registers on both the hit and miss paths.
-fn inside(c: &mut CpuAbi, g: &mut impl Memory, surface: u32) -> Read<bool> {
-    let mut fp = begin(c, WHO);
+fn inside(c: &mut CpuAbi, g: &mut impl CollisionMemory) -> Read<bool> {
+    let trapped = g.trapped();
+    let mut fp = Fp::for_guest(c.mxcsr);
     c.xmm[4] = [0; 16];
     let sp = c.esp;
     let bsp = g.u32(c.esi)?;
     let edges = g.u32(at(bsp, 0x34))?;
     let vertices = g.u32(at(bsp, 0x3c))?;
     let orientation = u32::from(g.u8(at(c.esi, 0x21e))?);
-    let first = c.edx;
+    let first = if trapped {
+        u32::from(g.u16(at(c.ecx, 2))?)
+    } else {
+        c.edx
+    };
     g.set_u32(at(sp, 0x28), edges)?;
     let axis = g.u16(at(c.esi, 0x21c))? as i16 as i32;
     let row = at(
@@ -219,34 +295,62 @@ fn inside(c: &mut CpuAbi, g: &mut impl Memory, surface: u32) -> Read<bool> {
     g.set_u32(at(sp, 0x20), c.edx)?;
     let mut index = first;
     for _ in 0..=u16::MAX {
+        let edges = if trapped { g.u32(at(sp, 0x28))? } else { edges };
         let edge = at(edges, index * 12);
-        let dir = side(g, edge, surface)?;
+        let dir = side(g, edge, sp)?;
+        let orientation = if trapped {
+            u32::from(g.u8(at(c.esi, 0x21e))?)
+        } else {
+            orientation
+        };
         g.set_u32(at(sp, 0x1c), dir)?;
         let a = at(vertices, vertex(g, edge, dir)? << 4);
         c.ecx = at(vertices, vertex(g, edge, dir ^ 1)? << 4);
+        let (ax, ay) = if trapped {
+            let axis = g.u16(at(c.esi, 0x21c))? as i16 as i32;
+            let row = at(
+                sim_collision::layout::PROJECTION,
+                ((axis * 2 + orientation as i32) * 6) as u32,
+            );
+            let u = (g.u16(row)? as i16 as i32 as u32) << 2;
+            let v = (g.u16(at(row, 2))? as i16 as i32 as u32) << 2;
+            let ay = g.u32(at(a, v))?;
+            let ax = g.u32(at(a, u))?;
+            c.eax = g.u32(at(sp, 0x24))?;
+            c.edx = g.u32(at(sp, 0x20))?;
+            (ax, ay)
+        } else {
+            (g.u32(at(a, c.eax))?, g.u32(at(a, c.edx))?)
+        };
         let x = g.u32(at(c.esi, 0x220))?;
         let y = g.u32(at(c.esi, 0x224))?;
-        let ax = fp.sub(g.u32(at(a, c.eax))?, x);
-        let ay = fp.sub(g.u32(at(a, c.edx))?, y);
-        let by = fp.sub(g.u32(at(c.ecx, c.edx))?, y);
-        let bx = fp.sub(g.u32(at(c.ecx, c.eax))?, x);
+        let ax = fp.sub(ax, x);
+        let ay = fp.sub(ay, y);
+        let bx = g.u32(at(c.ecx, c.eax))?;
+        let by = g.u32(at(c.ecx, c.edx))?;
+        let by = fp.sub(by, if trapped { g.u32(at(c.esi, 0x224))? } else { y });
+        let bx = fp.sub(bx, if trapped { g.u32(at(c.esi, 0x220))? } else { x });
         let left = fp.mul(by, ax);
         let right = fp.mul(ay, bx);
         let cross = fp.sub(left, right);
         for (r, value) in [cross, ax, right, bx].into_iter().enumerate() {
             load(c, r, value);
         }
-        if fp.comiss(0, cross) == Some(Ordering::Greater) {
-            end(c, &fp, WHO);
+        let order = fp.comiss(0, cross);
+        if !fp.exact() || order == Some(Ordering::Greater) {
+            super::commit(c, &fp)?;
             return Ok(false);
         }
+        let dir = if trapped { g.u32(at(sp, 0x1c))? } else { dir };
         index = next(g, edge, dir)?;
+        let first = if trapped { g.u32(at(sp, 0x18))? } else { first };
         if index == first {
             c.eax = index;
-            end(c, &fp, WHO);
+            super::commit(c, &fp)?;
             return Ok(true);
         }
     }
+    let surface = g.u32(at(sp, 0x3c))?;
     logging::gap!(
         Ok(false),
         "collision: volume surface {surface} has a broken projected ring"

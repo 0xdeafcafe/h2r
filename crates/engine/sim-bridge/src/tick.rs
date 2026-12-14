@@ -491,11 +491,10 @@ impl Feature for TickDriver {
             b.switches().implementation("sim.tick-walks", true),
             std::sync::atomic::Ordering::Relaxed,
         );
-        crate::sim_units::HELD.configure(b.switches());
-        crate::sim_biped::HELD.configure(b.switches());
+        sim_objects::table::SHARE_TREE_HEAD.store(b.switches().implementation("sim.tick-trees", false), std::sync::atomic::Ordering::Relaxed);
         sim_players::REUSE_VIEW_INPUTS.store(b.switches().implementation("sim.tick-views", false), std::sync::atomic::Ordering::Relaxed);
         GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
-        crate::physics_writes::ENABLED.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
+        crate::physics_store::WATCH_HEAP.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
         let present = crate::present::mode(b.switches());
         let bodies = BODIES;
         let sound = Arc::clone(&crate::sim_sound::entries::SHARED);
@@ -1146,7 +1145,7 @@ pub(crate) mod tests {
         }
         // SEAM_LEDGER_BLESS=1 lowers each line to its count (never raises
         // one), so a merge settles at the measured numbers
-        // (scripts/ledger-merge.py).
+        // (scripts/agenthooks/ledger.go).
         if std::env::var_os("SEAM_LEDGER_BLESS").is_some() {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("seam-ledger.toml");
             let mut table = String::new();

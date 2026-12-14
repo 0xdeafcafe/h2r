@@ -24,6 +24,7 @@ struct Call {
 /// A host that answers every callout from a table, records it, and reads and writes a flat guest memory.
 #[derive(Default)]
 struct Stub {
+    held: bool,
     mem: HashMap<u32, u8>,
     calls: Vec<Call>,
     rets: HashMap<u32, VecDeque<u32>>,
@@ -34,6 +35,10 @@ struct Stub {
 }
 
 impl Host for Stub {
+    fn behaviour_held(&mut self, _: u32) -> bool {
+        self.held
+    }
+
     fn callout<'a>(&'a mut self, addr: u32, args: &'a mut Args, st: Stores<'a>) -> HostFuture<'a> {
         self.calls.push(Call { addr, args: args.clone() });
         if let Some(hook) = self.hook {
@@ -231,13 +236,12 @@ fn a_new_actor_is_set_up_like_a_fresh_one() {
     assert_eq!((a.o8(), a.active(), a.update_level(), a.level2(), a.team()), (1, 0, 3, 1, 0));
     assert_eq!((a.o3e(), le32(&a.bytes, 0x4c)), (9, 77), "the word of `[0x4686c4]` and the game tick");
     assert_eq!(le16(&a.bytes, 0x2f4), 300, "ten ticks a rate unit");
-    assert_eq!(a.layer_behaviour(0), -1);
-    assert_eq!(le32(&a.bytes, 0x98), NONE);
+    assert_eq!((a.stack_top(), a.layer_behaviour(0)), (0, 1));
+    assert_eq!(le32(&a.bytes, 0x98), 77);
     assert_eq!(f32::from_bits(le32(&a.bytes, 0x6e0)), 1.0, "the forward vector");
     assert_eq!(f32::from_bits(le32(&a.bytes, 0x710)), 1.0);
     assert_eq!(w.ai.script_globals.o6(), 1, "bit 3 of the flags raises the count");
-    let c = w.call(0x1a80e0);
-    assert_eq!(&c.args.stack[..3], &[h, 1, 0], "a plain character starts behaviour 1");
+    assert!(w.addrs().is_empty());
 }
 
 #[test]
@@ -245,7 +249,7 @@ fn a_mounted_character_starts_behaviour_0x72() {
     let mut w = World::new();
     w.character(CHAR, NONE, &[block34(0b11, 3)]);
     let h = run(f1dfb90(&mut w.cx(), CHAR));
-    assert_eq!(&w.call(0x1a80e0).args.stack[..3], &[h, 0x72, 0]);
+    assert_eq!(w.ai.actors.get(Handle::from_raw(h)).unwrap().layer_behaviour(0), 0x72);
     let a = w.ai.actors.get(Handle::from_raw(h)).expect("live");
     assert_eq!((a.o7(), le16(&a.bytes, 0x229) as u8), (1, 1), "bit 0 is o7 and bit 1 the byte at +0x229");
     assert_eq!(w.ai.script_globals.o6(), 0);
@@ -319,12 +323,11 @@ fn set_team(addr: u32, args: &Args, ai: &mut Ai) {
     }
 }
 
-/// `1e1150`, and what `1a80e0` leaves of a unit actor: its `o7` set, so that `1e3b60` takes the swarm path, which a
-/// stub can answer.
+/// Force the swarm path on the team hand-off to isolate the unit spawn.
 fn unit_hooks(addr: u32, args: &Args, ai: &mut Ai) {
     set_team(addr, args, ai);
-    if addr == 0x1a80e0 {
-        let h = Handle::from_raw(args.stack[0]);
+    if addr == 0x1e1150 {
+        let h = Handle::from_raw(args.eax());
         ai.actors.get_mut(h).expect("live").set_o7(1);
     }
 }
@@ -341,7 +344,7 @@ fn a_swarm_actor_is_placed_on_its_swarm_with_the_team_of_its_kind() {
     let mut w = swarm_world();
     let h = run(f1e02f0(&mut w.cx(), NONE, CHAR, NONE, 5, 0));
     assert_ne!(h, NONE);
-    assert_eq!(w.addrs(), [0x1a80e0, 0x28e090, 0x203f60, 0x1e1150, 0x28f8d0]);
+    assert_eq!(w.addrs(), [0x28e090, 0x203f60, 0x1e1150, 0x28f8d0]);
     assert_eq!(&w.call(0x28e090).args.stack[..2], &[h, 5]);
     assert_eq!(w.call(0x203f60).args.regs[Reg::Ecx as usize], h, "no squad");
     assert_eq!(w.call(0x1e1150).args.regs[Reg::Ecx as usize], 3, "the table's word for kind 3");
@@ -676,7 +679,7 @@ fn a_unit_spawn_places_arms_and_gives_the_unit_its_actor() {
     assert_ne!(h, NONE);
     let order = w.addrs();
     let at = |addr| order.iter().position(|&a| a == addr).unwrap_or_else(|| panic!("no call of {addr:#x}"));
-    assert!(at(0xb7930) < at(0x11dfb0) && at(0x11dfb0) < at(0xb7b40) && at(0xb7b40) < at(0x1a80e0));
+    assert!(at(0xb7930) < at(0x11dfb0) && at(0x11dfb0) < at(0xb7b40));
     assert_eq!(&w.call(0xb7930).args.stack[..3], &[0xe0aa_0001, NONE, 0], "the character's unit tag");
     let a = w.ai.actors.get(Handle::from_raw(h)).expect("live");
     assert_eq!(a.unit(), unit);
@@ -705,7 +708,7 @@ fn a_unit_that_cannot_be_made_is_none() {
     let (mut w, _) = unit_world();
     w.ret(0xb7b40, &[NONE]);
     assert_eq!(run(f1e0850(&mut w.cx(), CHAR, NONE, 0x5000, 0)), NONE);
-    assert!(!w.addrs().contains(&0x1a80e0), "no actor was made");
+    assert!(w.ai.actors.handle_at(0).is_none());
 }
 
 #[test]
@@ -854,4 +857,174 @@ fn the_squads_lead_bit_is_the_actors_lead_flag() {
     w.put32(0x2000 + 2 * 0x74 + 0x20, 1 << 10);
     let h = run(f1e0850(&mut w.cx(), CHAR, 2, 0x5000, 0));
     assert_eq!(w.ai.actors.get(Handle::from_raw(h)).expect("live").update_level(), 0, "bit 10 of the squad's flags");
+}
+
+
+/// A spawned actor with one selector (1) and one action (2).
+fn behaviour_world() -> (World, Handle) {
+    let mut w = World::new();
+    w.character(CHAR, NONE, &[block34(0, 3)]);
+    w.put32(0x46eeb8 + 4, 0x2000);
+    w.put32(0x46eeb8 + 8, 0x2100);
+    for (at, id) in [(0x2000, 1), (0x2100, 2)] {
+        w.put16(at + 2, id);
+        w.put32(at + 4, NONE);
+        w.put16(at + 0x20, 0xffff);
+    }
+    w.put32(0x557c74, 6);
+    w.put32(0x2040, 0x3000);
+    w.put32(0x2118, 0x3004);
+    w.put32(0x2140, 0x3008);
+    w.put32(0x4f55f0, 0x5000);
+    w.put32(0x5044, 0x6000);
+    w.ret(0x3000, &[2]);
+    w.ret(0x3004, &[1]);
+    w.ret(0x3008, &[1]);
+    let actor = Handle::from_raw(run(f1dfb90(&mut w.cx(), CHAR)));
+    crate::behaviour::table::f1a8220(&mut w.cx(), actor, [7, 2, 3, 1, 2, 3]);
+    (w, actor)
+}
+
+#[test]
+fn a_selector_carries_the_action_request_into_the_world_layer() {
+    use crate::behaviour::table::{f1a7cc0, f1a82d0, f1a8320};
+    let (mut w, actor) = behaviour_world();
+    w.host.fill = Some(|address, args| match address {
+        0x3000 => args.mem[0].as_mut().unwrap().words[4] = 42,
+        0x3004 => {
+            let r = &mut args.mem[0].as_mut().unwrap().words;
+            assert_eq!((r[0], r[4]), (2, 42));
+            r[3] = 4;
+        }
+        _ => {}
+    });
+    w.put32(0x2144, 0x1b7850);
+    w.put32(0x2148, 0x1b5fe0);
+    run(f1a7cc0(&mut w.cx(), actor));
+    run(f1a82d0(&mut w.cx(), actor));
+    run(f1a8320(&mut w.cx(), actor));
+    assert_eq!(w.addrs(), [0x3000, 0x3004, 0x3008]);
+    assert_eq!(&w.call(0x3008).args.stack[..2], &[actor.raw(), 0x60d0]);
+    let a = w.ai.actors.get(actor).unwrap();
+    assert_eq!((a.stack_top(), a.layer_behaviour(1)), (1, 2));
+    assert_eq!((le32(&a.bytes, 0xd8), le32(&a.bytes, 0xdc), le32(&a.bytes, 0xe0)), (77, 3, 42));
+    assert_eq!(a.bytes[0x484], 1);
+    assert_eq!(le16(&a.bytes, 0x1cc), 1);
+    assert_eq!((w.get32(0x200c), w.get32(0x210c)), (1, 1));
+    w.ret(0x3000, &[0xfffe]);
+    run(f1a7cc0(&mut w.cx(), actor));
+    assert_eq!(w.addrs(), [0x3000, 0x3004, 0x3008, 0x3000, 0x3008]);
+    assert_eq!(le16(&w.ai.actors.get(actor).unwrap().bytes, 0x1c4), 0xffff);
+}
+
+#[test]
+fn a_refused_child_marks_the_choice_and_retries_the_parent_without_aging() {
+    let (mut w, actor) = behaviour_world();
+    w.ret(0x3004, &[0]);
+    run(crate::behaviour::table::f1a7cc0(&mut w.cx(), actor));
+    assert_eq!(w.addrs(), [0x3000, 0x3004, 0x3000]);
+    assert_eq!((w.get32(0x2008), w.get32(0x2108)), (1, 1));
+    let a = w.ai.actors.get(actor).unwrap();
+    assert_eq!((a.stack_top(), a.layer_state(1)), (0, 2));
+    assert_eq!(le16(&a.bytes, 0x1cc), 2);
+}
+
+#[test]
+fn a_campaign_hold_prevents_even_the_selection_stamp() {
+    let (mut w, actor) = behaviour_world();
+    w.host.held = true;
+    run(crate::behaviour::table::f1a7cc0(&mut w.cx(), actor));
+    assert!(w.addrs().is_empty());
+    assert_eq!((w.get32(0x46f348), w.get32(0x46f34c)), (0, 0));
+    assert_eq!(le16(&w.ai.actors.get(actor).unwrap().bytes, 0x1cc), 2);
+}
+
+#[test]
+fn commands_override_squad_bits_and_intersect_the_targets_style() {
+    use crate::behaviour::table::f1a7b30;
+    use crate::records::CommandScript;
+    use crate::tags::{CharacterTag, StyleTag};
+    let (mut w, actor) = behaviour_world();
+    let mut block = vec![0; 0xb4];
+    block[4..8].copy_from_slice(&0xabcdu32.to_le_bytes());
+    block[12..16].copy_from_slice(&12u32.to_le_bytes());
+    w.character(CHAR, NONE, &[block34(0, 3), (0xe4, 1, block)]);
+    let style = |bits| StyleTag { behaviours: [bits; 5], ..Default::default() };
+    w.tags = std::mem::take(&mut w.tags)
+        .with_character(CHAR, CharacterTag { style: 11, ..Default::default() })
+        .with_styles(vec![], vec![], vec![(10, style(6)), (11, style(5)), (12, style(3))]);
+    let target = w.object(&[(0, 0xabcd)]);
+    let mut squad = Squad::default();
+    squad.set_behaviours([1; 5]);
+    let squad = w.ai.squads.alloc(squad).unwrap();
+    let mut script = CommandScript::default();
+    script.set_style_tag(10);
+    let script = w.ai.command_scripts.alloc(script).unwrap();
+    let a = w.ai.actors.get_mut(actor).unwrap();
+    a.set_squad(squad.raw());
+    a.set_command_script(script.raw());
+    a.set_o26c(target);
+    a.set_o269(0);
+    assert_eq!(f1a7b30(&mut w.cx(), actor), [1; 5]);
+    w.ai.command_scripts.get_mut(script).unwrap().set_style_set(1);
+    assert_eq!(f1a7b30(&mut w.cx(), actor), [2; 5]);
+    w.ai.actors.get_mut(actor).unwrap().set_o269(1);
+    assert_eq!(f1a7b30(&mut w.cx(), actor), [4; 5]);
+}
+
+#[test]
+fn a_joint_releases_only_the_references_owned_by_its_layer() {
+    use crate::records::Joint;
+    let (mut w, actor) = behaviour_world();
+    let mut j = Joint::default();
+    j.set_o80(7);
+    j.set_o84(8);
+    j.set_o88(9);
+    let joint = w.ai.joints.alloc(j).unwrap();
+    let a = w.ai.actors.get_mut(actor).unwrap();
+    let layer = a.layer_mut(0);
+    layer[0x10..0x14].copy_from_slice(&joint.raw().to_le_bytes());
+    layer[0x1c..0x1e].copy_from_slice(&0x33u16.to_le_bytes());
+    layer[0x20..0x24].copy_from_slice(&6u32.to_le_bytes());
+    layer[0x24..0x28].copy_from_slice(&9u32.to_le_bytes());
+
+    // A removal on either side clears the pair and only bits 0 and 4.
+    w.put32(0x202c, 0x1bdfd0);
+    run(crate::actor_helpers::f1e17d0(&mut w.cx(), actor, 5));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o80(), 7);
+    run(crate::actor_helpers::f1e17d0(&mut w.cx(), actor, 6));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o80(), NONE);
+    let layer = w.ai.actors.get(actor).unwrap().layer(0);
+    assert_eq!((le16(layer, 0x1c), le32(layer, 0x20)), (0x22, NONE));
+
+    w.put32(0x2028, 0x1b4f10);
+    run(crate::actors::f1e2150(&mut w.cx(), 9, actor));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o88(), NONE);
+    assert_eq!(le32(w.ai.actors.get(actor).unwrap().layer(0), 0x24), NONE);
+
+    w.put32(0x2024, 0x257cb0);
+    w.ai.joints.get_mut(joint).unwrap().set_o80(7);
+    run(crate::actors::f1e1740(&mut w.cx(), actor, 8));
+    let j = w.ai.joints.get(joint).unwrap();
+    assert_eq!((j.o80(), j.o84()), (NONE, NONE));
+    assert!(w.addrs().is_empty());
+}
+
+#[test]
+fn the_second_joint_reference_clears_on_reset_only_in_state_one() {
+    use crate::records::Joint;
+    let (mut w, actor) = behaviour_world();
+    let mut j = Joint::default();
+    j.set_o84(8);
+    let joint = w.ai.joints.alloc(j).unwrap();
+    let a = w.ai.actors.get_mut(actor).unwrap();
+    a.set_prop_refs(NONE);
+    a.layer_mut(0)[0x10..0x14].copy_from_slice(&joint.raw().to_le_bytes());
+    w.put32(0x2030, 0x1b68f0);
+    run(crate::actors::f1e23c0(&mut w.cx(), actor));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o84(), 8);
+    w.ai.joints.get_mut(joint).unwrap().set_o94(1);
+    run(crate::actors::f1e23c0(&mut w.cx(), actor));
+    assert_eq!(w.ai.joints.get(joint).unwrap().o84(), NONE);
+    assert!(w.addrs().is_empty());
 }

@@ -6,13 +6,9 @@
 //! unit animation state `111650` that replaces `unit_anim`.
 //!
 //! The kernel is `unit_update::update`, `async` over [`UnitHost`].
-//! [`UnitCalls`] is the live host. The object table it works on is the one
-//! the last entry left when it still stands for the arena, else imported
-//! from the arena at the entry; before a callout the slots the kernel
-//! changed are written back ([`ObjectTable::scatter_slots`]) and after it
-//! the slots the update reads (the unit's object tree) are read again, or
-//! the whole table when the callee changed the allocation. The entry
-//! writes the changed slots back once more at its end.
+//! [`UnitCalls`] runs on the World's table. [`UpdateObjects`] publishes
+//! the dirty slots before a callout and resumes on the same table with
+//! the guest's writes applied through its page watch.
 //!
 //! The guest functions the kernel still needs, with the registers each
 //! reads (all others dead):
@@ -24,11 +20,11 @@
 //! | `a9440` | `eax` unit, `esi` the player | |
 //! | `a7bc0` | `edx` unit | |
 //! | `a9500` | `edi` unit, `ebx` the slot | |
-//! | `d0080` | `eax` unit, `esi` the unit's `desired_facing` | |
+//! | `d0080` | `eax` and `ebx` unit, `esi` the unit's `desired_facing` | |
 //! | `1daea0` | `edx` the graph's tag data, stack: the element | `eax` the entry |
-//! | `1c9c80` | `eax` unit, `edx` source, stack: word, amount, 0, 1 | |
-//! | `d6660` | `edx` the notice out, stack: the effect | |
-//! | `d7b80` | stack: `&notice`, unit, none, none, none, 0 | |
+//! | `1c9c80` | `eax` unit, `ecx` word, `edx` source, `esi` unit body, stack: word, amount, 0, 1 | |
+//! | `d6660` | `edx` the notice out, stack: the effect | `eax` none, `ecx` notice word at +0x22 |
+//! | `d7b80` | `eax`, `ecx` from `d6660`, `esi` unit body, stack: `&notice`, unit, none, none, none, 0 | |
 //! | `100880` | `eax` weapon, `ebx` none | `al` |
 //! | `bfe60` | `edx` team + 0x10, stack: the local player's team record | `al` |
 //! | `b58c0` | stack: entity, flags | |
@@ -73,6 +69,7 @@ use sim_tags::generated::{Unit, Vehi, VehiSeats, Weap};
 use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
+use crate::object_writes::UpdateObjects;
 
 pub mod after_root;
 pub mod anim;
@@ -243,15 +240,10 @@ const BLEND_RESET: (u32, u32) = (0x0045_ddac, 0x0045_dc1c);
 /// The skull the camouflage reads.
 const ASSASSINS: u8 = points::skull_gates::ASSASSINS;
 
-/// The live host: the arena's objects imported into a table, guest calls
-/// through the entry's `Cx`.
+/// The typed unit systems over the World's objects.
 pub struct UnitCalls {
     cx: Cx,
-    tree_epoch: Option<crate::object_writes::TreeEpoch>,
-    table: ObjectTable,
-    /// The unit being updated: the callouts read the objects around it
-    /// again.
-    unit: Datum,
+    table: UpdateObjects,
     /// The game stores a registered grenade step reads, taken from the
     /// process the first time the step asks ([`GrenadeStepHost::store`]) and
     /// given back at the entry's end.
@@ -266,19 +258,10 @@ pub struct UnitCalls {
 /// A handle with no object.
 const NONE: u32 = u32::MAX;
 
-/// Tables held between entries, including a separate one for nested calls.
-pub(crate) static HELD: crate::object_writes::Trees = crate::object_writes::Trees::new();
-
 impl UnitCalls {
-    /// The host for one entry. The table is the one the last entry left
-    /// ([`HELD`]) when it still stands for the arena: the allocation state
-    /// agrees and the unit's object tree, the slots the update reads, reads
-    /// again ([`ObjectTable::resync_tree`], what a callout's return does).
-    /// Otherwise the arena is imported in whole. An import per entry costs
-    /// the whole object heap for every unit, every tick.
-    pub fn new(cx: Cx, unit: Datum) -> Self {
-        let (tree_epoch, table) = cx.read(|m| HELD.take(m, unit.raw()));
-        Self { cx, tree_epoch, table, unit, stores: None, grenades: None, format: std::sync::OnceLock::new() }
+    pub fn new(cx: Cx, _unit: Datum) -> Self {
+        let table = UpdateObjects::new(&cx);
+        Self { cx, table, stores: None, grenades: None, format: std::sync::OnceLock::new() }
     }
 
     /// The root of the match's globals tag (`[0x4e034c]`, the global the
@@ -287,39 +270,27 @@ impl UnitCalls {
         self.u32_at(points::GLOBALS_TAG.base)
     }
 
-    /// The entry's end: the changed slots go back to the arena and the
-    /// table is kept for the next entry.
     pub fn finish(mut self) {
-        self.flush();
+        self.publish();
+    }
+
+    /// A synchronous write inside an update keeps the table.
+    pub fn flush(&mut self) {
+        if self.table.is_dirty() {
+            self.cx.write(|m| self.table.scatter_dirty_at(m, "sim_units flush")).expect("units: scatter changed slots");
+        }
+    }
+
+    /// Nested entries may use both the objects and the grenade stores.
+    fn publish(&mut self) {
+        self.table.publish(&self.cx);
         if let Some(stores) = self.stores.take() {
             sim_objects::steps::put_stores(stores);
         }
-        HELD.put(self.tree_epoch, self.table);
     }
 
-    /// The changed slots go back to the arena.
-    pub fn flush(&mut self) {
-        let dirty = self.table.dirty_slots();
-        if dirty.is_empty() {
-            return;
-        }
-        self.cx
-            .write(|m| self.table.scatter_slots_at(m, &dirty, "sim_units flush"))
-            .unwrap_or_else(|e| panic!("units: the changed slots do not scatter: {e:?}"));
-        self.table.clear_dirty();
-    }
-
-    /// The table, as the arena has it after a callee wrote. A callee that
-    /// allocated or freed leaves the arena's allocation state apart from the
-    /// table's, and the table is imported again. Otherwise only the slots
-    /// the update reads are read again: the unit's object tree, from the
-    /// root it rides in down through every child (the seats' occupants, the
-    /// held weapons, the siblings the team walk visits).
     fn reload(&mut self) {
-        let _time = engine::seam_static!("sim_units tree reload", "read", "").time();
-        self.cx
-            .read(|m| self.table.reload_after_call(m, self.unit.raw()))
-            .unwrap_or_else(|e| panic!("units: object reload after a callout failed: {e:?}"));
+        self.table.resume(&self.cx);
     }
 
     /// The guest body of `point` for the unit, through its hook chain, when a
@@ -335,12 +306,7 @@ impl UnitCalls {
     /// One awaited guest call: the table goes out before it and comes back
     /// after it.
     async fn callout(&mut self, what: &str, g: GuestCall) -> guest_layout::entry::Regs {
-        self.flush();
-        // The stores go back before the callee runs: a throw or a pickup the
-        // callee makes (`sim_grenade`) takes them itself.
-        if let Some(stores) = self.stores.take() {
-            sim_objects::steps::put_stores(stores);
-        }
+        self.publish();
         let regs = call(&self.cx, what, g).await;
         self.reload();
         regs
@@ -502,10 +468,7 @@ impl UnitHost for UnitCalls {
             return;
         }
         // The arena and the stores go back before the guest makes the item.
-        self.flush();
-        if let Some(stores) = self.stores.take() {
-            sim_objects::steps::put_stores(stores);
-        }
+        self.publish();
         crate::sim_equipment::use_held(&self.cx, unit.raw(), 0).await;
         self.reload();
     }
@@ -734,19 +697,34 @@ impl UnitHost for UnitCalls {
     }
 
     async fn injury(&mut self, unit: Datum, word: u16, amount: u32, source: Datum) {
-        let g = GuestCall::new(INJURY).eax(unit.raw()).edx(source.raw()).args([u32::from(word), amount, 0, 1]);
+        // c67b0 loads the unsigned word into ecx and pushes the same value.
+        let word = u32::from(word);
+        let g = GuestCall::new(INJURY)
+            .eax(unit.raw())
+            .ecx(word)
+            .edx(source.raw())
+            .esi(self.body(unit))
+            .args([word, amount, 0, 1]);
         self.callout("unit injury 1c9c80", g).await;
     }
     async fn delay_notice(&mut self, unit: Datum, effect: Datum) {
-        // `d6660` fills a 0x80-byte notice (its word at `+0x7c` is all ones
+        // `d6660` fills a 0x88-byte notice (its word at `+0x7c` is all ones
         // first), which `d7b80` runs on the unit.
         let s = Scratch::new(&self.cx, 0x90);
         self.cx
             .write(|m| m.write(s.at(0x7c), &0xffffu16.to_le_bytes()))
             .unwrap_or_else(|e| panic!("units: the notice does not write: {e:?}"));
         let build = s.below(GuestCall::new(NOTICE_BUILD).edx(s.at(0)).args([effect.raw()]));
-        self.callout("delay notice build d6660", build).await;
-        let run = s.below(GuestCall::new(NOTICE_RUN).args([s.at(0), unit.raw(), NONE, NONE, NONE, 0]));
+        let body = self.body(unit);
+        let built = self.callout("delay notice build d6660", build).await;
+        // d003f..d0049 only pushes the arguments between these calls.
+        let run = s.below(
+            GuestCall::new(NOTICE_RUN)
+                .eax(built.eax)
+                .ecx(built.ecx)
+                .esi(body)
+                .args([s.at(0), unit.raw(), NONE, NONE, NONE, 0]),
+        );
         self.callout("delay notice run d7b80", run).await;
     }
     async fn weapon_test(&mut self, weapon: Datum) -> bool {
@@ -870,7 +848,7 @@ impl UnitHost for UnitCalls {
     async fn seat_facing(&mut self, unit: Datum) {
         // `esi` points at the unit's `desired_facing` in its body.
         let at = self.body(unit).wrapping_add((sim_objects::ObjectCore::SIZE as u32) + UnitPart::DESIRED_FACING.offset);
-        self.callout("unit seat facing d0080", GuestCall::new(SEAT_FACING).eax(unit.raw()).esi(at)).await;
+        self.callout("unit seat facing d0080", GuestCall::new(SEAT_FACING).eax(unit.raw()).ebx(unit.raw()).esi(at)).await;
     }
     async fn animation_marker(&mut self, graph: Datum, packed: u32, flag: bool) -> i16 {
         let data = self.tag_data(graph);

@@ -321,7 +321,7 @@ pub async fn f25ace0_in(cx: &mut AiCx<'_>, level: i16, reference: u32, actor: Ha
     if level < 3 {
         return;
     }
-    x::ai::f1a8220(cx, actor, [0x43, 1, 3, 1, 0x38, 3]).await;
+    crate::behaviour::table::f1a8220(cx, actor, [0x43, 1, 3, 1, 0x38, 3]);
     let object = if reference == NONE { NONE } else { l2::prop_ref(cx.ai, reference).object() };
     let unit = cx.actor(actor).unit();
     if unit != NONE {
@@ -488,13 +488,13 @@ pub async fn f25bf10(cx: &mut AiCx<'_>, actor: Handle, reference: u32, other: Ha
     if 64.0f32 > sum {
         let w6 = team_row_w6(cx, kb);
         if ka == w6 {
-            x::ai::f1a8220(cx, other, [0x3e, 1, 3, 1, 0x2f, 3]).await;
+            crate::behaviour::table::f1a8220(cx, other, [0x3e, 1, 3, 1, 0x2f, 3]);
         } else if ka == kb {
-            x::ai::f1a8220(cx, other, [0x3f, 1, 3, 1, 0x2f, 3]).await;
+            crate::behaviour::table::f1a8220(cx, other, [0x3f, 1, 3, 1, 0x2f, 3]);
         }
     }
     if ka == kb {
-        x::ai::f1a8220(cx, other, [0x18, 1, 3, 1, NONE, 0]).await;
+        crate::behaviour::table::f1a8220(cx, other, [0x18, 1, 3, 1, NONE, 0]);
     }
 }
 
@@ -1434,7 +1434,7 @@ pub async fn f25ccd0(cx: &mut AiCx<'_>, eye: Option<&Eye>, b: &mut [u8], object:
     } else {
         let below = cx.actor(Handle::from_raw(actor)).update_level() < 4;
         let ready = x::ai::f1e1de0(cx, Handle::from_raw(actor)).await;
-        let running = x::ai::f1a6fe0(cx, Handle::from_raw(actor), 0xe).await != 0xffff;
+        let running = crate::behaviour::table::f1a6fe0(cx, Handle::from_raw(actor), 0xe) != 0xffff;
         (below, running, ready)
     };
     wr8(b, 0x60, u8::from(below));
@@ -1517,14 +1517,14 @@ pub async fn f25af70(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
         return;
     }
     let b39 = rd8(l2::track_block(l2::track(cx.ai, track)), 0x39) as i8;
-    if x::ai::f1a6fe0(cx, actor, 0x2b).await != 0xffff {
+    if crate::behaviour::table::f1a6fe0(cx, actor, 0x2b) != 0xffff {
         if b39 > 2 {
             return;
         }
         x::ai::f1fb7e0(cx, 0x1a, actor, None, object, NONE).await;
         return;
     }
-    if x::ai::f1a6fe0(cx, actor, 0x38).await != 0xffff {
+    if crate::behaviour::table::f1a6fe0(cx, actor, 0x38) != 0xffff {
         if b39 > 2 {
             return;
         }
@@ -1542,7 +1542,7 @@ pub async fn f25af70(cx: &mut AiCx<'_>, reference: u32, actor: Handle) {
         x::ai::f1fb7e0(cx, 0x19, actor, None, object, NONE).await;
         return;
     }
-    let kind = if x::ai::f1a6fe0(cx, actor, 0x1b).await != 0xffff {
+    let kind = if crate::behaviour::table::f1a6fe0(cx, actor, 0x1b) != 0xffff {
         0x18
     } else if w70 == 0 {
         0x17
@@ -2198,13 +2198,13 @@ pub async fn f25b440(cx: &mut AiCx<'_>, actor: Handle, reference: u32) {
                 dst[from..to].copy_from_slice(&copy[from..to]);
             }
             let ticks = l2::ticks(cx, 2.0);
-            x::ai::f1a8220(cx, actor, [0x64, ticks as u32, 3, 0x0e, 0x51, 3]).await;
+            crate::behaviour::table::f1a8220(cx, actor, [0x64, ticks as u32, 3, 0x0e, 0x51, 3]);
             return;
         }
     }
     crate::actors::f1e4500(cx, actor, 3);
     let ticks = l2::ticks(cx, 2.0);
-    x::ai::f1a8220(cx, actor, [0x64, ticks as u32, 3, 0x68, NONE, 0]).await;
+    crate::behaviour::table::f1a8220(cx, actor, [0x64, ticks as u32, 3, 0x68, NONE, 0]);
 }
 
 fn cs8(cx: &AiCx, cs: u32, off: usize) -> u8 {
@@ -2443,7 +2443,7 @@ pub async fn f25a380(cx: &mut AiCx<'_>, actor: Handle) {
                 }
             }
         }
-        x::ai::f1a8220(cx, actor, [3, 1, 3, 1, 0x2f, 3]).await;
+        crate::behaviour::table::f1a8220(cx, actor, [3, 1, 3, 1, 0x2f, 3]);
         wr8(&mut cx.actor_mut(actor).bytes, 0x480, 0);
     }
     if cs8(cx, cs, 0x83) != 0 {

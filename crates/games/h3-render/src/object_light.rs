@@ -29,7 +29,7 @@
 //! A gamma-2 base map times that light is the Halo 3 colour of the same
 //! linear albedo where the tone curve is near its slope at black.
 
-use engine::render::level_light::{LevelObjectLight, ObjectLight};
+use engine::render::level_light::{LevelObjectLight, LiveObjects, ObjectLight};
 
 use crate::probe::Probe;
 use crate::reference::{LUMINANCE, probe_irradiance, to_screen};
@@ -50,6 +50,62 @@ impl LevelObjectLight for ProbeLight {
     fn light(&self, centre: [f32; 3], radius: f32) -> Option<ObjectLight> {
         let level = crate::objects::level()?;
         Some(level_light(&level, centre, radius))
+    }
+
+    fn live_objects(&self) -> Option<LiveObjects> {
+        let level = crate::objects::level()?;
+        let bundle = level.bundle.as_deref()?;
+        let sun = bundle.manifest.sky_sun?;
+        let day = crate::day::Day::now(false)?;
+        let light = native_render::sun_live::noted_light()?;
+        let tint = light.moon.or_else(|| native_render::atmosphere::noted_tint().map(|t| t.light)).unwrap_or([1.0; 3]);
+        let scale = native_render::sun_world::live_arm_strength(&light, native_render::sun_live::scale());
+        let camera = crate::world::current_camera().unwrap_or_else(|| Camera::of(Some(bundle)));
+        let fit = LiveFit {
+            exposure: camera.exposure,
+            from: day.from,
+            ambient: day.tint,
+            direct: sun.colour,
+            to_light: light.to_light,
+            tint: tint.map(|v| v * scale),
+        };
+        let pick = crate::bundles::now(level.ours.is_some());
+        Some(Box::new(move |centre, radius| fit.sample(&level.probes_of(pick).at_sphere(centre, radius))))
+    }
+}
+
+/// Same linear terms as the live sky shader for a probe. Take the positive
+/// display increment of the live ray as the primary, keeping the
+/// opposite fill and the unshadowed front's ambient out of the PCF key.
+struct LiveFit {
+    exposure: f32,
+    from: [f32; 3],
+    ambient: [f32; 3],
+    direct: [f32; 3],
+    to_light: [f32; 3],
+    tint: [f32; 3],
+}
+
+impl LiveFit {
+    fn sample(&self, probe: &Probe) -> ObjectLight {
+        let indirect = |n| -> [f32; 3] {
+            let e = probe_irradiance(*probe, n);
+            let stored = crate::lights::bounded_stored_sun(probe, n, self.from, true, self.direct);
+            std::array::from_fn(|k| (e[k] - stored[k]) * self.ambient[k])
+        };
+        let screen = |e: f32| to_screen(e / std::f32::consts::PI * self.exposure);
+        let away = self.to_light.map(|x| -x);
+        let front = indirect(self.to_light);
+        let back = indirect(away);
+        let ambient = front.map(|e| screen(e) * 0.5);
+        let over = |k: usize, e: f32| (screen(e) * 0.5 - ambient[k]).max(0.0);
+        ObjectLight {
+            ambient,
+            primary: std::array::from_fn(|k| over(k, front[k] + self.direct[k] * self.tint[k])),
+            primary_direction: away,
+            secondary: std::array::from_fn(|k| over(k, back[k])),
+            secondary_direction: self.to_light,
+        }
     }
 }
 
@@ -257,6 +313,60 @@ mod tests {
         assert!(close(l.secondary, [0.0; 3]), "{:?}", l.secondary);
         let expected = display(&probe, 1.0, [0.0, 0.0, 1.0]).map(|x| 0.5 * x);
         assert!(close(l.ambient, expected), "{:?} against {expected:?}", l.ambient);
+    }
+
+    #[test]
+    fn live_key_replaces_the_projected_ray_and_follows_the_casting_light() {
+        // A +Z unit ray in all three SH bands over a flat indirect term.
+        let mut probe = [[0.0; 4]; 4];
+        probe[0] = [0.5 + 0.2820948; 4];
+        probe[2] = [0.4886025; 4];
+        for row in &mut probe[..3] {
+            row[3] = 1.0;
+        }
+        let x = [1.0, 0.0, 0.0];
+        let z = [0.0, 0.0, 1.0];
+        let mut fit = LiveFit {
+            exposure: 1.0,
+            from: z,
+            ambient: [0.5; 3],
+            direct: [1.0; 3],
+            to_light: x,
+            tint: [0.25, 0.125, 0.0],
+        };
+        let shown = |e: f32| to_screen(e / std::f32::consts::PI);
+        let fill = 0.886227 * 0.5 * 0.5;
+        for n in [x, z] {
+            fit.to_light = n;
+            let record = fit.sample(&probe);
+            assert_eq!(record.primary_direction, n.map(|v| -v));
+            assert!(close(drawn(&record, n), fit.tint.map(|c| shown(fill + c))));
+            assert!(close(drawn(&record, n.map(|v| -v)), [shown(fill); 3]));
+            assert!(close(record.ambient.map(|c| c * 2.0), [shown(fill); 3]));
+            assert!(direct_share(&record) > 0.0);
+        }
+        fit.tint = [0.0; 3];
+        let dark = fit.sample(&probe);
+        assert_eq!(direct_share(&dark), 0.0);
+        assert!(close(drawn(&dark, z), [shown(fill); 3]));
+    }
+
+    #[test]
+    fn a_flat_probe_accepts_direct_light_without_losing_its_indirect_term() {
+        let probe = crate::probe::white();
+        let n = [0.0, 0.0, -1.0];
+        let fit = LiveFit {
+            exposure: 0.25,
+            from: [0.0, 0.0, 1.0],
+            ambient: [1.0; 3],
+            direct: [0.75; 3],
+            to_light: n,
+            tint: [1.0; 3],
+        };
+        let record = fit.sample(&probe);
+        assert!(close(record.ambient, of_probe(&probe, fit.exposure).ambient));
+        assert!(record.primary.iter().all(|&x| x > 0.0));
+        assert!(close(record.secondary, [0.0; 3]));
     }
 
     #[test]

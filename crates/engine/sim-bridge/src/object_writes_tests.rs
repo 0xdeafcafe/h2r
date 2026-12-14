@@ -443,82 +443,104 @@ fn a_store_between_the_tables_parts_leaves_it_current() {
     assert_eq!(t.get(t.handle_at(4).unwrap()).unwrap().field(Object::HEALTH), 0.25);
 }
 
+/// A typed update owns the table only between callouts. The nested
+/// entry takes exactly those allocations and its writes survive the return.
 #[test]
-fn suspended_entries_keep_independent_tables_and_revalidate_the_next_tree() {
-    let cache = Trees::new();
-    let raw = 0xef62_0000;
-    for (switch, limit) in [("impl.sim.tick-trees", 2), ("-impl.sim.tick-trees", 1)] {
-        cache.configure(&hooks::Switches::parse(switch).unwrap());
-        let (mut g, p) = guest();
-        g.write(synth::POOL + 0x3c, &3i32.to_le_bytes()).unwrap();
-        let (outer_epoch, outer) = cache.take(&g, raw);
-        let (nested_epoch, nested) = cache.take(&g, raw);
-        let outside = |t: &ObjectTable| t.at_slot_of(4).unwrap().1.body.as_ptr();
-        let buffers = [outside(&outer), outside(&nested)];
-        assert_ne!(buffers[0], buffers[1]);
-        cache.put(nested_epoch, nested);
-        cache.put(outer_epoch, outer);
-        assert_eq!(cache.held.lock().unwrap().len(), limit);
-        store_health(&mut g, &p, 0, 0.25);
-        let (_, a) = cache.take(&g, raw);
-        let (_, b) = cache.take(&g, raw);
-        if limit == 2 {
-            assert_eq!([outside(&a), outside(&b)], buffers);
-        }
-        for table in [a, b] {
-            assert_eq!(table.encode(), import(&g).encode());
-            assert!(!table.is_dirty());
-        }
-    }
+fn a_nested_update_reuses_the_world_and_sees_changes_outside_the_tree() {
+    use guest_layout::entry::{Cx, Regs};
+    let (g, p) = guest();
+    let cx = Cx::new(Mutex::new(g), Regs::default());
+    let world = SharedObjects::default();
+    let mut outer = UpdateObjects::acquire(&cx, world.clone());
+    let unit = outer.handle_at(0).unwrap();
+    let other = outer.handle_at(4).unwrap();
+    let ptr = outer.get(unit).unwrap().body.as_ptr();
+    outer.get_mut(unit).unwrap().set_field(Object::HEALTH, 0.5);
+    outer.publish(&cx);
+    assert_eq!(lock_objects(&world).get(unit).unwrap().field(Object::HEALTH), 0.5);
+    cx.write(|m| p.body(4).set(m, Object::HEALTH, 0.25)).unwrap();
+    let mut nested = UpdateObjects::acquire(&cx, world.clone());
+    assert_eq!(nested.get(unit).unwrap().body.as_ptr(), ptr);
+    assert_eq!(nested.get(other).unwrap().field(Object::HEALTH), 0.25);
+    nested.get_mut(unit).unwrap().set_field(Object::HEALTH, 0.75);
+    nested.publish(&cx);
+    drop(nested);
+    outer.resume(&cx);
+    assert_eq!(outer.get(unit).unwrap().field(Object::HEALTH), 0.75);
+    assert_eq!(outer.get(other).unwrap().field(Object::HEALTH), 0.25);
+    outer.publish(&cx);
+    let expected = cx.read(|m| ObjectTable::import(m).unwrap().unwrap().encode());
+    assert_eq!(lock_objects(&world).encode(), expected);
 }
 
+/// A decoded table has no watch stamp. A previous entry may have seen
+/// the same handles and addresses with different contents.
 #[test]
-fn tree_switch_reconciles_free_and_reallocation_but_never_reuses_an_old_level() {
-    let raw = 0xef62_0000;
-    for (switch, expected) in [("-impl.sim.tick-trees", 0), ("impl.sim.tick-trees", 2)] {
-        let cache = Trees::new();
-        cache.configure(&hooks::Switches::parse(switch).unwrap());
-        let (mut g, mut p) = guest();
-        g.write(synth::POOL + 0x3c, &3i32.to_le_bytes()).unwrap();
-        let (epoch, initial) = cache.take(&g, raw);
-        let old = initial.handle_at(1).unwrap();
-        cache.put(epoch, initial);
+fn the_first_update_after_restore_reads_the_restored_world() {
+    use guest_layout::entry::{Cx, Regs};
+    let (g, _) = guest();
+    let cx = Cx::new(Mutex::new(g), Regs::default());
+    let world = SharedObjects::default();
+    let mut first = UpdateObjects::acquire(&cx, world.clone());
+    let h = first.handle_at(0).unwrap();
+    first.get_mut(h).unwrap().set_field(Object::HEALTH, 0.5);
+    first.publish(&cx);
+    let checkpoint = lock_objects(&world).encode();
+    let arena = cx.read(|m| bytes(m.machine().unwrap()));
+    first.resume(&cx);
+    first.get_mut(h).unwrap().set_field(Object::HEALTH, 0.75);
+    first.publish(&cx);
+    let restored = lock_objects(&world).decode(ObjectTable::VERSION, &checkpoint).unwrap();
+    assert!(restored.read_at().is_none());
+    // Restoring the World also restores the corresponding guest snapshot.
+    cx.write(|m| m.write(synth::BASE, &arena)).unwrap();
+    *lock_objects(&world) = restored;
+    let mut next = UpdateObjects::acquire(&cx, world.clone());
+    assert_eq!(next.get(h).unwrap().field(Object::HEALTH), 0.5);
+    assert!(!next.is_dirty());
+    assert_eq!(cx.read(|m| ObjectTable::import(m).unwrap().unwrap().encode()), checkpoint);
+    next.publish(&cx);
+    assert_eq!(lock_objects(&world).encode(), checkpoint);
+    // An early return leaves the shared store available to its next user.
+    drop(UpdateObjects::acquire(&cx, world.clone()));
+    assert_eq!(lock_objects(&world).encode(), checkpoint);
+}
 
-        // Change a slot outside the current tree. Tree-only refresh would miss it.
-        let mut bytes = vec![0; LEN as usize];
-        p.free(1);
-        guest_layout::Mem::read_bytes(&p.ram, synth::BASE, &mut bytes).unwrap();
-        g.write(synth::BASE, &bytes).unwrap();
-        g.write(synth::POOL + 0x34, &1i32.to_le_bytes()).unwrap();
-        g.write(synth::POOL + 0x3c, &2i32.to_le_bytes()).unwrap();
-        let (epoch, freed) = cache.take(&g, raw);
-        assert!(freed.handle_at(1).is_none());
-        assert_eq!(freed.encode(), import(&g).encode());
-        cache.put(epoch, freed);
-
-        p.add(1, 0xef65, ObjectType::Scenery, header::ACTIVE);
-        p.header(1).set(&mut p.ram, ObjectHeader::BODY_SIZE, 0x130).unwrap();
-        guest_layout::Mem::read_bytes(&p.ram, synth::BASE, &mut bytes).unwrap();
-        g.write(synth::BASE, &bytes).unwrap();
-        g.write(synth::POOL + 0x3c, &3i32.to_le_bytes()).unwrap();
-        g.write(synth::POOL + 0x40, &0xef66u16.to_le_bytes()).unwrap();
-        let (epoch, reused) = cache.take(&g, raw);
-        assert!(reused.get(old).is_none());
-        assert_eq!(reused.handle_at(1).unwrap().salt(), 0xef65);
-        assert_eq!(reused.encode(), import(&g).encode());
-        assert_eq!(cache.reconciled.load(Ordering::Relaxed), expected);
-        cache.put(epoch, reused);
-
-        // Remap the level at identical addresses, even preserving allocation
-        // counts and salts. Only an unrelated object's body changes.
-        GuestMemory::read(&g, synth::BASE, &mut bytes).unwrap();
-        g.unmap(synth::BASE, LEN).unwrap();
-        g.map(synth::BASE, LEN, 0x10_0000, Permissions::RW).unwrap();
-        g.write(synth::BASE, &bytes).unwrap();
-        store_health(&mut g, &p, 4, 0.75);
-        let (new_epoch, reloaded) = cache.take(&g, raw);
-        assert!(new_epoch != epoch);
-        assert_eq!(reloaded.encode(), import(&g).encode());
-        assert_eq!(cache.reconciled.load(Ordering::Relaxed), expected);
+/// A pure body edit can be published without the updater reimporting it
+/// when the guest returns. Other subscribers still see the changed page.
+#[test]
+fn update_writes_reach_other_readers_without_redirtying_the_update() {
+    let (mut g, p) = guest();
+    let mut r = ObjectReads::new("test update");
+    let mut observer = ObjectReads::new("test other reader");
+    let (mut table, mut seen) = (ObjectTable::default(), ObjectTable::default());
+    GuestMemory::write(&mut g, synth::POOL + 0x3c, &3i32.to_le_bytes()).unwrap();
+    r.sync(&mut g, &mut table);
+    observer.sync(&mut g, &mut seen);
+    let h = table.handle_at(4).unwrap();
+    for value in [0.5, 0.25, 0.0] {
+        table.get_mut(h).unwrap().set_field(Object::HEALTH, value);
+        r.publish_update(&mut g, &mut table);
+        assert!(!table.is_dirty());
+        r.sync(&mut g, &mut table);
+        observer.sync(&mut g, &mut seen);
+        assert_eq!(seen.get(h).unwrap().field(Object::HEALTH), value);
+        assert_eq!(table.encode(), import(&g).encode());
     }
+    assert_eq!(r.skipped(), 3);
+    assert_eq!(observer.skipped(), 0);
+    // A reader may not vouch for another table predating its muted write.
+    table.get_mut(h).unwrap().set_field(Object::HEALTH, 0.125);
+    r.publish_update(&mut g, &mut table);
+    r.sync(&mut g, &mut seen);
+    assert_eq!(seen.get(h).unwrap().field(Object::HEALTH), 0.125);
+    // An intervening edit to the same body must survive publication.
+    table.get_mut(h).unwrap().set_field(Object::SCALE, 0.75);
+    store_health(&mut g, &p, 4, 0.375);
+    r.publish_update(&mut g, &mut table);
+    r.sync(&mut g, &mut table);
+    assert_eq!(r.skipped(), 3);
+    assert_eq!(table.get(h).unwrap().field(Object::HEALTH), 0.375);
+    assert_eq!(table.get(h).unwrap().field(Object::SCALE), 0.75);
+    assert_eq!(table.encode(), import(&g).encode());
 }

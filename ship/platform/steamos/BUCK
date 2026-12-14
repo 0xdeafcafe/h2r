@@ -56,33 +56,24 @@ done
 
 # Valve's devkit-utils scripts, which register and launch a Steam shortcut on
 # the device (https://gitlab.steamos.cloud/devkit/steamos-devkit, MIT).
-python_bootstrap_binary(
-    name = "fetch-devkit-utils",
-    main = "fetch-devkit-utils.py",
-)
-
 genrule(
     name = "devkit-utils",
     out = "devkit-utils",
-    bash = "$(exe :fetch-devkit-utils) " +
+    bash = "$(exe //ship/platform/devtools:h2steamos) fetch-devkit-utils " +
            "https://gitlab.steamos.cloud/devkit/steamos-devkit/-/archive/f0610d2b741e599fcf36d0094d494a8ae888c98f/steamos-devkit-f0610d2b741e599fcf36d0094d494a8ae888c98f.tar.gz " +
            "92f4e2d3b7908531a144948672046f733c254d0ad363ccb8f76e8d6d2db93305 " +
            "$OUT",
     labels = ["network_access"],
 )
 
-python_bootstrap_binary(
-    name = "run-script",
-    main = "run.py",
-)
-
 # `buck2 run -c build_mode.mode=release //ship/platform/steamos:run`: copy the
 # package and disc to the Steam Machine ([steamos] device, or found over
-# mDNS) and launch it. Arguments after `--` that run.py does not take go to
+# mDNS) and launch it. Arguments after `--` that `h2steamos run` does not take go to
 # `h2 play`.
 command_alias(
     name = "run",
     args = [
+        "run",
         "--package",
         "$(location :package)",
         "--disc",
@@ -92,5 +83,5 @@ command_alias(
         "--device",
         read_config("steamos", "device", ""),
     ],
-    exe = ":run-script",
+    exe = "//ship/platform/devtools:h2steamos",
 )

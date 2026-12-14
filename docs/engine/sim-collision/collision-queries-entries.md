@@ -467,18 +467,21 @@ status word. Both decline on unsupported data. See the
 The call at `0x169d3a` in J passes the sphere centre in EAX, the segment
 start in ECX, the delta in EDX and the radius at ESP+4. The result is AL
 and the function pops the radius. The adapter in
-`crates/engine/sim-collision-bridge/src/queries/sphere.rs` selects this call by
-its return PC. Other callers use the lifted function.
+`crates/engine/sim-collision-bridge/src/queries/sphere.rs` answers all
+callers of `0x11e5e0`, including the volume surface's edge tests. It
+returns to the word at ESP.
 
 `crates/engine/sim-collision/src/queries/sphere.rs` computes the relative start
 and the squared distance from the sphere, with products summed in Z, Y, X
 order. A start strictly inside accepts without reading the delta. From
 outside, the projection, discriminant and endpoint comparisons keep the
 guest's rounding order and reject tangency and first contact exactly at
-the endpoint. The adapter restores the scratch registers and epilogue
+the endpoint.
+
+The adapter restores the scratch registers and epilogue
 flags and replays the three direction spills when the delta is read.
-Unsupported float inputs, unreadable arguments and unsafe spill frames
-decline before any writes.
+All four MXCSR rounding modes run. An unmasked SSE exception, unreadable
+arguments or unsafe spill frames cause a decline before any writes.
 
 Synthetic unit tests cover the strict boundaries and rounding order. The
 engine tests compare the transfer, CPU and memory with the per-function

@@ -21,27 +21,33 @@ env:
   RUSTC_WRAPPER: ""
 
 jobs:
-  # Repo checks that need python3 only (docs/dev/crate-structure.md,
-  # docs/meta/docs-style.md): no Rust toolchain, a few seconds.
+  # Repo checks (docs/dev/crate-structure.md, docs/meta/docs-style.md): xtask
+  # reads the manifests and the docs without building the workspace, so the
+  # job compiles only xtask and its few dependencies.
   repo-checks:
     name: repo checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Install Rust
+        run: scripts/ci/install-rust.sh
+      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+        with:
+          cache-on-failure: true
       # Fails on a dependency the domain rules in scripts/crate-domains.toml
       # refuse, a crate outside its domain directory, a crate no domain
       # claims and a stale exception.
       - name: Crate layers
-        run: python3 scripts/crate-graph.py layers --check
+        run: cargo run --locked -q -p xtask -- crate-graph layers --check
       - name: Crate table
         if: ${{ !cancelled() }}
-        run: python3 scripts/crate-table.py --check
+        run: cargo run --locked -q -p xtask -- crate-table --check
       # --strict: every finding fails the run (links, index, cited docs and
       # sections, names, paths, style, undocumented H2_* switches).
       - name: Docs
         if: ${{ !cancelled() }}
-        run: python3 scripts/docs-check.py --strict
+        run: cargo run --locked -q -p xtask -- docs-check --strict
 
   # Clippy and the workspace's tests. macOS only: the `emit` tests compile
   # Apple targets and invoke Apple's `libtool`; linux.yml covers Linux.

@@ -12,7 +12,7 @@ The renderer supports the `plasma`, `3_channel_self_illum` and
 shader. It applies final_composite's tone curve without bloom.
 Unsupported option sets draw the placeholder.
 
-Code: `crates/games/h3-map/src/material.rs` (`census`), `h3-map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3-map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/games/h3-convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/games/h3-tags/src/shader.rs` (`Halo3Shader`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`halo3_shader`), `crates/games/h3-render/src/` (`standard.wgsl`, `cook_torrance.wgsl`, `object.wgsl`, `world.rs`, `objects.rs`, `probe.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_import`), `native_objects_glue.rs` (`h3_look`, `h3_parts`), `native_first_person_{load,glue}.rs`, `crates/engine/render-bridge/src/native_scene_lists/setup/viewmodels.rs` (`take_first_person_natives`), `native_layers_glue/h3.rs` (the transparent parts in the sorted list). Tests: `h3-map/src/shader_tests.rs`, `h3-convert/src/{shader_tests,render_tests,model_tests}.rs`, `cmd-h1/src/h3_store_level_tests.rs` (`object_methods`), `h3-render/src/cook_torrance_tests.rs`, `formats/tags-material/src/shader_tests.rs` (`stored_bytes_are_the_root_of_the_named_group`), `h3-render/tests/h3_world.rs`, `game-render/src/native_layers_glue/h3.rs`; disc tier `cargo xtask test --disc -p h3-map -p h3-convert`.
+Code: `crates/games/h3-map/src/material.rs` (`census`), `h3-map/src/shader.rs` (`H3Map::compiled_shaders`, `Compiled::text`), `h3-map/src/defs/{pixl,vtsh}.txt`, `H3Map::string_id`; `crates/games/h3-convert/src/shader.rs` (`family`, `stored`, `Chart`), `crates/games/h3-tags/src/shader.rs` (`Halo3Shader`), `crates/games/h3-import/src/h3_store_level.rs` (`halo3_shader`), `crates/games/h3-render/src/` (`standard.wgsl`, `cook_torrance.wgsl`, `object.wgsl`, `world.rs`, `objects.rs`, `probe.rs`, `reference.rs`), `crates/extensions/game-render/src/native_world_glue.rs` (`Drawn::Halo3`, `halo3_import`), `native_objects_glue.rs` (`h3_look`, `h3_parts`), `native_first_person_{load,glue}.rs`, `crates/engine/render-bridge/src/native_scene_lists/setup/viewmodels.rs` (`take_first_person_natives`), `native_layers_glue/h3.rs` (the transparent parts in the sorted list). Tests: `h3-map/src/shader_tests.rs`, `h3-convert/src/{shader_tests,render_tests,model_tests}.rs`, `h3-import/src/h3_store_level_tests.rs` (`object_methods`), `h3-render/src/cook_torrance_tests.rs`, `formats/tags-material/src/shader_tests.rs` (`stored_bytes_are_the_root_of_the_named_group`), `h3-render/tests/h3_world.rs`, `game-render/src/native_layers_glue/h3.rs`; disc tier `cargo xtask test --disc -p h3-map -p h3-convert`.
 Switch: none. Census and the commonest shader's disassembly: [notes/2026-12-05-materials-evidence.md](notes/2026-12-05-materials-evidence.md); the composite: [notes/2026-12-06-composite-evidence.md](notes/2026-12-06-composite-evidence.md); the blend states and the blended pixel shaders: [notes/2026-12-06-blend-evidence.md](notes/2026-12-06-blend-evidence.md); foliage and the counter's map frames: [notes/2026-12-06-interleaved-foliage-counter-evidence.md](notes/2026-12-06-interleaved-foliage-counter-evidence.md).
 
 A material (`rmsh`, `rmtr`, `rmd `, `rmhg`) picks one option per category of its `render_method_definition` and names the `render_method_template` compiled for that pick, which names a pixel and a vertex shader tag of Xenos microcode per entry point. The ports read that microcode as spec, family by family. The native `shader` family fuses the albedo and lighting arms into one forward pass per option set: the albedo arm's colour and normal feed the lighting arm, Halo 3's exposure applies, the result goes to Halo 2's LDR frame.
@@ -142,14 +142,9 @@ The fit (**S**; retail has no Halo 2 object on a Halo 3 level). `D(n) = to_scree
 | primary, its direction | `max(D(d) − D(side), 0) / 2`, travelling `−d` |
 | secondary, its direction | `max(D(−d) − D(side), 0) / 2`, travelling `d` |
 
-The projected object shadow travels along `−d`. Facing `d`, the opposite
-fill contributes zero. The tile therefore removes at most
-`Y(primary) / (Y(ambient) + Y(primary))` of the display colour, where `Y`
-uses the probe's luminance weights.
+The projected tile travels along `−d`. Facing `d`, the opposite fill contributes zero. The tile removes at most `Y(primary) / (Y(ambient) + Y(primary))` of the display colour using the probe's luminance weights (`object_light::tile_direct_share`). An ambient-only probe casts no directional tile.
 
-An ambient-only probe has no directional
-shadow. This is a fit to the two-light record (`object_light::tile_direct_share`).
-The live sun's cascade selection is independent of that fit.
+With [live cascades](dynamic-lighting.md#opaque-objects-under-dynamic-lighting), opaque bodies use a separate fit to the casting light.
 
 The pass then draws `D` exactly at `d`, `−d` (where it is the brighter) and the sides, and never above white. Not matched: the probe's band 2 between those normals, and the tone curve's bend on a dark albedo (a gamma-2 base map times `D` is Halo 3's colour where the curve is near its slope at black). Tests: `h3-render` `object_light::tests`, `engine` `refresh::tests::{a_level_that_lights_its_objects_writes_its_light_over_the_build, a_record_with_no_sample_is_lit_by_its_level}`.
 
@@ -217,6 +212,8 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping and a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
 
 `h3-render/src/two_lobe_phong.wgsl` mixes the lobes by the view angle. The analytical term uses the dominant light and the green-channel energy remaining after its removal. The area term evaluates the lightmap along the reflection vector.
+
+Under [Dynamic lighting](dynamic-lighting.md), the analytical Phong and Cook–Torrance terms evaluate the remaining dominant light at its original angle and the visible sun at the live angle. The green-channel energy test applies only to the remaining dominant light. Phong area and environment lighting exchange the captured and live rays in the first two spherical harmonic bands. Terrain uses the diffuse irradiance along its reflection vector, while Cook–Torrance keeps the captured cubemap radiance.
 
 `world::split_reflections` selects the nearest two valid probes at each opaque part’s bounding-box centre. It splits batches where the pair changes, preserving draw order and lightmap pages. The pixel blends the two cube samples by distance to the probe positions.
 

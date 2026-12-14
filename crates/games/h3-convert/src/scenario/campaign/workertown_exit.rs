@@ -1,5 +1,5 @@
-//! The independent end-of-Workertown prompt. Dispersal has no equivalent
-//! H2 order here. Never migrate actors into a different squad to fake it.
+//! The exit prompt and the physical Room A order share one population wait.
+//! The surviving Flood keep their squads and disposal group.
 use super::*;
 use fade::Syntax;
 use h3_map::campaign::squads::WorkertownExit;
@@ -50,6 +50,44 @@ fn marker(n: &mut Syntax, plan: &WorkertownExit, on: bool) -> usize {
     call
 }
 
+fn section(n: &mut Syntax, op: u16, name: &str) -> usize {
+    let (test, args) = n.typed_call(op, name, 5);
+    let (current, _) = n.typed_call(510, "structure_bsp_index", 7);
+    let joined = n.push(7, 7, 9, u32::MAX, 1);
+    n.link(args, current);
+    n.link(current, joined);
+    test
+}
+
+fn dispatch(n: &mut Syntax, tail: usize, slot: u32, group: i16) {
+    // The source can release before the shared graph is resident. The marker
+    // thread must remain free to guide the player through that crossing.
+    let active = section(n, 17, ">=");
+    let wait = waves::wait(n, active, 1, None);
+    let (branch, head) = n.typed_call(2, "if", 4);
+    let (guard, tests) = n.typed_call(5, "and", 5);
+    let joined = section(n, 13, "=");
+    let (room, lhs) = n.typed_call(18, "<=", 5);
+    let token = n.token(WH_CONTROL);
+    let wh = n.push(7, 7, 13, token, slot);
+    let last = n.push(7, 7, 9, u32::MAX, 3);
+    let (send, args) = n.typed_call(333, "ai_set_orders", 4);
+    let token = n.token("gr_wt_flood");
+    let survivors = n.push(19, 19, 9, token, 0x4000_0000 | group as u32);
+    let token = n.token(order::NAME);
+    let target = n.push(23, 23, 9, token, 0xffff_0000);
+    n.link(tail, wait);
+    n.link(wait, branch);
+    n.link(head, guard);
+    n.link(tests, joined);
+    n.link(joined, room);
+    n.link(lhs, wh);
+    n.link(wh, last);
+    n.link(guard, send);
+    n.link(args, survivors);
+    n.link(survivors, target);
+}
+
 pub(super) fn append(
     n: &mut Syntax,
     scripts: &mut Block,
@@ -57,6 +95,7 @@ pub(super) fn append(
     group: i16,
     slot: u32,
     plan: &WorkertownExit,
+    ordered: bool,
 ) -> Result<()> {
     let (prompt, head) = n.typed_call(0, "begin", 4);
     let entered = control(n, slot, true);
@@ -101,7 +140,10 @@ pub(super) fn append(
     n.link(count, limit);
     let wait = waves::wait(n, test, plan.period, None);
     n.link(head, wait);
-    fade::wake(n, wait, MARKER, prompt);
+    let tail = fade::wake(n, wait, MARKER, prompt);
+    if ordered {
+        dispatch(n, tail, slot, group);
+    }
     let index = factory_arm::dormant(scripts, EXIT, disperse)?;
     fade::wake(n, previous, EXIT, index);
     Ok(())

@@ -1,0 +1,43 @@
+[package]
+name = "h3-import"
+description = "Halo 3 disc conversion for the CLI and browser"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+fixtures = ["dep:h1-map"]
+
+[dependencies]
+h1-map = { path = "../h1-map", optional = true }
+anyhow.workspace = true
+content.workspace = true
+hostfs.workspace = true
+level-packs.workspace = true
+map.workspace = true
+sha2.workspace = true
+tags.workspace = true
+toml.workspace = true
+xiso.workspace = true
+timeline = { path = "../../runtime/timeline" }
+workspace = { path = "../../tools/workspace" }
+sky-clouds = { path = "../../platform/sky-clouds" }
+h1-assets = { path = "../h1-assets" }
+h1-import = { path = "../h1-import" }
+h1-objects = { path = "../h1-objects" }
+h1-store = { path = "../h1-store" }
+h3-map = { path = "../h3-map" }
+h3-tags.workspace = true
+h3-assets = { path = "../h3-assets" }
+h3-convert = { path = "../h3-convert" }
+
+[dev-dependencies]
+h1-convert = { path = "../h1-convert" }
+h1-map = { path = "../h1-map" }
+h1-campaign = { path = "../h1-campaign" }
+tag-defs-data.workspace = true
+tempfile = "3"
+
+[lints]
+workspace = true

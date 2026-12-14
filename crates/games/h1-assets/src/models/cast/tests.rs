@@ -1,85 +1,136 @@
 use super::*;
 
-fn face() -> Triangle {
-    Triangle {
-        material: Material::Hide,
-        vertices: [[0., 0.], [1., 0.], [0., 1.]].map(|[x, y]| Point {
-            pos: [x, y, 0.],
-            nodes: [0, 1],
-            weight: 0.25,
-            uv: [x, y],
-        }),
+fn region(name: &str, lods: [i16; 5]) -> h1::Region {
+    h1::Region {
+        name: name.into(),
+        permutations: vec![h1::Permutation {
+            name: "default".into(),
+            flags: 0,
+            lods,
+        }],
+    }
+}
+
+fn model() -> h1::Model {
+    h1::Model {
+        flags: 0,
+        node_list_checksum: 0,
+        lod_cutoffs: [0.; 5],
+        base_map_scale: [1.; 2],
+        markers: vec![],
+        nodes: vec![],
+        shaders: vec![],
+        regions: vec![
+            region("body", [0, 0, 3, 2, 1]),
+            region("hair", [-1, -1, 5, 5, 4]),
+            region("head", [6, 6, 6, 6, 7]),
+            region("hg_arm", [-1; 5]),
+            region("flag", [-1, -1, -1, -1, 8]),
+        ],
+        geometries: (0..9)
+            .map(|flags| h1::Geometry {
+                flags,
+                parts: vec![],
+            })
+            .collect(),
     }
 }
 
 #[test]
-fn mirrored_uvs_reverse_tangent_without_flipping_the_surface() {
-    let mut points = face().vertices;
-    let [normal, tangent, bitangent] = frame(points).unwrap();
-    assert_eq!(normal, [0., 0., 1.]);
-    assert_eq!(tangent, [1., 0., 0.]);
-    points[1].uv[0] = -1.;
-    assert_eq!(frame(points).unwrap(), [normal, [-1., 0., 0.], bitangent]);
-    for p in &mut points {
-        p.uv = [0.; 2];
-    }
-    let [n, t, b] = frame(points).unwrap();
-    assert_eq!(n, normal);
-    assert_eq!(cross(t, b), n);
+fn authored_distance_sections_keep_the_face_and_drop_unused_geometry() {
+    let mut m = model();
+    adapt("brute", &mut m).unwrap();
+    assert_eq!(
+        m.geometries.iter().map(|g| g.flags).collect::<Vec<_>>(),
+        [0, 3, 2, 5, 6, 7, 8]
+    );
+    let ids = |n: usize| m.regions[n].permutations[0].lods;
+    assert_eq!(ids(0), [0, 0, 1, 2, 2]);
+    assert_eq!(ids(1), [-1, -1, 3, 3, 3]);
+    assert_eq!(ids(2), [4, 4, 4, 4, 5]);
+    assert_eq!(ids(3), [-1; 5]);
+    assert_eq!(ids(4), [-1, -1, -1, -1, 6]);
 }
 
 #[test]
-fn material_split_preserves_weighted_joints_winding_and_strip_joins() {
-    let mut wing = face();
-    wing.material = Material::Wing;
-    let g = geometry(vec![face(), wing, face()], 2).unwrap();
-    assert_eq!(g.parts.len(), 2);
-    let part = &g.parts[0];
-    assert_eq!(part.centroid_nodes, [1, -1]);
-    assert_eq!(part.vertices[0].weights, [0.25, 0.75]);
-    assert_eq!(h1::strip_triangles(&part.strip), [[0, 1, 2], [3, 4, 5]]);
-    assert_eq!(g.parts[1].shader, Material::Wing as i16);
+fn drone_keeps_one_close_section_and_rejects_malformed_links() {
+    let mut m = model();
+    m.regions.truncate(1);
+    adapt("bugger", &mut m).unwrap();
+    assert_eq!(m.geometries.len(), 3);
+    assert_eq!(m.regions[0].permutations[0].lods, [0, 0, 1, 2, 2]);
+    m.regions[0].permutations[0].lods[2] = 99;
+    assert!(adapt("bugger", &mut m).is_err());
+    m.regions[0].permutations[0].lods = [-1; 5];
+    assert!(adapt("bugger", &mut m).is_err());
+    assert!(adapt("unsupported", &mut m).is_err());
 }
 
 #[test]
-fn malformed_surfaces_cannot_be_installed() {
-    let mut t = face();
-    t.vertices[2] = t.vertices[0];
-    assert!(geometry(vec![t], 2).is_err());
-    for (nodes, w) in [
-        ([0, 2], 0.5),
-        ([0, -1], 0.5),
-        ([-1, 0], 0.),
-        ([0, 1], f32::NAN),
-    ] {
-        let mut t = face();
-        t.vertices[0].nodes = nodes;
-        t.vertices[0].weight = w;
-        assert!(geometry(vec![t], 2).is_err());
-    }
+fn brute_prefers_broad_plates_and_fewer_hair_cards_but_keeps_face_and_hands() {
+    let mut m = model();
+    m.regions = ["body", "hair", "helmet", "sensors", "sh_armor", "head"]
+        .map(|name| region(name, [0, 1, 2, 3, 4]))
+        .to_vec();
+    adapt("brute", &mut m).unwrap();
+    let picks = m
+        .regions
+        .iter()
+        .map(|r| r.permutations[0].lods[4])
+        .collect::<Vec<_>>();
+    assert_eq!(picks, [3, 2, 4, 3, 3, 4]);
 }
 
 #[test]
-fn rig_rejects_duplicate_names_bad_parents_and_cycles() {
-    let mut joints: Vec<_> = BUGGER
-        .split_whitespace()
-        .map(|name| h1::Node {
+fn compact_guard_keeps_rank_slots_and_captain_has_one_two_sided_flag() {
+    let mut m = model();
+    let mut helmet = region("helmet", [3; 5]);
+    for (name, id) in [("honor_on", 4), ("tartarus", 7)] {
+        helmet.permutations.push(h1::Permutation {
             name: name.into(),
-            next_sibling: -1,
-            first_child: -1,
-            parent: -1,
-            translation: [0.; 3],
-            rotation: [0., 0., 0., 1.],
-            distance_from_parent: 0.,
-        })
-        .collect();
-    assert!(Rig::read("bugger", &joints).is_ok());
-    joints[0].parent = 50;
-    assert!(Rig::read("bugger", &joints).is_err());
-    joints[0].parent = 1;
-    joints[1].parent = 0;
-    assert!(Rig::read("bugger", &joints).is_err());
-    joints[0].parent = -1;
-    joints[0].name = joints[1].name.clone();
-    assert!(Rig::read("bugger", &joints).is_err());
+            flags: 0,
+            lods: [id; 5],
+        });
+    }
+    m.regions.push(helmet);
+    let flag = &mut m.regions[4].permutations[0];
+    flag.name = "captain".into();
+    flag.lods = [8; 5];
+    let tip = h1::Vertex {
+        position: [0., 0., 1.],
+        normal: [1., 0., 0.],
+        tangent: [0., 1., 0.],
+        binormal: [0., 0., 1.],
+        texcoord: [0.; 2],
+        nodes: [7, -1],
+        weights: [1., 0.],
+    };
+    m.geometries[8].parts.push(h1::Part {
+        flags: 0,
+        shader: 0,
+        centroid_nodes: tip.nodes,
+        centroid_weights: tip.weights,
+        centroid: tip.position,
+        vertices: vec![tip],
+        strip: vec![],
+    });
+    adapt("brute", &mut m).unwrap();
+    let picks = &m.regions[5].permutations;
+    assert_eq!(picks[0].lods, picks[1].lods);
+    assert_ne!(picks[1].lods, picks[2].lods);
+    let parts = &m.geometries[m.regions[4].permutations[0].lods[4] as usize].parts;
+    assert_eq!(parts.len(), 2);
+    let cloth = &parts[1];
+    assert!(
+        cloth
+            .vertices
+            .iter()
+            .all(|v| v.nodes == [7, -1] && v.weights == [1., 0.])
+    );
+    for panel in cloth.vertices.chunks_exact(8) {
+        for i in 0..4 {
+            assert_eq!(panel[i].position, panel[i + 4].position);
+            assert_eq!(panel[i].normal, panel[i + 4].normal.map(|x| -x));
+        }
+    }
 }

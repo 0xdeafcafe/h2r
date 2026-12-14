@@ -24,7 +24,11 @@ After ten more ticks, the script polls each tick until at most two of those Floo
 
 The final Workertown infection wave wakes `sc_wt_disperse`. The exit prompt waits for five or fewer members of the main Flood group, polling every five ticks. If Warehouse control stays at zero for 600 more ticks, Halo 2 shows its default team marker 0.55 units above `nav_workertown_end` until a player comes within one unit or Warehouse starts.
 
-The script keeps the original squads. The physical `ai_flood_disperse` order into the Warehouse objective remains unlinked.
+The surviving Workertown Flood keep their squads. `campaign/warehouse_order.rs` projects the seven common areas of the normal and assault Room A tasks into one Halo 2 order. It repacks 143 firing positions against the joined navigation graph.
+
+After waking the marker, the script waits for the Warehouse structure. It issues `ai_set_orders` once to the original group only in section 1 while Warehouse control is at most 3. A missing sector span omits the order and records a loss. Individual task priorities, goal preferences and reassignment to later rooms remain unlinked.
+
+The Workertown corridor uses the activation commands from `gs_door_positions` for `door_sm_wt01` and `door_sm_wh01` alongside the shared door in `gs_lock_doors`. The [navigation graph](geometry.md#active-campaign-zones) keeps these crossings in the joined section. The lock thread closes the shared door on retirement.
 
 A continuous Warehouse entry retains Workertown and adds structures 1, 2 and 7. Volumes 3 and 4 link the opening to this second section. Volumes 5 and 6 then switch to the third section, which releases structure 0 and keeps structures 1, 2 and 7. Scripted door changes run when the destination section becomes active.
 
@@ -258,8 +262,8 @@ After 300 ticks the encounter waits for at most one Hunter, then none, before re
 Use a settings-enabled game with a fresh campaign. The first command loads The Ark directly. The second operates the Cortana switch on Floodgate and continues into the same Ark check after the game changes maps.
 
 ```sh
-python3 -I scripts/h3-mp-check.py --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/070_waste
-python3 -I scripts/h3-mp-check.py --floodgate-exit --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/050_floodvoi
+scripts/agent-drive h3-mp-check --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/070_waste
+scripts/agent-drive h3-mp-check --floodgate-exit --ark-bowl --captures "$RUSH_KEEP" "$H2_AGENT" halo1:halo3/050_floodvoi
 ```
 
 The check reads both flight starts, live playback at the landing markers, arrival flags and the completed chapter save. It places player zero over ten navigation sectors and traces the active floor at each one.
@@ -270,7 +274,7 @@ Only the player moves by API request. The scripts own each trigger test, assignm
 
 The sandbox-prefixed `ark-bowl.json` records the samples, calls and completion status. Captures show the chapter, defenders and rear.
 
-This checks the player route and opening placements. Clearing combat and reaching Bowl 2 require separate evidence. Run `python3 -I scripts/tests/h3-ark-bowl.py` for the isolated verifier fixtures.
+This checks the player route and opening placements. Clearing combat and reaching Bowl 2 require separate evidence. Run `go test -run ArkBowl ./...` in `scripts/agentdrive` for the isolated verifier fixtures (`mpcheck_ark_test.go`).
 
 ## Cortana campaign opening
 
@@ -491,7 +495,7 @@ The mission thread wakes Brute Ambush at `tv_enc_brute_ambush` independently of 
 
 Brute Ambush omits the Johnson vignette, `sq_ba_cov_02`, the four-from-three `sq_ba_grunt_03` placement, Phantom and task-based reinforcements. The sleeper’s perception commands, Brute slam, tactical orders, Substation flights and their dependent waves, target preferences, grenade permission, crates, later encounters and Pelican extraction remain unlinked.
 
-Use `scripts/h3-mp-check.py --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`. The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame. The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
+Use ``scripts/agent-drive h3-mp-check` --sierra-dam main` or `--sierra-dam alternate` with `--captures`, the game socket and a case such as `halo1:halo3/010_jungle`. The check places the player above shared floors and records each automatic change, floor height, player contact, script faults and a frame. The two paths end at volumes 19 and 21 or 162 and 22. This checks zone changes independently of combat and scripted progression.
 
 The `--sierra-route` check uses the navigation sector inside Jungle Walk 02 because the centre of the volume can refuse the player. It records the requested position and the script control after each placement.
 

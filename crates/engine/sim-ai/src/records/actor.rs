@@ -85,6 +85,8 @@ guest_layout::record! {
         joint_refs @ 0x194: [u8; 0x30],
         /// A byte `25bcb0` and `25bcf0` clear.
         o223 @ 0x223: u8,
+        /// Exclude behaviour 56 from this update.
+        o222 @ 0x222: u8,
         /// Set by `1e0850` when the unit's held weapon has a word at `+0x2f4` other than none.
         o22a @ 0x22a: u8,
         o225 @ 0x225: u8,
@@ -493,6 +495,49 @@ impl Actor {
         self.put16(0x31c, 0xffff);
         self.put16(0x31e, 0);
         self.put16(0x320, 0);
+    }
+
+    /// Shared by 1e22d0 and the two selectors that reset all four records.
+    pub(crate) fn reset_behaviour_entries(&mut self, flag: bool) {
+        let mut table = self.o402();
+        for entry in table.chunks_exact_mut(6) {
+            let second = u16::from_le_bytes([entry[2], entry[3]]);
+            if !flag || second & 0x8000 != 0 {
+                entry[0..4].copy_from_slice(&crate::actors::WORD_470FA0.to_le_bytes());
+            }
+        }
+        self.set_o402(table);
+    }
+
+    /// Clear the target and its pending state on entry and on 1e23c0's reset.
+    pub(crate) fn clear_behaviour_target(&mut self) {
+        self.set_o50c(0);
+        self.set_o5ac(u32::MAX);
+        self.set_o5b0(-1);
+        self.set_o5b4(0);
+        self.set_o5b6(0);
+        self.set_o4ac(0);
+        self.set_o504(0);
+    }
+
+    pub(crate) fn layer(&self, layer: i16) -> &[u8] {
+        let at = STACK + layer as usize * LAYER;
+        &self.bytes[at..at + LAYER]
+    }
+
+    pub(crate) fn layer_mut(&mut self, layer: i16) -> &mut [u8] {
+        let at = STACK + layer as usize * LAYER;
+        &mut self.bytes[at..at + LAYER]
+    }
+
+    pub(crate) fn layer_state(&self, layer: i16) -> i16 {
+        let at = STACK + layer as usize * LAYER + 2;
+        i16::from_le_bytes([self.bytes[at], self.bytes[at + 1]])
+    }
+
+    /// The x86 walk also marks the failed destination -1 at actor +0x52.
+    pub(crate) fn fail_layer(&mut self, layer: i16) {
+        self.put16((STACK as i16 + layer * LAYER as i16 + 2) as usize, 2);
     }
 
     /// The behaviour index of layer `i` (its first word).

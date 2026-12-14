@@ -25,6 +25,10 @@ receipt skips analysis, lifting, planning and C emission. Before accepting
 it, the CLI hashes every generated C file, support header and manifest and
 checks the complete file list.
 
+When regeneration is needed, each C emission worker reuses the rendered
+flag formulas for its batch of handlers. The cache ends with the worker.
+File-level deduplication and name checks still run for every shard.
+
 The SHA-256 dependency enables its runtime
 hardware dispatch, including ARM SHA instructions, to keep validation cheap.
 Editing, deleting or adding a source causes
@@ -115,7 +119,8 @@ the keys are the same either way.
   too: one ending in a backslash (or `??/`), the line after it, and every
   line that starts or ends inside a block comment. One scan serves every
   source with that skeleton. The scanned source is dropped from the shared
-  list, and each source hashes its own text.
+  list, and each source hashes its own text. The skeleton scan recognizes
+  directives, block comments and the exclusions below in one pass per line.
 - **Never shared.** A source whose text has `_Pragma`, `__COUNTER__`,
   `__FILE__`, `__FILE_NAME__` or `__BASE_FILE__` is scanned on its own.
   If any header of the build uses `__BASE_FILE__`, `push_macro`/`pop_macro`

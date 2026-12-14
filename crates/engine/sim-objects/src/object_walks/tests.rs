@@ -15,6 +15,7 @@ const BODIES: u32 = 0x0065_0000;
 struct Fake {
     mem: HashMap<u32, u8>,
     log: Vec<String>,
+    visits: Vec<PreVisit>,
     read_batches: Cell<usize>,
     single_step: bool,
     /// What a callout of this name does to a header's flags (address, value).
@@ -95,10 +96,12 @@ impl WalkHost for Fake {
         self.put(at, &[v]);
     }
 
-    async fn pre_object(&mut self, handle: u32) {
+    async fn pre_object(&mut self, handle: u32, visit: PreVisit) {
+        self.visits.push(visit);
         self.note("pre", format!("pre {handle:#x}"));
     }
-    async fn early_mover(&mut self, handle: u32) {
+    async fn early_mover(&mut self, handle: u32, list: u32) {
+        assert_eq!(list, OWNER + LIST);
         self.note("mover", format!("mover {handle:#x}"));
     }
     async fn post_object(&mut self, handle: u32) {
@@ -145,6 +148,14 @@ fn the_pre_walk_runs_the_list_then_the_awake_headers_and_skips_the_flagged() {
     assert_eq!(
         h.log,
         [format!("pre {one:#x}"), format!("mover {one:#x}"), format!("pre {one:#x}"), format!("pre {forty:#x}")]
+    );
+    assert_eq!(
+        h.visits,
+        [
+            PreVisit::Mover { list: OWNER + LIST, header: Fake::header(1) },
+            PreVisit::Live { objects: ARRAY, slot: 1 },
+            PreVisit::Live { objects: ARRAY, slot: 40 },
+        ]
     );
     assert_eq!(eax, 41);
     assert_eq!(h.u8(STATE + 3).unwrap(), 0);
@@ -196,6 +207,7 @@ fn finalize_clears_defer_runs_the_new_objects_and_deletes_the_flagged() {
             "collect".to_string(),
         ]
     );
+    assert_eq!(h.visits, [PreVisit::New { slot: 0, header: Fake::header(0) }]);
     assert_eq!(eax, 9);
     // DEFER is gone from every header, NEW from the one that ran.
     assert_eq!(h.u8(Fake::header(0) + 2).unwrap(), ACTIVE);
@@ -240,7 +252,30 @@ fn batched_scans_match_single_steps_across_words_callbacks_and_flag_writes() {
     let (batch, actual) = run(false);
     assert_eq!(actual, reference);
     assert_eq!(batch.log, one.log);
+    assert_eq!(batch.visits, one.visits);
     assert_eq!(batch.mem, one.mem);
     assert!(batch.log.contains(&format!("pre {:#x}", Fake::handle(32))));
     assert!(batch.read_batches.get() * 10 < one.read_batches.get());
+}
+
+#[test]
+fn a_run_of_sleeping_objects_takes_one_borrow_between_callbacks() {
+    let mut live = (0..96).map(|i| (i, header::ACTIVE)).collect::<Vec<_>>();
+    live[2].1 = ACTIVE | header::POST;
+    live[8].1 = ACTIVE | header::POST;
+    for post in [false, true] {
+        let mut h = Fake::pool(&live, &[8], 96);
+        // Callback wakes a slot in the last bitmap word. The early mover
+        // at 8 remains excluded, even though both its flags are set.
+        let name = if post { "post" } else { "pre" };
+        h.after.insert(name, (Fake::header(91) + 2, ACTIVE | header::POST));
+        if post {
+            block_on(post_physics(&mut h));
+            assert_eq!(h.log.pop().as_deref(), Some("fire"));
+        } else {
+            assert_eq!(block_on(pre_physics(&mut h)), 96);
+        }
+        assert_eq!(h.log, [format!("{name} {:#x}", Fake::handle(2)), format!("{name} {:#x}", Fake::handle(91))]);
+        assert!(h.read_batches.get() <= 7, "{name} took {} borrows", h.read_batches.get());
+    }
 }

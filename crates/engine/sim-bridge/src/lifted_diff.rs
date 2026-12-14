@@ -211,7 +211,10 @@ pub fn check_masked(name: &str, case: &Case<'_>, entry: &EntryFn, mask: u32) -> 
         }
         // A stub leaves `xmm3..xmm7` as the caller passed them.
         let xmm_hi = std::array::from_fn(|i| c.xmm_hi[i].unwrap_or(0));
-        Regs { eax, xmm0: u128::from(stub.xmm0), st0: stub.st0, xmm_hi, ..Default::default() }
+        // The lifted stub writes only EAX among the general registers.
+        // Pass through an explicit ECX for callers that forward it, e.g.
+        // e0ef0's state gate followed by the two animation queries.
+        Regs { eax, ecx: c.ecx.unwrap_or_default(), xmm0: u128::from(stub.xmm0), st0: stub.st0, xmm_hi, ..Default::default() }
     });
     let ret = run.result.clone().unwrap_or_else(|e| panic!("{name}: the typed entry: {e}"));
     assert_eq!(

@@ -1,7 +1,7 @@
 # Halo 3 scenario as a Halo 2 level
 
 Status: Built (slice 6 of [import.md](import.md)). `h2 import halo3` writes the scenario as a Halo 2 `scnr` under `halo3\` and enters the level in `<store>/halo3/levels/<stem>.toml`. Guardian builds and plays under the `halo1` and `halo2` sandboxes (spawns, Slayer, items, HUD); scoring an objective and a respawn are not recorded as checked. Disc tier not run in full.
-Code: `crates/games/h3-convert/src/scenario.rs` (`read`, `convert`), `crates/apps/cmd-h1/src/h3_store_level.rs` (`level`). Tests: `h3-convert/src/scenario_tests.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs` (list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md)).
+Code: `crates/games/h3-convert/src/scenario.rs` (`read`, `convert`), `crates/games/h3-import/src/h3_store_level.rs` (`level`). Tests: `h3-convert/src/scenario_tests.rs`, `cmd-h1/src/{h3_store_level_tests,h3_store_import_tests}.rs` (list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md)).
 Switch: none. The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
 The multiplayer level's native sandbox is `halo2`. Items are Halo 2 tags spawned through multiplayer collections, and a `halo1` build swaps them by role. The gameplay tags come from the exported multiplayer set. Each placement or field omitted during multiplayer conversion is a named error under its Halo 3 tag's key.

@@ -85,14 +85,14 @@ pub fn turn(d: [f32; 3], a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|i| d[i] + vd[i] + vvd[i] / (1.0 + c))
 }
 
-/// CPU reference for the page path of `h3_sun_live`. The source is the
+/// CPU reference for the page path of `h3_sun_irradiance`. The source is the
 /// sky light's intensity times its solid angle, even in original shade.
 #[allow(clippy::too_many_arguments)]
 pub fn lit(
     e_retail: [f32; 3], texel: &[[f32; 4]; 4], n: [f32; 3], from: [f32; 3], to_light: [f32; 3],
     direct: [f32; 3], lit: f32, strength: f32, colour: [f32; 3], ambient: [f32; 3],
 ) -> [f32; 3] {
-    let stored = crate::lights::stored_sun(texel, n, from, false);
+    let stored = crate::lights::bounded_stored_sun(texel, n, from, false, direct);
     let light = dot(n, to_light).max(0.0) * lit * strength;
     std::array::from_fn(|c| (e_retail[c] - stored[c]) * ambient[c] + direct[c] * light * colour[c])
 }

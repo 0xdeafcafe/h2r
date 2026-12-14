@@ -82,6 +82,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [web-content.md](apps/web-runtime/web-content.md): files, content and saves in the browser: the disc reader, the baked content set, and the saves and settings kept between visits
 - [web-input.md](apps/web-runtime/web-input.md): input in the browser: pads, keyboard, mouse, focus and button icons from the page
 - [wasm32-port.md](apps/web-runtime/wasm32-port.md): the game crates on `wasm32-unknown-unknown`: per crate, what stops the build and what fails at run time, and the wasm32 check that keeps the clean ones clean
+- [hostfs.md](formats/hostfs/hostfs.md): the data root's file system: `std::fs` natively, memory in the browser, one `hostfs::` call for both
 - [agent-api-render-checks.md](extensions/agent/agent-api-render-checks.md): the agent API, FrameScene checks and residual D3D work
 - [agent-api-render-passes.md](extensions/agent/agent-api-render-passes.md): the agent API, the executed frame graph as a tree (`render.passes`) and its private Off/Solo switches
 - [agent-api-host.md](extensions/agent/agent-api-host.md): the agent API, load timeline, `host.*`, lobby and `ui.*`
@@ -156,7 +157,7 @@ Each guide gives its implementation status. Dated notes record tests and measure
 ## Development (`dev/`)
 
 - [project-architecture.md](dev/project-architecture.md) covers shared imports, runtime boundaries, expansion ownership and the path to zero dependency exceptions.
-- [buck.md](dev/buck.md): the Buck2 build on Linux: the devenv shell, `.buckconfig.local`, the generated BUCK files (`scripts/update-buck.py`), Reindeer fixups, the SteamOS sysroot mode
+- [buck.md](dev/buck.md): the Buck2 build on Linux: the devenv shell, `.buckconfig.local`, the generated BUCK files (`scripts/buck`), Reindeer fixups, the SteamOS sysroot mode
 - [build-speed.md](dev/build-speed.md): the Rust build and test loop: the dev profile, grouped integration tests (`tests/it.rs`), building many worktrees (target directories, the cache), `cargo xtask` (the affected packages, the test ledger, one nextest run per branch); the measurement plan and what is left
 - [xbe-ci.md](dev/xbe-ci.md): the CI check of the generated C from the retail XBE alone: emit, the clang module at `H2_OPT=0`, emit's disc tests and a boot with no DVD
 - [render-parity.md](dev/render-parity.md): `scripts/render-parity`: capture frames per map and view from a build, compare them with D3D-path reference frames (Git LFS, `docs/images/parity/`) into a worst-first report

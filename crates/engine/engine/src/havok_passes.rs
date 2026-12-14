@@ -4,8 +4,9 @@
 //! the broadphase pass `0x003175e0`, the agent pass `0x003173f0` it ends
 //! with, and the two pair passes `0x00317950` (adaptive) and `0x00317c00`
 //! (plain). Each was a frame replay of the lifted function; here each is a
-//! machine over guest memory that [`crate::havok_shell::Shell`] drives, and
-//! what the lifted body called stays a counted callout ([`Callee`]).
+//! machine over guest memory that [`crate::havok_shell::Shell`] drives.
+//! [`collide`] handles nested agents and the pair pass processes points.
+//! Each remaining external call is counted under its [`Callee`].
 //!
 //! Retail's frame is kept where a callee reads it: the added and removed
 //! pair arrays, the agent pass's scratch array, the pair passes' point
@@ -30,9 +31,14 @@
 
 use guest_layout::memory::{GuestMemory, MemFault};
 use sim_havok::fp::X87;
+use sim_havok::halo::process;
 
 use crate::havok_array::{ArrayOp, sort_pairs};
 use crate::havok_shell::{Callee, Want, X87_CONTROL, stream_off};
+
+mod collide;
+mod substep;
+use collide::Dispatch;
 
 type R<T> = Result<T, MemFault>;
 
@@ -656,19 +662,20 @@ enum P {
     Start,
     Inited,
     Top,
-    /// The plain pass's collide returned.
-    PlainCollided,
+    /// The plain pass keeps the collidables in esi/edi across the call.
+    PlainCollided { a: u32, b: u32 },
     /// The adaptive pass's near collide returned.
     NearCollided,
     /// The adaptive pass's far collide returned.
     FarCollided,
-    /// The near pass queues a sub-step.
+    /// The near pass begins a sub-step.
     Substep,
-    /// The sub-step returned.
-    Substepped,
+    /// The current time sample's agent dispatch has completed.
+    Retry(substep::Search),
     /// The earliest-point scan returned.
     Earliest,
     Process,
+    Refresh { manager: u32, a: u32, b: u32 },
     Next,
     Free,
     Finish,
@@ -697,12 +704,24 @@ pub(crate) fn earliest(m: &dyn GuestMemory, handle: u32) -> R<u32> {
 /// The least time before any point: the constant `0x003163c0` loads first.
 const EARLIEST_START: u32 = 0x0041_4fb4;
 
+/// An impulse may wake another island. The shell runs its activation
+/// walk and resumes the in-flight contact before continuing the pair.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PairStep {
+    Call(Want),
+    Activate { world: u32, island: u32 },
+    Done,
+}
+
 /// An island's pair pass, thiscall on the island, `(input)`: per pair with
 /// an agent, the point array emptied, the agent's collide and then its
 /// manager's process. The adaptive pass (`0x00317950`) also steers the
 /// pair's step state by the points' times of impact.
 #[derive(Clone, Debug)]
 pub struct Pairs {
+    dispatch: Dispatch,
+    refresh: Option<process::Refresh>,
+    pending: Option<Want>,
     island: u32,
     input: u32,
     adaptive: bool,
@@ -725,6 +744,9 @@ impl Pairs {
     pub fn new(block: u32, island: u32, input: u32, adaptive: bool) -> Self {
         let frame = frame(block);
         Pairs {
+            dispatch: Dispatch::new(block),
+            refresh: None,
+            pending: None,
             island,
             input,
             adaptive,
@@ -739,14 +761,21 @@ impl Pairs {
         }
     }
 
-    pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> R<Step> {
+    pub fn advance(&mut self, m: &mut dyn GuestMemory, eax: u32) -> R<PairStep> {
         let island = self.island;
         loop {
             if let Some(op) = self.op.as_mut() {
                 match op.advance(m, eax)? {
-                    Some(want) => return Ok(Step::Call(want)),
+                    Some(want) => return Ok(PairStep::Call(want)),
                     None => self.op = None,
                 }
+            }
+            if let Some(call) = self.pending.take() {
+                return Ok(PairStep::Call(call));
+            }
+            self.dispatch.complete_add(m, self.handle, eax)?;
+            if let Some(call) = self.dispatch.advance(m, self.input, self.handle)? {
+                return Ok(PairStep::Call(call));
             }
             match self.stage {
                 P::Start => {
@@ -776,8 +805,9 @@ impl Pairs {
                     let array = m.u32(self.handle)?;
                     m.set_u32(array.wrapping_add(4), 0)?;
                     if !self.adaptive {
-                        self.stage = P::PlainCollided;
-                        return Ok(Step::Call(self.collide(m)?));
+                        let (a, b) = self.collide(m, agent)?;
+                        self.stage = P::PlainCollided { a, b };
+                        continue;
                     }
                     let state = m.u32(self.pair.wrapping_add(0xc))?;
                     let world = m.u32(island.wrapping_add(I_WORLD))?;
@@ -800,12 +830,17 @@ impl Pairs {
                         m.set_u32(input.wrapping_add(0x10), self.toi)?;
                         self.stage = P::NearCollided;
                     }
-                    return Ok(Step::Call(self.collide(m)?));
+                    self.collide(m, agent)?;
                 }
-                P::PlainCollided => {
+                P::PlainCollided { a, b } => {
                     // The process call only when a point came back.
                     let array = m.u32(self.handle)?;
-                    self.stage = if m.u32(array.wrapping_add(4))? == 0 { P::Next } else { P::Process };
+                    self.stage = if m.u32(array.wrapping_add(4))? == 0 {
+                        P::Next
+                    } else {
+                        let agent = m.u32(self.pair.wrapping_add(8))?;
+                        P::Refresh { manager: m.u32(agent.wrapping_add(8))?, a, b }
+                    };
                 }
                 P::NearCollided => {
                     // `0x00317a41`: with the input's `+0x0c` still set and no
@@ -842,10 +877,7 @@ impl Pairs {
                     let step = m.u32(world.wrapping_add(W_TOI_STEP))?;
                     let mut x = X87::new(X87_CONTROL);
                     self.toi = narrow(op(x.add(wide(self.toi), wide(step)), "the sub-step's time of impact"));
-                    self.stage = P::Substepped;
-                    return Ok(Step::Call(
-                        Want::new(Callee::Substep).ecx(island).args(&[self.input, self.pair, self.handle, self.toi]),
-                    ));
+                    self.start_search(m)?;
                 }
                 P::FarCollided => {
                     // A state of -2 with no point under the limit settles at 0.
@@ -865,7 +897,7 @@ impl Pairs {
                     }
                     m.set_u32(self.pair.wrapping_add(0xc), 0)?;
                 }
-                P::Substepped => self.stage = P::Process,
+                P::Retry(search) => self.resume_search(m, search)?,
                 P::Earliest => {
                     // `0x3163c0(&points)`, then `fcomp [toi]` of its result: above it, the state steps down.
                     let earliest = earliest(m, self.handle)?;
@@ -880,12 +912,24 @@ impl Pairs {
                     let b = m.u32(self.pair.wrapping_add(4))?.wrapping_sub(0x10);
                     let agent = m.u32(self.pair.wrapping_add(8))?;
                     let manager = m.u32(agent.wrapping_add(8))?;
-                    let vt = m.u32(manager)?;
-                    let target = m.u32(vt.wrapping_add(0xc))?;
-                    self.stage = P::Next;
-                    return Ok(Step::Call(
-                        Want::new(Callee::AgentProcess).ecx(manager).args(&[a, b, self.input, self.handle]).at(target),
-                    ));
+                    self.stage = P::Refresh { manager, a, b };
+                }
+                P::Refresh { manager, a, b } => {
+                    // Five words for a listener's event follow the collector in this frame.
+                    let event = self.points.wrapping_add(0x20);
+                    match crate::havok_agent::process_points(m, &mut self.refresh, manager, a, b, self.handle, event)? {
+                        process::Action::Done => {
+                            self.refresh = None;
+                            self.stage = P::Next;
+                        }
+                        process::Action::Activate { world, island } => return Ok(PairStep::Activate { world, island }),
+                        process::Action::Destroy { target, body } => {
+                            return Ok(PairStep::Call(Want::new(Callee::Destroy).ecx(body).args(&[1]).at(target)));
+                        }
+                        process::Action::Listener { target, listener, event } => {
+                            return Ok(PairStep::Call(Want::new(Callee::Listener).ecx(listener).args(&[event]).at(target)));
+                        }
+                    }
                 }
                 P::Next => {
                     self.pair = self.pair.wrapping_add(0x10);
@@ -898,25 +942,39 @@ impl Pairs {
                 }
                 P::Finish => {
                     stream_off(m, "at an island's pair pass exit")?;
-                    return Ok(Step::Done);
+                    return Ok(PairStep::Done);
                 }
             }
         }
     }
 
     /// The agent's `vt[+0x10](a, b, input, &points)`.
-    fn collide(&self, m: &mut dyn GuestMemory) -> R<Want> {
+    fn collide(&mut self, m: &dyn GuestMemory, agent: u32) -> R<(u32, u32)> {
         let a = m.u32(self.pair)?.wrapping_sub(0x10);
         let b = m.u32(self.pair.wrapping_add(4))?.wrapping_sub(0x10);
-        let agent = m.u32(self.pair.wrapping_add(8))?;
-        let vt = m.u32(agent)?;
-        let target = m.u32(vt.wrapping_add(0x10))?;
-        Ok(Want::new(Callee::AgentCollide).ecx(agent).args(&[a, b, self.input, self.handle]).at(target))
+        self.dispatch.begin(agent, a, b);
+        Ok((a, b))
+    }
+
+    pub(super) fn has_sibling_work(&self) -> bool {
+        self.dispatch.has_work()
+    }
+
+    /// Group only calls through the agent slot. A new sphere contact
+    /// leaves the group and takes the manager's own call boundary.
+    pub(super) fn next_sibling(&mut self, m: &mut dyn GuestMemory) -> R<Option<Want>> {
+        match self.dispatch.advance(m, self.input, self.handle)? {
+            Some(call) if call.callee != Callee::AgentCollide => {
+                self.pending = Some(call);
+                Ok(None)
+            }
+            next => Ok(next),
+        }
     }
 
     /// Whether any collected point's time (`+0x0c` of the 48-byte point) is
     /// below `bound`, ordered.
-    fn any_below(&self, m: &mut dyn GuestMemory, bound: u32) -> R<bool> {
+    fn any_below(&self, m: &dyn GuestMemory, bound: u32) -> R<bool> {
         let array = m.u32(self.handle)?;
         let count = m.u32(array.wrapping_add(4))?;
         if (count as i32) <= 0 {

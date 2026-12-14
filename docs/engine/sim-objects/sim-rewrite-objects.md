@@ -284,10 +284,12 @@ NEW.
 supply the sphere. Otherwise the centre is the definition's `+08..+10`
 (pre-multiplied by the root matrix scale when it is not 1) through the root
 node matrix, and the radius is body scale × definition `+04`. Each row is
-scalar SSE in this order: `(m_z·z + m_y·y) + m_x·x + t`. The second sphere
-follows from definition `+20` (when positive) and `+24..+2c`. The sphere the
-partition uses is chosen by definition flags bit 12. If the object is in the
-partition and its registered centre moved by more than a threshold (squared
+scalar SSE in this order: `(m_z·z + m_y·y) + m_x·x + t`.
+
+The second sphere follows from definition `+20` (when positive) and `+24..+2c`. The sphere the
+partition uses is chosen by definition flags bit 12.
+
+If the object is in the partition and its registered centre moved by more than a threshold (squared
 distance, `comiss`) or its radius changed (`ucomiss`), call `b87b0`
 (disconnect), store the new registered sphere, call `b8600(object, 0)`
 (connect) and return 1. If neither changed, return 0 and store nothing
@@ -619,7 +621,7 @@ and stores only the bytes a port changed
 | `HeaderShadow` | same | the guest's headers and bitmap words as the table last agreed with them: set by a whole read, kept by a listed read for the slots it visits and by `scatter_slots_at` for the slots it puts (a whole scatter or a failed read drops it). A listed read compares each listed page's headers and bitmap words with it in one read a page and visits only the slots whose header or bit changed, those whose body lies on a listed page, and live slots with no body read yet; without a shadow of the array, every slot on the page |
 | `EntryObjects` | same | the tables the AI's entries hold between calls (`run_entry`), and the entries' `ObjectReads`, which their callouts' reads share (`take_stores`, `object_writes::sync`) |
 | `import_object_table_watched` | `sim-bridge/src/world.rs` | the world table after a callout (`import_callout`, under `Callouts::call` and `call_shared`), over the world's own `ObjectReads` |
-| `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. A header or bitmap word already in the arena, and a body the merge would leave as the guest has it, is not stored (see below). Every seam scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
+| `ObjectTable::scatter_dirty_at` | `sim-objects/src/table.rs` | the write side: the dirty slots and block headers only (`scatter_slots_at`): the allocation state in one store, each live slot's guest header in one read, a block header in one store and the pool header in two, where the memory allows plain spans. A header or bitmap word already in the arena, and a body the merge would leave as the guest has it, is not stored (see below). The general scatter of a shared table goes through it (`store::scatter_objects_at`, `world::scatter_object_table`, the players seam) |
 
 ```
 entry n:   drain watch ──► resync_with(pages) ──► port runs ──► scatter dirty slots ──► put
@@ -638,6 +640,34 @@ guest code calling another entry) drains in between, so a table the outer
 entry read before it is compared in whole the next time. The entries and
 the world each have their own watch, and each trusts the other's reads
 made since its own last drain.
+
+The unit, animation and biped entries share the World's own reader and
+table. `UpdateObjects` in `sim-bridge/src/object_writes.rs` takes the
+table under the memory, reader and table locks in that order. No lock
+survives the acquisition.
+
+The entry gives the table back before every callout and at the end of the
+update. Nested updates use the same allocations. Only the table in the
+World is checkpointed.
+
+For an edit confined to existing bodies, `ObjectReads::publish_update`
+checks the watch epoch, stamp, coverage and pending writes, and the
+array's allocation state. With an unchanged arena,
+`ObjectTable::publish_bodies` compares 64-byte blocks and writes one span
+from the first changed block through the last. It copies the same span
+into the baseline. Only the World's object watch is muted for those stores. Its
+stamp advances so it cannot vouch for an older copy.
+
+Every other reader continues to see the writes. A header or heap change, an intervening
+guest edit or missing watch coverage uses `scatter_dirty_at` with its
+word merge. A listed read recounts live slots only if a handle or
+allocation state changed.
+
+When no header or occupancy bit changed, `ObjectTable::read_listed` uses
+the body index directly. For a body still at its indexed address and
+equal to its baseline, it reads from the first touched page through the
+last, clipped to the body. It copies the changed span into the record
+and baseline. A moved or divergent body goes through the slot reader.
 
 A layout change, a
 sim epoch bump (`sim_core::epoch::SIM`) or a memory with no runtime guest

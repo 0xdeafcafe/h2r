@@ -32,8 +32,27 @@ fn h3_cook_environment(cook: H3Cook, albedo: vec3<f32>, mask: f32, nv: f32, tint
     return hdr * tint * response * (cook.fresnel.w * cook.strength.x * mask);
 }
 
+// The dominant light uses Beckmann's distribution with Cook–Torrance
+// masking and shadowing. static_sh uses pi*N.V and caps the result
+// against the unperturbed normal (efp_arms_rubber, ALU 97-138).
+fn h3_cook_ray(f0: vec3f, m2: f32, nv: f32, n: vec3f, geometric: vec3f, eye: vec3f, d: vec3f, power: vec3f) -> vec3f {
+    var direct = vec3<f32>(0.0);
+    let nl = dot(n, d);
+    if (nl > 0.0) {
+        let h = normalize(eye + d);
+        let nh = clamp(dot(n, h), 1e-5, 1.0);
+        let vh = clamp(dot(eye, h), 1e-5, 1.0);
+        let q = m2 * nh * nh;
+        let distribution = exp((nh * nh - 1.0) / q) / (q * nh * nh + 1e-5);
+        let visibility = min(1.0, 2.0 * nh * min(nv, nl) / vh);
+        let brdf = h3_cook_fresnel(f0, vh) * (distribution * visibility / (3.14159265 * nv + 1e-5));
+        direct = power * min(brdf, vec3<f32>(1.0 + clamp(dot(geometric, d), -1.0, 1.0)));
+    }
+    return direct;
+}
+
 fn h3_cook(cook: H3Cook, albedo: vec3<f32>, mask: f32, n: vec3<f32>, geometric: vec3<f32>, eye: vec3<f32>,
-           sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f32>, sh3: vec4<f32>) -> vec3<f32> {
+           sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f32>, sh3: vec4<f32>, sun: H3SunSample) -> vec3<f32> {
     let nv = min(dot(n, eye), 1.0);
     if (nv <= 0.0 || mask <= 0.0 || cook.strength.x <= 0.0) {
         return vec3<f32>(0.0);
@@ -47,20 +66,14 @@ fn h3_cook(cook: H3Cook, albedo: vec3<f32>, mask: f32, n: vec3<f32>, geometric: 
     let slope = max(cook.strength.y, 0.05);
     let m2 = slope * slope;
 
-    // The dominant light uses Beckmann's distribution with Cook–Torrance
-    // masking and shadowing. static_sh uses pi*N.V and caps the result
-    // against the unperturbed normal (efp_arms_rubber, ALU 97-138).
-    var direct = vec3<f32>(0.0);
-    let nl = dot(n, d);
-    if (nl > 0.0 && cook.strength.w > 0.0) {
-        let h = normalize(eye + d);
-        let nh = clamp(dot(n, h), 1e-5, 1.0);
-        let vh = clamp(dot(eye, h), 1e-5, 1.0);
-        let q = m2 * nh * nh;
-        let distribution = exp((nh * nh - 1.0) / q) / (q * nh * nh + 1e-5);
-        let visibility = min(1.0, 2.0 * nh * min(nv, nl) / vh);
-        let brdf = h3_cook_fresnel(f0, vh) * (distribution * visibility / (3.14159265 * nv + 1e-5));
-        direct = dominant * min(brdf, vec3<f32>(1.0 + clamp(dot(geometric, d), -1.0, 1.0)));
+    // Keep a non-solar key at its original angle. The sun uses the
+    // current direction and shadow visibility, even on a dark probe.
+    var direct = vec3f(0.0);
+    if (cook.strength.w > 0.0) {
+        direct = h3_cook_ray(f0, m2, nv, n, geometric, eye, d, (dominant - sun.removed) * sun.ambient);
+        if (any(sun.radiance > vec3f(0.0))) {
+            direct += h3_cook_ray(f0, m2, nv, n, geometric, eye, sun.direction, sun.radiance);
+        }
     }
 
     // Approximate the area LUT with the residual probe's radiance at the
@@ -71,6 +84,6 @@ fn h3_cook(cook: H3Cook, albedo: vec3<f32>, mask: f32, n: vec3<f32>, geometric: 
     let first = -r.x * sh3.rgb - r.y * sh1.rgb + r.z * sh2.rgb;
     let l1 = 0.488603 * (first - (0.488603 * dot(r, d)) * dominant);
     let area = max(l0 + max(0.0, (1.0 - m2) / (1.0 + m2)) * l1, vec3<f32>(0.0));
-    let spec = cook.strength.z * area * h3_cook_fresnel(f0, nv) + cook.strength.w * direct;
+    let spec = cook.strength.z * (area * sun.ambient) * h3_cook_fresnel(f0, nv) + cook.strength.w * direct;
     return spec * cook.tint.rgb * (cook.strength.x * mask);
 }

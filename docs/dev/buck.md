@@ -1,12 +1,12 @@
 # Buck2 build
 
 Status: Built. Linux builds every workspace crate with Buck2; Cargo.toml stays the source of truth.
-Code: `scripts/update-buck.py`, `build/buck/workspace_rules.bzl`, `build/toolchains/host_toolchain.bzl`, `devenv.nix`, `build/third-party/rust/fixups/`.
+Code: `scripts/buck/` (Go: `update` and `configure`), `build/buck/workspace_rules.bzl`, `build/buck/run_buildscript.rs`, `build/toolchains/host_toolchain.bzl`, `devenv.nix`, `build/third-party/rust/fixups/`.
 Switch: `-c build_mode.mode=debug|release`, `-c build_mode.steamos=true|false`, `[h2] disc`, `[h2] opt`, `[steamos] device`.
 
 [Buck2](https://buck2.build) builds the Rust workspace, the game module and
 the SteamOS package. Cargo manifests still declare crates, features and
-dependencies: `scripts/update-buck.py` turns them into BUCK files, and the
+dependencies: `scripts/buck` (`update`) turns them into BUCK files, and the
 generated files are never edited by hand. Running the game is in
 [steamos.md](../apps/app/steamos.md).
 
@@ -26,9 +26,10 @@ buck2 build //crates/apps/cli:h2
 buck2 test //crates/runtime/runtime:unit-tests
 ```
 
-Outside devenv, `python3 scripts/configure-buck-toolchain.py` writes the
+Outside devenv, `go -C scripts/buck run . configure` writes the
 same `[host_toolchain]` section into `.buckconfig.local` from the tools on
-PATH. That path has no Steam Runtime sysroot.
+PATH. It needs Go, and names a `python3` on PATH (`PYTHON` overrides) for the
+prelude's own bootstrap tools. That path has no Steam Runtime sysroot.
 
 `.buckconfig.local` is yours and is not committed. It holds the disc path
 and any of the keys below.
@@ -61,7 +62,7 @@ platform, and most of them cannot build on Linux.
 
 ## How the rules are made
 
-`scripts/update-buck.py` reads `cargo metadata` and writes two things.
+`scripts/buck` reads `cargo metadata` and writes two things.
 
 **Third party.** `build/third-party/rust/Cargo.toml` depends on every external
 package a workspace member uses, at the exact resolved version and with the
@@ -91,7 +92,7 @@ checkout. Files outside `crates/` (test fixtures under `docs/` or `web/`,
 `disc/` is excluded, and so are ignored captures such as the README frames.
 
 First-party build scripts run in the same tree
-(`build/buck/run_buildscript.py`), with `CARGO_MANIFEST_DIR` and the
+(`build/buck/run_buildscript.rs`, built by Buck from std-only Rust), with `CARGO_MANIFEST_DIR` and the
 working directory set to the crate's directory in it and `CARGO_CFG_*` from
 `rustc --print cfg`. Only declared values reach a script: the C toolchain,
 `PATH` and Cargo's variables. Their `rustc-cfg`, `rustc-env`,
@@ -104,8 +105,11 @@ git checkout from the tree and records the build as `unknown`.
 
 ```sh
 devenv shell
-python3 scripts/update-buck.py
+go -C scripts/buck run . update
 ```
+
+The generator is Go (`scripts/buck`, `go` is in devenv) and needs `cargo`,
+`rustc` and `reindeer` on PATH.
 
 Commit the regenerated `BUCK` files, `build/third-party/rust/` and any new fixup
 with the Cargo change. `--first-party` skips Reindeer when only first-party
@@ -113,7 +117,7 @@ manifests or sources changed (a new `include_str!` of another crate counts).
 `--check` regenerates, lists the files that differ, puts the committed ones
 back and exits 1 when anything is stale.
 
-For a macOS Rules spike, run `python3 scripts/update-buck.py --studio-rules-web`
+For a macOS Rules spike, run `go -C scripts/buck run . update --studio-rules-web`
 in the spike checkout. The generator enables `studio/rules-web` during resolution
 so Reindeer includes wry and Studio's macOS dependency branch can link it. The
 committed graph uses the default feature set. Running the generator without
@@ -135,7 +139,7 @@ dispatches, inside the devenv shell, with buck2 from the release pinned in
 the workflow (`BUCK2_TAG`, `BUCK2_SHA256`, installed by
 `scripts/ci/install-buck2.sh`; bump both together). Two jobs:
 
-- `rules` runs `python3 scripts/update-buck.py --check` and `git diff
+- `rules` runs `go -C scripts/buck run . update --check` and `git diff
   --exit-code`, so a Cargo change without its regenerated `BUCK` files and
   `build/third-party/rust/` fails.
 - `build` runs `buck2 build -c build_mode.mode=release //crates/apps/cli:h2
@@ -151,7 +155,7 @@ The game module (`//ship/platform/linux:module`) and the SteamOS package
 - Tests run from the repository root, not the crate directory. A test that opens a path relative to the working directory fails; one that joins `CARGO_MANIFEST_DIR` works.
 - Doctests are not run.
 - Third-party crates build at opt-level 3 in both modes. Cargo's dev profile builds most of them at opt-level 0.
-- Tools are named by path, not by content. Inside devenv every path is a Nix store path, which changes with the tool, so a shared action cache is sound. With `configure-buck-toolchain.py` (`/usr/bin/clang` and the like) it is not: an upgraded tool keeps its action keys.
+- Tools are named by path, not by content. Inside devenv every path is a Nix store path, which changes with the tool, so a shared action cache is sound. With `configure` (`/usr/bin/clang` and the like) it is not: an upgraded tool keeps its action keys.
 - Integration tests see `CARGO_TARGET_TMPDIR` as `/tmp`, shared by every run.
 
 ## Not verified

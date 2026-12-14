@@ -917,6 +917,8 @@ pub fn add_host_methods(agent: &agent::Agent) {
     // render.parity (their sources register on render_agent::HOSTED).
     #[cfg(feature = "desktop-runtime")]
     crate::render_agent::add_frame_methods(agent, &crate::render_agent::CAPTURE, &crate::render_agent::HOSTED);
+    #[cfg(all(feature = "gpu", not(feature = "desktop-runtime")))]
+    crate::render_agent::add_first_person_method(agent, &crate::render_agent::HOSTED);
     #[cfg(feature = "gpu")]
     crate::render_agent::clip::add_methods(agent);
     // lighting.state (docs/extensions/agent/agent-api.md, "lighting"): each

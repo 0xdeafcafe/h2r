@@ -75,6 +75,8 @@ pub struct AiTags {
 /// A style tag as `1e4b50` reads it through `272a00`: the stance index and the fallback word.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StyleTag {
+    /// The five enable words at +0x38, covering all 131 behaviour ids.
+    pub behaviours: [u32; 5],
     /// `+0x31`: a signed byte; above zero it less one is the stance index `272ad0` returns.
     pub byte_31: u8,
     /// `+0x32`: a signed byte; when set the stance index is it less one.
@@ -128,6 +130,8 @@ impl Decode for SquadStyle {
 /// the four blocks it looks up through the parent chain.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CharacterTag {
+    /// Style datum at +0x20. The dispatcher uses this character directly.
+    pub style: u32,
     /// The parent character's datum, `0xffff_ffff` for none.
     pub parent: u32,
     /// The `flags` of the first element of the block at `+0x34`; `None` for an empty block.
@@ -144,7 +148,7 @@ pub struct CharacterTag {
 
 impl Default for CharacterTag {
     fn default() -> Self {
-        Self { parent: u32::MAX, general_flags: None, general_f8: None, swarm: Vec::new(), weapons: Vec::new(), grenades: Vec::new() }
+        Self { style: u32::MAX, parent: u32::MAX, general_flags: None, general_f8: None, swarm: Vec::new(), weapons: Vec::new(), grenades: Vec::new() }
     }
 }
 
@@ -455,6 +459,7 @@ impl AiTags {
                         index,
                         CharacterTag {
                             parent: u32_at(&b, 0x8),
+                            style: u32_at(&b, 0x20),
                             general_flags: general.first().map(|f| f.0),
                             general_f8: general.first().map(|f| f.1),
                             swarm: block::<CharBlock68>(src, &b, 0x64)?,
@@ -464,8 +469,8 @@ impl AiTags {
                     );
                 }
                 b"styl" => {
-                    let b = bytes(src, loc.address, 0x34)?;
-                    styles.insert(index, StyleTag { byte_31: u8_at(&b, 0x31), byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16, word_20: i16_at(&b, 0x20), picks: std::array::from_fn(|i| u8_at(&b, 0x29 + i)) });
+                    let b = bytes(src, loc.address, 0x4c)?;
+                    styles.insert(index, StyleTag { behaviours: std::array::from_fn(|i| u32_at(&b, 0x38 + 4 * i)), byte_31: u8_at(&b, 0x31), byte_32: u8_at(&b, 0x32), word_24: i16_at(&b, 0x24) as u16, word_20: i16_at(&b, 0x20), picks: std::array::from_fn(|i| u8_at(&b, 0x29 + i)) });
                 }
                 _ => {}
             }
@@ -676,6 +681,10 @@ impl AiTags {
             Ok(i) => Some(*block.get(i).unwrap_or(&block[0])),
             Err(_) => panic!("sim-ai: AiTags::character_block_68 (0x1e4b50): index {index} is before the block"),
         }
+    }
+
+    pub(crate) fn character_style(&self, character: u32) -> u32 {
+        self.characters[&(character as u16)].style
     }
 
     /// The style tag in slot `tag & 0xffff` (`272a00`'s first path reads whatever tag a command

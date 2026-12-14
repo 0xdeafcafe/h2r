@@ -86,9 +86,13 @@ pub(crate) fn install(b: &mut Builder) {
     for (point, body) in ports {
         b.raw().implement(point, COLLISION, body).optional().replaces_guest();
     }
-    // The sphere contact query: its volume query call is the declared
-    // entry above; the contact helper is a plain guest function.
-    b.calls_guest_at(0x0024_69b0, "collision-contact-helper");
+    // Both entries share the same native sweep. The alternate entry
+    // starts at the alignment instruction before the record loop.
     b.calls_guest(&points::COLLISION_VOLUME_QUERY);
-    b.raw().implement(&points::COLLISION_SPHERE_CONTACT, COLLISION, sphere_contact_port).optional().replaces_guest();
+    for point in [&points::COLLISION_SPHERE_CONTACT, &points::COLLISION_SPHERE_RECORDS] {
+        b.raw().implement(point, COLLISION, sphere_contact_port).optional().replaces_guest();
+    }
+    b.raw().implement(&points::COLLISION_CONTACT_SWEEP, COLLISION, |cpu, ctx, pc| {
+        sphere_contact::sweep(cpu, &mut *ctx.memory(), pc)
+    }).optional().replaces_guest();
 }

@@ -46,6 +46,7 @@ use std::sync::Arc;
 use content::package::PackageId;
 use content::{BuiltInputs, LevelId, LevelInputs, MapId};
 use content_hash::{Hasher, Sha256};
+use hostfs::PathExt;
 use tag_writers::sounds::SoundGestalt;
 use tag_writers::locales::Locales;
 use map::build::{Block, TagPayload, TagSet};
@@ -61,7 +62,7 @@ use crate::builders::BUILDERS_VERSION;
 use crate::level::{Image, image_paths, open_image, touch, write_image};
 use crate::sandbox::{Game, Resolved};
 use crate::sandbox_source::{Applied, SandboxSource};
-use vfs::level_map::Mix;
+use vfs::level_map::{Mix, SandboxOffer};
 
 pub use vfs::level_map::NATIVE;
 
@@ -72,7 +73,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 26;
+pub const SANDBOX_BUILD_VERSION: u32 = 27;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -132,7 +133,7 @@ pub fn entry_path(images: &Path, id: &LevelId) -> PathBuf {
 
 /// The entry of the image `id`, if it has one that reads.
 pub fn read_entry(images: &Path, id: &LevelId) -> Option<ImageEntry> {
-    serde_json::from_slice(&std::fs::read(entry_path(images, id)).ok()?).ok()
+    serde_json::from_slice(&hostfs::read(entry_path(images, id)).ok()?).ok()
 }
 
 /// A level of the store: where its scenario and the build's options come
@@ -396,7 +397,7 @@ impl InputHashes {
     }
 
     fn extract(&mut self, repo: &TagRepo) -> Option<Sha256> {
-        let text = std::fs::read_to_string(repo.root().join(tags::repo::store::EXTRACT_FILE)).ok()?;
+        let text = hostfs::read_to_string(repo.root().join(tags::repo::store::EXTRACT_FILE)).ok()?;
         let file = Sha256::of(text.as_bytes());
         if let Some((previous, hash)) = self.extract
             && previous == file
@@ -418,7 +419,7 @@ pub fn rows_hash(set: &Resolved, repo: &mut TagRepo) -> Result<Sha256, String> {
 
 fn rows_hash_with(set: &Resolved, repo: &TagRepo, hashes: &mut InputHashes) -> Result<Sha256, String> {
     let mut h = Hasher::default();
-    for s in &set.sandboxes {
+    for s in set.sources() {
         h.update(format!("{s:?}").as_bytes());
         for (row, key) in s.named() {
             if !set.uses_row(s, &row) {
@@ -1142,7 +1143,7 @@ fn assemble_with(
     .map_err(|e| err(&level.stem, e))?;
     entry.formats = built.formats.words();
     entry.homes = built.homes;
-    std::fs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
+    hostfs::create_dir_all(req.images).map_err(|e| err(&level.stem, e))?;
     content::store::write_atomic(
         &entry_path(req.images, &id),
         &serde_json::to_vec(&entry).map_err(|e| err(&level.stem, e))?,
@@ -1175,7 +1176,7 @@ pub fn warm(req: &Request<'_>) -> Result<Assembled, String> {
 /// Returns the ids deleted.
 pub fn sweep(images: &Path, revision: Option<&str>) -> Vec<LevelId> {
     let mut gone = Vec::new();
-    let Ok(dir) = std::fs::read_dir(images) else {
+    let Ok(dir) = hostfs::read_dir(images) else {
         return gone;
     };
     let ids: BTreeSet<LevelId> = dir
@@ -1194,9 +1195,9 @@ pub fn sweep(images: &Path, revision: Option<&str>) -> Vec<LevelId> {
         }
         let (sp, xp) = image_paths(images, &id);
         // The table first: without it the image is not used.
-        if std::fs::remove_file(&xp).is_ok() {
-            let _ = std::fs::remove_file(&sp);
-            let _ = std::fs::remove_file(entry_path(images, &id));
+        if hostfs::remove_file(&xp).is_ok() {
+            let _ = hostfs::remove_file(&sp);
+            let _ = hostfs::remove_file(entry_path(images, &id));
             gone.push(id);
         }
     }
@@ -1320,7 +1321,7 @@ impl SandboxLevels {
         // A retail level of the same name (Halo 2's `beavercreek`) is the
         // map the game names: the imported level of that stem is not
         // reached by it.
-        let retail = self.store.join("maps").join(format!("{stem}.txt")).is_file()
+        let retail = self.store.join("maps").join(format!("{stem}.txt")).fs_is_file()
             || crate::level::find_stem(&self.store, &stem).is_some();
         if !retail
             && level_store::LevelEntry::read(&self.store, &stem)
@@ -1355,7 +1356,7 @@ impl SandboxLevels {
         if level_store::LevelEntry::read(&self.store, &name)
             .map_err(|e| err(&name, e))?
             .is_some()
-            || self.store.join("maps").join(format!("{name}.txt")).is_file()
+            || self.store.join("maps").join(format!("{name}.txt")).fs_is_file()
             || crate::level::find_stem(&self.store, &name).is_some()
         {
             return Ok(Some(name));
@@ -1378,11 +1379,15 @@ impl SandboxLevels {
         }
     }
 
-    /// The ids of the sandboxes the set offers, in the set's order: every
-    /// axis of a mix must name one ([`Resolved::compose`]), so the game's
-    /// Sandbox rows list no other.
-    pub fn offered(&self) -> Vec<String> {
-        self.sandboxes.sandboxes.iter().map(|s| s.id.clone()).collect()
+    /// All installed sources for the game's sandbox rows. A mode's
+    /// player and full preset still require its own representation.
+    pub fn offered(&self) -> Vec<SandboxOffer> {
+        let campaign = self.sandboxes.for_cache(CacheType::Campaign);
+        self.sandboxes.sources().map(|s| SandboxOffer {
+            id: s.id.clone(),
+            campaign_player: campaign.get(&s.id).is_some(),
+            multiplayer_player: self.sandboxes.get(&s.id).is_some(),
+        }).collect()
     }
 
     /// Shared, as the backend takes it.

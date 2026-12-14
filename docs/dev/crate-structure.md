@@ -1,7 +1,7 @@
 # Crate structure: domains, and the windows that move to them
 
 Status: Built. The workspace uses domain directories and checks their dependencies.
-Code: [crate-domains.toml](../../scripts/crate-domains.toml), [crate-graph.py](../../scripts/crate-graph.py), [workspace manifest](../../Cargo.toml).
+Code: [crate-domains.toml](../../scripts/crate-domains.toml), [crate_graph.rs](../../crates/tools/xtask/src/crate_graph.rs), [workspace manifest](../../Cargo.toml).
 Switch: none.
 
 A Cargo package's directory, `crates/<domain>/<crate>`, defines its domain.
@@ -59,19 +59,19 @@ removing it.
 ### The check
 
 ```sh
-python3 scripts/crate-graph.py layers
-python3 scripts/crate-graph.py layers --check
+cargo xtask crate-graph layers
+cargo xtask crate-graph layers --check
 ```
 
-The check reads manifests through `scripts/cratemeta.py`. It reports an
+The check reads manifests through `crates/tools/xtask/src/manifests.rs`. It reports an
 unclaimed package, a package in the wrong directory, a refused
 dependency or an unused exception.
 
 ### The `game` split
 
 ```sh
-python3 scripts/crate-graph.py game-split
-python3 scripts/crate-graph.py game-split --check
+cargo xtask crate-graph game-split
+cargo xtask crate-graph game-split --check
 ```
 
 `game-split` reads the top-level modules of every
@@ -98,11 +98,11 @@ façade re-exports the extension leaves. The native and browser hosts take
 | `game-forge` | the `forge_*` modules and `monitor_model`; it reads `game-rules` through a second private glob |
 | `game-theater` | `theater` and `theater_ui`, which read `game-rules` and `game-forge` |
 
-The script lists each leaf in `SPLIT_HOMES`. The `game-split --check` command
+The command lists each leaf in `SPLIT_HOMES` (`crates/tools/xtask/src/crate_graph.rs`). The `game-split --check` command
 refuses a module declared in another crate's `lib.rs`.
 
 Each refused reference belongs to one open break (B1 to B18 in
-`SPLIT_BREAKS` in the script), and the report counts the module edges per
+`SPLIT_BREAKS` in the command), and the report counts the module edges per
 break. `--check` exits 1 on a refused reference that no break explains, and
 on an allowlisted edge that is gone: a landed break loses its entry.
 
@@ -234,8 +234,8 @@ dependencies), and binaries hand them to `tags` at startup
 [Build speed](build-speed.md) describes its inputs, test tiers and
 shared ledger. CI jobs are defined in
 [.github/workflows/ci.yml](../../.github/workflows/ci.yml): the `repo checks`
-job runs `crate-graph.py layers --check`, `crate-table.py --check` and
-`docs-check.py` with python3 alone, and the macOS job runs clippy with
+job runs `cargo xtask crate-graph layers --check`, `cargo xtask crate-table --check` and
+`cargo xtask docs-check` (xtask builds alone, without the workspace), and the macOS job runs clippy with
 `-D warnings` and the workspace's tests (`cargo xtask test --all
 --no-ledger`, over nextest as agents run them) on the pinned compiler from
 `rust-toolchain.toml` (`scripts/ci/install-rust.sh`). On master a run
@@ -259,11 +259,11 @@ hooks already in `.git/hooks` (`core.hooksPath` would replace them).
 
 ## The crate table
 
-`scripts/crate-table.py` renders the table in
+`cargo xtask crate-table` renders the table in
 [ARCHITECTURE.md](../ARCHITECTURE.md#crates) from the package manifests.
 It reads the description and the `doc` and `status` fields under
 `package.metadata.h2`. Update the package metadata when adding a crate
-or changing its purpose, then regenerate the table. The script's
+or changing its purpose, then regenerate the table. The command's
 `--check` mode checks the generated table.
 
 ## Related

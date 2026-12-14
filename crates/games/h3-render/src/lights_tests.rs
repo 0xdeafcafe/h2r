@@ -162,7 +162,7 @@ fn spotlight_points_forward_gpu() {
 
 // Exercise both layers of the real shadow combiner at the authored angle.
 // The test supplies their visibility through the receiver coordinates.
-fn authored_sun_shader() -> String {
+fn controlled_sun_maps() -> String {
     let mut source = wgsl().replace("@group(0) @binding(5) var<uniform> xps_sun:", "var<private> xps_sun:");
     let start = source.find("fn xps_sun_map_lit(").unwrap();
     let end = source.find("fn xps_sun_shadow_at(").unwrap();
@@ -171,13 +171,18 @@ fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: 
     return select(at.x, at.y, k == 1);
 }
 "#);
+    source
+}
+
+fn authored_sun_shader() -> String {
+    let mut source = controlled_sun_maps();
     source.push_str(r#"
 @group(0) @binding(0) var<storage, read_write> samples: vec4f;
 fn sun_delta(original: f32, terrain: f32, moving: f32) -> f32 {
     let up = vec3f(0.0, 0.0, 1.0);
     let s = vec4f(0.0, 0.0, 0.0, original);
-    return h3_sun_live(vec3f(2.0), s, s, vec4f(original), vec4f(0.0), up,
-                       vec4f(1.0), vec3f(terrain, moving, 0.0), up, false).r;
+    let sun = h3_sun_sample(s, s, vec4f(original), vec4f(0.0), vec4f(1.0), vec3f(terrain, moving, 0.0), up, true);
+    return h3_sun_irradiance(vec3f(2.0), sun, up, false).r - 2.0;
 }
 @compute @workgroup_size(1) fn main() {
     xps_sun.off.w = 1.0;
@@ -202,6 +207,50 @@ fn authored_angle_uses_both_live_shadow_maps_and_relits_original_shade_gpu() {
     assert!(close(caster, -direct), "moving caster delta {caster}");
     assert!(close(terrain, -direct), "static caster delta {terrain}");
     assert!(close(relit, direct), "relit delta {relit}");
+}
+
+// A weak red source and two bright channels. The green reflection,
+// Phong bands and Cook highlight must disappear in shade, then follow
+// a live sun turned onto an originally dark receiver.
+fn specular_sun_shader() -> String {
+    let mut source = controlled_sun_maps();
+    source.push_str(include_str!("cook_torrance.wgsl"));
+    source.push_str(r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+@compute @workgroup_size(1) fn main() {
+    let up = vec3f(0.0, 0.0, 1.0);
+    let east = vec3f(1.0, 0.0, 0.0);
+    let key = vec4f(0.0, 0.0, 0.0, 1.0);
+    let z = vec4f(0.0);
+    let c = H3Cook(vec4f(1.0, 0.5, 0.0, 1.0), vec4f(1.0, 1.0, 1.0, 0.0), vec4f(0.08));
+    xps_sun.off.w = 1.0;
+    xps_sun.light = vec4f(up, 0.35);
+    xps_sun.split = vec4f(2.0, 3.0, 0.0, 0.0);
+    let shade = h3_sun_sample(key, key, vec4f(1.0), z, vec4f(1.0), vec3f(0.0, 1.0, 0.0), up, true);
+    let env = h3_sun_irradiance(vec3f(H3_RAY_IRRADIANCE), shade, up, false);
+    let bands = h3_phong_bands(shade, up, 0.2820948 * 0.1, 0.4886025 * vec3f(0.1, 1.0, 1.0));
+    let spec = h3_cook(c, vec3f(0.5), 1.0, up, up, up, key, key, vec4f(1.0), z, shade);
+    xps_sun.light = vec4f(east, 0.35);
+    let live = h3_sun_sample(z, z, z, z, vec4f(1.0), vec3f(1.0), east, true);
+    let lit = h3_sun_irradiance(vec3f(0.0), live, east, false);
+    let phong = h3_phong_bands(live, east, 0.0, vec3f(0.0));
+    let cook = h3_cook(c, vec3f(0.5), 1.0, east, east, east, z, z, z, z, live);
+    samples = vec4f(shade.removed.r, abs(env.g) + abs(bands.g) + abs(spec.g), lit.g, min(phong.g, cook.g));
+}
+"#);
+    source
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn reflections_and_highlights_follow_the_same_live_sun_gpu() {
+    let up = [0.0, 0.0, 1.0];
+    let day = crate::day::Day { from: up, to_sun: up, tint: [1.0; 3] };
+    let k = std::f32::consts::PI * level_packs::lightmap_bundle::irradiance::HALO3_DOMINANT;
+    let list = bytes(&[spotlight()], [0.0; 3], None, true, Some(day), Some([0.1 * k, k, k]));
+    let Some([red, shade, reflection, highlights]) = light_samples(specular_sun_shader(), &list) else { return };
+    assert!(close(red, 0.1) && close(shade, 0.0), "removed {red}, shade {shade}");
+    assert!(close(reflection, k) && highlights > 0.0, "reflection {reflection}, highlights {highlights}");
 }
 
 fn fogged_lamps_shader() -> String {
@@ -319,6 +368,16 @@ fn head(b: &[u8]) -> [u32; 4] {
 fn record(b: &[u8], i: usize) -> GpuLight {
     let at = HEAD_BYTES as usize + i * std::mem::size_of::<GpuLight>();
     bytemuck::pod_read_unaligned(&b[at..at + std::mem::size_of::<GpuLight>()])
+}
+
+#[test]
+fn the_sun_follows_the_day_before_the_first_scene_light() {
+    let up = [0.0, 0.0, 1.0];
+    let day = crate::day::Day { from: up, to_sun: up, tint: [1.0; 3] };
+    let list = bytes(&[sphere_light([1.0; 3])], [0.0; 3], None, true, Some(day), Some([3.0, 2.0, 0.5]));
+    assert_eq!(HEAD_BYTES, 80);
+    assert_eq!(bytemuck::pod_read_unaligned::<[f32; 4]>(&list[64..80]), [3.0, 2.0, 0.5, 1.0]);
+    assert_eq!(record(&list, 0).position[2], 1.0);
 }
 
 /// The list puts the nearest lights first and holds at most
@@ -440,8 +499,26 @@ fn only_the_suns_share_of_the_dominant_light_is_removed() {
 }
 
 #[test]
+fn weak_sun_cannot_remove_a_brighter_aligned_light() {
+    // Guardian sky light, with a brighter dominant at the same angle.
+    let sun = unit([0.355, 0.727, 0.588]);
+    let direct = [0.035956282, 0.028302869, 0.019162439];
+    let k = std::f32::consts::PI * level_packs::lightmap_bundle::irradiance::HALO3_DOMINANT;
+    let t = texel(sun, 0.294 / k);
+    let page = bounded_stored_sun(&t, sun, sun, false, direct);
+    let probe = bounded_stored_sun(&t, sun, sun, true, direct);
+    for i in 0..3 {
+        assert!(close(page[i], direct[i]), "{page:?}");
+        assert!(close(probe[i], direct[i] / k * 1.0625), "{probe:?}");
+    }
+    assert_eq!(bounded_stored_sun(&t, sun, sun, false, [0.0; 3]), [0.0; 3]);
+    let weak = texel(sun, 0.01);
+    assert_eq!(bounded_stored_sun(&weak, sun, sun, false, direct), stored_sun(&weak, sun, sun, false));
+}
+
+#[test]
 fn the_family_with_its_lights_is_valid_wgsl() {
-    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source(), spotlight_shader(), authored_sun_shader(), fogged_lamps_shader()] {
+    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source(), spotlight_shader(), authored_sun_shader(), specular_sun_shader(), fogged_lamps_shader()] {
         let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
             .validate(&module)

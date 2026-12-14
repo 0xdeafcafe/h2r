@@ -7,26 +7,38 @@
 //! as a guest call to the walk itself, then the back side by iteration.
 //!
 //! The body replays retail register, flag and stack effect for effect
-//! under the guest's MXCSR. [`advance`] consumes the leaf and its segment
-//! tests locally, keeping the call boundaries of [`run`] for the runner.
+//! under the guest's MXCSR. [`advance`] owns every surface, including
+//! under a memory trap. Only front recursion and edge tests may yield.
 mod surface;
 
 use super::lists::fl;
 use crate::glue::{Memory, Result, call, logic_flags, pop, push, ret};
 use crate::preflight::CollisionMemory;
 use crate::queries::object_sphere_pretest;
-use runtime::{CpuAbi, abi};
+use runtime::{CpuAbi, GuestFault, abi};
 use sim_collision::{Entry, WORLD};
-use sim_core::det::{self, Fp};
+use sim_core::det::Fp;
 use std::cmp::Ordering;
 
 pub const ENTRY: u32 = 0x001d_e220;
-pub const SITES: &[u32] = &[AFTER_FRONT, AFTER_LEAF];
-pub const NATIVE_SITES: &[u32] = &[AFTER_FRONT, AFTER_LEAF, surface::AFTER_TEST];
+pub const SITES: &[u32] = &[AFTER_FRONT, surface::AFTER_TEST];
 const AFTER_FRONT: u32 = 0x001d_e295;
 const AFTER_LEAF: u32 = 0x001d_e2ae;
-/// The leaf handler: EAX the context, one stack argument (`ret 4`).
-pub const LEAF: u32 = 0x001d_e2c0;
+
+/// Publish SSE status before an observable store or transfer. An unmasked
+/// exception is an execution fault, never a geometric miss.
+fn commit(c: &mut CpuAbi, fp: &Fp) -> std::result::Result<(), GuestFault> {
+    c.mxcsr = fp.mxcsr().unwrap_or(c.mxcsr);
+    if !fp.exact() {
+        return Err(GuestFault {
+            addr: c.eip,
+            len: 0,
+            access: runtime::guest::Access::Execute,
+            reason: runtime::guest::FaultReason::InvalidOperation,
+        });
+    }
+    Ok(())
+}
 
 fn lane(v: u32) -> [u8; 16] {
     u128::from(v).to_le_bytes()
@@ -40,20 +52,21 @@ fn exit(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
 }
 
 /// `0x1de2a1`: a leaf; EAX the node word.
-fn leaf(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+fn leaf(c: &mut CpuAbi, g: &mut impl CollisionMemory) -> Result {
     c.eax &= 0x7fff;
     logic_flags(c, c.eax);
     push(c, g, c.eax)?;
     c.eax = c.edi;
-    call(c, g, LEAF, AFTER_LEAF)
+    // Keep the retail frame and its return word even when a segment
+    // test yields to the runner in the middle of the edge ring.
+    push(c, g, AFTER_LEAF)?;
+    c.eip = 0x001d_e2c0;
+    surface::entry(c, g)
 }
 
 /// `0x1de230`: a plane node; EAX the node word with bit 15 clear.
-fn node(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-    if !det::guest_env(c.mxcsr) || !det::host_fast_env() {
-        unimplemented!("collision: volume_walk: env (mxcsr {:#x})", c.mxcsr);
-    }
-    let mut fp = Fp::guest(c.mxcsr);
+fn node(c: &mut CpuAbi, g: &mut impl CollisionMemory) -> Result {
+    let mut fp = Fp::for_guest(c.mxcsr);
     c.ecx = g.u32(c.edi)?;
     c.edx = g.u32(c.ecx.wrapping_add(0x24))?;
     let radius = g.u32(c.edi.wrapping_add(0x10))?;
@@ -73,10 +86,7 @@ fn node(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     let front = matches!(fp.comiss(radius, xmm0), Some(Ordering::Greater | Ordering::Equal));
     let negated = fp.sub(0, radius);
     let back = matches!(fp.comiss(xmm0, negated), Some(Ordering::Greater | Ordering::Equal));
-    if !fp.exact() {
-        unimplemented!("collision: volume_walk: operand off the fast path");
-    }
-    c.mxcsr = fp.mxcsr().unwrap_or(c.mxcsr);
+    commit(c, &fp)?;
     c.xmm[0] = lane(xmm0);
     c.xmm[1] = lane(negated);
     c.eax = (c.eax & !0xff) | u32::from(front);
@@ -92,7 +102,7 @@ fn node(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
 }
 
 /// `0x1de295`: the front side is done (or skipped).
-fn after_front(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
+fn after_front(c: &mut CpuAbi, g: &mut impl CollisionMemory) -> Result {
     fl::logic8(c, c.ebx as u8);
     if c.ebx & 0xff == 0 {
         return exit(c, g);
@@ -105,7 +115,7 @@ fn after_front(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
     node(c, g)
 }
 
-pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
+fn segment(c: &mut CpuAbi, g: &mut impl CollisionMemory, pc: u32) -> Result {
     match pc {
         ENTRY => {
             c.eax = g.u32(c.esp.wrapping_add(8))?;
@@ -120,29 +130,17 @@ pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
             node(c, g)
         }
         AFTER_FRONT => after_front(c, g),
-        AFTER_LEAF => exit(c, g),
+        surface::AFTER_TEST => surface::after_test(c, g),
         _ => unimplemented!("collision: volume_walk: entered at {pc:#x}"),
     }
 }
 
-/// Run one plane walk segment and, for a terminal surface, its bounded
-/// ring of segment tests. Under a memory trap expose the original calls.
-/// A long ring yields at the next actual test with its frame intact.
+/// A long ring or a trapped test yields at the segment call with the
+/// surface frame intact. The surface itself never leaves the walk.
 pub fn advance(c: &mut CpuAbi, g: &mut impl CollisionMemory, pc: u32) -> Result {
-    let mut t = if pc == surface::AFTER_TEST {
-        surface::after_test(c, g)?
-    } else {
-        let t = run(c, g, pc)?;
-        if t.kind != abi::CALL || t.target_pc != LEAF || g.trapped()
-            || !det::guest_env(c.mxcsr) || !det::host_fast_env()
-        {
-            return Ok(t);
-        }
-        c.eip = LEAF;
-        surface::entry(c, g)?
-    };
+    let mut t = segment(c, g, pc)?;
     for _ in 0..128 {
-        if t.kind != abi::CALL || t.target_pc != surface::TEST || g.trapped() || !crate::glue::supported(c) {
+        if t.kind != abi::CALL || t.target_pc != surface::TEST || g.trapped() {
             break;
         }
         WORLD.observe_environment(Entry::ObjectSphere, c.mxcsr, c.x87.control);

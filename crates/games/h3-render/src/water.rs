@@ -8,7 +8,9 @@
 //! bundle holds Halo 3's SH instead, so the water takes the SH page's
 //! irradiance for its bent normal over pi (**S**), as `standard.wgsl`
 //! lights a diffuse surface. A surface with no page reads the bundle's
-//! mean light, as a level material does.
+//! mean light, as a level material does. With live cascades the surface
+//! and foam replace the stored ray once and the cube glint shares its
+//! visibility. The sky part of the reflection stays in place.
 //!
 //! The dynamic lights (`water_dynamic`): the view's light list
 //! ([`crate::lights::bytes`], written each draw into the water's view
@@ -27,38 +29,66 @@ use native_render::program::{ProgramSet, ViewInputs};
 
 use super::world::{mean_texel, sh_texture};
 use native_render::water::gpu::{LIGHT_BINDING, LightResource, VIEW_BINDING, Water};
-use native_render::water::Light;
+use native_render::water::{Light, Sun};
+use native_render::water::gpu::SUN_BINDING;
 
 /// Where the atmosphere's uniform is in group 1: after the SH page and its
 /// sampler.
 const ATMOSPHERE_BINDING: u32 = LIGHT_BINDING + 2;
 
-/// The water's light WGSL: the contract's three functions (`water_light`,
+/// The water's light WGSL: the adapter functions (`water_vertex_shadow`, `water_light`,
 /// `water_dynamic`, `water_fog`) over the SH page (group 1, [`LIGHT_BINDING`]
 /// the four layers, the next their sampler) through the lightmap evaluator,
 /// the family's light list at the water's view block
 /// ([`VIEW_BINDING`], in place of the family's binding 4) and the
 /// atmosphere at [`ATMOSPHERE_BINDING`].
 pub fn light_wgsl() -> String {
+    light_source(false)
+}
+
+fn light_source(per_vertex: bool) -> String {
+    let shadow = crate::lights::shadow_wgsl([SUN_BINDING, SUN_BINDING + 1, SUN_BINDING + 2]);
+    let sample = crate::lights::SUN_WGSL;
+    // Only one entry point may reach the depth texture on a device
+    // with 16 fragment textures. Use the displaced, tessellated mesh.
+    let (vertex, fragment) = if per_vertex {
+        ("h3_sun_visibility(w, world, geo)", "v.visibility")
+    } else {
+        ("1.0", "h3_sun_visibility(1.0 / v.position.w, v.world, normalize(v.normal))")
+    };
+    let receiver = format!(
+        "fn water_vertex_shadow(w: f32, world: vec3f, geo: vec3f) -> f32 {{ return {vertex}; }}\nfn water_visibility(v: V) -> f32 {{ return {fragment}; }}"
+    );
     // The light block's list is the family's group 0 binding 4; here it is
     // the water's view block.
     let core = crate::lights::LIGHTS_CORE_WGSL.replace("@group(0) @binding(4)", &format!("@group(0) @binding({VIEW_BINDING})"));
     format!(
-        "{}\n{core}\n{}\n{}\n@group(1) @binding({LIGHT_BINDING}) var water_sh: texture_2d_array<f32>;\n@group(1) @binding({}) var water_sh_sampler: sampler;\n@group(1) @binding({ATMOSPHERE_BINDING}) var<uniform> water_atmosphere: H3Atmosphere;\n{}",
+        "{}\n{core}\n{shadow}\n{sample}\n{receiver}\n{}\n{}\n@group(1) @binding({LIGHT_BINDING}) var water_sh: texture_2d_array<f32>;\n@group(1) @binding({}) var water_sh_sampler: sampler;\n@group(1) @binding({ATMOSPHERE_BINDING}) var<uniform> water_atmosphere: H3Atmosphere;\n{}",
         shaders::psh::LIGHTMAP_WGSL,
         native_render::surface_fog::WGSL,
         crate::ATMOSPHERE,
         LIGHT_BINDING + 1,
         r#"
-fn water_light(lightmap: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
-    let e = xps_lightmap_halo3(
-        textureSample(water_sh, water_sh_sampler, lightmap, 0),
-        textureSample(water_sh, water_sh_sampler, lightmap, 1),
-        textureSample(water_sh, water_sh_sampler, lightmap, 2),
-        textureSample(water_sh, water_sh_sampler, lightmap, 3),
-        n,
-    );
-    return e / 3.14159265;
+fn water_light(v: V, n: vec3f, r: vec3f) -> WaterLight {
+    let s0 = textureSample(water_sh, water_sh_sampler, v.lightmap, 0);
+    let s1 = textureSample(water_sh, water_sh_sampler, v.lightmap, 1);
+    let s2 = textureSample(water_sh, water_sh_sampler, v.lightmap, 2);
+    let s3 = textureSample(water_sh, water_sh_sampler, v.lightmap, 3);
+    let e = xps_lightmap_halo3(s0, s1, s2, s3, n);
+    if (!h3_sun_active()) { return water_baked(e / WATER_PI, r); }
+
+    let visibility = water_visibility(v);
+    let sun = h3_sun_at_visibility(s0, s1, s2, s3, visibility);
+    let light = max(h3_sun_irradiance(e, sun, n, false), vec3f(0.0)) / WATER_PI;
+    // Evaluate the material's threshold under an open sky before
+    // applying the live shadow, strength and tint exactly once.
+    var open = sun;
+    open.radiance = max(h3_lights.direct.rgb, vec3f(0.0)) / H3_RAY_IRRADIANCE;
+    open.ambient = vec3f(1.0);
+    let unoccluded = h3_sun_irradiance(e, open, n, false) / WATER_PI;
+    let gain = select(vec3f(0.0), h3_sun_gain(visibility), dot(n, sun.direction) > 0.0 && any(open.radiance > vec3f(0.0)));
+    let authored = select(sun.direction, h3_lights.day_from.xyz, h3_day_on());
+    return WaterLight(light, water_glint(unoccluded, gain), h3_turn(r, sun.direction, authored));
 }
 
 fn water_dynamic(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
@@ -74,11 +104,17 @@ fn water_fog(world: vec3<f32>, eye: vec3<f32>) -> WaterFog {
 }
 
 /// The light Halo 3's water reads: the SH page and its sampler, the
-/// atmosphere, and a view block the size of the family's light list.
+/// atmosphere, cascades and a view block the size of the family's light
+/// list. The installed water selects its stage from the device limit.
 pub fn light() -> Light {
+    light_for_sun(Sun { irradiance: None, per_vertex: false })
+}
+
+fn light_for_sun(sun: Sun) -> Light {
     let entry = |binding, visibility, ty| wgpu::BindGroupLayoutEntry { binding, visibility, ty, count: None };
     Light {
-        wgsl: light_wgsl(),
+        wgsl: light_source(sun.per_vertex),
+        sun: Some(sun),
         entries: vec![
             entry(
                 LIGHT_BINDING,
@@ -161,7 +197,9 @@ pub fn new(
             .clone();
         vec![LightResource::Texture(view), LightResource::Sampler(sampler.clone()), LightResource::Buffer(fog.clone())]
     };
-    let water = Water::new(device, queue, pack, textures, &light(), &mut light_for)?;
+    let direct = bundle.and_then(|b| b.manifest.sky_sun).map(|s| s.colour);
+    let sun = Sun::new(direct, device.limits().max_sampled_textures_per_shader_stage);
+    let water = Water::new(device, queue, pack, textures, &light_for_sun(sun), &mut light_for)?;
     logging::info!(target: "native_render", "halo 3 water: {} surfaces, {} triangles tessellated, {} mirror planes", pack.surfaces.len(), water.triangles(), water.planes().len());
     Some(water)
 }
@@ -325,7 +363,10 @@ pub fn draw(
     // h3_scatter already turns and tints the inscatter. Keep that one
     // operation when Studio holds the scene without shadow cascades.
     let day = daylight.map(|d| crate::day::Day { from: d.authored, to_sun: d.to_sun, tint: d.ambient }).or_else(|| crate::day::Day::now(false));
-    let lights = crate::lights::bytes(&taken, [eye[0], eye[1], eye[2]], None, false, day, None);
+    // An authored clock has no Daylight override, but Dynamic still
+    // receives the live sun and both shadow maps at that angle.
+    let live = native_render::sun_world::cascades_live();
+    let lights = crate::lights::bytes(&taken, eye, None, live, day, water.sun_irradiance());
     // The effects the engine made since the last draw that land on the
     // water start ripples.
     let contacts = native_render::water::ripple::take_contacts();
@@ -361,10 +402,27 @@ mod tests {
     /// identifiers here: the parse is the check.
     #[test]
     fn the_water_source_validates() {
-        let module = wgpu::naga::front::wgsl::parse_str(&native_render::water::source(&super::light())).unwrap();
-        wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
-            .validate(&module)
-            .unwrap();
+        for (limit, expected) in [(16, "vs_main"), (17, "fs_main")] {
+            let light = super::light_for_sun(super::Sun::new(Some([1.0; 3]), limit));
+            let source = native_render::water::source(&light);
+            let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+            let info = wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
+                .validate(&module)
+                .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
+            // Check transitive resource use. Even an untaken branch in
+            // the wrong entry point would spend a texture binding there.
+            let (map, global) = module.global_variables.iter().find(|(_, v)| v.name.as_deref() == Some("xps_sun_map")).unwrap();
+            let binding = global.binding.as_ref().unwrap();
+            assert_eq!((binding.group, binding.binding), (0, super::SUN_BINDING + 1));
+            for (i, entry) in module.entry_points.iter().enumerate() {
+                let uses = info.get_entry_point(i);
+                assert_eq!(!uses[map].is_empty(), entry.name == expected, "limit {limit}, {}", entry.name);
+                let textures = module.global_variables.iter().filter(|(handle, v)| {
+                    !uses[*handle].is_empty() && matches!(module.types[v.ty].inner, wgpu::naga::TypeInner::Image { .. })
+                }).count();
+                assert!(textures <= limit as usize, "limit {limit}, {} uses {textures}", entry.name);
+            }
+        }
     }
 
     /// A contact on the water's plane starts the ripple of the size its
@@ -453,13 +511,13 @@ mod tests {
         }
     }
 
-    /// The water's light WGSL gives the contract its three functions, binds
+    /// The water's light WGSL gives the contract its adapter functions, binds
     /// the family's list at the water's view block (not the family's
     /// binding 4), and the atmosphere in group 1 after the SH page.
     #[test]
     fn the_waters_light_wgsl_is_the_contract_over_the_familys_blocks() {
         let w = super::light_wgsl();
-        for f in ["fn water_light(", "fn water_dynamic(", "fn water_fog("] {
+        for f in ["fn water_vertex_shadow(", "fn water_light(", "fn water_dynamic(", "fn water_fog("] {
             assert!(w.contains(f), "{f}");
         }
         assert!(w.contains(&format!("@group(0) @binding({}) var<storage, read> h3_lights: H3Lights;", native_render::water::gpu::VIEW_BINDING)));
@@ -468,6 +526,10 @@ mod tests {
         // The routines are the family's: the same text, not a copy.
         assert!(w.contains(crate::ATMOSPHERE) && crate::STANDARD.contains(crate::ATMOSPHERE));
         assert!(w.contains("fn h3_light(") && crate::lights::LIGHTS_WGSL.contains(crate::lights::LIGHTS_CORE_WGSL));
+        assert!(w.contains(crate::lights::SUN_WGSL));
+        assert!(w.contains("if (!h3_sun_active()) { return water_baked(e / WATER_PI, r); }"));
+        assert!(w.contains("let sun = h3_sun_at_visibility(s0, s1, s2, s3, visibility);"));
+        assert!(w.contains("h3_turn(r, sun.direction, authored)"));
         let layout = super::light();
         assert_eq!(layout.view_bytes, crate::lights::H3_LIGHTS);
         assert_eq!(layout.entries.len(), 3);

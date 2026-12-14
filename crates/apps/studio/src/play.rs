@@ -1755,6 +1755,11 @@ impl Play {
         self.send_maps_rescan(app);
         self.send_script_preview(app, now);
         self.send_shader_overrides(app);
+        // Resolve a stale Player selection before recording the displayed eye.
+        // Otherwise the next frame flies out of a view the held game never showed.
+        if app.pairing.held && !app.pairing.input.captured() {
+            app.pairing.view.editor_at_rest(app.pairing.play_state);
+        }
         self.drive_fly_out(app);
         app.apply_camera_lens();
         self.drive_rest(app, now);

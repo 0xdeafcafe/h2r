@@ -1,0 +1,20 @@
+# The Go host tools under ship/platform: the SteamOS deploy and the Quest
+# checks. They build with the Go in the devenv shell and need no module
+# downloads (the module has no dependencies).
+
+genrule(
+    name = "h2steamos",
+    srcs = glob(["go.mod", "shq/*.go", "steamos/*.go", "cmd/h2steamos/*.go"], exclude = ["**/*_test.go"]),
+    out = "h2steamos",
+    bash = """
+set -euo pipefail
+export GOCACHE="${GOCACHE:-${TMPDIR:-/tmp}/h2steamos-gocache}"
+export CGO_ENABLED=0
+case "$OUT" in /*) out="$OUT" ;; *) out="$PWD/$OUT" ;; esac
+cd "$SRCDIR"
+go build -trimpath -o "$out" ./cmd/h2steamos
+""",
+    executable = True,
+    labels = ["uses_local_filesystem_abspaths"],
+    visibility = ["//ship/platform/..."],
+)

@@ -3,6 +3,7 @@
 //! ordered visit batches (docs/engine/sim-collision/sim-rewrite-collision.md).
 
 pub mod batch;
+pub mod contact;
 pub mod features;
 pub mod instance;
 pub mod liquid;

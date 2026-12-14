@@ -12,7 +12,7 @@ is current:
 |---|---|---|---|
 | Halo 2 | `halo2` | the tag extract into `<data>/tags` (`store_prepare::prepare`, as `h2 tags extract --update`: only what moved) | a map file, the extractor version or a group's layout changed; never extracted is `new` |
 | Map Pack | `halo2` | the `map-pack` converter | its converter version or disc changed |
-| Halo 1 | `halo1` | the `halo1` converter: the tag store import (`h2 import halo1`) | `h1_store_import::converter_version()` (the asset, object and `LEVEL_CONVERTER` versions) or a source changed |
+| Halo 1 | `halo1` | the `halo1` converter: the tag store import (`h2 import halo1`) | `h1_import::import::converter_version()` (the asset, object and `LEVEL_CONVERTER` versions) or a source changed |
 | Halo 3 | `halo3` | the `halo3` converter: the tag store import | `h3_store_import::CONVERTER` or the disc changed |
 
 A converter's staleness is its own stamp (`<data>/packages/stamps/<package>.toml`,

@@ -127,7 +127,7 @@ A hopper takes
 scripted variants only ([live-admin.md](../live-server/admin/live-admin.md), "`PUT /v1/titles/{title}/hopper`").
 
 With a profile signed in to local Live at the Xbox Live menu, run
-`python3 scripts/repro-mm-hopper.py` against the default lineup. It chooses
+`scripts/agent-drive repro-mm-hopper` against the default lineup. It chooses
 Clanker Doubles, checks descriptor 10 and phantom membership in
 `live.matchmaking.trace`, and waits for gameplay. Pass `--socket PATH` to
 select the running game.

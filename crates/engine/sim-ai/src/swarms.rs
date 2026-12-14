@@ -63,7 +63,7 @@ fn swarm<'a>(cx: &'a AiCx<'_>, raw: u32) -> &'a crate::records::Swarm {
     }
 }
 
-fn swarm_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Swarm {
+pub(crate) fn swarm_mut<'a>(cx: &'a mut AiCx<'_>, raw: u32) -> &'a mut crate::records::Swarm {
     let Some(h) = cx.ai.swarms.handle_at(raw as u16) else {
         panic!("sim-ai: swarm slot {:#x} is free", raw & 0xffff);
     };

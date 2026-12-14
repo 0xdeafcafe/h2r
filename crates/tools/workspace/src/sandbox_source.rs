@@ -14,7 +14,7 @@
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health meter (a backing and a fill, drawing two bitmaps the build writes from the shield meter's image) added; Halo 2 or 3, the meter removed ([`crate::sandbox_health`], [`crate::sandbox_health_strip`]) |
 //! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
-//! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias; a weapon that zooms, whose donor HUD has no zoom piece, gets its own copy of that HUD with the zoom pieces of the `hud` sandbox's nearest-zoom weapon added ([`crate::sandbox_zoom_hud`]) |
+//! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias; a weapon that zooms gets its own copy of that HUD when its donor HUD has no zoom piece (the zoom pieces of the `hud` sandbox's nearest-zoom weapon added) or has baked zoom labels (`5x`, `10x`, `2x`) that are not the weapon's magnifications (each label a text of the held weapon's magnification) ([`crate::sandbox_zoom_hud`]) |
 //! | a Halo 1 shader (`shad`) in a retail Halo 2 level | the `stem` and `spas` it names, where the level's copy (or a pass under it) is not the store's main file the shader was built on, become `halo1\<path>` copies of the main file ([`templates`]) |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
 //!
@@ -206,7 +206,8 @@ pub struct Applied {
 }
 
 /// A zooming weapon's own copy of the donor's weapon HUD, with the zoom
-/// pieces of another weapon's HUD added.
+/// pieces of another weapon's HUD added, its baked zoom labels made text of
+/// the held weapon's magnification, or both.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZoomHud {
     /// The weapon.
@@ -215,10 +216,14 @@ pub struct ZoomHud {
     pub hud: TagKey,
     /// The donor's HUD it is a copy of.
     pub base: TagKey,
-    /// The weapon whose HUD gave the zoom pieces.
-    pub zoom_from: TagKey,
+    /// The weapon whose HUD gave the zoom pieces; none when the donor's HUD
+    /// had its own.
+    pub zoom_from: Option<TagKey>,
     /// How many pieces (widgets and screen effects) were added.
     pub pieces: usize,
+    /// How many baked zoom label widgets became a text widget of the
+    /// weapon's magnification ([`zoom::replace_labels`]).
+    pub labels: usize,
 }
 
 /// The scenario and globals of a level, read from `inner` with the swaps
@@ -246,6 +251,8 @@ pub struct SandboxSource<S> {
     /// the pixels behind their raw resources by hash.
     strip_bitmaps: BTreeMap<TagKey, LooseTag>,
     strip_pixels: HashMap<[u8; 32], Vec<u8>>,
+    /// CE equipment materials and model resources shared by this build.
+    kit: h1_convert::kit::Palette,
     /// The inner source's keys, read once when a sheet asks.
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
@@ -303,6 +310,7 @@ impl<S: TagSource> SandboxSource<S> {
             pins: None,
             strip_bitmaps: BTreeMap::new(),
             strip_pixels: HashMap::new(),
+            kit: Default::default(),
             held: None,
             hud_globals: None,
             player_huds: None,
@@ -560,15 +568,13 @@ impl<S: TagSource> SandboxSource<S> {
     fn owner(&self, key: &TagKey) -> Option<&str> {
         let by_prefix = self
             .resolved
-            .sandboxes
-            .iter()
+            .sources()
             .filter(|s| !s.prefix.is_empty() && key.path.starts_with(&s.prefix))
             .map(|s| s.id.as_str())
             .next();
         by_prefix.or_else(|| {
             self.resolved
-                .sandboxes
-                .iter()
+                .sources()
                 .find(|s| s.prefix.is_empty())
                 .map(|s| s.id.as_str())
         })
@@ -1619,47 +1625,98 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     /// The HUD a weapon draws, `base` being the donor's. A weapon that does
-    /// not zoom, or whose donor HUD has zoom pieces, or whose row says
-    /// `no_zoom_hud`, draws `base`. Otherwise it draws a copy of `base`
-    /// (`<weapon>_zoom_hud`) with the zoom pieces of the HUD sandbox's
-    /// weapon whose zoom is nearest ([`zoom::distance`], then the sandbox's
-    /// `zoom_donors`): the zoomed crosshair, zoom label and scope screen
-    /// effect, copied whole with their zoom state words. With no such
-    /// weapon it is an error naming the weapon.
+    /// not zoom, or whose row says `no_zoom_hud`, draws `base`. Otherwise it
+    /// draws a copy of `base` (`<weapon>_zoom_hud`) when the copy differs:
+    ///
+    /// - `base` has no zoom piece: the copy has the zoom pieces of the HUD
+    ///   sandbox's weapon whose zoom is nearest ([`zoom::distance`], then the
+    ///   sandbox's `zoom_donors`): the zoomed crosshair, zoom label and scope
+    ///   screen effect, copied whole with their zoom state words. With no
+    ///   such weapon it is an error naming the weapon.
+    /// - the HUD has baked zoom labels (`5x`, `10x`, `2x`) and the weapon's
+    ///   own magnifications are not their numbers: the copy draws each label
+    ///   as a text of the held weapon's magnification ([`Self::relabel`]).
     fn zoom_hud(&mut self, weapon: &LooseTag, base: TagKey, hud_sandbox: &str) -> Result<TagKey> {
         let key = weapon.key.clone();
         let Some(mine) = zoom::zoom_of(&self.rec_of(weapon)?) else { return Ok(base) };
         let Some(base_tag) = self.inner.read(&base)? else {
             return Err(self.fail(&key, format!("its HUD is {base}, which the store lacks")));
         };
-        let mut hud = self.rec_of(&base_tag)?;
-        if zoom::has_zoom(&hud) || self.opts_out_of_zoom_hud(&key) {
+        if self.opts_out_of_zoom_hud(&key) {
             return Ok(base);
         }
-        let (from, from_hud) = self.zoom_donor(&key, mine, hud_sandbox)?;
-        let pieces = zoom::add_zoom(&mut hud, &from_hud).map_err(|e| self.fail(&key, format!("{from}: {e}")))?;
+        let mut hud = self.rec_of(&base_tag)?;
+        // The HUD the labels come from: the donor's, or the weapon's whose pieces were added.
+        let (mut labels_of, mut zoom_from, mut pieces) = (base.clone(), None, 0);
+        if !zoom::has_zoom(&hud) {
+            let (from, from_hud, from_rec) = self.zoom_donor(&key, mine, hud_sandbox)?;
+            pieces = zoom::add_zoom(&mut hud, &from_rec).map_err(|e| self.fail(&key, format!("{from}: {e}")))?;
+            (labels_of, zoom_from) = (from_hud, Some(from));
+        }
+        let labels = self.relabel(&key, &labels_of, mine, &mut hud, hud_sandbox)?;
+        if zoom_from.is_none() && labels == 0 {
+            return Ok(base);
+        }
         let derived = TagKey::new(FourCC(*b"nhdt"), format!("{}_zoom_hud", key.path));
         if self.inner.read(&derived)?.is_some() {
             return Err(self.fail(&key, format!("a generated HUD would replace {derived}")));
         }
         let out = self.tag_of(&derived, &base_tag, &hud)?;
         self.zoom_huds.insert(derived.clone(), out);
-        self.applied.zoom_huds.push(ZoomHud { weapon: key, hud: derived.clone(), base, zoom_from: from, pieces });
+        self.applied.zoom_huds.push(ZoomHud { weapon: key, hud: derived.clone(), base, zoom_from, pieces, labels });
         Ok(derived)
+    }
+
+    /// Makes the baked zoom labels of `hud` (the HUD `hud_key`'s, as the
+    /// HUD sandbox's `zoom_labels` lists them) text of the held weapon's
+    /// magnification when the weapon's own magnifications `mine` are not
+    /// their numbers; how many it made. A HUD with labels that the table
+    /// does not list, or lists as other numbers, is an error naming the
+    /// weapon and the HUD.
+    fn relabel(&self, weapon: &TagKey, hud_key: &TagKey, mine: zoom::Zoom, hud: &mut Record, hud_sandbox: &str) -> Result<usize> {
+        let found = zoom::labels(hud);
+        if found.is_empty() {
+            return Ok(0);
+        }
+        let Some(x) = self.resolved.provider(hud_sandbox) else {
+            return Err(self.fail(weapon, format!("the HUD sandbox {hud_sandbox:?} is not in the set")));
+        };
+        let mut numbers: Vec<u32> = found.iter().map(|&(_, n)| n).collect();
+        numbers.sort_unstable();
+        numbers.dedup();
+        match x.zoom_labels.get(&hud_key.path) {
+            Some(listed) if *listed == numbers => {}
+            Some(listed) => {
+                return Err(self.fail(
+                    weapon,
+                    format!("its HUD {hud_key} has zoom labels {numbers:?}; sandbox {} lists {listed:?} in `zoom_labels`", x.id),
+                ));
+            }
+            None => {
+                return Err(self.fail(
+                    weapon,
+                    format!("its HUD {hud_key} has zoom labels {numbers:?} that sandbox {} does not list in `zoom_labels`", x.id),
+                ));
+            }
+        }
+        if zoom::fits(&zoom::magnifications(mine), &numbers) {
+            return Ok(0);
+        }
+        zoom::replace_labels(hud).map_err(|e| self.fail(weapon, format!("{hud_key}: {e}")))
     }
 
     /// Whether a sandbox row names `weapon` with `no_zoom_hud`.
     fn opts_out_of_zoom_hud(&self, weapon: &TagKey) -> bool {
-        self.resolved.sandboxes.iter().flat_map(|s| s.roles.values()).any(|row| {
+        self.resolved.sources().flat_map(|s| s.roles.values()).any(|row| {
             matches!(row, crate::sandbox::Row::Tag(p)
                 if p.no_zoom_hud && (p.key == *weapon || p.precision.as_ref() == Some(weapon)))
         })
     }
 
     /// The weapon of the `hud` axis's sandbox whose HUD has zoom pieces and
-    /// whose zoom is nearest `mine`, with its HUD's record.
-    fn zoom_donor(&mut self, weapon: &TagKey, mine: zoom::Zoom, hud_sandbox: &str) -> Result<(TagKey, Record)> {
-        let Some(x) = self.resolved.get(hud_sandbox) else {
+    /// whose zoom is nearest `mine`, with its HUD's key and record.
+    fn zoom_donor(&mut self, weapon: &TagKey, mine: zoom::Zoom, hud_sandbox: &str) -> Result<(TagKey, TagKey, Record)> {
+        let Some(x) = self.resolved.provider(hud_sandbox) else {
             return Err(self.fail(weapon, format!("the HUD sandbox {hud_sandbox:?} is not in the set")));
         };
         let mut cands: Vec<(usize, String, TagKey)> = Vec::new();
@@ -1674,7 +1731,7 @@ impl<S: TagSource> SandboxSource<S> {
             }
         }
         let sandbox = x.id.clone();
-        let mut best: Option<((i64, i64), usize, String, TagKey, Record)> = None;
+        let mut best: Option<((i64, i64), usize, String, TagKey, TagKey, Record)> = None;
         for (rank, role, k) in cands {
             let Some(tag) = self.inner.read(&k)? else { continue };
             let rec = self.rec_of(&tag)?;
@@ -1686,12 +1743,12 @@ impl<S: TagSource> SandboxSource<S> {
                 continue;
             }
             let order = (zoom::distance(mine, theirs), rank, role);
-            if best.as_ref().is_none_or(|(d, r, n, _, _)| order < (*d, *r, n.clone())) {
-                best = Some((order.0, order.1, order.2, k, hud));
+            if best.as_ref().is_none_or(|(d, r, n, _, _, _)| order < (*d, *r, n.clone())) {
+                best = Some((order.0, order.1, order.2, k, h.clone(), hud));
             }
         }
         match best {
-            Some((_, _, _, k, hud)) => Ok((k, hud)),
+            Some((_, _, _, k, hud_key, hud)) => Ok((k, hud_key, hud)),
             None => Err(self.fail(
                 weapon,
                 format!(
@@ -1896,11 +1953,20 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         keys.extend(self.zoom_huds.keys().cloned());
         keys.extend(self.pins.iter().flat_map(|p| p.made().keys().cloned()));
         keys.extend(self.strip_bitmaps.keys().cloned());
+        keys.extend(self.kit.keys().cloned());
         keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
-        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)).or_else(|| self.zoom_huds.get(key)).or_else(|| self.pins.as_ref().and_then(|p| p.made().get(key))).or_else(|| self.strip_bitmaps.get(key)) {
+        if let Some(t) = self
+            .done
+            .get(key)
+            .or_else(|| self.port_graphs.get(key))
+            .or_else(|| self.zoom_huds.get(key))
+            .or_else(|| self.pins.as_ref().and_then(|p| p.made().get(key)))
+            .or_else(|| self.strip_bitmaps.get(key))
+            .or_else(|| self.kit.get(key))
+        {
             return Ok(Some(t.clone()));
         }
         if self.numbers_apart.as_ref() == Some(key) {
@@ -1916,6 +1982,20 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         // the index of its named material in the globals this build writes.
         if let Some(names) = &self.material_names {
             sheets::resolve_material_names(&mut tag, names).map_err(|why| self.fail(key, why))?;
+        }
+        if let Some(model) = h1_convert::kit::Model::for_key(key) {
+            let target = self.resolved.get(&self.target).expect("checked in new");
+            let weapons = facets::axis_sandbox(&self.resolved, target, "weapons");
+            if weapons.store_game() == Some(level_store::key::Game::Halo1)
+                && matches!(weapons.roles.get(model.role()), Some(crate::sandbox::Row::Tag(p)) if model.matches_weapon(&p.key))
+            {
+                let rebuilt = self
+                    .kit
+                    .render_model(&mut self.inner, model, &tag)
+                    .map_err(|why| self.fail(key, why))?;
+                self.done.insert(key.clone(), rebuilt.clone());
+                return Ok(Some(rebuilt));
+            }
         }
         if key.group == FourCC(*b"jmad") {
             weapon_modes::bind(&self.resolved, &self.target, &mut tag)
@@ -1960,6 +2040,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         if let Some(bytes) = self.strip_pixels.get(&raw.hash).filter(|b| b.len() == raw.len as usize) {
             return Ok(bytes.clone());
         }
+        if let Some(bytes) = self.kit.raw(raw) {
+            return Ok(bytes.to_vec());
+        }
         self.inner.raw(raw)
     }
 
@@ -1967,10 +2050,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         self.inner.groups()
     }
 
-    /// A swapped tag (scenario, globals, lists) is no bitmap: its region is
-    /// the inner source's.
+    /// Generated textures carry their own resources.
     fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<tags::repo::LowDetail>> {
-        if self.strip_bitmaps.contains_key(key) {
+        if self.strip_bitmaps.contains_key(key) || self.kit.get(key).is_some() {
             return Ok(None);
         }
         self.inner.low_detail_region(key)

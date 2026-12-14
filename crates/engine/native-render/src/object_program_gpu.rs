@@ -72,6 +72,9 @@ use frame_scene::{
 };
 use crate::program::{ViewInputs, bias_signed, frame_pixel, frame_vertex, sampler_descriptor};
 
+/// Per-view light for a translated opaque body, sampled at issue time.
+pub type LiveLighting<'a> = dyn Fn(frame_scene::InstanceKey) -> Option<frame_scene::Lighting> + 'a;
+
 /// Shader state for the object-layer prefix. The hardware row is the drained device's;
 /// material bank 1 register 0 is the source of a subsequent dirty upload
 /// (shader context +0x1630, dirty mask +0x1734).
@@ -2759,7 +2762,7 @@ impl LitObjects {
         texaccum: Option<Texaccum<'_>>,
     ) -> Result<ExternalDraws, &'static str> {
         self.draws_with_view(
-            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None, None, None, false,
+            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None, None, None, None, false,
         )
     }
 
@@ -2771,6 +2774,8 @@ impl LitObjects {
     /// size [`crate::object_program::SCENE_COPY_SIZE`]. Such a draw is
     /// refused without its copy. Only the opaque object run supplies
     /// `atmosphere`, excluding sky, first person and later layers.
+    /// `live` samples a level-provided body light at issue time. It
+    /// applies to lit opaque body draws in a view with sun cascades.
     #[allow(clippy::too_many_arguments)]
     pub fn draws_with_view(
         &mut self,
@@ -2788,10 +2793,11 @@ impl LitObjects {
         scene_copy: Option<Texaccum<'_>>,
         camera: Option<Texaccum<'_>>,
         atmosphere: Option<crate::surface_fog::Atmosphere>,
+        live: Option<&LiveLighting<'_>>,
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         let Some(armed) = crate::object_tap::armed() else {
-            return self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, require_pipeline);
+            return self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, live, require_pipeline);
         };
         // An armed object: note its draws, then what the encode made of them
         // ([`crate::object_tap`]).
@@ -2800,7 +2806,7 @@ impl LitObjects {
         for (_, d) in draws.iter().filter(|(_, d)| d.instance.0 == armed) {
             crate::object_tap::note(d.tapped(&label, target_size, Some(depth_format)));
         }
-        let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, require_pipeline);
+        let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, live, require_pipeline);
         match &made {
             Ok(_) => crate::object_tap::encoded_from(start),
             Err(why) => crate::object_tap::drop_from(start, why),
@@ -2825,14 +2831,37 @@ impl LitObjects {
         scene_copy: Option<Texaccum<'_>>,
         camera: Option<Texaccum<'_>>,
         atmosphere: Option<crate::surface_fog::Atmosphere>,
+        live: Option<&LiveLighting<'_>>,
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         if draws.is_empty() {
             return Err("no object draws");
         }
         let mut issued: Vec<(&(u32, PlannedDraw), (VertexUniforms, PixelUniforms))> = Vec::with_capacity(draws.len());
+        // Instances are planned part by part. Sample once per body run,
+        // then update only the light inputs in the existing upload blocks.
+        let mut last = None;
         for d in draws {
-            let blocks = self.issued(d.0, &d.1, view, projection_factor, texaccum, view_copy, scene_copy, camera).ok_or("object draw inputs unavailable")?;
+            let mut blocks = self.issued(d.0, &d.1, view, projection_factor, texaccum, view_copy, scene_copy, camera).ok_or("object draw inputs unavailable")?;
+            if let Some(sample) = live {
+                let draw = &d.1;
+                let model = &self.models[&d.0];
+                let pass = &model.programs[draw.program].pass;
+                if self.sun_live && draw.aux_depth.is_none() && pass.program.pixel_options.sun_receive
+                    && crate::object_program::reads_body_light(&pass.implementation)
+                {
+                    let part = &model.parts[draw.part];
+                    if !part.structure_lit.contains(&Some((draw.program, draw.buffer))) {
+                        if !matches!(&last, Some((key, _)) if *key == draw.instance) {
+                            last = Some((draw.instance, sample(draw.instance)));
+                        }
+                        if let Some((_, Some(light))) = &last {
+                            crate::object_program::bind_live_light(&pass.implementation, part.shader, light, &mut blocks.0, &mut blocks.1)
+                                .map_err(|_| "object live light input unavailable")?;
+                        }
+                    }
+                }
+            }
             issued.push((d, blocks));
         }
         // Whether each draw found its pipeline and texture group resident.

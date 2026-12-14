@@ -312,6 +312,7 @@ fn volume_surface_matches_the_guest_including_all_edge_tests() {
             ("edge only", 1.125, 0., 0., 0.25, 0, None),
             ("tangent", 1., 1., 0.5, 0.5, 0, None),
             ("all", 0., 0., 0., 2., 0, None),
+            ("inexact", 0.97, 0.11, 0.28, 0.34, 0, None),
             ("duplicates", 0., 0., 0., 2., 1, None),
             ("full", 0., 0., 0., 2., 256, None),
             ("broken", 0., 0., 0., 2., 0, Some(0)),
@@ -332,12 +333,16 @@ fn volume_surface_matches_the_guest_including_all_edge_tests() {
                     m.word(list + 4 + 4 * i, if count == 1 { 1 } else { 400 + i });
                 }
             }
-            let c = start(&mut rng, volume_walk::ENTRY);
-            compare(oracle, &c, &m, name, volume_walk::ENTRY, &[], &|c, m, pc| {
-                let t = volume_walk::advance(c, m, pc)?;
-                assert_eq!(t.target_pc, HARNESS_EXIT, "{name}: unexpected guest dispatch");
-                Ok(t)
-            });
+            for mxcsr in [0x1f80, 0x3f80, 0x5f80, 0x7f80, 0x9fa0] {
+                let mut c = start(&mut rng, volume_walk::ENTRY);
+                c.mxcsr = mxcsr;
+                let name = format!("{name} mxcsr {mxcsr:#x}");
+                compare(oracle, &c, &m, &name, volume_walk::ENTRY, &[], &|c, m, pc| {
+                    let t = volume_walk::advance(c, m, pc)?;
+                    assert_eq!(t.target_pc, HARNESS_EXIT, "{name}: unexpected guest dispatch");
+                    Ok(t)
+                });
+            }
         }
     });
 }

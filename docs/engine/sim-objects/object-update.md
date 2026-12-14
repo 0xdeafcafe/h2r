@@ -4,16 +4,9 @@ Status: Partly built. Slices 1, 3, 4, 5, 6a, 6b, 6c, 7a, 7b, 8, 9, 10 and 11 hav
 Code: `crates/engine/sim-objects` (kernels and typed views, no `runtime` dependency: `src/wake.rs` the wake leaves, `src/events.rs` the tick's events, `src/damage.rs` the damage and kill event reads, `src/damage_update.rs` the damage update kernel, `src/bounds.rs` the bounds kernel, `src/functions/curve.rs` the tag-function curve evaluator, `src/phase.rs` the walks' working set), `crates/engine/engine/src/sim_objects` (the guest boundary: `BODIES`, `drive`, `supported`, retail frame helpers; `walks.rs`, `object.rs`, `wake.rs` the slice 1 bodies; `functions/` the slice 3 bodies, `functions/parity.rs` the curve evaluator's capture arm; `damage.rs` the event recorders; `item.rs`, `scenery.rs`, `device.rs`, `machine.rs`, `bloc.rs`, `creature.rs`, `projectile.rs`, `projectile_step.rs` the slice 11 bodies over `sse.rs` (scalar SSE on the guest registers) and `alu.rs` (shift and 16-bit flag idioms); `weapon/` the slice 9 body, one file per state group; `vehicle.rs` the slice 10 bodies; `biped/` the slice 7a bodies, `biped/post/` the slice 7b bodies; `post.rs`, `pose.rs`, `bounds.rs`, `transform.rs` the slice 4 bodies over `xform.rs` (the node-matrix rows); `unit.rs` the aim update `c7840` (`sim_physics::unit_aim::step`); `unit_state/` the slice 6b bodies; `unit_anim.rs` the slice 6c body; `native_walk.rs` the walk table and its counters), `crates/engine/sim-bridge/src/sim_objects.rs` (installer), `crates/engine/sim-bridge/src/callouts.rs`, `sim_projectile.rs` and `sim_damage_update.rs` (the typed entries), `crates/engine/engine/src/lights_seam` (the lights' `World` row). Tests: `crates/engine/engine/src/sim_objects/native_walk/tests.rs` (the walk table, its float-free bodies and its counters), `crates/engine/sim-objects/src/phase.rs` (the working set), `crates/engine/engine/src/sim_objects/tests.rs` (the dispatcher, guarding, finalize and a leaf on a synthetic pool), `crates/engine/engine/src/sim_objects/functions/tests.rs` (the slice 3 helpers and the import dispatcher on synthetic memory), `crates/engine/engine/src/sim_objects/functions/curve_tests.rs` (the curve kernel against the `function_eval` oracle, and the arm's counters), `crates/engine/engine/src/sim_objects/damage/tests.rs` (the recorders), `crates/engine/engine/src/sim_objects/biped/tests.rs` (the slice 7a leaves, and the biped update's frame, callouts and stores), `crates/engine/engine/src/lights_seam/tests.rs` (the lights row's callees, callouts and stores on a synthetic light array), `crates/engine/sim-bridge/src/sim_objects.rs` (the installer, the guard, the event observers, and resumes at a body's sites on the unit shell), `crates/engine/engine/tests/sim_objects_differential.rs` (fused transcripts and mixed frames against the lifted original for every slice 1, slice 3, slice 4, slice 5, slice 6a, slice 6b, slice 6c, slice 7a, slice 7b, slice 8, slice 9, slice 10 and slice 11 root, comparing the integer registers, flags, memory, MXCSR, XMM registers and x87 state at every callout and return (`FLOAT_OPT_OUT` lists the roots that do not, each with its reason), feature `differential`), `crates/engine/sim-objects/src/wake/tests.rs` (the wake kernels), `crates/engine/sim-objects/src/damage/tests.rs` (the event reads), `crates/engine/sim-objects/src/bounds/tests.rs` (the bounds kernel), `crates/engine/engine/src/sim_objects/bounds/tests.rs` (`bdef0` against that kernel), and the views in `crates/engine/sim-objects` and `crates/engine/sim-state`.
 Native only, no switch.
 
-The contract page for phase 3 of the simulation rewrite: the object walks,
-the per-object pre- and post-update, the type dispatchers, function values,
-change colours, the post-update shell and lights. The design, its decisions
-and its slices are in [sim-rewrite-objects.md](sim-rewrite-objects.md); this
-page records what each entry and callout takes and returns, what the
-static reading resolved, and which registers each call site relies on. The
-rule every body keeps is the callout contract in that page's section 5: at
-every call out and every return, `esp`, the frame slots read later and all
-eight integer registers equal retail's.
-
+[sim-rewrite-objects.md](sim-rewrite-objects.md) describes phase 3 of the
+simulation rewrite. At every callout and return the object update must
+match retail's `esp`, frame slots read later and eight integer registers.
 
 ## Bodies by slice
 
@@ -172,19 +165,7 @@ guest caller ──call──▶ point ──▶ async entry (Cx)
 |---|---|---|---|
 | `f8de0` `PROJECTILE_UPDATE` | `sim_objects::projectile::update` | `sim_projectile::ProjectileCalls` | `engine::sim_objects::projectile` |
 | `b9b90`, `1c4b00` (replica settle, component sync); `fc030` (collision); `17c0e0` (contrail point spawn); `f87f0` (target point); `fc330` (detonation), `fcbc0` (effect spawn), `fcea0` (sound spawn); `faa60` (hit) | `sim_objects::{projectile_sync, projectile_collide, trail_spawn, projectile_target, projectile_detonate, projectile_hit}` | `sim_projectile_tree` (over `sim_damage_appliers::callees::Rt`) | (none: the lifted body stays only as the differential's original; `sim_projectile_tree/tests.rs` and its `tests/spawn.rs`, `tests/target.rs`, `tests/ends.rs` and `tests/hit.rs` run each entry against it through `lifted_diff`; [lifted-to-rust-map.md](../sim-bridge/lifted-to-rust-map.md), "Projectile tree") |
-| `b6f10`, `b7060`, `b7150` `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS`, `OBJECTS_FINALIZE`; `108c60` `OBJECT_TYPE_UPDATE` | `sim_objects::object_walks::{pre_physics, post_physics, finalize, type_update}` | `engine::tick_phases::object_walks` | (none: the register-level bodies are gone from the installed table, `engine::sim_objects::{walks, object}` stay as test oracles; `sim-bridge/src/sim_walks/tests.rs` runs each entry against the lifted body through `lifted_diff`). The entries are `replaces_guest`. The walks read the objects array, the list and the headers through the host at retail's points (one borrow for consecutive idle slots, with the pool shape and bitmap read afresh after every write or callout) and call `bc470`, `bc820`, `109580`, `109660`, `fd910`, `b83b0`, `b8460`, `bf380` and each type slot as guest calls; finalize records its `ObjectDeleted` event before each delete. Each guest entry returns retail's `eax` |
-
-After a unit or biped callout, `ObjectTable::reload_after_call` holds one
-memory guard and resolves the array header once for the tree. It reuses the traversal stack and stages each read before swapping buffers. An allocation change triggers a full import.
-
-`VehicleCalls::record` reads the header and body under one guard.
-`flush` skips clean bodies and compares 32-byte blocks, writing only
-contiguous runs of changed bytes, including runs crossing block boundaries.
-No guard crosses a guest call.
-
-The tick calls the three walk kernels directly after publishing the phase's inputs to the arena. The compatibility seam imports the phase's writes after the walk. The registered guest entries use the same kernels for calls from outside the tick.
-
-Callbacks within a walk can allocate, delete and relink objects. Each visit batches its bitmap, header and eligible body reads under one guest-memory borrow, then releases it before calling back. The next visit reads the pool's current shape.
+| `b6f10`, `b7060`, `b7150` `OBJECTS_PRE_PHYSICS`, `OBJECTS_POST_PHYSICS`, `OBJECTS_FINALIZE`; `108c60` `OBJECT_TYPE_UPDATE` | `sim_objects::object_walks::{pre_physics, post_physics, finalize, type_update}` | `engine::tick_phases::object_walks` | (none: the register-level bodies are gone from the installed table, `engine::sim_objects::{walks, object}` stay as test oracles; `sim-bridge/src/sim_walks/tests.rs` runs each entry against the lifted body through `lifted_diff`). The entries are `replaces_guest`. The walks read the objects array, the list and the headers through the host at retail's points (the high-water mark and the bitmap once per scan, never cached across a callout) and call `bc470`, `bc820`, `109580`, `109660`, `fd910`, `b83b0`, `b8460`, `bf380` and each type slot as guest calls; finalize records its `ObjectDeleted` event before each delete. Each guest entry returns retail's `eax` |
 | `10a2f0` `SCENERY_UPDATE` | `sim_objects::scenery::update` | `sim_scenery::SceneryCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_scenery/tests.rs` runs the entry against the lifted body through `lifted_diff`) |
 | `106790` `DEVICE_UPDATE` | `sim_objects::device::update` | `sim_device::DeviceCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_device/tests.rs` runs the entry against the lifted body through `lifted_diff`) |
 | `1152e0` `MACHINE_UPDATE` | `sim_objects::machine::update` | `sim_machine::MachineCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_machine/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; its x87 sums (the cycling rate, the door's `fistp` word) run on the `x87` crate under control word `0x027f`, and the callouts that fill a block use retail's frame addresses under the entry's `ESP`. `115a40` (slot `+48`) is the lifted body's |
@@ -192,6 +173,15 @@ Callbacks within a walk can allocate, delete and relink objects. Each visit batc
 | `d5de0` `OBJECT_DAMAGE_UPDATE` | `sim_objects::damage_update::update` | `sim_damage_update::DamageCalls` | (none: the register-level body is gone; `sim-bridge/src/sim_damage_update/tests.rs` runs the entry against the lifted body through `lifted_diff`). The entry is `replaces_guest`; the Halo 1 health model's `before` and `after` run around it by the point's chain. The body is stored before each callout and reloaded after, the callees that take pointers get retail's `0x80`-byte frame under the entry's `ESP` (the damage owner at `+34` and `+40`, the origin block at `+28`, `da110`'s result block at `+4c`), and the dword `d8b50` is passed is built over the frame slot at `+24` as retail leaves it |
 | `179730` `EFFECT_CULLED` | `sim_effects::bodies::culled` | `sim_effect_bodies::CullCalls` | row 15's host (`engine::effects_seam::host`) |
 | `1774f0` `EFFECT_DELETE` | `sim_effects::bodies::delete` | `sim_effect_bodies::DeleteCalls` | row 15's host (`engine::effects_seam::host`) |
+
+`VehicleCalls::record` reads the header and body under one guard.
+`flush` skips clean bodies and compares 32-byte blocks, writing only
+contiguous runs of changed bytes, including runs crossing block boundaries.
+No guard crosses a guest call.
+
+The tick calls the three walk kernels directly after publishing the phase's inputs to the arena. The phase ends with a read of the writes made during the walk. The registered guest entries use the same kernels for calls from outside the tick.
+
+`object_walks::visit_next` scans skipped slots and the next eligible slot in one memory borrow. It releases the borrow before writing a header or calling back. A callback can allocate, delete or relink objects, so the next scan reads the array shape and bitmap again, even within the same bitmap word.
 
 Leaf queries with no callee of their own, or with a callee that is itself
 Rust, are typed entries too, one kernel per leaf and one differential case
@@ -229,18 +219,31 @@ register, not its low byte.
 
 The rules, in `crates/engine/sim-bridge/src/callouts.rs`:
 
-- **Registers.** A callout states every register its callee reads (the lifted C at `/Volumes/Builds/h2recomp/image/src/shard_*.c` shows which, hidden
-  `ebx`/`xmm` arguments included). `GuestCall` sets `EAX`, `ECX`, `EDX`, `EBX`, `ESI`, `EDI`, `XMM0` to `XMM7` and the stack arguments; the result is read from
-  the returned `Regs`. Each host module's header tables its callees' registers in and out. A debug build panics at a callout that leaves a register unset the
-  callee reads, by its label ([Live-in check](../../recompiler/locate/locate.md#live-in-check)).
-- **State.** The kernel keeps its state in Rust; nothing but the arguments goes in and the result comes out. A callee that reads a pool the kernel holds (the
-  lights' link and list removal) gets it written back first and re-imported after.
-- **Scratch.** A callee that takes a pointer gets a block below the entry's `ESP` (`callouts::Scratch`), each call reserving it.
-- **x87 and MXCSR.** The x87 stack is empty at a callout but for the callee's operands, which `GuestCall::st` loads in order (the last is `st(0)`); a result in
-  `st(0)` comes back in `Regs::st0`, 80-bit, and the driver pops it (`hooks::entry`). The kernels compute `f32` in round-to-nearest with no flush.
-- **Faults.** A failed callout panics with the callee named (`callouts::failed`).
-- **Tests.** Each typed entry runs against the register-level body it replaces, on one image with one set of fake callees, comparing the callout log and memory:
-  `sim_effect_bodies/tests.rs`; the projectile kernel against its body in `engine::sim_objects::projectile_tests`.
+- **Registers.** A callout states every register its callee reads (the
+  lifted C at `/Volumes/Builds/h2recomp/image/src/shard_*.c` shows which,
+  hidden `ebx`/`xmm` arguments included). `GuestCall` sets `EAX`, `ECX`,
+  `EDX`, `EBX`, `ESI`, `EDI`, `XMM0` to `XMM7` and the stack arguments;
+  the result is read from the returned `Regs`. Each host module's header
+  tables its callees' registers in and out. A debug build panics at a
+  callout that leaves a register unset the callee reads, by its label
+  ([Live-in check](../../recompiler/locate/locate.md#live-in-check)).
+- **State.** The kernel keeps its state in Rust; nothing but the
+  arguments goes in and the result comes out. A callee that reads a pool
+  the kernel holds (the lights' link and list removal) gets it written
+  back first and re-imported after.
+- **Scratch.** A callee that takes a pointer gets a block below the
+  entry's `ESP` (`callouts::Scratch`), each call reserving it.
+- **x87 and MXCSR.** The x87 stack is empty at a callout but for the
+  callee's operands, which `GuestCall::st` loads in order (the last is
+  `st(0)`); a result in `st(0)` comes back in `Regs::st0`, 80-bit, and
+  the driver pops it (`hooks::entry`). The kernels compute `f32` in
+  round-to-nearest with no flush.
+- **Faults.** A failed callout panics with the callee named
+  (`callouts::failed`).
+- **Tests.** Each typed entry runs against the register-level body it
+  replaces, on one image with one set of fake callees, comparing the
+  callout log and memory: `sim_effect_bodies/tests.rs`; the projectile kernel against its body in
+  `engine::sim_objects::projectile_tests`.
 
 ## Entries
 
@@ -311,9 +314,9 @@ How the slice 4 bodies keep the contract is in "Slice 4 bodies" below.
 
 ### Slice 5: lights
 
-The light array is a Rust pool, `sim_objects::lights::LightTable` (kind `LIGHTS`, held by the `World`; `import` and `scatter` convert to the guest array). The tick's walk `c1400` (`lights::walk`), the expiry `c3260` (`lights::expire`), the unlink `c3220` (`lights::unlink`) and the record update `c0c80` (`lights::record::update`) are Rust over that pool. Row 16 is a `World` row (`engine::lights_seam::rows::WALK`): the walk runs over the world's light and object stores, and the guest functions it still needs are declared callees with their stores (the link `c2d00` writes the lights and reads the objects; the owner's function value `bab40` reads the objects).
+The light array is a Rust pool, `sim_objects::lights::LightTable` (kind `LIGHTS`, held by the `World`; `import` and `scatter` convert to the guest array). The tick's walk `c1400` (`lights::walk`), the expiry `c3260` (`lights::expire`), the unlink `c3220` (`lights::unlink`) and the record update `c0c80` (`lights::record::update`) are Rust over that pool.
 
-The list removal `1cae40` is `engine::lights_seam::lists::remove` over the lists in guest memory; the owner's root `baf80`, tests `b9ce0` and `b9d20` and colour source `bad50` are `sim_effects::tree` over the objects store; the tag function evaluator `13b390`, source function `13bb90`, packed colour `13bc00` and fade curve `17ca10` are `engine::lights_seam::leaves`; the colour curve `131d60`, blend `131c20` and HSV helpers `1318d0` and `131a00` are `sim_objects::lights::colour`. The guest's other callers of `c0c80` (the attachment walk) run the lifted original.
+Row 16 is a `World` row (`engine::lights_seam::rows::WALK`): the walk runs over the world's light and object stores, and the guest functions it still needs are declared callees with their stores (the link `c2d00` writes the lights and reads the objects; the owner's function value `bab40` reads the objects). The list removal `1cae40` is `engine::lights_seam::lists::remove` over the lists in guest memory; the owner's root `baf80`, tests `b9ce0` and `b9d20` and colour source `bad50` are `sim_effects::tree` over the objects store; the tag function evaluator `13b390`, source function `13bb90`, packed colour `13bc00` and fade curve `17ca10` are `engine::lights_seam::leaves`; the colour curve `131d60`, blend `131c20` and HSV helpers `1318d0` and `131a00` are `sim_objects::lights::colour`. The guest's other callers of `c0c80` (the attachment walk) run the lifted original.
 
 | Entry | Point | ABI | Kind |
 |---|---|---|---|
