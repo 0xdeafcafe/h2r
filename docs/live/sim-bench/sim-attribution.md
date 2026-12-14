@@ -545,3 +545,17 @@ weapon HUD and target state, called UI).
 8. Old phases 1 to 4 end near 8.9 ms; 7.48 needs sound and effects too.
 9. New order: animation, collision, objects, sound, Havok, effects, seats.
 10. Census A (phantom roster, dispatch counts) and B (co-op 03a) set the rest.
+
+## Between-tick attribution
+
+The gap between tick bodies (`loop_ms_per_tick - tick_ms_per_tick`) is
+attributed by `timeline::sim_loop` and reported as `tick_phases.outside`
+([sim-metrics.md](sim-metrics.md)). Every host scope between slices (film,
+voice link, hooks, agent, snapshots, the embedder's `between_slices`
+callback), the verification worker's wait and hand-off, the sound, xapi,
+audio-clock and pacer pumps, and the phantom build and bot think each have
+a row, so `named_pct_of_gap` shows how much of the gap has a name. What stays
+in `guest` is guest code on the game thread; `impl.sim.loop-items` splits it
+by main-loop item. A per-system count of guest frames entered per tick (a
+guest-residue ledger) is not built: it needs per-target counts from the
+runner and an address-to-system map in Rust.

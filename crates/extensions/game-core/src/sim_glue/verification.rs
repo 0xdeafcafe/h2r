@@ -167,6 +167,7 @@ impl State {
     pub(super) fn flush_verification(&mut self) {
         if self.sample.is_none() {
             let worker = self.worker.as_ref().expect("missing verification worker");
+            let _wait = timeline::sim_loop::work("verify_wait");
             let mut done = worker.done.recv().expect("sim verification worker stopped");
             std::mem::swap(&mut done.records, self.tally.verification_mut());
             self.sample = Some(done);
@@ -188,6 +189,7 @@ impl State {
         sample.detail = self.tally.detail();
         std::mem::swap(&mut sample.records, self.tally.verification_mut());
         if let Some(worker) = &self.worker {
+            let _handoff = timeline::sim_loop::work("verify_handoff");
             worker
                 .send
                 .as_ref()
