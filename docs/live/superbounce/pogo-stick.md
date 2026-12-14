@@ -180,7 +180,7 @@ Converted HUDs use the map’s energy weapon definitions when available
 (`game-core/src/hud.rs`).
 
 The stick hides the borrowed crosshair. With the approach guide on,
-`sbr.focus` above the rider points to the nearest crouch spot, prompts
+`sbr.focus` below the grenade row points to the nearest crouch spot, prompts
 when to release crouch and walk out, then shows the run-up, chosen seam
 or jump timing. The arrow follows the player’s aim.
 
