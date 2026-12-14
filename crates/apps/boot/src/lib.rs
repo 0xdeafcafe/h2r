@@ -841,8 +841,11 @@ fn run_configured(
     } else {
         Ok(())
     };
-    if let Some(ready) = host.before_map.take() {
-        timeline::launch::timed("Studio preview", ready).map_err(anyhow::Error::msg)?;
+    if let Some(ready) = host.before_map.take()
+        && let Some(level) = timeline::launch::timed("Studio preview", ready).map_err(anyhow::Error::msg)?
+    {
+        anyhow::ensure!(host.level.is_none(), "Studio supplied two launch levels");
+        host.level = Some(level);
     }
     let maps = map_override::dir();
     if let Some(dir) = maps.as_deref()

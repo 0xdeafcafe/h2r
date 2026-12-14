@@ -128,15 +128,50 @@ impl Pending {
     }
 }
 
-/// The game may initialize its renderer, but cannot read the override until
-/// the validated copy and camera arrive. Dropping this kills the unpaired
-/// child before removing its private directory.
+/// An empty level means this child is parked at the map boundary. It
+/// cannot draw a level until the installed document supplies its camera.
 pub(super) struct Opening {
     generation: u64,
     launch: launch::Launch,
     child: launch::OwnedChild,
     dir: tempfile::TempDir,
     started: Instant,
+    selected: Option<workspace::serve::StorePreview>,
+    binary: Option<crate::update::Watch>,
+}
+
+fn send_level(out: &mut impl std::io::Write, launch: &launch::Launch) -> std::io::Result<()> {
+    let name = if launch.disc_level {
+        format!("halo2/{}", launch.level)
+    } else {
+        launch.level.clone()
+    };
+    writeln!(out, "{}", serde_json::Value::String(name))
+}
+
+impl Opening {
+    fn select_store(&mut self, preview: &workspace::serve::StorePreview) -> std::io::Result<()> {
+        if self.selected.is_some() || self.launch.level != preview.stem {
+            return Ok(());
+        }
+        preview.write(self.dir.path())?;
+        let pipe = self.child.stdin.as_mut().ok_or_else(|| std::io::Error::other("game pipe closed"))?;
+        send_level(pipe, &self.launch)?;
+        self.selected = Some(workspace::serve::StorePreview {
+            stem: preview.stem.clone(),
+            hash: preview.hash.clone(),
+            imported: preview.imported,
+        });
+        Ok(())
+    }
+
+    pub(super) fn directory(&self) -> &Path {
+        self.dir.path()
+    }
+
+    pub(super) fn selected(&self) -> Option<&workspace::serve::StorePreview> {
+        self.selected.as_ref()
+    }
 }
 
 pub(super) fn same_launch(early: &launch::Launch, ready: &launch::Launch) -> bool {
@@ -153,7 +188,7 @@ pub(super) fn launch_or_resume(
     log: &Path,
 ) -> std::io::Result<(launch::OwnedChild, Instant)> {
     use std::io::Write;
-    let Some(Opening { launch, mut child, dir, started, .. }) = opening else {
+    let Some(Opening { launch, mut child, dir, started, selected, .. }) = opening else {
         return ready.spawn(log).map(|child| (child, Instant::now()));
     };
     if same_launch(&launch, ready)
@@ -161,7 +196,9 @@ pub(super) fn launch_or_resume(
         && let Some(mut pipe) = child.stdin.take()
     {
         let pose = ready.editor_view.map(|p| p.params().to_string()).unwrap_or_else(|| "null".into());
-        if pipe.write_all(pose.as_bytes()).is_ok() {
+        if (selected.is_some() || send_level(&mut pipe, ready).is_ok())
+            && pipe.write_all(pose.as_bytes()).is_ok()
+        {
             drop(pipe);
             child.1 = Some(dir);
             return Ok((child, started));
@@ -180,36 +217,101 @@ impl Play {
         let generation = app.loads.generation();
         let available = app.pairing.live_world && app.pairing.play_state == PlayState::Idle
             && self.child.is_none() && !self.link_open() && !self.is_paired();
-        if self.opening.as_ref().is_some_and(|o| {
-            !available || o.generation != generation
-                || (!app.loads.busy() && app.session.map_name() != Some(o.launch.level.as_str()))
-        }) {
+        if !available || self.bots.is_some() {
             self.opening = None;
-        }
-        if !available || self.opening_attempt == Some(generation) {
+            self.opening_attempt = None;
             return;
         }
-        let Some((level, store)) = app.loads.opening_target() else { return };
+        if let Some(o) = &mut self.opening {
+            if o.launch.level.is_empty() {
+                if o.launch.audio != app.pairing.game_audio || o.launch.data != app.data_root()
+                    || o.binary.as_mut().is_some_and(crate::update::Watch::updated)
+                {
+                    self.opening = None;
+                    self.opening_attempt = None;
+                }
+            } else if o.generation != generation
+                || (!app.loads.busy() && app.session.map_name() != Some(o.launch.level.as_str()))
+                || (app.loads.busy() && app.loads.opening_target().is_none())
+            {
+                self.opening = None;
+                self.opening_attempt = None;
+            }
+        }
+        if self.opening_attempt == Some(generation) {
+            self.offer_store(app);
+            return;
+        }
+        let Some((level, store)) = app.loads.opening_target() else {
+            // The first window frame precedes Startup::run. Wait for its
+            // selected disc so a custom source never boots the default ISO.
+            if app.loads.keep_renderer_warm && app.source().and_then(launch::source_disc).is_some()
+                && !app.loads.busy() && app.session.map_name().is_none()
+                && self.opening.is_none()
+            {
+                self.opening_attempt = Some(generation);
+                match self.try_opening(app, String::new(), true) {
+                    Ok(Some(o)) => {
+                        self.opening = Some(o);
+                        app.log_debug("warming the live renderer before map selection");
+                    }
+                    Ok(None) => {}
+                    Err(why) => app.log_debug(format!("warming the renderer on map selection: {why}")),
+                }
+            }
+            return;
+        };
         self.opening_attempt = Some(generation);
-        if !Pending::wanted(app, &level) || self.bots.is_some()
+        if !Pending::wanted(app, &level)
             || app.pairing.modes.setups.get(&level).is_some_and(|s| *s != setup::Setup::default())
             || !app.pairing.modes.get(&level).variant_text().is_ok_and(|v| v.is_none())
         {
+            self.opening = None;
             return;
+        }
+        if let Some(o) = &mut self.opening {
+            let disc = app.source().and_then(launch::source_disc);
+            let disc_level = disc.is_some() && app.source().is_some_and(|s| s.location(&level).is_ok());
+            if (store || disc_level)
+                && disc.or_else(|| editor_core::default_disc(None)).as_ref() == Some(&o.launch.disc)
+                && o.launch.socket == launch::socket_for_launch(self.launches + 1)
+                && matches!(o.child.try_wait(), Ok(None))
+            {
+                o.launch.level = level;
+                o.launch.disc_level = disc_level;
+                o.generation = generation;
+                o.started = Instant::now();
+                app.log_debug(format!("using the warm renderer for {}", o.launch.level));
+                self.offer_store(app);
+                return;
+            }
+            self.opening = None;
         }
         match self.try_opening(app, level, store) {
             Ok(Some(o)) => {
                 app.log_debug(format!("starting the renderer beside the scenario read for {}", o.launch.level));
                 self.opening = Some(o);
+                self.offer_store(app);
             }
             Ok(None) => {}
             Err(why) => app.log_debug(format!("starting the renderer after the read: {why}")),
         }
     }
 
+    fn offer_store(&mut self, app: &mut App) {
+        if let Some(o) = &mut self.opening
+            && o.selected.is_none()
+            && let Some(preview) = app.loads.opening_preview()
+            && let Err(why) = o.select_store(preview)
+        {
+            self.opening = None;
+            app.log_debug(format!("waiting for the installed map after preview failed: {why}"));
+        }
+    }
+
     fn try_opening(&self, app: &App, level: String, store: bool) -> std::io::Result<Option<Opening>> {
         let source_disc = app.source().and_then(launch::source_disc);
-        let disc_level = source_disc.is_some() && app.source().is_some_and(|s| s.location(&level).is_ok());
+        let disc_level = !level.is_empty() && source_disc.is_some() && app.source().is_some_and(|s| s.location(&level).is_ok());
         if !store && !disc_level {
             return Ok(None);
         }
@@ -223,6 +325,7 @@ impl Play {
         let root = launch::scratch();
         std::fs::create_dir_all(&root)?;
         let dir = tempfile::Builder::new().prefix("opening-").tempdir_in(&root)?;
+        let _ = std::fs::remove_file(&socket);
         let launch = launch::Launch {
             disc_level, h2, disc, data: app.data_root(), level, socket,
             map_dir: Some(dir.path().to_owned()), editor: true, variant_file: None,
@@ -232,8 +335,11 @@ impl Play {
             audio: app.pairing.game_audio, film: None,
         };
         let started = Instant::now();
+        let binary = crate::update::Watch::new(launch.h2.clone());
         let child = launch.spawn_opening(&root.join(format!("play-{n}.log")))?;
-        Ok(Some(Opening { generation: app.loads.generation(), launch, child, dir, started }))
+        Ok(Some(Opening {
+            generation: app.loads.generation(), launch, child, dir, started, selected: None, binary,
+        }))
     }
 
     /// Only an unchanged native image has the exact layout Studio read.
@@ -324,8 +430,12 @@ impl Play {
         let opening = self.opening.take();
         let result = copy.and_then(|ready| {
             let variant = Self::chosen_variant(app)?;
-            let dir = opening.as_ref().map(|o| o.dir.path());
-            let mut launch = self.prepare_with_copy(app, variant.as_deref(), None, ready, dir)?;
+            // A changed document must never inherit a pinned store image.
+            let opening = opening.filter(|o| o.selected().is_none_or(|early| {
+                variant.is_none() && ready.is_none() && setup::current(app) == setup::Setup::default()
+                    && Self::store_preview(app).as_ref() == Some(early)
+            }));
+            let mut launch = self.prepare_with_copy(app, variant.as_deref(), None, ready, opening.as_ref())?;
             launch.hold = true;
             // The held game's first frame is drawn before any `render.view`.
             let aspect = launch
@@ -352,6 +462,45 @@ mod tests {
     use crate::app::Action;
     use crate::play::{testing::Temp, tests::move_flag};
     use std::time::Duration;
+
+    #[test]
+    fn warm_store_selects_once_before_the_camera_and_reuses_the_child() {
+        use std::io::Read;
+        use std::process::{Command, Stdio};
+        // Echo the two pipe messages so the test sees what the child received.
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("unused.log");
+        let child = Command::new("cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
+        let pid = child.id();
+        let launch = launch::Launch {
+            h2: dir.path().join("no-fallback-executable"),
+            disc: "disc".into(), data: "data".into(), level: "example".into(),
+            disc_level: true, socket: "socket".into(), map_dir: Some(dir.path().to_owned()),
+            editor: true, variant_file: None, sandbox: Some(setup::Sandbox::Native),
+            bots: None, sim_speed: 1, forge: false, map_variant_file: None,
+            size: None, hold: true, editor_view: None, walkthrough: false,
+            audio: false, film: None,
+        };
+        let mut opening = Opening {
+            generation: 1, launch: launch.clone(), child: child.into(), dir,
+            started: Instant::now(), selected: None, binary: None,
+        };
+        let preview = workspace::serve::StorePreview {
+            stem: "example".into(), hash: "ab".repeat(32), imported: false,
+        };
+        opening.select_store(&preview).unwrap();
+        opening.select_store(&preview).unwrap();
+        assert_eq!(workspace::serve::StorePreview::read(opening.directory()).unwrap(), Some(preview));
+        let pose = super::super::camera::Pose {
+            eye: [1., 2., 3.], yaw: 0.25, pitch: 0.5, fov: 75.,
+        };
+        let ready = launch::Launch { editor_view: Some(pose), ..launch };
+        let (mut child, _) = launch_or_resume(Some(opening), &ready, &log).unwrap();
+        assert_eq!(child.id(), pid);
+        let mut received = String::new();
+        child.stdout.take().unwrap().read_to_string(&mut received).unwrap();
+        assert_eq!(received, format!("\"halo2/example\"\n{}", pose.params()));
+    }
 
     #[test]
     fn only_the_unchanged_store_document_can_launch_directly() {

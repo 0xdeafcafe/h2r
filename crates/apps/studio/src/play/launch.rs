@@ -665,10 +665,12 @@ impl Launch {
         self.spawn_inner(log, false)
     }
 
-    /// Start the renderer while the editor still owns the unpublished map.
+    /// Warm the renderer before a level is known. The first line on the
+    /// pipe selects the level, the remaining bytes supply its opening view.
     pub(super) fn spawn_opening(&self, log: &Path) -> std::io::Result<OwnedChild> {
         debug_assert!(self.editor && self.hold && self.editor_view.is_none());
-        self.spawn_inner(log, true)
+        let parked = Self { level: "-".into(), disc_level: false, ..self.clone() };
+        parked.spawn_inner(log, true)
     }
 
     fn spawn_inner(&self, log: &Path, opening: bool) -> std::io::Result<OwnedChild> {

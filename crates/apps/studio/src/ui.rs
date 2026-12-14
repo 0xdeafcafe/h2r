@@ -167,8 +167,7 @@ struct Held {
 
 /// The notice's step for a command that stops the window while it runs
 /// (a source or a map read from disk, every check run), else nothing.
-/// With opens in the `background` a level's read stops nothing: the World
-/// says it is opening, so no notice goes before it.
+/// The footer handles background reads without a preceding notice.
 fn slow_step(action: &Action, background: bool) -> Option<String> {
     match action {
         Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) if background => None,
@@ -351,25 +350,14 @@ impl Studio {
 
     /// The notice of the held commands: a small window over the middle of
     /// the work area with the step they are on.
-    /// A level loading on its worker (`app::loading`) shows here too, with
-    /// a spinner and Cancel, while the window stays live.
-    /// The World's own line already says so when it is on screen
-    /// (`PlayUi::took_read_line`), so the notice leaves it out then.
-    fn busy_notice(&mut self, ui: &Ui, app: &mut App) {
-        let world_shows_read = self.play.took_read_line();
-        let loading = match (&mut self.held, app.loading().filter(|p| !world_shows_read && p.show_notice())) {
-            (Some(held), _) => {
-                held.shown = true;
-                crate::app::panel_state::Loading::step(held.step.clone())
-            }
-            (None, Some(p)) => crate::app::panel_state::Loading::step(format!("Opening {}", p.label))
-                .cancellable(),
-            (None, None) => return,
-        };
-        let step = loading.step.clone();
+    /// Background reads leave the workspace alone. The footer owns Cancel.
+    fn busy_notice(&mut self, ui: &Ui) {
+        let Some(held) = &mut self.held else { return };
+        held.shown = true;
+        let step = &held.step;
         let vp = ui.main_viewport();
         let (pos, size) = (vp.work_pos(), vp.work_size());
-        let width = ui.calc_text_size(&step)[0] + 80.0;
+        let width = ui.calc_text_size(step)[0] + 80.0;
         let flags = WindowFlags::NO_DECORATION
             | WindowFlags::NO_MOVE
             | WindowFlags::NO_DOCKING
@@ -382,11 +370,7 @@ impl Studio {
                 [pos[0] + (size[0] - width).max(0.0) * 0.5, pos[1] + size[1] * 0.4],
                 Condition::Always,
             )
-            .build(|| {
-                if states::loading(ui, &loading) {
-                    app.cancel_load();
-                }
-            });
+            .build(|| states::loading_step(ui, step));
     }
 
     /// Run a state's button (`app::panel_state::Fix`).
@@ -706,7 +690,7 @@ impl Studio {
         }
         self.perf.draw(ui);
         toast::draw(ui);
-        self.busy_notice(ui, app);
+        self.busy_notice(ui);
         // Every popup and tooltip of the frame floats on its shadow.
         theme::float_shadows();
         // The states drawn, and the buttons pressed on them.
@@ -1868,19 +1852,16 @@ impl Studio {
                 // World shows launch progress or explains why the
                 // game is not there (`PlayUi::overlay`): Studio draws no
                 // picture of the level (docs/apps/studio/frame.md, "One
-                // World"). While a level reads, the pane holds one line and Cancel
-                // (docs/apps/studio/loading.md, "The World while a level loads").
+                // World"). The footer owns the cancellable read.
                 viewport.hide_surface();
-                if map_visible || app.loading().is_some() {
+                if map_visible {
                     let origin = ui.cursor_screen_pos();
                     let avail = ui.content_region_avail();
-                    let footer = if map_visible { ui.text_line_height_with_spacing() + tool_options::footer_height(app) } else { 0.0 };
+                    let footer = ui.text_line_height_with_spacing() + tool_options::footer_height(app);
                     let size = [avail[0].max(1.0), (avail[1] - footer).max(1.0)];
                     ui.dummy(size);
                     play.overlay(ui, app, Some([origin[0], origin[1], size[0], size[1]]));
-                    if map_visible {
-                        tool_options::footer(ui, app, &self.fonts, r);
-                    }
+                    tool_options::footer(ui, app, &self.fonts, r);
                 } else {
                     // A ready panel with no level on show (a source open,
                     // no level picked) draws nothing under the strip.

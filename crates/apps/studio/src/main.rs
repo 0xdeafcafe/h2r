@@ -609,6 +609,7 @@ fn main() -> Result<()> {
     // The window reads levels on a worker and stays live while they load
     // (docs/apps/studio/loading.md).
     app.loads.background = true;
+    app.loads.keep_renderer_warm = normal_session;
     let mut runner = Runner {
         startup,
         drawn: false,

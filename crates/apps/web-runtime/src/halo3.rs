@@ -101,7 +101,7 @@ pub fn convert(
 mod tests {
     use super::*;
     use crate::disc::BytesDisc;
-    use h3_import::fixtures::{RETAIL_MULTIPLAYER, fixture_disc, retail_listing};
+    use h3_import::fixtures::{RETAIL_MISSIONS, RETAIL_MULTIPLAYER, fixture_disc, retail_listing};
 
     #[test]
     fn reads_playable_maps_from_the_extra_disc_and_reopens_it() {
@@ -111,10 +111,10 @@ mod tests {
         let maps = playable_maps(&source).unwrap();
         assert!(maps.iter().any(|s| s == "010_jungle"));
         assert!(maps.iter().any(|s| s == "100_citadel"));
-        assert_eq!(maps.len(), RETAIL_MULTIPLAYER.len() + 2);
+        assert_eq!(maps.len(), RETAIL_MULTIPLAYER.len() + RETAIL_MISSIONS.len());
         assert_eq!(
             h3_import::h3_store_import::disc_maps(&source).unwrap(),
-            RETAIL_MULTIPLAYER
+            [RETAIL_MULTIPLAYER.as_slice(), RETAIL_MISSIONS.as_slice()].concat()
         );
         assert_eq!(
             selected_maps(&source, Some("Guardian")).unwrap(),

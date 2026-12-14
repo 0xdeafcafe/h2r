@@ -192,7 +192,7 @@ Both the unsupported flags and the node data remain visible in the import errors
 
 ### By-design differences
 
-A zone, field or mode Halo 2's game has no concept of leaves nothing it draws or plays out. These are losses (in `losses.txt`, in `--verbose`) and not errors: not in `errors.txt`, not in the console summary (`h3_store_losses::is_by_design`, applied in `h3_store_level` and `h3_store_import::say_losses`).
+`h3_store_losses::is_by_design` identifies fields, zones and modes that have no counterpart in Halo 2. These differences appear in `losses.txt` and with `--verbose`. They do not add errors to `errors.txt`.
 
 | Halo 3 | Why Halo 2 has none |
 |---|---|

@@ -1,10 +1,10 @@
-# Halo 3 in the tag store: the multiplayer maps, Halo 2 engine
+# Halo 3 multiplayer and campaign in the tag store
 
-Status: Partly built. Every multiplayer map of the disc imports by default ("The maps"). Guardian imports, enters and plays under the `halo1` and `halo2` sandboxes (spawns, Slayer, items, HUD, instance floors, portals, sky, halogram, static props). Its materials are mostly placeholders and its ambient sound is not yet heard. "What's left" lists the rest.
+Status: Partly built. The default import selects all 11 multiplayer maps and nine campaign missions. [Campaign progression](campaign.md) is experimental. Guardian imports, enters and plays under the `halo1` and `halo2` sandboxes (spawns, Slayer, items, HUD, instance floors, portals, sky, halogram, static props). Its materials are mostly placeholders and its ambient sound is not yet heard. "What's left" lists the rest.
 Code: `crates/games/h3-map` (reader, typed tags), `crates/games/h3-convert` (BSP, lighting, scenario, objects, materials), `crates/games/h3-assets` (bitmaps, sounds), `crates/formats/xma` (XMA2 decoder), `crates/games/h3-import/src/h3_store_import.rs` and `h3_store_level.rs` (`h2 import halo3`), `crates/apps/cmd-h1/src/h3_import_package.rs` (the `halo3` converter of `h2 package prepare`).
 Switch: `H2_HALO3=0` and `--no-halo3` ([switches.md](../../runtime/switches.md)). The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
-A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its visible assets imported once into the tag store under `halo3\`, beside Halo 2's and Halo 1's. The level then builds on load like a Halo 1 level: Halo 3's materials ported natively, Halo 3's SH lighting through Halo 2's renderer, Halo 2 fog, a Halo 1 or Halo 2 sandbox. The Halo 3 executable is not recompiled or decompiled; it is the spec for the native ports, read in Ghidra ([ghidra.md](../../apps/cli/ghidra.md), "Halo 3 executable").
+A Halo 3 (Xbox 360) map, read from the owner's `halo3.iso`, has its visible assets imported once into the tag store under `halo3\`, beside Halo 2's and Halo 1's. The level then builds on load like a Halo 1 level: Halo 3's materials ported natively, Halo 3's SH lighting through Halo 2's renderer, Halo 2 fog, a Halo 1 or Halo 2 sandbox. The Halo 3 executable is not recompiled or decompiled; it is the spec for the native ports, read in Ghidra ([ghidra.md](../../apps/cli/ghidra.md), "Halo 3 executable").
 
 This page is the hub: the pipeline, the slices and what is left. Each fact has one owner page; this page links to it. Evidence and measurements sit in `notes/2026-12-05-<page>-evidence.md` beside each design page ([notes](notes/)).
 
@@ -40,7 +40,7 @@ creatures used by placements and flocks.
 ```mermaid
 flowchart LR
   iso[halo3.iso] --> xdvdfs[XDVDFS at the XGD2 partition]
-  xdvdfs --> map[each multiplayer map.map + shared.map + mainmenu.map]
+  xdvdfs --> map[each playable map.map + shared.map + mainmenu.map]
   xdvdfs --> menu[maps/info/*.mapinfo + maps/images/m_*.blf: name, description, picture]
   menu --> level
   map --> h3-map[h3-map: header, sections, tag index, zone/play pages]
@@ -188,7 +188,9 @@ The store's prefix, folder names and `Game` enum are parameters: `level_store::k
 
 The [browser](../../apps/web-runtime/web-content.md#halo-3) offers all playable headers from the visitor's disc through `playable_maps`. The native command uses `disc_maps` for its default selection.
 
-The import's default is every `maps/*.map` of the disc whose header's map type (`+0x13c`) is 1, multiplayer (`h3_map::disc::multiplayer_maps`, which reads only each file's `0x3000`-byte header in place; `h3_store_import::disc_maps`). Type 0 requires an explicit campaign selection. Menu and resource caches (types 2–4) cannot be selected as levels. The retail disc has eleven multiplayer maps.
+The native importer reads the disc headers with `h3_map::disc::map_kinds`. It selects the 11 multiplayer maps (type 1) first, then the nine type-0 missions with [player insertions](#campaign-reader) in story order. Arrival, Epilogue, menus and resource caches have no playable insertion. A partial disc contributes the playable maps it contains.
+
+Each map has a separate receipt. An existing multiplayer installation picks up the campaign missions on the next automatic import and reuses the completed multiplayer maps.
 
 | Stem | Menu name (`.mapinfo`) | Level content |
 |---|---|---|
@@ -223,7 +225,7 @@ Each map imports on its own: a map that cannot start (the disc lacks it, it does
 Each ID must match one type-0 map and its `.mapinfo`. The menu entry names the picture file.
 
 For example, Sierra 117 uses `c_010` and both Halo and Epilogue use `c_120`. The type-4 `campaign.map` supplies shared resources.
-The reader itself leaves the store untouched. Explicit campaign imports use this inventory for names, descriptions and the preview.
+The reader itself leaves the store untouched. Campaign imports use this inventory for names, descriptions and the preview.
 
 ### Sierra 117 opening export
 
@@ -231,7 +233,7 @@ The reader itself leaves the store untouched. Explicit campaign imports use this
 h2 import halo3 --map 010_jungle
 ```
 
-`h3_store_import::select_source` checks the selected header. A missing, ambiguous or incompatible map fails by name. The default import selects multiplayer only. An explicit `--map` accepts any of the nine gameplay missions for conversion, excluding Arrival and Epilogue.
+`h3_store_import::select_source` checks the selected header. A missing, ambiguous or incompatible map fails by name. An explicit `--map` limits conversion to the selected levels. Arrival and Epilogue have no player insertion.
 
 `campaign::mission_opening` binds the first insertion to its script-selected zone, profile and four player poses. A vehicle insertion supplies the pre-boarding poses. It does not place a player in a seat.
 
@@ -360,26 +362,24 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run] [--ligh
 | `[iso]` | default `disc/halo3.iso` |
 | `--lightmaps-only` | writes only each structure BSP's lightmap bundle (`<data>/lightmaps/<stem>-bsp<N>/<state hash>.h2lm`); no tag, store, pack or level entry is opened or written ([lighting.md](lighting.md), "The bundle") |
 | `--verbose` | prints every conversion loss and every detail line of every map, repeats included ("Console and log"); `H2_IMPORT_VERBOSE=1` does the same for the import before boot and Studio's `halo3` conversion |
-| `--map NAME` | a multiplayer map or a gameplay mission for [experimental opening export](#sierra-117-opening-export), repeatable. The default selects every multiplayer map. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
+| `--map NAME` | a multiplayer map or a gameplay mission for [experimental opening export](#sierra-117-opening-export), repeatable. The default selects all multiplayer maps and all nine gameplay missions. Opens the level and the shared files its `play` tag names. A disc-wide [bitmap index](bitmaps.md#empty-resource-rows) supplies pixels for matching tags with blank resource rows |
 | needs | Halo 2 tags exported with `h2 tags extract`, the sandbox rows and, for multiplayer, level content in `content/halo3/levels/<map>.toml`. Multiplayer scenarios name collections by tag key. The build reads the required gameplay variants from the store |
 | errors | `<store>/halo3/errors.txt` records each conversion error by level, tag key and converter version. This includes unresolved placements, failed exports and failed writes. Optional omissions and approximations stay in the loss report. An unreadable map leaves the other maps free to import. The explicit command exits with a nonzero status for a failed listing, failed map or unresolved tag error, including shared cast errors and cached diagnostics. It finishes independent maps and keeps usable output. A registered scenario can still have conversion errors. Automatic preparation marks a map with unresolved tag errors as failed, including when the store returns a cached report. The workspace retries that map on a new input or converter key or with `--force`. Shared cast errors appear once in the import summary without failing unrelated map units. |
 | error lifetime | A converter change or `--force` drops unversioned and older errors, including those on maps outside the request, and any refusals left without a cause. A level retains its errors until its next conversion. A shared character export replaces its own diagnostics on refresh. Writing or reusing the same tag key from a different source cannot clear either report. |
-| left out | A bitmap that is no Halo 2 `bitm` by design is named as `left out <key>: <why>` in the log (the console says an empty one once per import, and never an array, which the lightmap bundle reads or a debug or default bitmap with no pixels anywhere, which `--verbose` shows), not recorded: one with no pixels in any map of the disc ([bitmaps.md](bitmaps.md), "Empty resource rows") and an array, with what reads it (`h3_convert::textures::array_readers`; bitmaps.md, "Arrays") |
+| left out | `import.log` and `--verbose` name each omitted bitmap and explain [empty resource rows and arrays](bitmaps.md#empty-resource-rows) |
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
-| output | "Console and log"; after the maps, the loss summary ("Losses") and the phase timings |
+| output | Progress per map, unresolved errors and total time. See [Console and log](#console-and-log). |
 
 ### Console and log
 
-The code is `crates/games/h3-import/src/h3_store_console.rs`. The shape is the Halo 1 import's ([../h1/asset-store.md](../h1/asset-store.md), "Import CLI"): one short line per map while it runs, then the losses, then the timings. Each map prints `<stem>: <n> s, new <n>, reused <n>, <n> error(s); tags converted` while its tags convert; the lightmap bundles and texture packs of every map are built after the last map's tags, so the new losses print then, under `<stem>: left out`.
+`crates/games/h3-import/src/h3_store_console.rs` separates failures from optional notes using the map report. The short progress line counts errors known when the tags finish. Lightmap and texture pack jobs can add errors later.
 
 | Where | What |
 |---|---|
-| console, per map | the short line above, then (after every map's tags) only the real losses that are new to this import: an error, a bitmap left out for no pixels, a sound loss or a refusal is printed the first time its tag and reason are met (a texture pack's loss by its reason alone, which names the map) and never again for the next map. For the same missing sound, a different map-local resource number alone does not repeat the warning. Each map keeps the exact slot number in the log. An empty sound with no samples on the disc is a [sound note](sound.md). The long summary line (bitmaps new, reused and left out, structure tags, sounds, error count, the level's counts) is in the log |
-| loss summary | one line per kind with its count and up to three example tags. A kind groups entries that differ in numbers and bracketed lists, and prints the text of its first member as it was said (`Halo 3's prt3 is not Halo 2's`); a `; ` in it prints as `, ` so the line stays one line |
-| not printed | an array bitmap (Halo 2 has no texture array; the lightmap bundle reads it), a sound's channel mix-down, the `.lsnd` line saying a sound that did not convert leaves its reference out (the sound's own error is the loss), the sandbox `row` lines, the lightmap and pack lines, the HUD line and the structure and HUD losses |
+| console, per map | Elapsed time, new and reused tags, and the error count. The importer prints each distinct conversion error and refusal after processing the maps. Failed maps, failed report writes and the path to outstanding errors remain visible. |
 | `<data>/tags/halo3/import.log` | everything of the run, map by map under `== <stem> ==`: the summary line, each error, left-out bitmap, sound note, the lightmap and pack lines, the sandbox rows, the HUD and structure losses, the unmapped entries. A run replaces the file |
-| `--verbose` | the console prints every line of the log, repeats included |
-| timing | after the maps: seconds per phase (bitmaps, sounds, hud, structure BSPs, level, lightmap bundles and texture packs as wall clock and summed over threads, store commit) and the total |
+| `--verbose` | Also prints per-map details including repeated notes, the [loss summary and full list](#losses), and phase timings |
+| timing | The console shows total elapsed time. `import.log` also records phase timings including wall time and summed thread time for lightmaps and texture packs. |
 
 ### Speed
 
@@ -435,13 +435,13 @@ A loss is something a conversion leaves out or changes and names (a shader's det
 
 | Where | What |
 |---|---|
-| console | one block per kind, after the last map: `<n> shaders with a loss:` then each kind with its count of distinct tags and up to 3 example tags (numbers and bracketed lists in a reason are folded, so `starting grenades [2, 0, 0, 0]` and `[1, 1, 0, 0]` are one kind); then one block per level for its placement losses (`placed without`, `not placed`); then the line naming the file |
+| console | Optional omissions and approximations stay out of the default output. |
 | file | `<data>/tags/halo3/losses.txt`, every loss as `<tag>: <why>` under a `== <map> ==` section; a run replaces the sections of the maps it imported and keeps the others |
-| `--verbose` | also prints every loss, tag by tag |
+| `--verbose` | Groups losses by kind with counts and up to three examples, then prints every loss by tag. |
 
 The store records each distinct failure for a level and tag in `errors.txt`, including separate water and lightmap failures on one BSP. Reimporting a level replaces its diagnostics. `h3_store_level::convert_and_enter` keeps object, item and shader losses under their original keys in `losses.txt`. An optional library entry can produce no tag, for example an effect with no playable parts or a decal with an unsupported shader family. That omission alone does not fail the import. The store checks required references when it registers the level.
 
-By-design differences ([scenario.md](scenario.md), "By-design differences") are in `losses.txt` and `--verbose` only, and the console summary counts them in one clause. A loss that names its own reason as `(by design: ...)` counts as one; the texture pack's images no map holds pixels for are routed the same way (`h3_store_import::texture_packs`).
+[By-design differences](scenario.md#by-design-differences) appear in `losses.txt` and `--verbose`. These include texture pack images for which no map holds pixels.
 
 ### Prepare
 
@@ -450,7 +450,7 @@ By-design differences ([scenario.md](scenario.md), "By-design differences") are 
 | Part | Behaviour |
 |---|---|
 | input | `halo3.iso` (any case) in the folder of the game disc (`$H2_DISC`); the size and modification time of the Halo 3 image identify the input |
-| units | one per multiplayer map of the disc (`disc_maps`), the same maps `h2 import halo3` imports with none named; no settings. A refused scenario or unresolved tag errors fail that unit. A level registered with errors remains playable if its dependencies are present |
+| units | one per playable map of the disc (`disc_maps`), the same maps `h2 import halo3` imports with none named; no settings. A refused scenario or unresolved tag errors fail that unit. A level registered with errors remains playable if its dependencies are present |
 | stamp | Prepare checks both the shared `halo3/sources.txt` and each map's `halo3/levels/<stem>.toml`. A missing registration retries that map, including one registered with tag errors. A refusal that left no registration waits for a new key or `--force`. The importer also invalidates receipts when the converter changes or registered levels lack the global materials sheet (`halo3\globals\materials`). |
 | off | no `halo3.iso` and nothing converted before: the package is off, with the reason. A store with Halo 3 sources keeps it on without the disc |
 | not started | Halo 2 not extracted into the store, or a map the disc lacks: the import says so, no map is stamped, the game boots and the next prepare tries again |
@@ -471,7 +471,7 @@ Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(
 
 The command in `crates/apps/cmd-h1/src/h3_store_import.rs` parses native paths and flags. It calls the same `h3_import::h3_store_import::import` as the browser. Both hosts open independent cursors through `h1_import::disc::DiscRef`.
 
-The map list is tested on an invented disc with the retail listing (`the_default_maps_are_every_multiplayer_map_on_the_disc`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list the eleven maps with their menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes). `disc_every_map_enters_and_builds_under_each_sandbox` checks the command result and each install unit on a fresh import and a cached pass before building the maps.
+The map list is tested on an invented disc with the retail listing (`default_import_selects_multiplayer_then_the_nine_playable_missions`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list all 20 maps and check the multiplayer menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes). `disc_every_map_enters_and_builds_under_each_sandbox` checks the command result and each install unit on a fresh import and a cached pass before building the maps.
 
 ### Stale BSP folders
 

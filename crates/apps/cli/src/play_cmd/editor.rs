@@ -558,6 +558,23 @@ mod tests {
     }
 }
 
+/// A parked editor process starts the selected map only after Studio has
+/// published its preview. Consume one bounded JSON line, leaving the pose
+/// on the same buffered stream for the first loaded view.
+pub(super) fn opening_level(input: impl std::io::BufRead) -> Result<String, String> {
+    use std::io::BufRead;
+    let mut line = String::new();
+    input.take(4097).read_line(&mut line).map_err(|e| format!("Studio level: {e}"))?;
+    if line.len() > 4096 || !line.ends_with('\n') {
+        return Err("Studio needs a complete level line of at most 4096 bytes".into());
+    }
+    let name: String = serde_json::from_str(&line).map_err(|e| format!("Studio level: {e}"))?;
+    if name.trim().is_empty() || name.trim() != name || name == "-" || name.chars().any(char::is_control) {
+        return Err("Studio supplied an invalid level name".into());
+    }
+    Ok(name)
+}
+
 /// Studio closes this pipe after publishing the exact preview. Early EOF
 /// cancels startup so the game can never silently open the stock level.
 pub(super) fn opening_view(input: impl std::io::Read) -> Result<Option<String>, String> {
@@ -572,6 +589,19 @@ pub(super) fn opening_view(input: impl std::io::Read) -> Result<Option<String>, 
         "null" => Ok(None),
         _ => Ok(Some(view)),
     }
+}
+
+#[test]
+fn opening_level_leaves_the_pose_buffered_and_requires_a_complete_line() {
+    let mut input = std::io::BufReader::new(&b"\"halo2/lockout\"\nnull"[..]);
+    assert_eq!(opening_level(&mut input).unwrap(), "halo2/lockout");
+    assert_eq!(opening_view(input), Ok(None));
+    assert_eq!(opening_level(&b"\"halo3_guardian\"\n"[..]).unwrap(), "halo3_guardian");
+    for line in ["", "\"partial\"", "null\n", "\"\"\n", "\"-\"\n", "\"blank\\n\"\n", "\" \"\n"] {
+        assert!(opening_level(line.as_bytes()).is_err(), "{line:?}");
+    }
+    let oversized = format!("\"{}\"\n", "x".repeat(4094));
+    assert!(opening_level(oversized.as_bytes()).is_err());
 }
 
 #[test]

@@ -76,7 +76,7 @@ static HELP: Help = Help {
         (
             "LEVEL OPTIONS",
             &[
-                ("--level <MAP>", "start this level instead of the main menu (or $H2_LEVEL)"),
+                ("--level <MAP>", "start this level (or $H2_LEVEL), or - for Studio's held stdin launch"),
                 ("--difficulty <easy|normal|heroic|legendary>", "a campaign level's difficulty (default: normal, or $H2_DIFFICULTY)"),
                 ("--game-variant <PATH>", "play a multiplayer level with this .h2variant"),
                 ("--variant <NAME>", "play this stock game type (slayer, ctf, ...)"),
@@ -852,6 +852,18 @@ pub(crate) fn run_with_theater(
         walkthrough: editor_walkthrough,
     })?;
     let await_view = editor_view.as_deref() == Some("-");
+    let await_level = level_flag.as_deref() == Some("-");
+    if await_level {
+        ensure!(
+            editor.is_some() && editor_hold && await_view,
+            "--level - requires --editor --editor-hold --editor-view -"
+        );
+        ensure!(
+            !window_flag && !forge_flag && !editor_walkthrough && bots_flag.is_none()
+                && !variant_flags.is_set() && game_variant.is_none(),
+            "--level - is for the hidden Studio preview without Forge, walkthrough, bots or a variant"
+        );
+    }
     if let Some(view) = editor_view {
         ensure!(editor.is_some() && editor_hold, "--editor-view requires --editor --editor-hold");
         if !await_view {
@@ -972,9 +984,11 @@ pub(crate) fn run_with_theater(
     } else {
         eprintln!("import: none for the editor game; it uses the installed content");
     }
-    // Before the build and the window, so a bad name stops here with the
-    // disc's list.
+    // Only Studio's parked renderer has no selected level yet. Every named
+    // launch still reports a bad name before the build and the window.
+    let deferred = requested.as_ref().filter(|_| await_level).map(|(_, d)| *d);
     let mut level = match requested {
+        Some(_) if await_level => None,
         Some((name, difficulty)) => Some(if editor.is_some() {
             editor::resolve_level(&disc, &data, &name, difficulty)?
         } else if let Some(levels) = &lab_levels {
@@ -1070,7 +1084,7 @@ pub(crate) fn run_with_theater(
     let timeline = config.scripted_input.clone();
     let closer = app::Closer::new();
     config.closer = Some(closer.clone());
-    let interrupted = watch_signals(closer);
+    let interrupted = watch_signals(closer.clone());
     crate::boot_cmd::start_memory_watch(&opts.data_root);
     // The console and frame timing, kept in <data>/logs/play for the next
     // look (docs/apps/cli/play-session.md).
@@ -1168,12 +1182,31 @@ pub(crate) fn run_with_theater(
         host.film_auto = film_auto;
         host.film_out = film_out;
         host.level = level;
-        if await_view {
+        if let Some(difficulty) = deferred {
+            let disc = opts.disc.clone();
+            let data = opts.data_root.clone();
+            host.before_map = Some(Box::new(move || {
+                // Stdin's shared buffer keeps any camera bytes already sent
+                // behind the level line. The game can load until first draw.
+                let name = editor::opening_level(std::io::stdin().lock())?;
+                let level = editor::resolve_level(&disc, &data, &name, difficulty)
+                    .map_err(|e| format!("{e:#}"))?;
+                eprintln!("play: starting {} {} ({})", level.name, level.game(), level.scenario);
+                boot::agent_spawn_view::defer_editor_view(
+                    || editor::opening_view(std::io::stdin().lock()),
+                    move |error| {
+                        eprintln!("play: Studio opening view: {error}");
+                        closer.close();
+                    },
+                )?;
+                Ok(Some(level))
+            }));
+        } else if await_view {
             host.before_map = Some(Box::new(|| {
                 if let Some(view) = editor::opening_view(std::io::stdin().lock())? {
                     boot::agent_spawn_view::set_editor_view(&view)?;
                 }
-                Ok(())
+                Ok(None)
             }));
         }
         host.level_local_profile = editor.is_none();
@@ -1985,6 +2018,13 @@ mod tests {
         };
         // Each stops before the disc is read.
         if std::env::var_os("H2_LEVEL").is_none() && std::env::var_os("H2_FILM_OUT").is_none() {
+            let e = run_err(&["/nonexistent/halo2.iso", "--editor", "--level", "-"]);
+            assert!(e.contains("--level - requires"), "{e}");
+            let e = run_err(&[
+                "/nonexistent/halo2.iso", "--editor", "--level", "-", "--editor-hold",
+                "--editor-view", "-", "--window",
+            ]);
+            assert!(e.contains("--level - is for the hidden Studio preview"), "{e}");
             let e = run_err(&["/nonexistent/halo2.iso", "--editor"]);
             assert!(e.contains("--editor needs --level"), "{e}");
             let e = run_err(&["/nonexistent/halo2.iso", "--window", "--level", "a10"]);

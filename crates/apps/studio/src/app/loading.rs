@@ -204,6 +204,7 @@ struct Pending {
     /// 0 while preparing, then 1 + the [`ReadStage`] index.
     stage: Arc<AtomicUsize>,
     cancel: Arc<AtomicBool>,
+    preview: Arc<std::sync::OnceLock<workspace::serve::StorePreview>>,
     rx: mpsc::Receiver<Result<Landed, String>>,
 }
 
@@ -212,6 +213,8 @@ struct Pending {
 pub struct Loads {
     /// Read on a worker thread (the window) rather than inline.
     pub background: bool,
+    /// Only the interactive window owns an idle renderer.
+    pub keep_renderer_warm: bool,
     pending: Option<Pending>,
     /// Bumped by every open started, so an agent call that started one is
     /// told apart from one that did not (`api::Api::pump`).
@@ -277,6 +280,14 @@ impl Loads {
     /// Whether an open is in flight.
     pub fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    pub(crate) fn opening_preview(&self) -> Option<&workspace::serve::StorePreview> {
+        let p = self.pending.as_ref()?;
+        if p.cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        p.preview.get()
     }
 
     /// Only direct sources have an unambiguous launch name before the
@@ -346,6 +357,7 @@ fn work(
     options: &scenario_edit::session::ReadOptions,
     tags: Option<TagsPlan>,
     copy: bool,
+    preview: Option<&std::sync::OnceLock<workspace::serve::StorePreview>>,
     stage: &AtomicUsize,
     cancel: &AtomicBool,
 ) -> Result<Landed, String> {
@@ -401,6 +413,21 @@ fn work(
     };
     if cancel.load(Ordering::Relaxed) {
         return Err(scenario_edit::session::SUPERSEDED.into());
+    }
+    // Give the game the exact read-only image before building any editor
+    // geometry. Each open owns its slot, including when superseded.
+    if let Some(slot) = preview
+        && matches!(open, Open::Map { .. } | Open::Store { .. })
+        && let (Some(stem), Some(hash)) = (source.store_name(), source.store_hash())
+        && stem.eq_ignore_ascii_case(&name)
+    {
+        let _ = slot.set(workspace::serve::StorePreview {
+            stem: stem.to_owned(),
+            hash: hash.to_owned(),
+            imported: matches!(open, Open::Store { .. }),
+        });
+        #[cfg(any(unix, windows))]
+        crate::api::server::wake();
     }
     // The play copy starts once the scenario reads and writes beside the
     // rest of the read ("The play copy"). A failed or stopped read drops
@@ -479,7 +506,7 @@ impl App {
         let stage = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
         if !self.loads.background || self.loads.replaying {
-            let r = work(prep, &open, &cache_key, &options, None, false, &stage, &cancel);
+            let r = work(prep, &open, &cache_key, &options, None, false, None, &stage, &cancel);
             let tool = self.tool;
             return self.land(open, r, tool);
         }
@@ -506,11 +533,13 @@ impl App {
         .is_some_and(|map| PlayCopy::wanted(self, map));
         let (tx, rx) = mpsc::channel();
         let job = open.clone();
+        let preview = Arc::new(std::sync::OnceLock::new());
+        let slot = preview.clone();
         let (s, c) = (stage.clone(), cancel.clone());
         let spawned = std::thread::Builder::new()
             .name("studio-open".into())
             .spawn(move || {
-                let r = work(prep, &job, &cache_key, &options, tags, copy, &s, &c);
+                let r = work(prep, &job, &cache_key, &options, tags, copy, Some(&slot), &s, &c);
                 if !c.load(Ordering::Relaxed) {
                     let _ = tx.send(r);
                     // The window takes it on its next turn.
@@ -529,6 +558,7 @@ impl App {
             tool: self.tool,
             stage,
             cancel,
+            preview,
             rx,
         });
     }

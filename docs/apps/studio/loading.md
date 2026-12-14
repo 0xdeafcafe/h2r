@@ -48,8 +48,7 @@ App::land -> Session::install / install_package / install_derived / open_referen
    (`Session::read_options`: whether scenes are built, the disc's scene
    palette, the cached scenes) and starts the worker. The old level
    closes at once. The side panels stay quiet while the read runs. After
-   750 ms the World offers **Cancel**. When another tool covers it,
-   `Studio::busy_notice` offers the same action.
+   750 ms the footer offers **Cancel** on every bench.
 3. The worker runs `work`: for a package, `session::package_source`
    resolves the patch over the disc's map (the disc's map alone, with
    the reason, when it does not resolve); for a new map,
@@ -164,25 +163,36 @@ file can be missing during open.
 
 ### The World while a level loads
 
-For the first 750 ms of a scenario read the editor opens silently. On longer reads and while waiting for the first game frame, the World
-holds one dim line in its middle (`ui/play/loading.rs`, drawn by
-`PlayUi::overlay` and `PlayUi::world_note`). There is no card, bar or
-loading screen. The game's picture replaces the line at its first frame
-here (`play::world_cut`), as [game-view.md](game-view.md), "No loading
-screens", says.
+For the first 750 ms of a scenario read the editor stays quiet. On longer
+reads the right end of the footer shows the level and **Cancel**. On a
+narrow window a close icon offers the same action with a tooltip.
+The read leaves the Tags inspector and World clear. After the read,
+`PlayUi::world_note` draws one dim line in the World until the first game
+frame replaces it (`play::world_cut`, [game-view.md](game-view.md),
+"No loading screens").
 
-For a direct disc or store level with Live World on and a default setup,
-`Play::prepare_opening` starts the held renderer while the worker reads
-the scenario and tags. The game initializes graphics and registers its
-module. Before reading map overrides, it waits on Studio's input pipe
-(`--editor-view -`, timed as `Studio preview`). The editor never waits on
-that pipe. It installs the document and validates the preview as usual.
-Once the game mounts the preview, it [prepares object models](../../engine/native-render/objects/native-objects.md#load-and-residency)
-alongside game startup. The renderer waits for the full scene before
-presenting it.
+With Live World on, the interactive window starts one held game once it
+opens the game disc, while there is no level or paired session. Headless
+tools and `--no-disc` sessions skip this. The game initializes graphics, registers
+the module and builds the map catalogue. It waits before mounting any
+preview, without running a menu or simulation. This idle time is part of
+`Studio preview` in the game's launch timeline.
 
-`Play::start_prepared` publishes the copy or store descriptor in a private
-directory, then sends the camera and closes the pipe. An empty pipe
+For a direct disc or store level with a default setup, `Play::prepare_opening`
+claims the game for one open generation. If the game is absent Studio
+starts it alongside the scenario read. The pipe (`--level - --editor-view -`)
+carries two messages.
+
+1. As soon as the worker resolves the store file, Studio writes its stem,
+   hash and source kind in a private directory and sends the level name.
+   The game mounts that exact image and [prepares object models](../../engine/native-render/objects/native-objects.md#load-and-residency)
+   while Studio reads tags and builds its scene. A physical play copy must
+   finish and pass validation before Studio sends the name.
+2. Once the document lands, `Play::start_prepared` checks the image and
+   launch settings, sends the camera and closes the pipe. The first
+   loaded draw waits for that camera and the full scene.
+
+An empty pipe
 cancels boot. A different open, cancellation or a failed read drops the
 unpaired child and its directory. A different launch configuration uses
 a fresh process. Attached games stay under their owner's control.
@@ -191,13 +201,9 @@ command line. The game binds the eye to the requested scenario on its first load
 draw, after activation clears the old camera. A camera already placed
 by the tool takes precedence. Later frames follow `render.view` as usual.
 
-```text
-                 ◌ Opening Ascension…  Cancel
-```
-
 | When | Line | Cancel |
 |---|---|---|
-| The read takes at least 750 ms | A small dim spinner and `Opening <level>…` | yes: `App::cancel_load` |
+| The read takes at least 750 ms | `Opening <level>…` in the footer | `App::cancel_load` |
 | The game starts, loads or has no frame here yet | `Preparing the live view of <level>…` | no |
 | The game ended and is restarting | why, then `Restarting…` | no |
 | The game stopped answering | the link's text | no |
@@ -207,18 +213,15 @@ The Scene, Scripts and Inspector panels draw nothing for the read
 done.
 
 A failed start keeps its own card with **Restart** (`PlayUi::world_note`);
-a failed read logs `<map>: <why>` and leaves no level, as above. With the
-World on screen the work area's busy notice leaves the read out
-(`PlayUi::took_read_line`); on any other tool it shows a spinner,
-`Opening <level>...` and **Cancel**. A level read on the worker gets no
-held-command notice before it (`slow_step`).
+a failed read logs `<map>: <why>` and leaves no level, as above. Only
+commands that stop the UI thread get a floating notice (`slow_step`).
 
 ### One open at a time
 
 A newer open supersedes the one in flight: its cancel flag is set, its
 thread stops at its next stage and sends nothing, and it is noted as
 ended with "a newer open took this one's place". Picking the level that is
-already loading starts nothing. **Cancel** on the notice stops the open
+already loading starts nothing. **Cancel** in the footer stops the open
 and leaves no level (`App::cancel_load`, logged `stopped opening <map>`).
 
 ### Actions that need the level
@@ -234,8 +237,9 @@ open drops it.
 | Who | Does |
 |---|---|
 | `main.rs` | sets `app.loads.background` for the window; adds `"loading"` to the redraw's busy reasons; polls between frames |
-| `ui.rs` | `Studio::frame` polls; the World pane hands its rect to `PlayUi::overlay` while a level reads; `Studio::busy_notice` draws the waiting line and Cancel when the World did not (`PlayUi::took_read_line`); `Studio::moving` keeps frames coming |
-| `ui/play/loading.rs` | the World's waiting line: `opening`, `draw` |
+| `ui.rs` | `Studio::frame` polls and `Studio::moving` keeps frames coming |
+| `ui/frame/footer.rs` | `opening_status` draws the cancellable read in the status slot |
+| `ui/play/loading.rs` | `draw` paints the World's waiting line |
 | `App::loading()` | the open in flight as a `Progress` (label, stage, step of total, elapsed) |
 | `App::wait_loads()` | blocks until the open in flight lands (tests) |
 | `scenario_edit::session::read_map` | the level read, no session; `ReadMap` |

@@ -1024,8 +1024,9 @@ impl Play {
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
         ready: Option<warm_copy::Ready>,
-        opening_dir: Option<&std::path::Path>,
+        opening: Option<&warm_copy::Opening>,
     ) -> Result<launch::Launch, String> {
+        let opening_dir = opening.map(warm_copy::Opening::directory);
         if package.is_none() && app.session.map_name().is_none() {
             return Err("open a scenario first".into());
         }
@@ -1058,7 +1059,9 @@ impl Play {
                 None => tempfile::Builder::new().prefix("store-").tempdir_in(root)
                     .map_err(|e| format!("Preparing the store launch: {e}"))?.keep(),
             };
-            preview.write(&dir).map_err(|e| format!("Preparing {}: {e}", preview.stem))?;
+            if opening.and_then(warm_copy::Opening::selected).is_none() {
+                preview.write(&dir).map_err(|e| format!("Preparing {}: {e}", preview.stem))?;
+            }
             (app.data_root(), dir, preview.stem, false)
         } else {
             let session = &app.session;
@@ -1103,7 +1106,10 @@ impl Play {
         if let Some(d) = socket.parent() {
             let _ = std::fs::create_dir_all(d);
         }
-        let _ = std::fs::remove_file(&socket);
+        // A selected store map can already have its agent listening.
+        if opening.and_then(warm_copy::Opening::selected).is_none() {
+            let _ = std::fs::remove_file(&socket);
+        }
         let variant_file = variant
             .map(|text| launch::write_variant(&launch::scratch(), text))
             .transpose()?;
