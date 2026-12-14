@@ -716,6 +716,7 @@ impl Studio {
             self.palette.open(palette::Mode::Open);
         }
         drop(actions_span);
+        self.sound.face.end_frame(gpu);
         self.busy = self.moving(app, own);
     }
 

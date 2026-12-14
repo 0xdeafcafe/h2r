@@ -30,9 +30,13 @@ Keep Simulation open to retain the sample history.
    centre stage shows the paired game and the inspector describes the selection.
 2. To inspect an example dialogue take from this map, search for
    `c03_1030_jon` in the command bar. Open the sound and line up the waveform,
-   mouth curve and keys. A take without mouth data has no curve to edit.
+   mouth curve and keys. Only takes with mouth ticks show the actor and face.
+   Choose the speaker by name or path in **Actor**. Drag to orbit, scroll
+   to zoom and double-click the portrait to return to the front.
+3. Click a mouth key to select it, double-click empty space to add one,
+   or drag a key and release to apply the move. Escape cancels a drag.
    For a schematic jaw preview, open `jackal\dth_mjr` and choose **jackal** as the actor.
-3. For a rig on the same map, search for `pelican` and choose the
+4. For a rig on the same map, search for `pelican` and choose the
    **animation graph**. Open its 120-frame clip in **Motion** and look at
    the timeline keys. The model tag opens a different editor.
 

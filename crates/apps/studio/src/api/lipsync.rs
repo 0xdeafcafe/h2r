@@ -17,7 +17,7 @@ use crate::App;
 use crate::app::anim::{AnimError, mouth_weight};
 use crate::app::audition::SoundError;
 use crate::app::lipsync::AutoSource;
-use crate::app::lipsync_face::FaceView;
+use crate::app::lipsync_face::{FaceView, PORTRAIT_PX};
 
 /// The provider: a GPU for the face, held between calls.
 #[derive(Default)]
@@ -49,7 +49,7 @@ const AUTO: MethodDef = def(
 
 const FACE: MethodDef = def(
     m::LIPSYNC_FACE,
-    "The lipsync face to a PNG outside Git: the actor's head close up, its mouth at the weight a voiced permutation's curve gives at `tick` (or `at_ms`; default the playhead while that permutation plays, else 0), or at a `weight` given in place of the sound. The actor is `actor` (a biped), else the one the window shows for the sound (lipsync.read's `actor`). The mouth moves as the game moves it: the graph's `talk` overlay, frame zero, by the byte over 255 (`drive.kind` talk); a graph with no `talk` turns a node named like `jaw` (`jaw`, `drive.schematic` true: not known from the game); with neither it is drawn unmoved (`none`). `overlay` names another of the graph's animations in place of `talk`. The model is the variant's, each region at its highest detail level, framed on the vertices the head node weights (`framing.by` head_vertices, else head_node, else top), seen from `yaw` and `pitch` (degrees; 0 0 is the front) and `zoom` (default 1). Drawn at twice `size` (default 512 by 512) and filtered down: textured on a GPU with a key, fill and rim light, or grey on the CPU without one or with `cpu`",
+    "The lipsync face to a PNG outside Git: the actor's head close up, its mouth at the weight a voiced permutation's curve gives at `tick` (or `at_ms`; default the playhead while that permutation plays, else 0), or at a `weight` given in place of the sound. The actor is `actor` (a biped), else the one the window shows for the sound (lipsync.read's `actor`). The mouth moves as the game moves it: the graph's `talk` overlay, frame zero, by the byte over 255 (`drive.kind` talk); a graph with no `talk` turns a node named like `jaw` (`jaw`, `drive.schematic` true: not known from the game); with neither it is drawn unmoved (`none`). `overlay` names another of the graph's animations in place of `talk`. A sound with no mouth ticks is refused. The model faces forward at rest, with separate headwear hidden when the head has geometry. Each region uses its highest detail level, framed on the vertices the head node weights (`framing.by` head_vertices, else head_node, else top), seen from `yaw` and `pitch` (degrees; 0 0 is the front) and `zoom` (default 1). Drawn at twice `size` (default 1080 by 1080) and filtered down: textured on a GPU with ambient and directional lighting, or grey on the CPU without one or with `cpu`",
     r#"{"tag?":"string (a snd!)","range?":"integer","permutation?":"integer","tick?":"integer","at_ms?":"integer","weight?":"number (0 to 1)","actor?":"string","overlay?":"string|integer","yaw?":"number","pitch?":"number","zoom?":"number","size?":"[w,h]","cpu?":"boolean","out?":"string"}"#,
     r#"{"png":"string","width":"integer","height":"integer","drawn":"[w,h]","renderer":"gpu|cpu","covered":"integer","actor":"{tag,source}","weight":"number","tick":"integer|null","ticks":"integer|null","byte":"integer|null","drive":"{kind,what,schematic}","base":"string|null","framing":"{by,node}","notes":"string[]"}"#,
     r#"{"actor":"bipd:invented\\stickman","weight":0.5,"overlay":"combat:arm_over","cpu":true,"size":[64,64],"out":"$OUT/lipsync-face.png"}"#,
@@ -249,9 +249,9 @@ fn overlay(app: &mut App, actor: TagId, want: &Value) -> Result<usize, agent_pro
     found.ok_or_else(|| err(code::REFUSED, format!("overlay: the actor's graph has no animation {want}")))
 }
 
-/// `size`: `[w, h]`, default 512 by 512.
+/// `size`: `[w, h]`, default 1080 by 1080.
 fn face_size(p: &P) -> Result<[u32; 2], agent_proto::RpcError> {
-    if p.has("size") { super::models::size(p) } else { Ok([512, 512]) }
+    if p.has("size") { super::models::size(p) } else { Ok([PORTRAIT_PX; 2]) }
 }
 
 impl Lipsync {
@@ -282,8 +282,11 @@ impl Lipsync {
                     }
                 };
                 let curve = app.sound_mouth(s.id, s.range, s.permutation).map_err(failed)?;
-                let w = mouth_weight(curve.as_deref().unwrap_or(&[]), ms);
-                (w.weight, Some(s.id), Some((ms, w, curve.is_some())))
+                let curve = curve.filter(|c| !c.is_empty()).ok_or_else(|| {
+                    err(code::REFUSED, format!("Range {}, take {} has no mouth track", s.range, s.permutation))
+                })?;
+                let w = mouth_weight(&curve, ms);
+                (w.weight, Some(s.id), Some((ms, w)))
             }
         };
         let (actor, source) = match p.get("actor") {
@@ -336,7 +339,7 @@ impl Lipsync {
                     .tag(actor)
                     .map_or_else(|| format!("{:08x}", actor.0), |t| crate::app::lipsync_face::leaf(&t.name).to_owned());
                 let at = match at {
-                    Some((_, w, _)) => format!("t{}", w.tick),
+                    Some((_, w)) => format!("t{}", w.tick),
                     None => format!("w{weight:.3}"),
                 };
                 studio_proto::output_dir().join("lipsync-face").join(format!("{stem}_{at}.png"))
@@ -359,7 +362,7 @@ impl Lipsync {
             "tick": at.map(|a| a.1.tick),
             "ticks": at.map(|a| a.1.ticks),
             "byte": at.and_then(|a| a.1.byte),
-            "voiced": at.is_none_or(|a| a.2),
+            "voiced": true,
             "drive": {"kind": drive.kind(), "what": shot.face.talk, "schematic": drive.schematic()},
             "base": shot.face.base,
             "framing": {"by": shot.framing.kind(), "node": shot.framing.node()},

@@ -760,11 +760,12 @@ codec tables from a verified `default.xbe` (`wma::VerifiedImage`). Gaps:
   and a click on the waveform or the track. The overlay is looked up as
   the engine looks one up, mode, weapon class and weapon type each exact
   then `any`, from `combat:any:any` (**Design**: a model in the editor
-  has no mode or weapon; a converted biped keeps `talk` there). It
-  blends over the `idle` action the same lookup finds, at frame zero,
-  else the rest pose. The unit's onset and release weights are not
-  applied, and a `talk` in an inherited graph is refused by name.
-  `sound.face` gives the same pose and picture;
+  has no mode or weapon). **Sound** and `lipsync.face` blend over the
+  rest pose. For an inherited `talk`, the portrait samples the named
+  parent graph and matches channels to the actor's nodes by name.
+  The separate `sound.face` model preview uses frame zero of the local
+  `idle` action if present and requires local animations. Neither view
+  applies onset or release smoothing.
 - a WMA sound without the executable is refused: `This sound needs the
   game's executable to decode.` The mouth track still shows.
 
@@ -879,11 +880,16 @@ straight lines redraw it within 2% of full scale
 (`sound_edit::lipsync::keys_from_curve`). Under the keys, a strip of
 mouth-shape glyphs, one per tick (closed, narrow, mid, open).
 
-- A click on the key track adds a key, a drag moves one, and a right
-  click removes one. Each is one write of the whole curve at its stored
-  length through `App::sound_mouth_write`, so it is a mouth redraw: one
-  undo step, saved with the map, refused where a redraw is refused
-  (`App::lipsync_set`, `lipsync.set`).
+- Click a key to select it without redrawing the mouth. Double-click
+  empty space to add a key. Drag a key to move it between its neighbours.
+  Release to apply the preview or press Escape to cancel.
+- Right-click a key to remove it, or press Delete or Backspace with a
+  key selected and the pointer over the track. The last key stays.
+  Switching takes or replacing the curve clears the selection and drag.
+- Each changed curve is one undo step, saved with the map.
+  `ui/lipsync.rs` writes the whole curve at its stored length through
+  `App::lipsync_set` and `App::sound_mouth_write`, with the same checks
+  as `lipsync.set`.
 - **Auto from audio** (`App::lipsync_auto`, `lipsync.auto`) draws the
   curve from the permutation's audio, from a file, or from a line the
   Voices batch said for this sound (**Auto from the new line**). A cloned
@@ -906,21 +912,24 @@ loudest, times the gain, smoothed).
 
 #### Lipsync face
 
-Pick a dialogue take with mouth data in **Sound**. The **Actor** row
-above the mouth track selects the head whose mouth follows the curve.
+**Sound** shows the face, actor picker and keys only for takes with mouth
+ticks. A flat track remains editable. Switching takes resets the camera
+and scrub position.
+
+Search **Actor** by name or path above the track, or choose **From the sound** to restore automatic matching.
 The track controls wrap within their column beside the head. Below 720
 pixels of available width the face sits under the keys (`ui/lipsync_face.rs`,
 `app/lipsync_face.rs`, `lipsync.face`).
 
 ```
-Actor [marine v]  named in the sound's path
+Actor [marine v]  From sound path
 mouth  __/^^\__/^^^\____/^\/^^\__    +--------------+
 keys   o----o---o----o---o-----o    |  the head,   |
 glyphs ..||..|||.....|.||.....      |  mouth at    |
 [Auto from audio]                   |  the tick    |
                                     +--------------+
                                     weight 0.42  tick 31 of 63
-                                    talk  combat:any:any:talk  framed on head
+                                    combat:any:any:talk
                                     Tick [=====o======]
 ```
 
@@ -931,17 +940,21 @@ glyphs ..||..|||.....|.||.....      |  mouth at    |
 | Mouth | the `talk` overlay, frame zero, at the tick's byte over 255 (the face preview above) | **E** |
 | No `talk` | a node named like `jaw` turned up to 20° about its local y axis by the weight; the picture says "schematic jaw" | **Schematic**: the game is not known to do this |
 | Neither | the face drawn unmoved, with a note | |
-| Unavailable | over the picture, in the warning colour, when the take has no mouth track or a flat one, or nothing can move the actor's mouth (`ui::lipsync_face::unavailable`); the sound window says a take with no track and an actor not picked | |
+| Unavailable | a warning above the picture for a flat track or an actor without an animated mouth (`ui::lipsync_face::unavailable`) | |
 | Curve | the one drawn this frame: a stroke on the track or a key being dragged shows before it is written | |
 | Time | the playhead while the permutation plays, else **Tick** | |
-| Model | the variant's permutations, each region at its highest detail level (`model_load::pick_sections`) | |
-| Framing | the bounds of the vertices the `head` node (or a node under it) weights most; else a box about the node a tenth of the model high; else the model's top fifth | |
+| Model | the rest pose with the mouth overlay at the highest detail level. Separate helmet, hat and headgear regions are hidden only if the selected head has geometry. The game and Model tab keep their original variants | |
+| Framing | the fixed rest bounds of the vertices the `head` node (or a node under it) weights most; else a box about the node a tenth of the model high; else the model's top fifth | |
 | View | drag orbits, the wheel zooms, a double click goes back to the front (0° is +x, the face) | |
-| Picture | twice the panel's pixels (framebuffer scale included), box filtered down; textured by the native object renderer, which is unlit, times a key, fill and rim light from the skinned normals; grey on the CPU without a GPU | |
+| Picture | front view, twice the physical panel width, bounded to 1080–4096 pixels. The native GPU renderer provides textured shading and a camera-relative key light. | |
 
-A picture is drawn once per aperture byte, view and size and kept (the
-last 48), so playback redraws only bytes not yet seen. The onset and
-release weights are not applied, as in the face preview.
+The editor holds one GPU render target and reuses the actor's mesh and
+textures while playing and scrubbing. A change to the aperture, actor,
+view or resolution redraws the picture.
+
+PNGs default to 1080 × 1080,
+filtered from 2160 × 2160. CPU exports use shaded grey geometry.
+The preview uses the stored weights without onset or release smoothing.
 
 `lipsync.read` and `lipsync.set` take `actor` (a biped; null or `""`
 goes back to the default) and answer `actor` `{tag, source}` with source
