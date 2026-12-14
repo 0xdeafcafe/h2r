@@ -306,6 +306,7 @@ The World's tools sit on the side panel's **rail** (`rail_tools`,
 | Look | A strip of icon buttons, one a tool, along the side panel's outer edge; the front tool's icon is lit and a tooltip names the tool. The tool's name heads its body (`##side-head`) |
 | Click | Picks the tool for the map (`choose_level_tab`, so the shortcuts and `chain.layout {level_tab}` agree) |
 | Edge | The side panel's edge nearer the window's edge, so the rail follows the panel to the left or the right |
+| Short | A rail too short for its icons (the drawer dragged up) scrolls with the wheel and brings the front tool into view when it or the rail's height changes (`rail_reveal`). Under the list, **+N** counts the tools out of view (`rail_hidden`); its tooltip names them and a click lists them to pick from (`rail_more`) |
 
 | Part | Rule |
 |---|---|
