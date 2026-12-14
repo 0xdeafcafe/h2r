@@ -1062,3 +1062,49 @@ fn scoreboard_pieces_carry_halo_3s_gates() {
     );
     assert_eq!(friendly, Ok(retail::PLAYER_SCORE_TEXT.state));
 }
+
+/// A score row's other art: a sprite on the row (the track the fill draws
+/// over) is drawn as it is, shown with the row's meter; the emblem
+/// (shader `emblem`) is fed as Halo 2's row emblem, on Halo 2's emblem
+/// bitmap at Halo 3's sprite size. The marker on the score's width stays
+/// a loss.
+#[test]
+fn a_score_rows_track_and_emblem_are_drawn_with_the_row() {
+    let parent = |origin: [f32; 2], offset: [f32; 2]| Some(place("parent", origin, offset, [1.0, 1.0]));
+    let row = |name: &str, anchor: &str| {
+        let track = widget("track", "simple", "zero", parent([1.0, 1.0], [0.0, 0.0]), &[]);
+        let meter = widget(if anchor == "s_b_friendly" { "friendly_score" } else { "enemy_score" }, "meter_single_color", "s_b_friendly_score", parent([1.0, 1.0], [0.0, 0.0]), &[]);
+        let emblem = widget("emblem", "emblem", "zero", parent([1.0, 1.0], [-150.0, 0.0]), &[]);
+        let flash = Widget { layer: "flashes".into(), ..widget("glow", "simple", "zero", parent([1.0, 1.0], [0.0, 0.0]), &[]) };
+        let who = widget("who_am_i", "simple", "zero", Some(place("s_b_friendly_score_offset", [1.0, 1.0], [0.0, 0.0], [1.0, 1.0])), &[]);
+        collection(name, "undefined_use_parent", Some(place(anchor, [0.0; 2], [0.0; 2], [1.0; 2])), vec![track, meter, emblem, flash, who])
+    };
+    let mut plan = plan_scoreboard(&Chud { collections: vec![row("friendly_area", "s_b_friendly"), row("enemy_area", "s_b_enemy")] });
+    let got: Vec<_> = plan.pieces.iter().map(|p| (p.name.as_str(), p.role, p.state)).collect();
+    assert_eq!(
+        got,
+        [
+            ("track", Role::Static, retail::PLAYER_SCORE.state),
+            ("friendly_score", Role::Retail(&retail::PLAYER_SCORE), retail::PLAYER_SCORE.state),
+            ("emblem", Role::Retail(&retail::PLAYER_EMBLEM), retail::PLAYER_EMBLEM.state),
+            ("track", Role::Static, retail::OTHER_PLAYER_SCORE.state),
+            ("enemy_score", Role::Retail(&retail::OTHER_PLAYER_SCORE), retail::OTHER_PLAYER_SCORE.state),
+            ("emblem", Role::Retail(&retail::OTHER_PLAYER_EMBLEM), retail::OTHER_PLAYER_EMBLEM.state),
+        ]
+    );
+    let all = plan.losses.join("\n");
+    assert_eq!(plan.losses.len(), 4, "{all}");
+    assert!(all.contains("glow: a flash") && all.contains("who_am_i") && all.contains("+0x1400"), "{all}");
+    // Halo 2's retail emblems: special 1 the viewer's, 2 the other row's,
+    // on `emblem_dummy` through `waypoint_emblem`.
+    assert_eq!((retail::PLAYER_EMBLEM.special, retail::OTHER_PLAYER_EMBLEM.special), (1, 2));
+    assert_eq!(retail::PLAYER_EMBLEM.kind, RetailKind::Emblem("ui\\hud\\bitmaps\\new_hud\\emblem_dummy"));
+    assert_eq!(&retail::OTHER_PLAYER_EMBLEM.state[6..8], &0x134u16.to_le_bytes());
+    assert_eq!(&retail::OTHER_PLAYER_EMBLEM.state[14..16], &0x208u16.to_le_bytes());
+    assert!(!Role::Retail(&retail::PLAYER_EMBLEM).meter() && !Role::Retail(&retail::PLAYER_EMBLEM).text());
+    // A 64-texel Halo 3 emblem is twice the 32-pixel retail bitmap.
+    let unsized_ = fit_emblems(&mut plan, |p| (p.name == "emblem" && p.role == Role::Retail(&retail::PLAYER_EMBLEM)).then_some((64, 64)));
+    let emblems: Vec<_> = plan.pieces.iter().filter(|p| p.name == "emblem").map(|p| p.scale).collect();
+    assert_eq!(emblems, [[2.0 * SCALE; 2], [SCALE; 2]]);
+    assert_eq!(unsized_.len(), 1, "the other row's size was not given: {unsized_:?}");
+}

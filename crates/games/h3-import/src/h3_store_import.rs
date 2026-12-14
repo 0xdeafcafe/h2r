@@ -63,9 +63,8 @@ use crate::h3_store_packs::{PackFiles, Written};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Scoreboard texts take Halo 3's font size and gates.
-/// Store every string list with its English rows (`h3_store_strings`).
-pub const CONVERTER: u32 = 251;
+/// Score rows draw their track and emblem.
+pub const CONVERTER: u32 = 252;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same

@@ -206,6 +206,8 @@ Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**
 | `time_remaining` text | `scoreboard_timeleft` | show D `0x40`, hide D `0x80` |
 | `speaker_name` text | `blahblahblah`, text flag 8 | show D `0x800` |
 | `arming_meter` / `arming_meter_1st_person` | `bomb_defusal` | input 67; `bomb_defusal_meter`; show D `0x400` |
+| any other sprite on a row's anchor (`s_b_friendly`, `s_b_enemy`): the track the fill draws over | none: drawn as it is (`Role::Static`, baked in its Halo 3 colours) | the row meter's words |
+| a row's widget with shader `emblem` | `player_emblem`, `other_player_emblem` | inputs 0, 66, 0, 3; special 1 or 2; bitmap `ui\hud\bitmaps\new_hud\emblem_dummy` (32 pixels, scaled to Halo 3's sprite by `hud::fit_emblems`); `waypoint_emblem`; show D `0x34` / `0x134`, hide D `0x8` / `0x208` (**V** the retail tag) |
 
 Each text draws at its Halo 3 font's size ([Text size](#text-size)). `hud::align_score_rows` centres each score's digit ink on its scaled meter, the font's ink rows at the score's scale (`hud::ink_rows`). It keeps the source x offset and right justification. The importer uses the sprite height saved with the ramp, including when both rows share its bitmap. A missing meter leaves the text at its source placement.
 
@@ -222,7 +224,7 @@ Halo 3's gates (`state_data` of the collection and the widget, `hud::scoreboard_
 
 Two engine states in one word with no shared bit, or a state other gates cannot ask with the piece's show words, is a loss too. The other state words are read as a unit's ([`gate`](#gates), `HOLDS`).
 
-Every piece hides on A `0x400`, as Halo 2's do. The meters take ramp bitmaps as other meters do ([Meters](#meters)). Losses, each named: the possession icons and the viewer's marker `who_am_i` (they sit on the `_score_offset` anchors, which follow the drawn score's width), the third-person arming meter, the arming meter's name, the CTF alerts, the radio indicator, the latency readout, and widgets with no render data (Halo 3 draws nothing of them).
+Every piece hides on A `0x400`, as Halo 2's do. The meters take ramp bitmaps as other meters do ([Meters](#meters)). A row's meter at 0 draws nothing of itself through `widget_meter_custom`: what shows of an empty row is its track and its emblem (`hud::row_piece`). A flash on a row is a loss. Losses, each named: the possession icons and the viewer's marker `who_am_i` (they sit on the `_score_offset` anchors, which follow the drawn score's width, HUD state `+0x1400`; a Halo 2 widget's offset is fixed and the walk lays out each widget on its own, so no widget moves by another text's measured width), the team icons (retail `player_emblem_teams`, shown in a team game with record `+0x132`), the third-person arming meter, the arming meter's name, the CTF alerts, the radio indicator, the latency readout, and widgets with no render data (Halo 3 draws nothing of them).
 
 The `halo3` sandbox's `scoreboard` row names `halo3\ui\chud\scoreboard_h3_hud`; a build under it writes that into the multiplayer globals (`sandbox_globals::set_scoreboard`). Other sandboxes leave Halo 2's.
 
@@ -257,7 +259,8 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 | Spike and fire grenades | built: the plan writes their collections with inputs `0x28`, `0x29` and highlight bits `0x4000`, `0x8000` of state word A; the engine answers both ([Grenade slots](#grenade-slots-past-halo-2s-two)); the pickup flash is not drawn |
 | Zoom-level widgets | weapon scopes keep their zoom gates. Scope masks extend their border texels. Binoculars remain unimplemented |
 | Scoreboard: both rows' meters and scores, variant name, time left, talking player, arming meter | planned, fed as Halo 2's scoreboard under Halo 3's gates, texts at Halo 3's font size ([The scoreboard](#the-scoreboard)); a piece gated on a state Halo 2 lacks is a loss |
-| Scoreboard possession icons and the viewer's marker | not planned: they follow the drawn score's width |
+| Scoreboard row tracks and emblems | planned: a row's sprites drawn as they are, its emblem as Halo 2's row emblem |
+| Scoreboard possession icons, team icons and the viewer's marker | not planned: they follow the drawn score's width; team icons have no Halo 3 widget read |
 | Messages, training, navpoints, medals, kudos counts | not planned |
 | Other views (720p, split screen) | the 480i full-screen view only |
 
