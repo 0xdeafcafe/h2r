@@ -393,6 +393,7 @@ pub fn add_edit_methods(
     let stages = Arc::new(Mutex::new(Stages::default()));
     collision::add_methods(agent, &editor, &guest, &session, &stages);
     instances::add_methods(agent, &guest, &session);
+    patches::add_methods(agent, &guest, &session);
     let (ed, g, probe, st) = (lock(&editor), guest.clone(), session.clone(), Arc::clone(&stages));
     agent.add_game_method(method::EDIT_BATCH, Access::Act, move |p, ctx| {
         let mut ed = ed.lock().unwrap_or_else(|e| e.into_inner());
@@ -731,6 +732,7 @@ pub fn watch_overrides(hub: &'static Hub, dir: PathBuf) -> hot_render::ReloadRep
 
 pub mod collision;
 pub mod instances;
+pub mod patches;
 
 #[cfg(test)]
 mod tests;

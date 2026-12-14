@@ -427,6 +427,116 @@ h2 agent world.instances
 h2 agent world.instance.set '{"instances":[{"id":"blockout:ramp","hulls":[{"faces":[{"ring":[[0,0,0],[1,0,0],[1,1,0]],"material":"dev"}],"planes":[[0,0,-1,0]]}]}]}'
 ```
 
+### Live terrain patches
+
+Ground set, changed and removed in a running match without a build or a
+load. A patch is one 32 wu lattice cell of 65 x 65 height samples, 0.5 wu
+apart, with a hole bit a grid cell, up to four material names and an
+optional weight a material a cell. The design is in the terrain patch
+spec's stages 2 and 3; the grid, its queries and the keys are
+`crates/engine/sim-collision/src/patches.rs`. Code:
+`crates/extensions/agent/src/hot/patches.rs` (the set, its checks, strokes
+and the methods, tested there). The methods follow
+[Live instances](#live-instances): the same sessions, epoch and wake.
+
+| Method | Access | Params | Result |
+|---|---|---|---|
+| `world.patch.set` | act | `{patches: [..1 to 16..], epoch?, confirm_peers?}` | `{set, live, drawn, collides, bodies, seams: [{a, b, samples, max}]}` |
+| `world.patch.stroke` | act | `{tool: "raise" \| "flatten" \| "hole", at: [x, y], radius, amount?, z?, open?, epoch?, confirm_peers?}` | `{patches: [ids], samples, min, max, drawn, collides, bodies}` |
+| `world.patch.state` | act | `{ids, solid?, reveal?, epoch?, confirm_peers?}` | `{changed, live, drawn, collides, bodies}` |
+| `world.patch.remove` | act | `{ids, epoch?, confirm_peers?}` | `{removed, live, drawn, collides, bodies}` |
+| `world.patch.clear` | act | `{epoch?, confirm_peers?}` | `{cleared, live, drawn, collides, bodies}` |
+| `world.patches` | read | `{id?, data?}` | `{rev, patches: [{id, at, z0, min, max, holes, solid, reveal, materials, slot}], drawn, collides, bodies, body}` |
+| `world.patch.at` | read | `{at: [x, y]}` | `{id, cell: [c, r], z, normal, hole, solid}`, or `{id: null}` |
+
+One patch of a `set`:
+
+| Field | Form | Default |
+|---|---|---|
+| `id` | 1 to 64 printable ASCII characters; the same id replaces | required |
+| `at` | `[i, j]` integers, each within 3,125; the patch covers world x `32i` to `32i + 32` and y `32j` to `32j + 32`; a cell another id holds is refused | required |
+| `z0` | world units, rounded to 1/512 | 0 |
+| `heights` or `flat` | `heights`: base64 of 4,225 little-endian `u16`, index `r * 65 + c` (`c` along +x, `r` along +y), each 1/512 wu above `z0`. `flat`: one number of world units above `z0` (0 to 127.998) for every sample. Exactly one | required |
+| `holes` | base64 of 512 bytes; bit `r * 64 + c`, bit 0 of byte 0 first; 1 is no ground in that cell | none |
+| `materials` | 1 to 4 names: `starter/<name>`, `dev` or a shader's tag path, 128 characters each | `["dev"]` |
+| `weights` | base64 of 16,384 bytes, byte `(r * 64 + c) * 4 + k` for grid cell `(c, r)` and material `k`; weight on a material the patch does not name is refused | all on material 0 |
+| `solid` | bool: published to collision and Havok | `true` |
+| `reveal` | 0 to 1; below 1 with `solid` true is refused | 1 |
+
+A patch is about 12 KiB on the wire without `weights` and 34 KiB with.
+
+| Limit | Value |
+|---|---|
+| Patches live | 256 |
+| Patches in one `set` | 16 |
+| Stroke radius | above 0, up to 64 wu |
+| A sample | 0 to 65,535 above its `z0` |
+
+A bad request names its field (`patches[3].heights`, `radius`) and sets
+nothing, answering `INVALID_PARAMS`: a wrong length, a cell out of range, a
+list over its limit, both `heights` and `flat`, `reveal` under 1 with
+`solid`, an id twice in one call, a lattice cell two patches would hold, or
+more than 256 patches live. A call may move an id off a cell and another
+onto it. The set belongs to the map it was made on: a map change drops it.
+Sessions are those of the other edit writes.
+
+Strokes. A stroke writes every sample within `radius` of `at` in every patch
+it touches, from the sample's world position, so a shared edge gets the same
+value on both sides (heights compare in absolute units, `z0` included). The
+weight is `(1 + cos(pi * d / radius)) / 2` for distance `d`.
+
+| Tool | Does |
+|---|---|
+| `raise` | adds `amount` world units (signed) times the weight; `amount` is required |
+| `flatten` | moves each sample toward world `z` by the weight; `z` is required, `amount` is ignored |
+| `hole` | sets the hole bit of every grid cell whose centre is within `radius`; `open: true` clears it instead |
+
+`samples` counts the samples written (the cells, for `hole`); `min` and
+`max` are the lowest and highest height written in world units, `null` for
+`hole`. A stroke that would take a sample outside 0 to 65,535 above its
+patch's `z0` is refused, naming the patch, and changes nothing: raise or
+lower `z0` with a `set`. A stroke over no patch answers `patches: []`.
+`seams` lists neighbours (to +x or +y, edge to edge) whose shared samples
+differ, among the patches of the call and their neighbours: `a` is the
+patch at the lower lattice cell, `samples` the number that differ, `max` the
+largest difference in world units. It reports and refuses nothing.
+
+`state` sets `solid` and `reveal` on the ids that are live and skips the
+rest; `changed` counts the patches whose value moved. It refuses a patch
+that would be solid and not fully revealed. `world.patches` with an `id`
+lists that patch alone, and with `data: true` adds `heights`, `holes` (the
+512 bytes, replacing the count) and `weights` (or `null`) in base64. `rev`
+counts every change. `slot` is the patch's collision slot, `null` while it
+is not solid. `world.patch.at` reads the patch's own grid, solid or not:
+`z` and `normal` are those of the triangle under the point, and the point on
+a patch's far edge belongs to the next patch. `body` is as in
+`world.instances`.
+
+Waking works as for instances. After each change publishes, the agent
+queues `Call::WakeNear` with the boxes of the solid patches the call changed,
+before and after (a stroke clips them to its square), so a body resting on
+ground that rose or went wakes. A change that touched no solid patch queues
+nothing.
+
+| Consumer | Reads | Says so |
+|---|---|---|
+| The renderer | `patches::latest() -> (mesh_rev, state_rev, Vec<Patch>)` once a frame | `Consumers::set_drawn` |
+| The collision world | the grids of the solid patches, published after every change (`sim_collision::patches::publish`) | `collides: true` once the native collision query registers |
+| The level's Havok shape | the same set, as computed live keys | `bodies`, as for instances |
+
+`mesh_rev` moves when a patch is added, replaced, stroked or removed, so a
+mesh is built again; `state_rev` moves for every change, `solid` and
+`reveal` ones too. `Patch::cell_material(c, r)` is the material a grid cell
+draws (the top weight, the lowest index on a tie), `Patch::weight(c, r, k)`
+the weight, and `patch.grid` the heights and holes.
+
+```sh
+h2 agent world.patch.set '{"patches":[{"id":"hill","at":[2,-4],"z0":0.5,"flat":0,"materials":["starter/grass"]}]}'
+h2 agent world.patch.stroke '{"tool":"raise","at":[76,-116],"radius":10,"amount":3}'
+h2 agent world.patch.at '{"at":[76,-116]}'
+h2 agent world.patch.remove '{"ids":["hill"]}'
+```
+
 ### Collision edits
 
 The lifted game reads a collision BSP in place through its eight

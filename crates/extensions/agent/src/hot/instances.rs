@@ -265,7 +265,7 @@ fn hull_boxes<'a>(instances: impl IntoIterator<Item = &'a Instance>) -> Vec<([f3
 /// Wakes the objects near `boxes` on the game's next tick: the hulls a
 /// call changed, as they were and as they are. No boxes, no call; without
 /// guest calls installed, nothing is queued.
-fn wake_near(waker: &Waker, boxes: Vec<([f32; 3], [f32; 3])>) {
+pub(super) fn wake_near(waker: &Waker, boxes: Vec<([f32; 3], [f32; 3])>) {
     if boxes.is_empty() {
         return;
     }
