@@ -20,6 +20,7 @@ use collision_build::{Polygon, Zoned};
 use content_kit::stage::brushed::{self, Brushed, Material, MaterialProps, ZonePortal as RoomPortal, Zones};
 use content_kit::stage::mesh::{Face, Mesh, Surface};
 use content_kit::stage::texture::Image;
+use tags::collision::Child;
 use tags::repo::TagKey;
 
 use crate::names::{self, Name, Special};
@@ -42,9 +43,10 @@ const ROOM_CAP: usize = 65_535;
 const AUTO_ROUNDS: usize = 6;
 /// The share of a cap an automatic room is cut to.
 const AUTO_FILL: f64 = 0.6;
-/// A face with less than this share of its area outside its largest
-/// cluster stays whole.
+/// A face stays whole in its largest cluster when what lies elsewhere is
+/// under this share of its area and under `STRAY_AREA` square world units.
 const STRAY: f64 = 0.02;
+const STRAY_AREA: f64 = 0.02;
 /// Steps off a face along its normal, in world units, tried for its
 /// cluster when the face lies in no open leaf.
 const NUDGE: [f32; 3] = [0.01, 0.05, 0.2];
@@ -460,6 +462,8 @@ struct Tri {
     mesh: usize,
     /// Index into the resolved materials.
     res: usize,
+    /// Its palette slot; `collision_build::NO_MATERIAL` for a sky or seam
+    /// sealer.
     slot: u16,
     v: [u32; 3],
     pts: [[f32; 3]; 3],
@@ -549,7 +553,13 @@ fn gather(
                 *counts.dropped.entry(reason(&resolved[res].name)).or_insert(0) += 1;
                 continue;
             }
-            let slot = palette.slot(resolved, res);
+            // A sky and a seam sealer collide with no material, as retail
+            // levels' do, and take no palette slot.
+            let slot = if matches!(resolved[res].name.special, Some(Special::Sky(_) | Special::SeamSealer)) {
+                collision_build::NO_MATERIAL
+            } else {
+                palette.slot(resolved, res)
+            };
             tris.push(Tri {
                 mesh: mi,
                 res,
@@ -1191,11 +1201,77 @@ impl Faces {
     }
 }
 
-/// Each face in its cluster. A face with under [`STRAY`] of its area
-/// outside its largest cluster is whole; one across clusters is cut by
-/// the plane of each portal joining two of them, each piece in its cluster
-/// of most area. A face in no open leaf takes the cluster just off it
-/// ([`nudge`]), else the nearest placed face's.
+/// The cluster a piece with `shares` stays whole in: its largest, when
+/// what lies elsewhere is under [`STRAY`] of its area and under
+/// [`STRAY_AREA`]. `None` when it is spread, or lies in no open leaf.
+fn whole_in(shares: &[(u16, f64)]) -> Option<u16> {
+    let best = largest(shares)?;
+    let total: f64 = shares.iter().map(|s| s.1).sum();
+    let rest = total - best.1;
+    (shares.len() == 1 || (rest < STRAY * total && rest < STRAY_AREA)).then_some(best.0)
+}
+
+/// `p`, spread over clusters, cut down the BSP of `z`: a piece goes to the
+/// child it lies wholly on, to the side `normal` points to when it lies on
+/// the node's plane, or is cut there; each half stays whole when
+/// [`whole_in`] says so, else walks on. A piece in solid, or with no open
+/// area, takes `fallback`.
+fn tree_cut(z: &Zoned, p: Piece, normal: [f32; 3], fallback: u16) -> Vec<(Piece, u16)> {
+    let bsp = &z.compiled.bsp;
+    let root = if bsp.nodes.is_empty() { Child::Leaf(0) } else { Child::Node(0) };
+    let mut out = Vec::new();
+    let mut stack = vec![(root, p)];
+    while let Some((c, p)) = stack.pop() {
+        let node = match c {
+            Child::None => {
+                out.push((p, fallback));
+                continue;
+            }
+            Child::Leaf(l) => {
+                let c = z.leaf_cluster.get(l as usize).copied().unwrap_or(fallback);
+                out.push((p, c));
+                continue;
+            }
+            Child::Node(k) => bsp.nodes[k as usize],
+        };
+        let [x, y, w, d] = bsp.planes[usize::from(node.plane)].0;
+        let (n, d) = ([x, y, w].map(f64::from), f64::from(d));
+        let s: Vec<f64> = p
+            .points
+            .iter()
+            .map(|q| n[0] * f64::from(q[0]) + n[1] * f64::from(q[1]) + n[2] * f64::from(q[2]) - d)
+            .collect();
+        let lo = s.iter().copied().fold(f64::INFINITY, f64::min);
+        let hi = s.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        if lo >= -ON_PLANE && hi <= ON_PLANE {
+            let front = dot(normal, [x, y, w]) >= 0.0;
+            stack.push((if front { node.front } else { node.back }, p));
+            continue;
+        }
+        let halves = cut(&p, n, d);
+        if halves.len() == 1 {
+            // A side with no area: the piece is on the other one.
+            stack.push((if hi > -lo { node.front } else { node.back }, p));
+            continue;
+        }
+        // `cut` gives the front, then the back; the front is walked first.
+        for (half, child) in halves.into_iter().zip([node.front, node.back]).rev() {
+            let shares = z.areas(&half.points, normal);
+            match (largest(&shares), whole_in(&shares)) {
+                (None, _) => out.push((half, fallback)),
+                (_, Some(c)) => out.push((half, c)),
+                _ => stack.push((child, half)),
+            }
+        }
+    }
+    out
+}
+
+/// Each face in its cluster. A face spread over clusters ([`whole_in`]) is
+/// cut by the plane of each portal joining two of them; a piece still
+/// spread is cut down the BSP ([`tree_cut`]); each piece goes to its
+/// cluster of most area. A face in no open leaf takes the cluster just
+/// off it ([`nudge`]), else the nearest placed face's.
 fn place(faces: &Faces, z: &Zoned) -> Placed {
     let mut out = Faces {
         joined: faces.joined,
@@ -1212,15 +1288,14 @@ fn place(faces: &Faces, z: &Zoned) -> Placed {
         };
         let slot = faces.material[i];
         let shares = z.areas(&f.points, f.normal);
-        let total: f64 = shares.iter().map(|s| s.1).sum();
         let Some(best) = largest(&shares) else {
             out.add_piece(f.normal, whole, slot);
             cluster.push(None);
             continue;
         };
-        if shares.len() == 1 || total - best.1 < STRAY * total {
+        if let Some(c) = whole_in(&shares) {
             out.add_piece(f.normal, whole, slot);
-            cluster.push(Some(best.0));
+            cluster.push(Some(c));
             continue;
         }
         let named = |c: u16| shares.iter().any(|s| s.0 == c);
@@ -1236,14 +1311,19 @@ fn place(faces: &Faces, z: &Zoned) -> Placed {
         for (n, d) in planes {
             pieces = pieces.iter().flat_map(|p| cut(p, n, d)).collect();
         }
-        if pieces.len() == 1 {
-            out.add_piece(f.normal, pieces.remove(0), slot);
-            cluster.push(Some(best.0));
-            continue;
-        }
-        cuts += 1;
+        let mut done: Vec<(Piece, u16)> = Vec::new();
         for p in pieces {
-            let c = largest(&z.areas(&p.points, f.normal)).map_or(best.0, |s| s.0);
+            let shares = z.areas(&p.points, f.normal);
+            match (largest(&shares), whole_in(&shares)) {
+                (None, _) => done.push((p, best.0)),
+                (_, Some(c)) => done.push((p, c)),
+                _ => done.extend(tree_cut(z, p, f.normal, best.0)),
+            }
+        }
+        if done.len() > 1 {
+            cuts += 1;
+        }
+        for (p, c) in done {
             out.add_piece(f.normal, p, slot);
             cluster.push(Some(c));
         }
@@ -1354,14 +1434,20 @@ fn loads(faces: &[Face], face: &[u16], rooms: usize) -> Vec<usize> {
 /// The square portal across `axis` at `at`, of half side `half`, about
 /// `centre` projected onto it.
 fn square(axis: usize, at: f32, centre: [f32; 3], half: f32) -> Vec<[f32; 3]> {
+    rectangle(axis, at, centre.map(|c| c - half), centre.map(|c| c + half))
+}
+
+/// The rectangle across `axis` at `at` over `lo..hi` on the other two
+/// axes, wound counter-clockwise about `+axis`.
+fn rectangle(axis: usize, at: f32, lo: [f32; 3], hi: [f32; 3]) -> Vec<[f32; 3]> {
     let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-    [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+    [(lo[u], lo[v]), (hi[u], lo[v]), (hi[u], hi[v]), (lo[u], hi[v])]
         .iter()
         .map(|&(a, b)| {
             let mut p = [0.0; 3];
             p[axis] = at;
-            p[u] = centre[u] + a * half;
-            p[v] = centre[v] + b * half;
+            p[u] = a;
+            p[v] = b;
             p
         })
         .collect()
@@ -1391,7 +1477,10 @@ struct Zoning {
 /// level compiled again, at most [`AUTO_ROUNDS`] times: every plane
 /// across the longest axis of the drawn faces' bounds, so the rooms are
 /// slabs (the engine's portal flood stops at 256 nodes, and a grid's
-/// chains multiply), at the quantiles of the room's face centroids.
+/// chains multiply), each midway between two neighbouring distinct face
+/// centroid coordinates from the room's quantiles. Zoning uses a square
+/// larger than the level; the written portal is the plane's rectangle over
+/// the level's bounds grown by 1.0.
 fn zone(
     tris: &[Tri],
     resolved: &[Resolved],
@@ -1404,7 +1493,15 @@ fn zone(
     let centre: [f32; 3] = std::array::from_fn(|a| (b[a * 2] + b[a * 2 + 1]) / 2.0);
     let span: [f32; 3] = std::array::from_fn(|a| b[a * 2 + 1] - b[a * 2]);
     let half = 4.0 * (0.5 * dot(span, span).sqrt()) + 4.0;
-    let axis = longest_axis(bounds_of(faces.faces.iter().flat_map(|f| f.points.iter().copied())));
+    let drawn = faces.faces.iter().flat_map(|f| f.points.iter().copied());
+    let axis = longest_axis(bounds_of(drawn.clone()));
+    // The bounds a written automatic portal spans: every colliding and
+    // drawn point, grown by 1.0.
+    let reach = bounds_of(tris.iter().filter(|t| t.collides).flat_map(|t| t.pts).chain(drawn));
+    let level: [[f32; 3]; 2] = [
+        std::array::from_fn(|a| reach[a * 2] - 1.0),
+        std::array::from_fn(|a| reach[a * 2 + 1] + 1.0),
+    ];
     let sky: Vec<[[f32; 3]; 3]> = tris
         .iter()
         .filter(|t| t.collides && matches!(resolved[t.res].name.special, Some(Special::Sky(_))))
@@ -1437,7 +1534,10 @@ fn zone(
                 .map(|p| RoomPortal {
                     clusters: p.clusters,
                     plane: p.plane,
-                    points: p.points.clone(),
+                    points: match p.source.checked_sub(inputs.len()) {
+                        Some(a) => rectangle(axis, auto[a], level[0], level[1]),
+                        None => p.points.clone(),
+                    },
                     flags: inputs.get(p.source).map_or(0, |i| {
                         portal_flags(i, &resolved[i.res].name, planes[p.plane as usize].0)
                     }),
@@ -1484,8 +1584,15 @@ fn zone(
                 .map(|(f, _)| centroid(&f.points)[axis])
                 .collect();
             at.sort_by(f32::total_cmp);
+            // Midway between two neighbouring distinct values, so a plane
+            // never lies on a face across the axis.
             for j in 1..k {
-                let v = at[j * at.len() / k];
+                let mut i = (j * at.len() / k).max(1);
+                while i < at.len() && at[i] <= at[i - 1] {
+                    i += 1;
+                }
+                let Some(&above) = at.get(i) else { continue };
+                let v = (at[i - 1] + above) / 2.0;
                 if !auto.contains(&v) {
                     auto.push(v);
                 }

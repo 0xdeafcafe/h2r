@@ -231,10 +231,18 @@ fn a_portal_face_is_neither_drawn_nor_dropped() {
 }
 
 #[test]
-fn a_sky_collides_with_the_dev_ruler() {
+fn a_sky_collides_with_no_material() {
     let b = built(&["wall", "+sky1"], with_ceiling(1));
     assert_eq!(b.brushed.mesh.faces.len(), 5);
-    assert_eq!(b.brushed.materials[1], Material::Stage(Surface::Ruler));
+    // No palette entry for the sky: its surfaces carry 0xffff.
+    assert_eq!(b.brushed.materials, vec![Material::Base(key("wall"))]);
+    let none = b.brushed.collision.surfaces.iter().filter(|s| s.material == 0xffff).count();
+    assert!(none >= 1);
+    assert!(b.brushed.collision.surfaces.iter().all(|s| s.material == 0xffff || s.material == 0));
+    assert!(b.report.problems.is_empty(), "{:?}", b.report.problems);
+    let seam = built(&["wall", "+seamsealer"], with_ceiling(1));
+    assert_eq!(seam.brushed.materials.len(), 1);
+    assert!(seam.brushed.collision.surfaces.iter().any(|s| s.material == 0xffff));
     assert_eq!(b.report.collision_polygons, 6);
     assert!(b.report.notes.iter().any(|n| n.contains("`+sky1` and up")), "{:?}", b.report.notes);
     assert!(b.brushed.zones.is_none());
@@ -674,4 +682,100 @@ fn a_mesh_past_the_caps_is_cut_into_rooms() {
         assert!(dot(normal(p), first).abs() > 0.999, "{:?} and {first:?}", normal(p));
     }
     faces_in_their_rooms(&b);
+}
+
+/// `b`'s collision and rooms as a `Zoned`, to measure faces with `areas`.
+fn zoned_of(b: &Built) -> Zoned {
+    let z = b.brushed.zones.as_ref().expect("zones");
+    Zoned {
+        compiled: collision_build::Compiled {
+            bsp: b.brushed.collision.clone(),
+            surface_source: Vec::new(),
+            report: collision_build::Report::default(),
+        },
+        leaf_cluster: z.leaves.clone(),
+        clusters: z.clusters,
+        portals: Vec::new(),
+        idle: Vec::new(),
+    }
+}
+
+#[test]
+fn ground_under_a_hut_is_cut_by_the_tree() {
+    // A 40 by 40 ground, open above, with a closed 4 by 4 hut on it of
+    // two-sided walls, its door (y in [19.5, 20.5], z in [0, 2]) in the
+    // wall at x = 18 closed by a portal. The hut's floor is 1% of the ground.
+    const GROUND: u32 = 0;
+    const HUT: u32 = 1;
+    const PORTAL: u32 = 2;
+    let (lo, hi, top) = (18.0, 22.0, 3.0);
+    let door = [19.5, 20.5, 2.0];
+    let quads: Vec<Quad> = vec![
+        (rect(2, 0.0, true, [0.0; 3], [40.0, 40.0, 0.0]), GROUND),
+        (rect(1, lo, true, [lo, 0.0, 0.0], [hi, 0.0, top]), HUT),
+        (rect(1, hi, true, [lo, 0.0, 0.0], [hi, 0.0, top]), HUT),
+        (rect(0, hi, true, [0.0, lo, 0.0], [0.0, hi, top]), HUT),
+        (rect(0, lo, true, [0.0, lo, 0.0], [0.0, door[0], top]), HUT),
+        (rect(0, lo, true, [0.0, door[1], 0.0], [0.0, hi, top]), HUT),
+        (rect(0, lo, true, [0.0, door[0], door[2]], [0.0, door[1], top]), HUT),
+        (rect(2, top, true, [lo, lo, 0.0], [hi, hi, 0.0]), HUT),
+        (rect(0, lo, true, [0.0, door[0], 0.0], [0.0, door[1], door[2]]), PORTAL),
+    ];
+    let b = build(&quad_scene(&["ground", "hut%", "+portal"], &quads), &Options::default(), &any_shader).expect("builds");
+    let z = b.brushed.zones.as_ref().expect("zones");
+    assert_eq!((z.clusters, z.portals.len()), (2, 1));
+    let (outside, inside) = (room_at(&b, [5.0, 5.0, 1.0]), room_at(&b, [20.0, 20.0, 1.0]));
+    assert_ne!(outside, inside);
+    assert!(b.report.faces_cut >= 1);
+    // The ground's pieces: 16 square units in the hut, the rest outside.
+    let ground = b.brushed.materials.iter().position(|m| *m == Material::Base(key("ground"))).unwrap() as u16;
+    let mut area = [0.0f32; 2];
+    for (i, f) in b.brushed.mesh.faces.iter().enumerate() {
+        if b.brushed.material[i] != ground {
+            continue;
+        }
+        let a = fan_area(&f.points);
+        let c = z.face[i];
+        assert!(c == outside || c == inside);
+        area[usize::from(c == inside)] += a;
+    }
+    assert!((area[1] - 16.0).abs() < 1e-2, "{area:?}");
+    assert!((area[0] - 1584.0).abs() < 1e-1, "{area:?}");
+    // No drawn face has more than the stray allowance outside its room.
+    let zoned = zoned_of(&b);
+    for (f, &c) in b.brushed.mesh.faces.iter().zip(&z.face) {
+        let shares = zoned.areas(&f.points, f.normal);
+        let total: f64 = shares.iter().map(|s| s.1).sum();
+        let rest: f64 = shares.iter().filter(|s| s.0 != c).map(|s| s.1).sum();
+        assert!(shares.is_empty() || (rest < STRAY * total && rest < STRAY_AREA), "face at {:?}: {shares:?} in {c}", centroid(&f.points));
+    }
+}
+
+#[test]
+fn auto_planes_fall_between_face_centroids() {
+    // Planes at a quantile of the centroids would run through a column of
+    // the grid; midway between two they run along the quads' edges, so no
+    // face is cut.
+    let (nx, ny) = (128u32, 100u32);
+    let mut quads: Vec<Quad> = Vec::new();
+    for j in 0..ny {
+        for i in 0..nx {
+            let (x, y) = (i as f32, j as f32);
+            quads.push((rect(2, 0.0, true, [x, y, 0.0], [x + 1.0, y + 1.0, 0.0]), 0));
+        }
+    }
+    quads.push((rect(2, 0.0, true, [0.0; 3], [nx as f32, ny as f32, 0.0]), 1));
+    let b = build(&quad_scene(&["tiles!", "ground@"], &quads), &Options::default(), &any_shader).expect("builds");
+    assert!(b.report.auto_portals >= 1);
+    assert_eq!(b.report.faces_cut, 0);
+    // The written portal spans the level's bounds grown by 1.0.
+    let z = b.brushed.zones.as_ref().expect("zones");
+    let p = &z.portals[0];
+    let ys: Vec<f32> = p.points.iter().map(|q| q[1]).collect();
+    let zs: Vec<f32> = p.points.iter().map(|q| q[2]).collect();
+    assert_eq!(ys.iter().copied().fold(f32::INFINITY, f32::min), -1.0);
+    assert_eq!(ys.iter().copied().fold(f32::NEG_INFINITY, f32::max), ny as f32 + 1.0);
+    assert_eq!(zs.iter().copied().fold(f32::INFINITY, f32::min), -1.0);
+    assert_eq!(zs.iter().copied().fold(f32::NEG_INFINITY, f32::max), 1.0);
+    assert!(p.points.iter().all(|q| q[0].fract() == 0.0), "{:?}", p.points);
 }
