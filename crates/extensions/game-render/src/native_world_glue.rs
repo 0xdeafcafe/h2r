@@ -1245,6 +1245,8 @@ pub(crate) fn stage_viewport(view: &native_render::program::ViewInputs, texels: 
 impl native_render::stage::Stage for WorldPass {
     fn name(&self) -> &'static str { "world" }
 
+    fn live_probe(&self) -> bool { self.selection.live_probe }
+
     /// The view's casters as the frame draws them: a display frame's
     /// blended nodes, and none under Shadows Off.
     fn set_casters(&mut self, scene: &frame_scene::FrameScene, shadows: native_render::options::Shadows) {
