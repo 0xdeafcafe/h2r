@@ -788,6 +788,7 @@ fn sandbox_halo3_covers_the_other_games_item_roles() {
 fn mix(hud: &str, weapons: &str, vehicles: &str, bipeds: &str) -> Mix {
     Mix {
         campaign_overrides: Default::default(),
+        multiplayer_characters: None,
         hud: hud.into(),
         weapons: weapons.into(),
         vehicles: vehicles.into(),
