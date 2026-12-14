@@ -136,6 +136,13 @@ pub struct Leak {
     pub narrowest: f32,
     /// The centre of that link (the first on a tie).
     pub at: [f32; 3],
+    /// The widest way round: over every route from one side to the other,
+    /// the greatest least [`OpenLink::width`], taken over the portal's links
+    /// as the least of them. With the links under this width or at it
+    /// left out, the portal joins two clusters.
+    pub widest: f32,
+    /// The centre of the link of that width.
+    pub widest_at: [f32; 3],
 }
 
 impl Zoned {
@@ -229,6 +236,11 @@ impl Zoned {
 struct Tracer {
     /// Per leaf, (neighbour leaf, open link index), in that order.
     next: Vec<Vec<(usize, usize)>>,
+    /// The same over the links of a widest spanning forest (the open
+    /// links by width, widest first, each kept when it joins two trees):
+    /// the one route between two leaves in it has the greatest least
+    /// width of any route.
+    tree: Vec<Vec<(usize, usize)>>,
 }
 
 impl Tracer {
@@ -246,7 +258,53 @@ impl Tracer {
         for n in &mut next {
             n.sort_unstable();
         }
-        Self { next }
+        let mut order: Vec<usize> = (0..z.open_links.len()).collect();
+        order.sort_by(|&a, &b| z.open_links[b].width.total_cmp(&z.open_links[a].width).then(a.cmp(&b)));
+        let mut sets = Sets::new(leaves);
+        let mut tree = vec![Vec::new(); leaves];
+        for i in order {
+            let [a, b] = z.open_links[i].leaves;
+            if a >= leaves || b >= leaves || sets.find(a) == sets.find(b) {
+                continue;
+            }
+            sets.union(a, b);
+            tree[a].push((b, i));
+            tree[b].push((a, i));
+        }
+        Self { next, tree }
+    }
+
+    /// The open link of least width on the forest's route from one leaf
+    /// to another (the last on a tie); `None` with no route.
+    fn bottleneck(&self, z: &Zoned, from: usize, to: usize) -> Option<usize> {
+        if from == to || from >= self.tree.len() || to >= self.tree.len() {
+            return None;
+        }
+        // Per leaf reached: the leaf it was reached from and the link.
+        let mut came: std::collections::HashMap<usize, (usize, usize)> = std::collections::HashMap::new();
+        came.insert(from, (from, usize::MAX));
+        let mut stack = vec![from];
+        while let Some(leaf) = stack.pop() {
+            if leaf == to {
+                break;
+            }
+            for &(n, i) in &self.tree[leaf] {
+                if !came.contains_key(&n) {
+                    came.insert(n, (leaf, i));
+                    stack.push(n);
+                }
+            }
+        }
+        let mut at = to;
+        let mut least: Option<usize> = None;
+        while at != from {
+            let &(prev, link) = came.get(&at)?;
+            if least.is_none_or(|l| z.open_links[link].width <= z.open_links[l].width) {
+                least = Some(link);
+            }
+            at = prev;
+        }
+        least
     }
 
     /// Why `source` joins nothing; `None` when some portal link of it has
@@ -254,8 +312,16 @@ impl Tracer {
     fn why(&self, z: &Zoned, source: usize) -> Option<Idle> {
         let mut best: Option<Leak> = None;
         let mut any = false;
+        // The link whose widest way round is narrowest: its width closes
+        // the portal.
+        let mut closes: Option<usize> = None;
         for p in z.portal_links.iter().filter(|p| p.source == source) {
             any = true;
+            if let Some(i) = self.bottleneck(z, p.front, p.back)
+                && closes.is_none_or(|c| z.open_links[i].width < z.open_links[c].width)
+            {
+                closes = Some(i);
+            }
             let fewer_than = best.as_ref().map(|b| b.links);
             let Some(route) = self.route(p.front, p.back, fewer_than) else { continue };
             let mut path = Vec::with_capacity(route.len() + 2);
@@ -275,7 +341,13 @@ impl Tracer {
                 links: route.len(),
                 narrowest,
                 at,
+                widest: narrowest,
+                widest_at: at,
             });
+        }
+        if let (Some(leak), Some(i)) = (best.as_mut(), closes) {
+            leak.widest = z.open_links[i].width;
+            leak.widest_at = z.open_links[i].centre;
         }
         match best {
             Some(leak) => Some(Idle::Leak(leak)),

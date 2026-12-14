@@ -214,6 +214,12 @@ pub struct IdleNote {
     pub narrowest: f32,
     /// The middle of that link; the portal's centroid when `solid`.
     pub at: [f32; 3],
+    /// The same measure on the widest way round: with gaps up to this
+    /// left out the portal joins two rooms (0 when `solid`).
+    pub widest: f32,
+    /// The middle of the link of that width; the portal's centroid when
+    /// `solid`.
+    pub widest_at: [f32; 3],
 }
 
 /// The file's axes and units to the game's.
@@ -2000,6 +2006,9 @@ fn zone(
     let input: Vec<Vec<[f32; 3]>> = inputs.iter().map(|p| p.points.clone()).collect();
     let mut auto: Vec<f32> = Vec::new();
     let mut round = 0;
+    // What the file's own portals did before any automatic plane, kept
+    // when a plane is needed: a level whose portals leak is one big room.
+    let mut first_idle: Option<String> = None;
     loop {
         let mut all = input.clone();
         all.extend(auto.iter().map(|&at| square(axis, at, centre, half)));
@@ -2025,9 +2034,10 @@ fn zone(
                 "the automatic planes cut every room they cross; `+portal` faces that part the largest rooms take their place"
             };
             return Err(Error::Build(format!(
-                "the portals cut the level into {} rooms, more than the {MAX_ROOMS} a structure holds, with no two neighbours left that fit one room ({}): {advice}",
+                "the portals cut the level into {} rooms, more than the {MAX_ROOMS} a structure holds, with no two neighbours left that fit one room ({}{}): {advice}",
                 found.count,
-                facts.describe()
+                facts.describe(),
+                first_idle.map(|f| format!("; {f}")).unwrap_or_default()
             )));
         }
         let load =loads(&placed.faces.faces, &found.face, found.count);
@@ -2090,6 +2100,9 @@ fn zone(
         };
         if round == AUTO_ROUNDS {
             return Err(too_big);
+        }
+        if round == 0 {
+            first_idle = idle_facts(&z, inputs.len(), load.iter().copied().max().unwrap_or(0), load.iter().sum());
         }
         round += 1;
         let before = auto.len();
@@ -2248,6 +2261,28 @@ fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts, 
     notes
 }
 
+/// How the file's `+portal` polygons fared in a compile with no automatic
+/// plane, for the error of a level that then needed planes; `None` when
+/// every one joins two rooms. Widths are a gap's (twice area over
+/// perimeter), in world units.
+fn idle_facts(z: &Zoned, inputs: usize, largest: usize, total: usize) -> Option<String> {
+    let why: Vec<Idle> = z.idle_whys().into_iter().filter(|(s, _)| *s < inputs).map(|(_, w)| w).collect();
+    if why.is_empty() {
+        return None;
+    }
+    let gap = |lo: f32, hi: f32| {
+        why.iter().filter(|w| matches!(w, Idle::Leak(l) if 2.0 * l.widest >= lo && 2.0 * l.widest < hi)).count()
+    };
+    Some(format!(
+        "before any automatic plane {} of {inputs} `+portal` polygons joined no two rooms ({} in solid; the space meets round the rest by a gap under 0.05 world units wide: {}, 0.05 to 0.5: {}, wider: {}) and the largest room drew {largest} of the level's {total} corners or indices",
+        why.len(),
+        why.iter().filter(|w| matches!(w, Idle::Solid)).count(),
+        gap(f32::NEG_INFINITY, 0.05),
+        gap(0.05, 0.5),
+        gap(0.5, f32::INFINITY),
+    ))
+}
+
 /// The report's note and the problem's words for idle portal `portal`,
 /// whose centroid is `at` in the file's units and axes.
 fn idle_words(portal: usize, at: [f32; 3], why: Option<&Idle>, space: &Space) -> (Option<IdleNote>, String) {
@@ -2259,22 +2294,27 @@ fn idle_words(portal: usize, at: [f32; 3], why: Option<&Idle>, space: &Space) ->
                 links: 0,
                 narrowest: 0.0,
                 at,
+                widest: 0.0,
+                widest_at: at,
             }),
             "it lies in solid, or every part of it between open space is too thin to count".into(),
         ),
         Some(Idle::Leak(l)) => {
-            let gap = space.back(l.at);
+            let gap = space.back(l.widest_at);
             let narrowest = l.narrowest / space.scale;
+            let widest = l.widest / space.scale;
             let note = IdleNote {
                 portal,
                 solid: false,
                 links: l.links,
                 narrowest,
-                at: gap,
+                at: space.back(l.at),
+                widest,
+                widest_at: gap,
             };
             let words = format!(
                 "the space meets round it through a gap about {:.3} wide at ({:.2}, {:.2}, {:.2}), {} open links from one side to the other",
-                2.0 * narrowest,
+                2.0 * widest,
                 gap[0],
                 gap[1],
                 gap[2],

@@ -385,6 +385,9 @@ fn a_portal_short_of_one_side_leaks_through_the_gap() {
     let gap = DOOR_Y[1] - top;
     assert!(l.narrowest > 0.3 * gap && l.narrowest < 0.6 * gap, "{l:?}");
     assert!(within(l.at, [room_x(0)[1], top, 0.0], [room_x(1)[0], DOOR_Y[1], DOOR_TOP], 1e-3), "{l:?}");
+    // The gap is the only way round, so it is the widest one too.
+    assert!(l.widest > 0.3 * gap && l.widest < 0.6 * gap, "{l:?}");
+    assert!(within(l.widest_at, [room_x(0)[1], top, 0.0], [room_x(1)[0], DOOR_Y[1], DOOR_TOP], 1e-3), "{l:?}");
     assert_eq!(z.idle_whys(), vec![(0, Idle::Leak(l))]);
 }
 
@@ -411,6 +414,23 @@ fn rooms_joined_by_a_second_doorway_leak_round_through_it() {
     let l = leak(&z, 0);
     assert!(l.links >= 2, "{l:?}");
     assert!(within(l.at, [room_x(0)[1], b.0[0], 0.0], [room_x(1)[0], b.0[1], b.1], 1e-3), "{l:?}");}
+
+#[test]
+fn the_widest_way_round_is_through_the_larger_of_two_holes() {
+    // Doorway A is closed by a portal. Two unportalled holes join the
+    // rooms: C, 0.8 by 1.0, and B, 0.2 by 0.3. Leaving out gaps as wide
+    // as B still leaves C, so C's width is what closes the portal.
+    let c = ([0.2, 1.0], 1.0);
+    let b = ([3.2, 3.4], 0.3);
+    let polys = rooms_with_holes(&[c, (DOOR_Y, DOOR_TOP), b]);
+    let z = zone(&polys, &[door_portal(0, DOOR_Y[1])]);
+    assert_eq!(z.idle, vec![0]);
+    let l = leak(&z, 0);
+    assert!(l.widest >= l.narrowest, "{l:?}");
+    // Area over perimeter: 0.8 / 3.6 for C, 0.06 / 1.0 for B.
+    assert!(l.widest > 0.15 && l.widest < 0.3, "{l:?}");
+    assert!(within(l.widest_at, [room_x(0)[1], c.0[0], 0.0], [room_x(1)[0], c.0[1], c.1], 1e-3), "{l:?}");
+}
 
 #[test]
 fn leaks_depend_only_on_the_input() {

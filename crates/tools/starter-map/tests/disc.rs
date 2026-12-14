@@ -484,10 +484,11 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
     );
     // Why the idle portals join nothing: counts only.
     let leaks: Vec<_> = imported.idle_leaks.iter().filter(|n| !n.solid).collect();
-    let narrowest = |lo: f32, hi: f32| leaks.iter().filter(|n| n.narrowest >= lo && n.narrowest < hi).count();
+    // By the widest way round, as a gap's width (twice area over perimeter).
+    let narrowest = |lo: f32, hi: f32| leaks.iter().filter(|n| 2.0 * n.widest >= lo && 2.0 * n.widest < hi).count();
     let short = leaks.iter().filter(|n| n.links <= 3).count();
     say!(
-        "level in: idle portals: {} in solid; leaking with narrowest under 0.05: {}, 0.05 to 0.5: {}, over 0.5: {}; by at most 3 links: {}, more: {}",
+        "level in: idle portals: {} in solid; leaking round by a gap under 0.05 wide: {}, 0.05 to 0.5: {}, over 0.5: {}; by at most 3 links: {}, more: {}",
         imported.idle_leaks.len() - leaks.len(),
         narrowest(f32::NEG_INFINITY, 0.05),
         narrowest(0.05, 0.5),
