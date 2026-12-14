@@ -582,17 +582,17 @@ impl Manifest {
     pub fn files(&self) -> Vec<(&str, Option<Sha256>)> {
         let mut out: Vec<(&str, Option<Sha256>)> = Vec::new();
         for l in self.patches.iter().chain(&self.packs) {
-            out.push((&l.file, Some(l.sha256)));
+            out.push((l.file.as_str(), Some(l.sha256)));
         }
         for v in &self.variants {
-            out.push((&v.file, Some(v.sha256)));
+            out.push((v.file.as_str(), Some(v.sha256)));
         }
         for f in &self.forge {
-            out.push((&f.document_file, None));
-            out.push((&f.file, Some(f.sha256)));
+            out.push((f.document_file.as_str(), None));
+            out.push((f.file.as_str(), Some(f.sha256)));
         }
         if let Some(image) = &self.package.image {
-            out.push((image, None));
+            out.push((image.as_str(), None));
         }
         out
     }
