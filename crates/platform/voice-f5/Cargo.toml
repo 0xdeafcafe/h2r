@@ -9,6 +9,7 @@ description = "Local F5-TTS v1 Base speech synthesis and voice adaptation"
 default = ["cpu"]
 cpu = ["burn/ndarray"]
 wgpu = ["burn/wgpu"]
+metal = ["wgpu", "burn/metal"]
 cuda = ["burn/cuda"]
 
 [dependencies]

@@ -197,3 +197,33 @@ impl<B: Backend> Dit<B> {
         self.output.apply(self.final_norm(h, t))
     }
 }
+
+#[cfg(all(test, feature = "cpu"))]
+mod tests {
+    use super::*;
+    use burn::backend::NdArray;
+
+    #[test]
+    fn rotary_pairs_are_interleaved_per_head_and_frame() {
+        let device = Default::default();
+        let mut x = vec![0.0_f32; 2 * 2 * 64];
+        x[0] = 2.;
+        x[64] = 1.;
+        x[192 + 3] = 1.;
+        let r = Rope::<NdArray>::new(2, &device)
+            .rotate(Tensor::from_data(
+                TensorData::new(x, [1, 2, 2, 64]),
+                &device,
+            ))
+            .into_data()
+            .into_vec::<f32>()
+            .unwrap();
+        assert_eq!(r[0], 2.);
+        assert_eq!(r[1], 0.);
+        assert!((r[64] - 1.0_f32.cos()).abs() < 1e-6);
+        assert!((r[65] - 1.0_f32.sin()).abs() < 1e-6);
+        let phase = 10000_f32.powf(-1. / 32.);
+        assert!((r[194] + phase.sin()).abs() < 1e-6);
+        assert!((r[195] - phase.cos()).abs() < 1e-6);
+    }
+}

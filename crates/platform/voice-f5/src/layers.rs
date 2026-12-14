@@ -160,3 +160,22 @@ impl<B: Backend> ConvNext<B> {
         x + out
     }
 }
+
+#[cfg(all(test, feature = "cpu"))]
+mod tests {
+    use super::*;
+    use burn::backend::NdArray;
+
+    #[test]
+    fn depthwise_preserves_channel_order_and_zero_padding() {
+        let device = Default::default();
+        let conv = Conv::<NdArray> {
+            w: Tensor::from_floats([[[1., 2., 3.]], [[0., 1., 0.]]], &device),
+            bias: Tensor::from_floats([0., 1.], &device),
+            groups: 2,
+        };
+        let x = Tensor::from_floats([[[2., 4.], [3., 8.], [5., 10.]]], &device);
+        let y = conv.apply(x).into_data().into_vec::<f32>().unwrap();
+        assert_eq!(y, [13., 5., 23., 9., 13., 11.]);
+    }
+}
