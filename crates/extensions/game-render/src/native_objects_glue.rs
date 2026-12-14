@@ -5,7 +5,7 @@
 //! run, then pushes it as one frame stage (`FrameOp::Stage`).
 
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use guest_layout::memory::GuestMemory;
@@ -2473,22 +2473,32 @@ struct Ahead {
     model: Option<(TagId, ReadModel)>,
 }
 
-/// What the reader hands back when it ends: the prewarm its sources were
-/// queued on, kept until the upload is done, and the stage palettes its
-/// decodes expanded through ([`merge_used_palettes`]).
-struct ReaderEnd {
-    prewarm: native_render::shader_cache::Prewarm,
-    used: StagePalettes,
+/// Reserve an upload slot before starting the read. A slow model cannot
+/// be overtaken or locked out of a full queue by faster models.
+type ReadSlot = mpsc::Receiver<Ahead>;
+
+struct ReadPlan {
+    items: std::vec::IntoIter<ReadItem>,
+    seen: HashSet<TagId>,
+    slots: mpsc::SyncSender<ReadSlot>,
+}
+
+impl ReadPlan {
+    fn reserve(&mut self) -> Option<(ReadItem, mpsc::Sender<Ahead>)> {
+        let item = self.items.next()?;
+        let (send, receive) = mpsc::channel();
+        self.slots.send(receive).ok()?;
+        Some((item, send))
+    }
 }
 
 /// The object load's read-ahead (docs/engine/native-render/objects/native-objects.md,
-/// "Shared program resources"). A reader thread opens the map again (the
+/// "Shared program resources"). Each reader opens the map again (the
 /// metadata is shared, `tags::object::Context` holds it by `Arc`) and
 /// reads each definition's render model in the definitions' order, then
 /// the sky models, queueing each model's program sources on a shader
 /// prewarm (`native_render::shader_cache::Prewarm`). The loader uploads
-/// meanwhile: reading model `n + 1` overlaps uploading model `n`, where
-/// one thread did both in turn. The reader sends one message per
+/// meanwhile. Readers reserve one slot per
 /// definition and the loader takes message `n` before it uploads
 /// definition `n` ([`Self::wait_for`]), so it never waits for a model the
 /// reader will not send. The uploads keep the definitions' order and make
@@ -2497,8 +2507,9 @@ struct ReaderEnd {
 /// reader: each model is read at its upload.
 struct LoadAhead {
     /// The reader's messages; `None` without a reader or once it ended.
-    receive: Option<std::sync::mpsc::Receiver<Ahead>>,
-    reader: Option<background::Job<ReaderEnd>>,
+    receive: Option<mpsc::Receiver<ReadSlot>>,
+    readers: Vec<background::Job<StagePalettes>>,
+    prewarm: Option<Arc<Mutex<native_render::shader_cache::Prewarm>>>,
     /// Messages taken so far.
     received: usize,
     models: HashMap<TagId, ReadModel>,
@@ -2514,30 +2525,37 @@ impl LoadAhead {
         if threads == 0 {
             return Self::without_reader();
         }
-        let (send, receive) = std::sync::mpsc::sync_channel(LOAD_AHEAD);
-        let reader = Reader {
-            name: name.to_owned(),
-            ctx: opened.ctx.clone(),
-            palettes: opened.decoder.palettes().clone(),
-            formats: opened.formats.clone(),
-            live_cubes: opened.live_cubes,
-            items: definitions.iter().map(|&id| ReadItem::Definition(id)).chain(skies.iter().map(|&id| ReadItem::Model(id))).collect(),
-            generation,
-            device: device.clone(),
-            threads,
-        };
-        match background::spawn_load("native-objects read", move || reader.run(send)) {
-            Ok(job) => Self { receive: Some(receive), reader: Some(job), received: 0, models: HashMap::new() },
-            Err(e) => {
-                logging::info!(target: "native_objects", "{name}: models are read at their upload (the reader did not start: {e})");
-                Self::without_reader()
+        let (slots, receive) = mpsc::sync_channel(LOAD_AHEAD);
+        let items = definitions.iter().copied().map(ReadItem::Definition)
+            .chain(skies.iter().copied().map(ReadItem::Model)).collect::<Vec<_>>();
+        let plan = Arc::new(Mutex::new(ReadPlan {
+            items: items.into_iter(), seen: HashSet::new(), slots,
+        }));
+        let prewarm = Arc::new(Mutex::new(native_render::shader_cache::Prewarm::start(
+            device, "native object program", threads,
+        )));
+        let mut readers = Vec::new();
+        // One extra decoder on larger hosts. Keep one prewarm pool and
+        // one bounded upload queue regardless of the number of readers.
+        let count = if threads >= 4 && definitions.len() > LOAD_AHEAD { 2 } else { 1 };
+        for _ in 0..count {
+            let reader = Reader {
+                name: name.to_owned(), ctx: opened.ctx.clone(),
+                palettes: opened.decoder.palettes().clone(), formats: opened.formats.clone(),
+                live_cubes: opened.live_cubes, generation, device: device.clone(),
+                plan: Arc::clone(&plan), prewarm: Arc::clone(&prewarm),
+            };
+            match background::spawn_load("native-objects read", move || reader.run()) {
+                Ok(job) => readers.push(job),
+                Err(e) => logging::info!(target: "native_objects", "{name}: model reader did not start: {e}"),
             }
         }
+        Self { receive: Some(receive), readers, prewarm: Some(prewarm), received: 0, models: HashMap::new() }
     }
 
     /// No read-ahead: each model is read at its upload.
     fn without_reader() -> Self {
-        Self { receive: None, reader: None, received: 0, models: HashMap::new() }
+        Self { receive: None, readers: Vec::new(), prewarm: None, received: 0, models: HashMap::new() }
     }
 
     /// Takes the reader's messages up to item `n` (counting from 0): every
@@ -2547,7 +2565,7 @@ impl LoadAhead {
         let _wait = timeline::setup::Stage::ObjectReadWait.worker();
         while self.received <= n {
             let receive = self.receive.as_ref()?;
-            match receive.recv() {
+            match receive.recv().and_then(|slot| slot.recv()) {
                 Ok(item) => {
                     self.received += 1;
                     if let Some((mode, read)) = item.model {
@@ -2577,17 +2595,15 @@ impl LoadAhead {
         // A reader waiting to send sees the channel close and ends.
         self.receive = None;
         self.models.clear();
-        let end = self.reader.take()?.join();
-        match end {
-            Ok(ReaderEnd { prewarm, used }) => {
-                drop(prewarm);
-                Some(used)
-            }
-            Err(_) => {
-                logging::warn!(target: "native_objects", "the object model reader panicked; its models were read at their upload");
-                None
+        let mut used = None;
+        for reader in self.readers.drain(..) {
+            match reader.join() {
+                Ok(palettes) => merge_used_palettes(used.get_or_insert_with(StagePalettes::default), palettes),
+                Err(_) => logging::warn!(target: "native_objects", "object model reader panicked, remaining models read at upload"),
             }
         }
+        self.prewarm = None;
+        used
     }
 }
 
@@ -2612,16 +2628,15 @@ struct Reader {
     palettes: StagePalettes,
     formats: Option<StreamFormats>,
     live_cubes: bool,
-    items: Vec<ReadItem>,
+    plan: Arc<Mutex<ReadPlan>>,
     generation: u64,
     device: wgpu::Device,
-    threads: usize,
+    prewarm: Arc<Mutex<native_render::shader_cache::Prewarm>>,
 }
 
 impl Reader {
-    fn run(self, send: std::sync::mpsc::SyncSender<Ahead>) -> ReaderEnd {
+    fn run(self) -> StagePalettes {
         let _scope = mem_watch::scope("native.objects.load");
-        let mut prewarm = native_render::shader_cache::Prewarm::start(&self.device, "native object program", self.threads);
         let opened = native_map::open(&self.name).map(|(map, files)| {
             opened_with(map, files, self.ctx, self.palettes.clone(), self.formats, self.live_cubes)
         });
@@ -2629,28 +2644,32 @@ impl Reader {
             Ok(o) => o,
             Err(e) => {
                 logging::info!(target: "native_objects", "{}: the model reader did not open the map ({e}); models are read at their upload", self.name);
-                return ReaderEnd { prewarm, used: StagePalettes::default() };
+                return StagePalettes::default();
             }
         };
-        let mut seen = HashSet::new();
-        for item in self.items {
+        loop {
+            let mut plan = self.plan.lock().unwrap_or_else(|e| e.into_inner());
             if native_map_work::generation() != self.generation {
                 break;
             }
+            let Some((item, send)) = plan.reserve() else { break };
             let timer = timeline::setup::Stage::ObjectRead.worker();
             let (mut definition, mode) = match item {
                 ReadItem::Definition(id) => {
                     let resolved = resolve_definition(&opened, id);
                     let mode = resolved.as_ref().ok().and_then(Option::as_ref)
-                        .map(|r| r.mode).filter(|mode| seen.insert(*mode));
+                        .map(|r| r.mode).filter(|mode| plan.seen.insert(*mode));
                     (Some(resolved), mode)
                 }
                 ReadItem::Model(mode) => (None, Some(mode)),
             };
+            // Decide who owns a shared model in definition order, then
+            // decode its geometry, materials and images independently.
+            drop(plan);
             let read = mode.map(|mode| {
                 let read = load_model(&mut opened, mode).map_err(|error| error.to_string());
                 if let Ok((cpu, _, geo)) = &read {
-                    cpu.lit.prewarm(&self.device, &mut prewarm);
+                    cpu.lit.prewarm(&self.device, &mut self.prewarm.lock().unwrap_or_else(|e| e.into_inner()));
                     if let Some(Ok(Some(resolved))) = &mut definition {
                         resolved.cutouts = Some(caster_cutouts(&mut opened, geo));
                     }
@@ -2663,7 +2682,7 @@ impl Reader {
                 break;
             }
         }
-        ReaderEnd { prewarm, used: opened.decoder.used().clone() }
+        opened.decoder.used().clone()
     }
 }
 
@@ -3811,9 +3830,34 @@ mod tests {
     use super::*;
 
     /// A read-ahead fed by hand: the reader's channel without its thread.
-    fn fed(capacity: usize) -> (LoadAhead, std::sync::mpsc::SyncSender<Ahead>) {
-        let (send, receive) = std::sync::mpsc::sync_channel(capacity);
-        (LoadAhead { receive: Some(receive), reader: None, received: 0, models: HashMap::new() }, send)
+    fn fed(capacity: usize) -> (LoadAhead, ReadPlan) {
+        let (slots, receive) = mpsc::sync_channel(capacity);
+        let items = (0..8).map(|i| ReadItem::Definition(TagId(i))).collect::<Vec<_>>().into_iter();
+        let mut ahead = LoadAhead::without_reader();
+        ahead.receive = Some(receive);
+        (ahead, ReadPlan { items, slots, seen: HashSet::new() })
+    }
+
+    #[test]
+    fn read_slots_preserve_order_when_the_second_model_finishes_first() {
+        let (mut ahead, mut plan) = fed(2);
+        let (_, first) = plan.reserve().unwrap();
+        let (_, second) = plan.reserve().unwrap();
+        second.send(Ahead { definition: Some(Err("second".into())), model: None }).unwrap();
+        first.send(Ahead { definition: Some(Err("first".into())), model: None }).unwrap();
+        assert!(matches!(ahead.wait_for(0), Some(Err(e)) if e == "first"));
+        assert!(matches!(ahead.wait_for(1), Some(Err(e)) if e == "second"));
+    }
+
+    #[test]
+    fn a_lost_read_slot_does_not_shift_later_definitions() {
+        let (mut ahead, mut plan) = fed(2);
+        drop(plan.reserve().unwrap());
+        let (_, second) = plan.reserve().unwrap();
+        second.send(Ahead { definition: Some(Err("second".into())), model: None }).unwrap();
+        assert!(ahead.wait_for(0).is_none());
+        assert!(ahead.receive.is_none());
+        assert!(plan.reserve().is_none());
     }
 
     fn refused(why: &str) -> ReadModel {
@@ -3825,10 +3869,10 @@ mod tests {
     /// not waited for, one read for an earlier one is kept until taken.
     #[test]
     fn the_loader_takes_messages_up_to_the_definition_it_uploads() {
-        let (mut ahead, send) = fed(4);
-        send.send(Ahead { model: Some((TagId(0xa), refused("a"))), ..Ahead::default() }).unwrap();
-        send.send(Ahead { definition: Some(Err("invalid model".into())), model: None }).unwrap();
-        send.send(Ahead { model: Some((TagId(0xb), refused("b"))), ..Ahead::default() }).unwrap();
+        let (mut ahead, mut plan) = fed(4);
+        plan.reserve().unwrap().1.send(Ahead { model: Some((TagId(0xa), refused("a"))), ..Ahead::default() }).unwrap();
+        plan.reserve().unwrap().1.send(Ahead { definition: Some(Err("invalid model".into())), model: None }).unwrap();
+        plan.reserve().unwrap().1.send(Ahead { model: Some((TagId(0xb), refused("b"))), ..Ahead::default() }).unwrap();
         assert!(matches!(ahead.wait_for(1), Some(Err(why)) if why == "invalid model"));
         assert_eq!(ahead.received, 2);
         assert!(ahead.take(TagId(0xb)).is_none(), "definition 2's model is not taken before definition 2");
@@ -3845,9 +3889,9 @@ mod tests {
     /// the wait: the loader reads what is left itself.
     #[test]
     fn a_reader_that_ends_early_ends_the_wait() {
-        let (mut ahead, send) = fed(4);
-        send.send(Ahead { model: Some((TagId(0xa), refused("a"))), ..Ahead::default() }).unwrap();
-        drop(send);
+        let (mut ahead, mut plan) = fed(4);
+        plan.reserve().unwrap().1.send(Ahead { model: Some((TagId(0xa), refused("a"))), ..Ahead::default() }).unwrap();
+        drop(plan);
         assert!(ahead.wait_for(10).is_none());
         assert!(ahead.receive.is_none());
         assert_eq!(ahead.received, 1);
@@ -3868,10 +3912,10 @@ mod tests {
     /// sees it close and ends rather than holding the load.
     #[test]
     fn finishing_closes_the_channel_for_a_blocked_reader() {
-        let (mut ahead, send) = fed(1);
-        send.send(Ahead::default()).unwrap();
+        let (mut ahead, mut plan) = fed(1);
+        plan.reserve().unwrap().1.send(Ahead::default()).unwrap();
         ahead.finish();
-        assert!(send.send(Ahead::default()).is_err());
+        assert!(plan.reserve().is_none());
     }
 
     /// The load's models hold while every stage palette either decoder

@@ -67,11 +67,17 @@ against the live channel before calling `1c6560` to commit the frame at
 `+0x1c`. The comparison includes the stack slots holding the saved clip,
 frame intervals, callback arguments and return addresses.
 
-Each segment commits its CPU and ordered stores. A call to a guest callee,
-another manager row included, goes through a runner continuation
-(`port_callout::finish`): the segment's return address is replaced by the
-continuation's token, and the return resumes the same row in Rust at the
-selector the segment named, so no row resumes in guest text. The channel
+Each segment commits its CPU and ordered stores. A call or tail jump to
+another manager row runs the callee in the same invocation
+(`sim_bridge::sim_native::run_rows`, `impl.sim.anim-direct`, on): the
+retail return address stays on the guest stack, as the retail call leaves
+it, and the callee's return to it resumes the caller there. A row whose
+point another feature hooks too is called through its chain. A call to a
+guest callee, and with the switch off every call, goes through a runner
+continuation (`port_callout::finish`): the segment's return address is
+replaced by the continuation's token, and the return resumes the same row
+in Rust at the selector the segment named, so no row resumes in guest
+text. A direct callee's tail jump to guest code becomes its caller's call. The channel
 and graph records stay in guest RAM across callbacks, including the resource
 request and RNG paths. A callback can replace a channel or change an alias
 before the caller reads it again.

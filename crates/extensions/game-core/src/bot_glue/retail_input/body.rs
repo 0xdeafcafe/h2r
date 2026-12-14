@@ -15,6 +15,7 @@
 //! `0x1a50a0`, which `prefer_generated` already turns off here, stay off.
 use engine::sim_seats::{self, Seat, kernels::{self, Kernel}};
 use runtime::{CpuAbi, Dispatch, ExecCtx, Fallback, GuestFault, Inline, TransferAbi, abi};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,6 +30,44 @@ pub static HANDED: [AtomicU64; Fallback::ALL.len()] =
 
 /// The (seat, point) declines already said.
 static SAID: Mutex<BTreeSet<(&'static str, u32)>> = Mutex::new(BTreeSet::new());
+
+/// Open gaps past which no more are kept: a build that ended in a fault
+/// leaves its gaps unresumed, and they record nothing.
+const LEFT_MAX: usize = 64;
+
+thread_local! {
+    /// `H2_SIM_NEST=1`: the calls left to the runner on this thread whose
+    /// seat has not resumed yet, by the site it resumes at.
+    static LEFT: RefCell<Vec<(u32, timeline::nest::Gap)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// A call to `target` left to the runner, which resumes the seat at
+/// `site`: a `handed` gap from now to that resume ([`resumed`]).
+fn left(site: u32, target: u32) {
+    let Some(gap) = timeline::nest::gap(timeline::nest::Kind::Handed, target) else { return };
+    LEFT.with_borrow_mut(|l| {
+        if l.len() >= LEFT_MAX {
+            l.clear();
+        }
+        l.push((site, gap));
+    });
+}
+
+/// The seat resumed at `site`: close the latest gap left there. A gap a
+/// seat under another left closes under a frame it did not open under and
+/// records nothing; the outer seat's gap holds that time.
+fn resumed(site: u32) {
+    if !timeline::nest::on() {
+        return;
+    }
+    let found = LEFT.with_borrow_mut(|l| {
+        let i = l.iter().rposition(|(s, _)| *s == site)?;
+        Some(l.remove(i))
+    });
+    if let Some((_, gap)) = found {
+        gap.close();
+    }
+}
 
 /// Install every phantom seat in `d`, after `prefer_generated`, and the
 /// kernels under them that are on ([`install_visit`]).
@@ -78,6 +117,9 @@ fn install_visit(d: &mut Dispatch) {
 /// Run `seat` from `pc` (its entry, or one of its sites) until a transfer
 /// leaves for the runner.
 fn drive(seat: &'static Seat, cpu: &mut CpuAbi, ctx: &mut ExecCtx, mut pc: u32) -> Result<TransferAbi, GuestFault> {
+    if pc != seat.point.base {
+        resumed(pc);
+    }
     loop {
         let site = pc != seat.point.base;
         if site && seat.sites.binary_search(&pc).is_err() {
@@ -102,8 +144,9 @@ fn drive(seat: &'static Seat, cpu: &mut CpuAbi, ctx: &mut ExecCtx, mut pc: u32) 
         }
         // A callee made in place is a guest frame at its target; a callee
         // that is a seat opens its own Rust frames below it.
-        let callee = timeline::nest::enter(timeline::nest::Kind::Guest, transfer.target_pc);
-        let inline = ctx.call_inline(cpu, transfer.target_pc, at);
+        let target = transfer.target_pc;
+        let callee = timeline::nest::enter(timeline::nest::Kind::Guest, target);
+        let inline = ctx.call_inline(cpu, target, at);
         drop(callee);
         match inline {
             Inline::Returned => {
@@ -112,6 +155,7 @@ fn drive(seat: &'static Seat, cpu: &mut CpuAbi, ctx: &mut ExecCtx, mut pc: u32) 
             }
             Inline::Leave { transfer, why } => {
                 HANDED[why.index()].fetch_add(1, Ordering::Relaxed);
+                left(at, target);
                 return Ok(transfer);
             }
         }
@@ -167,5 +211,30 @@ mod tests {
         for seat in sim_seats::phantom_body() {
             assert!(seat.sites.windows(2).all(|w| w[0] < w[1]), "{}: sites unsorted", seat.name);
         }
+    }
+
+    #[test]
+    fn the_report_names_the_hand_off_reasons_in_the_runtime_order() {
+        let names: Vec<&str> = Fallback::ALL.iter().map(|f| f.name()).collect();
+        assert_eq!(names, sim_bench::metrics::PHANTOM_HANDOFF_REASONS);
+    }
+
+    #[test]
+    fn a_call_left_to_the_runner_is_a_handed_gap_until_its_seat_resumes() {
+        use timeline::nest::{self, Kind};
+        nest::set_on(true);
+        let base = nest::totals();
+        let row = nest::row("test phantom gap").expect("a row");
+        let call = nest::enter(Kind::Guest, 0x186ab0);
+        left(0x186c00, 0x1a54a0);
+        resumed(0x186c00);
+        // A resume with no gap left at its site closes nothing.
+        resumed(0x186c04);
+        drop(call);
+        drop(row);
+        let d = nest::totals().since(&base);
+        assert_eq!(d.targets[&("test phantom gap", Kind::Handed, 0x1a54a0)].calls, 1);
+        assert!(d.targets.contains_key(&("test phantom gap", Kind::Guest, 0x186ab0)));
+        assert!(LEFT.with_borrow(|l| l.is_empty()));
     }
 }

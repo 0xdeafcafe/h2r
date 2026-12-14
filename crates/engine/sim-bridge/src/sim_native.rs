@@ -5,7 +5,9 @@ use sim_collision::{Bail, Entry};
 use guest_layout::points;
 use engine::sim_native as sim;
 use runtime::{CpuAbi, ExecCtx, Guest, GuestFault, TransferAbi};
-use std::sync::Arc;
+use runtime::abi;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::{Arc, LazyLock, Mutex};
 
 mod manager_arm;
 #[cfg(test)]
@@ -80,6 +82,9 @@ impl Feature for SimNative {
         sim::set_simd(simd_on(b.switches()));
         // `impl.sim.pose-callees`: `bd090`'s animation callees as leaf ports.
         sim::pose_callees::set_enabled(b.switches().implementation("sim.pose-callees", true));
+        // `impl.sim.anim-direct`: a manager row's call to another row runs
+        // the callee in Rust, with no guest call between them.
+        set_anim_direct(b.switches().implementation("sim.anim-direct", true));
         sim_collision_bridge::preflight::set_cache_spans(
             b.switches().implementation("sim.collision-spans", true),
         );
@@ -249,8 +254,65 @@ fn install_anim_bodies(b: &mut Builder, exports: &[AnimBody]) {
                 AnimRun::Manager => run_manager(body, cpu, ctx, pc),
             })
             .context_only()
+            // Another feature hooks this row too: calls to it go through
+            // its chain, never directly ([`direct_row`]).
+            .when_shared(guard_anim)
             .replaces_guest();
     }
+}
+
+/// `impl.sim.anim-direct` (on): a manager row's call or tail jump to
+/// another manager row runs the callee in Rust in the same invocation
+/// ([`run_rows`]). Off, every call between rows goes through a runner
+/// continuation.
+static ANIM_DIRECT: AtomicBool = AtomicBool::new(true);
+
+pub(crate) fn set_anim_direct(on: bool) {
+    ANIM_DIRECT.store(on, Relaxed);
+}
+
+/// Manager rows whose chain holds another feature's hooks: a call to one
+/// goes through the runner, so those hooks run around the row. Kept for
+/// the process: a later plan without the hook only loses the direct call.
+static ANIM_SHARED: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+static ANY_ANIM_SHARED: AtomicBool = AtomicBool::new(false);
+
+fn guard_anim(entry: u32) {
+    let mut shared = ANIM_SHARED.lock().unwrap_or_else(|e| e.into_inner());
+    if !shared.contains(&entry) {
+        shared.push(entry);
+    }
+    ANY_ANIM_SHARED.store(true, Relaxed);
+}
+
+/// The manager rows by entry.
+static MANAGER_ROWS: LazyLock<Vec<AnimBody>> = LazyLock::new(|| {
+    let mut rows: Vec<AnimBody> =
+        ANIM_BODIES.iter().copied().filter(|b| matches!(b.run, AnimRun::Manager)).collect();
+    rows.sort_unstable_by_key(|b| b.point.base);
+    rows
+});
+
+/// The manager row entered at `entry`, unless another hook shares it.
+fn direct_row(entry: u32) -> Option<AnimBody> {
+    let at = MANAGER_ROWS.binary_search_by_key(&entry, |b| b.point.base).ok()?;
+    if ANY_ANIM_SHARED.load(Relaxed) {
+        let shared = ANIM_SHARED.lock().unwrap_or_else(|e| e.into_inner());
+        if shared.contains(&entry) {
+            return None;
+        }
+    }
+    Some(MANAGER_ROWS[at])
+}
+
+/// The deepest chain of direct calls; a call below it goes to the runner.
+const DIRECT_DEPTH: usize = 64;
+
+/// A row a direct call left: the row and the return site its call pushed.
+#[derive(Clone, Copy)]
+struct Caller {
+    body: AnimBody,
+    site: u32,
 }
 
 fn run_manager(
@@ -259,11 +321,85 @@ fn run_manager(
     ctx: &mut ExecCtx,
     pc: u32,
 ) -> Result<TransferAbi, GuestFault> {
-    let transfer = manager_arm::run(cpu, ctx, pc, body.point.base, body.point.name)?;
-    crate::port_callout::finish(
-        cpu, ctx, transfer, body.sites, body.point.name,
-        move |cpu, ctx, site| run_manager(body, cpu, ctx, site),
-    )
+    run_rows(body, Vec::new(), ANIM_DIRECT.load(Relaxed), cpu, ctx, pc)
+}
+
+/// Run `body` from `pc`. With `direct`, a call to another manager row
+/// (`direct_row`) leaves the retail return site on the guest stack, as
+/// the retail call does, and the callee runs here; its return to that
+/// site resumes the caller here too. A tail jump to a row runs it in place
+/// of the jumping row. Every other call goes to the runner
+/// (`port_callout::finish`), and its continuation carries on with the
+/// callers still waiting (`callers`). A direct callee's tail jump to guest
+/// code becomes the caller's call: the guest callee's return resumes the
+/// caller at the site.
+fn run_rows(
+    mut body: AnimBody,
+    mut callers: Vec<Caller>,
+    direct: bool,
+    cpu: &mut CpuAbi,
+    ctx: &mut ExecCtx,
+    mut pc: u32,
+) -> Result<TransferAbi, GuestFault> {
+    loop {
+        let transfer = manager_arm::run(cpu, ctx, pc, body.point.base, body.point.name)?;
+        let enters = transfer.route == abi::ENTRY && matches!(transfer.kind, abi::CALL | abi::JUMP);
+        if direct && enters {
+            if let Some(next) = direct_row(transfer.target_pc) {
+                if transfer.kind == abi::JUMP {
+                    body = next;
+                    pc = next.point.base;
+                    continue;
+                }
+                let site = transfer.resume_pc;
+                if callers.len() < DIRECT_DEPTH && body.sites.contains(&site) {
+                    callers.push(Caller { body, site });
+                    body = next;
+                    pc = next.point.base;
+                    continue;
+                }
+            }
+        }
+        let Some(caller) = callers.last().copied() else {
+            return crate::port_callout::finish(
+                cpu, ctx, transfer, body.sites, body.point.name,
+                move |cpu, ctx, site| run_rows(body, Vec::new(), direct, cpu, ctx, site),
+            );
+        };
+        match transfer.kind {
+            abi::RETURN if transfer.target_pc == caller.site => {
+                callers.pop();
+                cpu.eip = caller.site;
+                body = caller.body;
+                pc = caller.site;
+            }
+            abi::CALL => {
+                return crate::port_callout::finish(
+                    cpu, ctx, transfer, body.sites, body.point.name,
+                    move |cpu, ctx, site| run_rows(body, callers, direct, cpu, ctx, site),
+                );
+            }
+            abi::JUMP if transfer.route == abi::ENTRY => {
+                let pushed = ctx.memory().u32(cpu.esp)?;
+                assert_eq!(
+                    pushed, caller.site,
+                    "anim {}: tail jump to {:#x} inside a direct call from {}",
+                    body.point.name, transfer.target_pc, caller.body.point.name,
+                );
+                callers.pop();
+                let call = TransferAbi::call(transfer.target_pc, caller.site);
+                return crate::port_callout::finish(
+                    cpu, ctx, call, caller.body.sites, caller.body.point.name,
+                    move |cpu, ctx, site| run_rows(caller.body, callers, direct, cpu, ctx, site),
+                );
+            }
+            abi::FAULT | abi::STOP => return Ok(transfer),
+            _ => panic!(
+                "anim {}: {transfer:?} inside a direct call from {} (return site {:#x})",
+                body.point.name, caller.body.point.name, caller.site,
+            ),
+        }
+    }
 }
 
 fn run_pose(
@@ -1046,6 +1182,71 @@ mod tests {
             );
             assert_eq!(message, want);
         }
+    }
+
+    /// The channel element `1c6440` calls the graph element `1daea0`,
+    /// which calls the preload `1dd9d0`; both return. The fixture is
+    /// `manager::tests::declined_caller_return_preserves_the_committed_graph_result`'s
+    /// with a return address for the outer row.
+    fn chain_fixture() -> (Guest, CpuAbi) {
+        use runtime::guest::Permissions;
+        const CHANNEL: u32 = 0x10000;
+        let mut g = Guest::new();
+        for entry in [0x1c6440, 0x1daea0, 0x1dd9d0] {
+            let body = manager::bodies().find(|b| b.entry == entry).unwrap();
+            g.map_zeroed(entry, body.end - entry, Permissions::RX).unwrap();
+        }
+        let (tags, graph, clips) = (CHANNEL + 0x100, CHANNEL + 0x200, CHANNEL + 0x300);
+        g.map_zeroed(CHANNEL, 0x1000, Permissions::RW).unwrap();
+        g.map_zeroed(points::TAG_ENTRIES.base, 4, Permissions::RW).unwrap();
+        g.map_zeroed(sim::graph::ENABLED, 1, Permissions::READ).unwrap();
+        g.set_u32(points::TAG_ENTRIES.base, tags).unwrap();
+        g.set_u32(tags + 8, graph).unwrap();
+        g.set_u32(graph + 0x30, clips).unwrap();
+        g.set_u32(CHANNEL + 4, 0x0001_ffff).unwrap();
+        let sp = CHANNEL + 0xf00;
+        g.set_u32(sp, CHAIN_EXIT).unwrap();
+        (g, CpuAbi { ecx: CHANNEL, esp: sp, ..Default::default() })
+    }
+
+    const CHAIN_EXIT: u32 = 0x30000;
+
+    /// `impl.sim.anim-direct`: the three rows run in one invocation with no
+    /// guest call, and leave the registers and memory `manager::drive`
+    /// leaves over the same chain. `manager_differential`'s
+    /// `channel_lookup_drives_graph_and_preload` holds that chain to the
+    /// lifted original, byte for byte.
+    #[test]
+    fn direct_rows_leave_what_the_manager_drive_leaves() {
+        let (mut want_ram, mut want) = chain_fixture();
+        let reference = manager::drive(&mut want, &mut want_ram, 0x1c6440, |_| true).unwrap();
+        assert_eq!(reference, Some(TransferAbi::ret(CHAIN_EXIT)));
+
+        let (g, mut got) = chain_fixture();
+        let mut ctx = ExecCtx::new(runtime::Runtime::new(g, runtime::Dispatch::default()), 1);
+        let channel = *MANAGER_ROWS.iter().find(|b| b.point.base == 0x1c6440).unwrap();
+        let transfer = run_rows(channel, Vec::new(), true, &mut got, &mut ctx, 0x1c6440).unwrap();
+        assert_eq!(transfer, TransferAbi::ret(CHAIN_EXIT));
+        assert!(ctx.live_continuations().is_empty(), "no runner continuation");
+        want.eip = CHAIN_EXIT;
+        got.eip = CHAIN_EXIT;
+        assert_eq!(got, want);
+        let mem = ctx.memory();
+        for at in 0x10000..0x11000u32 {
+            assert_eq!(mem.u8(at).unwrap(), want_ram.u8(at).unwrap(), "{at:#x}");
+        }
+    }
+
+    /// A row another feature's hook shares is never entered directly.
+    #[test]
+    fn a_shared_row_is_not_entered_directly() {
+        // The unit pose is a pose body, not a manager row; the resource
+        // data row `1dd7c0` is one no other test here enters directly.
+        assert!(direct_row(points::SIM_UNIT_POSE.base).is_none());
+        assert!(direct_row(0x1dd7c0).is_some());
+        guard_anim(0x1dd7c0);
+        assert!(direct_row(0x1dd7c0).is_none());
+        assert!(direct_row(0x1dd9d0).is_some());
     }
 
     /// Every animation entry, the pose bodies and the manager and graph

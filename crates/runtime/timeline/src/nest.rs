@@ -18,7 +18,7 @@
 //! already holds. Off, each site costs one load of a cached flag.
 
 use crate::host_clock::Instant;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
@@ -57,6 +57,10 @@ pub enum Kind {
     /// An async Rust entry the runtime ran at its address: the typed body,
     /// less the guest calls it awaits.
     Rust,
+    /// A call a Rust body left to the runner, keyed by the callee ([`gap`]):
+    /// the runner's round trip and the guest code it ran, less the frames
+    /// it reached.
+    Handed,
 }
 
 impl Kind {
@@ -64,6 +68,7 @@ impl Kind {
         match self {
             Kind::Guest => "guest",
             Kind::Rust => "rust",
+            Kind::Handed => "handed",
         }
     }
 }
@@ -145,10 +150,22 @@ struct Open {
     start: Instant,
     /// The inclusive time of the frames closed directly inside this one.
     child_ns: u64,
+    /// This thread's count of opens when it opened: tells a [`Gap`]'s
+    /// frame from a later one at the same depth.
+    seq: u64,
 }
 
 thread_local! {
     static STACK: RefCell<Vec<Open>> = const { RefCell::new(Vec::new()) };
+    static SEQ: Cell<u64> = const { Cell::new(0) };
+}
+
+fn next_seq() -> u64 {
+    SEQ.with(|c| {
+        let n = c.get().wrapping_add(1);
+        c.set(n);
+        n
+    })
 }
 
 /// An open frame or row: closes when dropped, or with [`Frame::close`].
@@ -178,7 +195,7 @@ pub fn row(name: &'static str) -> Option<Frame> {
         if !s.is_empty() {
             return None;
         }
-        s.push(Open { row: name, kind: None, addr: 0, start: Instant::now(), child_ns: 0 });
+        s.push(Open { row: name, kind: None, addr: 0, start: Instant::now(), child_ns: 0, seq: next_seq() });
         Some(Frame { depth: 0 })
     })
 }
@@ -192,7 +209,7 @@ pub fn enter(kind: Kind, addr: u32) -> Option<Frame> {
     }
     STACK.with_borrow_mut(|s| {
         let row = s.first()?.row;
-        s.push(Open { row, kind: Some(kind), addr, start: Instant::now(), child_ns: 0 });
+        s.push(Open { row, kind: Some(kind), addr, start: Instant::now(), child_ns: 0, seq: next_seq() });
         Some(Frame { depth: s.len() - 1 })
     })
 }
@@ -237,6 +254,74 @@ fn close(depth: usize) {
             agg.incl_ns += incl;
         }
     });
+}
+
+/// A span that is not a frame: opened where a Rust body hands control
+/// back to a caller it does not wrap (a phantom seat's call left to the
+/// runner) and closed where control comes back to it (the seat's resume
+/// at the call's site). It must close with the same frame on top of the
+/// stack it opened under; then its exclusive time is its span less the
+/// frames that closed under that frame meanwhile, and that frame counts
+/// it as a child. Dropped without [`Gap::close`], it records nothing.
+#[must_use = "a gap records only when closed"]
+pub struct Gap {
+    row: &'static str,
+    kind: Kind,
+    addr: u32,
+    /// The stack's length and its top's `seq` at the open.
+    depth: usize,
+    seq: u64,
+    /// The top's `child_ns` at the open.
+    child_ns: u64,
+    start: Instant,
+}
+
+/// Opens a [`Gap`] for `kind` at `addr` under the open frame. `None` when
+/// the timing is off or no row is open on this thread.
+#[inline]
+pub fn gap(kind: Kind, addr: u32) -> Option<Gap> {
+    if !on() {
+        return None;
+    }
+    STACK.with_borrow(|s| {
+        let row = s.first()?.row;
+        let top = s.last()?;
+        Some(Gap { row, kind, addr, depth: s.len(), seq: top.seq, child_ns: top.child_ns, start: Instant::now() })
+    })
+}
+
+impl Gap {
+    /// Close the span now. Under any frame but the one it opened under it
+    /// records nothing (not even [`Totals::lost`]): its time stays with the
+    /// frames, as when it is dropped.
+    pub fn close(self) {
+        let now = Instant::now();
+        let closed = STACK.with_borrow_mut(|s| {
+            if s.len() != self.depth {
+                return None;
+            }
+            let top = s.last_mut()?;
+            if top.seq != self.seq {
+                return None;
+            }
+            let incl = u64::try_from(now.saturating_duration_since(self.start).as_nanos()).unwrap_or(u64::MAX);
+            let children = top.child_ns.saturating_sub(self.child_ns);
+            let excl = incl.saturating_sub(children);
+            top.child_ns = top.child_ns.saturating_add(excl);
+            let recursive = s.iter().any(|o| o.kind == Some(self.kind) && o.addr == self.addr);
+            Some((incl, excl, recursive))
+        });
+        let Some((incl, excl, recursive)) = closed else { return };
+        let (row, kind, addr) = (self.row, self.kind, self.addr);
+        add(|t| {
+            let agg = t.targets.entry((row, kind, addr)).or_default();
+            agg.calls += 1;
+            agg.excl_ns += excl;
+            if !recursive {
+                agg.incl_ns += incl;
+            }
+        });
+    }
 }
 
 #[cfg(test)]
@@ -327,5 +412,46 @@ mod tests {
         let d = totals().since(&base);
         assert_eq!(d.rows["test nest lost"].calls, 1);
         assert!(!d.targets.keys().any(|(r, _, _)| *r == "test nest lost"), "since leaves out what did nothing");
+    }
+
+    #[test]
+    fn a_gap_takes_its_span_less_the_frames_under_it_from_its_frame() {
+        set_on(true);
+        let row = row("test nest gap").unwrap();
+        let call = enter(Kind::Guest, 0x186ab0).unwrap();
+        let left = gap(Kind::Handed, 0x1a54a0).unwrap();
+        spin(300_000);
+        let resumed = enter(Kind::Rust, 0x1a5370).unwrap();
+        spin(200_000);
+        resumed.close();
+        left.close();
+        spin(100_000);
+        call.close();
+        row.close();
+        let t = mine("test nest gap");
+        let call = t.targets[&("test nest gap", Kind::Guest, 0x186ab0)];
+        let left = t.targets[&("test nest gap", Kind::Handed, 0x1a54a0)];
+        let resumed = t.targets[&("test nest gap", Kind::Rust, 0x1a5370)];
+        assert_eq!((call.calls, left.calls, resumed.calls), (1, 1, 1));
+        assert!(left.excl_ns >= 300_000 && left.excl_ns <= left.incl_ns - resumed.incl_ns, "{left:?}");
+        assert!(call.excl_ns >= 100_000 && call.excl_ns < 300_000, "the gap left its frame: {call:?}");
+        let r = t.rows["test nest gap"];
+        let sum: u64 = t.targets.values().map(|a| a.excl_ns).sum::<u64>() + r.excl_ns;
+        assert_eq!(sum, r.incl_ns, "exclusive times still add up to the row");
+    }
+
+    #[test]
+    fn a_gap_closed_under_another_frame_records_nothing() {
+        set_on(true);
+        let row = row("test nest gap other").unwrap();
+        let first = enter(Kind::Guest, 0x40).unwrap();
+        let left = gap(Kind::Handed, 0x50).unwrap();
+        first.close();
+        let second = enter(Kind::Guest, 0x40).unwrap();
+        left.close();
+        second.close();
+        row.close();
+        let t = mine("test nest gap other");
+        assert!(!t.targets.contains_key(&("test nest gap other", Kind::Handed, 0x50)));
     }
 }

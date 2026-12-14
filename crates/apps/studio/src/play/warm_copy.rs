@@ -1,6 +1,9 @@
 //! Prepare the automatic World launch without blocking Studio on map I/O.
 //! The worker only owns a private file. A manual launch, an attachment or a
 //! different document can supersede it without touching the live override.
+//! A background open starts the same copy beside its read (`Pending::offered`,
+//! docs/apps/studio/loading.md, "The play copy"); Play takes it on its first
+//! automatic start when it still fits.
 use super::{Play, launch, setup, warm::PlayState};
 use crate::App;
 use scenario_edit::{MapSource, save::PreviewSnapshot};
@@ -22,7 +25,7 @@ fn stamp(source: &MapSource) -> Stamp {
     Some((meta.len(), meta.modified().ok()?))
 }
 
-pub(super) struct Pending {
+pub(crate) struct Pending {
     world: u64,
     source: MapSource,
     stamp: Stamp,
@@ -47,14 +50,42 @@ impl Ready {
 
 impl Pending {
     fn start(app: &App, root: PathBuf) -> Result<Self, String> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
         let source = app.session.source().ok_or("no map source")?.clone();
-        let snapshot = Arc::new(PreviewSnapshot::new(
-            app.session.scenario().ok_or("open a scenario first")?,
-        ));
+        let snapshot = PreviewSnapshot::new(app.session.scenario().ok_or("open a scenario first")?);
+        Self::spawn(source, snapshot, app.session.world_rev(), root)
+    }
+
+    /// Whether an open of `map` is worth an early copy: the World rests
+    /// on Studio's own game in the native sandbox, and nothing plays.
+    /// Play checks everything again when it takes the copy.
+    pub(crate) fn wanted(app: &App, map: &str) -> bool {
+        app.pairing.live_world
+            && app.pairing.play_state == PlayState::Idle
+            && app.pairing.modes.setups.get(map).map_or(setup::Sandbox::Native, |s| s.sandbox)
+                == setup::Sandbox::Native
+    }
+
+    /// The copy a background open starts once its scenario reads
+    /// (`read_map_offering`). A store image launches without one. Its
+    /// world revision is the landing's ([`Pending::landed`]).
+    pub(crate) fn offered(source: &MapSource, snapshot: PreviewSnapshot) -> Option<Self> {
+        if source.is_store() {
+            return None;
+        }
+        Self::spawn(source.clone(), snapshot, u64::MAX, launch::scratch()).ok()
+    }
+
+    /// The open landed: the copy is of the session's new revision.
+    pub(crate) fn landed(&mut self, world: u64) {
+        self.world = world;
+    }
+
+    fn spawn(source: MapSource, snapshot: PreviewSnapshot, world: u64, root: PathBuf) -> Result<Self, String> {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let snapshot = Arc::new(snapshot);
         let (send, receiver) = mpsc::sync_channel(1);
         let pending = Self {
-            world: app.session.world_rev(),
+            world,
             stamp: stamp(&source),
             source: source.clone(),
             snapshot: snapshot.clone(),
@@ -64,11 +95,11 @@ impl Pending {
         std::thread::Builder::new()
             .name("Studio play copy".into())
             .spawn(move || {
-                let out = root.join(format!("preparing-{serial}.map"));
+                let out = Ready(root.join(format!("preparing-{serial}.map")));
                 let result = std::fs::create_dir_all(&root)
                     .map_err(|e| e.to_string())
-                    .and_then(|()| snapshot.write(&source, &out).map_err(|e| e.to_string()))
-                    .map(|_| Ready(out));
+                    .and_then(|()| snapshot.write(&source, &out.0).map_err(|e| e.to_string()))
+                    .map(|_| out);
                 let _ = send.send(result);
             })
             .map_err(|e| format!("Starting the play copy: {e}"))?;
@@ -131,6 +162,9 @@ impl Play {
     }
 
     pub(super) fn begin_rest_copy(&mut self, app: &mut App) {
+        // Taken whatever happens: one left behind is dropped, its file
+        // with it.
+        let early = app.loads.take_play_copy();
         if !self.needs_rest_copy(app) || self.rest_copy.is_some() {
             return;
         }
@@ -141,6 +175,11 @@ impl Play {
                 && Self::chosen_variant(app).is_ok_and(|v| v.is_none()))
         {
             self.start_prepared(app, Ok(None));
+            return;
+        }
+        // The copy the open started, when it is still of this document.
+        if let Some(copy) = early.filter(|c| c.matches(app)) {
+            self.rest_copy = Some(copy);
             return;
         }
         match Pending::start(app, launch::scratch()) {
@@ -279,5 +318,85 @@ mod tests {
         assert!(private.is_file());
         drop(ready);
         assert!(!private.exists());
+    }
+
+    /// The World rests on `example`, opened on the worker over a folder.
+    fn opened_in_background(t: &Temp) -> App {
+        t.map("example");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.pairing.live_world = true;
+        app.loads.background = true;
+        app.dispatch(Action::OpenSource(t.0.clone()));
+        app.dispatch(Action::SelectMap("example".into()));
+        app.wait_loads();
+        assert_eq!(app.loaded_map(), Some("example"));
+        app
+    }
+
+    fn resting() -> Play {
+        let mut play = Play::new();
+        play.rest_tried = Some("example".into());
+        play
+    }
+
+    #[test]
+    fn the_copy_started_beside_the_read_is_the_documents_preview() {
+        let t = Temp::new("early-copy");
+        let mut app = opened_in_background(&t);
+        let copy = app.loads.take_play_copy().expect("the open started the copy");
+        assert!(copy.matches(&app), "same source, revision, stamp and snapshot");
+        let ready = copy.receiver.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
+        let expected = t.0.join("expected.map");
+        scenario_edit::save::save_preview(
+            app.session.source().unwrap(),
+            app.session.scenario().unwrap(),
+            &expected,
+        )
+        .unwrap();
+        assert_eq!(std::fs::read(&ready.0).unwrap(), std::fs::read(expected).unwrap());
+    }
+
+    #[test]
+    fn the_first_rest_start_takes_the_open_s_copy() {
+        let t = Temp::new("early-handoff");
+        let mut app = opened_in_background(&t);
+        let mut play = resting();
+        assert!(app.loads.has_play_copy());
+        play.begin_rest_copy(&mut app);
+        assert!(!app.loads.has_play_copy(), "taken, not written again");
+        assert!(play.rest_copy.as_ref().is_some_and(|c| c.matches(&app)));
+    }
+
+    #[test]
+    fn an_edited_document_or_another_sandbox_gets_no_stale_copy() {
+        let t = Temp::new("early-stale");
+        let mut app = opened_in_background(&t);
+        move_flag(&mut app, [4., 5., 6.]);
+        let mut play = resting();
+        play.begin_rest_copy(&mut app);
+        assert!(!app.loads.has_play_copy());
+        // A fresh copy of the edited document, never the stale one.
+        assert!(play.rest_copy.as_ref().is_some_and(|c| c.matches(&app)));
+
+        // Another sandbox launches its own content: the open starts none.
+        let t = Temp::new("early-sandbox");
+        let mut app = App::new();
+        app.pairing.live_world = true;
+        assert!(Pending::wanted(&app, "example"));
+        app.pairing.modes.setups.insert(
+            "example".into(),
+            setup::Setup { sandbox: setup::Sandbox::Halo2, ..Default::default() },
+        );
+        assert!(!Pending::wanted(&app, "example"));
+        app.pairing.live_world = false;
+        app.pairing.modes.setups.clear();
+        assert!(!Pending::wanted(&app, "example"));
+
+        // Taken by no one: the next open drops it.
+        let mut app = opened_in_background(&t);
+        app.loads.background = false;
+        app.dispatch(Action::SelectMap("example".into()));
+        assert!(app.loads.take_play_copy().is_none());
     }
 }
