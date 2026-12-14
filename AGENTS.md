@@ -1,5 +1,14 @@
 # Notes for coding agents
 
+## No Python
+
+No Python in this repo: not for tools, checks, hooks, test drivers,
+probes or throwaways. Write it as an `xtask` subcommand (Rust) when it
+belongs to the project's tooling, a Go program when it stands alone, or
+shell for a few lines of glue. Don't extend an existing `.py` file: port
+it. `scripts/agent-no-python.sh` refuses new `.py` files and
+`python -c` for agents.
+
 ## Use the agent API
 
 When you need to see, drive or check the running game or the editor, use

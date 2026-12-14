@@ -1,0 +1,9 @@
+2 {"tool_name":"Write","tool_input":{"file_path":"/x/a.py"}}
+0 {"tool_name":"Write","tool_input":{"file_path":"/x/a.rs"}}
+2 {"tool_name":"Bash","tool_input":{"command":"python3 -c 1"}}
+2 {"tool_name":"Bash","tool_input":{"command":"cd x; python3 -I -c 1"}}
+2 {"tool_name":"Bash","tool_input":{"command":"python3 - <<EOF"}}
+2 {"tool_name":"Bash","tool_input":{"command":"cat > /t/x.py <<EOF"}}
+0 {"tool_name":"Bash","tool_input":{"command":"git commit -m \"blocks python -c\""}}
+0 {"tool_name":"Bash","tool_input":{"command":"python3 scripts/docs-check.py a.md"}}
+0 {"tool_name":"Bash","tool_input":{"command":"git ls-files '*.py' | wc -l"}}
