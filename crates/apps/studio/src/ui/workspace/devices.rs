@@ -735,7 +735,7 @@ mod tests {
         app.dispatch(crate::app::Action::ShowHome);
         h.capture(&mut app, 3).unwrap();
         let click = |label: &str| Step::Click(label.into(), Button::Left);
-        h.step(&mut app, &click("Device builds###home-devices"))
+        h.step(&mut app, &click("Devices###home-devices"))
             .unwrap();
         assert!(h.scene.find("##device-iso").is_ok());
         assert!(h.scene.find("##device-halo1").is_ok());
@@ -802,9 +802,9 @@ mod tests {
         );
         h.step(&mut app, &click("Debug###device-task-3")).unwrap();
         assert!(h.scene.find("##device-destination").is_ok());
-        h.step(&mut app, &click("Home###workspace-home-back"))
+        h.step(&mut app, &click("Get Started###workspace-home-back"))
             .unwrap();
-        assert!(h.scene.find("Device builds###home-devices").is_ok());
+        assert!(h.scene.find("Devices###home-devices").is_ok());
         app.window_menus.queued.push(WindowItem::DeviceBuilds);
         h.capture(&mut app, 3).unwrap();
         assert!(

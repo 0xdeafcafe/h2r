@@ -444,3 +444,34 @@ fn games_keep_the_registry_order_and_content_comes_last() {
     let want: Vec<_> = games.into_iter().filter(|g| keys.contains(g)).collect();
     assert_eq!(keys, want);
 }
+
+#[test]
+fn get_started_counts_what_opens_what_to_import_and_an_empty_install() {
+    use super::level_catalog::{ContentSummary, StartState};
+
+    // Nothing looked at yet, then an empty folder: empty.
+    let t = Temp::new("catalog-start-empty");
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    assert_eq!(app.content_summary().state(), StartState::Looking);
+    std::fs::create_dir_all(t.0.join("disc")).unwrap();
+    app.set_content_folder(t.0.join("disc"));
+    assert!(app.content_wait(std::time::Duration::from_secs(20)));
+    let empty = app.content_summary();
+    assert_eq!((empty.levels, empty.to_import), (0, 0));
+    assert_eq!(empty.state(), StartState::Empty);
+
+    // A folder of sources not imported yet: missing content.
+    let t = Temp::new("catalog-start-missing");
+    let app = scanned(&t);
+    let summary = app.content_summary();
+    assert!(summary.to_import > 0, "{summary:?}");
+    assert_eq!(summary.state(), StartState::MissingContent);
+    assert_eq!(summary.json()["state"], "missing_content");
+
+    // An install outranks the rest; levels alone are ready.
+    let installing = ContentSummary { installing: Some(("ce:/disc/ce".into(), "Importing".into())), to_import: 2, ..summary.clone() };
+    assert_eq!(installing.state(), StartState::Installing);
+    let ready = ContentSummary { scanned: true, levels: 3, ..ContentSummary::default() };
+    assert_eq!(ready.state(), StartState::Ready);
+}
