@@ -36,10 +36,6 @@ pub struct Push {
 pub enum BrainEvent {
     /// The turn is over; `reply` is the model's last words.
     TurnEnded { reply: String },
-    /// The approver let the session's shell command through.
-    Approved { text: String },
-    /// The approver refused it.
-    Denied { text: String },
     /// The session is gone.
     Gone,
 }

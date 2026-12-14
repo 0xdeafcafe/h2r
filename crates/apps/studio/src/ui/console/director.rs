@@ -106,6 +106,7 @@ fn mode_word(m: Mode) -> &'static str {
     match m {
         Mode::Off => "Watch",
         Mode::Policy => "Policy",
+        Mode::Rush => "Rush",
         Mode::Scripted => "Scripted",
     }
 }

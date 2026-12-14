@@ -9,8 +9,9 @@
 //! brain never holds a second of the watch. The firefight director is never
 //! held: the loop sends commands and nothing else.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
@@ -22,14 +23,18 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::actions::{Action, Reply, Source};
+use super::brain::text::{Mine, event_text, first_message, plan_text, push_text};
 use super::brain::{Brain, BrainError, BrainEvent, Push, PushKind};
 use super::gate::apply::confirm;
+use super::gate::slots::SLOTS;
 use super::gate::{Applied, Catalogue as GateCatalogue, Gate, GateTuning, Verdict, VerdictKind};
 use super::obs::{
     Builder, Catalogue as KitCatalogue, ClientLink, GameLink, Inputs, LastAction, Obs, PaceTuning,
 };
 use super::plan::{self, Plan};
 use super::policy::{Policy, Triggers};
+use crate::app::rush_run::{Probe, Runner};
+
 use super::trace::{
     ApplyRow, DecisionRow, FallbackRow, GateRow, PlanRow, PushRow, Row, RunRow, TurnRow, WindowRow,
     Windows, Writer, run_id, score_of,
@@ -40,8 +45,18 @@ mod tests;
 
 /// Seconds a turn may last before the loop writes a fallback.
 const TURN_TIMEOUT_S: u32 = 30;
+/// Seconds the session's opening turn (its first message) may last before
+/// the loop pushes anyway.
+const OPENING_TIMEOUT_S: u32 = 60;
 /// The most a turn's last words keep in its `TurnRow`.
 const TURN_REPLY_BYTES: usize = 300;
+/// The most of an empty turn's reply a `Wait` decision keeps.
+const WAIT_REASON_BYTES: usize = 160;
+/// Seconds a finished account check stays good.
+const ACCOUNT_KEEP_S: u64 = 60;
+/// How long a stop waits for the brain's thread (`rush session stop`)
+/// before it leaves the thread to finish by itself.
+const BRAIN_STOP_WAIT: Duration = Duration::from_secs(5);
 /// The ceilings of a squad's `count` and `weapon_tier` the gate checks
 /// (the kit carries neither).
 const MAX_COUNT: u8 = 8;
@@ -63,12 +78,13 @@ pub enum State {
 }
 
 /// Who decides in a run: nobody (watch), the plan's rules, or the rules and
-/// a scripted [`Brain`].
+/// a [`Brain`]: the owner's Rush session, or a scripted one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     Off,
     Policy,
+    Rush,
     Scripted,
 }
 
@@ -77,16 +93,18 @@ impl Mode {
         Some(match s {
             "off" => Mode::Off,
             "policy" => Mode::Policy,
+            "rush" => Mode::Rush,
             "scripted" => Mode::Scripted,
             _ => return None,
         })
     }
 
-    /// The trace's source: a scripted brain stands where the model will.
+    /// The trace's source, one to one with the mode.
     pub fn source(self) -> Source {
         match self {
             Mode::Off => Source::Off,
             Mode::Policy => Source::Policy,
+            Mode::Rush => Source::Rush,
             Mode::Scripted => Source::Scripted,
         }
     }
@@ -145,35 +163,58 @@ pub enum Cmd {
         reply: Sender<Value>,
     },
     Act {
+        /// The run the caller means; required from the Director's session.
+        run: Option<String>,
         actions: Vec<Action>,
         why: Option<String>,
+        /// `Rush` from the Director's socket, `Manual` from the owner's.
+        source: Source,
         reply: Sender<Result<Value, String>>,
     },
 }
 
-/// What a run has used and how it went.
+/// What a run has used and how it went (`director.status`, `meter`).
 #[derive(Clone, Debug, Default)]
 pub struct Meter {
+    /// Messages sent to the session, the events into a turn included.
     pub pushes: u32,
+    /// Of those, the events sent into a turn under way.
+    pub mid_turn: u32,
+    /// Cadence, idle and pace triggers that fired in a turn under way.
+    pub skipped: u32,
     pub turns: u32,
-    pub max_turns: u16,
-    /// Length of each turn that ended.
-    pub turn_ms: Vec<u32>,
+    /// `director.act` calls of the session.
+    pub acts: u32,
+    /// Verdicts of each kind, whoever acted.
+    pub ok: u32,
+    pub clipped: u32,
     pub stale: u32,
     pub refused: u32,
+    /// Turns that ended with no call.
+    pub waits: u32,
+    pub interrupts: u32,
     pub fallbacks: u32,
+    pub max_turns: u16,
+    /// The `cadence_s` the run was started with.
+    pub cadence_base: u16,
+    /// The gate's stale window in milliseconds.
+    pub stale_ms: u32,
+    /// Length of each turn that ended.
+    pub turn_ms: Vec<u32>,
+    /// Push to the turn's first call, for each turn that had one.
+    pub act_ms: Vec<u32>,
+}
+
+fn percentile(values: &[u32], p: usize) -> u32 {
+    let mut v = values.to_vec();
+    v.sort_unstable();
+    match v.len() {
+        0 => 0,
+        n => v[(n - 1) * p / 100],
+    }
 }
 
 impl Meter {
-    fn percentile(&self, p: usize) -> u32 {
-        let mut v = self.turn_ms.clone();
-        v.sort_unstable();
-        match v.len() {
-            0 => 0,
-            n => v[(n - 1) * p / 100],
-        }
-    }
-
     /// Pushes left of `max_turns`.
     pub fn turns_left(&self) -> u16 {
         u32::from(self.max_turns)
@@ -181,14 +222,30 @@ impl Meter {
             .min(u32::from(u16::MAX)) as u16
     }
 
-    // slice 11: the rest of section 4's meter (mid_turn, skipped, acts,
-    // ok, clipped, waits, approvals, denials, interrupts, act_ms_*,
-    // cadence_s, slow).
+    /// Seconds between two cadence pushes: `cadence_s`, stretched to one and
+    /// a half times the turn's median length.
+    pub fn cadence_in_use(&self) -> u16 {
+        let stretched = (percentile(&self.turn_ms, 50) as f64 * 1.5 / 1000.0).ceil();
+        self.cadence_base
+            .max(stretched.min(f64::from(u16::MAX)) as u16)
+    }
+
+    /// Push to first call is over half the stale window, so a call is often
+    /// judged for a fight that has moved on.
+    pub fn slow(&self) -> bool {
+        !self.act_ms.is_empty() && percentile(&self.act_ms, 50) > self.stale_ms / 2
+    }
+
     pub fn to_json(&self) -> Value {
         json!({
-            "pushes": self.pushes, "turns": self.turns, "turns_left": self.turns_left(),
-            "turn_ms_p50": self.percentile(50), "turn_ms_p95": self.percentile(95),
-            "stale": self.stale, "refused": self.refused, "fallbacks": self.fallbacks,
+            "pushes": self.pushes, "mid_turn": self.mid_turn, "skipped": self.skipped,
+            "turns": self.turns, "acts": self.acts, "ok": self.ok, "clipped": self.clipped,
+            "refused": self.refused, "stale": self.stale, "waits": self.waits,
+            "interrupts": self.interrupts, "fallbacks": self.fallbacks,
+            "act_ms_p50": percentile(&self.act_ms, 50), "act_ms_p95": percentile(&self.act_ms, 95),
+            "turn_ms_p50": percentile(&self.turn_ms, 50), "turn_ms_p95": percentile(&self.turn_ms, 95),
+            "cadence_s": self.cadence_in_use(), "slow": self.slow(),
+            "turns_left": self.turns_left(),
         })
     }
 }
@@ -216,13 +273,155 @@ struct Shared {
     last_run: Option<String>,
     /// Why the last run ended by itself.
     error: Option<String>,
+    /// The agent, model and session of a run with a brain.
+    agent: Option<String>,
+    model: Option<String>,
+    session: Option<String>,
 }
 
-#[derive(Debug)]
+/// What the loop sends the brain's thread.
+pub enum Ask {
+    Push(Push),
+    /// End the turn under way.
+    Interrupt,
+}
+
+/// What a brain needs to be made once the run's game has been read.
+#[derive(Clone, Debug)]
+pub struct BrainCtx {
+    pub run_id: String,
+    /// `{zones, classes}`, as `director.start` answers it.
+    pub catalogue: Value,
+    /// The first plan, as `director.plans` lists it.
+    pub plan: Value,
+    /// Where a scripted brain sends its calls, as the Director's socket
+    /// would; set once the run's worker exists.
+    pub acts: Option<ActPort>,
+}
+
+/// A way to send `director.act` to a run from a thread of its own.
+#[derive(Clone, Debug)]
+pub struct ActPort(Sender<Cmd>);
+
+impl ActPort {
+    /// The call the Director's session makes: judged as source `Rush`.
+    pub fn act(
+        &self,
+        run: &str,
+        actions: Vec<Action>,
+        why: Option<String>,
+    ) -> Result<Value, String> {
+        send_act(&self.0, Some(run.to_owned()), actions, why, Source::Rush)
+    }
+}
+
+fn send_act(
+    cmds: &Sender<Cmd>,
+    run: Option<String>,
+    actions: Vec<Action>,
+    why: Option<String>,
+    source: Source,
+) -> Result<Value, String> {
+    let (tx, rx) = mpsc::channel();
+    cmds.send(Cmd::Act {
+        run,
+        actions,
+        why,
+        source,
+        reply: tx,
+    })
+    .map_err(|_| "the run has ended".to_owned())?;
+    rx.recv_timeout(Duration::from_secs(10))
+        .map_err(|_| "the run did not answer in time".to_owned())?
+}
+
+/// A brain the thread made, and the session it talks to, when it has one.
+pub struct Made {
+    pub brain: Box<dyn Brain>,
+    pub session: Option<String>,
+}
+
+/// A brain made on its own thread, so the API thread never waits on
+/// `rush session start`.
+pub type MakeBrain = Box<dyn FnOnce(&BrainCtx) -> Result<Made, BrainError> + Send>;
+
+/// The brain a run starts with.
+pub enum Seat {
+    Ready(Box<dyn Brain>),
+    Make(MakeBrain),
+}
+
+impl Seat {
+    /// Ends a brain that was never used.
+    fn drop_unused(self) {
+        if let Seat::Ready(mut b) = self {
+            b.stop();
+        }
+    }
+}
+
+/// The brain's thread, and what stops it.
+struct BrainThread {
+    join: JoinHandle<()>,
+    stop: Arc<AtomicBool>,
+}
+
+impl BrainThread {
+    /// Asks the thread to end the session; it does so at once.
+    fn signal(&self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+
+    /// Waits for the session to end; a stop that takes longer than
+    /// [`BRAIN_STOP_WAIT`] is left to finish on its own.
+    fn finish(self) {
+        self.signal();
+        let until = Instant::now() + BRAIN_STOP_WAIT;
+        while !self.join.is_finished() && Instant::now() < until {
+            thread::sleep(Duration::from_millis(5));
+        }
+        if self.join.is_finished() {
+            let _ = self.join.join();
+        }
+    }
+}
+
 struct Worker {
     cmds: Sender<Cmd>,
     join: JoinHandle<()>,
-    brain: Option<JoinHandle<()>>,
+    brain: Option<BrainThread>,
+}
+
+impl Worker {
+    /// Ends the brain, then the worker, and joins both.
+    fn shut_down(self) {
+        if let Some(b) = &self.brain {
+            b.signal();
+        }
+        // A worker that has not ended writes its score now; one that has
+        // ended has dropped its receiver, and the send fails.
+        let (tx, _rx) = mpsc::channel();
+        let _ = self.cmds.send(Cmd::Stop { reply: tx });
+        drop(self.cmds);
+        let _ = self.join.join();
+        if let Some(b) = self.brain {
+            b.finish();
+        }
+    }
+}
+
+impl std::fmt::Debug for Worker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Worker").finish_non_exhaustive()
+    }
+}
+
+/// The Rush account check's last answer.
+#[derive(Debug, Default)]
+struct AccountCell {
+    /// A check is on a thread now.
+    checking: bool,
+    last: Option<(Probe, Instant)>,
 }
 
 /// The app's hold on the Director: idle until a run starts.
@@ -230,10 +429,19 @@ struct Worker {
 pub struct Handle {
     shared: Arc<Mutex<Shared>>,
     worker: Option<Worker>,
+    account: Arc<Mutex<AccountCell>>,
 }
 
-fn lock(shared: &Mutex<Shared>) -> MutexGuard<'_, Shared> {
-    shared.lock().unwrap_or_else(|e| e.into_inner())
+impl Drop for Handle {
+    fn drop(&mut self) {
+        if let Some(w) = self.worker.take() {
+            w.shut_down();
+        }
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 type Answers = Receiver<Result<Vec<BrainEvent>, BrainError>>;
@@ -254,6 +462,57 @@ impl Handle {
             return None;
         }
         s.obs.clone()
+    }
+
+    /// The run's agent, model and session, once it has them.
+    pub fn brain_info(&self) -> (Option<String>, Option<String>, Option<String>) {
+        let s = lock(&self.shared);
+        (s.agent.clone(), s.model.clone(), s.session.clone())
+    }
+
+    /// Starts the account check on a thread unless one is on or the last
+    /// answer is under a minute old. Never waits on it.
+    pub fn check_account(&self, run: Runner) {
+        self.check_account_with(run, crate::app::rush_run::find_rush);
+    }
+
+    /// [`Self::check_account`] with the search for `rush` given.
+    pub fn check_account_with(
+        &self,
+        run: Runner,
+        find: impl FnOnce() -> Result<PathBuf, String> + Send + 'static,
+    ) {
+        {
+            let mut cell = lock(&self.account);
+            let fresh = cell
+                .last
+                .as_ref()
+                .is_some_and(|(_, at)| at.elapsed() < Duration::from_secs(ACCOUNT_KEEP_S));
+            if cell.checking || fresh {
+                return;
+            }
+            cell.checking = true;
+        }
+        let cell = Arc::clone(&self.account);
+        let spawned = thread::Builder::new()
+            .name("director-account".into())
+            .spawn({
+                let cell = Arc::clone(&cell);
+                move || {
+                    let probe = crate::app::rush_run::probe_with(&run, find());
+                    let mut c = lock(&cell);
+                    c.last = Some((probe, Instant::now()));
+                    c.checking = false;
+                }
+            });
+        if spawned.is_err() {
+            lock(&cell).checking = false;
+        }
+    }
+
+    /// The last account check's answer, if there has been one.
+    pub fn account(&self) -> Option<Probe> {
+        lock(&self.account).last.as_ref().map(|(p, _)| p.clone())
     }
 
     /// The run's fields for `director.status`: the snapshot, the latest
@@ -299,9 +558,33 @@ impl Handle {
         brain: Option<Box<dyn Brain>>,
         dir: PathBuf,
     ) -> Result<Value, String> {
-        self.reap()?;
-        let link = ClientLink::connect(endpoint)?;
-        self.start_with(Box::new(link), opts, brain, dir)
+        self.start_seat(endpoint, opts, brain.map(Seat::Ready), dir)
+    }
+
+    /// [`Self::start`] with a brain that may be made on its own thread.
+    pub fn start_seat(
+        &mut self,
+        endpoint: &Endpoint,
+        opts: StartOpts,
+        seat: Option<Seat>,
+        dir: PathBuf,
+    ) -> Result<Value, String> {
+        if let Err(e) = self.reap() {
+            if let Some(s) = seat {
+                s.drop_unused();
+            }
+            return Err(e);
+        }
+        let link = match ClientLink::connect(endpoint) {
+            Ok(l) => l,
+            Err(e) => {
+                if let Some(s) = seat {
+                    s.drop_unused();
+                }
+                return Err(e);
+            }
+        };
+        self.start_link(Box::new(link), opts, seat, dir)
     }
 
     pub(crate) fn start_with(
@@ -311,48 +594,69 @@ impl Handle {
         brain: Option<Box<dyn Brain>>,
         dir: PathBuf,
     ) -> Result<Value, String> {
-        self.reap()?;
-        let (ask_tx, ask_rx) = mpsc::channel::<Push>();
+        self.start_link(link, opts, brain.map(Seat::Ready), dir)
+    }
+
+    pub(crate) fn start_link(
+        &mut self,
+        link: Box<dyn GameLink + Send>,
+        opts: StartOpts,
+        seat: Option<Seat>,
+        dir: PathBuf,
+    ) -> Result<Value, String> {
+        if let Err(e) = self.reap() {
+            if let Some(s) = seat {
+                s.drop_unused();
+            }
+            return Err(e);
+        }
+        let wants = matches!(opts.mode, Mode::Scripted | Mode::Rush);
+        if opts.mode == Mode::Rush && seat.is_none() {
+            return Err("source rush needs a session to talk to".to_owned());
+        }
+        let seat = match seat {
+            Some(s) if wants => Some(s),
+            Some(s) => {
+                s.drop_unused();
+                None
+            }
+            None => None,
+        };
+        let (ask_tx, ask_rx) = mpsc::channel::<Ask>();
         let (ans_tx, ans_rx) = mpsc::channel();
-        let scripted = opts.mode == Mode::Scripted && brain.is_some();
         let period = opts.period;
-        let (core, started) = prepare(
+        let (core, started, ctx) = match prepare(
             link,
             &opts,
             &dir,
             Arc::clone(&self.shared),
-            scripted.then_some(ask_tx),
+            seat.is_some().then_some(ask_tx),
             ans_rx,
-        )?;
-        let brain_join = match brain {
-            Some(mut b) if scripted => Some(
-                thread::Builder::new()
-                    .name("director-brain".into())
-                    .spawn(move || {
-                        loop {
-                            match ask_rx.recv_timeout(Duration::from_millis(50)) {
-                                Ok(p) => {
-                                    if let Err(e) = b.push(&p)
-                                        && ans_tx.send(Err(e)).is_err()
-                                    {
-                                        break;
-                                    }
-                                }
-                                Err(RecvTimeoutError::Timeout) => {}
-                                Err(RecvTimeoutError::Disconnected) => break,
-                            }
-                            let events = b.poll();
-                            if !events.is_empty() && ans_tx.send(Ok(events)).is_err() {
-                                break;
-                            }
-                        }
-                        b.stop();
-                    })
-                    .map_err(|e| format!("starting the brain thread: {e}"))?,
-            ),
-            _ => None,
+        ) {
+            Ok(x) => x,
+            Err(e) => {
+                if let Some(s) = seat {
+                    s.drop_unused();
+                }
+                return Err(e);
+            }
         };
         let (cmds, cmd_rx) = mpsc::channel();
+        let mut ctx = ctx;
+        ctx.acts = Some(ActPort(cmds.clone()));
+        let shared = Arc::clone(&self.shared);
+        let brain_thread = match seat {
+            Some(seat) => {
+                let stop = Arc::new(AtomicBool::new(false));
+                let flag = Arc::clone(&stop);
+                let join = thread::Builder::new()
+                    .name("director-brain".into())
+                    .spawn(move || brain_loop(seat, ctx, ask_rx, ans_tx, flag, shared))
+                    .map_err(|e| format!("starting the brain thread: {e}"))?;
+                Some(BrainThread { join, stop })
+            }
+            None => None,
+        };
         let join = thread::Builder::new()
             .name("director".into())
             .spawn(move || work(core, cmd_rx, period))
@@ -360,7 +664,7 @@ impl Handle {
         self.worker = Some(Worker {
             cmds,
             join,
-            brain: brain_join,
+            brain: brain_thread,
         });
         Ok(started)
     }
@@ -371,18 +675,18 @@ impl Handle {
             return Err("a run is already on (director.stop ends it)".to_owned());
         }
         if let Some(w) = self.worker.take() {
-            let _ = w.join.join();
-            if let Some(b) = w.brain {
-                let _ = b.join();
-            }
+            w.shut_down();
         }
         Ok(())
     }
 
     /// Ends the run and joins its threads: `{run, seconds, decisions,
-    /// applied, turns, score}`.
+    /// applied, turns, score}`. The brain's session is stopped first.
     pub fn stop(&mut self) -> Result<Value, String> {
         let w = self.worker.take().ok_or("no run is on")?;
+        if let Some(b) = &w.brain {
+            b.signal();
+        }
         let (tx, rx) = mpsc::channel();
         let out = if w.cmds.send(Cmd::Stop { reply: tx }).is_ok() {
             rx.recv_timeout(Duration::from_secs(30))
@@ -393,28 +697,67 @@ impl Handle {
                 .clone()
                 .unwrap_or_else(|| "the run had ended".to_owned()))
         };
-        drop(w.cmds);
-        let _ = w.join.join();
-        if let Some(b) = w.brain {
-            let _ = b.join();
-        }
+        w.shut_down();
         out
     }
 
-    /// Sends actions through the gate as a manual decision.
-    pub fn act(&self, actions: Vec<Action>, why: Option<String>) -> Result<Value, String> {
+    /// Sends actions through the gate: `Manual` from the owner, `Rush` from
+    /// the Director's socket, whose `run` must be the run on.
+    pub fn act(
+        &self,
+        run: Option<String>,
+        actions: Vec<Action>,
+        why: Option<String>,
+        source: Source,
+    ) -> Result<Value, String> {
         let w = self.worker.as_ref().ok_or("no run is on")?;
-        let (tx, rx) = mpsc::channel();
-        w.cmds
-            .send(Cmd::Act {
-                actions,
-                why,
-                reply: tx,
-            })
-            .map_err(|_| "the run has ended".to_owned())?;
-        rx.recv_timeout(Duration::from_secs(10))
-            .map_err(|_| "the run did not answer in time".to_owned())?
+        send_act(&w.cmds, run, actions, why, source)
     }
+}
+
+/// The brain's thread: makes the brain if it was not given one, sends it
+/// the loop's pushes, hands the loop what it reports, and stops it when the
+/// loop's channel closes or the run is stopped.
+fn brain_loop(
+    seat: Seat,
+    ctx: BrainCtx,
+    asks: Receiver<Ask>,
+    answers: Sender<Result<Vec<BrainEvent>, BrainError>>,
+    stop: Arc<AtomicBool>,
+    shared: Arc<Mutex<Shared>>,
+) {
+    let mut brain = match seat {
+        Seat::Ready(b) => b,
+        Seat::Make(make) => match make(&ctx) {
+            Ok(made) => {
+                lock(&shared).session = made.session;
+                made.brain
+            }
+            Err(e) => {
+                let _ = answers.send(Err(e));
+                return;
+            }
+        },
+    };
+    while !stop.load(Ordering::SeqCst) {
+        match asks.recv_timeout(Duration::from_millis(50)) {
+            Ok(Ask::Push(p)) => {
+                if let Err(e) = brain.push(&p)
+                    && answers.send(Err(e)).is_err()
+                {
+                    break;
+                }
+            }
+            Ok(Ask::Interrupt) => brain.interrupt(),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => break,
+        }
+        let events = brain.poll();
+        if !events.is_empty() && answers.send(Ok(events)).is_err() {
+            break;
+        }
+    }
+    brain.stop();
 }
 
 fn unix_now() -> (u64, u16) {
@@ -431,9 +774,9 @@ fn prepare(
     opts: &StartOpts,
     dir: &Path,
     shared: Arc<Mutex<Shared>>,
-    asks: Option<Sender<Push>>,
+    asks: Option<Sender<Ask>>,
     answers: Answers,
-) -> Result<(Core, Value), String> {
+) -> Result<(Core, Value, BrainCtx), String> {
     if !link.has(ff::STATE) {
         return Err(format!("the paired game does not list {}", ff::STATE));
     }
@@ -472,6 +815,14 @@ fn prepare(
     };
     let (unix, salt) = unix_now();
     let run = run_id(unix, salt);
+    let catalogue_json = json!({
+        "zones": catalogue.zones.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+        "classes": catalogue.classes.values().cloned().collect::<Vec<_>>(),
+    });
+    let first_plan = plans[named.unwrap_or(0)].to_json();
+    let first_sha256 = (opts.mode == Mode::Rush).then(|| {
+        crate::ai::cache::sha256_hex(first_message(&catalogue_json, &first_plan, &run).as_bytes())
+    });
     let row = RunRow {
         v: 1,
         run: run.clone(),
@@ -484,9 +835,10 @@ fn prepare(
         agent: opts.agent.clone(),
         model: opts.model.clone(),
         effort: opts.effort.clone(),
-        // slice 10: the Rush session's id and the first message's digest.
+        // The session is made on the brain's thread after this row is
+        // written, so its id is in `director.status`, not here.
         session: None,
-        first_sha256: None,
+        first_sha256,
         catalogue_sha256: crate::ai::cache::sha256_hex(format!("{catalogue:?}").as_bytes()),
         players,
         difficulty: None,
@@ -496,16 +848,28 @@ fn prepare(
         film: None,
     };
     let writer = Writer::create(dir, &row).map_err(|e| format!("creating the run file: {e}"))?;
-    let started = json!({
+    let mut started = json!({
         "run": run,
         "trace": writer.path().display().to_string(),
         "source": opts.mode,
         "plan": plans[named.unwrap_or(0)].plan.id,
-        "catalogue": {
-            "zones": catalogue.zones.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
-            "classes": catalogue.classes.values().cloned().collect::<Vec<_>>(),
-        },
+        "catalogue": catalogue_json.clone(),
     });
+    for (k, v) in [
+        ("agent", &opts.agent),
+        ("model", &opts.model),
+        ("effort", &opts.effort),
+    ] {
+        if let Some(v) = v {
+            started[k] = json!(v);
+        }
+    }
+    let ctx = BrainCtx {
+        run_id: run.clone(),
+        catalogue: catalogue_json,
+        plan: first_plan,
+        acts: None,
+    };
     let builder = Builder::new(catalogue, PaceTuning::default());
     let gate = Gate::new(gate_catalogue, GateTuning::default());
     let first = plans[named.unwrap_or(0)].plan.id.clone();
@@ -533,11 +897,22 @@ fn prepare(
         windows: Windows::default(),
         meter: Meter {
             max_turns: opts.max_turns,
+            cadence_base: opts.cadence_s,
+            stale_ms: (GateTuning::default().stale_ticks.saturating_mul(1000) / 30)
+                .min(u64::from(u32::MAX)) as u32,
             ..Meter::default()
         },
+        clock_ms: 0,
         next_decision: 0,
         push_seq: 0,
         in_flight: None,
+        last_push: None,
+        opening: opts.mode == Mode::Rush,
+        opening_since: None,
+        pending_plan: false,
+        prev_pushed: None,
+        closed: Vec::new(),
+        squads: BTreeMap::new(),
         turns_noted: false,
         last: VecDeque::new(),
         applied_ts: Vec::new(),
@@ -551,8 +926,28 @@ fn prepare(
         applied_n: 0,
         sun_due: false,
     };
-    core.publish_start(&first, &opts.mode);
-    Ok((core, started))
+    core.publish_start(&first, opts);
+    Ok((core, started, ctx))
+}
+
+/// A turn under way: from its first push to its end.
+#[derive(Clone, Debug)]
+struct InFlight {
+    push: u32,
+    /// `obs.t` when it was pushed.
+    since: u32,
+    sent_ms: u64,
+    /// `director.act` calls so far.
+    acts: u8,
+}
+
+/// The latest push to the session.
+#[derive(Clone, Debug)]
+struct LastPush {
+    id: u32,
+    tick: u64,
+    sent_ms: u64,
+    trigger: String,
 }
 
 /// Everything one run owns.
@@ -575,17 +970,34 @@ struct Core {
     /// The scenario squad of each kit slot.
     slot_squads: Vec<Option<u16>>,
     shared: Arc<Mutex<Shared>>,
-    asks: Option<Sender<Push>>,
+    asks: Option<Sender<Ask>>,
     answers: Answers,
     run: String,
     policy: Policy,
     triggers: Triggers,
     windows: Windows,
     meter: Meter,
+    /// Run time in milliseconds: the second's start in a step, and the part of
+    /// the second gone when a call arrives between two.
+    clock_ms: u64,
     next_decision: u32,
     push_seq: u32,
-    /// `(push id, second pushed)` of the turn under way.
-    in_flight: Option<(u32, u32)>,
+    /// The turn under way.
+    in_flight: Option<InFlight>,
+    /// The latest push, whose tick a call of the session is based on.
+    last_push: Option<LastPush>,
+    /// The session's first message is still being answered: nothing is
+    /// pushed until that turn ends.
+    opening: bool,
+    opening_since: Option<u32>,
+    /// A new round changed the plan: the next push carries it.
+    pending_plan: bool,
+    /// The observation of the last obs push, for `push_text`'s changes.
+    prev_pushed: Option<Obs>,
+    /// Windows closed since the last obs push.
+    closed: Vec<WindowRow>,
+    /// Count of the squad the director placed in each slot.
+    squads: BTreeMap<u8, u8>,
     /// The `out_of_turns` fallback was written.
     turns_noted: bool,
     last: VecDeque<LastAction>,
@@ -603,15 +1015,16 @@ struct Core {
 }
 
 impl Core {
-    fn publish_start(&mut self, plan: &str, mode: &Mode) {
+    fn publish_start(&mut self, plan: &str, opts: &StartOpts) {
+        let mode = opts.mode;
         let mut s = lock(&self.shared);
         s.snapshot = Snapshot {
-            state: if *mode == Mode::Off {
+            state: if mode == Mode::Off {
                 State::Watching
             } else {
                 State::Running
             },
-            source: Some(*mode),
+            source: Some(mode),
             run: Some(self.run.clone()),
             t: Some(0),
             plan: Some(plan.to_owned()),
@@ -623,6 +1036,9 @@ impl Core {
         s.trace = Some(self.writer.path().display().to_string());
         s.last_run = Some(self.run.clone());
         s.error = None;
+        s.agent = opts.agent.clone().filter(|_| mode == Mode::Rush);
+        s.model = opts.model.clone().filter(|_| mode == Mode::Rush);
+        s.session = None;
     }
 
     fn put(&mut self, row: Row) {
@@ -638,6 +1054,7 @@ impl Core {
 
     /// One second of the run at `now_ms` on the loop's clock.
     pub(crate) fn step(&mut self, now_ms: u64) -> Result<(), String> {
+        self.clock_ms = now_ms;
         let plan = self.plan().plan.clone();
         let next_t = self.obs.as_ref().map_or(0, |o| o.t + 1);
         self.applied_ts.retain(|t| t + 10 > next_t);
@@ -692,6 +1109,9 @@ impl Core {
                 first.to_owned()
             };
             self.sun_due = changed;
+            if changed && self.planned {
+                self.pending_plan = true;
+            }
             let p = self.plan().plan.clone();
             obs.plan = p.id.clone();
             obs.pace.target = target(&p.pace_target, obs.wave);
@@ -717,6 +1137,7 @@ impl Core {
         self.put(Row::Obs(obs.clone()));
         for row in self.windows.observe(&obs) {
             if let Row::Outcome(w) = &row {
+                self.closed.push(w.clone());
                 let mut s = lock(&self.shared);
                 if let Some(e) = s.entries.iter_mut().find(|e| e.decision.id == w.decision) {
                     e.outcomes.push(w.clone());
@@ -767,14 +1188,48 @@ impl Core {
         self.decide(Source::Policy, reply, trigger, None, obs);
     }
 
-    /// Push to the brain when a trigger fired, no turn is under way and
-    /// the run has turns left.
+    /// The squads the director placed that are still there, for the push's
+    /// `mine:` line.
+    fn mine(&self) -> Vec<Mine> {
+        (0..SLOTS)
+            .filter_map(|slot| {
+                let m = self.gate.slots.mine(slot).filter(|m| m.alive)?;
+                Some(Mine {
+                    slot: u16::from(slot),
+                    class: m.class.clone(),
+                    count: self.squads.get(&slot).copied().unwrap_or(0),
+                    zone: m.zone,
+                })
+            })
+            .collect()
+    }
+
+    /// Push to the brain when a trigger fired. With no turn under way the
+    /// push opens one; a death or a new wave is sent into a turn under
+    /// way; any other trigger in a turn is skipped and counted.
     fn maybe_ask(&mut self, obs: &Obs) {
         let Some(tx) = self.asks.clone() else { return };
-        let Some(trigger) = self.triggers.check(obs, self.cadence_s) else {
+        if self.opening {
+            let since = *self.opening_since.get_or_insert(obs.t);
+            if obs.t <= since + OPENING_TIMEOUT_S {
+                return;
+            }
+            self.opening = false;
+            self.fallback("opening_timeout", None, obs.tick);
+        }
+        let Some(trigger) = self.triggers.check(obs, self.meter.cadence_in_use()) else {
             return;
         };
-        if self.in_flight.is_some() {
+        let mid_turn = self.in_flight.is_some();
+        if mid_turn && !matches!(trigger, "death" | "wave") {
+            self.meter.skipped += 1;
+            let push = self.in_flight.as_ref().map(|t| t.push);
+            self.put(Row::Fallback(FallbackRow {
+                tick: obs.tick,
+                why: "skipped".to_owned(),
+                push,
+            }));
+            lock(&self.shared).meter = self.meter.clone();
             return;
         }
         if self.meter.turns_left() == 0 {
@@ -786,31 +1241,62 @@ impl Core {
         }
         let id = self.push_seq;
         self.push_seq += 1;
-        // slice 10: `brain::text::push_text` builds the text the model reads.
-        let text = serde_json::to_string(obs).unwrap_or_default();
+        let (kind, mut text) = if mid_turn {
+            let what = if trigger == "death" {
+                "a player died".to_owned()
+            } else {
+                format!("round {} wave {} began", obs.round, obs.wave)
+            };
+            (PushKind::Event, event_text(obs, &what))
+        } else {
+            let mine = self.mine();
+            let text = push_text(self.prev_pushed.as_ref(), obs, &self.closed, &mine);
+            (PushKind::Obs, text)
+        };
+        if std::mem::take(&mut self.pending_plan) {
+            text = format!("{}\n{text}", plan_text(&self.plan().plan));
+        }
         let row = PushRow {
             id,
             tick: obs.tick,
-            sent_ms: u64::from(obs.t) * 1000,
+            sent_ms: self.clock_ms,
             trigger: trigger.to_owned(),
-            mid_turn: false,
+            mid_turn,
             bytes: text.len().min(u32::MAX as usize) as u32,
             text_sha256: crate::ai::cache::sha256_hex(text.as_bytes()),
         };
         let push = Push {
             id,
             tick: obs.tick,
-            kind: PushKind::Obs,
+            kind,
             text,
         };
-        if tx.send(push).is_ok() {
-            self.meter.pushes += 1;
-            self.in_flight = Some((id, obs.t));
-            self.put(Row::Push(row));
-            lock(&self.shared).meter = self.meter.clone();
-        } else {
+        if tx.send(Ask::Push(push)).is_err() {
+            self.asks = None;
             self.fallback("session_gone", Some(id), obs.tick);
+            return;
         }
+        self.meter.pushes += 1;
+        if mid_turn {
+            self.meter.mid_turn += 1;
+        } else {
+            self.prev_pushed = Some(obs.clone());
+            self.closed.clear();
+            self.in_flight = Some(InFlight {
+                push: id,
+                since: obs.t,
+                sent_ms: self.clock_ms,
+                acts: 0,
+            });
+        }
+        self.last_push = Some(LastPush {
+            id,
+            tick: obs.tick,
+            sent_ms: self.clock_ms,
+            trigger: trigger.to_owned(),
+        });
+        self.put(Row::Push(row));
+        lock(&self.shared).meter = self.meter.clone();
     }
 
     fn take_answers(&mut self, obs: &Obs) {
@@ -819,52 +1305,93 @@ impl Core {
                 Ok(events) => {
                     for event in events {
                         match event {
-                            BrainEvent::TurnEnded { reply } => self.end_turn(obs, reply, false),
-                            // slice 10: counted into the turn's approvals and denials.
-                            BrainEvent::Approved { .. } | BrainEvent::Denied { .. } => {}
-                            BrainEvent::Gone => {
-                                let push = self.in_flight.take().map(|(i, _)| i);
-                                self.fallback("session_gone", push, obs.tick);
+                            BrainEvent::TurnEnded { reply } => {
+                                if self.opening {
+                                    // The session's first message was answered.
+                                    self.opening = false;
+                                } else {
+                                    self.end_turn(obs, reply, false);
+                                }
                             }
+                            BrainEvent::Gone => self.session_lost(obs, "session_gone"),
                         }
                     }
                 }
-                Err(e) => {
-                    let push = self.in_flight.take().map(|(i, _)| i);
-                    self.fallback(&e.why(), push, obs.tick);
-                }
+                Err(e) => self.session_lost_for(obs, &e),
             }
         }
-        if let Some((id, since)) = self.in_flight
-            && obs.t > since + TURN_TIMEOUT_S
+        if let Some(turn) = &self.in_flight
+            && obs.t > turn.since + TURN_TIMEOUT_S
         {
-            // slice 10: interrupt the session; the next trigger pushes.
+            let id = turn.push;
+            if let Some(tx) = &self.asks {
+                let _ = tx.send(Ask::Interrupt);
+            }
+            self.meter.interrupts += 1;
             self.end_turn(obs, String::new(), true);
             self.fallback("turn_timeout", Some(id), obs.tick);
         }
     }
 
-    /// The turn under way ended: one `Turn` row.
+    /// The session ended: the turn under way is lost, and nothing more is
+    /// pushed; the plan's rules carry the run.
+    fn session_lost(&mut self, obs: &Obs, why: &str) {
+        let push = self.in_flight.take().map(|t| t.push);
+        self.opening = false;
+        self.asks = None;
+        self.fallback(why, push, obs.tick);
+    }
+
+    /// A push did not go, or the session never started.
+    fn session_lost_for(&mut self, obs: &Obs, e: &BrainError) {
+        let never_started = self.opening;
+        let push = self.in_flight.take().map(|t| t.push);
+        self.opening = false;
+        if never_started {
+            self.asks = None;
+        }
+        self.fallback(&e.why(), push, obs.tick);
+    }
+
+    /// The turn under way ended: one `Turn` row, and, when it made no
+    /// call, one `Wait` decision holding the reply's first words.
     fn end_turn(&mut self, obs: &Obs, reply: String, interrupted: bool) {
-        let Some((push, since)) = self.in_flight.take() else {
+        let Some(turn) = self.in_flight.take() else {
             return;
         };
-        let length_ms = obs.t.saturating_sub(since).saturating_mul(1000);
+        let length_ms = self
+            .clock_ms
+            .saturating_sub(turn.sent_ms)
+            .min(u64::from(u32::MAX)) as u32;
         self.meter.turns += 1;
         self.meter.turn_ms.push(length_ms);
-        let mut end = reply.len().min(TURN_REPLY_BYTES);
-        while !reply.is_char_boundary(end) {
-            end -= 1;
+        let trigger = self
+            .last_push
+            .as_ref()
+            .map_or_else(String::new, |p| p.trigger.clone());
+        if turn.acts == 0 && !interrupted {
+            self.meter.waits += 1;
+            let reason = clip(reply.lines().next().unwrap_or("").trim(), WAIT_REASON_BYTES);
+            let wait = Reply {
+                based_on_tick: obs.tick,
+                plan: obs.plan.clone(),
+                actions: vec![Action::Wait {
+                    reason: reason.clone(),
+                }],
+                why: reason,
+            };
+            let at = Some((turn.push, obs.tick, turn.sent_ms));
+            self.decide(Source::Rush, wait, &trigger, at, obs);
         }
         self.put(Row::Turn(TurnRow {
-            push,
-            ended_ms: u64::from(obs.t) * 1000,
+            push: turn.push,
+            ended_ms: self.clock_ms,
             length_ms,
-            // slice 10: the calls, approvals and denials of the turn.
-            acts: 0,
+            acts: turn.acts,
+            // Rush asks nothing of Studio, so there is nothing to approve.
             approvals: 0,
             denials: 0,
-            reply: reply[..end].to_owned(),
+            reply: clip(&reply, TURN_REPLY_BYTES),
             interrupted,
         }));
         lock(&self.shared).meter = self.meter.clone();
@@ -887,9 +1414,8 @@ impl Core {
         source: Source,
         reply: Reply,
         trigger: &str,
-        // `(push id, obs tick, second pushed)`: slice 10 passes it for a
-        // call of the session.
-        push: Option<(u32, u64, u32)>,
+        // `(push id, obs tick, ms pushed)` for a call of the session.
+        push: Option<(u32, u64, u64)>,
         obs: &Obs,
     ) -> (u32, Vec<Verdict>) {
         let plan = self.plan().plan.clone();
@@ -905,9 +1431,11 @@ impl Core {
             source,
             push: push.map(|p| p.0),
             obs_tick: push.map_or(obs.tick, |p| p.1),
-            asked_ms: push.map_or(u64::from(obs.t) * 1000, |p| u64::from(p.2) * 1000),
-            replied_ms: u64::from(obs.t) * 1000,
-            latency_ms: push.map_or(0, |p| obs.t.saturating_sub(p.2).saturating_mul(1000)),
+            asked_ms: push.map_or(u64::from(obs.t) * 1000, |p| p.2),
+            replied_ms: push.map_or(u64::from(obs.t) * 1000, |_| self.clock_ms),
+            latency_ms: push.map_or(0, |p| {
+                self.clock_ms.saturating_sub(p.2).min(u64::from(u32::MAX)) as u32
+            }),
             trigger: trigger.to_owned(),
             reply: reply.clone(),
         };
@@ -919,9 +1447,10 @@ impl Core {
         let mut applies = Vec::new();
         for v in &verdicts {
             match v.kind {
+                VerdictKind::Ok => self.meter.ok += 1,
+                VerdictKind::Clipped => self.meter.clipped += 1,
                 VerdictKind::Stale => self.meter.stale += 1,
                 VerdictKind::Refused => self.meter.refused += 1,
-                _ => {}
             }
             let Some(applied) = &v.applied else { continue };
             applies.push(applied.clone());
@@ -939,6 +1468,9 @@ impl Core {
                 _ => None,
             };
             if let Some(Action::SpawnSquad { class, count, .. }) = action {
+                if let Some(slot) = applied.slot {
+                    self.squads.insert(slot, (*count).min(MAX_COUNT));
+                }
                 let cost = self.gate.tuning.class_cost.get(class).copied().unwrap_or(1);
                 self.threat_spent = self
                     .threat_spent
@@ -1022,20 +1554,84 @@ impl Core {
         }
     }
 
-    /// `director.act`: actions through the gate, source manual.
-    fn act(&mut self, actions: Vec<Action>, why: Option<String>) -> Result<Value, String> {
+    /// `director.act`: actions through the gate. From the Director's socket
+    /// (`Source::Rush`) the reply is based on the last push's tick and the
+    /// run's id is required; from the owner (`Source::Manual`) it is based on
+    /// the tick now.
+    fn act(
+        &mut self,
+        run: Option<String>,
+        actions: Vec<Action>,
+        why: Option<String>,
+        source: Source,
+    ) -> Result<Value, String> {
         if self.mode == Mode::Off {
             return Err("this run only watches (source off): start one with policy".to_owned());
         }
+        match (&run, source) {
+            (Some(asked), _) if *asked != self.run => {
+                return Err(format!("run {asked} is not the run on ({})", self.run));
+            }
+            (None, Source::Rush) => {
+                return Err(format!("run is required: this run is {}", self.run));
+            }
+            _ => {}
+        }
         let obs = self.obs.clone().ok_or("the run has no observation yet")?;
+        let from_session = source == Source::Rush;
+        let based_on = match (&self.last_push, from_session) {
+            (Some(p), true) => p.tick,
+            _ => obs.tick,
+        };
         let reply = Reply {
-            based_on_tick: obs.tick,
+            based_on_tick: based_on,
             plan: obs.plan.clone(),
             actions,
             why: why.unwrap_or_else(|| "manual".to_owned()),
         };
-        let (decision, verdicts) = self.decide(Source::Manual, reply, "manual", None, &obs);
-        Ok(json!({ "decision": decision, "verdicts": verdicts }))
+        let at = self
+            .last_push
+            .as_ref()
+            .filter(|_| from_session)
+            .map(|p| (p.id, p.tick, p.sent_ms));
+        let trigger = match (&self.last_push, from_session) {
+            (Some(p), true) => p.trigger.clone(),
+            _ => "manual".to_owned(),
+        };
+        if from_session {
+            self.meter.acts += 1;
+            if let Some(turn) = &mut self.in_flight {
+                if turn.acts == 0 {
+                    let ms = self.clock_ms.saturating_sub(turn.sent_ms);
+                    self.meter.act_ms.push(ms.min(u64::from(u32::MAX)) as u32);
+                }
+                turn.acts = turn.acts.saturating_add(1);
+            }
+        }
+        let spawned: u16 = reply
+            .actions
+            .iter()
+            .map(|a| match a {
+                Action::SpawnSquad { count, .. } => u16::from(*count),
+                _ => 0,
+            })
+            .sum();
+        let (decision, verdicts) = self.decide(source, reply, &trigger, at, &obs);
+        let plan = self.plan().plan.clone();
+        let now = json!({
+            "tick": obs.tick,
+            "phase": obs.phase,
+            "wave": obs.wave,
+            "pace": obs.pace.now,
+            "actors_free": obs.budget.actors_free.saturating_sub(spawned),
+            "threat_left": plan.threat_points.saturating_sub(self.threat_spent),
+            "actions_left_10s": self
+                .gate
+                .tuning
+                .actions_per_10s
+                .saturating_sub(self.applied_ts.len().min(255) as u8),
+        });
+        Ok(json!({ "decision": decision, "verdicts": verdicts, "now": now }))
     }
 
     /// Writes the `Score` row and answers `director.stop`.
@@ -1058,6 +1654,15 @@ impl Core {
     }
 }
 
+/// `text` cut to at most `max` bytes on a character boundary.
+fn clip(text: &str, max: usize) -> String {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text[..end].to_owned()
+}
+
 fn target(t: &[f32; 5], wave: u8) -> f32 {
     t[usize::from(wave).min(4)]
 }
@@ -1065,6 +1670,8 @@ fn target(t: &[f32; 5], wave: u8) -> f32 {
 fn work(mut core: Core, cmds: Receiver<Cmd>, period: Duration) {
     let mut n: u64 = 0;
     let mut next = Instant::now();
+    let mut last_step = Instant::now();
+    let mut step_ms: u64 = 0;
     loop {
         match cmds.recv_timeout(next.saturating_duration_since(Instant::now())) {
             Ok(Cmd::Stop { reply }) => {
@@ -1073,15 +1680,23 @@ fn work(mut core: Core, cmds: Receiver<Cmd>, period: Duration) {
                 return;
             }
             Ok(Cmd::Act {
+                run,
                 actions,
                 why,
+                source,
                 reply,
             }) => {
-                let _ = reply.send(core.act(actions, why));
+                // The part of the second gone, on the run's clock.
+                let frac = (last_step.elapsed().as_secs_f64() / period.as_secs_f64().max(1e-9))
+                    .clamp(0.0, 0.999);
+                core.clock_ms = step_ms + (frac * 1000.0) as u64;
+                let _ = reply.send(core.act(run, actions, why, source));
             }
             Err(RecvTimeoutError::Timeout) => {
                 next += period;
-                let _ = core.step(n * 1000);
+                last_step = Instant::now();
+                step_ms = n * 1000;
+                let _ = core.step(step_ms);
                 n += 1;
                 if core.errors >= MAX_ERRORS {
                     core.finish();
