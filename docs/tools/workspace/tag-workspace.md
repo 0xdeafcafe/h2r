@@ -103,8 +103,9 @@ raw resources. The generated and imported layers, build caches and
 outputs add to it under `<data>/workspace/`. The builds volume has a
 quota, so the workspace accounts for itself: `workspace.status` gives
 the bytes of the tree, each layer, each project's cache and each
-output; `workspace.prune` removes raw resources no tag file or
-manifest names, authored layers no project's stack asks for
+output; `workspace.prune` removes raw resources no tag file, manifest or
+extent table (the store's and the level images') names
+([tag-repo.md](../../formats/tags/tag-repo.md), "Pruning raw resources"), authored layers no project's stack asks for
 (`project::wanted_layers`; when a stack does not open, every layer is
 kept and `generated_why` says why) and build caches unused for a week,
 and `cargo xtask prune` calls it. Outputs are not pruned: the map items

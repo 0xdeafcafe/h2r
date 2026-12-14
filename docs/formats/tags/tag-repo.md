@@ -307,7 +307,7 @@ SHA-256) and this build:
 
 | Case | Work |
 |---|---|
-| no record, or another `extractor` or `format` | empty the tree (tag files, manifests, group and string tables; raw resources by hash stay), then every map whole |
+| no record, or another `extractor` or `format` | empty the tree (tag files, manifests, group and string tables; raw resources by hash stay), then every map whole, then remove the raw resources nothing names ("Pruning raw resources") |
 | a map with no record or no manifest (new, or a run stopped inside it) | that map whole |
 | a map whose file hash changed | that map whole |
 | a map with no skeleton or extent table (`Why::Skeleton`: extracted before they existed) | that map whole |
@@ -327,6 +327,29 @@ update, moves maps that read the old main file to a variant of it,
 writes the first map's content as the main file, and points that map's
 entries at it, in that order, so it can be stopped and run again. Every
 map reads the same tags before and after.
+
+### Pruning raw resources
+
+A reset keeps `raw/` so the extraction need not write the files again;
+what the new tree no longer names is waste. `tags::repo::prune::prune_raws`
+removes each raw file under `<repo>/raw/` that nothing names:
+
+| Namer | Where |
+|---|---|
+| a tag file's raw resources | `<repo>/tags/**`, every game's tags |
+| a manifest's low-detail region | `<repo>/maps/<map>.txt` |
+| an extent table | every `*.extents` under the repository (`maps/`, the re-extract stash) |
+| a level image's extent table | `<data>/store/images/*.extents`, beside a repository at `<data>/tags` (`prune::beside`) |
+
+| Caller | When | Grace |
+|---|---|---|
+| `extract::update` (`h2 tags extract`, `compile::prepare`, Studio's extraction) | last, after a reset; the result is `Updated::pruned` and `h2 tags extract` prints it | a file written in the last hour stays (`prune::GRACE`): a level image build stores raw files before the table naming them |
+| Studio's `workspace.prune` | on demand | none |
+
+A tag file that does not decode, or an extent table that does not parse,
+stops the prune with nothing removed. Tested by `tags`
+`repo::prune::tests` and `tag_repo_build`
+`a_reset_extraction_prunes_raws_nothing_names`.
 
 ### The Map Pack
 

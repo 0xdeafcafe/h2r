@@ -49,7 +49,7 @@ pub(crate) mod testutil {
 /// Write `bytes` to `path` whole: to the sibling `path` with extension
 /// `tmp_ext` first, then renamed over `path`, making the directory. A
 /// write or rename that fails removes the temporary, so a failed write
-/// leaves no `.tmp` behind (docs/runtime/vfs/storage.md, "What is swept").
+/// leaves no `.tmp` behind (docs/runtime/vfs/storage.md, "Tidying").
 pub(crate) fn write_whole(path: &std::path::Path, tmp_ext: &str, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         hostfs::create_dir_all(dir)?;
