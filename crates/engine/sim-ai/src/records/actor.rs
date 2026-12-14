@@ -85,6 +85,8 @@ guest_layout::record! {
         joint_refs @ 0x194: [u8; 0x30],
         /// A byte `25bcb0` and `25bcf0` clear.
         o223 @ 0x223: u8,
+        /// Exclude behaviour 56 from this update.
+        o222 @ 0x222: u8,
         /// Set by `1e0850` when the unit's held weapon has a word at `+0x2f4` other than none.
         o22a @ 0x22a: u8,
         o225 @ 0x225: u8,
@@ -493,6 +495,21 @@ impl Actor {
         self.put16(0x31c, 0xffff);
         self.put16(0x31e, 0);
         self.put16(0x320, 0);
+    }
+
+    pub(crate) fn layer_mut(&mut self, layer: i16) -> &mut [u8] {
+        let at = STACK + layer as usize * LAYER;
+        &mut self.bytes[at..at + LAYER]
+    }
+
+    pub(crate) fn layer_state(&self, layer: i16) -> i16 {
+        let at = STACK + layer as usize * LAYER + 2;
+        i16::from_le_bytes([self.bytes[at], self.bytes[at + 1]])
+    }
+
+    /// The x86 walk also marks the failed destination -1 at actor +0x52.
+    pub(crate) fn fail_layer(&mut self, layer: i16) {
+        self.put16((STACK as i16 + layer * LAYER as i16 + 2) as usize, 2);
     }
 
     /// The behaviour index of layer `i` (its first word).

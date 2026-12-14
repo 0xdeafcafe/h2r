@@ -2843,9 +2843,15 @@ fn separated_convex_pairs_match_the_lifted_process_call() {
         let view = Flat(&before);
         let mut j = Journal::new(&view);
         let args = convex::Args { agent: CONVEX_AGENT, a: CONVEX_A, b: CONVEX_B };
+        let cached = convex::cached_separation(&j, &args, fpu).unwrap();
+        assert_eq!(j.writes().count(), 0);
         match convex::process(&mut j, &args, fpu) {
-            Ok(_) => answered += 1,
+            Ok(result) => {
+                assert_eq!(cached, Some(result.bound));
+                answered += 1;
+            }
             Err(ConvexDecline::Closest) => {
+                assert_eq!(cached, None);
                 closest += 1;
                 continue;
             }
@@ -8769,4 +8775,245 @@ fn the_closest_path_matches_the_lifted_process_call() {
         }
     }
     assert!(refreshed > 64 && cached > 16, "{refreshed} refreshed, {cached} cached, {removed} removed, declined {declined:?}");
+}
+
+/// The manager's delayed refresh, including non-contiguous IDs, world and
+/// entity listeners, the null-slot squeeze and both contact orientations.
+#[test]
+fn contact_process_matches_lifted() {
+    use sim_havok::halo::{COMPONENTS, OBJECT_HEADERS, process};
+
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for entry in [process::PROCESS, 0x318440, 0x315e00, 0x278100, 0x1cf280, 0x1cf300, 0x1d0770, 0x1cf520,
+                  0x318f10, 0x318f30, 0x9bec0, 0x1cf8b0, 0x3198b0, 0x183dc0, 0x1d8ec0, 0x30bc40, 0x30bc60,
+                  0x30c560, 0x30ccd0, 0x318540, 0x319b20] {
+        code.prime(entry);
+    }
+    let (manager, world, a, b, handle) = (0x730000, 0x731000, 0x732000, 0x733000, 0x734000);
+    let (array, data, ids, points, properties) = (handle + 0x40, handle + 0x100, manager + 0x200, manager + 0x300, manager + 0x600);
+    let (listener, components, objects) = (world + 0x100, 0x735000, 0x736000);
+    for seed in 0..24u64 {
+        let mut m = base.clone();
+        let mut r = Rng(0x318f_b000 + seed);
+        let fpu = test_fpu(seed);
+        word(&mut m, manager, 0x415074);
+        word(&mut m, manager + 8, world);
+        word(&mut m, manager + 12, [1, 1, 0, 2][seed as usize % 4]);
+        word(&mut m, manager + 0x30, ids);
+        word(&mut m, manager + 0x44, points);
+        word(&mut m, manager + 0xa0, properties);
+        word(&mut m, handle, array);
+        word(&mut m, array, data);
+        word(&mut m, array + 4, (seed as u32 / 4) % 4);
+        for (slot, id) in [(0, 7), (1, 2), (2, 34)] {
+            random_bytes(&mut r, &mut m, data + slot * 48, 48);
+            word(&mut m, data + slot * 48 + 32, id);
+            m.bytes[(ids + id) as usize] = (2 - slot) as u8;
+        }
+        word(&mut m, listener, 0x45a74c);
+        word(&mut m, COMPONENTS, components);
+        word(&mut m, components + 0x44, components + 0x100);
+        word(&mut m, OBJECT_HEADERS, objects);
+        word(&mut m, objects + 0x44, objects + 0x100);
+        for (side, coll) in [(0, a), (1, b)] {
+            let entity = coll + 0x100;
+            let props = coll + 0x200;
+            let comp = components + 0x100 + 0xa0 * side;
+            let entry = coll + 0x300;
+            word(&mut m, coll + 0x18, 1);
+            word(&mut m, coll + 0x20, entity);
+            word(&mut m, entity + 0x5c, [0xffff, 0xfffe][side as usize]);
+            word(&mut m, entity + 0x30, props);
+            word(&mut m, entity + 0x34, 2);
+            word(&mut m, props, 0x2001);
+            word(&mut m, props + 4, 0x10000 + side);
+            word(&mut m, props + 8, 0x2002);
+            word(&mut m, props + 12, side);
+            word(&mut m, comp + 4, 1);
+            word(&mut m, comp + 8, side);
+            word(&mut m, comp + 0x70, coll + 0x400);
+            word(&mut m, comp + 0x88, entry);
+            word(&mut m, comp + 0x8c, 1);
+            word(&mut m, entry, 7);
+            word(&mut m, entry + 0x14, 0x10001 - side);
+            word(&mut m, entry + 0x44, 8 | (side << 8) | ((1 - side) << 16));
+            word(&mut m, coll + 0x440 + 0x60 * side, entity);
+            word(&mut m, entity + 0x3c, coll + 0x500);
+            word(&mut m, coll + 0x500, coll + 0x600);
+            word(&mut m, coll + 0x600 + 0x18, 0x9bec0);
+            word(&mut m, objects + 0x108 + side * 12, objects + 0x200 + side * 0x100);
+        }
+        for list in [world + 0xb4, a + 0x160, b + 0x160] {
+            word(&mut m, list, list + 0x800);
+            word(&mut m, list + 4, 3);
+            word(&mut m, list + 0x804, listener);
+        }
+        // A moving type-2 body applies an impulse at the contact. Drop
+        // its pending reference, then move its island to the active list.
+        let sleeping = matches!(seed, 12 | 13);
+        if sleeping {
+            let entity = a + 0x100;
+            let island = world + 0x400;
+            put_lanes(&mut m, data, [0.25, 0.5, 0.75, -0.125]);
+            for (at, value) in [
+                (a + 0x344, 0x1_0028), (a + 0x430, 2.0f32.to_bits()), (a + 0x444, 2),
+                (a + 0x52c, 1.0f32.to_bits()), (a + 0x510, 1.0f32.to_bits()),
+                (a + 0x658, 0x3198b0), (a + 0x660, 0x319b20),
+                (entity + 4, 2 << 16), (entity + 8, world), (entity + 0x44, island),
+                (world + 0x108, world + 0x200), (world + 0x10c, 2),
+                (world + 0x200, entity), (world + 0x204, b + 0x100),
+                (world + 8, world + 0x220), (world + 0x10, 4),
+                (world + 0x14, world + 0x240), (world + 0x18, 2),
+                (world + 0x240, island), (world + 0x244, island + 0x100),
+                (island + 0x30, 1), (island + 0x34, 7), (island + 0x38, 8),
+                (island + 0x3c, world + 0x260), (island + 0x40, 1), (world + 0x260, entity),
+            ] {
+                word(&mut m, at, value);
+            }
+        }
+        let mut expected = m.clone();
+        let view = Flat(&m);
+        let mut j = Journal::new(&view);
+        let mut activated = false;
+        if let Some(mut refresh) = process::begin(&mut j, manager, a, b, handle).unwrap() {
+            match refresh.advance(&mut j, fpu, STACK - 0x14).unwrap() {
+                process::Action::Done => {}
+                process::Action::Activate { world: w, island } => {
+                    assert_eq!((w, island), (world, world + 0x400));
+                    sim_havok::commit::activate(&mut j, w, island).unwrap();
+                    activated = true;
+                    assert!(matches!(refresh.advance(&mut j, fpu, STACK - 0x14).unwrap(), process::Action::Done));
+                }
+                other => panic!("seed {seed}: {other:?}"),
+            }
+        }
+        assert_eq!(activated, sleeping, "seed {seed}");
+        apply(&mut expected, j);
+        let regs = run_this(&mut code, &mut m, process::PROCESS, manager, &[a, b, 0, handle], fpu);
+        assert_eq!(regs.esp, STACK + 0x14);
+        clear_frame([&mut m, &mut expected], 0x10);
+        assert_eq!(first_difference(&m, &expected), None, "seed {seed}");
+    }
+}
+
+/// The manager's add and remove are observed independently of the sphere
+/// pair. Compare the geometry, array bytes, ID changes and callback order.
+#[test]
+fn sphere_agent_matches_lifted() {
+    use sim_havok::sphere;
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    code.prime(sphere::COLLIDE);
+    for seed in 0..64u64 {
+        let mut m = base.clone();
+        let mut r = Rng(0x2efe_6000 + seed);
+        let fpu = test_fpu(seed);
+        for global in [MONITOR_HEAD, MONITOR_END, ADD_LOG, REMOVE_LOG] {
+            word(&mut m, global, 0);
+        }
+        word(&mut m, CL_MANAGER, CL_VTABLE);
+        word(&mut m, CL_VTABLE + 4, ADD_STUB);
+        word(&mut m, CL_VTABLE + 8, REMOVE_STUB);
+        word(&mut m, ADD_NEXT, if seed & 8 == 0 { 0xffff } else { 37 });
+        word(&mut m, CL_AGENT + 8, CL_MANAGER);
+        word(&mut m, CL_AGENT + 12, 0xfeed0000 | if seed & 4 == 0 { 0xffff } else { 23 });
+        word(&mut m, CL_COLLECTOR, PT_SLOTS);
+        word(&mut m, PT_SLOTS, PT_POINT);
+        word(&mut m, PT_SLOTS + 4, 1);
+        word(&mut m, PT_SLOTS + 8, 4);
+        random_bytes(&mut r, &mut m, PT_POINT, 0xc0);
+        word(&mut m, CL_INPUT + 8, 0);
+        for (coll, motion, shape) in [(CL_A, CL_MOTION_A, QUERY_A), (CL_B, CL_MOTION_B, QUERY_B)] {
+            word(&mut m, coll, shape);
+            word(&mut m, coll + 8, motion);
+            word(&mut m, shape + 12, 0.5f32.to_bits());
+            put_lanes(&mut m, motion + 0x50, [0.0; 4]);
+        }
+        let centre = match seed % 4 {
+            0 => [0.0; 4],
+            1 => [1.0, 0.0, 0.0, 0.0],
+            2 => [2.0, -1.0, 0.0, 0.0],
+            _ => [float(&mut r, -0.5, 0.5), 0.1, 0.3, 1.0],
+        };
+        put_lanes(&mut m, CL_MOTION_A + 0x50, centre);
+        let mut expected = m.clone();
+        let view = Flat(&m);
+        let mut j = Journal::new(&view);
+        let args = convex::Full { agent: CL_AGENT, a: CL_A, b: CL_B, input: CL_INPUT, collector: CL_COLLECTOR, esp: STACK };
+        match sphere::collide(&mut j, fpu, args).unwrap() {
+            sphere::Action::Done => {}
+            sphere::Action::Remove { id } => {
+                StubManager.remove(&mut j, CL_MANAGER, id.into(), 0).unwrap();
+                j.store(CL_AGENT + 12, 2, 0xffff).unwrap();
+            }
+            sphere::Action::Add { point } => {
+                let id = StubManager.add(&mut j, CL_MANAGER, [CL_A, CL_B, CL_INPUT, point], 0).unwrap();
+                sphere::added(&mut j, CL_AGENT, CL_COLLECTOR, point, id as u16).unwrap();
+            }
+        }
+        apply(&mut expected, j);
+        let regs = run_this(&mut code, &mut m, sphere::COLLIDE, CL_AGENT, &CL_ARGS, fpu);
+        assert_eq!(regs.esp, STACK + 0x14);
+        clear_frame([&mut m, &mut expected], 0x10);
+        assert_eq!(first_difference(&m, &expected), None, "seed {seed}");
+    }
+}
+
+/// From island to manager with no call answered by the harness. One child
+/// wraps a sphere, one contributes nothing and one is a direct sphere. A
+/// reversed list must flip both normals before the manager sees them.
+#[test]
+fn list_pair_pass_matches_lifted() {
+    use engine::havok_passes::{PairStep, Pairs};
+    use sim_havok::{halo::process, sphere};
+    let Some((image, base)) = ram() else { return };
+    const PASS: u32 = 0x0031_7c00;
+    const LIST: u32 = 0x002e_da30;
+    const REVERSE: u32 = 0x002e_df90;
+    const WRAP: u32 = 0x002e_6690;
+    const EMPTY: u32 = 0x002e_d7f0;
+    let mut code = image.original();
+    for entry in [PASS, 0x0031_7060, 0x0031_7100, LIST, REVERSE, WRAP, EMPTY, sphere::COLLIDE, process::PROCESS] {
+        code.prime(entry);
+    }
+    let fpu = Fpu { mxcsr: shell::MXCSR_MASKS, control: shell::X87_CONTROL };
+    for seed in 0..16u64 {
+        let mut m = base.clone();
+        let mut r = Rng(0x2eda_3000 + seed);
+        let (pair, children, shapes) = (ISLAND + 0x100, CL_ARRAY, QUERY_A + 0x100);
+        let (wrap, empty, first, last) = (CL_AGENT + 0x80, CL_AGENT + 0x100, CL_AGENT + 0x180, CL_AGENT + 0x200);
+        let (a, b, method) = if seed & 1 == 0 { (CL_A, CL_B, LIST) } else { (CL_B, CL_A, REVERSE) };
+        for (at, value) in [
+            (MONITOR_HEAD, 0), (MONITOR_END, 0), (0x0048_0118, BUFFER_OBJECT),
+            (BUFFER_OBJECT + 8, BUFFER), (BUFFER_OBJECT + 12, BUFFER_BYTES), (BUFFER_OBJECT + 0x14, BUFFER - 16),
+            (ISLAND + 0x68, pair), (ISLAND + 0x6c, 1), (pair, a + 16), (pair + 4, b + 16), (pair + 8, CL_AGENT),
+            (CL_AGENT + 8, CL_MANAGER), (CL_AGENT + 12, children), (CL_AGENT + 16, ((seed / 2) % 4) as u32),
+            (children, wrap), (children + 4, empty), (children + 8, last), (wrap + 12, first),
+            (first + 12, 3), (last + 12, 1), (CL_A, QUERY_A), (CL_A + 8, CL_MOTION_A),
+            (CL_B, QUERY_B), (CL_B + 8, CL_MOTION_B), (QUERY_A + 12, shapes),
+            (shapes, QUERY_A + 0x40), (QUERY_A + 0x4c, QUERY_A + 0x80), (shapes + 16, QUERY_A + 0xc0),
+            (QUERY_A + 0x8c, 0.5f32.to_bits()), (QUERY_A + 0xcc, 0.75f32.to_bits()), (QUERY_B + 12, 0.5f32.to_bits()),
+            (CL_MANAGER, CL_VTABLE), (CL_VTABLE + 12, process::PROCESS), (CL_MANAGER + 12, 2),
+            (CL_MANAGER + 0x30, CL_DATA), (CL_DATA, 0x0100_0200), (CL_MANAGER + 0x44, CL_DATA + 0x100),
+        ] {
+            word(&mut m, at, value);
+        }
+        for (agent, target) in [(CL_AGENT, method), (wrap, WRAP), (empty, EMPTY), (first, sphere::COLLIDE), (last, sphere::COLLIDE)] {
+            word(&mut m, agent, agent + 0x40);
+            word(&mut m, agent + 0x50, target);
+        }
+        put_lanes(&mut m, CL_MOTION_A + 0x50, [float(&mut r, -0.3, 0.3), 0.1, 0.25, 0.0]);
+        put_lanes(&mut m, CL_MOTION_B + 0x50, [0.0; 4]);
+        random_bytes(&mut r, &mut m, BUFFER, 0x90);
+        let mut expected = m.clone();
+        let mut port = guest_layout::FlatMemory { base: 0, bytes: expected.bytes };
+        let mut pass = Pairs::new(STACK - 0x300, ISLAND, CL_INPUT, false);
+        assert_eq!(pass.advance(&mut port, 0).unwrap(), PairStep::Done);
+        expected.bytes = port.bytes;
+        let regs = run_this(&mut code, &mut m, PASS, ISLAND, &[CL_INPUT], fpu);
+        assert_eq!(regs.esp, STACK + 8);
+        clear_frame([&mut m, &mut expected], 4);
+        assert_eq!(first_difference(&m, &expected), None, "seed {seed}");
+    }
 }

@@ -215,3 +215,25 @@ fn the_type_update_calls_every_level_with_a_slot_and_ors_the_answers() {
     let o = Fake::handle(4);
     assert_eq!(h.log, [format!("slot 0x10000010 {o:#x}"), format!("slot 0x10000020 {o:#x}")]);
 }
+
+#[test]
+fn a_run_of_sleeping_objects_takes_one_borrow_between_callbacks() {
+    let mut live = (0..96).map(|i| (i, header::ACTIVE)).collect::<Vec<_>>();
+    live[2].1 = ACTIVE | header::POST;
+    live[8].1 = ACTIVE | header::POST;
+    for post in [false, true] {
+        let mut h = Fake::pool(&live, &[8], 96);
+        // Callback wakes a slot in the last bitmap word. The early mover
+        // at 8 remains excluded, even though both its flags are set.
+        let name = if post { "post" } else { "pre" };
+        h.after.insert(name, (Fake::header(91) + 2, ACTIVE | header::POST));
+        if post {
+            block_on(post_physics(&mut h));
+            assert_eq!(h.log.pop().as_deref(), Some("fire"));
+        } else {
+            assert_eq!(block_on(pre_physics(&mut h)), 96);
+        }
+        assert_eq!(h.log, [format!("{name} {:#x}", Fake::handle(2)), format!("{name} {:#x}", Fake::handle(91))]);
+        assert!(h.read_batches.get() <= 7, "{name} took {} borrows", h.read_batches.get());
+    }
+}

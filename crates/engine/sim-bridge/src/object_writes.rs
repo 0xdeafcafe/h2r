@@ -36,10 +36,94 @@ use std::cell::{Cell, OnceCell};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard};
 
+use guest_layout::entry::Cx;
 use guest_layout::memory::GuestMemory;
 use runtime::{DirtyRange, Guest, WatchId};
 use sim_objects::heap::BLOCK_HEADER;
+use sim_objects::store::{SharedObjects, lock_objects};
 use sim_objects::{AnyWritten, ObjectTable, Unwritten, WrittenPages};
+
+use crate::world::WORLD_READS;
+
+/// The World lends its table to the synchronous part of a unit or biped
+/// update. Every suspension publishes it, so even a nested entry uses the
+/// same records. No memory or table lock crosses a guest call. Checkpoints
+/// run at quiescent boundaries, with the table back in the store.
+pub(crate) struct UpdateObjects {
+    world: SharedObjects,
+    active: Option<ObjectTable>,
+}
+
+impl UpdateObjects {
+    pub(crate) fn new(cx: &Cx) -> Self {
+        // A differential harness owns its memory and its own store. Never
+        // put the harness's objects in the running game's World.
+        let world = if cx.process_memory().is_some() { crate::world::objects() } else { SharedObjects::default() };
+        Self::acquire(cx, world)
+    }
+
+    fn acquire(cx: &Cx, world: SharedObjects) -> Self {
+        let mut update = Self { world, active: None };
+        update.resume(cx);
+        update
+    }
+
+    pub(crate) fn resume(&mut self, cx: &Cx) {
+        assert!(self.active.is_none(), "object update already owns the table");
+        self.active = Some(cx.write(|m| {
+            // A nested native writer or a restored section may have dirty
+            // slots. Publish them before draining the guest's writes.
+            let mut reads = WORLD_READS.lock().unwrap_or_else(|e| e.into_inner());
+            let mut table = lock_objects(&self.world);
+            table.scatter_dirty_at(m, "object update entry").expect("object update: scatter pending changes");
+            reads.sync(m, &mut table);
+            assert_ne!(table.data_addr(), 0, "object update without an objects array");
+            std::mem::take(&mut *table)
+        }));
+    }
+
+    pub(crate) fn publish(&mut self, cx: &Cx) {
+        let table = self.active.as_mut().expect("object update suspended twice");
+        if table.is_dirty() {
+            cx.write(|m| {
+                let mut reads = WORLD_READS.lock().unwrap_or_else(|e| e.into_inner());
+                reads.publish_update(m, table);
+            });
+        }
+        self.give_back();
+    }
+
+    fn give_back(&mut self) {
+        if let Some(table) = self.active.take() {
+            *lock_objects(&self.world) = table;
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn empty() -> Self {
+        Self { world: SharedObjects::default(), active: Some(ObjectTable::default()) }
+    }
+}
+
+impl Drop for UpdateObjects {
+    fn drop(&mut self) {
+        // Also return the store on early exit. A parked entry owns nothing.
+        self.give_back();
+    }
+}
+
+impl std::ops::Deref for UpdateObjects {
+    type Target = ObjectTable;
+    fn deref(&self) -> &ObjectTable {
+        self.active.as_ref().expect("object update is suspended")
+    }
+}
+
+impl std::ops::DerefMut for UpdateObjects {
+    fn deref_mut(&mut self) -> &mut ObjectTable {
+        self.active.as_mut().expect("object update is suspended")
+    }
+}
 
 /// The entries' watch's owner name.
 const OWNER: &str = "sim-ai entry objects";
@@ -213,8 +297,35 @@ impl ObjectReads {
         self.imports += u64::from(imported);
         self.vouched += u64::from(vouched);
         self.seam.watched(vouched, self.writes.pages_written());
+        table.index_for_watch();
         let at = self.writes.watch(g, table);
         table.set_read_at(at);
+    }
+
+    /// A typed update changes fields on existing records. When we still
+    /// have the very same watch and no guest store intervened, the body
+    /// baselines are current. Mute only this watch for those writes. Other
+    /// readers (AI, physics, save) still observe them. A simultaneous
+    /// guest edit requires the ordinary three-way merge.
+    fn publish_update(&mut self, m: &mut dyn GuestMemory, table: &mut ObjectTable) {
+        if let Some(g) = m.machine_mut()
+            && let Some(w) = &self.writes.watch
+            && w.epoch == (g.write_watch_epoch(), sim_core::epoch::SIM.get())
+            && vouches(self.writes.last, table.read_at())
+            && let (Some((a, b)), Some((lo, hi))) = (w.span, table.read_span())
+            && a <= lo && hi <= b && !g.has_dirty(w.id)
+            && table.agrees_with(&*g as &dyn GuestMemory).unwrap_or(false)
+            && let Ok(result) = g.writes_unreported(w.id, |g| table.publish_bodies(g as &mut dyn GuestMemory))
+            && result.expect("object update: publish body edits")
+        {
+            // Treat the muted writes as a drain. Another table may have
+            // been read by a different watch between this reader's last
+            // drain and this update. This watch cannot vouch for it.
+            self.writes.last = Some(DRAIN_SEQ.fetch_add(1, Ordering::Relaxed) + 1);
+            table.set_read_at(self.writes.last);
+            return;
+        }
+        table.scatter_dirty_at(m, "object update").expect("object update: scatter changed slots");
     }
 
     /// Whole imports made so far.
@@ -314,13 +425,17 @@ impl ObjectWrites {
     pub(crate) fn drain(&mut self, g: &mut Guest) -> Option<u64> {
         let seq = DRAIN_SEQ.fetch_add(1, Ordering::Relaxed) + 1;
         let previous = self.last.replace(seq);
-        self.written.fill(0);
         self.listed.take();
         let epoch = (g.write_watch_epoch(), sim_core::epoch::SIM.get());
         if let Some(w) = &self.watch
             && w.epoch == epoch
             && g.take_dirty_into(w.id, &mut self.ranges).is_ok()
         {
+            self.clean = self.ranges.is_empty();
+            if self.clean {
+                return previous;
+            }
+            self.written.fill(0);
             for r in &self.ranges {
                 let first = (r.addr & 0x7fff_ffff) >> PAGE_SHIFT;
                 for page in first..first + (r.len >> PAGE_SHIFT) {
@@ -331,7 +446,6 @@ impl ObjectWrites {
                     self.written[word] |= 1 << (page % 64);
                 }
             }
-            self.clean = self.ranges.is_empty();
             self.memo.clear();
             if let Some((lo, hi)) = w.span {
                 self.memo_base = lo >> PAGE_SHIFT;
@@ -341,6 +455,7 @@ impl ObjectWrites {
             return previous;
         }
         self.clean = false;
+        self.written.fill(0);
         self.memo.clear();
         self.ranges.clear();
         for (id, owner) in g.write_watch_owners() {
@@ -382,6 +497,20 @@ impl ObjectWrites {
         // The headers, the bitmap and every body as the read found them.
         if let Some((lo, hi)) = table.read_span() {
             take(lo, hi);
+        }
+        self.watch_span(g, span)
+    }
+
+    /// A single movable allocation has no other live spans. Retire the
+    /// previous pages on relocation or release instead of watching the
+    /// entire gap between two unrelated addresses. Called just after a
+    /// drain, under the same guest borrow as the full read of a new block.
+    pub(crate) fn watch_block(&mut self, g: &mut Guest, span: Option<(u32, u32)>) -> Option<u64> {
+        let watch = self.watch.as_mut()?;
+        if watch.span.is_some() && watch.span != span {
+            g.unsubscribe_writes(watch.id);
+            watch.id = g.subscribe_writes(self.owner);
+            watch.span = None;
         }
         self.watch_span(g, span)
     }

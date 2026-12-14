@@ -401,8 +401,8 @@ pub async fn f265680(cx: &mut AiCx<'_>, actor: Handle) {
     cx.actor_mut(actor).set_o35e(u8::from(carried));
     if carried {
         cx.actor_mut(actor).set_o35c(0);
-        x::ai::f1a8220(cx, actor, [0x19, 1, 3, 1, NONE, 0]).await;
-        x::ai::f1a8220(cx, actor, [0x0c, 1, 3, 1, NONE, 0]).await;
+        crate::behaviour::table::f1a8220(cx, actor, [0x19, 1, 3, 1, NONE, 0]);
+        crate::behaviour::table::f1a8220(cx, actor, [0x0c, 1, 3, 1, NONE, 0]);
     }
 }
 
@@ -555,7 +555,7 @@ async fn set_level(cx: &mut AiCx<'_>, actor: Handle, wanted: i16, reset: bool) {
         a.set_o88(n);
     } else {
         if wanted >= 3 && level < 2 {
-            x::ai::f1a8220(cx, actor, [7, 2, 3, 1, 0x2a, 3]).await;
+            crate::behaviour::table::f1a8220(cx, actor, [7, 2, 3, 1, 0x2a, 3]);
         }
         let a = cx.actor_mut(actor);
         a.set_o88(0);

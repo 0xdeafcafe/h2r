@@ -525,7 +525,7 @@ pub async fn f270930(cx: &mut AiCx<'_>, b: u32, handle: u32, out: u32) -> bool {
                 let rate = r16(cx, time + 2) as i16;
                 let scaled = f32::from(rate) * FIFTH;
                 let frames = f64::from(scaled).round_ties_even() as i32 as u32;
-                x::ai::f1a8220(cx, sim_world::Handle::from_raw(handle), [9, frames, 3, 1, 0x2a, 3]).await;
+                crate::behaviour::table::f1a8220(cx, sim_world::Handle::from_raw(handle), [9, frames, 3, 1, 0x2a, 3]);
             }
         } else {
             w32(cx, out + 0xa0, u32::MAX);

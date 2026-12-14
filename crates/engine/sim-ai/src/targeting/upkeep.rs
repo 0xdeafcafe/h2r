@@ -144,7 +144,7 @@ async fn stands_down(cx: &mut AiCx<'_>, actor: Handle, team: i16) -> bool {
         return true;
     }
     for behaviour in [0x38, 0x10, 0x11] {
-        if x::ai::f1a6fe0(cx, actor, behaviour).await != 0xffff {
+        if crate::behaviour::table::f1a6fe0(cx, actor, behaviour) != 0xffff {
             return true;
         }
     }

@@ -541,7 +541,7 @@ fn a_hostile_reference_with_a_track_is_graded_and_counted() {
     assert_eq!(w.block16(t, 0), 4);
     // No score above zero, so no target change (`267770` is not run): the two calls only.
     let calls: Vec<u32> = w.probe.calls.iter().map(|c| c.0).collect();
-    assert_eq!(calls, vec![0xcbd50, 0xcbd50, 0x1a8220]);
+    assert_eq!(calls, vec![0xcbd50, 0xcbd50]);
 }
 
 #[test]

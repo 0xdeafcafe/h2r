@@ -71,12 +71,10 @@
 # and the lines fall as slices port the callees. Rows 24 and 25 are frame
 # services (`engine::frame_services`), not rows of the table.
 #
-# Row 3, the AI (`engine::ai_update::row`), is a `World` row: it left the `Port` rows (objects,
-# players, scripts and ai fall by one each) and declares 184 callees (`engine::ai_update::callees`:
-# the 101 addresses the wrappers of `sim-ai/src/x` call and the 83 behaviour callbacks of the
-# descriptor table), each reading the AI and the objects and writing the AI, the objects and the
-# stream: 184 more lines in each of those three stores. The lines fall as `sim-ai` ports the
-# callees.
+# Row 3 runs the actor behaviour stack in Rust. The descriptor callbacks
+# at +18, +2c, +40, +44 and +48 are explicit callees of the AI row.
+# 118 targets replace eight wrappers and 47 spurious descriptor reads. Each can touch AI,
+# objects and the random stream. These are declared targets, not call counts.
 #
 # Row 11, the Havok step's shell (`engine::havok_shell`), is a `World` row
 # (slices HV2, HV3 and HV4; the step wrapper, the collide phase, the island
@@ -165,15 +163,16 @@ seats = 0
 
 # The wave of AI lanes 2 to 20 adds the callees its ports leave for: the path build's matrix and trace helpers (fa1a0 10f9b0 141590 1420f0 142a60), a place's f1070 dfdb0 210420, coll 1fa3a0 210310, 29e050, and lanes 16, 19 and 21's (2683f0 2684f0 263d30 25ccd0 baeb0 bba80, the cache and target callees); the counts above are the tables as they stand.
 # The wave of AI lanes 2 to 20 adds the callees its ports leave for: the path build's matrix and trace helpers (fa1a0 10f9b0 141590 1420f0 142a60), a place's f1070 dfdb0 210420, coll 1fa3a0 210310, 29e050, and lanes 16, 19 and 21's (2683f0 2684f0 263d30 25ccd0 baeb0 bba80 26a860 269de0 269e60, the cache and target callees), and lanes 23 and 25's (10f5f0 10f690 20e190 296600, less 267c50, now a port); the counts above are the tables as they stand.
+# The native contact process leaves the contact add callback in the physics row.
 [callout_rows]
-rng = 339
-objects = 404
+rng = 402
+objects = 467
 physics = 32
 anim = 0
 players = 62
 sound = 0
 effects = 5
-ai = 327
+ai = 390
 scripts = 0
 ext = 0
 lights = 5

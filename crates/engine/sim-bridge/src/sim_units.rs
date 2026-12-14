@@ -6,13 +6,9 @@
 //! unit animation state `111650` that replaces `unit_anim`.
 //!
 //! The kernel is `unit_update::update`, `async` over [`UnitHost`].
-//! [`UnitCalls`] is the live host. The object table it works on is the one
-//! the last entry left when it still stands for the arena, else imported
-//! from the arena at the entry; before a callout the slots the kernel
-//! changed are written back ([`ObjectTable::scatter_slots`]) and after it
-//! the slots the update reads (the unit's object tree) are read again, or
-//! the whole table when the callee changed the allocation. The entry
-//! writes the changed slots back once more at its end.
+//! [`UnitCalls`] runs on the World's table. [`UpdateObjects`] publishes
+//! the dirty slots before a callout and resumes on the same table with
+//! the guest's writes applied through its page watch.
 //!
 //! The guest functions the kernel still needs, with the registers each
 //! reads (all others dead):
@@ -73,6 +69,7 @@ use sim_tags::generated::{Unit, Vehi, VehiSeats, Weap};
 use sim_objects::{ObjectCore, ObjectRecord, ObjectTable, UnitPart};
 
 use crate::callouts::{Scratch, call};
+use crate::object_writes::UpdateObjects;
 
 pub mod after_root;
 pub mod anim;
@@ -243,14 +240,10 @@ const BLEND_RESET: (u32, u32) = (0x0045_ddac, 0x0045_dc1c);
 /// The skull the camouflage reads.
 const ASSASSINS: u8 = points::skull_gates::ASSASSINS;
 
-/// The live host: the arena's objects imported into a table, guest calls
-/// through the entry's `Cx`.
+/// The typed unit systems over the World's objects.
 pub struct UnitCalls {
     cx: Cx,
-    table: ObjectTable,
-    /// The unit being updated: the callouts read the objects around it
-    /// again.
-    unit: Datum,
+    table: UpdateObjects,
     /// The game stores a registered grenade step reads, taken from the
     /// process the first time the step asks ([`GrenadeStepHost::store`]) and
     /// given back at the entry's end.
@@ -265,36 +258,10 @@ pub struct UnitCalls {
 /// A handle with no object.
 const NONE: u32 = u32::MAX;
 
-/// The table the last unit entry worked on, for the next one
-/// ([`UnitCalls::new`]). An entry takes it and puts its own back at its
-/// end, so an entry that runs inside another's callout imports its own.
-static HELD: std::sync::Mutex<Option<ObjectTable>> = std::sync::Mutex::new(None);
-
 impl UnitCalls {
-    /// The host for one entry. The table is the one the last entry left
-    /// ([`HELD`]) when it still stands for the arena: the allocation state
-    /// agrees and the unit's object tree, the slots the update reads, reads
-    /// again ([`ObjectTable::resync_tree`], what a callout's return does).
-    /// Otherwise the arena is imported in whole. An import per entry costs
-    /// the whole object heap for every unit, every tick.
-    pub fn new(cx: Cx, unit: Datum) -> Self {
-        let held = HELD.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(mut table) = held {
-            if cx.read(|m| table.resync_tree(m, unit.raw())).unwrap_or(false) {
-                // A read again is not a change to write back.
-                table.clear_dirty();
-                return Self::with(cx, table, unit);
-            }
-        }
-        let table = cx
-            .read(|m| ObjectTable::import(m))
-            .unwrap_or_else(|e| panic!("units: the objects array does not import: {e:?}"))
-            .unwrap_or_else(|| panic!("units: the update ran with no objects array"));
-        Self::with(cx, table, unit)
-    }
-
-    fn with(cx: Cx, table: ObjectTable, unit: Datum) -> Self {
-        Self { cx, table, unit, stores: None, grenades: None, format: std::sync::OnceLock::new() }
+    pub fn new(cx: Cx, _unit: Datum) -> Self {
+        let table = UpdateObjects::new(&cx);
+        Self { cx, table, stores: None, grenades: None, format: std::sync::OnceLock::new() }
     }
 
     /// The root of the match's globals tag (`[0x4e034c]`, the global the
@@ -303,87 +270,27 @@ impl UnitCalls {
         self.u32_at(points::GLOBALS_TAG.base)
     }
 
-    /// The entry's end: the changed slots go back to the arena and the
-    /// table is kept for the next entry.
     pub fn finish(mut self) {
-        self.flush();
+        self.publish();
+    }
+
+    /// A synchronous write inside an update keeps the table.
+    pub fn flush(&mut self) {
+        if self.table.is_dirty() {
+            self.cx.write(|m| self.table.scatter_dirty_at(m, "sim_units flush")).expect("units: scatter changed slots");
+        }
+    }
+
+    /// Nested entries may use both the objects and the grenade stores.
+    fn publish(&mut self) {
+        self.table.publish(&self.cx);
         if let Some(stores) = self.stores.take() {
             sim_objects::steps::put_stores(stores);
         }
-        *HELD.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.table);
     }
 
-    /// The changed slots go back to the arena.
-    pub fn flush(&mut self) {
-        let dirty = self.table.dirty_slots();
-        if dirty.is_empty() {
-            return;
-        }
-        self.cx
-            .write(|m| self.table.scatter_slots_at(m, &dirty, "sim_units flush"))
-            .unwrap_or_else(|e| panic!("units: the changed slots do not scatter: {e:?}"));
-        self.table.clear_dirty();
-    }
-
-    /// The table, as the arena has it after a callee wrote. A callee that
-    /// allocated or freed leaves the arena's allocation state apart from the
-    /// table's, and the table is imported again. Otherwise only the slots
-    /// the update reads are read again: the unit's object tree, from the
-    /// root it rides in down through every child (the seats' occupants, the
-    /// held weapons, the siblings the team walk visits).
     fn reload(&mut self) {
-        let agrees = self
-            .cx
-            .read(|m| self.table.agrees_with(m))
-            .unwrap_or_else(|e| panic!("units: the objects array is unreadable after a callout: {e:?}"));
-        if !agrees {
-            self.table = self
-                .cx
-                .read(|m| ObjectTable::import(m))
-                .unwrap_or_else(|e| panic!("units: the objects array does not import after a callout: {e:?}"))
-                .unwrap_or_else(|| panic!("units: a callout removed the objects array"));
-            return;
-        }
-        let cap = self.table.capacity();
-        let mut root = self.unit.raw();
-        for _ in 0..cap {
-            self.refresh_one(root);
-            let parent = self.link(root, ObjectCore::PARENT);
-            if parent == NONE {
-                break;
-            }
-            root = parent;
-        }
-        let mut stack = vec![root];
-        let mut seen = 0;
-        while let Some(o) = stack.pop() {
-            seen += 1;
-            assert!(seen <= cap, "units: the object tree of {:?} loops", self.unit);
-            let mut child = self.link(o, ObjectCore::FIRST_CHILD);
-            while child != NONE {
-                self.refresh_one(child);
-                stack.push(child);
-                child = self.link(child, ObjectCore::NEXT_SIBLING);
-                seen += 1;
-                assert!(seen <= cap, "units: the siblings of {:?} loop", self.unit);
-            }
-        }
-        // A read again is not a change to write back.
-        self.table.clear_dirty();
-    }
-
-    /// Object `raw`'s slot read again from the arena; nothing when the
-    /// table holds no live object in it.
-    fn refresh_one(&mut self, raw: u32) {
-        let Some(h) = self.table.handle_at(raw as u16) else { return };
-        self.cx
-            .read(|m| self.table.refresh(m, h))
-            .unwrap_or_else(|e| panic!("units: the slot of {raw:08x} is unreadable after a callout: {e:?}"));
-    }
-
-    /// A link of object `raw`, none when the table holds no such object.
-    fn link(&self, raw: u32, field: guest_layout::Off<Datum>) -> u32 {
-        self.table.at_slot_of(raw).map_or(NONE, |(_, r)| r.field(field).raw())
+        self.table.resume(&self.cx);
     }
 
     /// The guest body of `point` for the unit, through its hook chain, when a
@@ -399,12 +306,7 @@ impl UnitCalls {
     /// One awaited guest call: the table goes out before it and comes back
     /// after it.
     async fn callout(&mut self, what: &str, g: GuestCall) -> guest_layout::entry::Regs {
-        self.flush();
-        // The stores go back before the callee runs: a throw or a pickup the
-        // callee makes (`sim_grenade`) takes them itself.
-        if let Some(stores) = self.stores.take() {
-            sim_objects::steps::put_stores(stores);
-        }
+        self.publish();
         let regs = call(&self.cx, what, g).await;
         self.reload();
         regs
@@ -566,10 +468,7 @@ impl UnitHost for UnitCalls {
             return;
         }
         // The arena and the stores go back before the guest makes the item.
-        self.flush();
-        if let Some(stores) = self.stores.take() {
-            sim_objects::steps::put_stores(stores);
-        }
+        self.publish();
         crate::sim_equipment::use_held(&self.cx, unit.raw(), 0).await;
         self.reload();
     }

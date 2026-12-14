@@ -20,9 +20,9 @@
 //! impulse (`vt[+0x60]`). The contact object's two virtuals (`vt[+0x18]`,
 //! `vt[+0x14]`, one stack argument each) go through [`ObjectCalls`]; a
 //! target the model does not transcribe is [`Fallback::Virtual`] with the
-//! slot's value. A callee the model does not transcribe (the world's
-//! activation `0x0030c560` that removes the body, and `0x0030ccd0`) is
-//! [`Fallback::Virtual`] with its address too.
+//! slot's value. The pair pass keeps an impulse across an island wake
+//! and the activation listeners. A standalone journal has no callbacks
+//! for a destructor or a non-empty activation listener list.
 //!
 //! The x87 and SSE state is the caller's [`Fpu`]; both must have every
 //! exception masked ([`Fpu::masked`]), else [`Fallback::Float`].
@@ -182,32 +182,84 @@ pub fn body_active(j: &Journal, body: u32) -> Result<u8, Fallback> {
     byte(j, record.wrapping_add(0x29))
 }
 
-/// `0x0030bc60`, thiscall on a body (`esi`): wakes a body whose world
-/// (`+0x08`) is set. The world's activation scan `0x0030c560` is
-/// transcribed for a body it does not hold; a body it holds (the scan
-/// removes it and may destroy it) is [`Fallback::Virtual`]`(0x0030c560)`,
-/// and a record still inactive with a slot (`+0x24` not `-1`) is
-/// [`Fallback::Virtual`]`(0x0030ccd0)`, the world's activation.
-pub fn wake_body(j: &Journal, body: u32) -> Result<(), Fallback> {
-    let world = word(j, body.wrapping_add(8))?;
-    if world == 0 {
-        return Ok(());
+/// The scan in `0x30c560` continues at the next index even after swapping
+/// the last slot into the first matching slot. Destruction can change the
+/// list, so the next iteration reloads its count and data.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Wake {
+    body: u32,
+    world: u32,
+    next: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) enum WakeAction {
+    Destroy { body: u32, target: u32 },
+    Activate { world: u32, island: u32 },
+}
+
+impl Wake {
+    pub(super) fn new(j: &Journal, body: u32) -> Result<Self, Fallback> {
+        Ok(Self { body, world: word(j, body.wrapping_add(8))?, next: 0 })
     }
-    let mut count = word(j, world.wrapping_add(0x10c))?;
-    let mut i = 0u32;
-    while (count as i32) > 0 && (i as i32) < (count as i32) {
-        let list = word(j, world.wrapping_add(0x108))?;
-        if word(j, list.wrapping_add(i.wrapping_mul(4)))? == body {
-            return Err(Fallback::Virtual(0x0030_c560));
+
+    pub(super) fn advance(&mut self, j: &mut Journal) -> Result<Option<WakeAction>, Fallback> {
+        if self.world == 0 {
+            return Ok(None);
         }
-        i += 1;
-        count = word(j, world.wrapping_add(0x10c))?;
+        let count_at = self.world.wrapping_add(0x10c);
+        let array = self.world.wrapping_add(0x108);
+        let body = self.body;
+        loop {
+            let count = word(j, count_at)?;
+            if self.next as i32 >= count as i32 {
+                break;
+            }
+            let list = word(j, array)?;
+            let slot = self.next;
+            self.next += 1;
+            if word(j, list.wrapping_add(slot.wrapping_mul(4)))? != body {
+                continue;
+            }
+            let mut index = 0u32;
+            while word(j, list.wrapping_add(index.wrapping_mul(4)))? != body {
+                index += 1;
+            }
+            let last = count - 1;
+            put_word(j, count_at, last)?;
+            let data = word(j, array)?;
+            let moved = word(j, data.wrapping_add(last.wrapping_mul(4)))?;
+            put_word(j, data.wrapping_add(index.wrapping_mul(4)), moved)?;
+            let refs = body.wrapping_add(6);
+            let left = half(j, refs)?.wrapping_sub(1);
+            put_half(j, refs, left)?;
+            if left == 0 {
+                if removal::reserved(j, body)? {
+                    put_half(j, refs, 1)?;
+                } else {
+                    let target = word(j, word(j, body)?)?;
+                    return Ok(Some(WakeAction::Destroy { body, target }));
+                }
+            }
+        }
+        let island = word(j, body.wrapping_add(0x44))?;
+        if byte(j, island.wrapping_add(0x29))? != 0 || word(j, island.wrapping_add(0x24))? == u32::MAX {
+            return Ok(None);
+        }
+        Ok(Some(WakeAction::Activate { world: word(j, body.wrapping_add(8))?, island }))
     }
-    let record = word(j, body.wrapping_add(0x44))?;
-    if byte(j, record.wrapping_add(0x29))? != 0 || word(j, record.wrapping_add(0x24))? == 0xffff_ffff {
-        return Ok(());
+}
+
+/// `0x0030bc60` for a standalone journal. The pair pass instead resumes
+/// [`Wake`] around its destructor and island activation stages.
+pub fn wake_body(j: &mut Journal, body: u32) -> Result<(), Fallback> {
+    match Wake::new(j, body)?.advance(j)? {
+        None => Ok(()),
+        Some(WakeAction::Destroy { target, .. }) => Err(Fallback::Virtual(target)),
+        Some(WakeAction::Activate { world, island }) => {
+            crate::commit::activate(j, world, island).map_err(|_| Fallback::Virtual(0x0030_ccd0))
+        }
     }
-    Err(Fallback::Virtual(0x0030_ccd0))
 }
 
 /// A motion's `vt[+0x60]`, thiscall on the motion (`ecx`), stdcall
@@ -366,6 +418,42 @@ pub fn contact_response(
     component: u32,
     body_index: u32,
 ) -> Result<(), Fallback> {
+    if let Some(impulse) = response(j, fpu, calls, entry, object, arg0, arg1, component, body_index)? {
+        let (_, mut sse) = engine(fpu)?;
+        apply_with(j, &mut sse, impulse.body, impulse.vector, impulse.point)?;
+        finished(&sse)?;
+    }
+    Ok(())
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Impulse {
+    pub body: u32,
+    point: u32,
+    vector: u128,
+}
+
+impl Impulse {
+    /// The point is a live pointer. Read the motion again after activation.
+    pub(super) fn apply(self, j: &mut Journal, fpu: Fpu) -> Result<(), Fallback> {
+        let (_, mut sse) = engine(fpu)?;
+        let motion = word(j, self.body.wrapping_add(0x3c))?;
+        impulse_with(j, &mut sse, motion, self.vector, self.point)?;
+        finished(&sse)
+    }
+}
+
+pub(super) fn response(
+    j: &mut Journal,
+    fpu: Fpu,
+    calls: &mut dyn ObjectCalls,
+    entry: u32,
+    object: u32,
+    arg0: u8,
+    arg1: u8,
+    component: u32,
+    body_index: u32,
+) -> Result<Option<Impulse>, Fallback> {
     let (x, mut sse) = engine(fpu)?;
     let index = u32::from(half(j, entry)?);
     let record = calls.record(j, object, index)?;
@@ -456,17 +544,17 @@ pub fn contact_response(
         put_byte(j, target, held | 8)?;
     }
     if arg0 != 0 || byte(j, entry.wrapping_add(0x44))? & 0x20 == 0 {
-        return finished(&sse);
+        return finished(&sse).map(|()| None);
     }
     // The impulse along the velocity.
     let select = byte(j, entry.wrapping_add(0x45))? as i8 as i32;
     let bodies = word(j, comp.wrapping_add(0x70))?;
     let at = bodies.wrapping_add((select.wrapping_mul(3) as u32) << 5);
     if byte(j, at.wrapping_add(0x44))? != 2 {
-        return finished(&sse);
+        return finished(&sse).map(|()| None);
     }
     if (word(j, comp.wrapping_add(4))? >> 0x12) & 1 != 0 {
-        return finished(&sse);
+        return finished(&sse).map(|()| None);
     }
     let vx = word(j, at.wrapping_add(0x30))?;
     let vy = word(j, at.wrapping_add(0x34))?;
@@ -478,7 +566,7 @@ pub fn contact_response(
     let squared = sse.mul(along, along);
     let sum = sse.hsum(squared);
     if comi(&mut sse, sum, word(j, SPEED_MIN)?) != 0 {
-        return finished(&sse);
+        return finished(&sse).map(|()| None);
     }
     let motion = word(j, body.wrapping_add(0x3c))?;
     let speed_at = point_velocity(j, &mut sse, motion, record)?;
@@ -501,8 +589,8 @@ pub fn contact_response(
     let factor = word(j, MASS_SCALE)?;
     let by = x.st(x.mul(load(inverse), load(factor)));
     let impulse = sse.mul(splat(by), impulse);
-    apply_with(j, &mut sse, body, impulse, record)?;
-    finished(&sse)
+    finished(&sse)?;
+    Ok(Some(Impulse { body, vector: impulse, point: record }))
 }
 
 /// `0x002055f0`: `ecx` `source` (three words), `eax` `dest`, `dl` `flag`,
@@ -639,13 +727,30 @@ mod tests {
     }
 
     #[test]
-    fn waking_a_body_the_world_holds_is_the_unported_scan() {
-        let r = ram(&[(0x100 + 8, 0x400), (0x400 + 0x10c, 1), (0x400 + 0x108, 0x500), (0x500, 0x100)]);
-        let j = Journal::new(&r);
-        assert_eq!(wake_body(&j, 0x100), Err(Fallback::Virtual(0x0030_c560)));
-        let r = ram(&[(0x100 + 8, 0x400), (0x400 + 0x10c, 1), (0x400 + 0x108, 0x500), (0x500, 0x180), (0x100 + 0x44, 0x600), (0x600 + 0x28, 0x0000_0100)]);
-        let j = Journal::new(&r);
-        assert_eq!(wake_body(&j, 0x100), Ok(()));
+    fn wake_removes_the_world_reference_and_keeps_the_swapped_slot() {
+        let r = ram(&[(0x108, 0x400), (0x104, 2 << 16), (0x50c, 3), (0x508, 0x700),
+            (0x700, 0x100), (0x704, 0x180), (0x708, 0x100), (0x144, 0x600), (0x628, 0x100)]);
+        let mut j = Journal::new(&r);
+        wake_body(&mut j, 0x100).unwrap();
+        assert_eq!(word(&j, 0x50c).unwrap(), 2);
+        assert_eq!(word(&j, 0x700).unwrap(), 0x100);
+        assert_eq!(half(&j, 0x106).unwrap(), 1);
+    }
+
+    #[test]
+    fn a_wake_resumes_after_the_destructor_before_reading_the_island() {
+        let r = ram(&[
+            (0x100, 0x200), (0x200, 0x1234), (0x108, 0x400), (0x104, 1 << 16),
+            (0x50c, 2), (0x508, 0x700), (0x700, 0x100), (0x704, 0x180), (0x144, 0x600),
+        ]);
+        let mut j = Journal::new(&r);
+        let mut wake = Wake::new(&j, 0x100).unwrap();
+        assert!(matches!(wake.advance(&mut j).unwrap(), Some(WakeAction::Destroy { body: 0x100, target: 0x1234 })));
+        assert_eq!(word(&j, 0x50c).unwrap(), 1);
+        assert_eq!(word(&j, 0x700).unwrap(), 0x180);
+        assert_eq!(half(&j, 0x106).unwrap(), 0);
+        put_word(&mut j, 0x144, 0x800).unwrap();
+        assert!(matches!(wake.advance(&mut j).unwrap(), Some(WakeAction::Activate { world: 0x400, island: 0x800 })));
     }
 
     #[test]

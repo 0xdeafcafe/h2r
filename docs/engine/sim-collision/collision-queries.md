@@ -68,7 +68,9 @@ is a named `unimplemented!`, not a quiet answer. The cases are in
 | `0x16a040` | `COLLISION_SEGMENT_QUERY` | `eax` start, `ecx` end, `edx` ignore B; stack: flags, ignore A, result; `al`, `ret 0xc` | `wrappers::segment` |
 | `0x16a440` | `COLLISION_VOLUME_QUERY` | stack: flags, centre, radius, three more, result block; `eax`, `ret 0x20` | `volume_query` |
 | `0x16a7c0` | `COLLISION_SEGMENT_CLIP` | `esi` start, `edi` end, `edx` ignore A, `ecx` ignore B; stack: out; `al`, `ret 4` | `wrappers::clip` |
-| `0x16a8e0` | `COLLISION_SPHERE_CONTACT` | stack: flags, point, radius, two more, point out, distance out; `al`, `ret 0x1c`; calls `0x16a440`, `0x2469b0` | `sphere_contact` |
+| `0x16a8e0` | `COLLISION_SPHERE_CONTACT` | stack: flags, point, radius, two more, point out, distance out; `al`, `ret 0x1c`; calls `0x16a440` | `sphere_contact` |
+| `0x16a9de` | `COLLISION_SPHERE_RECORDS` | live query frame, `esi` record + 4, `edi` point, `xmm5` radius | `sphere_contact` |
+| `0x2469b0` | `COLLISION_CONTACT_SWEEP` | stack: volume block, start, delta, result; `al`, `ret 0x10` | `sphere_contact::sweep` |
 | `0x11e6f0` | `COLLISION_SPHERE_ROOT` | `eax` centre, `ecx` start, `edx` direction; stack: radius; the root on the x87 stack, `ret 4` | `sphere_root` |
 | `0x11e800` | `COLLISION_RAY_TRIANGLE` | `esi` point, `eax`, `ecx`, `edx` vertices; stack: two weight pointers; `al`, `ret 8`; calls `0x120850` | `ray_triangle` |
 | `0x14a300` | `COLLISION_PLANE_FETCH` | `eax` out, `edx` plane index (bit 15 flips); stack: BSP; `ret 4` | `plane` |
@@ -94,14 +96,42 @@ range but are not collision proper.
 `0x16896f` and `0x16898b` are weapon-slot code that sits in this address
 range; the first-person update reaches them as guest calls. `0x16a440`
 replays the stack probe `0x320560` inline and widens its radius on the
-x87 stack (`fld`, `fadd`, `fstp`) under the guest's control word. The
-sphere contact query `0x16a8e0` (`sphere_contact`) replays its `0xb964`
-byte frame behind the same probe, one read per page. Its volume query
-call and three calls of the contact helper `0x2469b0` are call transfers
-resumed at the retail sites after each. SSE runs under the guest's MXCSR
-and the x87 sequences (`fabs`, `fcomip`, `fsqrt`, `fst`) on the guest's
+x87 stack (`fld`, `fadd`, `fstp`) under the guest's control word.
+
+### Sphere contact
+
+The sphere contact query `0x16a8e0` (`sphere_contact`) replays its `0xb964`
+byte frame behind the same probe, one read per page. It resumes after
+the volume query at `0x16a994`. The alternate entry `0x16a9de` starts at
+`mov edi,edi` and shares the record loop at `0x16a9e0` with that query.
+
+SSE runs under the guest's MXCSR and the x87 sequences (`fabs`, `fcomip`, `fsqrt`, `fst`) on the guest's
 x87 state. Its `idiv` leaves EFLAGS undefined, and every exit's last flag
 producer is the epilogue's `add esp`.
+
+All three probes inside the record loop call the same Rust sweep as
+`0x2469b0`. The geometry lives in `sim-collision/src/queries/contact.rs`.
+The adapter in `sim-collision-bridge/src/queries/sphere_contact/sweep.rs`
+reads three signed counts from the volume block and walks each array in
+order.
+
+A candidate must be strictly earlier than the best accepted hit
+and have a normal whose dot product with the delta is below the threshold
+at `0x45ddfc`. The first accepted hit wins a tie.
+
+| Test | Array offset | Stride | Calculation |
+|---|---|---|---|
+| Vertex `0x2461a0` | `0x8` | `0x20` | Sphere intersection, with the unrounded numerator compared to the squared segment length on x87 |
+| Edge `0x246360` | `0x2008` | `0x2c` | Cylinder intersection clipped against both caps |
+| Face `0x2466b0` | `0x4c08` | `0x6c` | Slab interval clipped against the projected polygon edges |
+
+The adapter preserves the x87 state left by the two normalisations
+at `0x30bf0`, the SSE registers, the saved registers and stack spills.
+A hit writes the 16-byte source header, fraction, point and tangent
+plane. A miss writes only the unit fraction and the segment endpoint.
+`engine/tests/sim_collision_differential/sphere_contact.rs` checks the
+sweep independently, the alternate entry on the query's live frame and
+the query with synthetic volume records.
 
 ### Structure location helpers
 
