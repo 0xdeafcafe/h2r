@@ -527,9 +527,13 @@ fn install_edits(
 /// The BSP activation `edit.collision.commit` runs with `activate` or
 /// `mode: rebuild`: the deactivate and activate pair `BSP_SWITCH` calls,
 /// queued on the agent's guest calls for the next tick
-/// (`agent::hot::collision::QueuedActivation`;
+/// (`agent::hot::collision::QueuedActivation`), and the wake of objects near
+/// changed live hulls (`world.instance.*`;
 /// docs/apps/studio/realtime-edits.md, "Collision").
 pub fn install_collision_activation(agent: &agent::Agent, calls: agent::sim::calls::Shared) {
+    // The same calls wake the objects near live hulls that change
+    // (`agent::sim::calls::Call::WakeNear`).
+    agent.set_instance_wake(calls.clone());
     agent.set_collision_activation(Box::new(agent::hot::collision::QueuedActivation::new(calls)));
 }
 

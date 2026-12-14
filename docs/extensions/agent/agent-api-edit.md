@@ -385,6 +385,19 @@ instances. A bad request names the field (`instances[3].hulls[0].faces[2].ring[1
 and sets nothing. The set belongs to the map it was made on: a map change
 drops it. Sessions are those of the other edit writes.
 
+Waking. A sleeping Havok island skips collide, so a body resting on a hull
+that went away would float and one resting under a hull that came would
+ignore it. After each `world.instance.set`, `.remove` and `.clear`
+publishes, the agent queues `Call::WakeNear` for the next tick
+(`sim/calls/wake.rs`) with the boxes of the hulls the call changed, as they
+were before and as they are after (`clear`: every hull before). It wakes
+each live object whose bounding sphere, one world unit larger, touches a
+box: `OBJECT_WAKE` on the object, and `HAVOK_COMPONENT_WAKE` on its
+physics component when it has one. A call that changed no colliding hull
+queues nothing, and a game without the agent's guest calls wakes nothing.
+See [havok-structure.md](../../engine/sim-havok/havok-structure.md),
+"Waking".
+
 `drawn`, `collides` and `bodies` say whether the renderer, the collision
 world and the level's Havok shape read the set. They are the truth, not a promise: an editor that sees
 `false` has not shown the player anything and builds and reloads

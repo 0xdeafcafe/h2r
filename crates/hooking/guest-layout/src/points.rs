@@ -809,6 +809,10 @@ points! { ALL;
     /// (`engine::havok_rebuild`); the deactivation `0x0030cc60` it called
     /// is the shell's, so the lifted function is pruned.
     HAVOK_ISLAND_REBUILD @ 0x001c_50c0: [fn() ret 0]; "docs/engine/sim-havok/havok-step.md";
+    /// Wake every body of a physics component (`0x30bc60` on each body
+    /// row), so a sleeping island re-collides. Retail pairs it with
+    /// `OBJECT_WAKE` in the wake at `0x1ed340`.
+    HAVOK_COMPONENT_WAKE @ 0x001d_1c60: [fn(component: esi) ret 0], Hot; "docs/engine/sim-havok/havok-structure.md";
     /// The collide phase's world passes: the pending merges, the entity
     /// and constraint removals, the island and step listener walks
     /// (docs/engine/sim-havok/havok-collide.md).

@@ -332,6 +332,9 @@ struct Shared {
     /// Told of every structure collision commit
     /// ([`Agent::on_structure_collision`]).
     structure_listeners: crate::hot::collision::StructureListeners,
+    /// The guest calls that wake objects near changed live hulls
+    /// ([`Agent::set_instance_wake`]).
+    instance_wake: crate::hot::instances::Waker,
     editor_calls: OnceLock<crate::sim::calls::Shared>,
     mount: Arc<MountFlag>,
     state: Mutex<State>,
@@ -801,6 +804,17 @@ impl Agent {
 
     pub(crate) fn collision_activator(&self) -> crate::hot::collision::Activator {
         self.shared.collision_activation.clone()
+    }
+
+    pub(crate) fn instance_waker(&self) -> crate::hot::instances::Waker {
+        self.shared.instance_wake.clone()
+    }
+
+    /// The guest calls `world.instance.set`, `.remove` and `.clear` queue a
+    /// wake on (docs/extensions/agent/agent-api-edit.md, "Live instances").
+    /// Without them the edits wake nothing.
+    pub fn set_instance_wake(&self, calls: crate::sim::calls::Shared) {
+        *self.shared.instance_wake.lock().unwrap_or_else(|e| e.into_inner()) = Some(calls);
     }
 
     /// The BSP activation a collision commit with `activate` or `mode:

@@ -151,6 +151,22 @@ Installed by `sim_native::install_live_keys` and `install_live_child`;
 (`level_keys_filter_matches_the_guest`: the pass's filtering against the
 lifted pass).
 
+## Waking
+
+A sleeping island skips collide, so a body resting on a live face that is
+removed floats, and one resting under a face that is added ignores it. An
+awake island asks the level's collection for its keys every step (the
+agent's reuse byte, `0x461f08`, is always 0), so waking the bodies near a
+change is enough. Retail's wake is `0x1ed340`: `OBJECT_WAKE` (`0xb7360`,
+eax the object's handle, sets AWAKE up the parents) and the component
+wake-all `HAVOK_COMPONENT_WAKE` (`0x1d1c60`, esi the component, calling
+`0x30bc60` on each body row). `Call::WakeNear`
+(`crates/extensions/agent/src/sim/calls/wake.rs`) makes both for each live
+object whose sphere, grown by one world unit, touches a changed hull's box;
+`world.instance.*` queues it ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md),
+"Live instances").
+
+## Not verified
 ## Not verified
 
 - A biped or a vehicle resting on a face in a running game.

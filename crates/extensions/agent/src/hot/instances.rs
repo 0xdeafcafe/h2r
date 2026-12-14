@@ -137,6 +137,10 @@ impl Set {
         self.rev
     }
 
+    pub fn get(&self, id: &str) -> Option<&Instance> {
+        self.map.get(id)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &Instance> {
         self.map.values()
     }
@@ -231,6 +235,46 @@ pub fn collision_hulls(set: &Set) -> Vec<sim_collision::hulls::Hull> {
 /// ends here, so the query reads what the answers say.
 fn publish_collision(set: &Set) {
     sim_collision::hulls::publish(collision_hulls(set));
+}
+
+/// Where the game's guest calls are ([`Agent::set_instance_wake`]).
+pub type Waker = Arc<Mutex<Option<crate::sim::calls::Shared>>>;
+
+/// Wakes queued and not yet run: a ticket dropped before its call runs
+/// withdraws it, so they are held here until they have an outcome.
+static WAKES: Mutex<Vec<crate::sim::calls::PendingCall>> = Mutex::new(Vec::new());
+
+/// The boxes of the hulls that collide, from their faces' corners.
+fn hull_boxes<'a>(instances: impl IntoIterator<Item = &'a Instance>) -> Vec<([f32; 3], [f32; 3])> {
+    let mut out = Vec::new();
+    for hull in instances.into_iter().flat_map(|i| i.hulls.iter()).filter(|h| !h.planes.is_empty()) {
+        let mut corners = hull.faces.iter().flat_map(|f| f.ring.iter());
+        let Some(first) = corners.next() else { continue };
+        let (mut lo, mut hi) = (*first, *first);
+        for c in corners {
+            for k in 0..3 {
+                lo[k] = lo[k].min(c[k]);
+                hi[k] = hi[k].max(c[k]);
+            }
+        }
+        out.push((lo, hi));
+    }
+    out
+}
+
+/// Wakes the objects near `boxes` on the game's next tick: the hulls a
+/// call changed, as they were and as they are. No boxes, no call; without
+/// guest calls installed, nothing is queued.
+fn wake_near(waker: &Waker, boxes: Vec<([f32; 3], [f32; 3])>) {
+    if boxes.is_empty() {
+        return;
+    }
+    let Some(calls) = waker.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };
+    let mut held = WAKES.lock().unwrap_or_else(|e| e.into_inner());
+    held.retain(|t| t.outcome().is_none());
+    if let Ok(ticket) = crate::sim::calls::submit(&calls, crate::sim::calls::Call::WakeNear { boxes }) {
+        held.push(ticket);
+    }
 }
 
 fn number(v: &Value, at: &str) -> Result<f32, String> {
@@ -330,7 +374,8 @@ pub(super) fn add_methods<S>(agent: &Agent, guest: &WithGuest, session: &Arc<S>)
 where
     S: Fn(&Guest, &crate::GameCtx<'_>) -> SessionView + Send + Sync + 'static,
 {
-    let (g, probe) = (Arc::clone(guest), Arc::clone(session));
+    let waker = agent.instance_waker();
+    let (g, probe, w) = (Arc::clone(guest), Arc::clone(session), Arc::clone(&waker));
     agent.add_game_method(method::WORLD_INSTANCE_SET, Access::Act, move |p, ctx| {
         let o = object(&p)?;
         let listed = o.get("instances").ok_or_else(|| invalid("instances: a list of instances"))?;
@@ -341,8 +386,12 @@ where
         let mut set = lock();
         at_epoch_locked(&mut set, ctx.map_epoch);
         let n = parsed.len();
+        let ids: Vec<String> = parsed.iter().map(|i| i.id.clone()).collect();
+        let mut boxes = hull_boxes(ids.iter().filter_map(|id| set.get(id)));
         let put = parsed.into_iter().try_for_each(|i| set.put(i));
         publish_collision(&set);
+        boxes.extend(hull_boxes(ids.iter().filter_map(|id| set.get(id))));
+        wake_near(&w, boxes);
         put.map_err(|e| RpcError::new(code::UNAVAILABLE, e))?;
         let mut reply = flags();
         reply["set"] = json!(n);
@@ -350,7 +399,7 @@ where
         Ok(reply)
     });
 
-    let (g, probe) = (Arc::clone(guest), Arc::clone(session));
+    let (g, probe, w) = (Arc::clone(guest), Arc::clone(session), Arc::clone(&waker));
     agent.add_game_method(method::WORLD_INSTANCE_REMOVE, Access::Act, move |p, ctx| {
         let o = object(&p)?;
         let ids = o
@@ -360,8 +409,10 @@ where
         with(&g, |g| permit(probe(g, ctx), &p, ctx.epoch))?;
         let mut set = lock();
         at_epoch_locked(&mut set, ctx.map_epoch);
+        let boxes = hull_boxes(ids.iter().filter_map(Value::as_str).filter_map(|id| set.get(id)));
         let removed = ids.iter().filter_map(Value::as_str).filter(|id| set.remove(id)).count();
         publish_collision(&set);
+        wake_near(&w, boxes);
         let mut reply = flags();
         reply["removed"] = json!(removed);
         reply["live"] = json!(set.len());
@@ -369,12 +420,15 @@ where
     });
 
     let (g, probe) = (Arc::clone(guest), Arc::clone(session));
+    let w = waker;
     agent.add_game_method(method::WORLD_INSTANCE_CLEAR, Access::Act, move |p, ctx| {
         with(&g, |g| permit(probe(g, ctx), &p, ctx.epoch))?;
         let mut set = lock();
         at_epoch_locked(&mut set, ctx.map_epoch);
+        let boxes = hull_boxes(set.iter());
         let cleared = set.clear();
         publish_collision(&set);
+        wake_near(&w, boxes);
         let mut reply = flags();
         reply["cleared"] = json!(cleared);
         reply["live"] = json!(0);

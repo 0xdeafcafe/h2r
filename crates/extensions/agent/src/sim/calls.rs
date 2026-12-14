@@ -213,6 +213,7 @@ pub const GUEST_CALL_LISTS: &[(&str, &[u32])] = &[
     ("agent::sim::calls::placement::definition", placement::definition::GUEST_CALLS),
     ("agent::sim::calls::placement::edit", placement::edit::GUEST_CALLS),
     ("agent::sim::calls::placement::fill", placement::fill::GUEST_CALLS),
+    ("agent::sim::calls::wake", wake::GUEST_CALLS),
 ];
 
 /// Scratch layout: the placement, then three vectors, then a game options
@@ -493,6 +494,10 @@ pub enum Call {
     /// game system rebuilds its per-BSP state over the BSP's tag data as
     /// it is now (module doc, "Reactivate the structure").
     ReactivateStructure,
+    /// Wake the objects whose bounding spheres touch any box, and their
+    /// physics components, so resting bodies re-test their ground after
+    /// live collision hulls change (`wake`; `world.instance.*`).
+    WakeNear { boxes: Vec<wake::Aabb> },
 }
 
 /// What came of a call: the answer's fields, or why not.
@@ -2053,6 +2058,7 @@ async fn run_call(
             step,
         } => run_body(cx, scratch, guard, player, step).await,
         Call::ReactivateStructure => reactivate_structure(cx).await,
+        Call::WakeNear { ref boxes } => wake::run(cx, boxes).await,
         Call::UnitAbility { unit, actor, power } => {
             cx.call(power.call(unit, actor)).await?;
             Ok(Ok(json!({ "unit": hex(unit), "id": power.info().id })))
@@ -2435,6 +2441,7 @@ pub(crate) fn variant_name_lookup_faults(m: &dyn GuestMemory) -> bool {
 }
 
 mod activation;
+pub mod wake;
 pub use activation::reload_hook_points;
 pub(crate) use activation::install_reload_recovery;
 

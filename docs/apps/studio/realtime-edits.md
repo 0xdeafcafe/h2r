@@ -1016,7 +1016,13 @@ which is why R4 follows R1.
   visible, and whether drawing the old copy until then is needed.
 - Havok contacts on appended collision: resting bodies, vehicles, a biped
   standing where a solid appears, and how odd the gap between rays and
-  bodies looks before the activation.
+  bodies looks before the activation. Built, not yet seen running: a
+  change to live instances (`world.instance.set`, `.remove`, `.clear`)
+  queues `Call::WakeNear`, which wakes the objects within one world unit
+  of the changed hulls, as they were and as they are, and their physics
+  components, so a resting body re-tests its ground
+  ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md), "Live
+  instances").
 - Bots after a collision change: their walls follow it, their nav mesh
   does not.
 - A System Link host with clients after local geometry, pixel and
