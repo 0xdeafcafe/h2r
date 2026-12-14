@@ -110,7 +110,7 @@ pub enum Actor {
 
 /// The methods the Director's session may call: its acts, its terrain and its reads of
 /// the observation. Every other method is refused.
-pub const DIRECTOR_ADMITTED: &[&str] = &[m::DIRECTOR_ACT, m::DIRECTOR_OBS, m::DIRECTOR_TERRAIN];
+pub const DIRECTOR_ADMITTED: &[&str] = &[m::DIRECTOR_ACT, m::DIRECTOR_OBS, m::DIRECTOR_TERRAIN, m::DIRECTOR_SITE];
 
 /// The Director's refusal of a method it is not admitted to: `REFUSED`
 /// with `data: {scope: "director", why: "not_admitted", method}`; `None`
@@ -148,6 +148,7 @@ pub const OWNER_ONLY: &[&str] = &[
     m::DIRECTOR_START,
     m::DIRECTOR_ACT,
     m::DIRECTOR_TERRAIN,
+    m::DIRECTOR_SITE,
     m::DIRECTOR_RATE,
 ];
 
