@@ -74,6 +74,21 @@ the window and the API stay one path.
   `strings.reset {id, language, package?}` takes the line out (the last
   one takes the file and the item) and answers `{..., removed}`; a string
   with no override is `removed: false`.
+  Unsaved text is the app's, not the Text pane's (`app/string_drafts.rs`):
+  a draft is keyed by map, language, string id and package, and no switch
+  of map, language or package drops it. `strings.set {..., stage: true}`
+  checks the text and the key as a write does, then only drafts it: nothing
+  is written, and it answers `{..., staged: true, drafts}` (`drafts` is how
+  many the app holds). A write or a reset of the same key spends its draft.
+  `strings.draft.list {map?, language?, id?, package?}` answers
+  `{count, drafts: [{map, language, id, package, file, text}]}`.
+  `strings.draft.save` and `strings.draft.discard` take the same filters, or
+  `all: true` (a call with neither is `INVALID_PARAMS`). Save writes each
+  draft to its own package as `strings.set` would and answers
+  `{saved: [{..., changed}], failed: [{..., error}], remaining}`; a draft
+  that did not write stays. Discard answers `{discarded, remaining}`. A
+  draft typed in the Text pane is in the same store, so `strings.draft.list`
+  reads it.
 - **Recordings (rich editors K1).** `api/recordings.rs` registers
   `Recordings` for `recording.list` and `recording.read`, over
   `hs::recording` and `app/recordings.rs`; both are reads and need a

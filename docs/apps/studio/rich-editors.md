@@ -1204,7 +1204,8 @@ locale table of each changed language is re-encoded
 (`tags::localization::LocaleTable::encode`, with every row of the key given
 the new text), placed as two raw resources, and pointed at by that
 language's `matg` descriptor. Rows keep their places, so no `unic` span
-moves. The Text bench is the view: **Content** > **Text**
+moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
+`.discard` hold edits in the app until they are saved. The Text bench is the view: **Content** > **Text**
 ([frame.md](frame.md#content)).
 
 ### Effects, particles, decals and sky

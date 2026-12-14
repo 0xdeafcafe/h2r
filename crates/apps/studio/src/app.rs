@@ -55,6 +55,7 @@ mod map_facts;
 pub use map_facts::MapFacts;
 pub mod map_pack;
 pub mod map_text;
+pub mod string_drafts;
 pub mod blockout;
 pub mod blockout_bench;
 pub mod blockout_live;
@@ -981,6 +982,9 @@ pub struct App {
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
     pub map_text: map_text::MapText,
+    /// Unsaved string edits, kept across a switch of map, language or
+    /// package (`app/string_drafts.rs`).
+    pub string_drafts: string_drafts::StringDrafts,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
@@ -1256,6 +1260,7 @@ impl App {
             font_edit: font_edit::FontEdit::default(),
             films: films::Films::default(),
             map_text: map_text::MapText::default(),
+            string_drafts: string_drafts::StringDrafts::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
             game_setup: game_setup::GameSetup::default(),
