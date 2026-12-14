@@ -444,8 +444,9 @@ pub struct Frame {
     pub tags_show_all: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
-    /// Where each panel sits, one dock for each of the repository and the
-    /// map (`panel_index`), kept by the session (`app::dock`).
+    /// The layout of the fixed regions (the side panel's edge, whether it
+    /// shows, its width), one for each of the repository and the map
+    /// (`panel_index`), kept by the session (`app::dock`).
     pub docks: [super::dock::Dock; 2],
     /// The rectangles of the panels the last frame drew, for `layout.get`.
     pub dock_seen: Vec<(super::dock::Panel, super::dock::Area)>,
@@ -456,9 +457,6 @@ pub struct Frame {
     /// A safe start on offer after a run that did not end
     /// (`App::begin_run`); Home shows it.
     pub safe_start: Option<super::restore::SafeStart>,
-    /// The drawer tab the dock last agreed on with `drawer`: a change of
-    /// `drawer` since moves the dock, else the dock's front drawer is it.
-    pub drawer_seen: Option<Drawer>,
 }
 
 /// The Tags home's own filters, shared by its controls and `chain.layout`.

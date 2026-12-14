@@ -225,7 +225,6 @@ impl Studio {
                 if tab.draw(ui, cell, active, bounds.compact) {
                     app.frame.drawer = (!active).then_some(tab.drawer);
                 }
-                self.footer_dock_actions(ui, app, tab.drawer);
             }
             if let Some(progress) = opening {
                 if opening_status(ui, bounds.status, &progress.step_text()) {

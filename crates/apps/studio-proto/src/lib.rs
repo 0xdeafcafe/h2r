@@ -221,7 +221,7 @@ pub mod method {
     pub const CHAIN_FORWARD: &str = "chain.forward";
     pub const CHAIN_CLOSE: &str = "chain.close";
     pub const CHAIN_LAYOUT: &str = "chain.layout";
-    // Where each panel sits: read the dock, set a preset, move a panel
+    // The fixed regions: the side panel, its width, the drawer, the World tool
     // (api/layout.rs; docs/apps/studio/agent-api/agent-api-workspace.md).
     pub const LAYOUT_GET: &str = "layout.get";
     pub const LAYOUT_SET: &str = "layout.set";
