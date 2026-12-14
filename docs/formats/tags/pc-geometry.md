@@ -1,7 +1,7 @@
 # Geometry vertex streams on Halo 2 Vista
 
-Status: Partly built. Both directions convert every stream type the retail maps use except the lightmap buckets' byte stream (Xbox `0x2f`, Vista `0x2e`) and four-node positions, which are refused.
-Code: `crates/formats/tags/src/pc_geometry.rs` (`to_pc`, `from_pc`, `pc_streams`, `PcVertexKind`). Tests: `crates/formats/tags/src/pc_geometry_tests.rs`.
+Status: Partly built. Both directions convert every stream type the owner's Vista maps and the Xbox disc use; four-node positions and the decorator set's vertices are refused.
+Code: `crates/formats/tags/src/pc_geometry.rs` (`to_pc`, `from_pc`, `pc_streams`, `PcVertexKind`, `INLINE_DESCRIPTOR`). Tests: `crates/formats/tags/src/pc_geometry_tests.rs`.
 Switch: none.
 
 ```mermaid
@@ -19,7 +19,24 @@ other resource's bytes unchanged ([structure-bsp.md](structure-bsp.md) has
 the block layout). A type whose counterpart is not settled is refused with
 `Error::VertexType`, naming the platform, type and stride.
 
+## Where a stream's descriptor is
+
+| Vertex resource `secondary` | Descriptor | Sections |
+|---|---|---|
+| a descriptor index | element `secondary` of the `0x20`-byte descriptor block at the resource's field; every such stream of a section patches one field and has one vertex count | model, structure, lightmap bucket |
+| `0xffff` (`INLINE_DESCRIPTOR`) | the `0x20` bytes of the section struct at the resource's field; each stream counts its own vertices | decorator cache block (`0x88` struct: decals at `+0x18`, sprites at `+0x58`), particle model and decorator set (`0x20` struct, at `+0`) |
+
+The decorator cache block keeps the same vertices in its own tag form beside
+the buffers: decal vertices (`+0x8`, `0x20` bytes each) and sprite vertices
+(`+0x48`, `0x30` bytes each). Both stay as they are.
+
 ## Stream types
+
+The Xbox layouts are the engine's stream format table (`0x0043f408`,
+[native-objects-programs.md](../../engine/native-render/objects/native-objects-programs.md)).
+From `0x17` on, a Vista type is one below the Xbox type of the same role,
+the float layout where the table has one (Vista `0x33`, `0x35` and `0x3b`
+are the layouts of Xbox `0x34`, `0x36` and `0x3c`).
 
 | Xbox type / stride | Vista type / stride | Vista layout | Conversion |
 |---|---|---|---|
@@ -34,7 +51,11 @@ the block layout). A type whose counterpart is not settled is refused with
 | `0x1b` / 12 | `0x19` / 36 | f32×3 normal, binormal, tangent | each 11:11:10 vector unpacked |
 | `0x1f` / 4 | `0x1d` / 8 | f32×2 lightmap coordinate in `[0, 1]` | `s / 32767` |
 | `0x30` / 4 | `0x2f` / 12 | f32×3 vector, length at most 1 | 11:11:10 unpacked |
-| `0x2f` / 3 | `0x2e` / 4 | 3 bytes and a zero byte | refused: byte order not settled |
+| `0x2f` / 3 | `0x2e` / 4 | lightmap bucket colour: the three bytes in the Xbox order, then 0 | bytes copied, zero added; `from_pc` refuses a nonzero fourth byte |
+| `0x35` / 20 | `0x33` / 32 | decal: f32×3 position, f32×2 texture coordinate, the same coordinate again, 4 colour bytes | position and colour copied, coordinate `s / 32767` written twice; `from_pc` refuses a second coordinate that is not the first |
+| `0x37` / 28 | `0x35` / 48 | sprite: f32×3 position, two f32×3 vectors, f32×2 texture coordinate, 4 colour bytes | vectors 11:11:10 unpacked, coordinate `s / 32767` |
+| `0x3d` / 32 | `0x3b` / 56 | particle model: f32×3 position, f32×3 normal, tangent and binormal, f32×2 texture coordinate | vectors 11:11:10 unpacked, the rest copied |
+| `0x33` / 32 (decorator set) | not seen | | refused |
 | `0x2e` / 4 (Halo 3 import's colour) | none | | refused |
 
 Descriptor bytes 2 to `0x1f` are zero on both sides and stay so. A zeroed
@@ -55,24 +76,31 @@ So neither direction reads the bounds.
 | `from_pc` (`Packing` from the flags) | float to s16 with `quantize` over `[-1, 1]`; a value outside by more than a step is refused | position `0x01` and texcoord `0x18` copied |
 
 Skinned positions are always s16 on the Xbox, so `from_pc` refuses a skinned
-Vista stream when the position flag is clear. Structure and lightmap
-sections pass `Packing::NONE`.
+Vista stream when the position flag is clear. Structure, lightmap,
+decorator and particle model sections pass `Packing::NONE`; their decal and
+sprite coordinates are always s16 on the Xbox.
 
 ## Rules and limits
 
 - The block is validated as `LoadedBlock::parse` validates a loaded one
   (markers, resource area, counts) before anything is converted.
-- Every vertex resource patches one field, and that field holds the
-  descriptor block (element size `0x20`). A vertex resource without a
-  descriptor, or a descriptor with data that is not whole vertices, is
-  refused.
+- Every vertex resource with a descriptor index patches one field, and
+  that field holds the descriptor block (element size `0x20`). A vertex
+  resource without a descriptor, an inline descriptor that runs past the
+  section struct, or data that is not whole vertices is refused.
 - `from_pc` refuses a vertex that the Xbox type cannot hold: nonzero pad
-  bytes, or a node or weight in a slot past the type's count.
+  bytes, a node or weight in a slot past the type's count, a colour's
+  fourth byte, a decal's second coordinate unlike its first, or a sprite
+  or particle model vector component outside `[-1, 1]` by more than 1/511.
 - The section is encoded again with `encode_section`: unchanged sizes keep
   every offset, changed ones lay the resources out again in table order.
-- Round trips: Xbox to Vista to Xbox gives the same bytes; Vista to Xbox to
-  Vista is within one s16 step (1/32767) and one 11:11:10 step (1/511 for
-  the 10-bit field).
+- Round trips: Xbox to Vista to Xbox gives the same bytes, except an
+  11:11:10 field at its lowest value (-1024 or -512), which comes back one
+  higher: both read as -1. Vista to Xbox to Vista is within one s16 step
+  (1/32767) and one 11:11:10 step (1/511 for the 10-bit field).
+- `from_pc` rounds to the nearest step. Bungie's Xbox tool rounds down (see
+  the [2026-12-15 note](notes/2026-12-15-vista-inline-streams.md)), so a
+  converted buffer can differ from the retail one by a step.
 
 ## Evidence
 
@@ -85,18 +113,22 @@ sections pass `Packing::NONE`.
 | Tangent frame order: normal, binormal (along dP/dv), tangent (along dP/du) on both sides | **V** note, "Tangent frame" |
 | Xbox `0x30` is one 11:11:10 vector and Vista `0x2f` three floats, with the same length spread | **V** note, "Lightmap streams" |
 | Vista `0x1d` in `[0, 1]`, as the Xbox `0x1f` s16 values | **V** note, "Lightmap streams" |
+| Inline descriptors: `secondary` `0xffff` on every decorator cache block and particle model stream, on both sides | **V** the [2026-12-15 note](notes/2026-12-15-vista-inline-streams.md), "Blocks without a descriptor block" |
+| Xbox `0x35`, `0x37`, `0x3d` layouts | **E** the stream format table `0x0043f408` in `default.xbe` |
+| Vista `0x33` decal and `0x35` sprite rows against the tag's own vertices; Xbox `0x35` and `0x37` rows against theirs | **V** 2026-12-15 note, "Decorator streams" |
+| Vista `0x3b` against Xbox `0x3d` on the main menu's particle model, row for row | **V** 2026-12-15 note, "Particle model" |
+| Vista `0x2e` byte 0 is red, as Xbox `0x2f`'s | **V** (statistical) 2026-12-15 note, "Lightmap colour" |
 | Conversion and refusals on every type | **Test** `pc_geometry_tests.rs` |
 
 ## Not verified
 
-- Whether Vista draws a section converted by `to_pc`: no converted map has
-  been loaded.
-- The Vista type for four-node positions (Xbox `0x0a`): no Vista map here
-  holds one.
-- The byte order between Xbox `0x2f` (3 bytes) and Vista `0x2e` (4 bytes,
-  the last zero): the Xbox and Vista maps here share no lightmap.
-- What the blocks with no vertex resources hold on Vista (some structure
-  blocks, decorators, particle models).
+- Whether Vista draws a section converted by `to_pc`, or the Xbox game one
+  converted by `from_pc`: no converted map has been loaded.
+- The Vista type for four-node positions (Xbox `0x0a`) and for the
+  decorator set's vertices (Xbox `0x33`): no Vista map here holds one.
+- The lightmap colour's channel order rests on the mean colour of each
+  Vista map's lightmap against its bucket colours, not on a lightmap both
+  platforms share; a wrong order swaps red and blue in instance lighting.
 
 ## Related
 
@@ -104,3 +136,4 @@ sections pass `Packing::NONE`.
 - [map-format-records.md](../map/map-format-records.md): the Xbox vertex types.
 - [pc-container.md](../map/pc-container.md): reading a Vista map.
 - [notes/2026-12-14-vista-vertex-streams.md](notes/2026-12-14-vista-vertex-streams.md): the probe and its results.
+- [notes/2026-12-15-vista-inline-streams.md](notes/2026-12-15-vista-inline-streams.md): inline descriptors, decorator, particle and lightmap colour streams.

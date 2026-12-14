@@ -4776,6 +4776,7 @@ dependencies = [
  "lsp-types",
  "map",
  "map-pc",
+ "pc-tags",
  "rules",
  "scenario-edit",
  "serde_json",
@@ -7997,6 +7998,7 @@ dependencies = [
  "map-pc",
  "tag-defs-data",
  "tag-repo-build",
+ "tag-writers",
  "tags",
 ]
 

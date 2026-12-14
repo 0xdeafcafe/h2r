@@ -350,7 +350,7 @@ fn is_cursor(group: FourCC, side: PcKind, path: &[u32], offset: u32) -> bool {
 
 /// The nodes and raws reachable from node 0, in their old order (a tree
 /// with nothing dropped comes back as it was).
-fn compact(
+pub(crate) fn compact(
     nodes: Vec<Node>,
     raws: &[RawRes],
 ) -> std::result::Result<(Vec<Node>, Vec<RawRes>), String> {

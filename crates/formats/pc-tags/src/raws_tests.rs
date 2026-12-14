@@ -4,7 +4,7 @@ use crate::raws::*;
 use map::{FourCC, ResourceFile};
 use map_pc::PcKind;
 use std::collections::HashMap;
-use tags::geometry::{BlockResource, ResourceKind};
+use tags::geometry::{BlockResource, ResourceKind, SectionLayout};
 use tags::geometry_write::{EncodedSection, ResourceData, SectionData, encode_section, pack_normpacked3};
 use tags::pc_bitmap::{self, FLAG_PC, FLAG_SWIZZLED, Image};
 use tags::pc_geometry::{self, PcVertexKind};
@@ -388,4 +388,76 @@ fn a_resource_that_is_not_a_section_block_is_left_as_it_is() {
     }
     let out = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&other]))).unwrap();
     assert_eq!((out.tag, out.made.len()), (xbox, 0));
+}
+
+/// A decorator cache block's geometry info: the element is the block info
+/// (raw pointer at `+0`, resource table at `+0x10`).
+const SBSP_DECORATORS: Place = Place {
+    group: b"sbsp",
+    root: 0x23c,
+    block: 0x234,
+    element: 0x2c,
+    raw: 0,
+};
+
+/// A decorator cache block section (`0x88` bytes) with its decal vertices
+/// in a stream whose descriptor is the field `+0x18` itself.
+fn decorator_section() -> EncodedSection {
+    let mut section = vec![0u8; 0x88];
+    section[0x18] = 0x35;
+    section[0x19] = 20;
+    let row = |x: f32, u: i16| {
+        [
+            bytes_of(&[x, -x, 0.5], f32::to_le_bytes),
+            bytes_of(&[u, 32767], i16::to_le_bytes),
+            vec![9, 8, 7, 0],
+        ]
+        .concat()
+    };
+    let resources = vec![
+        ResourceData {
+            kind: ResourceKind::Block,
+            unknown_1: 2,
+            field: 0x10,
+            secondary: 2,
+            declared_size: 6,
+            bytes: Some(bytes_of(&[0u16, 1, 0], u16::to_le_bytes)),
+        },
+        ResourceData {
+            kind: ResourceKind::VertexBuffer,
+            unknown_1: 2,
+            field: 0x18,
+            secondary: pc_geometry::INLINE_DESCRIPTOR,
+            declared_size: 40,
+            bytes: Some([row(1.0, 0), row(-3.0, 16384)].concat()),
+        },
+    ];
+    let layout = SectionLayout {
+        section_size: 0x88,
+        parts: None,
+        part_stride: 0,
+        subparts: None,
+        subpart_stride: 0,
+        subparts_tile_indices: false,
+        indices: None,
+        vertex_buffers: 0,
+        descriptor_stride: 0x20,
+    };
+    encode_section(&layout, &SectionData::new(section, resources)).unwrap()
+}
+
+#[test]
+fn decorator_geometry_with_an_inline_descriptor_goes_to_vista_and_back() {
+    let s = decorator_section();
+    let xbox = geometry_tag(&SBSP_DECORATORS, &s, 0);
+    let pc = to_pc(&xbox, PcKind::Vista, &mut reader(&store_of([&s.block]))).unwrap();
+    let want = pc_geometry::to_pc(&s).unwrap();
+    assert_eq!(pc.made.len(), 1);
+    assert_eq!(pc.made[0].1, want.block, "the Vista block");
+    let kinds: Vec<PcVertexKind> = pc_geometry::pc_streams(&want).unwrap().iter().map(|s| s.kind).collect();
+    assert_eq!(kinds, [PcVertexKind::DecalVertex]);
+    let made = store_of(pc.made.iter().map(|(_, b)| b));
+    let back = to_xbox(&pc.tag, PcKind::Vista, &mut reader(&made)).unwrap();
+    assert_eq!(back.tag, xbox, "the tree comes back");
+    assert_eq!(back.made[0].1, s.block, "the Xbox block comes back");
 }

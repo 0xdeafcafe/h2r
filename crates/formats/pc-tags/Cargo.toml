@@ -9,6 +9,7 @@ license.workspace = true
 map.workspace = true
 map-pc.workspace = true
 tag-repo-build.workspace = true
+tag-writers.workspace = true
 tags.workspace = true
 
 [dev-dependencies]
