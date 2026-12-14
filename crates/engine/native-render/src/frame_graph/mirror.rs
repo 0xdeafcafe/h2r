@@ -91,7 +91,7 @@ pub fn turned(view: &ViewInputs) -> bool {
 pub(crate) enum Replay<'a> {
     /// A planar mirror (the ocean's, a lake's): the mirrored `words`, the
     /// water's `height`, the guest size ([`inputs`]).
-    Mirror { words: &'a [u32; 48], height: f32, guest: Option<(u32, u32)> },
+    Mirror { words: &'a [u32; 48], height: f32, guest: Option<(u32, u32)>, scissor: Option<gfx::ScissorRect> },
     /// A face of the live environment probe ([`probe_inputs`]).
     Probe { words: &'a [u32; 48], guest: (u32, u32) },
 }
@@ -100,7 +100,7 @@ impl Replay<'_> {
     /// The replay's view of `request`, the view's own inputs.
     pub(crate) fn inputs(&self, request: &ViewInputs) -> ViewInputs {
         match *self {
-            Replay::Mirror { words, height, guest } => inputs(request, words, height, guest),
+            Replay::Mirror { words, height, guest, .. } => inputs(request, words, height, guest),
             Replay::Probe { words, guest } => probe_inputs(request, words, guest),
         }
     }
@@ -310,7 +310,7 @@ impl super::Walk<'_, '_> {
                 continue;
             }
             let before = self.report.draws;
-            self.stage_with(*slot, &mut **stage, inputs, Some(Replay::Mirror { words, height, guest: Some(GUEST) }));
+            self.stage_with(*slot, &mut **stage, inputs, Some(Replay::Mirror { words, height, guest: Some(GUEST), scissor: None }));
             drew.add(stage.name(), self.report.draws - before);
         }
         drew.note(Kind::Ocean, height, words);
@@ -332,12 +332,17 @@ impl super::Walk<'_, '_> {
         lake: &super::lake::LakeMirror,
         clear: [f32; 4],
         inputs: &dyn Fn(frame_types::SlotAt, (u32, u32)) -> ViewInputs,
+        cameras: &super::Cameras,
     ) {
         let size = self.targets.size();
         let (colour, depth) = self.targets.lake(self.gpu.device, lake.slot, lake.filtered);
         self.clear_lake(&colour, &depth, clear);
         let request = inputs(frame_types::SlotAt { slot: frame_types::Slot::Opaque, view: lake.view }, size);
         let words = reflected(&request.constants, lake.height);
+        let scissor = super::lake::scissor(ops, cameras, lake, colour.size);
+        if scissor.is_some_and(gfx::ScissorRect::is_empty) {
+            return;
+        }
         self.into_target = Some((colour, depth));
         let mut drew = Drew::default();
         // Tint the painted sky under the mirror's rays. Only a replay
@@ -354,7 +359,7 @@ impl super::Walk<'_, '_> {
                 let take = if sky { is_sky } else { slot.slot == frame_types::Slot::Opaque && !is_sky };
                 if take {
                     let before = self.report.draws;
-                    let replay = Replay::Mirror { words: &words, height: lake.height, guest: None };
+                    let replay = Replay::Mirror { words: &words, height: lake.height, guest: None, scissor };
                     self.stage_with(*slot, &mut **stage, inputs, Some(replay));
                     if !sky {
                         drew.add(stage.name(), self.report.draws - before);

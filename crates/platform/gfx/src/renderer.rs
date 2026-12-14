@@ -265,6 +265,11 @@ impl RecordedDraw {
         self
     }
 
+    /// Restrict a replay without widening the draw's own clip rectangle.
+    pub fn intersect_scissor(&mut self, scissor: ScissorRect) {
+        self.scissor = self.scissor.intersect(scissor);
+    }
+
     /// Resolve the cached pipeline before an ordered replacement commits.
     pub fn pipeline_valid(&self) -> bool {
         self.pipeline.get().is_some()

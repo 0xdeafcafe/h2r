@@ -400,6 +400,12 @@ pub trait Stage: Send {
         false
     }
 
+    /// A conservative rectangle of all mirror texels this stage can read
+    /// at the selected height. None keeps the whole target.
+    fn water_mirror_scissor(&self, _camera: &frame_scene::RenderCamera, _height: f32, _size: (u32, u32)) -> Option<gfx::ScissorRect> {
+        None
+    }
+
     /// Whether the stage's draws march the view's copies when the frame
     /// has them (`ExternalAttachments::reflections`): its stage timing is
     /// then reported as `reflection_march`.
