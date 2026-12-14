@@ -275,6 +275,9 @@ pub struct Multiplayer {
     pub modes: Vec<Mode>,
     pub spawns: Vec<Spawn>,
     pub flags: Vec<Flag>,
+    /// Add a starting-equipment entry that leaves the loadout to the variant.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub variant_loadout: bool,
     pub items: Vec<Item>,
     /// Tags of the base kept in the map though nothing is placed from
     /// them, each `<group>:<path>` with what it reaches: a vehicle a game

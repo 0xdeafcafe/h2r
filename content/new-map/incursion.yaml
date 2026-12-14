@@ -58,6 +58,8 @@ multiplayer:
   biped: 'objects\characters\masterchief\masterchief_mp'
   scenario: 'scenarios\multi\{name}\{name}'
   modes: [slayer]
+  # Use the game variant's starting equipment on every spawn and late join.
+  variant_loadout: true
   # Eight respawn points on the pad, four a team.
   spawns:
     - { at: [-4.5, -3.0, 0.05], facing: 0, team: 0 }

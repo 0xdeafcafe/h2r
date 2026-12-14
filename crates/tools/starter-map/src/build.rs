@@ -475,6 +475,20 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
     Ok(r)
 }
 
+/// The spawn pass needs a matching starting-equipment entry before it
+/// consults the variant. Leave all five collections and the reserved sixth
+/// reference null (scnr.txt, starting_equipment).
+fn variant_loadout() -> Vec<u8> {
+    let def = map::scenario_layout::block(scenario_edit::BlockKind::StartingEquipment);
+    let mut row = vec![0; def.stride as usize];
+    for slot in 0..game_types::SLOT_COUNT {
+        let at = game_types::ITEM_SLOTS as usize + slot * 2;
+        row[at..at + 2].copy_from_slice(&game_types::ALL.to_le_bytes());
+    }
+    row[0x3c..0x6c].fill(0xff);
+    row
+}
+
 /// Opens `bytes` (the floor with its pieces) as a new map and places the
 /// recipe through the session. Every tag the template names must be in
 /// the map by its exact path, and the scenario read back must hold what
@@ -520,7 +534,15 @@ pub fn place(template: &Template, req: &Request, bytes: Vec<u8>) -> Result<(Sess
         )));
     }
     let r = recipe(template, req)?;
-    let placed = recipe::build(&mut s, &r).map_err(|e| Error::Place(e.to_string()))?;
+    let mut placed = recipe::build(&mut s, &r).map_err(|e| Error::Place(e.to_string()))?;
+    if req.kind == Kind::Multiplayer && template.multiplayer.variant_loadout {
+        // The recipe clears the base map's entries. Add our own after it.
+        let kind = scenario_edit::BlockKind::StartingEquipment;
+        s.apply(scenario_edit::Command::add(kind, variant_loadout()))
+            .map_err(|e| Error::Place(format!("starting equipment: {e}")))?;
+        placed.counts.insert(kind.name().into(), 1);
+        placed.done.push("starting equipment from the game variant".into());
+    }
     let sc = s
         .scenario()
         .ok_or_else(|| Error::Place("the built map has no scenario".into()))?;
@@ -544,6 +566,14 @@ pub fn check(template: &Template, kind: Kind, sc: &scenario_edit::Scenario) -> R
     match kind {
         Kind::Multiplayer => {
             let mp = &template.multiplayer;
+            if mp.variant_loadout {
+                let block = sc.block(BlockKind::StartingEquipment);
+                if block.len() != 1 || block.entry(0) != Some(variant_loadout().as_slice()) {
+                    return Err(Error::Coverage(
+                        "expected one starting-equipment entry for the game variant".into(),
+                    ));
+                }
+            }
             if starts != mp.spawns.len() {
                 return Err(Error::Coverage(format!(
                     "{starts} starting locations for {} spawns",

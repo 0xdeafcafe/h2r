@@ -230,15 +230,13 @@ fn a_place_outside_the_volume_and_a_volume_that_is_no_box_are_refused() {
     }
 }
 
-/// The other templates have no volume, keep nothing and name no role, and
-/// their text in the build key (`build::build_key`) holds none of the three
-/// fields: a map built from one keys and builds as it did without them.
+/// Only Incursion's build key (`build::build_key`) includes these options.
 #[test]
 fn the_other_templates_have_no_volume_and_keep_nothing() {
     for (name, _) in crate::TEMPLATES {
         let t = Template::named(name).unwrap();
         let text = serde_json::to_string(&t).unwrap();
-        let fields = ["\"volume\":", "\"keep\":", "\"roles\":"];
+        let fields = ["\"volume\":", "\"keep\":", "\"roles\":", "\"variant_loadout\":"];
         if name == "incursion" {
             for f in fields {
                 assert!(text.contains(f), "incursion's key holds {f}");
