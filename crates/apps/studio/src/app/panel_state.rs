@@ -88,11 +88,14 @@ pub struct Loading {
     /// 0 to 1; `None` draws a spinner.
     pub fraction: Option<f32>,
     pub cancel: bool,
+    /// The panel draws nothing: another surface already says the work is
+    /// under way. `shell.state` answers it all the same.
+    pub quiet: bool,
 }
 
 impl Loading {
     pub fn step(step: impl Into<String>) -> Self {
-        Self { step: line(&step.into()), fraction: None, cancel: false }
+        Self { step: line(&step.into()), fraction: None, cancel: false, quiet: false }
     }
 
     pub fn fraction(mut self, fraction: f32) -> Self {
@@ -102,6 +105,11 @@ impl Loading {
 
     pub fn cancellable(mut self) -> Self {
         self.cancel = true;
+        self
+    }
+
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
         self
     }
 }
@@ -536,13 +544,13 @@ impl App {
                 State::empty_with(format!("Open a scenario to {what}"), Fix::OpenSource)
             }
         };
-        // A level loading on its worker: the panels that show it wait on
-        // it, with its stage (`app::loading`).
+        // A level loading on its worker (`app::loading`): the panels that
+        // show it wait quietly, the World's line being the one indication.
         if let Some(p) = self.loading()
             && matches!(panel, P::Scene | P::Scripts | P::Viewport | P::Inspector)
         {
             return State::Loading(
-                Loading::step(p.step_text()).fraction(p.step as f32 / p.of.max(1) as f32),
+                Loading::step(p.step_text()).fraction(p.step as f32 / p.of.max(1) as f32).quiet(),
             );
         }
         match panel {
@@ -804,6 +812,29 @@ mod tests {
         assert_eq!(j["why"], "not an Xbox image");
         assert_eq!(j["action"]["id"], "show_log");
         assert_eq!(j["action"]["label"], "Show the log");
+    }
+
+    /// While a scenario reads, the panels that show it report the read
+    /// and draw nothing for it; Cancel ends it.
+    #[test]
+    fn a_scenario_read_is_quiet_in_the_panels_that_wait_on_it() {
+        let t = crate::play::testing::Temp::new("panel-quiet-read");
+        t.map("alpha");
+        let mut app = App::new();
+        app.set_data_root(t.0.join("data"));
+        app.loads.background = true;
+        app.dispatch(crate::app::Action::OpenSource(t.0.clone()));
+        app.dispatch(crate::app::Action::SelectMap("alpha".into()));
+        assert!(app.loading().is_some(), "not taken until polled");
+        for panel in [Panel::Scene, Panel::Scripts, Panel::Viewport, Panel::Inspector] {
+            let State::Loading(l) = app.panel_state(panel) else {
+                panic!("{panel:?} is not waiting on the read");
+            };
+            assert!(l.quiet, "{panel:?} would draw its own progress");
+        }
+        app.cancel_load();
+        assert!(app.loading().is_none());
+        assert_ne!(app.panel_state(Panel::Scene).kind(), Kind::Loading);
     }
 
     #[test]

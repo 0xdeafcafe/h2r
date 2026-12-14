@@ -2886,8 +2886,6 @@ pub(crate) fn quiet_control(what: &str) -> bool {
 }
 
 /// The World's one quiet line until the game's first frame of the level.
-pub const STARTING: &str = "Starting the game\u{2026}";
-
 pub fn preparing(level: &str) -> String {
     format!("Preparing the live view of {level}\u{2026}")
 }

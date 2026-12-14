@@ -172,6 +172,11 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// A quick read should never flash a loading indicator.
+    pub(crate) fn show_notice(&self) -> bool {
+        self.elapsed >= Duration::from_millis(750)
+    }
+
     /// The notice's step: `Opening ascension (1.4 s): the structure`.
     pub fn step_text(&self) -> String {
         format!(

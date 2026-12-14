@@ -167,8 +167,11 @@ struct Held {
 
 /// The notice's step for a command that stops the window while it runs
 /// (a source or a map read from disk, every check run), else nothing.
-fn slow_step(action: &Action) -> Option<String> {
+/// With opens in the `background` a level's read stops nothing: the World
+/// says it is opening, so no notice goes before it.
+fn slow_step(action: &Action, background: bool) -> Option<String> {
     match action {
+        Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) if background => None,
         Action::OpenSource(path) => {
             let name = path
                 .file_name()
@@ -328,10 +331,10 @@ impl Studio {
             return;
         }
         if self.defer_slow
-            && let Some(at) = actions.iter().position(|a| slow_step(a).is_some())
+            && let Some(at) = actions.iter().position(|a| slow_step(a, app.loads.background).is_some())
         {
             let held = actions.split_off(at);
-            let step = slow_step(&held[0]).unwrap_or_default();
+            let step = slow_step(&held[0], app.loads.background).unwrap_or_default();
             self.held = Some(Held { actions: held, step, shown: false });
         }
         dispatch_actions(app, actions);
@@ -349,18 +352,17 @@ impl Studio {
     /// The notice of the held commands: a small window over the middle of
     /// the work area with the step they are on.
     /// A level loading on its worker (`app::loading`) shows here too, with
-    /// its stage, a bar and Cancel, while the window stays live.
-    /// The World's own card already shows the read when it is on screen
-    /// (`PlayUi::took_read_card`), so the notice leaves it out then.
+    /// a spinner and Cancel, while the window stays live.
+    /// The World's own line already says so when it is on screen
+    /// (`PlayUi::took_read_line`), so the notice leaves it out then.
     fn busy_notice(&mut self, ui: &Ui, app: &mut App) {
-        let world_shows_read = self.play.took_read_card();
-        let loading = match (&mut self.held, app.loading().filter(|_| !world_shows_read)) {
+        let world_shows_read = self.play.took_read_line();
+        let loading = match (&mut self.held, app.loading().filter(|p| !world_shows_read && p.show_notice())) {
             (Some(held), _) => {
                 held.shown = true;
                 crate::app::panel_state::Loading::step(held.step.clone())
             }
-            (None, Some(p)) => crate::app::panel_state::Loading::step(p.step_text())
-                .fraction(p.step as f32 / p.of.max(1) as f32)
+            (None, Some(p)) => crate::app::panel_state::Loading::step(format!("Opening {}", p.label))
                 .cancellable(),
             (None, None) => return,
         };
@@ -1866,7 +1868,7 @@ impl Studio {
                 // World shows launch progress or explains why the
                 // game is not there (`PlayUi::overlay`): Studio draws no
                 // picture of the level (docs/apps/studio/frame.md, "One
-                // World"). While a level reads, the pane holds the read's card
+                // World"). While a level reads, the pane holds one line and Cancel
                 // (docs/apps/studio/loading.md, "The World while a level loads").
                 viewport.hide_surface();
                 if map_visible || app.loading().is_some() {
@@ -2583,4 +2585,18 @@ pub(crate) fn snap_to_ground_action(app: &App) -> Action {
         return Action::Encounter(crate::app::EncounterAction::Ground(target));
     }
     Action::SnapToGround { align: None }
+}
+
+#[cfg(test)]
+mod slow_step_tests {
+    use super::*;
+
+    #[test]
+    fn a_level_read_on_a_worker_gets_no_notice_before_it() {
+        let open = Action::SelectMap("alpha".into());
+        assert_eq!(slow_step(&open, true), None);
+        assert_eq!(slow_step(&open, false).as_deref(), Some("Opening alpha"));
+        let source = Action::OpenSource("discs/invented.map".into());
+        assert_eq!(slow_step(&source, true).as_deref(), Some("Opening invented.map"));
+    }
 }

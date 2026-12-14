@@ -1,7 +1,7 @@
 # Loading levels off the UI thread
 
 Status: Partly built. Levels (a source's map, a Map Pack map, a package, a new map, an imported level, a Halo 1 map) and their tag documents read on a worker; a source's directory and executable, a browsed map's tags, bitmaps, models and saves still read on the UI thread.
-Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's loading card), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
+Code: `crates/apps/studio/src/app/loading.rs` (`App::start_open`, `App::poll_loads`, `TagsPlan`), `crates/apps/studio/src/app/tag_doc.rs` (`TagDoc::into_read`, `TagDoc::adopt`), `crates/apps/studio/src/ui/play/loading.rs` (the World's waiting line), `crates/apps/studio/src/app/tag_browse.rs` (`SharedCacheFiles`), `crates/tools/scenario-edit/src/session/read.rs` (`read_map`, `read_map_offering`, `Session::install`), `crates/apps/studio/src/play/warm_copy.rs` (`Pending::offered`, the play copy). Tests: `crates/apps/studio/src/app/loading_tests.rs`, `crates/apps/studio/src/api/tests/load_hold_tests.rs`, `crates/apps/studio/src/play/warm_copy.rs` (its tests).
 Switch: none (`Loads::background`, set by the window).
 
 Opening a level reads its scenario, structure, collision, pathfinding,
@@ -47,11 +47,9 @@ App::land -> Session::install / install_package / install_derived / open_referen
 2. `App::start_open` copies what the read needs out of the session
    (`Session::read_options`: whether scenes are built, the disc's scene
    palette, the cached scenes) and starts the worker. The old level
-   closes at once; the Scene, Scripts, Viewport and Inspector panels show
-   the loading state with the stage and a bar (`App::panel_state`), the
-   World holds the loading card with **Cancel** ("The World while a level
-   loads" below), and with the World off screen a notice over the work
-   area shows the same (`Studio::busy_notice`).
+   closes at once. The side panels stay quiet while the read runs. After
+   750 ms the World offers **Cancel**. When another tool covers it,
+   `Studio::busy_notice` offers the same action.
 3. The worker runs `work`: for a package, `session::package_source`
    resolves the patch over the disc's map (the disc's map alone, with
    the reason, when it does not resolve); for a new map,
@@ -166,11 +164,12 @@ file can be missing during open.
 
 ### The World while a level loads
 
-From the click to the game's first frame of the level the World shows
-one card, centred on the empty pane (`ui/play/loading.rs`, drawn by
-`PlayUi::overlay` and `PlayUi::world_note`). The game's picture replaces
-it at its first frame here (`play::world_cut`), as
-[game-view.md](game-view.md), "No loading screens", says.
+For the first 750 ms of a scenario read the editor opens silently. On longer reads and while waiting for the first game frame, the World
+holds one dim line in its middle (`ui/play/loading.rs`, drawn by
+`PlayUi::overlay` and `PlayUi::world_note`). There is no card, bar or
+loading screen. The game's picture replaces the line at its first frame
+here (`play::world_cut`), as [game-view.md](game-view.md), "No loading
+screens", says.
 
 Studio sends the opening camera with the held launch (`--editor-view`).
 The game binds the eye to the requested scenario on its first loaded
@@ -178,33 +177,26 @@ draw, after activation clears the old camera. A camera already placed
 by the tool takes precedence. Later frames follow `render.view` as usual.
 
 ```text
-┌ ─────────────────────────────────────────┐
-  OPENING LEVEL
-  Ascension
-  ● Scenario ── ○ Game ── ○ First frame
-  ████████████▌░░░░│░░░░│░░░░│░░░░│░░░░
-  Reading the structure · stage 4 of 9  1.4 s
-                                    Cancel
-└ ─────────────────────────────────────────┘
+                 ◌ Opening Ascension…  Cancel
 ```
 
-| Leg | When | Bar | Step line | Cancel |
-|---|---|---|---|---|
-| Scenario | `App::loading` is `Some` | stage of stages, a mark per stage | `Reading <stage> · stage n of N`, elapsed | yes: `App::cancel_load` |
-| Game | the game starts or connects | a sweep: nothing measures it | `Starting the game`, the link's text, or the exit and restart | no |
-| Game | the game reports a map load (`Play::game_load`) | the game's own `LoadState::fraction` | the load's stage in words, elapsed | no |
-| Frame | paired, no load, no frame here yet | a sweep | `Waiting for the level's first frame` | no |
+| When | Line | Cancel |
+|---|---|---|
+| The read takes at least 750 ms | A small dim spinner and `Opening <level>…` | yes: `App::cancel_load` |
+| The game starts, loads or has no frame here yet | `Preparing the live view of <level>…` | no |
+| The game ended and is restarting | why, then `Restarting…` | no |
+| The game stopped answering | the link's text | no |
 
-Only measured shares fill the bar; no percentage is printed. The caption
-reads `OPENING LEVEL` for the read and `STARTING LIVE VIEW` after it; the
-hero line is the level's name. Done legs are OK green, the current one
-pulses in the accent. A pane too small for the card gets one line at its
-foot with the same bar and **Cancel**.
+The Scene, Scripts and Inspector panels draw nothing for the read
+(`Loading::quiet`); `shell.state` answers it with its stage and share
+done.
 
 A failed start keeps its own card with **Restart** (`PlayUi::world_note`);
 a failed read logs `<map>: <why>` and leaves no level, as above. With the
 World on screen the work area's busy notice leaves the read out
-(`PlayUi::took_read_card`); on any other tool it shows the read.
+(`PlayUi::took_read_line`); on any other tool it shows a spinner,
+`Opening <level>...` and **Cancel**. A level read on the worker gets no
+held-command notice before it (`slow_step`).
 
 ### One open at a time
 
@@ -227,8 +219,8 @@ open drops it.
 | Who | Does |
 |---|---|
 | `main.rs` | sets `app.loads.background` for the window; adds `"loading"` to the redraw's busy reasons; polls between frames |
-| `ui.rs` | `Studio::frame` polls; the World pane hands its rect to `PlayUi::overlay` while a level reads; `Studio::busy_notice` draws the progress and Cancel when the World did not (`PlayUi::took_read_card`); `Studio::moving` keeps frames coming |
-| `ui/play/loading.rs` | the World's loading card: `scenario`, `game_load`, `waiting`, `draw` |
+| `ui.rs` | `Studio::frame` polls; the World pane hands its rect to `PlayUi::overlay` while a level reads; `Studio::busy_notice` draws the waiting line and Cancel when the World did not (`PlayUi::took_read_line`); `Studio::moving` keeps frames coming |
+| `ui/play/loading.rs` | the World's waiting line: `opening`, `draw` |
 | `App::loading()` | the open in flight as a `Progress` (label, stage, step of total, elapsed) |
 | `App::wait_loads()` | blocks until the open in flight lands (tests) |
 | `scenario_edit::session::read_map` | the level read, no session; `ReadMap` |
