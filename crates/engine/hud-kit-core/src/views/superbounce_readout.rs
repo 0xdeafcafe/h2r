@@ -1033,7 +1033,7 @@ mod tests {
         let h = hud();
         for e in h.elements.iter().filter(|e| !e.kind.is_channel()) {
             if e.id == FOCUS {
-                assert_eq!(e.at, Place::new(Anchor::Centre, (0, -204)));
+                assert_eq!(e.at, Place::new(Anchor::Centre, (0, -120)));
                 continue;
             }
             assert_eq!(e.at.anchor, Anchor::BottomLeft, "{}", e.id);
