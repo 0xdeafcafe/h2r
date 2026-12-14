@@ -1401,9 +1401,9 @@ fn particle_system_at_rate(
 // its longest sprite side) and colour, and the type's creation physics
 // (`+0x54`, its constants `+0x5c`; [`H1ParticleBirth`]), which scatters
 // the burst (docs/games/h1/objects/rebuild-effects.md, "Particle creation
-// physics"). The state sequence (fire turning to smoke), the system
-// states' emission after the burst, the random sprite and the rotation
-// rate are not carried. For object attachments we also use the system
+// physics"), and a random first sprite. The state sequence (fire turning
+// to smoke), the system states' emission after the burst, the rotational
+// draw and the rotation rate are not carried. For object attachments we also use the system
 // states’ emission rates and timing ([`attached_particle_effect`]).
 
 /// Halo 1 `pctl` sizes.
@@ -1621,10 +1621,13 @@ impl H1ParticleState {
     }
 
     /// The state as a `part`: its bitmap, sequence and blend function, its
-    /// duration plus transition as lifespan.
+    /// duration plus transition as lifespan, and a random first sprite
+    /// (see "Particle creation physics": Halo 1 makes a `pctl` particle at
+    /// frame -1, `0x0010f850`, and its first draw picks a random sprite,
+    /// `0x001108d4..0x00110910`).
     pub fn as_particle(&self) -> H1Particle {
         H1Particle {
-            flags: 0,
+            flags: RANDOM_FIRST_FRAME,
             bitmap: self.bitmap,
             collision_effect: None,
             death_effect: None,
@@ -2604,6 +2607,34 @@ mod look_tests {
         .unwrap();
         let Some(Val::Data(b)) = still.at("emitters[0].initial_speed.function") else { panic!("speed") };
         assert_ne!(u32::from_le_bytes(b[12..16].try_into().unwrap()), RADIAL_BIRTH);
+    }
+
+    /// A `pctl` particle starts at frame -1 and its first draw picks a
+    /// random sprite (`0x001108d4..0x00110910`): the state's `prt3` reads
+    /// its frame from the particle's random word over the sequence, not
+    /// the first sprite for all 35 of the frag's `fire`.
+    #[test]
+    fn a_pctl_state_draws_a_random_sprite() {
+        let fire = H1ParticleState {
+            name: "fire".into(),
+            duration: [0.1, 0.2],
+            transition: [0.1, 0.8],
+            bitmap: None,
+            sequence: 0,
+            scale: [0.01, 0.03],
+            sprite_pixels: Some(36.0),
+            colour: [[1.0; 4]; 2],
+            blend: 3,
+            physics: None,
+            collision_radius_scale: 1.0,
+        };
+        let d = def(b"prt3").unwrap();
+        let built = particle(&fire.as_particle(), &shader(), None, None, None).unwrap();
+        let r = defs::from_built(d, &built).unwrap();
+        assert_eq!(r.at("frame.input"), Some(&Val::Int(2)));
+        let Some(Val::Int(flags)) = r.at("flags") else { panic!("flags") };
+        assert_eq!(flags & 0x20, 0x20, "no blend into the next frame");
+        assert_eq!(r.at("sequence_count"), Some(&Val::Int(1)));
     }
 }
 

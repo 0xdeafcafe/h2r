@@ -72,7 +72,7 @@ fn a_chart_key_names_its_page_and_splits_back() {
 }
 
 #[test]
-fn two_lobe_phong_requires_charted_opaque_materials_with_a_complete_dynamic_probe() {
+fn two_lobe_phong_keeps_charted_highlights_independent_of_environment_mapping() {
     let mut params = Params {
         floats: vec![
             ("specular_coefficient".into(), [0.2; 4]),
@@ -125,6 +125,12 @@ fn two_lobe_phong_requires_charted_opaque_materials_with_a_complete_dynamic_prob
     assert!(params.phong(&p).is_none());
     params.floats.pop();
     assert!(params.phong(&p).is_none());
+    params.floats.retain(|(n, _)| !n.starts_with("env"));
+    let no_cube = picks(&[("environment_mapping", "none")]);
+    let shader = stored(Family::Standard, &no_cube, &params, Chart::Vertex).shader;
+    let phong = Halo3Shader::parse(&shader.to_bytes()).unwrap().phong.unwrap();
+    assert_eq!(phong.rows()[0], [0.2, 0.4, 0.5, 0.0]);
+    assert_eq!(phong.dynamic, None);
 }
 
 #[test]
@@ -822,6 +828,10 @@ fn the_self_illumination_options_and_the_custom_shader_store_their_values() {
     assert_eq!(s.transforms, [[1.0, 2.0, 0.0, 0.0], [3.0, 3.0, 0.5, 0.0]]);
     assert_eq!((s.color, s.colors), ([0.0, 0.5, 1.0, 1.0], [[0.1, 0.2, 0.3, 0.4], [1.0; 4]]));
     assert_eq!((s.intensity, &s.scalars[0..3]), (4.0, &[16.0, 4.0, 32.0][..]));
+    assert_eq!(s.scalars[3], 0.0, "ordinary masks retain their own alpha");
+    let y8 = Params { plasma_mask_luminance: true, ..params.clone() };
+    let masked = stored(Family::Standard, &plasma_picks, &y8, Chart::None).shader;
+    assert_eq!(Halo3Shader::parse(&masked.to_bytes()).unwrap().self_illum.unwrap().scalars[3], 1.0);
     assert_eq!((plasma.third, plasma.third_transform), (Some(map_key("p\\mask")), [4.0, 4.0, 0.0, 0.25]));
     assert_eq!(h3_tags::shader::Halo3Shader::parse(&plasma.to_bytes()), Some(plasma));
 
@@ -1024,6 +1034,7 @@ fn disc_narrows_plasma_noise_maps_scroll_in_opposite_directions() {
         let back = Halo3Shader::parse(&shader.to_bytes()).unwrap();
         let glow = back.self_illum.unwrap();
         assert_eq!(glow.glow, h3_tags::shader::Glow::Plasma);
+        assert_eq!(glow.scalars[3], 1.0, "Narrows' Y8 beam mask carries coverage in red");
         assert_eq!(glow.transforms, [[1.0, 1.0, 0.0, 1.0], [1.0, 1.0, 0.0, 0.0]]);
         assert_eq!(glow.animation, [[0.0; 3], [1.0, 0.0, 2.0], [0.0; 3], [0.0, 1.0, 1.0], [0.0; 3]]);
         assert_eq!(back.third, Some(h3_tags::shader::map_key(r"levels\solo\100_citadel\bitmaps\plasma_mask")));
@@ -1192,6 +1203,25 @@ fn a_decals_change_color_and_fully_modulated_tint_are_native() {
     assert_eq!(family_for(RMD, &decal("emblem_change_color", "none")), Err("albedo=emblem_change_color".into()));
     assert!(refusal_note("albedo=emblem_change_color").contains("emblem"));
     assert_eq!(refusal_note("albedo=palettized"), "");
+}
+
+#[test]
+fn sky_detail_scrolls_follow_the_bound_layers_and_leave_static_masks_alone() {
+    let params = Params {
+        animated: vec![
+            ("detail_map".into(), 5, [0.0, -1.0, 225.0]),
+            ("detail_map2".into(), 6, [0.0, -1.0, 300.0]),
+            ("detail_map_overlay".into(), 5, [0.0, 1.0, 22.0]),
+            ("self_illum_map".into(), 6, [0.0, 1.0, 8.0]),
+        ],
+        ..Default::default()
+    };
+    for (option, period) in [("two_detail_black_point", 0.0), ("two_detail_overlay", 22.0)] {
+        let sky = stored(Family::Standard, &picks(&[("albedo", option)]), &params, Chart::None).shader;
+        let ramps = Halo3Shader::parse(&sky.to_bytes()).unwrap().scroll.unwrap();
+        assert_eq!(ramps.map(|r| r[2]), [225.0, 0.0, 0.0, 300.0, period, 0.0]);
+        assert_eq!(ramps[0][1], -1.0);
+    }
 }
 
 /// A custom shader's albedo=waterfall: the mask, three layers, bump maps

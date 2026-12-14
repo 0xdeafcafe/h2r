@@ -227,7 +227,7 @@ fn refused(change: impl FnOnce(&mut PcSet)) -> Error {
 fn scenario_root(set: &mut PcSet) -> &mut Block {
     match &mut set.slots[0].as_mut().unwrap().payload {
         PcPayload::Built(b) => b,
-        PcPayload::Shared => unreachable!(),
+        PcPayload::Shared | PcPayload::Alias(_) => unreachable!(),
     }
 }
 

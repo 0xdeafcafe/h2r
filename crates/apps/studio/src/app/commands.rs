@@ -53,6 +53,17 @@ pub(crate) struct MenuItem {
     pub detail: Option<String>,
 }
 
+impl MenuItem {
+    /// The menu's words: Undo and Redo name the editor they act on ("Undo
+    /// in ascension") while they can run, the plain label otherwise.
+    pub fn title(&self) -> String {
+        match (&self.detail, &self.action) {
+            (Some(detail), Some(_)) => detail.clone(),
+            _ => self.label.to_owned(),
+        }
+    }
+}
+
 impl MenuCommand {
     const ALL: [Self; 16] = [
         Self::Save,
@@ -788,11 +799,11 @@ impl App {
     /// it logged, or why it did nothing. An action that would drop unsaved
     /// edits is refused unless `discard`, never held for a prompt.
     pub fn perform(&mut self, action: Action, discard: bool) -> Result<Vec<String>, Refused> {
-        if !discard && matches!(action, Action::Quit | Action::RestartStudio) {
-            let drafts = self.unsaved_drafts();
-            if !drafts.is_empty() {
-                return Err(Refused::Failed(format!("Unsaved drafts in {}", drafts.join(", "))));
-            }
+        // Quit, Restart and a map change hold for every unsaved edit beyond
+        // the tools (`app/pending_edits.rs`); `discard` drops them.
+        let held = self.pending_beyond_tools(&action, discard);
+        if !held.is_empty() {
+            return Err(Refused::Failed(format!("Unsaved edits in {}", held.join(", "))));
         }
         if let Some(tool) = action.discards(self) {
             if !discard {

@@ -14,6 +14,7 @@ use sim_bench::spatial::{
     sight::{BUCKET, UNKNOWN_WEAPON},
 };
 
+use crate::app::playtest::{Died, JobId, Run};
 use crate::app::playtest_shown::Shown;
 use crate::app::{Action, App};
 use crate::app::panel_state::Panel;
@@ -81,7 +82,12 @@ fn practice_rows(
     for (job, reason) in run.failed() {
         o.push(row(
             Tone::Warn,
-            format!("Seed {} failed · {reason}", job.seed),
+            format!(
+                "Seed {} failed · {}{} · {reason}",
+                job.seed,
+                job.game_type,
+                if job.swapped { " · swapped leg" } else { "" },
+            ),
         ));
     }
     if batch.matches == 0 {
@@ -203,6 +209,75 @@ fn practice_rows(
                 stats.best_chain, stats.habits.monster_bounces
             ),
         ));
+    }
+}
+
+/// What is known of one failed match, for the **Failure details** section
+/// (docs/apps/studio/playtest.md, "Where a run died"): the match named by
+/// game type, seed and leg, and a labelled row for each field the record
+/// has. A field the record does not know is left out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Failure {
+    /// `slayer s3` or `slayer s3 swapped`.
+    pub title: String,
+    pub rows: Vec<(&'static str, String)>,
+}
+
+/// The details of a failed match from its `Died` record, when it has one.
+/// The match's name always shows; the phase, tick, outcome and run
+/// directory only when the record says them; `reason` (already on the
+/// visible row) is left to that row, except where the outcome differs.
+pub fn failure_details(job: &JobId, reason: &str, died: Option<&Died>) -> Failure {
+    let mut rows = Vec::new();
+    if let Some(d) = died {
+        if !d.phase.is_empty() && d.phase != Died::ENDED {
+            rows.push(("Phase", d.phase.clone()));
+        }
+        if let Some(tick) = d.tick {
+            rows.push(("Tick", tick.to_string()));
+        }
+        if !d.outcome.is_empty() && d.outcome != reason {
+            rows.push(("Outcome", d.outcome.clone()));
+        }
+        if !d.run.is_empty() {
+            rows.push(("Run", d.run.clone()));
+        }
+        rows.push(("After", format!("{:.1} s", d.wall_s)));
+    }
+    Failure {
+        title: Died::trial_name(job),
+        rows,
+    }
+}
+
+/// The failed matches of `run`, each with its record.
+pub fn failures(run: &Run) -> Vec<Failure> {
+    run.failed()
+        .iter()
+        .map(|(job, reason)| {
+            let died = run.died().iter().find(|(j, _)| j == job).map(|(_, d)| d);
+            failure_details(job, reason, died)
+        })
+        .collect()
+}
+
+/// A **Failure details** disclosure under the rows of a practice run that
+/// has failed matches.
+fn failure_section(ui: &Ui, shown: &Shown) {
+    let Some(run) = shown.current_run() else {
+        return;
+    };
+    let failures = failures(run);
+    if failures.is_empty()
+        || !theme::fold_count(ui, "Failure details##practice-failures", failures.len(), false)
+    {
+        return;
+    }
+    for f in &failures {
+        ui.text(&f.title);
+        for (label, value) in &f.rows {
+            ui.text_disabled(format!("  {label}  ·  {value}"));
+        }
     }
 }
 
@@ -957,6 +1032,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut PlaytestUi, actions: &mut Ve
                 }
             }
         }
+        if app.playtest.game_type == crate::app::playtest::SUPERBOUNCE {
+            failure_section(ui, &app.playtest);
+        }
     });
 }
 
@@ -1107,5 +1185,67 @@ mod tests {
         );
         let tip = play_tip("Capture the Flag");
         assert!(tip.len() <= 90 && !tip.ends_with('.'), "{tip}");
+    }
+
+    fn job(seed: u64, swapped: bool) -> JobId {
+        JobId {
+            game_type: "superbounce".into(),
+            seed,
+            swapped,
+        }
+    }
+
+    fn died(phase: &str, tick: Option<u32>, outcome: &str) -> Died {
+        Died {
+            run: "run-7".into(),
+            trial: "superbounce s3".into(),
+            tick,
+            phase: phase.into(),
+            outcome: outcome.into(),
+            wall_s: 12.34,
+        }
+    }
+
+    /// A match that died with a full record shows its phase, tick, outcome,
+    /// run directory and time.
+    #[test]
+    fn a_practice_match_that_died_shows_where_it_got() {
+        let d = died("playing", Some(412), "exit status 101");
+        let f = failure_details(&job(3, false), "missing trace", Some(&d));
+        assert_eq!(f.title, "superbounce s3");
+        assert_eq!(
+            f.rows,
+            [
+                ("Phase", "playing".to_owned()),
+                ("Tick", "412".to_owned()),
+                ("Outcome", "exit status 101".to_owned()),
+                ("Run", "run-7".to_owned()),
+                ("After", "12.3 s".to_owned()),
+            ]
+        );
+    }
+
+    /// A field the record does not know is left out: no tick, the
+    /// placeholder phase of a source that said only why, an outcome that
+    /// repeats the reason, no run directory.
+    #[test]
+    fn unknown_failure_fields_are_omitted() {
+        let mut d = died(Died::ENDED, None, "missing trace");
+        d.run.clear();
+        let f = failure_details(&job(3, false), "missing trace", Some(&d));
+        assert_eq!(f.rows, [("After", "12.3 s".to_owned())]);
+        let none = failure_details(&job(3, false), "missing trace", None);
+        assert!(none.rows.is_empty());
+        assert_eq!(none.title, "superbounce s3");
+    }
+
+    /// Two failed legs of one seed read apart, in the title.
+    #[test]
+    fn two_failed_legs_of_one_seed_are_told_apart() {
+        let first = failure_details(&job(3, false), "x", Some(&died("playing", Some(1), "x")));
+        let second = failure_details(&job(3, true), "x", Some(&died("report", Some(9), "x")));
+        assert_eq!(first.title, "superbounce s3");
+        assert_eq!(second.title, "superbounce s3 swapped");
+        assert_ne!(first, second);
     }
 }

@@ -218,6 +218,9 @@ fn decorate(app: &App, v: &mut Value) {
         .map(|map| read_lenient(&app.data_root(), &package, map))
         .unwrap_or_default();
     v["package"] = json!(package);
+    // The map the listing read: what a draft, Save and Reset of its rows
+    // are keyed on (`strings.set` and `strings.reset` take it as `map`).
+    v["map"] = json!(open_name(app));
     overlay(v, &list);
 }
 
@@ -356,6 +359,18 @@ fn need_map(app: &App) -> Result<String, RpcError> {
     })
 }
 
+/// A write that names the map its listing read is refused once another
+/// map is open: the row it shows is not the open map's.
+fn same_map(p: &P, open: &str) -> Result<(), RpcError> {
+    match p.opt_str("map")? {
+        Some(listed) if !listed.eq_ignore_ascii_case(open) => Err(err(
+            code::REFUSED,
+            format!("the listing is of {listed} and {open} is open: strings.list again"),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// The text of an override: up to the game's UI buffer, no NUL.
 fn check_text(text: &str) -> Result<(), RpcError> {
     if text.encode_utf16().count() > MAX_TEXT || text.contains('\0') {
@@ -449,6 +464,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     check_text(text)?;
     let stage = p.bool("stage")?;
     let map = check_key(app, id, language)?;
+    same_map(p, &map)?;
     let package = p
         .opt_str("package")?
         .map(str::to_owned)
@@ -484,6 +500,7 @@ fn reset(app: &mut App, p: &P) -> Reply {
     let id = id_param(p)?;
     let language = language_param(p)?;
     let map = need_map(app)?;
+    same_map(p, &map)?;
     let package = p
         .opt_str("package")?
         .map(str::to_owned)
@@ -1040,6 +1057,14 @@ mod tests {
     }
 
     #[test]
+    fn a_write_for_another_maps_listing_is_refused() {
+        let other = json!({"map": "beta"});
+        assert_eq!(same_map(&P(&other), "alpha").unwrap_err().code, code::REFUSED);
+        assert!(same_map(&P(&json!({"map": "Alpha"})), "alpha").is_ok());
+        assert!(same_map(&P(&json!({})), "alpha").is_ok(), "a call that names no map writes the open one");
+    }
+
+    #[test]
     fn staging_needs_a_map_and_a_valid_text_like_a_write() {
         let mut app = App::new();
         let mut api = Api::new();
@@ -1089,7 +1114,7 @@ mod tests {
         let list = read_lenient(&data, SCRATCH, "tiny");
         assert_eq!(
             list.iter().map(|o| (o.language, o.text.as_str())).collect::<Vec<_>>(),
-            [(Language::German, "Hallo"), (Language::English, "Hi")]
+            [(Language::English, "Hi"), (Language::German, "Hallo")]
         );
         assert!(read_lenient(&data, SCRATCH, "other").is_empty());
         // Discard drops the rest without writing it.

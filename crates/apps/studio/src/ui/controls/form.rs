@@ -1,6 +1,9 @@
 //! The aligned field row: a label, its unit and a value, in one label column
 //! shared by the rows of a group. A row too narrow for that puts the value
-//! under its label, so a label is never cut.
+//! under its label, so a label is never cut. A read-only value wraps in
+//! its column ([`fact_row`]); a note and a row of commands start at the
+//! value column ([`field_note`], [`action_row`])
+//! (docs/apps/studio/design-standards.md, "Data views").
 use dear_imgui_rs::{StyleColor, Ui};
 
 use crate::theme;
@@ -24,6 +27,20 @@ pub fn field_column(ui: &Ui, fields: &[(&str, &str)]) -> f32 {
         .map(|(label, unit)| need(text_w(ui, label), text_w(ui, unit)))
         .fold(0.0, f32::max)
         .ceil()
+}
+
+/// The share of a row's width a section's label column takes at most.
+const COLUMN_SHARE: f32 = 0.45;
+
+/// The label column a section's rows share: [`field_column`], held to
+/// 45 % of the width there is. A label longer than that stacks its own
+/// value under it, rather than pushing every value of the section aside.
+pub fn section_column(ui: &Ui, fields: &[(&str, &str)]) -> f32 {
+    capped_column(field_column(ui, fields), ui.content_region_avail()[0])
+}
+
+fn capped_column(column: f32, avail: f32) -> f32 {
+    column.min((avail * COLUMN_SHARE).round().max(1.0))
 }
 
 /// One field: `label` with its faint `unit` at the end of the label column,
@@ -62,6 +79,114 @@ pub fn field_row<R>(
     }
     ui.set_cursor_screen_pos([x + column, y]);
     value(width)
+}
+
+/// A read-only field: `label` and `unit` as [`field_row`] lays them out,
+/// and `value` in `colour` (the value ink for `None`) wrapped at the value
+/// column's edge. A word or number wider than the column breaks between
+/// characters, after a separator where it can, so nothing is cut.
+pub fn fact_row(ui: &Ui, label: &str, unit: &str, value: &str, column: f32, colour: Option<[f32; 4]>) {
+    field_row(ui, label, unit, column, |width| {
+        let lines = wrap_value(value, width, |s| text_w(ui, s));
+        let [x, y] = ui.cursor_screen_pos();
+        let line = ui.text_line_height();
+        let pad = theme::space().frame_padding[1];
+        let ink = theme::faded(colour.unwrap_or(theme::TEXT), ui.clone_style().alpha());
+        {
+            let dl = theme::paint();
+            for (i, l) in lines.iter().enumerate() {
+                dl.add_text([x, y + pad + i as f32 * line], ink, l);
+            }
+        }
+        ui.dummy([width, lines.len() as f32 * line + 2.0 * pad]);
+    });
+}
+
+/// A line under a field's value (why it is invalid, in [`theme::ERROR`];
+/// where it came from, in `None`'s dim): wrapped in the value column, or
+/// across the row where the value column has no room.
+pub fn field_note(ui: &Ui, text: &str, column: f32, colour: Option<[f32; 4]>) {
+    in_value_column(ui, column, || super::note(ui, text, colour));
+}
+
+/// A row of commands on a section's fields, as the transform editor's
+/// Snap to ground: from the value column, wrapping back to it, or from
+/// the left edge where the value column has no room. Each item is placed
+/// as [`super::action_group`] places it.
+pub fn action_row<R>(ui: &Ui, column: f32, body: impl FnOnce(&mut super::ActionGroup<'_>) -> R) -> R {
+    in_value_column(ui, column, || super::action_group(ui, body))
+}
+
+/// Run `body` indented to the value column, when a value fits there.
+fn in_value_column<R>(ui: &Ui, column: f32, body: impl FnOnce() -> R) -> R {
+    let indent = value_indent(ui.content_region_avail()[0], column);
+    if indent > 0.0 {
+        ui.indent_by(indent);
+    }
+    let out = body();
+    if indent > 0.0 {
+        ui.unindent_by(indent);
+    }
+    out
+}
+
+/// How far a line under the values starts: the label column, or 0 where
+/// the rows stack.
+fn value_indent(avail: f32, column: f32) -> f32 {
+    if avail - column >= MIN_VALUE_W { column } else { 0.0 }
+}
+
+/// `text` in lines no wider than `width` by `measure`: broken at spaces
+/// and its own line breaks, and a word wider than a line broken between
+/// characters (after a `,` `.` `/` `\` `_` or `-` when one fits).
+pub(crate) fn wrap_value(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> Vec<String> {
+    let width = width.max(1.0);
+    let mut out = Vec::new();
+    for para in text.split('\n') {
+        let mut line = String::new();
+        for word in para.split(' ') {
+            let candidate = if line.is_empty() { word.to_owned() } else { format!("{line} {word}") };
+            if measure(&candidate) <= width {
+                line = candidate;
+                continue;
+            }
+            if !line.is_empty() {
+                out.push(std::mem::take(&mut line));
+            }
+            let mut rest = word;
+            // One character too wide for the line stays whole on its own.
+            while measure(rest) > width && rest.chars().nth(1).is_some() {
+                let cut = break_at(rest, width, &measure);
+                out.push(rest[..cut].to_owned());
+                rest = &rest[cut..];
+            }
+            line = rest.to_owned();
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// The byte length of the head of `word` that fits `width`: up to the last
+/// separator that fits, else every character that fits, and never less
+/// than one character.
+fn break_at(word: &str, width: f32, measure: &impl Fn(&str) -> f32) -> usize {
+    let (mut fits, mut soft) = (0, 0);
+    for (i, c) in word.char_indices() {
+        let end = i + c.len_utf8();
+        if measure(&word[..end]) > width {
+            break;
+        }
+        fits = end;
+        if matches!(c, ',' | '.' | '/' | '\\' | '_' | '-') {
+            soft = end;
+        }
+    }
+    match (soft, fits) {
+        (0, 0) => word.chars().next().map_or(word.len(), char::len_utf8),
+        (0, fits) => fits,
+        (soft, _) => soft,
+    }
 }
 
 fn text_w(ui: &Ui, text: &str) -> f32 {
@@ -107,5 +232,45 @@ mod tests {
         );
         assert_eq!(inline_width(99.0 + MIN_VALUE_W, 100.0, 80.0), None);
         assert_eq!(inline_width(400.0, 100.0, 140.0), None);
+    }
+
+    /// Seven points a character, as a fixed-pitch stand-in for the font.
+    fn seven(s: &str) -> f32 {
+        s.chars().count() as f32 * 7.0
+    }
+
+    #[test]
+    fn a_value_wraps_at_spaces_and_keeps_every_character() {
+        let text = "A sentence long enough to wrap";
+        let lines = wrap_value(text, 70.0, seven);
+        assert_eq!(lines, ["A sentence", "long", "enough to", "wrap"]);
+        assert!(lines.iter().all(|l| seven(l) <= 70.0));
+        assert_eq!(wrap_value("", 70.0, seven), [""]);
+        assert_eq!(wrap_value("one\ntwo", 700.0, seven), ["one", "two"]);
+    }
+
+    #[test]
+    fn a_huge_number_or_path_breaks_after_a_separator_not_mid_group() {
+        // 17 characters at 7 pt: 119 pt, in a 63 pt (9 character) column.
+        assert_eq!(wrap_value("1,234,567,890,123", 63.0, seven), ["1,234,", "567,890,", "123"]);
+        assert_eq!(wrap_value(r"objects\weapons\rifle", 70.0, seven), [r"objects\", r"weapons\", "rifle"]);
+        // No separator: cut at the width, and nothing is lost.
+        let lines = wrap_value("abcdefghij", 21.0, seven);
+        assert_eq!(lines, ["abc", "def", "ghi", "j"]);
+        // Narrower than one character still makes progress.
+        assert_eq!(wrap_value("ab", 1.0, seven), ["a", "b"]);
+    }
+
+    #[test]
+    fn one_long_label_does_not_widen_a_sections_column() {
+        assert_eq!(capped_column(80.0, 400.0), 80.0);
+        assert_eq!(capped_column(260.0, 400.0), 180.0);
+        assert_eq!(capped_column(260.0, 224.0), 101.0);
+    }
+
+    #[test]
+    fn lines_under_the_values_start_at_the_value_column_only_when_it_has_room() {
+        assert_eq!(value_indent(100.0 + MIN_VALUE_W, 100.0), 100.0);
+        assert_eq!(value_indent(99.0 + MIN_VALUE_W, 100.0), 0.0);
     }
 }
