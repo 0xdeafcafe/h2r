@@ -33,7 +33,7 @@ use crate::play::picture::State;
 #[derive(Default)]
 pub struct Game;
 
-const METHODS_DEFS: [(&str, &str, &str, &str, &str); 8] = [
+const METHODS_DEFS: [(&str, &str, &str, &str, &str); 9] = [
     (
         m::GAME_STATUS,
         "The one game session: instance, origin (launched by Studio, or connected), lifecycle rights, access (edit or view), endpoint, map, tick and placement, with the link's state, edit permissions and issues, the picture's state, size, rate, age, dropped frames and tick lag, and how the own game last exited with the restarts after it, and what the World draws over itself (recovery: starting, restarting, reconnecting, lost, crashed or failed). Reading it takes the newest frame. Needs the window or --serve for the link fields",
