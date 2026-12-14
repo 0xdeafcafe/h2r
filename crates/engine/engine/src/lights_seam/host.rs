@@ -72,11 +72,13 @@ pub struct RowHost<'a> {
     c: &'a Callouts<'a>,
     lights: SharedLights,
     objects: SharedObjects,
+    constants: std::sync::OnceLock<Constants>,
+    colours: std::sync::OnceLock<colour::Consts>,
 }
 
 impl<'a> RowHost<'a> {
     pub fn new(c: &'a Callouts<'a>, lights: SharedLights, objects: SharedObjects) -> Self {
-        Self { c, lights, objects }
+        Self { c, lights, objects, constants: Default::default(), colours: Default::default() }
     }
 
     /// Hand the kernel's table to the store: the seam sees it.
@@ -91,7 +93,7 @@ impl<'a> RowHost<'a> {
 
     /// The image floats the colour curve and blend read.
     fn colour_consts(&self) -> colour::Consts {
-        colour::Consts {
+        let load = || colour::Consts {
             one: self.u32_at(ONE),
             zero: self.u32_at(COLOUR_ZERO),
             small: self.u32_at(COLOUR_SMALL),
@@ -100,6 +102,11 @@ impl<'a> RowHost<'a> {
             green: self.u32_at(RADIUS_SCALE),
             blue: self.u32_at(RADIUS_MAX),
             sixth: self.u32_at(COLOUR_SIXTH),
+        };
+        if sim_players::REUSE_VIEW_INPUTS.load(std::sync::atomic::Ordering::Relaxed) {
+            *self.colours.get_or_init(load)
+        } else {
+            load()
         }
     }
 
@@ -180,11 +187,16 @@ impl RecordHost for RowHost<'_> {
     }
 
     fn constants(&self) -> Constants {
-        Constants {
+        let load = || Constants {
             one: self.u32_at(ONE),
             radius_scale: self.u32_at(RADIUS_SCALE),
             radius_max: self.u32_at(RADIUS_MAX),
             byte_scale: self.u32_at(BYTE_SCALE),
+        };
+        if sim_players::REUSE_VIEW_INPUTS.load(std::sync::atomic::Ordering::Relaxed) {
+            *self.constants.get_or_init(load)
+        } else {
+            load()
         }
     }
 

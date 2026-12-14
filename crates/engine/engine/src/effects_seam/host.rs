@@ -157,9 +157,15 @@ impl<'h, 'w, 'c> Host<'h, 'w, 'c> {
     /// holds it, and never read back (the update does not write it).
     /// `call_shared` cannot carry a by-value store, so the row moves the
     /// block itself.
-    pub async fn update(&mut self, dt: u32) -> Result<(), guest_layout::entry::EntryError> {
-        let players = self.a.read(StoreId::Players).get::<sim_players::PlayersState>();
-        self.c.write(|m| players.scatter_first_person(m))?;
+    pub async fn update(&mut self, dt: u32, publish: bool) -> Result<(), guest_layout::entry::EntryError> {
+        if publish {
+            let _time = crate::seam_static!("effect first person", "write", "bytes").time();
+            let players = self.a.read(StoreId::Players).get::<sim_players::PlayersState>();
+            self.c.write(|m| players.scatter_first_person(m))?;
+            if players.first_person.addr != 0 {
+                crate::seam_static!("effect first person", "write", "bytes").items(players.first_person.bytes.len() as u64, 0);
+            }
+        }
         let call = self.c.guest_call(&rows::UPDATE).reserve(RESERVE).ebx(self.handle).args([self.handle, dt]);
         self.c.call_shared(&rows::UPDATE, call).await?;
         Ok(())

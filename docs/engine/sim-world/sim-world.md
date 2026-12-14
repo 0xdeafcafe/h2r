@@ -345,7 +345,11 @@ siblings. Allocation is `datum_new` over the name seed `"pl"`
 
 Seat callouts scatter the player datums and globals while retaining the live
 first-person block in the arena. Row 26 captures the block on exit so later
-scatters carry its final writes.
+scatters carry its final writes. The effects walk can publish this block
+once at the first update. Its callees only read the block. The player
+scatter can reuse a comparison buffer while still reading every byte on
+each crossing. The light walk can retain the image constants until the
+end of its row.
 
 Each block keeps the address the guest's allocator gave it, which is state.
 `PlayersState::import` reads the three arrays at the tick's entry and after each row that writes them

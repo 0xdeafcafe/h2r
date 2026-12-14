@@ -150,6 +150,10 @@ fn row_15_is_a_world_row_declaring_its_callees() {
     assert!(!row.is_seam());
     assert_eq!(row.callees().len(), 3);
     for callee in row.callees() {
+        // A single publication of the first-person block is valid only
+        // while every callee treats it as read-only.
+        assert!(!callee.writes.contains(sim_world::StoreId::Players));
+        assert!(!callee.writes.contains(sim_world::StoreId::Seats));
         let covered = row.reads.union(row.writes);
         assert!(callee.reads.union(callee.writes).iter().all(|s| covered.contains(s)), "{}", callee.name);
     }
