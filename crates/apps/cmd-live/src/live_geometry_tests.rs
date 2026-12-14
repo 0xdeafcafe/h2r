@@ -3053,3 +3053,29 @@ fn machine_device_rigs_read_from_retail_maps() {
         }
     }
 }
+
+#[test]
+fn a_level_over_budget_is_simplified_and_its_unused_vertices_dropped() {
+    // A gently curved 64x64 grid of floor: 8192 triangles.
+    let n = 64;
+    let h = |x: usize, y: usize| ((x as f32) * 0.1).sin() + ((y as f32) * 0.1).cos();
+    let mut tris = Vec::new();
+    for y in 0..n {
+        for x in 0..n {
+            let p = |x: usize, y: usize| [x as f32, y as f32, h(x, y)];
+            tris.push(tri([p(x, y), p(x + 1, y), p(x + 1, y + 1)]));
+            tris.push(tri([p(x, y), p(x + 1, y + 1), p(x, y + 1)]));
+        }
+    }
+    let mut mesh = build_mesh(&tris);
+    let before = mesh.triangles();
+    assert_eq!(before, 2 * n * n);
+    mesh.simplify(0.25);
+    let after = mesh.triangles();
+    assert!(after > 0 && after <= before / 4, "{after} of {before}");
+    for (_, p) in &mesh.primitives {
+        let used: HashSet<u32> = p.indices.iter().copied().collect();
+        assert_eq!(used.len(), p.positions.len(), "every vertex is used");
+        assert_eq!(p.normals.len(), p.positions.len());
+    }
+}

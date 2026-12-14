@@ -731,6 +731,7 @@ def root_exports():
             "docs/runtime/sim-examples/ffa-4-bots.toml",
             "docs/runtime/sim-examples/firefight-beavercreek-crossfire.toml",
             "docs/runtime/sim-examples/firefight-beavercreek.toml",
+            "docs/runtime/sim-examples/goldens/README.md",
             "docs/runtime/sim-examples/light-host-corpus.toml",
             "docs/runtime/sim-examples/lockout-2v2.toml",
             "docs/runtime/sim-examples/midship-seats.toml",

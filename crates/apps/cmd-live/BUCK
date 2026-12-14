@@ -46,6 +46,7 @@ workspace_library(
     deps = [
         "//build/third-party/rust:anyhow",
         "//build/third-party/rust:flate2",
+        "//build/third-party/rust:meshopt",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
         "//build/third-party/rust:sha2-0_10",
@@ -112,6 +113,7 @@ workspace_test(
         "//build/third-party/rust:anyhow",
         "//build/third-party/rust:flate2",
         "//build/third-party/rust:gltf",
+        "//build/third-party/rust:meshopt",
         "//build/third-party/rust:png",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",

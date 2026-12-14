@@ -491,6 +491,38 @@ pub struct Primitive {
     skin: Vec<([u16; 4], [f32; 4])>,
 }
 
+impl Primitive {
+    fn simplify(&mut self, ratio: f32) {
+        let target = ((self.indices.len() as f32 * ratio) as usize / 3 * 3).max(3);
+        if target >= self.indices.len() || !self.skin.is_empty() {
+            return;
+        }
+        let indices = meshopt::simplify_decoder(
+            &self.indices,
+            &self.positions,
+            target,
+            1.0,
+            meshopt::SimplifyOptions::empty(),
+            None,
+        );
+        let mut remap = vec![u32::MAX; self.positions.len()];
+        let mut kept = Primitive { look: self.look, ..Primitive::default() };
+        for &i in &indices {
+            let v = i as usize;
+            if remap[v] == u32::MAX {
+                remap[v] = kept.positions.len() as u32;
+                kept.positions.push(self.positions[v]);
+                kept.normals.push(self.normals[v]);
+                if let Some(uv) = self.uvs.get(v) {
+                    kept.uvs.push(*uv);
+                }
+            }
+            kept.indices.push(remap[v]);
+        }
+        *self = kept;
+    }
+}
+
 /// The level, welded, one primitive per class present.
 #[derive(Clone, Debug)]
 pub struct LevelMesh {
@@ -503,6 +535,14 @@ pub struct LevelMesh {
 }
 
 impl LevelMesh {
+    /// Simplifies every primitive to about `ratio` of its triangles
+    /// (meshoptimizer, bounded by count rather than error) and drops the
+    /// vertices no triangle uses.
+    pub fn simplify(&mut self, ratio: f32) {
+        for (_, p) in &mut self.primitives {
+            p.simplify(ratio);
+        }
+    }
     pub fn triangles(&self) -> usize {
         self.primitives
             .iter()
@@ -532,6 +572,9 @@ pub fn normalize(a: [f32; 3]) -> [f32; 3] {
     if l > 0.0 { a.map(|v| v / l) } else { a }
 }
 
+/// Most triangles a level's `map.glb` carries, BSPs and backdrops together;
+/// Halo 2's largest campaign level has about 380,000.
+pub const LEVEL_TRIANGLE_BUDGET: usize = 600_000;
 /// Smallest triangle kept: twice its area, in square world units.
 const MIN_DOUBLE_AREA: f32 = 1e-6;
 /// Welding grid: 1/1024 world unit; normals to 1/64.
@@ -3083,6 +3126,20 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
             Ok((build_mesh(&level), build_mesh(&backdrop)))
         })();
         bsps.push((i, mesh));
+    }
+    // A level over the web viewer's budget (Halo 3's campaign BSPs carry
+    // millions of triangles) is simplified, every primitive alike.
+    let total: usize = bsps
+        .iter()
+        .filter_map(|(_, r)| r.as_ref().ok())
+        .map(|(l, b)| l.triangles() + b.triangles())
+        .sum();
+    if total > LEVEL_TRIANGLE_BUDGET {
+        let ratio = LEVEL_TRIANGLE_BUDGET as f32 / total as f32;
+        for (l, b) in bsps.iter_mut().filter_map(|(_, r)| r.as_mut().ok()) {
+            l.simplify(ratio);
+            b.simplify(ratio);
+        }
     }
     let mut backdrops = BTreeMap::new();
     let bsps = bsps
