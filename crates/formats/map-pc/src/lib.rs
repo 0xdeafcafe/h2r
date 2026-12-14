@@ -3,13 +3,18 @@
 //!
 //! [`PcMap::parse`] reads a whole file: the header, the tag index, the tag
 //! names and the string ids, and gives tag data by address. An MCC file
-//! stored compressed is inflated first ([`compress`]). Tag layouts are not
-//! this crate's.
+//! stored compressed is inflated first ([`compress`]). [`build::PcSet`]
+//! lays a set of tags out as an image that reader takes back. Tag layouts
+//! are not this crate's.
 //!
 //! See `docs/formats/map/pc-container.md` for each field's evidence.
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+/// Lay a set of tags out as a PC cache image.
+pub mod build;
+#[cfg(test)]
+mod build_tests;
 /// MCC's whole-file chunk compression.
 pub mod compress;
 mod header;
