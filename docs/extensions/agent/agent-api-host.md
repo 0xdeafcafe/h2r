@@ -37,6 +37,14 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' && h2 agent loads 1
   Frames are counted by present, so a load screen that presents shows its
   frames; one that does not shows the stall's time only. With frame stats
   off, `no_frame_stats` says the counts are missing.
+- **Object preparation.** `sets_ms.objects` measures elapsed time until
+  residency. `setup_object_lane_wait_ns` covers waiting for the model
+  lane and resource retirement. `setup_object_read_ns` covers the reader's
+  work before sending each message. `setup_object_read_wait_ns` measures
+  the uploader waiting for those messages and `setup_object_upload_ns`
+  covers model uploads including shader waits. The reader and uploader
+  overlap. Use the individual timings to locate a bottleneck and the
+  residency time to compare launches.
 - **Now.** While no tick has come for 500 ms, `current` is the stall so far,
   with what it has counted.
 - Seeks and cache hits are not counted (the kernel's file I/O counts bytes

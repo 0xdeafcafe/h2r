@@ -19,7 +19,7 @@ use native_render::model_load;
 use native_render::object_lighting::ShaderValues;
 use native_render::object_nodes::{Compression, decompression_rows};
 use native_render::object_program_gpu::{
-    LitBuild, LitMaterial, LitModelInput, LitObjects, LitSection, OVERRIDE_MATERIAL, lit_model, override_sections,
+    LitBuild, LitMaterial, LitModelInput, LitObjects, LitSection, OVERRIDE_MATERIAL, lit_model, lit_overrides, override_sections,
 };
 use native_render::object_streams::{StreamData, StreamFormats};
 use tags::model::RenderModelGeometry;
@@ -998,18 +998,16 @@ fn lit_parts(
     // arms' model, whatever their own materials.
     if !overlays.is_empty() && sections.iter().any(|s| !s.parts.is_empty()) {
         let every_part = override_sections(&sections);
-        for m in &overlays {
-            let theirs = lit_model(&every_part, m, &formats, &engine, &mut vertex, &mut image);
-            let shader = m[&OVERRIDE_MATERIAL].material.shader.0;
-            for (_, layer, why) in &theirs.layer_refused {
-                logging::warn_once!(
-                    target: "native_first_person",
-                    key: (u64::from(shader) << 8) | u64::from(*layer),
-                    "shield overlay shader {shader:#010x} layer {layer} does not compile: {why}"
-                );
-            }
-            build.input.append(theirs.input);
+        let materials = overlays.iter().map(|m| &m[&OVERRIDE_MATERIAL]);
+        let theirs = lit_overrides(&every_part, materials, &formats, &engine, &mut vertex, &mut image);
+        for (&(layer, shader), why) in &theirs.layer_refused {
+            logging::warn_once!(
+                target: "native_first_person",
+                key: (u64::from(shader) << 8) | u64::from(layer),
+                "shield overlay shader {shader:#010x} layer {layer} does not compile: {why}"
+            );
         }
+        build.input.append(theirs);
     }
     // The build holds the images it uploads; the cache keeps no copy.
     native_render::stage_images::release_decoded(&mut opened.images, &mut opened.layered);
