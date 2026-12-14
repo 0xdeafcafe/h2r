@@ -360,6 +360,9 @@ pub mod method {
     pub const STRINGS_LIST: &str = "strings.list";
     pub const STRINGS_SET: &str = "strings.set";
     pub const STRINGS_RESET: &str = "strings.reset";
+    pub const STRINGS_DRAFT_LIST: &str = "strings.draft.list";
+    pub const STRINGS_DRAFT_SAVE: &str = "strings.draft.save";
+    pub const STRINGS_DRAFT_DISCARD: &str = "strings.draft.discard";
     pub const TAG_CHAIN: &str = "tag.chain";
     pub const TAG_USES: &str = "tag.uses";
     pub const TAG_FOLLOW: &str = "tag.follow";
