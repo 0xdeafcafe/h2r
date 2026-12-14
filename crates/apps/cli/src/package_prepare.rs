@@ -115,6 +115,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         halo3: crate::h3_store_import::package::auto_enabled(a.no_halo3),
         map_pack: crate::mappack_cmd::auto_enabled(a.no_mappack),
         halo3_iso: None,
+        halo3_maps: None,
     };
     // The store first: the one place a stale store extracts besides
     // `h2 build`.

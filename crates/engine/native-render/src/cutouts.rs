@@ -142,10 +142,8 @@ pub fn pass_cutout_in<R: std::io::Read + std::io::Seek>(
     if lib.group_of(shader).is_none() {
         return Ok(None);
     }
-    // A shader of another game's family (a Halo 3 `rmsh`) is not a Halo 2
-    // `shad`: its alpha test is the family's to give, and no family gives
-    // one yet. It casts solid; [`other_game_shader`] lets a caller count
-    // those and name them in one summary.
+    // Other families supply their own tests once the level's textures are
+    // available. Leave their slots alone here.
     if other_game_shader(lib, shader) {
         return Ok(None);
     }

@@ -234,6 +234,46 @@ fn areas_split_a_floor_at_the_portal_and_drop_solid() {
 }
 
 #[test]
+fn leaf_areas_sum_to_the_cluster_areas() {
+    let polys = rooms(2);
+    let z = zone(&polys, &[door_portal(0, DOOR_Y[1])]);
+    for (strip, n) in [
+        (face(2, 0.0, true, [1.0, DOOR_Y[0], 0.0], [7.0, DOOR_Y[1], 0.0]).points, [0.0, 0.0, 1.0]),
+        (face(2, 1.0, true, [1.0, 0.5, 0.0], [7.0, 1.0, 0.0]).points, [0.0, 0.0, 1.0]),
+        (face(2, 0.0, true, [1.0, DOOR_Y[0], 0.0], [7.0, DOOR_Y[1], 0.0]).points, [0.0, 0.0, -1.0]),
+    ] {
+        let leaves = z.leaf_areas(&strip, n);
+        assert!(leaves.windows(2).all(|w| w[0].0 < w[1].0), "{leaves:?}");
+        assert!(leaves.iter().all(|(l, a)| *l < z.leaf_cluster.len() && *a > 0.0), "{leaves:?}");
+        let mut by_cluster: std::collections::BTreeMap<u16, f64> = std::collections::BTreeMap::new();
+        for (l, a) in &leaves {
+            *by_cluster.entry(z.leaf_cluster[*l]).or_insert(0.0) += a;
+        }
+        let want = z.areas(&strip, n);
+        assert_eq!(by_cluster.len(), want.len(), "{leaves:?} {want:?}");
+        for ((gc, ga), (wc, wa)) in by_cluster.iter().zip(&want) {
+            assert_eq!(gc, wc);
+            assert!((ga - wa).abs() < 1e-9, "{leaves:?} {want:?}");
+        }
+    }
+}
+
+#[test]
+fn every_portal_link_names_a_plane_and_the_welded_polygon_is_kept() {
+    let polys = rooms(2);
+    let z = zone(&polys, &[door_portal(0, DOOR_Y[1])]);
+    assert_eq!(z.portal_points, vec![door_portal(0, DOOR_Y[1])]);
+    assert!(!z.portal_links.is_empty());
+    for p in &z.portal_links {
+        let [x, y, w, d] = z.compiled.bsp.planes[p.plane as usize].0;
+        // The doorway's portal lies on x = door_x(0).
+        assert!((x.abs() - 1.0).abs() < 1e-5 && y.abs() < 1e-5 && w.abs() < 1e-5, "{p:?}");
+        assert!((d * x - door_x(0)).abs() < 1e-4, "{p:?}");
+    }
+    assert!(zone(&polys, &[]).portal_points.is_empty());
+}
+
+#[test]
 fn a_portal_larger_than_an_open_level_still_cuts_it() {
     // A floor alone, open above; the portal reaches far past it.
     let floor = vec![face(2, 0.0, true, [0.0, 0.0, 0.0], [10.0, 10.0, 0.0])];

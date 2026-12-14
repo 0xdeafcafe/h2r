@@ -6062,6 +6062,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "level-geo"
+version = "0.1.0"
+dependencies = [
+ "tags",
+]
+
+[[package]]
 name = "level-light"
 version = "0.1.0"
 dependencies = [
@@ -7977,6 +7984,15 @@ dependencies = [
  "map",
  "tags",
  "xiso",
+]
+
+[[package]]
+name = "pc-tags"
+version = "0.1.0"
+dependencies = [
+ "map",
+ "map-pc",
+ "tags",
 ]
 
 [[package]]
@@ -10031,6 +10047,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "host-dirs",
+ "level-geo",
  "memmap2",
  "mopp",
  "sha2 0.10.9",
@@ -11082,6 +11099,7 @@ dependencies = [
  "flate2",
  "hostfs",
  "map",
+ "map-pc",
  "sha2 0.10.9",
  "tag-defs-data",
  "thiserror 2.0.21",

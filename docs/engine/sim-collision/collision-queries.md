@@ -775,6 +775,7 @@ hook reads for the panic.
 | `trap` | only the parity comparisons (`vector_parity`, `source_audit`, the agent's trace query) decline under a trap; no hook reports it |
 | `budget` | the essential decoded BSP and its index entry exceed the remaining map budget, or the index is full; for F, the decoded tree does not fit or 16,384 programs are held |
 | `grow` | F's array is full and the growth `0x2d91d0` would take a memory-system route `sim_havok::mem` does not model (another dispatcher, a null block, the overflow object) |
+| `narrow` | an id does not fit the guest field a query writes it to (`sim_collision::bsp::boundary`) |
 
 `CollisionWorld` decodes each BSP on first use and keys it by address. It
 compares the 16 header words on every lookup. The runtime adapter watches

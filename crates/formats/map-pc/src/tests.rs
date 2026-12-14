@@ -124,6 +124,14 @@ fn image(kind: PcKind, data: &[u8]) -> Vec<u8> {
     file
 }
 
+/// An image with the header's compression words zeroed: a compressed file's
+/// stay in the image it inflates to.
+fn plain(image: &[u8]) -> Vec<u8> {
+    let mut out = image.to_vec();
+    out[0x308..0x318].fill(0);
+    out
+}
+
 /// Bytes no deflate stream shrinks.
 fn noise(len: usize) -> Vec<u8> {
     let mut x = 0x2545_f491u32;
@@ -229,7 +237,7 @@ fn a_compressed_mcc_map_reads_as_its_image() {
     let file = compress(&image).unwrap();
     assert!(file.len() < image.len());
     assert!(PcHeader::read(&file).unwrap().compressed());
-    assert_eq!(decompress(&file).unwrap(), image);
+    assert_eq!(plain(&decompress(&file).unwrap()), image);
     // A chunk that did not shrink is stored raw, its size negative.
     let table = u32::from_le_bytes(file[0x310..0x314].try_into().unwrap()) as usize;
     let count = u32::from_le_bytes(file[0x314..0x318].try_into().unwrap()) as usize;
@@ -241,9 +249,9 @@ fn a_compressed_mcc_map_reads_as_its_image() {
     let map = PcMap::parse(file.clone()).unwrap();
     assert!(map.was_compressed());
     assert!(!map.header().compressed());
-    assert_eq!(map.bytes(), image);
+    assert_eq!(plain(map.bytes()), image);
     map.validate_checksum().unwrap();
-    assert_eq!(decompress(&map.to_file(true).unwrap()).unwrap(), image);
+    assert_eq!(plain(&decompress(&map.to_file(true).unwrap()).unwrap()), image);
 }
 
 #[test]
@@ -257,7 +265,7 @@ fn a_chunk_without_its_zlib_trailer_still_reads() {
     // Drop the Adler-32: shorten the chunk by four bytes and zero them.
     file[at + size as usize - 4..at + size as usize].fill(0);
     file[table..table + 4].copy_from_slice(&(size - 4).to_le_bytes());
-    assert_eq!(decompress(&file).unwrap(), image);
+    assert_eq!(plain(&decompress(&file).unwrap()), image);
 }
 
 #[test]

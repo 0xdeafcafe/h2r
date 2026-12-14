@@ -121,10 +121,13 @@ pub enum Bail {
     /// Entry F's `hkArray` is full and its growth (`0x002d91d0`) would take
     /// a memory-system route the allocator model does not cover.
     Grow,
+    /// An id does not fit the guest field a query writes it to
+    /// (`level_geo::Narrow`, `bsp::boundary`).
+    Narrow,
 }
 
 /// The number of [`Bail`] reasons.
-pub const BAILS: usize = 9;
+pub const BAILS: usize = 10;
 
 impl Bail {
     pub const ALL: [Bail; BAILS] = [
@@ -137,6 +140,7 @@ impl Bail {
         Bail::Trap,
         Bail::Budget,
         Bail::Grow,
+        Bail::Narrow,
     ];
 
     pub fn name(self) -> &'static str {
@@ -150,6 +154,7 @@ impl Bail {
             Bail::Trap => "trap",
             Bail::Budget => "budget",
             Bail::Grow => "grow",
+            Bail::Narrow => "narrow",
         }
     }
 }

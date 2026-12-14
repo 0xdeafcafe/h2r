@@ -101,7 +101,8 @@ appends each chunk; the result's length must be the header's file size. It
 reads the deflate data without the zlib trailer, as some files leave it off
 (**Test** `a_chunk_without_its_zlib_trailer_still_reads`).
 `compress::compress` writes valid zlib streams, not the retail tool's
-bytes. The checksum is of the uncompressed image.
+bytes. The checksum is of the uncompressed image. The header's four
+compression words stay in the image a file inflates to.
 
 ## Building
 
