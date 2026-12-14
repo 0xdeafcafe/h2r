@@ -100,6 +100,25 @@ the session's project; [Studio agent](../studio-agent.md#the-scoped-read)
 has the rules, the refusals and the journal. Tokenless clients of the
 ordinary socket keep the whole API.
 
+## session.safe_start
+
+After a run that did not end, Studio starts safe and holds the last
+session back ([frame.md](../frame.md#the-session-and-a-safe-start)).
+`session.status` reads the offer as `safe_start`: `null` when there is
+none, else `{held}`, with `held` true when a session waits for Restore.
+`session.safe_start {choice}` answers it as Home's buttons do
+(`api/mod.rs`, `app/restore.rs`):
+
+| `choice` | Effect | Answer |
+|---|---|---|
+| `safe` | `App::keep_safe_start`: the default layout stays and no game starts; the next clean close writes over the held session | `restored: false` |
+| `restore` | `App::restore_after_crash`: the held session applies, as a normal start does | `restored: true` when a session was held |
+
+Each answer also gives `tool` and `home` as they stand after it. With no
+offer the call is `REFUSED`; a `choice` other than `safe` or `restore` is
+`INVALID_PARAMS`. The offer is answered once: a second call is `REFUSED`.
+`api/tests/gate1_tests.rs` tests both choices.
+
 ## studio.perf
 
 Frame time, p95, max, fps, allocations a frame, the costliest stages and

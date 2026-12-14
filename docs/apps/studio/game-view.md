@@ -770,7 +770,7 @@ map forgets it. `game.status`' `world.run` and `world.first_failure` report
 both. Tests: `studio::play::run::tests`, `studio::play::recovery::tests`,
 `studio::ui::play::recovery::tests` and `studio::play::feedback::tests`
 (`the_drop_link_fault_is_reconnecting_not_exited_and_comes_back_without_a_toast`,
-`a_deliberate_stop_stays_stopped_and_retry_ends_it`).
+`a_deliberate_stop_stays_stopped_and_retry_ends_it`). Studio Gate 1 runs the whole path as API calls in `studio::api::tests::gate1_tests`: a tool opened from the World, a string draft, `game.debug.drop_link`, the return to the same scenario, tabs and draft with no crash notice and no start queued, the draft saved; and a Stop that nothing restarts.
 
 ### Play and the warm game
 
