@@ -7,9 +7,11 @@
 //! stopped on purpose, no game       ─> Stopped
 //! restart due (rest_due)            ─> Restarting {why, restarts, max, backoff, in}
 //! exited, not restarting            ─> Crashed    {code, signal, why, tail, log, report}
-//! start failed, no exit             ─> Failed     {why}
+//! start failed, own game still up   ─> LoadFailed {why}   (the level fell back to the menu)
+//! start failed, no game             ─> Failed     {why}
 //! link reconnecting                 ─> Reconnecting {why, elapsed, gives_up_in}
 //! link lost for good                ─> Lost       {why}
+//! retry asked, no game spawned yet  ─> Retrying   {why of the last attempt, elapsed}
 //! own game up, no picture yet       ─> Starting   {steps, elapsed, slow after SLOW}
 //! otherwise                         ─> None
 //! ```
@@ -119,7 +121,15 @@ pub enum Recovery {
     Reconnecting { why: String, elapsed: Duration, gives_up_in: Duration },
     Lost { why: String },
     Crashed(Box<Crashed>),
+    /// The start failed and no game of Studio's runs.
     Failed { why: String },
+    /// The start failed while Studio's own game runs on: the level fell
+    /// back to the game's menu. The game is alive and may be paired, so
+    /// Stop stays on and Reload level ends it and starts the level again.
+    LoadFailed { why: String },
+    /// Retry was asked and no game has been spawned for it yet: the last
+    /// attempt's reason stays until the new start really begins.
+    Retrying { why: String, elapsed: Duration, slow: bool },
     /// The World was stopped on purpose: nothing starts it again but Retry.
     Stopped,
 }
@@ -156,6 +166,9 @@ pub struct Inputs<'a> {
     pub shown: bool,
     /// The World was stopped on purpose (`run::Record::is_stopped`).
     pub stopped: bool,
+    /// A retry asked and not yet started (`Play::retrying`): the last
+    /// attempt's reason and how long ago it was asked.
+    pub retrying: Option<(&'a str, Duration)>,
 }
 
 /// What is drawn over the World for `i`.
@@ -188,10 +201,10 @@ pub fn state(i: &Inputs<'_>) -> Recovery {
             gave_up: true,
         }));
     }
-    // A start that failed, the game still up or not (a level that fell
-    // back to the menu).
+    // A start that failed. With Studio's own game still up the level fell
+    // back to the menu: the game is alive, not exited.
     if let Some(why) = i.start_failure {
-        return Recovery::Failed { why: why.to_owned() };
+        return if i.child { Recovery::LoadFailed { why: why.to_owned() } } else { Recovery::Failed { why: why.to_owned() } };
     }
     match &i.link {
         LinkPhase::Reconnecting { why, elapsed } => {
@@ -203,6 +216,12 @@ pub fn state(i: &Inputs<'_>) -> Recovery {
         }
         LinkPhase::Lost(why) => return Recovery::Lost { why: why.clone() },
         _ => {}
+    }
+    // Retry asked, no game spawned for it yet: the last reason stays.
+    if !i.child && !i.paired
+        && let Some((why, elapsed)) = i.retrying
+    {
+        return Recovery::Retrying { why: why.to_owned(), elapsed, slow: elapsed >= SLOW };
     }
     if i.child && !(i.paired && i.shown) {
         let step = if !i.paired {
@@ -235,6 +254,8 @@ impl Recovery {
             Recovery::Lost { .. } => "lost",
             Recovery::Crashed(_) => "crashed",
             Recovery::Failed { .. } => "failed",
+            Recovery::LoadFailed { .. } => "load_failed",
+            Recovery::Retrying { .. } => "retrying",
             Recovery::Stopped => "stopped",
         }
     }
@@ -246,6 +267,8 @@ impl Recovery {
             Recovery::None => Phase::Idle,
             Recovery::Starting(s) if matches!(s.step, Step::Load | Step::Picture) => Phase::WaitingForMap,
             Recovery::Starting(_) => Phase::Starting,
+            Recovery::Retrying { .. } => Phase::Starting,
+            Recovery::LoadFailed { .. } => Phase::LoadFailed,
             Recovery::Restarting { .. } => Phase::RetryDue,
             Recovery::Reconnecting { .. } => Phase::Reconnecting,
             Recovery::Lost { .. } => Phase::Lost,
@@ -259,7 +282,8 @@ impl Recovery {
         match self {
             Recovery::None | Recovery::Stopped => None,
             Recovery::Starting(s) => s.slow.as_ref().map(|w| format!("waiting for {w}")),
-            Recovery::Restarting { why, .. } | Recovery::Reconnecting { why, .. } | Recovery::Lost { why } | Recovery::Failed { why } => Some(why.clone()),
+            Recovery::Restarting { why, .. } | Recovery::Reconnecting { why, .. } | Recovery::Lost { why } | Recovery::Failed { why }
+            | Recovery::LoadFailed { why } | Recovery::Retrying { why, .. } => Some(why.clone()),
             Recovery::Crashed(c) => Some(c.why.clone()),
         }
     }
@@ -292,7 +316,12 @@ impl Recovery {
                 "elapsed_ms": ms(elapsed),
                 "gives_up_in_ms": ms(gives_up_in),
             }),
-            Recovery::Lost { why } | Recovery::Failed { why } => json!({"why": why}),
+            Recovery::Lost { why } | Recovery::Failed { why } | Recovery::LoadFailed { why } => json!({"why": why}),
+            Recovery::Retrying { why, elapsed, slow } => json!({
+                "why": why,
+                "elapsed_ms": ms(elapsed),
+                "slow": slow,
+            }),
             Recovery::Stopped => json!({}),
             Recovery::Crashed(c) => json!({
                 "why": c.why,
@@ -329,8 +358,11 @@ pub enum Phase {
     Reconnecting,
     /// The link was given up on; the game may still run.
     Lost,
-    /// The process ended, or the start failed.
+    /// The process ended, or the start failed with no game left.
     Exited,
+    /// The start failed while the game runs on: the level fell back to
+    /// the game's menu. Stop and Reload level are on.
+    LoadFailed,
     /// The process ended and its start again is due.
     RetryDue,
     /// Stopped on purpose; nothing starts it but Retry.
@@ -347,6 +379,7 @@ impl Phase {
             Phase::Reconnecting => "reconnecting",
             Phase::Lost => "lost",
             Phase::Exited => "exited",
+            Phase::LoadFailed => "load_failed",
             Phase::RetryDue => "retry_due",
             Phase::Stopped => "stopped",
         }
@@ -361,6 +394,7 @@ impl Phase {
             Phase::Reconnecting => "Reconnecting",
             Phase::Lost => "Link lost",
             Phase::Exited => "Exited",
+            Phase::LoadFailed => "Level didn't load",
             Phase::RetryDue => "Retry due",
             Phase::Stopped => "Stopped",
         }
@@ -503,9 +537,12 @@ mod tests {
     fn a_failed_start_and_a_lost_link_say_why() {
         let i = Inputs { start_failure: Some("h2 not found"), ..Default::default() };
         assert_eq!(state(&i), Recovery::Failed { why: "h2 not found".into() });
-        // A level that fell back to the menu: the game is up, the start failed.
+        // A level that fell back to the menu: the game is up, the start
+        // failed. That is no exit: the game is alive and paired.
         let i = Inputs { start_failure: Some("menu"), child: true, paired: true, link: LinkPhase::Connected, ..Default::default() };
-        assert_eq!(state(&i).name(), "failed");
+        assert_eq!(state(&i), Recovery::LoadFailed { why: "menu".into() });
+        assert_eq!(phase_of(&i), Phase::LoadFailed);
+        assert_eq!(state(&i).json(), json!({"state": "load_failed", "why": "menu"}));
         let i = Inputs { link: LinkPhase::Reconnecting { why: "Broken pipe".into(), elapsed: Duration::from_secs(5) }, ..Default::default() };
         assert_eq!(
             state(&i),
@@ -584,6 +621,22 @@ mod tests {
         assert_eq!((v["phase"].as_str(), v["map"].as_str(), v["attempt"].as_u64(), v["host"].as_str()), (Some("exited"), Some("ascension"), Some(1), Some("mac")));
         assert!(v["reason"].as_str().unwrap().contains("signal 11"));
         assert_eq!(v["run"]["id"], 2);
+    }
+
+    #[test]
+    fn a_retry_keeps_the_last_reason_until_a_game_is_spawned() {
+        let mut i = Inputs { retrying: Some(("Ascension did not open", Duration::from_secs(1))), ..Default::default() };
+        assert_eq!(state(&i), Recovery::Retrying { why: "Ascension did not open".into(), elapsed: Duration::from_secs(1), slow: false });
+        assert_eq!(phase_of(&i), Phase::Starting);
+        assert_eq!(state(&i).reason().as_deref(), Some("Ascension did not open"));
+        i.retrying = Some(("x", SLOW));
+        assert_eq!(state(&i).json(), json!({"state": "retrying", "why": "x", "elapsed_ms": 8000, "slow": true}));
+        // A new failure replaces it; a spawned game walks its steps.
+        i.start_failure = Some("h2 not found");
+        assert_eq!(state(&i), Recovery::Failed { why: "h2 not found".into() });
+        i.start_failure = None;
+        i.child = true;
+        assert_eq!(state(&i).name(), "starting");
     }
 
     #[test]
