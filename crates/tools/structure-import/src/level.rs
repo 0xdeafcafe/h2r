@@ -10,19 +10,19 @@
 //! reads as a diffuse map. Transparent parts are kept. A shader without a
 //! decodable base map has no picture and adds a note.
 //!
-//! The structure's own collision is the mesh [`COLLISION_MESH`]: each
-//! collision surface's ring as a fan, wound as the surface faces, its
-//! material named by the surface's collision material and flags
-//! ([`collision_name`]). The portals are the mesh [`PORTAL_MESH`]: each
-//! portal's polygon as a fan, named `+portal` with its flags
-//! ([`portal_name`]). The build reads both back (`crate::build`).
+//! The collision is the mesh [`COLLISION_MESH`]: each collision surface's
+//! ring, the structure's own and every rigid placed instance's moved into
+//! the world, as a fan wound as the surface faces, its material named by
+//! the surface's collision material and flags ([`collision_name`]). The
+//! portals are the mesh [`PORTAL_MESH`]: each portal's polygon as a fan,
+//! named `+portal` with its flags ([`portal_name`]). The build reads both back (`crate::build`).
 
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 
 use assets::ResourceFiles;
 use map::{Map, TagId};
-use scenario_edit::collision_view::{structure_collision, surfaces_of};
+use scenario_edit::collision_view::{CollisionSurface, instance_surfaces, structure_collision, surfaces_of};
 use scenario_edit::geometry::{WorldPart, bsp_shaders, scenario_bsps, section_parts};
 use scenario_edit::scene::{BitmapRole, bitmap_role, decode_bitmap, shader_bitmaps};
 use tags::geometry::{RawSource, TagView};
@@ -98,8 +98,10 @@ pub struct Export {
     pub notes: Vec<String>,
     /// Triangles of the drawn meshes (clusters and instances).
     pub drawn_triangles: usize,
-    /// Triangles of [`COLLISION_MESH`].
+    /// Triangles of [`COLLISION_MESH`], the instances' included.
     pub collision_triangles: usize,
+    /// Collision surfaces of placed instances in [`COLLISION_MESH`].
+    pub instance_collision_surfaces: usize,
     /// Portals written to [`PORTAL_MESH`].
     pub portals: usize,
 }
@@ -188,11 +190,14 @@ pub fn export<R: Read + Seek>(
         return Err(Error::Read(format!("{path}: no geometry")));
     }
     let drawn_triangles = meshes.iter().map(|m| m.triangles.len()).sum();
-    let (collision_triangles, portals) = if opts.collision || opts.portals {
-        extras(map, id, &path, opts, &mut materials, &mut meshes, &mut notes)
+    // The drawn side's test for a placement it keeps.
+    let rigid: Vec<bool> = render.instances.iter().map(|i| i.is_rigid() && i.scale > 0.0).collect();
+    let added = if opts.collision || opts.portals {
+        extras(map, id, &path, opts, &rigid, &mut materials, &mut notes)
     } else {
-        (0, 0)
+        Added::default()
     };
+    meshes.extend(added.meshes);
     let scene = Scene {
         up: Up::Z,
         metres: Some(METRES_PER_UNIT),
@@ -205,8 +210,9 @@ pub fn export<R: Read + Seek>(
         bsp: path,
         notes,
         drawn_triangles,
-        collision_triangles,
-        portals,
+        collision_triangles: added.collision_triangles,
+        instance_collision_surfaces: added.instance_surfaces,
+        portals: added.portals,
     })
 }
 
@@ -233,26 +239,36 @@ impl ByName {
     }
 }
 
-/// Adds the collision and portal meshes `opts` asks for. What does not read
-/// is a note. Returns the collision triangles and portals written.
+/// What [`extras`] adds: its meshes and the counts of what they hold.
+#[derive(Default)]
+struct Added {
+    meshes: Vec<Mesh>,
+    collision_triangles: usize,
+    instance_surfaces: usize,
+    portals: usize,
+}
+
+/// The collision and portal meshes `opts` asks for. What does not read is a
+/// note. `rigid` is per placed instance whether the drawn side keeps it.
 fn extras<R: Read + Seek>(
     map: &mut Map<R>,
     id: TagId,
     path: &str,
     opts: &ExportOptions,
+    rigid: &[bool],
     materials: &mut Vec<Material>,
-    meshes: &mut Vec<Mesh>,
     notes: &mut Vec<String>,
-) -> (usize, usize) {
+) -> Added {
+    let mut added = Added::default();
     let Some(address) = map.tag(id).ok().and_then(|t| t.location.as_ref().map(|l| l.address)) else {
         notes.push(format!("{path}: no payload: no collision or portals"));
-        return (0, 0);
+        return added;
     };
     let bytes = match map.read_tag_bytes(id) {
         Ok(b) => b,
         Err(e) => {
             notes.push(format!("{path}: does not read: {e}: no collision or portals"));
-            return (0, 0);
+            return added;
         }
     };
     let bsp = match structure_collision(&bytes, address) {
@@ -263,47 +279,89 @@ fn extras<R: Read + Seek>(
         }
     };
     let mut names = ByName::new(materials);
-    let mut collision = 0;
     if opts.collision {
-        match &bsp {
-            Some(b) if !b.surfaces.is_empty() => {
-                let rows = match collision_rows(&bytes, address) {
-                    Ok(r) => r,
-                    Err(e) => {
-                        notes.push(format!("{path}: collision materials do not read: {e}"));
-                        Vec::new()
+        let mut surfaces = match &bsp {
+            Some(b) => surfaces_of(0, b),
+            None => Vec::new(),
+        };
+        if surfaces.is_empty() {
+            notes.push(format!("{path}: the structure has no collision of its own"));
+        }
+        // Each placement's collision, moved into the world. A definition's
+        // collision surfaces index the structure's collision materials
+        // (`sbsp +0x0c`), the same rows as the structure's own surfaces, not
+        // the render materials (`sbsp +0xa4`, `StructureRender::material_count`):
+        // `h3_convert::structure::zone` rebases them by the collision
+        // material count when it joins structures.
+        match instance_surfaces(0, &bytes, address) {
+            Ok(placed) => {
+                let (kept, skipped) = rigid_only(placed, rigid);
+                for i in skipped {
+                    let note = format!("instance {i}: placement is not rigid");
+                    if !notes.contains(&note) {
+                        notes.push(note);
                     }
-                };
-                let map: &Map<R> = map;
-                let shaders: Vec<Option<String>> =
-                    rows.iter().map(|&s| (s != TagId::NULL).then(|| tag_path(map, s))).collect();
-                let (mesh, n) = collision_mesh(b, &shaders, &mut names, materials, notes);
-                collision = n;
-                if n > 0 {
-                    meshes.push(mesh);
-                } else {
-                    notes.push(format!("{path}: no collision surface has a polygon: no `{COLLISION_MESH}` mesh"));
                 }
+                surfaces.extend(kept);
             }
-            _ => notes.push(format!("{path}: no collision: no `{COLLISION_MESH}` mesh")),
+            Err(e) => notes.push(format!("{path}: instance collision does not read: {e}")),
+        }
+        let rows = match collision_rows(&bytes, address) {
+            Ok(r) => r,
+            Err(e) => {
+                notes.push(format!("{path}: collision materials do not read: {e}"));
+                Vec::new()
+            }
+        };
+        let map: &Map<R> = map;
+        let shaders: Vec<Option<String>> =
+            rows.iter().map(|&s| (s != TagId::NULL).then(|| tag_path(map, s))).collect();
+        let c = collision_mesh(surfaces, &shaders, &mut names, materials, notes);
+        if c.triangles > 0 {
+            added.meshes.push(c.mesh);
+            added.collision_triangles = c.triangles;
+            added.instance_surfaces = c.instance_surfaces;
+        } else {
+            notes.push(format!("{path}: no collision surface has a polygon: no `{COLLISION_MESH}` mesh"));
         }
     }
-    let mut portals = 0;
     if opts.portals {
         match read_portals(&bytes, address) {
             Ok(list) if list.is_empty() => {}
             Ok(list) => {
                 let planes = bsp.as_ref().map_or(&[][..], |b| b.planes.as_slice());
                 let (mesh, n) = portal_mesh(&list, planes, &mut names, materials, notes);
-                portals = n;
                 if n > 0 {
-                    meshes.push(mesh);
+                    added.meshes.push(mesh);
+                    added.portals = n;
                 }
             }
             Err(e) => notes.push(format!("{path}: portals do not read: {e}")),
         }
     }
-    (collision, portals)
+    added
+}
+
+/// The surfaces of the structure and of placements that `rigid` keeps, and
+/// the placements left out, each once, in order. A placement past `rigid`
+/// is left out.
+fn rigid_only(surfaces: Vec<CollisionSurface>, rigid: &[bool]) -> (Vec<CollisionSurface>, Vec<usize>) {
+    let mut skipped: Vec<usize> = Vec::new();
+    let kept = surfaces
+        .into_iter()
+        .filter(|s| match s.instance {
+            None => true,
+            Some(i) if rigid.get(i).copied().unwrap_or(false) => true,
+            Some(i) => {
+                if !skipped.contains(&i) {
+                    skipped.push(i);
+                }
+                false
+            }
+        })
+        .collect();
+    skipped.sort_unstable();
+    (kept, skipped)
 }
 
 /// Per collision material row, its shader's tag ID.
@@ -345,19 +403,27 @@ fn read_portals(bytes: &[u8], address: u32) -> std::result::Result<Vec<RawPortal
     Ok(out)
 }
 
-/// The collision surfaces as one mesh, each ring a fan wound as its
-/// surface faces, and the triangles it holds.
+/// The collision mesh and what it holds.
+struct CollisionOut {
+    mesh: Mesh,
+    triangles: usize,
+    /// Surfaces of placed instances written.
+    instance_surfaces: usize,
+}
+
+/// `surfaces` as one mesh, each ring a fan wound as its surface faces,
+/// named by `shaders`, the shader path of each collision material row.
 fn collision_mesh(
-    bsp: &tags::collision::Bsp,
+    surfaces: Vec<CollisionSurface>,
     shaders: &[Option<String>],
     names: &mut ByName,
     materials: &mut Vec<Material>,
     notes: &mut Vec<String>,
-) -> (Mesh, usize) {
+) -> CollisionOut {
     let mut mesh = empty_mesh(COLLISION_MESH);
-    let (mut short, mut no_shader) = (0, 0);
+    let (mut short, mut no_shader, mut placed) = (0, 0, 0);
     let mut unnamed: std::collections::BTreeMap<u8, usize> = std::collections::BTreeMap::new();
-    for s in surfaces_of(0, bsp) {
+    for s in surfaces {
         if s.ring.len() < 3 {
             short += 1;
             continue;
@@ -378,6 +444,7 @@ fn collision_mesh(
             *unnamed.entry(left).or_default() += 1;
         }
         let material = names.get(materials, name);
+        placed += usize::from(s.instance.is_some());
         let facing = s.normal();
         let mut ring = s.ring;
         if dot(fan_normal(&ring), facing) < 0.0 {
@@ -402,8 +469,12 @@ fn collision_mesh(
             notes.push(format!("{n} collision surfaces have flags {bits:#04x} no name symbol carries"));
         }
     }
-    let n = mesh.triangles.len();
-    (mesh, n)
+    let triangles = mesh.triangles.len();
+    CollisionOut {
+        mesh,
+        triangles,
+        instance_surfaces: placed,
+    }
 }
 
 /// The portals as one mesh, each polygon a fan wound as its one-way flag
