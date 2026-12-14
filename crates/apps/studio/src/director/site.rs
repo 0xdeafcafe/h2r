@@ -61,7 +61,7 @@ impl Default for Spec {
             yaw_deg: 0.0,
             parts: Vec::new(),
             materials: Materials::default(),
-            sink: 0.3,
+            sink: 0.15,
         }
     }
 }
