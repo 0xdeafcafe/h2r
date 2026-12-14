@@ -25,7 +25,7 @@ use dear_imgui_rs::{
 use super::{Studio, controls, map_is_visible};
 use crate::app::frame::{self, Drawer, NodeType};
 use crate::app::graph::Address;
-use crate::app::shell::{Body, Page};
+use crate::app::shell::{Body, LinkPage, Page};
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
 use crate::viewport::Gpu;
@@ -623,6 +623,7 @@ impl Studio {
                 self.cinematics_document(ui, app, gpu, r.main, actions);
             }
             Body::Bench => self.bench(ui, app, gpu, r.main, actions),
+            Body::Page(page) => self.page(ui, app, page, r.main),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");
                 self.dock_body(ui, app, gpu, r.above, actions);
@@ -643,6 +644,25 @@ impl Studio {
                 self.drawer_edge(ui, app, edge, drawer.pos[1] + drawer.size[1]);
             }
         }
+    }
+
+    /// A link page that draws its own page over the whole width, whatever
+    /// the dock holds or hides: the Engine pages and Devices
+    /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with no
+    /// game paired and says how to pair one.
+    fn page(&mut self, ui: &Ui, app: &mut App, page: LinkPage, r: Rect) {
+        let _t = crate::perf::span("ui.page");
+        let title = format!("{}###page-body-{}", page.title(), page.key());
+        let window = pinned(ui.window(&title), r, WindowFlags::empty());
+        let (workspace, fonts, dialogs) = (&mut self.workspace, &self.fonts, self.dialogs);
+        window.build(|| match page {
+            LinkPage::Session => super::engine_session::draw(ui, app),
+            LinkPage::Rendering => super::engine_rendering::draw(ui, app),
+            LinkPage::Objects => super::engine_objects::draw(ui, app),
+            LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
+            // The others draw their link on the Bench (`LinkPage::body`).
+            _ => {}
+        });
     }
 
     /// ` steps the divider; Cmd+L shows the map's tags in a level and the
@@ -1480,9 +1500,10 @@ pub(super) fn cinematics_in_front(app: &App) -> bool {
 }
 
 /// The page in front has the whole width, with no dock: the level's
-/// scripts or cinematics, or a full-width editor ([`App::page_body`]).
+/// scripts or cinematics, a full-width editor or a page of its own
+/// ([`App::page_body`]).
 pub(super) fn full_width_editor(app: &App) -> bool {
-    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Bench)
+    matches!(app.page_body(app.front_page()), Body::Scripts | Body::Cinematics | Body::Bench | Body::Page(_))
 }
 
 #[cfg(test)]
@@ -1566,6 +1587,20 @@ mod page_tests {
         h.capture(&mut app, 2).unwrap();
         assert_eq!(app.front_page(), Page::World);
         assert!(h.scene.find("##document-tabs>###page-vr").is_ok(), "VR stays in the strip");
+        agrees(&app, "dock");
+
+        // The Engine pages and Devices draw their own page, whatever the
+        // dock shows or hides, and with no game paired say so.
+        for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices] {
+            app.dispatch(Action::OpenPage(link.key().into()));
+            h.capture(&mut app, 2).unwrap();
+            assert_eq!(app.front_page(), Page::Link(link));
+            assert!(h.scene.find(&format!("##document-tabs>###page-{}", link.key())).is_ok(), "{link:?}");
+            agrees(&app, crate::app::shell::Body::Page(link).id());
+        }
+        h.step(&mut app, &Step::Click("##document-tabs>###document-Map".into(), Button::Left)).unwrap();
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::World);
         agrees(&app, "dock");
 
         // Workspace > Home shows Home, and again leaves it there.

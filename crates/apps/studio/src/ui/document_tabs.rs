@@ -444,7 +444,7 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
         Page::World | Page::Doc(Doc::Map) => None,
         Page::Doc(doc) => Some(StripClose::Doc(doc)),
         Page::Link(link) => Some(StripClose::Link(link)),
-        Page::Home | Page::Devices | Page::Tags | Page::Scripts | Page::Cinematics => None,
+        Page::Home | Page::Tags | Page::Scripts | Page::Cinematics => None,
     }
 }
 
@@ -452,8 +452,11 @@ fn close_from_strip(page: Page) -> Option<StripClose> {
 fn link_tip(link: LinkPage) -> &'static str {
     match link {
         LinkPage::Vr => "VR: poses and the headset view of the paired game",
-        LinkPage::Engine => "Engine: the paired game's session, render passes and frame timing",
-        LinkPage::Films => "Films: the films and screenshots of this machine's game",
+        LinkPage::Session => "Session: the paired game's level, process, code and players",
+        LinkPage::Rendering => "Rendering: the paired game's passes, frame timing and GPU memory",
+        LinkPage::Objects => "Objects: the paired game's object table, pools and memory",
+        LinkPage::Devices => "Devices: build, install and debug apps for Apple devices, Quest and Xbox",
+        LinkPage::Films => "Captures: the films and screenshots of this machine's game",
         LinkPage::Packages => "Packages: the packages the open scenario writes to",
         LinkPage::Strings => "Strings: the string tables",
         LinkPage::Fonts => "Fonts: the fonts the menus and the HUD draw with",
@@ -477,7 +480,7 @@ mod tests {
     fn the_strip_never_closes_world() {
         assert_eq!(close_from_strip(Page::World), None);
         assert_eq!(close_from_strip(Page::Doc(Doc::Map)), None);
-        for fixed in [Page::Home, Page::Devices, Page::Tags, Page::Scripts, Page::Cinematics] {
+        for fixed in [Page::Home, Page::Tags, Page::Scripts, Page::Cinematics] {
             assert_eq!(close_from_strip(fixed), None, "{fixed:?}");
         }
         assert_eq!(close_from_strip(Page::Doc(Doc::Playlists)), Some(StripClose::Doc(Doc::Playlists)));

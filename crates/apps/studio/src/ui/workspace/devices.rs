@@ -55,6 +55,14 @@ impl Panel {
         self.error = None;
     }
 
+    /// Read the checkout once when the page shows first (an open from
+    /// `shell.open {page: "devices"}` has not read it).
+    pub(super) fn open_once(&mut self) {
+        if self.checkout.is_none() {
+            self.open();
+        }
+    }
+
     pub(super) fn select(&mut self, target: Target) {
         self.platform = PLATFORMS
             .iter()

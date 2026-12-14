@@ -1,6 +1,7 @@
 //! What the Content and Engine menus' rows do that no [`Action`] of its own
 //! does: the Games home, the tag views, the Imports and lightmaps dialogs,
-//! the game type editors and the Engine's views of the running game. The bar
+//! the game type editors and the Engine's tests of the open level. The
+//! pages (Tag repo, the Engine pages) are [`Action::OpenPage`]. The bar
 //! pushes [`Action::Row`] for a click and `shell.menu` runs the same
 //! action, so a row means one thing for the window and for an agent
 //! (docs/apps/studio/frame.md, "Content menu").
@@ -19,8 +20,6 @@ pub enum Row {
     Games,
     /// Content > All: every tag of every kind, with no filter.
     All,
-    /// Content > Tag repo: the tags of every map.
-    Tags,
     /// Content > Scenario tags: the open scenario's tags.
     MapTags,
     /// Content > Lightmaps: the Lightmaps window (`ui::lightmaps_window`).
@@ -31,10 +30,6 @@ pub enum Row {
     Playlists,
     /// Content > Game types: the .rules script editor.
     RulesScript,
-    /// Engine > Session, Rendering and Objects: views of the running game.
-    EngineSession,
-    EngineRendering,
-    EngineObjects,
     /// Engine > Playtests and Simulations.
     EngineSimulations,
     EnginePhysics,
@@ -78,7 +73,6 @@ pub(crate) fn run(app: &mut App, row: Row) {
             frame::show_repository(app);
             app.frame.tags_show_all = true;
         }
-        Row::Tags => frame::show_repository(app),
         Row::MapTags => frame::show_map_tags(app, false),
         Row::Lightmaps => app.lightmaps_view.open = true,
         Row::Imports => app.imports_show(true, None),
@@ -96,11 +90,6 @@ pub(crate) fn run(app: &mut App, row: Row) {
             leave(app);
             app.dispatch(Action::OpenDoc(Doc::Rules));
         }
-        // Pages of their own, never a lens of a hidden Bench
-        // (docs/apps/studio/frame.md, "Pages and focus").
-        Row::EngineSession => app.dispatch(Action::OpenPage("session".into())),
-        Row::EngineRendering => app.dispatch(Action::OpenPage("rendering".into())),
-        Row::EngineObjects => app.dispatch(Action::OpenPage("objects".into())),
         Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
             app.physics_lab.open = matches!(row, Row::EnginePhysics);

@@ -1137,20 +1137,128 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 
     app.open_page("vr").unwrap();
     assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
-    // The other old open actions are pages too; Strings and Fonts draw in
-    // the dock's Bench.
+    // The other old open actions are pages too, on the full-width Bench,
+    // never in the dock's, which can be hidden.
     app.dispatch(Action::OpenFonts);
     assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
-    assert_eq!(app.page_body(app.front_page()), Body::Dock);
-    app.dispatch(Action::OpenEngineBench);
-    assert_eq!(app.front_page(), Page::Link(LinkPage::Engine));
-    assert_eq!(strip(&app).0[4..], ["vr", "fonts", "engine"]);
+    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+    app.dispatch(Action::OpenPage("session".into()));
+    assert_eq!(app.front_page(), Page::Link(LinkPage::Session));
+    assert_eq!(app.page_body(app.front_page()), Body::Page(LinkPage::Session));
+    assert_eq!(strip(&app).0[4..], ["vr", "fonts", "session"]);
 
-    app.close_link_page(LinkPage::Engine);
+    app.close_link_page(LinkPage::Session);
     assert_eq!(app.front_page(), Page::World, "the page under it shows");
     app.close_link_page(LinkPage::Vr);
     assert_eq!(strip(&app).0[4..], ["fonts"]);
     assert!(app.open_page("no-such-page").is_err());
+}
+
+/// The pages the Content and Engine menus open, with what each is.
+fn menu_pages() -> [(&'static str, Page); 11] {
+    [
+        ("engine-session", Page::Link(LinkPage::Session)),
+        ("engine-rendering", Page::Link(LinkPage::Rendering)),
+        ("engine-objects", Page::Link(LinkPage::Objects)),
+        ("engine-vr", Page::Link(LinkPage::Vr)),
+        ("engine-ui", Page::Doc(Doc::Ui)),
+        ("engine-hud", Page::Doc(Doc::Hud)),
+        ("text", Page::Link(LinkPage::Strings)),
+        ("fonts", Page::Link(LinkPage::Fonts)),
+        ("films", Page::Link(LinkPage::Films)),
+        ("tags", Page::Tags),
+        ("devices", Page::Link(LinkPage::Devices)),
+    ]
+}
+
+/// Each page the menus open is a page of the strip, one of each: its menu
+/// row and its key bring the same page forward, with no game paired, no
+/// headset, no screen and no HUD; a second open is still one page; World
+/// and back finds it as it was. The Engine pages and Devices draw their
+/// own page, the others the full-width Bench, never the dock's
+/// (docs/apps/studio/frame.md, "Pages and focus").
+#[test]
+fn each_menu_page_opens_once_from_its_row_and_its_key() {
+    use super::commands::BarTarget;
+    use super::commands::menu_bar::bar_target;
+    let t = Temp::new("menu-pages");
+    let mut app = level_app(&t.0);
+    assert_eq!(app.front_page(), Page::World);
+    for (id, page) in menu_pages() {
+        let key = app.page_key(page);
+        // Devices is the bar's own button (`ui::bar`), its key the same.
+        let action = match bar_target(&app, id) {
+            Some(BarTarget::Action(action)) => action,
+            _ if id == "devices" => Action::OpenPage(key.clone()),
+            _ => panic!("{id} has no action"),
+        };
+        assert_eq!(action, Action::OpenPage(key.clone()), "{id} opens its page by its key");
+        app.dispatch(action.clone());
+        app.sync_pages();
+        assert_eq!(app.front_page(), page, "{id}");
+        app.dispatch(action);
+        app.sync_pages();
+        let (keys, lit) = strip(&app);
+        assert_eq!(keys.iter().filter(|k| **k == key).count(), 1, "{id}: one page, {keys:?}");
+        assert_eq!(lit, [key.clone()], "{id}: the one tab lit");
+        let body = app.page_body(page);
+        // The Tags home is the dock; no other page draws in the dock's Bench.
+        assert!(page == Page::Tags || body != Body::Dock, "{id}: never in the dock's Bench");
+        if let Page::Link(link) = page {
+            assert_eq!(body, link.body(), "{id}");
+        }
+        // World, then the page again by its key: the same page.
+        app.dispatch(Action::OpenPage("world".into()));
+        assert_eq!(app.front_page(), Page::World, "{id}");
+        assert!(strip(&app).0.contains(&key) || page == Page::Tags, "{id} stays in the strip");
+        app.open_page(&key).unwrap();
+        assert_eq!(app.front_page(), page, "{id} by key");
+        app.dispatch(Action::OpenPage("world".into()));
+    }
+    assert!(app.open_page("no-such-page").is_err());
+}
+
+/// Closing a page from World shows World again and takes the page out of
+/// the strip: a link page's Close page, the UI's and the HUD's tab close.
+/// The Engine pages open and close with no level open too, and say they
+/// have no game.
+#[test]
+fn a_closed_menu_page_gives_the_front_back() {
+    let t = Temp::new("menu-pages-close");
+    let mut app = level_app(&t.0);
+    for (id, page) in menu_pages() {
+        let key = app.page_key(page);
+        app.open_page(&key).unwrap();
+        assert_eq!(app.front_page(), page, "{id}");
+        match page {
+            Page::Link(link) => app.close_link_page(link),
+            Page::Doc(doc) => app.dispatch(Action::CloseDoc(doc)),
+            _ => continue,
+        }
+        app.sync_pages();
+        assert_eq!(app.front_page(), Page::World, "{id} closed");
+        assert!(!strip(&app).0.contains(&key), "{id} left the strip");
+    }
+
+    // No level, no game: the Engine pages and Devices still open and close.
+    let mut bare = App::new();
+    bare.set_data_root(t.0.join("bare"));
+    for link in [LinkPage::Session, LinkPage::Rendering, LinkPage::Objects, LinkPage::Devices] {
+        bare.open_page(link.key()).unwrap();
+        assert_eq!(bare.front_page(), Page::Link(link));
+        assert_eq!(bare.page_body(Page::Link(link)), Body::Page(link));
+        bare.close_link_page(link);
+        assert_ne!(bare.front_page(), Page::Link(link));
+    }
+    // The UI and HUD tabs open with nothing in them, and close.
+    for (key, doc) in [("ui", Doc::Ui), ("hud", Doc::Hud)] {
+        bare.open_page(key).unwrap();
+        assert_eq!(bare.front_page(), Page::Doc(doc), "{key}");
+        assert!(bare.tabs().iter().any(|t| t.doc == doc), "{key} has a tab");
+        bare.dispatch(Action::CloseDoc(doc));
+        assert!(!bare.tabs().iter().any(|t| t.doc == doc), "{key} closed");
+    }
+    assert!(bare.open_page("world").is_err(), "World needs a level");
 }
 
 /// Home is `frame.home`. Workspace > Home shows Home; a jump from Home to

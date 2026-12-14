@@ -132,7 +132,7 @@ impl LinkPage {
             LinkPage::Rendering => "Rendering",
             LinkPage::Objects => "Objects",
             LinkPage::Devices => "Devices",
-            LinkPage::Films => "Films",
+            LinkPage::Films => "Captures",
             LinkPage::Packages => "Packages",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
@@ -497,6 +497,16 @@ impl App {
             return Err(format!("{key} did not open"));
         }
         Ok(())
+    }
+
+    /// Whether [`Self::open_page`] knows `key`: a fixed page, a link page,
+    /// `ui` or `hud`, an open tab's key or a tool document's id. A known
+    /// key can still be refused (World with no level open).
+    pub fn is_page_key(&self, key: &str) -> bool {
+        LinkPage::from_key(key).is_some()
+            || matches!(key, "home" | "tags" | "world" | "scripts" | "cinematics" | "ui" | "hud")
+            || self.tabs.list().iter().any(|t| self.doc_key(t.doc) == key)
+            || super::TOOL_DOCS.into_iter().any(|d| d.tool_id() == Some(key))
     }
 
     /// The Tags home in front (Content > Tag repo, the strip's Tags):
