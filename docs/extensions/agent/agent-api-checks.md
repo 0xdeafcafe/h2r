@@ -181,7 +181,7 @@ game exposes these counters at a tick boundary. See the
 
 | Method | Access | Params and result |
 |---|---|---|
-| `collision.stats` | read | No parameters. Returns `switch`, `entries`, `decodes`, `decode_failures`, `flushes`, `bsps`, `mopps`, `bytes`, `array_bytes`, `budget_bytes`, `ring_fallbacks`, `cluster_budget_reads`, `precision` (aggregate single, reserved, double and extended x87 calls at C and D), `convex_casts` (entry I's convex casts by shape: `polygon`, `vertices`, `sphere`, `capsule`, `box`, `triangle`, and `swept` for those reached through a sweep shape), `vector` and `context` (C’s and D’s crossing exits under `answered`), and `instance`, `flood`, `visit`, `query` and `ray`, which stay zero in a running game: they hold the differential tests' comparisons. |
+| `collision.stats` | read | No parameters. Returns `switch`, `entries`, `decodes`, `decode_failures`, `flushes`, `bsps`, `mopps`, `bytes`, `array_bytes`, `budget_bytes`, `ring_fallbacks`, `cluster_budget_reads`, `precision` (aggregate single, reserved, double and extended x87 calls at C and D), `convex_casts` (entry I's convex casts by shape: `polygon`, `vertices`, `sphere`, `capsule`, `box`, `triangle`, and `swept` for those reached through a sweep shape), `live` (entry I's live hull faces since boot: `casts`, `not_level`, `offered`, `children`, `stale`, `hits`, `bails`; [below](#live-hull-faces-collisionstatslive)), `vector` and `context` (C’s and D’s crossing exits under `answered`), and `instance`, `flood`, `visit`, `query` and `ray`, which stay zero in a running game: they hold the differential tests' comparisons. |
 | `collision.trace` | read | `{start, delta, flags}` where `start` and `delta` are three finite binary32 world coordinates and `flags` is an unsigned 32-bit whole-query mask. |
 | `collision.sources` | read | No parameters. Checks the source fingerprints of each resident native BSP and MOPP against guest RAM. |
 | `collision.sources.clear` | claim | No parameters. Returns the same check and drops all resident entries from the collision world at that tick boundary. |
@@ -203,6 +203,31 @@ ground gives `hit_type: 3` and a shorter fraction than terrain alone.
 
 ```sh
 h2 agent collision.trace '{"start":[0,0,1],"delta":[0,0,-2],"flags":1}'
+```
+
+### Live hull faces: `collision.stats.live`
+
+`live` counts the steps that carry a live hull's face to a ray
+([havok-structure.md](../../engine/sim-havok/havok-structure.md), "Live hull
+faces"), since boot, each where it happens
+(`sim_collision::LiveEvent`, `CollisionWorld::count_live`). A drop that sinks
+shows which step was missing:
+
+| Field | Counts |
+|---|---|
+| `casts` | collector casts that asked for live keys: the tree was spent and live bodies were registered (`CollectorCast::gather_live`) |
+| `not_level` | of those, casts whose collection was not the level's, so the live faces were skipped |
+| `offered` | live keys handed to the walk's callbacks (`CollectorCast::live_key`) |
+| `children` | live keys answered with the face's polygon (`callbacks::level_child_counted`) |
+| `stale` | live keys answered with the empty shape: the face was no longer published |
+| `hits` | child casts on a live face that shortened the ray's fraction (`Resume::Ray` in `CollectorCast::next`) |
+| `bails` | bails in the live path: gathering the keys or writing a child |
+
+A ray that never reaches a live face leaves `offered` unchanged; keys that
+are offered and never answered show as `offered - children - stale`.
+
+```sh
+h2 agent collision.stats | jq .live
 ```
 
 Each row in `entries` gives the `name` and eight-digit guest `addr`, the

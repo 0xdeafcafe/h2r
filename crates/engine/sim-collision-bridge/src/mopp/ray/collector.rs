@@ -10,7 +10,7 @@ use sim_collision::layout::{self, mopp_ray as l};
 use sim_collision::mopp::ray::{Constants, Event, Precision, Raised, RayWalk};
 use crate::preflight::CollisionMemory;
 use sim_collision::live_faces;
-use sim_collision::{Bail, CollisionWorld, GuestRead, data_bail};
+use sim_collision::{Bail, CollisionWorld, GuestRead, LiveEvent, data_bail};
 use sim_havok::structure::POLYGON_RADIUS;
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
@@ -152,7 +152,8 @@ enum Resume {
     Walk,
     Filter(Terminal),
     Child(Terminal),
-    Ray,
+    /// The child's cast is running, for the terminal key.
+    Ray(u32),
 }
 
 /// Entry I in Rust. [`CollectorCast::run`] makes every callback itself. A
@@ -290,18 +291,23 @@ impl<'w> CollectorCast<'w> {
                     g.set_u32(body + k as u32 * 4, word)
                         .map_err(|_| Bail::Fault)?;
                 }
-                self.resume = Resume::Ray;
+                self.resume = Resume::Ray(t.key);
                 return Ok(Some(call.eax(eax).esi(self.vm).args([
                     self.vm.wrapping_add(VM_INPUT),
                     body,
                     collector,
                 ])));
             }
-            Resume::Ray => {
+            Resume::Ray(key) => {
                 let collector = self.vm_word(g, l::COLLECTOR)?;
                 let f = g
                     .u32(collector.wrapping_add(l::COLLECTOR_FRACTION))
                     .map_err(|_| Bail::Fault)?;
+                // A live face's cast that took the fraction in is a hit on it.
+                let before = self.vm_word(g, l::FRACTION)?;
+                if key >> 29 == live_faces::KEY_TYPE && f32::from_bits(f) < f32::from_bits(before) {
+                    self.world.count_live(LiveEvent::Hit);
+                }
                 g.set_u32(self.vm.wrapping_add(l::FRACTION), f)
                     .map_err(|_| Bail::Fault)?;
             }
@@ -363,31 +369,54 @@ impl<'w> CollectorCast<'w> {
 
     /// The next live face key over the ray, from the set gathered at the
     /// first ask. With no live bodies, or a collection that is not the
-    /// level, there are none and nothing is read.
+    /// level, there are none and nothing is read. Each step of the path is
+    /// counted for `collision.stats` ([`LiveEvent`]).
     fn live_key(&mut self, g: &impl Memory) -> Result<Option<u32>, Bail> {
         if self.live.is_none() {
-            let mut keys = Vec::new();
-            if live_faces::bodies() && self.collection_is_level(g) {
-                let at = |off: u32| -> Result<[f32; 3], Bail> {
-                    let mut p = [0.0; 3];
-                    for (k, v) in p.iter_mut().enumerate() {
-                        let word = g
-                            .u32(self.vm.wrapping_add(off + 4 * k as u32))
-                            .map_err(|_| Bail::Fault)?;
-                        *v = f32::from_bits(word);
-                    }
-                    Ok(p)
-                };
-                let (from, to) = (at(VM_INPUT)?, at(VM_INPUT + l::INPUT_TO)?);
-                // The polygon radius word, as the polygon builder reads it.
-                let radius = f32::from_bits(g.u32(POLYGON_RADIUS).map_err(|_| Bail::Fault)?);
-                let min = std::array::from_fn(|k| from[k].min(to[k]) - radius);
-                let max = std::array::from_fn(|k| from[k].max(to[k]) + radius);
-                live_faces::overlapping(min, max, &mut keys);
-            }
+            let keys = match self.gather_live(g) {
+                Ok(keys) => keys,
+                Err(bail) => {
+                    self.world.count_live(LiveEvent::Bail);
+                    return Err(bail);
+                }
+            };
             self.live = Some(keys.into_iter());
         }
-        Ok(self.live.as_mut().and_then(Iterator::next))
+        let key = self.live.as_mut().and_then(Iterator::next);
+        if key.is_some() {
+            self.world.count_live(LiveEvent::Offered);
+        }
+        Ok(key)
+    }
+
+    /// The live face keys overlapping the ray's box.
+    fn gather_live(&self, g: &impl Memory) -> Result<Vec<u32>, Bail> {
+        let mut keys = Vec::new();
+        if !live_faces::bodies() {
+            return Ok(keys);
+        }
+        self.world.count_live(LiveEvent::Cast);
+        if !self.collection_is_level(g) {
+            self.world.count_live(LiveEvent::NotLevel);
+            return Ok(keys);
+        }
+        let at = |off: u32| -> Result<[f32; 3], Bail> {
+            let mut p = [0.0; 3];
+            for (k, v) in p.iter_mut().enumerate() {
+                let word = g
+                    .u32(self.vm.wrapping_add(off + 4 * k as u32))
+                    .map_err(|_| Bail::Fault)?;
+                *v = f32::from_bits(word);
+            }
+            Ok(p)
+        };
+        let (from, to) = (at(VM_INPUT)?, at(VM_INPUT + l::INPUT_TO)?);
+        // The polygon radius word, as the polygon builder reads it.
+        let radius = f32::from_bits(g.u32(POLYGON_RADIUS).map_err(|_| Bail::Fault)?);
+        let min = std::array::from_fn(|k| from[k].min(to[k]) - radius);
+        let max = std::array::from_fn(|k| from[k].max(to[k]) + radius);
+        live_faces::overlapping(min, max, &mut keys);
+        Ok(keys)
     }
 
     /// Whether the VM's collection has the level's child method.
@@ -651,6 +680,57 @@ mod tests {
             assert!(cast.next(&mut g, &c).unwrap().is_none());
             assert_eq!(g.u8(COLLECTOR + 0x10).unwrap(), 0);
             assert_eq!(g.u32(RESULT + 0x18).unwrap(), f(1.0));
+        }
+
+        #[test]
+        fn a_cast_that_hits_a_live_face_is_counted_from_the_key_to_the_hit() {
+            static EPOCH: Epoch = Epoch::new();
+            let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+            let world = CollisionWorld::new(&EPOCH);
+            live_faces::register_bodies();
+            publish_box();
+            let mut g = scene();
+            let mut c = cpu();
+            begin(&mut g, &c, &world).run(&mut g, &mut c).unwrap();
+            hulls::publish(Vec::new());
+            let live = world.stats().live;
+            assert_eq!((live.casts, live.not_level, live.bails, live.stale), (1, 0, 0, 0));
+            // Only the faces the ray crosses are offered, and each is answered.
+            assert!(live.offered >= 1, "{live:?}");
+            assert_eq!(live.children, live.offered, "{live:?}");
+            assert!(live.hits >= 1, "{live:?}");
+        }
+
+        #[test]
+        fn a_cast_over_another_collection_skips_the_live_faces_and_says_so() {
+            static EPOCH: Epoch = Epoch::new();
+            let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+            let world = CollisionWorld::new(&EPOCH);
+            live_faces::register_bodies();
+            publish_box();
+            let mut g = scene();
+            // Not the level's child method: the keys are never read.
+            g.set_u32(COLLECTION_VT + l::COLLECTION_CHILD, target::BSP_CHILD).unwrap();
+            let c = cpu();
+            let mut cast = begin(&mut g, &c, &world);
+            assert!(cast.next(&mut g, &c).unwrap().is_none());
+            hulls::publish(Vec::new());
+            let live = world.stats().live;
+            assert_eq!((live.casts, live.not_level), (1, 1));
+            assert_eq!((live.offered, live.children, live.hits, live.bails), (0, 0, 0, 0));
+        }
+
+        #[test]
+        fn a_cast_with_no_live_bodies_asks_for_no_live_keys() {
+            static EPOCH: Epoch = Epoch::new();
+            let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+            let world = CollisionWorld::new(&EPOCH);
+            live_faces::register_bodies();
+            hulls::publish(Vec::new());
+            let mut g = scene();
+            let mut c = cpu();
+            begin(&mut g, &c, &world).run(&mut g, &mut c).unwrap();
+            assert_eq!(world.stats().live, sim_collision::LiveStats::default());
         }
     }
 }

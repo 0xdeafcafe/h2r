@@ -56,7 +56,7 @@ use crate::glue::Memory;
 use sim_collision::mopp::ray::Precision;
 use crate::preflight::CollisionMemory;
 use crate::queries::instance::{self, Query};
-use sim_collision::{Bail, CollisionWorld, data_bail, layout};
+use sim_collision::{Bail, CollisionWorld, LiveEvent, data_bail, layout};
 use guest_layout::entry::GuestCall;
 use runtime::CpuAbi;
 use sim_core::det::{Fp, St, X87};
@@ -234,7 +234,7 @@ pub fn call(
     let mut fp = Fp::guest(cpu.mxcsr);
     let eax = match c.target {
         target::GROUP_FILTER => group_filter(g, this, arg(0)?, arg(1)?, arg(2)?, arg(3)?)?,
-        target::LEVEL_CHILD => level_child(g, &mut fp, arg(0)?, arg(1)?)?,
+        target::LEVEL_CHILD => level_child_counted(g, world, &mut fp, arg(0)?, arg(1)?)?,
         target::BSP_CHILD => bsp_child(g, this, arg(0)?, arg(1)?, cpu.mxcsr)?,
         target::INSTANCE_CHILD => instance_child(g, this, arg(0)?, arg(1)?)?,
         target::LIST_CHILD => list_element(g, this, arg(0)?, 0)?,
@@ -858,6 +858,29 @@ fn transform_shape(g: &mut impl CollisionMemory, buffer: u32, child: u32) -> Res
         wr(g, child.wrapping_add(6), &1u16.to_le_bytes())?;
     }
     Ok(())
+}
+
+/// [`level_child`] for the ray collector's callback, counting a live key's
+/// answer for `collision.stats` ([`LiveEvent`]): a live face's child, the
+/// empty shape a stale key gets, or a bail.
+fn level_child_counted(
+    g: &mut impl CollisionMemory,
+    world: &CollisionWorld,
+    fp: &mut Fp,
+    key: u32,
+    buffer: u32,
+) -> Result<u32, Bail> {
+    if key >> 29 != sim_collision::live_faces::KEY_TYPE {
+        return level_child(g, fp, key, buffer);
+    }
+    let stale = matches!(sim_collision::live_faces::face(key), sim_collision::live_faces::Lookup::Stale);
+    let child = level_child(g, fp, key, buffer);
+    world.count_live(match (&child, stale) {
+        (Err(_), _) => LiveEvent::Bail,
+        (Ok(_), true) => LiveEvent::Stale,
+        (Ok(_), false) => LiveEvent::Child,
+    });
+    child
 }
 
 /// `0x001ef950`, `ret 8`: the level collection's child for `key` in

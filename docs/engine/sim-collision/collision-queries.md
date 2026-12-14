@@ -402,6 +402,17 @@ answers `collides: true` from. Tests: `hulls::tests`,
 
 The level's Havok ray (entry I) also sees the hulls' faces, as extra keys after the tree's own ([havok-structure.md](../sim-havok/havok-structure.md), "Live hull faces"), so a vehicle's wheel rays find a live hull as ground.
 
+`collision.stats` counts this path in its `live` block, per world and since
+boot: `casts` (casts that reached the live keys with live bodies
+registered), `not_level` (of those, casts over a collection that is not the
+level's, which skip the live faces), `offered` (keys handed to the walk's
+callbacks), `children` and `stale` (a live key's child answered with the
+polygon or the empty shape), `hits` (a live face's cast that shortened the
+fraction) and `bails` (a fault gathering the keys, a refused child). Each
+counts where it happens: `CollectorCast::gather_live` and `live_key`,
+`callbacks::level_child_counted` and the `Resume::Ray` step of
+`CollectorCast::next`. See [agent-api-checks.md](../../extensions/agent/agent-api-checks.md#collision-the-native-collision-world).
+
 A hull's hit has no leaf run (`+0x4c` is -1), and the lighting's structure
 hit `0x0014ac60` indexes the structure's run table with that word. Both of
 its callers get the same answer for such a hit, nothing resolved, as for a

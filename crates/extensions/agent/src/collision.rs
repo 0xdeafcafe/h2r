@@ -4,7 +4,7 @@
 //! globals, so the answer needs no guest memory.
 
 use crate::{Access, Agent};
-use agent_proto::collision::{EntryStats, Precision, RayParity, Stats, method};
+use agent_proto::collision::{EntryStats, LiveStats, Precision, RayParity, Stats, method};
 use sim_collision::{self as world, Bail, Entry};
 
 /// Registers `collision.*` on `agent`.
@@ -74,6 +74,15 @@ fn wire(s: &world::Stats) -> Stats {
         flood: parity(&s.flood),
         visit: parity(&s.visit),
         query: parity(&s.query),
+        live: LiveStats {
+            casts: s.live.casts,
+            not_level: s.live.not_level,
+            offered: s.live.offered,
+            children: s.live.children,
+            stale: s.live.stale,
+            hits: s.live.hits,
+            bails: s.live.bails,
+        },
         ray: RayParity {
             matched: s.ray.matched,
             mismatched: s.ray.mismatched,
@@ -121,7 +130,12 @@ mod tests {
         s.ray.matched = 11;
         s.ray.unverified[Bail::Float as usize] = 2;
         s.ray.first_mismatch = Some("different step at observation 3".into());
+        s.live = sim_collision::LiveStats { casts: 9, not_level: 2, offered: 8, children: 6, stale: 1, hits: 4, bails: 3 };
         let w = wire(&s);
+        assert_eq!(
+            (w.live.casts, w.live.not_level, w.live.offered, w.live.children, w.live.stale, w.live.hits, w.live.bails),
+            (9, 2, 8, 6, 1, 4, 3)
+        );
         let names: Vec<&str> = w.entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(
             names,
@@ -199,5 +213,6 @@ mod tests {
         a.between_slices(&mut NoGuest, 0);
         let line = rx.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
         assert!(line.contains("\"vector_context\""), "{line}");
+        assert!(line.contains("\"live\":{\"casts\":"), "{line}");
     }
 }
