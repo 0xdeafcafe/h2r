@@ -1832,6 +1832,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
         // The last walk's world draws by lightmap source, for `lighting.state`.
         crate::bundle_world::DRAWN.publish();
         crate::options::set_reflections(options.reflections);
+        crate::options::set_soft_particles(options.soft_particles);
         // The Dynamic lighting's world stage notes the sun again in this walk,
         // so a walk with none draws no glare.
         crate::glamour::note_sun(None);

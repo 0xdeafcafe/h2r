@@ -139,9 +139,101 @@ pub fn view(camera: &RenderCamera) -> View {
     }
 }
 
+/// What a sprite's window holds at its edges, on level 0 of its sheet
+/// (`render.particles` `sprites`; docs/extensions/agent/agent-api-render-checks.md,
+/// "render.particles"). A sprite whose art does not fade out before its
+/// window's edge draws its quad's boundary as a hard line.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SpriteEdges {
+    /// The window in texels, `(x0, x1, y0, y1)`, inclusive, rounded out
+    /// and clamped to the sheet; the whole sheet for an empty window.
+    pub texels: [u32; 4],
+    /// The largest `max(r, g, b) * a` (0..1, what an additive blend adds)
+    /// on each edge of the window: left column, right, top row, bottom.
+    pub edge: [f32; 4],
+    /// The largest alpha (0..1) on each edge, in the same order.
+    pub edge_alpha: [f32; 4],
+    /// The largest `max(r, g, b) * a` anywhere in the window.
+    pub peak: f32,
+}
+
+/// [`SpriteEdges`] of `window` (`(u0, u1, v0, v1)`, a [`Sprite`]'s) on
+/// `image`'s level 0.
+pub fn sprite_edges(image: &Image, window: [f32; 4]) -> SpriteEdges {
+    let (w, h) = (image.width.max(1), image.height.max(1));
+    let span = |lo: f32, hi: f32, n: u32| -> (u32, u32) {
+        if !lo.is_finite() || !hi.is_finite() || hi <= lo {
+            return (0, n - 1);
+        }
+        let a = (lo * n as f32).floor().clamp(0.0, (n - 1) as f32) as u32;
+        let b = ((hi * n as f32).ceil() - 1.0).clamp(a as f32, (n - 1) as f32) as u32;
+        (a, b)
+    };
+    let (x0, x1) = span(window[0], window[1], w);
+    let (y0, y1) = span(window[2], window[3], h);
+    let texel = |x: u32, y: u32| -> (f32, f32) {
+        let i = ((y * w + x) * 4) as usize;
+        match image.rgba.get(i..i + 4) {
+            Some(p) => {
+                let a = f32::from(p[3]) / 255.0;
+                (f32::from(p[0].max(p[1]).max(p[2])) / 255.0 * a, a)
+            }
+            None => (0.0, 0.0),
+        }
+    };
+    let most = |points: &mut dyn Iterator<Item = (u32, u32)>| {
+        points.fold((0.0f32, 0.0f32), |(l, a), (x, y)| {
+            let (tl, ta) = texel(x, y);
+            (l.max(tl), a.max(ta))
+        })
+    };
+    let left = most(&mut (y0..=y1).map(|y| (x0, y)));
+    let right = most(&mut (y0..=y1).map(|y| (x1, y)));
+    let top = most(&mut (x0..=x1).map(|x| (x, y0)));
+    let bottom = most(&mut (x0..=x1).map(|x| (x, y1)));
+    let peak = most(&mut (y0..=y1).flat_map(|y| (x0..=x1).map(move |x| (x, y)))).0;
+    SpriteEdges {
+        texels: [x0, x1, y0, y1],
+        edge: [left.0, right.0, top.0, bottom.0],
+        edge_alpha: [left.1, right.1, top.1, bottom.1],
+        peak,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A sheet of two 4x4 sprites side by side: the left one a soft blob
+    /// (dark at its border), the right one bright to its edges. The edge
+    /// read tells them apart, rounds the window out to whole texels and
+    /// reads the whole sheet for an empty window.
+    #[test]
+    fn a_sprite_bright_to_its_edge_reads_as_such() {
+        let (w, h) = (8u32, 4u32);
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let i = ((y * w + x) * 4) as usize;
+                let lit = if x < 4 { (1..3).contains(&x) && (1..3).contains(&y) } else { true };
+                if lit {
+                    rgba[i..i + 4].copy_from_slice(&[255, 128, 0, 255]);
+                }
+            }
+        }
+        let image = Image::from_rgba(w, h, rgba, Vec::new());
+        let blob = sprite_edges(&image, [0.0, 0.5, 0.0, 1.0]);
+        assert_eq!(blob.texels, [0, 3, 0, 3]);
+        assert_eq!(blob.edge, [0.0; 4], "the blob fades before its edge");
+        assert_eq!(blob.peak, 1.0);
+        let block = sprite_edges(&image, [0.5, 1.0, 0.0, 1.0]);
+        assert_eq!(block.texels, [4, 7, 0, 3]);
+        assert_eq!(block.edge, [1.0; 4]);
+        assert_eq!(block.edge_alpha, [1.0; 4]);
+        // A window that ends inside a texel takes that texel.
+        assert_eq!(sprite_edges(&image, [0.1, 0.45, 0.3, 0.6]).texels, [0, 3, 1, 2]);
+        assert_eq!(sprite_edges(&image, [0.0; 4]).texels, [0, 7, 0, 3], "no window: the sheet");
+    }
 
     fn camera() -> RenderCamera {
         RenderCamera {

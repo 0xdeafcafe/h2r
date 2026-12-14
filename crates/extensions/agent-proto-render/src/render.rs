@@ -988,6 +988,8 @@ pub struct CaptureOptions {
     pub lightmaps: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sharpen: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soft_particles: Option<String>,
 }
 
 impl CaptureOptions {
@@ -1005,6 +1007,7 @@ impl CaptureOptions {
             ("lightmap_filtering", &self.lightmap_filtering),
             ("lightmaps", &self.lightmaps),
             ("sharpen", &self.sharpen),
+            ("soft_particles", &self.soft_particles),
         ]
         .into_iter()
         .filter_map(|(row, v)| v.as_deref().map(|v| (row, v)))
@@ -1018,7 +1021,7 @@ impl CaptureOptions {
 
     /// The values each row takes, as the renderer's options spell them
     /// (`native_render::options`, which a test holds this table to).
-    pub const VALUES: [(&'static str, &'static [&'static str]); 11] = [
+    pub const VALUES: [(&'static str, &'static [&'static str]); 12] = [
         ("lighting", &["retail", "dynamic", "relight-on", "relight-off"]),
         ("shadows", &["retail", "high", "ultra", "off"]),
         ("reflections", &["retail", "planar", "full"]),
@@ -1030,6 +1033,7 @@ impl CaptureOptions {
         ("lightmap_filtering", &["retail", "bicubic"]),
         ("lightmaps", &["retail", "rebaked"]),
         ("sharpen", &["off", "on"]),
+        ("soft_particles", &["off", "on"]),
     ];
 
     /// Refuses a value no row takes, naming the row and what it takes.
@@ -1347,6 +1351,35 @@ pub struct RenderParticlesParams {
     /// At most this many systems (default 50).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub limit: Option<u32>,
+    /// Also answer each system's sheet and sprite table, with what each
+    /// sprite's window holds at its edges ([`RenderParticleSprite`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sprites: Option<bool>,
+}
+
+/// One sprite of a system's table, as `render.particles {sprites: true}`
+/// answers it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct RenderParticleSprite {
+    /// The sequence and the frame in it (the table's stride is the
+    /// longest sequence; a sequence's own count is `frames`).
+    pub sequence: u32,
+    pub frame: u32,
+    /// The sequence's frame count as the table holds it.
+    pub frames: u32,
+    /// `(u0, u1, v0, v1)` in the sheet's uv.
+    pub window: [f32; 4],
+    /// The registration point, in the sheet's uv.
+    pub registration: [f32; 2],
+    /// The window in texels of level 0, `(x0, x1, y0, y1)` inclusive.
+    pub texels: [u32; 4],
+    /// The largest `max(r, g, b) * a` (0..1) on the window's left, right,
+    /// top and bottom edge: above 0 there, the quad's edge can show.
+    pub edge: [f32; 4],
+    /// The largest alpha on the same edges.
+    pub edge_alpha: [f32; 4],
+    /// The largest `max(r, g, b) * a` in the window.
+    pub peak: f32,
 }
 
 /// A value's smallest and largest over a system's particles.
@@ -1400,6 +1433,19 @@ pub struct RenderParticleSystem {
     /// The nearest particle to the main view's camera.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nearest: Option<f32>,
+    /// With `sprites`: the sheet's size in texels, `[width, height]`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheet: Option<[u32; 2]>,
+    /// With `sprites`: the definition's flags (`particle_system` `FLAGS`,
+    /// hex) and its sequence fields: the first, how many the random pick
+    /// spans, how many the table has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flags: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sequence: Option<[i64; 3]>,
+    /// With `sprites`: the sprite table, each sprite's edges read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sprites: Vec<RenderParticleSprite>,
 }
 
 /// `render.particles`' answer.

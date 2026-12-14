@@ -4,10 +4,10 @@
 //! their particles hold. Computed on request, on the CPU, from the
 //! published set alone (`native_render::particle_ranges`).
 
-use agent_proto_render::{ParticleRange, RenderParticleSystem, RenderParticles, RenderParticlesParams};
+use agent_proto_render::{ParticleRange, RenderParticleSprite, RenderParticleSystem, RenderParticles, RenderParticlesParams};
 use native_render::frame_graph::particles::drawn_by_toggle;
 use native_render::particle_ranges::{self, Range};
-use native_render::particle_set::Set;
+use native_render::particle_set::{Set, System, sprite_edges};
 
 /// Systems an answer holds when the params give no limit.
 const DEFAULT_LIMIT: usize = 50;
@@ -71,9 +71,48 @@ fn answer(set: &Set, eye: Option<[f32; 3]>, p: &RenderParticlesParams) -> Render
             normalized_age: range(r.life),
             bbox: if live == 0 { [[0.0; 3]; 2] } else { r.bbox },
             nearest: r.nearest,
+            sheet: None,
+            flags: None,
+            sequence: None,
+            sprites: Vec::new(),
         });
+        if p.sprites == Some(true) {
+            sprites_of(s, systems.last_mut().expect("just pushed"));
+        }
     }
     RenderParticles { total: set.systems.len() as u32, systems }
+}
+
+/// `sprites`: the system's sheet, its sequence fields and its sprite table,
+/// each sprite's window read at its edges (`particle_set::sprite_edges`).
+/// The table is `sequences` rows of `frames` (the longest sequence); a
+/// row's own count is in each sprite's `_pad[0]`.
+fn sprites_of(s: &System, out: &mut RenderParticleSystem) {
+    let d = &s.definition;
+    let image = &s.bitmap.image;
+    out.sheet = Some([image.width, image.height]);
+    out.flags = Some(format!("{:#x}", d.flags));
+    out.sequence = Some([i64::from(d.sequence_first), i64::from(d.sequence_pick), i64::from(d.sequences)]);
+    let stride = d.frames.max(1) as usize;
+    out.sprites = s
+        .sprites
+        .iter()
+        .enumerate()
+        .map(|(i, sprite)| {
+            let e = sprite_edges(image, sprite.window);
+            RenderParticleSprite {
+                sequence: (i / stride) as u32,
+                frame: (i % stride) as u32,
+                frames: sprite._pad[0] as u32,
+                window: sprite.window,
+                registration: sprite.registration,
+                texels: e.texels,
+                edge: e.edge,
+                edge_alpha: e.edge_alpha,
+                peak: e.peak,
+            }
+        })
+        .collect();
 }
 
 #[cfg(test)]
@@ -142,10 +181,33 @@ mod tests {
         assert!(!all.systems[2].drawn);
 
         // A filter keeps matching paths, any case; the total stays the set's.
-        let one = answer(&set, None, &RenderParticlesParams { filter: Some("SMOKE".into()), limit: None });
+        let one = answer(&set, None, &RenderParticlesParams { filter: Some("SMOKE".into()), limit: None, sprites: None });
         assert_eq!((one.total, one.systems.len(), one.systems[0].index), (3, 1, 1));
         assert_eq!(one.systems[0].nearest, None, "no camera, no distance");
-        let capped = answer(&set, None, &RenderParticlesParams { filter: None, limit: Some(2) });
+        let capped = answer(&set, None, &RenderParticlesParams { filter: None, limit: Some(2), sprites: None });
         assert_eq!(capped.systems.len(), 2);
+        assert!(capped.systems.iter().all(|s| s.sprites.is_empty() && s.sheet.is_none()), "no sprites unasked");
+    }
+
+    /// `sprites` answers the sheet and each sprite's window, sequence place
+    /// and edges: a sheet lit to its edges reads 1 on every edge.
+    #[test]
+    fn sprites_answer_each_window_and_its_edges() {
+        use native_render::particle_system::Sprite;
+        let mut s = system("fx\\particles\\energy", Blend::Additive, vec![born([0.0; 3], 0.0)]);
+        s.definition.frames = 2;
+        s.definition.sequences = 1;
+        let sprite = |u0: f32, u1: f32| Sprite { window: [u0, u1, 0.0, 1.0], registration: [0.25, 0.5], _pad: [2.0, 0.0] };
+        s.sprites = vec![sprite(0.0, 0.5), sprite(0.5, 1.0)];
+        let set = Set { systems: vec![s] };
+        let r = answer(&set, None, &RenderParticlesParams { sprites: Some(true), ..Default::default() });
+        let sys = &r.systems[0];
+        assert_eq!(sys.sheet, Some([1, 1]), "the solid test bitmap");
+        assert_eq!(sys.sprites.len(), 2);
+        let second = &sys.sprites[1];
+        assert_eq!((second.sequence, second.frame, second.frames), (0, 1, 2));
+        assert_eq!(second.window, [0.5, 1.0, 0.0, 1.0]);
+        assert_eq!(second.texels, [0, 0, 0, 0], "a 1x1 sheet's one texel");
+        assert_eq!(second.edge, [1.0; 4]);
     }
 }

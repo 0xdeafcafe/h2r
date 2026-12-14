@@ -122,6 +122,14 @@ row_values!(
     /// Glamour Off.
     Sharpen, "H2_SHARPEN", [Off = "off", On = "on"]
 );
+row_values!(
+    /// The Soft Particles row: On fades each particle's fragment by the depth
+    /// between it and the scene behind it, over a share of the particle's
+    /// radius (`particle_draw.wgsl`, `soft_k`), so a sprite meets a floor or
+    /// a wall without a hard seam. Off is the hard depth test Halo 2 drew
+    /// with; retail had no such fade.
+    SoftParticles, "H2_SOFT_PARTICLES", [Off = "off", On = "on"]
+);
 
 impl TextureFiltering {
     /// The anisotropy clamp the row raises plain fetches to (`None`: the
@@ -276,6 +284,22 @@ pub fn reflections() -> Reflections {
     }
 }
 
+/// The Soft Particles row of the frame being drawn, set by
+/// `frame_graph::walk` and read by the particle stage
+/// (`frame_graph::particles`), which picks its pipelines and its depth
+/// attachment by it.
+static SOFT_PARTICLES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Makes `value` the row the next particle draws read.
+pub fn set_soft_particles(value: SoftParticles) {
+    SOFT_PARTICLES.store(value == SoftParticles::On, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Whether the row now drawing is On.
+pub fn soft_particles() -> bool {
+    SOFT_PARTICLES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Whether the planar mirrors (the ocean's and the lakes') replay the
 /// view's own player: the first person leaves its owner's body out of the
 /// view, so a mirror shows it only when the row draws mirrors at all
@@ -292,7 +316,7 @@ pub const LIGHTING_VAR: &str = "H2_LIGHTING";
 
 /// The Graphics page's rows by the field each feeds, in the page's order
 /// (`game::graphics_options::ROWS`).
-pub const ROW_FIELDS: [&str; 9] = [
+pub const ROW_FIELDS: [&str; 10] = [
     "lighting",
     "reflections",
     "anti_aliasing",
@@ -302,6 +326,7 @@ pub const ROW_FIELDS: [&str; 9] = [
     "sun_glare",
     "lightmap_filtering",
     "sharpen",
+    "soft_particles",
 ];
 
 /// The fields the Lighting row sets ([`RenderOptions::set_lighting`]) and
@@ -312,7 +337,7 @@ pub const LIGHTING_KNOBS: [&str; 2] = ["shadows", "lightmaps"];
 /// The keys a field is named by in [`RenderOptions::apply`] and
 /// `render.capture {options}`: every row and knob, Lighting first, so a
 /// knob named after it overrides what it set.
-pub const FIELDS: [&str; 11] = [
+pub const FIELDS: [&str; 12] = [
     "lighting",
     "shadows",
     "reflections",
@@ -324,6 +349,7 @@ pub const FIELDS: [&str; 11] = [
     "lightmap_filtering",
     "lightmaps",
     "sharpen",
+    "soft_particles",
 ];
 
 /// What the render thread draws a frame with: one value per Graphics row
@@ -341,6 +367,7 @@ pub struct RenderOptions {
     pub lightmap_filtering: LightmapFiltering,
     pub lightmaps: Lightmaps,
     pub sharpen: Sharpen,
+    pub soft_particles: SoftParticles,
 }
 
 impl RenderOptions {
@@ -358,6 +385,7 @@ impl RenderOptions {
         lightmap_filtering: LightmapFiltering::Bicubic,
         lightmaps: Lightmaps::Retail,
         sharpen: Sharpen::On,
+        soft_particles: SoftParticles::On,
     };
 
     /// Sets the row named `field` (one of [`FIELDS`]) to the value `text`
@@ -382,6 +410,9 @@ impl RenderOptions {
             }
             "lightmaps" => self.lightmaps = pick(field, text, Lightmaps::parse(text), Lightmaps::expected())?,
             "sharpen" => self.sharpen = pick(field, text, Sharpen::parse(text), Sharpen::expected())?,
+            "soft_particles" => {
+                self.soft_particles = pick(field, text, SoftParticles::parse(text), SoftParticles::expected())?
+            }
             _ => return Err(format!("no render option {field:?}; one of {}", FIELDS.join(", "))),
         }
         Ok(())
@@ -435,7 +466,7 @@ impl RenderOptions {
             Ok(lighting) => o.set_lighting(lighting),
             Err(e) => bad.push(e),
         }
-        let rows: [(&str, &str); 8] = [
+        let rows: [(&str, &str); 9] = [
             (Reflections::VAR, "reflections"),
             (AntiAliasing::VAR, "anti_aliasing"),
             (TextureFiltering::VAR, "texture_filtering"),
@@ -444,6 +475,7 @@ impl RenderOptions {
             (SunGlare::VAR, "sun_glare"),
             (LightmapFiltering::VAR, "lightmap_filtering"),
             (Sharpen::VAR, "sharpen"),
+            (SoftParticles::VAR, "soft_particles"),
         ];
         for (name, field) in rows {
             if let Some(text) = var(name) {
@@ -497,12 +529,13 @@ impl RenderOptions {
             "lightmap_filtering" => self.lightmap_filtering.name(),
             "lightmaps" => self.lightmaps.name(),
             "sharpen" => self.sharpen.name(),
+            "soft_particles" => self.soft_particles.name(),
             _ => return None,
         })
     }
 
     /// Each row and the name it holds, in [`FIELDS`] order.
-    pub fn names(&self) -> [(&'static str, &'static str); 11] {
+    pub fn names(&self) -> [(&'static str, &'static str); 12] {
         FIELDS.map(|f| (f, self.name_of(f).expect("a field of FIELDS")))
     }
 
@@ -585,6 +618,7 @@ mod tests {
             ("H2_SUN_GLARE", "on"),
             ("H2_LIGHTMAP", "bicubic"),
             ("H2_SHARPEN", "on"),
+            ("H2_SOFT_PARTICLES", "on"),
         ];
         let o = RenderOptions::from_vars(&vars(&all)).unwrap();
         assert_eq!(
@@ -601,6 +635,7 @@ mod tests {
                 lightmap_filtering: LightmapFiltering::Bicubic,
                 lightmaps: Lightmaps::Retail,
                 sharpen: Sharpen::On,
+                soft_particles: SoftParticles::On,
             }
         );
         for (name, _) in all {
@@ -688,6 +723,7 @@ mod tests {
                 "sun_glare" => SunGlare::ALL.iter().map(|v| v.name()).collect(),
                 "lightmap_filtering" => LightmapFiltering::ALL.iter().map(|v| v.name()).collect(),
                 "lightmaps" => Lightmaps::ALL.iter().map(|v| v.name()).collect(),
+                "soft_particles" => SoftParticles::ALL.iter().map(|v| v.name()).collect(),
                 _ => Sharpen::ALL.iter().map(|v| v.name()).collect(),
             };
             for name in names {
