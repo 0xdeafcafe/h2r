@@ -270,7 +270,10 @@ the public variant setting refine that estimate. These values describe the
 bot's expectation.
 
 The cache stores common lanes, sightlines, vantage positions, player starts
-and power pads alongside the mesh and BSP walls. Up to sixteen sample
+and power pads alongside the mesh and BSP walls. `autonav` reads the scenario's
+starts and netgame equipment through `traversals::rows`, like flags and lifts.
+The map builder can place these blocks outside the scenario tag's own payload.
+Each complete block must fit in the map's ordinary metadata. Up to sixteen sample
 origins estimate which sectors lie on many shortest paths. A vantage scores
 sightlines to those lanes, elevation over them, nearby solid cover and
 distinct exits.
