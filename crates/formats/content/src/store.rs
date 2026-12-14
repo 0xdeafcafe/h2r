@@ -137,7 +137,7 @@ pub fn write_package(
     }
     static NEXT_PACKAGE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT_PACKAGE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = maps.join(format!(".{dir}.{}.{n}.new", std::process::id()));
+    let tmp = maps.join(format!(".{dir}.{}.{n}.new", timeline::process_id()));
     std::fs::create_dir(&tmp)?;
     let result = (|| {
         for (name, bytes) in files {
@@ -213,7 +213,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     }
     static NEXT_FILE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT_FILE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let tmp = path.with_file_name(format!(".{name}.{}.{n}.tmp", std::process::id()));
+    let tmp = path.with_file_name(format!(".{name}.{}.{n}.tmp", timeline::process_id()));
     let mut file = File::create_new(&tmp)?;
     let result = file.write_all(bytes).and_then(|()| file.sync_all());
     drop(file);

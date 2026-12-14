@@ -455,7 +455,7 @@ fn store(cache: &Path, key: Sha256, digest: Sha256) {
     }
     let tmp = cache.join(format!(
         ".{}.{}",
-        std::process::id(),
+        timeline::process_id(),
         NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let Ok(mut file) = File::create_new(&tmp) else {
@@ -487,7 +487,7 @@ mod tests {
 
     #[test]
     fn cached_digests_follow_inode_edits_replacements_and_sparse_extents() {
-        let root = std::env::temp_dir().join(format!("h2-film-map-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("h2-film-map-{}", timeline::process_id()));
         fs::create_dir_all(&root).unwrap();
         let cache = root.join("digests");
         let path = root.join("level.map");

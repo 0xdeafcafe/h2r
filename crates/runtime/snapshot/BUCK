@@ -47,6 +47,7 @@ workspace_library(
         "//build/third-party/rust:zstd",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/runtime/runtime:runtime",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -70,6 +71,7 @@ workspace_test(
         "//crates/extensions/lockstep:lockstep",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/runtime/runtime:runtime",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -93,6 +95,7 @@ workspace_test(
         "//crates/extensions/lockstep:lockstep",
         "//crates/formats/host-dirs:host-dirs",
         "//crates/runtime/runtime:runtime",
+        "//crates/runtime/timeline:timeline",
         ":snapshot",
     ],
 )

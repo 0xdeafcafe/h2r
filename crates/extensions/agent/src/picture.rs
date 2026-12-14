@@ -342,7 +342,7 @@ impl Pictures {
                 let ext = if transport == Transport::Ring { "rgba" } else { "surf" };
                 Some(
                     self.dir
-                        .join(format!("picture-{}-{id}.{ext}", std::process::id())),
+                        .join(format!("picture-{}-{id}.{ext}", timeline::process_id())),
                 )
             }
             Transport::Stream => None,
