@@ -564,6 +564,13 @@ impl SunMesh {
         })
     }
 
+    /// The mesh with `sphere` holding every triangle, so a map or a face it
+    /// misses does not draw it.
+    pub fn with_sphere(mut self, sphere: ([f32; 3], f32)) -> Self {
+        self.sphere = Some(sphere);
+        self
+    }
+
     /// [`Self::new`] and [`Self::with_cutouts`] in one, into `held`'s
     /// buffers where they have the room (the bytes pushed to `writes`, to
     /// be copied ahead of the draw in its submission), else into new ones

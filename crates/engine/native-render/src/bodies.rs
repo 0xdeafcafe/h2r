@@ -109,10 +109,6 @@ mod published {
         /// the body's sphere (`instances::part_boxes`); empty culls by the
         /// sphere alone.
         pub parts: Vec<crate::instances::PartBox>,
-        /// A light a vertex of `model`, in its vertex order
-        /// (`model_gpu::vertex_light`, `GpuModels::set_vertex_light`); empty
-        /// for a model the group's light alone lights.
-        pub light: Vec<[u8; 4]>,
     }
 
     /// What the game published for the frame.
@@ -154,10 +150,28 @@ mod published {
         pub materials: Vec<String>,
         pub set: Set,
         pub lighting: crate::model_gpu::Lighting,
+        /// The light the group's vertices with a light of their own draw
+        /// with (`lights`); `None` lights every vertex by `lighting`.
+        pub built: Option<crate::model_gpu::BuiltLight>,
+        /// A light a vertex for models of `set`, apart from `rev`: a
+        /// device uploads a model's light again when its count moves, and
+        /// nothing else.
+        pub lights: Vec<ModelLight>,
         /// The polygon offset the group's draws take, so a face coplanar
         /// with the structure wins its depth test
         /// ([`crate::instance_models::DEPTH_OFFSET`]).
         pub depth_offset: Option<crate::pass_state::DepthOffset>,
+    }
+
+    /// The light a vertex of one model of an [`InstanceGroup`]
+    /// (`model_gpu::vertex_light`, in the model's vertex order).
+    #[derive(Clone)]
+    pub struct ModelLight {
+        /// The model's index in the group's `set.models`.
+        pub model: usize,
+        /// Counts the light's changes.
+        pub rev: u64,
+        pub light: Arc<Vec<[u8; 4]>>,
     }
 
     static INSTANCES: Mutex<Vec<Arc<InstanceGroup>>> = Mutex::new(Vec::new());
