@@ -1356,40 +1356,51 @@ impl Studio {
 
     /// Game setup's Skulls, Campaigns and Game variants pages (docs/apps/studio/game-setup.md):
     /// the page switch and the page's list, its cards or missions, and its
-    /// inspector.
+    /// inspector; or, while it shows Game content, the filters, the rows
+    /// and the selected row's detail.
     fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
         use crate::app::game_setup::SetupPage;
         let page = app.game_setup.page;
+        let content = app.game_setup.hub;
         let gs = &mut self.game_setup;
         frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| {
             game_setup::page_switch(ui, app, actions);
             match page {
+                _ if content => game_setup::content_filters(ui, app, actions),
                 SetupPage::Skulls => game_setup::skulls_list(ui, app, gs, actions),
                 SetupPage::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
                 SetupPage::Variants => game_setup::variants_list(ui, app, gs, actions),
             }
         });
         frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match page {
+            _ if content => game_setup::content_rows(ui, app, actions),
             SetupPage::Skulls => game_setup::skulls_cards(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
             SetupPage::Variants => game_setup::variants_form(ui, app, actions),
         });
         frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match page {
+            _ if content => game_setup::content_detail(ui, app, actions),
             SetupPage::Skulls => game_setup::skulls_inspector(ui, app, actions),
             SetupPage::Campaigns => game_setup::campaign_inspector(ui, app, actions),
             SetupPage::Variants => game_setup::variants_inspector(ui, app, gs, actions),
         });
     }
 
-    /// The game type script editor over the whole bench.
+    /// The game type page over the whole bench: the lens switch, then the
+    /// script editor, the game type's variants or its map setup.
     fn rules_window(&mut self, ui: &Ui, app: &mut App, r: frame::Rect) {
-        let flags = if app.rules_view.enabled {
+        let flags = if app.rules_view.enabled && app.game_setup.game_type.lens == crate::app::game_setup::game_type::Lens::Script {
             WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE
         } else {
             WindowFlags::empty()
         };
+        let (fonts, dialogs, gs) = (&self.fonts, self.dialogs, &mut self.game_setup);
+        let mut actions = Vec::new();
         frame::pinned(ui.window(&self.keys.rules), r, flags)
-            .build(|| game_script::window(ui, app, &self.fonts, self.dialogs));
+            .build(|| game_script::game_type_page(ui, app, fonts, dialogs, gs, &mut actions));
+        for action in actions {
+            app.dispatch(action);
+        }
     }
 
     fn playlist_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {

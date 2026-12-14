@@ -35,8 +35,10 @@ use dear_imgui_rs::{
 
 use agent_proto::rules::ReloadMode;
 
-use crate::app::App;
-use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, MenuKind, Pane, RulesEditor, Span, outline};
+use crate::app::game_setup::SetupAction;
+use crate::app::game_setup::game_type::Lens;
+use crate::app::rules_edit::{self, Edit, HoverBlock, Mark, MenuKind, Pane, Replacement, Resolve, RulesEditor, Span, outline};
+use crate::app::{Action, App};
 use crate::theme::{self, Fonts, icon};
 
 /// The most rows the list at the caret shows before it scrolls.
@@ -124,6 +126,84 @@ fn take(data: &mut TextCallbackData<'_>, edit: &Edit) {
             data.set_cursor_pos(at);
             data.clear_selection();
         }
+    }
+}
+
+/// The game type page (docs/apps/studio/game-setup.md, "Game type page"):
+/// the lens switch, then the Script lens (this file's [`window`]), the
+/// Variants lens or the Map setup lens. Each lens saves on its own; the
+/// switch marks a lens with unsaved edits. The question a replacement of a
+/// changed script waits on is drawn here, over whichever lens shows.
+pub fn game_type_page(
+    ui: &Ui,
+    app: &mut App,
+    fonts: &Fonts,
+    dialogs: bool,
+    st: &mut crate::ui::game_setup::GameSetupUi,
+    actions: &mut Vec<Action>,
+) {
+    replace_dialog(ui, app);
+    let lens = app.game_setup.game_type.lens;
+    let labels: Vec<String> =
+        Lens::ALL.iter().map(|l| if app.game_type_dirty(*l) { format!("{} \u{2022}", l.label()) } else { l.label().to_owned() }).collect();
+    let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let at = Lens::ALL.iter().position(|l| *l == lens).unwrap_or(0);
+    if let Some(i) = controls::segmented(ui, &labels, "game-type-lens", at) {
+        actions.push(Action::GameSetup(SetupAction::Lens(Lens::ALL[i])));
+    }
+    ui.set_item_tooltip("Script, Variants and Map setup each save on their own");
+    ui.same_line();
+    ui.text_disabled(theme::fit(ui, &app.rules.title, ui.content_region_avail()[0]));
+    match lens {
+        Lens::Script => window(ui, app, fonts, dialogs),
+        Lens::Variants => {
+            app.rules.show = false;
+            crate::ui::game_setup::variants_lens(ui, app, st, actions);
+        }
+        Lens::MapSetup => {
+            app.rules.show = false;
+            crate::ui::game_setup::map_setup_lens(ui, app, st, actions);
+        }
+    }
+}
+
+const REPLACE_POPUP: &str = "Unsaved script###rules-replace";
+
+/// The question New, Open, a starter pick or Game content waits on when
+/// the script has unsaved edits ([`App::rules_replace`]): Save, Discard or
+/// Cancel. Closing it is Cancel; a failed Save keeps the script and asks
+/// again.
+fn replace_dialog(ui: &Ui, app: &mut App) {
+    let mut want = app.rules.pending.is_some();
+    if !want && !ui.is_popup_open(REPLACE_POPUP) {
+        return;
+    }
+    let next = app.rules.pending.as_ref().map(Replacement::label).unwrap_or_default();
+    let title = app.rules.title.clone();
+    let mut answer = None;
+    controls::dialog(ui, REPLACE_POPUP, &mut want, [400.0, 140.0], [560.0, 280.0], || {
+        ui.text_wrapped(format!("{title} has unsaved changes. Save them to the edit target before opening {next}?"));
+        ui.spacing();
+        controls::action_group(ui, |row| {
+            if row.button("Save###rules-replace-save", theme::ButtonKind::Primary) {
+                answer = Some(Resolve::Save);
+            }
+            if row.button("Discard###rules-replace-discard", theme::ButtonKind::Danger) {
+                answer = Some(Resolve::Discard);
+            }
+            if row.button("Cancel###rules-replace-cancel", theme::ButtonKind::Secondary) {
+                answer = Some(Resolve::Cancel);
+            }
+        });
+        answer.is_some()
+    });
+    if answer.is_none() && !want && app.rules.pending.is_some() {
+        answer = Some(Resolve::Cancel);
+    }
+    if let Some(answer) = answer
+        && let Err(why) = app.rules_resolve(answer)
+    {
+        app.error(why);
     }
 }
 
@@ -610,19 +690,12 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
     if controls::primary_action_off(ui, "Create", "rules-new-create", None) {
         create = Some(NEW_PICK.with_borrow(|p| p.pick.clone()));
     }
+    // The editor's one dirty check: a changed script waits on Save,
+    // Discard or Cancel ([`replace_dialog`]).
     if let Some(pick) = create {
-        if app.rules.dirty() || app.rules.conflict.is_some() {
-            app.error("Save or resolve the open script before creating another.".to_owned());
-            ui.close_current_popup();
-            return;
-        }
-        match pick {
-            None => app.rules.new_blank(),
-            Some(label) => {
-                if let Err(why) = app.rules.open_starter(&label) {
-                    app.error(why);
-                }
-            }
+        let next = pick.map_or(Replacement::Blank, Replacement::Starter);
+        if let Err(why) = app.rules_replace(next) {
+            app.error(why);
         }
         ui.close_current_popup();
     }
@@ -789,9 +862,12 @@ fn mode_label(m: ReloadMode) -> &'static str {
     }
 }
 
+/// Open: through the editor's one dirty check, keeping the script until
+/// the file reads.
 fn open(app: &mut App, path: &std::path::Path) {
-    match app.rules.open_path(path) {
-        Ok(()) => app.info(format!("Opened {}", path.display())),
+    match app.rules_replace(Replacement::Path(path.to_path_buf())) {
+        Ok(false) => {}
+        Ok(true) => app.info(format!("Opened {}", path.display())),
         Err(why) => app.error(why),
     }
 }

@@ -245,7 +245,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::SIEGE_SAVE
         | m::VARIANTS_SET
         | m::VARIANTS_SAVE
-        | m::VARIANTS_USE => game_setup_tests::setup(api, app, t, name),
+        | m::VARIANTS_USE
+        | m::GAME_TYPE_SAVE => game_setup_tests::setup(api, app, t, name),
         // A sky package of the test's own and a local root (api/tests/sky_tests.rs).
         m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => sky_tests::setup(api, app, t, name),
         // A surface of water to change and to delete (api/tests/water_tests.rs).
