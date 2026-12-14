@@ -3,7 +3,8 @@
 //! agent array once, but reads each child shape when it reaches that child.
 
 use super::{Callee, GuestMemory, R, Want};
-use sim_havok::{convex::Full, sphere};
+use sim_havok::convex::{self, Full};
+use sim_havok::sphere;
 
 const LIST: u32 = 0x002e_da30;
 const WRAPPER: u32 = 0x002e_6690;
@@ -86,7 +87,14 @@ impl Dispatch {
                         // 0x2ed7f0 is exactly ret 0x10. Both the phantom and
                         // shared empty agent use it, even with no manager.
                         EMPTY => continue,
-                        0x002e_eb40 if crate::havok_agent::cached_separation(m, sim_havok::convex::Args { agent, a, b })? => {
+                        // The whole convex call. A decline leaves memory as
+                        // it was and takes the guest call below.
+                        convex::PROCESS
+                            if crate::havok_agent::convex_pair(
+                                m,
+                                Full { agent, a, b, input, collector: handle, esp: top.wrapping_sub(0x14) },
+                            )? =>
+                        {
                             continue;
                         }
                         sphere::COLLIDE => {
@@ -207,6 +215,46 @@ mod tests {
         for i in 0..4 {
             assert_eq!(m.u32(0x4070 + 4 * i).unwrap(), 0x8000_0000);
         }
+    }
+
+    /// A separated convex pair is answered in the pass. With manifold
+    /// points to retire through a manager whose removal is not Halo's,
+    /// the model declines: nothing is written and the agent's own call
+    /// goes to the guest.
+    #[test]
+    fn a_convex_pair_runs_in_the_pass_until_its_manager_is_not_halos() {
+        let mut m = FakeGuest::new();
+        m.map(0x1000, 0x10000).map(0x450000, 0x20000);
+        let (agent, a, b, input, handle) = (0x1000, 0x1100, 0x1200, 0x1300, 0x1400);
+        let (motion_a, motion_b, manager) = (0x2000, 0x2100, 0x3000);
+        m.put_u32(agent, agent + 0x40).put_u32(agent + 0x50, convex::PROCESS).put_u32(agent + 8, manager);
+        m.put_u32(a + 8, motion_a).put_u32(b + 8, motion_b).put_u32(manager, manager + 0x40).put_u32(manager + 0x48, 0x0060_0f40);
+        // The axis +x; A moves +1 along it, B stays; allowances 0.25 and 0.5.
+        for (at, lanes) in [
+            (agent + 0x20, [1.0, 0.0, 0.0, 2.0]),
+            (motion_a, [0.0, 0.0, 0.0, 0.25]),
+            (motion_a + 0x10, [1.0, 0.0, 0.0, 0.0]),
+            (motion_b, [5.0, 0.0, 0.0, 0.5]),
+            (motion_b + 0x10, [5.0, 0.0, 0.0, 0.0]),
+        ] {
+            for (i, v) in lanes.into_iter().enumerate() {
+                m.put_f32(at + 4 * i as u32, v);
+            }
+        }
+        // The block sits above the agent: the call drops the 64 KiB of dead stack below its esp.
+        let mut dispatch = Dispatch::new(0x4_0000);
+        dispatch.begin(agent, a, b);
+        assert!(dispatch.advance(&mut m, input, handle).unwrap().is_none());
+        // Reach (0.5 + 0.25) + (0 - 1) = -0.25: the bound grows to 2.25.
+        assert_eq!(m.u32(agent + 0x2c).unwrap(), 2.25f32.to_bits());
+
+        m.put_f32(agent + 0x2c, 2.0).put_u32(agent + 0x18, 1);
+        dispatch.begin(agent, a, b);
+        let w = dispatch.advance(&mut m, input, handle).unwrap().unwrap();
+        assert_eq!((w.callee, w.target, w.ecx), (Callee::AgentCollide, convex::PROCESS, Some(agent)));
+        assert_eq!(w.args, [a, b, input, handle]);
+        assert_eq!((m.u32(agent + 0x2c).unwrap(), m.u32(agent + 0x18).unwrap()), (2.0f32.to_bits(), 1));
+        assert!(!dispatch.has_work());
     }
 
     #[test]

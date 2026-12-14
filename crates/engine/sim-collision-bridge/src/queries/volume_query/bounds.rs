@@ -1,5 +1,6 @@
-//! The private contact query can omit an object-list call that cannot
-//! produce a record. Other callers still get the full call and scratch.
+//! The private contact query can omit an instance test or object-list call
+//! that cannot produce a record. Other callers still get the full call and
+//! scratch.
 use super::super::sphere_contact;
 use crate::glue::Memory;
 use runtime::CpuAbi;
@@ -8,7 +9,8 @@ use sim_core::det::{self, Fp};
 const OBJECTS: u32 = 0x004e_0300;
 
 pub(super) struct Query {
-    headers: u32,
+    headers: Option<u32>,
+    placements: Option<u32>,
     center: [u32; 3],
     radius: u32,
 }
@@ -29,20 +31,38 @@ impl Query {
         {
             return None;
         }
-        let array = g.u32(OBJECTS).ok()?;
-        let headers = g.u32(array.wrapping_add(0x44)).ok()?;
+        let table = |root: u32, at: u32| g.u32(root).and_then(|p| g.u32(p.wrapping_add(at))).ok();
+        let headers = table(OBJECTS, 0x44);
+        let placements = table(super::STRUCTURE, 0x144);
         let point = g.u32(entry.wrapping_add(8)).ok()?;
         let radius = g.u32(entry.wrapping_add(12)).ok()?; // already widened by 16a440
         let position = g.load::<12>(point).ok()?;
         Some(Self {
             headers,
+            placements,
             center: std::array::from_fn(|i| word(&position, i)),
             radius,
         })
     }
 
-    pub(super) fn disjoint(&self, g: &impl Memory, handle: u32) -> bool {
-        let slot = self.headers.wrapping_add((handle & 0xffff) * 12);
+    /// `0x16a0a0` writes nothing outside its frame when the instance's
+    /// sphere at `+0x3c` is out of reach, whatever its filter `0x1689b0`
+    /// (which only reads) answers first.
+    pub(super) fn instance_disjoint(&self, g: &impl Memory, key: u32) -> bool {
+        let Some(placements) = self.placements else {
+            return false;
+        };
+        let placement = placements.wrapping_add(key.wrapping_mul(0x58));
+        // 16a0f3..16a14a sums z, x, then y.
+        g.load::<16>(placement.wrapping_add(0x3c))
+            .is_ok_and(|bounds| self.outside(&bounds, [2, 0, 1]))
+    }
+
+    pub(super) fn object_disjoint(&self, g: &impl Memory, handle: u32) -> bool {
+        let Some(headers) = self.headers else {
+            return false;
+        };
+        let slot = headers.wrapping_add((handle & 0xffff) * 12);
         let Ok(body) = g.u32(slot.wrapping_add(8)) else {
             return false;
         };
@@ -56,14 +76,20 @@ impl Query {
             return false;
         };
         // 16a2cd..16a31c after the read-only filter at 168a10.
-        // The segment pretest uses a different addition order. Tangency
-        // passes, as do inputs outside the exact binary32 model.
+        self.outside(&bounds, [0, 1, 2])
+    }
+
+    /// Whether the sphere `bounds` is strictly out of reach, adding the
+    /// squares in `order`. Tangency passes, as do inputs outside the exact
+    /// binary32 model. The segment pretest uses a different order again.
+    fn outside(&self, bounds: &[u8], order: [usize; 3]) -> bool {
         let mut fp = Fp::new();
-        let r = fp.add(word(&bounds, 3), self.radius);
-        let d: [u32; 3] = std::array::from_fn(|i| fp.sub(word(&bounds, i), self.center[i]));
-        let [x, y, z] = d.map(|v| fp.mul(v, v));
-        let xy = fp.add(x, y);
-        let distance = fp.add(xy, z);
+        let r = fp.add(word(bounds, 3), self.radius);
+        let d: [u32; 3] = std::array::from_fn(|i| fp.sub(word(bounds, i), self.center[i]));
+        let square = d.map(|v| fp.mul(v, v));
+        let [a, b, last] = order.map(|i| square[i]);
+        let pair = fp.add(a, b);
+        let distance = fp.add(pair, last);
         let reach = fp.mul(r, r);
         let outside = fp.comiss(reach, distance) == Some(std::cmp::Ordering::Less);
         fp.exact() && outside
@@ -121,13 +147,13 @@ mod tests {
     fn object_clip_keeps_tangents_siblings_and_nonfinite_bounds() {
         let (mut c, mut g) = setup();
         let query = Query::read(&c, &g).unwrap();
-        assert!(query.disjoint(&g, HANDLE));
+        assert!(query.object_disjoint(&g, HANDLE));
         g.set_u32(BODY + 0xc, HANDLE + 1).unwrap();
-        assert!(!query.disjoint(&g, HANDLE));
+        assert!(!query.object_disjoint(&g, HANDLE));
         g.set_u32(BODY + 0xc, u32::MAX).unwrap();
         for x in [1.0f32, 0.8, f32::NAN, f32::INFINITY] {
             g.set_u32(BODY + 0x40, x.to_bits()).unwrap();
-            assert!(!query.disjoint(&g, HANDLE));
+            assert!(!query.object_disjoint(&g, HANDLE));
         }
         c.mxcsr |= 0x2000;
         assert!(Query::read(&c, &g).is_none());
@@ -140,11 +166,32 @@ mod tests {
     }
 
     #[test]
+    fn instance_clip_keeps_tangents_and_nonfinite_bounds() {
+        const PLACEMENTS: u32 = 0x0060_9000;
+        const AT: u32 = PLACEMENTS + 0x58 * 3 + 0x3c;
+        let (c, mut g) = setup();
+        for (at, value) in [
+            (super::super::STRUCTURE, ARRAY + 0x200),
+            (ARRAY + 0x200 + 0x144, PLACEMENTS),
+            (AT, 2.0f32.to_bits()),
+            (AT + 12, 0.5f32.to_bits()),
+        ] {
+            g.set_u32(at, value).unwrap();
+        }
+        let query = Query::read(&c, &g).unwrap();
+        assert!(query.instance_disjoint(&g, 3));
+        for x in [1.0f32, 0.8, f32::NAN, f32::INFINITY] {
+            g.set_u32(AT, x.to_bits()).unwrap();
+            assert!(!query.instance_disjoint(&g, 3));
+        }
+    }
+
+    #[test]
     fn object_clip_leaves_precision_changes_to_the_filtered_call() {
         let (mut c, mut g) = setup();
         // 2.1f squared rounds. A filtered-out object would never do it.
         g.set_u32(BODY + 0x40, 2.1f32.to_bits()).unwrap();
-        assert!(Query::read(&c, &g).unwrap().disjoint(&g, HANDLE));
+        assert!(Query::read(&c, &g).unwrap().object_disjoint(&g, HANDLE));
         c.mxcsr &= !0x20;
         assert!(Query::read(&c, &g).is_none());
         assert_eq!(c.mxcsr, 0x1f80);

@@ -271,7 +271,14 @@ fn ours_at(f: &entry::EntryFn, esp: u32, init: Init, callees: &[Callee], answer:
         let s = seen(callee, &raw, &Guest(m));
         let eax = answer(log.len(), &raw, &mut Guest(m));
         log.push(s);
-        Regs { eax, xmm0: if matches!(c.target, 0x1e20b0 | 0x30bf0) { u128::from(eax) } else { 0 }, ..Default::default() }
+        // The lifted stub only writes the integer result and, for two
+        // callees, XMM0. Preserve the caller's high lanes on both sides.
+        Regs {
+            eax,
+            xmm0: if matches!(c.target, 0x1e20b0 | 0x30bf0) { u128::from(eax) } else { c.xmm0.unwrap_or(0) },
+            xmm_hi: c.xmm_hi.map(Option::unwrap_or_default),
+            ..Default::default()
+        }
     });
     let ret = run.result.expect("the typed entry finished");
     (log, ret.eax, run.guest)
@@ -282,8 +289,15 @@ fn same_ram(lifted: &FlatMemory, ours: &FakeGuest, why: &str) {
     let mut got = vec![0u8; lifted.bytes.len()];
     ours.read(0, &mut got).unwrap();
     let dead = (STACK as usize - 0x1000)..(STACK as usize + 0x40);
-    let first = lifted.bytes.iter().zip(&got).enumerate().find(|(i, (a, b))| a != b && !dead.contains(i));
-    assert_eq!(first.map(|(i, _)| format!("{i:#x}")), None, "{why}: first differing byte");
+    // Compare the live slices in bulk. Only scan for a diagnostic byte
+    // on a mismatch (eight MiB per seed in an unoptimised test build).
+    for live in [0..dead.start, dead.end..got.len()] {
+        let (expected, actual) = (&lifted.bytes[live.clone()], &got[live.clone()]);
+        if expected != actual {
+            let i = expected.iter().zip(actual).position(|(a, b)| a != b).unwrap();
+            panic!("{why}: byte at {:#x}, lifted {:#04x}, native {:#04x}", live.start + i, expected[i], actual[i]);
+        }
+    }
 }
 
 /// One case: the typed entry and the lifted one from the same RAM.
@@ -2015,3 +2029,6 @@ mod creature {
 
 #[path = "unit_differential/jump.rs"]
 mod jump;
+
+#[path = "unit_differential/movement_block.rs"]
+mod movement_block;

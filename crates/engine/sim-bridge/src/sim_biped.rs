@@ -69,6 +69,7 @@
 //! | `e01d0` | stack: object, `&record` | `al` |
 //! | `dc5c0` | stack: object, `&out` | the out block |
 //! | `1e5af0` | `eax` `&out`, `ecx` up, `edx` state, stack: forward | the out block |
+//! | `1cd6c0` | `eax` object, `ebx` part, `esi` `&vector`, stack: `&rate` | the vector and the yaw rate |
 //! | `e0ef0` | stack: object | `al` |
 //! | `1cd070` | `eax` name, `ecx` block, stack: three request words, flags, `3f` | `al` |
 //! | `113740` | `eax` object | |
@@ -1148,12 +1149,7 @@ const CALLS: &[u32] = &[
     sim_objects::biped::movement_input::addr::SEAT_CLEARANCE,
     sim_objects::biped::movement_input::addr::VECTORS,
     sim_objects::biped::movement_input::addr::COMPONENT,
-    sim_objects::biped::movement_input::addr::PREPARE,
-    sim_objects::biped::movement_input::addr::STATE1,
-    sim_objects::biped::movement_input::addr::STATE2,
-    sim_objects::biped::movement_input::addr::STATE3,
-    sim_objects::biped::movement_input::addr::STATE4,
-    sim_objects::biped::movement_input::addr::STATE5,
+    sim_objects::biped::movement_block::addr::ROOT_MOTION,
     sim_objects::biped::movement_input::addr::DIFFICULTY_SCALE,
     MOVE_VECTORS,
     sim_objects::biped::movement_step::addr::PHYSICS,
