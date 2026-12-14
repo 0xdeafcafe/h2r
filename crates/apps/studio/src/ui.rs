@@ -28,7 +28,6 @@ mod light_bake;
 mod mesh_ask;
 mod imports_panel;
 mod light_dialog;
-mod lightmaps_window;
 mod light_ab;
 mod light_inspect;
 mod physics_lab;
@@ -41,6 +40,7 @@ pub mod library;
 pub mod tag_tree;
 mod tags_side;
 mod source_view;
+pub(crate) mod camera_track;
 mod new_tag;
 mod new_map_dialog;
 mod dialog_sync;
@@ -141,8 +141,6 @@ use dear_imgui_rs::{
 use editor_core::Status;
 use scenario_edit::BlockKind;
 
-use crate::app::commands::MenuCommand;
-use crate::app::commands::menu_bar::WindowItem;
 use crate::app::panel_state::{Fix, Panel};
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
@@ -662,7 +660,6 @@ impl Studio {
             image_gen::window(ui, app, self.dialogs, &mut actions, &mut self.image_editor, gpu);
             asset_maker::window(ui, app);
             new_asset::window(ui, app, &mut self.new_asset_ui, gpu);
-            lightmaps_window::window(ui, app, &mut self.map_list, gpu);
             history::window(ui, app, &mut self.history, &mut actions);
         }
         {
@@ -989,8 +986,14 @@ impl Studio {
                 C::Quit => actions.push(Action::Quit),
                 C::Undo => actions.push(Action::Undo),
                 C::Redo => actions.push(Action::Redo),
-                C::Home => app.frame.chain.restore(None),
+                // Get Started (Go > Get Started), as the menu row does.
+                C::Home => actions.push(Action::ShowHome),
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
+                C::LightLens => {
+                    if map {
+                        bsp_edit::open_light_lens(app);
+                    }
+                }
                 C::Peek => {
                     app.frame.peek = match app.frame.peek {
                         Some(_) => None,
@@ -1005,16 +1008,14 @@ impl Studio {
                 // ahead) leaves it where it is.
                 C::ChainBack => frame::step(app, false),
                 C::ChainForward => frame::step(app, true),
-                // The strip from the keyboard: every page, those its width
-                // hides included, through the one resolver.
-                C::NextPage | C::PreviousPage => {
-                    if let Err(why) = app.step_page(command == C::NextPage) {
-                        app.info(why);
-                    }
-                }
-                C::ClosePage => {
-                    if let Err(why) = app.close_front_page() {
-                        app.info(why);
+                // The strip from the keyboard runs the catalogue's Go >
+                // Tabs commands (Next tab, Previous tab, Close page), so
+                // the key and the menu row are one command.
+                C::NextPage | C::PreviousPage | C::ClosePage => {
+                    let go = crate::app::commands::catalogue::keyed(command);
+                    match go.and_then(|d| crate::app::commands::catalogue::off(app, d)) {
+                        Some(why) => app.info(why),
+                        None => actions.extend(go.and_then(|d| crate::app::commands::catalogue::action(app, d))),
                     }
                 }
                 C::NavBack | C::NavForward => {
@@ -1200,169 +1201,13 @@ impl Studio {
         }
     }
 
+    /// The menu bar: the system's on macOS (`native_menu`), drawn in the
+    /// window elsewhere, from the one command catalogue either way.
     fn menu_bar(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        use WindowItem::*;
-        // macOS: the system menu bar holds the menus (`native_menu`).
         if self.native_menu {
             self.native_menu_frame(ui, app, actions);
-            return;
-        }
-        let Some(_bar) = ui.begin_main_menu_bar() else {
-            return;
-        };
-        if let Some(_m) = ui.begin_menu("File") {
-            for item in [NewMap, NewAsset, OpenSource, OpenFolder] {
-                self.window_menu_item(ui, app, item, actions);
-            }
-            ui.separator();
-            for item in [ImportMesh, ReplaceStructure, ExportStructure] {
-                self.window_menu_item(ui, app, item, actions);
-            }
-            ui.separator();
-            self.tool_file_menu(ui, app, actions);
-            ui.separator();
-            let save = app.front_doc().and_then(|doc| app.doc_save_action(doc));
-            if ui.menu_item_enabled_selected_with_shortcut(
-                "Save",
-                shortcuts::text(shortcuts::Command::Save),
-                false,
-                save.is_some(),
-            ) {
-                actions.extend(save);
-            }
-            self.window_menu_item(ui, app, CloseScenario, actions);
-            self.window_menu_item(ui, app, OpenPackage, actions);
-            self.window_menu_item(ui, app, DeviceBuilds, actions);
-            ui.separator();
-            menu_action(ui, app, MenuCommand::Quit, None, false, actions);
-        }
-        if let Some(_m) = ui.begin_menu("Edit") {
-            self.window_menu_item(ui, app, CommandBar, actions);
-            self.window_menu_item(ui, app, QuickOpen, actions);
-            ui.separator();
-            menu_action(ui, app, MenuCommand::Undo, Some(icon::UNDO), false, actions);
-            menu_action(ui, app, MenuCommand::Redo, Some(icon::REDO), false, actions);
-            ui.separator();
-            // The clipboard, for the panel that had the keys when the
-            // menu opened (`Self::clip_command`).
-            let context = interact::context();
-            for (label, command) in [
-                ("Cut", shortcuts::Command::Cut),
-                ("Copy", shortcuts::Command::Copy),
-                ("Paste", shortcuts::Command::Paste),
-            ] {
-                let action = self.clip_command(ui, app, command, context);
-                if ui.menu_item_enabled_selected_with_shortcut(
-                    label,
-                    shortcuts::text(command),
-                    false,
-                    action.is_some(),
-                ) {
-                    actions.extend(action);
-                }
-            }
-            ui.separator();
-            menu_action(ui, app, MenuCommand::Duplicate, Some(icon::COPY), false, actions);
-            menu_action(ui, app, MenuCommand::Delete, Some(icon::TRASH), false, actions);
-            menu_action(ui, app, MenuCommand::SnapToGround, Some(icon::MOVE), false, actions);
-            ui.separator();
-            menu_action(
-                ui,
-                app,
-                MenuCommand::AllowGrowth,
-                None,
-                app.session.allow_growth(),
-                actions,
-            );
-            if ui.is_item_hovered() {
-                ui.tooltip_text(
-                    "Let a full block grow past what the map had, out of the map's tag memory (on by default)",
-                );
-            }
-            menu_action(
-                ui,
-                app,
-                MenuCommand::AllowUnverifiedGeometry,
-                None,
-                app.modeling.allow_unverified,
-                actions,
-            );
-            if ui.is_item_hovered() {
-                ui.tooltip_text(crate::app::modeling::UNVERIFIED_REFUSAL);
-            }
-        }
-        if let Some(_m) = ui.begin_menu("View") {
-            menu_action(ui, app, MenuCommand::FrameAll, Some(icon::MAXIMIZE), false, actions);
-            menu_action(ui, app, MenuCommand::FocusSelected, Some(icon::FOCUS), false, actions);
-            ui.separator();
-            for item in [Move, Rotate, Scale, Local, SnapGrid, SnapAngles, SlideGround] {
-                self.window_menu_item(ui, app, item, actions);
-            }
-            menu_action(ui, app, MenuCommand::Overlay, None, app.overlay_shown(), actions);
-            self.window_menu_item(ui, app, LightLens, actions);
-            ui.separator();
-            // The panels the drawer does not hold.
-            if ui.menu_item_enabled_selected_no_shortcut("Review", self.show_review, true) {
-                self.show_review = !self.show_review;
-            }
-            if ui.menu_item_enabled_selected_no_shortcut("Chat", self.console.chat_open(), true) {
-                self.toggle_chat();
-            }
-            ui.separator();
-            // What the Preview and Game menus held: submenus here, so the
-            // menu bar is File, Edit, View and Help.
-            if let Some(_m) = ui.begin_menu("Preview") {
-                preview_switch::menu(ui, app, actions);
-            }
-            self.game_menu(ui, app, actions);
-        }
-        if let Some(_m) = ui.begin_menu("Help") {
-            self.window_menu_item(ui, app, CommandBar, actions);
-            self.window_menu_item(ui, app, QuickOpen, actions);
-            // Every key, from the one table (`app::shortcuts`).
-            if ui.menu_item_with_shortcut(
-                "Keyboard shortcuts",
-                shortcuts::text(shortcuts::Command::CheatSheet),
-            ) {
-                interact::toggle_sheet();
-            }
-            ui.separator();
-            ui.text_disabled("Frame");
-            for line in ["  `  Here at 75, 50, 20 %", "  Cmd+L  the Library", "  Space  peek", "  Cmd+[ Cmd+]  back, forward"] {
-                ui.text_disabled(line);
-            }
-            ui.separator();
-            ui.text_disabled("Viewport");
-            for line in [
-                "  W E R  move, rotate, scale",
-                "  X  local or world axes",
-                "  F  focus the selection",
-                "  Home  frame the level",
-            ] {
-                ui.text_disabled(line);
-            }
-            ui.separator();
-            ui.text_disabled("Game");
-            for line in ["  F5  play", "  Shift+F5  stop", "  P  pause or resume", "  Cmd+Enter  preview in game"] {
-                ui.text_disabled(line);
-            }
-        }
-    }
-
-    fn tool_file_menu(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        use WindowItem::*;
-        let items: &[WindowItem] = match app.surface() {
-            Surface::Hud => &[],
-            Surface::Textures => &[ImportPng, ExportPng],
-            Surface::Playlists => {
-                menu_action(ui, app, MenuCommand::NewPlaylist, Some(icon::PLUS), false, actions);
-                menu_action(ui, app, MenuCommand::DefaultPlaylist, None, false, actions);
-                &[OpenPlaylist, ExportPlaylist]
-            }
-            Surface::Scene | Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package => &[],
-        };
-        for &item in items {
-            self.window_menu_item(ui, app, item, actions);
+        } else {
+            self.window_menu_bar(ui, app, actions);
         }
     }
 
@@ -2214,29 +2059,6 @@ pub(crate) fn dispatch_actions(app: &mut App, actions: Vec<Action>) {
             }
         }
         app.dispatch(a);
-    }
-}
-
-fn menu_action(
-    ui: &Ui,
-    app: &App,
-    command: MenuCommand,
-    icon: Option<&str>,
-    selected: bool,
-    actions: &mut Vec<Action>,
-) {
-    let item = command.item(app);
-    let label = match icon {
-        Some(icon) => format!("{icon} {}", item.title()),
-        None => item.title(),
-    };
-    if ui.menu_item_enabled_selected_with_shortcut(
-        label,
-        item.shortcut,
-        selected,
-        item.action.is_some(),
-    ) {
-        actions.extend(item.action);
     }
 }
 

@@ -203,7 +203,7 @@ pub enum SetupAction {
     /// The Siege tool's Plan from map, with the layout recipe's defaults.
     PlanSiege,
     /// Show Game content in the Game setup document, or go back to its
-    /// page (`shell.menu game-modes` shows it).
+    /// page (`shell.menu game-content` shows it).
     Hub(bool),
     /// Select a Game content row by its id.
     ContentPick(String),

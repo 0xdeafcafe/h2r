@@ -15,6 +15,7 @@ use scenario_edit::{BlockKind, Command, Value};
 
 mod bar;
 pub(crate) use bar::{BarEntry, BarTarget, CommandSources, command_rows, open_tag};
+pub(crate) mod catalogue;
 pub(crate) mod menu_bar;
 pub(crate) mod panels;
 mod quick_open;
@@ -23,8 +24,10 @@ pub(crate) use quick_open::QuickTags;
 use super::assets::{self, Query, Root};
 use super::{Action, App, NavAction, Selection, Surface, ToolKind};
 
-/// Commands that the menus and the palette can dispatch directly.
-#[derive(Clone, Copy)]
+/// Commands that the menus and the palette can dispatch directly. Each is
+/// a row of the command catalogue ([`catalogue::command`]), which gives
+/// its label, key and place.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MenuCommand {
     Save,
     SavePlaylist,
@@ -51,6 +54,8 @@ pub(crate) struct MenuItem {
     /// What the command would do now, when that depends on the front edit
     /// (Undo and Redo name their owner).
     pub detail: Option<String>,
+    /// Why there is no action now, in the editor's words.
+    pub off: Option<&'static str>,
 }
 
 impl MenuItem {
@@ -85,85 +90,76 @@ impl MenuCommand {
     ];
 
     pub fn item(self, app: &App) -> MenuItem {
-        use super::shortcuts::Command as K;
         let playlists = app.tool == ToolKind::Playlists;
         let open = app.session.is_open();
         let selected = app.session.selected().is_some();
-        let (label, shortcut, action, enabled) = match self {
+        let scene = app.tool == ToolKind::Scenario;
+        const SCENARIO: &str = "Open a scenario first";
+        const PLAYLISTS: &str = "Switch to Playlists";
+        let selection = if !scene {
+            Some("Switch to World")
+        } else if !selected {
+            Some("Select a placement first")
+        } else {
+            None
+        };
+        // The action, or why there is none.
+        let (action, off) = match self {
             Self::Save => {
+                let def = catalogue::command(self);
+                let action = app.front_doc().and_then(|doc| app.doc_save_action(doc));
                 return MenuItem {
-                    label: "Save",
-                    shortcut: super::shortcuts::text(K::Save),
-                    action: app.front_doc().and_then(|doc| app.doc_save_action(doc)),
+                    label: def.label,
+                    shortcut: def.shortcut(),
+                    off: action.is_none().then_some("The page in front has nothing to save"),
+                    action,
                     detail: None,
                 };
             }
             Self::SavePlaylist => (
-                "Save playlist file",
-                Some(K::Save),
                 Action::SaveHopper,
-                playlists && app.hoppers.path().is_some(),
+                if !playlists {
+                    Some(PLAYLISTS)
+                } else if app.hoppers.path().is_none() {
+                    Some("Open a playlist file first")
+                } else {
+                    None
+                },
             ),
-            Self::NewPlaylist => ("New playlist file", None, Action::NewHopper, playlists),
-            Self::DefaultPlaylist => (
-                "New from the default lineup",
-                None,
-                Action::NewDefaultHopper,
-                playlists,
-            ),
-            Self::Undo => ("Undo", Some(K::Undo), Action::Undo, app.can_undo()),
-            Self::Redo => ("Redo", Some(K::Redo), Action::Redo, app.can_redo()),
-            Self::Check => ("Check", None, Action::RefreshProblems(None), true),
-            Self::Duplicate => (
-                "Duplicate",
-                Some(K::Duplicate),
-                Action::Duplicate,
-                app.tool == ToolKind::Scenario && selected,
-            ),
-            Self::Delete => (
-                "Delete",
-                Some(K::Delete),
-                Action::Delete,
-                app.tool == ToolKind::Scenario && selected,
-            ),
-            Self::SnapToGround => (
-                "Snap to ground",
-                Some(K::SnapToGround),
-                Action::SnapToGround { align: None },
-                app.tool == ToolKind::Scenario && selected,
-            ),
-            Self::AllowGrowth => (
-                "Allow growing full blocks",
-                None,
-                Action::SetAllowGrowth(!app.session.allow_growth()),
-                open,
-            ),
+            Self::NewPlaylist => (Action::NewHopper, (!playlists).then_some(PLAYLISTS)),
+            Self::DefaultPlaylist => (Action::NewDefaultHopper, (!playlists).then_some(PLAYLISTS)),
+            Self::Undo => (Action::Undo, (!app.can_undo()).then_some("Nothing to undo")),
+            Self::Redo => (Action::Redo, (!app.can_redo()).then_some("Nothing to redo")),
+            Self::Check => (Action::RefreshProblems(None), None),
+            Self::Duplicate => (Action::Duplicate, selection),
+            Self::Delete => (Action::Delete, selection),
+            Self::SnapToGround => (Action::SnapToGround { align: None }, selection),
+            Self::AllowGrowth => (Action::SetAllowGrowth(!app.session.allow_growth()), (!open).then_some(SCENARIO)),
             Self::AllowUnverifiedGeometry => (
-                "Allow unverified geometry writes",
-                None,
                 Action::SetAllowUnverifiedGeometry(!app.modeling.allow_unverified),
-                open,
+                (!open).then_some(SCENARIO),
             ),
-            Self::FrameAll => ("Frame scenario", Some(K::FrameAll), Action::FrameAll, open),
-            Self::FocusSelected => ("Focus selection", Some(K::Frame), Action::FocusSelected, selected),
+            Self::FrameAll => (Action::FrameAll, (!open).then_some(SCENARIO)),
+            Self::FocusSelected => (Action::FocusSelected, (!selected).then_some("Select a placement first")),
             Self::Overlay => (
-                "Halo 1 overlay",
-                None,
                 Action::SetOverlay(!app.overlay_shown()),
-                app.compare().is_some_and(|c| c.view.is_ok()),
+                (!app.compare().is_some_and(|c| c.view.is_ok())).then_some("Open a Halo 1 level to compare first"),
             ),
-            Self::Quit => ("Quit", Some(K::Quit), Action::Quit, true),
+            Self::Quit => (Action::Quit, None),
         };
+        let def = catalogue::command(self);
         MenuItem {
-            label,
-            // The key is the one table's (`app::shortcuts`).
-            shortcut: shortcut.map(super::shortcuts::text).unwrap_or_default(),
-            action: enabled.then_some(action),
+            label: def.label,
+            // The key is the one table's (`app::shortcuts`), through the
+            // catalogue's row.
+            shortcut: def.shortcut(),
+            action: off.is_none().then_some(action),
             detail: match self {
                 Self::Undo => Some(app.edit_menu_text(true)),
                 Self::Redo => Some(app.edit_menu_text(false)),
                 _ => None,
             },
+            off,
         }
     }
 }

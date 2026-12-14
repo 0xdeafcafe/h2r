@@ -870,17 +870,15 @@ mod tests {
         h.step(&mut app, &Step::Move("##studio-bar>###bar-engine".into())).unwrap();
         assert!(has(&h, "###bar-engine-vr"), "the hovered menu did not open");
         assert!(!has(&h, "###bar-tags"), "the first menu stayed open");
-        // Left and Right move to the neighbour, and wrap past the ends.
+        // Left and Right move to the neighbour.
         h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-engine-vr"));
-        h.step(&mut app, &Step::Key(Key::LeftArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-tags") && has(&h, "###bar-text"));
-        assert!(!has(&h, "###bar-game-modes"));
+        assert!(has(&h, "###bar-tags") && has(&h, "###bar-new-map"));
+        assert!(!has(&h, "###bar-engine-vr"));
         h.step(&mut app, &Step::Key(Key::RightArrow, 1)).unwrap();
-        assert!(has(&h, "###bar-game-modes") && !has(&h, "###bar-tags"));
+        assert!(has(&h, "###bar-engine-vr") && !has(&h, "###bar-tags"));
     }
 
-    /// Rules > Game content (`game-modes`) opens a page of the Game setup
+    /// Content > Game content (`game-content`) opens a page of the Game setup
     /// document, not the Browse rules dialog it replaced
     /// (docs/apps/studio/game-setup.md, "Game content").
     #[test]
@@ -889,7 +887,7 @@ mod tests {
         let mut app = App::new();
         h.frames(&mut app, 3).unwrap();
         let rows = crate::app::commands::menu_bar::entries(&app);
-        assert!(rows.iter().any(|r| r.id == "menu:game-modes" && r.label == "Game content"), "the Rules menu names Game content");
+        assert!(rows.iter().any(|r| r.id == "menu:game-content" && r.label == "Game content"), "the Content menu names Game content");
         app.dispatch(crate::app::Action::GameSetup(crate::app::game_setup::SetupAction::Hub(true)));
         h.frames(&mut app, 4).unwrap();
         assert!(app.game_setup.hub);
@@ -930,7 +928,7 @@ mod tests {
     }
 
     #[test]
-    fn map_panels_dock_on_either_side_and_the_repository_keeps_the_map() {
+    fn the_side_panel_moves_and_hides_the_main_region_stays_and_no_region_has_a_strip() {
         let Some((_turn, mut h)) = headless() else { return };
         let source = crate::app::map_cards_tests::Temp::new("workspace-panels");
         let path = source.0.join("invented.map");
@@ -939,25 +937,39 @@ mod tests {
         app.set_data_root(source.0.join("data"));
         app.dispatch(Action::OpenSource(path));
         h.frames(&mut app, 4).unwrap();
+        // No region draws a tab strip of its own (docs/apps/studio/frame.md, "Docking").
+        let no_strips = |h: &Headless| {
+            let strips: Vec<&str> = h.scene.windows.iter().map(|w| w.name.as_str()).filter(|n| n.contains("##dock-strip")).collect();
+            assert!(strips.is_empty(), "{strips:?}");
+        };
+        no_strips(&h);
         let before = h.scene.find("win:viewport").unwrap().0;
         // The map's tags are the Map home's own tool, its scenario among them.
         assert!(app.choose_level_tab(crate::app::level_tab::LevelTab::Tags));
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:level-map-tags").is_ok());
+        no_strips(&h);
         app.choose_level_tab(crate::app::level_tab::LevelTab::Outliner);
         app.frame.docks[1].mirror_main();
         h.frames(&mut app, 2).unwrap();
         let after = h.scene.find("win:viewport").unwrap().0;
-        assert!(after[0] > before[0]);
-        app.frame.docks[1].close(crate::app::dock::Panel::World);
-        app.frame.docks[1].close(crate::app::dock::Panel::Library);
+        assert!(after[0] > before[0], "the side panel at the left pushes the World right");
+        // Hidden, the side panel gives the World its width; the World stays.
+        app.frame.docks[1].side_hidden = true;
         h.frames(&mut app, 2).unwrap();
-        // World never closes: the viewport stays.
-        assert!(h.scene.find("win:viewport").is_ok());
-        app.frame.docks[1].open(crate::app::dock::Panel::Library);
+        let wide = h.scene.find("win:viewport").unwrap().0;
+        assert!(wide[2] - wide[0] > after[2] - after[0]);
+        assert!(h.scene.find("win:side-rail").is_err());
+        // Choosing a tool shows it again.
+        app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
+        h.frames(&mut app, 2).unwrap();
+        assert!(app.frame.docks[1].side_open());
+        assert!(h.scene.find("win:side-rail").is_ok());
+        // The Tags home has no Inspector strip over it.
         app.frame.repository = true;
         h.frames(&mut app, 2).unwrap();
         assert!(h.scene.find("win:here-library").is_ok());
+        no_strips(&h);
         assert_eq!(app.loaded_map(), Some("invented"));
     }
 

@@ -263,7 +263,7 @@ impl App {
             "lens": self.game_setup.game_type.lens.word(),
             "lenses": lenses,
             "variants": variants,
-            "pending_replace": self.rules.pending.as_ref().map(Replacement::label),
+            "pending_replace": self.rules.replacing.as_ref().map(Replacement::label),
         })
     }
 }
@@ -297,9 +297,9 @@ mod tests {
         let other = rules_edit::starters().into_iter().map(|(l, _)| l).find(|l| l != "Firefight (built in)").unwrap();
         assert!(!app.game_type_open(&other, None, Lens::Script, false).unwrap());
         assert_eq!(app.game_type_key().as_deref(), Some("Firefight (built in)"));
-        assert!(app.rules.pending.is_some());
+        assert!(app.rules.replacing.is_some());
         app.rules_resolve(rules_edit::Resolve::Cancel).unwrap();
-        assert!(app.rules.pending.is_none());
+        assert!(app.rules.replacing.is_none());
         assert_eq!(app.game_type_key().as_deref(), Some("Firefight (built in)"));
         assert!(!app.game_type_open(&other, None, Lens::Script, false).unwrap());
         app.rules_resolve(rules_edit::Resolve::Discard).unwrap();

@@ -5838,6 +5838,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "jma"
+version = "0.1.0"
+
+[[package]]
 name = "jni"
 version = "0.21.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6055,6 +6059,13 @@ dependencies = [
  "sky-light",
  "timeline",
  "wgpu",
+]
+
+[[package]]
+name = "level-geo"
+version = "0.1.0"
+dependencies = [
+ "tags",
 ]
 
 [[package]]
@@ -10036,6 +10047,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "host-dirs",
+ "level-geo",
  "memmap2",
  "mopp",
  "sha2 0.10.9",
@@ -10864,6 +10876,7 @@ dependencies = [
  "hud-kit",
  "image",
  "input",
+ "jma",
  "js-sys",
  "level-frame",
  "level-light",

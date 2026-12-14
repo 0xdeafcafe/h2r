@@ -1,6 +1,7 @@
 //! The one frame (docs/apps/studio/frame.md): the global bar and the chain
-//! row (`bar`), then the workspace and the Drawer. The viewport or tag
-//! browser and the editor can be docked on either side or hidden.
+//! row (`bar`), then the workspace and the Drawer. The workspace is three
+//! fixed regions (`docking`): the page, the side panel at its left or right
+//! (hidden when asked), and the drawer.
 //!
 //! ```text
 //! +----------------------------------------------------------+
@@ -156,7 +157,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
 }
 
 /// The share of `area`'s width the viewport or the tag tree takes when its
-/// split follows the window (`app::dock::Auto::Main`): a fixed share on the
+/// side panel follows the window (`app::dock::Dock::side_width` unset): a fixed share on the
 /// Repository, the share the Bench in front asks for in a level
 /// (`app::bench_share`), and what the tool column leaves when the tools are
 /// in front.
@@ -1438,11 +1439,6 @@ impl Studio {
 
 }
 
-/// A drawer tab's label with its count, which is left off when there is none.
-fn counted(label: &str, n: usize) -> String {
-    if n == 0 { label.to_owned() } else { format!("{label} ({n})") }
-}
-
 /// What edits do, as a row of its own.
 fn scope_readout(ui: &Ui, text: &str, warn: bool) {
     scope_caption(ui, text, warn, ui.content_region_avail()[0]);
@@ -1598,10 +1594,11 @@ mod page_tests {
         assert_eq!(app.front_page(), Page::World);
         agrees(&app, "dock");
 
-        // Workspace > Home shows Home, and again leaves it there.
+        // Go > Get Started shows Home, and again leaves it there.
         for _ in 0..2 {
-            h.step(&mut app, &Step::Click("##studio-bar>###bar-workspace".into(), Button::Left)).unwrap();
-            h.step(&mut app, &Step::Click("###workspace-home".into(), Button::Left)).unwrap();
+            let home = crate::app::commands::catalogue::get("home");
+            let go = crate::app::commands::catalogue::action(&app, home).expect("Get Started runs");
+            app.dispatch(go);
             h.capture(&mut app, 2).unwrap();
             assert_eq!(app.front_page(), Page::Home);
             agrees(&app, "first_start");

@@ -25,7 +25,7 @@ const KEPT: usize = 32;
 /// A page of the window: what the strip offers and the body shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
-    /// Home (Workspace → Home), where a level or a package is picked.
+    /// Home (Go → Get Started), where a level or a package is picked.
     Home,
     /// The level's viewport and its tools. Pinned: first in the strip while
     /// a level is open, and the strip never closes it (File > Close

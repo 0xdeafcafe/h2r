@@ -243,11 +243,13 @@ pub enum Command {
     ChainBack,
     ChainForward,
     /// The next or the previous page of the strip, wrapping, and Close
-    /// page on the one in front (`App::step_page`, `App::close_front_page`).
+    /// page on the one in front: the catalogue's Go > Tabs commands.
     NextPage,
     PreviousPage,
     ClosePage,
     PreviewInGame,
+    /// The open level's Environment tool (View > Environment).
+    LightLens,
     /// The previous or next row of the Scene list.
     RowUp,
     RowDown,
@@ -315,7 +317,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift_cmd("Z"), X::Global, C::Redo, "Redo"),
     shell(cmd("Y"), X::Global, C::Redo, "Redo"),
     shell(cmd("F"), X::Global, C::Find, "Search the focused panel"),
-    shell(cmd("1"), X::Global, C::Home, "Home"),
+    shell(cmd("1"), X::Global, C::Home, "Get Started"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
     shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
     shell(cmd("["), X::Global, C::ChainBack, "Back to what the editor showed before"),
@@ -363,6 +365,8 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift("L"), X::Scene, C::Tool("bsps"), "BSPs list (narrow strip)"),
     shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
     shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New scenario tag"),
+    shell(shift_cmd("S"), X::Scene, C::ExportMap, "Export the map"),
+    shell(shift_cmd("L"), X::Scene, C::LightLens, "The Environment tool"),
     // Under the mouse in the viewport (`ui::tool_options::nudge_keys`,
     // `ui::play`).
     panel(key("Left"), X::Viewport, "Nudge left"),
@@ -498,6 +502,30 @@ pub fn text(command: Command) -> String {
         .find(|s| s.run == Run::Shell(command))
         .map(|s| s.chord.label())
         .unwrap_or_default()
+}
+
+/// The chord of the row a panel runs itself, found by its label (`Play`,
+/// `Stop the game`), as the menus write it; empty when no row has the
+/// label. The command catalogue names such a row this way
+/// (`app::commands::catalogue::Bind::Panel`).
+pub fn panel_text(label: &str) -> String {
+    TABLE
+        .iter()
+        .find(|s| s.run == Run::Panel && s.label == label)
+        .map(|s| s.chord.label())
+        .unwrap_or_default()
+}
+
+/// What `command` does with `leaf` focused, as the nearest row that runs
+/// it says it: the Edit menu's rows follow the keyboard's focus (Copy in
+/// the fields copies a value, in the level the placements).
+pub fn label_in(leaf: Context, command: Command) -> Option<&'static str> {
+    leaf.chain().into_iter().find_map(|context| {
+        TABLE
+            .iter()
+            .find(|s| s.context == context && s.run == Run::Shell(command))
+            .map(|s| s.label)
+    })
 }
 
 /// ` (Cmd+D)` for a tooltip or a button's hint; empty with no key.
@@ -766,6 +794,33 @@ mod tests {
         }
         assert!(X::Viewport.within(X::Scene) && !X::Scene.within(X::Viewport));
         assert!(!X::Fields.within(X::Scene));
+    }
+
+    /// The gizmo keys are the table's: Scale is Shift+S (R rotates in the
+    /// viewport) and local axes Alt+X (X deletes there), so a menu that
+    /// shows them never sends the key to another task.
+    #[test]
+    fn the_gizmo_keys_name_the_gizmo_commands() {
+        for (command, want) in [
+            (C::GizmoMove, "W"),
+            (C::GizmoRotate, "E"),
+            (C::GizmoScale, "Shift+S"),
+            (C::LocalAxes, "Alt+X"),
+            (C::ExportMap, "Shift+Cmd+S"),
+            (C::LightLens, "Shift+Cmd+L"),
+            (C::Home, "Cmd+1"),
+        ] {
+            assert_eq!(text(command), want, "{command:?}");
+        }
+        assert_eq!(resolve(X::Viewport, key("R")), Some(C::RotateModal));
+        assert_eq!(resolve(X::Viewport, key("X")), Some(C::Delete));
+        assert_eq!(resolve(X::Viewport, shift("S")), Some(C::GizmoScale));
+        assert_eq!(panel_text("Play"), "F5");
+        assert_eq!(panel_text("Stop the game"), "Shift+F5");
+        assert_eq!(panel_text("No such row"), "");
+        assert_eq!(label_in(X::Fields, C::Copy).map(|l| l.starts_with("Copy the selected field")), Some(true));
+        assert_eq!(label_in(X::Viewport, C::Copy), Some("Copy the selected placements"));
+        assert_eq!(label_in(X::Textures, C::Copy), None);
     }
 
     /// Pause is the key P in every context, with no other row on it.

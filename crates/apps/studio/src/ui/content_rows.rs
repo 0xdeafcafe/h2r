@@ -22,7 +22,7 @@ pub enum Row {
     All,
     /// Content > Scenario tags: the open scenario's tags.
     MapTags,
-    /// Content > Lightmaps: the Lightmaps window (`ui::lightmaps_window`).
+    /// Content > Lightmaps: the World's Environment tool on its Bake section.
     Lightmaps,
     /// Content > Imports: the Imports dialog.
     Imports,
@@ -64,7 +64,7 @@ pub(crate) fn run(app: &mut App, row: Row) {
             app.frame.tags_show_all = true;
         }
         Row::MapTags => frame::show_map_tags(app, false),
-        Row::Lightmaps => app.lightmaps_view.open = true,
+        Row::Lightmaps => app.dispatch(Action::OpenLightmaps),
         Row::Imports => app.imports_show(true, None),
         Row::RulesScript => app.dispatch(Action::OpenPage("rules".into())),
         Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {

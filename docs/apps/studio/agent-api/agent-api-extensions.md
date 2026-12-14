@@ -170,6 +170,13 @@ the window and the API stay one path.
   edits are source edits compiled through `script.compile`'s path, or held
   as pending source where the scripts do not compile
   ([cinematics.md](../cinematics.md), "Set pieces").
+- **Camera tracks.** `api/camera_track.rs` registers `CameraTracks` for
+  `camera_track.read`, `.set`, `.new`, `.import`, `.check`, `.assign`,
+  `.select`, `.scrub` and `.preview`, over `app/assets/camera_track.rs`
+  ([camera-tracks.md](../camera-tracks.md), "Interfaces"). `set`, `select`
+  and `scrub` are the editor's list, side view and World handles: one
+  selection, one undo, one pitch. `preview` writes through `tune.plan` and
+  `tune.apply` and is `REFUSED` without a paired game that takes edits.
 - **Films & Screenshots.** `api/films.rs` registers `Films` for
   `films.list`, `screenshots.list`, `film.open` and `film.control`, over
   `app/films.rs` ([films.md](../films.md), "Interfaces"). The lists read

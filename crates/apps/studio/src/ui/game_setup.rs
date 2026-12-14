@@ -561,7 +561,7 @@ pub fn content_filters(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     ui.set_item_tooltip("Read the scripts, variants, map variants and films again");
     theme::section(ui, "Elsewhere");
     if controls::ghost(ui, "Playlists", "content-playlists") {
-        actions.push(Action::Row(crate::ui::content_rows::Row::Playlists));
+        actions.push(Action::OpenPage("playlists".into()));
     }
     ui.set_item_tooltip("The playlist file: each entry a map and a game variant");
 }

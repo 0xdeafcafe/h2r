@@ -838,9 +838,9 @@ fn a_replacement_of_a_changed_script_waits_and_never_drops_it() {
     for next in [Replacement::Blank, Replacement::Starter("Firefight".into()), Replacement::Path(missing.clone())] {
         assert_eq!(app.rules_replace(next.clone()), Ok(false), "{next:?}");
         assert_eq!(app.rules.text, edited, "{next:?} replaced the script before the choice");
-        assert_eq!(app.rules.pending, Some(next));
+        assert_eq!(app.rules.replacing, Some(next));
         app.rules_resolve(Resolve::Cancel).unwrap();
-        assert!(app.rules.pending.is_none());
+        assert!(app.rules.replacing.is_none());
         assert_eq!(app.rules.text, edited);
     }
     // Discard of a file that does not read leaves the script.
@@ -852,7 +852,7 @@ fn a_replacement_of_a_changed_script_waits_and_never_drops_it() {
     if app.edit_target().is_none() {
         assert!(app.rules_resolve(Resolve::Save).is_err());
         assert_eq!(app.rules.text, edited);
-        assert_eq!(app.rules.pending, Some(Replacement::Blank));
+        assert_eq!(app.rules.replacing, Some(Replacement::Blank));
     }
     app.rules_resolve(Resolve::Discard).unwrap();
     assert_eq!(app.rules.text, BLANK);

@@ -126,8 +126,8 @@ pub mod method {
     /// Each BSP's lightmap on disk, the bake's state and the World's
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
     pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
-    /// The Lightmaps window (Content > Lightmaps): open, close, its Bake
-    /// confirm and the World's shading.
+    /// The lightmaps in the World (Content > Lightmaps): show the
+    /// Environment tool's Bake section, and the World's shading.
     pub const LIGHTING_VIEW: &str = "lighting.view";
 
     pub const DOC_LIST: &str = "doc.list";
@@ -228,7 +228,7 @@ pub mod method {
     pub const CHAIN_FORWARD: &str = "chain.forward";
     pub const CHAIN_CLOSE: &str = "chain.close";
     pub const CHAIN_LAYOUT: &str = "chain.layout";
-    // Where each panel sits: read the dock, set a preset, move a panel
+    // The fixed regions: the side panel, its width, the drawer, the World tool
     // (api/layout.rs; docs/apps/studio/agent-api/agent-api-workspace.md).
     pub const LAYOUT_GET: &str = "layout.get";
     pub const LAYOUT_SET: &str = "layout.set";
@@ -988,6 +988,18 @@ pub mod method {
     // (docs/apps/studio/cinematics.md, "Set pieces").
     pub const CINE_READ: &str = "cine.read";
     pub const CINE_SET: &str = "cine.set";
+    // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
+    // editor's selection and pitch, and the paired game's preview
+    // (docs/apps/studio/camera-tracks.md).
+    pub const CAMERA_TRACK_READ: &str = "camera_track.read";
+    pub const CAMERA_TRACK_SET: &str = "camera_track.set";
+    pub const CAMERA_TRACK_NEW: &str = "camera_track.new";
+    pub const CAMERA_TRACK_IMPORT: &str = "camera_track.import";
+    pub const CAMERA_TRACK_CHECK: &str = "camera_track.check";
+    pub const CAMERA_TRACK_ASSIGN: &str = "camera_track.assign";
+    pub const CAMERA_TRACK_SELECT: &str = "camera_track.select";
+    pub const CAMERA_TRACK_SCRUB: &str = "camera_track.scrub";
+    pub const CAMERA_TRACK_PREVIEW: &str = "camera_track.preview";
     // The main menu's screens as elements (docs/apps/studio/main-menu.md).
     pub const MENU_READ: &str = "menu.read";
     pub const MENU_SET: &str = "menu.set";

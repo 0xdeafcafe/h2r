@@ -59,7 +59,7 @@ page with `get_started.read` and run Continue with `get_started.continue`
 ([agent API](agent-api/agent-api.md#get_startedread-and-get_startedcontinue)).
 The safe start and saving are in [frame.md](frame.md#the-session-and-a-safe-start).
 
-**Workspace → Home** brings Get Started back while the map and its edits
+**Go → Get Started** (Cmd+1) brings Get Started back while the map and its edits
 stay open. Imported levels reopen from their tag store, using the disc
 only for shared data. A loose map of the same name keeps its own source.
 

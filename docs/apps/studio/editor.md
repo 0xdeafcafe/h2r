@@ -102,7 +102,7 @@ no menu bar of its own: the menus are the system's
   them), packages, items, voices, maps, placements and commands.
   Cmd/Ctrl+P opens it in navigation mode. Keys: [studio-redesign.md](studio-redesign.md#the-shell),
   "Command bar".
-- **Workspace → Home** opens the start page. The strip below the global bar
+- **Go → Get Started** (Cmd+1) opens the start page. The strip below the global bar
   switches between the open level, tags and other documents. The level menu on
   the bar, named for the open level, opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.

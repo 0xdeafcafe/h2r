@@ -21,7 +21,7 @@
 //! Undo and Redo buttons, and the Cmd+Z of the window, run the same two
 //! (docs/apps/studio/studio-flow.md, "Shared patterns").
 //!
-//! One strip holds every open document. **Workspace → Home** shows Home
+//! One strip holds every open document. **Go → Get Started** shows Home
 //! while keeping them open ([`App::home_front`], [`App::show_home`],
 //! `shell.front`). The tab in front picks the window's layout through
 //! [`Scope`], a private mapping from the front tab to a dock layout:

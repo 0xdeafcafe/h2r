@@ -184,6 +184,9 @@ pub fn register(api: &mut Api) {
     // The Cinematics panel: the open map's cutscenes, camera points and
     // their play in the paired game (docs/apps/studio/cinematics.md).
     api.register(Box::new(super::cinematics::Cinematics));
+    // Camera tracks: the trak editor, JMA import, checks, assignment and
+    // the paired game's preview (docs/apps/studio/camera-tracks.md).
+    api.register(Box::new(super::camera_track::CameraTracks));
     // The Encounters editor: a campaign level's squads, spawns, zones,
     // areas, firing positions and orders (docs/apps/studio/encounters.md).
     api.register(Box::new(super::encounters::Encounters));

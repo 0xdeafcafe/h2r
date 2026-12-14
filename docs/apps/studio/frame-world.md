@@ -62,16 +62,13 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 ### World never closes
 
 The World is the level's picture and the game's loading and recovery
-screen, so it has no close button and no **Close** in its tab menu or its
-floating title, and the Workspace menu's World row (and, in the map
-workspace, the Viewport row) is off (`Panel::closable`,
-`ui/frame/docking.rs`, `ui/bar.rs`, `ui/native_menu.rs`). `Dock::close`
-leaves it open, `Dock::is_open` reads it open whatever `closed` holds,
-`Dock::restore` drops a kept `"closed": ["world"]`, and `layout.set
-{close: "world"}` is refused. It can still move, float and dock
-elsewhere. Tests: `studio::app::dock::tests::the_world_never_closes`,
-`a_stale_closed_world_in_a_kept_layout_reopens`,
-`studio::api::tests::layout_tests::the_world_cannot_be_closed`.
+screen. It sits in the main region, which never hides: View → Panels
+lists no World row, and no layout, reset, restore or
+`layout.set` hides it (`Panel::closable`, `app::dock::Region::Main`,
+`ui/native_menu.rs`). It does not float and does not move to
+another region ([frame.md](frame.md#docking)). Tests:
+`studio::app::dock::tests::the_main_region_never_hides`,
+`studio::api::tests::layout_tests::the_side_panel_moves_hides_and_comes_back`.
 
 A window built in a dock place ends on an item (`theme::settle_cursor`):
 Dear ImGui's `End()` checks that a window does not end on a cursor set

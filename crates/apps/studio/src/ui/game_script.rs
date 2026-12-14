@@ -174,11 +174,11 @@ const REPLACE_POPUP: &str = "Unsaved script###rules-replace";
 /// Cancel. Closing it is Cancel; a failed Save keeps the script and asks
 /// again.
 fn replace_dialog(ui: &Ui, app: &mut App) {
-    let mut want = app.rules.pending.is_some();
+    let mut want = app.rules.replacing.is_some();
     if !want && !ui.is_popup_open(REPLACE_POPUP) {
         return;
     }
-    let next = app.rules.pending.as_ref().map(Replacement::label).unwrap_or_default();
+    let next = app.rules.replacing.as_ref().map(Replacement::label).unwrap_or_default();
     let title = app.rules.title.clone();
     let mut answer = None;
     controls::dialog(ui, REPLACE_POPUP, &mut want, [400.0, 140.0], [560.0, 280.0], || {
@@ -197,7 +197,7 @@ fn replace_dialog(ui: &Ui, app: &mut App) {
         });
         answer.is_some()
     });
-    if answer.is_none() && !want && app.rules.pending.is_some() {
+    if answer.is_none() && !want && app.rules.replacing.is_some() {
         answer = Some(Resolve::Cancel);
     }
     if let Some(answer) = answer

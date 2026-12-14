@@ -216,7 +216,7 @@ pub struct RulesEditor {
     /// What New, Open or a starter pick would put in place of a script
     /// with unsaved edits, waiting on Save, Discard or Cancel
     /// ([`App::rules_replace`]).
-    pub pending: Option<Replacement>,
+    pub replacing: Option<Replacement>,
     /// Where the cursor was before each jump.
     jumps: Vec<usize>,
 }
@@ -263,7 +263,7 @@ impl Default for RulesEditor {
             pane: Pane::Problems,
             reveal: false,
             jumps: Vec::new(),
-            pending: None,
+            replacing: None,
         }
     }
 }
@@ -454,7 +454,7 @@ impl crate::app::App {
     /// now. A file that does not read leaves the script as it was.
     pub fn rules_replace(&mut self, next: Replacement) -> Result<bool, String> {
         if self.rules.busy() {
-            self.rules.pending = Some(next);
+            self.rules.replacing = Some(next);
             return Ok(false);
         }
         self.rules.replace_with(&next)?;
@@ -463,7 +463,7 @@ impl crate::app::App {
 
     /// Answers the waiting replacement ([`Resolve`]).
     pub fn rules_resolve(&mut self, choice: Resolve) -> Result<(), String> {
-        let Some(next) = self.rules.pending.take() else { return Ok(()) };
+        let Some(next) = self.rules.replacing.take() else { return Ok(()) };
         match choice {
             Resolve::Cancel => Ok(()),
             Resolve::Discard => self.rules.replace_with(&next),
@@ -473,7 +473,7 @@ impl crate::app::App {
                     None => Err(crate::app::edit_target::NO_TARGET.to_owned()),
                 };
                 if let Err(why) = saved {
-                    self.rules.pending = Some(next);
+                    self.rules.replacing = Some(next);
                     return Err(format!("Not saved, so nothing was replaced: {why}"));
                 }
                 self.rules.replace_with(&next)
