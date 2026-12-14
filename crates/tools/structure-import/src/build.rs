@@ -179,6 +179,9 @@ pub struct Report {
     /// Clusters of open space seen mostly from behind, inside solids:
     /// placed faces take them as solid and they become no room.
     pub pockets: usize,
+    /// Rooms joined to their lightest neighbour to fit the 512 rooms a
+    /// structure holds.
+    pub rooms_joined: usize,
     /// Meshes named `collision`: when there are any, the collision comes
     /// from them and drawn faces do not collide.
     pub collision_meshes: usize,
@@ -1276,19 +1279,123 @@ fn nudge(o: &Open, c: [f32; 3], n: [f32; 3]) -> Option<u16> {
         .find_map(|&d| o.cluster_at(std::array::from_fn(|a| c[a] + n[a] * d)))
 }
 
-/// The cluster of the face whose centroid is nearest `p`, of those
-/// `cluster` gives one; 0 when none.
-fn nearest(faces: &[Face], cluster: &[Option<u16>], p: [f32; 3]) -> u16 {
-    let mut best: Option<(f32, u16)> = None;
-    for (f, c) in faces.iter().zip(cluster) {
-        let Some(c) = *c else { continue };
-        let d = sub(centroid(&f.points), p);
-        let d = dot(d, d);
-        if best.is_none_or(|b| d < b.0) {
-            best = Some((d, c));
+/// Points with a value each in a uniform grid, for the exact nearest
+/// point to a query: the cells in rings about the query's cell, outwards,
+/// until no unseen cell can hold a nearer point. The nearest by squared
+/// distance wins, the first given on a tie.
+struct Near {
+    lo: [f32; 3],
+    cell: f32,
+    dims: [i64; 3],
+    /// Per cell, its first entry in `order`; then one past the last.
+    start: Vec<u32>,
+    /// Point indices, by cell, in input order within a cell.
+    order: Vec<u32>,
+    points: Vec<[f32; 3]>,
+    values: Vec<u16>,
+}
+
+impl Near {
+    fn new(items: impl IntoIterator<Item = ([f32; 3], u16)>) -> Self {
+        let (points, values): (Vec<[f32; 3]>, Vec<u16>) = items.into_iter().unzip();
+        let b = bounds_of(points.iter().copied());
+        let lo = [b[0], b[2], b[4]];
+        let span: [f32; 3] = std::array::from_fn(|a| (b[a * 2 + 1] - b[a * 2]).max(0.0));
+        let widest = span.iter().copied().fold(0.0f32, f32::max);
+        // About one point per cell; a flat level's thin axis counts as a
+        // 64th of the widest, so its cells stay few.
+        let cell = if points.is_empty() || widest <= 0.0 {
+            1.0
+        } else {
+            let s = span.map(|x| x.max(widest / 64.0));
+            ((s[0] * s[1] * s[2]) / points.len() as f32).cbrt().max(widest / 4096.0)
+        };
+        let dims: [i64; 3] = std::array::from_fn(|a| if points.is_empty() { 1 } else { (span[a] / cell) as i64 + 1 });
+        let mut near = Self {
+            lo,
+            cell,
+            dims,
+            start: Vec::new(),
+            order: Vec::new(),
+            points,
+            values,
+        };
+        let cells = (dims[0] * dims[1] * dims[2]) as usize;
+        let slot: Vec<usize> = near.points.iter().map(|&p| near.index(near.clamped(p))).collect();
+        let mut start = vec![0u32; cells + 1];
+        for &s in &slot {
+            start[s + 1] += 1;
         }
+        for i in 0..cells {
+            start[i + 1] += start[i];
+        }
+        let mut fill = start.clone();
+        let mut order = vec![0u32; slot.len()];
+        for (i, &s) in slot.iter().enumerate() {
+            order[fill[s] as usize] = i as u32;
+            fill[s] += 1;
+        }
+        near.start = start;
+        near.order = order;
+        near
     }
-    best.map_or(0, |b| b.1)
+
+    /// The cell of `p`, unclamped.
+    fn cell_of(&self, p: [f32; 3]) -> [i64; 3] {
+        std::array::from_fn(|a| ((p[a] - self.lo[a]) / self.cell).floor() as i64)
+    }
+
+    fn clamped(&self, p: [f32; 3]) -> [i64; 3] {
+        let c = self.cell_of(p);
+        std::array::from_fn(|a| c[a].clamp(0, self.dims[a] - 1))
+    }
+
+    fn index(&self, c: [i64; 3]) -> usize {
+        ((c[2] * self.dims[1] + c[1]) * self.dims[0] + c[0]) as usize
+    }
+
+    /// The value of the point nearest `p`; `None` with no points.
+    fn nearest(&self, p: [f32; 3]) -> Option<u16> {
+        if self.points.is_empty() {
+            return None;
+        }
+        let q = self.cell_of(p);
+        let last = (0..3)
+            .map(|a| q[a].abs().max((q[a] - (self.dims[a] - 1)).abs()))
+            .max()
+            .unwrap_or(0);
+        let mut best: Option<(f32, u32)> = None;
+        for r in 0..=last {
+            let range = |a: usize| (q[a] - r).max(0)..=(q[a] + r).min(self.dims[a] - 1);
+            for z in range(2) {
+                let zs = (z - q[2]).abs() == r;
+                for y in range(1) {
+                    let ys = zs || (y - q[1]).abs() == r;
+                    for x in range(0) {
+                        // Only the ring: cells at distance `r` on some axis.
+                        if !ys && (x - q[0]).abs() != r {
+                            continue;
+                        }
+                        let k = self.index([x, y, z]);
+                        for &i in &self.order[self.start[k] as usize..self.start[k + 1] as usize] {
+                            let d = sub(self.points[i as usize], p);
+                            let d = dot(d, d);
+                            if best.is_none_or(|b| d < b.0 || (d == b.0 && i < b.1)) {
+                                best = Some((d, i));
+                            }
+                        }
+                    }
+                }
+            }
+            // Every point outside the rings so far is at least `r` cells
+            // away on some axis.
+            let reach = r as f32 * self.cell * 0.999;
+            if best.is_some_and(|b| b.0 < reach * reach) {
+                break;
+            }
+        }
+        best.map(|b| self.values[b.1 as usize])
+    }
 }
 
 /// The faces of one compile, each in a cluster as compiled.
@@ -1442,7 +1549,12 @@ fn place(faces: &Faces, o: &Open) -> Placed {
             cluster.push(Some(c));
         }
     }
-    let first = cluster.clone();
+    let near = Near::new(
+        out.faces
+            .iter()
+            .zip(&cluster)
+            .filter_map(|(f, c)| (*c).map(|c| (centroid(&f.points), c))),
+    );
     let mut unplaced = 0;
     for k in 0..cluster.len() {
         if cluster[k].is_some() {
@@ -1451,7 +1563,7 @@ fn place(faces: &Faces, o: &Open) -> Placed {
         unplaced += 1;
         let f = &out.faces[k];
         let c = centroid(&f.points);
-        cluster[k] = Some(nudge(o, c, f.normal).unwrap_or_else(|| nearest(&out.faces, &first, c)));
+        cluster[k] = Some(nudge(o, c, f.normal).unwrap_or_else(|| near.nearest(c).unwrap_or(0)));
     }
     Placed {
         faces: out,
@@ -1463,7 +1575,14 @@ fn place(faces: &Faces, o: &Open) -> Placed {
 
 /// Each sky triangle's cluster as compiled, placed as a whole face is.
 fn place_sky(sky: &[[[f32; 3]; 3]], o: &Open, placed: &Placed) -> Vec<u16> {
-    let known: Vec<Option<u16>> = placed.cluster.iter().copied().map(Some).collect();
+    let near = Near::new(
+        placed
+            .faces
+            .faces
+            .iter()
+            .zip(&placed.cluster)
+            .map(|(f, &c)| (centroid(&f.points), c)),
+    );
     sky.iter()
         .map(|t| {
             let n = fan_normal(t);
@@ -1471,7 +1590,7 @@ fn place_sky(sky: &[[[f32; 3]; 3]], o: &Open, placed: &Placed) -> Vec<u16> {
             largest(&o.areas(t, n))
                 .map(|s| s.0)
                 .or_else(|| nudge(o, c, n))
-                .unwrap_or_else(|| nearest(&placed.faces.faces, &known, c))
+                .unwrap_or_else(|| near.nearest(c).unwrap_or(0))
         })
         .collect()
 }
@@ -1507,6 +1626,13 @@ fn fold(kept: &[bool], faces: &[Face], face_cluster: &[u16]) -> (Vec<usize>, usi
         }
     }
     let centres: Vec<[f32; 3]> = faces.iter().map(|f| centroid(&f.points)).collect();
+    let near = Near::new(
+        centres
+            .iter()
+            .zip(face_cluster)
+            .filter(|(_, c)| kept.get(usize::from(**c)).copied().unwrap_or(false))
+            .map(|(&p, &c)| (p, c)),
+    );
     let mut folded = 0;
     let host = (0..kept.len())
         .map(|c| {
@@ -1515,19 +1641,7 @@ fn fold(kept: &[bool], faces: &[Face], face_cluster: &[u16]) -> (Vec<usize>, usi
             }
             let Some(f) = first_face[c] else { return first_kept };
             folded += 1;
-            let mut best: Option<(f32, usize)> = None;
-            for (i, &k) in face_cluster.iter().enumerate() {
-                let k = usize::from(k);
-                if !kept.get(k).copied().unwrap_or(false) {
-                    continue;
-                }
-                let d = sub(centres[i], centres[f]);
-                let d = dot(d, d);
-                if best.is_none_or(|b| d < b.0) {
-                    best = Some((d, k));
-                }
-            }
-            best.map_or(first_kept, |b| b.1)
+            near.nearest(centres[f]).map_or(first_kept, usize::from)
         })
         .collect();
     (host, folded)
@@ -1593,14 +1707,169 @@ fn load_of<'a>(faces: impl IntoIterator<Item = &'a Face>) -> (usize, usize) {
     })
 }
 
+/// Per room, its faces' corners and indices.
+fn room_loads(faces: &[Face], face: &[u16], rooms: usize) -> Vec<(usize, usize)> {
+    let mut out = vec![(0, 0); rooms];
+    for (f, &r) in faces.iter().zip(face) {
+        if let Some(l) = out.get_mut(usize::from(r)) {
+            let (c, i) = load_of([f]);
+            *l = (l.0 + c, l.1 + i);
+        }
+    }
+    out
+}
+
 /// Per room, the larger of its faces' corners and indices.
 fn loads(faces: &[Face], face: &[u16], rooms: usize) -> Vec<usize> {
-    (0..rooms)
-        .map(|r| {
-            let (c, i) = load_of(faces.iter().zip(face).filter(|(_, c)| usize::from(**c) == r).map(|(f, _)| f));
-            c.max(i)
+    room_loads(faces, face, rooms).into_iter().map(|(c, i)| c.max(i)).collect()
+}
+
+/// What [`join_rooms`] joined.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Joins {
+    /// Rooms joined across an automatic plane that parted no room past
+    /// [`AUTO_FILL`] of the cap.
+    auto: usize,
+    /// Rooms joined to keep the level within [`MAX_ROOMS`].
+    over: usize,
+}
+
+/// Joins rooms across portals, the loads (corners, indices) kept per set:
+///
+/// 1. Each portal of an automatic plane (`source >= inputs`), least joint
+///    load first: its rooms join when their joint load is at most
+///    [`AUTO_FILL`] of [`ROOM_CAP`], so a plane parts only what needed
+///    parting.
+/// 2. While there are more than [`MAX_ROOMS`]: the room of least load
+///    joins its portal neighbour of least load whose joint load is at most
+///    [`ROOM_CAP`]; a room with none is passed over. It stops when no room
+///    can join.
+///
+/// Rooms are then numbered densely in order, and `face`, `leaves` and
+/// `map` follow; a portal whose ends are now one room goes, and so does a
+/// second of one (source, rooms). Ties go to the lower index.
+fn join_rooms(found: &mut Rooms, load: &[(usize, usize)], inputs: usize) -> Joins {
+    let n = found.count;
+    let mut parent: Vec<usize> = (0..n).collect();
+    let mut set: Vec<(usize, usize)> = (0..n).map(|r| load.get(r).copied().unwrap_or((0, 0))).collect();
+    fn find(parent: &mut [usize], mut x: usize) -> usize {
+        while parent[x] != x {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        x
+    }
+    let weight = |l: (usize, usize)| l.0.max(l.1);
+    let both = |a: (usize, usize), b: (usize, usize)| (a.0 + b.0, a.1 + b.1);
+    // Joins the sets of `a` and `b` (roots); the lower root stays.
+    let union = |parent: &mut [usize], set: &mut [(usize, usize)], a: usize, b: usize| {
+        let (lo, hi) = (a.min(b), a.max(b));
+        parent[hi] = lo;
+        set[lo] = both(set[lo], set[hi]);
+    };
+    let ends = |p: &collision_build::ZonePortal| p.clusters.map(usize::from);
+    let mut joins = Joins::default();
+
+    let mut autos: Vec<(usize, usize)> = found
+        .portals
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.source >= inputs && ends(*p).iter().all(|&r| r < n))
+        .map(|(i, p)| {
+            let [a, b] = ends(p);
+            (weight(both(set[a], set[b])), i)
         })
-        .collect()
+        .collect();
+    autos.sort_unstable();
+    for (_, i) in autos {
+        let [a, b] = ends(&found.portals[i]);
+        let (a, b) = (find(&mut parent, a), find(&mut parent, b));
+        if a != b && weight(both(set[a], set[b])) as f64 <= AUTO_FILL * ROOM_CAP as f64 {
+            union(&mut parent[..], &mut set[..], a, b);
+            joins.auto += 1;
+        }
+    }
+
+    let mut count = (0..n).filter(|&r| find(&mut parent, r) == r).count();
+    while count > MAX_ROOMS {
+        let mut next: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for p in &found.portals {
+            let [a, b] = ends(p);
+            if a >= n || b >= n {
+                continue;
+            }
+            let (a, b) = (find(&mut parent, a), find(&mut parent, b));
+            if a != b {
+                next.entry(a).or_default().push(b);
+                next.entry(b).or_default().push(a);
+            }
+        }
+        let mut roots: Vec<usize> = (0..n).filter(|&r| find(&mut parent, r) == r).collect();
+        roots.sort_by_key(|&r| (weight(set[r]), r));
+        let pick = roots.iter().find_map(|&r| {
+            next.get(&r)?
+                .iter()
+                .copied()
+                .filter(|&b| weight(both(set[r], set[b])) <= ROOM_CAP)
+                .min_by_key(|&b| (weight(set[b]), b))
+                .map(|b| (r, b))
+        });
+        let Some((a, b)) = pick else { break };
+        union(&mut parent[..], &mut set[..], a, b);
+        joins.over += 1;
+        count -= 1;
+    }
+    if joins.auto + joins.over == 0 {
+        return joins;
+    }
+
+    let mut number = vec![u16::MAX; n];
+    let mut dense = 0u16;
+    let mut room = vec![0u16; n];
+    for r in 0..n {
+        let root = find(&mut parent, r);
+        if number[root] == u16::MAX {
+            number[root] = dense;
+            dense += 1;
+        }
+        room[r] = number[root];
+    }
+    let to = |c: u16| room.get(usize::from(c)).copied().unwrap_or(0);
+    for c in found.face.iter_mut().chain(found.leaves.iter_mut()).chain(found.map.iter_mut()) {
+        *c = to(*c);
+    }
+    let mut portals: Vec<collision_build::ZonePortal> = Vec::new();
+    for p in &found.portals {
+        let clusters = p.clusters.map(to);
+        if clusters[0] == clusters[1] || portals.iter().any(|q| q.source == p.source && q.clusters == clusters) {
+            continue;
+        }
+        portals.push(collision_build::ZonePortal { clusters, ..p.clone() });
+    }
+    found.portals = portals;
+    found.count = usize::from(dense).max(1);
+    joins
+}
+
+/// The facts of one zoning round, for the report.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct RoundFacts {
+    round: usize,
+    clusters: usize,
+    pockets: usize,
+    /// Rooms before [`join_rooms`].
+    before: usize,
+    after: usize,
+    auto: usize,
+}
+
+impl RoundFacts {
+    fn describe(&self) -> String {
+        format!(
+            "round {}: {} clusters compiled, {} pockets, {} rooms before joining, {} after, {} automatic planes",
+            self.round, self.clusters, self.pockets, self.before, self.after, self.auto
+        )
+    }
 }
 
 /// The square portal across `axis` at `at`, of half side `half`, about
@@ -1646,6 +1915,9 @@ struct Zoning {
     folded: usize,
     /// Pocket clusters found.
     pockets: usize,
+    joins: Joins,
+    /// The last round's facts.
+    facts: RoundFacts,
 }
 
 /// The level compiled with the input portals as splitters, its faces in
@@ -1657,6 +1929,8 @@ struct Zoning {
 /// centroid coordinates from the room's quantiles. Zoning uses a square
 /// larger than the level; the written portal is the plane's rectangle over
 /// the level's bounds grown by 1.0.
+/// Each round's rooms are joined across portals ([`join_rooms`]) before
+/// the room count and caps are checked.
 fn zone(
     tris: &[Tri],
     resolved: &[Resolved],
@@ -1692,11 +1966,28 @@ fn zone(
         let z = collider.compile(&all)?;
         let open = Open::new(&z);
         let placed = place(faces, &open);
-        let found = rooms(&open, &placed.faces.faces, &placed.cluster);
+        let mut found = rooms(&open, &placed.faces.faces, &placed.cluster);
+        let before = found.count;
+        let pairs = room_loads(&placed.faces.faces, &found.face, found.count);
+        let joins = join_rooms(&mut found, &pairs, inputs.len());
+        let facts = RoundFacts {
+            round,
+            clusters: z.clusters,
+            pockets: open.pocket.iter().filter(|p| **p).count(),
+            before,
+            after: found.count,
+            auto: auto.len(),
+        };
         if found.count > MAX_ROOMS {
+            let advice = if auto.is_empty() {
+                "use fewer `+portal` faces"
+            } else {
+                "the automatic planes cut every room they cross; `+portal` faces that part the largest rooms take their place"
+            };
             return Err(Error::Build(format!(
-                "the portals cut the level into {} rooms, more than the {MAX_ROOMS} a structure holds: use fewer `+portal` faces",
-                found.count
+                "the portals cut the level into {} rooms, more than the {MAX_ROOMS} a structure holds, with no two neighbours left that fit one room ({}): {advice}",
+                found.count,
+                facts.describe()
             )));
         }
         let load =loads(&placed.faces.faces, &found.face, found.count);
@@ -1728,7 +2019,6 @@ fn zone(
                 .collect();
             let idle: Vec<usize> = z.idle.iter().copied().filter(|&s| s < inputs.len()).collect();
             let count = portals.len();
-            let pockets = open.pocket.iter().filter(|p| **p).count();
             return Ok(Zoning {
                 collision: collider.finish(z.compiled.bsp, materials),
                 zones: Zones {
@@ -1745,7 +2035,9 @@ fn zone(
                 cut: placed.cut,
                 unplaced: placed.unplaced,
                 folded: found.folded,
-                pockets,
+                pockets: facts.pockets,
+                joins,
+                facts,
             });
         }
         let worst = over.iter().map(|&r| load[r]).max().unwrap_or(0);
@@ -1926,6 +2218,8 @@ struct RoomCounts {
     unplaced: usize,
     folded: usize,
     pockets: usize,
+    joins: Joins,
+    facts: Option<RoundFacts>,
 }
 
 /// Builds `scene` to a structure. `shader` names the base's shader of a
@@ -1972,6 +2266,8 @@ pub fn build(
             unplaced: z.unplaced,
             folded: z.folded,
             pockets: z.pockets,
+            joins: z.joins,
+            facts: Some(z.facts),
         };
         let mut coll = z.collision;
         for &s in &z.idle {
@@ -1990,6 +2286,21 @@ pub fn build(
     notes.extend(overlap_note(coll.cut, coll.covered));
     if rc.folded > 0 {
         notes.push(format!("{} sealed pockets with drawn faces joined the nearest room", rc.folded));
+    }
+    if rc.joins.auto > 0 {
+        notes.push(format!(
+            "{} rooms joined across automatic planes: together they fit {AUTO_FILL} of the room cap",
+            rc.joins.auto
+        ));
+    }
+    if rc.joins.over > 0 {
+        found.push(format!(
+            "{} rooms joined to their lightest neighbour to fit the {MAX_ROOMS} rooms a structure holds: `+portal` faces that close fewer, larger rooms avoid it",
+            rc.joins.over
+        ));
+    }
+    if let Some(f) = rc.facts {
+        notes.push(format!("rooms: {}", f.describe()));
     }
     if rc.auto > 0 {
         notes.push(format!(
@@ -2026,6 +2337,7 @@ pub fn build(
         faces_unplaced: rc.unplaced,
         clusters_folded: rc.folded,
         pockets: rc.pockets,
+        rooms_joined: rc.joins.over,
         collision_meshes: scene.meshes.iter().filter(|m| is_collision_mesh(&m.name)).count(),
         notes,
         problems: found,
