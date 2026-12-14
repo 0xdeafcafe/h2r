@@ -229,3 +229,65 @@ fn mirrored_gate_leaves_match_their_collision_and_release_together() {
             .contains("convex collision")
     );
 }
+
+#[test]
+fn native_corridor_crosses_a_patch_and_returns_above_a_separate_floor() {
+    for (index, design) in [
+        (1, Design::default()),
+        (
+            MAX_INDEX,
+            Design {
+                kind: Kind::Shore,
+                side: Side::South,
+                scale: Scale::Wide,
+                ..Design::default()
+            },
+        ),
+    ] {
+        let p = build(index, &design).unwrap();
+        let c = &p.report["checks"]["native_corridor"];
+        assert_eq!(c["scope"], "offline");
+        assert_eq!(c["sectors"], 5);
+        assert_eq!(c["links"], 17);
+        assert_ne!(c["surfaces"][0]["patch"], c["surfaces"][1]["patch"]);
+        assert_eq!(c["seam_x"], json!(p.deck[0] - 52.));
+        assert_eq!(c["outbound"], json!([0, 1, 2, 3]));
+        assert_eq!(c["return"], json!([3, 2, 1, 0]));
+        assert_eq!(c["below_sector"], 4);
+        let point = |key: &str| serde_json::from_value::<Point>(c[key].clone()).unwrap();
+        let (start, deck, below) = (point("start"), point("deck"), point("below"));
+        assert!(start[0] < p.deck[0] - 52.);
+        assert_eq!(deck[..2], below[..2]);
+        assert!(deck[2] >= DECK && deck[2] < DECK + 0.12);
+        assert!((below[2] - (BED + 0.03)).abs() < 0.002);
+    }
+}
+
+#[test]
+fn native_corridor_requires_real_support_and_headroom_even_with_unchanged_markers() {
+    let mut p = build(1, &Design::default()).unwrap();
+    // West copy of the seam at x=288, y=23 in the first destination.
+    let patch = p.patches.iter().position(|p| p.at == [8, 0]).unwrap();
+    let sample = 46 * 65 + 64;
+    p.patches[patch].heights[sample] -= 1;
+    assert!(native::verify(&p).unwrap_err().contains("foundation"));
+    p.patches[patch].heights[sample] += 1;
+
+    let walk = p
+        .instances
+        .iter()
+        .position(|i| i.id == "live.1.walk:0")
+        .unwrap();
+    let mut ceiling = p.instances[walk].clone();
+    ceiling.id = "obstruction".into();
+    crate::director::expedition::crossing::place_on_chord(
+        std::slice::from_mut(&mut ceiling),
+        [0., 0., 1.],
+        [0.; 2],
+    );
+    p.instances.push(ceiling);
+    assert!(native::verify(&p).unwrap_err().contains("obstruction"));
+    p.instances.pop();
+    p.instances.remove(walk);
+    assert!(native::verify(&p).unwrap_err().contains("missing support"));
+}

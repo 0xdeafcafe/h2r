@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 mod check;
 mod ground;
 mod kit;
+mod native;
 
 type Point = [f32; 3];
 
@@ -206,7 +207,11 @@ impl Layout {
             to_deck,
             report: Value::Null,
         };
-        let checks = check::verify(&result, &alternative)?;
+        let mut checks = check::verify(&result, &alternative)?;
+        if !canyon {
+            checks["native_corridor"] =
+                native::verify(&result).map_err(|why| format!("front ramp navigation: {why}"))?;
+        }
         result.report = json!({
             "index":self.index, "design":(!canyon).then_some(self.design), "terminal":terminal,
             "entry":result.entry,"yard":yard,"deck":deck,"exit":result.exit,

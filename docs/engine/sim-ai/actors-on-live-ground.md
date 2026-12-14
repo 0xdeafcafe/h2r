@@ -26,6 +26,44 @@ them. The rule: a live hit of a cast that carries the pathfinding flag
 takes the surface and the instance placement of the level straight
 beneath it, and keeps its own position.
 
+## Incursion corridor
+
+Studio checks a short route on every solved Incursion destination in
+`crates/apps/studio/src/director/live/place/native.rs`. The canyon has no
+dispatch. On the [Studio socket](../../apps/studio/director.md#incursion-api),
+call `director.incursion` with `{"action":"check"}` and inspect
+`fallback.checks.native_corridor`. For one design, use `geometry` and
+inspect `report.checks.native_corridor`. The `all: true` sweep runs the
+same check and reports the first refusal with the slot and design.
+
+```text
+         patch seam       front ramp       dispatch
+start 0 -----|----- 1  _____/ 2 /___________ 3
+                                             4  stores
+```
+
+The last four walking markers select a straight strip 1.2 wu wide.
+The check requires a level foundation at every touched patch cell and
+both copies of the seam. A convex top face must support all four corners
+of each elevated strip and the stores sample. Studio sweeps the centre
+line against hull planes with the pilot's 0.55 wu radius, 0.12 wu lift
+and 1.6 wu height. It measures shallow surface detail at the start, deck
+and lower point. The stores check covers standing room at that point.
+
+The [corridor generator](../../formats/tags/pathfinding.md#walking-corridors-pathfindcorridor)
+builds five native sectors and 17 links. Studio checks the ordered links
+outbound and back down the same ramp, then checks the surface refs against
+the encounter editor's 3D sector lookup. The lower floor must be separate
+within this sample. The report gives the local surface sources in key
+order, sector sequences and measured points. A failed check rejects the
+proposal.
+
+This is offline evidence only. The keys refer to the five clipped surfaces.
+No live cast returns them, no active BSP receives the tables and no squad
+executes the route. The checks exclude the rest of the yard, the other
+descent and moving obstructions. They do not establish AI path search,
+smoothing, body contact or arrival.
+
 ## How it works
 
 Three routines turn a point into a sector. Each casts down with the
