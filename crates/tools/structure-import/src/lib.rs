@@ -99,8 +99,7 @@ pub fn read_kept(path: &Path) -> Result<(Scene, Option<Vec<u8>>)> {
     };
     match ext.as_str() {
         "glb" | "gltf" => {
-            let (scene, alone) = gltf::read_whole(&bytes, dir).map_err(named)?;| "gltf" => {
-            let (scene, alone) = gltf::read_whole(&bytes, dir)?;
+            let (scene, alone) = gltf::read_whole(&bytes, dir).map_err(named)?;
             Ok((scene, alone.then_some(bytes)))
         }
         "obj" => Ok((obj::read(&bytes, dir).map_err(named)?, None)),

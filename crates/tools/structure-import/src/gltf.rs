@@ -1,17 +1,4 @@
-    fn pri            material: uint(p, "material").map(|m| m as u32),
-        }))
-    }itive(&self, p: &Value, at: &str, notes: &mut Vec<String>) -> Result<Read> {
-        let mode = uint(p, "mode").unwrap_or(4);
-        match mode {
-            0 => return Ok(Read::Skip("points".to_owned())),
-            1..=3 => return Ok(Read::Skip("lines".to_owned())),
-            4..=6 => {}
-            _ => return Ok(Read::Skip(format!("mode {mode}"))),
-        }
-        let attributes = p.get("attributes").unwrap_or(&Value::Null);
-        let Some(position) = uint(attributes, "POSITION") else {
-            return Ok(Read::Skip("no positions".to_owned()));
-        };//! A `.glb` or `.gltf` read as a [`Scene`]
+//! A `.glb` or `.gltf` read as a [`Scene`]
 //! (docs/apps/studio/structure-import.md, "What goes in").
 //!
 //! The default scene's node tree is walked (every scene's roots when the
@@ -419,14 +406,18 @@ impl Doc<'_> {
         Ok(Some(out))
     }
 
-    fn primitive(&self, p: &Value, at: &str, notes: &mut Vec<String>) -> Result<Option<Prim>> {
+    fn primitive(&self, p: &Value, at: &str, notes: &mut Vec<String>) -> Result<Read> {
         let mode = uint(p, "mode").unwrap_or(4);
-        if mode != 4 {
-            notes.push(format!("{at}: mode {mode} is not a triangle list; skipped"));
-            return Ok(None);
+        match mode {
+            0 => return Ok(Read::Skip("points".to_owned())),
+            1..=3 => return Ok(Read::Skip("lines".to_owned())),
+            4..=6 => {}
+            _ => return Ok(Read::Skip(format!("mode {mode}"))),
         }
         let attributes = p.get("attributes").unwrap_or(&Value::Null);
-        let position = uint(attributes, "POSITION").ok_or_else(|| read_err(format!("{at} has no POSITION")))?;
+        let Some(position) = uint(attributes, "POSITION") else {
+            return Ok(Read::Skip("no positions".to_owned()));
+        };
         let positions: Vec<[f32; 3]> = self
             .accessor(position, 3, &[FLOAT])?
             .chunks_exact(3)
