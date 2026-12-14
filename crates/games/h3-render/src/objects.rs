@@ -465,9 +465,8 @@ type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<h3_tags::shader::
 pub struct H3Objects {
     device: wgpu::Device,
     parts: HashMap<PartKey, Resident>,
-    /// The parts [`Self::add_model`] refused: Halo 3 parts the family does
-    /// not draw on an object. The frame leaves them out by name
-    /// ([`Self::unsupported`]) rather than hand them to the Halo 1 family.
+    /// Parts with invalid geometry stay owned by this renderer even when
+    /// upload fails. The frame leaves them out by name ([`Self::unsupported`]).
     unsupported: std::collections::HashSet<PartKey>,
     layouts: Layouts,
     /// The draw group (group 2): the palette, the probe and the atmosphere,
@@ -548,10 +547,8 @@ impl H3Objects {
                 refused.push(format!("{}: index {bad} past its {} vertices", what(), p.vertices.len()));
                 continue;
             }
-            if !object_family(p.look.shader.family) {
-                refused.push(format!("{}: the {} family draws the structure only", what(), p.look.shader.family.name()));
-                continue;
-            }
+            // Terrain on scenery uses the same UVs and layer weights as
+            // structure terrain. Its SH rows come from the object's probe.
             self.textures.prepare(pack, &p.look.shader);
             let make = |label: &str, usage, bytes: &[u8]| {
                 let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -585,8 +582,7 @@ impl H3Objects {
         self.unsupported.retain(|&(m, _, _)| m != model);
     }
 
-    /// Whether part `key` is a Halo 3 part this set refused to hold (its
-    /// family draws the structure only): not drawn, and not Halo 1's.
+    /// Whether the geometry for this Halo 3 part failed to upload.
     pub fn unsupported(&self, key: PartKey) -> bool {
         self.unsupported.contains(&key)
     }
@@ -946,12 +942,6 @@ pub fn framed(shader: &h3_tags::shader::Halo3Shader, frame: Option<u32>, packed:
 /// The change colours' bits, a material group's key.
 fn colour_bits(colours: &ChangeColours) -> [u32; 12] {
     std::array::from_fn(|i| colours[i / 3][i % 3].to_bits())
-}
-
-/// Standalone decals already have model triangles. They use the shared
-/// fragment stage's decal pass, with no scenario projection or fade.
-fn object_family(family: Family) -> bool {
-    matches!(family, Family::Standard | Family::Halogram | Family::Decal)
 }
 
 /// Check once at upload. A mixed triangle needs the fragment's colour
@@ -1637,11 +1627,36 @@ mod tests {
             albedo: Albedo::DecalChangeColor,
             ..Default::default()
         };
-        assert!(object_family(decal.family));
-        assert!(!object_family(Family::Terrain));
         let u = object_uniform(&decal, [[Curve::Gamma2; 2]; LAYERS], [false; LAYERS], &crate::reference::WHITE_CHANGE_COLOURS);
         assert_eq!(&u[world::DECAL..world::DECAL + 3], &[1.0, f32::MAX, f32::MAX]);
         assert!(world::reads_change_colours(&decal));
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn terrain_object_keeps_the_blend_map_and_reads_its_probe() {
+        use h3_tags::shader::{Halo3Shader, Layer, LAYERS};
+        let shader = Halo3Shader {
+            family: Family::Terrain,
+            blend: Some(11),
+            layers: vec![Layer::default(), Layer::default()],
+            ..Default::default()
+        };
+        let u = object_uniform(&shader, [[Curve::Linear; 2]; LAYERS], [false; LAYERS], &crate::reference::WHITE_CHANGE_COLOURS);
+        assert_eq!(&u[5..8], &[3.0, 1.0, 3.0], "object SH, terrain, two layers");
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let mut objects = H3Objects::new(&ctx.device, &ctx.queue, None);
+        let part = PartInput {
+            solar_layer: crate::sky_sun::Layer::Static,
+            section: 0,
+            part: 0,
+            look: H3Look { tag: map::TagId(42), shader },
+            vertices: vec![ObjectVertex::default(); 3],
+            indices: vec![0, 1, 2],
+        };
+        assert!(objects.add_model(&ctx.queue, 1, vec![part]).is_empty());
+        assert_eq!(objects.look((1, 0, 0)).unwrap().shader.blend, Some(11));
+        assert!(!objects.unsupported((1, 0, 0)));
     }
 
     #[test]
