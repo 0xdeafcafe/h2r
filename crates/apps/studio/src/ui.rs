@@ -1005,6 +1005,18 @@ impl Studio {
                 // ahead) leaves it where it is.
                 C::ChainBack => frame::step(app, false),
                 C::ChainForward => frame::step(app, true),
+                // The strip from the keyboard: every page, those its width
+                // hides included, through the one resolver.
+                C::NextPage | C::PreviousPage => {
+                    if let Err(why) = app.step_page(command == C::NextPage) {
+                        app.info(why);
+                    }
+                }
+                C::ClosePage => {
+                    if let Err(why) = app.close_front_page() {
+                        app.info(why);
+                    }
+                }
                 C::NavBack | C::NavForward => {
                     if app.session.is_open() {
                         actions.push(Action::Navigate(if command == C::NavBack {

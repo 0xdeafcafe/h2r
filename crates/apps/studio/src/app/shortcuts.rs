@@ -242,6 +242,11 @@ pub enum Command {
     /// Back and forward along the chain (docs/apps/studio/frame.md, "Keys").
     ChainBack,
     ChainForward,
+    /// The next or the previous page of the strip, wrapping, and Close
+    /// page on the one in front (`App::step_page`, `App::close_front_page`).
+    NextPage,
+    PreviousPage,
+    ClosePage,
     PreviewInGame,
     /// The previous or next row of the Scene list.
     RowUp,
@@ -315,6 +320,9 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
     shell(cmd("["), X::Global, C::ChainBack, "Back to what the editor showed before"),
     shell(cmd("]"), X::Global, C::ChainForward, "Forward again"),
+    shell(shift_cmd("]"), X::Global, C::NextPage, "The next page of the strip"),
+    shell(shift_cmd("["), X::Global, C::PreviousPage, "The page before"),
+    shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     panel(key("F5"), X::Global, "Play"),
     panel(shift("F5"), X::Global, "Stop the game"),
     panel(key("P"), X::Global, "Pause or resume the game"),
