@@ -872,3 +872,28 @@ fn without_a_collision_mesh_nothing_changes() {
     assert_eq!(one.brushed, two.brushed);
     assert_eq!((two.report.faces, two.report.collision_polygons), (5, 6));
 }
+
+#[test]
+fn a_mesh_with_no_drawn_face_has_no_coordinates_note() {
+    let mut portals = named(room(with_ceiling(1)), "portals");
+    portals.triangles = portals.triangles[CEILING * 2..CEILING * 2 + 2].to_vec();
+    let b = build_scene(&["wall", "+portal"], vec![without_ceiling(room(walls())), portals]);
+    assert_eq!(b.report.portal_faces, 1);
+    let n = &b.report.notes;
+    assert!(n.iter().any(|n| n.starts_with("mesh 0 (room): no texture coordinates")), "{n:?}");
+    assert!(n.iter().all(|n| !n.contains("(portals)")), "{n:?}");
+}
+
+#[test]
+fn an_unresolved_material_says_whether_it_is_drawn_or_only_collides() {
+    let scene = scene_of(&["wall", "mystery", "hidden@"], vec![room([Some(0), Some(0), Some(1), Some(2), Some(0), Some(0)])]);
+    let shader = |n: &str| (n == "wall").then(|| key(n));
+    let b = build(&scene, &Options::default(), &shader).unwrap();
+    assert_eq!(
+        b.report.problems,
+        vec![
+            "material mystery: no shader of that name in the base and no picture; drawn with the dev ruler".to_string(),
+            "material hidden@: no shader of that name in the base; its collision is the default material".to_string(),
+        ]
+    );
+}

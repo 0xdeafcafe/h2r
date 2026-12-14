@@ -464,7 +464,10 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         say!("  note: {n}");
     }
     assert_eq!(imported.collision_meshes, 1, "{:?}", imported.notes);
-    assert!(count("shader") * 2 >= imported.materials.len(), "{:?}", imported.materials);
+    // Only the base's own level finds its shaders in the base.
+    if level == template.common(Kind::Multiplayer).base {
+        assert!(count("shader") * 2 >= imported.materials.len(), "{:?}", imported.materials);
+    }
 
     // 3. The new map's structure reads back with the same triangles.
     let source = built.session.source().cloned().ok_or("the built map is not open")?;
