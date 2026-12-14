@@ -82,6 +82,7 @@ impl Console {
             detail(format!("  {note}"), false);
         }
         detail(format!("  {}", report.hud.line()), false);
+        detail(format!("  {}", report.strings.line()), false);
         for loss in &report.hud.losses {
             detail(format!("  hud {loss}"), false);
         }

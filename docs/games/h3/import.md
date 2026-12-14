@@ -124,7 +124,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Portal plane and back-cluster meaning; link-face culling by distance | 4 | [geometry.md](geometry.md) | S | Check on a running game |
 | Halo 3 `slip` and `plane negated` flags, material name table, part types and transparent sorting, lightmap coordinate format | 4, 5 | [geometry.md](geometry.md) | M | Retail reads |
 | Tag layout checks: zero-in-Guardian fields, two block pairs at different element sizes, gametype placements in `scnr` raw spans | 2 | [tags.md](tags.md) | S | Field-by-field proof |
-| Page flags, resource entry words, locale, campaign conversion and zone switching | 1 | [map-format.md](map-format.md) | M | The [campaign reader](#campaign-reader) supplies the Sierra 117 opening export. Runtime zone switching remains open. |
+| Page flags, resource entry words, campaign conversion and zone switching | 1 | [map-format.md](map-format.md) | M | The [campaign reader](#campaign-reader) supplies the Sierra 117 opening export. Runtime zone switching remains open. |
 | Disc tier run as Rust tests (several pages ran it only as a script mirror) | 1 to 11 | each page | S | `cargo xtask test --disc` on the owner's disc |
 | Performance pass for Halo 3 polygon and object counts | 12 | this page | L | First drawable Guardian; measure on the laptop |
 | Halo 2 HDR frame with tone mapping, a debug-menu row | later | this page | M | Later; none named |
@@ -153,6 +153,7 @@ One table; each row's owner page holds the detail. Size: S under a day, M a few 
 | Materials | `rm*` tags pick options from a `render_method_definition`; `rmt2` names compiled Xenos shaders | Native families; microcode read as spec ([materials.md](materials.md)) |
 | Sky | A `scen` in the scenario's `skies` block; `sky_atm_parameters` | A Halo 2 `sky `; authored Halo 2 fog ([objects.md](objects.md)) |
 | Sound | XMA2 in `snd!` resources, reached through the `ugh!` gestalt | `xma` decodes; `h3-assets` stores Xbox ADPCM ([sound.md](sound.md)) |
+| Strings | Twelve language tables in the locale section, named by the globals; a `unic` picks a run of rows in each language | Each `unic` stored as `halo3\<path>` with its English rows ([Strings](#strings)) |
 
 Guardian's material families: `shader` (most surfaces), `halogram`, `decal`, `terrain`.
 
@@ -370,6 +371,24 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run] [--ligh
 | rerun | A map whose SHA-256 is in `halo3/sources.txt` under the current converter (`halo3/converter`, `h3.<n>`) is skipped; `--force` converts again and every unchanged key is reused |
 | output | Progress per map, unresolved errors and total time. See [Console and log](#console-and-log). |
 
+### Strings
+
+`h3_store_strings` stores every string list (`unic`) of a map as `halo3\<path>` (`halo3\ui\hud\hud_messages`): Halo 2's `unic` with its English range `[0, n)` and, as its payload, the rows in `tag_writers::locales::rows_payload` form. A row is the string id's name and its English text (`h3_map::locale`, [map-format.md](map-format.md#locale)). A level build carries a Halo 3 vehicle's seat and flip prompts into the HUD's list from these rows ([cross-game-data.md](../../dev/cross-game-data.md#vehicle-prompts)).
+
+Halo 3's text names its buttons by action. `h3_store_strings::halo2_text` gives each Halo 2's code for the same action (Halo 2's codes: `h1_contract::hud::glyph`):
+
+| Halo 3 code | Its action (Halo 3's controls screen) | Halo 2 code |
+|---|---|---|
+| U+E445 | the interaction prompts (drive, flip, board, open door) | U+E448 action |
+| U+E45D | Action/Reload Right Weapon | U+E448 action / reload |
+| U+E443, U+E447, U+E446 | Jump, Melee Attack, Swap Weapons | U+E446, U+E44A, U+E449 |
+| U+E44A, U+E44E | Use Right Weapon, Zoom Scope | U+E44D fire, U+E451 zoom |
+| U+E453, U+E454 | Move, Look | U+E456, U+E457 |
+| U+E100 to U+E111 | the pad's buttons (A and B in the menu legends, X for Use Equipment) | the same |
+| any other of U+E400 to U+E4FF | Fire Secondary, Reload/Swap Left Weapon, Team Broadcast and others | none: dropped and counted |
+
+Per map, `import.log` has `string lists N (R English rows)`, then each vehicle prompt of the map that no stored list has text for (`<vehicle>: <name>`), then each dropped code with its count. Only English is stored: a rows payload holds one language.
+
 ### Console and log
 
 `crates/games/h3-import/src/h3_store_console.rs` separates failures from optional notes using the map report. The short progress line counts errors known when the tags finish. Lightmap and texture pack jobs can add errors later.
@@ -377,7 +396,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run] [--ligh
 | Where | What |
 |---|---|
 | console, per map | Elapsed time, new and reused tags, and the error count. The importer prints each distinct conversion error and refusal after processing the maps. Failed maps, failed report writes and the path to outstanding errors remain visible. |
-| `<data>/tags/halo3/import.log` | everything of the run, map by map under `== <stem> ==`: the summary line, each error, left-out bitmap, sound note, the lightmap and pack lines, the sandbox rows, the HUD and structure losses, the unmapped entries. A run replaces the file |
+| `<data>/tags/halo3/import.log` | everything of the run, map by map under `== <stem> ==`: the summary line, each error, left-out bitmap, sound note, the lightmap and pack lines, the sandbox rows, the HUD and strings lines, the HUD and structure losses, the unmapped entries. A run replaces the file |
 | `--verbose` | Also prints per-map details including repeated notes, the [loss summary and full list](#losses), and phase timings |
 | timing | The console shows total elapsed time. `import.log` also records phase timings including wall time and summed thread time for lightmaps and texture packs. |
 

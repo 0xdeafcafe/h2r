@@ -14,11 +14,11 @@ fn fourcc(s: &str) -> FourCc {
 /// vehicles and effects, the water material, Valhalla's foliage materials
 /// and decal systems, the custom shaders (`rmcs`), the globals' materials, the
 /// biped and AI layouts (`bipd`, `hlmt`, `char`, the globals' player blocks) and the devices
-/// (`mach`, `ctrl`).
-const GROUPS: [&str; 56] = [
+/// (`mach`, `ctrl`), and the string lists (`unic`).
+const GROUPS: [&str; 57] = [
     "bitm", "sbsp", "sLdT", "scnr", "mode", "rmsh", "rmtr", "rmd ", "rmhg", "rmw ", "rmt2", "rmdf", "rmop", "pixl", "vtsh", "skya",
     "coll", "phmo", "scen", "lsnd", "snd!", "ugh!", "snde", "cfxs", "chdt", "chgd", "weap", "eqip", "proj", "jpt!", "jmad",
-    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "char", "mach", "ctrl", "prt3", "lswd", "mffn", "crea", "flck", "beam", "cntl", "efsc", "drdf", "lens", "trak",
+    "vehi", "ssce", "rmfl", "rmcs", "decs", "ligh", "foot", "effe", "matg", "bipd", "hlmt", "char", "mach", "ctrl", "prt3", "lswd", "mffn", "crea", "flck", "beam", "cntl", "efsc", "drdf", "lens", "trak", "unic",
 ];
 
 /// Groups Guardian has no tag of.

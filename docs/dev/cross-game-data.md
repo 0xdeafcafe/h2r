@@ -314,7 +314,7 @@ once per build:
 | The prompt's name | The vehicle's field | The HUD's list |
 |---|---|---|
 | one a Halo 2-model sandbox's vehicle names (Halo 1's vehicles name Halo 2's, `h1-objects` `rebuild::SEAT_PROMPT_FIELDS`) | as it is | holds it |
-| another's, with its text in a stored `unic` under the vehicle's sandbox prefix whose payload carries rows (`tag_writers::locales::rows_of`) | `<prefix><name>` (`halo3\mongoose_driver`): no clash with a Halo 2 name or another game's | gains the row with that text |
+| another's, with its text in a stored `unic` under the vehicle's sandbox prefix whose payload carries rows (`tag_writers::locales::rows_of`) | `<prefix><name>` (`halo3\mongoose_enter_driver`): no clash with a Halo 2 name or another game's | gains the row with that text |
 | another's, with no stored text | the Halo 2 role donor's (`facets::facet_sandbox`, seat by seat of a kind) when the ladder fills the facet, else its own (no prompt) | unchanged; a gap in `Applied::prompt_gaps` |
 
 ```

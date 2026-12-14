@@ -27,3 +27,4 @@ pub mod h3_store_info;
 pub mod h3_store_level;
 pub mod h3_store_losses;
 pub mod h3_store_packs;
+pub mod h3_store_strings;
