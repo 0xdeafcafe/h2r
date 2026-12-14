@@ -543,3 +543,68 @@ fn undo_in_the_edit_menu_takes_the_variant_pages_step_while_it_is_in_front() {
     call(&mut api, &mut app, m::DOC_REDO, json!({}));
     assert_eq!(call(&mut api, &mut app, m::VARIANTS_LIST, json!({}))["open"]["name"], "Renamed");
 }
+
+/// Closing the game type page asks only about the drafts the close takes
+/// away: the variant is left alone while its own tab is open (and closing
+/// that tab leaves it to the game type page); with both to ask about, the
+/// script and the variant are a row each, named, saved on their own, and
+/// Discard puts back only the rows listed.
+#[test]
+fn closing_the_game_type_asks_only_about_the_drafts_it_drops() {
+    use crate::app::game_setup::game_variants::VariantsEdit;
+    use crate::app::pending_edits::{Draft, Item, PendingEdit};
+    use crate::app::{Answer, Doc};
+    let t = Temp::new("game-type-close");
+    let mut app = app(&t);
+    let edit = |app: &mut App, e: VariantsEdit| app.dispatch(Action::GameSetup(SetupAction::Variants(e)));
+    edit(&mut app, VariantsEdit::New(variants::GameType::Slayer));
+    edit(&mut app, VariantsEdit::Name("Draft".into()));
+    assert!(app.game_setup.variants.dirty());
+    app.open_page("game-variants").unwrap();
+    app.rules.open_starter("slayer").unwrap();
+    app.rules.text.push_str(" changed");
+    app.sync_tabs();
+    let open = |app: &App, doc: Doc| app.tabs().iter().any(|t| t.doc == doc);
+    assert!(open(&app, Doc::Rules) && open(&app, Doc::GameVariants));
+    let rows = |app: &App| app.pending_list().map(|l| l.edits.clone()).unwrap_or_default();
+    let is_rules = |e: &PendingEdit| matches!(e, PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }));
+    let is_variant = |e: &PendingEdit| matches!(e, PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }));
+
+    // The variant's own tab is open: the close asks about the script alone.
+    app.dispatch(Action::CloseDoc(Doc::Rules));
+    let held = rows(&app);
+    assert_eq!(held.len(), 1, "{held:?}");
+    assert!(is_rules(&held[0]), "{held:?}");
+    app.resolve(Answer::Discard);
+    assert!(!open(&app, Doc::Rules));
+    assert!(!app.rules.dirty(), "Discard put the script back");
+    assert!(app.game_setup.variants.dirty(), "the variant its own tab holds is kept");
+    assert_eq!(open_name(&mut app).as_deref(), Some("Draft"));
+
+    // The game type page open again: closing the variant's tab leaves the
+    // variant to it, with nothing to ask.
+    app.rules.open_starter("slayer").unwrap();
+    app.rules.text.push_str(" changed");
+    app.sync_tabs();
+    app.dispatch(Action::CloseDoc(Doc::GameVariants));
+    assert!(app.pending_list().is_none(), "{:?}", rows(&app));
+    assert!(!open(&app, Doc::GameVariants) && app.game_setup.variants.dirty());
+
+    // Now the close takes both: a named row each, each with its own Save.
+    app.dispatch(Action::CloseDoc(Doc::Rules));
+    let held = rows(&app);
+    assert_eq!(held.len(), 2, "{held:?}");
+    let script = held.iter().find(|e| is_rules(e)).cloned().expect("the script's row");
+    let variant = held.iter().find(|e| is_variant(e)).cloned().expect("the variant's row");
+    assert!(script.saves_here() && variant.saves_here());
+    assert!(script.label(&app).starts_with("Rules script · "), "{}", script.label(&app));
+    assert_eq!(variant.label(&app), "Game variant · Draft");
+
+    // The variant's Save writes the variant alone; the script still waits.
+    app.save_pending_row(&variant);
+    assert!(!app.game_setup.variants.dirty(), "the variant saved");
+    assert_eq!(rows(&app), [script.clone()]);
+    assert!(app.rules.dirty() && open(&app, Doc::Rules));
+    app.resolve(Answer::Discard);
+    assert!(!open(&app, Doc::Rules) && !app.rules.dirty());
+}

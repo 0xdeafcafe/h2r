@@ -252,10 +252,16 @@ middle-click or **Close page** (`close_from_strip` in
 `ui/document_tabs.rs`). World has neither: the scenario closes from **File >
 Close scenario** (`close-scenario`), which asks about its unsaved edits
 first. `shell.close {doc: "world"}` is refused; the scenario closes as
-`shell.close {doc: "map"}`. A setup tab that holds unsaved edits (a skull
-set, a campaign, a game variant, the game type page's script or
-variants) asks first in the pending-edits list (Save all, Discard,
-Cancel; `PendingEdit::Doc`). Game content's tab only hides.
+`shell.close {doc: "map"}`. A setup tab asks first in the pending-edits
+list (Save all, Discard, Cancel), named in it ("closing the Skulls tab"),
+about only the drafts the close leaves with no editor (`App::doc_edits`):
+a skull set's, a campaign's or a game variant's edits (`PendingEdit::Doc`),
+and on the game
+type page its script and its variant, a row each with its own Save and
+Review (`pending_edits::Draft`). The open game variant shows both in its
+own tab and in the game type page's Variants lens, so closing either one
+leaves it alone while the other is open. Discard puts back only the rows
+listed. Game content's tab only hides.
 
 **The check.** Each frame records the body it drew (`Frame::body_drawn`) and
 compares it with the description (`App::check_body`). A frame that draws

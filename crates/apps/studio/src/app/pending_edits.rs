@@ -244,6 +244,8 @@ impl App {
         let tools: &[ToolKind] = match scope {
             Scope::Exit => &ToolKind::ALL,
             Scope::Map | Scope::Font => &[ToolKind::Scenario, ToolKind::Textures],
+            // The game type page: its script and its variant, a row each.
+            Scope::Doc(Doc::Rules) => return self.game_type_close_rows(),
             Scope::Doc(doc) => {
                 if !self.doc_edits(doc).is_empty() {
                     out.push(PendingEdit::Doc(doc));
@@ -287,6 +289,22 @@ impl App {
             out.extend(self.unsaved_script_drafts().into_iter().map(PendingEdit::Script));
         }
         out
+    }
+
+    /// What closing the game type page asks about ([`App::doc_edits`]):
+    /// the script's row and the variant's, each its own draft with its own
+    /// Save and Review. The variant is left out while its own tab is open:
+    /// the close does not take it.
+    fn game_type_close_rows(&self) -> Vec<PendingEdit> {
+        let lenses = self.doc_edits(Doc::Rules);
+        self.draft_rows()
+            .into_iter()
+            .filter(|row| match row {
+                PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }) => lenses.contains(&Lens::Script),
+                PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => lenses.contains(&Lens::Variants),
+                _ => false,
+            })
+            .collect()
     }
 
     /// The open font's row, while it has unsaved edits.
@@ -585,6 +603,18 @@ impl App {
     pub fn discard_pending(&mut self, edit: &PendingEdit) {
         match edit {
             PendingEdit::Tool(tool) => self.close_tool(*tool),
+            // The script and the variant go back to what was last opened
+            // or saved: closing the game type page keeps its editors.
+            PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }) => {
+                if self.rules.dirty() {
+                    self.rules.revert();
+                }
+            }
+            PendingEdit::Draft(Draft { item: Item::GameVariant { .. }, .. }) => {
+                if self.game_setup.variants.dirty() {
+                    self.variants_editor().revert();
+                }
+            }
             // Its editor keeps it until the exit (or the other font) drops it.
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
             // The tool starts afresh: the next map reads its own layout.
