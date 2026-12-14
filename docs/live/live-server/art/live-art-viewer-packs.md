@@ -260,10 +260,20 @@ under `<data>/live-art-levels/` for the run and removes it after.
     (`<data>/materials/<stem>-bsp<N>/textures.h2tp`,
     `level_packs::texture_pack`, one per BSP, opened for the thread that
     loads the level: `live_store_levels::texture_packs`, `live_store_looks::activate`).
-    The first drawn layer's base map is the picture (BC blocks decoded, a
-    linear map encoded as sRGB), tiled by that layer's base transform scale,
-    cut out when the material is alpha tested. A blended material (glass,
-    halogram) and a normal-only map get no picture.
+    The picture is the first map the packs hold of the material's albedo
+    (BC blocks decoded, a linear map encoded as sRGB): the first drawn
+    layer's base map, then its detail map, the second and third detail
+    maps, then the self-illumination map, each tiled by its own transform
+    scale. A standard material with the default albedo is tinted by
+    `albedo_color`; a `constant_color` albedo ignores the maps and a
+    material with no map at all is a flat picture of `albedo_color` (the
+    mid-grey of a missing picture is gone). The base map cuts out when the
+    material is alpha tested. A blended material (glass, water, halogram)
+    and a normal-only map get no picture, except in a sky, where every
+    layer keeps its picture and blends by its blend mode
+    (`live_store_looks::sky_blend`: additive, alpha, opaque in
+    `asset.extras.blend`); a sky layer with no map stays empty for the
+    sky's own colours.
   - *Halo 1.* A material is a Halo 1 shader tag (`senv`, `soso`;
     `h1_contract::shaders`) in the map; its base map is a converted `bitm`,
     decoded as any Halo 2 bitmap, tiled once per texture coordinate. The
@@ -275,7 +285,7 @@ under `<data>/live-art-levels/` for the run and removes it after.
 - **Gaps.** A level's pictures that are not found are named in the
   manifest's `map/<stem>/shaders` note by reason (`halo 3 shader: base map
   not in the texture pack`, `halo 1 shader: no base map`). Not drawn from
-  the packs: the albedo tint and detail, bump and self-illumination maps,
+  the packs: the detail maps' multiplication, bump maps and the glow,
   the terrain's blend of layers (its first drawn layer stands for the
   surface), and decal and effect layers (`live_layers`), which keep Halo 2's
   reading. A map whose load fails or panics (a reader that assumes Halo 2's

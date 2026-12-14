@@ -2816,7 +2816,7 @@ pub fn read_source_for(
             let lib = library.get_or_insert_with(|| ShaderLibrary::read(map).ok());
             if let Some(lib) = lib.as_ref()
                 && let crate::live_store_looks::Resolved::Picture { image, .. } =
-                    crate::live_store_looks::resolve(map, files, lib, shader)
+                    crate::live_store_looks::resolve_for(map, files, lib, shader, surfaces == Surfaces::Sky)
             {
                 found.push((BitmapRole::Diffuse, Some(image)));
             }
@@ -2837,6 +2837,19 @@ pub fn read_source_for(
             .find(|(r, i)| *r == BitmapRole::Diffuse && i.is_some())
             .and_then(|(_, i)| i.clone())
             .filter(|_| overlay);
+        // A Halo 3 sky layer blends by its shader's blend mode, which no
+        // template names.
+        let template = match (surfaces, template.is_empty()) {
+            (Surfaces::Sky, true) => {
+                let lib = library.get_or_insert_with(|| ShaderLibrary::read(map).ok());
+                match lib.as_ref().and_then(|l| crate::live_store_looks::sky_blend(l, shader)) {
+                    Some("additive") => "transparent\\add".to_owned(),
+                    Some("alpha") => "transparent\\alpha".to_owned(),
+                    _ => template,
+                }
+            }
+            _ => template,
+        };
         let (mut material, cc) = material_look_for(surfaces, &name, &template, found);
         // An overlay decal blends as its pass says: the vehicles' all double
         // what is under them, mid-grey leaving it as it is.
