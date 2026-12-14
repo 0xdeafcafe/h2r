@@ -519,6 +519,9 @@ pub struct Launch {
     /// is told it runs (docs/apps/studio/game-view.md, "Own mode"). Only
     /// with `editor`.
     pub hold: bool,
+    /// `--editor-view`: the camera a held game draws its first frame from,
+    /// sent as `render.view` params. Only with `editor` and `hold`.
+    pub editor_view: Option<super::camera::Pose>,
     /// A campaign test with AI and cinematic presentation suppressed.
     pub walkthrough: bool,
     /// The game plays its sound: the light engine's `--no-audio` is left
@@ -569,6 +572,9 @@ impl Launch {
             }
             if self.hold {
                 args.push("--editor-hold".to_owned());
+                if let Some(pose) = self.editor_view {
+                    args.extend(["--editor-view".to_owned(), pose.params().to_string()]);
+                }
             }
             if self.walkthrough {
                 args.push("--editor-walkthrough".to_owned());
@@ -1127,6 +1133,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1178,6 +1185,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1251,6 +1259,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1281,6 +1290,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1320,6 +1330,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1368,6 +1379,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: true,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1377,6 +1389,12 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
         // Not an editor game: h2 play refuses the flag, so it is not passed.
         let plain = Launch { editor: false, ..l.clone() };
         assert!(!plain.command().1.iter().any(|a| a == "--editor-hold"));
+        let pose = super::super::camera::Pose { eye: [1.0, -2.0, 3.5], yaw: 0.5, pitch: -0.25, fov: 70.0 };
+        let seen = Launch { editor_view: Some(pose), ..l.clone() };
+        assert!(seen.command().1.ends_with(&["--editor-hold".into(), "--editor-view".into(), pose.params().to_string()]));
+        for without in [Launch { editor: false, ..seen.clone() }, Launch { hold: false, ..seen }] {
+            assert!(!without.command().1.iter().any(|a| a == "--editor-view"));
+        }
         let running = Launch { hold: false, ..l };
         assert!(!running.command().1.iter().any(|a| a == "--editor-hold"));
     }
@@ -1400,6 +1418,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: None,
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: None,
@@ -1470,6 +1489,7 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             map_variant_file: None,
             size: Some([1280, 720]),
             hold: false,
+            editor_view: None,
             walkthrough: false,
             audio: false,
             film: Some("/d/films/auto-1.h2film".into()),

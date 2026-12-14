@@ -361,7 +361,12 @@ sealed scene at a tick, not whatever was last presented.
 
 With Live World on, opening a level starts the game at rest (`Play::drive_rest`,
 `--editor-hold`). The World shows progress until the game presents the
-level. With Live World off, the World offers to enable it. **Walk here**
+level. Studio sends the opening camera with the launch (`--editor-view`).
+The game binds that eye to the requested scenario on its first loaded
+draw, after activation clears the old camera. A camera already placed
+by the tool takes precedence. Later frames follow `render.view` as usual.
+
+With Live World off, the World offers to enable it. **Walk here**
 resumes a held game (`Play::walk_here`). **Launch** starts the game
 unheld (`Request::Launch`). The launch's own finish
 (`Play::finish_playtest`) resumes only a launch that is not held: a held

@@ -104,6 +104,41 @@ fn loaded_scenario(m: &dyn GuestMemory) -> Option<u32> {
     m.u32(points::SCENARIO.base).ok().filter(|v| *v != 0)
 }
 
+/// An editor game starts in its own process. Keep the launch pose separate
+/// from the selected camera, which GAME_ACTIVATE releases on every map.
+static OPENING: std::sync::OnceLock<Opening> = std::sync::OnceLock::new();
+
+/// Studio supplies the same pose as `render.view` for the first held draw,
+/// before the agent can accept a camera request.
+pub fn set_editor_view(json: &str) -> Result<(), String> {
+    OPENING.set(Opening::parse(json)?).map_err(|_| "opening view already set".into())
+}
+
+struct Opening {
+    request: ViewRequest,
+    taken: AtomicBool,
+}
+
+impl Opening {
+    fn parse(json: &str) -> Result<Self, String> {
+        let request = serde_json::from_str::<ViewParams>(json).map_err(|e| e.to_string())?.check()?;
+        if request == ViewRequest::Reset {
+            return Err("the opening view needs an eye, yaw and pitch".into());
+        }
+        Ok(Self { request, taken: AtomicBool::new(false) })
+    }
+
+    fn take(&self, loaded: bool, views: &SpawnViews, memory: impl FnOnce(ViewRequest) -> Option<View>) {
+        if !loaded || self.taken.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        // A newer camera from the tool wins, including a live flight.
+        if views.private().is_none() && let Some(view) = memory(self.request) {
+            views.select(Some(Arc::new(view)));
+        }
+    }
+}
+
 /// An explicit eye in the loaded scenario.
 fn eye(m: &dyn GuestMemory, request: ViewRequest) -> Result<View, RpcError> {
     let ViewRequest::Pose {
@@ -331,11 +366,17 @@ impl SpawnViews {
     ) -> Result<(), hooks::BuildError> {
         let scratch = b.guest_alloc(VIEW_STRIDE, runtime::guest::Permissions::RW)?;
         let views = self.clone();
+        let opening = OPENING.get();
         b.render_row(
             hooks::render_rows::At::Start,
             hooks::Kind::Before,
             "draw agent spawn camera",
             move |rt, records| {
+                if let Some(opening) = opening && !opening.taken.load(Ordering::Acquire) {
+                    opening.take(crate::level_boot::loaded_at().is_some(), &views, |request| {
+                        eye(&*rt.memory(), request).ok()
+                    });
+                }
                 if views.active.load(Ordering::Acquire) || views.fly.is_on() {
                     if let Some(view) = views.private() {
                         let drawn = draw_world_view(&mut *rt.memory(), records, scratch, |m, _| {
@@ -675,6 +716,24 @@ mod tests {
         }
         .check()
         .unwrap()
+    }
+
+    #[test]
+    fn opening_eye_is_for_the_first_loaded_view_only() {
+        let views = SpawnViews::with_flycam(Arc::new(Flycam::default()));
+        let opening = Opening::parse(r#"{"eye":[1,2,3],"yaw":0,"pitch":0,"fov":75}"#).unwrap();
+        let m = scenario();
+        opening.take(false, &views, |_| panic!("the menu has no opening eye"));
+        views.release();
+        opening.take(true, &views, |request| eye(&m, request).ok());
+        let view = views.private().unwrap();
+        assert_eq!(view.pose.position, [1., 2., 3.]);
+        assert_eq!(view.resolve(&m).unwrap().1, Some(75.));
+        views.release();
+        opening.take(true, &views, |_| panic!("the next map gets no opening eye"));
+        assert!(views.private().is_none());
+        assert!(Opening::parse(r#"{"reset":true}"#).is_err());
+        assert!(Opening::parse(r#"{"eye":[1,2,3],"yaw":0,"pitch":2}"#).is_err());
     }
 
     #[test]

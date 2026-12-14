@@ -120,6 +120,7 @@ static HELP: Help = Help {
                 ("--window", "show the window in --editor mode"),
                 ("--editor-size <WxH>", "the hidden window's size, so the tool reads that picture"),
                 ("--editor-hold", "pause as soon as the level is loaded, for the tool to resume"),
+                ("--editor-view <JSON>", "opening render.view pose for --editor --editor-hold"),
                 ("--editor-walkthrough", "keep mission scripts running, with no AI and no cutscenes"),
                 ("--bots <N>", "seat N Clankers (1 to 15) in an --editor multiplayer level"),
                 ("--bot-difficulty <easy|normal|heroic|legendary|mixed>", "the bots' difficulty (default: normal)"),
@@ -679,6 +680,7 @@ pub(crate) fn run_with_theater(
     let mut window_flag = false;
     let mut editor_size: Option<(u32, u32)> = None;
     let mut editor_hold = false;
+    let mut editor_view = None;
     let mut editor_walkthrough = false;
     let mut config = app::AppConfig {
         // boot's DirectSound output owns the device; the shell's own
@@ -776,6 +778,7 @@ pub(crate) fn run_with_theater(
             "--map-variant" => map_variant = Some(PathBuf::from(val()?)),
             "--window" => window_flag = true,
             "--editor-hold" => editor_hold = true,
+            "--editor-view" => editor_view = Some(val()?),
             "--editor-walkthrough" => editor_walkthrough = true,
             "--editor-size" => editor_size = Some(editor::size(&val()?)?),
             "--level" => level_flag = Some(val()?),
@@ -847,6 +850,11 @@ pub(crate) fn run_with_theater(
         hold: editor_hold,
         walkthrough: editor_walkthrough,
     })?;
+    if let Some(view) = editor_view {
+        ensure!(editor.is_some() && editor_hold, "--editor-view requires --editor --editor-hold");
+        boot::agent_spawn_view::set_editor_view(&view)
+            .map_err(anyhow::Error::msg).context("--editor-view")?;
+    }
     let editor_bots = editor::bots(
         editor.is_some(),
         bots_flag.as_deref(),
