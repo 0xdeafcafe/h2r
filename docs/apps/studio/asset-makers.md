@@ -116,6 +116,7 @@ until it finishes. With all slots running, a new request returns `busy`.
 | The chosen maker | what it still needs, the image source it uses, then its panel. Bitmap by AI maker: Make one like this. Bitmap or Sound by Classic: Make with code. Shader or Effect by Classic: **New shader tag** or **New effect tag**. Others: their input and methods |
 | Make one like this | the image open in the Image editor, optional words, three candidates |
 | Make with code | the script's name and path, **Ask the Chat to write it** and **Run**; both are off until the name and path will do |
+| From the Image editor | its **Make one like this** and **Make with code** buttons open the window with Bitmap by AI maker or Bitmap by Classic chosen (`App::make_choose`, `ui/image_gen.rs`), skipping the table |
 | Destination | Choose a local package or create one [inline](new-asset.md#the-window), then enter a tag path. Both routes share this destination. Only **Keep** writes the asset. |
 | Candidates, Script output | what Keep writes (tag and source file) or why it cannot (`check_target`, [new-asset.md](new-asset.md#how-it-works)), then **Keep** |
 
