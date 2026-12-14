@@ -145,7 +145,9 @@ The fit (**S**; retail has no Halo 2 object on a Halo 3 level). `D(n) = to_scree
 The projected object shadow travels along `−d`. Facing `d`, the opposite
 fill contributes zero. The tile therefore removes at most
 `Y(primary) / (Y(ambient) + Y(primary))` of the display colour, where `Y`
-uses the probe's luminance weights. An ambient-only probe has no directional
+uses the probe's luminance weights.
+
+An ambient-only probe has no directional
 shadow. This is a fit to the two-light record (`object_light::tile_direct_share`).
 The live sun's cascade selection is independent of that fit.
 

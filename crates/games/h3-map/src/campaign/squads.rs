@@ -62,8 +62,9 @@ pub mod disposal;
 #[path = "squads_workertown.rs"]
 mod workertown;
 pub use workertown::{
-    CombatWaves, read_floodgate_combat, FloodWave, PureStep, PureWaves, WarehouseRoom, Wave, Workertown, WorkertownWaves,
-    read_floodgate_wave, read_lakebed_pure, read_warehouse_room, read_workertown, read_workertown_waves,
+    CombatWaves, Distance, FloodWave, PureStep, PureWaves, WarehouseRoom, Wave, Workertown,
+    WorkertownExit, WorkertownWaves, read_floodgate_combat, read_floodgate_wave, read_lakebed_pure,
+    read_warehouse_room, read_workertown, read_workertown_exit, read_workertown_waves,
 };
 
 /// A validated world-space command target.

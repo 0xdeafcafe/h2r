@@ -20,6 +20,7 @@ struct Pure<'a> {
 }
 
 pub(super) struct Room<'a> {
+    pub(super) exit: Option<(usize, i16, h3_map::campaign::squads::WorkertownExit)>,
     disposal: Vec<disposal::Step>,
     groups: &'a std::collections::BTreeMap<usize, i16>,
     pure: Option<Pure<'a>>,
@@ -143,12 +144,28 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
     } else {
         None
     };
-    super::super::link(
+    let tail = super::super::link(
         &mut candidate.root,
         source,
         opening.script_pitch,
         Some((&bindings, &workertown)),
     )?;
+    let exit = if selection == WorkertownWaves::Infection {
+        match h3_map::campaign::squads::read_workertown_exit(map, mission, &workertown, &plan) {
+            Ok(exit) => {
+                let group = *bindings.groups.get(&exit.group)
+                    .ok_or_else(|| invalid("missing Workertown main group"))?;
+                let tail = tail.ok_or_else(|| invalid("missing Workertown placement script"))?;
+                Some((tail, group, exit))
+            }
+            Err(why) => {
+                omissions.push(format!("Workertown exit prompt omitted: {why}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
     super::append(
         &mut candidate.root,
         source,
@@ -157,6 +174,7 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
         mission,
         last,
         Some(Room {
+            exit,
             disposal,
             groups: &bindings.groups,
             combat: combat.map(|members| Combat::new(&bindings, members, pure_end)),

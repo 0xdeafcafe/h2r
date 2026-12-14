@@ -2,6 +2,8 @@
 //! uses real destination placements and synthetic BSP descriptors. The
 //! geometry is checked separately by the composition tests.
 use super::super::*;
+#[path = "campaign/workertown_exit_tests.rs"]
+mod exit;
 use hs::vm::mock::{Policy, RecordingEngine};
 use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
 
@@ -446,6 +448,7 @@ fn check_room_a<R: Read + Seek>(
         ).unwrap();
         assert!(skipped.is_empty(), "{skipped:?}");
         check_disposal(&converted.root, bytes);
+        exit::check(&converted.root, bytes);
         return;
     }
     let mut missing = written.clone();
