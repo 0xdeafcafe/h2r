@@ -1799,6 +1799,11 @@ fn stores_mark_exactly_their_pages() {
 /// the union of rights must not fail a valid earlier load or store.
 #[test]
 fn paged_span_preserves_gate_watch_charge_and_fault_order() {
+    check_paged_span(false);
+    check_paged_span(true);
+}
+
+fn check_paged_span(moving: bool) {
     use runtime::{DirtyRange, Event, abi, guest::Access, watch::CONTIGUOUS_BASE};
     const SP: u32 = 0x200000;
     const BACKING: u32 = 0x8000;
@@ -1808,11 +1813,23 @@ fn paged_span_preserves_gate_watch_charge_and_fault_order() {
     let f = function(A, |a| {
         a.mov(ebx, dword_ptr(esp))?; // Enter the group with the gate held.
         a.mov(edx, dword_ptr(esi))?;
-        a.mov(dword_ptr(esi + 4), eax)?;
-        a.mov(dword_ptr(esi + 8), ecx)?;
-        a.mov(ebp, dword_ptr(esi + 4))?;
+        if moving {
+            // Overwrite the original base before the first store. Both
+            // the shared page and a retry must use the same guest address.
+            a.lea(esi, ptr(esi + 4))?;
+            a.mov(edi, esi)?;
+            a.mov(dword_ptr(edi), eax)?;
+            a.mov(dword_ptr(esi + 4), ecx)?;
+            a.mov(ebp, dword_ptr(edi))?;
+        } else {
+            a.mov(dword_ptr(esi + 4), eax)?;
+            a.mov(dword_ptr(esi + 8), ecx)?;
+            a.mov(ebp, dword_ptr(esi + 4))?;
+        }
         a.ret()
     });
+    let extra = if moving { 2 } else { 0 };
+    let total = (6 + extra) as u64;
     let pc = |index: usize| f.blocks[&A].insns[index].pc;
     let owners = emit::plan_with(vec![f.clone()], emit::opt::Passes::ALL);
     let o = &owners[0];
@@ -1884,12 +1901,13 @@ fn paged_span_preserves_gate_watch_charge_and_fault_order() {
                 let spent = ctx.take_slice_spent();
                 assert_eq!(cpu.edx, 0x7654_3210);
                 if let Some(i) = fault {
-                    let charge = if codegen.block_clock { 6 } else { i as u64 + 1 };
-                    assert_eq!((status.kind, cpu.eip, spent), (abi::FAULT, pc(i), charge));
+                    let fault_index = i + extra;
+                    let charge = if codegen.block_clock { total } else { fault_index as u64 + 1 };
+                    assert_eq!((status.kind, cpu.eip, spent), (abi::FAULT, pc(fault_index), charge));
                     assert!(matches!(ctx.event(status.event_id),
-                        Some(Event::MemoryFault { pc: site, fault }) if *site == pc(i) && fault.access == Access::Write));
+                        Some(Event::MemoryFault { pc: site, fault }) if *site == pc(fault_index) && fault.access == Access::Write));
                 } else {
-                    assert_eq!((status.kind, cpu.ebp, spent), (abi::STOP, cpu.eax, 6));
+                    assert_eq!((status.kind, cpu.ebp, spent), (abi::STOP, cpu.eax, total));
                 }
                 let mut g = rt.memory();
                 let dirty = g.take_dirty(watch).unwrap();

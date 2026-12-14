@@ -93,8 +93,9 @@ fn dress(mem: &mut FlatMemory, r: &mut Rng, state: u8) {
     put(mem, body + PART + 0x70, r.pick(&[0x0600_0085, 0]));
     put(mem, body + PART + 0x7c, r.pick(&[0, 0, 0x0e00_00c2, 0x0900_000e, 0x0a00_000f]));
     put8(mem, body + AIM, &[r.pick(&[0, 0, 0, 4]) as u8]);
-    // State 1's scale is left zero, so the crouch gate is not asked.
-    let word = if state == 1 { 1 } else { r.pick(&[0, 1, 2]) };
+    // Exercise both zero and nonzero throttle. The definition below
+    // disables the separate crouch gate for the nonzero case.
+    let word = r.pick(&[0, 1, 2]);
     put8(mem, body + 0x34c, &(word as u16).to_le_bytes());
     put8(mem, body + 0x3dc, &[state]);
     put8(mem, body + 0x3f9, &[r.pick(&[0, 1]) as u8]);
@@ -117,7 +118,8 @@ fn dress(mem: &mut FlatMemory, r: &mut Rng, state: u8) {
     let def = DEFS + tag * 0x400;
     put(mem, def + 0xbc, r.pick(&[0, 0x800]));
     put(mem, def + 0x1f0, 0);
-    put(mem, def + 0x264, r.pick(&[0, 4]));
+    let flags = if state == 1 && word != 1 { 0 } else { r.pick(&[0, 4]) };
+    put(mem, def + 0x264, flags);
     putf(mem, def + 0x214, 2.0);
     put(mem, def + 0x28c, 1);
     put(mem, def + 0x290, VECTOR);
@@ -159,7 +161,22 @@ fn the_movement_block_builders_match_the_lifted_ones() {
                 };
                 match s.target {
                     0x1cd6c0 => {
-                        vector(ram, s.regs[ESI]);
+                        // The bridge reserves 16 bytes for the movement
+                        // call itself. Compare both slots relative to its
+                        // frame, even though the stack is dead on return.
+                        let sp = STACK - 0x10c;
+                        let slots = (s.regs[ESI], s.args[0]);
+                        assert!([sp, sp - 16].into_iter().any(|base| {
+                            slots == (base - 0x58 - 0x18, base - 0x58 + 0x10)
+                                || (state == 2 && slots == (base - 0xc - 0x24, base - 0xc + 8))
+                        }), "seed {seed} state {state}: root motion slots {slots:x?}");
+                        if seed % 5 == 0 {
+                            for i in 0..3 {
+                                ram.put(s.regs[ESI] + 4 * i, 0);
+                            }
+                        } else {
+                            vector(ram, s.regs[ESI]);
+                        }
                         let rate = r.pick(&[0.0f32, 0.000_01, 0.5, -3.0, 12.0]);
                         ram.put(s.args[0], rate.to_bits());
                         0

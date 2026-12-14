@@ -453,6 +453,10 @@ fn run_cpu(code: &mut lifted::Original, mem: &mut FlatMemory, eip: u32, fpu: Fpu
 /// The first byte where `a` (the lifted run) and `b` (the model) differ,
 /// with the aligned word on each side.
 fn first_difference(a: &FlatMemory, b: &FlatMemory) -> Option<String> {
+    assert_eq!(a.bytes.len(), b.bytes.len());
+    if a.bytes == b.bytes {
+        return None;
+    }
     a.bytes.iter().zip(&b.bytes).position(|(x, y)| x != y).map(|f| {
         let at = f as u32 & !3;
         format!("{f:#x} (word {at:#x}: lifted {:08x?}, model {:08x?})", a.read_u32(at), b.read_u32(at))
