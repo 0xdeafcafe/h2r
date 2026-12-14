@@ -792,7 +792,7 @@ async fn place_at_starts(
 /// weapon tier is not applied: the stage-one kit authors one weapon. A
 /// placement that adds no actor to the squad is an error naming the slot,
 /// the class row and the zone, so a wave is never silently empty. The
-/// starts are the zone's firing positions; [`place_squad_at`] places a
+/// starts are the zone's firing positions; [`place_squad_around`] places a
 /// squad around a point.
 pub async fn place_squad(cx: &Cx, kit: &KitLayout, p: Placement) -> anyhow::Result<()> {
     let parts = placement_parts(cx, kit, &p)?;
@@ -871,7 +871,7 @@ pub async fn ground(cx: &Cx, scratch: u32, [x, y]: [f32; 2], top: f32, bottom: f
 /// cells have ground within [`GROUND_CASTS`] casts. The casts read the
 /// world this machine holds, so the entry places the same starts on every
 /// machine that holds the same ground.
-pub async fn place_squad_at(
+pub async fn place_squad_around(
     cx: &Cx,
     kit: &KitLayout,
     p: Placement,

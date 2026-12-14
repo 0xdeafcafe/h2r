@@ -654,7 +654,7 @@ fn every_wire_command_is_the_directors_own() {
     }
 }
 
-/// `place_squad_at` is `place_squad` with a point: the wire's world units
+/// `place_squad_at_point` is `place_squad` with a point: the wire's world units
 /// become the log's fixed point, and a point, a radius or a count the
 /// spot cannot hold is refused before the log.
 #[test]
@@ -662,7 +662,7 @@ fn a_wire_squad_at_a_point_is_a_place_squad_with_the_point_in_fixed_point() {
     let squad = |at: serde_json::Value, more: serde_json::Value| {
         let mut body = json!({"slot": 1, "class": "elite", "count": 3, "zone": 0, "weapon_tier": 2, "at": at});
         body.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-        command(serde_json::from_value(json!({"place_squad_at": body})).unwrap())
+        command(serde_json::from_value(json!({"place_squad_at_point": body})).unwrap())
     };
     let want = Command::PlaceSquad {
         slot: 1,

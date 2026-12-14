@@ -6,7 +6,7 @@
 //! [`Command`] has the shape of the director's own command
 //! (`firefight::Command`, externally tagged, snake_case), so a call names a
 //! command the way the host log writes it. The one difference is
-//! [`Command::PlaceSquadAt`], whose point is in world units here and in
+//! [`Command::PlaceSquadAtPoint`], whose point is in world units here and in
 //! fixed point in the log.
 
 use std::collections::BTreeMap;
@@ -269,7 +269,7 @@ pub enum Command {
     /// `firefight.command` reads a `place_squad` that carries `at` as this
     /// command, so a caller writes either name. The host log holds it as a
     /// `place_squad` whose `at` is in fixed point (`firefight::Spot`).
-    PlaceSquadAt {
+    PlaceSquadAtPoint {
         slot: u8,
         class: String,
         count: u16,
@@ -530,14 +530,14 @@ mod tests {
 
     #[test]
     fn a_squad_at_a_point_names_it_in_world_units() {
-        let value = json!({"place_squad_at": {
+        let value = json!({"place_squad_at_point": {
             "slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0,
             "at": [12.5, -3.0, 7.25], "radius": 2.0, "facing": 1.5,
         }});
         let command: Command = from_value(value.clone()).unwrap();
         assert_eq!(
             command,
-            Command::PlaceSquadAt {
+            Command::PlaceSquadAtPoint {
                 slot: 2,
                 class: "grunt".into(),
                 count: 4,
@@ -550,17 +550,17 @@ mod tests {
         );
         assert_eq!(to_value(command).unwrap(), value);
         // The radius and the facing are optional; whole numbers are numbers.
-        let bare = json!({"place_squad_at": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [12, -3, 7]}});
-        let Command::PlaceSquadAt { at, radius: None, facing: None, .. } = from_value(bare).unwrap() else {
-            panic!("a place_squad_at");
+        let bare = json!({"place_squad_at_point": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [12, -3, 7]}});
+        let Command::PlaceSquadAtPoint { at, radius: None, facing: None, .. } = from_value(bare).unwrap() else {
+            panic!("a place_squad_at_point");
         };
         assert_eq!(at, [Real(12.0), Real(-3.0), Real(7.0)]);
         // A point is three numbers, and a plain `place_squad` takes none:
         // `firefight.command` renames one that carries `at` first.
         for value in [
-            json!({"place_squad_at": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0}}),
-            json!({"place_squad_at": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2]}}),
-            json!({"place_squad_at": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2, null]}}),
+            json!({"place_squad_at_point": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0}}),
+            json!({"place_squad_at_point": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2]}}),
+            json!({"place_squad_at_point": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2, null]}}),
             json!({"place_squad": {"slot": 2, "class": "grunt", "count": 4, "zone": 1, "weapon_tier": 0, "at": [1, 2, 3]}}),
         ] {
             assert!(from_value::<Command>(value.clone()).is_err(), "{value}");

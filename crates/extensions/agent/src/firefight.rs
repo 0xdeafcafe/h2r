@@ -66,8 +66,8 @@ fn no_params(name: &str, params: &Value) -> Result<(), RpcError> {
     Err(invalid(format!("{name} takes no parameters")))
 }
 
-/// A `place_squad` that carries `at` is the wire's `place_squad_at`
-/// (`agent_proto::firefight::Command::PlaceSquadAt`): the documented call is
+/// A `place_squad` that carries `at` is the wire's `place_squad_at_point`
+/// (`agent_proto::firefight::Command::PlaceSquadAtPoint`): the documented call is
 /// `place_squad` with an optional point, and the typed command keeps the
 /// plain one's shape.
 fn name_the_point(params: &mut Value) {
@@ -75,9 +75,9 @@ fn name_the_point(params: &mut Value) {
         return;
     };
     let at_a_point = command.get("place_squad").is_some_and(|p| p.get("at").is_some());
-    if at_a_point && !command.contains_key("place_squad_at") {
+    if at_a_point && !command.contains_key("place_squad_at_point") {
         let body = command.remove("place_squad").expect("the key was just read");
-        command.insert("place_squad_at".into(), body);
+        command.insert("place_squad_at_point".into(), body);
     }
 }
 

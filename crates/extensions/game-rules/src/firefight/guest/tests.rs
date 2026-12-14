@@ -956,7 +956,7 @@ fn place_at(
         guest,
         move |cx| {
             let kit = kit.clone();
-            Box::pin(async move { place_squad_at(&cx, &kit, placement_at(spot), spot, SCRATCH).await })
+            Box::pin(async move { place_squad_around(&cx, &kit, placement_at(spot), spot, SCRATCH).await })
         },
         on_ground(actor, ground),
     )
@@ -1012,7 +1012,7 @@ fn a_squad_at_a_point_keeps_the_kits_facing_when_it_names_none() {
         guest,
         move |cx| {
             let kit = kit.clone();
-            Box::pin(async move { place_squad_at(&cx, &kit, placement_at(spot), spot, SCRATCH).await })
+            Box::pin(async move { place_squad_around(&cx, &kit, placement_at(spot), spot, SCRATCH).await })
         },
         on_ground(actor, |_| Some(6.0)),
     );
@@ -1078,7 +1078,7 @@ fn a_squad_at_a_point_the_kit_or_the_radius_cannot_hold_casts_nothing() {
             guest,
             move |cx| {
                 let kit = kit.clone();
-                Box::pin(async move { place_squad_at(&cx, &kit, p, spot, SCRATCH).await })
+                Box::pin(async move { place_squad_around(&cx, &kit, p, spot, SCRATCH).await })
             },
             returns(1),
         );

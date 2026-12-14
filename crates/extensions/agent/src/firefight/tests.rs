@@ -405,7 +405,7 @@ fn a_place_squad_with_a_point_is_the_squad_at_a_point() {
         "slot": 0, "class": "elite", "count": 2, "zone": 0, "weapon_tier": 0,
         "at": [10.5, -4.0, 2.0], "radius": 1.5,
     });
-    let want = Command::PlaceSquadAt {
+    let want = Command::PlaceSquadAtPoint {
         slot: 0,
         class: "elite".into(),
         count: 2,
@@ -416,7 +416,7 @@ fn a_place_squad_with_a_point_is_the_squad_at_a_point() {
         facing: None,
     };
     // Either name reaches the runtime as the one command.
-    for name in ["place_squad", "place_squad_at"] {
+    for name in ["place_squad", "place_squad_at_point"] {
         let mut command = serde_json::Map::new();
         command.insert(name.to_string(), body.clone());
         let p = command_params(json!({"command": command, "director": "hold"})).unwrap();
