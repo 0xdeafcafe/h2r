@@ -111,9 +111,15 @@ movement trace.
 
 Use `--warehouse-route` to continue the same probe through the Floodship entry checkpoint. The verifier checks 13 Warehouse objectives, seven Transition A objectives and ten Lakebed B objectives. It requires eight Warehouse save requests, seven Lakebed B save requests and a new checkpoint write in each encounter.
 
-The verifier uses the automatic switch boxes from `campaign.route`. Where the centre is obstructed or over a drop, the verifier checks the floor below a navigation sector inside the trigger with `collision.trace`. The Warehouse route file records the requested landings and collision hits.
+The verifier checks the automatic switch boxes from `campaign.route`.
+At Warehouse 11, Transition A 4, Lakebed B 10, Factory Arm B 5 and Lakebed A 6,
+it places the player outside the outgoing switch and walks across with
+`probe.move`. Floor rays include instances so they can see the Warehouse
+catwalk. The same unit must land on the retained floor in the next section.
 
-Overlapping triggers can advance multiple objectives on one placement. The game initiates all six section changes. Volume 8 can activate section 3 before the last Transition A objective.
+The route file records the movement model, samples, collision hits and
+refusals. The landing in section 4 can trigger the first Factory save.
+The verifier compares it with the checkpoint before the walk.
 
 Factory Arm B adds seven objectives and seven save requests. Its last two triggers can activate Lakebed A before the Factory Arm thread completes. The verifier checks the door commands, a fresh Factory Arm checkpoint, nine Lakebed A objectives and both independent safety-gated save requests. It rejects script faults.
 

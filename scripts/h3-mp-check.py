@@ -1046,25 +1046,39 @@ def warehouse_route(call, case, captures, opening_doors=()):
     route = call("campaign.route")
     centres = {item["trigger"]: item["centre"] for item in route["route"]}
     destination = captures / (case.split(":")[0] + "-warehouse-route.json")
-    evidence = dict(case=case, method="controlled placements at automatic changes and script waits",
+    evidence = dict(case=case, method="controlled placements and five normal-input switch walks",
                     route=route, samples=[])
 
     evidence["opening_doors"] = opening_doors
+
+    # Each previous objective has a usable approach outside the outgoing
+    # switch. The co-op placement routine refuses points inside it. Cross
+    # the remaining 2.7 units with the pad, including the Warehouse catwalk.
+    # Source BSP sector pairs are 886/892, 445/452, 41/434, 215/401 and
+    # 10810/284. The Factory entrance joins BSP 3 to BSP 4 in both slots.
+    walks = {
+        1: ("tv_wh_11", 6, [-66.24, 28.65, 0.15], [-66.24, 31.35, 0.15]),
+        2: ("tv_ta_04", 8, [-49.8, 33.5, -1.35], [-47.1, 33.5, -1.35]),
+        3: ("tv_lb_10", 10, [30.7, -9.2, -1.35], [30.7, -11.9, -1.4]),
+        4: ("tv_fb_05", 12, [-3.05, -19.5, -1.4], [-5.75, -19.5, -1.4]),
+        5: ("tv_la_06", 18, [1.84, -71.0, -4.682], [4.54, -71.0, -4.361]),
+    }
+    approaches = {name: pos for name, _, pos, _ in walks.values()}
 
     # Several trigger centres sit in solid leaves, below a floor, or over
     # a deep drop. Use a retained H3 navigation sector inside the same box,
     # raised 0.15 above it. Check the loaded collision before placing.
     # Keep these separate from centres so a missing script wait still fails.
     landings = {
-        "switch_0_1": [-76.675, -16.213, -0.35],       # BSP 0 sector 133, volume 4
+        **approaches,
+        "tv_wh_12": [-66.4, 33.55, 0.15],           # BSP 1 sector 383
+        "tv_wh_13a": [-62.48, 36.99, -1.35],        # BSP 1 sector 1239
         "tv_enc_warehouse": [-66.933, -17.242, 0.15],  # BSP 1 sector 44
-        "switch_2_3": [-48.002, 26.736, 0.95],         # BSP 2 sector 51, volume 8
         "tv_lb_01": [-43.76, 17.314, -1.35],           # BSP 3 sector 3684
         "tv_lb_02": [-38.058, 12.836, -1.35],          # BSP 3 sector 3683
         "tv_enc_factory_arm_b": [26.375, -15.966, -1.38],  # BSP 4 sector 230
         "tv_fb_01": [31.521, -15.102, -1.35],          # BSP 4 sector 237
         "tv_fb_03": [10.7, -19.2, -0.35],              # BSP 4 sector 1104
-        "switch_4_5": [-13.878, -18.736, -1.556],      # BSP 4 sector 1079, volume 12
         "tv_la_01a": [-7.922, -40.606, -2.706],        # BSP 5 sector 10643, also LA2
         "tv_la_02": [-7.922, -40.606, -2.706],
         "tv_la_09": [20.208, -79.961, 0.034],          # BSP 5 sector 9192
@@ -1094,23 +1108,64 @@ def warehouse_route(call, case, captures, opening_doors=()):
     def place(label, pos):
         if label in landings:
             pos = landings[label]
-            hit = call("collision.trace", start=pos, delta=[0, 0, -0.4], flags=1)
+            flags = 5 if label in approaches else 1
+            hit = call("collision.trace", start=pos, delta=[0, 0, -0.4], flags=flags)
             evidence.setdefault("landings", {})[label] = dict(pos=pos, hit=hit)
             destination.write_text(json.dumps(evidence, indent=2) + "\n")
             if not hit["hit_type"] or not 0 <= hit["fraction"] <= 1:
                 raise ValueError(f"{label}: missing retained collision floor")
-        call("sim.state.set", player="player.0", pos=pos)
+            if label in approaches and abs(hit["fraction"] * 0.4 - 0.15) > 0.03:
+                raise ValueError(f"{label}: wrong approach floor")
+        try:
+            call("sim.state.set", player="player.0", pos=pos)
+        except RuntimeError as error:
+            evidence["refused"] = dict(label=label, pos=pos, error=str(error))
+            destination.write_text(json.dumps(evidence, indent=2) + "\n")
+            raise
         call("session.wait", until={"ticks": 60}, timeout_ms=90000)
         return sample(label)
 
-    def crossing(row, start, end, volumes, landing=None):
+    def crossing(row, start, end, volumes):
         links = [s for s in route.get("switches", []) if (s["from"], s["to"]) == (start, end)]
         if sorted(s["volume"] for s in links) != volumes or any(s["centre"] is None for s in links):
             raise ValueError(f"missing automatic changes from {start} to {end}")
-        if row["bsp"]["active"] == start:
-            row = place(f"switch_{start}_{end}", landing or links[0]["centre"])
+        label = f"automatic change {start} to {end}"
+        if start:  # Workertown already walked from 0 to 1.
+            name, volume, origin, target = walks[start]
+            p = row["player"]
+            if ((row["bsp"]["active"], row["bsp"]["loaded"]) != (start, start)
+                    or not p.get("unit") or p["physics"]["airborne"]
+                    or not math.dist(p["pos"], [*origin[:2], origin[2] - 0.15]) <= 0.35):
+                raise ValueError(f"{label}: unstable approach at {name}")
+            leg = evidence.setdefault("walks", {})[name] = dict(volume=volume, origin=origin, target=target)
+
+            def floor(key):
+                hit = leg[key] = call("collision.trace", start=target, delta=[0, 0, -0.4], flags=5)
+                if not hit["hit_type"] or not abs(hit["fraction"] * 0.4 - 0.15) <= 0.03:
+                    raise ValueError(f"{label}: wrong {key} floor")
+                return target[2] - hit["fraction"] * 0.4
+
+            try:
+                surface = floor("before")
+                movement = leg["movement"] = walk_transfer(call, origin, target, 38)
+                if movement["model"] != case.split(":")[0]:
+                    raise ValueError(f"{label}: wrong movement model")
+                call("session.wait", until={"ticks": 30}, timeout_ms=90000)
+                row = sample(f"switch_{start}_{end}")
+                player = row["player"]
+                if ((row["bsp"]["active"], row["bsp"]["loaded"]) != (end, end)
+                        or player.get("unit") != p["unit"] or player["physics"]["airborne"]
+                        or not math.dist(player["pos"][:2], target[:2]) <= 0.55
+                        or not abs(floor("after") - surface) <= 0.03
+                        or not abs(player["pos"][2] - surface) <= 0.2):
+                    raise ValueError(f"{label}: lost player, retained floor or destination structure")
+            except (RuntimeError, ValueError, KeyError, subprocess.TimeoutExpired) as error:
+                leg["error"] = str(error)
+                raise
+            finally:
+                destination.write_text(json.dumps(evidence, indent=2) + "\n")
         if (row["bsp"]["active"], row["bsp"]["loaded"]) != (end, end):
-            raise ValueError(f"automatic change {start} to {end} stalled")
+            raise ValueError(f"{label} stalled")
         return row
 
     before = sample("workertown")
@@ -1139,7 +1194,7 @@ def warehouse_route(call, case, captures, opening_doors=()):
         # Shared trigger space may advance two gates on one placement.
         if row[key] is None or name not in centres:
             raise ValueError(f"missing objective or script wait at {name}")
-        if row[key] < target:
+        if row[key] < target or name in approaches:
             row = place(name, centres[name])
         if row[key] < target:
             raise ValueError(f"{name}: objective stalled at {row[key]}")
@@ -1151,6 +1206,8 @@ def warehouse_route(call, case, captures, opening_doors=()):
         return row
 
     for n in range(2, 14):
+        if n == 12:
+            row = crossing(row, 1, 2, [5, 6])
         if n == 13 and "tv_wh_13b" not in centres:
             raise ValueError("missing the alternate Warehouse exit")
         row = advance(row, "control", f"tv_wh_{n:02}" + ("a" if n == 13 else ""), n)
@@ -1158,12 +1215,13 @@ def warehouse_route(call, case, captures, opening_doors=()):
     requests = set(calls("saves", "enc_warehouse")) - initial_calls
     if len(requests) < 8:
         raise ValueError(f"only {len(requests)} of eight Warehouse save requests")
-    row = crossing(row, 1, 2, [5, 6])
     if len(calls("doors", "gs_lock_doors")) < 7:
         raise ValueError("retirement door commands incomplete")
     before_lake = row
     previous = 2
     for n in range(1, 8):
+        if n == 5:
+            row = crossing(row, 2, 3, [7, 8])
         row = advance(row, "transition", f"tv_ta_{n:02}", n)
         # The second commit box overlaps TA5 through TA7. The encounter
         # wake and the automatic section switch are independent.
@@ -1171,7 +1229,6 @@ def warehouse_route(call, case, captures, opening_doors=()):
         if active not in (2, 3) or row["bsp"]["loaded"] != active or active < previous:
             raise ValueError("Transition A lost its destination structure")
         previous = active
-    row = crossing(row, 2, 3, [7, 8])
     doors = calls("doors", "gs_lock_doors")
     if len(doors) < 12:
         raise ValueError("Lakebed B door commands incomplete")
@@ -1195,14 +1252,17 @@ def warehouse_route(call, case, captures, opening_doors=()):
     if not any(checkpoint_written(before_lake, r) for r in evidence["samples"]
                if any(c.get("script") == "enc_lakebed_b" for c in r["saves"])):
         raise ValueError("no new Lakebed B checkpoint confirmed")
+    # The landing can already satisfy the first Factory save.
+    before_factory = row
     row = crossing(row, 3, 4, [9, 10])
     if "tv_enc_factory_arm_b" not in centres:
         raise ValueError("missing Factory Arm B entrance")
     if row["factory"] == 0:
         row = place("tv_enc_factory_arm_b", centres["tv_enc_factory_arm_b"])
-    before_factory = row
     previous = 4
     for n in range(1, 8):
+        if n == 6:
+            row = crossing(row, 4, 5, list(range(11, 18)))
         row = advance(row, "factory", f"tv_fb_{n:02}", n)
         # The centre of FB6 and FB7 also lies in commit volume 12.
         active = row["bsp"]["active"]
@@ -1214,7 +1274,6 @@ def warehouse_route(call, case, captures, opening_doors=()):
     if not any(checkpoint_written(before_factory, r) for r in evidence["samples"]
                if any(c.get("script") == "enc_factory_arm_b" for c in r["saves"])):
         raise ValueError("no new Factory Arm B checkpoint confirmed")
-    row = crossing(row, 4, 5, list(range(11, 18)))
     doors = calls("doors", "gs_lock_doors")
     if len(doors) < 17:
         raise ValueError("Factory Arm B and Lakebed A door commands incomplete")
@@ -1230,6 +1289,8 @@ def warehouse_route(call, case, captures, opening_doors=()):
         row = place("tv_enc_lakebed_a_01", centres["tv_enc_lakebed_a_01"])
     previous = 5
     for n in range(1, 10):
+        if n == 7:
+            row = crossing(row, 5, 6, [18])
         row = advance(row, "lake_a", "tv_la_01a" if n == 1 else f"tv_la_{n:02}", n)
         # LA7, LA8 and LA9 overlap volume 18 on the Lakebed side of the seam.
         active = row["bsp"]["active"]
@@ -1245,10 +1306,8 @@ def warehouse_route(call, case, captures, opening_doors=()):
                       for s in route["switches"] if s["from"] in (6, 7))
     if internal != [(121, 7, 6, [0, 3]), (122, 6, 7, [3, 5])]:
         raise ValueError(f"unexpected Floodship cluster switches {internal}")
-    # Both box centres are solid. Disc BSP 5 surface 4180 lies inside
-    # volume 18. BSP 6 surface 4636 lies in volume 90 and in both slots'
+    # BSP 6 surface 4636 lies in volume 90 and in both slots'
     # shared corridor. The engine must switch to the complete ship there.
-    row = crossing(row, 5, 6, [18], [21.0, -80.0, 0.38])
     before_ship = row
     if row["ship"] != 0:
         raise ValueError("Floodship dispatched before the entrance")

@@ -447,26 +447,36 @@ class CampaignCheckpoint(unittest.TestCase):
                      lake_stall=10, overlap=True, wrong_position=False,
                      factory_stall=7, factory_save=True, lake_a_stall=9, late_save=True,
                      ship_load=True, ship_ranges=True, ship_save=True, ship_door=True, ship_wake=True,
-                     ship_complete=True, ship_early=False, missing_floor=None):
-            stage = 0
+                     ship_complete=True, ship_early=False, missing_floor=None, problem=None):
+            stage = 1  # Workertown has already walked switch 4.
+            walked = 0
+            position = [0, 0, 0]
+            approaches = {
+                13: ([-66.24, 28.65, 0.15], [-66.24, 31.35, 0.15]),
+                19: ([-49.8, 33.5, -1.35], [-47.1, 33.5, -1.35]),
+                34: ([30.7, -9.2, -1.35], [30.7, -11.9, -1.4]),
+                41: ([-3.05, -19.5, -1.4], [-5.75, -19.5, -1.4]),
+                51: ([1.84, -71.0, -4.682], [4.54, -71.0, -4.361]),
+            }
+            targets = [end for _, end in approaches.values()]
             # Only these points have ground. A placement at the mock box
             # centre instead of checking its landing must fail the fixture.
             landings = {
-                1: [-76.675, -16.213, -0.35], 2: [-66.933, -17.242, 0.15],
-                23: [-48.002, 26.736, 0.95], 25: [-43.76, 17.314, -1.35],
+                **{n: start for n, (start, _) in approaches.items()},
+                2: [-66.933, -17.242, 0.15], 14: [-66.4, 33.55, 0.15],
+                15: [-62.48, 36.99, -1.35], 25: [-43.76, 17.314, -1.35],
                 26: [-38.058, 12.836, -1.35], 36: [26.375, -15.966, -1.38],
                 37: [31.521, -15.102, -1.35], 39: [10.7, -19.2, -0.35],
-                44: [-13.878, -18.736, -1.556], 46: [-7.922, -40.606, -2.706],
+                46: [-7.922, -40.606, -2.706],
                 47: [-7.922, -40.606, -2.706], 54: [20.208, -79.961, 0.034],
             }
             checked = None
 
             def call(method, **args):
-                nonlocal stage, checked
-                active = int(stage >= 1) + int(stage >= 14) + int(stage >= (20 if overlap else 23))
-                active += int(stage >= 35) + int(stage >= (42 if overlap else 44))
-                active += int(stage >= (51 if ship_early else 52 if overlap else 55))
-                active += int(stage >= 56 and ship_complete)
+                nonlocal stage, checked, walked, position
+                active = 1 + walked + int(stage >= 56 and ship_complete)
+                if ship_early and stage == 51:
+                    active = 6
                 if method == "campaign.route":
                     waits = [(f"tv_wh_{n:02}", n + 2) for n in range(1, 13)]
                     waits += [("tv_wh_13a", 15), ("tv_wh_13b", 15), ("tv_enc_warehouse", 2)]
@@ -487,15 +497,37 @@ class CampaignCheckpoint(unittest.TestCase):
                                     {"volume": 122, "centre": None, "from": 6, "to": 7,
                                      "clusters": [3, 5] if ship_ranges else [0, 3]}])
                 if method == "collision.trace":
+                    if args["start"] in targets:
+                        self.assertEqual(args["flags"], 5)
+                        changed = problem == "floor" and walked == 1
+                        return dict(hit_type=1, fraction=0.55 if changed else 0.375)
                     checked = next(i for i, pos in landings.items() if pos == args["start"] and i > stage)
                     self.assertEqual(args["delta"], [0, 0, -0.4])
+                    self.assertEqual(args["flags"], 5 if checked in approaches else 1)
                     return dict(hit_type=int(checked != missing_floor), fraction=0.375)
+                if method == "probe.move":
+                    self.assertEqual(stage, list(approaches)[walked])
+                    self.assertEqual(args["steps"][1]["left"], [0, 1])
+                    start = position
+                    landing = targets[walked]
+                    walked += 1
+                    if overlap:
+                        stage = {34: 37, 41: 43, 51: 52}.get(stage, stage)
+                    position = [*landing[:2], landing[2] - 0.15]
+                    return dict(model="halo1" if problem == "model" else "halo3",
+                                initial=dict(position=start),
+                                ticks=[dict(position=position)] * args["ticks"])
                 if method == "sim.state.set":
+                    if "facing" in args:
+                        self.assertNotIn("pos", args)
+                        return {}
+                    self.assertNotIn(args["pos"], targets)
+                    position = [*args["pos"][:2], args["pos"][2] - 0.15]
                     if checked is not None:
+                        if checked == 13 and problem == "refused":
+                            raise RuntimeError("PLAYER_PLACE_NEAR refused")
                         self.assertEqual(args["pos"], landings[checked])
                         stage, checked = checked, None
-                    elif args["pos"] == [21.0, -80.0, 0.38]:
-                        stage = 55
                     elif args["pos"] == [22.6468, -81.2, -4.10]:
                         self.assertEqual(active, 6)
                         stage = 56
@@ -505,7 +537,10 @@ class CampaignCheckpoint(unittest.TestCase):
                 elif method == "session.wait":
                     return {}
                 elif method == "sim.view":
-                    return dict(at={}, player={"0": dict(health=1)})
+                    respawn = walked and problem == "unit"
+                    return dict(at={}, player={"0": dict(health=1, pos=position,
+                                unit="other" if respawn else "live",
+                                physics={"airborne": bool(walked and problem == "airborne")})})
                 elif method == "hs.globals":
                     wh = min(13, max(0, stage - 2))
                     return dict(globals=[
@@ -554,11 +589,18 @@ class CampaignCheckpoint(unittest.TestCase):
             with patch.object(Path, "write_text"), patch("builtins.print"):
                 checks["warehouse_route"](call, "halo3:halo3/050_floodvoi", Path("."))
             self.assertEqual(stage, 56)
+            self.assertEqual(walked, 5)
 
         exercise()
         exercise(overlap=False)
+        for problem, expected in (("floor", "wrong after floor"), ("model", "wrong movement model"),
+                                  ("unit", "lost player"), ("airborne", "lost player")):
+            with self.subTest(problem=problem), self.assertRaisesRegex(ValueError, expected):
+                exercise(problem=problem)
+        with self.assertRaisesRegex(RuntimeError, "PLAYER_PLACE_NEAR refused"):
+            exercise(problem="refused")
         with self.assertRaisesRegex(ValueError, "tv_enc_factory_arm_b: missing retained collision floor"):
-            exercise(missing_floor=36)
+            exercise(missing_floor=36, overlap=False)
         with self.assertRaisesRegex(ValueError, "automatic change 5 to 6"):
             exercise(ship_load=False, overlap=False)
         with self.assertRaisesRegex(ValueError, "complete ship"):
