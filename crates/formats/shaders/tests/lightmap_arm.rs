@@ -1243,6 +1243,59 @@ fn the_branch_program_holds_both_arms_and_validates() {
 }
 
 #[test]
+fn gpu_daylight_preserves_detail_and_only_adds_moving_shade() {
+    let Some(gpu) = common::gpu() else { return };
+    // Run the branch's functions against the production record layout.
+    // The test point supplies the two shadow maps' visibility directly.
+    let ps = psh::translate(&def(), &branch(true));
+    let mut source = ps.body[ps.body.find("struct XpsSun {").unwrap()..ps.body.find("struct XpsLmArm {").unwrap()]
+        .replace("@group(1) @binding(9) var<uniform> xps_sun:", "var<private> xps_sun:")
+        .replace("@group(1) @binding(29) var<uniform> xps_dl:", "@group(0) @binding(0) var<uniform> xps_dl:")
+        .replace("@group(1) @binding(28)", "@group(1) @binding(8)");
+    let maps = source.find("fn xps_sun_map_lit(").unwrap()..source.find("fn xps_sun_shadow_at(").unwrap();
+    source.replace_range(maps, r#"
+fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> f32 {
+    return select(at.x, at.y, k == 1);
+}
+"#);
+    source.push_str(r#"
+@group(1) @binding(9) var<storage, read_write> result: array<vec4f>;
+@compute @workgroup_size(1)
+fn test_page() {
+    let n = vec3f(0.0, 0.0, 1.0);
+    xps_sun.light = vec4f(n, 0.0);
+    xps_sun.off.w = 1.0;
+    xps_sun.split = vec4f(2.0, 3.0, 0.0, 0.0);
+    let fixed = xps_sun_pair(1.0, vec3f(0.0, 1.0, 0.0), n, 0.0, 0.0);
+    let moving = xps_sun_pair(1.0, vec3f(1.0, 0.0, 0.0), n, 0.0, 0.0);
+    let page = vec3f(0.125, 0.25, 0.75);
+    result[0] = xps_dl_daylight(page, n, fixed.y);
+    result[1] = xps_dl_daylight(page, n, moving.y);
+}
+"#);
+    common::check(&source);
+    let stride = psh::DYNAMIC_CLUSTER_STRIDE / 4;
+    let header = psh::DYNAMIC_GI_HEADER * stride;
+    let mut records = vec![0.0; header + stride];
+    records[0..4].fill(1.0); // white hemisphere, open to sky
+    records[12..15].fill(1.0); // equally bright sun
+    records[header + 8..header + 11].fill(1.0);
+    records[header + 13] = 1.0;
+    let run = |data: &[f32], missing: f32| {
+        let mut draw = [0u8; 16];
+        draw[8..12].copy_from_slice(&missing.to_le_bytes());
+        gpu.run(&source, "test_page", 0, &draw, data, 8, 1)
+    };
+    assert_eq!(run(&records, 0.0), [0.125, 0.25, 0.75, 1.0, 0.0625, 0.125, 0.375, 1.0]);
+    assert_eq!(run(&records, 1.0), [0.0; 8], "white stand-in has no influence");
+    records[header + 12] = 1.0;
+    assert_eq!(run(&records, 0.0)[3], 0.0, "turned sun relights open ground");
+    records[3] = 0.0;
+    records[header + 8..header + 11].fill(0.03);
+    assert_eq!(run(&records, 0.0)[..4], [0.125, 0.25, 0.75, 1.0], "indoor spill survives night");
+}
+
+#[test]
 fn the_dynamic_stage_lights_the_bumped_normal_only_with_a_bump_stage() {
     let with = psh::translate(&def(), &dynamic(false));
     assert!(with.body.contains("xps_dl_bump("));

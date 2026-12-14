@@ -7622,7 +7622,9 @@ mod tests {
         let arm = lit.pixel_options.lightmap_arm.expect("the bundle's arm");
         assert_eq!((arm.stage, arm.bump), (3, Some(2)), "lit at the bump");
         assert_eq!(arm.dot, Some(psh::ArmDot { combiner: 1, cd: false, offset: true }));
-        assert!(lit.wgsl.contains("select(clamp(al_s, f32(-1.0), f32(1.0)), 0.0, xps_lm.k.w > 0.5)"), "{}", lit.wgsl);
+        let offset = "clamp(al_s, f32(-1.0), f32(1.0))";
+        assert!(lit.wgsl.contains(&format!("select({offset}, mix(0.0, {offset}, dl_detail), xps_lm.k.w > 0.5)")),
+            "the combiner bumps the page share only, leaving the analytic light at its own bumped normal");
         assert!(lit.wgsl.contains("xps_lm_normal(t2.xyz * 2.0 - 1.0)"));
         shaders::validate(&lit.wgsl).expect("valid WGSL");
         // The lighting vector reaches no stage: the flat normal, retail's
