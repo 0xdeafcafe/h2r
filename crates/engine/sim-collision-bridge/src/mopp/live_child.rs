@@ -13,7 +13,9 @@
 //! the buffer, and EDX and the flags are scratch (left as they were).
 //!
 //! Not retail: the level never has a type 6 key (its filter `0x001ef3e0`
-//! refuses them). See `docs/engine/sim-havok/havok-structure.md`.
+//! has entries for types 1 to 5 only; [`super::live_keys`] appends them
+//! after filtering). See `docs/engine/sim-havok/havok-structure.md`,
+//! "Live hull faces".
 
 use crate::glue::Memory;
 use crate::preflight::CollisionMemory;

@@ -89,8 +89,64 @@ The disc sweep `every_disc_surface_polygon_matches_the_lifted_builder`
 collision BSP of every map, structure and object tags, as `0x001ee4d0`
 does, and compares the shape with the lifted builder's.
 
+## Live hull faces
+
+The live instances' hulls ([collision-queries.md](../sim-collision/collision-queries.md#extra-hulls))
+stand under Havok bodies as well: a biped or a vehicle rests on a hull
+face as it rests on a level surface. Nothing is added to the level's MOPP.
+Two of the level shape's entries answer for the faces, and only while one
+is held (`sim_collision::live_faces::any`).
+
+```
+ body's box ──► 0x1eea50 box query ──► MOPP walk ──► keys (types 1 to 5)
+                                                        │
+                        0x1eece0 filter pass  ◄─────────┘
+                        keeps what 0x1ef3e0 keeps, then appends
+                        the keys of the faces the box meets (type 6)
+                                                        │
+ agent ──► 0x1ef950 child(key) ──► type 6: the face's polygon
+                                   other:  the lifted getter
+```
+
+| Entry | Point | With a face held | Code |
+|---|---|---|---|
+| The key filter pass `0x001eece0` | `HAVOK_LEVEL_KEYS` | Keeps the keys retail's filter `0x001ef3e0` keeps, in order (`ray::callbacks::level_key`), then, called from the box query (return `0x001eea78`), appends `live_faces::overlapping`'s keys for the query box | `sim_collision_bridge::mopp::live_keys` |
+| The child getter `0x001ef950` | `HAVOK_LEVEL_CHILD` | A type 6 key that names a held face is written as the polygon `0x001edd00` writes (`structure::build_live`: flag 1, owner -1, the key as the tail); a stale one is the empty shape; any other key runs the lifted getter | `sim_collision_bridge::mopp::live_child` |
+
+A face key is `6 << 29 | generation << 16 | slot`. Retail's filter has a
+jump table of five entries (`0x001ef4ec`, types 1 to 5), so a type 6 key
+never goes through it: the pass appends after filtering. The oriented
+query `0x001ee820` (return `0x001ee852`) gets the filtering and no face
+keys, its volume being a transform and half extents.
+
+The polygon's material word (`+0x18`) is a row of the active structure's
+material table, the first with a valid global id
+(`live_child::material_row`); its flags (`+0x1a`) are 0. With no valid row
+the key is answered as stale.
+
+The pass hands the whole call back to the guest, writing nothing, on a key
+the filter port does not answer, an array it cannot write or a grow off the
+allocator model; `live_faces::Stats::declined` counts those, and
+`world.instances` shows it as `body.declined` beside `faces`, `queries`,
+`keys`, `children` and `stale`. With no face held both entries decline
+before any read.
+
+Installed by `sim_native::install_live_keys` and `install_live_child`;
+`live_faces::register_bodies` is what `world.instance.*` answers
+`bodies: true` from. Tests: `live_faces::tests`, the unit tests of
+`live_keys.rs` and `live_child.rs`, `structure.rs` (`build_live`) and
+`crates/engine/engine/tests/sim_collision_differential/level_keys.rs`
+(`level_keys_filter_matches_the_guest`: the pass's filtering against the
+lifted pass).
+
 ## Not verified
 
+- A biped or a vehicle resting on a face in a running game.
+- Whether a biped's capsule asks through the oriented query `0x001ee820`,
+  which gets no face keys.
+- What the collector callback `0x001822f0` does with a face's polygon.
+- The offset of the structure's material count (`STRUCTURE_MATERIAL_COUNT`
+  in `sim_collision::layout`).
 - That nothing keeps a pointer to a built polygon past the agent call
   that asked for it (sim-rewrite-havok.md §12, "The polygon builder's output").
 - How often a match calls the builder with a transform (`0x001ee500`).
