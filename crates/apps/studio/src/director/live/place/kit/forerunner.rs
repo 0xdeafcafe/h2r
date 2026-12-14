@@ -1,11 +1,14 @@
-//! Extrude original cross-sections along the drive. A paired set of angled
-//! vanes marks each fork. The same cuts recur at a smaller scale in the
+//! Extrude original cross-sections along the drive. Paired vanes mark a
+//! split and an open diamond marks a switchback. The same cuts recur in the
 //! galleries, then in the two leaves that retract as the next place opens.
 
+use super::super::Approach;
 use super::{BED, Exit, Instance, Kind, Kit, Layout, MAX_INDEX, place_on_chord, site};
 use site::{Face, Hull};
 
 mod approach;
+
+const FORK: f32 = 43.;
 
 const MASS: &str = "starter/forerunner_wall";
 const PANEL: &str = "starter/forerunner_panel";
@@ -99,14 +102,17 @@ impl Layout {
         if self.index == 0 {
             self.approach(kit);
         } else {
-            let (a, b) = (self.line(43., false), self.line(43., true));
+            let (a, b) = (self.line(FORK, false), self.line(FORK, true));
             let y = (a[1] + b[1]) * 0.5;
             let height = match self.design.kind {
                 Kind::Freight => 20.,
                 Kind::Shore => 16.,
                 Kind::Landing => 24.,
             };
-            self.spire(kit, "fork", 43., y, 0.47, height);
+            match self.design.approach {
+                Approach::Split => self.spire(kit, "fork", FORK, y, 0.47, height),
+                Approach::Switchback => self.switchback(kit, y, (a[1] - b[1]).abs() * 0.5),
+            }
             // Break up the open stretch past the yard without a choke point.
             self.spire(kit, "sentinel", 159., -self.side() * 18., 0.72, height + 6.);
         }

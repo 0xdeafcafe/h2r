@@ -1,7 +1,6 @@
-//! Open ribs at the lip of the launch apron, two shorter guide vanes
-//! beside the turning roads and a split landmark above their median.
+//! The launch apron and the landmarks seen on leaving each passage.
 
-use super::{BED, EDGE, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section, TECH};
+use super::{BED, EDGE, FORK, Kit, LIGHT, Layout, MASS, PANEL, SLOT, Section, TECH};
 
 impl Section {
     /// Tip a facade back 30° so its forward faces catch the sky. Applying
@@ -23,6 +22,96 @@ impl Section {
 }
 
 impl Layout {
+    /// A window of sky above the median echoes the solid key on the gate.
+    /// Its arms span both roads. Keep the opening at a fixed height above
+    /// the road even when the ridge underneath changes between sites.
+    pub(super) fn switchback(&self, kit: &mut Kit, y: f32, half_span: f32) {
+        let mut frame = Section::default();
+        frame.bevel(MASS, [-4., 5.6], 1., [-6.6, 6.6], [-4., 6.2], 2.5);
+        frame.bevel(SLOT, [-3.2, 4.8], 1., [-4.8, 4.8], [6.2, 7.8], 0.8);
+        let rise = 1. / 3_f32.sqrt();
+        for s in [-1., 1.] {
+            // The upper pair sits farther back. The four sloping faces
+            // meet at the shoulders, leaving the middle completely open.
+            for (sign, front) in [(1., -2.8), (-1., -1.8)] {
+                let strip = |a: f32, b: f32, inset: f32, width: f32| {
+                    let z = |v: f32| 13. + sign * (rise * v - 7.8 + inset);
+                    let w = sign * width;
+                    [[a, z(a)], [b, z(b)], [b, z(b) + w], [a, z(a) + w]]
+                };
+                frame.cut(
+                    PANEL,
+                    [front, 4.6 + sign * 0.4],
+                    s,
+                    &strip(0., 11.4, 0., 2.9),
+                );
+                frame.cut(
+                    SLOT,
+                    [front - 0.25, front + 0.1],
+                    s,
+                    &strip(0.7, 9.3, 0.8, 1.5),
+                );
+                frame.cut(
+                    LIGHT,
+                    [front - 0.32, front - 0.2],
+                    s,
+                    &strip(1.4, 7.8, 1.55, 0.42),
+                );
+            }
+            // Swept vanes extend past the road centres, with a narrow
+            // second course beneath each one that reads from below.
+            let tip = half_span + 3.;
+            let z = |v: f32| 9.5 + (v - 9.) * rise;
+            frame.cut(
+                MASS,
+                [-1., 3.7],
+                s,
+                &[
+                    [9., 9.5],
+                    [tip, z(tip)],
+                    [tip, z(tip) + 1.55],
+                    [tip - 3., z(tip) + 1.55],
+                    [9., 13.8],
+                ],
+            );
+            frame.cut(
+                EDGE,
+                [0., 2.7],
+                s,
+                &[
+                    [8., 7.5],
+                    [tip - 2., z(tip - 2.) - 0.8],
+                    [tip - 2., z(tip - 2.) + 0.1],
+                    [8., 10.5],
+                ],
+            );
+            frame.cut(
+                PANEL,
+                [-1.24, -0.9],
+                s,
+                &[
+                    [11., z(11.) + 0.55],
+                    [tip - 0.8, z(tip - 0.8) + 0.55],
+                    [tip - 0.8, z(tip - 0.8) + 1.5],
+                    [11., z(11.) + 2.9],
+                ],
+            );
+            frame.cut(
+                TECH,
+                [-3.3, -0.8],
+                s,
+                &[[8.3, 13.], [10., 10.06], [11.7, 13.], [10., 15.94]],
+            );
+            frame.cut(
+                LIGHT,
+                [-3.4, -3.2],
+                s,
+                &[[9.35, 13.], [10., 11.87], [10.65, 13.], [10., 14.13]],
+            );
+        }
+        frame.place(kit, "aperture", [FORK, y, 0.], 0.);
+    }
+
     pub(super) fn approach(&self, kit: &mut Kit) {
         let mut ribs = Section::default();
         for s in [-1., 1.] {
@@ -140,5 +229,67 @@ impl Layout {
             0.,
         );
         self.spire(kit, "crown", 89., 0., 1., 22.6);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::director::live::place::{Approach, Design, Scale, Side};
+
+    #[test]
+    fn switchback_frames_the_sky_and_spans_both_drives() {
+        for side in [Side::North, Side::South] {
+            for scale in [Scale::Compact, Scale::Wide] {
+                let layout = Layout::destination(
+                    2,
+                    Design {
+                        approach: Approach::Switchback,
+                        side,
+                        scale,
+                        ..Default::default()
+                    },
+                );
+                let mut kit = Kit {
+                    prefix: "pilot".into(),
+                    origin: [layout.x, 0., BED],
+                    items: vec![],
+                };
+                layout.monuments(&mut kit).unwrap();
+                assert!(!kit.items.iter().any(|i| i.id.starts_with("pilot.fork:")));
+                let pieces: Vec<_> = kit
+                    .items
+                    .iter()
+                    .filter(|i| i.id.starts_with("pilot.aperture:"))
+                    .collect();
+                assert!((1..=2).contains(&pieces.len()));
+                let blocked = |[x, y, z]: [f32; 3], radius: f32, height: f32| {
+                    pieces.iter().flat_map(|i| &i.hulls).any(|h| {
+                        h.planes.iter().all(|&[a, b, c, d]| {
+                            a * x + b * y + c * z + c.min(0.) * height <= d + radius * a.hypot(b)
+                        })
+                    })
+                };
+                for alternate in [false, true] {
+                    for step in 64..=108 {
+                        assert!(!blocked(layout.line(step as f32 * 0.5, alternate), 3., 6.));
+                    }
+                    // Both tips extend out over the road.
+                    assert!(blocked(layout.line(43., alternate), 0., 22.));
+                }
+                // The bright hole must be visible through the entire
+                // depth of the frame from a driver's eye at the port.
+                let mid = (layout.line(43., true)[1] + layout.line(43., false)[1]) * 0.5;
+                for step in 76..=100 {
+                    let u = step as f32 * 0.5;
+                    let t = u / 43.;
+                    let centre = [layout.x + u, mid * t, BED + 1.2 + t * 11.8];
+                    assert!(!blocked(centre, 1.5, 1.));
+                }
+                for z in [6., 19.] {
+                    assert!(blocked([layout.x + 43., mid, BED + z], 0., 0.));
+                }
+            }
+        }
     }
 }
