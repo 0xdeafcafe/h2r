@@ -114,7 +114,7 @@ fn bump(rows: &mut Vec<(Key, u64)>, key: Key, ns: u64) {
 }
 
 /// The totals over the closed frames.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rows {
     /// Frames closed.
     pub frames: u64,
@@ -128,7 +128,17 @@ pub struct Rows {
     pub extra: Vec<(Key, u64)>,
 }
 
+impl Default for Rows {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
 impl Rows {
+    const fn empty() -> Self {
+        Self { frames: 0, frame_ns: 0, step_ns: [0; N], other_ns: 0, extra: Vec::new() }
+    }
+
     /// A step's total.
     pub fn step(&self, step: Step) -> u64 {
         self.step_ns[step as usize]
@@ -160,7 +170,7 @@ impl Ledger {
             open: [0; N],
             open_extra: Vec::new(),
             began: None,
-            rows: Rows { frames: 0, frame_ns: 0, step_ns: [0; N], other_ns: 0, extra: Vec::new() },
+            rows: Rows::empty(),
         }
     }
     /// `ns` spent in `step` in the open frame.
@@ -457,6 +467,15 @@ mod tests {
             assert_eq!(std::thread::spawn(current_step).join().unwrap(), None, "another thread's");
         }
         assert_eq!(current_step(), None);
+    }
+
+    #[test]
+    fn default_rows_start_every_step_at_zero() {
+        let rows = Rows::default();
+        assert_eq!(rows, Ledger::new().rows);
+        for &step in STEPS.iter() {
+            assert_eq!(rows.step(step), 0);
+        }
     }
 
     #[test]
