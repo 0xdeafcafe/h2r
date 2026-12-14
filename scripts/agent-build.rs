@@ -2,6 +2,7 @@
 use std::env;
 use std::ffi::OsString;
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Command, ExitCode};
 
 #[derive(Default, Debug, PartialEq)]
@@ -112,8 +113,34 @@ fn limit_jobs(args: &mut Vec<OsString>, jobs: usize, image: bool) {
     }
 }
 
+// Only builds of the checkout's default target schedule a sweep. Let Cargo
+// resolve arbitrary manifests and config overrides without guessing where
+// their outputs went. A --target triple still lives under the same target.
+fn sweep_after(args: &[OsString]) -> bool {
+    let mut args = args.iter().map(|s| s.to_str().unwrap_or_default());
+    let xtask = match args.next() {
+        Some("build" | "check" | "clippy") => false,
+        Some("xtask") if matches!(args.next(), Some("test" | "check")) => true,
+        _ => return false,
+    };
+    while let Some(arg) = args.next() {
+        match arg.split('=').next().unwrap() {
+            "--" => break,
+            "--target-dir" | "--manifest-path" | "--config" | "--build-plan" | "--unit-graph"
+            | "--dry-run" | "-h" | "--help" | "-V" | "--version" => return false,
+            "-n" | "help" if xtask => return false,
+            "-E" | "--filter" | "--filterset" if xtask && !arg.contains('=') => {
+                args.next();
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
 fn main() -> ExitCode {
     let mut args = env::args_os().skip(1);
+    let scripts = args.next().unwrap_or_default();
     let program = args.next().unwrap_or_default();
     let mut args: Vec<_> = args.collect();
     if program == "--status" {
@@ -135,7 +162,19 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     let mut jobs = budget();
-    let mut cmd = Command::new(program);
+    let mut cmd = if cargo
+        && env::var_os("CARGO_TARGET_DIR").is_none()
+        && env::var_os("CARGO_BUILD_TARGET_DIR").is_none()
+        && sweep_after(&args)
+    {
+        // cargo-after propagates Cargo's status and only schedules the
+        // background sweep. Never compile xtask as a side effect.
+        let mut cmd = Command::new(Path::new(&scripts).join("cargo-after"));
+        cmd.arg("--prebuilt-only");
+        cmd
+    } else {
+        Command::new(program)
+    };
     if !image {
         jobs = capped(env::var_os("CARGO_BUILD_JOBS"), jobs);
         cmd.env("CARGO_BUILD_JOBS", jobs.to_string())
@@ -202,6 +241,45 @@ mod tests {
         let mut args = args.iter().map(OsString::from).collect();
         limit_jobs(&mut args, 3, image);
         args
+    }
+
+    #[test]
+    fn sweep_only_local_builds_and_tests() {
+        let sweep = |line: &str| {
+            sweep_after(
+                &line
+                    .split_whitespace()
+                    .map(OsString::from)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        for line in [
+            "build --release",
+            "check --tests --target wasm32-unknown-unknown",
+            "clippy -- -D warnings",
+            "xtask test -E --help",
+            "xtask check",
+        ] {
+            assert!(sweep(line), "{line}");
+        }
+        for line in [
+            "build --help",
+            "check -h",
+            "clippy --version",
+            "build --unit-graph",
+            "check --target-dir /another/target",
+            "build --target-dir=elsewhere",
+            "clippy --config=custom.toml",
+            "build --manifest-path ../other/Cargo.toml",
+            "xtask",
+            "xtask test --dry-run",
+            "xtask check -n",
+            "xtask affected",
+            "xtask prune --builds",
+            "xtask docs-check",
+        ] {
+            assert!(!sweep(line), "{line}");
+        }
     }
 
     #[test]

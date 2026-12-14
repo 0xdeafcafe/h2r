@@ -24,4 +24,6 @@ if [ ! -x "$bin" ]; then
     rmdir "$tmp"
     trap - EXIT
 fi
-exec "$bin" "$@"
+# The cached launcher can be shared across worktrees. Use this copy's
+# scripts when dispatching Cargo, even when invoked from a subdirectory.
+exec "$bin" "$root/scripts" "$@"

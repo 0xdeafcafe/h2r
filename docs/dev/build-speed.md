@@ -568,10 +568,22 @@ background (one at a time per target, through a `.prune-after.lock`
 directory; output in `<target>/prune-after.log`) and returns at once.
 It runs the target's own `debug/xtask` when it exists.
 
-- **Agents:** the PostToolUse hook in `.claude/settings.json` runs
-  `scripts/agent-hook prune-after-build` after each Bash command that ran `cargo`
-  or `h2 build`/`h2 emit` (not `cargo xtask prune` itself), and it starts
-  `prune-target-after` for the worktree the command ran in.
+- **Agent builds.** `scripts/agent-build` routes `cargo build`, `check`,
+  `clippy`, `xtask check` and `xtask test` through
+  `scripts/cargo-after --prebuilt-only`. On success or failure the wrapper
+  schedules cleanup of its own worktree's target and returns Cargo's exit
+  status. It skips help, version and dry-run queries, target directory
+  overrides and explicit manifest or config paths. A target triple still
+  builds under the same target directory.
+  `scripts/prune-target-after --prebuilt-only` can borrow the main
+  checkout's `target/debug/xtask` when the worktree has none. It runs
+  from the worktree with its resolved target as the explicit `--target`.
+  The sweep reads offline Cargo metadata. If neither binary exists it
+  skips cleanup to avoid starting another build.
+- **Claude sessions.** The PostToolUse hook in `.claude/settings.json`
+  runs `scripts/agent-hook prune-after-build` for other Cargo builds and
+  `h2 build`/`h2 emit`. It skips `cargo xtask prune` and Cargo commands
+  handled by the wrappers.
 - **Plain `cargo build` in the main checkout:** `scripts/cargo-after
   <cargo args>` runs cargo, then the same background sweep, and exits with
   cargo's status. Alias it (`alias cb="$PWD/scripts/cargo-after"`).
