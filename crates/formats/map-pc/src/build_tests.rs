@@ -198,9 +198,9 @@ fn a_sorted_block_is_in_string_id_order() {
     names.string_id(0, "warthog").string_id(8, "default");
     names.bytes[4] = b'w';
     names.bytes[0xc] = b'd';
-    let mut root = Block::zeroed(8);
-    root.block(0, 2, names);
-    set.slots[1] = built(1, "weap", "objects\\weapons\\test\\test", root);
+    let mut top = Block::zeroed(8);
+    top.block(0, 2, names);
+    set.slots[1] = built(1, "weap", "objects\\weapons\\test\\test", top);
     let map = PcMap::parse(set.build().unwrap()).unwrap();
     let elements = map.memory(word(&root(&map, 1), 4), 0x10).unwrap();
     assert_eq!((word(elements, 0), elements[4]), (1 | 7 << 24, b'd'));
