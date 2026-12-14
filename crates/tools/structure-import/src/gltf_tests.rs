@@ -190,11 +190,16 @@ fn refuses_a_required_compression_extension() {
 fn notes_a_used_extension_and_a_skipped_mode() {
     let (mut doc, bin) = quad(None);
     doc["extensionsUsed"] = json!(["KHR_texture_transform"]);
-    doc["meshes"][0]["primitives"][0]["mode"] = json!(1);
+    doc["meshes"].as_array_mut().unwrap().push(json!({
+        "name": "wire",
+        "primitives": [{ "attributes": { "POSITION": 0 }, "mode": 1 }]
+    }));
+    doc["nodes"].as_array_mut().unwrap().push(json!({ "mesh": 1 }));
+    doc["scenes"][0]["nodes"] = json!([0, 1, 2]);
     let scene = read(&glb(&doc, &bin), None).unwrap();
-    assert!(scene.meshes.is_empty());
+    assert_eq!(scene.meshes.len(), 2);
     assert!(scene.notes.iter().any(|n| n.contains("KHR_texture_transform")));
-    assert!(scene.notes.iter().any(|n| n.contains("mode 1")));
+    assert!(scene.notes.iter().any(|n| n.contains("lines")));
 }
 
 #[test]
@@ -251,4 +256,124 @@ fn a_glb_read_from_a_file_keeps_the_file_bytes() {
     let kept = kept.expect("a GLB that stands alone is kept");
     assert_eq!(kept, file);
     assert_eq!(read(&kept, None).unwrap(), scene);
+}
+
+/// The quad's file with `extra` meshes added, each on a root node of its own
+/// (named after the mesh), then read.
+fn quad_with(extra: Vec<Value>) -> Result<Scene> {
+    let (mut doc, bin) = quad(None);
+    for mesh in extra {
+        let at = doc["meshes"].as_array().unwrap().len();
+        doc["meshes"].as_array_mut().unwrap().push(mesh);
+        let node = doc["nodes"].as_array().unwrap().len();
+        doc["nodes"].as_array_mut().unwrap().push(json!({ "mesh": at }));
+        doc["scenes"][0]["nodes"].as_array_mut().unwrap().push(json!(node));
+    }
+    read(&glb(&doc, &bin), None)
+}
+
+/// A file with no buffers: only objects that give no triangle.
+fn curves_only() -> Value {
+    json!({
+        "asset": { "version": "2.0" },
+        "scene": 0,
+        "scenes": [{ "nodes": [0, 1] }],
+        "nodes": [{ "name": "empty" }, { "name": "curve", "mesh": 0 }],
+        "meshes": [{ "name": "curve", "primitives": [{ "attributes": { "POSITION": 0 }, "mode": 3 }] }]
+    })
+}
+
+#[test]
+fn a_node_with_no_mesh_is_passed_over_and_its_children_walked() {
+    let (mut doc, bin) = quad(None);
+    doc["nodes"] = json!([
+        { "name": "empty", "translation": [10.0, 0.0, 0.0], "children": [1] },
+        { "mesh": 0 },
+        { "name": "cam", "camera": 0 },
+        { "name": "lamp" }
+    ]);
+    doc["scenes"][0]["nodes"] = json!([0, 2, 3]);
+    let scene = read(&glb(&doc, &bin), None).unwrap();
+    assert_eq!(scene.meshes.len(), 1);
+    assert_eq!(scene.meshes[0].positions[0], [10.0, 0.0, 0.0]);
+}
+
+#[test]
+fn a_mesh_of_lines_is_left_out_with_one_note() {
+    let line = |mode: u64| json!({ "attributes": { "POSITION": 0 }, "mode": mode });
+    let scene = quad_with(vec![json!({ "name": "curve", "primitives": [line(1), line(2), line(3)] })]).unwrap();
+    assert_eq!(scene.meshes.len(), 2);
+    let notes: Vec<&String> = scene.notes.iter().filter(|n| n.contains("mesh 1")).collect();
+    assert_eq!(notes, ["mesh 1 (curve): lines, no triangles: left out"]);
+
+    let scene = quad_with(vec![json!({ "name": "dots", "primitives": [line(0)] })]).unwrap();
+    assert!(scene.notes.contains(&"mesh 1 (dots): points, no triangles: left out".to_owned()));
+}
+
+#[test]
+fn a_mesh_without_primitives_or_positions_is_left_out() {
+    let scene = quad_with(vec![json!({ "name": "none", "primitives": [] })]).unwrap();
+    assert!(scene.notes.contains(&"mesh 1 (none): no primitives, no triangles: left out".to_owned()));
+    let scene = quad_with(vec![json!({ "name": "absent" })]).unwrap();
+    assert!(scene.notes.contains(&"mesh 1 (absent): no primitives, no triangles: left out".to_owned()));
+    let scene = quad_with(vec![json!({ "name": "bare", "primitives": [{ "attributes": {} }] })]).unwrap();
+    assert!(scene.notes.contains(&"mesh 1 (bare): no positions, no triangles: left out".to_owned()));
+    assert_eq!(scene.meshes.len(), 1);
+}
+
+#[test]
+fn a_curve_beside_a_mesh_imports_the_mesh() {
+    let scene = quad_with(vec![json!({ "name": "curve", "primitives": [{ "attributes": { "POSITION": 0 }, "mode": 3 }] })]).unwrap();
+    assert_eq!(scene.meshes.len(), 2);
+    assert_eq!(scene.triangles(), 4);
+    assert_eq!(scene.notes.iter().filter(|n| n.contains("curve")).count(), 1);
+}
+
+#[test]
+fn strips_and_fans_are_read_as_triangles() {
+    let read_mode = |mode: u64| {
+        let (mut doc, bin) = quad(None);
+        let p = &mut doc["meshes"][0]["primitives"][0];
+        p.as_object_mut().unwrap().remove("indices");
+        p["mode"] = json!(mode);
+        doc["scenes"][0]["nodes"] = json!([0]);
+        read(&glb(&doc, &bin), None).unwrap()
+    };
+    let strip = read_mode(5);
+    let ids: Vec<[u32; 3]> = strip.meshes[0].triangles.iter().map(|t| t.vertices).collect();
+    assert_eq!(ids, [[0, 1, 2], [2, 1, 3]]);
+    let fan = read_mode(6);
+    let ids: Vec<[u32; 3]> = fan.meshes[0].triangles.iter().map(|t| t.vertices).collect();
+    assert_eq!(ids, [[0, 1, 2], [0, 2, 3]]);
+}
+
+#[test]
+fn a_file_of_nothing_but_curves_is_refused_in_one_sentence() {
+    let scene = read(curves_only().to_string().as_bytes(), None);
+    assert!(matches!(scene, Err(Error::NoTriangles { left_out: 2, .. })), "{scene:?}");
+
+    let dir = std::env::temp_dir().join(format!("structure-import-curves-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("rail.gltf"), curves_only().to_string()).unwrap();
+    let err = crate::read_kept(&dir.join("rail.gltf")).unwrap_err();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(
+        err.to_string(),
+        "rail.gltf holds no triangles: 2 objects were left out (curves, points or empties)"
+    );
+}
+
+#[test]
+fn an_index_past_the_positions_is_an_error() {
+    let (doc, mut bin) = quad(None);
+    bin[128] = 9;
+    assert!(matches!(read(&glb(&doc, &bin), None), Err(Error::Read(_))));
+}
+
+#[test]
+fn a_huge_accessor_count_is_an_error() {
+    let (mut doc, bin) = quad(None);
+    doc["accessors"][0].as_object_mut().unwrap().remove("bufferView");
+    doc["accessors"][0]["count"] = json!(u64::MAX);
+    assert!(matches!(read(&glb(&doc, &bin), None), Err(Error::Read(_))));
 }
