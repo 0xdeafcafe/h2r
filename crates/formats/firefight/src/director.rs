@@ -19,6 +19,12 @@ use crate::{Arrival, Difficulty, MAX_TEAMS, ShipKind, Skull};
 /// Squad slots the kit provides on every map.
 pub const SQUAD_SLOTS: usize = 16;
 
+/// The zone of a placement that names none. Only a placement at a point
+/// may ([`Command::PlaceSquad`] with `at`, [`Command::DropSquadAt`]): its
+/// squad then has no zone, so no firing positions of the kit's. On a kit
+/// with no zones (the open kit) every placement is one.
+pub const NO_ZONE: u8 = u8::MAX;
+
 /// Match options chosen in Game Setup or by the hopper.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Settings {
@@ -59,7 +65,8 @@ pub enum Command {
         weapon_tier: u8,
         /// Where the squad starts in place of the zone's firing positions:
         /// around a point, each start on the ground under it. The zone
-        /// still names the squad's firing positions and orders. Only the
+        /// still names the squad's firing positions and orders, and may
+        /// then be [`NO_ZONE`], for a squad with neither. Only the
         /// agent API's `firefight.command` makes one; the director's own
         /// placements have none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -84,6 +91,24 @@ pub enum Command {
         /// The kind of ship that flies it in (`Ship` and `Auto`).
         ship: ShipKind,
     },
+    /// `DropSquad` to a point in place of a zone's fall or path: a pod falls
+    /// to the ground under the point and the squad is placed around it when
+    /// it lands (a `PlaceSquad` with this `at`); a ship flies a straight
+    /// approach to hover over the point (`spot::Route`), and the host logs
+    /// its `ShipUnload`, its `ShipLeave` and its `ShipHover` off as each
+    /// comes due. `zone` may be [`NO_ZONE`]. Only the agent API's
+    /// `firefight.command` makes one.
+    DropSquadAt {
+        slot: u8,
+        class: String,
+        count: u16,
+        zone: u8,
+        weapon_tier: u8,
+        #[serde(default, skip_serializing_if = "Arrival::is_auto")]
+        arrival: Arrival,
+        ship: ShipKind,
+        at: Spot,
+    },
     /// The ship's hover hold (`VEHICLE_HOVER`), on while it flies a drop.
     ShipHover {
         ship: ShipKind,
@@ -93,7 +118,9 @@ pub enum Command {
     ShipUnload {
         ship: ShipKind,
     },
-    /// The ship flies from the zone's hover point out along its run-out.
+    /// The ship flies from the zone's hover point out along its run-out. With
+    /// [`NO_ZONE`] it leaves the point it last flew to (`DropSquadAt`), on
+    /// along its approach.
     ShipLeave {
         ship: ShipKind,
         zone: u8,
