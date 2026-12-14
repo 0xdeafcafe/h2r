@@ -53,6 +53,43 @@ struct GpuModel {
     group: wgpu::BindGroup,
     /// Per model-local material.
     materials: HashMap<u16, wgpu::BindGroup>,
+    /// A light a vertex, RGBA8 ([`GpuModels::set_vertex_light`]): all zero
+    /// (alpha 0: none, lit by the frame's light) until one is set.
+    light: wgpu::Buffer,
+    /// How many vertices the vertex buffer holds.
+    vertex_count: usize,
+}
+
+/// A vertex's own light as the stream holds it: `rgb` (the multiplier of
+/// its base map, 0 to 2) at half range, alpha 1 (`models.wgsl`, `fs_main`).
+pub fn vertex_light(rgb: [f32; 3]) -> [u8; 4] {
+    let half = |v: f32| (v.max(0.0) * 0.5 * 255.0 + 0.5).min(255.0) as u8;
+    [half(rgb[0]), half(rgb[1]), half(rgb[2]), 255]
+}
+
+/// What `models.wgsl` lights a fragment with, on the CPU (for tests and
+/// reports): the frame's ambient plus its diffuse times the facing term,
+/// times a vertex's own light where it has one (`light`, the stream's
+/// decoded rgb, 0 to 2). A vertex with its own light takes the facing term
+/// relative to level ground under the same light (`facing / max(direction.z,
+/// 0.25)`, at most 2), so level ground draws the vertex's light whole when
+/// the ambient and the diffuse sum to one.
+pub fn lit(lighting: &Lighting, normal: [f32; 3], light: Option<[f32; 3]>) -> [f32; 3] {
+    let len = (normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]).sqrt();
+    let mut lit = lighting.ambient;
+    if len > 1e-6 {
+        let d = lighting.direction;
+        let facing = ((normal[0] * d[0] + normal[1] * d[1] + normal[2] * d[2]) / len).max(0.0);
+        let term = match light {
+            Some(_) => (facing / d[2].max(0.25)).min(2.0),
+            None => facing,
+        };
+        lit = lit.map(|a| a + lighting.diffuse * term);
+    }
+    match light {
+        Some(own) => std::array::from_fn(|k| lit[k] * own[k]),
+        None => lit,
+    }
 }
 
 fn render_pipeline(
@@ -71,6 +108,7 @@ fn render_pipeline(
     let attributes = wgpu::vertex_attr_array![
         0 => Float32x3, 1 => Float32x2, 2 => Float32x3, 3 => Uint8x4, 4 => Float32x4
     ];
+    let light = wgpu::vertex_attr_array![5 => Unorm8x4];
     gfx::churn::create_render_pipeline(device, &wgpu::RenderPipelineDescriptor {
         label: Some("native models"),
         layout: Some(&layout),
@@ -78,11 +116,19 @@ fn render_pipeline(
             module: shader,
             entry_point: Some("vs_main"),
             compilation_options: Default::default(),
-            buffers: &[Some(wgpu::VertexBufferLayout {
-                array_stride: std::mem::size_of::<ModelVertex>() as u64,
-                step_mode: wgpu::VertexStepMode::Vertex,
-                attributes: &attributes,
-            })],
+            buffers: &[
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<ModelVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &attributes,
+                }),
+                // The vertex's own light (`GpuModels::set_vertex_light`).
+                Some(wgpu::VertexBufferLayout {
+                    array_stride: 4,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &light,
+                }),
+            ],
         },
         primitive: wgpu::PrimitiveState {
             topology: wgpu::PrimitiveTopology::TriangleList,
@@ -395,6 +441,8 @@ impl GpuModels {
             inv.push(NodeMatrix::IDENTITY);
         }
         let vertices = init("native model vertices", bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX);
+        let vertex_count = verts.len();
+        let light = init("native model vertex light", &vec![0u8; 4 * vertex_count], wgpu::BufferUsages::VERTEX);
         let indices = init("native model indices", bytemuck::cast_slice(&idx), wgpu::BufferUsages::INDEX);
         let inverses = init("native model inverses", bytemuck::cast_slice(&inv), wgpu::BufferUsages::STORAGE);
         let group = gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
@@ -416,7 +464,28 @@ impl GpuModels {
             indices,
             group,
             materials,
+            light,
+            vertex_count,
         }
+    }
+
+    /// Gives model `index` a light a vertex, in the model's vertex order
+    /// ([`vertex_light`] makes one): a vertex whose alpha is 255 draws its
+    /// base map times its own rgb times two, shaped by the frame's light
+    /// ([`lit`]), in place of the frame's light alone. False, changing
+    /// nothing, when there is no model `index` or `light` is not one a
+    /// vertex.
+    pub fn set_vertex_light(&mut self, device: &wgpu::Device, index: u32, light: &[[u8; 4]]) -> bool {
+        let Some(m) = self.models.get_mut(index as usize) else { return false };
+        if light.len() != m.vertex_count {
+            return false;
+        }
+        m.light = gfx::churn::create_buffer_init(device, &wgpu::util::BufferInitDescriptor {
+            label: Some("native model vertex light"),
+            contents: bytemuck::cast_slice(light),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        true
     }
 
     fn material_group(&self, device: &wgpu::Device, view: &wgpu::TextureView) -> wgpu::BindGroup {
@@ -563,6 +632,7 @@ impl GpuModels {
             let Some(group) = m.materials.get(&d.material) else { continue };
             if bound.map(|b| b.0) != Some(d.model) {
                 pass.set_vertex_buffer(0, m.vertices.slice(..));
+                pass.set_vertex_buffer(1, m.light.slice(..));
                 pass.set_index_buffer(m.indices.slice(..), wgpu::IndexFormat::Uint32);
                 pass.set_bind_group(1, &m.group, &[]);
                 bound = Some((d.model, None));
@@ -585,6 +655,44 @@ pub const INSTANCE_RECORD_SIZE: usize = std::mem::size_of::<InstanceRecord>();
 mod tests {
     use super::*;
     use crate::pass_state::DepthOffset;
+
+    fn near(a: [f32; 3], b: [f32; 3]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5)
+    }
+
+    #[test]
+    fn a_vertex_with_no_light_of_its_own_is_lit_by_the_frames_light_as_before() {
+        let l = Lighting { ambient: [0.2, 0.3, 0.4], direction: [0.0, 0.6, 0.8], diffuse: 0.5 };
+        assert!(near(lit(&l, [0.0, 0.0, 1.0], None), [0.6, 0.7, 0.8]));
+        assert!(near(lit(&l, [0.0, 0.0, -2.0], None), [0.2, 0.3, 0.4]), "facing away: the ambient");
+        assert!(near(lit(&l, [0.0; 3], None), [0.2, 0.3, 0.4]), "no normal: the ambient");
+        let flat = Lighting { ambient: [1.0; 3], direction: Lighting::DEFAULT.direction, diffuse: 0.0 };
+        assert!(near(lit(&flat, [1.0, 0.0, 0.0], None), [1.0; 3]), "draft is flat");
+    }
+
+    #[test]
+    fn level_ground_draws_a_vertex_s_own_light_whole_and_a_slope_follows_the_light() {
+        // Ambient and diffuse sum to one: level ground is the light itself.
+        let l = Lighting { ambient: [0.5; 3], direction: [0.6, 0.0, 0.8], diffuse: 0.5 };
+        let own = [0.8, 0.6, 0.4];
+        assert!(near(lit(&l, [0.0, 0.0, 1.0], Some(own)), own));
+        let s = std::f32::consts::FRAC_1_SQRT_2;
+        let towards = lit(&l, [s, 0.0, s], Some(own));
+        let away = lit(&l, [-s, 0.0, s], Some(own));
+        assert!(towards[0] > own[0] && away[0] < own[0], "{towards:?} {away:?}");
+        // The facing term is at most twice level ground's, however low the light.
+        let low = Lighting { ambient: [0.5; 3], direction: [0.995, 0.0, 0.1], diffuse: 0.5 };
+        assert!(near(lit(&low, [1.0, 0.0, 0.0], Some([1.0; 3])), [1.5; 3]));
+        // A light that has set (diffuse 0) leaves the ambient share.
+        let night = Lighting { ambient: [0.5; 3], direction: [0.0, 0.0, 1.0], diffuse: 0.0 };
+        assert!(near(lit(&night, [0.0, 0.0, 1.0], Some(own)), [0.4, 0.3, 0.2]));
+    }
+
+    #[test]
+    fn a_vertex_light_is_stored_at_half_range_with_alpha_one() {
+        assert_eq!(vertex_light([0.0, 1.0, 2.0]), [0, 128, 255, 255]);
+        assert_eq!(vertex_light([-1.0, 4.0, 0.5]), [0, 255, 64, 255], "held to 0 to 2");
+    }
 
     #[test]
     fn a_depth_offset_is_the_frame_uniforms_offset_row_and_none_is_zero() {

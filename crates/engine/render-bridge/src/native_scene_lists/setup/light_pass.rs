@@ -142,7 +142,8 @@ fn run_samples(
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .observe(lightmap::bundle::state(), frame);
-    let store = if roots.is_empty() {
+    let asked = engine::render::ground_light::pending();
+    let store = if roots.is_empty() && !asked {
         None
     } else {
         match lightmap::ensure(g) {
@@ -199,7 +200,39 @@ fn run_samples(
         };
         record_pass(frame, handle, pass);
     }
+    if asked && let Some(store) = store.as_ref() {
+        ground_points(g, cpu, esp, fpu, store);
+    }
     Ok(())
+}
+
+/// Points sampled a call of [`run_samples`]: a ray each, as a root's
+/// sample is.
+const GROUND_POINTS: usize = 16;
+
+/// The level's light under the points the game asked about
+/// (`engine::render::ground_light`: the ground of the live terrain
+/// patches): the object sample's ray from each
+/// (`engine::sim_lightmap::object::point`), its frame below `esp` as a
+/// root's is, reading the light the render's samples read. A point the
+/// port stops on is answered as one with no light.
+fn ground_points(
+    g: &mut Guest,
+    cpu: &CpuAbi,
+    esp: u32,
+    fpu: Fpu,
+    store: &std::sync::Arc<engine::sim_lightmap::Store>,
+) {
+    use engine::render::ground_light::{self, GroundSample};
+    use engine::sim_lightmap::{bundle, object};
+    let _render = bundle::render_scope();
+    for at in ground_light::take(GROUND_POINTS) {
+        let c = *cpu;
+        let j = |g: &mut Guest, esp| object::collide(&c, g, esp);
+        let mut r = object::Run::new(&mut *g, store, fpu, j);
+        let sample = object::point(&mut r, esp, at).ok().flatten().map(GroundSample::of_words);
+        ground_light::answer(at, sample);
+    }
 }
 
 /// The pixel size a first-person sample is taken at: past every period

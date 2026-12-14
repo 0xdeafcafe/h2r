@@ -292,6 +292,32 @@ fn edge_diff(lo: &Grid, hi: &Grid, east: bool) -> (usize, f64) {
     (n, max as f64 / f64::from(Z_UNITS))
 }
 
+/// The light a patch draws with, as the renderer says it
+/// ([`Consumers::set_lights`]): `world.patches` gives it as `light`, to set
+/// beside `render.object`'s `lighting` of an object standing on the patch.
+/// Colours are at half range, as an object's lighting record is (0.5 draws
+/// the base map whole).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Light {
+    /// `sample`: the level's lightmap under the patch; `default`: no point
+    /// of the patch has a sample (none answered yet, or no lit ground of
+    /// the level lies under it).
+    pub source: &'static str,
+    /// How many of the patch's five points (corners and centre) have one.
+    pub samples: usize,
+    /// The lightmap texel, the mean of the points: level ground of the
+    /// patch draws its base map times this, times two.
+    pub light: [f32; 3],
+    /// The level's base map texel under the points, their mean.
+    pub albedo: [f32; 3],
+    /// The share of `light` every slope takes.
+    pub ambient: [f32; 3],
+    /// The share level ground adds under the light that casts.
+    pub primary: [f32; 3],
+    /// The way that light travels (from the light to the ground).
+    pub direction: [f32; 3],
+}
+
 /// What reads the set: set by the renderer and the collision world once
 /// they do.
 #[derive(Debug, Default)]
@@ -299,9 +325,21 @@ pub struct Consumers {
     drawn: AtomicBool,
     collides: AtomicBool,
     bodies: AtomicBool,
+    lights: Mutex<HashMap<String, Light>>,
 }
 
 impl Consumers {
+    /// The renderer's: the light each patch it draws is drawn with, by id.
+    /// A patch not named has none.
+    pub fn set_lights(&self, lights: impl IntoIterator<Item = (String, Light)>) {
+        *self.lights.lock().unwrap_or_else(|e| e.into_inner()) = lights.into_iter().collect();
+    }
+
+    /// The light patch `id` draws with, when the renderer has said.
+    pub fn light(&self, id: &str) -> Option<Light> {
+        self.lights.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned()
+    }
+
     pub fn set_drawn(&self, on: bool) {
         self.drawn.store(on, Ordering::Relaxed);
     }
@@ -683,6 +721,21 @@ fn json_of(p: &Patch) -> Value {
         "reveal": p.reveal,
         "materials": p.materials,
         "slot": slot,
+        "light": light_json(consumers().light(&p.id).as_ref()),
+    })
+}
+
+/// A patch's `light`: null until the renderer has drawn the patch.
+fn light_json(light: Option<&Light>) -> Value {
+    let Some(l) = light else { return Value::Null };
+    json!({
+        "source": l.source,
+        "samples": l.samples,
+        "light": l.light,
+        "albedo": l.albedo,
+        "ambient": l.ambient,
+        "primary": l.primary,
+        "direction": l.direction,
     })
 }
 
@@ -1198,6 +1251,35 @@ mod tests {
         consumers().set_drawn(true);
         assert_eq!(flags()["drawn"], json!(true));
         consumers().set_drawn(false);
+    }
+
+    #[test]
+    fn a_patch_reports_the_light_the_renderer_says_it_draws_with() {
+        // Its own ids: the consumers are the process's.
+        let mut set = Set::default();
+        put(&mut set, "light:a", [40, 40], 0.0);
+        put(&mut set, "light:b", [41, 40], 0.0);
+        let light = Light {
+            source: "sample",
+            samples: 5,
+            light: [0.5, 0.25, 0.125],
+            albedo: [0.75, 0.5, 0.25],
+            ambient: [0.25, 0.125, 0.0625],
+            primary: [0.25, 0.125, 0.0625],
+            direction: [0.0, -0.5, -0.75],
+        };
+        consumers().set_lights([("light:a".to_owned(), light.clone())]);
+        let a = json_of(set.get("light:a").unwrap());
+        assert_eq!(a["light"], json!({
+            "source": "sample", "samples": 5,
+            "light": [0.5, 0.25, 0.125], "albedo": [0.75, 0.5, 0.25],
+            "ambient": [0.25, 0.125, 0.0625], "primary": [0.25, 0.125, 0.0625],
+            "direction": [0.0, -0.5, -0.75],
+        }));
+        assert_eq!(json_of(set.get("light:b").unwrap())["light"], Value::Null, "not drawn yet: no light");
+        assert_eq!(consumers().light("light:a"), Some(light));
+        consumers().set_lights([]);
+        assert_eq!(json_of(set.get("light:a").unwrap())["light"], Value::Null);
     }
 
     #[test]

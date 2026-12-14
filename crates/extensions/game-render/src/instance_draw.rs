@@ -80,7 +80,7 @@ pub fn groups(
                 .filter_map(|(m, name)| Some((m as u16, image_of(name)?)))
                 .collect();
             let parts = native_render::instances::part_boxes(&built.model);
-            let model = Arc::new(BodyModel { model: built.model, bases, parts });
+            let model = Arc::new(BodyModel { model: built.model, bases, parts, light: Vec::new() });
             Some((*light, InstanceGroup {
                 rev,
                 materials: built.materials,
@@ -129,10 +129,11 @@ fn starter() -> Option<&'static Starter> {
         .as_ref()
 }
 
-/// A material's base map as the loads left it, by running map and material.
+/// A material's picture as the loads left it, by running map and material,
+/// and whether it is a detail ([`picture_index`]).
 enum Slot {
     Loading,
-    Ready(Option<Image>),
+    Ready(Option<Image>, bool),
 }
 
 type Images = HashMap<(String, String), Slot>;
@@ -141,21 +142,54 @@ static IMAGES: Mutex<Option<Images>> = Mutex::new(None);
 /// How many loads have finished: the models are built again when it moves.
 static IMAGE_VERSION: AtomicU64 = AtomicU64::new(0);
 
-/// Reads the base map of `path`'s shader (`shad`) from the first of `maps`
-/// that holds it, as the objects' models read theirs
-/// (`native_render::load::base_map`, `decode_first`).
-pub fn read_base_map(path: &str, maps: &[String]) -> Option<Image> {
+/// Which of a shader's bitmaps (`names`, in parameter order) a face draws,
+/// and whether it is a detail: the first that reads as a base map
+/// (`native_render::load::is_base_map_name`), as the objects' models take
+/// theirs. A `detail_blend` template's base map is a tint and a blend mask
+/// laid over the whole level by the structure's own texture coordinates
+/// (Coagulation's ground, Delta Halo's), which a face tiled by world
+/// position cannot place: there the picture is the first detail after it
+/// (the next bitmap that is no default, bump or fade map), which the
+/// level's pass draws times its base map times two.
+pub fn picture_index(template: &str, names: &[String]) -> Option<(usize, bool)> {
+    let base = names.iter().position(|n| !n.is_empty() && native_render::load::is_base_map_name(n))?;
+    if template.to_ascii_lowercase().contains("detail_blend") {
+        let plain = |n: &String| {
+            let lower = n.to_ascii_lowercase();
+            let last = lower.rsplit('\\').next().unwrap_or(&lower);
+            let stock = lower.split('\\').any(|c| c == "default_bitmaps" || c == "rasterizer");
+            !lower.is_empty() && !stock && !["bump", "_bmp", "default", "fade"].iter().any(|w| last.contains(w))
+        };
+        if let Some(detail) = (base + 1..names.len()).find(|&i| plain(&names[i])) {
+            return Some((detail, true));
+        }
+    }
+    Some((base, false))
+}
+
+/// Reads the picture of `path`'s shader (`shad`) from the first of `maps`
+/// that holds it ([`picture_index`] over `native_render::load::shader_bitmaps`,
+/// `decode_first`), and whether it is a detail.
+pub fn read_picture(path: &str, maps: &[String]) -> Option<(Image, bool)> {
     for name in maps {
         let Ok((mut map, mut files)) = crate::native_map::open(name) else { continue };
         let Some(shader) = map.tag(map::TagQuery::NameInGroup(path, map::FourCC(*b"shad"))).ok().map(|t| t.id) else {
             continue;
         };
-        let Some(bitmap) = native_render::load::base_map(&mut map, shader) else { continue };
-        if let Some(image) = native_render::load::decode_first(&mut map, &mut files, bitmap) {
-            return Some(image);
+        let Ok((template, bitmaps)) = native_render::load::shader_bitmaps(&mut map, shader) else { continue };
+        let names: Vec<String> =
+            bitmaps.iter().map(|&b| map.tag(b).ok().and_then(|t| t.name.clone()).unwrap_or_default()).collect();
+        let Some((index, detail)) = picture_index(&template, &names) else { continue };
+        if let Some(image) = native_render::load::decode_first(&mut map, &mut files, bitmaps[index]) {
+            return Some((image, detail));
         }
     }
     None
+}
+
+/// The picture alone ([`read_picture`]).
+pub fn read_base_map(path: &str, maps: &[String]) -> Option<Image> {
+    read_picture(path, maps).map(|(image, _)| image)
 }
 
 /// Starts the base map of each of `names` not yet asked for, on a thread
@@ -171,23 +205,23 @@ pub(crate) fn request(names: &[String], running: Option<&str>) {
             continue;
         }
         let Some((path, maps)) = shader_sources(starter, name, running) else {
-            all.insert(slot, Slot::Ready(None));
+            all.insert(slot, Slot::Ready(None, false));
             continue;
         };
         all.insert(slot.clone(), Slot::Loading);
         let done = slot.clone();
         let spawned = std::thread::Builder::new().name("instance-material".into()).spawn(move || {
-            let image = read_base_map(&path, &maps);
+            let (image, detail) = read_picture(&path, &maps).map_or((None, false), |(image, detail)| (Some(image), detail));
             if image.is_none() {
                 logging::warn!(target: "instance_draw", "{}: no base map for {path} in {}", done.1, maps.join(", "));
             }
             if let Some(all) = IMAGES.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                all.insert(done, Slot::Ready(image));
+                all.insert(done, Slot::Ready(image, detail));
             }
             IMAGE_VERSION.fetch_add(1, Ordering::AcqRel);
         });
         if spawned.is_err() {
-            all.insert(slot, Slot::Ready(None));
+            all.insert(slot, Slot::Ready(None, false));
         }
     }
 }
@@ -200,9 +234,18 @@ pub(crate) fn loads() -> u64 {
 pub(crate) fn image_of(material: &str, running: Option<&str>) -> Option<Image> {
     let held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
     match held.as_ref()?.get(&(running.unwrap_or_default().to_owned(), material.to_owned()))? {
-        Slot::Ready(image) => image.clone(),
+        Slot::Ready(image, _) => image.clone(),
         Slot::Loading => None,
     }
+}
+
+/// Whether the picture `material` draws is a detail ([`picture_index`]):
+/// a terrain patch then takes the level's base map texel as its tint
+/// (`terrain_light::PatchLight::own`). False until the picture has loaded.
+pub(crate) fn is_detail(material: &str, running: Option<&str>) -> bool {
+    let held = IMAGES.lock().unwrap_or_else(|e| e.into_inner());
+    let key = (running.unwrap_or_default().to_owned(), material.to_owned());
+    matches!(held.as_ref().and_then(|all| all.get(&key)), Some(Slot::Ready(Some(_), true)))
 }
 
 /// The materials the instances name, once each.
@@ -250,7 +293,7 @@ pub fn frame() {
         })
         .unwrap_or_default();
     drop(held);
-    out.extend(crate::terrain_draw::frame(to_sun, ambient, running.as_deref()));
+    out.extend(crate::terrain_draw::frame(to_sun, running.as_deref()));
     bodies::publish_instances(out);
 }
 
@@ -298,6 +341,11 @@ mod tests {
         assert_eq!(g.len(), 2);
         assert_eq!(g[0].lighting, Lighting::DEFAULT);
         assert_eq!(g[1].lighting.diffuse, 0.0);
+        assert_eq!(g[1].lighting.ambient, [1.0; 3]);
+        // No instance has a light of its own: `draft` draws its base map
+        // whole on every face, and `quick` by the group's light alone.
+        assert!(g.iter().all(|g| g.set.models[0].light.is_empty()));
+        assert_eq!(native_render::model_gpu::lit(&g[1].lighting, [0.3, -0.4, 0.5], None), [1.0; 3]);
         assert!(groups(1, &[], None, None, &|_| None).is_empty());
     }
 
@@ -332,6 +380,34 @@ mod tests {
         assert!(none[0].1.set.models[0].bases.is_empty());
         assert_ne!(group_rev(3, 0), group_rev(3, 1), "a load uploads the models again");
         assert_ne!(group_rev(3, 1), group_rev(4, 1));
+    }
+
+    #[test]
+    fn a_detail_blend_shader_draws_its_first_detail_and_any_other_its_base_map() {
+        let names = |n: &[&str]| n.iter().map(|s| (*s).to_owned()).collect::<Vec<String>>();
+        // Coagulation's ground (`h2 shader coagulation ...\coag_ground`).
+        let ground = names(&[
+            r"scenarios\bitmaps\detail_maps\nature\ground\dirt_pebble_bmp",
+            r"scenarios\bitmaps\multi\halo\coagulation\coag_ground",
+            r"scenarios\bitmaps\multi\halo\coagulation\coag_grass",
+            r"scenarios\bitmaps\detail_maps\nature\ground\dirt_pebble",
+            r"shaders\default_bitmaps\bitmaps\default_detail",
+        ]);
+        let blend = r"shaders\shader_templates\opaque\tex_bump_detail_blend_detail";
+        assert_eq!(picture_index(blend, &ground), Some((2, true)), "the grass, not the level-wide tint");
+        assert_eq!(picture_index(r"shaders\shader_templates\opaque\tex_bump", &ground), Some((1, false)));
+        // Its cliffs: a plain template keeps its base map.
+        let cliffs = names(&[
+            r"scenarios\bitmaps\multi\halo\coagulation\coag_cliffs_bump",
+            r"rasterizer\default_2d",
+            r"scenarios\bitmaps\multi\halo\coagulation\coag_cliffs",
+            r"scenarios\bitmaps\detail_maps\nature\rock\sandstone",
+        ]);
+        assert_eq!(picture_index(r"shaders\shader_templates\opaque\tex_bump", &cliffs), Some((2, false)));
+        // A blend with nothing after its base map keeps the base map.
+        let alone = names(&[r"a\b\ground", r"shaders\default_bitmaps\bitmaps\default_detail", r"rasterizer\linear_corner_fade"]);
+        assert_eq!(picture_index(blend, &alone), Some((0, false)));
+        assert_eq!(picture_index(blend, &names(&["", r"a\b_bump"])), None, "no base map, no picture");
     }
 
     #[test]
