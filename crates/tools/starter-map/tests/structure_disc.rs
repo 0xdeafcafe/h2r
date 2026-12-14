@@ -447,9 +447,10 @@ fn a_disc_level_goes_out_and_comes_back() -> Res<()> {
         count("special")
     );
     say!(
-        "level in: {} collision surfaces, {} clusters, {} portals ({} faces, {} idle, {} auto), {} faces cut, {} unplaced",
+        "level in: {} collision surfaces, {} clusters ({} pockets folded), {} portals ({} faces, {} idle, {} auto), {} faces cut, {} unplaced",
         imported.collision_surfaces,
         imported.clusters,
+        imported.clusters_folded,
         imported.portals,
         imported.portal_faces,
         imported.idle_portals,

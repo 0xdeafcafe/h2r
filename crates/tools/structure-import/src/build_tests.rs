@@ -897,3 +897,75 @@ fn an_unresolved_material_says_whether_it_is_drawn_or_only_collides() {
         ]
     );
 }
+
+// Sealed pockets.
+
+/// The six faces of the box `lo..hi` of material `m`, facing in.
+fn closed_box(lo: [f32; 3], hi: [f32; 3], m: u32) -> Vec<Quad> {
+    (0..3)
+        .flat_map(|a| [(rect(a, lo[a], true, lo, hi), m), (rect(a, hi[a], false, lo, hi), m)])
+        .collect()
+}
+
+#[test]
+fn a_box_through_the_floor_leaves_two_rooms() {
+    // A two-sided box through the floor of room 0: its inside, above and
+    // under the floor, is sealed from both rooms and holds drawn faces.
+    const M_CRATE: u32 = 6;
+    let materials = [ROOM_MATERIALS.as_slice(), ["crate%"].as_slice()].concat();
+    let mut quads = two_rooms([M_WALL; 2]);
+    quads.push(door_portal(M_PORTAL));
+    quads.extend(closed_box([1.0, 1.0, -0.5], [2.0, 2.0, 1.0], M_CRATE));
+    let b = build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds");
+    let r = &b.report;
+    let z = b.brushed.zones.as_ref().expect("zones");
+    assert_eq!((z.clusters, z.portals.len()), (2, 1), "{:?}", r.problems);
+    assert_eq!((r.clusters, r.portals), (2, 1));
+    assert!(r.clusters_folded >= 1, "the box's inside is a pocket");
+    let note = format!("{} sealed pockets with drawn faces joined the nearest room", r.clusters_folded);
+    assert!(r.notes.contains(&note), "{:?}", r.notes);
+    assert!(z.face.iter().all(|&c| c < 2), "{:?}", z.face);
+    assert!(z.leaves.iter().all(|&c| c < 2));
+    assert_ne!(room_at(&b, room_centre(0)), room_at(&b, room_centre(1)));
+    assert_eq!(b, build(&quad_scene(&materials, &quads), &Options::default(), &any_shader).expect("builds"));
+}
+
+#[test]
+fn a_sealed_room_with_no_portal_folds_into_the_other() {
+    // Two closed rooms side by side, and a portal floating in the first
+    // that joins nothing: one room holds every face.
+    let mut quads = Vec::new();
+    for i in 0..2 {
+        let [x0, x1] = room_x(i);
+        quads.extend(closed_box([x0, 0.0, 0.0], [x1, ROOM, 3.0], M_WALL));
+    }
+    quads.push((rect(0, 2.0, true, [0.0, 1.0, 0.5], [0.0, 3.0, 2.5]), M_PORTAL));
+    let b = build_rooms(&quads);
+    let r = &b.report;
+    let z = b.brushed.zones.as_ref().expect("zones");
+    assert_eq!((z.clusters, z.portals.len()), (1, 0));
+    assert_eq!(r.clusters_folded, 1);
+    assert!(r.notes.contains(&"1 sealed pockets with drawn faces joined the nearest room".to_string()), "{:?}", r.notes);
+    assert!(z.face.iter().all(|&c| c == 0));
+    assert!(z.leaves.iter().all(|&c| c == 0));
+}
+
+#[test]
+fn a_folded_cluster_takes_the_room_of_the_nearest_face() {
+    let face = |x: f32| Face {
+        normal: [0.0, 0.0, 1.0],
+        points: vec![[x, 0.0, 0.0], [x + 1.0, 0.0, 0.0], [x + 1.0, 1.0, 0.0]],
+        uvs: vec![[0.0; 2]; 3],
+        surface: Surface::Ruler,
+        bay: 0,
+    };
+    let faces = [face(0.0), face(10.0), face(9.0), face(1.0), face(20.0)];
+    // Clusters 0 and 1 kept; 2 and 3 not, 4 has no face.
+    let clusters = [0u16, 1, 2, 3, 2];
+    let kept = [true, true, false, false, false];
+    let (host, folded) = fold(&kept, &faces, &clusters);
+    // Cluster 2's first face (x 9) is nearest the face at x 10 (cluster 1);
+    // cluster 3's (x 1) the face at x 0 (cluster 0).
+    assert_eq!(host, [0, 1, 1, 0, 0]);
+    assert_eq!(folded, 2);
+}

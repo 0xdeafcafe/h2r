@@ -44,6 +44,8 @@ const MIN_AREA: f32 = 1e-8;
 const TILE: f32 = 2.56;
 /// Most corners, and most indices, of the faces of one cluster.
 const ROOM_CAP: usize = 65_535;
+/// Most clusters of a structure (the stage's bound).
+const MAX_ROOMS: usize = 512;
 /// Rounds of automatic portals before a level too big for its rooms is
 /// refused.
 const AUTO_ROUNDS: usize = 6;
@@ -168,6 +170,9 @@ pub struct Report {
     pub faces_cut: usize,
     /// Faces in no open leaf, given the cluster beside them.
     pub faces_unplaced: usize,
+    /// Clusters with a drawn face, sealed pockets with no portal, joined
+    /// to the nearest room.
+    pub clusters_folded: usize,
     /// Meshes named `collision`: when there are any, the collision comes
     /// from them and drawn faces do not collide.
     pub collision_meshes: usize,
@@ -1417,8 +1422,9 @@ fn place_sky(sky: &[[[f32; 3]; 3]], z: &Zoned, placed: &Placed) -> Vec<u16> {
         .collect()
 }
 
-/// One compile's rooms: the clusters with a drawn face or a portal,
-/// numbered densely in cluster order; the rest fold into the first.
+/// One compile's rooms: the clusters a portal names, and the cluster of
+/// largest drawn load, numbered densely in cluster order. Every other
+/// cluster folds into one of them ([`fold`]).
 struct Rooms {
     count: usize,
     face: Vec<u16>,
@@ -1427,27 +1433,77 @@ struct Rooms {
     portals: Vec<collision_build::ZonePortal>,
     /// Per cluster as compiled, its room.
     map: Vec<u16>,
+    /// Clusters with a drawn face folded into another room.
+    folded: usize,
 }
 
-fn rooms(z: &Zoned, face_cluster: &[u16]) -> Rooms {
+/// Per cluster as compiled, the kept cluster it is drawn with: itself when
+/// `kept`; else the kept cluster of the face nearest (by centroid) its
+/// first drawn face; else, with no drawn face, the first kept cluster.
+/// Returns that and how many clusters with a drawn face were folded.
+fn fold(kept: &[bool], faces: &[Face], face_cluster: &[u16]) -> (Vec<usize>, usize) {
+    let first_kept = kept.iter().position(|k| *k).unwrap_or(0);
+    let mut first_face: Vec<Option<usize>> = vec![None; kept.len()];
+    for (i, &c) in face_cluster.iter().enumerate() {
+        if let Some(f) = first_face.get_mut(usize::from(c))
+            && f.is_none()
+        {
+            *f = Some(i);
+        }
+    }
+    let centres: Vec<[f32; 3]> = faces.iter().map(|f| centroid(&f.points)).collect();
+    let mut folded = 0;
+    let host = (0..kept.len())
+        .map(|c| {
+            if kept[c] {
+                return c;
+            }
+            let Some(f) = first_face[c] else { return first_kept };
+            folded += 1;
+            let mut best: Option<(f32, usize)> = None;
+            for (i, &k) in face_cluster.iter().enumerate() {
+                let k = usize::from(k);
+                if !kept.get(k).copied().unwrap_or(false) {
+                    continue;
+                }
+                let d = sub(centres[i], centres[f]);
+                let d = dot(d, d);
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, k));
+                }
+            }
+            best.map_or(first_kept, |b| b.1)
+        })
+        .collect();
+    (host, folded)
+}
+
+fn rooms(z: &Zoned, faces: &[Face], face_cluster: &[u16]) -> Rooms {
     let mut kept = vec![false; z.clusters];
-    let named = face_cluster
-        .iter()
-        .copied()
-        .chain(z.portals.iter().flat_map(|p| p.clusters));
-    for c in named {
+    for c in z.portals.iter().flat_map(|p| p.clusters) {
         if let Some(k) = kept.get_mut(usize::from(c)) {
             *k = true;
         }
     }
-    let mut map = vec![0u16; z.clusters];
+    // The cluster of largest drawn load, the lowest on a tie, so a level
+    // with no working portal is still one room.
+    let load = loads(faces, face_cluster, z.clusters);
+    if let Some(big) = (0..z.clusters).fold(None, |b: Option<usize>, c| match b {
+        Some(b) if load[b] >= load[c] => Some(b),
+        _ => Some(c),
+    }) {
+        kept[big] = true;
+    }
+    let (host, folded) = fold(&kept, faces, face_cluster);
+    let mut room = vec![0u16; z.clusters];
     let mut count = 0usize;
     for (c, k) in kept.iter().enumerate() {
         if *k {
-            map[c] = count as u16;
+            room[c] = count as u16;
             count += 1;
         }
     }
+    let map: Vec<u16> = host.iter().map(|&h| room[h]).collect();
     let to = |c: u16| map.get(usize::from(c)).copied().unwrap_or(0);
     let mut portals: Vec<collision_build::ZonePortal> = Vec::new();
     for p in &z.portals {
@@ -1465,6 +1521,7 @@ fn rooms(z: &Zoned, face_cluster: &[u16]) -> Rooms {
         leaves,
         portals,
         map,
+        folded,
     }
 }
 
@@ -1525,6 +1582,8 @@ struct Zoning {
     auto: usize,
     cut: usize,
     unplaced: usize,
+    /// Clusters with a drawn face folded into another room.
+    folded: usize,
 }
 
 /// The level compiled with the input portals as splitters, its faces in
@@ -1570,8 +1629,14 @@ fn zone(
         all.extend(auto.iter().map(|&at| square(axis, at, centre, half)));
         let z = collider.compile(&all)?;
         let placed = place(faces, &z);
-        let found = rooms(&z, &placed.cluster);
-        let load = loads(&placed.faces.faces, &found.face, found.count);
+        let found = rooms(&z, &placed.faces.faces, &placed.cluster);
+        if found.count > MAX_ROOMS {
+            return Err(Error::Build(format!(
+                "the portals cut the level into {} rooms, more than the {MAX_ROOMS} a structure holds: use fewer `+portal` faces",
+                found.count
+            )));
+        }
+        let load =loads(&placed.faces.faces, &found.face, found.count);
         let over: Vec<usize> = (0..found.count).filter(|&r| load[r] > ROOM_CAP).collect();
         if over.is_empty() {
             let skies = place_sky(&sky, &z, &placed);
@@ -1615,6 +1680,7 @@ fn zone(
                 auto: auto.len(),
                 cut: placed.cut,
                 unplaced: placed.unplaced,
+                folded: found.folded,
             });
         }
         let worst = over.iter().map(|&r| load[r]).max().unwrap_or(0);
@@ -1793,6 +1859,7 @@ struct RoomCounts {
     auto: usize,
     cut: usize,
     unplaced: usize,
+    folded: usize,
 }
 
 /// Builds `scene` to a structure. `shader` names the base's shader of a
@@ -1837,6 +1904,7 @@ pub fn build(
             auto: z.auto,
             cut: z.cut,
             unplaced: z.unplaced,
+            folded: z.folded,
         };
         let mut coll = z.collision;
         for &s in &z.idle {
@@ -1853,6 +1921,9 @@ pub fn build(
     found.append(&mut coll.problems);
     let mut notes = notes(scene, opts, &resolved, &counts, &tris);
     notes.extend(overlap_note(coll.cut, coll.covered));
+    if rc.folded > 0 {
+        notes.push(format!("{} sealed pockets with drawn faces joined the nearest room", rc.folded));
+    }
     if rc.auto > 0 {
         notes.push(format!(
             "the level passed {ROOM_CAP} drawn vertices or indices in one room: {} portal planes added, {} rooms; `+portal` faces choose the cuts",
@@ -1886,6 +1957,7 @@ pub fn build(
         auto_portals: rc.auto,
         faces_cut: rc.cut,
         faces_unplaced: rc.unplaced,
+        clusters_folded: rc.folded,
         collision_meshes: scene.meshes.iter().filter(|m| is_collision_mesh(&m.name)).count(),
         notes,
         problems: found,
