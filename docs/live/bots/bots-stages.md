@@ -53,11 +53,17 @@ Sections 5 and 6 describe the join and action path.
   from each, jumps at a jump, and when no progress is made for 30 frames
   (1 s), jumps once, then asks for a new path.
 - **Walls** (`los::Walls`): every collision surface as triangles on a
-  2 m grid, for line of sight (stage 3). A live collision commit on the
+  2 m grid, for line of sight (stage 3), then the rings of every instanced-geometry
+  placement of the BSP in world space (`tags::structure::instance_collision_rings`:
+  the rocks and pillars the structure's own collision does not hold), which
+  `cache::build_with` fans in after the structure's. The nav mesh judges
+  standing room and crossings against all of them: a floor under a low
+  obstacle is not standing, and a shared sector side with an obstacle across it
+  has no Walk edge. A caller with only a collision `Bsp` (the Forge nav) passes none. A live collision commit on the
   active structure (the editor's `edit.collision.commit`) rebuilds them
   from the committed BSP for the running map
   (`autonav::collision_edited`, `cache::walls_of`), with no visibility
-  grid, and leaves the nav mesh as it was
+  grid, from the structure's collision alone (no instance rings), and leaves the nav mesh as it was
   ([realtime-edits.md](../../apps/studio/realtime-edits.md), "Collision").
 - **Visibility grid** (`bots::vis`, `<map>.<bsp>.vis`): which cells of
   walkable space never see each other, so `Walls::clear` skips the ray

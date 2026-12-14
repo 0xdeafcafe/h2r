@@ -1194,6 +1194,17 @@ retail data leaves surfaces with no sector
 ([pathfinding.md](../tags/pathfinding.md), "Trimming"); firing
 positions take their sectors' new indices.
 
+**Walls the structure lacks.** The nav mesh is built from the structure
+BSP's collision and the world-space rings of its instanced-geometry
+placements (Coagulation has 63: rocks, base corner pillars). A sector under
+an obstacle has no standing room, so it has no link in the bot mesh and is
+out of the map (`usable_sectors` drops it; the zone chooser works on the
+walk graph, so it cannot pick it). Before the sectors are kept, `nav.rs`
+(`blocked_links`) flags every two-sided link whose two sectors the bot mesh
+does not walk between, and `pathfind::trim::cut_links` makes each two
+one-sided links, so no AI path crosses an obstacle that stands on a seam
+([pathfinding.md](../tags/pathfinding.md), "Trimming").
+
 The pinned map writer keeps existing datums, BSP load addresses and raw
 resources in place. The scenario and each BSP point to their new arrays
 in ordinary tag memory. The new `char` tag's entry does not fit before a
