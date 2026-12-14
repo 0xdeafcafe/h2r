@@ -966,11 +966,19 @@ the rate `published` rises; compare it with the picture's own `frames`
 to tell frames never published (the render thread, or the GPU behind it)
 from frames the picture did not take (the worker, the copy, the client).
 
+`timing` sums where the readbacks' time has gone since the game started,
+in milliseconds over `readbacks`: `grab_ms` is the whole readback, and
+inside it `submit_ms` (the copy's `queue.submit`), `wait_ms` (until the
+GPU maps the buffer) and `copy_ms` (out of the mapping,
+`gfx::readback::ReadTiming`); `scale_ms` is the CPU scale of `scales`
+frames after it. The difference of two statuses names the stage that
+holds a slow picture or recording.
+
 | Method | Access | Params | Result |
 |---|---|---|---|
 | `render.picture.open` | read | `{width?, fps?, transport?}` | `{id, transport, path?, size, format, fps, at}`; then a `picture` event per frame (ring, surface) or binary frames (stream) |
 | `render.picture.close` | read | `{id}` | `{closed}`: whether the picture was open |
-| `render.picture.status` | read | none | `{pictures: [{id, transport, frames, written, dropped}], readbacks, surface_copies, handoff, error}` |
+| `render.picture.status` | read | none | `{pictures: [{id, transport, frames, written, dropped}], readbacks, surface_copies, handoff, timing, error}` |
 
 `transport` is `ring` (the default), `stream` or `surface`. `width` is
 the widest frame wanted, 16 to 2560; a frame keeps its aspect, fits a

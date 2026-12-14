@@ -124,6 +124,30 @@ pub fn try_read_texture(
     bytes_per_pixel: u32,
     size: (u32, u32),
 ) -> Result<Vec<u8>, String> {
+    read_blocking(ctx, texture, aspect, bytes_per_pixel, size, 0).map(|(rows, _)| rows)
+}
+
+/// Where a blocking readback's time went, in microseconds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReadTiming {
+    /// Making the buffer, encoding the copy and `queue.submit`.
+    pub submit_us: u32,
+    /// From asking for the mapping until the GPU answered.
+    pub wait_us: u32,
+    /// Copying the rows out of the mapping.
+    pub copy_us: u32,
+}
+
+/// [`try_read_texture`] with where its time went: a reader that runs slow
+/// (`render.picture.status`) says whether the submit, the GPU or the copy
+/// held it.
+pub fn try_read_texture_timed(
+    ctx: &GfxContext,
+    texture: &wgpu::Texture,
+    aspect: wgpu::TextureAspect,
+    bytes_per_pixel: u32,
+    size: (u32, u32),
+) -> Result<(Vec<u8>, ReadTiming), String> {
     read_blocking(ctx, texture, aspect, bytes_per_pixel, size, 0)
 }
 
@@ -137,7 +161,7 @@ pub fn try_read_texture_layer(
     size: (u32, u32),
     layer: u32,
 ) -> Result<Vec<u8>, String> {
-    read_blocking(ctx, texture, aspect, bytes_per_pixel, size, layer)
+    read_blocking(ctx, texture, aspect, bytes_per_pixel, size, layer).map(|(rows, _)| rows)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -148,7 +172,7 @@ fn read_blocking(
     _: u32,
     _: (u32, u32),
     _: u32,
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, ReadTiming), String> {
     Err("a blocking texture readback is not available on wasm32".into())
 }
 
@@ -160,7 +184,8 @@ fn read_blocking(
     bytes_per_pixel: u32,
     size: (u32, u32),
     layer: u32,
-) -> Result<Vec<u8>, String> {
+) -> Result<(Vec<u8>, ReadTiming), String> {
+    let started = timeline::host_clock::Instant::now();
     let (w, h) = size;
     let unpadded = w * bytes_per_pixel;
     let padded = unpadded.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
@@ -180,18 +205,26 @@ fn read_blocking(
         wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
     );
     ctx.queue.submit([enc.finish()]);
+    let submitted = timeline::host_clock::Instant::now();
     let slice = buffer.slice(..);
     let (tx, mapped) = std::sync::mpsc::channel();
     slice.map_async(wgpu::MapMode::Read, move |r| {
         let _ = tx.send(r);
     });
     wait_for_callback(&ctx.device, &mapped, None)?.map_err(|e| e.to_string())?;
+    let mapped_at = timeline::host_clock::Instant::now();
     let data = slice.get_mapped_range().map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity((unpadded * h) as usize);
     for row in data.chunks(padded as usize).take(h as usize) {
         out.extend_from_slice(&row[..unpadded as usize]);
     }
-    Ok(out)
+    let us = |d: std::time::Duration| u32::try_from(d.as_micros()).unwrap_or(u32::MAX);
+    let timing = ReadTiming {
+        submit_us: us(submitted.saturating_duration_since(started)),
+        wait_us: us(mapped_at.saturating_duration_since(submitted)),
+        copy_us: us(timeline::host_clock::Instant::now().saturating_duration_since(mapped_at)),
+    };
+    Ok((out, timing))
 }
 
 /// Waits for `done`, the channel a map or submitted-work-done callback

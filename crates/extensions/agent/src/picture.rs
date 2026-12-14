@@ -69,6 +69,18 @@ pub trait FrameFeed: Send + Sync {
     }
 }
 
+/// The stages a readback's time is summed by (`render.picture.status`,
+/// `timing`): the whole grab, then inside it the copy's submit, the wait
+/// for the GPU and the copy out of the mapping, and the CPU scale after.
+#[derive(Clone, Copy)]
+enum Timing {
+    Grab,
+    Submit,
+    Wait,
+    Copy,
+    Scale,
+}
+
 /// The process's frame source: the hub the window shell attaches to.
 struct HubFeed;
 
@@ -211,6 +223,10 @@ pub struct Pictures {
     readbacks: AtomicU64,
     /// Frames copied into surfaces on the GPU.
     surface_copies: AtomicU64,
+    /// Where the readbacks' time went, summed in microseconds
+    /// ([`Timing`]'s order), and how many frames were scaled.
+    timing: [AtomicU64; 5],
+    scales: AtomicU64,
     /// Makes a recording's sink ([`record::open_sink`]; a test's fake).
     sinks: SinkFactory,
 }
@@ -245,6 +261,8 @@ impl Pictures {
             present: AtomicU64::new(0),
             readbacks: AtomicU64::new(0),
             surface_copies: AtomicU64::new(0),
+            timing: Default::default(),
+            scales: AtomicU64::new(0),
             sinks: Box::new(record::open_sink),
         }
     }
@@ -568,7 +586,7 @@ impl Pictures {
                 _ => return false,
             }
         };
-        let rgba = scale_rgba(&grabbed.rgba, grabbed.size, size);
+        let rgba = self.scaled(&grabbed.rgba, grabbed.size, size);
         let mut inner = self.lock();
         let Some(r) = inner.record.as_mut() else {
             return false;
@@ -628,7 +646,33 @@ impl Pictures {
                 serde_json::json!({"id": id, "transport": transport.name(), "frames": e.frame, "written": written, "dropped": dropped})
             })
             .collect();
-        serde_json::json!({"pictures": pictures, "readbacks": self.readbacks(), "surface_copies": self.surface_copies(), "handoff": self.feed.handoff(), "error": inner.error})
+        serde_json::json!({"pictures": pictures, "readbacks": self.readbacks(), "surface_copies": self.surface_copies(), "handoff": self.feed.handoff(), "timing": self.timing(), "error": inner.error})
+    }
+
+    /// Where the readbacks' time has gone since the game started, in
+    /// milliseconds summed over `readbacks`: a picture or a recording
+    /// that runs slower than `handoff.published` reads the stage that
+    /// holds it from the difference of two statuses.
+    fn timing(&self) -> serde_json::Value {
+        let ms = |at: Timing| self.timing[at as usize].load(Ordering::Relaxed) as f64 / 1000.0;
+        serde_json::json!({
+            "grab_ms": ms(Timing::Grab),
+            "submit_ms": ms(Timing::Submit),
+            "wait_ms": ms(Timing::Wait),
+            "copy_ms": ms(Timing::Copy),
+            "scale_ms": ms(Timing::Scale),
+            "scales": self.scales.load(Ordering::Relaxed),
+        })
+    }
+
+    /// [`scale_rgba`], timed.
+    fn scaled(&self, src: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
+        let started = Instant::now();
+        let out = scale_rgba(src, from, to);
+        let us = Instant::now().saturating_duration_since(started).as_micros() as u64;
+        self.timing[Timing::Scale as usize].fetch_add(us, Ordering::Relaxed);
+        self.scales.fetch_add(1, Ordering::Relaxed);
+        out
     }
 
     fn run(self: Arc<Self>) {
@@ -701,6 +745,7 @@ impl Pictures {
                 _ => Pump::Published(copied),
             };
         }
+        let asked = Instant::now();
         let grabbed = match self.feed.grab(after) {
             Ok(Some(g)) => g,
             Ok(None) if copied > 0 => return Pump::Published(copied),
@@ -711,6 +756,11 @@ impl Pictures {
             }
         };
         self.readbacks.fetch_add(1, Ordering::Relaxed);
+        let grab_us = Instant::now().saturating_duration_since(asked).as_micros() as u64;
+        self.timing[Timing::Grab as usize].fetch_add(grab_us, Ordering::Relaxed);
+        for (at, us) in [Timing::Submit, Timing::Wait, Timing::Copy].into_iter().zip(grabbed.read_us) {
+            self.timing[at as usize].fetch_add(u64::from(us), Ordering::Relaxed);
+        }
 
         // Rings are written under the lock (a copy); stream frames are
         // encoded after it.
@@ -729,7 +779,7 @@ impl Pictures {
                 let (w, h) = fit(grabbed.size, e.width);
                 let pixels = scaled
                     .entry((w, h))
-                    .or_insert_with(|| scale_rgba(&grabbed.rgba, grabbed.size, (w, h)));
+                    .or_insert_with(|| self.scaled(&grabbed.rgba, grabbed.size, (w, h)));
                 e.frame += 1;
                 e.next_due = if now.saturating_duration_since(e.next_due) >= e.interval {
                     now + e.interval

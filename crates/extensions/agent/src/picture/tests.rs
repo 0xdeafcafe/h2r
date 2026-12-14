@@ -39,6 +39,7 @@ impl FrameFeed for Synthetic {
             size: self.size,
             rgba,
             camera: camera_of(seq),
+            read_us: [0; 3],
         }))
     }
 }
@@ -310,6 +311,27 @@ fn frames_fit_the_width_and_average_down() {
     ]
     .concat();
     assert_eq!(scale_rgba(&src, (2, 2), (1, 1)), vec![128, 128, 128, 255]);
+}
+
+#[test]
+fn the_status_sums_where_the_readbacks_time_went() {
+    let (p, dir) = pictures("timing", (64, 64), by_seq);
+    let opened = p.open_ring(1, &ring_params(32), None).unwrap();
+    p.start(opened.id);
+    assert!(matches!(p.pump(Instant::now()), Pump::Published(1)));
+    let status = p.status();
+    assert_eq!(status["readbacks"], 1);
+    let t = &status["timing"];
+    // One frame scaled from 64 to 32 wide; the synthetic source times no
+    // stage of its own.
+    assert_eq!(t["scales"], 1);
+    assert_eq!(t["submit_ms"], 0.0);
+    assert_eq!(t["wait_ms"], 0.0);
+    assert_eq!(t["copy_ms"], 0.0);
+    assert!(t["grab_ms"].as_f64().is_some_and(|ms| ms >= 0.0));
+    assert!(t["scale_ms"].as_f64().is_some_and(|ms| ms >= 0.0));
+    drop(p);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// A source whose frames go to surfaces: each write puts the source's

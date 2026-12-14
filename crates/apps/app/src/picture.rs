@@ -64,7 +64,7 @@ fn grab(parts: &Parts, after: Option<u64>) -> Result<Option<Grabbed>, String> {
     if after == Some(frame.seq) {
         return Ok(None);
     }
-    let rgba = gfx::readback::try_read_texture(
+    let (rgba, t) = gfx::readback::try_read_texture_timed(
         &ctx,
         &frame.texture,
         wgpu::TextureAspect::All,
@@ -76,6 +76,7 @@ fn grab(parts: &Parts, after: Option<u64>) -> Result<Option<Grabbed>, String> {
         camera: frame.camera.map(picture_camera),
         size: frame.size,
         rgba,
+        read_us: [t.submit_us, t.wait_us, t.copy_us],
     }))
 }
 

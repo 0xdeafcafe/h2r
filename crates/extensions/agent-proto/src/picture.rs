@@ -689,6 +689,10 @@ pub struct Grabbed {
     pub rgba: Vec<u8>,
     /// The camera this frame was drawn with, when the source knows it.
     pub camera: Option<PictureCamera>,
+    /// Where the readback's time went, in microseconds: the copy's
+    /// submit, the wait for the GPU to map it, and the copy out of the
+    /// mapping. Zeros from a source that does not time itself.
+    pub read_us: [u32; 3],
 }
 
 /// The frame handoff's counters (`app::FrameStats`): what the game
@@ -1018,6 +1022,7 @@ mod tests {
                 size: (1, 1),
                 rgba: vec![0; 4],
                 camera: None,
+                read_us: [0; 3],
             }))
         }));
         assert!(hub.attached());

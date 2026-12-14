@@ -156,6 +156,7 @@ mod tests {
                 size: (8, 8),
                 rgba: vec![seq as u8; 8 * 8 * 4],
                 camera: None,
+                read_us: [0; 3],
             }))
         }
     }
