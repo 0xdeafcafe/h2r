@@ -586,3 +586,98 @@ impl App {
         json!({ "sources": sources, "levels": levels })
     }
 }
+
+/// Where the install stands, as Get Started says it
+/// (docs/apps/studio/home.md, "Get Started").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StartState {
+    /// The disc folder has not been looked at yet.
+    Looking,
+    /// Nothing to open and nothing found to import: no disc, no maps, no
+    /// packages and no source open.
+    Empty,
+    /// An install is running.
+    Installing,
+    /// Sources found that are not imported, or out of date.
+    MissingContent,
+    /// Levels to open.
+    Ready,
+}
+
+impl StartState {
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Looking => "looking",
+            Self::Empty => "empty",
+            Self::Installing => "installing",
+            Self::MissingContent => "missing_content",
+            Self::Ready => "ready",
+        }
+    }
+}
+
+/// What the install holds, counted from the level catalog.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ContentSummary {
+    /// The disc folder has been looked at.
+    pub scanned: bool,
+    /// Levels and packages Studio opens now.
+    pub levels: usize,
+    /// Sources to import or update (`Import`, `Update`, `Retry` cards).
+    pub to_import: usize,
+    /// The install running: its source id and last line.
+    pub installing: Option<(String, String)>,
+    /// A source is open (a disc, a folder or a map opened by hand).
+    pub source_open: bool,
+}
+
+impl ContentSummary {
+    /// The one state Get Started leads with: an install first, then what
+    /// is missing, then whether anything opens.
+    pub fn state(&self) -> StartState {
+        if self.installing.is_some() {
+            StartState::Installing
+        } else if self.to_import > 0 {
+            StartState::MissingContent
+        } else if self.levels > 0 || self.source_open {
+            StartState::Ready
+        } else if !self.scanned {
+            StartState::Looking
+        } else {
+            StartState::Empty
+        }
+    }
+
+    pub fn json(&self) -> Value {
+        json!({
+            "state": self.state().key(),
+            "scanned": self.scanned,
+            "levels": self.levels,
+            "to_import": self.to_import,
+            "installing": self.installing.as_ref().map(|(id, line)| json!({"source": id, "line": line})),
+            "source_open": self.source_open,
+        })
+    }
+}
+
+impl App {
+    /// Get Started's count of the install: the catalog's cards that open
+    /// and those that import, and the install in flight.
+    pub fn content_summary(&self) -> ContentSummary {
+        let catalog = self.level_catalog("");
+        let mut summary = ContentSummary {
+            scanned: self.content().is_some(),
+            installing: self.content_progress().map(|p| (p.source, p.line)),
+            source_open: self.source().is_some() || self.halo1_source().is_some(),
+            ..ContentSummary::default()
+        };
+        for entry in catalog.tabs.iter().flat_map(|t| &t.groups).flat_map(|g| &g.entries) {
+            match entry.what {
+                What::Open(_) | What::Package(_) => summary.levels += 1,
+                What::Import { .. } => summary.to_import += 1,
+                What::ImportOpen { .. } | What::Locked(_) | What::Unsupported(_) => {}
+            }
+        }
+        summary
+    }
+}
