@@ -969,12 +969,16 @@ fn xps_dl_daylight(page: vec3f, n: vec3f, moving: f32) -> vec4f {
     let direct = k.sun.rgb * xps_dl_sun_scale() * max(dot(n, xps_sun.light.xyz), 0.0);
     let fraction = direct / max(direct + k.upper.rgb, vec3f(0.001));
     let shadow = vec3f(1.0) - moving * fraction;
-    // In sheltered areas keep saturated local spill as the sky fades.
-    // The outdoor page gives way to live shadows as the sun turns.
+    // A lamp can light a room white. The share of sky visible from the
+    // cluster distinguishes covered rooms from outdoor daylight even
+    // when the page contains no colour cue. Keep a stronger coloured
+    // spill where the texel provides one.
     let gamma = xps_dl.c.y > 0.5;
     let linear = select(page, pow(max(page, vec3f(0.0)), vec3f(2.2)), gamma);
     let chroma = max(linear.r, max(linear.g, linear.b)) - min(linear.r, min(linear.g, linear.b));
-    let local = (1.0 - open) * smoothstep(0.08, 0.35, chroma);
+    let spill = (1.0 - open) * smoothstep(0.08, 0.35, chroma);
+    let sheltered = 0.8 * (1.0 - smoothstep(0.0, 0.3, open));
+    let local = max(spill, sheltered);
     let change = mix(h.bounce.rgb, vec3f(1.0), local) * shadow;
     let scale = select(change, pow(max(change, vec3f(0.0)), vec3f(1.0 / 2.2)), gamma);
     let share = h.sun.y * (1.0 - open * h.sun.x);
