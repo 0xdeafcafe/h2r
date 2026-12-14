@@ -257,12 +257,13 @@ Both multiplayer species use the cyborg interfaces under Halo 1's HUD. Under Hal
 
 Halo 1's assault rifle under Halo 2's HUD draws the SMG's panel (its weapon icon too: the icon is the panel's, and the build does not yet swap in the weapon's own, see [cross-game-data.md](../../dev/cross-game-data.md) "Weapon icons") at the top right, not Halo 1's panel at the top left over Halo 2's grenades. The weapon fill also copies the donor's pickup and swap prompt strings (`item +0xcc..+0xf0`): Halo 2's HUD code finds a prompt by string id in the HUD globals' own `unic` (`0x13925f`), where Halo 1's routes into its level's `hmt ` and Halo 3's absent strings have no row, so "Hold X to pick up" shows the donor weapon's text (its name and glyph). A weapon under its own HUD model keeps its strings.
 
-A vehicle does the same through the `vehicle.prompts` facet: each seat's entry prompt (`enter_seat_string`, the "Hold X to enter" row) and the flip prompt come from the `hud` sandbox's vehicle of the role (seat by seat of a kind, `SandboxSource::vehicle_prompts`), because Halo 3's seat strings name rows Halo 2's `unic` lacks; a vehicle that sandbox has no role or alias for keeps its own and draws no prompt. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.
+A vehicle draws its own seat entry prompts (`enter_seat_string`, the "Hold X to enter" row) and flip prompt through the `vehicle.prompts` facet. The shipped HUD globals' `unic` (`hudg +0x3f8`) is Halo 2's whatever HUD model the mix draws, so a prompt name no Halo 2 vehicle names has no row there. The build carries it in: its text comes from a stored string list under the vehicle's prefix (a `unic` whose payload carries rows: Halo 1's `ustr` and `hmt ` are stored so), the vehicle's field becomes `<prefix><name>`, and the HUD's list is served with that row after its own (`sandbox_source::prompt_text`, `tag_writers::locales::place_appended`; [cross-game-data.md](../../dev/cross-game-data.md#vehicle-prompts)). Halo 1's vehicles name Halo 2's prompts (`h1-objects` `rebuild`) and keep them. A prompt whose text no stored list holds is a gap (`Applied::prompt_gaps`, logged, printed by `h2 tags build`): it takes the prompt of a Halo 2-model sandbox's vehicle of the role, seat by seat of a kind (`facets::facet_sandbox`), or, with no such role, keeps its own and draws none. The Halo 3 import stores no string lists, so Halo 3's prompts are gaps. An alias comes from the sandbox of the role it names, and `keep` is the union. The composed sandbox's id is the mix id with `native` resolved, so each mix is its own image id. A mix whose axes name one sandbox is that sandbox.
+
 
 The HUD looks up a prompt by its full string ID within its own list.
 `level_sandbox::settle` [remaps the locale keys](../../formats/tags/tag-repo.md#extraction-h2-tags-extract)
 to the same string table as the placed objects. It appends converted English
-lists after the globals' existing rows so the HUD's range stays valid.
+lists after the globals' existing rows so the HUD's range stays valid; the HUD's own list, served with carried vehicle prompts, moves its English range to a copy of its rows followed by the carried ones.
 
 An imported campaign takes `player.campaign_seats` from its biped sandbox. Each row maps a missing seat label to a player animation mode.
 `SandboxSource::campaign_seats` reads string IDs from the scenario's script syntax nodes and adds requested aliases to the built graph.
@@ -272,8 +273,8 @@ An existing mode wins. Only requested aliases require a source mode,
 and the build fails if one is missing. The script, seat and marker keep
 their names and positions, preserving the seat admission check at `0xc8200`.
 
-In multiplayer, `SandboxSource::multiplayer_seats` reads both player units from the resolved globals.
-For each imported player it gathers seat labels after sandbox swaps from scenario vehicles, netgame collections and the multiplayer globals' vehicle list.
+In multiplayer, `SandboxSource::multiplayer_seats` reads both player units from the resolved globals, retail Halo 2's as well as imported ones.
+For each player it gathers each vehicle's seats (label and flags) after sandbox swaps from scenario vehicles, netgame collections and the multiplayer globals' vehicle list.
 It follows model attachments to seats on separate turrets. In campaign the scenario supplies the vehicles and scripts can request aliases.
 
 The seat search at `0xc7160` requires an entry action in the mode named by the seat. Retail maps can omit rider animations for vehicles they never spawn.
@@ -281,7 +282,12 @@ The seat search at `0xc7160` requires an entry action in the mode named by the s
 The copy with the most matching modes supplies them first, with ties in variant order.
 
 The builder appends only selected modes and reachable clips, including linked clips, blend screens, sound and effect references and raw resources.
-Original animations keep their indices. A seat absent from every compatible copy still has no rider animation.
+Original animations keep their indices.
+
+A seat absent from every compatible copy (another game's label: Halo 3's `mongoose_d` on a Halo 1 or Halo 2 rider) shares one of the graph's own modes of the same seat kind (driver bit 2, gunner bit 3, else passenger), added under the seat's label by `seat_modes::add` (`SandboxSource::share_seats`, `rider::share`).
+The mode is the first the graph has among, in order: the seats of that kind on the vehicle the rider's own sandbox gives the seat's vehicle's role (its row or its alias's: Halo 2's Mongoose is its Ghost); on every vehicle whose role has the same type word (`vehicle.warthog.troop`: `warthog`); on every vehicle.
+Each rung looks at the rider's sandbox's rows first, then the other sandboxes', then the level's vehicles.
+A label with no mode of its kind anywhere is a gap: listed in `Applied::seat_gaps` (printed by `h2 tags build --sandbox`), logged, and that player cannot take the seat.
 
 Each image key uses only the active mode's choices. `Mix::for_multiplayer` puts the multiplayer AI choice in `characters`. `Mix::for_campaign` records the campaign rules in `gameplay`. Resume uses the saved mix even after the player changes the settings for a new run.
 

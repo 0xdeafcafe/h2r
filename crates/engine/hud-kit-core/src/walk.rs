@@ -985,6 +985,11 @@ pub struct TextPlace {
     pub font: Option<i16>,
     /// The basis after the widget's effects, in the frame's pixels.
     pub basis: Basis,
+    /// The text's scale for its mode (`+0x34`, `+0x38`, `+0x3c`), when
+    /// positive: a field the guest's draw does not read. The native overlay
+    /// scales a converted definition's glyphs and advance by it
+    /// (docs/engine/native-render/ui/native-hud-overlay.md, "Text scale").
+    pub scale: Option<f32>,
 }
 
 /// `0x0022aa16` up to its string: the text widget `w`'s place. `Ok(None)`:
@@ -1015,7 +1020,8 @@ pub fn text_widget(
     let origin = [f32::from(i16_at(w, offset)) + point[0], f32::from(i16_at(w, offset + 2)) + point[1]];
     let mut basis = Basis { origin, x: [1.0, 0.0], y: [0.0, 1.0] };
     effects((u32_at(w, 0x4c), u32_at(w, 0x50)), inputs, &mut basis)?;
-    Ok(Some(TextPlace { anchor, point, shader, string, flags: u16_at(w, 0x1e), justification: u16_at(w, 0x2c), font, basis }))
+    let scale = Some(f32_at(w, 0x34 + 4 * mode)).filter(|s| s.is_finite() && *s > 0.0);
+    Ok(Some(TextPlace { anchor, point, shader, string, flags: u16_at(w, 0x1e), justification: u16_at(w, 0x2c), font, basis, scale }))
 }
 
 /// Text flags (`+0x1e`): the string is a number, the input named at

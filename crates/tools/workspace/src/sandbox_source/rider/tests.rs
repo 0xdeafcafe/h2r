@@ -21,7 +21,8 @@ fn multiplayer_riders_use_both_players_and_the_resolved_vehicle_lists() {
     let universal = key(*b"mulg", "multiplayer");
     let collection = key(*b"vehc", "collection");
     let spartan = key(*b"bipd", r"halo3\mp_player");
-    let elite = key(*b"bipd", r"halo3\mp_elite");
+    // A retail Halo 2 player is a rider too.
+    let elite = key(*b"bipd", r"objects\characters\elite\elite_mp");
     let placed = key(*b"vehi", "placed");
     let listed = key(*b"vehi", "listed");
     let spawned = key(*b"vehi", "spawned");
@@ -86,7 +87,7 @@ fn multiplayer_riders_use_both_players_and_the_resolved_vehicle_lists() {
     tags.get_mut(&placed).unwrap()[0]
         .fields
         .insert(0, (0x38, Value::Ref(model)));
-    let (players, labels) = multiplayer(&globals, &scenario, |key| {
+    let (players, vehicles) = multiplayer(&globals, &scenario, |key| {
         let nodes = tags.remove(key).expect("each resolved source read once");
         Ok(Some(LooseTag {
             key: key.clone(),
@@ -99,6 +100,12 @@ fn multiplayer_riders_use_both_players_and_the_resolved_vehicle_lists() {
     .unwrap();
     assert!(tags.is_empty());
     assert_eq!(players, BTreeSet::from([spartan, elite]));
+    let labels: BTreeSet<String> = vehicles
+        .values()
+        .flatten()
+        .map(|s| s.label.clone())
+        .collect();
+    assert_eq!(vehicles.len(), 4);
     assert_eq!(
         labels,
         BTreeSet::from([
@@ -286,4 +293,155 @@ fn campaign_rider_can_drive_with_the_sierra_graph_and_retains_its_pelican_modes(
         }
         assert!(found > 0, "{label} has no playable actions");
     }
+}
+
+const DRIVER: u32 = 1 << 2;
+const GUNNER: u32 = 1 << 3;
+const PASSENGER: u32 = 0;
+
+fn seat(label: &str, flags: u32) -> Seat {
+    Seat {
+        label: label.into(),
+        flags,
+    }
+}
+
+fn names(list: &[&str]) -> BTreeSet<String> {
+    list.iter().map(|s| (*s).into()).collect()
+}
+
+/// The Warthog's seats, passenger before gunner so a kind, not an order,
+/// picks the gunner's mode.
+fn warthog() -> Vec<Seat> {
+    vec![
+        seat("warthog_d", DRIVER),
+        seat("warthog_p", PASSENGER),
+        seat("warthog_g", GUNNER),
+    ]
+}
+
+#[test]
+fn another_games_seats_share_the_riders_modes_of_the_same_kind() {
+    let have = names(&["warthog_d", "warthog_p", "warthog_g"]);
+    let donor = warthog();
+    let mongoose = [seat("mongoose_d", DRIVER), seat("mongoose_p", PASSENGER)];
+    let mut aliases = BTreeMap::new();
+    let gaps = share(&have, &mongoose, &[vec![&donor[..]]], &mut aliases);
+    assert!(gaps.is_empty());
+    assert_eq!(
+        aliases,
+        BTreeMap::from([
+            ("mongoose_d".into(), "warthog_d".into()),
+            ("mongoose_p".into(), "warthog_p".into()),
+        ])
+    );
+}
+
+#[test]
+fn a_gunner_seat_takes_a_gunner_mode_from_the_first_rung_that_has_one() {
+    let have = names(&["warthog_d", "warthog_p", "warthog_g", "ghost_d"]);
+    let ghost = [seat("ghost_d", DRIVER)];
+    let donor = warthog();
+    let troop = [seat("troop_g", GUNNER)];
+    let mut aliases = BTreeMap::new();
+    // The role donor (a Ghost) has no gunner: the next rung's Warthog does.
+    let gaps = share(
+        &have,
+        &troop,
+        &[vec![&ghost[..]], vec![&donor[..]]],
+        &mut aliases,
+    );
+    assert!(gaps.is_empty());
+    assert_eq!(aliases["troop_g"], "warthog_g");
+}
+
+#[test]
+fn a_seat_with_no_mode_of_its_kind_is_a_gap_and_an_own_label_is_untouched() {
+    let have = names(&["warthog_d"]);
+    let donor = warthog();
+    let seats = [
+        seat("warthog_d", DRIVER),
+        seat("mongoose_p", PASSENGER),
+        seat("mongoose_p", PASSENGER),
+    ];
+    let mut aliases = BTreeMap::new();
+    let gaps = share(&have, &seats, &[vec![&donor[..]]], &mut aliases);
+    assert_eq!(gaps, vec!["mongoose_p".to_owned()]);
+    assert!(aliases.is_empty());
+}
+
+#[test]
+fn a_halo2_format_player_graph_takes_the_shared_seat_modes() {
+    use tags::repo::TagFormat;
+    let mut root = Node {
+        bytes: vec![0; 0x38],
+        count: 1,
+        size: 0x38,
+        fields: vec![(0x34, Value::Block(1))],
+        ..Default::default()
+    };
+    root.bytes[0x34..0x38].copy_from_slice(&3u32.to_le_bytes());
+    let modes_node = Node {
+        bytes: vec![0; 3 * 0x14],
+        count: 3,
+        size: 0x14,
+        align: 4,
+        fields: vec![
+            (0, Value::String("warthog_d".into())),
+            (0x14, Value::String("warthog_p".into())),
+            (0x28, Value::String("warthog_g".into())),
+        ],
+    };
+    let mut tree = Tree {
+        nodes: vec![root, modes_node],
+        format: TagFormat::Halo2,
+        ..Default::default()
+    };
+    let have = modes(&tree);
+    let donor = warthog();
+    let mut aliases = BTreeMap::new();
+    let gaps = share(
+        &have,
+        &[seat("mongoose_d", DRIVER), seat("warthog_d", DRIVER)],
+        &[vec![&donor[..]]],
+        &mut aliases,
+    );
+    assert!(gaps.is_empty());
+    super::super::seat_modes::add(&mut tree, &aliases).unwrap();
+    assert_eq!(
+        modes(&tree),
+        names(&["warthog_d", "warthog_p", "warthog_g", "mongoose_d"])
+    );
+    assert_eq!(tree.nodes[1].count, 4);
+    assert_eq!(&tree.nodes[0].bytes[0x34..0x38], &4u32.to_le_bytes());
+}
+
+#[test]
+fn a_vehicles_seats_carry_their_flags() {
+    let mut seats = Node {
+        bytes: vec![0; 2 * 0xb4],
+        count: 2,
+        size: 0xb4,
+        fields: vec![
+            (4, Value::String("mongoose_d".into())),
+            (0xb4 + 4, Value::String("mongoose_p".into())),
+        ],
+        ..Default::default()
+    };
+    seats.bytes[0..4].copy_from_slice(&DRIVER.to_le_bytes());
+    let tree = Tree {
+        nodes: vec![
+            Node {
+                fields: vec![(0x1c8, Value::Block(1))],
+                ..Default::default()
+            },
+            seats,
+        ],
+        ..Default::default()
+    };
+    assert_eq!(
+        seat_rows(&tree),
+        vec![seat("mongoose_d", DRIVER), seat("mongoose_p", PASSENGER)]
+    );
+    assert_eq!(seat_rows(&tree)[0].kind(), SeatKind::Driver);
 }

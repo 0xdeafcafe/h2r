@@ -232,6 +232,170 @@ pub fn from_halo1(kind: Kind, s: &Sources<'_>, resolve: &super::Resolve<'_>) -> 
     Ok(e)
 }
 
+/// A powered mass point flag (`phys::powered::FLAGS`, bit 6): antigravity,
+/// the lift a hover or flying routine holds the vehicle up with.
+const ANTIGRAVITY: u32 = 1 << 6;
+
+/// One ground point of a vehicle with Halo 2's drive (a friction or
+/// anti-gravity point), in the object's space.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundPoint {
+    pub position: [f32; 3],
+    pub radius: f32,
+    /// It has ground friction (Halo 2's powered bit): it rides a powered
+    /// mass point.
+    pub powered: bool,
+    /// It holds the vehicle up (a Halo 2 anti-gravity point): it rides
+    /// a powered mass point with the antigravity flag.
+    pub lifts: bool,
+}
+
+/// A vehicle with Halo 2's drive, as [`from_halo2_points`] reads it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct GroundPoints {
+    /// Its physics model's mass.
+    pub mass: f32,
+    /// Its model's node 0, the one node the mass points ride.
+    pub root_node: String,
+    pub points: Vec<GroundPoint>,
+}
+
+/// The entry for a vehicle with Halo 2's drive under Halo 1's step, the
+/// level build's `vehicle.drive` (docs/dev/cross-game-data.md): geometry
+/// the vehicle's own, tuning `donor`'s (a Halo 1 vehicle of the same type).
+///
+/// | Part | From |
+/// |---|---|
+/// | `phys` root | the donor's, its mass the vehicle's, its centre of mass the points' middle, its moments and inertial matrices scaled by the mass ratio; its powered mass points the donor's |
+/// | `phys` mass points | one per own point, in the vehicle's order, at its place and radius, on node 0: each a copy of the donor's matching point (a lifting point from the donor's lift points, those riding an antigravity powered point, the others from the rest; within those, a point ahead of the own points' middle takes the front ones, one behind the back ones, the nth of its half the nth, cycling), its mass scaled by the mass ratio; a lifting point rides an antigravity powered mass point (its match's, else the donor's first), a point with ground friction its match's powered mass point (the donor's first when it rides none), any other none |
+/// | `vehicle`, `unit`, `materials`, `player` | the donor's, whole |
+/// | `nodes` | the vehicle's node 0 |
+/// | `tail` | the donor's flags and terminal velocity, no suspension animations (the donor's graph is not the vehicle's) |
+///
+/// The vehicle names the entry with [`write_mark`]; the caller adds the
+/// datum. A donor with no `phys`, no mass point, or no mass, and a
+/// vehicle with no point or no mass, are errors.
+pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
+    if donor.kind != Kind::Vehicle {
+        return Err(Error::Entry("the donor is not a vehicle's entry"));
+    }
+    if donor.phys.is_empty() {
+        return Err(Error::Entry("the donor has no phys"));
+    }
+    if body.points.is_empty() {
+        return Err(Error::Entry("the vehicle has no ground points"));
+    }
+    let blocks = super::split(phys::PART, &donor.phys, phys::ROOT_LEN, &phys::KEPT)?;
+    let read = phys::Phys::read(&donor.phys)?;
+    if read.points.is_empty() {
+        return Err(Error::Entry("the donor has no mass points"));
+    }
+    if !(read.mass > 0.0 && read.mass.is_finite()) || !(body.mass > 0.0 && body.mass.is_finite()) {
+        return Err(Error::Entry("the donor or the vehicle has no mass"));
+    }
+    let by = body.mass / read.mass;
+    let put = |d: &mut [u8], at: usize, v: f32| d[at..at + 4].copy_from_slice(&v.to_le_bytes());
+    let get = |d: &[u8], at: usize| f32::from_le_bytes(d[at..at + 4].try_into().expect("4 bytes"));
+
+    let mut root = donor.phys[..phys::ROOT_LEN].to_vec();
+    put(&mut root, phys::MASS, body.mass);
+    let n = body.points.len() as f32;
+    for a in 0..3 {
+        let mid = body.points.iter().map(|p| p.position[a]).sum::<f32>() / n;
+        put(&mut root, phys::CENTER_OF_MASS + 4 * a, mid);
+        let moment = get(&root, phys::MOMENTS + 4 * a) * by;
+        put(&mut root, phys::MOMENTS + 4 * a, moment);
+    }
+    root[phys::MASS_POINTS..phys::MASS_POINTS + 4].copy_from_slice(&(body.points.len() as u32).to_le_bytes());
+    let mut matrices = blocks[0].to_vec();
+    for w in matrices.chunks_exact_mut(4) {
+        let v = f32::from_le_bytes([w[0], w[1], w[2], w[3]]) * by;
+        w.copy_from_slice(&v.to_le_bytes());
+    }
+
+    // The donor's points in two pools, its lift points (those riding a
+    // powered mass point with the antigravity flag) and the rest, each by
+    // half; a pool the donor lacks is all its points.
+    let middle = |xs: &mut dyn Iterator<Item = f32>| {
+        let (lo, hi) = xs.fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), x| (lo.min(x), hi.max(x)));
+        (lo + hi) / 2.0
+    };
+    let antigravity = |i: i16| {
+        usize::try_from(i).ok().and_then(|i| read.powered.get(i)).is_some_and(|q| q.flags & ANTIGRAVITY != 0)
+    };
+    let all: Vec<usize> = (0..read.points.len()).collect();
+    let (lifting, rest): (Vec<usize>, Vec<usize>) = all.iter().partition(|&&i| antigravity(read.points[i].powered));
+    let pool = |ids: Vec<usize>| -> [Vec<usize>; 2] {
+        let ids = if ids.is_empty() { all.clone() } else { ids };
+        let mid = middle(&mut ids.iter().map(|&i| read.points[i].position[0]));
+        let (front, back): (Vec<usize>, Vec<usize>) = ids.iter().partition(|&&i| read.points[i].position[0] >= mid);
+        [front, back]
+    };
+    let pools = [pool(rest), pool(lifting)];
+    let first_lift = (0..read.powered.len()).find(|&i| read.powered[i].flags & ANTIGRAVITY != 0);
+    let own_mid = middle(&mut body.points.iter().map(|p| p.position[0]));
+    let mut taken = [[0usize; 2]; 2];
+    let mut points = Vec::with_capacity(body.points.len() * phys::MASS_POINT_LEN);
+    for (i, p) in body.points.iter().enumerate() {
+        let (which, side) = (usize::from(p.lifts), usize::from(p.position[0] < own_mid));
+        let half = &pools[which][side];
+        let k = &mut taken[which][side];
+        let d = if half.is_empty() { i % read.points.len() } else { half[*k % half.len()] };
+        *k += 1;
+        let from = &read.points[d];
+        let mut m = blocks[2][d * phys::MASS_POINT_LEN..(d + 1) * phys::MASS_POINT_LEN].to_vec();
+        m[phys::point::NAME..phys::point::NAME + 32].fill(0);
+        let name = format!("point {i}");
+        m[phys::point::NAME..phys::point::NAME + name.len()].copy_from_slice(name.as_bytes());
+        let powered: i16 = if p.lifts {
+            match first_lift {
+                _ if antigravity(from.powered) => from.powered,
+                Some(q) => q as i16,
+                None if from.powered >= 0 => from.powered,
+                None => i16::from(!read.powered.is_empty()) - 1,
+            }
+        } else if !p.powered {
+            -1
+        } else if from.powered >= 0 {
+            from.powered
+        } else {
+            0
+        };
+        m[phys::point::POWERED..phys::point::POWERED + 2].copy_from_slice(&powered.to_le_bytes());
+        m[phys::point::NODE..phys::point::NODE + 2].copy_from_slice(&0i16.to_le_bytes());
+        put(&mut m, phys::point::MASS, from.mass * by);
+        for a in 0..3 {
+            put(&mut m, phys::point::POSITION + 4 * a, p.position[a]);
+        }
+        put(&mut m, phys::point::RADIUS, p.radius);
+        points.extend(m);
+    }
+    let mut phys_part = root;
+    phys_part.extend(matrices);
+    phys_part.extend_from_slice(blocks[1]);
+    phys_part.extend(points);
+
+    let mut node = vec![0u8; nodes::NAME_LEN];
+    let name = body.root_node.as_bytes();
+    let len = name.len().min(nodes::NAME_LEN - 1);
+    node[..len].copy_from_slice(&name[..len]);
+    let mut tail_part =
+        donor.tail.get(..tail::HEAD_LEN).ok_or(Error::Entry("the donor's tail is short"))?.to_vec();
+    tail_part[tail::COUNT..tail::COUNT + 4].fill(0);
+    let e = Entry {
+        kind: Kind::Vehicle,
+        phys: phys_part,
+        words: donor.words.clone(),
+        unit: donor.unit.clone(),
+        materials: donor.materials.clone(),
+        nodes: node,
+        player: donor.player.clone(),
+        tail: tail_part,
+    };
+    e.read()?;
+    Ok(e)
+}
+
 /// The entry's datum a converted object's root names at [`MARK_AT`], when
 /// it carries the mark.
 pub fn marked(definition: &[u8]) -> Option<u32> {

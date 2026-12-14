@@ -4,6 +4,7 @@
 //! | Module | Holds |
 //! |---|---|
 //! | [`seam`] | the `MovementStep` this crate gives `sim-objects`, and the `H1` store it registers |
+//! | [`drive_facets`] | the level build's `vehicle.drive` for Halo 1: a converted vehicle's own drive read from its `h1mv` entry, and an `h1mv` entry made for a Halo 2-form vehicle, on `tags::facets`' registry |
 //! | [`reconcile`] | the hand-off between the Halo 1 pose and the host's rigid body |
 //! | [`gravity`] | Halo 1's gravity for the objects Halo 2's update moves, on `sim-objects`' gravity seam |
 //! | [`contact_filter`] | Halo 1 vehicles against the structure: the Havok contacts the step owns, rejected on `sim-havok`'s contact filter seam |
@@ -29,6 +30,7 @@
 
 pub mod biped;
 pub mod contact_filter;
+pub mod drive_facets;
 pub mod features;
 mod instances;
 pub mod floats;
@@ -51,12 +53,14 @@ pub mod world;
 mod tests;
 
 /// Registers Halo 1's movement step, its `H1` store and its grenade release
-/// ([`seam::register`]), its object functions ([`functions::register`]) and
+/// ([`seam::register`]), its `vehicle.drive` reader and maker for the level
+/// build ([`drive_facets::register`]), its object functions ([`functions::register`]) and
 /// its gravity ([`gravity::register`]) and its vehicles' contact filter
 /// ([`contact_filter::register`]) in the process's registries: the
 /// composition root, once at startup.
 pub fn register() {
     seam::register();
+    drive_facets::register();
     functions::register();
     gravity::register();
     contact_filter::register();

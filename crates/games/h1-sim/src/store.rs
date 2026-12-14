@@ -154,6 +154,20 @@ impl H1Store {
         true
     }
 
+    /// Whether the definition's mark was read in this map epoch.
+    pub(crate) fn knows(&mut self, definition: u32) -> bool {
+        self.this_epoch();
+        self.definitions.contains_key(&definition)
+    }
+
+    /// Remember the definition's mark and the entry it names, read by the
+    /// caller, with no object bound (a vehicle claim).
+    pub(crate) fn remember(&mut self, definition: u32, datum: u32, read: Read) {
+        self.this_epoch();
+        self.entries.entry(datum).or_insert_with(|| Arc::new(read));
+        self.definitions.insert(definition, datum);
+    }
+
     /// Remember the definition's mark and entry together in this map epoch.
     pub(crate) fn bind_definition(&mut self, handle: u32, definition: u32, datum: u32, read: Read) {
         self.fill(handle, datum, read);

@@ -300,6 +300,19 @@ Rank 0 is Halo 1's (`h1_hud_text`), rank 1 the kit's: their widgets never overla
 
 A seam's string is a feature's own, and the walk lays it out on one line: shaped from the rectangle's left edge in a room as wide as the measure's (1000). In the rectangle itself, which is the string's measured width, the line measure (`text_layout` in `crates/extensions/game-core/src/ui_kit/preview/`) ends the line at its last space when the pen's travel through the last glyph reaches the rectangle's right edge, and the last word goes to a row the rectangle's height does not draw: the HUD kit's `Time left 0:59` drew `Time left`. The room is the measure's down as well (1000 from the rectangle's top). The line draw skips a row whose baseline the rectangle's bottom is not below (`0x0013f331`), and the rectangle is as high as the string's measure: a letter's glyph is a cell of the whole line, past the baseline, but a picture a kit adds to the font (`font::skulls`, `font::ring`) hangs from the line's top and can end above it, so a HUD kit gauge, whose string is one picture, measured a rectangle that drew nothing ([the note](../../../formats/firefight/notes/2026-12-14-score-plate.md)). The walk's own strings (the table's, a number, a name) are shaped in the rectangle, as the guest's draw does. Tests: `a_seams_string_keeps_its_last_word_on_one_line`, `a_seams_picture_that_ends_above_the_baseline_is_drawn`.
 
+### Text scale
+
+A text widget holds a scale per screen mode (`+0x34`, `+0x38`, `+0x3c`) that the guest's draw does not read. `walk::text_widget` gives it as `TextPlace::scale` when it is positive, and `native_hud::walk::lay_out_text` applies it only to a converted definition's widget: one whose tag is not in Halo 2's format (`sim_tags::formats::of(walk.definition)`). A Halo 2 definition's text, and a converted one with no scale (0), lay out exactly as the guest's.
+
+| Step | At scale `s` |
+|---|---|
+| Measure | the string at the font's own size, as unscaled |
+| Rectangle | the measure's bounds times `s` about its origin, then justified and placed as the guest's (`walk::text_rect`) |
+| Glyphs | shaped at the font's size from the rectangle's top left in the measure's extent (the same lines), then each glyph's place and size scaled by `s` about that corner: advance and height both `s` times the font's |
+| Shadow | one pixel right and down, unscaled |
+
+A converted Halo 3 text carries its font's size there ([hud.md](../../../games/h3/hud.md#text-size)). Tests: `a_converted_texts_scale_sizes_its_glyphs_and_their_advance`, `a_text_without_a_scale_or_in_a_halo_2_definition_lays_out_as_before`.
+
 ### Empty shield warning
 
 A player HUD with a legacy shield meter gets bitmap special type
