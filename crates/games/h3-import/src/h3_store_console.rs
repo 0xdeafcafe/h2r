@@ -161,14 +161,14 @@ impl Console {
     /// Writes the log (a failure is said by the caller).
     pub fn write_log(&self, path: &Path) -> std::io::Result<()> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            hostfs::create_dir_all(dir)?;
         }
         let mut text = String::from("# Halo 3 import: the full detail of the last run, map by map\n");
         for l in &self.log {
             text.push_str(l);
             text.push('\n');
         }
-        std::fs::write(path, text)
+        hostfs::write(path, text)
     }
 }
 

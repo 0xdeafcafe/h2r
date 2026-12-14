@@ -14,9 +14,10 @@
 //! length (u32) and bytes. Level `m` is `max(1, size >> m)` on each side,
 //! as rows of texels ([`Format::Rgba8`]) or of 4x4 blocks, tight.
 
+use hostfs as fs;
 use std::{
     collections::HashMap,
-    fs, io,
+    io,
     io::{Read, Seek, SeekFrom},
     path::{Path, PathBuf},
 };

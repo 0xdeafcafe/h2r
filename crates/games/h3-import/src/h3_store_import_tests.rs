@@ -1,4 +1,6 @@
 use super::*;
+use std::fs::File;
+use std::io::BufReader;
 use h1_store::{Error as StoreError, Refs};
 use map::build::Block;
 
@@ -10,22 +12,6 @@ fn built(game: Game, path: &str, marker: u8) -> Built {
     let key = TagKey::new(FourCC(*b"bitm"), format!("{}{path}", game.prefix()));
     let root = Block::new(vec![0, 0, 0, 0, 0, 0, 0, marker]);
     Built::new_in(game, key, &root, &[], None, &Refs::new(), None).unwrap()
-}
-
-#[test]
-fn the_arguments_are_a_disc_maps_a_data_root_and_two_switches() {
-    let a = parse(&s(&["x.iso", "--map", "Guardian", "--map", "riverworld", "--data", "d", "--force", "--dry-run"]))
-        .unwrap();
-    assert_eq!(a.iso, Some("x.iso".into()));
-    assert_eq!(a.maps, s(&["guardian", "riverworld"]));
-    assert_eq!(a.data, Some("d".into()));
-    assert!(a.force && a.dry_run);
-    assert!(parse(&s(&["--disc", "h2.iso"])).is_err());
-    let none = parse(&[]).unwrap();
-    assert_eq!((none.iso, none.maps.is_empty(), none.force), (None, true, false));
-    assert!(parse(&s(&["--map"])).is_err());
-    assert!(parse(&s(&["--bogus"])).is_err());
-    assert!(parse(&s(&["a.iso", "b.iso"])).is_err());
 }
 
 #[test]
@@ -75,7 +61,7 @@ fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
     let mut cached = Summary { maps: vec![hit], shared: Vec::new() };
     cast_diagnostics(&mut store, &mut cached.shared, false).unwrap();
     assert_eq!(cached.rejection_count(), 2);
-    assert!(package::unit_result(&cached, "guardian").unwrap_err().contains("1 unresolved"));
+    assert!(unit_result(&cached, "guardian").unwrap_err().contains("1 unresolved"));
     let why = cached.check_complete().unwrap_err().to_string();
     assert!(why.contains("guardian") && why.contains("shared-cast") && !why.contains("other"), "{why}");
     store.clear_level_errors("guardian");
@@ -97,11 +83,11 @@ fn incomplete_import_keeps_both_map_failures_and_entered_tag_rejections() {
     let clean = MapReport { stem: "clean".into(), skipped: true, ..MapReport::default() };
     let shared = MapReport { stem: "shared-cast".into(), errors: entered.errors.clone(), ..MapReport::default() };
     let sum = Summary { maps: vec![entered, failed, clean], shared: vec![shared] };
-    let why = package::unit_result(&sum, "chill").unwrap_err();
+    let why = unit_result(&sum, "chill").unwrap_err();
     assert!(why.contains("2 unresolved") && why.contains("errors.txt"), "{why}");
-    assert_eq!(package::unit_result(&sum, "missing").unwrap_err(), "bad map");
-    assert!(package::unit_result(&sum, "unreported").is_err());
-    package::unit_result(&sum, "clean").unwrap();
+    assert_eq!(unit_result(&sum, "missing").unwrap_err(), "bad map");
+    assert!(unit_result(&sum, "unreported").is_err());
+    unit_result(&sum, "clean").unwrap();
     let why = sum.check_complete().unwrap_err().to_string();
     assert!(why.contains("chill: 2 unresolved") && why.contains("missing: not imported: bad map"), "{why}");
     Summary::default().check_complete().unwrap();
@@ -260,7 +246,7 @@ fn iso() -> Option<PathBuf> {
 fn no_halo2_exports_is_an_error_before_writing_halo3_tags() {
     let dir = tempfile::tempdir().unwrap();
     let req = Request {
-        iso: Path::new("unused.iso"),
+        iso: &DiscRef::Path("unused.iso".into()),
         data: dir.path(),
         maps: &s(&["guardian"]),
         content: dir.path(),
@@ -338,7 +324,7 @@ fn disc_guardian_imports_into_a_temp_store() {
     let extracted = std::env::var_os("H2_TAGS")
         .map(PathBuf::from)
         .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
-    if !crate::h1_store_import::halo2_extracted(&extracted) {
+    if !h1_import::import::halo2_extracted(&extracted) {
         eprintln!("skipped: no Halo 2 extracted at {} (set H2_TAGS)", extracted.display());
         return;
     }
@@ -364,7 +350,7 @@ fn disc_guardian_imports_into_a_temp_store() {
     }
     let content = crate::repo_root().join("content");
     let req = Request {
-        iso: &iso,
+        iso: &DiscRef::Path(iso.clone()),
         data: data.path(),
         maps: &maps,
         content: &content,
@@ -497,7 +483,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     let extracted = std::env::var_os("H2_TAGS")
         .map(PathBuf::from)
         .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
-    if !crate::h1_store_import::halo2_extracted(&extracted) {
+    if !h1_import::import::halo2_extracted(&extracted) {
         eprintln!("skipped: no Halo 2 extracted at {} (set H2_TAGS)", extracted.display());
         return;
     }
@@ -507,7 +493,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     let maps = s(&["guardian"]);
     let content = crate::repo_root().join("content");
     let req = Request {
-        iso: &iso,
+        iso: &DiscRef::Path(iso.clone()),
         data: data.path(),
         maps: &maps,
         content: &content,
@@ -690,7 +676,7 @@ fn disc_every_map_enters_and_builds_under_each_sandbox() {
     let extracted = std::env::var_os("H2_TAGS")
         .map(PathBuf::from)
         .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
-    if !crate::h1_store_import::halo2_extracted(&extracted) {
+    if !h1_import::import::halo2_extracted(&extracted) {
         eprintln!("skipped: no Halo 2 extracted at {} (set H2_TAGS)", extracted.display());
         return;
     }
@@ -699,7 +685,7 @@ fn disc_every_map_enters_and_builds_under_each_sandbox() {
     linked_store(&extracted, &root);
     let maps = s(&RETAIL_MULTIPLAYER);
     let content = crate::repo_root().join("content");
-    let req = Request { iso: &iso, data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
+    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let dirs = checkout_dirs(&crate::repo_root()).unwrap();
     let set = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
@@ -737,74 +723,7 @@ fn disc_every_map_enters_and_builds_under_each_sandbox() {
     assert_eq!(bad, 0, "{bad} map or sandbox failures:\n{}", rows.join("\n"));
 }
 
-/// A Halo 3 cache header (`head`, version 11, `foot`) of map type `kind`
-/// (`+0x13c`): what the disc listing reads of each map.
-fn h3_header(kind: i16) -> Vec<u8> {
-    let mut h = vec![0u8; 0x3000];
-    h[..4].copy_from_slice(b"head");
-    h[4..8].copy_from_slice(&11u32.to_be_bytes());
-    h[0x13c..0x13e].copy_from_slice(&kind.to_be_bytes());
-    h[0x2ffc..].copy_from_slice(b"foot");
-    h
-}
-
-/// An XDVDFS image with `default.xex` and `maps/` holding `files`, each at
-/// its own sectors.
-pub(crate) fn fixture_disc(files: &[(String, Vec<u8>)]) -> Vec<u8> {
-    use h1_map::testing::{SECTOR, table};
-    // Sector 33 is the root, 34 `maps/`, the files from 35.
-    let mut next = 35u32;
-    let mut writes: Vec<(u32, Vec<u8>)> = Vec::new();
-    let mut items = Vec::new();
-    for (name, bytes) in files {
-        items.push((name.as_str(), next, bytes.len() as u32, false));
-        writes.push((next, bytes.clone()));
-        next += bytes.len().div_ceil(SECTOR).max(1) as u32;
-    }
-    let xex = next;
-    writes.push((xex, vec![7; 16]));
-    next += 1;
-    writes.push((34, table(&items)));
-    writes.push((33, table(&[("default.xex", xex, 16, false), ("maps", 34, SECTOR as u32, true)])));
-    let mut img = vec![0u8; next as usize * SECTOR];
-    let vd = 32 * SECTOR;
-    img[vd..vd + 20].copy_from_slice(b"MICROSOFT*XBOX*MEDIA");
-    img[vd + 20..vd + 24].copy_from_slice(&33u32.to_le_bytes());
-    img[vd + 24..vd + 28].copy_from_slice(&(SECTOR as u32).to_le_bytes());
-    for (s, b) in writes {
-        let at = s as usize * SECTOR;
-        img[at..at + b.len()].copy_from_slice(&b);
-    }
-    img
-}
-
-/// The eleven multiplayer maps of the retail Halo 3 disc, by stem: the
-/// `maps/*.map` whose header's map type is 1.
-pub(crate) const RETAIL_MULTIPLAYER: [&str; 11] = [
-    "chill", "construct", "cyberdyne", "deadlock", "guardian", "isolation", "riverworld", "salvation", "shrine",
-    "snowbound", "zanzibar",
-];
-
-/// The retail disc's `maps/` as its headers type it: campaign levels (0),
-/// the multiplayer maps (1), `mainmenu` (2), `shared` (3), `campaign` (4);
-/// and two files that are no map.
-pub(crate) fn retail_listing() -> Vec<(String, Vec<u8>)> {
-    let mut files: Vec<(String, Vec<u8>)> = [
-        ("010_jungle.map", h3_header(0)),
-        ("100_citadel.map", h3_header(0)),
-        ("campaign.map", h3_header(4)),
-        ("mainmenu.map", h3_header(2)),
-        ("shared.map", h3_header(3)),
-        // Not a cache file: its header does not read, so it is no map.
-        ("broken.map", vec![0; 64]),
-        ("readme.txt", b"not a map".to_vec()),
-    ]
-    .into_iter()
-    .map(|(n, b)| (n.to_owned(), b))
-    .collect();
-    files.extend(RETAIL_MULTIPLAYER.iter().map(|m| (format!("{m}.map"), h3_header(1))));
-    files
-}
+use crate::fixtures::*;
 
 #[test]
 fn explicit_campaign_source_requires_a_unique_playable_header() {
@@ -936,14 +855,14 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
     let iso = iso().expect("the explicit Sierra test requires a Halo 3 disc (set H3_ISO)");
     let extracted = std::env::var_os("H2_TAGS").map(PathBuf::from)
         .unwrap_or_else(|| content::store::tags_root(&content::store::default_data_root()));
-    assert!(crate::h1_store_import::halo2_extracted(&extracted),
+    assert!(h1_import::import::halo2_extracted(&extracted),
         "the explicit Sierra test requires Halo 2 exports at {} (set H2_TAGS)", extracted.display());
     let data = tempfile::tempdir().unwrap();
     let root = content::store::tags_root(data.path());
     linked_store(&extracted, &root);
     let maps = s(&["010_jungle"]);
     let content = crate::repo_root().join("content");
-    let req = Request { iso: &iso, data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
+    let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
     let summary = import(&req, &mut |l| eprintln!("{l}")).unwrap();
     let result = &summary.maps[0];
     assert!(result.level.entered, "{:?} {:?}", result.failed, result.level.refused);
@@ -1042,12 +961,12 @@ fn the_default_maps_are_every_multiplayer_map_on_the_disc() {
     let dir = tempfile::tempdir().unwrap();
     let iso = dir.path().join("halo3.iso");
     std::fs::write(&iso, fixture_disc(&retail_listing())).unwrap();
-    assert_eq!(disc_maps(&iso).unwrap(), RETAIL_MULTIPLAYER);
+    assert_eq!(disc_maps(&DiscRef::Path(iso.clone())).unwrap(), RETAIL_MULTIPLAYER);
     // A disc with no multiplayer map, and no disc, are named.
     let empty = dir.path().join("empty.iso");
     std::fs::write(&empty, fixture_disc(&[("shared.map".into(), h3_header(3))])).unwrap();
-    assert!(disc_maps(&empty).unwrap_err().to_string().contains("no multiplayer map"));
-    assert!(disc_maps(&dir.path().join("none.iso")).is_err());
+    assert!(disc_maps(&DiscRef::Path(empty)).unwrap_err().to_string().contains("no multiplayer map"));
+    assert!(disc_maps(&DiscRef::Path(dir.path().join("none.iso"))).is_err());
 }
 
 #[test]
@@ -1089,7 +1008,7 @@ fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
         eprintln!("skipped: no Halo 3 disc (set H3_ISO)");
         return;
     };
-    let maps = disc_maps(&iso).unwrap();
+    let maps = disc_maps(&DiscRef::Path(iso.clone())).unwrap();
     assert_eq!(maps, RETAIL_MULTIPLAYER);
     let content = crate::repo_root().join("content");
     for m in &maps {

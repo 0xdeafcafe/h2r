@@ -89,7 +89,7 @@ live_owned = ["live-art"]
 about = "Every crate for one game other than Halo 2 (Halo 1, Halo 3, later), named <game>-<role>, behind the engine's seams; no engine domain may use it (docs/dev/multi-game.md)"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking", "engine", "live", "extensions", "tools"]
 crates = [
-    "h1-assets", "h1-campaign", "h1-contract", "h1-convert", "h1-import", "h1-map", "h1-objects", "h1-render", "h1-runtime", "h1-sim", "h1-store", "h1-tags", "h1-view", "h3-assets", "h3-convert", "h3-map", "h3-render", "h3-sim", "h3-tags",
+    "h1-assets", "h1-campaign", "h1-contract", "h1-convert", "h1-import", "h1-map", "h1-objects", "h1-render", "h1-runtime", "h1-sim", "h1-store", "h1-tags", "h1-view", "h3-assets", "h3-convert", "h3-import", "h3-map", "h3-render", "h3-sim", "h3-tags",
 ]
 
 [apps]

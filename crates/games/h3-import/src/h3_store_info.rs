@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn a_disc_without_the_files_gives_notes_and_no_data() {
-        let none = || std::fs::File::open("/nonexistent/halo3.iso").map(std::io::BufReader::new);
+        let none = || hostfs::File::open("/nonexistent/halo3.iso").map(std::io::BufReader::new);
         let menu = read(&none, "zanzibar");
         assert!(menu.info.is_empty() && menu.preview.is_none());
         assert_eq!(menu.notes.len(), 1, "{:?}", menu.notes);

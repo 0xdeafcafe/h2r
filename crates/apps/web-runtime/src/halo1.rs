@@ -126,10 +126,11 @@ pub fn take_outcome() -> Option<Result<String, String>> {
 
 fn say_outcome(o: Result<String, String>) {
     let mut slot = OUTCOME.lock().unwrap_or_else(|e| e.into_inner());
-    // The first stop is the one the visitor needs: later ones follow from it.
-    if !matches!(*slot, Some(Err(_))) {
-        *slot = Some(o);
-    }
+    *slot = Some(match (slot.take(), o) {
+        (None, result) => result,
+        (Some(Ok(a)), Ok(b)) => Ok(format!("{a}\n{b}")),
+        (Some(Ok(a) | Err(a)), Ok(b) | Err(b)) => Err(format!("{a}\n{b}")),
+    });
 }
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown"))]
@@ -166,25 +167,27 @@ pub fn at_boot(
     #[cfg(feature = "services")] set: &crate::content::Packages,
 ) -> Option<Installed> {
     let halo2 = halo2_disc(halo2);
-    let done = convert(extras, &halo2, data, &mut |l| log(&l));
-    // What the import wrote is kept whether it finished or stopped.
-    let synced = crate::data_root::sync();
-    match (done, synced) {
-        (Ok(Some(c)), Ok(_)) => {
-            let line = c.line();
-            log(&line);
-            say_outcome(Ok(line));
+    let outcomes = [
+        convert(extras, &halo2, data, &mut |l| log(&l)).map(|done| done.map(|c| c.line())),
+        #[cfg(feature = "services")]
+        crate::halo3::convert(extras, &halo2, data, &mut |l| log(&l)),
+    ];
+    for outcome in outcomes {
+        if let Some(line) = outcome.transpose() {
+            log(match &line { Ok(text) | Err(text) => text });
+            say_outcome(line);
         }
-        (Ok(None), Ok(_)) => {}
-        (Err(e), _) => say_outcome(Err(e)),
-        (Ok(_), Err(e)) => say_outcome(Err(e)),
+    }
+    // Keep all successful levels, including those from a partial import.
+    if let Err(e) = crate::data_root::sync() {
+        say_outcome(Err(e));
     }
     #[cfg(feature = "services")]
     {
         let level_serve = match crate::levels::prepare(data, halo2, set, store) {
             Ok(serve) => serve,
             Err(e) => {
-                say_outcome(Err(format!("Halo 1: levels not listed: {e:#}")));
+                say_outcome(Err(format!("Imported levels not listed: {e:#}")));
                 return None;
             }
         };

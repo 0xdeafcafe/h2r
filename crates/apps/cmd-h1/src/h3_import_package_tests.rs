@@ -96,10 +96,10 @@ fn the_converter_has_a_unit_per_multiplayer_map_of_the_disc_and_takes_no_setting
     };
     // No disc: no units, named.
     assert!(conv.units(&input, &spec()).is_err());
-    std::fs::write(&input.path, crate::h3_store_import::tests::fixture_disc(&crate::h3_store_import::tests::retail_listing())).unwrap();
+    std::fs::write(&input.path, h3_import::fixtures::fixture_disc(&h3_import::fixtures::retail_listing())).unwrap();
     let units = conv.units(&input, &spec()).unwrap();
     let names: Vec<&str> = units.iter().map(|u| u.name.as_str()).collect();
-    assert_eq!(names, crate::h3_store_import::tests::RETAIL_MULTIPLAYER);
+    assert_eq!(names, h3_import::fixtures::RETAIL_MULTIPLAYER);
     let root = content::store::tags_root(&conv.data).join("halo3");
     std::fs::create_dir_all(root.join("levels")).unwrap();
     let sources = root.join("sources.txt");

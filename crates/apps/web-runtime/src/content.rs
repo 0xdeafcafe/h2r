@@ -23,7 +23,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-mod baked {
+pub(crate) mod baked {
     include!(concat!(env!("OUT_DIR"), "/packages_baked.rs"));
 }
 

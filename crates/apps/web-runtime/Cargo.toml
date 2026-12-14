@@ -30,7 +30,7 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # from content/). Not default: the page contract
 # and the machine check without them (docs/apps/web-runtime/web-runtime.md,
 # "Services").
-services = ["machine", "halo1", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data"]
+services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data"]
 # Halo 1's disc converted into the tag store (src/halo1.rs): the import the
 # `h2` CLI runs, with the data root's file system (`content::store`).
 halo1 = ["machine", "dep:h1-import", "dep:content", "dep:tag-repo-build", "dep:map", "dep:tags", "dep:hostfs"]
@@ -63,6 +63,7 @@ xbe = { workspace = true, optional = true }
 # The visitor's Multiplayer Map Pack disc (src/map_pack.rs).
 xiso = { workspace = true, optional = true }
 mappack-layout = { workspace = true, optional = true }
+h3-import = { path = "../../games/h3-import", optional = true }
 # The visitor's Halo 1 disc (src/halo1.rs).
 h1-import = { path = "../../games/h1-import", optional = true }
 content = { workspace = true, optional = true }
@@ -124,6 +125,8 @@ wasm-bindgen-futures = { version = "0.4.80", optional = true }
 web-sys = { version = "0.3.107", default-features = false, features = ["OffscreenCanvas"], optional = true }
 
 [dev-dependencies]
+tempfile = "3"
+h3-import = { path = "../../games/h3-import", features = ["fixtures"] }
 # tests/retail_boot.rs: lift the retail XBE (wasmgen, with the image's
 # exposed entries from guest-layout) and run the module on the host through
 # a pure-Rust wasm interpreter (wasmi).

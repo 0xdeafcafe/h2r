@@ -1637,6 +1637,7 @@ dependencies = [
  "h1-store",
  "h3-assets",
  "h3-convert",
+ "h3-import",
  "h3-map",
  "h3-tags",
  "hs",
@@ -4855,6 +4856,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "h3-import"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "h1-assets",
+ "h1-campaign",
+ "h1-convert",
+ "h1-import",
+ "h1-map",
+ "h1-objects",
+ "h1-store",
+ "h3-assets",
+ "h3-convert",
+ "h3-map",
+ "h3-tags",
+ "hostfs",
+ "level-packs",
+ "map",
+ "sha2 0.10.9",
+ "sky-clouds",
+ "tag-defs-data",
+ "tags",
+ "tempfile",
+ "timeline",
+ "toml 0.9.12+spec-1.1.0",
+ "workspace",
+ "xiso",
+]
+
+[[package]]
 name = "h3-map"
 version = "0.1.0"
 dependencies = [
@@ -6018,6 +6050,7 @@ version = "0.1.0"
 dependencies = [
  "content",
  "content-hash",
+ "hostfs",
  "serde",
  "serde_yaml_ng",
  "thiserror 2.0.21",
@@ -12394,6 +12427,7 @@ dependencies = [
  "guest-layout",
  "h1-import",
  "h1-runtime",
+ "h3-import",
  "hooks",
  "hostfs",
  "input",
@@ -12413,6 +12447,7 @@ dependencies = [
  "tag-defs-data",
  "tag-repo-build",
  "tags",
+ "tempfile",
  "timeline",
  "vfs",
  "wasm-bindgen",
