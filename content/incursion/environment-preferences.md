@@ -28,7 +28,7 @@ proposes a common start followed by branches that end near the same goal.
 [H3 50](https://www.halopedia.org/File:H3_OutskirtsPaperSketch.jpeg)
 gives the high line and riverbank different ground to follow.
 
-Give the fork the strongest vote. Aim for 33.6 world units of peak lateral
+Give the fork the strongest vote per world unit. Aim for 33.6 units of peak lateral
 separation before the yard on the 0–48 scale. Leave room for a shoulder
 between routes while keeping the same destination in view. Two lanes can
 reach that separation on a bare apron and offer identical views. From the
@@ -83,7 +83,7 @@ vote since it cannot tell whether the detour earns its time.
 
 ## broken-skyline
 
-**`rim_relief` · target 0.75 · weight 0.8**
+**`rim_relief` · target 0.375 · weight 1.6**
 
 [H3 15](https://www.halopedia.org/File:H3_FleeJungleToBaseWhiteboard.jpeg)
 connects a high watershed to lower crossings.
@@ -91,11 +91,14 @@ connects a high watershed to lower crossings.
 places a tiny figure beneath a vast opening in the cliff, giving the rock
 a sense of scale.
 
-Favour a substantial height range across the outer terrain samples,
-36 of 48 world units. Give the ridge room to rise above a cut and conceal
-the depth of the works. One stray peak on a flat rim can supply the entire
-range, so keep this below the fork weight. Check that the cut still reads
-against the ridge from several points on the drive.
+Aim for 36 world units of relief across the outer terrain samples.
+On the fixed 0–96 scale, 36 / 96 gives a target of 0.375. Doubling the
+weight preserves the relative penalty per world unit within the unclamped
+range (`1.6 / 96 = 0.8 / 48`).
+
+Give the ridge room to rise above a cut and conceal the depth of the works.
+One stray peak on a flat rim can supply the entire range. Check that the
+cut still reads against the ridge from several points on the drive.
 
 ## open-flank
 

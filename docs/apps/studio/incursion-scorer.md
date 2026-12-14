@@ -35,9 +35,13 @@ and clamps the result. The network masks axes absent from the preferences.
 | `road_bend` | 0–48 wu | Sum of absolute lateral steps on the primary approach to the yard |
 | `deck_offset` | 0–48 wu | Lateral distance from yard to deck |
 | `walk_stretch` | 1–4 | Front walk length divided by straight 3D distance between its endpoints |
-| `rim_relief` | 0–48 wu | Height range across both terrain rims, sampled every 4 wu at y = ±80 within 64 wu along x of the yard |
+| `rim_relief` | 0–96 wu | Height range across both terrain rims, sampled every 4 wu at y = ±80 within 64 wu along x of the yard |
 | `rim_asymmetry` | 0–48 wu | Mean absolute difference between opposite samples on those rims |
 | `overhead` | 0–1 | Fraction of primary road samples past the yard whose upward ray meets a solid above 1.6 wu, excluding the gate |
+
+The fixed 96 wu ceiling lets the scorer distinguish relief above 48 wu.
+The default target of 0.375 represents 36 wu. Doubling the weight to 1.6
+preserves the relative gradient per wu before clamping (`1.6 / 96 = 0.8 / 48`).
 
 ## Reading the ranking
 
