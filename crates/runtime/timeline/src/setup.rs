@@ -16,16 +16,21 @@ pub enum Stage {
     Pipelines,
     Nav,
     Visibility,
+    ObjectLaneWait,
+    ObjectRead,
+    ObjectReadWait,
+    ObjectUpload,
 }
 
-const STAGES: usize = Stage::Visibility as usize + 1;
+const STAGES: usize = Stage::ObjectUpload as usize + 1;
 const DISPATCH_NS: usize = STAGES + 1;
 const DISPATCH_STALLS: usize = STAGES + 2;
 pub(crate) const LABELS: [&str; STAGES + 3] = [
     "setup_world_worker_ns", "setup_lights_worker_ns", "setup_fog_worker_ns",
     "setup_water_worker_ns", "setup_decorators_worker_ns", "setup_objects_worker_ns",
     "setup_layers_worker_ns", "setup_pipelines_worker_ns", "setup_nav_worker_ns",
-    "setup_visibility_worker_ns", "setup_over_33ms_frames",
+    "setup_visibility_worker_ns", "setup_object_lane_wait_ns", "setup_object_read_ns",
+    "setup_object_read_wait_ns", "setup_object_upload_ns", "setup_over_33ms_frames",
     "setup_dispatch_ns", "setup_dispatch_stalled_frames",
 ];
 
@@ -126,6 +131,33 @@ mod tests {
         counts[DISPATCH_NS] = 40_000_000;
         finish_dispatch(&mut counts, 90_000_000);
         assert_eq!(counts[DISPATCH_STALLS], 1);
+    }
+
+    #[test]
+    fn object_read_and_upload_overlap_without_extending_the_outer_timer() {
+        let mut work = Accounting::default();
+        let mut counts = [0; LABELS.len()];
+        work.begin(Stage::ObjectLaneWait, 1);
+        work.end(Stage::ObjectLaneWait, 3);
+        work.begin(Stage::Objects, 3);
+        work.begin(Stage::ObjectRead, 4);
+        work.begin(Stage::ObjectReadWait, 5);
+        work.end(Stage::ObjectReadWait, 7);
+        work.begin(Stage::ObjectUpload, 7);
+        work.end(Stage::ObjectRead, 10);
+        work.end(Stage::ObjectUpload, 12);
+        work.end(Stage::Objects, 13);
+        work.frame(14, 14, &mut counts);
+        for (name, expected) in [
+            ("setup_object_lane_wait_ns", 2),
+            ("setup_object_read_ns", 6),
+            ("setup_object_read_wait_ns", 2),
+            ("setup_object_upload_ns", 5),
+            ("setup_objects_worker_ns", 10),
+        ] {
+            let index = LABELS.iter().position(|&label| label == name).unwrap();
+            assert_eq!(counts[index], expected, "{name}");
+        }
     }
 
     #[test]
