@@ -1377,6 +1377,10 @@ fn run_configured(
     // Without local I/O the host has no speakers: audio is always the clock.
     #[cfg(not(feature = "local-io"))]
     let clock_only_audio = true;
+    sim_bridge::sim_sound::entries::skip_null_scene(
+        clock_only_audio && sim_mode.is_some()
+            && features.switches().implementation("sim.null-scene", true),
+    );
     #[cfg(not(feature = "local-io"))]
     let ds = opts.dsound
         .then(|| dsound_glue::install_clock_only(&loaded.runtime, &k, xbe_bytes))
@@ -2357,6 +2361,7 @@ fn run_configured(
     // or panic, skipping its teardown (`theater::Session::seal_on_drop`).
     let _film_seal = film.as_ref().and_then(|f| f.seal_on_drop());
     let overlap_guard = overlap_bots.then(|| bots::phantom::global().overlap_for_match());
+    let _loop_clock = sim_mode.as_ref().map(|_| timeline::sim_loop::start());
     let first_slice = 0;
     let mut next_slice = 0;
     while next_slice < opts.max_slices {
@@ -2450,6 +2455,7 @@ fn run_configured(
         if let Some(x) = &xa
             && timeline::host::INPUT
                 .time(|| {
+                    let _input = timeline::sim_loop::host("xapi");
                     xapi::service_input(
                         &loaded.runtime,
                         x,
@@ -2505,7 +2511,10 @@ fn run_configured(
             p.after_slice(&m, &plan, || snap_host.blockers());
         }
         if let Some(a) = &ds
-            && let Err(e) = dsound_glue::advance(a, &k)
+            && let Err(e) = {
+                let _clock = timeline::sim_loop::host("audio_clock");
+                dsound_glue::advance(a, &k)
+            }
             && audio_errors.len() < 8
         {
             audio_errors.push(format!("slice {slice}: {e}"));

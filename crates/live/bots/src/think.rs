@@ -85,11 +85,11 @@ pub fn game_thread_ns() -> u64 {
 }
 
 /// Adds the time from its creation to its drop to [`GAME_THREAD_NS`].
-pub(crate) struct GameThreadTimer(Instant);
+pub(crate) struct GameThreadTimer(Instant, #[allow(dead_code)] timeline::sim_loop::Work);
 
 impl GameThreadTimer {
     pub(crate) fn start() -> Self {
-        Self(Instant::now())
+        Self(Instant::now(), timeline::sim_loop::work("bots"))
     }
 }
 

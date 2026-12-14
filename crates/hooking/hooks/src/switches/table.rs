@@ -86,6 +86,9 @@ pub const TABLE: &[Switch] = &[
         "ticks with no local user skip the presentation phases (sim-bridge/src/present.rs); h2 sim diff of lockout-2v2 is identical over 9000 ticks"),
     sw("impl.sim.bot-overlap", Off, "sim", "2026-12-14",
         "keep only if same-tick phantom gathers beat serial with identical hashes on the lab"),
+    sw("impl.sim.null-scene", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.bot-edges", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.loop-items", Off, "sim", "2026-12-14", DIAGNOSTIC),
     sw("impl.sim.arena-hash", Off, "sim", "2026-11-20", DIAGNOSTIC),
     sw("impl.sim.frame-guard", Off, "sim", "2026-11-28",
         "the frame guard (lockstep::frame_guard, docs/engine/sim-bridge/sim-render-split.md): a test mode; goes when the render-blind gate (slice 10) holds the rule in h2 sim and the ladder"),
@@ -97,6 +100,7 @@ pub const TABLE: &[Switch] = &[
     sw("impl.sim.native_simd", On, "sim", "2026-11-20", EXACT),
     sw("impl.sim.collision-spans", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.phantom-bsp", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.phantom-journal", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.phantom-alias", On, "sim", "2026-11-22",
         "the phantoms' action build on live RAM with an undo journal (docs/live/sim-bench/sim-phantom-build.md, P1): the view path stays as the check mode's reference and the flat-RAM path; the switch goes once a release has run with it on"),
 ];

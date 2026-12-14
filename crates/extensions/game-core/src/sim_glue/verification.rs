@@ -31,27 +31,34 @@ pub(super) struct Sample {
 }
 
 impl Sample {
-    /// Capture all live inputs at their ordinary boundary. In the inline
-    /// arm the walk hashes directly, without a second copy of heap bytes.
-    pub(super) fn capture(
+    /// The read half of lockstep::hash_sim_blocks, before the census.
+    pub(super) fn capture_arena(&mut self, guest: &runtime::Guest, enabled: bool) -> bool {
+        self.region = enabled
+            .then(|| {
+                let _arena = timeline::sim_loop::work("arena_hash");
+                lockstep::capture_arena(guest, lockstep::SimRegion::HALO2, &mut self.arena)
+            })
+            .flatten();
+        !enabled || self.region.is_some()
+    }
+
+    /// Read after the census and voice tick. Inline verification hashes
+    /// directly during the walk, without copying the heap byte stream.
+    pub(super) fn capture_heap(
         &mut self,
         guest: &runtime::Guest,
-        arena: bool,
         components: bool,
         threaded: bool,
-    ) -> bool {
-        self.region = arena
-            .then(|| lockstep::capture_arena(guest, lockstep::SimRegion::HALO2, &mut self.arena))
-            .flatten();
+    ) {
         self.components = components;
         if components {
+            let _heap = timeline::sim_loop::work("heap_digest");
             if threaded {
                 self.heap.capture(guest);
             } else {
                 self.havok = digest::read(guest).ok();
             }
         }
-        !arena || self.region.is_some()
     }
 
     fn record(&mut self) {
@@ -59,6 +66,7 @@ impl Sample {
         let tick = snap.tick as u32;
         self.blocks.clear();
         let arena = self.region.map(|(_, ext)| {
+            let _arena = timeline::sim_loop::work("arena_hash");
             lockstep::hash_captured_blocks(
                 &self.arena,
                 ext,
@@ -66,14 +74,14 @@ impl Sample {
                 &mut self.blocks,
             )
         });
-        self.records.hash(
-            self.detail,
-            tick,
-            state_hash::gameplay(&snap, self.rng),
-            arena,
-        );
+        let gameplay = {
+            let _hash = timeline::sim_loop::work("gameplay_hash");
+            state_hash::gameplay(&snap, self.rng)
+        };
+        self.records.hash(self.detail, tick, gameplay, arena);
         self.records.census(tick, &self.census);
         if self.components {
+            let _components = timeline::sim_loop::work("components");
             let mut components = state_hash::components(&snap, self.rng);
             if let Some(events) = self.voices.take() {
                 components.push(("sound.voices".into(), events));
@@ -81,7 +89,10 @@ impl Sample {
             let havok = self
                 .havok
                 .take()
-                .or_else(|| self.heap.finish())
+                .or_else(|| {
+                    let _heap = timeline::sim_loop::work("heap_digest");
+                    self.heap.finish()
+                })
                 .map_or_else(
                     || "unreadable".to_owned(),
                     |d| {

@@ -414,6 +414,7 @@ impl Machine {
         for _ in 0..max_slices {
             // The whole iteration: what the slice and DPC spans inside it
             // leave is scheduler work (docs/live/sim-bench/notes/menu-budget.md).
+            let _machine = timeline::sim_loop::host("scheduler");
             let _schedule = timeline::span(timeline::Cat::Sched, timeline::Track::Host, "schedule");
             self.collect_threads()?;
             let live = {
@@ -476,6 +477,7 @@ impl Machine {
                 let now = self.kernel.lock().clock.counter();
                 let _p = timeline::phase::enter(timeline::phase::Phase::Pace);
                 let _t = timeline::span(timeline::Cat::Sched, timeline::Track::Host, "pacer wait");
+                let _pace = timeline::sim_loop::host("pacer");
                 pacer.wait(now);
             }
             // A held thread goes on before anything else: nothing ran on
@@ -591,6 +593,7 @@ impl Machine {
             // to the thread that opened it.
             let slice_began = timeline::host_clock::Instant::now();
             timeline::phase::guest_thread(Some(tid));
+            let running = timeline::sim_loop::runner(tid);
             let yields = self.transfer_yields.is_some_and(|n| self.held_runs < n);
             let (transfer, preempted, spent) = loop {
                 if let Some(accesses) = self.preempt_slice {
@@ -633,6 +636,7 @@ impl Machine {
                 }
                 resume = next;
             };
+            drop(running);
             timeline::phase::guest_thread(None);
             // The frame ledger's thread rows (engine::frame_ledger).
             timeline::frame_rows::slice(
@@ -680,6 +684,7 @@ impl Machine {
                         core.yielder = Some(tid);
                     }
                     core.ready.push_back(tid);
+                    timeline::sim_loop::preempted();
                     self.preemptions += 1;
                     continue;
                 }

@@ -865,11 +865,48 @@ pub struct TickPhases {
     /// `None` with fewer than two ticks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loop_ms_per_tick: Option<f64>,
+    /// Exclusive times for complete gaps on the sim host thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
     /// The 29 phases in retail order.
     pub phases: Vec<PhaseMs>,
 }
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Outside {
+    pub gaps: u64,
+    pub slices: u64,
+    pub preemptions: u64,
+    pub ms_per_gap: f64,
+    /// Ledger subtraction includes the first body instead of the last.
+    pub boundary_ms_per_tick: f64,
+    pub rows: Vec<PhaseMs>,
+}
+
 impl TickPhases {
+    pub fn set_outside(
+        &mut self,
+        gaps: u64,
+        slices: u64,
+        preemptions: u64,
+        times: impl IntoIterator<Item = (&'static str, u64)>,
+    ) {
+        let Some(loop_ms) = self.loop_ms_per_tick.filter(|_| gaps > 0) else { return };
+        let rows: Vec<_> = times.into_iter().map(|(name, ns)| PhaseMs {
+            name: name.to_owned(),
+            ms_per_tick: ns as f64 / gaps as f64 / 1e6,
+        }).collect();
+        let ms_per_gap = rows.iter().map(|p| p.ms_per_tick).sum::<f64>();
+        self.outside = Some(Outside {
+            gaps,
+            slices,
+            preemptions,
+            ms_per_gap,
+            boundary_ms_per_tick: loop_ms - self.tick_ms_per_tick - ms_per_gap,
+            rows,
+        });
+    }
+
     /// The means over `ticks` ticks of the match: `tick_ns` in the body,
     /// `loop_ns` over `loops` entry-to-entry spans, and `(name, ns)` per
     /// phase. `None` for no ticks.
@@ -887,6 +924,7 @@ impl TickPhases {
         Some(TickPhases {
             ticks,
             tick_ms_per_tick: ms(tick_ns, ticks),
+            outside: None,
             loop_ms_per_tick: (loops > 0).then(|| ms(loop_ns, loops)),
             phases: phases
                 .into_iter()
@@ -1831,6 +1869,20 @@ mod tests {
         assert!(t.phases.iter().map(|p| p.ms_per_tick).sum::<f64>() <= t.tick_ms_per_tick);
         assert!(TickPhases::over(0, 1, 1, 1, []).is_none());
         assert_eq!(TickPhases::over(2, 1, 0, 0, []).unwrap().loop_ms_per_tick, None);
+    }
+
+    #[test]
+    fn outside_means_reconcile_with_the_ledger_even_for_unequal_boundary_ticks() {
+        let mut t = TickPhases::over(2, 6_000_000, 9_000_000, 2, []).unwrap();
+        let old = serde_json::to_value(&t).unwrap();
+        assert!(old.get("outside").is_none());
+        assert_eq!(serde_json::from_value::<TickPhases>(old).unwrap(), t);
+        t.set_outside(0, 0, 0, []);
+        assert!(t.outside.is_none());
+        t.set_outside(2, 12, 1, [("guest", 2_000_000), ("host", 2_000_000)]);
+        let out = t.outside.unwrap();
+        assert_eq!((out.slices, out.preemptions), (12, 1));
+        assert_eq!((out.ms_per_gap, out.boundary_ms_per_tick), (2., -0.5));
     }
 
     #[test]

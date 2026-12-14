@@ -1334,6 +1334,10 @@ fn build_report(inner: &Inner, s: &State) -> Report {
         );
         report.set_phantom_costs(now.phantom.since(start.phantom));
         report.tick_phases = tick_phases(&start.ticks, &now.ticks);
+        if let Some(phases) = &mut report.tick_phases {
+            let outside = now.outside.since(start.outside);
+            phases.set_outside(outside.gaps, outside.slices, outside.preemptions, outside.rows());
+        }
     }
     let mut lean = s.lean.clone();
     lean.setup = Some(s.setup.phases(s.first_tick.unwrap_or_else(Instant::now)));
@@ -1492,6 +1496,7 @@ struct Costs {
     phantom: sim_bench::metrics::PhantomCosts,
     /// The tick driver's ledger (`sim_bridge::tick::ledger`): time per phase.
     ticks: engine::sim_tick::Ledger,
+    outside: timeline::sim_loop::Totals,
 }
 
 fn costs_now() -> Costs {
@@ -1501,6 +1506,7 @@ fn costs_now() -> Costs {
         fixups: (w.windows > 0).then_some(w.fixups),
         phantom: crate::bot_glue::phantom_build_costs(),
         ticks: sim_bridge::tick::ledger(),
+        outside: timeline::sim_loop::totals(),
     }
 }
 
@@ -1655,6 +1661,14 @@ impl hooks::Feature for SimMetrics {
 
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
         hosted::install(b, Arc::clone(&self.sim))?;
+        // Extra observer transfers can perturb the logical schedule. Keep the
+        // detailed guest breakdown opt-in, independently of the host clock.
+        if b.switches().implementation("sim.loop-items", false) {
+            for &(point, row) in crate::frame_items::ITEMS {
+                b.raw().observe_before(point, "sim: loop entry", move |_| timeline::sim_loop::enter(row));
+                b.raw().observe_after(point, "sim: loop exit", move |_| timeline::sim_loop::exit(row));
+            }
+        }
         let policy = match self.film_playback {
             Some(playback) => film_state::policy(&self.sim, playback),
             None => hooks::SnapshotPolicy::Stateless,
@@ -1720,6 +1734,7 @@ impl hooks::Feature for SimMetrics {
             logging::info!(target: "sim", "match started at tick {tick}");
         });
         let me = Arc::clone(&self.sim);
+        let bot_edges = b.switches().implementation("sim.bot-edges", true);
         let arena_hash = b.switches().implementation("sim.arena-hash", false);
         if b.switches().implementation("sim.verify-worker", false) {
             match verification::Worker::start() {
@@ -1737,6 +1752,7 @@ impl hooks::Feature for SimMetrics {
         // components when the report has them.
         let havok_digest = full_detail && me.matched.config.components != Some(false);
         b.frame().on_tick("sim: tick sample", move |o| {
+            let _report = timeline::sim_loop::work("report");
             if !matches!(me.lock().phase, Phase::Playing | Phase::Binding) {
                 return;
             }
@@ -1755,6 +1771,7 @@ impl hooks::Feature for SimMetrics {
                 }
                 return;
             }
+            let snapshot_time = timeline::sim_loop::work("snapshot");
             let snap = if projected {
                 telemetry::sim_snapshot(&g)
             } else {
@@ -1771,22 +1788,27 @@ impl hooks::Feature for SimMetrics {
                 .filter(|p| *p != 0)
                 .and_then(|p| g.u8(p + telemetry::layout::GAME_ENDED).ok())
                 .is_some_and(|b| b != 0);
-            let arena_read = {
+            drop(snapshot_time);
+            // Keep all guest reads in observation order. Only the pure
+            // digest and recording steps may move to the worker.
+            let (arena_read, census, voice_tick) = {
                 let mut s = me.lock();
                 s.flush_verification();
                 let threaded = s.worker.is_some();
-                s.sample
-                    .as_mut()
-                    .unwrap()
-                    .capture(&g, arena_hash, havok_digest, threaded)
+                let sample = s.sample.as_mut().unwrap();
+                let arena_read = sample.capture_arena(&g, arena_hash);
+                let census = {
+                    let _census = timeline::sim_loop::work("census");
+                    crate::sim_census::read(&*g)
+                };
+                let voice_tick = audio.as_ref().map(|_| {
+                    snap.as_ref()
+                        .map(|s| s.tick)
+                        .unwrap_or_else(|_| telemetry::game_tick(&g).unwrap_or(0)) as u32
+                });
+                sample.capture_heap(&g, havok_digest, threaded);
+                (arena_read, census, voice_tick)
             };
-            // A handful of reads (docs/live/sim-bench/sim.md §6, `guest_census`).
-            let census = crate::sim_census::read(&*g);
-            let voice_tick = audio.as_ref().map(|_| {
-                snap.as_ref()
-                    .map(|s| s.tick)
-                    .unwrap_or_else(|_| telemetry::game_tick(&g).unwrap_or(0)) as u32
-            });
             drop(g);
             let voice_events = audio.as_ref().zip(voice_tick)
                 .and_then(|(hle, tick)| hle.direct_sound().voice_events(tick));
@@ -1807,6 +1829,9 @@ impl hooks::Feature for SimMetrics {
                                 me.end(&mut s, End::GameOver);
                             }
                             return;
+                        }
+                        if bot_edges && let Some(map) = bots::cache::current() {
+                            map.walls.prepare_sight();
                         }
                         s.phase = Phase::Playing;
                         let now = Instant::now();
@@ -2824,7 +2849,9 @@ mod tests {
                 {
                     let mut s = worker.0.lock();
                     s.flush_verification();
-                    assert!(!s.sample.as_mut().unwrap().capture(&guest, true, full, true));
+                    let sample = s.sample.as_mut().unwrap();
+                    assert!(!sample.capture_arena(&guest, true));
+                    sample.capture_heap(&guest, full, true);
                     s.tally.tick_owned(tick_sample(&snap));
                     s.verify(snap, rng, census, Some(voices));
                     // Event hooks keep working while the records are away.

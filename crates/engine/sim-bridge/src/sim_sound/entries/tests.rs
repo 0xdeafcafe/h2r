@@ -327,6 +327,29 @@ fn the_hash_is_the_same_with_any_host() {
     assert!(lock(&t).ledger.service_events > 0);
 }
 
+#[test]
+fn the_null_scene_advances_the_sound_clock_and_drains_the_same_events() {
+    let service = |skip| {
+        let t = table(Arc::new(Flat(10.0)));
+        let request = Request { selection: Some((0, 0)), level: 10.0, ..Request::new(TAG) };
+        lock(&t).sounds.admit(&mut Rng::new(1), &tags(), request, 0).unwrap();
+        run_phase(&t, guest(1));
+        let mut table = lock(&t);
+        table.levels = None;
+        table.skip_null_scene = skip;
+        let mut g = guest(1);
+        let ticks = TIME + 0x3000;
+        g.put_u32(crate::sim_sound::clock::TICK_COUNT_IMPORT, ticks).put_u32(ticks, 123);
+        g.put_u32(GLOBALS + 0x80, 100).put_u32(GLOBALS + 0x84, 10);
+        table.service(&mut g, 1, [None; 4]);
+        assert_eq!(g.u32(GLOBALS + 0x84), Ok(33));
+        assert!(table.outbox.is_empty());
+        assert!(table.ledger.service_events > 0);
+        (table.ledger.service_events, table.sounds.section_hash(), g.u32(SEEDS + 4))
+    };
+    assert_eq!(service(false), service(true));
+}
+
 /// What the host hears, in order.
 struct Recorder(Arc<Mutex<Vec<String>>>);
 
@@ -348,6 +371,7 @@ impl TableHost for Recorder {
 fn the_service_hands_the_host_the_events_in_the_tables_order_then_the_scene() {
     let t = table(Arc::new(Flat(10.0)));
     let log = Arc::new(Mutex::new(Vec::new()));
+    lock(&t).skip_null_scene = true; // A connected mixer still gets every frame.
     lock(&t).set_host(Box::new(Recorder(Arc::clone(&log))));
     let request = Request { selection: Some((0, 0)), level: 10.0, ..Request::new(TAG) };
     // 100 ms: plays out on tick 3.
