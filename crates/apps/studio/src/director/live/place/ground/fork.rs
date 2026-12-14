@@ -77,7 +77,16 @@ pub(super) fn median(
     }
     let run = (y - left).abs();
     let dist = run.min(span - run);
-    let spine = window(u, 26., 40., 55., 64.) * ease((dist - 4.5) / 4.);
+    // Keep the high bank behind the gallery lining through the bend.
+    // Either waypoint line can be the rim. Restore the normal shoulder
+    // before the crossing blend begins, leaving the wash unchanged.
+    let setback = if shape[7] >= 170 {
+        3. * window(u, 28., 32., 42., CROSSING - 4.)
+    } else {
+        0.
+    };
+    let rim = if za > zb { run } else { span - run };
+    let spine = window(u, 26., 40., 55., 64.) * ease((dist.min(rim - setback) - 4.5) / 4.);
     let crown = BED + 5. + 4. * unit(shape[4]) + 0.85 * stone;
     *floor += (crown - *floor) * spine;
     let mut crossing = 0.;
@@ -88,4 +97,41 @@ pub(super) fn median(
         *floor += (ramp - *floor) * crossing;
     }
     (spine * (1. - crossing), crossing * ease(dist / 2.))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn deep_gallery_sets_back_only_the_high_bank_before_the_crossing() {
+        for side in [-1., 1.] {
+            let rim = [0., side * 24., BED + 2.];
+            let wash = [0., -side * 6., BED - 1.];
+            for (a, b) in [(rim, wash), (wash, rim)] {
+                let sample = |vault, u, distance| {
+                    let shape = [63, 96, 151, 57, 134, 99, 184, vault];
+                    let y = rim[1] - side * distance;
+                    let mut floor = rim[2];
+                    let weights = median(shape, u, y, a, b, 0., &mut floor);
+                    (floor, weights)
+                };
+                // The old shoulder climbed over the foot at the rim bend.
+                assert!(sample(169, 38., 6.).0 > rim[2] + 1.);
+                for vault in [170, 231, 255] {
+                    assert_eq!(sample(vault, 38., 6.), (rim[2], (0., 0.)));
+                    assert!(sample(vault, 38., 9.).0 > rim[2]);
+                    for distance in [0., 1.25, 3., 24., 28.75, 30.] {
+                        assert_eq!(sample(vault, 38., distance), sample(169, 38., distance));
+                    }
+                    for u in [48., 50., CROSSING, 54.] {
+                        for i in 0..=60 {
+                            let d = i as f32 * 0.5;
+                            assert_eq!(sample(vault, u, d), sample(169, u, d));
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
