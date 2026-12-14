@@ -309,7 +309,7 @@ The layout on the build machine, as of 2026-11-20:
 - Every worktree's `target` is a link to
   `/Volumes/Builds/targets/h2recomp/<worktree name>`, made by the
   post-checkout hook when the worktree is created. The hook then seeds
-  it (`seed-target.py`, below) and removes the targets of worktrees that
+  it (`seed-target`, below) and removes the targets of worktrees that
   no longer exist, when nothing has files open in them.
 - The coordinator's sweeps do not use those: they export
   `CARGO_TARGET_DIR` to one shared directory (`coord-target`, 70 GB,
@@ -339,26 +339,22 @@ after the other is enough to go wrong.
 Each worktree's own target is safe, and the default for anything that
 does not set `CARGO_TARGET_DIR`.
 
-**Seeding a new worktree's target.** A new target starts as a copy of
-a warm one. The hook's `seed-target.py` (machine-local, beside the hook
-in `.git/hooks`) picks the worktree whose working tree differs least
-from the new `HEAD` and has at least 300 debug fingerprints, and clones
-its target with `cp -cR`: an APFS clone, about five seconds, no disk
-until a file changes.
-
-Every tracked file whose content matches the
-seed's (everything outside `git -C <seed> diff --name-only <new HEAD>`)
-gets the seed's file time. Cargo judges a workspace crate's freshness by
-its sources' file times against its fingerprints, so a file with the
-seed's content and the seed's time gets the decision the seed would
-get, and a file that differs keeps its checkout time and rebuilds its
-crate and everything above it. A first `cargo check -p cli` in a new
-worktree two commits from its seed rechecked 35 crates in 31 s; a cold
-one builds about 700.
+**Seeding a new worktree's target.** A new target starts with the registry
+dependencies of the main checkout's target. `scripts/agent-hook seed-target`
+(`scripts/agenthooks/seed.go`) reads the worktree's `Cargo.lock`, takes the
+units of packages that come from a registry (a name shared with a workspace
+crate is left out), and clones their fingerprints, build outputs and
+`.rlib`/`.rmeta`/`.dylib`/`.d` files from the main target's `debug` profile
+into the worktree's, with `cp -c` (APFS clones, refused across volumes): no disk until a file changes.
+Workspace crates are never copied, so they build from their own sources.
+Nothing is seeded unless the worktree's `target` is a link to a sibling of
+the main target's directory (the layout above) and its profile directory
+does not exist yet. The agent cargo guard runs it before the first cargo
+in a worktree (section 6).
 
 A cold existing worktree is seeded by hand:
-`.git/hooks/seed-target.py <worktree> [<seed worktree>]`; it only fills
-an empty target. Lane worktrees (`agent-*`) are not seeded: lanes never
+`scripts/agent-hook seed-target <worktree> [<seed worktree> [<profile>]]`;
+it only fills an empty profile directory. Lane worktrees (`agent-*`) are not seeded: lanes never
 run cargo, the coordinator checks their branches in its own target, and
 a seeded clone keeps the seed's old blocks on disk once the seed
 rebuilds. A finished lane's worktree and target go with
@@ -573,7 +569,7 @@ directory; output in `<target>/prune-after.log`) and returns at once.
 It runs the target's own `debug/xtask` when it exists.
 
 - **Agents:** the PostToolUse hook in `.claude/settings.json` runs
-  `scripts/prune-after-build.py` after each Bash command that ran `cargo`
+  `scripts/agent-hook prune-after-build` after each Bash command that ran `cargo`
   or `h2 build`/`h2 emit` (not `cargo xtask prune` itself), and it starts
   `prune-target-after` for the worktree the command ran in.
 - **Plain `cargo build` in the main checkout:** `scripts/cargo-after
@@ -744,8 +740,8 @@ is `FAIL`: nextest missing, a build error, no disc for the disc tier.
 
 `--dry-run` prints the affected packages and the exact commands; no
 cargo runs. `cargo xtask check` runs the two `cli` checks,
-`scripts/crate-graph.py layers --check`, `scripts/crate-table.py
---check` and `scripts/docs-check.py` on the docs the branch changed.
+`cargo xtask crate-graph layers --check`, `cargo xtask crate-table
+--check` and `cargo xtask docs-check` on the docs the branch changed.
 
 What is left to the machine: a pool of build slots (section 2) is not
 part of xtask, which builds in the checkout it runs in, into that
@@ -793,7 +789,7 @@ h2 lab build --host NAME --branch NAME --build-env H2_OPT=2 --wait
 #### Agent hooks
 
 Coding agents can't skip the caches. `.claude/settings.json` runs
-`scripts/agent-cargo-guard.py` before every shell command an agent
+`scripts/agent-hook cargo-guard` before every shell command an agent
 runs in any worktree, and it refuses:
 
 - `cargo test` and `cargo nextest`: tests go through `cargo xtask test`
@@ -814,13 +810,31 @@ with incremental off it stays empty. An agent's edit recompiles the
 changed crate whole, and unchanged crates are still kache hits.
 
 `cargo check`, `cargo clippy`, `cargo h2` and `cargo h2-tools` pass. Before one runs in a
-worktree with no `target` yet, the guard links and seeds it with the
-hooks directory's `target-on-builds.sh` and `seed-target.py` (section 2):
+worktree with no `target` yet, the guard links it with the hooks directory's `target-on-builds.sh` and
+seeds it with `seed-target` (section 2):
 an agent harness that makes its worktrees without the post-checkout hook
 would otherwise build cold onto the source volume. People at a shell are
-not affected. Tests: `python3 scripts/agent_cargo_guard_test.py`.
+not affected.
 
-Lanes never wait. `scripts/lane-no-wait.py` runs before every Bash,
+The hooks, the seam-ledger merge driver and the two agent tools
+(`record`, `live-mirror`) are one Go program, `scripts/agenthooks`.
+`scripts/agent-hook <subcommand>` builds it to
+`~/Library/Caches/h2recomp/bin/h2-agenthooks` when the binary is missing or
+older than its sources, then runs it. A hook subcommand passes when Go is
+missing or the build fails. Tests: `cd scripts/agenthooks && go test ./...`.
+
+Scripted drives of a running game (the Halo 3 sandbox and campaign route checks,
+the Halo 1 landing and turret checks, the theater, Forge and matchmaking walks)
+are a second Go program, `scripts/agentdrive`, run through
+`scripts/agent-drive <subcommand>` (`h3-mp-check`, `h3-showcase`,
+`h1-opening-contacts`, `h1-turret-crate-check`, `theater-e2e`,
+`forge-screenshots`, `repro-mm-hopper`, plus `h1-boot-landing` and `wait-socket`
+for `scripts/h1-boot-sweep.sh`). Each calls `h2 agent`, so it finds a game the
+way `h2 agent` does, and `$H2_BIN` names the `h2` binary. A failed call or
+check prints one line and exits 1; the checks' pure logic is tested with
+`cd scripts/agentdrive && go test ./...`, no game needed.
+
+Lanes never wait. `scripts/agent-hook lane-no-wait` runs before every Bash,
 Monitor, ScheduleWakeup and TaskOutput call. In a subagent (the hook's
 input names `agent_id` or `agent_type`; a main session never counts,
 whatever worktree it runs in), it refuses these calls:
@@ -833,7 +847,7 @@ whatever worktree it runs in), it refuses these calls:
 | cargo, rustc, clang, make, buck, `h2 build/emit/run/sim/serve/lab`, except the form below | builds, boots and full runs are the coordinator's |
 | `cargo xtask test` | a lane's test binaries grew its target past 30 GB; the coordinator runs the tests the lane names |
 
-One cargo form passes, alone in its command (`ALLOWED` in the script):
+One cargo form passes, alone in its command (`laneAllowed` in `scripts/agenthooks/lanewait.go`):
 
 | Allowed | Flags |
 |---|---|

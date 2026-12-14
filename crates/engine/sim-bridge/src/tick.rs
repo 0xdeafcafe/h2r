@@ -1118,7 +1118,7 @@ pub(crate) mod tests {
         }
         // SEAM_LEDGER_BLESS=1 lowers each line to its count (never raises
         // one), so a merge settles at the measured numbers
-        // (scripts/ledger-merge.py).
+        // (scripts/agenthooks/ledger.go).
         if std::env::var_os("SEAM_LEDGER_BLESS").is_some() {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("seam-ledger.toml");
             let mut table = String::new();

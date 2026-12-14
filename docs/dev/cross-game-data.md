@@ -296,7 +296,7 @@ it replaces in the same branch.
 | 2 | HUD parts and sensor | `hud.parts`, `hud.sensor`, `hud.alarms` in the sandbox files | `sandbox_health`, the sensor constants, `HudStyle`'s game arms | `hud.render` of each mix in Studio |
 | 3 | Globals | `globals.*` with axes | `GlobalSheets`' fields, the level-game test for materials | `sandbox_globals_tests` |
 | 4 | Unit feel | fills for `unit.movement`, `.vitality`, `.melee`, `.camera`; `donors` in the sandbox files | the `matg` movement block, `MovementTable`, `Data::globals`, `Elite::{camera,vitality}` | the headless behaviour suite per Gameplay |
-| 5 | Model words and one router | registered models, `needs`, routing by home | the three game enums, every `claims(format)` | `crate-graph.py layers --check`, a grep for game names in engine crates |
+| 5 | Model words and one router | registered models, `needs`, routing by home | the three game enums, every `claims(format)` | `cargo xtask crate-graph layers --check`, a grep for game names in engine crates |
 | 6 | Fill area and promotion | the fill area, `facets.rs` per converter; a facet's own area only once two games fill the same field (decision 1c) | the promoted facet's `h3_`/`h1_` fields | the tag round trip on each game's disc |
 | 7 | The mix matrix | one test: every mix of the offered sandboxes resolves | the per-pair tests | the matrix itself |
 

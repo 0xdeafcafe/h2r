@@ -36,7 +36,8 @@ printf 'quest_setup() { echo "setup $1"; }\n' >"$repo/ship/platform/quest/setup.
 stub "$repo/ship/platform/quest/kit.sh" "quest/kit.sh"
 stub "$repo/ship/platform/quest/build.sh" "quest/build.sh"
 stub "$repo/ship/platform/quest/push-game.sh" "quest/push-game.sh"
-cp "$root/ship/platform/quest/check_launch.py" "$repo/ship/platform/quest/"
+cp "$root/ship/platform/quest/quest-tools.sh" "$repo/ship/platform/quest/"
+(cd "$root/ship/platform/devtools" && go build -o "$repo/ship/platform/quest/h2quest-tools" ./cmd/h2quest-tools)
 cat >"$work/bin/adb" <<'EOF'
 #!/bin/sh
 case "$*" in

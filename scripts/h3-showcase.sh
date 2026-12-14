@@ -45,7 +45,7 @@ for phase in $phases; do
     fi
     "$h2bin" agent --socket "$sock" --timeout 190 session.wait \
         '{"until":{"phase":"gameplay","map_ticks":90},"timeout_ms":180000}' >/dev/null
-    python3 -I "$here/h3-showcase.py" "$phase" "$sock" "$out" || status=1
+    "$here/agent-drive" h3-showcase "$phase" "$sock" "$out" || status=1
     stop
     [ -n "${SHOWCASE_SOCKET:-}" ] && break
 done

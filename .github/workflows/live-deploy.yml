@@ -112,11 +112,23 @@ jobs:
           version: v0.20.1
       - name: Install Zig and cargo-zigbuild
         run: |
-          python3 -m venv "$RUNNER_TEMP/zig"
-          "$RUNNER_TEMP/zig/bin/pip" install --quiet cargo-zigbuild==0.24.1 ziglang==0.17.1
-          printf '#!/bin/sh\nexec "%s" -m ziglang "$@"\n' "$RUNNER_TEMP/zig/bin/python3" > "$RUNNER_TEMP/zig/bin/zig"
-          chmod +x "$RUNNER_TEMP/zig/bin/zig"
-          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+          zig_version=0.17.1
+          zig_sha256=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+          zigbuild_version=0.24.1
+          zigbuild_sha256=32581c8e13f27a807bb244aaaac870522f5b51263c766cf77b1a99771ce9fa5c
+          tools="$RUNNER_TEMP/zig-tools"
+          mkdir -p "$tools" "$RUNNER_TEMP/zig-download"
+          cd "$RUNNER_TEMP/zig-download"
+          curl --fail --silent --show-error --location --output zig.tar.xz \
+            "https://ziglang.org/download/$zig_version/zig-x86_64-linux-$zig_version.tar.xz"
+          echo "$zig_sha256  zig.tar.xz" | sha256sum --check
+          tar -xJf zig.tar.xz -C "$tools" --strip-components=1
+          curl --fail --silent --show-error --location --output zigbuild.tar.xz \
+            "https://github.com/rust-cross/cargo-zigbuild/releases/download/v$zigbuild_version/cargo-zigbuild-x86_64-unknown-linux-gnu.tar.xz"
+          echo "$zigbuild_sha256  zigbuild.tar.xz" | sha256sum --check
+          tar -xJf zigbuild.tar.xz -C "$tools" --strip-components=1 cargo-zigbuild-x86_64-unknown-linux-gnu/cargo-zigbuild
+          # zig finds its lib/ beside the real binary, so the directory goes on PATH whole.
+          echo "$tools" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
         with:
           shared-key: live-host

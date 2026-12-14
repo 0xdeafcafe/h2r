@@ -281,7 +281,7 @@ Each is one lane. The old import stays the default until slice 4 lands.
 | 5 | Build-side injections, Halo 1 | rows 2, 5, 6, 8, 9, 26 of the table: `Placer`, `SandboxPart`, stored Elite and HUDs, the level's sky | `workspace` names no `h1_assets` function. An image built twice is byte-identical. Blood Gulch under `halo1` and `halo2` matches its capture before the slice |
 | 6 | Run-time gates, Halo 1 | rows 11, 21, 22, 24, 25, 27, 28, 29: the scenario marker, `LevelPolicy`, attachments for clouds and glyphs | `HALO1_LEVELS` has no reader. A Halo 1 campaign level renamed on disk plays the same (parity case a30) |
 | 7 | Halo 3 on the pipeline | `h3-convert` registers; per-converter versions replace `CONVERTER`; rows 3, 16 to 20; `h2 import halo3` through the same driver | Guardian exports with its maps moved away and plays under each preset. No file is written under `<data>/lightmaps` or `<data>/materials`. A second Halo 3 map reuses the shared uniques and the count is printed |
-| 8 | Old path out | `cmd-h1`'s three drivers and `h1store` deleted; [asset-store.md](../games/h1/asset-store.md) and [h3/import.md](../games/h3/import.md) rewritten to this page | `crate-graph.py layers --check` passes with `game-import` in `tools` and both convert crates in `games` |
+| 8 | Old path out | `cmd-h1`'s three drivers and `h1store` deleted; [asset-store.md](../games/h1/asset-store.md) and [h3/import.md](../games/h3/import.md) rewritten to this page | `cargo xtask crate-graph layers --check` passes with `game-import` in `tools` and both convert crates in `games` |
 
 Slices 5 and 6 can run beside 3 and 4; 7 needs 4.
 

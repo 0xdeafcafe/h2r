@@ -49,9 +49,9 @@ if [ "$install" = yes ]; then
     # A portable kit carries the builder's checksum. Never ignore a broken
     # receipt or fall back to another install path after a failed check.
     if [ -e "$apk.sha256" ] || [ -L "$apk.sha256" ]; then
-        python3 "$root/test/verify_native.py" "$apk" --pack "$pack" --check-sidecar
+        "$root/quest-tools.sh" verify-native "$apk" --pack "$pack" --check-sidecar
     else
-        python3 "$root/test/verify_native.py" "$apk" --pack "$pack"
+        "$root/quest-tools.sh" verify-native "$apk" --pack "$pack"
     fi
     "$adb" install -r "$apk"
 fi
@@ -69,14 +69,14 @@ fi
 # Keep the stamp out of the launch path while updating the disc. Stage
 # the entire generated bootcache independently: adb --sync overlays folders,
 # so a smaller selection would otherwise inherit old imported levels.
-incoming=.h2-pack-$(python3 -I -c 'import uuid; print(uuid.uuid4().hex)')
+incoming=.h2-pack-$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 stage=$files/$incoming
 "$adb" shell "mkdir -p $files && mkdir $stage && if [ -f $files/$stamp ]; then mv -f $files/$stamp $files/$stamp.pending; fi"
 trap '"$adb" shell "rm -rf $stage" || true' EXIT
-python3 -I "$root/verify_transfer.py" "$adb" "$files" "$pack" "$incoming" prepare
+"$root/quest-tools.sh" verify-transfer "$adb" "$files" "$pack" "$incoming" prepare
 "$adb" push --sync "$pack/disc" "$files/"
 "$adb" push "$pack/bootcache" "$stage/"
-python3 -I "$root/verify_transfer.py" "$adb" "$files" "$pack" "$incoming"
+"$root/quest-tools.sh" verify-transfer "$adb" "$files" "$pack" "$incoming"
 "$adb" push "$pack/$stamp" "$files/$stamp.pending"
 # The old cache stays intact until verification succeeds. Restore it on a
 # failed publish. Never move files/h2data (player saves) or h2boot-cache.

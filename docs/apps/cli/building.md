@@ -304,7 +304,7 @@ about it ([ghidra.md](ghidra.md)).
 
 Public code builds in CI on every push to `master` and pull request, one
 workflow per platform: [buck.yml](../../../.github/workflows/buck.yml)
-(`//crates/apps/cli:h2` through Buck2, and `update-buck.py --check`,
+(`//crates/apps/cli:h2` through Buck2, and `go -C scripts/buck run . update --check`,
 [buck.md](../../dev/buck.md#ci)), [ios.yml](../../../.github/workflows/ios.yml)
 ([ios.md](../h2host/ios.md#ci)), [xbox.yml](../../../.github/workflows/xbox.yml)
 ([xbox.md](../uwp-host/xbox.md#building)) and

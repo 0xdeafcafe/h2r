@@ -3,7 +3,7 @@
 Disc, tag and file formats, ours and the game's: parsers, writers and
 codecs that are plain data in and plain data out. A crate here has no guest
 memory and no host window, device or thread. It may not depend on any other
-domain (`scripts/crate-domains.toml`, checked by `scripts/crate-graph.py
+domain (`scripts/crate-domains.toml`, checked by `cargo xtask crate-graph
 layers --check`), so every other domain can use it. Where one format
 crate needs another it depends on it directly (`tags` on `map`, `asf` on
 `xiso`). The rules are in
