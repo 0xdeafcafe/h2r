@@ -372,7 +372,7 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
 /// The service stays visible alongside the account name.
 fn live_label(app: &App) -> String {
-    app.shown_gamertag().map_or_else(|| "Live".to_owned(), |name| format!("Live ({name})"))
+    app.shown_gamertag().map_or_else(|| "Live account".to_owned(), |name| format!("Live ({name})"))
 }
 
 /// The Studio's one Live account (docs/apps/studio/agent-api/agent-api.md, "Live

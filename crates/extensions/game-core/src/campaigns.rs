@@ -486,7 +486,14 @@ pub fn extend_with_cards<M: Gm>(
                             .get(&format!("@picker/{}", b.key))
                             .map(|&datum| [CARD_GROUP, datum])
                     });
-                    cl::ui_level_record(b.campaign_id, l, picture.unwrap_or([FREE, FREE]))
+                    // A retail free slot can contain another game's art.
+                    // Keep an explicit null bitmap for an unillustrated import.
+                    let empty = if matches!(b.key.as_str(), HALO1_KEY | "halo3") {
+                        [CARD_GROUP, FREE]
+                    } else {
+                        [FREE, FREE]
+                    };
+                    cl::ui_level_record(b.campaign_id, l, picture.unwrap_or(empty))
                 })
             })
             .collect();

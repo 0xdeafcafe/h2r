@@ -297,7 +297,7 @@ mod tests {
     }
 
     fn sample() -> Sample {
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         Sample { draw_pose: real(), local_pose: real(), extent: (64, 64), encoded: (64, 64), generation: 1, overscan_degrees: 0.0, received_at: now, inset: None }
     }
 
