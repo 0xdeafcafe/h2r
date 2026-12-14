@@ -461,6 +461,10 @@ impl Feature for TickDriver {
         // The body's state is its future, parked while a phase runs; the
         // ledger is a counter of this process, not of the game.
         b.snapshot(SnapshotPolicy::Stateless);
+        engine::tick_phases::object_walks::BATCH_READS.store(
+            b.switches().implementation("sim.tick-walks", true),
+            std::sync::atomic::Ordering::Relaxed,
+        );
         GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
         crate::physics_writes::ENABLED.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
         let present = crate::present::mode(b.switches());

@@ -8,6 +8,8 @@ use sim_objects::events::{self, SimEvent};
 use sim_objects::object_walks::{self, WalkHost};
 use timeline::host::Subsystem;
 
+pub static BATCH_READS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
 pub const PRE: u32 = points::OBJECTS_PRE_PHYSICS.base;
 pub const POST: u32 = points::OBJECTS_POST_PHYSICS.base;
 pub const FINALIZE: u32 = points::OBJECTS_FINALIZE.base;
@@ -74,6 +76,10 @@ pub(super) async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) {
 }
 
 impl WalkHost for WalkCalls<'_> {
+    fn batch_reads(&self) -> bool {
+        BATCH_READS.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     fn read<T>(&self, visit: impl FnOnce(&dyn guest_layout::memory::GuestMemory) -> T) -> T {
         self.cx.read(visit)
     }

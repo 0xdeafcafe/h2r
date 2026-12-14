@@ -93,6 +93,7 @@ pub const TABLE: &[Switch] = &[
     sw("impl.sim.native_simd", On, "sim", "2026-11-20", EXACT),
     sw("impl.sim.collision-spans", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.tick-havok", Off, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.tick-walks", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.tick-heap", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.phantom-bsp", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.phantom-alias", On, "sim", "2026-11-22",

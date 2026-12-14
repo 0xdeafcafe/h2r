@@ -61,6 +61,11 @@ const TYPE_BYTE: u32 = 0xaa;
 
 /// The storage and callback boundary for the walk.
 pub trait WalkHost {
+    /// Continue scanning skipped slots in the same borrow until the first
+    /// mutation or callback. Reference hosts may request one slot at a time.
+    fn batch_reads(&self) -> bool {
+        true
+    }
     /// Lends memory for one synchronous visit. The borrow ends before a callback.
     fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T;
     fn set_u8(&mut self, at: u32, v: u8);
@@ -111,15 +116,16 @@ fn header_of(m: &dyn GuestMemory, objects: u32, handle: u32) -> Result<u32, MemF
     Ok(m.u32(objects.wrapping_add(layout::DATA))?.wrapping_add((handle & 0xffff).wrapping_mul(HEADER_BYTES)))
 }
 
-/// Selects and reads one live slot in a single borrow. The end value is the
-/// EAX left by the retail scan. Each call reads the pool's current shape.
+/// Read until the next slot with work. The end value is the EAX left by
+/// the retail scan. No bitmap word or pool pointer survives a write or call.
 fn visit_next<T>(
     h: &impl WalkHost,
     objects: u32,
     last: u32,
-    visit: impl FnOnce(&dyn GuestMemory, Slot) -> Result<T, MemFault>,
-) -> Result<(u32, T), u32> {
-    let from = last.wrapping_add(1);
+    visit: impl Fn(&dyn GuestMemory, Slot) -> Result<Option<T>, MemFault>,
+) -> Result<(u32, Option<T>), u32> {
+    let batch = h.batch_reads();
+    let mut from = last.wrapping_add(1);
     if (from as i32) < 0 {
         return Err(from);
     }
@@ -129,12 +135,29 @@ fn visit_next<T>(
             return Ok(Err(from));
         }
         let bitmap = m.u32(objects.wrapping_add(layout::BITMAP))?;
-        let Some(index) = walk::next_live(from..high, |at| m.u32(bitmap.wrapping_add(4 * (at >> 5))))? else {
-            return Ok(Err(high));
-        };
+        let mut cached = None;
+        let mut next = |from| walk::next_live(from..high, |at| {
+            let word = at >> 5;
+            if let Some((key, bits)) = cached && key == word {
+                return Ok::<_, MemFault>(bits);
+            }
+            let bits = m.u32(bitmap.wrapping_add(4 * word))?;
+            cached = Some((word, bits));
+            Ok(bits)
+        });
+        let Some(mut index) = next(from)? else { return Ok(Err(high)) };
         let stride = m.u32(objects.wrapping_add(layout::ELEMENT_SIZE))?;
-        let header = m.u32(objects.wrapping_add(layout::DATA))?.wrapping_add(stride.wrapping_mul(index));
-        Ok(Ok((index, visit(m, Slot { index, header })?)))
+        let data = m.u32(objects.wrapping_add(layout::DATA))?;
+        loop {
+            let header = data.wrapping_add(stride.wrapping_mul(index));
+            let work = visit(m, Slot { index, header })?;
+            if work.is_some() || !batch {
+                return Ok(Ok((index, work)));
+            }
+            from = index + 1;
+            let Some(slot) = next(from)? else { return Ok(Err(high)) };
+            index = slot;
+        }
     })
 }
 
@@ -238,19 +261,22 @@ pub async fn finalize<H: WalkHost>(h: &mut H) -> u32 {
     let (state, objects) = read(h, |m| Ok((m.u32(PHASE_STATE)?, m.u32(OBJECTS)?)));
     h.set_u8(state.wrapping_add(3), 1);
     let mut last = u32::MAX;
-    while let Ok((slot, (header, flags, handle))) = visit_next(h, objects, last, |m, slot| {
-        Ok((slot.header, slot.flags(m)?, slot.handle(m)?))
+    let due = header::NEW | header::ACTIVE | header::AWAKE;
+    while let Ok((slot, work)) = visit_next(h, objects, last, |m, slot| {
+        let (flags, handle) = (slot.flags(m)?, slot.handle(m)?);
+        let update = flags & (due | header::DELETE) == due;
+        Ok((update || flags & header::DEFER != 0).then_some((slot.header, flags, handle, update)))
     }) {
-        let cleared = flags & !header::DEFER;
         last = slot;
+        let Some((header, flags, handle, update)) = work else { continue };
+        let cleared = flags & !header::DEFER;
         // The flag byte is ordinary pool memory. Preserve write-watch
         // coverage for actual changes without dirtying idle header pages.
         if cleared != flags {
             h.set_u8(header + HEADER_FLAGS, cleared);
         }
         let flags = cleared;
-        let due = header::NEW | header::ACTIVE | header::AWAKE;
-        if flags & due != due || flags & header::DELETE != 0 {
+        if !update {
             continue;
         }
         h.set_u8(header + HEADER_FLAGS, flags & !header::NEW);
@@ -262,13 +288,12 @@ pub async fn finalize<H: WalkHost>(h: &mut H) -> u32 {
     h.deferred_fire().await;
     let objects = read(h, |m| m.u32(OBJECTS));
     let mut last = u32::MAX;
-    while let Ok((slot, (header, handle, flags))) = visit_next(h, objects, last, |m, slot| {
-        Ok((slot.header, slot.handle(m)?, slot.flags(m)?))
+    while let Ok((slot, work)) = visit_next(h, objects, last, |m, slot| {
+        let handle = slot.handle(m)?;
+        Ok((slot.flags(m)? & header::DELETE != 0).then_some((slot.header, handle)))
     }) {
         last = slot;
-        if flags & header::DELETE == 0 {
-            continue;
-        }
+        let Some((header, handle)) = work else { continue };
         h.deleted(handle, header);
         h.delete_tree(handle).await;
         h.delete_finish(handle).await;
