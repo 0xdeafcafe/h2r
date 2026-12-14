@@ -551,9 +551,9 @@ or the game's UI state without UI watch. All are read-only except
   `ui.stack` is available without UI watch.
 - **`ui.campaign`** (`h2 agent ui.campaign`, no parameters): a tick-boundary
   read of the campaign menu from the guest screen and focus, without UI
-  watch (`crates/extensions/game-core/src/campaign_menu.rs`). With no installed store
-  campaign it returns `{"installed":false}`. With one it reports `page`
-  (`home`, `picker`, `options`, `levels`, `difficulty`, `setup`, `sandbox`, `start`, `dialog` or `other`),
+  watch (`crates/extensions/game-core/src/campaign_menu.rs`). It reports `{"installed":false}` when the campaign hooks are inactive.
+  A Halo 2-only installation also reports `page`
+  (`home`, `picker`, `options`, `levels`, `rally`, `difficulty`, `skulls`, `sandbox`, `review`, `dialog` or `other`),
   `game` (the selected campaign key on the game-specific pages),
   `rows`, `focused_row` (zero-based) and `focused`; unknown selection or
   focus is null. Home rows are `resume.<game>` for each available save,
@@ -567,9 +567,10 @@ or the game's UI state without UI watch. All are read-only except
   Missing artwork or an unpopulated caption returns null. Confirmation
   usually has one row, `resume` or `co_op`. A missing save can also expose
   `new_game` and `select_level`.
-  Setup, Sandbox and Start correspond to `skulls`, `skulls.sandbox` and
-  `skulls.start`. Sandbox reports the seven setting keys in list order.
-  Use `ui.audit` to read their labels. Start has the action key `start_level`.
+  Rally reports `mission_start` with the focused title, mission, description
+  and picture in `card`. Skulls lists `sandbox` followed by the skull keys in
+  display order. Sandbox lists `review` followed by the seven setting keys.
+  Review has one action, `play`. Use `ui.audit` to read their labels.
   On home, picker, options and levels, `pick` identifies the most recent
   press during this visit. It is null before a game is picked. Its
   `campaign` is the picked numeric id, and `request` is null until retail

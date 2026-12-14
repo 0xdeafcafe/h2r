@@ -395,9 +395,9 @@ The rows are on the pregame pages (`game_core::h1_options`,
 | Page | Rows |
 |---|---|
 | a custom game's "Sandbox..." page, opened from its Game Setup list (`game_core::h1_options_row`) | Sandbox (preset, with Custom), Gameplay, HUD, Weapons, Vehicles, Bipeds, in that order |
-| the campaign’s Mission Setup → Sandbox page (`skulls.sandbox`, `h1_options::CampaignPage`) | Sandbox, HUD, Gameplay, Player, AI Characters, Weapons, Vehicles |
+| the campaign’s Skulls → Sandbox page (`skulls.sandbox`, `h1_options::CampaignPage`) | Review Mission, Sandbox, HUD, Gameplay, Player, AI Characters, Weapons, Vehicles |
 
-A on a row opens its select dialog. The lobby's "Sandbox: Other Game" line
+A on a setting opens its select dialog. Review Mission opens the final confirmation. The lobby's "Sandbox: Other Game" line
 shows when any axis is not `native`.
 
 Both preset rows list Native, the sandboxes the set offers

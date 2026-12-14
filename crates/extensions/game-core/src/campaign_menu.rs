@@ -15,6 +15,8 @@
 mod home;
 mod missions;
 pub mod options;
+pub(crate) mod rally;
+pub(crate) mod rally_screen;
 mod stats;
 pub use home::{Home, confirm_coop, home_class};
 mod inspect;
@@ -106,6 +108,7 @@ pub fn prepare(state: State, store: Option<Arc<settings::Store>>) -> Arc<State> 
     // Once a boot: the labels live as long as the game.
     let placeholder: &'static str = Box::leak(" ".repeat(INFO_ROOM - 1).into_boxed_str());
     home::strings(&mut strings, &picker, placeholder);
+    rally_screen::strings(&mut strings, " ");
     for (i, (_, name)) in picker.rows.iter().enumerate().take(MAX_ROWS) {
         strings.push((
             ID_BASE + 1 + i as u32,
@@ -572,6 +575,13 @@ impl hooks::Feature for Campaigns {
                 // partial import may now have more installed missions.
                 if ret == 0x002b_180c && s.selection.campaign() != RETAIL_CAMPAIGN {
                     options::checkpoint_selection(c, &s)?;
+                }
+                if rally::is_level_request(ret, stack(c, 3))
+                    && let Some(loader) = crate::list_class::loader_of(rally_screen::SCREEN)
+                {
+                    rally::prepare(&*c.ctx.runtime().memory(), s.selection.campaign());
+                    set_stack(c, 3, loader);
+                    return Ok(Flow::Continue);
                 }
                 if ret == OPEN_SCREEN_REQUEST_RET {
                     let mem = c.ctx.runtime().memory();
