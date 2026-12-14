@@ -39,10 +39,10 @@ impl TriangleMap {
     /// The map of the part's source indices `raw` read as a strip or a
     /// list. With `vertices`, a triangle naming a vertex at or past it is
     /// dropped too, as the world's buffer drops it.
-    pub fn new(raw: &[u16], strip: bool, vertices: Option<usize>) -> Self {
-        let kept_triangle = |t: &[u16]| {
-            let (a, b, c) = (t[0], t[1], t[2]);
-            a != b && b != c && a != c && vertices.is_none_or(|n| t.iter().all(|&i| usize::from(i) < n))
+    pub fn new<I: Copy + Into<u32>>(raw: &[I], strip: bool, vertices: Option<usize>) -> Self {
+        let kept_triangle = |t: &[I]| {
+            let [a, b, c]: [u32; 3] = [t[0].into(), t[1].into(), t[2].into()];
+            a != b && b != c && a != c && vertices.is_none_or(|n| [a, b, c].iter().all(|&i| (i as usize) < n))
         };
         let mut dropped = Vec::new();
         let mut positions = 0u32;
@@ -150,11 +150,11 @@ mod tests {
     #[test]
     fn a_part_that_drops_nothing_holds_no_table() {
         let raw: Vec<u16> = (0..300).map(|i| (i % 7) as u16).collect();
-        let clean = TriangleMap::new(&[0, 1, 2, 3, 4, 5], false, None);
+        let clean = TriangleMap::new(&[0u16, 1, 2, 3, 4, 5], false, None);
         assert_eq!((clean.dropped.capacity(), clean.triangles()), (0, 2));
         // A degenerate triangle is the one entry, and the counts after it
         // are one less.
-        let degenerate = TriangleMap::new(&[0, 1, 2, 3, 3, 5, 6, 7, 8], false, None);
+        let degenerate = TriangleMap::new(&[0u16, 1, 2, 3, 3, 5, 6, 7, 8], false, None);
         assert_eq!(degenerate.dropped, vec![1]);
         assert_eq!(degenerate.triangles(), 2);
         assert_eq!(degenerate.span(0..3), Some(0..3));

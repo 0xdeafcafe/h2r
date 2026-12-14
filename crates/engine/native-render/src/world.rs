@@ -421,7 +421,7 @@ impl World {
         }
         let base = run.first_vertex;
         let inputs = section_inputs(section, section.lightmap_uvs.len() == n);
-        for (&(_, part), ranges) in self.light_parts.range((owner, 0)..=(owner, u8::MAX)) {
+        for (&(_, part), ranges) in self.light_parts.range((owner, 0)..=(owner, u32::MAX)) {
             // Placements keep per-instance lightmap coordinates and lighting.
             let inputs = if matches!(owner, Owner::Instance(_)) {
                 let bucket = (1 << 5) | (1 << 6);
@@ -543,16 +543,17 @@ pub fn model_rows(element: &[u8]) -> Option<ModelRows> {
 /// A part's triangles as absolute indices from `base`, the ones with an
 /// index past the section's `n` vertices or a repeated corner left out,
 /// and how many were.
-fn part_indices(triangles: &[[u16; 3]], n: usize, base: u32) -> (Vec<u32>, u32) {
+fn part_indices<I: Copy + Into<u32>>(triangles: &[[I; 3]], n: usize, base: u32) -> (Vec<u32>, u32) {
     let mut kept = Vec::with_capacity(triangles.len() * 3);
     let mut dropped = 0;
     for t in triangles {
-        let bad = t.iter().any(|&i| usize::from(i) >= n) || t[0] == t[1] || t[1] == t[2] || t[0] == t[2];
+        let t = t.map(Into::<u32>::into);
+        let bad = t.iter().any(|&i| i as usize >= n) || t[0] == t[1] || t[1] == t[2] || t[0] == t[2];
         if bad {
             dropped += 1;
             continue;
         }
-        kept.extend(t.iter().map(|&i| base + u32::from(i)));
+        kept.extend(t.iter().map(|&i| base + i));
     }
     (kept, dropped)
 }
@@ -675,13 +676,19 @@ impl WorldBuilder {
             if index_count == 0 {
                 continue;
             }
-            let Ok(part_index) = u8::try_from(index) else { continue };
+            let part_index = index as u32;
             if let Some(source) = &section.source
                 && let Some(ranges) = source.append(part_index, &mut self.indices,
                     first_index..first_index + index_count, n, base, part.material, inputs)
             {
                 self.light_parts.insert((owner, part_index), ranges);
             }
+            // A draw's part is the render argument's low byte the game
+            // names it by; a part past it keeps its light ranges only.
+            let Ok(part_index) = u8::try_from(part_index) else {
+                logging::gap!((), "world section: a part past 255 has no render-argument byte; its draw is left out");
+                continue;
+            };
             if part.transparent {
                 self.transparents.push(TransparentDraw {
                     owner,
