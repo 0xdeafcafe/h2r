@@ -18,6 +18,21 @@ use super::{presence::PlayerMove, stream::Stream};
 
 #[cfg(unix)]
 mod lab;
+
+/// The relay child a lab connection (`lab://HOST/ID`) runs through. Dropping
+/// it ends the connection.
+#[cfg(unix)]
+pub(crate) struct LabHold(#[allow(dead_code)] lab::Relay);
+
+/// Connects to a lab endpoint through the `h2-lab studio` relay, for a reader
+/// outside the link (the Director's own connection).
+#[cfg(unix)]
+pub(crate) fn lab_client(
+    ep: &Endpoint,
+    timeout: Duration,
+) -> Result<(agent_proto::Client, LabHold), String> {
+    lab::connect(ep, timeout).map(|(client, relay)| (client, LabHold(relay)))
+}
 mod object;
 pub(super) use object::ObjectDispatch;
 

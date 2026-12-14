@@ -85,24 +85,44 @@ pub trait GameLink {
 pub struct ClientLink {
     client: Client,
     methods: Vec<String>,
+    /// The relay child of a lab game's connection, held while the link is.
+    #[cfg(unix)]
+    _relay: Option<crate::play::link::LabHold>,
 }
 
 impl ClientLink {
     pub fn connect(endpoint: &Endpoint) -> Result<ClientLink, String> {
-        let client = Client::connect_with_timeout(endpoint, Some(Duration::from_secs(5)))
-            .map_err(|e| format!("connecting to the paired game at {endpoint}: {e}"))?;
-        client
-            .set_timeout(Some(Duration::from_secs(10)))
-            .map_err(|e| format!("{endpoint}: {e}"))?;
+        // A lab game answers through the relay child (`play::link::lab_client`).
+        #[cfg(unix)]
+        let (client, relay) = if matches!(endpoint, Endpoint::Lab { .. }) {
+            let (client, relay) =
+                crate::play::link::lab_client(endpoint, Duration::from_secs(10))?;
+            (client, Some(relay))
+        } else {
+            (Self::direct(endpoint)?, None)
+        };
+        #[cfg(not(unix))]
+        let client = Self::direct(endpoint)?;
         let mut link = ClientLink {
             client,
             methods: Vec::new(),
+            #[cfg(unix)]
+            _relay: relay,
         };
         let methods = link.call(agent_proto::method::METHODS, Value::Null)?;
         link.methods = serde_json::from_value(methods).map_err(|_| {
             "session.methods answered something other than a list of names".to_owned()
         })?;
         Ok(link)
+    }
+
+    fn direct(endpoint: &Endpoint) -> Result<Client, String> {
+        let client = Client::connect_with_timeout(endpoint, Some(Duration::from_secs(5)))
+            .map_err(|e| format!("connecting to the paired game at {endpoint}: {e}"))?;
+        client
+            .set_timeout(Some(Duration::from_secs(10)))
+            .map_err(|e| format!("{endpoint}: {e}"))?;
+        Ok(client)
     }
 }
 
