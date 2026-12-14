@@ -1305,7 +1305,7 @@ fn test_bounce() {
     assert_eq!(run(&records, 0.0)[..4], [0.125, 0.25, 0.75, 1.0], "indoor spill survives night");
 
     let dim = wgpu::TextureViewDimension::D3;
-    let view = gpu.texture(dim, (1, 1, 1), &[[0; 4]]);
+    let view = gpu.texture(dim, [1, 1, 1], &[[0; 4]]);
     let atlas = common::GpuTexture { binding: psh::DYNAMIC_GI_BINDINGS[0], view, dim };
     records[4..7].fill(0.125); // ambient
     records[8..11].copy_from_slice(&[0.5, 0.25, 0.125]); // warm bounce
