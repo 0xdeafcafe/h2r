@@ -183,6 +183,15 @@ row charges dispatch and any wait on the machine thread. Concurrent CPU
 time stays out of the wall total. The [inline arm](../../runtime/switches.md)
 does all that work on the machine thread.
 
+For [lab sim](../../apps/cli/lab-runs.md) arms named `base` and `fast`,
+run `python3 scripts/sim-attribution/loop.py DIR` on the fetched directory.
+The default is three repeats of 5,400 ticks. Use `--repeat` and `--ticks`
+for other sizes. The check requires loaded nav, matching complete gameplay
+and component series, and reconciled outside times for every run.
+
+The table shows each row's median in ms. Only indented rows belong to
+the gap. Their individual medians need not sum to the median gap.
+
 With `H2_DISPATCH_STATS=1`, the report includes `dispatch_per_tick`
 for the observed match interval. It records the CALLs, JUMPs, RESUMEs,
 RETURNs, STOPs and FAULTs that native generated handlers hand back to the
