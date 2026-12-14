@@ -1068,7 +1068,7 @@ fn part_levels(
     }
     let mut dropped = HashSet::new();
     for l in levels {
-        let part = (l.owner, u32::from(l.part));
+        let part = (l.owner, l.part);
         let Some(material) = gpu.part_material(part) else { continue };
         if absent.contains(&(material, l.level)) {
             dropped.insert(part);
@@ -1920,7 +1920,7 @@ fn load_ready(
     // of them back: it is the gap `draw_scene` names
     // (docs/engine/native-render/lighting/gpu-lightmaps.md, "What layer 3 draws").
     let unread_pages = (!rejected_pages.is_empty()).then(|| format!("{} lightmap pages did not decode", rejected_pages.len()));
-    let mut missing_opaque = HashMap::<Owner, Vec<u8>>::new();
+    let mut missing_opaque = HashMap::<Owner, Vec<u32>>::new();
     for draw in world.draws.iter().filter(|d| !accepts(d) && !absent_opaque.contains(&d.material)) {
         missing_opaque.entry(draw.owner).or_default().push(draw.part);
     }
@@ -1945,7 +1945,7 @@ fn load_ready(
         native_render::world::material_level(*slot).is_some_and(|(base, l)| levels.get(&base).is_some_and(|v| v.contains(&l)))
     }));
     let parts = part_set(&world, &layer3.shaders);
-    let mut section_parts = HashMap::<Owner, Vec<u8>>::new();
+    let mut section_parts = HashMap::<Owner, Vec<u32>>::new();
     for &(owner, part) in parts.keys() {
         section_parts.entry(owner).or_default().push(part);
     }

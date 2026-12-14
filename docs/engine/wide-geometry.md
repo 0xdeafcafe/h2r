@@ -1,7 +1,7 @@
 # Wide geometry: a level past the retail polygon caps
 
-Status: Design. Nothing here is built.
-Code: none (the store goes in `crates/engine/level-geo`, its tag group in `crates/formats/tags`). Tests: none.
+Status: Design. Built: the store, its ids and limits, the `wgeo` tag with its render block, the loader that reads it with admission, and `u32` section and part indices through the renderer (slice W1, less its converters and the readers of "What the guest keeps"). Not built: W3 to W7.
+Code: `crates/engine/level-geo` (`LevelGeo`, `GeoLimits`, `GeoCaps`, `WideSection`, `wgeo`), `crates/formats/tag-defs-data/defs/wgeo.txt`, `native_render::load::wide_geometry`. Tests: `level-geo`'s unit tests, `every_disc_section_survives_the_wide_block` (`crates/engine/native-render/tests/wide_twin.rs`, on the disc).
 Switch: none. A map is wide when it carries a `wgeo` tag; a map without one loads as it does today.
 
 A wide level keeps its drawn and collision geometry in blocks only Rust
@@ -50,7 +50,7 @@ depends on the other.
 | Source | Render sections | Collision | Guest copy |
 |---|---|---|---|
 | Retail map | `tags::geometry`, from the map file, as `native_render::load::load_world` reads it | decoded from the guest-resident bytes on the first query ([sim-rewrite-collision.md](sim-collision/sim-rewrite-collision.md) §4.1) | whole |
-| Wide map | the `wgeo` render block | the `wgeo` collision block, in `sim_collision::Bsp`'s decoded layout | the `sbsp` with empty geometry blocks: no section resource, zero collision counts |
+| Wide map | the `wgeo` render block | the `wgeo` collision block, in `sim_collision::Bsp`'s decoded layout | the `sbsp` with each section cut down to its part table ([What the guest keeps](#what-the-guest-keeps)); zero collision counts from W3 |
 
 The kernels are the ones retail maps run. A wide map differs only in
 where the arrays come from and in having no guest copy to read.
@@ -60,6 +60,29 @@ other geometry outside the BSP: what the editor publishes while a game
 runs. A wide level is the stored form, written into the map by a converter
 or Studio. Both reach the lifted code the same way: as a hit with no
 surface word and as keys of a type retail never emits.
+
+### What the guest keeps
+
+A wide structure's `sbsp` keeps what names a part and drops what draws
+it. Each cluster's and each instanced geometry definition's section block
+holds its part table, the `0x48`-byte records in the wide section's part
+order, with every index range zero, and no vertices or indices. The
+block is a resource the cache loads like any other, so the readers below
+work as they do on a retail map.
+
+| Reader | Reads | On a wide map |
+|---|---|---|
+| The record walk (`engine::render_loop::world_walk`, `touch` and the data pointer at section `+0x50`) | the block's residency | resident: the block is small and loads with the level |
+| The light items (`engine::render::light_gather::items`), the light groups (`scene_extract::light_groups`), the layer build (`render_bridge::native_world::scene_build`, `0x4cbf0`) | the part count; a part's type, material and visibility fields | unchanged; the draw's range is the `World`'s, found by owner and part |
+| A guest layer item | a part as the low byte of its render argument | `GeoLimits::section_parts` is at most 256 on a wide map |
+| The lightmap sample under an object (`engine::sim_lightmap::object::ray`, `sample`) and the decal shade's lifted `0x14ac60` | the leaf triangle runs (`bsp+0x30`, `+0x50`; a definition's `+0xbc`, `+0xc4`), then the section's `u16` indices and vertices | the runs are written empty, so a hit resolves no triangle and no section is read; the object takes its game's probe light |
+| Readers of the map file (`tags::structure::GeometryHeader::load`): the lightmap bake's scene (`cmd-live`), Studio's geometry tools, `structure-import`, the debug views | whole sections | read `LevelGeo` through `native_render::load::wide_geometry`; a reader not moved finds sections with parts and no triangles |
+
+`wide_geometry` refuses a map whose guest part table and wide section
+disagree on a section's part count. Sampling a lightmap under an object
+on a wide map needs the leaf runs in a wide form, a `lit` block no slice
+builds: a level whose objects are lit that way stays inside the caps or
+keeps its retail sections.
 
 ### The `wgeo` tag
 
@@ -152,13 +175,13 @@ that half works.
 | Slice | Builds | Lifted code that leaves | Proof |
 |---|---|---|---|
 | **W0** census and baseline | no engine code. `h2 graph build` on the tree, then the lifted callers of each Rust entry that turns an id into geometry; `profile.entries` over those ranges, `render.frame` and `sim.ledger` on one retail map and one Halo 3 map | none | a dated note under `docs/engine/notes/` |
-| **W1** wide render sections | `level-geo` with `GeoLimits`, the `wgeo` render block and decoder, `u32` section and part ranges through `native-render` and `frame-scene`; `sim_lightmap`'s surface ray reads `LevelGeo` | the section's guest cache residency (`touch` in `render_loop/world_walk.rs`) on wide maps | render twin |
+| **W1** wide render sections | `level-geo` with `GeoLimits`, the `wgeo` render block and decoder, `u32` section and part ranges through `native-render` and `frame-scene`; the part-count check of "What the guest keeps"; the map-file readers there moved to `LevelGeo` | none | render twin |
 | **W2** typed ids | the id newtypes and boundary functions through `sim-collision`, `sim-collision-bridge`, `scene-extract` and `sim-havok::structure`; no behaviour change | none | the existing differentials, unchanged |
 | **W3** wide collision | `Bsp` with `u32` ids, the `wgeo` collision block as a decode source, `WideHit`, the three readers of "Ids at the guest boundary" | none; no entry has a lifted fallback ([collision-queries.md](sim-collision/collision-queries.md), "Bails and stats") | collision twin, subdivision twin |
 | **W4** physics on wide surfaces | `StructureGeo`; type 7 keys answered by the two entries that answer live faces (`HAVOK_LEVEL_KEYS` `0x1eece0`, `HAVOK_LEVEL_CHILD` `0x1ef950`), the polygon written as `sim_havok::structure::build_live` writes one; then the level-mesh agents (`0x2ea410`, `0x2eb990`, `0x2fa2f0`, `0x2faa60`, `0x2fb150`) and the builder `0x1edd00` as a full replacement | on a wide map the lifted key filter and getter are never reached; the five agents and the builder's decline path leave for every map | disc polygon sweep through both sources; the weld oracle (`sim_physics`) installed against a trace |
 | **W5** decals | the `Decals` store and the builder over `LevelGeo` ([Decals](#decals)) | the island under `0x17ee20` (18 functions), the pool allocator | decal differential |
 | **W6** clusters past 512 | visible-set rows and flood pools sized from the map; object marks in Rust | the guest's 512-entry mark array | left out until a map needs it |
-| **W7** converters | `h1-convert` and `h3-convert` write `wgeo` for a level past a cap; delete spill clusters, the zone partition and cut, the campaign slot switches and the merge budgets | none | each converted level's render census and query sweep |
+| **W7** converters | `h1-convert` and `h3-convert` write `wgeo` for a level past a cap. With W1: the render block, the part-table sections and empty leaf runs, and the spill clusters go (their link portals, sound, atmosphere and sky inheritance, zone relinking and lighting layout). With W3: the zone partition and cut, the campaign slot switches and the merge budgets, which the collision caps hold | none | each converted level's render census and query sweep |
 
 W1 and W2 start together. W3 follows W2; W4 and W5 follow W3. W7 lands
 per block as its slice does. A level inside every retail cap is still
@@ -213,6 +236,8 @@ shared edge.
 - A wide map has no guest geometry, so a lifted reader of it finds
   nothing. Admission keeps such a map from loading; a reader met at run
   time logs a gap once and carries on.
+- A wide section has at most 256 parts while a guest layer item names a
+  part by a byte. The `World`'s own part index is `u32`.
 - `GeoLimits::clusters` stays at or under 32,767 while a lifted function
   reads a location's cluster.
 - Types 1 to 5 are retail's keys and type 6 is a live hull face or a
@@ -261,7 +286,12 @@ shared edge.
   hit's leaf, surface and plane word; the census read the decal, item,
   pathfinding and lighting paths.
 - Whether anything lifted reads a cluster section's vertices beyond the
-  cache `touch` and draws of materials the native renderer refuses.
+  decal shade's `0x14ac60` and draws of materials the native renderer
+  refuses, and whether anything lifted reads a section's visibility table
+  (`0x44f7a`) or a lighting hit's offset in its part (`+0x24`).
+- That the record walk, the light items and the layer build draw a wide
+  structure from a part table with zero ranges: read from the code, not
+  run.
 - Frame time, collision cost and memory on a Halo 3 level at run time.
 
 ## Related
