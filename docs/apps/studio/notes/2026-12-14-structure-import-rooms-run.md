@@ -97,7 +97,7 @@ import compiles them again (`a_disc_level_goes_out_and_comes_back`).
 | Collision surfaces out, own and instances | 6,666 and 3,208 | 6,562 and 4,771 |
 | Portals out | 95 | 125 |
 | Collision surfaces in | 9,526 | 10,401 |
-| Collision faces under another on one plane, left out | not read | 306 of 339 overlapping |
+| Collision faces under another on one plane, left out | 18 of 22 overlapping | 306 of 339 overlapping |
 | Rooms | 81, 159 pockets folded | 71, 558 pockets folded |
 | Portals written, portal faces in, idle | 118, 115, 29 | 121, 135, 29 |
 | Drawn faces cut, unplaced | 697, 200 | 1,329, 429 |
