@@ -144,7 +144,9 @@ belong to free slots.
 
 Level Select, Rally Point and Review Mission use the mission card
 first, then its explicitly named picture. A partial import without either
-uses the campaign's picker cover when available. The automatic CE import
+uses the campaign’s picker cover when available.
+
+The automatic CE import
 supplies disc thumbnails when Studio cards are absent. A CE or Halo 3
 mission with no picture or cover leaves the picture area blank.
 Locked rows hide the mission art until confirmation.
