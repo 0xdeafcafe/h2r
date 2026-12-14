@@ -336,10 +336,13 @@ flowchart LR
   executor; the body's seat at `0x185be0` replaces that chain there, and
   `0x1a50a0` is not a phantom seat, so a phantom never runs them.
 - **Nested timing.** Under `H2_SIM_NEST=1` each segment is a `rust`
-  frame at its seat's entry and each call made in place a `guest` frame
-  at its target ([sim-attribution.md](sim-attribution.md#nested-timing-by-call-target)),
-  so `phantom_build`'s guest `186ab0` keeps only the dispatch and the
-  hand-offs as its own time.
+  frame at its seat's entry, each call made in place a `guest` frame
+  at its target, and each call left to the runner a `handed` gap keyed
+  by its callee, from the leave to the seat's resume at the site
+  ([sim-attribution.md](sim-attribution.md#nested-timing-by-call-target)).
+  `phantom_build`'s guest `186ab0` keeps only the runner's dispatch
+  into the builder as its own time; `wall.phantom_handoffs_by_reason`
+  says why each call was left.
 - **Proof counters.** The control update's device arm keeps
   host statics (above), so a phantom's control updates count towards the
   live arms' proof. Until an arm is proven its bound read declines, and
