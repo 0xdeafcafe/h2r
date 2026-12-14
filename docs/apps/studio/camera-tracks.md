@@ -58,7 +58,11 @@ camera reads the track every frame it places itself (`0x0023cbb0`,
 4. **Drag.** `camera_track_gesture` moves one point's offset each frame
    and keeps the points from before the drag; `camera_track_end_gesture`
    writes once and pushes one undo step. The side view and the World
-   gizmo both drag this way.
+   gizmo both drag this way. A side view press (`side_press`) selects the
+   handle under the pointer and holds that point, the pointer's offset
+   from it and the view's fit; only past 4 points of travel
+   (`DRAG_START`, `side_hold`) does the held point follow, in that fit
+   until release (`side_release`). A click alone writes nothing.
 5. **New.** `camera_track_new` copies `globals\default_unit_camera_track`
    (or `from`) and conjugates every orientation when its pitch falls
    (`jma::camera_track::falls`, `flip`). New tag seeds a `trak` the same
@@ -128,7 +132,7 @@ it to `ui/camera_track::draw`); the YAML stays under **Source**.
 | wheel | Pitch bar, side view, a World handle, the inset | scrub 5 degrees a notch |
 | click a handle | side view, World | select the point (and its row) |
 | click a row | Points | select the point (and its handles) |
-| drag a handle | side view | forward and up offset, one undo step |
+| drag a handle past 4 points | side view | that point's forward and up offset, one undo step (a click only selects) |
 | type a value, leave the field | Points | that point's pitch or offset, one undo step |
 | right-click a handle or row | anywhere | add before, add after, remove, trade offsets with a neighbour |
 

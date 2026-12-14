@@ -263,3 +263,41 @@ fn a_map_or_repository_track_is_read_only_here() {
     let e = api.call(&mut app, m::CAMERA_TRACK_READ, json!({"track": "weap:objects\\x"})).unwrap_err();
     assert!(e.message.contains("not a camera track"), "{e}");
 }
+
+#[test]
+fn a_click_on_another_side_view_handle_selects_it_and_writes_nothing() {
+    use crate::ui::camera_track::{SideView, side_hold, side_press, side_release};
+    let (t, mut app, mut api) = setup("ct-side-click");
+    call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": ITEM, "point": 2}));
+    let written = source(&t, "tags/camera/test.trak.yaml");
+    let points = track::with(|e| e.track.points.clone());
+    let view = SideView::fit(&points, [0.0, 0.0], 400.0);
+    let b = view.to(points[5].position[0], points[5].position[2]);
+    // Point 2 selected, a press on point 5 and a tremble short of a drag.
+    let mut held = side_press(view, &points, [b[0] + 2.0, b[1]]).expect("point 5's handle");
+    side_hold(&mut app, &mut held, [b[0] + 4.5, b[1] + 1.0]);
+    side_release(&mut app, &held);
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(v["editor"]["selected"], 5);
+    assert_eq!(v["editor"]["undo"], 0, "a click is no edit");
+    assert_eq!(v["points"][2]["position"], json!(points[2].position));
+    assert_eq!(v["points"][5]["position"], json!(points[5].position));
+    assert_eq!(source(&t, "tags/camera/test.trak.yaml"), written, "a click writes nothing");
+    // A drag moves the point pressed, from where the pointer took it, and
+    // nothing else: one undo step.
+    let mut held = side_press(view, &points, [b[0] + 2.0, b[1]]).expect("point 5's handle");
+    side_hold(&mut app, &mut held, [b[0] + 32.0, b[1]]);
+    side_hold(&mut app, &mut held, [b[0] + 32.0, b[1] - 10.0]);
+    side_release(&mut app, &held);
+    let [f, u] = view.offset([b[0] + 30.0, b[1] - 10.0]);
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    let at = &v["points"][5]["position"];
+    assert!((at[0].as_f64().unwrap() - f64::from(f)).abs() < 1e-4, "{at}");
+    assert_eq!(at[1].as_f64().unwrap(), f64::from(points[5].position[1]));
+    assert!((at[2].as_f64().unwrap() - f64::from(u)).abs() < 1e-4, "{at}");
+    for i in (0..9).filter(|&i| i != 5) {
+        assert_eq!(v["points"][i]["position"], json!(points[i].position), "point {i}");
+    }
+    assert_eq!(v["editor"]["undo"], 1);
+    assert_ne!(source(&t, "tags/camera/test.trak.yaml"), written);
+}

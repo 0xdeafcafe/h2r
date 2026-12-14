@@ -16,8 +16,9 @@ use crate::app::assets::camera_track::{self as track, PointEdit};
 use crate::theme;
 
 thread_local! {
-    /// The side view's drag runs (the World gizmo has its own).
-    static SIDE_DRAG: Cell<bool> = const { Cell::new(false) };
+    /// The side view handle held, press to release (the World gizmo has
+    /// its own).
+    static SIDE_DRAG: Cell<Option<SideDrag>> = const { Cell::new(None) };
     /// The table field being typed in and its value so far.
     static TYPED: Cell<Option<(usize, f32)>> = const { Cell::new(None) };
 }
@@ -26,6 +27,8 @@ thread_local! {
 const SIDE_H: f32 = 220.0;
 /// How near the pointer picks a handle, points.
 const PICK: f32 = 8.0;
+/// How far the pointer goes from a press before it drags the point, points.
+const DRAG_START: f32 = 4.0;
 /// Degrees a wheel notch scrubs.
 const WHEEL_DEGREES: f32 = 5.0;
 
@@ -181,26 +184,20 @@ fn scrub_bar(ui: &Ui, pitch: f32) -> Option<f32> {
 
 /// The side view: forward to the right, up up, the camera marker a cross
 /// at the origin, the track through the points, each point's look and the
-/// scrubbed camera in green. A handle drags its forward and up offset; the
-/// wheel scrubs the pitch; a right click opens the point's menu.
+/// scrubbed camera in green. A press on a handle selects it; dragging it
+/// past [`DRAG_START`] moves its forward and up offset ([`side_press`],
+/// [`side_hold`], [`side_release`]); the wheel scrubs the pitch; a right
+/// click opens the point's menu.
 fn side_view(ui: &Ui, app: &mut App, points: &[Point], selected: Option<usize>, pitch: f32) {
     let width = ui.content_region_avail()[0].max(120.0);
     ui.invisible_button("##ct-side", [width, SIDE_H]);
     let [x0, y0] = ui.item_rect_min();
     let hovered = ui.is_item_hovered();
     let active = ui.is_item_active();
-    // Bounds over the points and the marker, square, with a margin.
-    let (mut lo, mut hi) = ([0.0f32, 0.0], [0.0f32, 0.0]);
-    for p in points {
-        lo = [lo[0].min(p.position[0]), lo[1].min(p.position[2])];
-        hi = [hi[0].max(p.position[0]), hi[1].max(p.position[2])];
-    }
-    let span = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1.0) * 1.25;
-    let scale = (width.min(SIDE_H) / span).max(1.0);
-    let centre = [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5];
-    let mid = [x0 + width * 0.5, y0 + SIDE_H * 0.5];
-    let to = |f: f32, u: f32| [mid[0] + (f - centre[0]) * scale, mid[1] - (u - centre[1]) * scale];
-    let from = |s: [f32; 2]| [centre[0] + (s[0] - mid[0]) / scale, centre[1] - (s[1] - mid[1]) / scale];
+    // While a handle is held the view keeps the fit it had at the press.
+    let held = SIDE_DRAG.with(Cell::get);
+    let view = held.map_or_else(|| SideView::fit(points, [x0, y0], width), |d| d.view);
+    let to = |f: f32, u: f32| view.to(f, u);
     let dl = ui.get_window_draw_list();
     dl.add_rect([x0, y0], [x0 + width, y0 + SIDE_H], theme::INPUT).filled(true).build();
     let origin = to(0.0, 0.0);
@@ -228,23 +225,12 @@ fn side_view(ui: &Ui, app: &mut App, points: &[Point], selected: Option<usize>, 
         dl.add_circle(s, 4.0, theme::OK).build();
     }
     let mouse = ui.io().mouse_pos();
-    let near = screen
-        .iter()
-        .enumerate()
-        .map(|(i, s)| (i, (s[0] - mouse[0]).hypot(s[1] - mouse[1])))
-        .filter(|(_, d)| *d <= PICK)
-        .min_by(|a, b| a.1.total_cmp(&b.1))
-        .map(|(i, _)| i);
     if hovered && ui.is_mouse_clicked(MouseButton::Left) {
-        track::with(|e| e.selected = near);
-        if let Some(i) = near {
-            app.camera_track_gesture(i, points[i].position);
-            SIDE_DRAG.with(|d| d.set(true));
-        }
+        SIDE_DRAG.with(|d| d.set(side_press(view, points, mouse)));
     }
     if hovered
         && ui.is_mouse_clicked(MouseButton::Right)
-        && let Some(i) = near
+        && let Some(i) = view.near(points, mouse)
     {
         track::with(|e| e.selected = Some(i));
         ui.open_popup("##ct-side-menu");
@@ -255,14 +241,118 @@ fn side_view(ui: &Ui, app: &mut App, points: &[Point], selected: Option<usize>, 
             crate::api::camera_track::scrub_at(pitch + wheel * WHEEL_DEGREES);
         }
     }
-    let dragging = SIDE_DRAG.with(Cell::get);
-    if dragging && active && let Some(i) = selected {
-        let [f, u] = from(mouse);
-        let left = points.get(i).map_or(0.0, |p| p.position[1]);
-        app.camera_track_gesture(i, [f, left, u]);
+    if let Some(mut d) = SIDE_DRAG.with(Cell::get) {
+        if active {
+            side_hold(app, &mut d, mouse);
+            SIDE_DRAG.with(|c| c.set(Some(d)));
+        } else {
+            SIDE_DRAG.with(|c| c.set(None));
+            side_release(app, &d);
+        }
     }
-    if dragging && !active {
-        SIDE_DRAG.with(|d| d.set(false));
+}
+
+/// The side view's fit: offsets (forward, up) to the screen and back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SideView {
+    centre: [f32; 2],
+    scale: f32,
+    mid: [f32; 2],
+}
+
+impl SideView {
+    /// The fit over the points and the marker, square, with a margin, in
+    /// the view whose top left is `at` and whose width is `width`.
+    pub(crate) fn fit(points: &[Point], at: [f32; 2], width: f32) -> Self {
+        let (mut lo, mut hi) = ([0.0f32, 0.0], [0.0f32, 0.0]);
+        for p in points {
+            lo = [lo[0].min(p.position[0]), lo[1].min(p.position[2])];
+            hi = [hi[0].max(p.position[0]), hi[1].max(p.position[2])];
+        }
+        let span = (hi[0] - lo[0]).max(hi[1] - lo[1]).max(1.0) * 1.25;
+        SideView {
+            centre: [(lo[0] + hi[0]) * 0.5, (lo[1] + hi[1]) * 0.5],
+            scale: (width.min(SIDE_H) / span).max(1.0),
+            mid: [at[0] + width * 0.5, at[1] + SIDE_H * 0.5],
+        }
+    }
+
+    /// Where the offset `f` forward, `u` up is drawn.
+    pub(crate) fn to(&self, f: f32, u: f32) -> [f32; 2] {
+        [self.mid[0] + (f - self.centre[0]) * self.scale, self.mid[1] - (u - self.centre[1]) * self.scale]
+    }
+
+    /// The offset (forward, up) drawn at `s`.
+    pub(crate) fn offset(&self, s: [f32; 2]) -> [f32; 2] {
+        [self.centre[0] + (s[0] - self.mid[0]) / self.scale, self.centre[1] - (s[1] - self.mid[1]) / self.scale]
+    }
+
+    /// The handle nearest `mouse` within [`PICK`].
+    fn near(&self, points: &[Point], mouse: [f32; 2]) -> Option<usize> {
+        points
+            .iter()
+            .enumerate()
+            .map(|(i, p)| {
+                let s = self.to(p.position[0], p.position[2]);
+                (i, (s[0] - mouse[0]).hypot(s[1] - mouse[1]))
+            })
+            .filter(|(_, d)| *d <= PICK)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(i, _)| i)
+    }
+}
+
+/// A side view handle held from its press to its release: the point
+/// pressed, where the pointer took it, and the view's fit at the press,
+/// kept so the handle stays under the pointer while the bounds change.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct SideDrag {
+    index: usize,
+    press: [f32; 2],
+    /// The handle's screen position less the pointer's at the press.
+    grab: [f32; 2],
+    /// The point's left offset, which the side view does not show.
+    left: f32,
+    view: SideView,
+    /// The pointer has gone past [`DRAG_START`]: the press is a drag.
+    moving: bool,
+}
+
+/// A press at `mouse`: selects the handle under it (none: clears the
+/// selection) and holds it. Writes nothing.
+pub(crate) fn side_press(view: SideView, points: &[Point], mouse: [f32; 2]) -> Option<SideDrag> {
+    let near = view.near(points, mouse);
+    track::with(|e| e.selected = near);
+    let index = near?;
+    let p = points[index].position;
+    let s = view.to(p[0], p[2]);
+    Some(SideDrag {
+        index,
+        press: mouse,
+        grab: [s[0] - mouse[0], s[1] - mouse[1]],
+        left: p[1],
+        view,
+        moving: false,
+    })
+}
+
+/// The pointer at `mouse` while `drag` is held: once it has gone past
+/// [`DRAG_START`] from the press, the held point (and only it) follows.
+pub(crate) fn side_hold(app: &mut App, drag: &mut SideDrag, mouse: [f32; 2]) {
+    if !drag.moving {
+        if (mouse[0] - drag.press[0]).hypot(mouse[1] - drag.press[1]) < DRAG_START {
+            return;
+        }
+        drag.moving = true;
+    }
+    let [f, u] = drag.view.offset([mouse[0] + drag.grab[0], mouse[1] + drag.grab[1]]);
+    app.camera_track_gesture(drag.index, [f, drag.left, u]);
+}
+
+/// The release of `drag`: a drag is one undo step, written; a click
+/// alone writes nothing.
+pub(crate) fn side_release(app: &mut App, drag: &SideDrag) {
+    if drag.moving {
         app.camera_track_end_gesture();
     }
 }
