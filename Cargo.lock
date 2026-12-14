@@ -10556,11 +10556,13 @@ name = "starter-map"
 version = "0.1.0"
 dependencies = [
  "blockout-build",
+ "collision-build",
  "content",
  "content-kit",
  "forge-build",
  "forge-doc",
  "forge-shapes",
+ "h1-convert",
  "map",
  "scenario-edit",
  "serde",
