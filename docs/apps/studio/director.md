@@ -1,7 +1,7 @@
 # The Director
 
 Status: Built. Studio watches a paired Firefight game, applies a room plan's local rules and, when asked, lets a model on the owner's Rush account nudge the fight; every action goes through one gate. Not verified against a real paired game and Rush session in this page's tests (see "Not verified").
-Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the terrain builder, `terrain.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
+Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the terrain builder, `terrain.rs`; the place banks, `places.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
 The game type the Director runs is called Incursion: that is the name on menus, variants and player-facing pages, and "the Director" names this tool and its `director.*` methods.
@@ -31,7 +31,7 @@ Pair a game first (`game.list`, `game.connect`), with Firefight running and the 
 
 `director.start` takes `agent` (`claude` or `codex`), `model`, `effort`, `plan`, `max_turns` (1 to 400, default 150), `cadence_s` (5 to 60, default 15), `dry_run` (judge and trace, send nothing) and, for `scripted`, `replies`. A rush run takes `agent` when named, else Codex when it is signed in to Rush, else Claude. Model and effort default to `gpt-6-luna` and `low` for Codex, `haiku` and `low` for Claude. It refuses when no game is paired, the game lists no `firefight.state`, Firefight is not running, the game is not the host or a run is on; for `rush` also when there is no `rush`, it is older than the Director's minimum, no account is signed in, the named agent is not, Studio has no director socket (`--no-listen`) or the account check has not answered yet (call again). `director.plans` lists the room plans; a run with no `plan` uses the first.
 
-`start`, `act` and `rate` are owner only (`scope::OWNER_ONLY`): the Chat's session is refused them with `owner_only`, since `start` opens a model session on the owner's account, `act` changes the owner's game and `rate` is the owner's verdict. The Director's own socket is admitted `director.act` and `director.obs` ([The fences](#the-fences)). A coding agent on the ordinary socket leaves the three to the owner too ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
+`start`, `act` and `rate` are owner only (`scope::OWNER_ONLY`): the Chat's session is refused them with `owner_only`, since `start` opens a model session on the owner's account, `act` changes the owner's game and `rate` is the owner's verdict. The Director's own socket is admitted `director.act`, `director.obs`, `director.terrain` and `director.places` ([The fences](#the-fences)). A coding agent on the ordinary socket leaves the three to the owner too ([Studio agent skill](../../../.claude/skills/h2-studio-agent/SKILL.md), section 4).
 
 ## The Rush conversation
 
@@ -75,14 +75,14 @@ Console, Director shows the session's first eight characters in the account row.
 
 | Fence | Holds |
 |---|---|
-| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act`, `director.obs` and `director.terrain` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
+| The director socket | `Listener::director` carries `Actor::Director` and admits `director.act`, `director.obs`, `director.terrain` and `director.places` only (`api/scope.rs`, `DIRECTOR_ADMITTED`); every other method is refused with `data: {scope: "director", why: "not_admitted"}`. The session's `director.act` is judged as source `rush` and needs the run's id |
 | The gate | `Gate::judge` checks every action ([The gate](#the-gate)); the model cannot reach the game another way |
 
 The model runs unsandboxed in Codex's `full-access` mode, so these two are the whole fence; the first message tells it the command only talks to Studio and to run it outside any sandbox. The owner is told when the Director starts.
 
 ### The pushes
 
-Plain lines, not JSON (`brain/text.rs`). The first message is `assets/director/first.md` with the catalogue and the first plan and run id appended; it is byte-stable for one catalogue and plan.
+Plain lines, not JSON (`brain/text.rs`). The first message is `assets/director/first.md` with the catalogue and the first plan and run id appended; the places of the map follow the plan; it is byte-stable for one catalogue and plan.
 
 | Push | Sent | Lines |
 |---|---|---|
@@ -142,7 +142,8 @@ Each run writes `director/runs/<run>.jsonl` under the data root, one JSON row a 
 | `push` | A message to the model: trigger, mid-turn or not, bytes, hash |
 | `decision` | Source, trigger (`cadence`, `death`, `wave`, `idle`, `pace`, `rule:<n>`, `manual`), the push it answers, latency, the reply (actions and `why`) |
 | `gate` | The verdicts of a decision |
-| `apply` | The game call sent, with the command's tick and `seq` |
+| `apply` | The game call sent, with the command's tick and `seq` (none for `world.patch.set`) |
+| `place` | One place or Director terrain judged: `{id, cells, source, verdict, reason}`, `verdict` `ok` or `refused` (also a failed apply), `reason` empty for `ok`; written for every `open_place` and every `director.terrain` with `apply` from the Director's socket, besides the verb's own `decision`, `gate` and `apply` rows |
 | `turn` | One model turn: its push, length, calls and last words |
 | `words` | What the model said and called in a turn, read at its end (below) |
 | `outcome` | Pace, vitals, deaths and kills 5, 15 and 60 s after an applied action |
@@ -187,7 +188,7 @@ Rush keeps no readable conversation for a Codex session: its first read answers 
 | `stale` | The reply answered an older observation or plan |
 | `refused` | Not applied, with a reason of at most 120 bytes |
 
-The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `director_budget`, `reach` or `confirm`. A reply carries at most three actions and a `why` of at most 160 bytes; a slot not in the director's own squads is refused.
+The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `director_budget`, `reach` or `confirm`. For `open_place`: `ids` needs a place of the map's bank that is not open this run; `director_budget` allows one a `place_gap_s` (default 60 s) and `place_cells` (default 64) cells open in all, counting the terrain the Director built too; `reach` refuses while a live player is within `place_clear_wu` (default 12 wu) of any of the place's cells, measured in xy to the cell squares, or has no known position. The tuning is `GateTuning`; a refused or failed open leaves the place closed. A reply carries at most three actions and a `why` of at most 160 bytes; a slot not in the director's own squads is refused.
 
 ## Rate a run
 
@@ -199,6 +200,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 |---|---|---|
 | `director.status` | no | State, source, run, `t`, plan, `game` (`paired`, `firefight`, `role?`), `account` (`state`: `checking`, `ready`, `no_rush`, `old_rush`, `signed_out`; `claude`, `codex`, `socket`; `rush?`, `version?`, `why?`, `agent?`, `model?`, `session?`), `pace`, `decisions` (8), `meter`, and in a run `obs`, `trace`; `ended` after a self-ended run |
 | `director.plans` | no | `{plans: [{id, note, pace_target, threat_points, verbs, skulls, rules}]}` |
+| `director.places` | no | `{map, places: [{id, note, cells, open}]}`: the bank of `map` (default the run's game's map; case-insensitive), `open` for the run's own map; also the Director's own socket |
 | `director.start` | yes | `{run, trace, source, plan, agent?, model?, effort?, catalogue}` |
 | `director.stop` | no | `{run, seconds, decisions, applied, turns, score}` |
 | `director.obs` | no | The latest `obs/1`; also the Director's own socket |
@@ -207,7 +209,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 | `director.rate` | yes | `{run, score}` |
 | `director.runs` | no | `{runs: [{run, started, seconds, source, agent, turns, total, rating}]}`, newest first |
 | `director.replay` | no | `{out, cards, decisions, bytes}`: writes the replay page for a trace to `out` (see Replay) |
-| `director.terrain` | yes | `{report, patches}`, with `apply` also `{applied, ground, game}`: builds live terrain patches from a spec (see Terrain) |
+| `director.terrain` | yes | `{report, patches}`, with `apply` also `{applied, ground, game}`: builds live terrain patches from a spec (see Terrain); also the Director's own socket, where `apply` is judged as an `open_place` is |
 
 The `meter` is `{pushes, mid_turn, skipped, turns, acts, ok, clipped, refused, stale, waits, interrupts, fallbacks, act_ms_p50, act_ms_p95, turn_ms_p50, turn_ms_p95, cadence_s, slow, turns_left}`.
 
@@ -237,6 +239,24 @@ The header counts the verdicts: `applied` changed the game, `waited` is an accep
 The video is on the left with a bar under it: the pace now against the target over the run, one marker per decision (solid for the model, dashed for the rules; green applied, red refused, amber mixed) and the playhead. The right column is cards in time order: the plan, each push with a line of what it showed, the model's words and tool calls (`words` row), each decision's verbs with their parameters and `why`, the gate's verdicts (applied green, refused red with the check and the reason), the turn's end, the outcome and reaction windows, fallbacks and the final score. The card for the current time is highlighted and scrolled into view (the **follow** box turns that off); clicking a card or a marker, or the bar, seeks. The header holds the run id, model, effort, seconds, turns, applied and refused counts and the median push to decision latency.
 
 A trace from before the `words` row shows the cards without the model's words.
+
+## Places
+
+A place is a named, ready-made [terrain spec](#terrain) a plan may open in the paired game: new ground for the fight to move onto. The banks are `assets/director/places/<map>.json`, compiled in (`director/places.rs`): `{"map", "places": [{"id", "note", "spec"}]}`, an `id` of 1 to 32 characters of `a-z`, `0-9` and `-`, a `note` of at most 120 bytes and a `spec` that `terrain::validate` accepts (checked at load, and by the tests). `places::for_map(name)` finds a bank by map name without case, by the last part of a path; an unknown map has none. Coagulation has `knoll`: two cells, a hill with a flat top and a ramp up from the south-west.
+
+`director.start` reads the map's name from the paired game's `edit.map` (`name`) and keeps its bank in the gate's `Catalogue.places`; a game that does not answer it leaves the run with no places. The verb is `open_place {place}`; a plan allows it only when its `verbs` lists `open_place`, as the six built-in plans do. `director.places {map?}` lists a bank as `{id, note, cells, open}`; the spec is never listed, and never shown to the model, which reads `places:` and a line `id: note (N cells, open|closed)` for each place in the first message and after each `[plan]`.
+
+An `open_place` is judged by the gate ([The gate](#the-gate)), then `apply` runs `terrain::run` with the place's id as the prefix: `Applied.method` is `world.patch.set`, `tick` is the game's answer's when it has one, and a failure is the `engine_error` and leaves the place closed. No `firefight.command` is sent. The gate remembers the places it opened this run and the cells they hold.
+
+The clear check reads `PlayerObs.pos`, the player's world position `[x, y, z]` (`None` when the game gave none, filled by `obs/build.rs` from the same read the zones use). Lattice cell `[i, j]` spans x `32i` to `32i+32`, y `32j` to `32j+32`; a place is not clear when a live player is within `place_clear_wu` of any of its cells in xy.
+
+| `GateTuning` | Default | Meaning |
+|---|---|---|
+| `place_gap_s` | 60 | seconds between two `open_place` actions |
+| `place_cells` | 64 | cells open in all, over every place and the Director's own terrain |
+| `place_clear_wu` | 12 | a live player nearer than this to the place's cells refuses it |
+
+The Director's session may also call `director.terrain` with `apply` on its own socket. The run applies it on its own game link after the same cell and clear checks against the latest observation; a refusal is `REFUSED` with the same reason. Both paths write a `place` trace row.
 
 ## Terrain
 
@@ -273,6 +293,8 @@ h2 studio director.terrain '{"prefix":"den","apply":true,"spec":{
     {"kind":"hole","at":[10,50],"radius":2}],
   "materials":{"flat":"starter/human_floor","steep":"starter/covenant_rock"}}}'
 ```
+
+The Director's session calls it on its own socket. There `apply` needs a run that is on and meets the checks of an `open_place` against the run's latest observation (a live player within `place_clear_wu` of the cells, or over `place_cells` open) and is refused with the same reason; the call writes one `place` row, and the terrain's cells count against `place_cells`. The owner's call is unchanged.
 
 ## Not verified
 
