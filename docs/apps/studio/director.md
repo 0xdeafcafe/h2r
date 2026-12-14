@@ -33,13 +33,13 @@ The network should invent and revise unseen routes, encounters and objectives wh
 ### Incursion pilot
 
 The Rush pilot offers fixed [layout and encounter options](#incursion-api). **Traversal** plays objectives and gates with zero Clankers. **Opposing bot pilot** is the default historical combat experiment. Neither supplies native squads.
-Studio checks `incursion.status.traversal_ready` before publishing the canyon. If the [host](../../extensions/agent/agent-api-sim.md#incursion-encounters) refuses or loses a traversal encounter, the run fails and the gate stays closed. Only the opposing bot pilot can bypass an unavailable encounter without another reward. A failed patrol deployment alone leaves the order in force.
+
 Pair Studio with a writable Incursion game and open **Console → Director → Incursion · Adaptive Director**. **Start Incursion** and **Observe** each open one silent session through the owner's Codex account in Rush.
 
 | Mode | What to expect |
 |---|---|
 | Start Incursion | Start alive on the pad of a fresh [private host](editor-scenario.md#new-maps). Resume play first. The host must report `incursion.status` ready and inactive, with no live patches or instances. Studio publishes the canyon and prepares the next place. |
-| Traversal (owner API) | Start on the same pad with `{"action":"start","source":"rush","traversal":true}`. Use `source: "scripted"` to exercise the route without a model. No patrol arrives. |
+| Traversal (owner API) | Start on the same pad with `{"action":"start","source":"rush","traversal":true}`. Studio checks `incursion.status.traversal_ready` before publishing the canyon. Use `source: "scripted"` to exercise the route without a model. |
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
@@ -53,7 +53,7 @@ The pilot supports one human and up to four destinations after the canyon. The D
 | Exit | Reach the exit after completing the order to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
 | Recovery | Respawn at the last entry reached, or on the pad before the first crossing. If both vehicle bays are blocked, continue on foot. Pausing preserves the last sample. Resuming requires the same map epoch. |
 
-If the [host encounter](../../extensions/agent/agent-api-sim.md#incursion-encounters) fails, stops or becomes inactive, Studio records a bypass and preserves earned progress without granting a new reward. If the patrol fails to deploy but the control still works, the player must hold it.
+If the [host](../../extensions/agent/agent-api-sim.md#incursion-encounters) refuses or loses a traversal encounter, the run fails and the gate stays closed. Only the **opposing bot pilot** can bypass an unavailable encounter, preserving earned progress without granting a new reward. If the patrol fails to deploy but the control still works, the player must hold it.
 
 ### Incursion API
 
@@ -68,6 +68,8 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 | `stop` | Requests shutdown and reports the current state. |
 
 For a visual check, call `director.incursion` with `{"action":"geometry","index":1,"design":{"kind":"shore","side":"south","scale":"wide"}}`. Omitted fields default to freight, north, split, compact and tunnel. `live.rs` returns anchors, routes, checks, counts and the full [region payloads](../../extensions/agent/agent-api-edit.md#incursion-regions) without pairing, writing files or publishing. Patches carry base64 heights, holes and weights, and instance hulls carry draw faces and collision planes.
+
+At each destination Studio checks two walks between the yard and dispatch in both directions with the gate closed. The front ramp follows `report.to_deck` and the east route through stores follows `report.checks.east_return`. The [offline pathfinding check](../../engine/sim-ai/actors-on-live-ground.md#incursion-corridor) in `report.checks.native_corridor` covers only the front approach across the seam and up the ramp. It runs without live actors.
 
 The scripted fixture proposes wide freight in a vehicle or compact landing on foot. It reserves the last of two revisions for a voluntary visit. A stop can suggest a shore with either control, a return can suggest a relay, and a visible return can prompt one patrol diversion per place.
 
