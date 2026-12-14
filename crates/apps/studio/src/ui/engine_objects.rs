@@ -288,8 +288,9 @@ mod tests {
     #[test]
     fn the_selected_line_says_reading_only_while_a_read_is_coming() {
         let nowhere = agent_proto::Endpoint::Unix(std::env::temp_dir().join(format!("h2e-objects-held-{}.sock", std::process::id())));
-        let mut live = Live { hold: true, ..Live::default() };
+        let mut live = Live::default();
         live.select(Some("weapon.e0000002".into()));
+        live.hold = true;
         assert_eq!(unread(&live), "Reading the object", "asked");
         live.want(Which::Objects);
         live.pump(Some((1, nowhere)), Instant::now());
