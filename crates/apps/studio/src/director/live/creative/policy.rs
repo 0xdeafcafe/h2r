@@ -7,7 +7,7 @@ mod fit;
 
 use super::super::{
     gate::{Plan, Sequence, Zone},
-    place::{Approach, Design, Exit, Kind, Scale, Side},
+    place::{Approach, Design, Exit, Kind, MAX_INDEX, Scale, Side},
 };
 use serde_json::{Value, json};
 use std::sync::OnceLock;
@@ -94,25 +94,39 @@ fn decode(y: &Output) -> Plan {
     }
 }
 
-// A nearby variation in bend timing alone cannot disguise the same
-// crossing, shelter and landscape. Compare to *every* committed place.
-fn separation(a: &Design, b: &Design) -> f32 {
-    let different_land = a.kind != b.kind;
-    let (Some(x), Some(y)) = (a.shape, b.shape) else {
-        return if different_land { 1. } else { 0. };
-    };
-    let distance = x
+// Compare all prior places on the axes the new slot actually builds.
+// The terminal court omits the exit. Mirroring and kind alone earn no credit.
+fn layout(d: &Design, slot: u32) -> (Option<(bool, u8)>, Approach, Option<Exit>) {
+    let fork = d.shape.map(|s| (s[6] >= 128, (s[7] / 85).min(2)));
+    (fork, d.approach, (slot != MAX_INDEX).then_some(d.exit))
+}
+
+fn novelty(d: &Design, history: &[Design], slot: u32) -> (usize, Option<f32>) {
+    let key = layout(d, slot);
+    let repeats = history
         .iter()
-        .zip(y)
-        .map(|(&u, v)| f32::from(u.abs_diff(v)))
-        .sum::<f32>()
-        / (8. * 255.);
-    let different_link = (x[6] >= 128) != (y[6] >= 128);
-    let different_roof = (x[7] / 85).min(2) != (y[7] / 85).min(2);
-    distance
-        + if different_land { 0.22 } else { 0. }
-        + if different_link { 0.16 } else { 0. }
-        + if different_roof { 0.16 } else { 0. }
+        .filter(|old| layout(old, slot) == key)
+        .count();
+    let nearest = history
+        .iter()
+        .filter_map(|old| {
+            let (x, y) = (d.shape?, old.shape?);
+            Some(
+                x.iter()
+                    .zip(y)
+                    .map(|(&u, v)| f32::from(u.abs_diff(v)))
+                    .sum::<f32>()
+                    / (8. * 255.),
+            )
+        })
+        .reduce(f32::min);
+    (repeats, nearest)
+}
+
+fn prefer(a: &(usize, Option<f32>), b: &(usize, Option<f32>)) -> std::cmp::Ordering {
+    // Fewest repetitions wins outright. Continuous variation only breaks ties.
+    b.0.cmp(&a.0)
+        .then_with(|| a.1.unwrap_or_default().total_cmp(&b.1.unwrap_or_default()))
 }
 
 pub(in crate::director::live) fn propose(
@@ -129,27 +143,24 @@ pub(in crate::director::live) fn propose(
     // Fresh latent draws for solver retries. No slot number enters a head.
     // Keep the most distinct whole proposal, never splice together heads
     // from different draws or force a cadence of open and covered spaces.
-    let draws = if history.is_empty() { 1 } else { 8 };
+    let draws = if history.is_empty() { 1 } else { 24 };
     let mut draw = |_| {
         for value in &mut x[6..14] {
             *value = rng.signed();
         }
         let y = policy.predict(&x);
         let plan = decode(&y);
-        let distance = history
-            .iter()
-            .map(|old| separation(&plan.design, old))
-            .reduce(f32::min);
-        (plan, y, distance)
+        let rank = novelty(&plan.design, history, slot);
+        (plan, y, rank)
     };
-    let (plan, scores, distance) = (0..draws)
+    let (plan, scores, (repeats, distance)) = (0..draws)
         .map(&mut draw)
-        .max_by(|a, b| a.2.unwrap_or_default().total_cmp(&b.2.unwrap_or_default()))
+        .max_by(|a, b| prefer(&a.2, &b.2))
         .unwrap();
     let receipt = json!({
         "schema":"incursion-proposal-v1", "seed":seed, "slot":slot, "attempt":attempt,
         "signals":signals, "history_len":history.len(), "draws":draws,
-        "nearest_separation":distance, "controls":plan.design.shape,
+        "layout_repeats":repeats, "nearest_separation":distance, "controls":plan.design.shape,
         "head_scores":scores, "metrics":policy.metrics,
     });
     (plan, receipt)

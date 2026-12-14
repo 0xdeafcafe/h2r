@@ -74,18 +74,37 @@ fn supervise(x: &Input) -> Output {
 
 type Example = (Input, Output);
 
+// Match Evidence::signals. Movement varies continuously, but interests
+// latch. North/south visits can also yield a return without a yard or deck.
+fn observation(rng: &mut Stream) -> [f32; 6] {
+    if rng.next() % 10 == 0 {
+        return [0.5, 0.5, 0., 0., 0., 0.];
+    }
+    let high = match rng.next() % 6 {
+        0 => 0.,
+        1 => 1.,
+        2 => 0.5,
+        _ => (rng.signed() + 1.) * 0.5,
+    };
+    let travel = (rng.signed() + 1.) * 64. + 3.;
+    let driving = match rng.next() % 4 {
+        0 => 0.,
+        1 => 1.,
+        _ => (rng.signed() + 1.) * 0.5,
+    };
+    let walking = (travel * (1. - driving) / 32.).min(1.);
+    let yard = rng.next() % 3 == 0;
+    let deck = rng.next() % 3 == 0;
+    let returned = rng.next() % 4 == 0;
+    let bit = |v: bool| u8::from(v) as f32;
+    [high, driving, walking, bit(yard), bit(deck), bit(returned)]
+}
+
 fn examples(seed: u64, count: usize) -> Vec<Example> {
     let mut rng = Stream(seed);
     (0..count)
         .map(|_| {
-            // Mix ordinary drives (no dwell evidence) with exploratory visits.
-            let signals = std::array::from_fn(|i| {
-                if i >= 2 && rng.next() % 3 == 0 {
-                    0.
-                } else {
-                    (rng.signed() + 1.) * 0.5
-                }
-            });
+            let signals = observation(&mut rng);
             let mut history = [Design::default(); 3];
             let len = (rng.next() % 4) as usize;
             for design in &mut history[..len] {
@@ -99,6 +118,24 @@ fn examples(seed: u64, count: usize) -> Vec<Example> {
             (x, supervise(&x))
         })
         .collect()
+}
+
+#[test]
+fn training_and_validation_match_latched_visits_and_continuous_travel() {
+    for (seed, count) in [(SEED ^ 0x9571, TRAIN), (SEED ^ 0x1829, VALIDATION)] {
+        let rows = examples(seed, count);
+        for (x, _) in &rows {
+            assert!(x[..3].iter().all(|v| (-1.0..=1.0).contains(v)));
+            assert!(x[3..6].iter().all(|v| v.abs() == 1.));
+        }
+        for i in 0..3 {
+            assert!(rows.iter().any(|(x, _)| x[i].abs() < 1. && x[i] != 0.));
+        }
+        for i in 3..6 {
+            assert!(rows.iter().any(|(x, _)| x[i] == 1.));
+            assert!(rows.iter().any(|(x, _)| x[i] == -1.));
+        }
+    }
 }
 
 pub(super) struct Policy {
