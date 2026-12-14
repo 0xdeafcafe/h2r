@@ -130,7 +130,7 @@ answers.
 | Answers | Refuses |
 |---|---|
 | `session.status`, `methods`, `claim`, `release`, `resume`, `wait`, `when`, `subscribe` | `session.pause`, `session.step`: the page's step loop can't hold the game inside a tick; read at ticks with `session.wait` |
-| `world.count`, `query`, `object`, `breakable` | `render.*` but `render.stats`, and `frame.*`: captures and frame records are files or GPU readbacks; no screenshot yet |
+| `world.count`, `query`, `object`, `breakable`, `render.stats`, `render.first_person` | Other `render.*` and `frame.*` methods require desktop services such as file output or GPU readback. |
 | `input.pad`, `release`, `state`, `route`, `route.status`, `route.stop` | `input.record`, `replay`, `stop`, `list`, `log.read`, `trace.*`, `flight.*`, and `profile.*` but `profile.trips`, `faults`, `stores`, `counters`, `capture` and `gpu`: files or the native sampler |
 | `sim.*`, `hs.*`, `ui.*`, `ai.*`, `pools.*`, `havok.*`, `collision.*`, `anim.*`, `actors.*`, `net.*`, `firefight.*`, `cheat.*`, `player.*` | `state.*`: machine snapshots are boot's |
 | `features.list`, `load.timeline`, `log.read` (empty: the page installs no log subscriber), `rules.state`, `variants.quick`, `superbounce.state`, `superbounce.assist`, `game.menu`, `profile.trips`, `profile.faults`, `profile.stores` (the runtime's and the stores' counters, `add_runtime_methods`), `profile.counters`, `profile.capture`, `profile.gpu` (the frame-stats window and GPU timing, read in memory), `render.stats` (the renderer's counters: the display-rate loop, effects, uploads) | `host.*`, `live.*` and the rest: the native host's |
@@ -154,8 +154,10 @@ Campaign starts use Normal difficulty.
 
 With `--level`, the runner uses `h2` from PATH or `--h2 PATH` on this tab's
 agent socket. It checks `session.methods`, waits for gameplay and at least
-30 map ticks, and records `session.status` and `render.stats` in the output
-directory. A menu frame alone fails the check.
+150 map ticks, and records `session.status` and `render.stats` in the output
+directory. Multiplayer also records `world.object` for the local player and the latest
+`render.first_person` record when the runtime offers it.
+The check requires draw calls and the same active map through the final sample.
 
 Use `--profile DIR` with a dedicated Chrome test directory for repeat
 visits. Reusing that directory and origin keeps the tab's extracted tags
