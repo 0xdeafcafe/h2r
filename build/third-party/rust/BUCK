@@ -18965,6 +18965,12 @@ cargo.rust_library(
     ],
 )
 
+alias(
+    name = "regex",
+    actual = ":regex-1",
+    visibility = ["PUBLIC"],
+)
+
 http_archive(
     name = "regex-1.13.1.crate",
     sha256 = "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d",

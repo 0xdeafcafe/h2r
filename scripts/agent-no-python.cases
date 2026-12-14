@@ -5,7 +5,7 @@
 2 {"tool_name":"Bash","tool_input":{"command":"python3 - <<EOF"}}
 2 {"tool_name":"Bash","tool_input":{"command":"cat > /t/x.py <<EOF"}}
 0 {"tool_name":"Bash","tool_input":{"command":"git commit -m \"blocks python -c\""}}
-0 {"tool_name":"Bash","tool_input":{"command":"python3 scripts/docs-check.py a.md"}}
+0 {"tool_name":"Bash","tool_input":{"command":"python3 scripts/check-live-mirror.py a.md"}}
 0 {"tool_name":"Bash","tool_input":{"command":"git ls-files '*.py' | wc -l"}}
 0 {"tool_name":"Bash","tool_input":{"command":"git rm -q a 2>/dev/null; git rm b.py"}}
 2 {"tool_name":"Bash","tool_input":{"command":"echo x >> /t/y.py"}}

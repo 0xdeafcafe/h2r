@@ -42,8 +42,10 @@ workspace_binary(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:regex",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:toml",
         "//crates/formats/host-dirs:host-dirs",
     ],
 )
@@ -60,8 +62,10 @@ workspace_test(
     version = "0.1.0",
     deps = [
         "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:regex",
         "//build/third-party/rust:serde",
         "//build/third-party/rust:serde_json",
+        "//build/third-party/rust:toml",
         "//crates/formats/host-dirs:host-dirs",
     ],
 )
