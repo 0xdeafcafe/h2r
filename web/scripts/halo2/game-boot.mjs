@@ -8,6 +8,7 @@
 //   bun add --no-save puppeteer-core
 //   bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --out DIR [--seconds 90] [--headed]
 //     [--level halo1/bloodgulch]   local agent relay, h2 on PATH or --h2 PATH
+//     [--profile DIR]   separate Chrome test profile for repeat visits
 //     [--keys Space@100,Enter@130]   press a key that many seconds after the start
 //     [--extra halo1=PATH,halo3=PATH,mappack=PATH]   the visitor's other discs, added first
 //
@@ -103,6 +104,7 @@ if (!(await up())) {
 
 const browser = await puppeteer.launch({
   executablePath: chrome,
+  userDataDir: flag("profile") ? resolve(arg("profile")) : undefined,
   headless: !flag("headed"),
   protocolTimeout: 600_000,
   defaultViewport: { width: 1280, height: 720 },

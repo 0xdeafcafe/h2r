@@ -157,6 +157,10 @@ agent socket. It checks `session.methods`, waits for gameplay and at least
 30 map ticks, and records `session.status` and `render.stats` in the output
 directory. A menu frame alone fails the check.
 
+Use `--profile DIR` with a dedicated Chrome test directory for repeat
+visits. Reusing that directory and origin keeps the tab's extracted tags
+and lift cache. Omit the option for a fresh temporary profile.
+
 ## Wire
 
 JSON-RPC 2.0, one JSON object per line each way (`crates/extensions/agent-proto/src/lib.rs`).
