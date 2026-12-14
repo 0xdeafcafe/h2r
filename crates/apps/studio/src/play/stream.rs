@@ -6,7 +6,8 @@ use live_mirror::{Sample, Store};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 use std::io::{self, Read};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::panic::{self, AssertUnwindSafe};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -135,6 +136,50 @@ struct State {
     store: Option<Arc<Captures>>,
     bytes: u64,
     error: Option<String>,
+    /// The worker panicked: why. Kept apart from `error`, which an ended
+    /// game also sets, so the link can be called lost (`Play::mirror_died`).
+    died: Option<String>,
+}
+
+/// The state, also after the worker panicked while it held the lock. The
+/// poison is recovered so the UI thread's status and snapshot calls carry
+/// on, and the worker's death becomes the stream's error.
+fn lock(state: &Mutex<State>) -> MutexGuard<'_, State> {
+    state.lock().unwrap_or_else(|poisoned| {
+        state.clear_poison();
+        let mut guard = poisoned.into_inner();
+        let why = guard
+            .died
+            .get_or_insert_with(|| "the World's mirror worker panicked".into())
+            .clone();
+        guard.error = Some(why);
+        guard
+    })
+}
+
+/// Record how the worker ended: an error unless the stream was stopped,
+/// and a panic always.
+fn finish(state: &Mutex<State>, result: thread::Result<Result<(), String>>) {
+    let mut state = lock(state);
+    state.shutdown = None;
+    match result {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            if !state.stopped {
+                state.error = Some(e);
+            }
+        }
+        Err(panic) => {
+            let what = panic
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "no message".into());
+            let why = format!("the World's mirror worker panicked: {what}");
+            state.died = Some(why.clone());
+            state.error = Some(why);
+        }
+    }
 }
 
 impl Stream {
@@ -144,29 +189,37 @@ impl Stream {
         let started = thread::Builder::new()
             .name("h2-editor-mirror".into())
             .spawn(move || {
-                let result = receive(&endpoint, &worker);
-                let mut state = worker.lock().unwrap();
-                state.shutdown = None;
-                if !state.stopped
-                    && let Err(e) = result
-                {
-                    state.error = Some(e);
-                }
+                let result = panic::catch_unwind(AssertUnwindSafe(|| receive(&endpoint, &worker)));
+                finish(&worker, result);
             });
         if let Err(e) = started {
-            state.lock().unwrap().error = Some(e.to_string());
+            lock(&state).error = Some(e.to_string());
         }
         Self { state }
     }
 
     pub fn error(&self) -> Option<String> {
-        self.state.lock().unwrap().error.clone()
+        lock(&self.state).error.clone()
+    }
+
+    /// Why the worker died, if it panicked. The stream shows nothing more
+    /// until it is opened again.
+    pub fn died(&self) -> Option<String> {
+        lock(&self.state).died.clone()
+    }
+
+    /// A stream whose worker died, as `finish` leaves it.
+    #[cfg(test)]
+    pub(crate) fn dead(why: &str) -> Self {
+        let state = Mutex::new(State::default());
+        finish(&state, Err(Box::new(why.to_owned()) as Box<dyn std::any::Any + Send>));
+        Self { state: Arc::new(state) }
     }
 
     /// A coherent interpolation window. Its header and samples belong to the
     /// same stream state even if the receiver accepts another frame.
     pub(super) fn snapshot(&self) -> Option<Arc<Captures>> {
-        let state = self.state.lock().unwrap();
+        let state = lock(&self.state);
         if state.error.is_some() {
             return None;
         }
@@ -182,7 +235,7 @@ impl Stream {
     }
 
     pub fn status(&self, latest: bool) -> Value {
-        let state = self.state.lock().unwrap();
+        let state = lock(&self.state);
         let snapshot = state.store.clone();
         let store = snapshot.as_ref();
         let first = store.and_then(|s| s.recent.front().map(|v| v.0));
@@ -220,7 +273,7 @@ impl Stream {
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        let mut state = self.state.lock().unwrap();
+        let mut state = lock(&self.state);
         state.stopped = true;
         if let Some(handle) = state.shutdown.take() {
             let _ = handle.shutdown();
@@ -235,7 +288,7 @@ fn receive(endpoint: &Endpoint, state: &Mutex<State>) -> Result<(), String> {
         .set_timeout(Some(Duration::from_secs(10)))
         .map_err(|e| e.to_string())?;
     {
-        let mut state = state.lock().unwrap();
+        let mut state = lock(state);
         if state.stopped {
             return Ok(());
         }
@@ -258,7 +311,7 @@ fn receive(endpoint: &Endpoint, state: &Mutex<State>) -> Result<(), String> {
         .ok_or("missing live stream tick_rate")?;
     let mut store = Captures::new(rate).map_err(|e| e.to_string())?;
     {
-        let mut state = state.lock().unwrap();
+        let mut state = lock(state);
         state.hello = hello;
         state.store = Some(Arc::new(store.clone()));
     }
@@ -274,7 +327,7 @@ fn receive(endpoint: &Endpoint, state: &Mutex<State>) -> Result<(), String> {
         store
             .apply(&frame, Instant::now())
             .map_err(|e| e.to_string())?;
-        let mut state = state.lock().unwrap();
+        let mut state = lock(state);
         if state.stopped {
             return Ok(());
         }
@@ -301,6 +354,40 @@ impl<R: Read> Read for CountingReader<R> {
 mod tests {
     use super::*;
     use agent_proto::live::{Layers, World};
+
+    #[test]
+    fn a_worker_panic_holding_the_lock_leaves_status_and_snapshot_working() {
+        let stream = Stream {
+            state: Arc::new(Mutex::new(State::default())),
+        };
+        let worker = Arc::clone(&stream.state);
+        let joined = thread::spawn(move || {
+            let _held = worker.lock().unwrap();
+            panic!("frame apply");
+        })
+        .join();
+        assert!(joined.is_err());
+        assert!(stream.state.is_poisoned());
+        assert!(stream.snapshot().is_none());
+        assert_eq!(stream.status(false)["state"], "lost");
+        assert!(stream.died().is_some());
+        assert_eq!(stream.error(), stream.died());
+        drop(stream);
+    }
+
+    #[test]
+    fn a_worker_panic_is_kept_as_its_death_and_an_error_as_an_error() {
+        let state = Mutex::new(State::default());
+        finish(&state, panic::catch_unwind(|| -> Result<(), String> { panic!("bad delta") }));
+        let died = lock(&state).died.clone().unwrap();
+        assert!(died.contains("bad delta"), "{died}");
+        assert_eq!(lock(&state).error.as_deref(), Some(died.as_str()));
+
+        let state = Mutex::new(State::default());
+        finish(&state, Ok(Err("reading live frame: eof".into())));
+        assert!(lock(&state).died.is_none());
+        assert!(lock(&state).error.is_some());
+    }
 
     #[test]
     fn latest_header_remembers_a_cut_after_its_key_leaves_the_window() {

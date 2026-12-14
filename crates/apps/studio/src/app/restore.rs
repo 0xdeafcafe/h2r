@@ -25,6 +25,14 @@ pub struct SafeStart {
     pub(super) snapshot: Option<Value>,
 }
 
+impl SafeStart {
+    /// The offer as `session.status` answers it: whether a session is
+    /// held for Restore.
+    pub fn json(&self) -> Value {
+        json!({ "held": self.snapshot.is_some() })
+    }
+}
+
 /// A process with this id is running.
 fn process_alive(pid: u32) -> bool {
     // Process 0 and negative ids name groups: never signal them.

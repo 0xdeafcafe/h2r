@@ -81,6 +81,9 @@ pub mod method {
     /// (docs/apps/studio/studio-agent.md, "Fence 3: the scope").
     pub const SESSION_BIND: &str = "session.bind";
     pub const LOG: &str = "session.log";
+    /// Take or decline the safe start offered after a run that did not end
+    /// (docs/apps/studio/frame.md, "The session and a safe start").
+    pub const SESSION_SAFE_START: &str = "session.safe_start";
     /// Frame timing: frame ms, p95, max, the costliest stages, the
     /// allocations per frame and the redraw mode (studio's `perf`).
     pub const STUDIO_PERF: &str = "studio.perf";

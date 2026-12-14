@@ -295,9 +295,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::STATUS,
-        "The editor: protocol, window or headless, the tool shown, the source and every document",
+        "The editor: protocol, window or headless, the tool shown, the source, every document, and the safe start on offer after a run that did not end (null when none; held: a session waits for Restore)",
         "{}",
-        r#"{"protocol":"integer","window":"boolean","tool":"string","source":"string|null","docs":"[doc.list entry]"}"#,
+        r#"{"protocol":"integer","window":"boolean","tool":"string","source":"string|null","docs":"[doc.list entry]","safe_start":"null|{held:boolean}"}"#,
         "null",
     ),
     def(
@@ -320,6 +320,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"last?":"integer (default 20)"}"#,
         r#"[{"at":"number","error":"boolean","text":"string"}]"#,
         r#"{"last":5}"#,
+    ),
+    def(
+        m::SESSION_SAFE_START,
+        "Answer the safe start Studio offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
+        r#"{"choice":"safe|restore"}"#,
+        r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
+        r#"{"choice":"safe"}"#,
     ),
     def(
         m::SOURCE_OPEN,
@@ -1553,7 +1560,9 @@ impl Api {
                 "tool": tool_name(app.tool),
                 "source": app.source().map(|s| s.path().display().to_string()),
                 "docs": docs::list(app),
+                "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             })),
+            m::SESSION_SAFE_START => safe_start(app, p),
             m::METHODS => methods_list(&self.methods(), p),
             // A grant is checked on the agent listener (`scope::gate`).
             // Here it binds nothing: a client that meant to bind has the
@@ -1898,6 +1907,33 @@ impl Api {
     pub fn frame_waiting(&self) -> usize {
         self.frame_waits.len()
     }
+}
+
+/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
+/// Restore last session ([`App::restore_after_crash`]).
+fn safe_start(app: &mut App, p: &P) -> Reply {
+    let choice = p.str("choice")?;
+    if !matches!(choice, "safe" | "restore") {
+        return Err(err(code::INVALID_PARAMS, "choice is safe or restore"));
+    }
+    let Some(offer) = app.frame.safe_start.as_ref() else {
+        return Err(err(
+            code::REFUSED,
+            "no safe start is on offer: Studio offers one only after a run that did not end",
+        ));
+    };
+    let held = offer.json()["held"].as_bool().unwrap_or_default();
+    if choice == "safe" {
+        app.keep_safe_start();
+    } else {
+        app.restore_after_crash();
+    }
+    Ok(json!({
+        "choice": choice,
+        "restored": choice == "restore" && held,
+        "tool": tool_name(app.tool),
+        "home": app.frame.home,
+    }))
 }
 
 /// `session.methods`: the methods named by `prefix` and `match`, whole or

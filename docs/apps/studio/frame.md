@@ -206,7 +206,7 @@ The window keeps what a restart and the next start show in
 | Last good copy | Each write first copies the readable `session.json` it replaces to `session.last-good.json` |
 | Damaged file | A `session.json` that is not JSON is logged and the last good copy is read in its place |
 | Run marker | `running.marker` (the process id) is written when a window run starts (`App::begin_run`) and removed at its clean close (`App::end_run`). A marker left by a process that is gone means the run did not end; one whose process is alive belongs to another Studio and is left alone |
-| Safe start | After a run that did not end, a start that would restore the session applies nothing: Home shows over the default layout, no game window is reopened and no game starts. Home offers **Start safe** (keep the defaults) or **Restore last session** (apply the held session, `App::restore_after_crash`) |
+| Safe start | After a run that did not end, a start that would restore the session applies nothing: Home shows over the default layout, no game window is reopened and no game starts. Home offers **Start safe** (keep the defaults) or **Restore last session** (apply the held session, `App::restore_after_crash`). An agent reads the offer in `session.status` and answers it with `session.safe_start` ([agent API](agent-api/agent-api.md#sessionsafe_start)) |
 | While offered | The session on disk is not rewritten, so quitting without choosing keeps it |
 
 A start that names a document or a `--restore` file never offers it: it does
