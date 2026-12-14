@@ -890,7 +890,7 @@ fn level_child_counted(
 /// placement (`0x00181f80`); type 5 (`0x001ee500`) the definition
 /// surface's polygon under the instance's transform (flag 0, the
 /// collection's owner, tail the key); type 6 (not retail) the polygon of a
-/// live hull's face; any other type `0x001ef070` ([`object_child`]), after [`level_key`] has refused 0 and 7 and a stale 6
+/// live hull's face (no tail); any other type `0x001ef070` ([`object_child`]), after [`level_key`] has refused 0 and 7 and a stale 6
 /// (so that is 3 and 4). The type 6 polygon is the one
 /// [`crate::mopp::live_child::write_face`] writes for a box query's live key.
 /// `fp` carries the guest's MXCSR in and the flags raised out.

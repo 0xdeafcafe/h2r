@@ -4,9 +4,19 @@
 //! A key of type 6 (`key >> 29`, [`sim_collision::live_faces::KEY_TYPE`])
 //! names a face of a live hull. A live one is written as the polygon
 //! `0x001edd00` writes for a level surface ([`sim_havok::structure::build_live`],
-//! flag 1, owner -1, tail the key), with a valid structure material row ([`material_row`]); a stale one
+//! flag 1, owner -1), with a valid structure material row ([`material_row`]); a stale one
 //! as the empty shape [`super::ray::callbacks::level_child`] gives a rejected
 //! key. Any other key is declined, and the lifted `0x001ef950` runs.
+//!
+//! The polygon has no tail (`+0x08`, [`sim_havok::structure::LIVE_TAIL`]),
+//! where retail's has the key. Halo's cast collector `0x001822f0` (a
+//! vehicle's wheels) decodes a nonzero tail as a structure surface (type 1)
+//! or an instanced geometry's surface (any other type) and fetches that
+//! surface's plane; a live key names neither. With no tail it takes the
+//! contact's normal and the material of `+0x18` (`0x001ee410`), reading
+//! nothing else. The surface flags (`+0x1a`) are 0, which keeps the two
+//! readers of a contact's key and surface word away: `0x001da550` (bit
+//! `0x08`) and `0x001d87b0` (bit `0x20`).
 //!
 //! Registers, from the getter's exits (`pop edi; pop esi; pop ecx; ret 8`):
 //! ECX, ESI, EDI and EBX come back as they entered, EBP is untouched, EAX is
@@ -250,7 +260,7 @@ pub(crate) mod tests {
         assert_eq!((c.eax, c.esp, c.ecx), (SHAPE, SP + 12, 0x2222));
         assert_eq!(g.u32(SHAPE).unwrap(), POLYGON_VTABLE);
         assert_eq!(g.u32(SHAPE + 0x10).unwrap(), key);
-        assert_eq!(g.u32(SHAPE + 0x08).unwrap(), key, "the tail is the key");
+        assert_eq!(g.u32(SHAPE + 0x08).unwrap(), 0, "no tail");
         assert_eq!(g.u32(SHAPE + 0x14).unwrap(), 4);
         assert_eq!(g.u32(SHAPE + 0x18).unwrap(), 1 << 24, "row 0, flag byte 0");
         assert_eq!(g.u32(SHAPE + 0x1c).unwrap(), u32::MAX);
@@ -392,13 +402,15 @@ pub(crate) mod tests {
         g.set_u32(SHAPE + 4, 0).unwrap();
         call(&mut g, key, SHAPE);
         let (live, level) = (words(&g, SHAPE, 0x18), words(&g, OTHER, 0x18));
-        // Every word but the surface word (`+0x10`), which holds the surface
-        // number there and the key here, and the material half-word of
-        // `+0x18`: the surface's own there, the table's valid row here.
-        for i in (0..0x18).filter(|&i| i != 4) {
+        // Every word but the tail (`+0x08`), the key there and none here,
+        // the surface word (`+0x10`), which holds the surface number there
+        // and the key here, and the material half-word of `+0x18`: the
+        // surface's own there, the table's valid row here.
+        for i in (0..0x18).filter(|&i| i != 2 && i != 4) {
             let mask = if i == 6 { 0xffff_0000 } else { u32::MAX };
             assert_eq!(live[i] & mask, level[i] & mask, "word {i:#x}");
         }
+        assert_eq!((live[2], level[2]), (0, key), "the tail");
         assert_eq!((live[6] & 0xffff, level[6] & 0xffff), (0, 0xffff));
         // Counter-clockwise seen from outside: the first corners' normal is
         // the face's.
@@ -420,6 +432,89 @@ pub(crate) mod tests {
             n[0] * p[0] + n[1] * p[1] + n[2] * p[2] > 0.0,
             "{n:?} against {p:?}"
         );
+    }
+
+    /// What Halo's cast collector `0x001822f0` reads for a polygon's tail
+    /// (`+0x08`; `0x001824d3` to `0x00182524`, and `0x00182641`): nothing for
+    /// 0, a surface row of the structure BSP for type 1, and for every other
+    /// type an instance row and a surface row of its definition, unbounded.
+    #[derive(Debug, PartialEq)]
+    enum TailRead {
+        Nothing,
+        Structure { surface: u32 },
+        Instance { instance: u32, surface: u32 },
+    }
+
+    fn tail_read(tail: u32) -> TailRead {
+        let (low, surface) = (tail & 0xffff, tail >> 16 & 0x1fff);
+        match tail {
+            0 => TailRead::Nothing,
+            _ if tail >> 29 == 1 => TailRead::Structure { surface: low },
+            _ => TailRead::Instance { instance: low, surface },
+        }
+    }
+
+    /// `0x001ee410` for a polygon of the structure (owner `-1` at `+0x1c`,
+    /// a row at `+0x18` that is not `0xffff`): the global id of the row in
+    /// the active structure's material table.
+    fn getter_material(g: &Guest, shape: u32) -> u16 {
+        assert_eq!(g.u32(shape + 0x1c).unwrap(), u32::MAX, "the structure's");
+        let row = g.u16(shape + 0x18).unwrap();
+        assert_ne!(row, 0xffff, "a row");
+        let structure = g.u32(layout::ACTIVE_STRUCTURE).unwrap();
+        let table = g.u32(structure + layout::STRUCTURE_MATERIALS).unwrap();
+        let at = table + u32::from(row) * layout::STRUCTURE_MATERIAL_ROW + layout::STRUCTURE_MATERIAL_ID;
+        g.u16(at).unwrap()
+    }
+
+    #[test]
+    fn a_hull_faces_polygon_gives_the_cast_collector_no_tail_and_a_valid_material() {
+        let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = guest();
+        material_table(&mut g, &[0xffff, 100, 9]);
+        let key = up_key(&box_keys());
+        // The key as the tail is an instance (the slot) and a surface of its
+        // definition (the generation): another surface's plane.
+        let slot = key & 0xffff;
+        assert_eq!(tail_read(1 << 29 | 3), TailRead::Structure { surface: 3 }, "retail's type 1 child");
+        assert!(matches!(tail_read(key), TailRead::Instance { instance, .. } if instance == slot));
+        call(&mut g, key, SHAPE);
+        assert_eq!(g.u32(SHAPE).unwrap(), POLYGON_VTABLE);
+        assert_eq!(tail_read(g.u32(SHAPE + 0x08).unwrap()), TailRead::Nothing);
+        assert_eq!(g.u32(SHAPE + 0x10).unwrap(), key, "the surface word keeps the key");
+        assert_eq!(getter_material(&g, SHAPE), 9, "the first valid row's id");
+        // No surface flag: `0x08` and `0x20` are what send the contact's
+        // readers (`0x001da550`, `0x001d87b0`) to the key and surface word.
+        assert_eq!(g.u8(SHAPE + 0x1a).unwrap(), 0);
+        sim_collision::hulls::publish(Vec::new());
+    }
+
+    #[test]
+    fn a_patch_triangles_polygon_gives_the_cast_collector_no_tail() {
+        let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+        sim_collision::hulls::publish(Vec::new());
+        sim_collision::patches::publish(vec![bent_patch(8)]);
+        let mut keys = Vec::new();
+        live_faces::overlapping([0.1, 0.1, 0.0], [0.2, 0.2, 2.0], &mut keys);
+        assert_eq!(keys.len(), 2);
+        for key in keys {
+            // The key as the tail: bit 28 lands in the surface number, so the
+            // surface is at or past row 0x1000 (8 bytes a row: the read at
+            // `0x8000` of the lab's fault, the table being null).
+            let TailRead::Instance { surface, .. } = tail_read(key) else {
+                panic!("a type 6 key is not type 1: {key:#010x}")
+            };
+            assert!(surface >= 0x1000, "{surface:#x}");
+            let mut g = guest();
+            call(&mut g, key, SHAPE);
+            assert_eq!(g.u32(SHAPE).unwrap(), POLYGON_VTABLE);
+            assert_eq!(g.u32(SHAPE + 0x14).unwrap(), 3);
+            assert_eq!(tail_read(g.u32(SHAPE + 0x08).unwrap()), TailRead::Nothing);
+            assert_eq!(g.u32(SHAPE + 0x10).unwrap(), key);
+            assert_eq!(getter_material(&g, SHAPE), 7);
+            assert_eq!(g.u8(SHAPE + 0x1a).unwrap(), 0);
+        }
+        sim_collision::patches::publish(Vec::new());
     }
 
     /// A patch at lattice cell `[0, 0]`, every sample at 1 wu but sample

@@ -251,15 +251,30 @@ pub fn build(j: &mut Journal, a: &Args, mxcsr: u32) -> Result<u32, Fallback> {
     Ok(vertices)
 }
 
+/// The tail word (`+0x08`) of a live face's polygon: none.
+///
+/// Retail's level getter `0x001ef950` passes the key as the tail, and Halo's
+/// cast collector `0x001822f0` (a vehicle's wheels) decodes a polygon's
+/// nonzero tail itself (`0x001824d3`): type 1 as a surface of the structure
+/// BSP, every other type as type 5, a surface (`tail >> 16 & 0x1fff`) of the
+/// instanced geometry `tail & 0xffff`, whose plane it fetches through tables
+/// it does not bound. A live key is type 6 and names neither. With no tail
+/// (`0x001824dc`) the collector reads no table: it keeps the contact's own
+/// normal and takes the material from the polygon's `+0x18` and `+0x1c`
+/// (`0x001ee410`), as it does for a polygon a collision model's own
+/// collection builds (`0x001ee4d0`, tail 0). See
+/// `docs/engine/sim-havok/havok-structure.md`, "Live hull faces".
+pub const LIVE_TAIL: u32 = 0;
+
 /// A live hull face's polygon, in the fields and order [`build`] writes them
 /// (`field::*`), with no BSP to walk: vtable [`POLYGON_VTABLE`], one
-/// reference, the radius word at [`POLYGON_RADIUS`], the surface word and the
-/// tail both `key`, the count, `material`, surface flags 0, flag 1, owner `-1`
-/// (the level's type 1 child), then vertex `i` as `x, y, z` and
-/// `w = FEATURE_BITS | i`. `ring` is wound as the level's surfaces are:
-/// counter-clockwise seen from the side the surface faces. Writes
-/// `0x20 + 16 * ring.len()` bytes and bounds nothing, as [`build`]. Returns
-/// the vertex count.
+/// reference, the radius word at [`POLYGON_RADIUS`], the surface word `key`,
+/// the tail [`LIVE_TAIL`], the count, `material`, surface flags 0, flag 1,
+/// owner `-1` (the level's type 1 child but for the tail), then vertex `i` as
+/// `x, y, z` and `w = FEATURE_BITS | i`. `ring` is wound as the level's
+/// surfaces are: counter-clockwise seen from the side the surface faces.
+/// Writes `0x20 + 16 * ring.len()` bytes and bounds nothing, as [`build`].
+/// Returns the vertex count.
 pub fn build_live(j: &mut Journal, shape: u32, key: u32, ring: &[[f32; 3]], material: u16) -> Result<u32, Fallback> {
     use field::*;
     if ring.is_empty() || ring.len() as u32 > MAX_RING {
@@ -267,7 +282,7 @@ pub fn build_live(j: &mut Journal, shape: u32, key: u32, ring: &[[f32; 3]], mate
     }
     let at = |off: u32| shape.wrapping_add(off);
     let radius = word(j, POLYGON_RADIUS)?;
-    put(j, at(TAIL), 0)?;
+    put(j, at(TAIL), LIVE_TAIL)?;
     put(j, at(COUNT), 0)?;
     // Flag 1 (byte 3), surface flags 0 (byte 2), material (half 0).
     put(j, at(MATERIAL), 1 << 24 | u32::from(material))?;
@@ -284,7 +299,6 @@ pub fn build_live(j: &mut Journal, shape: u32, key: u32, ring: &[[f32; 3]], mate
         put(j, slot.wrapping_add(12), FEATURE_BITS | i as u32)?;
         put(j, at(COUNT), i as u32 + 1)?;
     }
-    put(j, at(TAIL), key)?;
     Ok(ring.len() as u32)
 }
 
@@ -402,7 +416,8 @@ mod tests {
         let mut want: Vec<(u32, u32)> = vec![
             (0x00, POLYGON_VTABLE),
             (0x04, 1 << 16),
-            (0x08, key),
+            // No tail: `0x001822f0` would decode the key as an instance's surface.
+            (0x08, LIVE_TAIL),
             (0x0c, 0x3c23_d70a),
             (0x10, key),
             (0x14, 4),

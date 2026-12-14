@@ -215,6 +215,8 @@ fn a_live_key_builds_the_polygon_the_guest_getter_writes() {
     assert_eq!(words(SHAPE), words(OUT));
     assert_eq!(g.u32(SHAPE).unwrap(), POLYGON_VTABLE);
     assert_eq!(g.u32(SHAPE + 0x10).unwrap(), key);
+    // No tail, unlike a type 1 or 5 child: `0x001822f0` decodes one.
+    assert_eq!(g.u32(SHAPE + 0x08).unwrap(), 0);
     // A null buffer writes nothing and returns 0.
     assert_eq!(level_child(&mut g, &mut Fp::guest(0x1f80), key, 0).unwrap(), 0);
     // A stale key gets the empty shape.

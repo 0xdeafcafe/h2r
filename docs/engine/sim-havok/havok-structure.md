@@ -111,7 +111,7 @@ is held (`sim_collision::live_faces::any`).
 | Entry | Point | With a face held | Code |
 |---|---|---|---|
 | The key filter pass `0x001eece0` | `HAVOK_LEVEL_KEYS` | Keeps the keys retail's filter `0x001ef3e0` keeps, in order (`ray::callbacks::level_key`), then, called from the box query (return `0x001eea78`), appends `live_faces::overlapping`'s keys for the query box: hull faces, then the patch triangles under it | `sim_collision_bridge::mopp::live_keys` |
-| The child getter `0x001ef950` | `HAVOK_LEVEL_CHILD` | A type 6 key that names a held face or a live patch triangle is written as the polygon `0x001edd00` writes (`structure::build_live`: flag 1, owner -1, the key as the tail); a stale one is the empty shape; any other key runs the lifted getter | `sim_collision_bridge::mopp::live_child` |
+| The child getter `0x001ef950` | `HAVOK_LEVEL_CHILD` | A type 6 key that names a held face or a live patch triangle is written as the polygon `0x001edd00` writes (`structure::build_live`: flag 1, owner -1, the key as the surface word, no tail); a stale one is the empty shape; any other key runs the lifted getter | `sim_collision_bridge::mopp::live_child` |
 
 A hull face's key is `6 << 29 | generation << 16 | slot` (generation 12
 bits, slot 16, bit 28 clear). A terrain patch's triangle ([terrain
@@ -137,6 +137,27 @@ material table, the first with a valid global id
 (`live_child::material_row`); its flags (`+0x1a`) are 0. With no valid row
 the key is answered as stale.
 
+What Halo's code reads of a face's polygon, and what the polygon gives it
+([the retail readers](../../retail/engine-map/physics.md#readers-of-a-level-key)):
+
+| Reader | Reads | A live face gives | So |
+|---|---|---|---|
+| The cast collector `0x001822f0` (a vehicle's wheels) | the tail `+0x08`: 0 is no surface; type 1 a structure surface; any other type an instance `tail & 0xffff` and its definition's surface `tail >> 16 & 0x1fff`, whose plane it fetches (`0x0014a300`) through tables it does not bound | tail 0 (`structure::LIVE_TAIL`), where retail's level child has the key | no table is read: the contact's own normal is the ground normal, and the material is `0x001ee410`'s from `+0x18` and `+0x1c` |
+| `0x001ee410`, from the collector and from `0x00182b90` (the contact callback's surface read) | the material row `+0x18` under the owner `+0x1c` | owner -1 and `material_row`'s row | the id of a valid row of the structure's table |
+| `0x001da550`, for a contact whose flags have `0x08` (breakable) | the contact's key (the body's key, `0x001c55b0`), decoded as the collector decodes a tail | flags 0 | never run for a live face |
+| `0x001d87b0`, for a contact whose flags have `0x20` | the contact's surface word (the polygon's `+0x10`) as a structure surface | flags 0 | never run for a live face |
+
+The tail is what differs from retail's type 1 child. A type 6 key as the
+tail reads as type 5: a hull face's slot as the instance and its generation
+as the surface (another surface's plane, and the wheel's hit is dropped
+when the wheel's centre is behind it); a patch triangle's key has bit 28 in
+the surface number, so the surface is at or past row `0x1000` of the
+definition of whatever instance row its low half lands on (an unmapped
+read). With tail 0 the collector does what it does for a polygon a
+collision model's own collection builds (`0x001ee4d0`, tail 0, above): it
+skips the surface plane's side test and keeps a contact whose normal `z` is
+above its limit.
+
 The pass hands the whole call back to the guest, writing nothing, on a key
 the filter port does not answer, an array it cannot write or a grow off the
 allocator model; `live_faces::Stats::declined` counts those, and
@@ -153,7 +174,21 @@ walk of the segment, a row at a time), once per cast and only when
 filter if the VM has one, then the child, then the child's ray.
 `ray::callbacks::level_key` keeps a type 6 key that names a held face, and
 `level_child` writes the polygon `live_child::write_face` writes for a box
-query.
+query, tail 0 included. A ray's hit carries the fraction and the child
+cast's normal to the collector (the phantom collector `0x001829b0` reads no
+key and no tail), so the normal a ray reports on a live face is the face's
+own.
+
+Casts. The collector a vehicle runs for its wheels, `0x001822f0`, takes
+no ray hit: each hit is a contact point between two shapes, the wheel's and
+the level's child polygon. Its live keys are the box query's appended ones
+(**S**: the ray is the only other source of a live key), its children the
+getter's. The rule for both paths: a live face
+shows the guest a polygon with a valid material row, no surface flags and
+no tail, and the guest takes the hit's normal from Havok, never from a
+surface the key would name. `world.instances` and `world.patches` count the
+cast's keys and children in `body`; `collision.stats`' `live` counts rays
+only.
 
 With no face held the call sequence is the tree's alone.
 
@@ -181,12 +216,18 @@ object whose sphere, grown by one world unit, touches a changed hull's box;
 "Live instances").
 
 ## Not verified
-## Not verified
 
 - A biped or a vehicle resting on a face in a running game.
 - Whether a biped's capsule asks through the oriented query `0x001ee820`,
   which gets no face keys.
-- What the collector callback `0x001822f0` does with a face's polygon.
+- A vehicle's wheels holding it on a hull face and on a patch triangle in a
+  running game, with the tail 0.
+- The cast collector's normal limit (`[this+0x0c]`), and so whether it
+  refuses a wheel whose centre is under a face, which the surface plane's
+  side test refuses for a level surface.
+- Readers of a polygon's tail or of a contact's key that do not decode the
+  type with a shift by 29 or a mask of `0xe0000000`: the search that found
+  the readers above looked for those.
 - The offset of the structure's material count (`STRUCTURE_MATERIAL_COUNT`
   in `sim_collision::layout`).
 - That nothing keeps a pointer to a built polygon past the agent call
