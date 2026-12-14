@@ -18,6 +18,7 @@ pub use covenant::schedule_tower;
 #[cfg(test)]
 pub(crate) use covenant::{check_covenant_slots, check_tower};
 mod crows_nest;
+pub use crows_nest::schedule_hangar;
 mod ending;
 #[path = "campaign_fade.rs"]
 mod fade;

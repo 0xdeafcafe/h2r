@@ -156,6 +156,20 @@ pub(super) fn require_object(root: &Block, index: usize, name: &str, expected: u
     Ok(())
 }
 
+pub(super) fn call(n: &mut fade::Syntax, op: u16, name: &str, ty: u16, args: &[usize]) -> usize {
+    let (id, mut head) = n.typed_call(op, name, ty);
+    for &arg in args {
+        n.link(head, arg);
+        head = arg;
+    }
+    id
+}
+pub(super) fn action(n: &mut fade::Syntax, prev: usize, op: u16, name: &str, args: &[usize]) -> usize {
+    let node = call(n, op, name, 4, args);
+    n.link(prev, node);
+    node
+}
+
 pub(super) fn append_scripts(
     scripts: &mut Block,
     definitions: Vec<(&str, u16, usize)>,

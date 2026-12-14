@@ -147,7 +147,7 @@ pub fn route<R: Read + Seek>(
         .collect()
 }
 
-fn trickle(m: &Mission, cmd: &[Expr], vehicle: TagId) -> Result<()> {
+pub(in crate::campaign::squads) fn trickle(m: &Mission, cmd: &[Expr], vehicle: TagId) -> Result<()> {
     let masks = fields(&m.scenario.root).block("unit_seats_mapping")?;
     if cmd.len() != 13
         || !builtin(&cmd[0], "ai_place", "void", 1)

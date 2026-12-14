@@ -6,7 +6,9 @@ use crate::campaign_scripts::lower_body;
 use h3_map::campaign::scripts::{Program, crows_nest::*};
 use std::io::{Read, Seek};
 
+mod attack;
 mod hangar;
+pub use attack::schedule_hangar;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Reach {
@@ -53,10 +55,10 @@ pub(super) fn write<R: Read + Seek>(
     } else {
         return Err(super::invalid("unexpected Crow's Nest continuation"));
     };
-    link(root, &program, pitch, &plan, reach)
+    link(root, &program, pitch, &plan, reach, None)
 }
 
-fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, reach: Reach) -> Result<()> {
+fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, reach: Reach, attack: Option<&attack::Link>) -> Result<()> {
     let names = trigger_names(root)?;
     require_machine(root, plan.door, DOOR)?;
     let timing = fade::handoff(&lower_body(&program.scripts[plan.handoff].root, &[]))?;
@@ -125,8 +127,11 @@ fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, r
         definitions.push((HIGHWAY, 1, encounter));
         if reach == Reach::Hangar {
             super::opening_threads::zero_shorts(&mut nodes, &mut globals, &[POSITION])?;
-            let entry = hangar::append(&mut nodes, &names, &plan.hangar, dispatched)?;
+            let entry = hangar::append(&mut nodes, &names, &plan.hangar, dispatched, attack)?;
             definitions.push((HANGAR, 1, entry));
+            if let Some(attack) = attack {
+                attack.append(&mut nodes, &mut globals, &names, &plan.hangar, &mut definitions)?;
+            }
         }
     }
     append_scripts(&mut scripts, definitions)?;
@@ -135,7 +140,8 @@ fn link(root: &mut Block, program: &Program, pitch: i16, plan: &CommandCenter, r
 }
 
 #[cfg(test)]
-pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Mission, pitch: i16) {
+pub(super) fn check<R: Read + Seek>(converted: &super::Converted, map: &H3Map<R>, mission: &Mission, pitch: i16) {
+    let root = &converted.root;
     let program = Program::read(&mission.scenario.root).unwrap();
     let plan = command_center(map, mission, &program).unwrap();
     assert_eq!(
@@ -162,9 +168,10 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
     // geometry. The production writer requires both real switch rows.
     for reach in [Reach::Highway, Reach::Hangar] {
         let mut linked = root.clone();
-        link(&mut linked, &program, pitch, &plan, reach).unwrap();
+        link(&mut linked, &program, pitch, &plan, reach, None).unwrap();
         verify(&linked, pitch, reach, &bytes);
     }
+    attack::check(converted, map, mission, pitch, &plan);
     let mut corrupt = program;
     let script = corrupt.scripts.iter().position(|s| s.name == HANGAR).unwrap();
     for (a, b) in [(5, 9), (31, 32), (32, 33), (39, 44), (45, 47)] {
@@ -172,6 +179,28 @@ pub(super) fn check<R: Read + Seek>(root: &Block, map: &H3Map<R>, mission: &Miss
         assert!(command_center(map, mission, &corrupt).is_err(), "accepted swapped Hangar calls {a}, {b}");
         corrupt.scripts[script].root.args.swap(a, b);
     }
+    // No invented completion, volume-only dispatch or save before the
+    // return's second player gate. Mutate actual source expressions.
+    for (name, a, b) in [
+        (MISSION, 38, 40),
+        ("object_management", 6, 7),
+        ("020_04_covenant_phantom_attack", 22, 23),
+        ("020_04_covenant_phantom_attack", 37, 38),
+        ("020_04_covenant_phantom_attack", 40, 41),
+        ("020_04_covenant_phantom_attack", 43, 44),
+        ("020_04_covenant_phantom_attack", 45, 46),
+        ("020_04_phantom02path", 17, 18),
+        ("020_04_phantom03path", 21, 22),
+        ("020_05_loop01_return", 10, 11),
+    ] {
+        let script = corrupt.scripts.iter().position(|s| s.name == name).unwrap();
+        corrupt.scripts[script].root.args.swap(a, b);
+        assert!(command_center(map, mission, &corrupt).is_err(), "accepted swapped {name} calls {a}, {b}");
+        corrupt.scripts[script].root.args.swap(a, b);
+    }
+    let mission_script = corrupt.scripts.iter_mut().find(|s| s.name == MISSION).unwrap();
+    mission_script.root.args[40].args[0].args[0].args.pop().unwrap();
+    assert!(command_center(map, mission, &corrupt).is_err(), "accepted return without hangar_a_done");
 }
 
 #[cfg(test)]

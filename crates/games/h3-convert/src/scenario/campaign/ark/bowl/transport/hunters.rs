@@ -3,19 +3,7 @@
 use super::*;
 use h3_map::campaign::squads::ark_transport::hunters::*;
 
-pub(super) fn call(n: &mut Syntax, op: u16, name: &str, ty: u16, args: &[usize]) -> usize {
-    let (id, mut head) = n.typed_call(op, name, ty);
-    for &arg in args {
-        n.link(head, arg);
-        head = arg;
-    }
-    id
-}
-pub(super) fn action(n: &mut Syntax, prev: usize, op: u16, name: &str, args: &[usize]) -> usize {
-    let node = call(n, op, name, 4, args);
-    n.link(prev, node);
-    node
-}
+pub(super) use crate::scenario::campaign::opening_threads::{action, call};
 
 pub(super) fn point(n: &mut Syntax, i: usize) -> usize {
     let name = n.token(&format!("{SET}/{}", POINTS[i]));

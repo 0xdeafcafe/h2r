@@ -22,6 +22,8 @@ pub struct Hangar {
     pub flag: usize,
     pub door: usize,
     pub positions: [Wait; 3],
+    /// Disabled return crossing and the checkpoint beyond the battle.
+    pub return_path: ReturnPath,
 }
 
 pub(super) fn read<R: Read + Seek>(
@@ -34,7 +36,8 @@ pub(super) fn read<R: Read + Seek>(
     body: &[Expr],
 ) -> Result<Hangar> {
     let bad = || invalid("unexpected Crow's Nest Hangar A gate");
-    let switch = p.mission_route(map, mission)?.automatic_switch(mission, 1, 2)?;
+    let route = p.mission_route(map, mission)?;
+    let switch = route.automatic_switch(mission, 1, 2)?;
     if mission.zones[2].name != "020_01_03_encounter"
         || (switch.from_mask, switch.to_mask) != (0x103, 0x106)
         || !switch.prepare.iter().map(|v| v.volume).eq([156])
@@ -134,6 +137,7 @@ pub(super) fn read<R: Read + Seek>(
         entrance,
         flag: index,
         door,
+        return_path: return_path::read(map, mission, p, &route, volumes, global, door)?,
         positions: [
             gate(39, POSITION_VOLUMES[0])?,
             gate(44, POSITION_VOLUMES[1])?,

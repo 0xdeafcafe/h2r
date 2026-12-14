@@ -11,8 +11,17 @@ use map::scenario_layout::{BlockKind, OBJECT_NAME_STRIDE, OBJECT_NAMES, block};
 pub(super) const POS: u32 = 3;
 const SCRIPT: u32 = 7;
 
-fn linked(rows: &[u8], expected: &Switch) -> bool {
-    expected.commit.iter().all(|v| {
+pub(super) fn linked(rows: &[u8], plan: &Hangar) -> bool {
+    // The return and incoming highway have identical BSP masks. An
+    // unconditional reverse row would skip the battle even if its target
+    // were an existing section. Both disabled source triggers stay out.
+    let back = &plan.return_path.switch;
+    if back.prepare.iter().chain(&back.commit).any(|v| {
+        rows.chunks_exact(14).any(|r| usize::from(word(r, 0)) == v.volume)
+    }) {
+        return false;
+    }
+    plan.switch.commit.iter().all(|v| {
         let mut hits = rows.chunks_exact(14).filter(|r| usize::from(word(r, 0)) == v.volume);
         matches!((hits.next(), hits.next()), (Some(r), None) if word(r, 2) == 1 && word(r, 4) == 2)
     })
@@ -22,7 +31,7 @@ pub(super) fn bind(root: &Block, plan: &Hangar, step: &Switch, geometry: &Geomet
     if step != &plan.switch
         || !geometry.members.iter().map(|m| &m.source).eq(&step.members)
         || table(root, BSPS, BSP)?.len() != 3 * BSP
-        || !linked(table(root, 0x130, 14)?, step)
+        || !linked(table(root, 0x130, 14)?, plan)
     {
         return Err(invalid("missing or unlinked Hangar A destination"));
     }
@@ -48,7 +57,7 @@ pub(super) fn bind(root: &Block, plan: &Hangar, step: &Switch, geometry: &Geomet
     Ok(())
 }
 
-pub(super) fn append(nodes: &mut fade::Syntax, names: &[&str], plan: &Hangar, dispatched: usize) -> Result<usize> {
+pub(super) fn append(nodes: &mut fade::Syntax, names: &[&str], plan: &Hangar, dispatched: usize, attack: Option<&attack::Link>) -> Result<usize> {
     let start = checkpoint::volume_wait(nodes, dispatched, names, HANGAR_START, &plan.start)?;
     fade::wake(nodes, start, HANGAR, SCRIPT);
 
@@ -56,6 +65,10 @@ pub(super) fn append(nodes: &mut fade::Syntax, names: &[&str], plan: &Hangar, di
     let resident = resident_section(nodes, head, 2, plan.section_poll);
     let control = checkpoint::objective(nodes, resident, CONTROL, BASE, plan.control, false);
     let setup = delay(nodes, control, plan.setup_delay);
+    let setup = match attack {
+        Some(link) => link.launch(nodes, setup),
+        None => setup,
+    };
     let gate = checkpoint::volume_wait(nodes, setup, names, ENTRANCE, &plan.entrance)?;
     let saved = save(nodes, gate);
     // The player who crossed the box stays put. The retail builtin
@@ -91,11 +104,20 @@ pub(super) fn check(plan: &Hangar) {
             .flatten()
             .collect::<Vec<_>>()
     };
+    let back = &plan.return_path;
+    assert_eq!((back.switch.from, back.switch.to, back.switch.retained()), (2, 3, 0x102));
+    assert_eq!((back.done_global, back.start.volume, back.start.interval, back.control), (123, 10, 1, 50));
+    assert_eq!((back.exit.volume, back.exit.interval, back.delay), (205, 5, 1));
+    assert_eq!((back.marines.volume, back.marines.interval), (94, 5));
     let direct = row(155, 1, 2);
     let alternate = row(207, 1, 2);
-    assert!(linked(&[direct.clone(), alternate.clone()].concat(), &plan.switch));
-    assert!(!linked(&direct, &plan.switch));
-    assert!(!linked(&[direct.clone(), row(207, 0, 2)].concat(), &plan.switch));
-    assert!(!linked(&[direct.clone(), row(207, 1, 1)].concat(), &plan.switch));
-    assert!(!linked(&[direct.clone(), alternate, direct].concat(), &plan.switch));
+    let valid = [direct.clone(), alternate.clone()].concat();
+    assert!(linked(&valid, plan));
+    for volume in [195, 196] {
+        assert!(!linked(&[valid.clone(), row(volume, 2, 1)].concat(), plan));
+    }
+    assert!(!linked(&direct, plan));
+    assert!(!linked(&[direct.clone(), row(207, 0, 2)].concat(), plan));
+    assert!(!linked(&[direct.clone(), row(207, 1, 1)].concat(), plan));
+    assert!(!linked(&[direct.clone(), alternate, direct].concat(), plan));
 }

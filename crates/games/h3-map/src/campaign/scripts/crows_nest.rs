@@ -6,7 +6,9 @@ use crate::{FourCc, H3Map};
 use std::io::{Read, Seek};
 
 mod hangar;
+mod return_path;
 pub use hangar::*;
+pub use return_path::ReturnPath;
 
 /// Mission startup script.
 pub const MISSION: &str = "mission_base";

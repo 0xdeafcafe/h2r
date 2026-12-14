@@ -87,7 +87,7 @@ The exit omits the H3 films, cinematic zone switch, beacon and light cleanup, te
 
 ## Crow's Nest campaign opening
 
-`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero in `mission_base`. `h3-convert/src/scenario/campaign/crows_nest.rs` uses four authored player flags, waits for a player, clears objectives, closes the cinematic door and runs the camera handoff. The title, objective and encounter threads run independently.
+`h3-map/src/campaign/scripts/crows_nest.rs` follows insertion zero in `mission_base`. `h3-convert/src/scenario/campaign/crows_nest.rs` uses four authored player flags, waits for a player, clears objectives, closes the cinematic door and runs the camera handoff. The title, objective and encounter threads run independently. `disc_campaign_source_scenarios` runs the serialized scripts in the Halo 2 VM and restores state in Cave A and at the Hangar A entrance.
 
 | Trigger | Halo 2 script action |
 |---|---|
@@ -99,7 +99,7 @@ The exit omits the H3 films, cinematic zone switch, beacon and light cleanup, te
 | Player enters `hangar_a_entrance_trig` (five-tick polls from here) | Request a save, regroup partners outside the box at `hangar_a_coop_flag` and close `020_03_d2` |
 | Player enters `hangar_a_door_entrance_trig`, `hangar_a_var02`, `hangar_a_var03` in order | Set `var_hangar_a_pos` to 1, 2 and 3 |
 
-`disc_campaign_source_scenarios` runs the serialized scripts in the Halo 2 VM and restores state in Cave A and at the Hangar A entrance. Miranda's dialogue branch, localized text, cutscene and encounter AI remain outside this conversion. The Phantom attack controls position 4, `hangar_a_done` and the return switch.
+With all three zones and the local actor and vehicle tags, `crows_nest/attack.rs` places five ground squads and starts the three Phantom paths. The initial pilot signals at path B point 0, then the attack needs either zero surviving assault troops or position above 1. Phantom 01_5 drops a captain with three Grunts and then two Jackals before releasing 01 to unload another captain and three Grunts one seat at a time. The Marines, crane Pelican, H3 pilot physics and shadow toggles, orders, music, dialogue, later waves and return remain unlinked, so `hangar_a_done` stays false and volumes 195 and 196 stay disabled.
 
 ## Tsavo Highway campaign opening
 
