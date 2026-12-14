@@ -190,6 +190,7 @@ Worked rows, all from the one ladder:
 | `hud=halo2,weapons=halo1` | Halo 1's assault rifle, `weapon.hud` | 2 | the SMG's panel |
 | `hud=halo1,weapons=halo2` | Halo 2's carbine, `weapon.hud` | 3 | Halo 1's pistol's (Halo 1 aliases the carbine to it) |
 | `hud=halo2,vehicles=halo3` | Halo 3's Warthog, `vehicle.prompts` | 2 | Halo 2's Warthog's seat entry prompts and flip prompt, seat by seat of a kind (a vehicle Halo 2 has no role for keeps its own: none-row) |
+| `hud=halo3,vehicles=halo3` | Halo 3's Mongoose, `vehicle.prompts` | 2 | Halo 2's Warthog's prompts too: the HUD globals' `unic` stays Halo 2's, so the donor is the Halo 2 sandbox's vehicle, not the `hud` axis's |
 | `hud=halo2,weapons=halo3` | Halo 3's turrets, `weapon.hud` | none-row | their own (Halo 2 says `none`) |
 | `hud=halo2,bipeds=halo3` | Halo 3's Elite, `unit.hud` | 2 | Halo 2's multiplayer Elite HUD |
 | `bipeds=halo2,gameplay=halo3` | Halo 2's Spartan, `unit.movement` | 2 | Halo 3's Spartan's numbers, Halo 3's step |

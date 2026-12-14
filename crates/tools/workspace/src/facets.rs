@@ -150,6 +150,25 @@ pub fn axis_sandbox<'a>(set: &'a Resolved, target: &'a Sandbox, axis: &str) -> &
         .unwrap_or(target)
 }
 
+/// The sandbox a facet of `target` is climbed in: the axis's sandbox, except
+/// `vehicle.prompts`, whose string ids the shipped HUD globals' `unic` must
+/// hold. Those globals are Halo 2's whatever HUD model the mix draws, so the
+/// donor is a vehicle of a Halo 2-model sandbox (the axis's when it is one,
+/// else the set's own-tag one), never Halo 3's or Halo 1's.
+pub fn facet_sandbox<'a>(set: &'a Resolved, target: &'a Sandbox, facet: &Facet) -> &'a Sandbox {
+    let axis = axis_sandbox(set, target, &facet.axis);
+    if facet.name != "vehicle.prompts" || axis.hud == Game::Halo2 {
+        return axis;
+    }
+    let mut h2 = set.sources().filter(|s| s.hud == Game::Halo2);
+    let first = h2.next();
+    first
+        .into_iter()
+        .chain(h2)
+        .min_by_key(|s| !s.prefix.is_empty())
+        .unwrap_or(axis)
+}
+
 /// Where an object's facet comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Rung {
@@ -411,7 +430,7 @@ pub fn ladder(set: &Resolved, target: &Sandbox, multiplayer: bool) -> Vec<Result
     let mut out = Vec::new();
     for s in subjects(target, multiplayer) {
         for f in catalogue().facets.iter().filter(|f| f.ladder && f.kind == s.kind) {
-            out.push(climb(set, axis_sandbox(set, target, &f.axis), &s, f));
+            out.push(climb(set, facet_sandbox(set, target, f), &s, f));
         }
     }
     out
