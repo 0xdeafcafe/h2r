@@ -455,6 +455,13 @@ impl crate::app::App {
     pub fn rules_replace(&mut self, next: Replacement) -> Result<bool, String> {
         if self.rules.busy() {
             self.rules.replacing = Some(next);
+            // The question is the script's: its tab comes forward to ask,
+            // reopened when it was closed with its edits kept.
+            if (!self.rules.opened || self.front_doc() != Some(crate::app::Doc::Rules))
+                && let Err(why) = self.open_page("rules")
+            {
+                self.error(why);
+            }
             return Ok(false);
         }
         self.rules.replace_with(&next)?;
