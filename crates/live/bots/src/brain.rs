@@ -311,6 +311,7 @@ mod tests {
     fn look(me: Me, others: Vec<Seen>, teams: bool) -> HostPadState {
         step(
             &Perception {
+                quarry: Vec::new(),
                 observations: Default::default(),
                 me: Some(me),
                 others,
@@ -370,6 +371,7 @@ mod tests {
     fn it_looks_up_at_a_target_above() {
         let up = step(
             &Perception {
+                quarry: Vec::new(),
                 observations: Default::default(),
                 me: Some(me([1.0, 0.0, 0.0])),
                 others: vec![Seen {
@@ -399,6 +401,7 @@ mod tests {
     #[test]
     fn the_nearest_enemy_is_the_target() {
         let p = Perception {
+            quarry: Vec::new(),
             observations: Default::default(),
             me: Some(me([1.0, 0.0, 0.0])),
             others: vec![seen(9.0, 0.0, 1), seen(0.0, 2.0, 0), seen(4.0, 0.0, 1)],
