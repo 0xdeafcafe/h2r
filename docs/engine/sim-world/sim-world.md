@@ -394,9 +394,11 @@ hands out. A section is `globals | u32 len | bytes`; a base of 0 (no heap
 reserved) has no bytes, and a length or size word other than retail's is
 `Corrupt`.
 
-`sim_bridge::world::import_heap` reads the guest's heap in at the tick's
-exit, after the object table, since the guest's Havok code still writes
-it; `Heap::scatter` gives the writes that put it back. A checkpoint is
+`sim_bridge::physics_writes` refreshes the globals and the heap after
+each row that imports physics. A physical write watch covers the header
+and heap, including writes through aliases. The reader copies adjacent
+dirty pages together and reads the whole heap after a restore, relocation,
+watch epoch change or missing coverage. `Heap::scatter` gives the writes that put it back. A checkpoint is
 the section plus the machine snapshot, as for the objects. Tests:
 `the_heap_imports_from_its_base_and_scatters_back_byte_for_byte`,
 `a_save_restores_the_same_heap_and_a_bad_one_is_refused_by_name`,

@@ -185,7 +185,9 @@ pub fn lock_heap(h: &Mutex<Heap>) -> MutexGuard<'_, Heap> {
 pub fn import_heap(m: &(impl guest_layout::Mem + ?Sized), heap: &Mutex<Heap>) {
     let read = |at: u32, buf: &mut [u8]| m.read_bytes(at, buf).ok();
     // Into the shared copy's own buffer: no megabyte allocated per import.
-    if lock_heap(heap).import_in_place(read).is_none() {
+    let mut held = lock_heap(heap);
+    crate::physics_writes::invalidate();
+    if held.import_in_place(read).is_none() {
         panic!("physics: the Havok heap at [{:#x}] is unreadable or not retail's size", sim_havok::heap::BASE_GLOBAL);
     }
 }
@@ -210,7 +212,9 @@ impl Store for PhysicsStore {
     }
     fn install(&mut self, state: Box<dyn Any + Send>) {
         if let Ok(heap) = state.downcast::<Heap>() {
-            *lock_heap(&self.0) = *heap;
+            let mut held = lock_heap(&self.0);
+            crate::physics_writes::invalidate();
+            *held = *heap;
         }
     }
 }
@@ -552,7 +556,6 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layo
         let _t = engine::seam_static!("world import lights", "read", "").time();
         crate::light_writes::import_watched(&mut *m, &LIGHTS);
     }
-    let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Players) {
         import_players(world, m);
     }
@@ -562,7 +565,7 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layo
     }
     if stores.contains(StoreId::Physics) {
         let _t = engine::seam_static!("world import physics", "read", "").time();
-        import_heap(m, &HAVOK_HEAP);
+        crate::physics_writes::import(m, &mut lock_heap(&HAVOK_HEAP));
     }
     // The game store's records and the inputs of the `World` rows: the
     // players' globals and the engine's are among the inputs, so a row that
