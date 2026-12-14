@@ -450,24 +450,63 @@ fn the_late_guest_joins_after_the_start() {
 }
 
 #[test]
-fn no_boot_press_for_a_minute_then_three_then_stuck() {
+fn no_boot_press_before_the_wait_then_a_until_stuck() {
     let mut d = Driver::new("Bravo", Role::Guest);
     d.line(0, "Bravo", "ui: screen 0x77 (window 5, slot 4)");
     let mut presses = Vec::new();
-    for t in (0..200_000).step_by(100) {
+    for t in (0..400_000).step_by(100) {
         if let Some(p) = d.poll(t) {
             presses.push((t, p.button));
         }
     }
     assert!(presses[0].0 >= BOOT_WAIT_MS, "{presses:?}");
     let buttons: Vec<_> = presses.iter().map(|p| p.1).collect();
-    assert_eq!(buttons, ["start", "a", "b"]);
+    assert_eq!(buttons, vec!["a"; BOOT_PRESSES as usize]);
     assert!(d.done());
     assert!(
         d.take_said()
             .iter()
-            .any(|s| s.contains("stuck: no main menu; screen 0x77"))
+            .any(|s| s.contains("stuck: no main menu after 12 boot presses; screen 0x77"))
     );
+}
+
+/// A fresh data folder (runs 20261214-131520 and later): the title
+/// screen, the new profile's name, then the account picker, all no
+/// screen, then the main menu.
+#[test]
+fn a_fresh_profile_is_pressed_through_to_the_main_menu() {
+    let mut d = Driver::new("Bravo", Role::Guest);
+    let title = "ui: screen none (slot 4: window 5 active 0x84537e90 pending 0x0 list [0xffff/0x4588b0]; slot 0: no window)";
+    let picker = "ui: screen none (slot 4: window 3 active 0x8453a000 pending 0x0 list [0x1/0x0]; slot 0: no window), dialog 0x14 dialog_live_signin (window 3, slot 4)";
+    d.line(0, "Bravo", title);
+    let mut presses = Vec::new();
+    let mut picker_at = None;
+    let mut main_at = None;
+    for t in (0..200_000).step_by(100) {
+        if let Some(p) = d.poll(t) {
+            presses.push(p.button);
+            // Two A presses (title, profile name) open the picker; A on
+            // the picker reaches the main menu.
+            if p.button == "a" && presses.len() == 2 {
+                picker_at = Some(t + 500);
+            } else if p.button == "a" && picker_at.is_some_and(|at| t > at) {
+                main_at = Some(t + 500);
+            }
+        }
+        if picker_at.is_some_and(|at| at == t) {
+            d.line(t, "Bravo", picker);
+        }
+        if main_at.is_some_and(|at| at == t) {
+            d.line(t, "Bravo", title);
+            d.line(t + 100, "Bravo", "coop-live: lobby mode 4294967295");
+        }
+        if main_at.is_some_and(|at| t > at + 200) {
+            break;
+        }
+    }
+    assert_eq!(presses, ["a", "a", "down", "a"], "{presses:?}");
+    assert!(!d.done());
+    assert!(d.at_main());
 }
 
 #[test]

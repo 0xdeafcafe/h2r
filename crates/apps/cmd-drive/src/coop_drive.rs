@@ -13,8 +13,10 @@
 //! said `coop-live: lobby mode`, which it does on reaching it):
 //!
 //! * Every game: no press until the main menu, which the coop-test data
-//!   reaches by itself (boot presses only if it hasn't [`BOOT_WAIT_MS`]
-//!   after the first chance to press); then DOWN, A for Xbox Live, which
+//!   reaches by itself with a signed-in profile; without one, A on the
+//!   title screen and the new profile's dialogs, DOWN, A on the account
+//!   picker (at most [`BOOT_PRESSES`], from [`BOOT_WAIT_MS`] after the
+//!   first chance to press); then DOWN, A for Xbox Live, which
 //!   opens the players' screen (`0x1e`) in mode 3; A there opens the Xbox
 //!   Live menu (`0xba`). A wrong main menu row shows in what it opened
 //!   (the players' screen in mode 1 or 2, or the campaign's `0xee`), and
@@ -70,11 +72,16 @@ pub const LOBBY_LEVEL_ROW: u32 = 1;
 pub const GAP_MS: u64 = 700;
 /// A screen must hold this long before a press on it.
 pub const SETTLE_MS: u64 = 1500;
-/// A boot screen that holds this long gets its press.
+/// A boot screen that holds this long, with no press for as long, gets
+/// its press.
 pub const BOOT_SETTLE_MS: u64 = 4000;
-/// No boot presses until this long after the first chance to press: the
-/// coop-test data reaches the main menu by itself in about 19 s.
-pub const BOOT_WAIT_MS: u64 = 60_000;
+/// No boot presses until this long after the first chance to press: a
+/// data folder with a signed-in profile reaches the main menu by itself
+/// in about 19 s; one without stops on the title screen.
+pub const BOOT_WAIT_MS: u64 = 25_000;
+/// Boot presses before the driver gives up: the title screen, the new
+/// profile's name and its dialogs, and the account picker take about six.
+pub const BOOT_PRESSES: u32 = 12;
 /// How long a press may take to show its screen or line, with two or
 /// three games on the Mac; see [`step_ms`].
 pub const STEP_MS: u64 = 15_000;
@@ -227,8 +234,14 @@ pub struct Driver {
     /// Presses queued for this step, sent [`GAP_MS`] apart.
     queue: Vec<Press>,
     last_press: u64,
-    /// Boot presses so far, per screen.
-    boot: Vec<(Option<u32>, u32)>,
+    /// Boot presses so far.
+    boot_presses: u32,
+    /// The last `ui: screen` line: when, and the dialog it names
+    /// (`bots_drive::line_dialog`).
+    ui_since: Option<u64>,
+    dialog: Option<u32>,
+    /// The account picker appearance (its `ui_since`) DOWN was sent on.
+    picker_down: Option<u64>,
     /// When the game accepted the host's invitation, and when the host
     /// invited this game.
     accepted: Option<u64>,
@@ -273,7 +286,10 @@ impl Driver {
             cursor: None,
             queue: Vec::new(),
             last_press: 0,
-            boot: Vec::new(),
+            boot_presses: 0,
+            ui_since: None,
+            dialog: None,
+            picker_down: None,
             accepted: None,
             invited: None,
             took: None,
@@ -310,6 +326,10 @@ impl Driver {
     pub fn line(&mut self, now: u64, from: &str, text: &str) {
         let mine = from == self.tag;
         if mine {
+            if text.starts_with("ui: screen ") {
+                self.ui_since = Some(now);
+                self.dialog = crate::bots_drive::line_dialog(text).and_then(|(_, id)| id);
+            }
             if let Some((screen, row, mode)) = parse_screen(text) {
                 self.mode = mode;
                 self.main_menu_rows = inserted_rows(text);
@@ -535,33 +555,41 @@ impl Driver {
                     self.step = Step::ToLive { at: now, tries: 0 };
                     return;
                 }
-                // The game reaches the main menu by itself; press only if
-                // it hasn't for a long while.
-                if now.saturating_sub(first) < BOOT_WAIT_MS || !self.held(now, BOOT_SETTLE_MS) {
+                // A signed-in profile reaches the main menu by itself; a
+                // data folder without one stops on the title screen, then
+                // the new profile's name, its dialogs and the account
+                // picker, which all read as no screen and wait for A (the
+                // picker for DOWN off its no-account row first; see
+                // `bots_drive`'s module docs).
+                let ui = self.ui_since.unwrap_or(0);
+                if now.saturating_sub(first) < BOOT_WAIT_MS
+                    || !self.held(now, BOOT_SETTLE_MS)
+                    || now.saturating_sub(ui.max(self.last_press)) < BOOT_SETTLE_MS
+                {
                     return;
                 }
-                let n = match self.boot.iter_mut().find(|(s, _)| *s == screen) {
-                    Some((_, n)) => n,
-                    None => {
-                        self.boot.push((screen, 0));
-                        &mut self.boot.last_mut().unwrap().1
-                    }
-                };
-                let k = *n;
-                *n += 1;
-                // Hold off another round until the screen has held again.
-                self.screen_since = now;
-                self.queue = match k {
-                    0 => vec![press("start", "no main menu after a minute")],
-                    1 => vec![press("a", "no main menu after a minute")],
-                    2 => vec![press("b", "no main menu after a minute")],
-                    _ => {
-                        self.stuck(format!(
-                            "no main menu; screen {} held after 3 presses",
-                            show(screen)
-                        ));
-                        Vec::new()
-                    }
+                if self.boot_presses >= BOOT_PRESSES {
+                    self.stuck(format!(
+                        "no main menu after {BOOT_PRESSES} boot presses; screen {}",
+                        show(screen)
+                    ));
+                    return;
+                }
+                self.boot_presses += 1;
+                let picker = self.dialog == Some(crate::bots_drive::ACCOUNT_PICKER);
+                self.queue = if picker && self.picker_down != Some(ui) {
+                    self.picker_down = Some(ui);
+                    vec![
+                        press("down", "the account picker: off the no-account row"),
+                        press("a", "the account picker: sign in to the account"),
+                    ]
+                } else if picker {
+                    vec![press("a", "the account picker: sign in to the account")]
+                } else {
+                    vec![press(
+                        "a",
+                        "no main menu yet: the title screen or a new profile's dialog",
+                    )]
                 };
             }
             Step::ToLive { at, tries } => {
