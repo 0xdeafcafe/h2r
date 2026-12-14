@@ -249,6 +249,17 @@ fn simulation(app: &mut App, params: &Value) -> Reply {
     }))
 }
 
+/// The sim runner a run plays through, as an error when there is none.
+/// `start` opens one first; this keeps a missing one a failure, not a
+/// panic on the UI thread.
+fn source_of(
+    source: &mut Option<Box<dyn Source>>,
+) -> Result<&mut (dyn Source + 'static), agent_proto::RpcError> {
+    source
+        .as_deref_mut()
+        .ok_or_else(|| err(code::FAILED, "the sim runner is not open"))
+}
+
 impl Playtest {
     fn start(&mut self, app: &mut App, p: &P) -> Reply {
         let spec = spec_of(p)?;
@@ -257,9 +268,7 @@ impl Playtest {
                 .map_err(|e| err(code::REFUSED, format!("no sim runner: {e}")))?;
             self.source = Some(Box::new(real));
         }
-        self.source
-            .as_deref_mut()
-            .expect("opened above")
+        source_of(&mut self.source)?
             .prepare(app)
             .map_err(|e| err(code::REFUSED, e))?;
         let report = app
@@ -289,7 +298,7 @@ impl Playtest {
             ));
         }
         let now = self.now();
-        let source = self.source.as_deref_mut().expect("checked above");
+        let source = source_of(&mut self.source)?;
         let s = self
             .runner
             .start(source, &spec, &ready, now)
@@ -715,6 +724,16 @@ pub fn report_json(r: &Report, nav: &str) -> Value {
 mod tests {
     use super::*;
     use sim_bench::bounce::{BounceReport, SiteBounce, Stats};
+
+    #[test]
+    fn a_missing_sim_runner_is_an_error_not_a_panic() {
+        let e = source_of(&mut None).err().unwrap();
+        assert_eq!(e.code, code::FAILED);
+        let dir = tempfile::tempdir().unwrap();
+        let mut source: Option<Box<dyn Source>> =
+            Some(Box::new(run::fake::Fake::new(dir.path().into())));
+        assert!(source_of(&mut source).is_ok());
+    }
 
     #[test]
     fn practice_result_distinguishes_missing_reports_empty_sites_and_unsuccessful_tries() {
