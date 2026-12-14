@@ -571,6 +571,24 @@ pub fn scripted_motion(unit_flags: u32, state: u8) -> bool {
     unit_flags & (1 << 22) != 0 || state & HOVER != 0
 }
 
+/// Runs `f` over a step's view of the vehicle (for a claim on its
+/// definition, [`crate::steps::MovementSteps::claim_vehicle`]), handing
+/// back any stores it took.
+fn with_view<H: VehicleHost, R>(
+    host: &mut H,
+    body: &mut ObjectRecord,
+    model: crate::movement::MovementModel,
+    datum: u32,
+    f: impl FnOnce(&mut StepView<'_, H>) -> R,
+) -> R {
+    let mut view = StepView { host, body, model, datum, stores: None, placed: None, events: Vec::new() };
+    let answer = f(&mut view);
+    if let Some(held) = view.stores.take() {
+        crate::steps::put_stores(held);
+    }
+    answer
+}
+
 /// One tick of `object` through the registered step of `model`: the
 /// update's `eax` when it ran (`al` 1; Halo 2's update does not run),
 /// `None` when it did not. The body the step leaves is written to the
@@ -753,15 +771,16 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let def = host.definition(body.field(ObjectCore::DEFINITION));
     // A registered step moves the vehicle and answers `true` for the update
     // (the shared dispatch, docs/games/h1/physics.md, "Which objects").
-    // The registry preserves a required native drive; otherwise Gameplay
-    // or scripted motion selects the vehicle's game.
+    // Gameplay, or the definition's game under Native or scripted motion,
+    // selects the vehicle's game; the step claims the definition by the
+    // record it carries.
     let datum = body.field(ObjectCore::DEFINITION).raw();
     let format = host.definition_format(datum);
     let model = host.movement_model();
     let scripted = scripted_motion(body.unit_field(crate::UnitPart::FLAGS), body.part_field(VehiclePart::STATE));
     let steps = host.movement_steps();
-    let game = steps.vehicle_model(model, host.own_game() || scripted, format);
-    let claim = steps.claim(game, crate::movement::Kind::Vehicle, format);
+    let game = crate::movement::vehicle_game(model, host.own_game() || scripted, format);
+    let claim = with_view(host, body, game, datum, |view| steps.claim_vehicle(game, datum, view));
     match crate::movement::route(game, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),
         crate::movement::Route::Registered(model) => {
@@ -769,7 +788,18 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
                 return eax;
             }
         }
-        crate::movement::Route::Halo2 => {}
+        crate::movement::Route::Halo2 => {
+            // Halo 2's update reads the definition's Halo 2 drive. One with
+            // no friction and no hover points that carries another game's
+            // drive record has none of its own (a converted vehicle the
+            // level build refit no drive onto): a named gap.
+            if def.blocks.is_empty() && def.contacts <= 0 {
+                let other = with_view(host, body, game, datum, |view| steps.vehicle_record(game, datum, view));
+                if other.is_some() {
+                    crate::movement::note_gap(crate::movement::MovementModel::Halo2, crate::movement::Kind::Vehicle, datum);
+                }
+            }
+        }
     }
     let gated = gate(body.field(ObjectCore::DAMAGE_FLAGS), &def);
     let mut changed = false;
