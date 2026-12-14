@@ -1,4 +1,10 @@
-//! The scenario editor's state and commands without any UI: the open map,
+//! The scenario ed
+    /// Whether the open map is a level the tag store serves, opened through
+    /// the import (not a new map, whatever its package state).
+    pub fn is_store_import(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| d.imported && d.source.is_store())
+    }
+itor's state and commands without any UI: the open map,
 //! its edit history, the selection, the camera, the markers, viewport
 //! drags and gizmo gestures, packages. `h2-editor`'s scenario tool
 //! (`crates/apps/studio`) drives a [`Session`].
