@@ -204,8 +204,29 @@ fn title(entry: Entry) -> String {
         Entry::Def(d) => d.label.to_owned(),
         Entry::RulesFind => "Find".to_owned(),
         Entry::RulesSelectAll => "Select All".to_owned(),
+        // The Inspector's row shows and hides the whole side panel.
+        Entry::Panel(Panel::Bench) => "Side panel".to_owned(),
         Entry::Panel(p) => p.label().to_owned(),
     }
+}
+
+/// A View > Panels row's state: whether it can run, and its mark. The
+/// side panel has one visibility check (the Inspector's row, **Side
+/// panel**); a level tool is marked only while it is the tool the side
+/// panel shows, one mark among them, and is off with no level open. A
+/// drawer panel is checked while the drawer shows it.
+fn panel_state(app: &App, panel: Panel) -> (bool, bool) {
+    let enabled = panel.closable() && panel_off(app, panel).is_none();
+    let checked = match panel.tool() {
+        Some(tab) => app.panel_open(panel) && app.level_tab() == Some(tab),
+        None => app.panel_open(panel),
+    };
+    (enabled, checked)
+}
+
+/// Why a View > Panels row cannot run now: a level tool with no level.
+fn panel_off(app: &App, panel: Panel) -> Option<&'static str> {
+    (panel.tool().is_some() && app.level_tab().is_none()).then_some("Open a scenario first: the side panel's tools are a level's")
 }
 
 /// The menus, in the bar's order: Studio, File, Edit, View, Go, Game,
@@ -332,7 +353,7 @@ impl Studio {
                 _ => (catalogue::off(app, d).is_none(), catalogue::current(app, d)),
             },
             Entry::RulesFind | Entry::RulesSelectAll => (false, false),
-            Entry::Panel(p) => (p.closable(), app.panel_open(p)),
+            Entry::Panel(p) => panel_state(app, p),
         };
         State { enabled, checked }
     }
@@ -340,6 +361,9 @@ impl Studio {
     /// What a row says on hover: why it is off, else what it does, for
     /// the panel that has the keyboard (Edit follows the focus).
     fn entry_line(&self, ui: &Ui, app: &App, entry: Entry) -> Option<String> {
+        if let Entry::Panel(p) = entry {
+            return panel_off(app, p).map(str::to_owned);
+        }
         let Entry::Def(d) = entry else { return None };
         let off = match d.run {
             Run::Window(item) => self.item_off(item, app).map(str::to_owned),
