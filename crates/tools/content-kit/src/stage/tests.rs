@@ -3,7 +3,7 @@
 
 use crate::stage::Error;
 use crate::stage::layout::{Layout, Player};
-use crate::stage::mesh::{Mesh, Surface};
+use crate::stage::mesh::{Face, Mesh, Surface, V3};
 use crate::stage::texture;
 
 const PLAYER: Player = Player {
@@ -1022,4 +1022,92 @@ mod manifest {
         let wrong = text.replacen("item: stage", "item: other", 1);
         assert!(StageData::parse(&wrong).is_err(), "another item");
     }
+}
+
+/// A small deterministic generator for the occluder tests.
+struct Lcg(u64);
+
+impl Lcg {
+    fn next(&mut self) -> f32 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        ((self.0 >> 40) as f32) / (1u64 << 24) as f32
+    }
+
+    fn unit(&mut self) -> V3 {
+        loop {
+            let v = [
+                self.next() * 2.0 - 1.0,
+                self.next() * 2.0 - 1.0,
+                self.next() * 2.0 - 1.0,
+            ];
+            let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+            if l > 0.1 && l <= 1.0 {
+                return [v[0] / l, v[1] / l, v[2] / l];
+            }
+        }
+    }
+}
+
+/// Rays from a spread of points agree between the hierarchy and the
+/// linear test, for the bays, skips and a second bay.
+fn occluders_agree(mesh: &Mesh, bays: usize, extent: f32) {
+    let occ = mesh.occluders();
+    let mut rng = Lcg(7);
+    let faces = mesh.faces.len().max(1);
+    let mut hits = 0;
+    for n in 0..4000 {
+        let origin = [
+            (rng.next() * 2.0 - 1.0) * extent,
+            (rng.next() * 2.0 - 1.0) * extent,
+            rng.next() * extent,
+        ];
+        let dir = rng.unit();
+        let bay = n % bays;
+        let skip = if n % 3 == 0 { n % faces } else { usize::MAX };
+        let want = mesh.occluded(bay, skip, origin, dir);
+        hits += want as usize;
+        assert_eq!(occ.occluded(bay, skip, origin, dir), want, "ray {n}");
+    }
+    assert!(hits > 0 && hits < 4000, "the rays both hit and miss: {hits}");
+}
+
+#[test]
+fn occluders_match_the_stage_mesh() {
+    let mesh = Mesh::build(&layout());
+    occluders_agree(&mesh, 2, 20.0);
+}
+
+#[test]
+fn occluders_match_a_generated_mesh() {
+    let mut rng = Lcg(99);
+    let mut faces = Vec::new();
+    for gx in 0..18 {
+        for gy in 0..18 {
+            let (x, y, z) = (gx as f32, gy as f32, rng.next() * 6.0);
+            let points = vec![
+                [x, y, z],
+                [x + 0.9, y, z + rng.next()],
+                [x + 0.9, y + 0.9, z],
+                [x, y + 0.9, z + rng.next()],
+            ];
+            faces.push(Face {
+                points,
+                uvs: vec![[0.0, 0.0]; 4],
+                normal: [0.0, 0.0, 1.0],
+                surface: Surface::Grid,
+                bay: usize::from(gx % 5 == 0),
+            });
+        }
+    }
+    let mesh = Mesh { faces };
+    occluders_agree(&mesh, 2, 20.0);
+}
+
+#[test]
+fn an_empty_mesh_never_occludes() {
+    let mesh = Mesh { faces: vec![] };
+    assert!(!mesh.occluders().occluded(0, 0, [0.0; 3], [0.0, 0.0, 1.0]));
 }
