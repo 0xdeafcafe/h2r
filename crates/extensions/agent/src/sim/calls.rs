@@ -922,7 +922,7 @@ impl MapTags {
         let mut out = Err("no guest memory".to_owned());
         let ed = &mut self.editor;
         (self.guest)(&mut |g| {
-            let generation = render_bridge::native_map_work::generation();
+            let generation = render_bridge::native_edits::generation();
             out = ed.at_epoch(g, generation, generation)
                 .map_err(|e| e.message)
                 .map(|()| f(ed, g));

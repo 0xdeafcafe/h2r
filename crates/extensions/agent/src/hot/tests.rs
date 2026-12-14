@@ -112,7 +112,7 @@ fn a_new_activation_can_reuse_both_scenario_and_object_datums() {
             [(0xe111_0001, map::FourCC(*b"shad"), name.to_owned())],
         ))
     }));
-    let previous = render_bridge::native_map_work::generation().wrapping_sub(1);
+    let previous = render_bridge::native_edits::generation().wrapping_sub(1);
     editor.at_epoch(&g, previous, previous).unwrap();
     assert_eq!(editor.names_of(&g, &[0xe111_0001])[0].as_deref(), Some("old"));
 
