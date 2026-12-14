@@ -17,7 +17,7 @@
 //! material key the structure BSPs and objects name; then the scenario. It records each unmapped entry of the
 //! conversion as a named error under its Halo 3 tag's key, and enters the
 //! level with the native sandbox [`NATIVE`] and only the variants this import wrote.
-//! A step that cannot run (no level content, a structure BSP that
+//! A step that cannot run (invalid level content, a structure BSP that
 //! did not convert) refuses the level with a named error under the
 //! scenario's key.
 
@@ -47,7 +47,7 @@ pub const NATIVE: &str = "halo2";
 pub const PLACEHOLDER: &str = "shaders\\invalid";
 
 /// The authored content of a Halo 3 level.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct LevelContent {
     /// The level's Halo 2 fog, `[fog]`; `None` without one: its surfaces
     /// then draw under Halo 3's own atmosphere (docs/games/h3/scenario.md,
@@ -66,8 +66,13 @@ pub struct LevelContent {
 /// The content of level `stem` from the checkout's `content` folder.
 pub fn content_of(content: &Path, stem: &str) -> Result<LevelContent, String> {
     let path = content.join("halo3").join("levels").join(format!("{stem}.toml"));
-    let text = hostfs::read_to_string(&path)
-        .map_err(|e| format!("{}: {e} (the level's authored content)", path.display()))?;
+    let text = match hostfs::read_to_string(&path) {
+        Ok(text) => text,
+        // Loose maps and mods supply their own atmosphere. Only the
+        // additional fog, sky fill and cloud layer live in this file.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(LevelContent::default()),
+        Err(e) => return Err(format!("{}: {e} (the level's authored content)", path.display())),
+    };
     parse_content(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
@@ -775,7 +780,7 @@ fn convert_and_enter<R: Read + Seek>(
         }
         let active = campaign.opening.members.iter().map(|m| m.bsp_index);
         // Use the source atmosphere. No authored Halo 2 fog, sky fill or cloud layer.
-        let content = LevelContent { fog: None, sky_fallback: [0.0; 3], clouds: None };
+        let content = LevelContent::default();
         (content, scenario_bsps(inputs.bsps, active)?)
     } else {
         (content_of(inputs.content, &stem)?, scenario_bsps(inputs.bsps, 0..inputs.bsps.len())?)

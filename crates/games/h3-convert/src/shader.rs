@@ -307,6 +307,8 @@ pub struct Params {
     /// Textures: name, the bitmap's path (`None`: none), the float
     /// constant holding its transform (`None`: none).
     pub textures: Vec<(String, Option<String>, Option<usize>)>,
+    /// The plasma mask's only component is stored in RGB by the texture pack.
+    pub plasma_mask_luminance: bool,
     /// `blend_mode` (`+0x68`): the index default.xex's blend setter takes
     /// (docs/games/h3/materials.md, "Blend modes").
     pub blend_mode: BlendMode,
@@ -464,7 +466,6 @@ impl Params {
         let has = |name: &str, option: &str| picks.iter().any(|(k, v)| k == name && v == option);
         if !has("material_model", "two_lobe_phong")
             || !has("specular_mask", "specular_mask_from_diffuse")
-            || !has("environment_mapping", "dynamic")
             || !has("blend_mode", "opaque")
             || self.blend_mode != BlendMode::OPAQUE
         {
@@ -472,13 +473,20 @@ impl Params {
         }
         let scalar = |name| self.float(name).map(|v| v[0]);
         let rgb = |name| self.float(name).map(|[r, g, b, _]| [r, g, b]);
-        let [r, g, b] = rgb("env_tint_color")?;
-        let dynamic = [r, g, b, scalar("env_roughness_scale")?];
+        // The area and analytical lobes also exist without a cubemap.
+        let (dynamic, environment) = if has("environment_mapping", "dynamic") {
+            let [r, g, b] = rgb("env_tint_color")?;
+            (Some([r, g, b, scalar("env_roughness_scale")?]), scalar("environment_map_specular_contribution")?)
+        } else if has("environment_mapping", "none") {
+            (None, 0.0)
+        } else {
+            return None;
+        };
         let p = h3_tags::shader::TwoLobePhong {
             coefficient: scalar("specular_coefficient")?,
             area: scalar("area_specular_contribution")?,
             analytical: scalar("analytical_specular_contribution")?,
-            environment: scalar("environment_map_specular_contribution")?,
+            environment,
             normal_tint: rgb("normal_specular_tint")?,
             normal_power: scalar("normal_specular_power")?,
             glancing_tint: rgb("glancing_specular_tint")?,
@@ -486,12 +494,12 @@ impl Params {
             fresnel_steepness: scalar("fresnel_curve_steepness")?,
             albedo_blend: scalar("albedo_specular_tint_blend")?,
             anti_shadow: scalar("analytical_anti_shadow_control")?,
-            dynamic: Some(dynamic),
+            dynamic,
         };
         (p.rows()
             .into_iter()
             .flatten()
-            .chain(dynamic)
+            .chain(dynamic.into_iter().flatten())
             .all(|x| x.is_finite() && x >= 0.0)
             && p.normal_power > 0.0
             && p.glancing_power > 0.0
@@ -680,19 +688,24 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         weight("transparency_bias"),
                         0.0,
                     ];
-                    let mut ramps = [[0.0f32; 3]; 6];
-                    for (parameter, kind, ramp) in &params.animated {
-                        let at = ["waterfall_layer0", "waterfall_layer1", "waterfall_layer2"].iter().position(|n| *n == parameter.as_str());
-                        if let (Some(k), 5 | 6) = (at, kind) {
-                            ramps[2 * k + (*kind as usize - 5)] = *ramp;
-                        }
-                    }
-                    shader.scroll = ramps.iter().any(|r| r[2] > 0.0).then_some(ramps);
                     third = Some("waterfall_layer2");
                     Some("waterfall_layer1")
                 }
                 _ => None,
             };
+            // These are the three slots read with h3_scroll_xform. Resolve
+            // names before a plasma can reuse the third slot for its mask.
+            let first = if pick_of("albedo") == "waterfall" { "waterfall_layer0" } else { "detail_map" };
+            let slots = [Some(first), second, third];
+            let mut ramps = [[0.0; 3]; 6];
+            for (parameter, kind, ramp) in &params.animated {
+                if matches!(kind, 5 | 6)
+                    && let Some(k) = slots.iter().position(|&n| n == Some(parameter.as_str()))
+                {
+                    ramps[2 * k + (*kind as usize - 5)] = *ramp;
+                }
+            }
+            shader.scroll = ramps.iter().any(|r| r[2] > 0.0).then_some(ramps);
             let pick = pick_of("self_illumination");
             if pick != "off" && !pick.is_empty() {
                 let detail = pick == "illum_detail";
@@ -751,6 +764,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                         s.color = color("color_medium").unwrap_or([0.0; 4]);
                         s.colors = [color("color_wide").unwrap_or([0.0; 4]), color("color_sharp").unwrap_or([0.0; 4])];
                         s.scalars[0..3].copy_from_slice(&[scalar("thinness_medium"), scalar("thinness_wide"), scalar("thinness_sharp")]);
+                        s.scalars[3] = f32::from(params.plasma_mask_luminance);
                         // The alpha mask map takes the third map's slot.
                         third = Some("alpha_mask_map");
                     }
@@ -1222,11 +1236,16 @@ pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3_ma
                 params.frames.push((name.clone(), sid(m, o.int("input_name").unwrap_or(0))));
             }
         }
-        let path = v
+        let bitmap = v
             .tag_ref("bitmap_reference")
-            .filter(|r| !r.datum.is_none())
-            .and_then(|r| m.tag_name(r.datum))
-            .map(str::to_owned);
+            .filter(|r| !r.datum.is_none());
+        if name == "alpha_mask_map" && let Some(reference) = bitmap {
+            use h3_map::bitmap::{Bitmap, Format};
+            let mask = Bitmap::read(&m.read_typed(reference.datum)?)?;
+            params.plasma_mask_luminance = mask.images.first()
+                .is_some_and(|im| matches!(im.format, Format::Y8 | Format::R8));
+        }
+        let path = bitmap.and_then(|r| m.tag_name(r.datum)).map(str::to_owned);
         let transform = v
             .int("texture_transform_constant_index")
             .and_then(|i| usize::try_from(i).ok());

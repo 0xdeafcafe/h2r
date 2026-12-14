@@ -351,7 +351,7 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
         u[84] = f32::from(shader.albedo as u8);
         u[85] = f32::from(u8::from(shader.alpha_test.is_some()));
     }
-    // A waterfall's scrolling layers (standard.wgsl's `scroll`).
+    // Scrolling detail or waterfall layers (standard.wgsl's `scroll`).
     if let Some(r) = &shader.scroll {
         for (k, ramp) in r.iter().enumerate() {
             u[SCROLL + 4 * k..SCROLL + 4 * k + 3].copy_from_slice(ramp);
