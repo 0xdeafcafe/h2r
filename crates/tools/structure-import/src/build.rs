@@ -1650,7 +1650,11 @@ fn fold(kept: &[bool], faces: &[Face], face_cluster: &[u16]) -> (Vec<usize>, usi
 fn rooms(o: &Open, faces: &[Face], face_cluster: &[u16]) -> Rooms {
     let z = o.z;
     let mut kept = vec![false; z.clusters];
-    for c in z.portals.iter().flat_map(|p| p.clusters).filter(|&c| !o.is_pocket(c)) {
+    // Only a portal that is written names a room: one with an end in a
+    // pocket is dropped below, and a room no portal reaches is drawn
+    // from inside it alone.
+    let written = z.portals.iter().filter(|p| !p.clusters.iter().any(|&c| o.is_pocket(c)));
+    for c in written.flat_map(|p| p.clusters) {
         if let Some(k) = kept.get_mut(usize::from(c)) {
             *k = true;
         }
