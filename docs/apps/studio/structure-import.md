@@ -46,7 +46,7 @@ A triangle of area under `1e-8` after scaling is dropped as degenerate and count
 
 ### What is left out
 
-A scene may hold things that are not triangle meshes: Blender exports curves, loose edges, empties, cameras and lights. The import reads the meshes, notes what it left out in `imported.notes` (the report's notes), and refuses a file only when no triangle is left.
+A scene may hold things that are not triangle meshes: Blender exports curves, loose edges, empties, cameras and lights. The import reads the meshes, notes what it left out in the report's notes (`Report.notes`), and refuses a file only when no triangle is left.
 
 | Object or statement | The import | The note |
 |---|---|---|
