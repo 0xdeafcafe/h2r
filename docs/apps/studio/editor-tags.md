@@ -409,7 +409,7 @@ See `fields/reference.rs`.
 | Button | What it does | Off when |
 |---|---|---|
 | **Choose tag...** | opens the pick dialog with **No tag** and searchable tags of the allowed groups (including child groups). A **Kind** row appears when the field accepts several kinds | the row is read-only |
-| **Open** | shows the tag it names | it names no tag, or one the map lacks |
+| **Open** | opens the tag it names in its tab, through the one resolver (`App::go` with `tag:<group>:<path>`), as any other link to it does; in the inspector, follows the reference along its trail with Back to the field; on a browsed map, shows it in place | it names no tag, or one the map lacks |
 | **Import...** | replaces the tag it names with a bundle's (`Action::TagImport` with that tag as the target), one undo step. The Tags tool only | it names no tag, the tag it names is read-only, or no file dialog can open |
 | **Clear** | sets the reference to no tag and keeps its kind, one undo step | the row is read-only, or it names no tag already |
 
@@ -428,8 +428,8 @@ top to bottom on one scroll.
 ```
  [In project]
  [Search fields]  [ ] Changed only   [ ] Show unnamed fields   [v^] [^v]
- Speed       [ 2.5000 ] wu/s
- Spread      [ 0.2500 ] deg
+ Speed  wu/s [ 2.5000 ]
+ Spread  deg [ 0.2500 ]
  Mode        [ Auto            v]
  Position    [ 1.0 ][ 2.0 ][ 3.0 ]
  Item        [kit · Item collection                    ] [Open] [Clear] […]
@@ -448,8 +448,9 @@ top to bottom on one scroll.
 
 | Piece | Behaviour | Code |
 |---|---|---|
-| Value width | a value's box is as wide as its type needs: 120 pt a number (a vector, a box per component), 220 pt a choice, 260 pt a string ID. A tag reference, a colour and text use the row. The unit follows the box; the type is in the row's tooltip, not on the row | `fields::natural_width`, `Cx::value_width` |
-| One column | every row is one line: the label column is just over a third of the panel (96 to 220 pt) and every value starts at its right edge, in every element | `fields::label_col` |
+| Value width | a value's box is as wide as its type needs: 120 pt a number (a vector, a box per component), 220 pt a choice, 260 pt a string ID. A tag reference, a colour and text use the row. The type is in the row's tooltip, not on the row | `fields::natural_width`, `Cx::value_width` |
+| Label column | the data-view kit's field row ([design-standards.md](design-standards.md#data-views)): each section measures its own label column, its widest label and unit held to 45 % of the width, and its values start at that column's edge. The unit sits faint at the column's end. Where the value would be under 120 pt, or a label is longer than the column, the value goes under the label, which wraps rather than being cut. A nested element measures its own column at its depth | `controls::FieldPlace`, `Cx::column_of`, `Cx::label` |
+| Row menu | a label's right-click: **Copy N fields**, **Paste N fields** and **Reset to file value** (off, with why, when the field has its file value or cannot be put back), one undo step | `Cx::row_menu`, `tag_api::reset` |
 | Selection | a 2 pt accent bar and a fill mark the selected row (and every picked row) and the selected list's header; the rail of the element the selected field is in is drawn in the accent. A row under the pointer is filled faintly | `fields/hierarchy.rs` |
 | Section header | the section's title, the number of its rows and **Copy section**; a rule marks where the element's own fields resume | `hierarchy::section_words` |
 | List line | a banded header: the name folds the list on a click; then its count and the element stepper; **More** (the ellipsis) while the line is hovered or the list is open. An open list's element is indented under it beside a rail; a folded one is the header alone | `fields/block_bar.rs` |
