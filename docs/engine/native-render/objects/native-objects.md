@@ -135,7 +135,10 @@ starts decoding and uploading the requested map's object definitions
 when boot mounts the preview VFS. Up to four readers feed the bounded
 queue during guest startup. The worker keeps its GPU set private.
 
-At activation the object loader checks the level, checksum, metadata,
+At activation the object loader identifies the requested level by the
+active slot's filename when it qualifies the cache name. This uses the
+same rule as telemetry and keeps two sources with the same bare name
+distinct. The loader checks the level, checksum, metadata,
 definition order, stream formats, live cube mode and the palettes used
 for decoding. A mismatch or a failed preparation takes the normal load
 path. Only the activation worker publishes the full set, including

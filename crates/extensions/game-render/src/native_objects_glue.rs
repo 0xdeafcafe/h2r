@@ -479,8 +479,11 @@ impl Glue {
         if let Some(retired) = retired {
             native_map::retire_owned(timeline::setup::Stage::Objects, retired);
         }
+        // The game exposes the bare cache name. The launch used the
+        // selected slot's filename, which can include the source game.
+        let opening_name = crate::telemetry::qualified_map_name(mem, name.clone());
         let launched = background::spawn_load("native-objects load", move || {
-            load_objects(&name, generation, &job, &state, &palette, palettes, formats, live_cubes, gpu);
+            load_objects(&name, &opening_name, generation, &job, &state, &palette, palettes, formats, live_cubes, gpu);
         });
         if let Err(e) = launched {
             panic!("one_frame: native-objects: could not start the map loader ({e})");
@@ -1754,6 +1757,7 @@ impl Drop for MemoGuard {
 /// definitions whose first instance will spawn after activation.
 fn load_objects(
     name: &str,
+    opening_name: &str,
     generation: u64,
     job: &Arc<()>,
     state: &Mutex<Option<MapState>>,
@@ -1765,7 +1769,7 @@ fn load_objects(
 ) {
     // An opening worker holds the same object lane while building. Take its
     // result before entering that lane, never while holding the map lock.
-    let prepared = take_opening(name);
+    let prepared = take_opening(opening_name);
     let lane_wait = timeline::setup::Stage::ObjectLaneWait.worker();
     let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, || {
         generation == native_map_work::generation()

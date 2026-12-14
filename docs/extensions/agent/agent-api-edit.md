@@ -39,6 +39,11 @@ A map load or state restore clears it. During reverse revert, a field changed
 by the game protects its whole byte range. Older overlapping fields stay as
 the game holds them and appear in `dropped`.
 
+The edit queue compares the session's map name with the name telemetry
+derives from the active slot and cache header. Before applying an edit
+it rechecks both the qualified name and the original header bytes,
+along with the checksum, scenario, simulation and squad.
+
 `edit.map.file` and the telemetry map identity follow the **source path
 recorded by the active cache slot**. The host resolves a direct `T:` or
 `W:` path through the guest's mounted drive link. A DVD slot can carry a
