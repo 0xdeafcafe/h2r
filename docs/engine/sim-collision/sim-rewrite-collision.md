@@ -186,7 +186,8 @@ widens the guest's 15- and 16-bit fields as it reads them, and
 `sim_collision::bsp::boundary` packs a guest word a query writes (a
 result's plane word), bailing with `narrow` when the id does not fit
 ([wide-geometry.md](../wide-geometry.md#ids-at-the-guest-boundary)). The
-mapped cache file's magic, `H2BSP002`, names this layout.
+mapped cache file's magic, `H2BSP002`, names this layout; the `wgeo`
+collision block (`bsp::wide`) holds the same columns under the same magic.
 
 The scalar matcher uses the cached vertex pairs for longer rings and reads
 the guest edge and vertex blocks when the ring cache is out of budget.

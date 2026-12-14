@@ -19,6 +19,9 @@
 //! that is not ordinary, or a ring that does not close is marked, and a
 //! query that reaches it bails to the lifted code, which then reads what
 //! retail reads.
+//!
+//! [`wide`] writes and reads these arrays as a `wgeo` collision block
+//! (docs/engine/wide-geometry.md, "The `wgeo` tag").
 use crate::Bail;
 use crate::mem::GuestRead;
 use sim_core::det::Fp;
@@ -31,9 +34,11 @@ pub mod point;
 mod ring;
 pub mod segment;
 mod store;
+pub mod wide;
 #[cfg(test)]
 mod wide_leaf_tests;
 pub use crate::store::Column;
+pub use wide::{WideBsp, WideEdge, WideVertex, decode_collision, encode_collision};
 
 /// A child word with this bit set is a leaf (`0xffff_ffff`: none, solid).
 pub const LEAF: u32 = 0x0080_0000;
