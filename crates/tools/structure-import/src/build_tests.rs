@@ -1513,6 +1513,19 @@ fn a_single_convex_portal_fan_is_one_polygon() {
 }
 
 #[test]
+fn a_portal_fan_a_little_off_its_plane_is_still_one_polygon() {
+    // A quad of side 4 with one corner lifted: 0.005 stays one polygon,
+    // 0.05 is two triangles.
+    let lifted = |z: f32| {
+        let mut tris = portal_fan(1, &[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0], [0.0, 4.0]]);
+        tris[1].1[2][2] = z;
+        portal_polygons(&tris)
+    };
+    assert_eq!(corner_counts(&lifted(0.005)), [4]);
+    assert_eq!(corner_counts(&lifted(0.05)), [3, 3]);
+}
+
+#[test]
 fn two_portal_fans_in_an_l_come_back_as_two_quads() {
     // A square and a quad sharing the edge (1, 0) to (1, 1): their union
     // turns back in at (1, 1).

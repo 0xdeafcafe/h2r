@@ -81,6 +81,11 @@ const PORTAL_BRACE: u32 = 0x20;
 /// between two normals, for two triangles to join.
 const PLANAR: f32 = 1e-4;
 const JOIN_COS: f32 = 0.999_961_9;
+/// How far a portal triangle's corner may lie off the seed triangle's
+/// plane and still be of its polygon (world units). A level's own portal
+/// has corners up to about 0.01 off one plane; the compile triangulates
+/// what is not planar within its own tolerance under the one input.
+const PORTAL_PLANAR: f32 = 0.01;
 
 /// What the build is told besides the scene.
 #[derive(Clone, Debug, PartialEq)]
@@ -1060,9 +1065,10 @@ fn undirected(a: [f32; 3], b: [f32; 3]) -> ([u32; 3], [u32; 3]) {
     (a.min(b), a.max(b))
 }
 
-/// Whether triangle `p` lies on the plane of normal `n` through `origin`.
+/// Whether portal triangle `p` lies on the plane of normal `n` through
+/// `origin`, within [`PORTAL_PLANAR`] and [`JOIN_COS`].
 fn coplanar(n: [f32; 3], origin: [f32; 3], p: &[[f32; 3]; 3]) -> bool {
-    dot(n, fan_normal(p)) >= JOIN_COS && p.iter().all(|q| dot(n, sub(*q, origin)).abs() <= PLANAR)
+    dot(n, fan_normal(p)) >= JOIN_COS && p.iter().all(|q| dot(n, sub(*q, origin)).abs() <= PORTAL_PLANAR)
 }
 
 /// The portal triangles as polygons. Per material, edge-joined coplanar
