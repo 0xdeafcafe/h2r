@@ -199,6 +199,10 @@ impl App {
                     self.error(format!("{label} did not save: {why}"));
                 }
                 let edits = self.pending_edits(scope);
+                if edits.is_empty() {
+                    self.dispatch(action);
+                    return;
+                }
                 let failed = failed.into_iter().filter(|(e, _)| edits.contains(e)).collect();
                 self.pending = Some((action, Unsaved::List(PendingList { edits, failed })));
             }
