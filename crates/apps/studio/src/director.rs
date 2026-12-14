@@ -19,6 +19,7 @@ pub mod policy;
 pub mod replay;
 pub mod run;
 pub mod site;
+pub mod templates;
 pub mod terrain;
 pub mod trace;
 

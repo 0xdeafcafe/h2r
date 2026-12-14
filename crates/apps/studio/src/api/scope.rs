@@ -116,6 +116,7 @@ pub const DIRECTOR_ADMITTED: &[&str] = &[
     m::DIRECTOR_TERRAIN,
     m::DIRECTOR_SITE,
     m::DIRECTOR_PLACES,
+    m::DIRECTOR_TEMPLATES,
 ];
 
 /// The Director's refusal of a method it is not admitted to: `REFUSED`
@@ -127,7 +128,7 @@ pub fn director_refusal(method: &str) -> Option<RpcError> {
     }
     let mut e = err(
         code::REFUSED,
-        format!("{method} is not one of the Director's: its session calls director.act, director.obs, director.terrain and director.places only"),
+        format!("{method} is not one of the Director's: its session calls director.act, director.obs, director.terrain, director.site, director.places and director.templates only"),
     );
     e.data = Some(json!({"scope": "director", "why": "not_admitted", "method": method}));
     Some(e)
@@ -155,6 +156,7 @@ pub const OWNER_ONLY: &[&str] = &[
     m::DIRECTOR_ACT,
     m::DIRECTOR_TERRAIN,
     m::DIRECTOR_SITE,
+    m::DIRECTOR_TEMPLATE,
     m::DIRECTOR_RATE,
 ];
 

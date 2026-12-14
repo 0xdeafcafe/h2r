@@ -361,7 +361,8 @@ fn text_first_message_is_byte_stable_and_complete() {
     let one = first_message(&a, &plan, &[], "r1");
     assert_eq!(one, first_message(&b, &plan, &[], "r1"));
     assert!(one.contains("Catalogue:\n{\"classes\":{\"a\":2,\"b\":1},\"zones\":{\"1\":"));
-    assert!(one.contains("\n\nPlan:\n{\"id\":\"calm\"}\n\nRun: r1\n"));
+    let line = crate::director::templates::first_message_line();
+    assert!(one.contains(&format!("\n\nPlan:\n{{\"id\":\"calm\"}}\n\n{line}\n\nRun: r1\n")));
     assert!(one.contains("The command only talks to Studio."));
     assert!(!one.contains("is denied"));
     assert_eq!(canonical(&json!({"b": 1, "a": [{"d": 1, "c": 2}]})), r#"{"a":[{"c":2,"d":1}],"b":1}"#);
@@ -615,9 +616,10 @@ fn text_lists_the_places_in_the_first_message_and_each_plan_push() {
     let a = json!({"zones": {}, "classes": {}});
     let one = first_message(&a, &json!({"id": "calm"}), &places, "r1");
     assert!(
-        one.contains(
-            "\n\nPlan:\n{\"id\":\"calm\"}\n\nplaces:\n  knoll: a raised knoll (2 cells, closed)\n  gully: a dry gully (1 cells, open)\n\nRun: r1\n"
-        ),
+        one.contains(&format!(
+            "\n\nPlan:\n{{\"id\":\"calm\"}}\n\nplaces:\n  knoll: a raised knoll (2 cells, closed)\n  gully: a dry gully (1 cells, open)\n\n{}\n\nRun: r1\n",
+            crate::director::templates::first_message_line()
+        )),
         "{one}"
     );
     assert!(one.contains("open_place"));

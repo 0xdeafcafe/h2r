@@ -51,6 +51,7 @@ A material is `starter/<name>` or a role the hub map resolves:
 
 The terrain and site fields and their limits are in
 [the Director page](../../../docs/apps/studio/director.md#terrain).
+Studio compiles the bank in: `director.templates` lists, shows and checks it, `director.template` stamps one ([Templates](../../../docs/apps/studio/director.md#templates)).
 
 ## Where they came from
 
