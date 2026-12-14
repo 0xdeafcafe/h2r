@@ -415,8 +415,8 @@ The store records each distinct reason for a level and tag in `errors.txt`. A la
 | Part | Behaviour |
 |---|---|
 | input | `halo3.iso` (any case) in the folder of the game disc (`$H2_DISC`); the size and modification time of the Halo 3 image identify the input |
-| units | one per multiplayer map of the disc (`disc_maps`), the same maps `h2 import halo3` imports with none named; no settings. A map that is not imported is that unit's failure; the others are done |
-| stamp | each map converts once; a run that stopped carries on; a new converter version (`h3.<n>`), a missing `halo3/sources.txt` or a store that holds a level but not the global materials sheet (`halo3\globals\materials`, which every level reads) converts again; `--force` converts all again |
+| units | one per multiplayer map of the disc (`disc_maps`), the same maps `h2 import halo3` imports with none named; no settings. A refused scenario or unresolved tag errors fail that unit. A level registered with errors remains playable if its dependencies are present |
+| stamp | Prepare checks both the shared `halo3/sources.txt` and each map's `halo3/levels/<stem>.toml`. A missing registration retries that map, including one registered with tag errors. A refusal that left no registration waits for a new key or `--force`. The importer also invalidates receipts when the converter changes or registered levels lack the global materials sheet (`halo3\globals\materials`). |
 | off | no `halo3.iso` and nothing converted before: the package is off, with the reason. A store with Halo 3 sources keeps it on without the disc |
 | not started | Halo 2 not extracted into the store, or a map the disc lacks: the import says so, no map is stamped, the game boots and the next prepare tries again |
 | before boot | `h2 play`, `run` and `serve` run the import for a Halo 3 disc the scan finds (`import_cmd::at_start`): a stale map converts, with one `import: halo3: ...` line; `--no-import` skips it |
