@@ -134,7 +134,7 @@ struct Fx {
 
 impl Drop for Fx {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(self.root.parent().unwrap());
+        let _ = hostfs::remove_dir_all(self.root.parent().unwrap());
     }
 }
 
@@ -164,10 +164,10 @@ fn write_entry(root: &std::path::Path, stem: &str, scenario: TagKey, source: lev
         info: Default::default(),
     };
     let dir = root.join(Game::Halo1.dir());
-    std::fs::create_dir_all(dir.join("levels")).unwrap();
-    std::fs::write(dir.join("levels").join(format!("{stem}.toml")), entry.to_toml()).unwrap();
+    hostfs::create_dir_all(dir.join("levels")).unwrap();
+    hostfs::write(dir.join("levels").join(format!("{stem}.toml")), entry.to_toml()).unwrap();
     let levels = LevelEntry::list_in(Game::Halo1, root).into_iter().map(|e| (e.stem.clone(), e)).collect();
-    std::fs::write(dir.join("revision"), level_store::revision("", &levels)).unwrap();
+    hostfs::write(dir.join("revision"), level_store::revision("", &levels)).unwrap();
 }
 
 /// An invented store: the sandboxes' tags; Halo 2's globals (the units of
@@ -176,7 +176,10 @@ fn write_entry(root: &std::path::Path, stem: &str, scenario: TagKey, source: lev
 /// that places a Halo 2 item `bb` has no row for, and a level `bad` whose
 /// weapon is missing from the store.
 fn fixture(name: &str) -> Fx {
+    #[cfg(not(target_arch = "wasm32"))]
     let dir = temp(name);
+    #[cfg(target_arch = "wasm32")]
+    let dir = PathBuf::from("/data").join(name);
     let root = dir.join("tags");
     let mut repo = tags::repo::TagRepo::create(&root).unwrap();
     for (g, p) in [
@@ -485,7 +488,7 @@ fn fixture(name: &str) -> Fx {
     }
     // `bad`'s weapon goes missing after the import.
     let gone = repo.path_of(&k("weap", "b\\broken"), None);
-    std::fs::remove_file(gone).unwrap();
+    hostfs::remove_file(gone).unwrap();
     let set = resolve(
         vec![
             Sandbox::parse("aa.sandbox.yaml", AA).unwrap(),
@@ -1451,6 +1454,44 @@ fn level_sandbox_the_vfs_builds_give_the_ids_they_build() {
     let other = levels.id("a10", "bb").unwrap().unwrap();
     assert_ne!(other, id);
     assert!(levels.image("bad", "bb").is_err());
+}
+
+/// Exercise the same path as a page with the two sandbox definitions
+/// and imported tags, but no precomputed catalogue or image.
+#[test]
+fn level_sandbox_reopens_a_qualified_level_through_the_vfs() {
+    use std::io::Read;
+    use vfs::level_map::LevelBuilds as _;
+
+    hostfs::scoped(Arc::new(hostfs::MemFs::new()), || {
+        let mut fx = fixture("vfs-reopen");
+        fx.set = crate::sandbox::resolve_in(
+            vec![
+                Sandbox::parse("aa.sandbox.yaml", AA).unwrap(),
+                Sandbox::parse("bb.sandbox.yaml", BB).unwrap(),
+            ],
+            &fx.root,
+        )
+        .unwrap();
+        let mut levels = SandboxLevels::new(
+            fx.root.clone(),
+            fx.images.clone(),
+            fx.set.clone(),
+            Vec::<crate::Loaded>::new(),
+        );
+        let image = levels.image("halo1_a10", NATIVE).unwrap().unwrap();
+        let id = image.id.parse().unwrap();
+        assert_eq!(read_entry(&fx.images, &id).unwrap().sandbox, "bb");
+        let hit = fx.assemble("halo1/a10", NATIVE).unwrap();
+        assert_eq!(hit.id, id);
+        assert!(!hit.built);
+        let mut file = vfs::store_map::open_image("halo1_a10", &image, fx.root.join("raw")).unwrap();
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).unwrap();
+        assert_eq!(content_hash::Sha256::of(&bytes).to_string(), file.file_hash());
+        let map = Map::from_reader(Cursor::new(bytes)).unwrap();
+        assert!(names(&map).contains(r"b\mp"));
+    });
 }
 
 #[test]

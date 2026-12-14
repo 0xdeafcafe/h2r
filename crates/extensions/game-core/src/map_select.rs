@@ -519,7 +519,15 @@ pub fn map_of_slot(slot: &[u8]) -> Option<Map> {
 /// its marker says Studio made it.
 pub fn map_of_package(dir: &Path) -> Option<Map> {
     let offer = dir.file_name()?.to_str()?;
-    let bytes = std::fs::read(dir.join("patch.lvl")).ok()?;
+    let bytes = hostfs::read(dir.join("patch.lvl")).ok()?;
+    let mut map = map_of_offer(offer, &bytes)?;
+    map.custom = crate::new_maps::is_custom(dir);
+    map.community = crate::new_maps::is_community(dir);
+    Some(map)
+}
+
+/// A mounted content offer whose patch record is already in memory.
+pub fn map_of_offer(offer: &str, bytes: &[u8]) -> Option<Map> {
     let e = content::map_list::Entry::from_v2(bytes.get(..content::patch_lvl::V2_LEN)?).ok()?;
     let base = e
         .scenario
@@ -531,8 +539,8 @@ pub fn map_of_package(dir: &Path) -> Option<Map> {
         id: e.map_id,
         name: e.names[0].clone(),
         sort: e.sort,
-        custom: crate::new_maps::is_custom(dir),
-        community: crate::new_maps::is_community(dir),
+        custom: false,
+        community: false,
         path: format!("t:\\$C\\{offer}\\{base}"),
     })
 }
@@ -541,8 +549,13 @@ pub fn map_of_package(dir: &Path) -> Option<Map> {
 /// package's record under `content_root` (`TDATA\4D530064\$c`), in
 /// directory order.
 pub fn read(slots: &[Vec<u8>], content_root: &Path) -> Catalogue {
+    read_mounted(slots, content_root, &[])
+}
+
+fn read_mounted(slots: &[Vec<u8>], content_root: &Path, mounted: &[Map]) -> Catalogue {
     let mut maps: Vec<Map> = slots.iter().filter_map(|s| map_of_slot(s)).collect();
-    let mut dirs: Vec<_> = std::fs::read_dir(content_root)
+    maps.extend_from_slice(mounted);
+    let mut dirs: Vec<_> = hostfs::read_dir(content_root)
         .map(|d| d.flatten().map(|e| e.path()).collect())
         .unwrap_or_default();
     dirs.sort();
@@ -1951,6 +1964,8 @@ pub struct Sources {
     pub data_root: std::path::PathBuf,
     pub disc_slots: Box<dyn Fn() -> anyhow::Result<Vec<Vec<u8>>> + Send + Sync>,
     slots: Mutex<Option<Vec<Vec<u8>>>>,
+    /// Additional content offered by a mounted disc without a host folder.
+    pub mounted: Vec<Map>,
     /// `<data>/maps` as the list was last read from it ([`watch`]).
     watch: Mutex<watch::Watch>,
 }
@@ -1964,6 +1979,7 @@ impl Sources {
             data_root: data_root.to_path_buf(),
             disc_slots: Box::new(disc_slots),
             slots: Mutex::new(None),
+            mounted: Vec::new(),
             watch: Mutex::new(watch::Watch::default()),
         }
     }
@@ -1995,7 +2011,7 @@ impl Sources {
             }
             cached.clone().unwrap_or_default()
         };
-        Ok(read(&slots, &content_root).with_overflow(overflow))
+        Ok(read_mounted(&slots, &content_root, &self.mounted).with_overflow(overflow))
     }
 }
 
@@ -2014,6 +2030,12 @@ pub fn prepare_at_boot(data_root: &Path, disc: &Path, overflow: usize) -> Option
     let sources = Sources::new(data_root, move || {
         crate::new_maps::IsoDisc::new(&disc).slots()
     });
+    Some(prepare_sources(sources, overflow))
+}
+
+/// The same catalogue and category screens for either a disc path or a
+/// host that reads its menu slots from a stream.
+pub fn prepare_sources(sources: Sources, overflow: usize) -> Arc<Selection> {
     let cat = match sources.read(overflow) {
         Ok(r) => r,
         Err(e) => {
@@ -2026,13 +2048,13 @@ pub fn prepare_at_boot(data_root: &Path, disc: &Path, overflow: usize) -> Option
         _ => logging::info!(target: "map_select", "by category ({})", summary(&cat)),
     }
     sources.mark_installed();
-    let index = PackIndex::read(data_root);
+    let index = PackIndex::read(&sources.data_root);
     let mut cat = cat;
     cat.packs = index.installed(&cat);
     let sel = prepare(cat);
     *lock(&sel.pack_index) = index;
     let _ = SOURCES.set(sources);
-    Some(sel)
+    sel
 }
 
 /// Whether the boot prepared the catalogue ([`packages_changed`] has

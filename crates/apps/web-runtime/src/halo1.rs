@@ -142,25 +142,31 @@ fn log(line: &str) {
     eprintln!("{line}");
 }
 
+#[cfg(feature = "services")]
+pub type Installed = crate::levels::Installed;
+#[cfg(not(feature = "services"))]
+pub type Installed = std::convert::Infallible;
+
 /// Everything Halo 1 needs of the machine's boot, before its VFS is made
 /// (the native boot's order: the store is read, the map list installed
 /// and the levels served, then the VFS mounts, `boot::run`): the Halo 1
 /// disc converted when the page gave one ([`convert`], the outcome in
 /// [`take_outcome`]), the kept data root written
 /// (`crate::data_root::sync`), and with services the levels the store
-/// lists installed in the map list and served on Partition1
+/// lists installed in the map list and served on the DVD and Partition1
 /// (`crate::levels`). Nothing here stops the boot: Halo 2 runs without
 /// them, and the page says why.
 ///
 /// Returns the level backend's inputs, `None` with no level in the store.
 pub fn at_boot(
+    data: &Path,
     extras: &ExtraDiscs,
     halo2: std::sync::Arc<dyn vfs::ReadAt + Send + Sync>,
     store: &crate::storage::Storage,
-) -> Option<vfs::level_map::LevelServe> {
-    let data = content::store::default_data_root();
+    #[cfg(feature = "services")] set: &crate::content::Packages,
+) -> Option<Installed> {
     let halo2 = halo2_disc(halo2);
-    let done = convert(extras, &halo2, &data, &mut |l| log(&l));
+    let done = convert(extras, &halo2, data, &mut |l| log(&l));
     // What the import wrote is kept whether it finished or stopped.
     let synced = crate::data_root::sync();
     match (done, synced) {
@@ -175,27 +181,16 @@ pub fn at_boot(
     }
     #[cfg(feature = "services")]
     {
-        let level_serve = match crate::levels::prepare(&data, halo2) {
+        let level_serve = match crate::levels::prepare(data, halo2, set, store) {
             Ok(serve) => serve,
             Err(e) => {
                 say_outcome(Err(format!("Halo 1: levels not listed: {e:#}")));
                 return None;
             }
         };
-        let serve = level_serve?;
-        match crate::levels::mirror_content(&data, store) {
-            // The install's files are made again each boot: not a change to keep.
-            Ok(n) => {
-                log(&format!("Halo 1: {n} map list files put on the data partition"));
-                let _ = store.take_changed();
-            }
-            Err(e) => {
-                say_outcome(Err(format!("Halo 1: levels not listed: {e}")));
-                return None;
-            }
-        }
-        crate::levels::serving(&data);
-        Some(serve)
+        // Generated content is rebuilt from the store at every boot.
+        let _ = store.take_changed();
+        level_serve
     }
     #[cfg(not(feature = "services"))]
     {
@@ -251,7 +246,9 @@ mod boot_tests {
     fn a_boot_with_no_halo_1_disc_and_no_kept_levels_says_nothing_and_serves_nothing() {
         let halo2 = std::sync::Arc::new(crate::storage::SharedDisc::new(crate::disc::BytesDisc(vec![0; 16])));
         let store = crate::storage::Storage::new(mappack_layout::HALO2_TITLE).unwrap();
-        assert!(at_boot(&ExtraDiscs::none(), halo2, &store).is_none());
+        let data = std::env::temp_dir().join(format!("h2-web-empty-{}", std::process::id()));
+        let packages = crate::services::content_set();
+        assert!(at_boot(&data, &ExtraDiscs::none(), halo2, &store, &packages).is_none());
         assert!(take_outcome().is_none());
     }
 }

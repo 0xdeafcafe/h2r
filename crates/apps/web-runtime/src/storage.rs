@@ -150,6 +150,31 @@ impl Backend for SharedVolume {
     }
 }
 
+/// A converted level's offer is rebuilt from the tag store. Map Pack
+/// offers stream from their own disc. Keeping either in a profile blob
+/// would re-list maps that disappeared between visits.
+fn generated_content(partition: u8, path: &str) -> bool {
+    #[cfg(feature = "halo1")]
+    if partition == 1 {
+        let mut parts = path.split('\\');
+        if let (Some(tdata), Some(title), Some(content), Some(offer)) =
+            (parts.next(), parts.next(), parts.next(), parts.next())
+            && tdata.eq_ignore_ascii_case("TDATA")
+            && u32::from_str_radix(title, 16).ok() == Some(mappack_layout::HALO2_TITLE)
+            && content.eq_ignore_ascii_case(vfs::CONTENT_DIR)
+            && offer.len() == 16
+            && let Ok(id) = u64::from_str_radix(offer, 16)
+            && id >> 32 == u64::from(mappack_layout::HALO2_TITLE)
+        {
+            let low = id as u32;
+            return content::map_list::is_new_map_offer(low) || content::map_pack::OFFERS.contains(&low);
+        }
+    }
+    #[cfg(not(feature = "halo1"))]
+    let _ = (partition, path);
+    false
+}
+
 /// The five partitions, by number (index 0 is Partition1).
 pub struct Storage {
     partitions: [SharedVolume; 5],
@@ -160,11 +185,13 @@ impl Storage {
     pub fn new(title_id: u32) -> std::result::Result<Self, String> {
         let partitions = std::array::from_fn(|i| {
             let n = i as u8 + 1;
-            SharedVolume(Arc::new(Mutex::new(MemoryBackend::new(
-                format!("Partition{n}"),
-                n.into(),
-                partition_capacity(n),
-            ))))
+            let label = format!("Partition{n}");
+            let volume = if KEPT.contains(&n) {
+                MemoryBackend::new(label, n.into(), partition_capacity(n))
+            } else {
+                MemoryBackend::new_sparse(label, n.into(), partition_capacity(n))
+            };
+            SharedVolume(Arc::new(Mutex::new(volume)))
         });
         let s = Self { partitions };
         {
@@ -189,6 +216,9 @@ impl Storage {
     /// already present (the title directories) are kept.
     pub fn restore(&self, blob: &[u8]) -> std::result::Result<(), String> {
         for e in store::decode(blob)? {
+            if generated_content(e.partition, &e.path) {
+                continue;
+            }
             let mut volume = self.partitions[usize::from(e.partition - 1)].lock();
             if e.data.is_none() && volume.stat(&e.path).is_ok_and(|m| m.is_directory()) {
                 continue;
@@ -220,7 +250,9 @@ impl Storage {
             .map(|&n| (n, self.partitions[usize::from(n - 1)].lock()))
             .collect();
         let entries = locks.iter().flat_map(|(n, volume)| {
-            volume.entries().into_iter().map(move |(path, data)| (*n, path, data))
+            volume.entries().into_iter()
+                .filter(move |(path, _)| !generated_content(*n, path))
+                .map(move |(path, data)| (*n, path, data))
         });
         store::encode(entries)
     }
@@ -231,16 +263,32 @@ impl Storage {
         self.vfs_with(disc, None)
     }
 
-    /// [`Storage::vfs`] with the store's levels served on Partition1, at the
+    /// [`Storage::vfs`] with the store's levels at qualified DVD paths and the
     /// content paths the map list install registered
     /// (`vfs::level_map::LevelMapBackend::on_paths`), as `vfs::Vfs::with_storage` does.
     pub fn vfs_with(
         &self,
         disc: impl Backend + 'static,
-        levels: Option<vfs::level_map::LevelServe>,
+        levels: Option<(vfs::level_map::LevelServe, vfs::level_map::LevelPaths)>,
     ) -> std::result::Result<Vfs, String> {
         let mut v = Vfs::new();
-        v.mount(vfs::CDROM_DEVICE, disc).map_err(|e| format!("disc: mount: {e:?}"))?;
+        let levels = match levels {
+            Some((serve, paths)) => {
+                let dvd = vfs::level_map::LevelMapBackend::on_paths(
+                    disc,
+                    serve.root.clone(),
+                    serve.builds.clone(),
+                    serve.active.clone(),
+                    paths,
+                );
+                v.mount(vfs::CDROM_DEVICE, dvd).map_err(|e| format!("disc: mount: {e:?}"))?;
+                Some(serve)
+            }
+            None => {
+                v.mount(vfs::CDROM_DEVICE, disc).map_err(|e| format!("disc: mount: {e:?}"))?;
+                None
+            }
+        };
         for (i, p) in self.partitions.iter().enumerate() {
             let device = partition_device(i as u8 + 1);
             let mounted = match (&levels, i) {
@@ -311,6 +359,70 @@ mod tests {
         assert_eq!(&buf[..n], b"progress");
         assert!(again.restore(b"junk").is_err());
         assert!(again.partitions[4].clone().stat("cache").is_err(), "the caches are not kept");
+    }
+
+    #[test]
+    fn dvd_and_offer_paths_share_the_active_builder_and_leave_retail_alone() {
+        use vfs::level_map::{LevelBuilds, LevelPaths, LevelServe, SharedBuilds};
+        struct Observe(Arc<Mutex<Vec<(String, String)>>>);
+        impl LevelBuilds for Observe {
+            fn id(&mut self, _: &str, _: &str) -> std::result::Result<Option<String>, String> {
+                Ok(None)
+            }
+            fn image(&mut self, level: &str, sandbox: &str) -> std::result::Result<Option<vfs::store_map::LevelImage>, String> {
+                self.0.lock().unwrap().push((level.to_owned(), sandbox.to_owned()));
+                Ok(None)
+            }
+        }
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let dvd = LevelPaths::default();
+        dvd.register("maps\\halo1_a10.map", "halo1_a10");
+        let serve = LevelServe {
+            root: Default::default(),
+            builds: SharedBuilds(Arc::new(Mutex::new(Observe(calls.clone())))),
+            active: Default::default(),
+            paths: LevelPaths::default(),
+            preview: None,
+        };
+        let offer = "TDATA\\4D530064\\$c\\4d53006480010001\\halo1_beavercreek.map";
+        serve.paths.register(offer, "halo1/beavercreek");
+        let active = serve.active.clone();
+        let storage = Storage::new(mappack_layout::HALO2_TITLE).unwrap();
+        let disc = MemoryBackend::new("DVD", 0, 1 << 20);
+        let mut v = storage.vfs_with(disc, Some((serve, dvd))).unwrap();
+        let _ = v.query_path(&format!("{}\\maps\\beavercreek.map", vfs::CDROM_DEVICE));
+        assert!(calls.lock().unwrap().is_empty());
+        active.set("halo2");
+        let _ = v.query_path(&format!("{}\\maps\\halo1_a10.map", vfs::CDROM_DEVICE));
+        active.set("halo1");
+        let _ = v.query_path(&format!("{}\\{offer}", vfs::DATA_DEVICE));
+        assert_eq!(*calls.lock().unwrap(), [
+            ("halo1_a10".to_owned(), "halo2".to_owned()),
+            ("halo1/beavercreek".to_owned(), "halo1".to_owned()),
+        ]);
+    }
+
+    #[cfg(feature = "halo1")]
+    #[test]
+    fn profile_saves_never_restore_an_offer_after_its_source_is_gone() {
+        let title = mappack_layout::HALO2_TITLE;
+        let root = format!("TDATA\\{title:08X}\\$c");
+        let paths = ["4d53006480010001", "4d53006400000101", "4d53006400000007"]
+            .map(|offer| format!("{root}\\{offer}"));
+        let old = store::encode(std::iter::once((1, root.as_str(), None))
+            .chain(paths.iter().map(|dir| (1, dir.as_str(), None))));
+        let store = Storage::new(title).unwrap();
+        store.restore(&old).unwrap();
+        store.volume(1, |v| {
+            for path in &paths[..2] {
+                assert!(v.stat(path).is_err());
+                v.create(path, true, 0).unwrap();
+            }
+            assert!(v.stat(&paths[2]).unwrap().is_directory());
+        });
+        let kept = store::decode(&store.export()).unwrap();
+        assert!(kept.iter().any(|e| e.path == paths[2]));
+        assert!(kept.iter().all(|e| !paths[..2].contains(&e.path)));
     }
 
     /// A title filling its cache partition is not a save: the change is not

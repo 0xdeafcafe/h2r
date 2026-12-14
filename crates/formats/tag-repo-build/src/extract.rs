@@ -1151,7 +1151,7 @@ fn store_one<R: Read + Seek>(
     };
     if verify {
         let p = repo.path_of(&tag.key, variant.as_deref());
-        let back = tags::repo::format::decode(&std::fs::read(&p)?)?;
+        let back = tags::repo::format::decode(&hostfs::read(&p)?)?;
         if back != tag {
             return Err(Error::Invalid(format!(
                 "{} did not read back the same",

@@ -16,7 +16,7 @@
 //! | Kit | Its input here | So |
 //! |---|---|---|
 //! | `glyphs` (`content/core`) | the page's button icons | every font file has the icon sets, then the bot mark's gear, the Mods list's marks, the HUD's arrows and rings and the superbounce medals |
-//! | `campaign-cards` (`content/halo1`) | none: the cards are found under a data root | mainmenu is served without level pictures, as a native boot with no campaign serves it |
+//! | `campaign-cards` (`content/halo1`) | installed level pictures and the multiplayer list length | the picker and map select share the catalogue the VFS serves |
 //!
 //! The rewrite keeps no cache (natively `<data>/packages/cache/`): a map is
 //! built in memory on its first read in a visit.
@@ -48,46 +48,51 @@ pub fn set(feature_on: &dyn Fn(&str) -> bool) -> workspace::GameSet {
     set
 }
 
-/// The rewrite of `set` with the page's kit inputs: `icons` for the
-/// `glyphs` kit, no level pictures for `campaign-cards`.
-pub fn rewrite(set: &workspace::GameSet, icons: Option<Arc<game::icons::Icons>>) -> workspace::PackageRewrite {
-    rewrite_loaded(set.loaded(), workspace::serve::strict(set), icons)
+/// Share the package bytes between the DVD rewrite and installed level
+/// assembly. Keeping a separate copy of all assets wastes wasm memory.
+pub struct Packages {
+    pub loaded: Arc<[workspace::Loaded]>,
+    pub(crate) strict: BTreeSet<String>,
 }
 
-fn rewrite_loaded(
-    loaded: Vec<workspace::Loaded>,
-    strict: BTreeSet<String>,
-    icons: Option<Arc<game::icons::Icons>>,
-) -> workspace::PackageRewrite {
+impl Packages {
+    pub fn from_set(set: workspace::GameSet) -> Self {
+        for p in &set.problems {
+            eprintln!("packages: {p}");
+        }
+        let strict = workspace::serve::strict(&set);
+        let loaded = set.on.into_iter().map(|entry| entry.loaded).collect();
+        Self { loaded, strict }
+    }
+}
+
+/// A rewrite for a set without an installed level catalogue.
+pub fn rewrite(set: &workspace::GameSet, icons: Option<Arc<game::icons::Icons>>) -> workspace::PackageRewrite {
     workspace::serve::rewrite(
-        loaded.into(),
-        strict,
-        workspace::KitInputs {
-            icons,
-            ..Default::default()
-        },
+        set.loaded().into(),
+        workspace::serve::strict(set),
+        workspace::KitInputs { icons, ..Default::default() },
     )
 }
 
-/// `disc` as the game reads it: the set read with `feature_on`, its list
-/// entries and map variants handed to the game, and the disc served
-/// through its rewrite. Called once, before the kernel's VFS mounts.
+/// The visitor's disc under the package rewrite, with the level pictures
+/// and slot count that the installed catalogue needs.
 pub fn mount<B: vfs::Backend + 'static>(
     disc: B,
-    feature_on: &dyn Fn(&str) -> bool,
+    packages: Packages,
     icons: Arc<game::icons::Icons>,
+    menu: Option<&crate::levels::Menu>,
 ) -> vfs::RewriteBackend<B, workspace::PackageRewrite> {
-    let set = set(feature_on);
-    for p in &set.problems {
-        eprintln!("packages: {p}");
-    }
-    // Hand the same selected files to both lists and the rewrite without
-    // cloning the browser's baked package bytes for each consumer.
-    let strict = workspace::serve::strict(&set);
-    let loaded: Vec<_> = set.on.into_iter().map(|entry| entry.loaded).collect();
+    let Packages { loaded, strict } = packages;
     game::community_variants::install_registry(workspace::script_registry(&loaded));
     game::map_variant::install_packaged(&workspace::map_variants(&loaded));
-    vfs::RewriteBackend::new(disc, rewrite_loaded(loaded, strict, Some(icons)))
+    let kits = workspace::KitInputs {
+        icons: Some(icons),
+        cards: menu.and_then(crate::levels::Menu::cards),
+        map_slots: menu.map_or(0, |_| game::new_maps::list_slots()),
+        ..Default::default()
+    };
+    vfs::RewriteBackend::new(disc, workspace::serve::rewrite(loaded, strict, kits))
 }
 
 #[cfg(test)]
@@ -112,6 +117,12 @@ mod tests {
         assert!(set.on.iter().all(|e| e.origin == workspace::Origin::Baked));
         assert_eq!(workspace::serve::strict(&set).len(), on.len());
         assert!(set.network_refusal().is_none());
+        let packages = Packages::from_set(set);
+        let (sandboxes, lines) = workspace::sandbox::of_set(&packages.loaded);
+        assert!(lines.is_empty(), "{lines:?}");
+        for id in ["halo1", "halo2"] {
+            assert!(sandboxes.iter().any(|s| s.id == id), "missing baked sandbox {id}");
+        }
     }
 
     /// A package whose game feature is off is left out whole, as natively;

@@ -208,14 +208,14 @@ impl Catalogue {
 /// SHA-256 of its text, and the SHA-256 of `extract.toml`.
 fn stamps(root: &Path) -> Result<(BTreeMap<String, String>, Option<String>)> {
     let mut maps = BTreeMap::new();
-    for e in std::fs::read_dir(root.join("maps"))? {
+    for e in hostfs::read_dir(root.join("maps"))? {
         let e = e?;
         let name = e.file_name().to_string_lossy().into_owned();
         if let Some(stem) = name.strip_suffix(".txt") {
-            maps.insert(stem.to_owned(), hex(&sha256(&std::fs::read(e.path())?)));
+            maps.insert(stem.to_owned(), hex(&sha256(&hostfs::read(e.path())?)));
         }
     }
-    let record = match std::fs::read(root.join(tags::repo::store::EXTRACT_FILE)) {
+    let record = match hostfs::read(root.join(tags::repo::store::EXTRACT_FILE)) {
         Ok(b) => Some(hex(&sha256(&b))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(e) => return Err(e.into()),
@@ -225,12 +225,12 @@ fn stamps(root: &Path) -> Result<(BTreeMap<String, String>, Option<String>)> {
 
 /// The raw file of `hash` (lowercase hex) under `root/raw/`.
 fn raw_file(root: &Path, hash: &str) -> Result<Vec<u8>> {
-    Ok(std::fs::read(root.join("raw").join(&hash[..2]).join(hash))?)
+    Ok(hostfs::read(root.join("raw").join(&hash[..2]).join(hash))?)
 }
 
 /// The catalogue of the store at `root`: `None` when it has none.
 pub fn read(root: &Path) -> Result<Option<Catalogue>> {
-    match std::fs::read_to_string(root.join(CATALOGUE_FILE)) {
+    match hostfs::read_to_string(root.join(CATALOGUE_FILE)) {
         Ok(t) => Catalogue::parse(&t).map(Some),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e.into()),
@@ -317,7 +317,7 @@ pub fn build(root: &Path, schema: &Schema) -> Result<(Catalogue, Built)> {
     let mut memo: HashMap<(FourCC, Option<String>), (String, Vec<TagKey>)> = HashMap::new();
     let mut read_raw = |hash: &[u8; 32]| -> Result<Vec<u8>> { raw_file(root, &hex(hash)) };
     for stem in &stems {
-        let text = std::fs::read_to_string(root.join("maps").join(format!("{stem}.txt")))?;
+        let text = hostfs::read_to_string(root.join("maps").join(format!("{stem}.txt")))?;
         let m = Manifest::parse(&text)?;
         let mut repo = TagRepo::for_map(root, stem)?;
         let gestalt = match m.tags.iter().find(|(k, _)| k.group == GESTALT) {

@@ -1493,9 +1493,10 @@ fn read(job: &Job<'_>) -> Result<Sandbox, Failure> {
 /// `content/halo1/sandboxes` and `content/halo3/sandboxes`), from the first
 /// ancestor of `from` that has them.
 pub fn checkout_dirs(from: &std::path::Path) -> Option<Vec<std::path::PathBuf>> {
+    use hostfs::PathExt;
     let root = from
         .ancestors()
-        .find(|d| d.join("content/core/sandboxes").is_dir())?;
+        .find(|d| d.join("content/core/sandboxes").fs_is_dir())?;
     Some(vec![
         root.join("content/core/sandboxes"),
         root.join("content/halo1/sandboxes"),
@@ -1507,7 +1508,7 @@ pub fn checkout_dirs(from: &std::path::Path) -> Option<Vec<std::path::PathBuf>> 
 pub fn read_dirs(dirs: &[std::path::PathBuf]) -> Result<Vec<Sandbox>, String> {
     let mut files = Vec::new();
     for d in dirs {
-        for e in std::fs::read_dir(d).into_iter().flatten().flatten() {
+        for e in hostfs::read_dir(d).into_iter().flatten().flatten() {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.ends_with(SUFFIX) {
                 files.push((name, e.path()));
@@ -1518,7 +1519,7 @@ pub fn read_dirs(dirs: &[std::path::PathBuf]) -> Result<Vec<Sandbox>, String> {
     files
         .iter()
         .map(|(name, path)| {
-            let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let text = hostfs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
             Sandbox::parse(name, &text).map_err(|e| e.to_string())
         })
         .collect()
@@ -1531,7 +1532,7 @@ pub fn resolve_in(set: Vec<Sandbox>, store: &std::path::Path) -> Result<Resolved
     let mut keys = BTreeSet::new();
     for (_, key) in set.iter().flat_map(Sandbox::named) {
         let path = repo.path_of(&key, None);
-        if path.try_exists().map_err(|e| format!("{}: {e}", path.display()))? {
+        if hostfs::exists(&path).map_err(|e| format!("{}: {e}", path.display()))? {
             keys.insert(key);
         }
     }

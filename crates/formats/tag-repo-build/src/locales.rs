@@ -120,7 +120,7 @@ pub fn place(
             path.display()
         ))
     };
-    let keys = std::fs::read_to_string(&path).map_err(|e| fail(&e.to_string()))?;
+    let keys = hostfs::read_to_string(&path).map_err(|e| fail(&e.to_string()))?;
     let mut ids = BTreeMap::from([(0, 0), (u32::MAX, u32::MAX)]);
     for line in keys.lines() {
         let (old, name) = line

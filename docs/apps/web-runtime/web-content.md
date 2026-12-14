@@ -1,10 +1,10 @@
 # Files, content and saves in the browser
 
 Status: Partly built. The disc reader, the baked content set, the in-memory partitions and the kept saves and settings are built; the content set has not been run in a browser, and the saves' keeping has run only against a stubbed origin private file system ("Not verified").
-Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `src/halo2_tags.rs`, `src/data_root.rs`, `crates/formats/hostfs/src/pack.rs`, `crates/formats/tag-repo-build/src/drive.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
+Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `src/levels.rs`, `src/halo2_tags.rs`, `src/data_root.rs`, `crates/formats/hostfs/src/pack.rs`, `crates/formats/tag-repo-build/src/drive.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
 Switch: none.
 
-The browser game has no data root and no host file system. It reads the
+The browser game keeps its data root in origin private storage. It reads the
 visitor's disc through the page, serves our content packages baked into
 the module through one rewrite of that disc, keeps the hard disk's
 partitions in memory, and hands the saves and settings to the page to
@@ -24,8 +24,8 @@ disc file the content set rewrites as an overlay (mainmenu.map, for the
 UI's screens, and the multiplayer maps) is a `vfs::FileSource::Spliced`
 whose base is that `Stream` region, so the native map loaders (world,
 lights, post, objects, all through `game::native_map::open`) open it by its
-slot path as natively, with no host disc path. The partitions are
-`MemoryBackend`s and have no source outside the VFS.
+slot path as natively, with no host disc path. Partition1 can also
+serve Map Pack streams and the store's assembled maps.
 
 Every read that reaches the page is a synchronous call into the worker:
 a `Blob` slice of the visitor's `File` read by `FileReaderSync`
@@ -138,19 +138,31 @@ that finds the same stamp reads no map and says so.
 
 ### Listing and loading the levels
 
-With levels in the store (`levels::has_levels`: `game::sandbox::store_levels`),
-`halo1::at_boot` does what the native boot does with them, in the same order and
-with the same functions, before the VFS is made:
+When the store has converted levels, `levels::ReaderDisc` reads the map
+directory and opens Halo 2's `mainmenu.map` once. Its multiplayer slots
+and campaign ids feed both pickers before the VFS mounts.
 
-| Step | Native | Browser |
-|---|---|---|
-| Map list install | `new_maps::install_at_boot(data_root, disc)` over the disc's path | `new_maps::install_on` over `levels::ReaderDisc`: the map names and `mainmenu.map`'s level list (`new_maps::mainmenu_slots`) read from Halo 2's disc reader; the pictures of the disc's own entries are not read (`Disc::preview` says so) |
-| The install's files | the host folder that is Partition1 | `<data>/disk/Partition1/TDATA/<title>/$c`, put on the machine's Partition1 (`levels::mirror_content`) |
-| The levels | `store_status::level_serve` into `vfs::Config::levels` | `levels::serve` (the same call with no package set) into `Storage::vfs_with`, which mounts `vfs::level_map::LevelMapBackend` on Partition1 |
-| Data root of the feature plan | `opts.data_root` | `/data` when levels are served (`levels::serving`), none otherwise |
+| Input | Browser path |
+|---|---|
+| Campaign | `game::campaigns::mainmenu_ids` reads the disc ids. `build_installed` assigns unique starts to available missions. `state_for` supplies the plan's campaign hooks and progress. |
+| Multiplayer | `game::new_maps::install_on` writes offers. `levels::mirror_content` copies their files to Partition1. `map_select::prepare_sources` groups the disc slots, store offers and mounted Map Pack entries by game. |
+| Sandbox | `services::content_set` shares the selected baked packages with `levels::serve` and the DVD rewrite. `SandboxLevels::for_set` resolves each sandbox against extracted tags. The active settings choose the build on open. |
+| Cache | `game::campaign_cache::configure` sets the guest slot table and header limits. The worker grants the extra logical space to each sparse utility partition. |
 
-A level the install or the store refuses is a named line on the console, and a
-failure of either stops the listing with a notice, not the boot.
+`Storage::vfs_with` mounts the same level builder twice. The DVD serves only
+registered store paths such as `D:\maps\halo1_a10.map`. A bare filename
+such as `beavercreek.map` still opens Halo 2's DVD file.
+
+On Partition1,
+the registered `T:\$c\<offer>\<map>.map` paths serve the imported maps the
+multiplayer menu lists. Profile saves exclude generated offers. Each visit
+recreates them from the current store and mounted discs.
+
+The page option `level=halo1/a10` selects an installed mission on Normal
+using the picker's exact campaign id, map id and scenario. A multiplayer
+name such as `level=halo1/bloodgulch` starts a local match through the
+qualified DVD path. An absent level reports the requested name at boot.
+Without a direct start, import errors appear as notices and Halo 2 can boot.
 
 ### The data root
 
@@ -162,8 +174,11 @@ the runtime installs a `hostfs::PackFs` over them (`src/data_root.rs`,
 
 The worker opens the files and calls `h2rt_data_open` before `h2rt_init`, with
 or without a Halo 1 disc, so a visit without the disc still lists the levels
-an earlier one kept. The import's work is kept between visits: `halo1::at_boot` syncs the pack and index
-when the import ends, even when it stopped on an error. A visit says on the hint line
+an earlier one kept. `halo1::at_boot` syncs the pack and index
+when the import ends, including on an error. Serving a level image and writing
+campaign progress also flush the index (`levels::sync_data`).
+
+A visit says on the hint line
 what it found (`describe_opened`: files and MB kept, MB unused, or a damaged
 index it started again from) and what it skipped: Halo 2's tags kept (the
 stamp), each Halo 1 level kept (`already converted by an earlier visit`).
@@ -208,7 +223,7 @@ The kits (`workspace::kits`), on the page's inputs:
 | Kit | Package | Input here | Served |
 |---|---|---|---|
 | `glyphs` | `core` | the page's button icons (`game::icons::Icons`, auto) | every font file with the icon sets, then the bot mark's gear, the Mods list's marks, the HUD's arrows and rings and the superbounce medals (`game::bot_mark`) |
-| `campaign-cards` | `halo1` | none: the cards are found under a data root | mainmenu without level pictures, as a native boot with no campaign |
+| `campaign-cards` | `halo1` | `Menu::cards` reads installed level images and `new_maps::list_slots` supplies the offer count | mission artwork in mainmenu and space for the multiplayer offers |
 
 The HUD kit's HUDs (`hud` items) are compiled into `hud-kit-core` and
 reach the browser with the plan.
@@ -218,8 +233,7 @@ under `<data>/packages/cache/`: each map a package is for is built in
 memory on its first read in a visit, and the `vfs::RewriteBackend` holds
 it as natively.
 
-What needs a data root does not reach the browser, and is named here
-rather than left out silently:
+The browser runs the disc imports separately from these native build steps.
 
 | Native | Why not here |
 |---|---|
@@ -265,10 +279,8 @@ with an empty hard disk and every setting at its default.
   that the map list shows the converted levels and that choosing one loads it
   (`game-core`'s `new_maps` and `vfs::level_map` read the data root through
   `hostfs`); that the feature plan runs with a data root (`/data`) in a
-  browser. Not done: the map select's categories (`map_select::prepare_at_boot`
-  wants the disc's path), the list pictures of the disc's own entries, and the
-  sandbox setting's agreement with the served levels beyond the plan's own
-  install. The import has run natively only.
+  browser. The browser does not read retail preview frames for imported
+  multiplayer pictures (`ReaderDisc::preview`).
 
 - The content set in a browser: that `workspace` and the rewrite run for
   `wasm32-unknown-unknown`, that our screens and the `glyphs` kit's marks

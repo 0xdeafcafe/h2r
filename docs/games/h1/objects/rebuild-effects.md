@@ -86,14 +86,14 @@ Halo 1 copies [`ligh`](notes/2026-12-05-rebuild-effects-reference.md#lights-ligh
 
 | Source use | Halo 2 conversion |
 |---|---|
-| Dynamic attachment | `rebuild::light` uses the source radius for diffuse and specular. A cutoff below half a turn makes a frustum with that field of view, the radius as its range and unit stretch. |
+| Dynamic attachment | `rebuild::light` uses the radius for diffuse and specular, times the radius modifier's upper bound (`h1::Light::shading_radius`). A cutoff below half a turn makes a frustum with that field of view, the radius as its range and unit stretch. |
 | Static attachment with a flare | A sphere with both shading radii zero. The visibility bound at `+0x98` takes the larger of the source radius and flare extent (`+0x18`). The calibration lamps in a10 use this path. |
 | Static attachment without a flare | Flag bit 0 makes the constructor skip allocation (`0x000c0272`). |
 | Effect part | Halo 1 enables lighting unconditionally (`0x00092616`). `Converter::effect_light` caches a separate dynamic variant when a static attachment shares the definition, as with a10's door lock and Scorpion flash. |
 
 Halo 2 links the visibility sphere (`0x000c292d`) for the flare pass (`0x000c3340`). A zero shading radius excludes it from surface ranking (`0x000c1884`). Flag bit 0 would prevent linking it (`sim_objects::lights::record::update`).
 
-All variants keep the source colours, no shadow (bit 3), duration in seconds (ticks over 30) and unity brightness. Intensity bounds 0 and 1 follow the light's weight (`0x000c0c80`). `convert_flares::light_with_flare` supplies the lens reference.
+Halo 2's radius is fixed, so the radius is Halo 1's unscaled one, the modifier's upper bound; the attachment's scale drives intensity and colour ([evidence](notes/2026-12-05-rebuild-effects-reference.md#lights-ligh)). A dynamic light whose bounds differ is named in the report (`h1::Light::left_out`). All variants keep the source colours, no shadow (bit 3), duration in seconds (ticks over 30) and unity brightness. Intensity bounds 0 and 1 follow the light's weight (`0x000c0c80`). `convert_flares::light_with_flare` supplies the lens reference.
 
 ### Projectile impact effects (`foot`)
 
@@ -221,9 +221,9 @@ which then find nothing; only a run shows whether steps play.
 
 ### Lens flares, debris and light fixtures (`lens`, `garb`, `lifi`)
 
-`h1_convert::lens::rebuild` writes Halo 1's first `0x30` bytes and reflections, pairs value sets, recomputes cosines and converts the bitmap. It omits flags, scaling sources, colour bounds, animation and rotation. `Converter::build_light` sets a light's flare. `h1_convert::sky::Sky::flares` sets a sky light's flare. Shader flares have no Halo 2 equivalent.
+`h1_convert::lens::rebuild` writes Halo 1's first `0x30` bytes and reflections, pairs value sets, recomputes cosines and converts the bitmap. It carries the rotation function and its scale (`+0x80`, `+0x84`) when the function is not none. It omits flags, colour bounds and animation. A reflection's brightness source (`+0x3c`) has no Halo 2 home, so the report names each reflection that sets one (`h1_convert::lens::left_out`). [Evidence and the bounds each engine uses](notes/2026-12-05-rebuild-effects-reference.md#lens-flares-debris-and-light-fixtures-lens-garb-lifi).
 
-`convert_flares::garbage` writes Halo 1's `garb` as garbage (D), thrown through an `obje` part.
+`Converter::build_light` sets a light's flare, `h1_convert::sky::Sky::flares` a sky light's. Shader flares have no Halo 2 equivalent. `convert_flares::garbage` writes Halo 1's `garb` as garbage (D), thrown through an `obje` part.
 
 A converted fixture's `mach` carries Halo 1's lights at their original markers. The placement's colour and intensity select [a variant](objects.md#light-fixture-placements-built). The cone angles come from the light definition. See the [reference](notes/2026-12-05-rebuild-effects-reference.md#lens-flares-debris-and-light-fixtures-lens-garb-lifi) for layouts, engine addresses and counts.
 
@@ -582,8 +582,8 @@ Proof: `physics_tests` in `particles.rs`;
 | Light brightness, cone look, duration factor, decal layer and blending | built; unconfirmed in a run | `rebuild::light`, `rebuild::decal` |
 | `foot` steps: converted BSP surfaces may name materials outside the 32 | open; such surfaces find no element | `rebuild::foot`, `h1-convert` materials |
 | Shader lens flares (`senv`, `sotr`) | left out: no Halo 2 home, structure converter does not read lightmapper flares | `h1_convert::lens` |
-| Lens flare flags, scaling sources, colour bounds, animation, rotation function | not carried | `h1_convert::lens::rebuild` |
-| Whether a flare draws at all and how bright | unconfirmed in a run | `h1_convert::lens` |
+| Lens flare flags, brightness sources, colour bounds, animation | not carried; named per lens in the report | `h1_convert::lens::rebuild`, `left_out` |
+| Whether a flare draws at all, how bright, and its size at partial charge | unconfirmed in a run | `h1_convert::lens` |
 | Light fixture placement colour, intensity, cone angles | not carried (D) | [fixtures](#lens-flares-debris-and-light-fixtures-lens-garb-lifi) |
 | Debris (`garb`) stays garbage: no `bloc` or `PRTM` conversion | by design (D); falling and settling unconfirmed | `convert_flares::garbage` |
 | Weapon: firing mode and magazine's other unnamed words | at definition default | `arsenal` |

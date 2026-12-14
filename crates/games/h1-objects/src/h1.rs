@@ -1453,6 +1453,10 @@ pub const LIGH_SIZE: usize = 0x160;
 pub struct Light {
     pub flags: u32,
     pub radius: f32,
+    /// `+8` and `+0xc`: the bounds the dynamic light's radius is scaled
+    /// by (V, H1 `0x00092cde`: radius times the blend of the two by the
+    /// attachment's scale, which is 1 when the attachment names none).
+    pub radius_modifier: [f32; 2],
     /// `+0x10` where a cone starts to fade, `+0x14` where it ends
     /// (radians, full angle; pi for a sphere).
     pub falloff_angle: f32,
@@ -1478,6 +1482,7 @@ impl Light {
         Ok(Self {
             flags: u32_at(b, 0),
             radius: f32_at(b, 4),
+            radius_modifier: [f32_at(b, 8), f32_at(b, 0xc)],
             falloff_angle: f32_at(b, 0x10),
             cutoff_angle: f32_at(b, 0x14),
             lens_flare_radius: f32_at(b, 0x18),
@@ -1486,6 +1491,36 @@ impl Light {
             duration_ticks: f32_at(b, 0xf4),
             lens_flare: reference(map, b, 0xac),
         })
+    }
+
+    /// The radius a dynamic light lights at when its attachment names no
+    /// scale: Halo 1 blends the radius modifier's bounds by the scale and
+    /// the scale is 1 with none (V, H1 `0x00092b2e` sets it to 1.0, then
+    /// `0x00092cde` multiplies the radius by the blend), so the upper bound.
+    /// A static light's radius is not modified (`0x00092e84`).
+    pub fn shading_radius(&self) -> f32 {
+        if self.flags & Self::DYNAMIC != 0 {
+            self.radius * self.radius_modifier[1]
+        } else {
+            self.radius
+        }
+    }
+
+    /// What of this light has no Halo 2 home, for reports. Halo 2's light
+    /// radius is fixed (the object function drives intensity and colour,
+    /// `0x000c0c80`), so a dynamic light whose modifier bounds differ
+    /// shrinks in Halo 1 as its scale falls and stays at the upper bound
+    /// in Halo 2.
+    pub fn left_out(&self) -> Vec<String> {
+        let [lo, hi] = self.radius_modifier;
+        if self.flags & Self::DYNAMIC != 0 && lo != hi {
+            vec![format!(
+                "radius modifier {lo}..{hi}: Halo 2's radius is fixed, written at the upper bound ({}); the attachment's scale drives intensity and colour only",
+                self.shading_radius()
+            )]
+        } else {
+            Vec::new()
+        }
     }
 
     /// A cone rather than a sphere: a cutoff angle under a half turn.
