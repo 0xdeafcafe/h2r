@@ -7,6 +7,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use content_kit::stage::timing::{self, Timing};
 use structure_import::Options;
 use structure_import::level::ExportOptions;
 
@@ -59,6 +60,9 @@ pub struct ExportSummary {
     pub pictures: usize,
     pub bytes: usize,
     pub notes: Vec<String>,
+    /// Wall time by stage: `read` (the map and its resources), `export`
+    /// (the level as a scene), `write` (the GLB), then `total`.
+    pub timings: Vec<Timing>,
 }
 
 /// The package's `report.json`, null when it has none.
@@ -209,7 +213,7 @@ impl App {
                     "{name} has unsaved edits; save it first: the structure is replaced in the saved package"
                 )));
             }
-            let mesh = read_mesh(file, options)?;
+            let mesh = self.read_mesh(file, options)?;
             return self.start_restructure(name, kind, mesh).map_err(Refused);
         }
         let title = report["title"].as_str().unwrap_or(name).to_owned();
@@ -231,9 +235,23 @@ impl App {
     ) -> Result<(), StructureError> {
         let template = starter_map::Template::named(template)
             .map_err(|e| Invalid(format!("template: {e}")))?;
-        let mesh = read_mesh(file, options)?;
+        let mesh = self.read_mesh(file, options)?;
         self.start_new_map_mesh(title, kind, replace, template, Some(mesh))
             .map_err(Refused)
+    }
+
+    /// Reads the mesh `file`, timing it as the import's `read`
+    /// ([`Self::structure_read_seconds`]).
+    fn read_mesh(&mut self, file: &Path, options: Options) -> Result<starter_map::Mesh, StructureError> {
+        let started = std::time::Instant::now();
+        let scene = structure_import::read(file).map_err(|e| Invalid(format!("file: {e}")))?;
+        self.structure_read = started.elapsed().as_secs_f32();
+        Ok(starter_map::Mesh { scene, options, origin: file.display().to_string() })
+    }
+
+    /// Seconds the last import took to read its file.
+    pub fn structure_read_seconds(&self) -> f32 {
+        self.structure_read
     }
 
     /// Write structure BSP `bsp` of the open map to `file` as a GLB. The
@@ -254,14 +272,21 @@ impl App {
             }
             _ => {}
         }
+        let started = std::time::Instant::now();
+        let mut rows: Vec<Timing> = Vec::new();
         let source = self.session.source().cloned().ok_or_else(|| {
             NoDocument("no map is open: source.open a map, or doc.open {\"map\": ...}".into())
         })?;
-        let mut map = source.open().map_err(|e| Failed(format!("reading the map: {e}")))?;
-        let mut raw = scenario_edit::geometry::RawFiles::open(&source)
-            .map_err(|e| Failed(format!("reading the map's resources: {e}")))?;
-        let mut files = scenario_edit::scene::resource_files(&source);
-        let out = structure_import::level::export(&mut map, &mut raw, &mut files, bsp, opts).map_err(|e| {
+        let (mut map, mut raw, mut files) = timing::timed(&mut rows, "read", || {
+            let map = source.open().map_err(|e| Failed(format!("reading the map: {e}")))?;
+            let raw = scenario_edit::geometry::RawFiles::open(&source)
+                .map_err(|e| Failed(format!("reading the map's resources: {e}")))?;
+            Ok::<_, StructureError>((map, raw, scenario_edit::scene::resource_files(&source)))
+        })?;
+        let exported = timing::timed(&mut rows, "export", || {
+            structure_import::level::export(&mut map, &mut raw, &mut files, bsp, opts)
+        });
+        let out = exported.map_err(|e| {
             let msg = e.to_string();
             if msg.contains("structure") && msg.contains(" of the scenario's ") {
                 Invalid(format!("bsp: {msg}"))
@@ -269,8 +294,12 @@ impl App {
                 Failed(msg)
             }
         })?;
-        let bytes = structure_import::glb::write(&out.scene).map_err(|e| Failed(e.to_string()))?;
-        std::fs::write(file, &bytes).map_err(|e| Failed(format!("{}: {e}", file.display())))?;
+        let bytes = timing::timed(&mut rows, "write", || {
+            let bytes = structure_import::glb::write(&out.scene).map_err(|e| Failed(e.to_string()))?;
+            std::fs::write(file, &bytes).map_err(|e| Failed(format!("{}: {e}", file.display())))?;
+            Ok::<_, StructureError>(bytes)
+        })?;
+        timing::add(&mut rows, "total", started.elapsed().as_secs_f32(), 1);
         Ok(ExportSummary {
             file: file.to_path_buf(),
             bsp: out.bsp,
@@ -283,13 +312,9 @@ impl App {
             pictures: out.scene.materials.iter().filter(|m| m.picture.is_some()).count(),
             bytes: bytes.len(),
             notes: out.notes,
+            timings: rows,
         })
     }
-}
-
-fn read_mesh(file: &Path, options: Options) -> Result<starter_map::Mesh, StructureError> {
-    let scene = structure_import::read(file).map_err(|e| Invalid(format!("file: {e}")))?;
-    Ok(starter_map::Mesh { scene, options, origin: file.display().to_string() })
 }
 
 #[cfg(test)]

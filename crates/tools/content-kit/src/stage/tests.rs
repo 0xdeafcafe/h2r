@@ -1351,6 +1351,17 @@ mod brushed_parts {
     }
 
     #[test]
+    fn a_build_times_each_stage_once() {
+        let r = built(zoned());
+        let names: Vec<&str> = r.timings.iter().map(|t| t.stage).collect();
+        assert_eq!(names, ["light", "bitmaps", "render", "structure", "closure", "pack"]);
+        assert!(r.timings.iter().all(|t| t.seconds >= 0.0 && t.seconds.is_finite()), "{:?}", r.timings);
+        // One bitmap for each of the stage's two surfaces, the lightmap and the sky.
+        let bitmaps = r.timings.iter().find(|t| t.stage == "bitmaps").unwrap();
+        assert_eq!(bitmaps.count, 4);
+    }
+
+    #[test]
     fn no_zones_is_one_cluster_and_no_portals() {
         let mut b = zoned();
         b.zones = None;

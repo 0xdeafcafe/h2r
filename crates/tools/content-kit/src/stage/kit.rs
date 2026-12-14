@@ -36,6 +36,7 @@ use crate::stage::light::{self, Baked};
 use crate::stage::mesh::{Mesh, Surface, V3};
 use crate::stage::sky;
 use crate::stage::texture::{self, Image as Picture};
+use crate::stage::timing::{self, Timing};
 use crate::stage::{Error, Result};
 
 pub const BITM: FourCC = FourCC(*b"bitm");
@@ -375,6 +376,9 @@ pub struct Installed {
     /// Clusters (BSP sections, at least 1) and portals written.
     pub clusters: usize,
     pub portals: usize,
+    /// Wall time of `light`, `bitmaps` (every bitmap converted, the lightmap
+    /// page included, one call each), `render` and `structure`.
+    pub timings: Vec<Timing>,
 }
 
 fn fail(what: &str, e: impl std::fmt::Display) -> Error {
@@ -692,13 +696,14 @@ pub fn install_with(
     let illum = find(set, &facts.illum)?;
     let library = Library::new(&[(TEX_BUMP.stem, stem), (ILLUM.stem, illum)], &fixed);
 
+    let mut rows: Vec<Timing> = Vec::new();
     let pictures = [texture::grid(layout), texture::ruler()];
     let mut bitmaps = [TagId::NULL; 2];
     let mut shaders = [TagId::NULL; 2];
     set.add_group(SHAD, None, None);
     for (i, s) in Surface::ALL.iter().enumerate() {
         let pic = &pictures[i];
-        let id = colour_bitmap(pic)?
+        let id = timing::timed(&mut rows, "bitmaps", || colour_bitmap(pic))?
             .install(set, &keys.bitmaps[i].path)
             .map_err(|e| fail(s.name(), e))?;
         bitmaps[i] = id;
@@ -730,7 +735,7 @@ pub fn install_with(
             })
             .zip(b.picture_keys(keys))
         {
-            let id = colour_bitmap(&m.image)?
+            let id = timing::timed(&mut rows, "bitmaps", || colour_bitmap(&m.image))?
                 .install(set, &bk.path)
                 .map_err(|e| fail(&m.name, e))?;
             let maps = HashMap::from([(
@@ -754,15 +759,15 @@ pub fn install_with(
         Some(b) => b.mesh.clone(),
         None => Mesh::build(layout),
     };
-    let baked = light::bake(layout, &mesh)?;
-    let lightmap = lightmap_bitmap(&baked)?
+    let baked = timing::timed(&mut rows, "light", || light::bake(layout, &mesh))?;
+    let lightmap = timing::timed(&mut rows, "bitmaps", || lightmap_bitmap(&baked))?
         .install(set, &keys.lightmap.path)
         .map_err(|e| fail("the lightmap bitmap", e))?;
 
     // The sky: its picture on a self-illuminated shader, the dome that
     // draws it, the tag, and the scenario's skies block naming it.
     let picture = sky::picture(layout);
-    let sky_bitmap = colour_bitmap(&picture)?
+    let sky_bitmap = timing::timed(&mut rows, "bitmaps", || colour_bitmap(&picture))?
         .install(set, &keys.sky_bitmap.path)
         .map_err(|e| fail("the sky's picture", e))?;
     let maps = HashMap::from([(
@@ -807,7 +812,10 @@ pub fn install_with(
     let zones = brushed.and_then(|b| b.zones.as_ref());
     let mut part_material: Option<Vec<u16>> = None;
     let (parts, shader_ids): (Vec<Part>, Vec<TagId>) = match brushed {
-        None => (render_meshes(&mesh, &baked), shaders.to_vec()),
+        None => (
+            timing::timed(&mut rows, "render", || render_meshes(&mesh, &baked)),
+            shaders.to_vec(),
+        ),
         Some(b) => {
             let mut ids = Vec::new();
             let mut next = 0;
@@ -824,12 +832,15 @@ pub fn install_with(
             }
             let parts = match zones {
                 Some(z) => {
-                    let (parts, of) =
-                        render_zoned(&mesh, &baked, &b.material, &b.normals, b.materials.len(), z);
+                    let (parts, of) = timing::timed(&mut rows, "render", || {
+                        render_zoned(&mesh, &baked, &b.material, &b.normals, b.materials.len(), z)
+                    });
                     part_material = Some(of);
                     parts
                 }
-                None => render_brushed(&mesh, &baked, &b.material, &b.normals, b.materials.len()),
+                None => timing::timed(&mut rows, "render", || {
+                    render_brushed(&mesh, &baked, &b.material, &b.normals, b.materials.len())
+                }),
             };
             (parts, ids)
         }
@@ -896,9 +907,10 @@ pub fn install_with(
         // A kit level has no vehicle floor or ceiling.
         vehicle_limits: (0.0, 0.0),
     };
-    let section = structure
-        .write(set, sbsp, ltmp)
+    let section = timing::timed(&mut rows, "structure", || structure.write(set, sbsp, ltmp))
         .map_err(|e| fail("the structure", e))?;
+    let order = ["light", "bitmaps", "render", "structure"];
+    rows.sort_by_key(|r| order.iter().position(|s| *s == r.stage));
     Ok(Installed {
         sbsp,
         ltmp,
@@ -918,5 +930,6 @@ pub fn install_with(
         surfaces: bsp.surfaces.len(),
         clusters: sections.len().max(1),
         portals: visibility.portals.len(),
+        timings: rows,
     })
 }

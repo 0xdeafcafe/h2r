@@ -143,11 +143,34 @@ The report counts `clusters`, `portals`, `portal_faces`, `idle_portals`, `auto_p
 
 | Method | Params | Answers |
 |---|---|---|
-| `structure.import` | `file` (a path on this machine), `title?`, `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?` | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report) |
+| `structure.import` | `file` (a path on this machine), `title?`, `map?`, `placements?` (`keep`\|`template`, with `map`), `kind?` (`multiplayer`\|`campaign`), `template?` (`courtyard`\|`empty`\|`range`, default `empty`), `scale?`, `up?`, `max_picture?`, `replace?` | `map`, `dir`, `map_id`, `scenario`, `opened`, `imported` (the build report), `seconds`, `timings` |
 | `structure.get` | `map?` (default the open package) | `map`, `path`, `document` (`structure.yaml`), `imported` (from `report.json`) |
-| `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes` |
+| `structure.export` | `file` (ends in `.glb`, folder exists), `bsp?` (index into the scenario's BSPs, default 0), `collision?`, `portals?` (both default true) | `file`, `bsp` (the structure's tag path), `meshes`, `triangles`, `drawn_triangles`, `collision_triangles`, `portals`, `materials`, `pictures`, `bytes`, `notes`, `seconds`, `timings` |
 
 `structure.import` waits for the build. Without `map` it builds a new map: `title` defaults to the file's stem, the placements (spawns, flags, crates) are the template's, and `replace` overwrites a package of that name. It is `REFUSED` when no source is open, a build is running, or a package of that name exists; `INVALID_PARAMS` when the file cannot be read or a param is bad; `FAILED` when the build fails. `structure.get` is `NO_DOCUMENT` for a package without `structure.yaml`. `structure.export` is `NO_DOCUMENT` with no map open and `INVALID_PARAMS` for a bad path or BSP. The methods are listed in [agent-api-extensions.md](agent-api/agent-api-extensions.md#structure).
+
+## Timings
+
+The build reports how long each stage took, wall time in seconds, so its speed can be driven down; they are the one part of a report that differs between two builds of the same scene. A row is `{stage, seconds, count}`: `count` is the calls the seconds sum, 1 for a stage that runs once. `structure.import` answers `seconds` (the total, the file read included) and `timings`. `starter_map::Report.timings` and `Written.timings` carry the same rows without `read`, which the caller times; `report.json` keeps them as `timings`, and `imported.timings` and `stage.timings` keep each part's. `structure.export` answers its own rows.
+
+| Stage | From | What it covers |
+|---|---|---|
+| `read` | Studio | The mesh file read to a scene (`structure_import::read`) |
+| `gather` | `structure_import::build` | The scene to triangles and materials |
+| `faces` | the same | Triangles to drawn faces |
+| `collision` | the same | The collider's set-up (`Collider::new`) |
+| `compile` | the same | Every collision compile, summed, `count` the calls |
+| `place` | the same | Faces into rooms (`place`, `rooms`, `join_rooms`), summed over the rounds, `count` the rounds; 0 for a level of one room |
+| `finish` | the same | The collision finished, then the report and the structure checked |
+| `light` | `kit::install_with` | `light::bake` |
+| `bitmaps` | the same | Every bitmap converted, the lightmap page and the sky's picture included, `count` the conversions |
+| `render` | the same | The render parts of the faces |
+| `structure` | the same | `Structure::write` |
+| `closure` | `map::lay_out` | `tags::repo::closure` over the base |
+| `pack` | the same | The rest of `lay_out`: the tag set, the scenario and the map file |
+| `total` | `starter_map` | The wall time of the build, including the base map's read, with `read` added by the caller |
+
+The disc test `a_disc_level_goes_out_and_comes_back` prints the rows as `level timing: total 1.23 s: read 0.01, gather 0.02, ...` and writes the line to its log.
 
 ## Replacing a package's structure
 

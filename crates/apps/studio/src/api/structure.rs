@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 
 use agent_proto::RpcError;
+use content_kit::stage::timing::{self, Timing};
 use serde_json::{Value, json};
 use structure_import::level::ExportOptions;
 use structure_import::{Options, Up};
@@ -33,7 +34,7 @@ impl Provider for Structure {
                 m::STRUCTURE_IMPORT,
                 "Builds a map whose structure is the mesh file `file` (a path on this machine; .glb, .gltf or .obj). The file's size is its metres (`scale` gives world units per file unit instead; a world unit is 3.048 m) and its up axis the file's (`up`: y or z). Each material is matched by name to a shader of the base map, else takes the file's own picture (at most `max_picture` pixels a side, a power of two from 4 to 2048, default 1024), else the dev ruler with a row in `imported.problems`. The level is one cluster (at most 65,535 drawn vertices). Without `map` a new map called `title` (default the file's stem) is built over `template` (default empty) as a `kind` (default multiplayer) map, its placements (spawns, flags, crates) the template's, and `replace` overwrites a package of that name. With `map` (a package made by map.new) that package's structure is replaced and its scenario kept as saved: every placement, palette and script stays (`placements`: keep, the default); `placements`: template builds the package again from its template instead, as a new map. Waits for the build; the receipt is the new report's `imported`. REFUSED when no source is open, the package was not made by map.new, the open package has unsaved edits, a build is running, or a package of that name exists; INVALID_PARAMS when the file cannot be read; FAILED when the build fails",
                 r#"{"file":"string (path to .glb, .gltf or .obj)","title?":"string","map?":"string (a package to rebuild)","placements?":"keep|template (with map; default keep)","kind?":"multiplayer|campaign","template?":"courtyard|empty|range","scale?":"number (world units per file unit)","up?":"y|z","max_picture?":"number (4..2048, a power of two)","replace?":"boolean"}"#,
-                r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","imported":"{materials,problems,...}"}"#,
+                r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","imported":"{materials,problems,...}","seconds":"number (wall time, the read included)","timings":"[{stage,seconds,count}]"}"#,
                 r#"{"file":"$OUT/level.glb","title":"Yard"}"#,
             ),
             def(
@@ -47,7 +48,7 @@ impl Provider for Structure {
                 m::STRUCTURE_EXPORT,
                 "Writes structure BSP `bsp` (an index into the open scenario's BSPs, default 0) of the open map to `file` as a GLB: each cluster and placed instance a mesh, each distinct shader a material named by its tag path with its base map as the picture. The map is read from its file on disk, so edits not yet saved are not in the export. Units are metres, Y up. `collision` and `portals` (default true) leave the collision geometry and the portals out when false. `file` must end in .glb and its folder must exist. NO_DOCUMENT when no map is open; INVALID_PARAMS for a bad path or BSP; FAILED when the structure cannot be read or the file written",
                 r#"{"file":"string (a .glb path)","bsp?":"number (default 0)","collision?":"bool (default true)","portals?":"bool (default true)"}"#,
-                r#"{"file":"string","bsp":"string (the structure's tag path)","meshes":"number","triangles":"number (drawn and collision)","drawn_triangles":"number","collision_triangles":"number","portals":"number","materials":"number","pictures":"number","bytes":"number","notes":"[string]"}"#,
+                r#"{"file":"string","bsp":"string (the structure's tag path)","meshes":"number","triangles":"number (drawn and collision)","drawn_triangles":"number","collision_triangles":"number","portals":"number","materials":"number","pictures":"number","bytes":"number","notes":"[string]","seconds":"number","timings":"[{stage,seconds,count}]"}"#,
                 r#"{"file":"$OUT/level.glb"}"#,
             ),
         ]
@@ -148,6 +149,17 @@ fn import(app: &mut App, p: &P) -> Reply {
     built(app)
 }
 
+/// `answer` with `seconds`, the `total` row, and `timings`, every row as
+/// `{stage, seconds, count}`.
+pub(super) fn timed(mut answer: Value, rows: &[Timing]) -> Value {
+    answer["seconds"] = json!(timing::sum(rows, &["total"]));
+    answer["timings"] = rows
+        .iter()
+        .map(|r| json!({"stage": r.stage, "seconds": r.seconds, "count": r.count}))
+        .collect();
+    answer
+}
+
 /// Waits for the build started and gives its receipt.
 fn built(app: &mut App) -> Reply {
     app.wait_new_map();
@@ -166,14 +178,19 @@ fn built(app: &mut App) -> Reply {
     let opened = app
         .opened_package()
         .is_some_and(|k| w.dir.file_name().is_some_and(|d| d.to_string_lossy() == k));
-    Ok(json!({
-        "map": w.name,
-        "dir": w.dir.display().to_string(),
-        "map_id": w.map_id,
-        "scenario": w.scenario,
-        "opened": opened,
-        "imported": fresh["imported"],
-    }))
+    let mut rows = w.timings.clone();
+    timing::with_read(&mut rows, app.structure_read_seconds());
+    Ok(timed(
+        json!({
+            "map": w.name,
+            "dir": w.dir.display().to_string(),
+            "map_id": w.map_id,
+            "scenario": w.scenario,
+            "opened": opened,
+            "imported": fresh["imported"],
+        }),
+        &rows,
+    ))
 }
 
 fn get(app: &mut App, p: &P) -> Reply {
@@ -210,7 +227,8 @@ fn export(app: &mut App, p: &P) -> Reply {
         portals: opt_bool(p, "portals")?.unwrap_or(true),
     };
     let out = app.export_structure(&file, bsp, &opts).map_err(rpc)?;
-    Ok(json!({
+    Ok(timed(
+        json!({
         "file": out.file.display().to_string(),
         "bsp": out.bsp,
         "meshes": out.meshes,
@@ -222,5 +240,7 @@ fn export(app: &mut App, p: &P) -> Reply {
         "pictures": out.pictures,
         "bytes": out.bytes,
         "notes": out.notes,
-    }))
+        }),
+        &out.timings,
+    ))
 }

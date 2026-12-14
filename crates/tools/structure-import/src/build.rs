@@ -26,6 +26,7 @@ use collision_build::{Polygon, Zoned};
 use content_kit::stage::brushed::{self, Brushed, Material, MaterialProps, ZonePortal as RoomPortal, Zones};
 use content_kit::stage::mesh::{Face, Mesh, Surface};
 use content_kit::stage::texture::Image;
+use content_kit::stage::timing::{self, Timing};
 use tags::collision::Child;
 use tags::repo::TagKey;
 
@@ -187,6 +188,11 @@ pub struct Report {
     pub collision_meshes: usize,
     pub notes: Vec<String>,
     pub problems: Vec<String>,
+    /// Wall time by stage: `gather`, `faces`, `collision` (the collider's
+    /// set-up), `compile` (every collision compile, `count` of them), `place`
+    /// (faces into rooms, summed over the rounds; 0 for a level of one room)
+    /// and `finish`.
+    pub timings: Vec<Timing>,
 }
 
 /// The file's axes and units to the game's.
@@ -1941,8 +1947,9 @@ fn zone(
     materials: usize,
     faces: &Faces,
     inputs: &[InPortal],
+    t: &mut Vec<Timing>,
 ) -> Result<Zoning> {
-    let mut collider = Collider::new(tris, resolved)?;
+    let mut collider = timing::timed(t, "collision", || Collider::new(tris, resolved))?;
     let b = bounds_of(tris.iter().filter(|t| t.collides).flat_map(|t| t.pts));
     let centre: [f32; 3] = std::array::from_fn(|a| (b[a * 2] + b[a * 2 + 1]) / 2.0);
     let span: [f32; 3] = std::array::from_fn(|a| b[a * 2 + 1] - b[a * 2]);
@@ -1967,13 +1974,13 @@ fn zone(
     loop {
         let mut all = input.clone();
         all.extend(auto.iter().map(|&at| square(axis, at, centre, half)));
-        let z = collider.compile(&all)?;
+        let z = timing::timed(t, "compile", || collider.compile(&all))?;
         let open = Open::new(&z);
-        let placed = place(faces, &open);
-        let mut found = rooms(&open, &placed.faces.faces, &placed.cluster);
+        let placed = timing::timed(t, "place", || place(faces, &open));
+        let mut found = timing::timed_by(t, "place", 0, || rooms(&open, &placed.faces.faces, &placed.cluster));
         let before = found.count;
         let pairs = room_loads(&placed.faces.faces, &found.face, found.count);
-        let joins = join_rooms(&mut found, &pairs, inputs.len());
+        let joins = timing::timed_by(t, "place", 0, || join_rooms(&mut found, &pairs, inputs.len()));
         let facts = RoundFacts {
             round,
             clusters: z.clusters,
@@ -2024,7 +2031,7 @@ fn zone(
             let idle: Vec<usize> = z.idle.iter().copied().filter(|&s| s < inputs.len()).collect();
             let count = portals.len();
             return Ok(Zoning {
-                collision: collider.finish(z.compiled.bsp, materials),
+                collision: timing::timed(t, "finish", || collider.finish(z.compiled.bsp, materials)),
                 zones: Zones {
                     clusters: found.count,
                     face: found.face,
@@ -2238,12 +2245,16 @@ pub fn build(
     opts: &Options,
     shader: &dyn Fn(&str) -> Option<TagKey>,
 ) -> Result<Built> {
-    let space = Space::new(scene, opts)?;
-    let resolved = resolve_all(scene, shader, opts);
-    let mut palette = Palette::new(resolved.len());
-    let world = world(scene, &space);
-    let (tris, portal_tris, counts) = gather(scene, &world, &resolved, &mut palette);
-    let faces = make_faces(scene, &world, &tris, &resolved);
+    let mut t: Vec<Timing> = Vec::new();
+    let (space, resolved, mut palette, world, tris, portal_tris, counts) = timing::timed(&mut t, "gather", || -> Result<_> {
+        let space = Space::new(scene, opts)?;
+        let resolved = resolve_all(scene, shader, opts);
+        let mut palette = Palette::new(resolved.len());
+        let world = world(scene, &space);
+        let (tris, portal_tris, counts) = gather(scene, &world, &resolved, &mut palette);
+        Ok((space, resolved, palette, world, tris, portal_tris, counts))
+    })?;
+    let faces = timing::timed(&mut t, "faces", || make_faces(scene, &world, &tris, &resolved));
     if faces.faces.is_empty() {
         return Err(Error::Build("nothing is drawn".into()));
     }
@@ -2251,15 +2262,16 @@ pub fn build(
     let (corners, indices) = load_of(&faces.faces);
     let materials = palette.list.len();
     let (mut coll, faces, zones, rc) = if inputs.is_empty() && corners <= ROOM_CAP && indices <= ROOM_CAP {
-        let mut collider = Collider::new(&tris, &resolved)?;
-        let z = collider.compile(&[])?;
+        let mut collider = timing::timed(&mut t, "collision", || Collider::new(&tris, &resolved))?;
+        let z = timing::timed(&mut t, "compile", || collider.compile(&[]))?;
+        timing::add(&mut t, "place", 0.0, 0);
         let rc = RoomCounts {
             clusters: 1,
             ..RoomCounts::default()
         };
-        (collider.finish(z.compiled.bsp, materials), faces, None, rc)
+        (timing::timed(&mut t, "finish", || collider.finish(z.compiled.bsp, materials)), faces, None, rc)
     } else {
-        let z = zone(&tris, &resolved, materials, &faces, &inputs)?;
+        let z = zone(&tris, &resolved, materials, &faces, &inputs, &mut t)?;
         let rc = RoomCounts {
             clusters: z.zones.clusters,
             portals: z.portals,
@@ -2283,6 +2295,7 @@ pub fn build(
         }
         (coll, z.faces, Some(z.zones), rc)
     };
+    let tail = std::time::Instant::now();
     let surfaces = coll.bsp.surfaces.len();
     let mut found = material_problems(scene, &resolved, &palette, &tris);
     found.append(&mut coll.problems);
@@ -2312,7 +2325,7 @@ pub fn build(
             rc.auto, rc.clusters
         ));
     }
-    let report = Report {
+    let mut report = Report {
         version: VERSION,
         meshes: scene.meshes.len(),
         triangles: scene.triangles(),
@@ -2345,6 +2358,7 @@ pub fn build(
         collision_meshes: scene.meshes.iter().filter(|m| is_collision_mesh(&m.name)).count(),
         notes,
         problems: found,
+        timings: Vec::new(),
     };
     let flat = faces.normals.iter().all(Vec::is_empty);
     let brushed = Brushed {
@@ -2361,6 +2375,8 @@ pub fn build(
         zones,
     };
     brushed.check().map_err(|e| Error::Build(e.to_string()))?;
+    timing::add(&mut t, "finish", tail.elapsed().as_secs_f32(), 0);
+    report.timings = t;
     Ok(Built { brushed, report })
 }
 

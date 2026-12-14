@@ -116,3 +116,21 @@ fn the_file_menu_lists_the_three_mesh_items_off_with_nothing_open() {
     assert!(app.replace_structure_off().is_some());
     assert!(app.export_structure_off().is_some());
 }
+
+#[test]
+fn an_answer_carries_its_seconds_and_a_row_a_stage() {
+    use content_kit::stage::timing::{self, Timing};
+    let mut rows = vec![
+        Timing { stage: "gather", seconds: 0.25, count: 1 },
+        Timing { stage: "compile", seconds: 0.5, count: 3 },
+        Timing { stage: "total", seconds: 1.0, count: 1 },
+    ];
+    timing::with_read(&mut rows, 0.5);
+    let a = super::structure::timed(json!({"map": "yard"}), &rows);
+    assert_eq!(a["map"], "yard");
+    assert_eq!(a["seconds"], 1.5);
+    let stages: Vec<&str> = a["timings"].as_array().unwrap().iter().map(|r| r["stage"].as_str().unwrap()).collect();
+    assert_eq!(stages, ["read", "gather", "compile", "total"]);
+    let compile = &a["timings"][2];
+    assert_eq!((compile["seconds"].as_f64(), compile["count"].as_u64()), (Some(0.5), Some(3)));
+}

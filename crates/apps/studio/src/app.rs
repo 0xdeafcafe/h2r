@@ -960,6 +960,8 @@ pub struct App {
     new_map: Option<new_map::Running>,
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
+    /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
+    structure_read: f32,
     /// A map package was written under `<data>/maps` (File > New map, a
     /// block-out build, a package saved again): the paired game reads its
     /// map list again (`maps.rescan`, `play::send_maps_rescan`), so the
@@ -1237,6 +1239,7 @@ impl App {
             new_map: None,
             new_map_error: None,
             new_map_written: None,
+            structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: UiScreens::default(),
             hud: HudTool::default(),

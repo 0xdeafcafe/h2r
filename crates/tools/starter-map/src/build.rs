@@ -13,6 +13,7 @@ use scenario_edit::recipe::{self, Anchor, Builder, Clear as Blocks, Fidelity, Pl
 use scenario_edit::{PackageForm, Session};
 use serde::Serialize;
 use content_kit::stage::kit::{Facts, Keys};
+use content_kit::stage::timing::{self, Timing};
 use content_kit::stage::map::{
     Base, Over, Project, Rebuild, Report as StageReport, edit_scenario, empty_block, git_checkout,
     keys_free_with, lost_block,
@@ -105,6 +106,10 @@ pub struct Report {
     pub ai: Option<ai::Written>,
     /// The floor's fresh build.
     pub stage: StageReport,
+    /// Wall time by stage: the import's rows, then the kit's and the map's,
+    /// then `total`, this build's own wall time. A caller that read the file
+    /// puts its `read` first ([`timing::with_read`]).
+    pub timings: Vec<Timing>,
 }
 
 /// A built map, open in a session over its bytes.
@@ -132,7 +137,7 @@ pub struct Mesh {
 }
 
 /// What [`write`] wrote.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Written {
     pub name: String,
     pub kind: Kind,
@@ -140,6 +145,8 @@ pub struct Written {
     /// The package's `MapId`, which `maps.load` takes.
     pub map_id: String,
     pub scenario: String,
+    /// Wall time by stage, as [`Report::timings`]; the build's from [`write`].
+    pub timings: Vec<Timing>,
 }
 
 fn base_err(e: impl std::fmt::Display) -> Error {
@@ -163,6 +170,7 @@ pub fn build_with(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
+    let started = std::time::Instant::now();
     let common = template.common(req.kind);
     let base_bytes = disc(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
@@ -172,7 +180,11 @@ pub fn build_with(
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     let base = Base::from_map(&mut src, common.base)?;
-    build_over_with(template, req, &mut src, &base, mesh)
+    let mut built = build_over_with(template, req, &mut src, &base, mesh)?;
+    // The base map's read and parse are in the total, in no stage.
+    let prelude = started.elapsed().as_secs_f32() - timing::sum(&built.report.timings, &["total"]);
+    timing::add(&mut built.report.timings, "total", prelude.max(0.0), 0);
+    Ok(built)
 }
 
 /// Opens the base map `base` from `disc` with the shared caches it leans
@@ -254,6 +266,7 @@ pub fn build_over_with(
     base: &Base,
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
+    let started = std::time::Instant::now();
     let kind = req.kind;
     let common = template.common(kind);
     if map_name(&req.name)? != req.name {
@@ -415,6 +428,7 @@ pub fn build_over_with(
         Kind::Multiplayer => template.multiplayer.modes.clone(),
         Kind::Campaign => Vec::new(),
     };
+    let timings = run_timings(imported.as_ref(), &floor.report, started);
     let report = Report {
         key,
         version: crate::VERSION,
@@ -438,6 +452,7 @@ pub fn build_over_with(
         modes,
         ai: written_ai,
         stage: floor.report,
+        timings,
     };
     Ok(Built {
         request: req.clone(),
@@ -713,6 +728,7 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         dir: saved.dir.clone(),
         map_id: saved.id.to_string(),
         scenario: built.report.scenario.clone(),
+        timings: built.report.timings.clone(),
     })
 }
 
@@ -741,6 +757,7 @@ pub fn restructure(
     mesh: &Mesh,
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
+    let started = std::time::Instant::now();
     if let Some(repo) = git_checkout(data_root) {
         return Err(Error::Package(format!(
             "{} is in the Git checkout {}; new maps go to the user's data directory",
@@ -836,6 +853,7 @@ pub fn restructure(
             sky: None,
         },
     )?;
+    let timings = run_timings(Some(&imported.report), &floor.report, started);
 
     // The package saved in place: the new map its first layer, no edits.
     let source = scenario_edit::MapSource {
@@ -868,6 +886,7 @@ pub fn restructure(
     report["imported"] = serde_json::to_value(&imported.report).map_err(json)?;
     report["structure"] = serde_json::Value::Null;
     report["stage"] = serde_json::to_value(&floor.report).map_err(json)?;
+    report["timings"] = serde_json::to_value(&timings).map_err(json)?;
     if !report["notes"].is_array() {
         report["notes"] = serde_json::json!([]);
     }
@@ -883,7 +902,21 @@ pub fn restructure(
         dir: saved.dir.clone(),
         map_id: saved.id.to_string(),
         scenario: base.scenario.path.clone(),
+        timings,
     })
+}
+
+/// The rows of a build's `timings`: the import's, the stage's, then `total`,
+/// the wall time since `started`.
+fn run_timings(
+    imported: Option<&structure_import::Report>,
+    stage: &StageReport,
+    started: std::time::Instant,
+) -> Vec<Timing> {
+    let mut rows: Vec<Timing> = imported.map(|r| r.timings.clone()).unwrap_or_default();
+    rows.extend(stage.timings.iter().cloned());
+    timing::add(&mut rows, "total", started.elapsed().as_secs_f32(), 1);
+    rows
 }
 
 /// The map of package `name` under `<data>/maps/` with its saved edits

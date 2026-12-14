@@ -50,6 +50,7 @@ pub mod map;
 pub mod mesh;
 pub mod sky;
 pub mod texture;
+pub mod timing;
 
 pub use self::map::{Base, Built, Project, build};
 pub use layout::{Layout, Lights, Player, SubjectPlace};

@@ -1170,3 +1170,31 @@ fn the_grid_finds_the_nearest_as_brute_force_does() {
     }
     assert_eq!(Near::new(std::iter::empty()).nearest([0.0; 3]), None);
 }
+
+const STAGES: [&str; 6] = ["gather", "faces", "collision", "compile", "place", "finish"];
+
+/// A report has each stage once, in order, with a time that is not negative.
+fn assert_timed(r: &Report) {
+    let names: Vec<&str> = r.timings.iter().map(|t| t.stage).collect();
+    assert_eq!(names, STAGES);
+    assert!(r.timings.iter().all(|t| t.seconds >= 0.0 && t.seconds.is_finite()), "{:?}", r.timings);
+    assert!(r.timings.iter().all(|t| t.count >= 1 || t.stage == "place"), "{:?}", r.timings);
+}
+
+#[test]
+fn a_small_build_times_each_stage_once() {
+    let b = built(&["wall", "lid"], with_ceiling(1));
+    assert_timed(&b.report);
+    // A level of one room compiles once and places no faces.
+    let row = |s: &str| b.report.timings.iter().find(|t| t.stage == s).unwrap().clone();
+    assert_eq!(row("compile").count, 1);
+    assert_eq!(row("place").count, 0);
+}
+
+#[test]
+fn a_zoned_build_counts_its_compiles() {
+    let b = built(&["wall", "+portal"], with_ceiling(1));
+    assert_timed(&b.report);
+    let compile = b.report.timings.iter().find(|t| t.stage == "compile").unwrap();
+    assert!(compile.count >= 1);
+}
