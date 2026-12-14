@@ -92,6 +92,8 @@ out  += glow * g_alt_exposure.x                                                 
 
 Plasma masks use the source bitmap format. The texture pack expands Y8 and R8 to opaque grey, so the converter sets `glow_p.w` to 1 to read coverage from red. Other masks use their alpha. A mask shared with the albedo keeps its original base colour and alpha.
 
+Additive plasma on structure geometry fades as the eye crosses the luminous sheet. `plasma_visibility.wgsl` uses perpendicular distance to the surface, fading the entire RGB contribution from zero at 0.02 world units to full strength at 0.12. This is a camera clipping adjustment. Object materials keep their authored colour.
+
 Their colours move by their functions ("Colour functions"); a meter's colour overlays, value and the compass's image follow the object and the view ("Meters", "Map frames"). The maps' scrolling and the intensity move ("Animated parameters"). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
 
 ### Animated parameters

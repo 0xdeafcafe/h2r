@@ -1,0 +1,91 @@
+//! The same reviewed site parts supply the visible surfaces and collision.
+//! Keep all authored coordinates local to the slot. The deck always has a
+//! continuous ramp, whatever the landmark and side the Director chooses.
+
+use super::{BED, DECK, Exit, Instance, Kind, Layout, MAX_INDEX, Patch};
+use crate::director::{
+    expedition::crossing::place_on_chord,
+    site::{self, Part},
+};
+
+mod forerunner;
+mod human;
+mod landscape;
+
+const CONCRETE: &str = "starter/human_concrete";
+const STEEL: &str = "starter/human_wall";
+const TRIM: &str = "starter/human_trim";
+
+fn wall(from: [f32; 2], to: [f32; 2], height: f32, thick: f32) -> Part {
+    Part::Wall {
+        from,
+        to,
+        height,
+        thick,
+    }
+}
+fn slab(at: [f32; 2], size: [f32; 2], z: f32, thick: f32) -> Part {
+    Part::Slab { at, size, z, thick }
+}
+
+struct Kit {
+    prefix: String,
+    origin: [f32; 3],
+    items: Vec<Instance>,
+}
+
+impl Kit {
+    fn add(&mut self, name: &str, material: &str, parts: Vec<Part>) -> Result<(), String> {
+        self.panel(name, material, parts, [0., 0.], 0.)
+    }
+
+    fn panel(
+        &mut self,
+        name: &str,
+        material: &str,
+        parts: Vec<Part>,
+        offset: [f32; 2],
+        slope: f32,
+    ) -> Result<(), String> {
+        let spec = site::Spec {
+            parts,
+            materials: site::Materials {
+                wall: material.into(),
+                floor: material.into(),
+                trim: TRIM.into(),
+                ..Default::default()
+            },
+            sink: 0.5,
+            ..Default::default()
+        };
+        let id = format!("{}.{name}", self.prefix);
+        let mut batch = site::build(&spec, &id, None)
+            .map_err(|e| format!("{id}: {e}"))?
+            .instances;
+        let [x, y, z] = self.origin;
+        place_on_chord(&mut batch, [x + offset[0], y + offset[1], z], [slope, 0.]);
+        self.items.extend(batch);
+        Ok(())
+    }
+}
+
+impl Layout {
+    pub(super) fn structures(
+        &self,
+        patches: &[Patch],
+    ) -> Result<(Vec<Instance>, Vec<String>), String> {
+        let mut kit = Kit {
+            prefix: format!("live.{}", self.index),
+            origin: [self.x, 0., BED],
+            items: Vec::new(),
+        };
+        self.rocks(&mut kit, patches)?;
+        if self.index != 0 {
+            self.facility(&mut kit)?;
+        } else {
+            self.lookout(&mut kit)?;
+        }
+        let gate = self.monuments(&mut kit)?;
+        Ok((kit.items, gate))
+    }
+}

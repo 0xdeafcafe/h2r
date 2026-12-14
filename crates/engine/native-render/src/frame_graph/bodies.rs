@@ -31,6 +31,9 @@ struct Uploaded {
     models: Vec<(Arc<BodyModel>, u32)>,
     /// The live instances' change count the models were uploaded for.
     rev: u64,
+    /// The change count of the light a vertex each model was last given
+    /// (`bodies::ModelLight::rev`), by GPU index.
+    lights: Vec<(u32, u64)>,
 }
 
 /// A device's models: the monitors' bodies (`None`) or one group of live
@@ -49,6 +52,7 @@ fn uploaded_for(device: &wgpu::Device, queue: &wgpu::Queue, group: Option<usize>
         gpu: GpuModels::new(device, queue),
         models: Vec::new(),
         rev: 0,
+        lights: Vec::new(),
     }));
     all.push((group, Arc::clone(&made)));
     made
@@ -69,6 +73,18 @@ impl Uploaded {
         }
         self.models.push((Arc::clone(model), index));
         index
+    }
+
+    /// Gives GPU model `index` the light a vertex `light`, unless it holds
+    /// that change of it already.
+    fn light(&mut self, index: u32, light: &bodies::ModelLight) {
+        if self.lights.iter().any(|&(i, rev)| i == index && rev == light.rev) {
+            return;
+        }
+        if self.gpu.set_vertex_light(&self.device, index, &light.light) {
+            self.lights.retain(|&(i, _)| i != index);
+            self.lights.push((index, light.rev));
+        }
     }
 }
 
@@ -138,10 +154,21 @@ impl BodyStage {
                     // so edits do not pile up in the GPU's memory.
                     held.gpu = GpuModels::new(&target.device, &target.queue);
                     held.models.clear();
+                    held.lights.clear();
                     held.rev = group.rev;
                 }
                 held.gpu.lighting = group.lighting;
+                held.gpu.terrain_frequency = group.terrain_frequency;
+                held.gpu.built = group.built;
                 held.gpu.depth_offset = group.depth_offset;
+                // A model's light moves without its mesh: only the light's
+                // buffer is made again.
+                for light in &group.lights {
+                    if let Some(model) = self.set.models.get(light.model) {
+                        let index = held.index_of(&target.queue, model);
+                        held.light(index, light);
+                    }
+                }
             }
             for body in &self.set.bodies {
                 let Some(model) = self.set.models.get(body.model) else {

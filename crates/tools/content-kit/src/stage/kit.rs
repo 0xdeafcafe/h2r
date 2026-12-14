@@ -657,23 +657,82 @@ fn checksum(sections: &[structure::Section]) -> u32 {
     h
 }
 
+/// How far the structure's world box stands off the drawn faces, world
+/// units.
+pub const WORLD_MARGIN: f32 = 1.0;
+
+/// The structure's world box (`sbsp +0x34` and `+0x1ec`), `[x min, x max,
+/// y min, y max, z min, z max]`: the drawn faces' box `mesh` grown by
+/// [`WORLD_MARGIN`], joined with `volume` when the map has a play volume
+/// wider than its faces.
+///
+/// Havok's world is this box grown by 64 on every side, and a body that
+/// leaves it is deleted (docs/games/h3/geometry.md, "World bounds"), so the
+/// box says where a biped, a vehicle or a crate can be, whatever the
+/// collision BSP's open leaves reach. A `volume` that is not a finite box
+/// with a size on every axis is refused.
+pub fn world_box(mesh: [f32; 6], volume: Option<[f32; 6]>) -> Result<[f32; 6]> {
+    let mut bounds = mesh;
+    for a in 0..3 {
+        bounds[2 * a] -= WORLD_MARGIN;
+        bounds[2 * a + 1] += WORLD_MARGIN;
+    }
+    let Some(v) = volume else {
+        return Ok(bounds);
+    };
+    let ordered = (0..3).all(|a| v[2 * a] < v[2 * a + 1]);
+    if !v.iter().all(|x| x.is_finite()) || !ordered {
+        return Err(Error::Build(format!(
+            "the play volume {v:?} is not a finite box with a size on every axis"
+        )));
+    }
+    for a in 0..3 {
+        bounds[2 * a] = bounds[2 * a].min(v[2 * a]);
+        bounds[2 * a + 1] = bounds[2 * a + 1].max(v[2 * a + 1]);
+    }
+    Ok(bounds)
+}
+
+/// The level shape constructor (0x1eed40) takes its AABB from every
+/// collision vertex, independently of the world's sbsp bounds. Give it
+/// the play volume too, so bodies over live ground pair with the level.
+/// No edge references these points, so they add no faces or MOPP keys.
+pub(super) fn extend_level_shape(bsp: &mut tags::collision::Bsp, bounds: [f32; 6]) -> Result<()> {
+    if bsp.edges.is_empty() || bsp.vertices.len() > u16::MAX as usize - 2 {
+        return Err(Error::Build(format!(
+            "the play volume needs a collision edge and two spare vertices ({} edges, {} vertices)",
+            bsp.edges.len(),
+            bsp.vertices.len()
+        )));
+    }
+    let [x0, x1, y0, y1, z0, z1] = bounds;
+    for point in [[x0, y0, z0], [x1, y1, z1]] {
+        // The format requires a valid edge index even on an unused point.
+        bsp.vertices.push(tags::collision::Vertex { point, edge: 0 });
+    }
+    Ok(())
+}
+
 /// Adds the stage's own tags to `set` (module docs). `set` holds the
 /// base's tags, the scenario and placeholders for `keys.sbsp` and
 /// `keys.ltmp`.
 pub fn install(set: &mut TagSet, layout: &Layout, facts: &Facts, keys: &Keys) -> Result<Installed> {
-    install_with(set, layout, facts, keys, None)
+    install_with(set, layout, facts, keys, None, None)
 }
 
 /// [`install`] with the structure made of `brushed` when given: its faces
 /// are the render mesh and its compiled collision the level's, each
 /// material a shader of the stage's or of the base's (`stage::brushed`).
 /// The stage's own bitmaps, shaders and sky are added either way.
+/// `volume` is the map's play volume ([`world_box`]); `None` keeps the
+/// world box on the faces.
 pub fn install_with(
     set: &mut TagSet,
     layout: &Layout,
     facts: &Facts,
     keys: &Keys,
     brushed: Option<&Brushed>,
+    volume: Option<[f32; 6]>,
 ) -> Result<Installed> {
     let find = |set: &TagSet, k: &TagKey| {
         set.find(k.group, &k.path)
@@ -802,11 +861,12 @@ pub fn install_with(
         }
     }
 
-    let bsp = match brushed {
+    let mut bsp = match brushed {
         Some(b) => b.collision.clone(),
         None => mesh.collision()?.bsp,
     };
-    let mopp = h1_convert::convert::structure_mopp(&bsp)
+    let bounds = world_box(mesh.bounds(), volume)?;
+    let mopp = h1_convert::convert::structure_mopp_in(&bsp, volume.map(|_| bounds))
         .map_err(|e| fail("the collision's MOPP", e))?;
     // Per material: the shader it is drawn and collides with, and the
     // name its part carries.
@@ -882,10 +942,8 @@ pub fn install_with(
         templates.collision_materials.push(row);
     }
     let materials: Vec<usize> = (0..shader_ids.len()).collect();
-    let mut bounds = mesh.bounds();
-    for a in 0..3 {
-        bounds[2 * a] -= 1.0;
-        bounds[2 * a + 1] += 1.0;
+    if volume.is_some() {
+        extend_level_shape(&mut bsp, bounds)?;
     }
     let sound = match zones {
         Some(z) => Sound { leaves: z.leaves.clone(), ..Default::default() },

@@ -580,7 +580,12 @@ fn director_replay_writes_the_page_and_refuses_a_bad_trace() {
 
 #[test]
 fn the_chat_is_refused_the_three_owner_only_methods() {
-    for method in [m::DIRECTOR_START, m::DIRECTOR_ACT, m::DIRECTOR_RATE] {
+    for method in [
+        m::DIRECTOR_START,
+        m::DIRECTOR_ACT,
+        m::DIRECTOR_RATE,
+        m::DIRECTOR_TEMPLATE,
+    ] {
         let e = crate::api::scope::chat_refusal(method).unwrap_or_else(|| panic!("{method}"));
         assert_eq!(e.code, code::REFUSED, "{method}");
         let data = e.data.as_ref().unwrap();
@@ -592,6 +597,7 @@ fn the_chat_is_refused_the_three_owner_only_methods() {
         m::DIRECTOR_STATUS,
         m::DIRECTOR_PLANS,
         m::DIRECTOR_PLACES,
+        m::DIRECTOR_TEMPLATES,
         m::DIRECTOR_STOP,
         m::DIRECTOR_OBS,
         m::DIRECTOR_DECISIONS,

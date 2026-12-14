@@ -144,6 +144,13 @@ rolls each with `collection_select`. Shown, not editable. Four game-type
 slots at `+0x04` go to the same matcher (`0x0019ef8a`); the first entry
 that matches is used (E). They are not typed here.
 
+The spawn pass checks the game variant's loadout only after finding a
+matching entry. Incursion sets `multiplayer.variant_loadout` in
+`content/new-map/incursion.yaml`. After clearing the base placements,
+`starter_map::build::place` writes one all-games entry with null collection
+references. The variant supplies starting equipment to players and late
+joins independently of the pad's netgame equipment.
+
 ### Scenario tag inspection
 
 The Tags panel reads the `0x3e0`-byte root through

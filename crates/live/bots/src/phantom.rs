@@ -550,6 +550,12 @@ impl Phantoms {
         self.source(handle).is_some_and(|s| lock_source(&s).order(order))
     }
 
+    /// Gives a particular phantom a movement order with explicit engagement
+    /// policy. A missing or busy seat cannot redirect a different player.
+    pub fn direct(&self, handle: PhantomHandle, order: crate::brain::Order, engage: bool) -> bool {
+        self.source(handle).is_some_and(|s| lock_source(&s).direct(order, engage))
+    }
+
     /// Holds phantom `handle`'s pad at `pad` (`None` lets go); `false` for
     /// a source that cannot be held or a seat not there.
     pub fn hold_pad(&self, handle: PhantomHandle, pad: Option<input::host::HostPadState>) -> bool {

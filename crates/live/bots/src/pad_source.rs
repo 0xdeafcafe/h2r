@@ -87,6 +87,12 @@ pub trait PadSource: Send {
         false
     }
 
+    /// Move under a route owner's control or resume combat on station.
+    /// Only brains that support both modes accept this order.
+    fn direct(&mut self, _order: crate::brain::Order, _engage: bool) -> bool {
+        false
+    }
+
     /// Drops the routes it planned, so the next think plans its goal
     /// afresh (`player.bot`'s stuck route); `false` when it plans none.
     fn replan(&mut self) -> bool {

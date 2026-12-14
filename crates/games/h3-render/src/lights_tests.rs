@@ -327,6 +327,26 @@ struct Inputs {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
+fn plasma_crossing_the_eye_fades_the_whole_sheet() {
+    let source = [include_str!("plasma_visibility.wgsl"), r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+@group(0) @binding(4) var<storage, read> normal: vec4f;
+@compute @workgroup_size(1) fn main() {
+    samples = vec4f(
+        h3_plasma_visibility(vec3f(0.0, 0.08, -0.0111), normal.xyz),
+        h3_plasma_visibility(vec3f(0.0, 1.37, -0.0111), normal.xyz),
+        h3_plasma_visibility(vec3f(0.0, 1.37, 0.07), normal.xyz),
+        h3_plasma_visibility(vec3f(0.0, 0.08, -0.14), normal.xyz));
+}
+"#].join("\n");
+    let normal = [0.0f32, 0.0, -0.9, 0.0];
+    let Some([near, far, middle, clear]) = light_samples(source, bytemuck::cast_slice(&normal)) else { return };
+    assert_eq!([near, far, clear], [0.0, 0.0, 1.0]);
+    assert!(close(middle, 0.5));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
 fn reflections_and_highlights_follow_the_same_live_sun_gpu() {
     let up = [0.0, 0.0, 1.0];
     let day = crate::day::Day { from: up, to_sun: up, tint: [1.0; 3] };

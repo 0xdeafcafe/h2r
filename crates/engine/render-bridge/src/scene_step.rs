@@ -585,11 +585,9 @@ pub(crate) fn game_record(mem: &dyn GuestMemory, key: ViewKey, camera: Camera,
         }).expect("one_frame: game visibility");
         crate::native_layers::frame_layer(mem, &mut step.builder, &visible.placements, 1);
         let (scene, view) = step.builder.open().expect("one_frame: missing game view");
-        if !view.clusters.is_empty() {
-            // The headset's parts are chosen by the cover the clusters were
-            // gathered by, not the retail camera's narrower frustum.
-            crate::native_world::draw_scene(mem, scene, view, &visible.placements, cover.map(|_| gather_camera));
-        }
+        // A host may still need the view's shadow pass for live geometry
+        // outside the BSP. The headset selects parts with the gather's cover.
+        crate::native_world::draw_scene(mem, scene, view, &visible.placements, cover.map(|_| gather_camera));
         for layer in [5, 8, 20, 7] {
             crate::native_layers::frame_layer(mem, &mut step.builder, &visible.placements, layer);
         }

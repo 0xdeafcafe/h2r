@@ -24,12 +24,13 @@ use crate::app::rush_run::{
 use crate::director::actions::{Action, Reply as ModelReply, Source};
 use crate::director::brain::rush::{RushBrain, StartSpec};
 use crate::director::brain::{BrainError, BrainEvent, Scripted};
-use crate::director::obs::ClientLink;
+use crate::director::obs::{ClientLink, GameLink};
 use crate::director::places;
 use crate::director::plan::{self, Plan};
 use crate::director::replay;
 use crate::director::run::{BrainCtx, Made, Mode, Seat, StartOpts, State};
 use crate::director::site;
+use crate::director::templates;
 use crate::director::terrain::{self, Fail, Spec};
 use crate::director::trace;
 
@@ -66,6 +67,34 @@ pub struct DirectorApi;
 
 const METHODS: &[MethodDef] = &[
     def(
+        m::DIRECTOR_INCURSION,
+        "Adaptive Incursion. Status is the default. Check builds offline. With all=true, rank the fixed designs in each slot using optional preferences and return neural.model and metrics. Compose offline with a seed and 1–4 signal rows (high-road share by travel along either fork road, moving vehicle share, foot exploration, yard interest, lookout or deck interest, revisits). Replay each layout with geometry using index and plan.design. The counts field gives cumulative patches and instances for compose and the latest host receipt during play. Live journey_counts includes the canyon and all gates. Geometry returns wire arrays for the canyon (0) or destinations (1–4, optional design and scorer model). Owner start requires a paired game. Source neural requires a seed and runs live traversal with no opponents or Rush session. Rush (Codex) and scripted (fixture) default to the opposing bot pilot and also accept traversal or observe_only. Only the owner may stop.",
+        r#"{"action?":"status|check|compose|geometry|start|stop","all?":"boolean","preferences?":"[{id,feature,target,weight}]","model?":"neural.model","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?,shape?:[u8;8]}","source?":"rush|scripted|neural","seed?":"u32","signals?":"1–4 rows of 6 numbers in [0,1]","observe_only?":"boolean","traversal?":"boolean"}"#,
+        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted|neural","seed?":"u32","journey?":"[{index,signals,plan,report,policy,attempt,rejections,seam_checked}]","counts?":"{patches,instances} offline or host receipt live","journey_counts?":"{patches,instances}","mode?":"observe_only|traversal|opposing_bot_pilot","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","neural?":"object","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
+        r#"{"action":"status"}"#,
+    ),
+    def(
+        m::INCURSION_OBS,
+        "Read the latest Incursion observation for this run. REFUSED without a matching active run.",
+        r#"{"run":"string"}"#,
+        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","tick":"integer","index":"integer","mode":"observe_only|traversal|opposing_bot_pilot","traversal":"boolean","observe_only":"boolean","signals?":"[number;6]","history?":"[design]","place":"place","anchors":"object|null","route":"array","player":"object","events":"array","visit":"{id,zone,dwell_ticks,revisits,response}|null","encounter":"{phase,objective,sequence,secured,pending_target,target,objective_complete,...}|null","current":"proposal|null","pending":"proposal|null","gate":"object","recent":"array","can_plan":"boolean","can_redirect":"boolean"}"#,
+        r#"{"run":"example"}"#,
+    ),
+    def(
+        m::INCURSION_ACT,
+        "Queue one decision from the owner or match Director with a short reason. Plan takes design, squad_size (1 to 4), patrol target and initial or preferred objective. Sequence defaults to single. Relay needs both zones in order, either accepts one. Redirect takes only the visited zone as target when can_redirect is true. The host warns before moving. Wait leaves play alone. The worker rechecks freshness.",
+        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","action":"plan|redirect|wait","reason":"string","design?":"{kind,side,approach,scale,exit,shape?:[u8;8]}","squad_size?":"integer","target?":"yard|deck","objective?":"yard|deck","sequence?":"single|relay|either"}"#,
+        r#"{"queued":"boolean","decision":"integer","observation":"integer","revision":"integer"}"#,
+        r#"{"run":"example","epoch":1,"observation":1,"revision":0,"action":"wait","reason":"Leave the current choice open."}"#,
+    ),
+    def(
+        m::DIRECTOR_EXPEDITION,
+        "Falls Road on Incursion. Omit action for status. Check builds the route offline. Start uses the paired game and stop ends the run. Only the owner may start or stop. Read status for the current order, retries and build errors.",
+        r#"{"action?":"status|check|start|stop"}"#,
+        r#"{"state?":"idle|building|driving|stopped|failed|extracted","journey?":"{place,order,phase,target,retries,outcomes,...}","error?":"string","patches":"integer","instances":"integer","places?":"[{id,patches,instances,order,encounters,exit}]","seams?":"integer","waypoints?":"[[x,y]]"}"#,
+        r#"{"action":"status"}"#,
+    ),
+    def(
         m::DIRECTOR_STATUS,
         "The Director's state: idle, watching, running or stopping, the run and its source, the paired game (paired, firefight), the account the model is reached through (never a key: Studio holds none) and, in a run, the latest observation, the pace, the last decisions, the meter and the trace",
         "{}",
@@ -85,6 +114,20 @@ const METHODS: &[MethodDef] = &[
         r#"{"map?":"string"}"#,
         r#"{"map":"string","places":"[{id,note,cells,open}]"}"#,
         "null",
+    ),
+    def(
+        m::DIRECTOR_TEMPLATES,
+        "The bank of place templates (`content/incursion/templates`), whole places in local coordinates for the Director to take ideas from: {id?, check?, template?}. With no params a list of `{id, name, theme, kind, faction, cells, pitch, order}` (`order` is the order's text); with `id` the whole template (footprint, sketch, terrain spec, sites, joins, lines, order, encounters, knobs, checks), its materials still roles; with `check` the builders' verdict on one id or all: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}`; with `template`, a draft template given whole, the same verdict on that draft alone. It changes nothing and asks no game. Open to the Director's session. INVALID_PARAMS for an id that is not in the bank",
+        r#"{"id?":"string","check?":"boolean","template?":"object"}"#,
+        r#"{"templates":"[{id,name,theme,kind,faction,cells,pitch,order}]"} | {theme,template} | {"checks":"[{id,ok,errors,terrain,sites}]","ok":"integer","failed":"integer"}"#,
+        r#"{"id":"link-blind-cut","check":true}"#,
+    ),
+    def(
+        m::DIRECTOR_TEMPLATE,
+        "Owner only. Stamp a place template on the map: {id, cell: [i, j], z?, prefix?, apply?}. The template's local origin goes to the south-west corner of lattice cell `cell` (32 wu a cell) and every absolute height moves up by `z` (default 0); its roles become the paired game's map materials (the default table with no game). Without apply it only builds both builders: `{terrain, sites: [{id, report, instances}]}`, `terrain` what `director.terrain` answers dry. With apply the terrain is sent under the prefix (default the template id) and each site under `<prefix>.<site id>`; everything is built first, so a spec that cannot be built sends nothing. INVALID_PARAMS for an unknown id or a spec that cannot be built; REFUSED for apply when not paired or the game refuses",
+        r#"{"id":"string","cell":"[integer, integer]","z?":"number","prefix?":"string","apply?":"boolean"}"#,
+        r#"{"terrain":"director.terrain's answer","sites":"[{id,report,instances,applied?,removed?,ground?,game?}]"}"#,
+        r#"{"id":"link-blind-cut","cell":[4,-6],"z":2}"#,
     ),
     def(
         m::DIRECTOR_START,
@@ -168,6 +211,24 @@ impl Provider for DirectorApi {
             return None;
         }
         Some(match method {
+            m::DIRECTOR_INCURSION => incursion(app, params),
+            m::INCURSION_OBS => {
+                let obs = app.incursion.observe(from_director());
+                if !app.incursion.running() || obs.is_null() || params["run"] != obs["run"] {
+                    Err(err(code::REFUSED, "no observation for this Incursion run"))
+                } else {
+                    Ok(obs)
+                }
+            }
+            m::INCURSION_ACT => {
+                let receipt = if from_director() {
+                    app.incursion.act_session(params.clone())
+                } else {
+                    app.incursion.act(params.clone())
+                };
+                receipt.map_err(|e| err(code::REFUSED, e))
+            }
+            m::DIRECTOR_EXPEDITION => expedition(app, params),
             m::DIRECTOR_STATUS => Ok(status(app)),
             m::DIRECTOR_PLANS => Ok(json!({
                 "plans": plan::load().iter().map(Plan::to_json).collect::<Vec<_>>(),
@@ -189,8 +250,163 @@ impl Provider for DirectorApi {
             m::DIRECTOR_REPLAY => replay(params),
             m::DIRECTOR_TERRAIN => build_terrain(app, params),
             m::DIRECTOR_SITE => build_site(app, params),
+            m::DIRECTOR_TEMPLATES => template_bank(params),
+            m::DIRECTOR_TEMPLATE => stamp_template(app, params),
             _ => return None,
         })
+    }
+}
+
+fn incursion(app: &mut App, p: &Value) -> Reply {
+    use crate::director::live;
+    let fields: &[&str] = match p["action"].as_str() {
+        Some("geometry") => &["index", "design", "model"],
+        Some("check") => &["all", "preferences"],
+        Some("compose") => &["seed", "signals"],
+        Some("start") => &["source", "seed", "observe_only", "traversal"],
+        _ => &[],
+    };
+    if let Some(key) = p.as_object().and_then(|obj| {
+        obj.keys()
+            .find(|key| *key != "action" && !fields.contains(&key.as_str()))
+    }) {
+        return Err(invalid(format!("unexpected Incursion parameter {key}")));
+    }
+    match p.get("action") {
+        None => return Ok(app.incursion.status()),
+        Some(a) if a == "status" => return Ok(app.incursion.status()),
+        Some(a) if a == "stop" => return Ok(app.incursion.stop()),
+        Some(a) if a == "compose" => return live::compose(p).map_err(invalid),
+        Some(a) if a == "check" => {
+            let training = if opt_flag(p, "all")? {
+                Some(live::Preferences::parse(p.get("preferences")).map_err(invalid)?)
+            } else if p.get("preferences").is_some() {
+                return Err(invalid("preferences require all=true"));
+            } else {
+                None
+            };
+            return live::check(training).map_err(|e| err(code::FAILED, e));
+        }
+        Some(a) if a == "geometry" => {
+            let index = p["index"]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| invalid("geometry needs an integer index from 0 through 4"))?;
+            return live::geometry(index, p.get("design"), p.get("model")).map_err(invalid);
+        }
+        Some(a) if a == "start" => {}
+        _ => {
+            return Err(invalid(
+                "action must be status, check, compose, geometry, start or stop",
+            ));
+        }
+    }
+    let mut config = incursion_options(p)?;
+    if matches!(
+        app.expedition.status()["state"].as_str(),
+        Some("building" | "driving")
+    ) {
+        return Err(err(
+            code::REFUSED,
+            "Stop Falls Road before starting Incursion",
+        ));
+    }
+    let (endpoint, paused) = super::preview::paired(app)?;
+    if paused {
+        return Err(err(
+            code::REFUSED,
+            "Resume the paired game before starting Incursion",
+        ));
+    }
+    config.run_id = crate::app::chat_session::new_session_id();
+    config.dir = app
+        .data_root()
+        .join("director")
+        .join("incursion")
+        .join(&config.run_id);
+    if p["source"] == "rush" {
+        let door = app
+            .incursion_door
+            .clone()
+            .ok_or_else(|| err(code::REFUSED, "No Studio listener"))?;
+        config.socket = door
+            .path(&config.run_id)
+            .map_err(|e| err(code::REFUSED, e))?;
+        config.listener = Some(door);
+        app.director.check_account(system_runner());
+        let probe = app.director.account().ok_or_else(|| {
+            err(
+                code::REFUSED,
+                "Checking Rush accounts. Retry start when ready.",
+            )
+        })?;
+        pick_agent(&probe, Some("codex")).map_err(|e| err(code::REFUSED, e))?;
+        config.rush = probe.rush.clone().map_err(|e| err(code::REFUSED, e))?;
+    }
+    app.incursion
+        .start(endpoint, config)
+        .map_err(|e| err(code::REFUSED, e))
+}
+
+fn incursion_options(p: &Value) -> Result<crate::director::live::Config, RpcError> {
+    let (scripted, neural_seed) = match p["source"].as_str() {
+        Some("neural") => {
+            let seed = p["seed"]
+                .as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| invalid("neural needs an integer seed from 0 through 4294967295"))?;
+            (false, Some(seed))
+        }
+        Some("rush" | "scripted") if p.get("seed").is_some() => {
+            return Err(invalid("only source neural accepts a seed"));
+        }
+        Some("rush") => (false, None),
+        Some("scripted") => (true, None),
+        _ => return Err(invalid("start needs source neural, rush or scripted")),
+    };
+    let observe_only = match p.get("observe_only") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        _ => return Err(invalid("observe_only must be a boolean")),
+    };
+    let traversal = match p.get("traversal") {
+        None => neural_seed.is_some(),
+        Some(Value::Bool(value)) => *value,
+        _ => return Err(invalid("traversal must be a boolean")),
+    };
+    if neural_seed.is_some() && !traversal {
+        return Err(invalid("neural requires traversal"));
+    }
+    if traversal && observe_only {
+        return Err(invalid("traversal needs live play, omit observe_only"));
+    }
+    Ok(crate::director::live::Config {
+        observe_only,
+        traversal,
+        scripted,
+        neural_seed,
+        ..Default::default()
+    })
+}
+
+fn expedition(app: &mut App, p: &Value) -> Reply {
+    let action = match p.get("action") {
+        None => "status",
+        Some(Value::String(action)) => action.as_str(),
+        _ => return Err(invalid("action must be status, check, start or stop")),
+    };
+    match action {
+        "status" => Ok(app.expedition.status()),
+        "check" => crate::director::expedition::check().map_err(|e| err(code::FAILED, e)),
+        "start" => {
+            if app.incursion.running() {
+                return Err(err(code::REFUSED, "Stop Incursion before starting Falls Road"));
+            }
+            let (endpoint, _) = super::preview::paired(app)?;
+            app.expedition.start(endpoint).map_err(|e| err(code::REFUSED, e))
+        }
+        "stop" => Ok(app.expedition.stop()),
+        _ => Err(invalid("action must be status, check, start or stop")),
     }
 }
 
@@ -364,6 +580,151 @@ fn build_site(app: &App, p: &Value) -> Reply {
     let (endpoint, _paused) = super::preview::paired(app)?;
     let mut link = ClientLink::connect(&endpoint).map_err(|e| err(code::REFUSED, e))?;
     site::run(Some(&mut link), &spec, &prefix).map_err(fail)
+}
+
+/// An optional string param.
+fn opt_text(p: &Value, k: &str) -> Result<Option<String>, RpcError> {
+    match p.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err(invalid(format!("{k}: a string"))),
+    }
+}
+
+/// An optional boolean param, false when absent.
+fn opt_flag(p: &Value, k: &str) -> Result<bool, RpcError> {
+    match p.get(k) {
+        None | Some(Value::Null) => Ok(false),
+        Some(v) => v.as_bool().ok_or_else(|| invalid(format!("{k}: true or false"))),
+    }
+}
+
+/// `director.templates`: lists the bank, gives one template whole, or
+/// checks one or all (`director/templates.rs`). It reads the bank only.
+fn template_bank(p: &Value) -> Reply {
+    let id = opt_text(p, "id")?;
+    let check = opt_flag(p, "check")?;
+    // A draft: a template given whole is checked as written, bank or no bank.
+    if let Some(draft) = p.get("template").filter(|v| !v.is_null()) {
+        let draft: templates::Template = serde_json::from_value(draft.clone())
+            .map_err(|e| invalid(format!("template: {e}")))?;
+        let row = templates::check(&draft, &templates::roles_for(""));
+        let ok = usize::from(row.ok());
+        return Ok(json!({ "checks": [row.to_json()], "ok": ok, "failed": 1 - ok }));
+    }
+    let bank = templates::load();
+    let named = match &id {
+        Some(id) => Some(
+            bank.iter()
+                .find(|(_, t)| &t.id == id)
+                .ok_or_else(|| invalid(format!("id: no template named {id} (director.templates lists them)")))?,
+        ),
+        None => None,
+    };
+    if check {
+        let roles = templates::roles_for("");
+        let rows: Vec<templates::Check> = match named {
+            Some((_, t)) => vec![templates::check(t, &roles)],
+            None => bank.iter().map(|(_, t)| templates::check(t, &roles)).collect(),
+        };
+        let ok = rows.iter().filter(|c| c.ok()).count();
+        return Ok(json!({
+            "checks": rows.iter().map(templates::Check::to_json).collect::<Vec<_>>(),
+            "ok": ok,
+            "failed": rows.len() - ok,
+        }));
+    }
+    if let Some((theme, t)) = named {
+        let template = serde_json::to_value(t).map_err(|e| err(code::FAILED, e.to_string()))?;
+        return Ok(json!({ "theme": theme, "template": template }));
+    }
+    let list: Vec<Value> = bank
+        .iter()
+        .map(|(theme, t)| {
+            json!({
+                "id": t.id,
+                "name": t.name,
+                "theme": theme,
+                "kind": t.kind.name(),
+                "faction": t.faction,
+                "cells": t.footprint.cells,
+                "pitch": t.pitch,
+                "order": t.order_text(),
+            })
+        })
+        .collect();
+    Ok(json!({ "templates": list }))
+}
+
+/// `director.template`: instantiates a template with the paired game's map
+/// roles and builds it; with `apply` sends the terrain, then each site
+/// (`director/templates.rs`).
+fn stamp_template(app: &App, p: &Value) -> Reply {
+    let id = opt_text(p, "id")?.ok_or_else(|| invalid("id: the template to stamp"))?;
+    let cell: [i32; 2] = serde_json::from_value(
+        p.get("cell").cloned().ok_or_else(|| invalid("cell: [i, j], the lattice cell for the south-west corner"))?,
+    )
+    .map_err(|e| invalid(format!("cell: [i, j] whole numbers ({e})")))?;
+    let z = match p.get("z") {
+        None | Some(Value::Null) => 0.0,
+        Some(v) => v
+            .as_f64()
+            .filter(|z| z.is_finite())
+            .ok_or_else(|| invalid("z: a number"))? as f32,
+    };
+    let prefix = opt_text(p, "prefix")?.unwrap_or_else(|| id.clone());
+    let apply = opt_flag(p, "apply")?;
+    let (_, template) = templates::find(&id)
+        .ok_or_else(|| invalid(format!("id: no template named {id} (director.templates lists them)")))?;
+    let fail = |f: Fail| match f {
+        Fail::Invalid(e) => invalid(e),
+        Fail::Game(e) => err(code::REFUSED, e),
+    };
+
+    // The paired game gives the map's roles; with none the default roles.
+    let mut link = match super::preview::paired(app) {
+        Ok((endpoint, _paused)) => match ClientLink::connect(&endpoint) {
+            Ok(l) => Some(l),
+            Err(e) if apply => return Err(err(code::REFUSED, e)),
+            Err(_) => None,
+        },
+        Err(e) if apply => return Err(e),
+        Err(_) => None,
+    };
+    let map = link
+        .as_mut()
+        .filter(|l| l.has("edit.map"))
+        .and_then(|l| l.call("edit.map", json!({})).ok())
+        .and_then(|v| v["name"].as_str().map(str::to_owned));
+    let roles = templates::roles_for(map.as_deref().unwrap_or(""));
+    let stamp = templates::instantiate(&template, cell, z, &roles).map_err(invalid)?;
+
+    // Everything is built before anything is sent.
+    let site_prefix = |site: &str| format!("{prefix}.{site}");
+    terrain::validate(&stamp.terrain, &prefix).map_err(invalid)?;
+    for (site_id, spec) in &stamp.sites {
+        site::validate(spec, &site_prefix(site_id)).map_err(|e| invalid(format!("sites.{site_id}: {e}")))?;
+    }
+    let mut ground = terrain::run(None, &stamp.terrain, &prefix).map_err(fail)?;
+    let mut sites = Vec::with_capacity(stamp.sites.len());
+    for (site_id, spec) in &stamp.sites {
+        let mut v = site::run(None, spec, &site_prefix(site_id)).map_err(fail)?;
+        v["id"] = json!(site_id);
+        sites.push(v);
+    }
+    if apply {
+        let link = link.as_mut().ok_or_else(|| err(code::REFUSED, "the paired game could not be reached"))?;
+        ground = terrain::run(Some(&mut *link), &stamp.terrain, &prefix).map_err(fail)?;
+        for (v, (site_id, spec)) in sites.iter_mut().zip(&stamp.sites) {
+            *v = site::run(Some(&mut *link), spec, &site_prefix(site_id)).map_err(|f| {
+                let mut e = fail(f);
+                e.message = format!("sites.{site_id}: {} (the terrain and the sites before it were applied)", e.message);
+                e
+            })?;
+            v["id"] = json!(site_id);
+        }
+    }
+    Ok(json!({ "terrain": ground, "sites": sites }))
 }
 
 /// A frames file: one `{frame, tick}` line a video frame, sorted.
@@ -734,7 +1095,7 @@ fn status(app: &App) -> Value {
 /// waits for it: until the first answer the state is `checking`.
 fn account(app: &App) -> Value {
     let socket = app.director_socket().map(|p| p.display().to_string());
-    if socket.is_some() {
+    if socket.is_some() || app.incursion_door.is_some() {
         app.director.check_account(system_runner());
     }
     let mut v = account_of(app.director.account().as_ref());
@@ -781,6 +1142,178 @@ mod tests {
     use super::*;
     use crate::app::rush_bin::Version;
 
+    #[test]
+    fn incursion_geometry_is_offline_and_strict() {
+        let mut app = App::new();
+        for p in [
+            json!({"action":"geometry"}),
+            json!({"action":"geometry","index":-1}),
+            json!({"action":"geometry","index":1.5}),
+            json!({"action":"geometry","index":5}),
+            json!({"action":"geometry","index":0,"design":{}}),
+            json!({"action":"geometry","index":1,"design":null}),
+            json!({"action":"geometry","index":1,"design":[]}),
+            json!({"action":"geometry","index":1,"design":{"kind":"unknown"}}),
+            json!({"action":"geometry","index":1,"design":{"at":[1,2,3]}}),
+            json!({"action":"geometry","index":1,"design":{"shape":[0,1,2,3,4,5,6]}}),
+            json!({"action":"geometry","index":1,"design":{"shape":[0,1,2,3,4,5,6,256]}}),
+            json!({"action":"geometry","index":1,"out":"map.json"}),
+            json!({"action":"geometry","index":0,"model":{}}),
+            json!({"action":"geometry","index":1,"model":null}),
+            json!({"action":"check","preferences":[]}),
+            json!({"action":"check","all":true,"preferences":[]}),
+            json!({"action":"check","all":true,"model":{}}),
+            json!({"action":"status","model":{}}),
+            json!({"action":"start","source":"scripted","preferences":[]}),
+            json!({"action":"start","source":"scripted","native":true}),
+            json!({"action":"start","source":"scripted","traversal":1}),
+            json!({"action":"start","source":"scripted","traversal":true,"observe_only":true}),
+            json!({"action":"status","traversal":true}),
+        ] {
+            assert_eq!(incursion(&mut app, &p).unwrap_err().code, code::INVALID_PARAMS, "{p}");
+        }
+        let canyon = incursion(&mut app, &json!({"action":"geometry","index":0})).unwrap();
+        assert_eq!(canyon["report"]["index"], 0);
+        assert_eq!(canyon["patches"].as_array().unwrap().len() as u64, canyon["report"]["patches"]);
+        assert!(canyon["patches"][0]["heights"].is_string());
+        assert!(canyon["instances"][0]["hulls"][0]["faces"][0]["ring"].is_array());
+        assert_eq!(app.incursion.status()["state"], "idle");
+    }
+
+    #[test]
+    fn incursion_neural_requires_seeded_live_traversal() {
+        let mut app = App::new();
+        for p in [
+            json!({"action":"start","source":"neural"}),
+            json!({"action":"start","source":"neural","seed":-1}),
+            json!({"action":"start","source":"neural","seed":1.5}),
+            json!({"action":"start","source":"neural","seed":4294967296u64}),
+            json!({"action":"start","source":"neural","seed":42,"traversal":null}),
+            json!({"action":"start","source":"neural","seed":42,"traversal":false}),
+            json!({"action":"start","source":"neural","seed":42,"observe_only":true}),
+            json!({"action":"start","source":"neural","seed":42,"signals":[]}),
+            json!({"action":"start","source":"neural","seed":42,"native":true}),
+            json!({"action":"start","source":"rush","seed":42}),
+            json!({"action":"start","source":"scripted","seed":42}),
+        ] {
+            assert_eq!(
+                incursion(&mut app, &p).unwrap_err().code,
+                code::INVALID_PARAMS,
+                "{p}"
+            );
+        }
+        for seed in [0, u32::MAX] {
+            let mut start = json!({"action":"start","source":"neural","seed":seed});
+            if seed != 0 {
+                start["traversal"] = json!(true);
+            }
+            let config = incursion_options(&start).unwrap();
+            assert_eq!(config.neural_seed, Some(seed));
+            assert!(config.traversal && !config.observe_only && !config.scripted);
+            assert_eq!(incursion(&mut app, &start).unwrap_err().code, code::REFUSED);
+        }
+        for source in ["rush", "scripted"] {
+            let config = incursion_options(&json!({"source":source})).unwrap();
+            assert_eq!(config.scripted, source == "scripted");
+            assert!(!config.traversal && !config.observe_only && config.neural_seed.is_none());
+        }
+        assert!(app.director.account().is_none());
+        assert!(!app.incursion.running());
+    }
+
+    #[test]
+    fn incursion_compose_rejects_bad_evidence_before_pairing() {
+        let mut app = App::new();
+        let row = json!([0.5, 0.5, 0, 0, 0, 0]);
+        for p in [
+            json!({"action":"compose","signals":[row]}),
+            json!({"action":"compose","seed":4294967296u64,"signals":[row]}),
+            json!({"action":"compose","seed":42}),
+            json!({"action":"compose","seed":42,"signals":[]}),
+            json!({"action":"compose","seed":42,"signals":[row,row,row,row,row]}),
+            json!({"action":"compose","seed":42,"signals":[[0,0,0,0,0]]}),
+            json!({"action":"compose","seed":42,"signals":[[0,0,0,0,0,1.1]]}),
+            json!({"action":"compose","seed":42,"signals":[[0,0,0,0,-0.1,0]]}),
+            json!({"action":"compose","seed":42,"signals":[[0,0,null,0,0,0]]}),
+            json!({"action":"compose","seed":42,"signals":[row],"source":"rush"}),
+        ] {
+            assert_eq!(
+                incursion(&mut app, &p).unwrap_err().code,
+                code::INVALID_PARAMS,
+                "{p}"
+            );
+        }
+    }
+
+    #[test]
+    fn incursion_compose_replays_checked_geometry_offline() {
+        let mut app = App::new();
+        let p = json!({
+            "action":"compose","seed":42,
+            "signals":[[1,1,0,0,0,0],[0,0,1,0,1,1]]
+        });
+        let reply = incursion(&mut app, &p).unwrap();
+        assert_eq!(reply["source"], "neural");
+        assert_eq!(reply["seed"], 42);
+        assert_eq!(reply["traversal"], true);
+        let journey = reply["journey"].as_array().unwrap();
+        assert_eq!(journey.len(), 2);
+        for (i, row) in journey.iter().enumerate() {
+            assert_eq!(row["index"], i + 1);
+            assert_eq!(row["seam_checked"], true);
+            let design = &row["plan"]["design"];
+            assert_eq!(design["shape"].as_array().unwrap().len(), 8);
+            let replay = incursion(
+                &mut app,
+                &json!({"action":"geometry","index":row["index"],"design":design}),
+            )
+            .unwrap();
+            assert_eq!(&replay["report"]["design"], design);
+            assert_eq!(replay["report"], row["report"]);
+        }
+        assert!(app.director.account().is_none());
+        assert_eq!(app.incursion.status()["state"], "idle");
+    }
+
+    #[test]
+    #[ignore = "full offline sweep of all 192 solved destinations"]
+    fn incursion_sweep_exports_a_replayable_environment_model() {
+        let mut app = App::new();
+        let response = incursion(&mut app, &json!({"action":"check","all":true})).unwrap();
+        let neural = &response["neural"];
+        assert_eq!(response["sweep"]["checked"], 192);
+        assert_eq!(neural["metrics"]["train_candidates"], 128);
+        assert_eq!(neural["metrics"]["held_out_candidates"], 64);
+        assert!(neural["metrics"]["cross"]["pairs"].as_u64().unwrap() > 0);
+        assert_eq!(neural["metrics"]["slots"].as_array().unwrap().len(), 4);
+        let terminal = &neural["metrics"]["slots"][3];
+        assert!(terminal["train_unique"].as_u64().unwrap() <= 16);
+        assert!(terminal["held_out_unique"].as_u64().unwrap() <= 8);
+        let ranking = neural["ranking"].as_array().unwrap();
+        assert_eq!(ranking.len(), 192);
+        for (i, slot) in ranking.chunks_exact(48).enumerate() {
+            assert!(slot.iter().all(|row| row["index"] == i + 1));
+            assert!(slot.windows(2).all(|pair| {
+                pair[0]["score"].as_f64().unwrap() >= pair[1]["score"].as_f64().unwrap()
+            }));
+            let best = slot.iter().map(|row| row["teacher"].as_f64().unwrap()).fold(0., f64::max);
+            let regret = best - slot[0]["teacher"].as_f64().unwrap();
+            assert_eq!(neural["metrics"]["slots"][i]["winner_regret"], regret);
+        }
+        let top = &ranking[0];
+        let geometry = incursion(
+            &mut app,
+            &json!({
+                "action":"geometry", "index":top["index"], "design":top["design"],
+                "model":neural["model"]
+            }),
+        )
+        .unwrap();
+        assert_eq!(geometry["neural"]["features"], top["features"]);
+        assert_eq!(geometry["neural"]["score"], top["score"]);
+        assert_eq!(app.incursion.status()["state"], "idle");
+    }
+
     fn probe(current: bool, claude: bool, codex: bool) -> Probe {
         Probe {
             rush: Ok(PathBuf::from("/x/rush")),
@@ -788,6 +1321,30 @@ mod tests {
             current,
             accounts: Accounts { claude, codex },
         }
+    }
+
+    #[test]
+    fn a_draft_template_is_checked_as_written() {
+        let draft = |road: Value| {
+            json!({"template": {
+                "id": "draft", "name": "Draft", "kind": "region",
+                "footprint": {"cells": [1, 1], "relief_wu": 4},
+                "terrain": {
+                    "seed": 1, "base": 2,
+                    "features": [{"kind": "road", "points": road, "width": 8}],
+                    "materials": {"flat": "role:ground.grass", "steep": "role:cliff.rock"}
+                }
+            }})
+        };
+        let got = template_bank(&draft(json!([[4, 16], [28, 16]]))).unwrap();
+        assert_eq!((got["ok"].as_u64(), got["failed"].as_u64()), (Some(1), Some(0)), "{got}");
+        assert_eq!(got["checks"][0]["id"], "draft");
+        // A bend tighter than the road is wide is the builder's error, in the row.
+        let got = template_bank(&draft(json!([[4, 16], [8, 16], [8, 20]]))).unwrap();
+        assert_eq!((got["ok"].as_u64(), got["failed"].as_u64()), (Some(0), Some(1)), "{got}");
+        // A draft that is not a template is refused naming the field.
+        let e = template_bank(&json!({"template": {"id": "x"}})).unwrap_err();
+        assert!(e.message.starts_with("template: "), "{}", e.message);
     }
 
     #[test]

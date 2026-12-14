@@ -107,6 +107,26 @@ mod tests {
         }
     }
 
+    /// Halo 1's `globals\falling` flash: lighten, 1, ARGB 0.5, 1, 0, 0 at
+    /// `+0x4c` after a zero pad word; the response's colour is red, not the
+    /// pad and the first three channels.
+    #[test]
+    fn damage_flash_colour_is_read_after_the_pad() {
+        use tags::defs::{self, Defs, Val};
+        let mut bytes = vec![0; crate::arsenal::H1_JPT_MIN];
+        bytes[0x24..0x26].copy_from_slice(&1u16.to_le_bytes());
+        for (at, value) in [(0x34, 0.1_f32), (0x44, 1.0), (0x4c, 0.5), (0x50, 1.0), (0x54, 0.0), (0x58, 0.0)] {
+            bytes[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let root = crate::arsenal::damage(&bytes, None).unwrap();
+        let r = defs::from_built(Defs::builtin().group(map::FourCC(*b"jpt!")).unwrap(), &root).unwrap();
+        let Some(Val::Block(responses)) = r.at("player_responses") else { panic!("no player responses") };
+        let want: Vec<u8> = [0.5_f32, 1.0, 0.0, 0.0].iter().flat_map(|v| v.to_le_bytes()).collect();
+        for response in responses {
+            assert_eq!(response.bytes("color", 16), Some(want.clone()));
+        }
+    }
+
     #[test]
     fn damage_radius_and_cutoff_come_from_halo1() {
         let mut b = vec![0; crate::arsenal::H1_JPT_MIN];

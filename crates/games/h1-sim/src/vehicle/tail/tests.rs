@@ -217,7 +217,7 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
     material_effects(&[slide, slide], &p, &t, &mut events);
     material_effects(&[slow, air], &p, &t, &mut events);
     assert_eq!(events.len(), 2);
-    let StepEvent::MaterialEffect { material, position, direction, scale, metal } = events[0].clone() else {
+    let StepEvent::MaterialEffect { material, position, direction, scale, metal, rolling } = events[0].clone() else {
         panic!("a material effect: {:?}", events[0]);
     };
     assert_eq!(material, Some("hard_terrain_stone"));
@@ -228,9 +228,25 @@ fn a_sliding_grounded_point_plays_its_materials_effect() {
     // Half the normal, and the slide's direction times `cos 30`.
     assert!((direction[0] - 0.866_025_4 * 0.6).abs() < 1e-6 && (direction[1] - 0.866_025_4 * 0.8).abs() < 1e-6);
     assert_eq!(direction[2], 0.5);
-    assert_eq!((scale, metal), (1.0, true));
-    let StepEvent::MaterialEffect { metal, .. } = events[1].clone() else { panic!() };
+    assert_eq!((scale, metal, rolling), (1.0, true, false));
+    let StepEvent::MaterialEffect { metal, rolling, .. } = events[1].clone() else { panic!() };
     assert!(!metal, "the second point is not metallic");
+    assert!(!rolling, "a tyre whose forward is none slides across it");
+
+    // A tyre moving along its forward rolls; across it, it slides.
+    events.clear();
+    let along = Record { forward: [0.6, 0.8, 0.0], ..slide };
+    let athwart = Record { forward: [0.8, -0.6, 0.0], ..slide };
+    material_effects(&[slide, along], &p, &t, &mut events);
+    material_effects(&[slide, athwart], &p, &t, &mut events);
+    let rolls: Vec<bool> = events
+        .iter()
+        .map(|e| match e {
+            StepEvent::MaterialEffect { rolling, .. } => *rolling,
+            _ => panic!("{e:?}"),
+        })
+        .collect();
+    assert_eq!(rolls, [false, true, false, false], "the metal point never rolls");
 
     // None named: nothing.
     events.clear();

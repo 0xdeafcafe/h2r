@@ -450,7 +450,63 @@ Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 
 ### Director
 
-`director.*`: watch the paired Firefight game, nudge it through a gate, trace and rate the run. `start`, `act` and `rate` are the owner's; `act`, `obs`, `terrain` and `places` are also the Director's session's, on its own socket. See [The Director](../director.md).
+`director.incursion` runs
+[adaptive Incursion](../director.md#incursion-api). Call `check` offline
+or omit the action for `status`. Only the owner can `start` or `stop`.
+
+On the owner socket, try [neural traversal](../incursion-neural.md)
+offline with `{"action":"compose","seed":42,"signals":[[0.5,0.5,0,0,0,0]]}`.
+Supply an unsigned 32-bit seed and 1–4 rows of six numbers in [0, 1].
+The [six signals](../incursion-neural.md#what-informs-a-proposal) distinguish
+travel along a fork road from a voluntary visit to the lookout or deck.
+
+Replay each `journey` row with `geometry` using its `index` and
+`plan.design`, including all eight `shape` bytes. Its `policy` reports
+[layout selection](../incursion-neural.md#how-studio-chooses-a-layout).
+Top-level `counts` sums patches and instances across the canyon and
+accepted destinations, including gates before removal.
+
+`{"action":"start","source":"neural","seed":42}` runs **active traversal**
+on a paired private host with zero Clankers. Studio measures the signals
+from play.
+
+Status includes `seed`, `mode` and `traversal`. After publication,
+`journey_counts` gives cumulative totals and `counts` holds the latest
+host receipt. No Rush account, language model or native actors take part.
+This source requires a seed and
+refuses `observe_only: true` and `traversal: false`.
+
+For live objectives without Clankers the other sources accept
+`{"action":"start","source":"scripted","traversal":true}` or choose
+`rush` as the source. These sources default to the historical opposing bot
+pilot. Use `observe_only: true` alone to record proposals without publishing.
+
+On the owner socket, `{"action":"geometry","index":0}` solves the canyon.
+Indices 1–4 solve destinations and accept an optional `design` and exported
+`model`. Geometry returns `report` and the full `patches` and `instances` wire
+arrays without a game or file writes.
+
+A short `check` returns the fallback's features. With `all: true`, `check`
+covers the 48 fixed designs in each slot. Its `sweep` reports `slots`, `designs`,
+`checked`, `joins` and the worst-case `max_patches`, `max_instances` and
+`max_hulls` for a complete run.
+
+The full check also trains the [offline environment scorer](../incursion-scorer.md).
+Optional `preferences` replace the defaults for that call. Pass the returned
+`neural.model` to destination geometry to replay a score.
+
+The Rush match's private socket admits only
+`director.incursion.obs` and `director.incursion.act`, each bound to
+that run. These tools also work on the ordinary owner socket.
+
+Plans accept
+`sequence` (`single`, `relay` or `either`). Observations include voluntary
+visit evidence, the current control, secured zones and any warned patrol
+target. See [decisions and observations](../director.md#incursion-api).
+
+`director.expedition {action?}` runs [Falls Road](../director.md#falls-road) on a paired Incursion game. Use `check` to build offline and `status` (default) for the current order and progress. Only the owner can `start` or `stop` the expedition.
+
+The other `director.*` methods watch a paired Firefight game, apply actions through a gate, and trace and rate the run. The Firefight Director's socket admits `act`, `obs`, `terrain`, `site`, `places` and `templates` only. See [The Director](../director.md).
 
 ### Reviews
 

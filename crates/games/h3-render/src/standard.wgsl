@@ -1008,6 +1008,11 @@ fn fs_main(v: V) -> Out {
         lit = lit * alpha;
     }
     var colour = h3_to_screen(lit * h3_camera.x);
+    // Additive world plasma adds RGB directly, including its diffuse
+    // base. Fade the complete contribution. Object probes use params.y=3.
+    if (additive && batch.illum.z == 3.0 && batch.params.y < 2.5) {
+        colour *= h3_plasma_visibility(h3_eye.eye.xyz - v.world, v.normal);
+    }
     // alpha_test=simple: the map's alpha against the state's reference,
     // after every sample (derivatives stay uniform).
     if (batch.albedo_option.y > 0.5 && alpha_test.a * multiply.a < H3_ALPHA_REFERENCE) {

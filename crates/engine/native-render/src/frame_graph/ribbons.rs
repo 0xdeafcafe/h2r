@@ -40,7 +40,7 @@ use crate::ribbon_draw::{self, PLATE_BLEND, PLATE_STRIDE, RIBBON_STRIDE, RibbonD
 use crate::weather_scene::{self, Placed};
 use crate::stage::{FrameOp, Stage, StageWork};
 
-use super::{Cameras, guest_rect, last_stages, nothing, texel_viewport};
+use super::{Cameras, effects_anchors, guest_rect, last_stages, nothing, texel_viewport};
 
 /// What a pipeline is made for: the formats, blend mode, stride and depth
 /// test.
@@ -210,15 +210,27 @@ pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, scene: &Arc<FrameScene>) 
         .flat_map(|(late_stage, slot)| {
             stages(scene, ops, cameras, late_stage)
                 .into_iter()
-                .map(move |(i, view, stage)| (i, SlotAt { slot, view }, Box::new(stage) as Box<dyn Stage>))
+                .map(move |(i, view, stage)| {
+                    // An early stage at the sorted list's effects place takes the
+                    // transparents' slot ([`super::effects_anchors`]).
+                    let placed = matches!(ops.get(i), Some(FrameOp::Stage { stage: s, .. }) if s.effects_place());
+                    let slot = if placed { Slot::Transparents } else { slot };
+                    (i, SlotAt { slot, view }, Box::new(stage) as Box<dyn Stage>)
+                })
         })
         .collect()
 }
 
 fn stages(scene: &Arc<FrameScene>, ops: &[FrameOp], cameras: &Cameras, late_stage: bool) -> Vec<(usize, u8, RibbonStage)> {
     let mut out = Vec::new();
-    let keep: fn(Slot) -> bool = if late_stage { through_post } else { before_transparents };
-    for (i, view) in last_stages(ops, keep) {
+    // The early stage goes with the particles, at the view's effects place
+    // when its sorted list has one; the late one after the post passes.
+    let anchors: Vec<(usize, u8)> = if late_stage {
+        last_stages(ops, through_post)
+    } else {
+        effects_anchors(ops, before_transparents).into_iter().map(|(i, view, _)| (i, view)).collect()
+    };
+    for (i, view) in anchors {
         let Some(index) = scene.views.iter().position(|v| v.key.kind == ViewKind::Game && v.key.view == view) else {
             continue;
         };

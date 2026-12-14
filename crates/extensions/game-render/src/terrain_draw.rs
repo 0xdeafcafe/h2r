@@ -6,19 +6,24 @@
 //! `instance_draw::frame`: one model and one body a patch, one LOD, a part a
 //! material (a cell draws the material with the most weight), the two
 //! triangles a cell that collision reads (`Grid::triangles`), lit by the
-//! sun and the objects' ambient. A hole cell is not drawn. Meshes are built
-//! again only when the set's mesh change count or the base map loads move;
-//! `reveal` moves the body, not the mesh.
+//! sun and the sky at each vertex's baked shares (`built_light`). A hole
+//! cell is not drawn. Meshes are built again only when the set's mesh
+//! change count or the base map loads move; `reveal` moves the body, not
+//! the mesh, and a bake moves a model's light alone.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use agent::hot::patches::{self, Patch};
 use native_render::bodies::{Body, BodyModel, InstanceGroup, Set};
+use native_render::model_gpu::Lighting;
+use sim_collision::patches::Grid;
 use native_render::gpu::Image;
 use native_render::instance_models;
 use native_render::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
 use sim_collision::patches::{CELL, CELLS, SAMPLES};
 
+use crate::built_light::{Item, Key};
 use crate::instance_draw;
 
 /// World units a material's base map repeats over: the structure's and the
@@ -34,14 +39,26 @@ fn vertex(c: usize, r: usize) -> u16 {
     (r * SAMPLES + c) as u16
 }
 
-/// The surface normal at sample `(c, r)`, from central differences of the
-/// patch's own heights (one-sided at its edge).
-fn normal(p: &Patch, c: usize, r: usize) -> [f32; 3] {
-    let g = &p.grid;
-    let (c0, c1) = (c.saturating_sub(1), (c + 1).min(SAMPLES - 1));
-    let (r0, r1) = (r.saturating_sub(1), (r + 1).min(SAMPLES - 1));
-    let dx = (g.z(c1, r) - g.z(c0, r)) / (CELL * (c1 - c0) as f32);
-    let dy = (g.z(c, r1) - g.z(c, r0)) / (CELL * (r1 - r0) as f32);
+/// Central differences across shared edges give adjoining patches the
+/// same texture blend and light normal. Keep the one-sided slope at a
+/// cliff edge where the opposite grid is missing or at another height.
+fn normal(g: &Grid, adjacent: &[Option<&Grid>; 4], c: usize, r: usize) -> [f32; 3] {
+    let slope = |i: usize, axis: usize| {
+        let height = |grid: &Grid, j| if axis == 0 { grid.z(j, r) } else { grid.z(c, j) };
+        match i {
+            0 => match adjacent[axis] {
+                Some(a) if height(a, CELLS) == height(g, 0) => (height(g, 1) - height(a, CELLS - 1)) / (2.0 * CELL),
+                _ => (height(g, 1) - height(g, 0)) / CELL,
+            },
+            CELLS => match adjacent[axis + 1] {
+                Some(a) if height(a, 0) == height(g, CELLS) => (height(a, 1) - height(g, CELLS - 1)) / (2.0 * CELL),
+                _ => (height(g, CELLS) - height(g, CELLS - 1)) / CELL,
+            },
+            _ => (height(g, i + 1) - height(g, i - 1)) / (2.0 * CELL),
+        }
+    };
+    let dx = slope(c, 0);
+    let dy = slope(r, 2);
     let len = (dx * dx + dy * dy + 1.0).sqrt();
     [-dx / len, -dy / len, 1.0 / len]
 }
@@ -51,6 +68,10 @@ fn normal(p: &Patch, c: usize, r: usize) -> [f32; 3] {
 /// name into the model-local index (the group's list). A patch with every
 /// cell a hole has no part.
 pub fn mesh(p: &Patch, material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
+    mesh_with_edges(p, &[None; 4], material_of)
+}
+
+fn mesh_with_edges(p: &Patch, adjacent: &[Option<&Grid>; 4], material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
     let g = &p.grid;
     let mut section = ModelSectionInput::default();
     for r in 0..SAMPLES {
@@ -58,7 +79,7 @@ pub fn mesh(p: &Patch, material_of: &mut dyn FnMut(&str) -> u16) -> ModelInput {
             let at = g.corner(c, r);
             section.positions.push(at);
             section.uvs.push([at[0] / UNITS_PER_REPEAT, -at[1] / UNITS_PER_REPEAT]);
-            section.normals.push(normal(p, c, r));
+            section.normals.push(normal(g, adjacent, c, r));
         }
     }
     let kinds = p.materials.len().clamp(1, 4);
@@ -125,8 +146,13 @@ impl Meshes {
         self.at = Some((mesh_rev, loads));
         let mut materials: Vec<String> = Vec::new();
         let mut entries = Vec::new();
+        let grids: HashMap<_, _> = all.iter().map(|p| (p.grid.at, p.grid.as_ref())).collect();
         for p in all {
-            let input = mesh(p, &mut |name| match materials.iter().position(|m| m == name) {
+            let [x, y] = p.grid.at;
+            let adjacent = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(|[dx, dy]| {
+                grids.get(&[x.checked_add(dx)?, y.checked_add(dy)?]).copied()
+            });
+            let input = mesh_with_edges(p, &adjacent, &mut |name| match materials.iter().position(|m| m == name) {
                 Some(i) => i as u16,
                 None => {
                     materials.push(name.to_owned());
@@ -151,14 +177,20 @@ impl Meshes {
     }
 
     /// The group to draw: a body a built patch of `all` (as of the same
-    /// change count), lowered by its `reveal`, lit as the instances are.
-    pub fn group(&self, rev: u64, all: &[Patch], to_sun: Option<[f32; 3]>, ambient: Option<[f32; 3]>) -> InstanceGroup {
+    /// change count), lowered by its `reveal`, with what `built_light`
+    /// lights each of its models by, in the models' order. The caller
+    /// gives the group its built light and its lights a vertex; until then
+    /// it is lit by the model path's default towards `to_light`.
+    pub fn group(&self, rev: u64, all: &[Patch], to_light: [f32; 3]) -> (InstanceGroup, Vec<Item>) {
         let mut set = Set::default();
+        let mut items = Vec::new();
         for p in all {
             let Some(entry) = self.entries.iter().find(|e| e.id == p.id) else { continue };
             let drop = reveal_drop(p);
             let (mut centre, radius) = sphere(p);
             centre[2] -= drop;
+            let (lo, hi) = p.grid.bounds();
+            items.push(Item { key: Key::Patch(p.id.clone()), model: entry.model.clone(), lattice: Some(SAMPLES), lo, hi });
             set.models.push(entry.model.clone());
             set.bodies.push(Body {
                 model: set.models.len() - 1,
@@ -169,13 +201,17 @@ impl Meshes {
                 sphere: (centre, radius),
             });
         }
-        InstanceGroup {
+        let group = InstanceGroup {
             rev,
             materials: self.materials.clone(),
             set,
-            lighting: instance_draw::lighting("quick", to_sun, ambient),
+            lighting: Lighting { direction: to_light, ..Lighting::DEFAULT },
+            terrain_frequency: Some(1.0 / UNITS_PER_REPEAT),
+            built: None,
+            lights: Vec::new(),
             depth_offset: None,
-        }
+        };
+        (group, items)
     }
 }
 
@@ -184,13 +220,16 @@ static BUILT: Mutex<Option<Meshes>> = Mutex::new(None);
 /// Once a frame, from `instance_draw::frame`: says the renderer draws the
 /// patches, and returns the group of the set as it is now (none when it
 /// holds no drawable patch). The base maps are the instances' path
-/// (`instance_draw::request`, `image_of`).
-pub fn frame(to_sun: Option<[f32; 3]>, ambient: Option<[f32; 3]>, running: Option<&str>) -> Option<InstanceGroup> {
+/// (`instance_draw::request`, `image_of`). With the group come what
+/// `built_light` lights its models by, in their order, and every patch's
+/// grid by id (drawn or not: each shades the others).
+pub fn frame(to_light: [f32; 3], running: Option<&str>) -> (Option<InstanceGroup>, Vec<Item>, HashMap<String, Arc<Grid>>) {
     patches::consumers().set_drawn(true);
     let (mesh_rev, _state_rev, all) = patches::latest();
     if all.is_empty() {
-        return None;
+        return (None, Vec::new(), HashMap::new());
     }
+    let grids = all.iter().map(|p| (p.id.clone(), Arc::clone(&p.grid))).collect();
     let loads = instance_draw::loads();
     let mut held = BUILT.lock().unwrap_or_else(|e| e.into_inner());
     let meshes = held.get_or_insert_with(Meshes::default);
@@ -204,8 +243,11 @@ pub fn frame(to_sun: Option<[f32; 3]>, ambient: Option<[f32; 3]>, running: Optio
         instance_draw::request(&names, running);
     }
     meshes.refresh(mesh_rev, loads, &all, &|m| instance_draw::image_of(m, running));
-    let group = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_sun, ambient);
-    (!group.set.bodies.is_empty()).then_some(group)
+    let (group, items) = meshes.group(instance_draw::group_rev(mesh_rev, loads), &all, to_light);
+    if group.set.bodies.is_empty() {
+        return (None, Vec::new(), grids);
+    }
+    (Some(group), items, grids)
 }
 
 #[cfg(test)]
@@ -243,6 +285,29 @@ mod tests {
         assert_eq!(model.indices.len(), 64 * 64 * 2 * 3);
         assert!(s.normals.iter().all(|n| (n[2] - 1.0).abs() < 1e-6 && n[0] == 0.0 && n[1] == 0.0));
         assert_eq!(s.uvs[1], [0.5 / UNITS_PER_REPEAT, 0.0], "world x over the tile, y flipped");
+    }
+
+    #[test]
+    fn shared_cliff_edges_agree_on_projection_and_step_edges_remain_separate() {
+        let mut west = flat();
+        let mut east = flat();
+        east.id = "east".into();
+        // The west slope meets a flat eastern ledge at height one.
+        let heights = (0..SAMPLES * SAMPLES).map(|i| if i % SAMPLES == CELLS { 512 } else { 0 }).collect();
+        west.grid = Arc::new(Grid::new([0, 0], 0, heights, [0; 64]).unwrap());
+        east.grid = Arc::new(Grid::new([1, 0], 512, vec![0; SAMPLES * SAMPLES], [0; 64]).unwrap());
+        let mut meshes = Meshes::default();
+        meshes.refresh(1, 0, &[west.clone(), east.clone()], &|_| None);
+        let a = &meshes.entries[0].model.model.vertices[usize::from(vertex(CELLS, 12))];
+        let b = &meshes.entries[1].model.model.vertices[usize::from(vertex(0, 12))];
+        assert_eq!(a.position, b.position);
+        assert_eq!(a.uv, b.uv);
+        assert_eq!(a.normal, b.normal);
+        assert!(a.normal[0] < -0.7);
+        Arc::make_mut(&mut east.grid).z0 += 512;
+        meshes.refresh(2, 0, &[west, east], &|_| None);
+        let b = &meshes.entries[1].model.model.vertices[usize::from(vertex(0, 12))];
+        assert_eq!(b.normal, [0.0, 0.0, 1.0]);
     }
 
     #[test]
@@ -331,12 +396,21 @@ mod tests {
         let mut m = Meshes::default();
         let mut p = flat();
         m.refresh(1, 0, std::slice::from_ref(&p), &|_| None);
-        let full = m.group(1, std::slice::from_ref(&p), Some([0.0, 0.0, 1.0]), None);
+        let (full, items) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0]);
         assert_eq!(full.set.bodies[0].position, [0.0; 3]);
         assert_eq!(full.depth_offset, None, "terrain takes no depth offset");
-        assert_eq!(full.lighting.direction, [0.0, 0.0, 1.0], "lit by the sun");
+        assert_eq!(full.terrain_frequency, Some(1.0 / UNITS_PER_REPEAT));
+        assert_eq!(full.lighting.direction, [0.0, 0.0, 1.0], "towards the light that casts");
+        // One thing to light a model, in the models' order: the patch by
+        // its id, its vertices a 65 by 65 grid, its box the grid's.
+        assert_eq!(items.len(), 1);
+        assert_eq!((items[0].key.clone(), items[0].lattice), (Key::Patch("p".into()), Some(SAMPLES)));
+        assert!(Arc::ptr_eq(&items[0].model, &full.set.models[0]));
+        assert_eq!((items[0].lo, items[0].hi), p.grid.bounds());
+        assert_eq!(items[0].model.model.vertices.len(), SAMPLES * SAMPLES);
+        assert!(full.built.is_none() && full.lights.is_empty(), "the frame gives the light");
         p.reveal = 0.5;
-        let half = m.group(1, std::slice::from_ref(&p), None, None);
+        let (half, _) = m.group(1, std::slice::from_ref(&p), [0.0, 0.0, 1.0]);
         assert_eq!(half.set.bodies[0].position, [0.0, 0.0, -0.5 * HIDDEN_MARGIN]);
         assert!(Arc::ptr_eq(&full.set.models[0], &half.set.models[0]));
     }

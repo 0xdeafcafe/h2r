@@ -375,6 +375,12 @@ impl Role {
     pub fn text(&self) -> bool {
         matches!(self, Role::Count(_) | Role::Retail(Retail { kind: RetailKind::Text(..), .. }))
     }
+
+    /// Whether the piece is a score row's backing, drawn from a bitmap of
+    /// Halo 3's unfilled meter ([`backing_texels`], [`nhdt`]'s `ramp`).
+    pub fn backing(&self) -> bool {
+        matches!(self, Role::Retail(Retail { kind: RetailKind::Backing, .. }))
+    }
 }
 
 /// What a [`Retail`] widget is.
@@ -384,6 +390,10 @@ pub enum RetailKind {
     Sprite,
     /// A meter: a ramp bitmap's blue against `hud_input1`.
     Meter,
+    /// What Halo 3's `meter_single_color` draws of a row on its unfilled
+    /// side: the sprite at the alpha [`backing_texels`] bakes, in the
+    /// row's colour.
+    Backing,
     /// A text: its string id and text flags (`+0x1e`).
     Text(&'static str, u16),
 }
@@ -457,6 +467,15 @@ pub mod retail {
         state: words([1, 0, 0, 0x130], [0x400, 0, 0, 0x200]),
         kind: RetailKind::Meter,
     };
+    /// The shader a row's backing draws through: the texel's alpha in the
+    /// widget's first colour (V: its pass, `c0.rgb`, alpha `t0.a * c0.a`;
+    /// retail's team icon `player_emblem_teams` draws through it).
+    const BACKING: &str = "ui\\hud\\shaders\\widget_simple_custom";
+    /// The viewer's row under its fill ([`RetailKind::Backing`]): the
+    /// meter's inputs, colour (special 3) and words.
+    pub const PLAYER_SCORE_BACKING: Retail = Retail { shader: BACKING, kind: RetailKind::Backing, ..PLAYER_SCORE };
+    /// The other row under its fill: special 4, the other row's words.
+    pub const OTHER_PLAYER_SCORE_BACKING: Retail = Retail { shader: BACKING, kind: RetailKind::Backing, ..OTHER_PLAYER_SCORE };
     /// The viewer's score.
     pub const PLAYER_SCORE_TEXT: Retail = Retail {
         name: "player_score",
@@ -1168,12 +1187,16 @@ enum EngineNeed {
 }
 
 /// The Halo 2 state behind Halo 3's game engine state `flag`; none for a
-/// state Halo 2 has no word for (the variant's name, possession, the
-/// round's start, the variant's own flags).
+/// state Halo 2 has no word for (possession, the round's start, the
+/// variant's own flags).
 fn engine_need(flag: &str) -> Option<EngineNeed> {
     Some(match flag {
         // Halo 2 shows the viewer's row in every multiplayer game (D 0x30).
         "game_engine_state.friendly_score_available" => EngineNeed::Always,
+        // Halo 2 shows its variant's name in every multiplayer game (D
+        // 0x30), and every multiplayer game has a variant: the name is
+        // there whenever Halo 3 asks for it.
+        "game_engine_state.variant_name_available" => EngineNeed::Always,
         // Another row to show (record +0x1d0): D 0x100, or 0x200.
         "game_engine_state.enemy_score_available" => EngineNeed::Bit(0x100, Some(0x200)),
         // A time limit (record +0x174): D 0x40, or 0x80.
@@ -1266,12 +1289,65 @@ pub fn plan_scoreboard(chud: &Chud) -> Plan {
                 continue;
             }
             match counterpart(c, w).and_then(|r| Ok((r, scoreboard_state(c, w, r)?))) {
-                Ok((r, state)) => push(&mut plan, c, w, Role::Retail(r), state),
+                Ok((r, state)) => {
+                    // A row's backing draws first, the fill over it.
+                    if let Some(b) = backing_of(r) {
+                        match unfilled_alpha(&w.render).and_then(|_| scoreboard_state(c, w, b)) {
+                            Ok(s) => push(&mut plan, c, w, Role::Retail(b), s),
+                            Err(why) => lose(&mut plan, c, w, format_args!("its backing: {why}")),
+                        }
+                    }
+                    push(&mut plan, c, w, Role::Retail(r), state)
+                }
                 Err(why) => lose(&mut plan, c, w, why),
             }
         }
     }
     plan
+}
+
+/// The backing drawn under row meter `r`, if `r` is one.
+fn backing_of(r: &Retail) -> Option<&'static Retail> {
+    if *r == retail::PLAYER_SCORE {
+        Some(&retail::PLAYER_SCORE_BACKING)
+    } else if *r == retail::OTHER_PLAYER_SCORE {
+        Some(&retail::OTHER_PLAYER_SCORE_BACKING)
+    } else {
+        None
+    }
+}
+
+/// The alpha Halo 3's `meter_single_color` keeps of an unfilled texel that
+/// fades (blue 1): the widget's `scalar_output_d` (`sd`), when it names a
+/// custom scalar. E: `rasterizer\shaders\chud_meter_single_color`
+/// (`lockout.map`): a texel is unfilled where `sb * t > sa` (`t` across
+/// `chud_texture_bounds`), and its alpha is then `A * (1 - B + B * sd)`;
+/// the scoreboard's rows take 0.4 and 0.5 (`custom_scalar_b`).
+pub fn unfilled_alpha(render: &Render) -> std::result::Result<f32, String> {
+    let at = match render.scalars[3].as_str() {
+        "custom_scalar_a" => 0,
+        "custom_scalar_b" => 1,
+        "custom_scalar_c" => 2,
+        "custom_scalar_d" => 3,
+        other => return Err(format!("scalar_output_d is {other:?}, no fixed value")),
+    };
+    Ok(render.custom_scalars[at].clamp(0.0, 1.0))
+}
+
+/// The RGBA8 texels of a row's backing from the Halo 3 sprite's
+/// (`texels`, RGBA8): white, at the alpha Halo 3's `meter_single_color`
+/// gives an unfilled texel, `A * (1 - B + B * unfilled)`: the frame
+/// (blue 0) keeps its alpha, the rest fades to `unfilled` of it. The
+/// shader shades its colour by green (`cA^2` at 0, `2 cA` at 1); a flat
+/// colour carries the darkening alone, as alpha (`min(2 G, 1)`).
+pub fn backing_texels(texels: &[u8], unfilled: f32) -> Vec<u8> {
+    let mut out = Vec::with_capacity(texels.len());
+    for t in texels.chunks_exact(4) {
+        let [g, b, a] = [t[1], t[2], t[3]].map(|v| f32::from(v) / 255.0);
+        let alpha = a * (1.0 - b + b * unfilled) * (2.0 * g).min(1.0);
+        out.extend_from_slice(&[255, 255, 255, (alpha * 255.0).round().clamp(0.0, 255.0) as u8]);
+    }
+    out
 }
 
 /// Centre each score's digit ink on its own scaled ramp, from the font's
@@ -1514,7 +1590,9 @@ impl Default for Shaders {
 /// Halo 3 art's key: a Halo 2 `bitm` whose blue channel is the fill order,
 /// which the legacy meter shader compares with the input
 /// (`h3_assets::ramp`). A meter it gives none for is left out and named in
-/// the second result. For a static piece it gives the art baked in the
+/// the second result. For a row's backing it gives the art at Halo 3's
+/// unfilled alpha ([`backing_texels`]); one it gives none for is left
+/// out and named too. For a static piece it gives the art baked in the
 /// piece's Halo 3 colours ([`tinted`]), drawn through [`Shaders::tinted`]
 /// as the bitmap's one image; none draws the art through the plain
 /// shader.
@@ -1612,6 +1690,17 @@ pub fn nhdt<R: Read + Seek>(
                     Role::Meter(i) => ([i, 0, 0, 0], meter, r),
                     _ => unreachable!(),
                 }
+            }
+            // A row's backing: the derived bitmap of Halo 3's unfilled
+            // meter ([`backing_texels`]), one image.
+            Role::Retail(x) if x.kind == RetailKind::Backing => {
+                let Some(b) = ramp(p, &own) else {
+                    skipped.push(format!("{}: no backing bitmap for the row", p.name));
+                    continue;
+                };
+                sequence = 0;
+                special = x.special;
+                (x.inputs, refs.id(&retail_shader(x)), b)
             }
             Role::Retail(x) => {
                 special = x.special;

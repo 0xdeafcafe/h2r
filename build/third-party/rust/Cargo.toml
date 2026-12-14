@@ -89,7 +89,7 @@ rustls = { version = "=0.23.46", default-features = false, features = ["log", "l
 ruzstd = { version = "=0.9.1", default-features = false, features = ["default", "hash", "std"] }
 s3s = { version = "=0.17.0", default-features = false }
 s3s-fs = { version = "=0.17.0", default-features = false }
-serde = { version = "=1.0.229", default-features = false, features = ["alloc", "default", "derive", "rc", "serde_derive", "std"] }
+serde = { version = "=1.0.230", default-features = false, features = ["alloc", "default", "derive", "rc", "serde_derive", "std"] }
 serde_json = { version = "=1.0.154", default-features = false, features = ["default", "float_roundtrip", "raw_value", "std"] }
 serde_yaml_ng = { version = "=0.10.0", default-features = false }
 sha1 = { version = "=0.10.7", default-features = false, features = ["default", "std"] }
