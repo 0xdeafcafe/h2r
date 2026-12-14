@@ -53,17 +53,18 @@ pub struct WorkspaceUi {
 }
 
 impl WorkspaceUi {
+    /// The Devices page in front: a page of the strip, one of it, over
+    /// whatever was in front, which stays as it was
+    /// (docs/apps/studio/frame.md, "Pages and focus").
     pub(super) fn device_builds(&mut self, app: &mut App) {
-        if app.frame.home && app.frame.devices {
+        use crate::app::shell::{LinkPage, Page};
+        if app.front_page() == Page::Link(LinkPage::Devices) {
             return;
         }
-        // Leave the active editor intact. ShowHome would switch scopes.
-        self.home();
-        app.frame.home = true;
-        app.frame.devices = true;
         if app.pairing.input.captured() && !app.game_window.popped() {
             app.pairing.input.request_release();
         }
+        app.dispatch(Action::OpenPage(LinkPage::Devices.key().into()));
         self.devices.open();
     }
 
@@ -106,39 +107,12 @@ pub(super) fn first_start(
     gpu: &mut crate::viewport::Gpu<'_>,
 ) -> Option<HomeExit> {
     let width = ui.content_region_avail()[0];
-    let devices = app.frame.home && app.frame.devices;
-    let column = width.min(if devices { 1180.0 } else { 680.0 });
+    let column = width.min(680.0);
     let [x, y] = ui.cursor_pos();
-    let top = if devices { 4.0 } else { 20.0 };
-    ui.set_cursor_pos([x + (width - column) / 2.0, y + top]);
-    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, if devices { 6.0 } else { 10.0 }]));
+    ui.set_cursor_pos([x + (width - column) / 2.0, y + 20.0]);
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 10.0]));
     let mut exit = None;
-    // Devices has its own scroll position, independent of the Maps list.
-    let pane = if devices { "##devices-content" } else { "##home-content" };
-    theme::panel_pane(ui, pane, column, WindowFlags::empty(), || {
-        if devices {
-            {
-                let _font = ui.push_font(fonts.title);
-                ui.align_text_to_frame_padding();
-                ui.text("Device builds");
-            }
-            controls::same_line_if_fits(ui, "Get Started");
-            if controls::breadcrumb(ui, "Get Started", "workspace-home-back", false) {
-                app.frame.devices = false;
-                st.home();
-                return;
-            }
-            if can_resume {
-                controls::same_line_if_fits(ui, "Return to editor");
-                if controls::action(ui, "Return to editor", "workspace-resume") {
-                    app.frame.devices = false;
-                    exit = Some(HomeExit::Editor);
-                    return;
-                }
-            }
-            st.devices.draw(ui, app, fonts, dialogs);
-            return;
-        }
+    theme::panel_pane(ui, "##home-content", column, WindowFlags::empty(), || {
         let title = match st.page {
             Page::Home => "Get Started",
             Page::Extract => "Set up Tags",
@@ -163,6 +137,26 @@ pub(super) fn first_start(
         };
     });
     exit
+}
+
+/// The Devices page (`LinkPage::Devices`): device builds in a centred
+/// column, with a scroll of its own. It needs no document, level or
+/// device: the panel says what is missing.
+pub(super) fn devices_page(ui: &Ui, app: &mut App, st: &mut WorkspaceUi, fonts: &Fonts, dialogs: bool) {
+    st.devices.open_once();
+    let width = ui.content_region_avail()[0];
+    let column = width.min(1180.0);
+    let [x, y] = ui.cursor_pos();
+    ui.set_cursor_pos([x + (width - column) / 2.0, y + 4.0]);
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([10.0, 6.0]));
+    theme::panel_pane(ui, "##devices-content", column, WindowFlags::empty(), || {
+        {
+            let _font = ui.push_font(fonts.title);
+            ui.align_text_to_frame_padding();
+            ui.text("Device builds");
+        }
+        st.devices.draw(ui, app, fonts, dialogs);
+    });
 }
 
 fn destination(ui: &Ui, fonts: &Fonts, label: &str, description: &str) -> bool {
@@ -406,8 +400,13 @@ mod tests {
     use crate::headless::Headless;
     use crate::script::{Button, Step};
 
+    /// Devices is a page of the strip, one of it: the bar's Devices opens
+    /// it over the dirty tag in front, which keeps its edits, and the tag's
+    /// tab brings the tag back as it was (docs/apps/studio/frame.md,
+    /// "Pages and focus").
     #[test]
     fn global_devices_preserves_the_unsaved_editor_and_the_active_document() {
+        use crate::app::shell::{LinkPage, Page};
         use crate::app::{Doc, shell_tests};
 
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -421,32 +420,45 @@ mod tests {
         shell_tests::set(&mut app, shell_tests::kit_id(), "count", serde_json::json!(9));
         h.capture(&mut app, 3).unwrap();
         assert!(app.doc_dirty(kit));
-        let before = (app.scope(), app.front_doc(), app.nav_location());
+        let before = (app.scope(), app.front_doc());
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         let devices = "##studio-bar>###bar-devices";
-        assert!(h.scene.find("##document-tabs>###document-devices").is_err());
+        assert!(h.scene.find("##document-tabs>###page-devices").is_err());
         h.step(&mut app, &click(devices)).unwrap();
-        assert!(app.frame.home && app.frame.devices);
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Devices));
+        assert!(h.scene.find("##document-tabs>###page-devices").is_ok());
+        assert_eq!(app.frame_view()["body"], "page:devices");
         assert_eq!(app.front_doc(), Some(kit));
         assert!(app.doc_dirty(kit));
-        h.step(&mut app, &click("Return to editor###workspace-resume")).unwrap();
-        assert!(!app.frame.home && !app.frame.devices);
-        assert_eq!((app.scope(), app.front_doc(), app.nav_location()), before);
-        assert!(app.doc_dirty(kit));
 
-        // Selecting a different document exits the workspace directly.
+        // Twice is still one page.
         h.step(&mut app, &click(devices)).unwrap();
-        h.step(&mut app, &click("##document-tabs>###document-Map")).unwrap();
-        assert_eq!(app.front_doc(), Some(Doc::Map));
-        assert!(!app.frame.home && !app.frame.devices);
+        let pages = app.strip_pages();
+        assert_eq!(pages.iter().filter(|p| **p == Page::Link(LinkPage::Devices)).count(), 1);
+
+        // The tag's tab brings it back; Devices stays in the strip.
+        app.dispatch(Action::FocusDoc(kit));
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::Doc(kit));
+        assert_eq!((app.scope(), app.front_doc()), before);
         assert!(app.doc_dirty(kit));
+        assert!(h.scene.find("##document-tabs>###page-devices").is_ok());
+
+        // Closed, the page under it shows again.
+        app.open_page("devices").unwrap();
+        app.close_link_page(LinkPage::Devices);
+        assert_eq!(app.front_page(), Page::Doc(kit));
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
         assert!(h.scene.find("Devices###home-devices").is_ok());
     }
 
+    /// Devices opens with nothing open at all, and a target request opens
+    /// it once.
     #[test]
     fn global_devices_opens_without_a_document_and_consumes_target_requests_once() {
+        use crate::app::shell::{LinkPage, Page};
         use crate::device_build::{State, Target};
 
         let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -462,17 +474,19 @@ mod tests {
         assert!(h.scene.find("win:##document-tabs").is_err());
         let click = |label: &str| Step::Click(label.into(), Button::Left);
         h.step(&mut app, &click("##studio-bar>###bar-devices")).unwrap();
-        assert!(app.frame.devices);
-        h.step(&mut app, &click("###workspace-home-back")).unwrap();
-        assert!(app.frame.home && !app.frame.devices);
+        h.capture(&mut app, 2).unwrap();
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Devices));
+        assert!(h.scene.find("##devices-content").is_ok() || h.scene.find("win:##devices-content").is_ok());
+        app.close_link_page(LinkPage::Devices);
+        assert_ne!(app.front_page(), Page::Link(LinkPage::Devices));
         app.device_build.open_target = Some(Target::Quest);
         h.capture(&mut app, 3).unwrap();
-        assert!(app.frame.devices);
+        assert_eq!(app.front_page(), Page::Link(LinkPage::Devices));
         assert!(app.device_build.open_target.is_none());
         assert_eq!(app.device_build.state, State::Idle);
         app.dispatch(Action::ShowHome);
         h.capture(&mut app, 2).unwrap();
-        assert!(app.frame.home && !app.frame.devices);
+        assert_eq!(app.front_page(), Page::Home);
         assert!(h.scene.find("Devices###home-devices").is_ok());
     }
 

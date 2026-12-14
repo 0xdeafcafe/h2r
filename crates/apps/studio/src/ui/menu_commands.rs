@@ -5,7 +5,7 @@ use dear_imgui_rs::Ui;
 use super::{Studio, hud, palette, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
-use crate::app::{Action, App, Surface};
+use crate::app::{Action, App, Doc, Surface};
 use crate::play::pair::Request;
 use crate::theme::icon;
 use crate::viewport::GizmoOp;
@@ -24,6 +24,7 @@ impl Studio {
                 if !self.dialogs => Some("Open a Studio window to choose files"),
             OpenSource | OpenFolder => None,
             ExportMap | OpenPackage => (!app.session.is_open()).then_some("Open a scenario first"),
+            CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
             ImportMesh => app.import_mesh_off(),
             ReplaceStructure => app.replace_structure_off(),
             ExportStructure => app.export_structure_off(),
@@ -119,6 +120,10 @@ impl Studio {
             OpenSource => self.open_source_dialog(actions),
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),
+            // The scenario closes here, not from the strip: World is pinned
+            // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
+            // asked about first.
+            CloseScenario => actions.push(Action::CloseDoc(Doc::Map)),
             OpenPackage => self.show_open_package = true,
             DeviceBuilds => self.workspace.device_builds(app),
             ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),

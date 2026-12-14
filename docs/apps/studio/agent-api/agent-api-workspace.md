@@ -1,3 +1,4 @@
+| `engine.live {page, filter?, offset?, select?, hold?}` | an Engine page of the paired game ([frame-world.md](../frame-world.md), "Engine pages"): `page` is `session`, `rendering` or `objects`; the read shows the page, so the game is read about once a second, one read at a time, keyed by the game session. Answers `state` (`offline`, `waiting`, `failed`, `ready`), `age_ms`, `failures`, `absent`, and the page: `view` (Session), `gpu` (Rendering), `memory`, `pools`, `table` (`total`, `offset`, `truncated`, `empty`, `no_matches`, `current`, `rows`) and `selected` (`live`, `gone`, `waiting`) (Objects). `filter`, `offset`, `select` (null clears) and `hold` work the Objects page's controls; INVALID_PARAMS on another page |
 # The editor's agent API: workspace, browser and packages
 
 Status: Built. Code: `crates/apps/studio/src/api`, `crates/apps/studio-proto/src`. Tests: in-source unit tests.

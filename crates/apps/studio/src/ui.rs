@@ -88,6 +88,12 @@ pub mod playtest;
 pub mod simulation;
 pub mod render_passes;
 pub mod bench;
+// The Engine pages of the running game: Session, Rendering and Objects
+// (`play::engine::live`). Each is a draw of `(ui, app)` a tab can host.
+pub mod engine_objects;
+pub mod engine_page;
+pub mod engine_rendering;
+pub mod engine_session;
 pub(crate) mod message;
 pub(crate) mod toast;
 pub mod engine;
@@ -615,10 +621,6 @@ impl Studio {
         let bar_command = bar::draw(ui, app, &mut self.play, &self.fonts, self.dialogs, &mut actions, level);
         if matches!(bar_command, Some(bar::Command::Devices)) {
             self.workspace.device_builds(app);
-        }
-        // A document, map or tool took focus from the full-page workspace.
-        if !app.frame.home {
-            app.frame.devices = false;
         }
         if let Some(target) = app.device_build.open_target.take() {
             self.workspace.open_target(app, target);
@@ -1215,6 +1217,7 @@ impl Studio {
             ) {
                 actions.extend(save);
             }
+            self.window_menu_item(ui, app, CloseScenario, actions);
             self.window_menu_item(ui, app, OpenPackage, actions);
             self.window_menu_item(ui, app, DeviceBuilds, actions);
             ui.separator();

@@ -57,6 +57,14 @@ impl Panel {
         self.error = None;
     }
 
+    /// Read the checkout once when the page shows first (an open from
+    /// `shell.open {page: "devices"}` has not read it).
+    pub(super) fn open_once(&mut self) {
+        if self.checkout.is_none() {
+            self.open();
+        }
+    }
+
     pub(super) fn select(&mut self, target: Target) {
         self.platform = PLATFORMS
             .iter()
@@ -802,8 +810,10 @@ mod tests {
         );
         h.step(&mut app, &click("Debug###device-task-3")).unwrap();
         assert!(h.scene.find("##device-destination").is_ok());
-        h.step(&mut app, &click("Get Started###workspace-home-back"))
-            .unwrap();
+        // Devices is a page of the strip: Home is the bar's, and the menu
+        // brings the one Devices page back as it was left.
+        app.dispatch(crate::app::Action::ShowHome);
+        h.capture(&mut app, 2).unwrap();
         assert!(h.scene.find("Devices###home-devices").is_ok());
         app.window_menus.queued.push(WindowItem::DeviceBuilds);
         h.capture(&mut app, 3).unwrap();
