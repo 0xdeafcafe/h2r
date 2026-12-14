@@ -169,6 +169,18 @@ bytes read and kept. Store timings inside a callout sample one crossing
 in 16. Counts include every crossing. The counters are process-wide
 deltas, so shared entries can also include work between ticks.
 
+With `H2_SIM_NEST=1`, `tick_phases.nest` splits each tick row and the
+phantom build (`phantom_build`) by call target. Each of `nest.rows`, largest
+first, has `ms_per_tick` (inclusive), `self_ms_per_tick` (the row's own
+time), `guest_ms_per_tick` and `rust_ms_per_tick` (the exclusive times of its
+guest calls and its Rust entries; the four add up), and `targets`: `kind`
+(`guest` or `rust`), `target` (hex address), `system` and `name` from
+`engine::guest_owner`, `calls_per_tick`, `ms_per_tick` (inclusive) and
+`self_ms_per_tick` (exclusive), largest exclusive first, the 40 largest by
+name and the rest summed as `rest`. `nest.lost` counts frames that closed out
+of order. See
+[sim-attribution.md](sim-attribution.md#nested-timing-by-call-target).
+
 `tick_phases.outside` measures each complete gap from the return of
 `sim_tick::run_rows` to the next call (`timeline::sim_loop`, started by
 boot on the machine thread). Its `rows` are exclusive ms per gap and
