@@ -59,6 +59,7 @@ workspace_test(
     deps = [
         "//crates/formats/map-pc:map-pc",
         "//crates/formats/map:map",
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tag-repo-build:tag-repo-build",
         "//crates/formats/tags:tags",
     ],

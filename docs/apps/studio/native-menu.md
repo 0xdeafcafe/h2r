@@ -28,7 +28,7 @@ code the window's menu runs:
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, the command bar, quick open, the two allow switches |
 | View | frame, focus, the gizmo and snap items, overlay, Home, Review, Chat, Reset layout |
 | Game | the `View / Game` items: Play, Stop, Pair ... Edit |
-| Window | Minimize, Zoom, Bring All to Front, then Reset layout, the Default, Mapping and Content layouts, and a row for every panel of the dock ([frame.md](frame.md#docking)) |
+| Window | Minimize, Zoom, Bring All to Front, then Reset layout and a row for every side and drawer panel ([frame.md](frame.md#docking)) |
 | Help | Keyboard shortcuts |
 
 The window's own menu holds a few more things that depend on the front

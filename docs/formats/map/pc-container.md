@@ -20,8 +20,8 @@ Switch: none.
 Halo 2 for PC reads two containers this engine does not: Halo 2 Vista's and
 the one in The Master Chief Collection. `map-pc` reads both into a `PcMap`,
 which gives the header, the index, tag names, string ids and tag data by
-address. It is the ground an MCC export stands on
-([cache-targets.md](cache-targets.md), "MCC"). The Xbox container is
+address; `map_pc::build` writes both. The Vista and MCC export stands on it
+([cache-targets.md](cache-targets.md), "Vista and MCC"). The Xbox container is
 `map`'s ([map-format.md](map-format.md)).
 
 ## Header fields

@@ -323,18 +323,20 @@ pub(super) fn save_tools(ui: &Ui, app: &mut App) {
     say(app, said);
 }
 
-/// The tool's foot, one quiet line: what the last change said, else
-/// whether the environment is saved and where it is kept.
+/// The tool's foot, one quiet line: whether the environment is saved
+/// (from the real comparison, so a live change over a saved file reads
+/// unsaved, whatever the last save said) and where it is kept, or what the
+/// last change said.
 pub(super) fn foot(ui: &Ui, app: &mut App) {
     let Ok(map) = env::ensure(app) else {
         return;
     };
-    let line = match &app.pairing.environment.said {
-        Some(s) => s.clone(),
-        None => {
-            let saved = if app.pairing.environment.saved.is_some() { "Saved" } else { "Not saved" };
-            format!("{saved} \u{b7} {}", env::store(app).place(&map))
-        }
+    let state = &app.pairing.environment;
+    let line = match (&state.said, state.dirty()) {
+        (Some(s), false) => s.clone(),
+        // A last save's line is stale once the draft moves on.
+        (Some(s), true) if !s.starts_with("Saved") => format!("{} \u{b7} {s}", env::UNSAVED),
+        _ => format!("{} \u{b7} {}", state.status_word(), env::store(app).place(&map)),
     };
     // A long path ends in an ellipsis; the tooltip holds the whole line.
     let room = ui.content_region_avail()[0].max(1.0);

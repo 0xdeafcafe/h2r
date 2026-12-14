@@ -46,11 +46,19 @@ const TIMELINE: MethodDef = def(
     r#"{"address":"cine:alpha/intro"}"#,
 );
 
+const ENGINE_LIVE: MethodDef = def(
+    m::ENGINE_LIVE,
+    "An Engine page's live read of the paired game (docs/apps/studio/frame-world.md, \"Engine pages\"): `page` is `session`, `rendering` or `objects`. A read shows the page: the game is read about once a second while the page is drawn or this method is read, one read per page at a time, on a connection of its own, keyed by the game session (a new process at the same socket is a new `session`, and nothing of the last one stays). `state` is `offline` (no game paired), `waiting`, `failed` (`error` says why) or `ready`; `age_ms` is the last answer's age, `failures` the calls of the last read that failed, `absent` the methods the game lacks. Session: `view` (map, mode, phase, tick, load, pid, window, uptime, footprint, fps, tier, build, players). Rendering: `gpu`, the `host.memory.gpu` census (its passes and timing are `bench.engine`'s). Objects: `memory` (`host.memory`; `bound` the footprint over its soft or hard limit, else its peak), `pools` (`world.pools`), `table` (one `world.query` page of at most 250 rows: `total`, `offset`, `truncated`, `empty` for a world with no objects, `no_matches` for a filter that kept none, `current` false while a changed filter waits for its read, `rows`) and `selected` (`world.object` of the selected id each read: `live`, `gone` or `waiting`). `filter` (kind words such as `weapon` go to the game as kinds, the rest as part of a tag name), `offset`, `select` (an id; null clears) and `hold` change the Objects page as its controls do. Reads only; nothing is written to the game",
+    r#"{"page":"session|rendering|objects","filter?":"string","offset?":"integer","select?":"string|null","hold?":"boolean"}"#,
+    r#"{"page":"string","paired":"boolean","session":"integer|null","state":"offline|waiting|failed|ready","age_ms":"integer|null","in_flight":"boolean","failures":"[string]","absent":"[string]","error":"string|null","view?":"object|null","gpu?":"[{name,value}]|null","hold?":"boolean","filter?":"string","query?":"{kinds,tag,offset,page}","memory?":"object|null","pools?":"object|null","table?":"object|null","selected?":"object|null"}"#,
+    r#"{"page":"objects"}"#,
+);
+
 pub struct Bench;
 
 impl Provider for Bench {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![COLUMN, LIBRARY, LIVE, TIMELINE, super::bench_compare::COMPARE]
+        vec![COLUMN, LIBRARY, LIVE, TIMELINE, ENGINE_LIVE, super::bench_compare::COMPARE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -60,6 +68,7 @@ impl Provider for Bench {
             m::LIBRARY_LIST => Some(library(app, &p)),
             m::BENCH_LIVE => Some(live(app, &p)),
             m::BENCH_TIMELINE => Some(timeline(app, &p)),
+            m::ENGINE_LIVE => Some(engine_live(app, &p)),
             m::BENCH_COMPARE => Some(super::bench_compare::call(&p)),
             _ => None,
         }
@@ -528,6 +537,42 @@ fn finish_unpaired(app: &mut App, a: &Address, mut v: Value) -> Reply {
     }
     unsupported(a, v.as_object_mut().expect("an object"));
     Ok(v)
+}
+
+// ---- engine.live ---------------------------------------------------------
+
+/// An Engine page's read (`play::engine::live`): the Objects page's
+/// controls first, then the page as it stands; the read asks the game
+/// again at the next frame when due.
+fn engine_live(app: &mut App, p: &P) -> Reply {
+    use crate::play::engine::live::Which;
+    let name = p.str("page")?;
+    let which = Which::parse(name)
+        .ok_or_else(|| err(code::INVALID_PARAMS, format!("page is session, rendering or objects, not {name:?}")))?;
+    let live = &mut app.pairing.engine_live;
+    if which == Which::Objects {
+        if let Some(filter) = p.opt_str("filter")? {
+            live.set_filter(filter);
+        }
+        if let Some(offset) = p.opt_u64("offset")? {
+            live.set_offset(offset);
+        }
+        match p.0.get("select") {
+            None => {}
+            Some(Value::Null) => live.select(None),
+            Some(Value::String(id)) => live.select(Some(id.clone())),
+            Some(v) => return Err(err(code::INVALID_PARAMS, format!("select: expected an object id or null, not {v}"))),
+        }
+        if let Some(hold) = p.get("hold") {
+            live.hold = hold
+                .as_bool()
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("hold: expected true or false, not {hold}")))?;
+        }
+    } else if ["filter", "offset", "select", "hold"].iter().any(|k| p.0.get(*k).is_some()) {
+        return Err(err(code::INVALID_PARAMS, "filter, offset, select and hold are the Objects page's"));
+    }
+    live.want(which);
+    Ok(live.json(which, std::time::Instant::now()))
 }
 
 // ---- bench.timeline ------------------------------------------------------

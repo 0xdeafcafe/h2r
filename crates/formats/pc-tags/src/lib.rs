@@ -13,6 +13,10 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 /// A set of PC-layout tags laid out as a PC map ([`lay::to_pc_set`]).
 pub mod lay;
 #[cfg(test)]
@@ -24,9 +28,21 @@ pub mod convert;
 mod convert_tests;
 #[cfg(test)]
 mod disc_tests;
+/// A Vista map as an Xbox-layout map ([`import::VistaImport`],
+/// [`import::to_xbox_map`]).
+pub mod import;
+#[cfg(test)]
+mod import_tests;
 /// A tag's raw resources between the Xbox and PC forms ([`raws::to_xbox`],
 /// [`raws::to_pc`]).
 pub mod raws;
+#[cfg(test)]
+mod raws_tests;
+/// An Xbox-layout tag set exported as a Vista or MCC map
+/// ([`export::to_pc_map`]).
+pub mod export;
+#[cfg(test)]
+mod export_tests;
 /// A PC map's tags read into position-free trees ([`source::PcSource`]).
 pub mod source;
 #[cfg(test)]

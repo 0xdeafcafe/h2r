@@ -203,7 +203,7 @@ impl Mode {
         }
     }
 
-    /// One alphabetical list in the rules browser and both play pickers.
+    /// One alphabetical list in Game content and both play pickers.
     /// Record formats and engine capabilities do not define UI categories.
     pub fn catalogue() -> Vec<Entry> {
         let mut out = vec![Entry {

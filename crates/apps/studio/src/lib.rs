@@ -55,6 +55,8 @@ pub mod concepts;
 #[cfg(feature = "native")]
 pub mod device_build;
 #[cfg(feature = "native")]
+pub mod device_discovery;
+#[cfg(feature = "native")]
 pub mod look;
 #[cfg(feature = "native")]
 pub mod fields;

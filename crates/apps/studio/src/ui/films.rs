@@ -1,7 +1,8 @@
 //! Films & Screenshots (docs/apps/studio/films.md): the browser of the
 //! owner's films and screenshots, the film player and the screenshot
 //! viewer. Each is one large picture or grid with a clean inspector at the
-//! right; the document is `app::films`.
+//! right; the document is `app::films`. A film's inspector lists its saved
+//! clips (Theater's ranges): a click plays one, and the player marks new ones.
 //!
 //! ```text
 //! +--------------------------------------------------------+------------+
@@ -25,7 +26,7 @@ use super::game_view::GameViewUi;
 use super::map_list::MapListUi;
 use crate::app::App;
 use crate::app::films::{
-    self, CameraRequest, FilmOp, FilmRow, Item, Kind, Phase, ShotRow, Sort, ViewState,
+    self, CameraRequest, Clip, ClipRow, FilmOp, FilmRow, Item, Kind, Phase, ShotRow, Sort, ViewState,
 };
 use crate::app::map_pack::Picture;
 use crate::theme::{self, Face, Fonts, Press, icon};
@@ -56,6 +57,10 @@ pub struct FilmsUi {
     free: ([f32; 2], [f32; 3], Option<Instant>),
     /// The full picture on the GPU, by path, so another frees it.
     full: Option<PathBuf>,
+    /// The clip in being marked: the film and its tick.
+    mark_in: Option<(PathBuf, u64)>,
+    /// The clip being renamed (its root and range) and the title typed.
+    renaming: Option<(PathBuf, Clip, String)>,
 }
 
 /// Draw Films & Screenshots' `kind:rest` page.
@@ -78,7 +83,7 @@ pub(super) fn draw(
     match kind {
         films::FILM => player(ui, app, gpu, st, pictures, game_view, fonts, Path::new(rest)),
         films::SHOT => viewer(ui, app, gpu, st, pictures, fonts, Path::new(rest)),
-        _ => browser(ui, app, gpu, pictures, fonts),
+        _ => browser(ui, app, gpu, st, pictures, fonts),
     }
     confirm_watch(ui, app);
 }
@@ -379,7 +384,7 @@ fn time_of_day(ms: u64) -> String {
 
 // ---- The browser ----
 
-fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fonts: &Fonts) {
+fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: &mut MapListUi, fonts: &Fonts) {
     let (at, size) = page(ui);
     let grid_w = size[0] - INSPECTOR_W - GAP;
     // The head: title and counts at the left, search and order at the right.
@@ -457,7 +462,7 @@ fn browser(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, 
         let selected = app.films.selected.clone();
         let item = selected.as_deref().and_then(|p| items.iter().find(|i| i.path() == p));
         match item {
-            Some(OwnedItem::Film(film)) => film_inspector(ui, app, gpu, pictures, fonts, film),
+            Some(OwnedItem::Film(film)) => film_inspector(ui, app, gpu, st, pictures, fonts, film),
             Some(OwnedItem::Shot(shot)) => shot_inspector(ui, app, gpu, pictures, fonts, shot, true),
             None => {
                 theme::empty_state(
@@ -603,6 +608,11 @@ fn card(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fon
             let mut parts = Vec::new();
             parts.extend(film.game_type.clone());
             parts.push(players_line(film.players.len()));
+            match app.films.clips_of(film).len() {
+                0 => {}
+                1 => parts.push("1 clip".into()),
+                n => parts.push(format!("{n} clips")),
+            }
             parts.push(time_of_day(film.started_ms));
             (film_title(app, film), parts.join(" \u{b7} "))
         }
@@ -668,7 +678,8 @@ fn preview(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, pic: Option<(St
     ui.dummy([1.0, 6.0]);
 }
 
-fn film_inspector(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fonts: &Fonts, film: &FilmRow) {
+#[allow(clippy::too_many_arguments)]
+fn film_inspector(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: &mut MapListUi, fonts: &Fonts, film: &FilmRow) {
     let pic = film_picture(app, film);
     preview(ui, gpu, pictures, pic, &film.map);
     theme::title(ui, fonts, &film_title(app, film));
@@ -710,6 +721,7 @@ fn film_inspector(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapL
             player_line(ui, &p.name, p.team, Some(p.score), false);
         }
     }
+    clips_section(ui, app, st, fonts, film, false);
     section(ui, fonts, "File");
     fact(ui, "Size", &films::size_line(film.bytes));
     fact(ui, "Data root", &film.root.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
@@ -717,6 +729,182 @@ fn film_inspector(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapL
     ui.dummy([1.0, 10.0]);
     delete_row(ui, app, fonts, &film.path, "film", |_| {});
     notice(ui, app, fonts);
+}
+
+// ---- Clips ----
+
+/// The film's saved clips (Theater's list for its data root): each plays
+/// its range, and is renamed or deleted in place. In the player, Mark in
+/// and Save clip make one from the film's current tick.
+fn clips_section(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, film: &FilmRow, in_player: bool) {
+    let clips: Vec<ClipRow> = app.films.clips_of(film).into_iter().cloned().collect();
+    section(ui, fonts, &match clips.len() {
+        1 => "1 clip".to_owned(),
+        n => format!("{n} clips"),
+    });
+    let player = &app.films.player;
+    let playing = player.clip.clone().filter(|_| player.film.as_ref().is_some_and(|f| f.path == film.path));
+    if in_player {
+        if let Some(clip) = &playing {
+            let live = app.films.player.phase == Phase::Playing;
+            let not_live = (!live).then_some("Play the film first");
+            if controls::action_off(ui, "Replay clip", "films-clip-replay", not_live) {
+                for op in app.films.player.replay_clip() {
+                    app.film_op(op);
+                }
+            }
+            ui.same_line();
+            if controls::ghost(ui, "Whole film", "films-clip-clear") {
+                app.films.player.clip = None;
+            }
+            let _font = ui.push_font(fonts.caption);
+            let line = if clip.ended { format!("{} ended at its out", clip.title) } else { format!("Playing {}", clip.title) };
+            ui.text_colored(theme::DIM, line);
+        }
+        mark_row(ui, app, st, fonts, film);
+    }
+    if clips.is_empty() {
+        let _font = ui.push_font(fonts.caption);
+        let hint = if in_player {
+            "Mark an in, play to the out, then Save clip. Theater's Clips tab lists it too."
+        } else {
+            "No saved clips. Clips saved in Theater or in the player list here."
+        };
+        wrapped(ui, theme::DIM, hint);
+        return;
+    }
+    for (i, clip) in clips.iter().enumerate() {
+        clip_row(ui, app, st, fonts, clip, i, playing.as_ref());
+    }
+}
+
+/// Mark in at the film's tick, then Save clip at a later one.
+fn mark_row(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, film: &FilmRow) {
+    let player = &app.films.player;
+    let live = player.phase == Phase::Playing;
+    let (tick, _) = player.position();
+    let tps = f64::from(player.tps().max(1));
+    let mark = st.mark_in.clone().filter(|(p, _)| *p == film.path).map(|(_, t)| t);
+    let not_live = (!live).then_some("Play the film first");
+    if controls::action_off(ui, "Mark in", "films-clip-in", not_live) {
+        st.mark_in = Some((film.path.clone(), tick));
+    }
+    ui.same_line();
+    let save_off = not_live.or(match mark {
+        None => Some("Mark an in first"),
+        Some(from) if from >= tick => Some("Play past the in, then save"),
+        Some(_) => None,
+    });
+    if controls::action_off(ui, "Save clip", "films-clip-save", save_off)
+        && let Some(from) = mark
+    {
+        match app.films.add_clip(&film.path, from, tick, None) {
+            Ok(row) => {
+                app.films.notice = Some(format!("Saved {}", row.title()));
+                st.mark_in = None;
+            }
+            Err(why) => app.films.notice = Some(why),
+        }
+    }
+    if let Some(from) = mark {
+        let _font = ui.push_font(fonts.caption);
+        ui.text_colored(theme::DIM, format!("In at {}", films::clock(from as f64 / tps)));
+    }
+}
+
+/// One clip: its title and range (a click plays it), with Rename and
+/// Delete; renaming and deleting happen in place.
+#[allow(clippy::too_many_arguments)]
+fn clip_row(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, clip: &ClipRow, i: usize, playing: Option<&films::ClipPlay>) {
+    let tps = f64::from(clip.tps.max(1));
+    let range = format!(
+        "{} \u{2013} {} \u{b7} {}",
+        films::clock(clip.clip.from_tick as f64 / tps),
+        films::clock(clip.clip.to_tick as f64 / tps),
+        films::clock(clip.seconds()),
+    );
+    let is_playing = playing.is_some_and(|p| clip.is(&p.root, &p.clip));
+    // Renaming: the title field in place of the row.
+    if let Some((_, _, text)) = st.renaming.as_mut().filter(|(r, c, _)| clip.is(r, c)) {
+        ui.set_next_item_width(ui.content_region_avail()[0]);
+        let enter = ui.input_text(format!("##films-clip-title-{i}"), text).hint("Clip title").enter_returns_true(true).build();
+        let typed = text.clone();
+        let save = controls::action(ui, "Save", &format!("films-clip-rename-yes-{i}"));
+        ui.same_line();
+        let cancel = controls::ghost(ui, "Cancel", &format!("films-clip-rename-no-{i}")) || ui.is_key_pressed(Key::Escape);
+        if enter || save {
+            match app.films.rename_clip(&clip.root, &clip.clip, &typed) {
+                Ok(row) => {
+                    app.films.notice = Some(format!("Renamed to {}", row.title()));
+                    st.renaming = None;
+                }
+                Err(why) => app.films.notice = Some(why),
+            }
+        } else if cancel {
+            st.renaming = None;
+        }
+        return;
+    }
+    let width = ui.content_region_avail()[0];
+    let h = 44.0;
+    let (clicked, hovered, held) = theme::press_box(ui, &format!("##films-clip-{i}"), [width, h]);
+    let [x, y] = ui.item_rect_min();
+    if is_playing || hovered {
+        let dl = theme::paint();
+        theme::paint_face(&dl, [x, y], [x + width, y + h], Face::Bare, Press { selected: is_playing, hovered, held });
+    }
+    {
+        let dl = ui.get_window_draw_list();
+        let c = [x + 14.0, y + h * 0.5];
+        play_mark(&dl, c, 5.0, if clip.problem.is_some() { theme::FAINT } else { theme::DIM });
+        let room = width - 40.0;
+        let title = theme::fit(ui, &clip.title(), room);
+        dl.add_text([x + 30.0, y + 5.0], if clip.problem.is_some() { theme::DIM } else { theme::TEXT }, &title);
+        let _font = ui.push_font(fonts.caption);
+        let line = match (&clip.problem, is_playing) {
+            (Some(_), _) => format!("{range} \u{b7} can't play"),
+            (None, true) if playing.is_some_and(|p| p.ended) => format!("{range} \u{b7} ended"),
+            (None, true) => format!("{range} \u{b7} playing"),
+            (None, false) => range.clone(),
+        };
+        let line = theme::fit(ui, &line, room);
+        dl.add_text([x + 30.0, y + 24.0], if clip.problem.is_some() { theme::WARN } else { theme::DIM }, &line);
+        if is_playing {
+            dl.add_rect([x, y + 4.0], [x + 2.0, y + h - 4.0], theme::ACCENT).filled(true).build();
+        }
+    }
+    if hovered {
+        ui.set_item_tooltip(clip.problem.as_deref().unwrap_or("Play this clip: the film seeks to its in and pauses at its out"));
+    }
+    if clicked && let Err(why) = app.open_clip(clip) {
+        app.films.notice = Some(why);
+    }
+    // Rename and Delete, under the row; Delete asks first.
+    let asked = app.films.confirm_clip_delete.as_ref().is_some_and(|(r, c)| clip.is(r, c));
+    if asked {
+        {
+            let _font = ui.push_font(fonts.caption);
+            ui.text_colored(theme::DIM, "Delete this clip? The film stays.");
+        }
+        if theme::button(ui, &format!("Delete clip###films-clip-delete-yes-{i}"), theme::ButtonKind::Danger) {
+            match app.films.delete_clip(&clip.root, &clip.clip) {
+                Ok(()) => app.films.notice = Some(format!("Deleted {}", clip.title())),
+                Err(why) => app.films.notice = Some(why),
+            }
+        }
+        ui.same_line();
+        if controls::ghost(ui, "Keep", &format!("films-clip-delete-no-{i}")) {
+            app.films.confirm_clip_delete = None;
+        }
+        return;
+    }
+    if controls::ghost(ui, "Rename", &format!("films-clip-rename-{i}")) {
+        st.renaming = Some((clip.root.clone(), clip.clip.clone(), clip.title()));
+    }
+    ui.same_line();
+    if controls::ghost(ui, "Delete\u{2026}", &format!("films-clip-delete-{i}")) {
+        app.films.confirm_clip_delete = Some((clip.root.clone(), clip.clip.clone()));
+    }
 }
 
 /// A player's line: the team's dot, the name, the score at the right.
@@ -909,7 +1097,7 @@ fn player(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures:
     let insp_size = [INSPECTOR_W, size[1]];
     inspector_frame(ui, insp_at, insp_size);
     pane(ui, "##films-player-inspector", insp_at, insp_size, 16.0, true, || {
-        player_inspector(ui, app, gpu, pictures, fonts, &film);
+        player_inspector(ui, app, gpu, st, pictures, fonts, &film);
     });
     player_keys(ui, app);
 }
@@ -1088,6 +1276,18 @@ fn transport(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, film: &Fil
         let h = if hovered || active { 6.0 } else { 4.0 };
         let y = bar_y - h * 0.5;
         dl.add_rect([bx, y], [bx + bw, y + h], theme::white(0.16)).rounding(h * 0.5).filled(true).build();
+        // The clip being played, shaded; the in being marked, a tick.
+        let at_tick = |t: u64| bx + bw * (t as f32 / length.max(1) as f32).clamp(0.0, 1.0);
+        if let Some(c) = &player.clip {
+            let (l, r) = (at_tick(c.clip.from_tick), at_tick(c.clip.to_tick));
+            dl.add_rect([l, y - 4.0], [r, y + h + 4.0], theme::faded(theme::ACCENT, 0.3)).rounding(2.0).filled(true).build();
+        }
+        if let Some((path, from)) = &st.mark_in
+            && *path == film.path
+        {
+            let x = at_tick(*from);
+            dl.add_rect([x - 1.0, y - 7.0], [x + 1.0, y + h + 7.0], theme::ACCENT).filled(true).build();
+        }
         dl.add_rect([bx, y], [bx + bw * shown, y + h], if live { theme::ACCENT } else { theme::FAINT }).rounding(h * 0.5).filled(true).build();
         // Kills, as small marks over the bar.
         if let Some(state) = &player.state {
@@ -1164,7 +1364,6 @@ fn transport(ui: &Ui, app: &mut App, st: &mut FilmsUi, fonts: &Fonts, film: &Fil
     if let Some(i) = controls::segmented_off(ui, &options, &off, "films-speed", selected) {
         app.film_op(FilmOp::Speed(films::SPEEDS[i]));
     }
-    let _ = film;
 }
 
 fn speed_label(s: f64) -> String {
@@ -1192,7 +1391,8 @@ fn step_mark(dl: &dear_imgui_rs::DrawListMut<'_>, c: [f32; 2], col: [f32; 4]) {
     dl.add_rect([x + r * 1.5, c[1] - r], [x + r * 1.5 + 2.2, c[1] + r], col).filled(true).build();
 }
 
-fn player_inspector(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, fonts: &Fonts, film: &FilmRow) {
+#[allow(clippy::too_many_arguments)]
+fn player_inspector(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, st: &mut FilmsUi, pictures: &mut MapListUi, fonts: &Fonts, film: &FilmRow) {
     let player = app.films.player.clone();
     let live = player.phase == Phase::Playing;
     {
@@ -1230,6 +1430,7 @@ fn player_inspector(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut Ma
             }
         }
     }
+    clips_section(ui, app, st, fonts, film, true);
     section(ui, fonts, "Film");
     fact(ui, "Map", &film_title(app, film));
     fact(ui, "Game type", film.game_type.as_deref().unwrap_or("Unknown"));

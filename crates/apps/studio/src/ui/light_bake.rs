@@ -1,7 +1,8 @@
 //! The Environment tool's Bake and Recipe groups (docs/apps/studio/light-lens.md,
-//! "Bake" and "Recipe"): bake the level's lightmaps beside Studio (one BSP
-//! or all, at a tier), its progress and last result, and
-//! the map's lightmap recipe with a "rebake needed" mark. The state is the
+//! "Bake", "Lightmaps" and "Recipe"): bake the level's lightmaps beside
+//! Studio (one BSP or all, at a tier), its progress and last result, how
+//! the World shades and each BSP's lightmap with its atlas, and the map's
+//! lightmap recipe with a "rebake needed" mark. The state is the
 //! app's (`app::light_bake`), shared with the `lighting.*` methods. The
 //! Environment tool shows this section for a custom map only
 //! (`app::light_bake::gate`); with any other map it says why and draws no
@@ -12,32 +13,49 @@ use std::time::{Duration, Instant};
 use dear_imgui_rs::Ui;
 
 use super::controls;
+use super::map_list::MapListUi;
 use crate::app::lightmap_status::{self, BspDisk};
+use crate::app::lightmaps_view::{age, local_stamp};
 use crate::app::{Action, App};
-use crate::app::light_bake::{BakeAsk, BakeStatus, Bsps, Reload, TIERS};
+use crate::app::light_bake::{self, BakeAsk, BakeStatus, Bsps, Reload, TIERS};
 use crate::app::light_recipe::{RecipeEdit, SHADE_DENSITIES};
 use crate::theme;
+use crate::viewport::Gpu;
 
 const TIER_LABELS: [&str; 3] = ["Draft", "Standard", "Final"];
+/// A BSP's atlas thumbnail's drawn height, points.
+const THUMB: f32 = 72.0;
+
+/// What the density shading's ramp means, as the renderer draws it.
+pub const DENSITY_LEGEND: &str = "Texel density: a colour ramp from 1/4 to 16 lightmap texels a world unit";
 
 /// Draws the groups for the open level (or the paired game's map); nothing
-/// with no map.
-pub fn draw(ui: &Ui, app: &mut App) {
+/// with no map. `pics` holds the BSPs' atlas thumbnails.
+pub fn draw(ui: &Ui, app: &mut App, pics: &mut MapListUi, gpu: &mut Gpu<'_>) {
     let Some(map) = app.light_bake_map(None) else { return };
     if let Err(why) = app.light_bake_verdict(&map) {
         controls::note(ui, &why, Some(theme::FAINT));
         return;
     }
-    let status = app.light_bake.last().map(|r| r.job).and_then(|job| app.light_bake_status(job).ok());
-    bake_row(ui, app, &map, status.as_ref());
+    // The open map's own bake, and the one running for another map: each
+    // line below belongs to the map it names.
+    let status = app
+        .light_bake
+        .run_for(&map)
+        .map(|r| r.job)
+        .and_then(|job| app.light_bake_status(job).ok());
+    let other = app.light_bake_active().filter(|(m, _)| !light_bake::same_map(&map, m));
+    bake_row(ui, app, &map, status.as_ref(), other.as_ref());
     confirm_dialog(ui, app);
     if let Some(s) = &status {
-        result(ui, app, s);
+        result(ui, app, &map, s);
     }
     if let Some(note) = &app.light_bake.note {
         controls::note(ui, note, Some(theme::WARN));
     }
-    lightmaps(ui, app);
+    theme::group_header(ui, "Lightmaps");
+    shading(ui, app);
+    bsps(ui, app, &map, pics, gpu);
     theme::group_header(ui, "Recipe");
     recipe(ui, app, &map);
 }
@@ -57,19 +75,79 @@ pub(super) fn disk_of(app: &App, map: &str) -> Vec<BspDisk> {
     })
 }
 
-/// The way to the Lightmaps window, which holds the shading views and each
-/// BSP's lightmap (docs/apps/studio/light-lens.md, "Lightmaps").
-fn lightmaps(ui: &Ui, app: &mut App) {
-    if controls::picker(ui, "Lightmaps", "light-bake-lightmaps") {
-        app.perform(Action::OpenLightmaps, false).ok();
+/// How the World shades (the preview of the bake), and the density's
+/// legend while it is chosen.
+fn shading(ui: &Ui, app: &mut App) {
+    let looks = scenario_edit::native_view::Lighting::ALL;
+    let names: Vec<&str> = looks.iter().map(|l| l.name()).collect();
+    let at = looks.iter().position(|l| *l == app.lighting).unwrap_or(0);
+    if let Some(i) = controls::segmented(ui, &names, "light-bake-shading", at)
+        && app.perform(Action::SetLighting(looks[i]), false).is_err()
+    {
+        app.light_bake.note = Some("The look did not change".to_owned());
     }
-    ui.set_item_tooltip("Each BSP's lightmap, how the World shades, and Bake");
+    ui.set_item_tooltip("How the World draws: game look, flat, lightmap, texel density or collision");
+    if app.lighting == scenario_edit::native_view::Lighting::LightmapDensity {
+        controls::note(ui, DENSITY_LEGEND, None);
+    }
 }
 
-/// BSP or all, the tier, and Bake (Cancel while one runs).
-fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
+/// One row a BSP: its atlas, size, bake time and age, and whether it is old.
+fn bsps(ui: &Ui, app: &mut App, map: &str, pics: &mut MapListUi, gpu: &mut Gpu<'_>) {
+    let disk = disk_of(app, map);
+    if disk.is_empty() {
+        controls::note(ui, "No lightmap baked for this map yet", Some(theme::FAINT));
+    }
+    let now = crate::app::films::now_ms();
+    let stale = app.lightmaps_stale();
+    for b in &disk {
+        let thumb = app.lightmaps_view.thumb(&b.bundle);
+        let tex = thumb.as_ref().and_then(|p| pics.picture(gpu, &format!("lightmaps/{}", b.bundle.display()), p));
+        match (tex, &thumb) {
+            // Fit the atlas in the square, keeping its aspect.
+            (Some(tex), Some(p)) => {
+                ui.image(tex, thumb_size(p.width as f32, p.height as f32));
+            }
+            _ => {
+                let loading = !app.lightmaps_view.thumb_done(&b.bundle);
+                ui.dummy([THUMB, THUMB]);
+                ui.set_item_tooltip(if loading { "Reading the atlas" } else { "This lightmap has no picture to show" });
+            }
+        }
+        ui.same_line();
+        ui.group(|| {
+            ui.text(format!("BSP {} \u{b7} {}", b.bsp, megabytes(b.bytes)));
+            match b.baked_ms {
+                Some(ms) => controls::note(ui, &format!("Baked {} \u{b7} {}", local_stamp(ms), age(ms, now)), None),
+                None => controls::note(ui, "Baked at an unknown time", Some(theme::FAINT)),
+            }
+            if let Some(why) = stale {
+                controls::note(ui, why, Some(theme::WARN));
+            }
+        });
+    }
+}
+
+/// The drawn size of an atlas `w` by `h` pixels: its longer side is
+/// [`THUMB`] points and the aspect is kept.
+pub fn thumb_size(w: f32, h: f32) -> [f32; 2] {
+    let longest = w.max(h).max(1.0);
+    [THUMB * w / longest, THUMB * h / longest]
+}
+
+/// Megabytes as the bake's lines say them.
+fn megabytes(bytes: u64) -> String {
+    format!("{:.1} MB", bytes as f64 / 1_048_576.0)
+}
+
+/// BSP or all, the tier, and Bake of the open map `map` (Cancel while a
+/// bake runs). `status` is the open map's own bake; `other` the map and
+/// status of a bake running for another map, which is named on its progress
+/// line and its Cancel.
+fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>, other: Option<&(String, BakeStatus)>) {
     let queued = app.light_bake.queue.active();
-    let running = status.is_some_and(|s| !s.done) || queued;
+    let own = status.filter(|s| !s.done);
+    let off = light_bake::bake_off_reason(map, own.is_some(), other.map(|(m, _)| m.as_str()), queued);
     let st = &mut app.light_bake;
     if controls::switch(ui, "All BSPs", "light-bake-all", st.pick_all) {
         st.pick_all = !st.pick_all;
@@ -86,8 +164,7 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
         st.pick_tier = i;
     }
     ui.set_item_tooltip("Draft and Standard bake at 1x (about 6 s a BSP); Final at the recipe's density");
-    let off = running.then_some(if queued { "A bake queue is running" } else { "A bake is running" });
-    if controls::action_off(ui, &format!("Bake {map}"), "light-bake", off) {
+    if controls::action_off(ui, &format!("Bake {map}"), "light-bake", off.as_deref()) {
         let ask = BakeAsk {
             map: map.to_owned(),
             bsps: if st.pick_all { Bsps::All } else { Bsps::One(st.pick_bsp.max(0) as u16) },
@@ -105,10 +182,13 @@ fn bake_row(ui: &Ui, app: &mut App, map: &str, status: Option<&BakeStatus>) {
             "Bakes with h2 lighting lightmaps; a running game takes the result at once",
         );
     }
-    if let Some(s) = status.filter(|s| !s.done) {
-        controls::note(ui, &s.progress(), Some(theme::DIM));
+    // Progress and Cancel belong to the job they name: the open map's, else
+    // the other map's, with its name.
+    let running = own.map(|s| (map, s)).or_else(|| other.map(|(m, s)| (m.as_str(), s)));
+    if let Some((bake_map, s)) = running {
+        controls::note(ui, &light_bake::progress_line(map, bake_map, &s.progress()), Some(theme::DIM));
         ui.same_line();
-        if controls::ghost(ui, "Cancel", "light-bake-cancel") {
+        if controls::ghost(ui, &light_bake::cancel_label(map, bake_map, queued), "light-bake-cancel") {
             app.light_bake.note = app.light_bake_cancel(s.job).err();
         }
     }
@@ -152,34 +232,29 @@ fn confirm_dialog(ui: &Ui, app: &mut App) {
     }
 }
 
-/// The status line of a bake that worked: `Baked in N s · live in the game`
-/// once the paired game has taken it, the map's name before.
-pub fn success_line(map: &str, seconds: f64, app: &App) -> String {
-    let live = app.light_bake.last().is_some_and(|r| r.applied_ms.is_some());
-    if live {
-        format!("Baked in {seconds:.1} s · live in the game")
-    } else {
-        format!("Baked {map} in {seconds:.1} s")
-    }
-}
-
-/// The last bake: its outcome, each BSP's line and steps.
-fn result(ui: &Ui, app: &App, s: &BakeStatus) {
+/// The open map's last bake: its outcome with the map's name, where its
+/// lightmaps are (written, waiting for the game, live), each BSP's line and
+/// steps. `map` is the open map, which `s` is the bake of.
+fn result(ui: &Ui, app: &App, map: &str, s: &BakeStatus) {
     if !s.done {
         for b in s.bsps.iter().filter(|b| b.state != "running") {
             controls::note(ui, &b.line(), None);
         }
         return;
     }
-    let map = app.light_bake.last().map(|r| r.ask.map.as_str()).unwrap_or("");
-    let (head, colour) = match (s.state.as_str(), &s.error) {
-        ("success", _) => (success_line(map, s.seconds, app), theme::OK),
-        ("stopped", _) => (format!("Cancelled after {:.1} s", s.seconds), theme::WARN),
-        (_, Some(e)) => (format!("Failed: {e}"), theme::ERROR),
-        _ => ("Failed (see Jobs)".to_owned(), theme::ERROR),
+    let landing = app.light_bake.landing(s.job).unwrap_or(light_bake::Landing::Written);
+    let colour = match (s.state.as_str(), &s.error) {
+        ("success", _) => theme::OK,
+        ("stopped", _) => theme::WARN,
+        _ => theme::ERROR,
     };
+    let head = light_bake::result_head(map, &s.state, s.error.as_deref(), s.seconds, &landing);
     controls::note(ui, &head, Some(colour));
-    if let Reload::Refused(why) = &app.light_bake.reload {
+    // The reload state is of the newest bake's swap.
+    let newest = app.light_bake.last().is_some_and(|r| r.job == s.job);
+    if let (Reload::Refused(why), true, false) =
+        (&app.light_bake.reload, newest, matches!(landing, light_bake::Landing::Skipped(_)))
+    {
         controls::note(ui, &format!("Not live in the game: {why}"), Some(theme::WARN));
     }
     for b in &s.bsps {
@@ -268,4 +343,16 @@ fn slider(ui: &Ui, label: &str, id: &str, v: &mut f32, min: f32, max: f32) {
     let width = ui.content_region_avail()[0].clamp(120.0, 220.0);
     let bar = theme::ValueBar { label, lo: min, hi, decimals: super::light::decimals(f64::from(min), f64::from(hi)), unit: "" };
     let _ = controls::value_bar(ui, id, v, width, bar);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_thumbnail_keeps_its_aspect_in_the_square() {
+        assert_eq!(thumb_size(128.0, 64.0), [THUMB, THUMB / 2.0]);
+        assert_eq!(thumb_size(64.0, 128.0), [THUMB / 2.0, THUMB]);
+        assert_eq!(thumb_size(32.0, 32.0), [THUMB, THUMB]);
+    }
 }

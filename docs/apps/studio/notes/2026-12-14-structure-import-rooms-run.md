@@ -179,6 +179,15 @@ where it was read triangle by triangle.
 | Portal faces in, triangle by triangle | 115 | 135 | 413 |
 | Portal faces in, convex pieces | 106 | 135 | 357 |
 | Portals written, idle | 110, 10 | 137, 6 | 382, 31 |
+| Portal faces in, corners within 0.01 of the plane | 101 | 128 | 270 |
+| Portals written, idle | 105, 10 | 129, 6 | 311, 14 |
+
+The last two rows are at the commit after `86a8b3f574` that sets
+`PORTAL_PLANAR`; 353 unit tests and the three levels pass there. On the
+campaign level the import found 346 edge-joined groups for the 246
+portals at the old tolerance of 0.0001: 13 with a non-convex outline, and
+111 beside a triangle of the same facing whose corners lay 0.0001 to
+0.01 off the group's plane.
 
 | Check at `86a8b3f574` | Result |
 |---|---|
@@ -190,6 +199,6 @@ where it was read triangle by triangle.
 | `structure.export` from Studio | 18,379 drawn triangles, 110 portals |
 | Studio window, Blender, a game | Not run |
 
-Not explained: why more portal faces still come in than portals went out
-(357 of 246 on the campaign level), and what the portal faces in solid
-are.
+Not explained: the portal faces still in beyond the portals that went
+out (270 of 246 on the campaign level), and what the portal faces in
+solid are.

@@ -2,7 +2,6 @@
 
 use super::{LightmapGroup, load_bucket};
 use crate::geometry::{RawSource, Section};
-use crate::lighting::{VertexLighting, vertex_lighting};
 
 /// One lightmap bucket's per-vertex streams.
 #[derive(Clone, Debug, Default)]
@@ -112,16 +111,20 @@ pub fn baked_colors(kind: u8, stride: u8, bytes: &[u8]) -> Option<Vec<[u8; 4]>> 
 pub fn lighting_vectors(s: &Section) -> Vec<[f32; 3]> {
     s.vertex_buffers
         .iter()
-        .find_map(|vb| match vertex_lighting(s, vb) {
-            Ok(Some(VertexLighting::Vector(_))) => Some(
-                s.data(vb)
-                    .chunks_exact(4)
-                    .map(|b| program_lighting_vector(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
-                    .collect(),
-            ),
-            _ => None,
-        })
+        .find_map(|vb| stream_lighting_vectors(vb.type_id, vb.stride, s.data(vb)))
         .unwrap_or_default()
+}
+
+/// One stream's signed lighting vectors, when it is a whole stream `30`
+/// (`tags::lighting::vertex_lighting`'s vector case); for streams held
+/// outside a [`Section`] (the widened ones of `level-geo`).
+pub fn stream_lighting_vectors(type_id: u8, stride: u8, bytes: &[u8]) -> Option<Vec<[f32; 3]>> {
+    (type_id == 0x30 && stride == 4 && bytes.len().is_multiple_of(4)).then(|| {
+        bytes
+            .chunks_exact(4)
+            .map(|b| program_lighting_vector(u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+            .collect()
+    })
 }
 
 /// One stream-`30` word as the GPU hands it to the vertex program: the

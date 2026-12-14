@@ -535,6 +535,9 @@ pub struct Bridge {
     pub stand: Option<crate::app::subject::Scene>,
     /// The Engine bench's passes and timing (`play::engine`).
     pub engine: super::engine::Engine,
+    /// The Engine pages' live reads of the paired game: Session, Rendering
+    /// and Objects (`play::engine::live`).
+    pub engine_live: super::engine::live::Live,
     pub(crate) possession: super::possession::State,
     /// Inspect's pick, speed and step (`play::inspect`).
     pub inspect: super::inspect::Inspect,
@@ -612,6 +615,7 @@ impl Default for Bridge {
             opened: None,
             stand: None,
             engine: Default::default(),
+            engine_live: Default::default(),
             possession: Default::default(),
             inspect: Default::default(),
             light_tools: Default::default(),
