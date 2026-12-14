@@ -231,7 +231,13 @@ pub async fn build_frame_poses(
 /// in whole, for what the guest wrote between ticks.
 pub struct WorldSeam;
 
+static GROUP_HAVOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl sim_tick::Seam for WorldSeam {
+    fn group_havok_calls(&self) -> bool {
+        GROUP_HAVOK.load(std::sync::atomic::Ordering::Relaxed) && !crate::world::objects_compare_on()
+    }
+
     fn before(
         &self,
         row: &sim_tick::System,
@@ -455,6 +461,7 @@ impl Feature for TickDriver {
         // The body's state is its future, parked while a phase runs; the
         // ledger is a counter of this process, not of the game.
         b.snapshot(SnapshotPolicy::Stateless);
+        GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
         crate::physics_writes::ENABLED.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
         let present = crate::present::mode(b.switches());
         let bodies = BODIES;

@@ -120,6 +120,13 @@ imports what the row reads from outside the stores (derived state in the
 world: `World::input`, a store's `env`) and `Seam::leave` writes what the
 guest's remaining readers take from it. The tests' seam does neither.
 
+The Havok shell can share one callout seam over its declared stores. The
+shell and its callees operate directly on the arena throughout the step.
+Nested object writers refresh their inputs there and flush each edit there
+(`sim_objects::writers`). With grouping enabled the bridge scatters objects
+before the shell and refreshes them on return, including an error return.
+The ledger counts each call. Other rows retain their per-call seams.
+
 The game store's import replaces every record, so the bridge's leave
 (`engine::game_seam::leave`, from `sim_bridge::tick::WorldSeam::leave`)
 scatters the game records a row changed before, after a row that writes
