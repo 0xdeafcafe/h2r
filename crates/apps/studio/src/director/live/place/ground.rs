@@ -58,6 +58,43 @@ impl Layout {
         [x, y, z]
     }
 
+    // Height of the far skyline above the first bench. Cut the big
+    // openings before weathering the rock. The distant side of the pier
+    // stays low enough to see sky between the two headlands.
+    fn skyline(&self, u: f32, y: f32, crag: f32) -> f32 {
+        let v = self.side() * y;
+        let along = u + 0.28 * (y.abs() - 76.) + crag * 6.;
+        let shape = if self.index == 0 {
+            if y > 0. {
+                // The wall behind the lookout drops away on the return.
+                12. + 25. * window(along, 9., 26., 44., 87.)
+                    + 16. * window(along, 99., 120., 128., 154.)
+            } else {
+                9. + 32. * window(along, 52., 83., 98., 125.)
+            }
+        } else {
+            match self.design.kind {
+                Kind::Freight => {
+                    // Offset the two rims so the driver sees one through
+                    // the cut in the other from either end of the yard.
+                    let cleft = along - if v > 0. { 73. } else { 128. };
+                    37. - 26. * window(cleft, -34., -9., 5., 23.)
+                }
+                Kind::Shore if v < 0. => 3.,
+                Kind::Shore => 15. + 32. * window(along, 60., 103., 119., 142.),
+                Kind::Landing => {
+                    // Broad clear air over the strip. Steps climb away
+                    // from opposite ends like the edges of a tilted slab.
+                    let run = if v > 0. { along } else { 192. - along };
+                    6. + 12. * ease((run - 57.) / 24.) + 17. * ease((run - 118.) / 18.)
+                }
+            }
+        };
+        // All proposals share a world-space profile at the ports.
+        let interior = window(u, 0., 32., self.len - 62., self.len);
+        22. + (shape - 22.) * interior
+    }
+
     // Height, paving, exposed stone, gravel and earth-coloured beds.
     fn sample(&self, u: f32, y: f32) -> [f32; 5] {
         let [x, a, za] = self.line(u, false);
@@ -73,22 +110,10 @@ impl Layout {
         let stone = fbm(379, [x / 20., y / 17., 0.], 3);
         let crag = fbm(13, [x / 41., y / 27., 0.], 4);
         let grit = value(83, [(x + y * 0.4) / 3.7, (y - x * 0.2) / 2.4, 0.]);
-        // Two displaced scarps, then a broken skyline. A lower shelf
-        // hides the outside edge even from the service deck. Use world
-        // coordinates throughout so either side of a port is identical.
-        let outward = y.abs() + crag * 8. + stone * 3. + grit * 0.5;
-        let toe = ease((outward - 60.) / 6.);
-        let bench = ease((outward + stone * 4. - 70.) / 5.);
-        let ridge = ease((y.abs() - 69.) / 17.);
+        let outward = y.abs() + crag * 7. + stone * 2.;
         let peak = value(81, [(x + 0.6 * y) / 27., y / 20., 0.]);
-        // A slanted fault cuts through both ridges. Leave a bench
-        // between the broken lower scarp and the higher exposed crowns.
         let fault = x * 0.45 + y + crag * 13. + stone * 5.;
         let spur = window(fault.rem_euclid(55.), 0., 9., 17., 48.);
-        let rim = toe * (7. + 3. * stone)
-            + bench * (4. + 4. * crag + 7. * spur)
-            + ridge * (11. + 10. * peak + 7. * crag + 4. * stone + 13. * spur);
-        let edge = (toe * 0.7).max(bench).max(ridge);
         let mut floor = BED + stone * 1.5 + crag * 2.;
         let mut splitter = 0.;
         if self.index == 0 {
@@ -110,7 +135,18 @@ impl Layout {
             };
             let spur = window(u + y * 0.3 + crag * 8., 24., 33., 48., 63.);
             floor += ease((talus - bank + 6. * spur) / 6.) * (6. + stone * 3. + spur * 7.);
-            floor += ease((outward - 47.) / 4.) * (6. + 4. * peak);
+            // Short, steep outside banks on the wash, a long shoulder
+            // beside the lookout. Keep the middle of the wash open.
+            let cove = if y < 0. {
+                window(u, 53., 72., 89., 108.)
+            } else {
+                0.
+            };
+            floor += ease((outward - 46. - 11. * cove) / 4.) * (13. + 4. * peak - 8. * cove);
+            // A turnout below the lookout. Match the low road all the
+            // way to the toe of the overhang, with two drivable ends.
+            let turnout = window(u, 65., 76., 100., 111.) * window(-y, 24., 28., 39., 46.);
+            floor += (zb - floor) * turnout;
             // Flatten the two earthen lips immediately around the pad.
             // These terraces carry the stone cover under the first arch.
             let apron = window(u, -14., -6., 23., 42.) * (1. - ease((y.abs() - 14.) / 9.));
@@ -119,25 +155,52 @@ impl Layout {
             let v = y * self.side();
             let d = self.depth();
             let court = window(u, 40., 60., 154., 178.);
+            // The cut follows the outside of the actual fork, including
+            // on a switchback. Frame freight tightly on both sides. The
+            // strand opens immediately and the airstrip has low banks.
+            let bank = match self.design.kind {
+                Kind::Freight => 12.,
+                Kind::Shore if v > 0. => 16.,
+                Kind::Shore => 0.,
+                Kind::Landing => 3.,
+            };
+            let outside = (y - a.max(b)).max(a.min(b) - y);
+            floor += bank * window(u, 16., 29., 39., 54.) * ease((outside - 8. + 1.5 * stone) / 5.);
             // The installation occupies a cut in the nearer shelf. The
             // second rim rises behind the roof, leaving a ledge between.
-            let cut = v - d - 10. + stone * 2. + grit * 0.4;
+            let cut = v - d - 10. + stone * 2.;
+            let shoulder = match self.design.kind {
+                Kind::Freight => 16. + 7. * window(u, 80., 98., 123., 147.),
+                Kind::Shore => 11. + 14. * window(u, 32., 56., 72., 103.),
+                Kind::Landing => 5. + 8. * ease((u - 97.) / 39.),
+            };
             floor += court
-                * (ease(cut / 6.) * (12. + crag * 4.)
-                    + ease((cut - 10. + crag * 4.) / 5.) * (12. + peak * 6. + stone * 4.));
+                * (ease(cut / 4.) * (shoulder + crag * 3.)
+                    + ease((cut - 12. + crag * 5.) / 4.) * (10. + peak * 5. + stone * 3.));
             floor += match self.design.kind {
-                Kind::Freight => court * ease((-v - d - 6.) / 18.) * (17. + stone * 6.),
+                Kind::Freight => {
+                    let cut = -v - d - 7. + 3. * crag;
+                    court
+                        * (ease(cut / 5.) * (10. + stone * 3.)
+                            + ease((cut - 13. + stone * 3.) / 4.) * (15. + peak * 6.))
+                }
                 Kind::Shore => {
                     let inlet = window(u, 18., 75., 137., 183.);
                     -inlet * ease((-v - 10. + 4. * crag) / 36.) * 6.
                 }
-                Kind::Landing => window(u, 25., 48., 135., 178.) * ease((-v - d - 9.) / 12.) * 9.,
+                Kind::Landing => {
+                    let slope = -v - d - 8. + crag * 5. - 0.12 * (u - 80.);
+                    court * (ease(slope / 9.) * 4. + ease((slope - 16.) / 4.) * 8.)
+                }
             };
             // Continuous ramp foundation, vehicle apron and squad positions.
             let flat = window(u, 34., 54., 146., 169.)
                 * (1. - ease((v - d - 9.) / 5.))
                 * (1. - ease((-v - d - 2.) / 7.));
-            floor += (BED - floor) * flat;
+            // On the station side a level recess opens onto the return
+            // road opposite the sentinel, clear of the gallery doors.
+            let recess = window(u, 143., 151., 169., 175.) * window(v, 0., 5., 14., 20.);
+            floor += (BED - floor) * flat.max(recess);
             if self.design.kind == Kind::Shore {
                 // Keep the pier above the strand, with its piles
                 // embedded even at the deepest part of the inlet.
@@ -194,7 +257,9 @@ impl Layout {
         if self.index == MAX_INDEX {
             let pad = ease((u - 166.) / 20.) * (1. - ease((y.abs() - 24.) / 9.));
             floor += (BED - floor) * pad;
-            floor += ease((u - 222.) / 25.) * (28. + stone * 5.);
+            let notch = window(y + crag * 6., -20., -8., 5., 14.);
+            floor += ease((u - 222. + stone * 4.) / 12.) * (14. + crag * 5.);
+            floor += ease((u - 239. + peak * 5.) / 7.) * (22. + stone * 6. - 19. * notch);
         } else {
             // Flat recesses for the two portico rooms. Preserve the
             // descending wheel tracks where the canyon lines converge.
@@ -219,7 +284,10 @@ impl Layout {
                     self.depth() + 5.,
                 )
         };
-        let mut road = (apron * 0.92).max(throat * (1. - shoulder));
+        // Carry the worn earth through the yard between the inset lane
+        // markers. The foot crossing and loading bays retain hard paving.
+        let paving = ease((y.abs() - 2.5) / 0.8).max(window(u, 90., 94., 98., 102.));
+        let mut road = (apron * paving * 0.92).max(throat * (1. - shoulder));
         if self.index == 0 {
             // The live plate clears the starter grid by four height
             // quanta, with a shallow transition at all four edges.
@@ -240,16 +308,33 @@ impl Layout {
         // Bias toward broad meadow banks. Zero is the grass/gravel
         // crossover, so noise centred on zero would look speckled.
         let gravel = stone * 0.4 + grit * 0.05 + crag * 0.2 - 0.26 + wear * (0.5 + ruts * 0.4);
-        // The renderer selects one surface per cell. Use a continuous
-        // apron of scree between meadow and bedrock, including on level
-        // ledges high up the cliff where a slope test alone grows grass.
-        let z = floor + rim;
+        // Carry both strips of exposed earth over the crest even when
+        // a grass patch crosses the fork. Let grass return in the median.
+        let gravel = gravel.max(0.25 - ease((dist - 1.75) / 1.25));
+        // A shelf of warm stone steps back to a pale, distant ridge.
+        // Blend to absolute elevations so that the cliffs do not stack on
+        // the port, the end wall or the station's own cut. The first rise
+        // begins beyond |y|=50, clear of even the outermost pier piles.
+        let edge = ease((outward - 60.) / 5.);
+        let ridge = ease((outward + peak * 4. - 74.) / 7.);
+        let inlet = if self.index != 0 && self.design.kind == Kind::Shore && y * self.side() < 0. {
+            window(u, 32., 78., 135., 177.)
+        } else {
+            0.
+        };
+        let bench = 29. + 6. * peak + 3. * stone + 7. * spur;
+        let bench = bench + inlet * (10. + 2. * peak - bench);
+        let mut z = floor + (bench - floor).max(0.) * edge;
+        if ridge > 0. {
+            let rise = self.skyline(u, y, crag) * (1. + 0.32 * peak + 0.19 * stone);
+            z += (bench + rise - z).max(0.) * ridge;
+        }
+        // Keep scree on level ledges where a slope test alone grows grass.
         let raised = ease((z - lane - 0.65) / 2.);
         let exposed = edge.max(throat * shoulder).max(raised).max(splitter);
-        // Oblique beds of earth-coloured rock run across the pale cliff.
-        // Their course follows world coordinates through each slot join.
-        let bed = z + 0.12 * x + 0.23 * y + 7. * crag + 1.5 * stone;
-        let ochre = window(bed.rem_euclid(22.), 0., 2., 7., 9.) * exposed;
+        // Put the colour change on the shelf, away from steep faces.
+        // Height bands there turn into long teeth on the half-unit grid.
+        let ochre = 1. - ease((outward + 2. * peak - 67.) / 4.);
         let gravel = gravel.max(exposed - 0.25);
         [z, road, exposed, gravel, ochre]
     }
@@ -287,7 +372,7 @@ impl Layout {
                         let [z, road, rock, grain, ochre] = values[k];
                         let slope = (values[k + 1][0] - z).hypot(values[k + SAMPLES][0] - z) * 2.;
                         let cliff = ease((slope - 0.65) / 0.92).max(rock) * (1. - ochre);
-                        let stone = ease((grain + 0.25) * 2.).max(ease((slope - 0.14) / 0.25));
+                        let stone = ease((grain + 0.25) * 2.).max(ease((slope - 0.27) / 0.32));
                         let road = (road * 255.).round() as u8;
                         let cliff = (cliff * f32::from(255 - road)).round() as u8;
                         let stone = (stone * f32::from(255 - road - cliff)).round() as u8;
@@ -324,7 +409,71 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::director::live::place::{CANYON, Design, Scale, Side, WIDTH};
+    use crate::director::live::place::{CANYON, DECK, Design, Scale, Side, WIDTH};
+
+    #[test]
+    fn shore_opens_across_the_pier_and_landing_steps_up_later_than_freight() {
+        for index in 1..=MAX_INDEX {
+            for side in [Side::North, Side::South] {
+                let place = |kind| {
+                    Layout::destination(
+                        index,
+                        Design {
+                            kind,
+                            side,
+                            ..Design::default()
+                        },
+                    )
+                };
+                let shore = place(Kind::Shore);
+                let freight = place(Kind::Freight);
+                let landing = place(Kind::Landing);
+                let y = 96. * shore.side();
+                for u in 80..=130 {
+                    let u = u as f32;
+                    let low = shore.ground_height(u, -y);
+                    assert!(low > DECK && low < 17.);
+                    assert!(freight.ground_height(u, -y) > low + 8.);
+                    assert!(landing.ground_height(u, -y) > low + 5.);
+                }
+                assert!(freight.ground_height(40., y) > landing.ground_height(40., y) + 6.);
+            }
+        }
+    }
+
+    #[test]
+    fn turnout_and_return_recess_are_level_with_the_drive() {
+        let canyon = Layout {
+            index: 0,
+            x: 0.,
+            len: CANYON,
+            design: Design::default(),
+        };
+        for u in 76..=100 {
+            for y in 28..=39 {
+                let z = canyon.ground_height(u as f32, -(y as f32));
+                assert!((z - (BED - 3.)).abs() < 0.001);
+            }
+        }
+        for kind in [Kind::Freight, Kind::Shore, Kind::Landing] {
+            for side in [Side::North, Side::South] {
+                let place = Layout::destination(
+                    1,
+                    Design {
+                        kind,
+                        side,
+                        ..Design::default()
+                    },
+                );
+                for u in 151..=169 {
+                    for y in 0..=14 {
+                        let z = place.ground_height(u as f32, y as f32 * place.side());
+                        assert!((z - BED).abs() < 0.001);
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn upper_cliffs_show_both_beds_without_grass_islands() {

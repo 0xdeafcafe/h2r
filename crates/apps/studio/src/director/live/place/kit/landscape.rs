@@ -1,6 +1,5 @@
-//! Natural cover on the shoulders and exposed ends of the installations.
-//! A large fractured rock and its smaller scree share one landing. Their
-//! hulls are grounded on the same half-unit surface sent to the game.
+//! Natural cover and overhanging beds along the drive. Each fragment
+//! lands on the same half-unit surface sent to the game.
 
 use super::{Kind, Kit, Layout, MAX_INDEX, Patch, site};
 use crate::director::{templates, terrain::Ground};
@@ -31,6 +30,37 @@ fn shard(rng: &mut Stream, at: [f32; 3], width: f32, height: f32, mat: &str) -> 
     let base = ring(0.75, -0.68);
     let waist = ring(1., 0.11);
     let cap = ring(rng.range(0.28, 0.68), 0.94);
+    fracture(at, [base, waist, cap], mat)
+}
+
+// The long axis follows the wall. The upper lip projects towards the
+// valley, with a short bevel that catches the sun above the undercut.
+// Each ring is a scaled copy in the same inclined bedding plane.
+fn ledge(rng: &mut Stream, at: [f32; 3], span: f32, rise: f32, mat: &str) -> site::Hull {
+    let side = at[1].signum();
+    let skew = rng.range(-0.18, 0.18);
+    let dip = rng.range(-0.15, 0.15);
+    let lean = rng.range(-0.16, 0.16);
+    let points: [_; 6] = std::array::from_fn(|i| {
+        let angle = (i as f32 + rng.signed() * 0.16) * (TAU / 6.);
+        angle.sin_cos()
+    });
+    let ring = |r: f32, h: f32| {
+        points.map(|(v, u)| {
+            [
+                span * (r * u + h * lean),
+                span * (r * (0.51 * v + skew * u) - side * h * 0.14),
+                rise * h + span * r * (dip * u + side * 0.08 * v),
+            ]
+        })
+    };
+    let base = ring(0.82, -0.38);
+    let lip = ring(1., rng.range(0.66, 0.87));
+    let cap = ring(rng.range(0.64, 0.88), 1.);
+    fracture(at, [base, lip, cap], mat)
+}
+
+fn fracture(at: [f32; 3], [base, waist, cap]: [[[f32; 3]; 6]; 3], mat: &str) -> site::Hull {
     let mut faces = Vec::with_capacity(14);
     let mut planes = Vec::with_capacity(14);
     let mut face = |mut ring: Vec<[f32; 3]>| {
@@ -64,6 +94,74 @@ fn shard(rng: &mut Stream, at: [f32; 3], width: f32, height: f32, mat: &str) -> 
 }
 
 impl Layout {
+    // Local u, signed setback, half-length and rise. Leave breaks between
+    // overlapping runs of cliff. Positive is the station side, negative
+    // the far shore. Keep tall stone off the pier's line to the horizon.
+    fn walls(&self) -> &'static [(f32, f32, f32, f32)] {
+        if self.index == 0 {
+            return &[
+                (18., 29., 12., 13.),
+                (40., 38., 16., 17.),
+                (53., 63., 17., 24.),
+                (81., 56., 17., 10.),
+                (118., 53., 14., 21.),
+                (130., 73., 13., 14.),
+                (22., -34., 18., 9.),
+                (52., -41., 14., 18.),
+                (66., -53., 12., 12.),
+                (87., -72., 19., 28.),
+                (88., -50., 11., 9.),
+                (112., -46., 15., 13.),
+                (126., -38., 10., 9.),
+            ];
+        }
+        match self.design.kind {
+            Kind::Freight => &[
+                (34., 35., 13., 21.),
+                (52., 63., 16., 16.),
+                (85., 64., 13., 13.),
+                (109., 64., 17., 18.),
+                (130., 69., 19., 31.),
+                (151., 61., 14., 12.),
+                (160., 23., 9., 14.),
+                (35., -50., 16., 15.),
+                (69., -69., 19., 30.),
+                (86., -61., 14., 19.),
+                (102., -63., 16., 13.),
+                (142., -62., 15., 16.),
+                (158., -64., 18., 23.),
+            ],
+            Kind::Shore => &[
+                (32., 42., 14., 10.),
+                (54., 64., 18., 19.),
+                (81., 59., 12., 12.),
+                (98., 65., 14., 21.),
+                (122., 71., 19., 27.),
+                (139., 61., 14., 15.),
+                (158., 46., 10., 9.),
+                (159., 24., 10., 8.),
+                (34., -51., 16., 22.),
+                (58., -64., 16., 10.),
+                (76., -73., 10., 6.),
+                (148., -71., 12., 13.),
+                (164., -54., 15., 19.),
+            ],
+            Kind::Landing => &[
+                (32., 49., 18., 7.),
+                (65., 66., 20., 9.),
+                (105., 63., 16., 11.),
+                (133., 64., 18., 15.),
+                (154., 72., 20., 23.),
+                (163., 22., 8., 6.),
+                (30., -62., 17., 27.),
+                (55., -63., 16., 16.),
+                (73., -68., 19., 12.),
+                (117., -66., 19., 7.),
+                (145., -62., 15., 6.),
+            ],
+        }
+    }
+
     pub(super) fn rocks(&self, kit: &mut Kit, patches: &[Patch]) -> Result<(), String> {
         let left = if self.index == 0 { -32. } else { self.x };
         let width = ((self.x + self.len - left) * 2.) as usize + 1;
@@ -99,6 +197,7 @@ impl Layout {
                 (73., -38., 4.5),
                 (80., 15., 2.9),
                 (92., -17., 4.8),
+                (102., -39., 3.2),
                 (108., -37., 4.2),
                 (116., 31., 5.2),
                 (127., -28.5, 5.4),
@@ -138,63 +237,74 @@ impl Layout {
             }
             parts.push((71., s * 56., 5.4));
             parts.push((149., s * 39., 4.5));
+            // Two low ends leave room to enter or leave the sheltered
+            // recess in both directions, on foot or in a vehicle.
+            parts.push((152., s * 10., 2.4));
+            parts.push((168., s * 11., 3.3));
             parts.push((169., -s * 33., 5.2));
             if self.index == MAX_INDEX {
                 parts.push((190., s * 24., 3.7));
                 parts.push((217., -s * 24., 5.));
             }
         }
-        // Stagger the two escarpments. Each high spine has a low apron
-        // of broken stone at the toe, with gaps for the views between.
-        let near = parts.len();
         let mut rng = Stream::new(2103 + self.index);
-        for side in [-1., 1.] {
-            let offset = side * rng.range(4., 9.);
-            for (u, y, size) in [
-                (30., 43., 14.),
-                (38., 65., 18.),
-                (63., 77., 16.),
-                (95., 62., 14.),
-                (114., 77., 19.),
-                (140., 60., 13.),
-                (self.len - 79., 31., 11.),
-                (self.len - 70., 42., 17.),
-                (self.len - 57., 66., 19.),
-                (self.len - 28., 77., 16.),
-            ] {
-                parts.push((u + offset, side * y, size));
-            }
-        }
         let roles = templates::roles_for("incursion");
         let earth = roles.resolve("role:ground.rock")?;
+        let sandstone = roles.resolve("role:cliff.rock")?;
         let grey = roles.resolve("starter/covenant_rock")?;
+        let anchor = |u: f32, y: f32| {
+            let x = self.x + u;
+            ground
+                .sample(x, y)
+                .map(|z| [x, y, z])
+                .ok_or_else(|| format!("outcrop beyond terrain at {x},{y}"))
+        };
         for (i, (u, y, size)) in parts.into_iter().enumerate() {
-            let ridge = i >= near;
-            let rise = size
-                * if ridge {
-                    rng.range(0.8, 1.47)
-                } else {
-                    rng.range(0.42, 0.76)
-                };
+            let rise = size * rng.range(0.42, 0.76);
             // Each fragment lands independently on the actual collision
             // surface, including where a cluster straddles two shelves.
             let mut hulls = Vec::new();
             let drift = rng.range(-0.12, 0.12);
             for (dx, dy, width, height, mat) in [
-                (0., 0., 0.48, 1., if ridge { &grey } else { &earth }),
-                (0.37, -0.2 + drift, 0.32, 0.67, &grey),
-                (-0.31, -0.26, 0.28, 0.37, &earth),
+                (0., 0., 0.48, 1., &sandstone),
+                (0.37, -0.2 + drift, 0.32, 0.67, &earth),
                 (0.07 + drift, -0.48, 0.19, 0.19, &earth),
             ] {
-                let x = self.x + u + size * dx;
-                let y = y + y.signum() * size * dy;
-                let z = ground
-                    .sample(x, y)
-                    .ok_or_else(|| format!("outcrop beyond terrain at {x},{y}"))?;
-                hulls.push(shard(&mut rng, [x, y, z], width * size, height * rise, mat));
+                let at = anchor(u + size * dx, y + y.signum() * size * dy)?;
+                hulls.push(shard(&mut rng, at, width * size, height * rise, mat));
             }
             kit.items.push(site::Instance {
                 id: format!("{}.stone:{i}", kit.prefix),
+                hulls,
+            });
+        }
+        // A projecting lower shelf, broken return and taller backing
+        // stone. Each has its own dip and strike, with no coincident
+        // contact faces. The exit cheeks enclose the gallery approaches.
+        let end = self.len;
+        let cheeks = [
+            (end - 86., 31., 11., 12.),
+            (end - 73., 41., 14., 18.),
+            (end - 49., 59., 18., 15.),
+            (end - 32., 75., 14., 20.),
+            (end - 80., -33., 12., 17.),
+            (end - 58., -54., 18., 11.),
+            (end - 40., -65., 16., 24.),
+        ];
+        for (i, &(u, v, span, rise)) in self.walls().iter().chain(&cheeks).enumerate() {
+            let y = self.side() * v;
+            let s = y.signum();
+            let mat = if v.abs() >= 65. { &grey } else { &sandstone };
+            let main = anchor(u, y)?;
+            let foot = anchor(u - span * 0.19, y - s * span * 0.32)?;
+            let back = anchor(u + span * 0.53, y + s * span * 0.24)?;
+            let hulls = vec![
+                ledge(&mut rng, main, span, rise, mat),
+                ledge(&mut rng, foot, span * 0.83, rise * 0.48, mat),
+                shard(&mut rng, back, span * 0.56, rise * 1.21, mat),
+            ];
+            kit.items.push(site::Instance {
+                id: format!("{}.wall:{i}", kit.prefix),
                 hulls,
             });
         }
@@ -208,17 +318,76 @@ fn fractured_faces_match_their_collision_even_in_the_last_slot() {
     for _ in 0..64 {
         let radius = rng.range(0.35, 9.2);
         let rise = rng.range(0.15, 28.);
-        let hull = shard(&mut rng, [1240., -76., 48.], radius, rise, "stone");
-        assert_eq!(hull.planes.len(), hull.faces.len());
-        for (face, &[a, b, c, d]) in hull.faces.iter().zip(&hull.planes) {
-            let distance = |&[x, y, z]: &[f32; 3]| a * x + b * y + c * z - d;
-            assert!(face.ring.iter().all(|p| distance(p).abs() < 0.002));
-            assert!(
-                hull.faces
-                    .iter()
-                    .flat_map(|f| &f.ring)
-                    .all(|p| distance(p) < 0.002)
-            );
+        for hull in [
+            shard(&mut rng, [1240., -76., 48.], radius, rise, "stone"),
+            ledge(&mut rng, [1220., 62., 35.], 20., 6., "stone"),
+            ledge(&mut rng, [1220., -70., 42.], 12., 31., "stone"),
+        ] {
+            assert_eq!(hull.planes.len(), hull.faces.len());
+            for (face, &[a, b, c, d]) in hull.faces.iter().zip(&hull.planes) {
+                let distance = |&[x, y, z]: &[f32; 3]| a * x + b * y + c * z - d;
+                assert!(face.ring.iter().all(|p| distance(p).abs() < 0.002));
+                assert!(
+                    hull.faces
+                        .iter()
+                        .flat_map(|f| &f.ring)
+                        .all(|p| distance(p) < 0.002)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn cliffs_fit_their_slot_and_leave_the_station_and_pier_clear() {
+    use crate::director::live::place::{BED, CANYON, Design, Scale, Side};
+    let canyon = Layout {
+        index: 0,
+        x: 0.,
+        len: CANYON,
+        design: Design::default(),
+    };
+    let destinations = [Kind::Freight, Kind::Shore, Kind::Landing].map(|kind| {
+        Layout::destination(
+            MAX_INDEX,
+            Design {
+                kind,
+                scale: Scale::Wide,
+                side: Side::South,
+                ..Design::default()
+            },
+        )
+    });
+    for layout in std::iter::once(canyon).chain(destinations) {
+        let mut kit = Kit {
+            prefix: "terrain".into(),
+            origin: [layout.x, 0., BED],
+            items: Vec::new(),
+        };
+        layout.rocks(&mut kit, &layout.ground().unwrap()).unwrap();
+        let hulls: usize = kit.items.iter().map(|item| item.hulls.len()).sum();
+        assert!(kit.items.len() <= 37 && hulls <= 111);
+        for item in &kit.items {
+            assert!((1..=site::MAX_HULLS).contains(&item.hulls.len()));
+            if !item.id.starts_with("terrain.wall:") {
+                continue;
+            }
+            for hull in &item.hulls {
+                let mut west = f32::INFINITY;
+                let mut east = f32::NEG_INFINITY;
+                let mut setback = f32::INFINITY;
+                for &[x, y, z] in hull.faces.iter().flat_map(|face| &face.ring) {
+                    let u = x - layout.x;
+                    assert!((0.0..=layout.len).contains(&u));
+                    assert!(y.abs() < 96. && (-32.0..160.).contains(&z));
+                    west = west.min(u);
+                    east = east.max(u);
+                    setback = setback.min(y.abs());
+                }
+                if layout.index != 0 && east >= 54. && west <= 145. {
+                    assert!(setback > 48., "cliff reaches yard at {west}..{east}");
+                }
+            }
         }
     }
 }
