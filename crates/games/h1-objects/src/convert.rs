@@ -1118,8 +1118,9 @@ pub struct Converter<'a> {
     /// ([`Self::effect_after_detonation`]), so one that leads back to
     /// itself is a named error instead of a recursion.
     detonations_open: Vec<u32>,
-    /// Projectile effects whose primary damage is applied by the projectile.
-    detonation_effects: HashMap<(u32, usize), TagId>,
+    /// Projectile detonation effects, by source and the primary damage part
+    /// the projectile applies itself.
+    detonation_effects: HashMap<(u32, Option<usize>), TagId>,
     /// Per Halo 1 `pctl`, its emitter types and converted particle states.
     pctl_done: HashMap<u32, particles_conv::ParticleTypes>,
     /// Looping effects that carry a particle system at a given object marker.
@@ -1529,7 +1530,7 @@ impl<'a> Converter<'a> {
     /// converts here: sounds, projectiles, decals, lights, debris and
     /// particle systems. Parts without a converter are listed in the report.
     pub fn effect(&mut self, tag: &Tag) -> Result<TagId> {
-        self.with_dependencies(tag, |c| c.effect_uncached(tag, None))
+        self.with_dependencies(tag, |c| c.effect_uncached(tag, false, None))
     }
 
     fn with_dependencies(
@@ -1564,7 +1565,9 @@ impl<'a> Converter<'a> {
         Ok(id)
     }
 
-    fn effect_after_detonation(&mut self, tag: &Tag, primary: usize) -> Result<TagId> {
+    /// Effect `tag` as a projectile's detonation makes it (`_detonation`),
+    /// without its `primary` damage part when the projectile applies it.
+    fn effect_after_detonation(&mut self, tag: &Tag, primary: Option<usize>) -> Result<TagId> {
         let key = (tag.id.0, primary);
         if let Some(id) = self.detonation_effects.get(&key) {
             return Ok(*id);
@@ -1578,16 +1581,21 @@ impl<'a> Converter<'a> {
             .into());
         }
         self.detonations_open.push(tag.id.0);
-        let got = self.effect_uncached(tag, Some(primary));
+        let got = self.effect_uncached(tag, true, primary);
         self.detonations_open.pop();
         let id = got.map_err(|e| h1_convert::Error::no_rebuild(&self.h1.header().name, &tag.name, e))?;
         self.detonation_effects.insert(key, id);
         Ok(id)
     }
 
+    /// Halo 1 effect `tag` built. A projectile's detonation effect
+    /// (`detonation`) takes the detonation's location names
+    /// ([`crate::rebuild::detonation_place`]) and leaves out the part
+    /// `primary_detonation_part`, the damage the projectile applies itself.
     fn effect_uncached(
         &mut self,
         tag: &Tag,
+        detonation: bool,
         primary_detonation_part: Option<usize>,
     ) -> Result<TagId> {
         let (e, particles) = crate::particles::effect_for_conversion(self.h1, tag)?;
@@ -1629,12 +1637,17 @@ impl<'a> Converter<'a> {
             }));
         }
         let mut next = targets.into_iter();
-        let root = crate::rebuild::effect(&e, &mut |_| next.next().flatten())?;
+        let place = if detonation {
+            crate::rebuild::detonation_place(&e.locations)
+        } else {
+            crate::rebuild::effect_place(&e.locations)
+        };
+        let root = crate::rebuild::effect_at(&e, place, &mut |_| next.next().flatten())?;
         let (root, roles) =
             crate::provenance::capture(|| self.effect_particle_systems(tag, &e, &particles, root, &mut rep));
         let root = root?;
         self.tree.reports.push(rep);
-        let name = if primary_detonation_part.is_some() {
+        let name = if detonation {
             format!("{}_detonation", tag.name)
         } else {
             tag.name.clone()
