@@ -47,6 +47,12 @@ a run leaves out (`--no-mappack`, `--no-halo1`, `--no-halo3`, or `H2_MAPPACK=0`,
 `H2_HALO1=0`, `H2_HALO3=0`) are not run; `--no-import` or `H2_IMPORT=0` skips
 the import whole (lab, CI).
 
+Studio starts its editor game from installed content. For a lab run targeting
+a Halo 2 disc level, `play_cmd.rs` checks the disc headers and leaves Halo 1
+and Halo 3 conversion to runs that need them. Halo 2 and Map Pack preparation
+still follow the selected switches. A menu launch or a request for a level
+outside the disc keeps the full source scan.
+
 ### Discovery and execution
 
 The CLI and Studio use `ark_install::discovery::Snapshot`. Registered

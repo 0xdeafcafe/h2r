@@ -538,6 +538,16 @@ pub fn resolve(disc: &Path, name: &str, difficulty: Difficulty) -> Result<Reques
     resolve_in(disc, None, name, difficulty)
 }
 
+/// Whether a launch name matches an actual disc header. This only scopes
+/// preparation. Resolution still checks for ambiguous bare names in the store.
+pub fn names_disc_level(levels: &[DiscLevel], name: &str) -> bool {
+    use level_store::key::{MapRef, parse_map_ref};
+    match parse_map_ref(name) {
+        MapRef::Disc(stem) | MapRef::Bare(stem) => pick(levels, stem).is_ok(),
+        MapRef::Store(..) => false,
+    }
+}
+
 /// Editor documents already identify their source. Imported maps have a
 /// game-prefixed filename. An exact disc filename means that disc, even
 /// when a different game has an identically named level in the store.
@@ -1563,6 +1573,22 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
+
+    #[test]
+    fn lab_import_scope_requires_a_matching_disc_header() {
+        let levels = [DiscLevel {
+            name: "03a_oldmombasa".into(),
+            scenario: r"scenarios\solo\03a_oldmombasa\03a_oldmombasa".into(),
+            kind: Kind::Campaign,
+        }];
+        for name in ["03a_oldmombasa", "Halo2/03A_OLDMOMBASA.map", &levels[0].scenario] {
+            assert!(names_disc_level(&levels, name), "{name}");
+        }
+        for name in ["halo1/03a_oldmombasa", "halo3_03a_oldmombasa", "a30", "halo2/missing"] {
+            assert!(!names_disc_level(&levels, name), "{name}");
+        }
+        assert!(!names_disc_level(&[], "03a_oldmombasa"));
+    }
 
     #[test]
     fn a_stock_variant_takes_its_time_and_score_limits() {
