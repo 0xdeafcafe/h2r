@@ -1,0 +1,14 @@
+[package]
+name = "pc-tags"
+description = "Halo 2 PC tag layouts (Vista and MCC) as an edit table over the Xbox layouts, and element conversion either way (docs/formats/tags/pc-layouts.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+map.workspace = true
+map-pc.workspace = true
+tags.workspace = true
+
+[lints]
+workspace = true
