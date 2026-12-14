@@ -47,8 +47,8 @@ pub fn draw(ui: &Ui, app: &mut App) {
         let cancel = row.ghost("Cancel", "mesh-ask-cancel") || ui.is_key_pressed(Key::Escape);
         let new_map = ask.new_map
             && match new_off {
-                None => row.button("New map", ButtonKind::Primary),
-                Some(why) => row.action_off("New map", "mesh-ask-new", Some(why)),
+                None => row.button("New scenario", ButtonKind::Primary),
+                Some(why) => row.action_off("New scenario", "mesh-ask-new", Some(why)),
             };
         let replace = match replace_off {
             None => row.button("Replace structure", ButtonKind::Danger),

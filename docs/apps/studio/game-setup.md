@@ -1,26 +1,33 @@
 # Game setup in Studio: skulls, campaigns, game variants, Firefight and Siege
 
 Status: Partly built. Studio edits and saves all four; the game does not yet read a skull set, honour a campaign's per-mission settings or list a campaign saved in a package.
-Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `game_variants.rs` is the Game variants page; `MapMode` and the modes' availability), `app/game_setup/game_content.rs` and `game_type.rs` (Game content and the game type page), `ui/game_setup.rs` (pages, Game content, the lenses and the map editors), `ui/game_script.rs` (the game type page and the script editor), `ui/bar.rs` and `app/commands/menu_bar.rs` (the Rules menu), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
+Code: `crates/apps/studio/src/app/game_setup.rs` and `app/game_setup/` (state and edits; `game_variants.rs` is the Game variants page; `MapMode` and the modes' availability), `app/game_setup/game_content.rs` and `game_type.rs` (Game content and the game type page), `ui/game_setup.rs` (pages, Game content, the lenses and the map editors), `ui/game_script.rs` (the game type page and the script editor), `app/commands/catalogue.rs` (the Content rows and command bar rows), `viewport/game_setup.rs` (overlays), `api/game_setup.rs` (methods). Tests: `app/game_setup.rs`, `app/game_setup/*.rs`, `app/commands/menu_bar.rs`, `api/tests/game_setup_tests.rs`, `crates/formats/content/src/skull_set.rs`, `content/src/campaign_list/tests.rs`.
 Switch: none.
 
-**Rules > Game content** opens one searchable list of every game type,
+**Content > Game content** opens one searchable list of every game type,
 rules script, game variant, Forge map variant and film. A row shows its
 source, settings, checks and usage, and its actions: **Edit script**,
 **Edit variants**, **Map setup**, **Playtest**, or **Open** for a map
 variant or film. The editing actions open the row's game type page, where
 the script, the variants and the map setup are three lenses that each
-save on their own. The **Rules** menu also opens the current script, game
-variants, playlists, skulls and campaigns. **Content > Forge** edits the
-objects placed on a map.
+save on their own. The rest of **Content > Game content** opens game
+variants, playlists, skulls and campaigns; the command bar's **Rules
+script editor**, **Firefight** and **Siege** rows open the current script
+and the map editors, or Game content on the mode when the map cannot take
+one. **Content > Forge** edits the objects placed on a map.
 
-Three editors are pages of the Game setup document (`Doc::GameSetup`),
-which draws over the Engine bench as the game type script does:
-**Skulls** (skull sets), **Campaigns** (ordered missions of any game) and
-**Game variants** (a game type's settings as a form). Rules > Skulls,
-Rules > Campaigns and Rules > Game variants open it on that page.
-Two are editors of the Map home, next to Encounters: **Firefight** and
-**Siege**. Each one saves to the edit target as content. A skull set and
+Every Game content entry is a tab of its own, drawn over the Engine bench as
+the game type script is ([frame.md](frame.md#pages-and-focus)): **Game
+content** (`Doc::GameContent`, key `game-content`), the game type page
+(`Doc::Rules`, key `game-type:<game type>`), **Skulls** (skull sets,
+`Doc::Skulls`), **Campaigns** (ordered missions of any game,
+`Doc::Campaigns`) and **Playlists**. Content > Game variants opens Game
+content showing its variants (`game-content:variant`); the **Game
+variants** form (`Doc::GameVariants`, key `game-variants`) is the
+Variants lens's, and opens on its own for a variant with no script. A
+tab that holds unsaved edits asks Save all, Discard or Cancel in the
+pending-edits list before it closes. **Firefight** and **Siege** are
+editors of the Map home, next to Encounters. Each one saves to the edit target as content. A skull set and
 a campaign are `data` items. A Firefight or Siege setup is a map variant
 of the open map. Every control sends one `Action::GameSetup(SetupAction)`,
 and the agent API's methods make the same edits through the same
@@ -123,7 +130,7 @@ only way to overwrite the other file (`SaveAs::Replace`).
 New, Open, a built-in, a saved row, another game type or Close never
 drops a changed variant. Each asks **Save**, **Discard** or **Cancel**
 first (`VariantsPage::pending`, `variants_apply`); a save that fails
-keeps the changed variant open. Closing the Game setup tab only hides
+keeps the changed variant open. Closing the Game content tab only hides
 it, so the draft stays.
 
 ### Campaigns
@@ -153,9 +160,10 @@ optional `[[level]]` fields (`LevelInfo::check_setup`):
 
 ### Game content
 
-**Rules > Game content** (`SetupAction::Hub`) shows the list in the Game
-setup document's panes until a page is picked (`App::game_content_rows`,
-cached until a save or a films rescan).
+**Content > Game content** (`SetupAction::Hub`) shows the list in its own
+tab (`Doc::GameContent`, titled Game content, with no Save and no dirty
+mark of its own; `App::game_content_rows`, cached until a save or a films
+rescan).
 
 | Row | From | Actions |
 |---|---|---|
@@ -164,11 +172,14 @@ cached until a save or a films rescan).
 | Game variant | the `game-variants` folder, under its game type (scriptless for a retail type) | Edit variants (opens that file), Playtest |
 | Map variant | Forge's packaged and saved map variants | Open (in Forge) |
 | Film | the films folder | Open (in the player) |
+| Clip | a film's saved range (`films.clips`) | Open (in the player, at its in) |
 
 Search matches every column; the kind filter narrows to one kind. The
 detail pane shows source, settings, checks and usage (playlist entries,
 the open variant), and each action greyed with its reason
-(`App::game_content_refusal`). Film clips are not listed.
+(`App::game_content_refusal`). The detail follows the rows shown
+(`App::game_content_selected`): a selected row the search or the kind
+hides has no detail and no actions until it shows again.
 
 ### Game type page
 
@@ -186,8 +197,12 @@ Each lens has its own dirty mark and its own Save (`App::game_type_save`).
 There is no save of all three. Opening another game type, or a new or
 opened script (New, Open, a starter), over a changed script asks
 **Save**, **Discard** or **Cancel** first (`App::rules_replace`,
-`RulesEditor::pending`); the changed script stays open until the next
-one loads, and a failed save keeps it.
+`RulesEditor::replacing`); the changed script comes forward to ask,
+reopened when its tab was closed, and stays open until the next one
+loads; a failed save keeps it. The request waits whole
+(`game_type::Held`): its lens and the variant file **Edit variants**
+named open only once the script is replaced, and Cancel puts back the
+page and lens it came from.
 
 ### Game types & modes
 

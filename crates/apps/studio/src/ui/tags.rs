@@ -775,7 +775,7 @@ fn open_link(app: &mut App, from: &Address, target: &LinkTarget, beside: bool, k
             field: field.clone(),
         })),
         LinkTarget::Node(Address::Map(map)) => actions.push(Action::SelectMap(map.clone())),
-        LinkTarget::Node(target @ Address::Tag { .. }) => super::frame::hop_lens(app, target.clone(), super::library::editor_lens(target)),
+        LinkTarget::Node(target @ Address::Tag { .. }) => app.hop_to(target.clone(), super::library::editor_lens(target)),
         LinkTarget::Node(target) => super::frame::hop(app, target.clone()),
     }
 }

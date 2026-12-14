@@ -26,7 +26,7 @@ pub struct DialogInfo {
 pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command bar", about: "Search commands and destinations without running a result", window: false },
-    DialogInfo { id: "new-map", label: "New map", about: "Name a map, pick a starter and build it", window: false },
+    DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "Make a picture with Codex and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Imports", about: "Halo 1 and 3 conversions: state, failures and gaps", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
@@ -34,7 +34,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "open-package", label: "Open package", about: "The packages made for the open scenario", window: true },
 ];
 
-/// The New map dialog's fields.
+/// The New scenario dialog's fields.
 #[derive(Clone, Debug)]
 pub struct NewMapForm {
     pub title: String,
@@ -212,7 +212,7 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
                     .find(|name| *name == text)
                     .ok_or_else(|| DialogError::Invalid(format!("no starter {text:?} (map.templates lists them)")))?;
             }
-            other => return Err(DialogError::Invalid(format!("the New map dialog takes name, kind and starter, not {other}"))),
+            other => return Err(DialogError::Invalid(format!("the New scenario dialog takes name, kind and starter, not {other}"))),
         }
     }
     Ok(())
@@ -230,7 +230,7 @@ mod tests {
         let form = app.dialogs.new_map.clone().unwrap();
         assert_eq!((form.title.as_str(), form.template, form.kind), ("Hill", "empty", Kind::Campaign));
         assert!(app.dialog_open("new-map"));
-        app.dialog_set("New map", false, &Value::Null, false).ok().unwrap();
+        app.dialog_set("New scenario", false, &Value::Null, false).ok().unwrap();
         assert!(!app.dialog_open("new-map"));
     }
 
