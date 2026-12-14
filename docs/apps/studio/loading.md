@@ -177,6 +177,9 @@ the scenario and tags. The game initializes graphics and registers its
 module. Before reading map overrides, it waits on Studio's input pipe
 (`--editor-view -`, timed as `Studio preview`). The editor never waits on
 that pipe. It installs the document and validates the preview as usual.
+Once the game mounts the preview, it [prepares object models](../../engine/native-render/objects/native-objects.md#load-and-residency)
+alongside game startup. The renderer waits for the full scene before
+presenting it.
 
 `Play::start_prepared` publishes the copy or store descriptor in a private
 directory, then sends the camera and closes the pipe. An empty pipe

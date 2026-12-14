@@ -1763,6 +1763,9 @@ fn load_objects(
     live_cubes: bool,
     (device, queue): (wgpu::Device, wgpu::Queue),
 ) {
+    // An opening worker holds the same object lane while building. Take its
+    // result before entering that lane, never while holding the map lock.
+    let prepared = take_opening(name);
     let lane_wait = timeline::setup::Stage::ObjectLaneWait.worker();
     let Some(_load) = native_map::begin_load(timeline::setup::Stage::Objects, || {
         generation == native_map_work::generation()
@@ -1790,27 +1793,7 @@ fn load_objects(
             return;
         }
     };
-    // The scenario's palettes load first, including entries without
-    // placements; the rest of the tag index follows.
-    let manifest = (|| -> Result<Vec<TagId>, load::Error> {
-        let root = opened.map.scenario().and_then(|tag| tag.location).ok_or("scenario has no local root")?;
-        let bytes = opened.ctx.meta.slice(root.address, u64::from(root.size))?;
-        Ok(palette::manifest(&opened.ctx.meta, bytes, |id| opened.map.tag(id).ok().map(|tag| tag.group))?)
-    })();
-    let mut definitions = match manifest {
-        Ok(ids) => {
-            palette.start(&ids);
-            ids
-        }
-        Err(why) => {
-            logging::info!(target: "native_objects", "{name}: scenario palette unavailable ({why})");
-            Vec::new()
-        }
-    };
-    let prioritized: HashSet<_> = definitions.iter().copied().collect();
-    definitions.extend(opened.map.tags().iter()
-        .filter(|tag| tags::object::is_object_group(tag.group) && !prioritized.contains(&tag.id))
-        .map(|tag| tag.id));
+    let definitions = definition_order(name, &opened, Some(palette));
     let owns = |s: &MapState| s.owns(job, native_map_work::generation());
     // In one order for the reader and the loader ([`LoadAhead`]).
     let sky_models: Vec<TagId> = sky::model_ids(&opened).into_iter().collect();
@@ -1837,26 +1820,36 @@ fn load_objects(
         .collect();
     let mut index = HashMap::new();
     let mut dev_models = HashMap::new();
-    let mut loaded = Loaded::default();
+    let prepared = prepared.filter(|p| p.matches(&opened, &definitions));
+    if prepared.is_some() {
+        timeline::launch::mark("Studio object set reused");
+    }
+    let (mut loaded, mut ready, used) = match prepared {
+        Some(p) => (p.loaded, p.results.into_iter(), p.used),
+        None => (Loaded::default(), Vec::new().into_iter(), StagePalettes::default()),
+    };
     let mut refused = 0;
     let mut marker_variants = HashMap::new();
     // The models are read ahead on a reader thread while this one
     // uploads, and their program sources parsed on the prewarm's workers
     // meanwhile (docs/engine/native-render/objects/native-objects.md,
     // "Shared program resources"). Uploads keep the definitions' order.
-    let mut ahead = LoadAhead::start(name, &opened, &definitions, &sky_models, generation, &device);
+    let skipped = ready.len();
+    let mut ahead = LoadAhead::start(name, &opened, &definitions[skipped..], &sky_models, Some(generation), &device);
     for (n, &definition) in definitions.iter().enumerate() {
         if !state.lock().unwrap_or_else(|e| e.into_inner()).as_ref().is_some_and(owns) {
             return;
         }
-        let resolved = ahead.wait_for(n).unwrap_or_else(|| resolve_definition(&opened, definition));
-        let result = load_definition(&mut opened, &mut loaded, (&device, &queue), definition, resolved, &mut |mode| ahead.take(mode))
-            .and_then(|made| {
-                let Some((mode, regions)) = made else { return Ok(None) };
-                marker_variants.insert(definition.0, regions);
-                let cover = loaded.coverage.get(&mode).and_then(|c| c.as_ref().ok()).ok_or("the render model did not load")?;
-                Ok(Some((mode, Arc::clone(&cover.assets), cover.all_parts)))
-            });
+        let made = ready.next().unwrap_or_else(|| {
+            let resolved = ahead.wait_for(n - skipped).unwrap_or_else(|| resolve_definition(&opened, definition));
+            load_definition(&mut opened, &mut loaded, (&device, &queue), definition, resolved, &mut |mode| ahead.take(mode))
+        });
+        let result = made.and_then(|made| {
+            let Some((mode, regions)) = made else { return Ok(None) };
+            marker_variants.insert(definition.0, regions);
+            let cover = loaded.coverage.get(&mode).and_then(|c| c.as_ref().ok()).ok_or("the render model did not load")?;
+            Ok(Some((mode, Arc::clone(&cover.assets), cover.all_parts)))
+        });
         match result {
             Ok(None) => {
                 palette.resolve(definition, palette::Definition::NoModel);
@@ -1893,7 +1886,7 @@ fn load_objects(
     // The sky models follow the definitions in the reader's order.
     let donors = sky::donor_models(&opened);
     let skies = sky_models.into_iter().enumerate().map(|(n, mode)| {
-        let _ = ahead.wait_for(definitions.len() + n);
+        let _ = ahead.wait_for(definitions.len() - skipped + n);
         let read = ahead.take(mode);
         let loaded = sky::load(&mut opened, mode, read, &device, &queue, &mut lit, &mut h3, Some(generation));
         // The sky's whole paint is put in force at once, only while this
@@ -1912,6 +1905,7 @@ fn load_objects(
     // Every source read ahead has been asked for; what a refused model
     // left queued is not needed. The reader's decodes add their palettes.
     let mut palettes = opened.decoder.used().clone();
+    merge_used_palettes(&mut palettes, used);
     if let Some(used) = ahead.finish() {
         merge_used_palettes(&mut palettes, used);
     }
@@ -1962,6 +1956,139 @@ fn load_objects(
     } else {
         logging::debug!(target: "native_objects", "{name}: {loaded} definitions indexed, {refused} failed to preload");
     }
+}
+
+/// Build in exactly the order the activated level will consume. Nothing
+/// from the speculative pass is registered with the scene or the palette.
+fn definition_order(name: &str, opened: &Opened, palette: Option<&palette::Palette>) -> Vec<TagId> {
+    let manifest = (|| -> Result<Vec<TagId>, load::Error> {
+        let root = opened.map.scenario().and_then(|tag| tag.location).ok_or("scenario has no local root")?;
+        let bytes = opened.ctx.meta.slice(root.address, u64::from(root.size))?;
+        Ok(palette::manifest(&opened.ctx.meta, bytes, |id| opened.map.tag(id).ok().map(|tag| tag.group))?)
+    })();
+    let mut definitions = match manifest {
+        Ok(ids) => {
+            if let Some(palette) = palette {
+                palette.start(&ids);
+            }
+            ids
+        }
+        Err(why) => {
+            logging::info!(target: "native_objects", "{name}: scenario palette unavailable ({why})");
+            Vec::new()
+        }
+    };
+    let prioritized: HashSet<_> = definitions.iter().copied().collect();
+    definitions.extend(opened.map.tags().iter()
+        .filter(|tag| tags::object::is_object_group(tag.group) && !prioritized.contains(&tag.id))
+        .map(|tag| tag.id));
+    definitions
+}
+
+type BuiltDefinition = Result<Option<(TagId, Vec<tags::object::RegionChoice>)>, String>;
+
+struct PreparedObjects {
+    checksum: u32,
+    ctx: tags::object::Context,
+    formats: Option<StreamFormats>,
+    live_cubes: bool,
+    used: StagePalettes,
+    definitions: Vec<TagId>,
+    results: Vec<BuiltDefinition>,
+    loaded: Loaded,
+}
+
+impl PreparedObjects {
+    fn matches(&self, opened: &Opened, definitions: &[TagId]) -> bool {
+        let header = opened.map.header();
+        self.checksum == header.checksum
+            && self.formats == opened.formats
+            && self.live_cubes == opened.live_cubes
+            && self.definitions == definitions
+            && self.ctx.meta.base == opened.ctx.meta.base
+            && self.ctx.meta.bytes == opened.ctx.meta.bytes
+            && palettes_hold(&self.used, &|stage| opened.decoder.palettes()[stage].clone())
+    }
+}
+
+struct Opening {
+    name: String,
+    receive: mpsc::Receiver<PreparedObjects>,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        self.cancel.store(true, Ordering::Release);
+    }
+}
+
+impl Opening {
+    fn finish(self, name: &str) -> Option<PreparedObjects> {
+        if !self.name.eq_ignore_ascii_case(name) {
+            return None;
+        }
+        self.receive.recv().ok()
+    }
+}
+
+static OPENING: Mutex<Option<Opening>> = Mutex::new(None);
+
+fn take_opening(name: &str) -> Option<PreparedObjects> {
+    let opening = OPENING.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+    opening.finish(name)
+}
+
+/// The Studio preview is immutable between publication and activation.
+/// Start the expensive geometry, material and GPU work when the VFS mounts.
+/// The normal map worker still owns sky, palette, caster and frame publication.
+pub fn prepare_editor_objects(name: &str, mem: &dyn GuestMemory) {
+    if LAYER_SOURCE.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
+        return;
+    }
+    install_function_tables(mem);
+    let Some(formats) = StreamFormats::read(&Ro(mem)) else { return };
+    let palettes = scene_load_palettes(mem);
+    let live_cubes = crate::live_cubes::claimed(mem).is_some();
+    let (device, queue) = crate::native_world_glue::upload_device();
+    let (send, receive) = mpsc::channel();
+    let cancel = Arc::new(AtomicBool::new(false));
+    *OPENING.lock().unwrap_or_else(|e| e.into_inner()) = Some(Opening {
+        name: name.to_owned(), receive, cancel: Arc::clone(&cancel),
+    });
+    let name = name.to_owned();
+    let _ = background::spawn_load("Studio object preparation", move || {
+        let active = || !cancel.load(Ordering::Acquire);
+        let Some(_lane) = native_map::begin_load(timeline::setup::Stage::Objects, active) else { return };
+        let _scope = mem_watch::scope("native.objects.load");
+        let Ok(mut opened) = open(&name, palettes, Some(formats), live_cubes) else { return };
+        native_render::object_program::clear_pass_memo();
+        let _memo = MemoGuard;
+        let definitions = definition_order(&name, &opened, None);
+        let mut loaded = Loaded::default();
+        let mut ahead = LoadAhead::start(&name, &opened, &definitions, &[], None, &device);
+        let mut results = Vec::with_capacity(definitions.len());
+        for (n, &definition) in definitions.iter().enumerate() {
+            if !active() {
+                return;
+            }
+            let resolved = ahead.wait_for(n).unwrap_or_else(|| resolve_definition(&opened, definition));
+            let result = load_definition(&mut opened, &mut loaded, (&device, &queue), definition, resolved, &mut |mode| ahead.take(mode));
+            // Let the activated loader retry with the final scene inputs.
+            if result.is_err() {
+                return;
+            }
+            results.push(result);
+        }
+        let mut used = opened.decoder.used().clone();
+        if let Some(read) = ahead.finish() {
+            merge_used_palettes(&mut used, read);
+        }
+        let _ = send.send(PreparedObjects {
+            checksum: opened.map.header().checksum, ctx: opened.ctx, formats: opened.formats,
+            live_cubes, used, definitions, results, loaded,
+        });
+    });
 }
 
 /// What a load of object definitions has made so far: each render
@@ -2519,7 +2646,7 @@ impl LoadAhead {
     /// Starts the reader over `definitions` and then `skies` of the map
     /// `opened` is open on, under `name`, for map load `generation`.
     fn start(
-        name: &str, opened: &Opened, definitions: &[TagId], skies: &[TagId], generation: u64, device: &wgpu::Device,
+        name: &str, opened: &Opened, definitions: &[TagId], skies: &[TagId], generation: Option<u64>, device: &wgpu::Device,
     ) -> Self {
         let threads = native_render::shader_cache::threads();
         if threads == 0 {
@@ -2535,9 +2662,15 @@ impl LoadAhead {
             device, "native object program", threads,
         )));
         let mut readers = Vec::new();
-        // One extra decoder on larger hosts. Keep one prewarm pool and
-        // one bounded upload queue regardless of the number of readers.
-        let count = if threads >= 4 && definitions.len() > LOAD_AHEAD { 2 } else { 1 };
+        // While Studio boots there is no simulation competing for cores.
+        // Keep the same bounded queue and one prewarm pool.
+        let count = if definitions.len() <= LOAD_AHEAD || threads < 4 {
+            1
+        } else if generation.is_none() {
+            threads.min(LOAD_AHEAD)
+        } else {
+            2
+        };
         for _ in 0..count {
             let reader = Reader {
                 name: name.to_owned(), ctx: opened.ctx.clone(),
@@ -2629,7 +2762,7 @@ struct Reader {
     formats: Option<StreamFormats>,
     live_cubes: bool,
     plan: Arc<Mutex<ReadPlan>>,
-    generation: u64,
+    generation: Option<u64>,
     device: wgpu::Device,
     prewarm: Arc<Mutex<native_render::shader_cache::Prewarm>>,
 }
@@ -2649,7 +2782,7 @@ impl Reader {
         };
         loop {
             let mut plan = self.plan.lock().unwrap_or_else(|e| e.into_inner());
-            if native_map_work::generation() != self.generation {
+            if self.generation.is_some_and(|g| native_map_work::generation() != g) {
                 break;
             }
             let Some((item, send)) = plan.reserve() else { break };
@@ -3995,6 +4128,24 @@ mod tests {
     /// The map load waits for the object loader to publish; a map with no
     /// object or sky model is not waited for; a loader that ended without
     /// either stops the load by name.
+    #[test]
+    fn an_opening_for_another_level_cancels_without_waiting_for_the_worker() {
+        let (sender, receive) = mpsc::channel();
+        let cancel = Arc::new(AtomicBool::new(false));
+        let opening = Opening { name: "alpha".into(), receive, cancel: Arc::clone(&cancel) };
+        assert!(opening.finish("beta").is_none());
+        assert!(cancel.load(Ordering::Acquire));
+        drop(sender);
+    }
+
+    #[test]
+    fn an_ended_opening_leaves_the_regular_object_load_in_charge() {
+        let (sender, receive) = mpsc::channel();
+        drop(sender);
+        let opening = Opening { name: "alpha".into(), receive, cancel: Arc::default() };
+        assert!(opening.finish("alpha").is_none());
+    }
+
     #[test]
     fn the_map_load_waits_for_the_object_models() {
         use render_bridge::map_load::Poll;

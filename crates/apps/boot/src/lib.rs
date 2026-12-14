@@ -1547,6 +1547,13 @@ fn run_configured(
     let coop_probe = coop_probe::parse(|k| std::env::var(k).ok()).map_err(anyhow::Error::msg)?;
     #[cfg(feature = "gpu")]
     let native_sources = k.vfs().map(|vfs| native_map::mount(vfs, map_rebind.clone(), &opts.data_root));
+    #[cfg(feature = "gpu")]
+    if native_sources.is_some() && render_hooks == film::RenderHooks::Gpu
+        && level_boot::editor() && level_boot::hold_requested()
+        && let Some(name) = level_name.as_deref()
+    {
+        native_objects_glue::prepare_editor_objects(name, &*loaded.runtime.memory());
+    }
     let editor_link = host.editor_link.take();
     // The live mirror's camera layer reads the sealed frame scene
     // (docs/apps/live-mirror/live-mirror.md, "Cameras"): why this run seals none.

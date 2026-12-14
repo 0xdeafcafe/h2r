@@ -130,6 +130,18 @@ Tests: `transparents_sort_by_class_then_far_to_near`, `the_view_depth_is_negated
 
 #### Load and residency
 
+For a held Studio launch, `native_objects_glue::prepare_editor_objects`
+starts decoding and uploading the requested map's object definitions
+when boot mounts the preview VFS. Up to four readers feed the bounded
+queue during guest startup. The worker keeps its GPU set private.
+
+At activation the object loader checks the level, checksum, metadata,
+definition order, stream formats, live cube mode and the palettes used
+for decoding. A mismatch or a failed preparation takes the normal load
+path. Only the activation worker publishes the full set, including
+skies, developer models and shadow casters. The first frame still waits
+for every render set.
+
 Objects enter the graph once their map load publishes resident models and the material pipelines are ready on a following frame. A completed load without models, a missing requested variant or a failed pipeline compilation raises a named error.
 
 The activation hook starts a utility-priority worker for the mounted map. It reads every object palette in the mounted scenario, including entries with no placement, and walks those definitions first, followed by the remaining object tags. It decodes each distinct render model once, creates its GPU resources and submits its texture uploads.
