@@ -248,3 +248,58 @@ fn field(v: &Value) -> String {
         other => other.to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::play::engine::live::{Answer, Job, Query};
+
+    fn ok(method: &'static str, v: Value) -> Answer {
+        Answer { method, result: Ok(v) }
+    }
+
+    /// Each Engine page draws offline, then over a read of a populated game
+    /// with a selected object, without a Dear ImGui assertion; a click is
+    /// not needed for the selection to stay.
+    #[test]
+    fn the_engine_pages_draw_offline_and_over_a_populated_read() {
+        let _turn = crate::headless::ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut ctx, _fonts) = crate::context(None);
+        ctx.font_atlas().try_claim_legacy_renderer().unwrap().build();
+        ctx.io_mut().set_display_size([900.0, 700.0]);
+        ctx.io_mut().set_delta_time(1.0 / 60.0);
+        let mut app = App::new();
+        for populated in [false, true] {
+            if populated {
+                let live = &mut app.pairing.engine_live;
+                let objects = json!([
+                    {"id": "weapon.e0000002", "kind": "weapon", "tag_name": "objects\\weapons\\rifle", "pos": [1.0, 2.0, 3.5], "team": 0},
+                    {"id": "scenery.e0000001", "kind": "scenery", "tag": "00001234"},
+                ]);
+                live.select(None);
+                live.answer_for_test(1, Job::Objects(Query::default()), vec![
+                    ok("world.pools", json!({"actors": 12, "decals": 300, "particles": null, "capacity": {"decals": 1024, "particles": 2048}})),
+                    ok("host.memory", json!({"footprint_bytes": 3_000_000, "peak_bytes": 4_000_000, "soft": 3_500_000, "probes": {"native.decoded_image_bytes": 1_048_576}})),
+                    ok("world.query", json!({"at": {"tick": 9}, "total": 600, "offset": 0, "more": true, "objects": objects})),
+                ]);
+                live.select(Some("weapon.e0000002".into()));
+                live.answer_for_test(1, Job::Session, vec![ok("session.status", json!({"at": {"map": "ascension", "phase": "gameplay", "tick": 4}}))]);
+                live.answer_for_test(1, Job::Rendering, vec![ok("host.memory.gpu", json!({"native.display_target_bytes": 8_388_608, "pipelines": 40}))]);
+            }
+            let ui = ctx.frame();
+            let pages: [(&str, fn(&Ui, &mut App)); 3] =
+                [("Objects", draw), ("Session", super::super::engine_session::draw), ("Rendering", super::super::engine_rendering::draw)];
+            for (name, page) in pages {
+                ui.window(name).size([860.0, 640.0], dear_imgui_rs::Condition::Always).build(|| page(ui, &mut app));
+            }
+            let _ = ctx.render_legacy();
+            let live = &app.pairing.engine_live;
+            assert!(Which::ALL.iter().all(|w| live.gate(*w).wanted), "a drawn page is a shown page");
+            if populated {
+                assert_eq!(live.query.selected.as_deref(), Some("weapon.e0000002"));
+            }
+        }
+    }
+}
