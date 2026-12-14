@@ -1,7 +1,7 @@
 # Halo 3 in the tag store: the multiplayer maps, Halo 2 engine
 
 Status: Partly built. Every multiplayer map of the disc imports by default ("The maps"). Guardian imports, enters and plays under the `halo1` and `halo2` sandboxes (spawns, Slayer, items, HUD, instance floors, portals, sky, halogram, static props). Its materials are mostly placeholders and its ambient sound is not yet heard. "What's left" lists the rest.
-Code: `crates/games/h3-map` (reader, typed tags), `crates/games/h3-convert` (BSP, lighting, scenario, objects, materials), `crates/games/h3-assets` (bitmaps, sounds), `crates/formats/xma` (XMA2 decoder), `crates/apps/cmd-h1/src/h3_store_import.rs` and `h3_store_level.rs` (`h2 import halo3`), `h3_import_package.rs` (the `halo3` converter of `h2 package prepare`).
+Code: `crates/games/h3-map` (reader, typed tags), `crates/games/h3-convert` (BSP, lighting, scenario, objects, materials), `crates/games/h3-assets` (bitmaps, sounds), `crates/formats/xma` (XMA2 decoder), `crates/games/h3-import/src/h3_store_import.rs` and `h3_store_level.rs` (`h2 import halo3`), `crates/apps/cmd-h1/src/h3_import_package.rs` (the `halo3` converter of `h2 package prepare`).
 Switch: `H2_HALO3=0` and `--no-halo3` ([switches.md](../../runtime/switches.md)). The level takes the `game.sandbox` setting like a Halo 1 level ([asset-store.md](../h1/asset-store.md)).
 
 A Halo 3 (Xbox 360) multiplayer map, read from the owner's `halo3.iso`, has its visible assets imported once into the tag store under `halo3\`, beside Halo 2's and Halo 1's. The level then builds on load like a Halo 1 level: Halo 3's materials ported natively, Halo 3's SH lighting through Halo 2's renderer, Halo 2 fog, a Halo 1 or Halo 2 sandbox. The Halo 3 executable is not recompiled or decompiled; it is the spec for the native ports, read in Ghidra ([ghidra.md](../../apps/cli/ghidra.md), "Halo 3 executable").
@@ -25,7 +25,7 @@ The crewman's damage record names
 `h3_convert::materials::index` uses the Halo 2 human armour entry when
 there is no exact match.
 
-`cmd_h1::h3_store_level::ai_characters` writes each converted unit over
+`h3_import::h3_store_level::ai_characters` writes each converted unit over
 the corresponding Halo 2 biped template. Its model and animation graph
 must agree on the skeleton. The [AI Characters setting](../h1/asset-store.md#settings)
 selects these bodies without replacing the mission’s squads.
@@ -185,6 +185,8 @@ Not used: projects derived from leaked builds, a decompilation of retail `defaul
 The store's prefix, folder names and `Game` enum are parameters: `level_store::key::Game` (`crates/formats/level-store/src/key.rs`), `Built::new_in` in `h1_store::bridge` (the game's own keys are not templates), `Store::open_game`, and `Game::Halo3` in `crates/tools/workspace/src/sandbox.rs`. See [asset-store.md](../h1/asset-store.md), "One store, several games".
 
 ## The maps
+
+The [browser](../../apps/web-runtime/web-content.md#halo-3) offers all playable headers from the visitor's disc through `playable_maps`. The native command uses `disc_maps` for its default selection.
 
 The import's default is every `maps/*.map` of the disc whose header's map type (`+0x13c`) is 1, multiplayer (`h3_map::disc::multiplayer_maps`, which reads only each file's `0x3000`-byte header in place; `h3_store_import::disc_maps`). Type 0 requires an explicit campaign selection. Menu and resource caches (types 2–4) cannot be selected as levels. The retail disc has eleven multiplayer maps.
 
@@ -368,7 +370,7 @@ h2 import halo3 [iso] [--map NAME]... [--data DIR] [--force] [--dry-run] [--ligh
 
 ### Console and log
 
-The code is `crates/apps/cmd-h1/src/h3_store_console.rs`. The shape is the Halo 1 import's ([../h1/asset-store.md](../h1/asset-store.md), "Import CLI"): one short line per map while it runs, then the losses, then the timings. Each map prints `<stem>: <n> s, new <n>, reused <n>, <n> error(s); tags converted` while its tags convert; the lightmap bundles and texture packs of every map are built after the last map's tags, so the new losses print then, under `<stem>: left out`.
+The code is `crates/games/h3-import/src/h3_store_console.rs`. The shape is the Halo 1 import's ([../h1/asset-store.md](../h1/asset-store.md), "Import CLI"): one short line per map while it runs, then the losses, then the timings. Each map prints `<stem>: <n> s, new <n>, reused <n>, <n> error(s); tags converted` while its tags convert; the lightmap bundles and texture packs of every map are built after the last map's tags, so the new losses print then, under `<stem>: left out`.
 
 | Where | What |
 |---|---|
@@ -399,7 +401,7 @@ Lightmap and texture pack wall time overlaps the shared character step. The impo
 
 ### Losses
 
-A loss is something a conversion leaves out or changes and names (a shader's detail map drawn with the base map alone, a start placed without its grenades). It is not an error, so it is not printed as one, and a retail import has thousands. The code is `crates/apps/cmd-h1/src/h3_store_losses.rs`.
+A loss is something a conversion leaves out or changes and names (a shader's detail map drawn with the base map alone, a start placed without its grenades). It is not an error, so it is not printed as one, and a retail import has thousands. The code is `crates/games/h3-import/src/h3_store_losses.rs`.
 
 | Where | What |
 |---|---|
@@ -435,7 +437,9 @@ Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(
 | 5 | the maps the native materials and the water looks read to `<data>/materials/<map>-bsp<N>/textures.h2tp` | `h3_convert::textures::pack` ([materials.md](materials.md), "The texture pack") |
 | 6 | the level: the map's leaf systems and muffins as named losses ([objects.md](objects.md), "Leaf systems and muffins"), placed objects, the Halo 3 weapons and equipment of the `halo3` sandbox rows, stored Halo 3 shaders for materials a native family covers (the BSP's and the object models'; the models of the globals' grenade table and of the material sweeteners, which only those tags reach, count: `arsenal::Converted::materials`, `ConvertedGrenades::materials`; a shader the map lacks is a "not stored" loss under the scenario's `objects` key), placeholders for the rest, the scenario, the entry `halo3/levels/<map>.toml` | `h3_convert::scenario::convert`, `h3_convert::arsenal::convert_item` ([materials.md](materials.md), "The stored material"; [scenario.md](scenario.md), "The import's level step"; [weapons.md](weapons.md)) |
 
-The command lives in `crates/apps/cmd-h1/src/h3_store_import.rs`, in the crate of `h2 import halo1`: the two share the store, the disc helpers and the `import` dispatch (`h1_cmd::run_import`). The map list is tested on an invented disc with the retail listing (`the_default_maps_are_every_multiplayer_map_on_the_disc`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list the eleven maps with their menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes).
+The command in `crates/apps/cmd-h1/src/h3_store_import.rs` parses native paths and flags. It calls the same `h3_import::h3_store_import::import` as the browser. Both hosts open independent cursors through `h1_import::disc::DiscRef`.
+
+The map list is tested on an invented disc with the retail listing (`the_default_maps_are_every_multiplayer_map_on_the_disc`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list the eleven maps with their menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes).
 
 ## Not verified
 

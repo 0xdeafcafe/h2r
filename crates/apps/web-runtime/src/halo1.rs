@@ -149,18 +149,13 @@ pub type Installed = crate::levels::Installed;
 #[cfg(not(feature = "services"))]
 pub type Installed = std::convert::Infallible;
 
-/// Convert the extra game discs before the machine creates its VFS
-/// (the native boot's order: the store is read, the map list installed
-/// and the levels served, then the VFS mounts, `boot::run`): the Halo 1
-/// disc converted when the page gave one ([`convert`], the outcome in
-/// [`take_outcome`]), the kept data root written
-/// (`crate::data_root::sync`), and with services the levels the store
-/// lists installed in the map list and served on the DVD and Partition1
-/// (`crate::levels`). Nothing here stops the boot: Halo 2 runs without
-/// them, and the page says why.
+/// Convert both extra game discs before the VFS mounts. Each selection
+/// reports its own result through [`take_outcome`]. Sync the data root
+/// even on a partial import, then serve the installed levels on DVD and
+/// Partition1. The page can still boot Halo 2 if an extra disc fails.
 ///
-/// A local direct launch only converts the requested level. A regular
-/// visit installs the entire disc, including anything a direct launch skipped.
+/// A direct launch filters the named disc to the requested level. A
+/// regular visit imports every playable level, including skipped maps.
 ///
 /// Returns the level backend's inputs, `None` with no level in the store.
 pub fn at_boot(

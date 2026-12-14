@@ -157,4 +157,11 @@ mod arguments {
         assert!(parse(&s(&["--bogus"])).is_err());
         assert!(parse(&s(&["a.iso", "b.iso"])).is_err());
     }
+
+    #[test]
+    fn lightmaps_only_is_a_switch_that_reads_no_other_argument() {
+        let a = parse(&s(&["--map", "guardian", "--lightmaps-only"])).unwrap();
+        assert!(a.lightmaps_only && !a.force && !a.dry_run);
+        assert!(!parse(&s(&["--map", "guardian"])).unwrap().lightmaps_only);
+    }
 }

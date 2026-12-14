@@ -173,7 +173,7 @@ the runtime installs a `hostfs::PackFs` over them (`src/data_root.rs`,
 [hostfs.md](../../formats/hostfs/hostfs.md), "The pack").
 
 The worker opens the files and calls `h2rt_data_open` before `h2rt_init`, with
-or without a Halo 1 disc, so a visit without the disc still lists the levels
+or without extra discs, so a visit without the disc still lists the levels
 an earlier one kept. `halo1::at_boot` syncs the pack and index
 when the import ends, including on an error. Serving a level image and writing
 campaign progress also flush the index (`levels::sync_data`).
@@ -191,6 +191,31 @@ extraction reports its tags and `raw_new` bytes (the `Halo 2 tags: <map>:`
 lines on the console), and `h2rt_data_sync` reports files, bytes and the
 pack's length (`describe_synced`). The pack grows by every file written and
 is not compacted.
+
+## Halo 3
+
+The worker gives the runtime a reader for the visitor's Halo 3 file
+(handle 4, `Kind::Halo3`, wire code 2). Before the VFS mounts,
+`halo1::at_boot` calls `halo3::convert` independently of the Halo 1
+selection. Both imports share the Halo 2 extraction, the data root and
+the installed level list.
+
+The worker reads their combined report through
+`h2rt_halo1_import`. A refusal in one import leaves the other one's
+successful levels available.
+
+`h3_import::h3_store_import::playable_maps` reads the map headers and
+selects multiplayer maps and campaign missions with player insertions.
+A direct start such as `halo3/guardian` selects that map from the list.
+
+The shared [native converter](../../games/h3/import.md) reads the disc
+in place. It opens an independent cursor for each reader and runs its
+workers sequentially on wasm32.
+
+The three sandbox definitions and level
+TOMLs come from the baked packages under `/data/import-inputs/halo3`.
+Converted tags, lightmaps and water and texture packs go through
+`hostfs` into the visitor's data root. The page serves no disc data.
 
 ## Content
 

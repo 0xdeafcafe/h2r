@@ -1023,13 +1023,6 @@ fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
 
 type NoSet = (h3_map::resource::MapSet<std::io::Cursor<Vec<u8>>>, bool);
 
-#[test]
-fn lightmaps_only_is_a_switch_that_reads_no_other_argument() {
-    let a = parse(&s(&["--map", "guardian", "--lightmaps-only"])).unwrap();
-    assert!(a.lightmaps_only && !a.force && !a.dry_run);
-    assert!(!parse(&s(&["--map", "guardian"])).unwrap().lightmaps_only);
-}
-
 /// The lightmaps-only import writes bundles and nothing else: a dry run
 /// writes nothing, and a map whose disc does not open is a named failure
 /// with no store, tag or bundle folder made; the next map still runs.

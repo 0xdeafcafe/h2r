@@ -579,7 +579,7 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
 
 /// The most threads that build lightmaps and texture packs at once: each
 /// holds a map set and a structure's worth of lighting in memory.
-pub(crate) const MAX_WORKERS: usize = 4;
+pub(crate) const MAX_WORKERS: usize = if cfg!(target_arch = "wasm32") { 1 } else { 4 };
 /// The shared default bitmaps' folder: the same tags in every map, read
 /// from the shared maps.
 const DEFAULT_BITMAPS: &str = "shaders\\default_bitmaps\\";
