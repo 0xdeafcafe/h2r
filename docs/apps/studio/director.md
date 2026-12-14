@@ -4,6 +4,8 @@ Status: Built. Studio watches a paired Firefight game, applies a room plan's loc
 Code: `crates/apps/studio/src/director/` (the run, `run.rs`; the terrain builder, `terrain.rs`; the Rush session, `brain/rush.rs`; the pushes' text, `brain/text.rs`), `crates/apps/studio/src/api/director.rs` (the methods), `crates/apps/studio/src/ui/console/director.rs` (the Console view). Tests: `director/tests.rs`, `director/run/tests.rs`, `director/brain/tests.rs`, `ui/console/director.rs`.
 Switch: none.
 
+The game type the Director runs is called Incursion: that is the name on menus, variants and player-facing pages, and "the Director" names this tool and its `director.*` methods.
+
 The Director reads the paired game once a second, keeps a pace line against a room plan's target, and nudges the game with a small set of verbs sent as `firefight.command`. The game's own director is never held; the script stays the floor. Studio holds no key and calls no model API: the model is a Rush session on the owner's own Claude or Codex login.
 
 ```
