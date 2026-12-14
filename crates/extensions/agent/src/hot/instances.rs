@@ -153,9 +153,22 @@ pub struct Consumers {
     drawn: AtomicBool,
     collides: AtomicBool,
     bodies: AtomicBool,
+    lights: Mutex<BTreeMap<String, super::patches::Light>>,
 }
 
 impl Consumers {
+    /// The renderer's: the light the instances of each light model it
+    /// draws are drawn with, by light model. One not named has none.
+    pub fn set_lights(&self, lights: impl IntoIterator<Item = (String, super::patches::Light)>) {
+        *self.lights.lock().unwrap_or_else(|e| e.into_inner()) = lights.into_iter().collect();
+    }
+
+    /// The light the instances of light model `light` draw with, when the
+    /// renderer has said.
+    pub fn light(&self, light: &str) -> Option<super::patches::Light> {
+        self.lights.lock().unwrap_or_else(|e| e.into_inner()).get(light).cloned()
+    }
+
     pub fn set_drawn(&self, on: bool) {
         self.drawn.store(on, Ordering::Relaxed);
     }
@@ -359,6 +372,9 @@ fn json_of(i: &Instance) -> Value {
         "hulls": i.hulls.len(),
         "faces": i.hulls.iter().map(|h| h.faces.len()).sum::<usize>(),
         "planes": i.hulls.iter().map(|h| h.planes.len()).sum::<usize>(),
+        // The light its light model's instances draw with, baked as one:
+        // null for `draft` and until the renderer has drawn them.
+        "lit": consumers().light(&i.light).map_or(Value::Null, |l| l.json()),
     })
 }
 
