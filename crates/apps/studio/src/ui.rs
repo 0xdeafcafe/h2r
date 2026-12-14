@@ -988,8 +988,14 @@ impl Studio {
                 C::Quit => actions.push(Action::Quit),
                 C::Undo => actions.push(Action::Undo),
                 C::Redo => actions.push(Action::Redo),
-                C::Home => app.frame.chain.restore(None),
+                // Get Started (Go > Get Started), as the menu row does.
+                C::Home => actions.push(Action::ShowHome),
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
+                C::LightLens => {
+                    if map {
+                        bsp_edit::open_light_lens(app);
+                    }
+                }
                 C::Peek => {
                     app.frame.peek = match app.frame.peek {
                         Some(_) => None,
