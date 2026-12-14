@@ -1,6 +1,6 @@
 //! A material's picture: decoded from PNG or JPEG, encoded to PNG, resized
 //! and fitted to the power-of-two sides a bitmap tag takes
-//! (docs/apps/studio/structure-import.md, "Pictures").
+//! (docs/apps/studio/structure-import.md, "What goes in").
 
 use crate::scene::Picture;
 use crate::{Error, Result};

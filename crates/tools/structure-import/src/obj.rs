@@ -1,5 +1,5 @@
 //! A Wavefront `.obj` read as a [`Scene`]
-//! (docs/apps/studio/structure-import.md, "OBJ").
+//! (docs/apps/studio/structure-import.md, "What goes in").
 //!
 //! `o` and `g` lines start a mesh. An OBJ gives each attribute its own
 //! index, so a mesh's vertices are the distinct (position, texture

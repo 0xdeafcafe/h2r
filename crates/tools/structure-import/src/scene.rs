@@ -1,5 +1,5 @@
 //! A mesh file's contents, whatever its format
-//! (docs/apps/studio/structure-import.md, "The scene").
+//! (docs/apps/studio/structure-import.md, "What goes in").
 //!
 //! A scene is in the file's own axes and units: [`Scene::up`] and
 //! [`Scene::metres`] say which, and the build turns them into the game's.

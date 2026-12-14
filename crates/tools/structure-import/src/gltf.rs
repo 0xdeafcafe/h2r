@@ -1,5 +1,5 @@
 //! A `.glb` or `.gltf` read as a [`Scene`]
-//! (docs/apps/studio/structure-import.md, "glTF").
+//! (docs/apps/studio/structure-import.md, "What goes in").
 //!
 //! The default scene's node tree is walked (every scene's roots when the
 //! file names no default); each node's world matrix moves its mesh's

@@ -76,7 +76,7 @@ A picture is fitted to the nearest power-of-two sides within `max_picture` (`pic
 
 A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sided.
 
-## What is built
+## The build
 
 | Part | Rule | Code |
 |---|---|---|
