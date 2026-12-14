@@ -29,6 +29,24 @@ unsafe extern "C" {
     pub(crate) fn log(ptr: *const u8, len: u32);
 }
 
+/// The kept data root's two files, each a sync access handle on an origin
+/// private file the worker opened before the module asked (`which` 0 is the
+/// pack, 1 its index; `crate::data_root`).
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "halo1", not(feature = "draw")))]
+#[link(wasm_import_module = "h2rt")]
+unsafe extern "C" {
+    /// Copy up to `len` bytes at `offset` of file `which` to `ptr`; how many.
+    pub(crate) fn pack_read(which: u32, offset: f64, ptr: *mut u8, len: u32) -> u32;
+    /// Write `len` bytes at `ptr` to file `which` at `offset`; how many.
+    pub(crate) fn pack_write(which: u32, offset: f64, ptr: *const u8, len: u32) -> u32;
+    /// File `which`'s size in bytes.
+    pub(crate) fn pack_size(which: u32) -> f64;
+    /// Cut file `which` to `size` bytes.
+    pub(crate) fn pack_truncate(which: u32, size: f64);
+    /// Make file `which`'s writes durable.
+    pub(crate) fn pack_flush(which: u32);
+}
+
 /// The network's imports (feature `services`, `crate::net`): a request on
 /// the module's wire at `ptr` sent with the worker's synchronous
 /// `XMLHttpRequest`, its answer's length returned and the answer copied out
@@ -57,6 +75,8 @@ unsafe extern "C" {
 
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw"))]
 pub(crate) use bindgen::{file_size, log, now_ms, read_at, wall_ms};
+#[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw", feature = "halo1"))]
+pub(crate) use bindgen::{pack_flush, pack_read, pack_size, pack_truncate, pack_write};
 #[cfg(all(target_arch = "wasm32", target_os = "unknown", feature = "draw"))]
 pub(crate) use bindgen::{net_http, net_http_take, net_rtc_open, net_ws_close, net_ws_open, net_ws_send};
 
@@ -78,6 +98,21 @@ mod bindgen {
         fn page_wall_ms() -> f64;
         #[wasm_bindgen(js_namespace = h2rt, js_name = log)]
         fn page_log(ptr: u32, len: u32);
+        #[cfg(feature = "halo1")]
+        #[wasm_bindgen(js_namespace = h2rt, js_name = pack_read)]
+        fn page_pack_read(which: u32, offset: f64, ptr: u32, len: u32) -> u32;
+        #[cfg(feature = "halo1")]
+        #[wasm_bindgen(js_namespace = h2rt, js_name = pack_write)]
+        fn page_pack_write(which: u32, offset: f64, ptr: u32, len: u32) -> u32;
+        #[cfg(feature = "halo1")]
+        #[wasm_bindgen(js_namespace = h2rt, js_name = pack_size)]
+        fn page_pack_size(which: u32) -> f64;
+        #[cfg(feature = "halo1")]
+        #[wasm_bindgen(js_namespace = h2rt, js_name = pack_truncate)]
+        fn page_pack_truncate(which: u32, size: f64);
+        #[cfg(feature = "halo1")]
+        #[wasm_bindgen(js_namespace = h2rt, js_name = pack_flush)]
+        fn page_pack_flush(which: u32);
         #[wasm_bindgen(js_namespace = h2rt, js_name = net_http)]
         fn page_net_http(ptr: u32, len: u32) -> u32;
         #[wasm_bindgen(js_namespace = h2rt, js_name = net_http_take)]
@@ -131,6 +166,51 @@ mod bindgen {
     /// `ptr..ptr+len` is readable UTF-8.
     pub(crate) unsafe fn log(ptr: *const u8, len: u32) {
         page_log(ptr as u32, len)
+    }
+
+    /// Copy up to `len` bytes at `offset` of data file `which` to `ptr`.
+    ///
+    /// # Safety
+    /// `ptr..ptr+len` is writable.
+    #[cfg(feature = "halo1")]
+    pub(crate) unsafe fn pack_read(which: u32, offset: f64, ptr: *mut u8, len: u32) -> u32 {
+        page_pack_read(which, offset, ptr as u32, len)
+    }
+
+    /// Write `len` bytes at `ptr` to data file `which` at `offset`.
+    ///
+    /// # Safety
+    /// `ptr..ptr+len` is readable.
+    #[cfg(feature = "halo1")]
+    pub(crate) unsafe fn pack_write(which: u32, offset: f64, ptr: *const u8, len: u32) -> u32 {
+        page_pack_write(which, offset, ptr as u32, len)
+    }
+
+    /// Data file `which`'s size.
+    ///
+    /// # Safety
+    /// None; `unsafe` for the raw import's callers.
+    #[cfg(feature = "halo1")]
+    pub(crate) unsafe fn pack_size(which: u32) -> f64 {
+        page_pack_size(which)
+    }
+
+    /// Cut data file `which` to `size` bytes.
+    ///
+    /// # Safety
+    /// None; `unsafe` for the raw import's callers.
+    #[cfg(feature = "halo1")]
+    pub(crate) unsafe fn pack_truncate(which: u32, size: f64) {
+        page_pack_truncate(which, size)
+    }
+
+    /// Make data file `which`'s writes durable.
+    ///
+    /// # Safety
+    /// None; `unsafe` for the raw import's callers.
+    #[cfg(feature = "halo1")]
+    pub(crate) unsafe fn pack_flush(which: u32) {
+        page_pack_flush(which)
     }
 
     /// Send the request at `ptr`; the length of its answer.

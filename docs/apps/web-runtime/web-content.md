@@ -1,7 +1,7 @@
 # Files, content and saves in the browser
 
 Status: Partly built. The disc reader, the baked content set, the in-memory partitions and the kept saves and settings are built; the content set has not been run in a browser, and the saves' keeping has run only against a stubbed origin private file system ("Not verified").
-Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `src/halo2_tags.rs`, `crates/formats/tag-repo-build/src/drive.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
+Code: `crates/apps/web-runtime/src/storage.rs` (`open_disc`, `SharedDisc`), `src/disc.rs` (`BlockCache`, `totals`), `src/content.rs` (`content::mount`), `build.rs` (the baked packages), `src/page_settings.rs`, `crates/tools/workspace/src/serve.rs` (`rewrite`), `crates/extensions/forge/src/files.rs` (`variants::install_packaged`), `crates/runtime/vfs/src/memory.rs` (`MemoryBackend`), `crates/runtime/vfs/src/stream.rs` (`StreamFile`), `web/src/halo2/gameKeep.ts`, `src/extra.rs`, `src/map_pack.rs`, `src/halo1.rs`, `src/halo2_tags.rs`, `src/data_root.rs`, `crates/formats/hostfs/src/pack.rs`, `crates/formats/tag-repo-build/src/drive.rs`, `crates/games/h1-import/src/{import,disc,workers}.rs`, `crates/formats/mappack-layout/src/lib.rs`, `web/src/halo2/extraDiscs.ts`. Tests: `src/extra.rs`, `src/halo1.rs`, `crates/games/h1-import/src/disc.rs`, `crates/runtime/vfs/src/memory.rs` (`a_stream_file_reads_in_place_and_is_not_kept`), `web/test/halo2/extraDiscs.test.ts`, the unit tests in `src/content.rs` (feature `services`), `src/disc.rs` and `src/storage.rs`, `web/test/halo2/stepStats.test.ts`, `crates/tools/workspace/src/serve.rs`, `crates/runtime/vfs/src/memory.rs`, `web/test/halo2/gameKeep.test.ts`, `crates/formats/settings/src/store.rs` (`a_text_store_saves_into_its_text_and_loads_back`), `crates/extensions/game/src/plan.rs` (`text_settings_round_trip_a_save`).
 Switch: none.
 
 The browser game has no data root and no host file system. It reads the
@@ -133,10 +133,27 @@ extracted from this disc is recorded in `<tags>/web-extract.stamp` (the disc's
 size, the three maps' places, the extractor and tag file versions); a visit
 that finds the same stamp reads no map and says so.
 
-The data root is `hostfs`'s file system, an in-memory one until the page
-installs another over the origin private file system
-([hostfs.md](../../formats/hostfs/hostfs.md), "Limits"); the converted store
-is large, so it needs that one.
+### The data root
+
+The data root (`/data`) is `hostfs`'s file system. When the worker can open
+two origin private files, `h2-data.pack` and `h2-data.index`, as sync access
+handles (`openDataFiles` in `gameWorker.ts`), it calls `h2rt_data_open` and
+the runtime installs a `hostfs::PackFs` over them (`src/data_root.rs`,
+[hostfs.md](../../formats/hostfs/hostfs.md), "The pack"). The import's work
+is then kept between visits: `h2rt_halo1_import` syncs the pack and index
+when it ends, even when it stopped on an error. A visit says on the hint line
+what it found (`describe_opened`: files and MB kept, MB unused, or a damaged
+index it started again from) and what it skipped: Halo 2's tags kept (the
+stamp), each Halo 1 level kept (`already converted by an earlier visit`).
+Without the files (no origin private file system, or another tab of the page
+holds them) the data root is in memory for the visit, and the notice says
+nothing is kept.
+
+What lands in it is the output of the code: per extracted map the Halo 2
+extraction reports its tags and `raw_new` bytes (the `Halo 2 tags: <map>:`
+lines on the console), and `h2rt_data_sync` reports files, bytes and the
+pack's length (`describe_synced`). The pack grows by every file written and
+is not compacted.
 
 ## Content
 

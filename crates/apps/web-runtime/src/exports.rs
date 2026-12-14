@@ -128,6 +128,36 @@ pub extern "C" fn h2rt_extra_disc(kind: u32) -> u32 {
     }
 }
 
+/// The kept data root: the worker has opened the pack (`which` 0) and its
+/// index (1) as sync access handles (`host::pack_*`); the module installs the
+/// file system over them as `hostfs`'s. Before `h2rt_halo1_import`. Returns 0
+/// with what the visit found in the result buffer (one line for the visitor).
+#[cfg(feature = "halo1")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_data_open() -> u32 {
+    let line = crate::data_root::describe_opened(&crate::data_root::open());
+    log(&line);
+    set_result(line.into_bytes());
+    0
+}
+
+/// Write the data root's changes to the kept files. Returns 0 with the
+/// console line in the result buffer, or 1 with the named error.
+#[cfg(feature = "halo1")]
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_data_sync() -> u32 {
+    match crate::data_root::sync() {
+        Ok(Some(s)) => {
+            let line = crate::data_root::describe_synced(&s);
+            log(&line);
+            set_result(line.into_bytes());
+            0
+        }
+        Ok(None) => 0,
+        Err(e) => fail(e),
+    }
+}
+
 /// Convert the Halo 1 disc the page gave (`h2rt_extra_disc` kind 1) into the
 /// data root's tag store (`crate::halo1`), after `h2rt_init` and before the
 /// first step. Returns 0 when converted (the console line in the result
@@ -147,8 +177,13 @@ pub extern "C" fn h2rt_halo1_import() -> u32 {
         };
         crate::halo1::convert(m.extras(), &crate::halo1::halo2_disc(reader), &data, &mut |l| log(&l))
     });
+    // What the import wrote is kept whether it finished or stopped.
+    let synced = crate::data_root::sync();
     match done {
         Ok(Some(c)) => {
+            if let Err(e) = synced {
+                return fail(e);
+            }
             let line = c.line();
             log(&line);
             set_result(line.into_bytes());
