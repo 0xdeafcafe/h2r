@@ -224,17 +224,17 @@ fn a_door_is_a_gap_you_can_walk_through() {
         let (sn, cs) = yaw.to_radians().sin_cos();
         let world = |x: f32, y: f32, z: f32| [at[0] + x * cs - y * sn, at[1] + x * sn + y * cs, z];
         // Out through the middle of the north door, at head height.
-        assert!(!any_hit(&built, world(0.0, 0.0, 1.0), world(0.0, 6.0, 1.0)), "north door, yaw {yaw}");
+        assert!(!any_hit(&built, world(0.0, 0.0, 0.5), world(0.0, 6.0, 0.5)), "north door, yaw {yaw}");
         // Out through the east door, whose middle is 2 wu north of the room's.
-        assert!(!any_hit(&built, world(0.0, 2.0, 1.0), world(7.0, 2.0, 1.0)), "east door, yaw {yaw}");
+        assert!(!any_hit(&built, world(0.0, 2.0, 0.5), world(7.0, 2.0, 0.5)), "east door, yaw {yaw}");
         // Beside the door, over it and through the closed sides: a hit.
-        assert!(any_hit(&built, world(3.0, 0.0, 1.0), world(3.0, 6.0, 1.0)), "north wall, yaw {yaw}");
+        assert!(any_hit(&built, world(3.0, 0.0, 0.5), world(3.0, 6.0, 0.5)), "north wall, yaw {yaw}");
         assert!(any_hit(&built, world(0.0, 0.0, 2.7), world(0.0, 6.0, 2.7)), "lintel, yaw {yaw}");
-        assert!(any_hit(&built, world(0.0, 0.0, 1.0), world(0.0, -6.0, 1.0)), "south wall, yaw {yaw}");
-        assert!(any_hit(&built, world(0.0, -2.0, 1.0), world(7.0, -2.0, 1.0)), "east wall, yaw {yaw}");
+        assert!(any_hit(&built, world(0.0, 0.0, 0.5), world(0.0, -6.0, 0.5)), "south wall, yaw {yaw}");
+        assert!(any_hit(&built, world(0.0, -2.0, 0.5), world(7.0, -2.0, 0.5)), "east wall, yaw {yaw}");
         // The floor and the roof are there.
-        assert!(any_hit(&built, world(1.0, 1.0, 1.0), world(1.0, 1.0, -1.0)), "floor");
-        assert!(any_hit(&built, world(1.0, 1.0, 1.0), world(1.0, 1.0, 5.0)), "roof");
+        assert!(any_hit(&built, world(1.0, 1.0, 0.5), world(1.0, 1.0, -1.0)), "floor");
+        assert!(any_hit(&built, world(1.0, 1.0, 0.5), world(1.0, 1.0, 5.0)), "roof");
     }
     let open = one(json!({"kind": "room", "at": [0, 0], "size": [10, 8], "height": 3, "roof": false, "floor": false}));
     let built = build(&open, "d", None).unwrap();
@@ -270,7 +270,7 @@ fn the_site_is_placed_and_turned() {
     near(b.max[0], 100.2);
     near(b.min[1], 50.0);
     near(b.max[1], 54.0);
-    near(b.min[2], -0.3);
+    near(b.min[2], -0.15);
     near(b.max[2], 2.0);
 }
 
@@ -320,15 +320,15 @@ fn a_spec_is_read_with_its_defaults_and_refuses_what_it_does_not_know() {
             {"kind": "room", "at": [0, 0], "size": [8, 8], "height": 3, "doors": [{"side": "w", "width": 2}]},
         ],
     }));
-    assert_eq!((s.sink, s.seed, s.materials.wall.as_str()), (0.3, 0, "dev"));
+    assert_eq!((s.sink, s.seed, s.materials.wall.as_str()), (0.15, 0, "dev"));
     match &s.parts[0] {
-        Part::Wall { thick, .. } => assert_eq!(*thick, 0.4),
+        Part::Wall { thick, .. } => assert_eq!(*thick, 0.15),
         p => panic!("{p:?}"),
     }
     match &s.parts[1] {
         Part::Room { roof, floor, wall, doors, .. } => {
             assert!(*roof && *floor);
-            assert_eq!(*wall, 0.4);
+            assert_eq!(*wall, 0.15);
             assert_eq!((doors[0].offset, doors[0].height), (0.0, None));
         }
         p => panic!("{p:?}"),
@@ -361,23 +361,23 @@ fn a_spec_that_cannot_be_built_says_which_field() {
         json!({"materials": {"wall": ""}, "parts": [{"kind": "cover", "at": [0, 0], "length": 2, "height": 1}]}),
         "materials.wall",
     );
-    refused(wall(json!({"height": 0.4})), "parts[0] (wall): height");
+    refused(wall(json!({"height": 0.15})), "parts[0] (wall): height");
     refused(wall(json!({"height": 12.5})), "height");
-    refused(wall(json!({"thick": 0.1})), "thick");
+    refused(wall(json!({"thick": 0.05})), "thick");
     refused(wall(json!({"thick": 2.5})), "thick");
     refused(wall(json!({"to": [0.1, 0]})), "from and to");
     refused(wall(json!({"to": [2000, 0]})), "to");
     let c = |k: &str, v: f64| json!({"parts": [{"kind": "cover", "at": [0, 0], "length": 2, "height": 1, k: v}]});
-    refused(c("length", 0.9), "length");
+    refused(c("length", 0.4), "length");
     refused(c("length", 8.5), "length");
-    refused(c("height", 0.5), "height");
+    refused(c("height", 0.2), "height");
     refused(c("height", 1.7), "height");
     let slab = |k: &str, v: Value| {
         let mut p = json!({"kind": "slab", "at": [0, 0], "size": [4, 4], "z": 1});
         p[k] = v;
         json!({"parts": [p]})
     };
-    refused(slab("size", json!([0.5, 4])), "size");
+    refused(slab("size", json!([0.4, 4])), "size");
     refused(slab("size", json!([4, 41])), "size");
     refused(slab("z", json!(31)), "z");
     refused(slab("z", json!(-1)), "z");
@@ -387,11 +387,11 @@ fn a_spec_that_cannot_be_built_says_which_field() {
         p[k] = v;
         json!({"parts": [p]})
     };
-    refused(room("size", json!([3, 10])), "size");
+    refused(room("size", json!([1.9, 10])), "size");
     refused(room("size", json!([10, 41])), "size");
-    refused(room("height", json!(2.4)), "height");
+    refused(room("height", json!(0.9)), "height");
     refused(room("height", json!(8.5)), "height");
-    refused(room("wall", json!(0.1)), "wall");
+    refused(room("wall", json!(0.05)), "wall");
     refused(room("wall", json!(2.4)), "wall");
     // A wall over a quarter of the smaller side.
     refused(json!({"parts": [{"kind": "room", "at": [0, 0], "size": [4, 4], "height": 3, "wall": 1.2}]}), "wall");
@@ -400,15 +400,15 @@ fn a_spec_that_cannot_be_built_says_which_field() {
 #[test]
 fn doors_must_fit_the_wall_and_each_other() {
     let room = |doors: Value| json!({"parts": [{"kind": "room", "at": [0, 0], "size": [10, 8], "height": 3, "doors": doors}]});
-    refused(room(json!([{"side": "n", "width": 1.4}])), "doors[0].width");
+    refused(room(json!([{"side": "n", "width": 0.4}])), "doors[0].width");
     refused(room(json!([{"side": "n", "width": 8.5}])), "doors[0].width");
     refused(room(json!([{"side": "n", "width": 2, "offset": 0.6}])), "doors[0].offset");
-    refused(room(json!([{"side": "n", "width": 2, "height": 1.7}])), "doors[0].height");
-    refused(room(json!([{"side": "n", "width": 2, "height": 2.8}])), "doors[0].height");
+    refused(room(json!([{"side": "n", "width": 2, "height": 0.7}])), "doors[0].height");
+    refused(room(json!([{"side": "n", "width": 2, "height": 2.95}])), "doors[0].height");
     // 10 wide north wall: a door of 8 at offset 0.2 runs past the end.
     refused(room(json!([{"side": "n", "width": 8, "offset": 0.2}])), "doors[0]: does not fit");
-    // The east wall is 8 - 2 * 0.4 = 7.2 wu between the corners.
-    refused(room(json!([{"side": "e", "width": 7}])), "doors[0]: does not fit");
+    // The east wall is 8 - 2 * 0.15 = 7.7 wu between the corners.
+    refused(room(json!([{"side": "e", "width": 7.8}])), "doors[0]: does not fit");
     refused(
         room(json!([{"side": "n", "width": 3, "offset": -0.1}, {"side": "n", "width": 3, "offset": 0.1}])),
         "two on side n",
@@ -421,44 +421,44 @@ fn doors_must_fit_the_wall_and_each_other() {
     ]));
     assert!(build(&spec(ok), "t", None).is_ok());
     // A door's default height clears the room's lintel in the lowest room.
-    let low = json!({"parts": [{"kind": "room", "at": [0, 0], "size": [8, 8], "height": 2.5, "doors": [{"side": "n", "width": 2}]}]});
+    let low = json!({"parts": [{"kind": "room", "at": [0, 0], "size": [8, 8], "height": 1, "doors": [{"side": "n", "width": 2}]}]});
     assert!(build(&spec(low), "t", None).is_ok());
 }
 
 #[test]
 fn the_other_parts_check_their_limits() {
     let ramp = |from: Value, to: Value, width: f64| json!({"parts": [{"kind": "ramp", "from": from, "to": to, "width": width}]});
-    refused(ramp(json!([0, 0, 0]), json!([8, 0, 4]), 1.0), "width");
+    refused(ramp(json!([0, 0, 0]), json!([8, 0, 4]), 0.5), "width");
     refused(ramp(json!([0, 0, 0]), json!([8, 0, 4]), 10.5), "width");
-    refused(ramp(json!([0, 0, 0]), json!([0.5, 0, 4]), 3.0), "from and to");
+    refused(ramp(json!([0, 0, 0]), json!([0.4, 0, 4]), 3.0), "from and to");
     refused(ramp(json!([0, 0, 0]), json!([90, 0, 4]), 3.0), "from and to");
     refused(ramp(json!([0, 0, 40]), json!([8, 0, 4]), 3.0), "from z");
     // Its low end is under its own base.
-    refused(ramp(json!([0, 0, -2]), json!([8, 0, 4]), 3.0), "0.1 wu above");
+    refused(ramp(json!([0, 0, -2]), json!([8, 0, 4]), 3.0), "0.05 wu above");
     let tower = |k: &str, v: Value| {
         let mut p = json!({"kind": "tower", "at": [0, 0], "size": [6, 6], "height": 5});
         p[k] = v;
         json!({"parts": [p]})
     };
-    refused(tower("size", json!([2.9, 6])), "size");
+    refused(tower("size", json!([1.1, 6])), "size");
     refused(tower("size", json!([6, 21])), "size");
-    refused(tower("height", json!(2.9)), "height");
+    refused(tower("height", json!(0.9)), "height");
     refused(tower("height", json!(14.5)), "height");
     let rocks = |k: &str, v: Value| {
         let mut p = json!({"kind": "rocks", "at": [0, 0], "radius": 5, "count": 4, "size": [1, 2]});
         p[k] = v;
         json!({"parts": [p]})
     };
-    refused(rocks("radius", json!(1.9)), "radius");
+    refused(rocks("radius", json!(0.9)), "radius");
     refused(rocks("radius", json!(41)), "radius");
     refused(rocks("count", json!(0)), "count");
     refused(rocks("count", json!(25)), "count");
-    refused(rocks("size", json!([0.4, 2])), "size");
+    refused(rocks("size", json!([0.1, 2])), "size");
     refused(rocks("size", json!([1, 6.5])), "size");
     refused(rocks("size", json!([3, 2])), "min at most max");
     // The limits themselves are fine.
     let edge = json!({"parts": [
-        {"kind": "rocks", "at": [0, 0], "radius": 40, "count": 24, "size": [0.5, 6]},
+        {"kind": "rocks", "at": [0, 0], "radius": 40, "count": 24, "size": [0.2, 6]},
         {"kind": "tower", "at": [30, 0], "size": [20, 20], "height": 14},
         {"kind": "ramp", "from": [0, 0, 0], "to": [80, 0, 30], "width": 10},
         {"kind": "room", "at": [0, 60], "size": [40, 40], "height": 8, "wall": 2},
@@ -564,10 +564,10 @@ fn applying_clears_the_old_reads_the_ground_in_tiles_then_sends_in_chunks() {
     assert!(hull["faces"][0]["ring"][0].as_array().unwrap().len() == 3);
     assert_eq!(hull["faces"][0]["material"], "dev");
     assert!(hull["planes"][0].as_array().unwrap().len() == 4);
-    // Grounded on 5: the wall's base is 4.7.
+    // Grounded on 5: the wall's base is 4.85.
     let z = hull["faces"][0]["ring"][0][2].as_f64().unwrap();
     assert!(z > 4.6 && z < 8.1, "{z}");
-    assert!((v["report"]["bounds"]["min"][2].as_f64().unwrap() - 4.7).abs() < 1e-3);
+    assert!((v["report"]["bounds"]["min"][2].as_f64().unwrap() - 4.85).abs() < 1e-3);
 }
 
 #[test]
