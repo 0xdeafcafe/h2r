@@ -310,8 +310,19 @@ fn an_attached_vehicle_stops_and_wakes() {
     let tail = ran(step(&mut o, &words(Type::Turret), &graph, Some(&phys()), &[], &input, &mut Plane::ground(0.0)));
     // `0x39c64`: the pose words and the animation, as the end of every
     // path.
-    let posed =
-        StepEvent::Pose { steering: 0.0, speed: 0.0, thrust: 0.0, brake: 0.0, treads: [0.0; 2], suspension: vec![] };
+    let posed = StepEvent::Pose {
+        steering: 0.0,
+        speed: 0.0,
+        slide: 0.0,
+        thrust: 0.0,
+        brake: 0.0,
+        treads: [0.0; 2],
+        hover: 0.0,
+        flight: 0.0,
+        engine: 0.0,
+        gear: 0,
+        suspension: vec![],
+    };
     assert_eq!(tail, Tail { events: vec![posed, StepEvent::Animate], physics: false });
     let pose = o.pose.unwrap();
     assert_eq!((pose.velocity, pose.angular, o.flags), ([0.0; 3], [0.0; 3], 0));
@@ -383,6 +394,9 @@ fn pose_words_follow_halo_1s_vehicle_pose() {
     if let Body::Vehicle(v) = &mut o.body {
         v.turn = 0.25;
         v.speed = 0.5;
+        v.slide = 0.125;
+        v.hover = 0.375;
+        v.flight = 0.625;
         v.travel = [0.75, 0.5, 0.125];
         v.suspension = [10, 20, 30, 40, 50, 0, 0, 0];
     }
@@ -400,13 +414,19 @@ fn pose_words_follow_halo_1s_vehicle_pose() {
     // Attached: the step goes straight to its end (`0x394a1`).
     let input = Input { attached: true, ..Input::default() };
     let tail = ran(step(&mut o, &words(Type::Turret), &t, Some(&p), &[], &input, &mut Plane::ground(0.0)));
-    // The speed a second's: 0.5 a tick is 15.
+    // The speed and slide a second's: 0.5 a tick is 15. The engine is the
+    // speed over the larger limit (1), in the one gear.
     let posed = StepEvent::Pose {
         steering: 0.25,
         speed: 15.0,
+        slide: 3.75,
         thrust: 0.75,
         brake: 0.75,
         treads: [0.5, 0.125],
+        hover: 0.375,
+        flight: 0.625,
+        engine: 0.5,
+        gear: 0,
         suspension: vec![10, 40],
     };
     assert_eq!(tail.events, vec![posed, StepEvent::Animate]);

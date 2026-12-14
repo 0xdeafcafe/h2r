@@ -50,7 +50,7 @@ flowchart LR
   and 18..28 the instanced-geometry placement (`0x7ff` for a cluster;
   "What a world pass reads").
 
-Effects, particles and contrails use their own draw boundaries in [native-particles.md](../objects/native-particles.md).
+Effects, particles and contrails use their own draw boundaries in [native-particles.md](../objects/native-particles.md). Their entries are class 3 (`layer_sort::EFFECT_CLASS`); the frame graph draws them at one place in the list, after every entry of a lower class ([native-particles.md](../objects/native-particles.md), "Effects in the sorted order").
 
 ### Admission and order
 
