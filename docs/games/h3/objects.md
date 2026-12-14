@@ -74,7 +74,9 @@ When the scenario names a child connection absent from the model's marker groups
 
 The tangent frame rotates without scaling. The child keeps its vertex colours, UVs and shaders. The operation rejects missing parent markers, ambiguous or filtered markers, non-unit marker scales, variants, multiple permutations per region, skinned meshes and invalid references before changing the sky.
 
-A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `ResourceIndex`. The owner and geometry type must match at each indexed source. A nonempty local slot always goes through the local ownership check. The lookup requires the exact `mode` path, import and node checksums, node hierarchy and transforms, geometry flags, compression, meshes, parts and node maps.
+A vacant `zone_asset_datum` slot can use buffer bytes from the same disc's `ResourceIndex`. The owner and geometry type must match at each indexed source. The lookup requires the exact `mode` path, import and node checksums, node hierarchy and transforms, geometry flags, compression, meshes, parts and node maps.
+
+Some campaign models keep a local geometry definition with an explicitly empty page segment. `ResourceEntry::stripped_geometry` checks the geometry type, flags 2, bits 1 and all sixteen segment bytes set to `ff`. The local owner and datum salt must match. In this case `model::indexed_buffers` also compares the local definition bytes, root and fixups against the supplying definition. A damaged or partial segment stays on the local read path.
 
 The index reads the matching source spans on demand and bounds each span by the next segment on its page. All matching resource definitions, fixups and decoded buffers must agree. The model's loss record names the vacant slot and supplying resources. A missing or conflicting match is an export error.
 

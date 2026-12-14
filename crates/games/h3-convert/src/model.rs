@@ -153,21 +153,24 @@ fn indexed_buffers(
     path: &str,
     index: usize,
     rows: &[(String, h3_map::resource::ResourceData)],
+    local: Option<&h3_map::resource::ResourceData>,
     losses: &mut Vec<String>,
 ) -> Result<geometry::Buffers> {
     let Some((first, rest)) = rows.split_first() else {
         return Err(invalid(format!("{path}: empty render geometry resource {index}, no exact disc index match")));
     };
+    let agrees = |data: &h3_map::resource::ResourceData| {
+        data.root == first.1.root && data.definition == first.1.definition && data.fixups == first.1.fixups
+    };
+    if local.is_some_and(|r| !agrees(r)) {
+        return Err(invalid(format!("{path}: geometry resource {index} definition disagrees with {}", first.0)));
+    }
     let read = |(origin, data): &(String, h3_map::resource::ResourceData)| {
         geometry::read_buffers(data).map_err(|e| invalid(format!("{path}: {origin}: {e}")))
     };
     let buffers = read(first)?;
     for other in rest {
-        if first.1.root != other.1.root
-            || first.1.definition != other.1.definition
-            || first.1.fixups != other.1.fixups
-            || read(other)? != buffers
-        {
+        if !agrees(&other.1) || read(other)? != buffers {
             return Err(invalid(format!(
                 "{path}: ambiguous geometry for empty resource {index}: {} and {} disagree",
                 first.0, other.0
@@ -301,11 +304,20 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
         && let Some(resources) = &set.resources
     {
         let rows = resources.model_geometry(&path, &tag)?;
-        indexed_buffers(&path, index, &rows, &mut out.losses)?
+        indexed_buffers(&path, index, &rows, None, &mut out.losses)?
     } else {
         let geo = resource_of(&zone, id, datum, "render model geometry")?;
         let play = set.main.play()?;
-        geometry::read_buffers(&set.read_resource(&zone, &play, geo)?)?
+        let data = set.read_resource(&zone, &play, geo)?;
+        let entry = &zone.resources[geo];
+        if entry.salt == (datum >> 16) as u16 && entry.stripped_geometry(&zone, &play)
+            && let Some(resources) = &set.resources
+        {
+            let rows = resources.model_geometry(&path, &tag)?;
+            indexed_buffers(&path, geo, &rows, Some(&data), &mut out.losses)?
+        } else {
+            geometry::read_buffers(&data)?
+        }
     };
     for (i, (s, d)) in block(r, "meshes")?.iter().zip(&defs).enumerate() {
         let ty = int(s, "vertex_type")?;
