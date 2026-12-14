@@ -103,6 +103,8 @@ A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sid
 
 Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` when a room is still over the cap after six rounds of automatic portals, and `Build` when the scale is not finite and positive, the collision does not compile, or the rooms pass a limit.
 
+The collision is compiled from the colliding faces, so it must fit the collision BSP's own limits (32,767 surfaces, 65,535 2D references). A dense mesh passes them before it passes the room cap: name detail materials with `!` and add simpler faces named with `@`. The error says so.
+
 ### Rooms and portals
 
 A structure is drawn a room (cluster) at a time: from the camera's room the engine floods through portals and draws the rooms it reaches. One room holds at most 65,535 drawn corners and 65,535 indices (`ROOM_CAP`).
@@ -128,7 +130,7 @@ no +portal faces, fits one room  ->  one cluster, no portals (Brushed::zones = N
 | A face's room | The room holding most of its area (`Zoned::areas`). A face is whole when what lies outside that room is under 2% of it and under 0.02 square units. Otherwise it is cut on the plane of each portal joining its rooms, then down the BSP while a piece still spans rooms; texture coordinates and corner normals are interpolated | `place`, `cut` |
 | A face in no open leaf | The room just off it along its normal (0.01, 0.05, 0.2 units), else the nearest placed face's. Counted in `faces_unplaced` | `nudge`, `nearest` |
 | Rooms kept | Those with a drawn face or a portal, numbered in order; the rest fold into the first | `rooms` |
-| Automatic rooms | While a room is over the cap: planes across the longest axis of the drawn faces' bounds, between the quantiles of the room's face centroids, so each share is about 60% of the cap. Every plane of an import crosses the same axis, so the rooms are slabs: the flood makes a node for each chain of portals and stops at 256, and a grid's chains multiply. Six rounds, then `TooBig` | `zone`, `AUTO_ROUNDS`, `AUTO_FILL` |
+| Automatic rooms | While a room is over the cap: planes across the longest axis of the drawn faces' bounds, between the quantiles of the room's face centroids, so each share is about 60% of the cap. Every plane of an import crosses the same axis, so the rooms are slabs: the flood makes a node for each chain of portals and stops at 256, and a grid's chains multiply. Six rounds, then `TooBig`. An automatic portal is written as its plane's rectangle over the level's bounds grown by 1.0 | `zone`, `AUTO_ROUNDS`, `AUTO_FILL` |
 | Portal flags | From the portal material's symbols: `&` `0x1`, `<` `0x2` or `0x10` (closed to a camera behind the polygon as wound), `~` `0x8`, `}` `0x20`. Automatic portals have none | `portal_flags` |
 | Sky | A room with `+sky` faces shows the sky; a room without takes the nearest such room's through portals (`h1_convert::clusters::spread_skies`). With no `+sky` face every room shows it | `place_sky`, `kit::zoned_visibility` |
 | Limits | 512 clusters, 512 portals, 64 corners a portal | `Zones::check` |

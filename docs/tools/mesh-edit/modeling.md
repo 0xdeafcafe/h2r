@@ -529,7 +529,7 @@ as the "none" child), 255 references a leaf. `verify::check` is the
 acceptance and the check an edited BSP gets: `Bsp::validate`, rings of
 at most eight, every centroid walking its reference's 2D tree back to
 its surface, every reference on its leaf's path on its flip bit's side,
-and the leaf flag rule.
+and the leaf flag rule. A surface with no material (`NO_MATERIAL`, `0xffff`) passes, as retail structure surfaces carry it.
 
 **Clusters from portals** (`zones.rs`).
 `build_zoned(polygons, portals, options)` compiles the polygons with
