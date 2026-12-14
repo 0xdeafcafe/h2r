@@ -499,16 +499,9 @@ impl App {
             .collect();
         self.frame.drawer = snap["drawer"].as_str().and_then(Drawer::parse);
         self.frame.panels = std::array::from_fn(|i| PanelLayout::restore(&snap["panels"][i]));
-        // A session from before the dock kept the drawer's tab only.
-        let drawer = self.frame.drawer;
-        self.frame.docks = std::array::from_fn(|i| {
-            let mut dock = super::dock::Dock::restore(&snap["docks"][i]);
-            if dock.front_drawer() != drawer {
-                dock.set_drawer(drawer);
-            }
-            dock
-        });
-        self.frame.drawer_seen = drawer;
+        // A layout kept before the regions were fixed (a tree of splits
+        // and floating panels) gives the default (`Dock::restore`).
+        self.frame.docks = std::array::from_fn(|i| super::dock::Dock::restore(&snap["docks"][i]));
         self.frame.widths = super::frame::Widths::restore(&snap["widths"]);
         let home = &snap["tags_home"];
         self.frame.tags_home = super::frame::TagsHome {
@@ -603,9 +596,9 @@ mod tests {
         app.frame.level_tabs.insert("h2/ascension".into(), super::super::level_tab::LevelTab::Geometry);
         app.frame.level_tabs.insert("h2/lockout".into(), super::super::level_tab::LevelTab::Environment);
         app.frame.drawer = Some(Drawer::Problems);
-        app.frame.docks.iter_mut().for_each(|d| d.set_drawer(Some(Drawer::Problems)));
-        app.frame.docks[1].dock(super::super::dock::Panel::Tags, super::super::dock::Drop::Window(super::super::dock::Side::Right));
-        app.frame.docks[1].float(super::super::dock::Panel::Geometry, super::super::dock::Area::new(30.0, 40.0, 320.0, 480.0));
+        app.frame.docks[1].mirror_main();
+        app.frame.docks[1].side_hidden = true;
+        app.frame.docks[1].set_side_width(410.0);
         app.frame.panels[1].browser_on_right = true;
         app.frame.panels[1].locked = true;
         app.frame.widths.map_panel = Some(372.0);
@@ -627,6 +620,28 @@ mod tests {
         assert_eq!(next.frame.widths, app.frame.widths);
         assert_eq!(next.frame.level_tabs, app.frame.level_tabs);
         assert!(next.frame.home);
+    }
+
+    /// A session kept before the regions were fixed held each workspace's
+    /// dock as a tree of splits with floating panels: it loads, with the
+    /// default layout and the rest of the session kept.
+    #[test]
+    fn a_session_with_an_old_dock_tree_loads_the_default_layout() {
+        let mut app = App::new();
+        let mut snap = app.restore_snapshot();
+        let tree = json!({
+            "root": {"axis": "across", "ratio": 0.3, "auto": null, "pinned": true,
+                     "a": {"tabs": ["library", "world"], "active": "library"},
+                     "b": {"tabs": ["inspector", "outliner"], "active": "inspector"}},
+            "floats": [{"panel": "geometry", "rect": [30.0, 40.0, 320.0, 480.0]}],
+            "closed": ["console"]
+        });
+        snap["docks"] = json!([tree.clone(), tree]);
+        snap["drawer"] = json!("jobs");
+        app.frame.docks[1].mirror_main();
+        app.apply_restore(&snap);
+        assert_eq!(app.frame.docks, <[super::super::dock::Dock; 2]>::default());
+        assert_eq!(app.frame.drawer, Some(Drawer::Jobs));
     }
 
     #[test]

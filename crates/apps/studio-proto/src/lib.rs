@@ -126,8 +126,8 @@ pub mod method {
     /// Each BSP's lightmap on disk, the bake's state and the World's
     /// lighting views in one answer (docs/apps/studio/light-lens.md, "Lightmaps").
     pub const LIGHTING_LIGHTMAPS: &str = "lighting.lightmaps";
-    /// The Lightmaps window (Content > Lightmaps): open, close, its Bake
-    /// confirm and the World's shading.
+    /// The lightmaps in the World (Content > Lightmaps): show the
+    /// Environment tool's Bake section, and the World's shading.
     pub const LIGHTING_VIEW: &str = "lighting.view";
 
     pub const DOC_LIST: &str = "doc.list";
@@ -228,7 +228,7 @@ pub mod method {
     pub const CHAIN_FORWARD: &str = "chain.forward";
     pub const CHAIN_CLOSE: &str = "chain.close";
     pub const CHAIN_LAYOUT: &str = "chain.layout";
-    // Where each panel sits: read the dock, set a preset, move a panel
+    // The fixed regions: the side panel, its width, the drawer, the World tool
     // (api/layout.rs; docs/apps/studio/agent-api/agent-api-workspace.md).
     pub const LAYOUT_GET: &str = "layout.get";
     pub const LAYOUT_SET: &str = "layout.set";

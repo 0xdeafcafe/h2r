@@ -345,8 +345,9 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Content > Lightmaps: the glance at the open level's lightmaps
-    /// (`ui::lightmaps_window`, `lighting.view`).
+    /// Content > Lightmaps: the World's Environment tool on its Bake
+    /// section, each BSP's lightmap and the shading views
+    /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
     /// Content > Sky: the open level's Environment tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
@@ -1070,7 +1071,7 @@ pub struct App {
     pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
     /// The New asset window and the asset it is making (`app::new_asset`).
     pub new_asset: new_asset::NewAsset,
-    /// The Lightmaps window (`ui::lightmaps_window`).
+    /// The BSPs' atlas thumbnails in the Bake section (`app::lightmaps_view`).
     pub lightmaps_view: lightmaps_view::LightmapsView,
     /// The Environment tool's section (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
@@ -1843,9 +1844,9 @@ impl App {
             Action::BlockoutGrid(grid) => self.blockout_set_grid(grid),
             Action::SetLighting(lighting) => self.lighting = lighting,
             Action::OpenLightmaps => {
-                // The window shades the World: show the World with it.
-                self.bring_world_forward();
-                self.lightmaps_view.open = true;
+                if let Err(why) = self.show_lightmaps() {
+                    self.error(why);
+                }
             }
             Action::OpenSky => {
                 if self.choose_level_tab(level_tab::LevelTab::Environment) {
