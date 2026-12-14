@@ -563,7 +563,7 @@ fn ceiling(pose: &mut Pose, power: f32, limits: (f32, f32)) {
 /// the words Halo 1's vehicle pose reads ([`pose`]) before the update.
 fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>, out: &mut Tail) {
     if tail_words.graph {
-        out.events.push(pose(state, tail_words, phys));
+        out.events.push(pose(state, words, tail_words, phys));
         out.events.push(StepEvent::Animate);
     }
     let blur = ld(state.speed).abs() >= ld(words.blur_speed);
@@ -587,6 +587,9 @@ fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: 
 /// | slot 2 throttle (`0x3664d`) | the speed `+0x42c` over `vehi +0x2f8` or `+0x2fc` | `speed`, times 30 (a second's) |
 /// | slot 5 ground speed (`0x3678e`) | the travel `+0x438` over `vehi +0x310` (0 when that is not above 0) | `thrust` and `brake` |
 /// | none (the tread exports) | the treads' travel `+0x43c`, `+0x440` | `treads` |
+/// | none (the slide exports) | the slide `+0x430` | `slide`, times 30 |
+/// | none (export sources 33, 34) | the hover word `+0x444`, the flight word `+0x448` | `hover`, `flight` |
+/// | none (export source 1) | the speed `+0x42c` over the larger speed limit, 0 to 1 | `engine`, gear 0 |
 /// | suspension entry `i` (`0x367f0`) | the byte `+0x44c + i`, `ff` full | `suspension` |
 ///
 /// Slot 1 (roll) and slot 3 (velocity) are worked out from the body's
@@ -615,8 +618,10 @@ fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: 
 /// them.
 /// Ticks a second: Halo 1's speed is a tick's, Halo 2's a second's.
 const TICKS: f32 = 30.0;
+/// Halo 1's vehicles have no gears: they drive in one, Halo 2's first.
+const ONE_GEAR: u8 = 0;
 
-fn pose(state: &VehicleState, tail_words: &TailWords, phys: Option<&Phys>) -> StepEvent {
+fn pose(state: &VehicleState, words: &Vehicle, tail_words: &TailWords, phys: Option<&Phys>) -> StepEvent {
     let kept = |s: &&Suspension| {
         s.animation >= 0
             && usize::try_from(s.point)
@@ -632,12 +637,22 @@ fn pose(state: &VehicleState, tail_words: &TailWords, phys: Option<&Phys>) -> St
         .map(|(_, level)| level)
         .collect();
     let [wheels, left, right] = state.travel;
+    // The engine: Halo 1 has none of its own; its engine sound follows the
+    // speed absolute (export source 1, `0x35a70`), the speed over the
+    // larger speed limit, 0 to 1.
+    let top = ld(words.maximum_forward_speed).abs().max(ld(words.maximum_reverse_speed).abs());
+    let engine = st((ld(state.speed).abs() / top).clamp(0.0, 1.0));
     StepEvent::Pose {
         steering: state.turn,
         speed: state.speed * TICKS,
+        slide: state.slide * TICKS,
         thrust: wheels,
         brake: wheels,
         treads: [left, right],
+        hover: state.hover,
+        flight: state.flight,
+        engine,
+        gear: ONE_GEAR,
         suspension,
     }
 }

@@ -1022,13 +1022,18 @@ fn a_registered_steps_animation_runs_the_updates_tail_last() {
 #[test]
 fn a_registered_steps_pose_is_the_words_the_vehicle_pose_reads() {
     let mut body = vehicle();
-    let mut host = Fake { definition: definition(2, 0), ..Default::default() };
+    let mut host = Fake { definition: Definition { engine_top: 8.0, ..definition(2, 0) }, ..Default::default() };
     let pose = StepEvent::Pose {
         steering: 0.25,
         speed: 2.0,
+        slide: -0.5,
         thrust: 0.5,
         brake: 0.125,
         treads: [0.75, 1.5],
+        hover: 0.375,
+        flight: 0.625,
+        engine: 0.25,
+        gear: 0,
         suspension: vec![0, 0x80, 0xff],
     };
     emit(&mut host, &mut body, vec![pose], false);
@@ -1038,6 +1043,12 @@ fn a_registered_steps_pose_is_the_words_the_vehicle_pose_reads() {
     assert_eq!(body.part_field(VehiclePart::THRUST), 0.5);
     assert_eq!(body.part_field(VehiclePart::BRAKE), 0.125);
     assert_eq!(body.part_field(VehiclePart::TREADS), [0.75, 1.5]);
+    assert_eq!(body.part_field(VehiclePart::INPUT_358), -0.5);
+    assert_eq!(body.part_field(VehiclePart::INPUT_370), 0.375);
+    assert_eq!(body.part_field(VehiclePart::INPUT_374), 0.625);
+    // The engine's share of the definition's top angular velocity.
+    assert_eq!(body.part_field(VehiclePart::INPUT_378), 2.0);
+    assert_eq!(body.part_field(VehiclePart::HOLD), 0);
     assert_eq!(&body.body[0x368..0x370], [0.75f32.to_le_bytes(), 1.5f32.to_le_bytes()].concat());
     assert_eq!(&body.body[0x398..0x39c], &[0, 0x80, 0xff, 0]);
 }

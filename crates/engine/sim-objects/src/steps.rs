@@ -592,12 +592,28 @@ pub enum StepEvent {
     /// The host's animation update for the object, after the step.
     Animate,
     /// The words the host's vehicle pose and function exports read, as
-    /// the step leaves them for the vehicle's animation graph: the
-    /// steering, the speed, the front (`thrust`) and back (`brake`)
-    /// wheels' travel and the left and right treads' travel (each within
-    /// the wheel circumference), and one level per suspension entry of
-    /// the graph, in the graph's order (0 none to 255 full compression).
-    Pose { steering: f32, speed: f32, thrust: f32, brake: f32, treads: [f32; 2], suspension: Vec<u8> },
+    /// the step leaves them for the vehicle's animation graph and its
+    /// function exports: the steering, the speed and the slide (a
+    /// second's), the front (`thrust`) and back (`brake`) wheels' travel
+    /// and the left and right treads' travel (each within the wheel
+    /// circumference), the hover and flight words (0 to 1: how much the
+    /// vehicle is held up, a flier's thrust), the engine's speed as a share
+    /// of its top speed (0 to 1) and its gear, and one level per suspension
+    /// entry of the graph, in the graph's order (0 none to 255 full
+    /// compression).
+    Pose {
+        steering: f32,
+        speed: f32,
+        slide: f32,
+        thrust: f32,
+        brake: f32,
+        treads: [f32; 2],
+        hover: f32,
+        flight: f32,
+        engine: f32,
+        gear: u8,
+        suspension: Vec<u8>,
+    },
 }
 
 /// A host with nothing behind it: every step is unported there.
