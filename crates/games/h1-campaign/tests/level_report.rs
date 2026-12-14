@@ -209,8 +209,18 @@ fn check_lifepod_collision(scenario: &tags::repo::LooseTag, valley: &tags::repo:
         panic!("expected scenario and BSP trees");
     };
     let starts = child(s, &s.nodes[0], 0x100);
-    assert_eq!((starts.count, starts.size), (2, 0x34));
-    // Both players must start beyond the low rear edge of the hull.
+    assert_eq!((starts.count, starts.size), (4, 0x34));
+    // Two extra co-op starts share the first facing and clear every earlier seat.
+    for (i, row) in starts.bytes.chunks_exact(0x34).enumerate().skip(2) {
+        assert_eq!(f32_at(row, 12), f32_at(&starts.bytes, 12));
+        assert!(f32_at(row, 8).is_finite());
+        for previous in starts.bytes.chunks_exact(0x34).take(i) {
+            let dx = f32_at(row, 0) - f32_at(previous, 0);
+            let dy = f32_at(row, 4) - f32_at(previous, 4);
+            assert!(dx.hypot(dy) >= 0.5, "a30 co-op seat {i} overlaps another start");
+        }
+    }
+    // Both authored players must start beyond the low rear edge of the hull.
     for (row, expected) in starts.bytes.chunks_exact(0x34).zip([
         [31.25, -100.90, 58.63, 1.65455],
         [31.11, -99.98, 58.58, 1.69299],
