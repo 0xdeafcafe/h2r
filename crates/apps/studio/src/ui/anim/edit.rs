@@ -652,7 +652,7 @@ impl State {
                 .unwrap_or_else(|| plot_range(&points, axis_labels.len(), kind)),
         };
         ui.invisible_button("##anim-curve", plot.size);
-        ui.set_item_tooltip("Click to select or scrub · Double-click to insert · Drag to adjust · Esc cancels · Delete removes");
+        ui.set_item_tooltip("Select or scrub · Double-click to add · Drag to move · Esc cancels · Delete removes");
         plot.background(ui);
         for (axis, &colour) in AXES[..axis_labels.len()].iter().enumerate() {
             plot.line(ui, points.iter().map(|(f, v)| [*f, v[axis]]), colour);

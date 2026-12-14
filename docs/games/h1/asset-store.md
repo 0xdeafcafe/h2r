@@ -188,7 +188,7 @@ Each game defines a YAML content item of kind `sandbox` (`crates/tools/workspace
 |---|---|
 | `content/core/sandboxes/halo2.sandbox.yaml` | Halo 2's |
 | `content/halo1/sandboxes/halo1.sandbox.yaml` | Halo 1's (offered when the store has `halo1\` tags) |
-| `content/halo3/sandboxes/halo3.sandbox.yaml` | Halo 3's (offered when the store has `halo3\` tags and its player bipeds, the Spartan and the Elite; [weapons.md](../h3/weapons.md)) |
+| `content/halo3/sandboxes/halo3.sandbox.yaml` | Halo 3's Spartan, optional Elite and [weapons](../h3/weapons.md) |
 
 A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the tag that fills it; `characters`, `aliases`, [`weapon_list`](multiplayer/multiplayer-sandbox.md#starting-weapons-built), `starting` and `keep` complete the table, and `workspace::sandbox::resolve` drops rows whose tag the store lacks. The `globals` and `player.alarms` rows name the sheets that give a build Halo 1's global sounds, grenade rows, falling damage, announcer and HUD alarms ([global-sounds.md](assets/global-sounds.md)). A placed object takes the target's row for its role, is dropped on `none`, and is a build error with no row, alias or `none`. File fields, the example YAML and the resolution rules: [reference](notes/2026-12-05-asset-store-reference.md#the-sandbox-table).
 
@@ -202,7 +202,9 @@ The Weapons axis brings the source's store variants into the build. Missing port
 | `weapon.spiker` | Halo 3 Spiker | Needler | The same Brute graph supplies the rifle stance for `pistol:spr` when installed. |
 | `weapon.brute.shot` | Halo 2 Brute Shot | Rocket Launcher | For `support:bs`, the CE Spartan and Halo 2 players use their missile stance, the CE Elite uses its pistol stance and the Brute uses its rifle stance. |
 
-The resolver checks player dependencies separately for each mode. Multiplayer needs `player.multiplayer` and the configured `player.arms`. Campaign needs `player.campaign` and uses `player.campaign_arms` when the sandbox defines separate hands, or `player.arms` otherwise. An absent player model blocks only its own mode.
+Multiplayer needs `player.multiplayer` and the configured `player.arms`. Campaign needs `player.campaign` and uses `player.campaign_arms` when the sandbox defines separate hands, or `player.arms` otherwise. The full preset and the bipeds axis require the selected mode’s player. Both modes require the configured `player_globals` sheet.
+
+A game installed for just one mode can supply HUD, weapons, vehicles, gameplay and AI characters in the other mode. The HUD reads its interfaces from the installed player, and weapons bring that player’s first-person hands. For example, an installation of Halo 3 multiplayer maps can supply the HUD on a Halo 1 campaign level with a Halo 2 player. If neither player is installed, the resolver refuses that game’s axes.
 
 The `scoreboard` row names the multiplayer scoreboard HUD a build puts in the multiplayer globals ([h3/hud.md](../h3/hud.md#the-scoreboard)).
 
@@ -396,15 +398,16 @@ Both pages use **All**, **Gameplay**, **HUD**, **Weapons**, **Vehicles**,
 | Multiplayer and Firefight | Game Setup → **Sandbox Options** (`game_core::h1_options_row`, `content/ui/screens/h1-options.yaml`) |
 | Campaign | Skulls → **Sandbox** (`skulls.sandbox`, `h1_options::CampaignPage`). **Review Mission** precedes the seven settings. |
 
-A opens a picker with **Native** and the installed games
-(`game_core::sandbox::offers`). A saved choice remains visible until
-the player changes it. The lobby shows "Sandbox: Other Game" when
-any multiplayer option differs from `native`.
+A opens a picker with **Native** and the installed games. **All** and **Player** list games that supply a player for the current mode.
+The other five rows also list games installed for the other mode. A saved choice remains visible until the player changes it.
+
+The lobby shows "Sandbox: Other Game" when any multiplayer option differs from `native`.
 
 | Step | Where |
 |---|---|
-| the boot resolves the set against the store and puts its ids, none when no store level is served | `SandboxLevels::offered`, `boot::store_status::level_serve`, `game_core::sandbox::set_offered` |
-| each level's build checks every axis against the same ids | `Resolved::compose` |
+| the native and browser boots pass each game's player availability to the picker | `SandboxLevels::offered`, `vfs::level_map::SandboxOffer`, `game_core::sandbox::set_offered` |
+| the picker and sideways steps filter both modes by row | `h1_options::player_mode`, `game_core::sandbox::offers_for` |
+| the build checks the selected sources against the mode's player requirements | `Resolved::compose` |
 | a held choice outside them stays listed until changed away from | `h1_options::listed`, `Bindings::offer` |
 
 `game_core::sandbox` holds the id in force; the vfs level backend reads it

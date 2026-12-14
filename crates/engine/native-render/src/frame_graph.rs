@@ -584,16 +584,23 @@ impl<'a, 'g> Walk<'a, 'g> {
     }
 
     /// Anti-Aliasing: Edge ([`crate::smaa`]) on the scene's colour.
-    fn anti_alias(&mut self) {
-        let Some(scene) = self.target(TargetRef::SceneColour) else { return };
+    fn anti_alias(&mut self, for_grade: bool) -> Option<wgpu::TextureView> {
+        let scene = self.target(TargetRef::SceneColour)?;
         let scope = self.open(gfx::timing::StageKey::frame("smaa"));
-        let passes = self.targets.smaa(self.gpu.device, self.gpu.queue).apply(self.gpu.device, &mut self.encoder, &scene);
+        let smaa = self.targets.smaa(self.gpu.device, self.gpu.queue);
+        let (passes, smoothed) = if for_grade {
+            let (count, view) = smaa.for_grade(self.gpu.device, &mut self.encoder, &scene);
+            (count, Some(view))
+        } else {
+            (smaa.apply(self.gpu.device, &mut self.encoder, &scene), None)
+        };
         if let Some(scope) = scope {
             scope.close(None);
         }
         self.report.stages += 1;
         self.report.draws += passes;
         self.report.render_passes += passes;
+        smoothed
     }
 
     /// Clouds ([`crate::clouds`]) over the scene's colour for game view
@@ -699,6 +706,7 @@ impl<'a, 'g> Walk<'a, 'g> {
     /// grade.
     fn glamour(
         &mut self,
+        smoothed: Option<&wgpu::TextureView>,
         slot: Option<SlotAt>,
         camera: Option<RenderCamera>,
         view: &dyn Fn(SlotAt, (u32, u32)) -> ViewInputs,
@@ -717,7 +725,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         // planet across it cuts the glare as it cuts the light
         // (`day_cycle::Light::seen`, `sky_bodies::eclipse`).
         look.glare *= crate::sun_live::noted_light().map_or(1.0, |l| l.seen.clamp(0.0, 1.0));
-        let passes = self.targets.glamour(self.gpu.device).apply(
+        let passes = self.targets.glamour(self.gpu.device).record(
             self.gpu.device,
             &mut self.encoder,
             &scene,
@@ -725,6 +733,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             &look,
             sun,
             lens,
+            smoothed.map_or(crate::glamour::Input::Scene, crate::glamour::Input::Smoothed),
         );
         if let Some(scope) = scope {
             scope.close(None);
@@ -1911,16 +1920,17 @@ impl<'a, 'g> Stepped<'a, 'g> {
             }
             self.walk.stage(slot, &mut *stage, view);
         }
-        if self.smooth_after == Some(i) {
-            self.walk.anti_alias();
-        }
-        if self.grade_after == Some(i) {
+        // The scratch view lives only across these adjacent stages. With
+        // no grade at this op, Edge must finish in the scene attachment.
+        let grading = self.grade_after == Some(i);
+        let smoothed = if self.smooth_after == Some(i) { self.walk.anti_alias(grading) } else { None };
+        if grading {
             let slot = match &ops[i] {
                 FrameOp::Stage { slot, .. } => Some(*slot),
                 _ => None,
             };
             let lens = slot.filter(|_| !self.contact_drawn).and_then(|s| cameras.get(s.view));
-            self.walk.glamour(slot, lens, view);
+            self.walk.glamour(smoothed.as_ref(), slot, lens, view);
         }
     }
 

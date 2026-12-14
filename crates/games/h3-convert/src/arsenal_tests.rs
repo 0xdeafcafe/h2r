@@ -1386,6 +1386,67 @@ fn disc_the_player_globals_store_the_grenade_throwing_sounds() {
     assert!(sheet.tags.iter().any(|t| t.key.group == FourCC(*b"effe")), "no throwing effect written");
 }
 
+/// Narrows launches the same leg twice at separate markers. Keep both
+/// launches but export one solid moving model and its shader dependencies.
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC)"]
+fn disc_narrows_debris_keeps_its_body_and_rejects_unrepresentable_launches() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "chill").unwrap();
+    let halo2 = crate::tests::disc_halo2_globals();
+    let group = FourCc::new("effe").unwrap();
+    let owner = TagKey::new(FourCC(*b"scnr"), r"halo3\levels\multi\chill\chill");
+    let mut read = |path: &str| {
+        let id = set.main.find_tag(path, group).unwrap();
+        convert_refs(&mut set, "halo3\\", &halo2, None, &owner, &[(group, id)], None)
+    };
+    let legs = read(r"objects\gear\human\industrial\sawhorse\spawn_legs");
+    assert!(legs.keys[0].is_some(), "{:?}", legs.losses);
+    for tag in &legs.tags {
+        tag.to_store().unwrap_or_else(|e| panic!("{}: {e}", tag.key));
+    }
+    for group in [b"bloc", b"hlmt", b"mode", b"coll", b"phmo"] {
+        assert_eq!(legs.tags.iter().filter(|t| &t.key.group.0 == group).count(), 1, "{group:?}");
+    }
+    let shader = crate::shader::chart_key(
+        "halo3\\", r"objects\gear\human\industrial\shaders\sawhorse", crate::shader::Chart::None,
+    );
+    assert!(legs.materials.contains(&shader), "expected {shader}, got {:?}", legs.materials);
+    let effect = legs.tags.iter().find(|t| &t.key.group.0 == b"effe").unwrap();
+    let leg = legs.tags.iter().find(|t| &t.key.group.0 == b"bloc").unwrap();
+    assert!(leg.key.path.ends_with(r"\garbage\sawhorse_leg"));
+    let r = defs::from_built(h2(b"effe"), &effect.root).unwrap();
+    let Some(Val::Block(events)) = r.at("events") else { panic!("events") };
+    let Some(Val::Block(parts)) = events[0].at("parts") else { panic!("parts") };
+    assert_eq!(parts.len(), 2);
+    for (index, part) in parts.iter().enumerate() {
+        assert_eq!(part.at("location"), Some(&Val::Int(index as i64)));
+        assert_eq!(part.at("type_group"), Some(&Val::Int(u32::from_be_bytes(*b"obje").into())));
+        let Some(Val::Ref { target: Target::Id(id), .. }) = part.at("reference") else { panic!("reference") };
+        assert_eq!(effect.refs.key(*id), Some(&leg.key));
+    }
+    let physics = legs.tags.iter().find(|t| &t.key.group.0 == b"phmo").unwrap();
+    let body = physics.root.fixups.iter().find_map(|f| match &f.kind {
+        map::build::FixupKind::Block { count: 1, child } if f.offset == 0x38 => Some(&child.bytes),
+        _ => None,
+    }).expect("one rigid body");
+    assert_eq!(u16::from_le_bytes(body[0x1a..0x1c].try_into().unwrap()), 2);
+    // Source phmo rigid_bodies[0] + 0x5c. The root preserves its exact
+    // mass. Integrating the convex pieces from density rounds by one ULP.
+    let mass = 0x40c6_037f_u32;
+    assert_eq!(u32::from_le_bytes(physics.root.bytes[4..8].try_into().unwrap()), mass);
+    assert!(u32::from_le_bytes(body[0x3c..0x40].try_into().unwrap()).abs_diff(mass) <= 1);
+
+    let cover = read(r"objects\equipment\instantcover\fx\destruction\garbage_spawn");
+    assert!(cover.keys[0].is_some(), "{:?}", cover.losses);
+    assert_eq!(cover.tags.iter().filter(|t| &t.key.group.0 == b"bloc").count(), 2);
+    assert_eq!(cover.losses.iter().filter(|(_, why)| why.contains("relative_offset")).count(), 2);
+    let stand = read(r"objects\vehicles\shade\fx\destruction\trans_stand_destroyed");
+    assert!(stand.keys[0].is_none());
+    assert!(stand.tags.is_empty());
+    assert!(stand.losses.iter().any(|(_, why)| why.contains("velocity_orientation")));
+}
+
 /// Guardian's Spartan laser: its tracer (0.04 s) and firing (0.45 s)
 /// effects each play a projectile that carries the beam's contrail, the
 /// first-person twin of each beam left out, the beam's length 120, its
@@ -1447,6 +1508,100 @@ fn disc_guardian_s_battle_rifle_projectile_attaches_its_contrail() {
     let rate = f32::from_le_bytes(conts[0].root.bytes[0x4..0x8].try_into().unwrap());
     assert_eq!(rate, 150.0);
     assert!(c.losses.iter().any(|(_, l)| l.starts_with("contrail drawn as a Halo 2 contrail")), "{:?}", c.losses);
+}
+
+#[test]
+fn projectile_trail_scales_require_a_unique_supported_export_without_substitution() {
+    let mut data = vec![0; vehicle_functions::H3_HEADER_LEN];
+    data[8..12].copy_from_slice(&1f32.to_be_bytes());
+    let valid = FunctionSource {
+        import: "projectile_attach".into(),
+        export: "attached".into(),
+        data,
+        ..Default::default()
+    };
+    assert!(check_trail_scale(&[], "").is_ok());
+    assert!(check_trail_scale(&[], "attached").is_err());
+    assert!(check_trail_scale(std::slice::from_ref(&valid), "attached").is_ok());
+    assert!(check_trail_scale(&[valid.clone(), valid.clone()], "attached").is_err());
+    for bad in [
+        FunctionSource { data: vec![8], ..valid.clone() },
+        FunctionSource { import: "wingtip_contrail".into(), ..valid.clone() },
+        FunctionSource { flags: 0x10, ..valid.clone() },
+        FunctionSource { turn_off_with: "gate".into(), ..valid.clone() },
+        FunctionSource { scale_by: "multiplier".into(), ..valid },
+    ] {
+        assert!(check_trail_scale(&[bad], "attached").is_err());
+    }
+}
+
+/// A standalone effect cannot play a cont. Its owner must carry the actual
+/// references and drive them with the source function, where present.
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs ($H3_ISO, $H2_DISC)"]
+fn disc_projectile_trail_scales_and_narrows_owners() {
+    use tags::effects::function::Function;
+
+    let Some(path) = crate::tests::iso_path() else { return };
+    let halo2 = crate::tests::disc_halo2_globals();
+    for map in ["chill", "riverworld"] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let cases: &[(&str, usize, &str, &str, &str)] = if map == "chill" {
+            &[
+                ("hornet_bullet", 1, "root", "", ""),
+                ("machinegun_turret_bullet", 1, "root", "", ""),
+                ("assault_rifle_bullet", 1, "root", "", ""),
+                ("battle_rifle_bullet", 1, "root", "", ""),
+                ("carbine_slug", 2, "root", "", ""),
+                ("sniper_bullet", 3, "root", "", ""),
+                ("beam_rifle_beam", 3, "root", "", ""),
+                ("needler_shard", 1, "root", "attached", "projectile_attach"),
+            ]
+        } else {
+            &[("missile_pod_missile", 1, "exhaust", "exhaust_trail", "acceleration_range")]
+        };
+        for &(leaf, count, marker, scale, import) in cases {
+            let id = find(&set, "proj", leaf);
+            let mut cx = reference_context(&mut set, "halo3\\", &halo2, None, None);
+            let key = cx.projectile(id).unwrap_or_else(|e| panic!("{leaf}: {e}"));
+            let tag = cx.tags.iter().find(|t| t.key == key).unwrap();
+            tag.to_store().unwrap();
+            let r = defs::from_built(h2(b"proj"), &tag.root).unwrap();
+            let Some(Val::Block(attachments)) = r.at("object.attachments") else { panic!("{leaf}") };
+            assert_eq!(attachments.len(), count, "{leaf}: {:?}", cx.losses);
+            for a in attachments {
+                assert_eq!(a.at("marker"), Some(&Val::text(marker)), "{leaf}");
+                assert_eq!(a.at("primary_scale"), Some(&Val::text(scale)), "{leaf}");
+                let Some(Val::Ref { target: Target::Id(id), .. }) = a.at("type") else { panic!("{leaf}") };
+                let trail = tag.refs.key(*id).expect("attachment key");
+                assert_eq!(trail.group, FourCC(*b"cont"));
+                cx.tags.iter().find(|t| &t.key == trail).expect("trail tag").to_store().unwrap();
+            }
+            let Some(Val::Block(functions)) = r.at("object.functions") else { panic!("{leaf}") };
+            if scale.is_empty() {
+                assert!(functions.is_empty(), "{leaf}");
+                continue;
+            }
+            assert_eq!(functions.len(), 1);
+            let f = &functions[0];
+            assert_eq!(f.at("import_name"), Some(&Val::text(import)));
+            assert_eq!(f.at("output"), Some(&Val::text(scale)));
+            let Some(Val::Data(data)) = f.at("default_function") else { panic!("{leaf}") };
+            let curve = Function::parse(data).unwrap();
+            let samples = [0.0, 0.25, 1.0].map(|x| curve.evaluate(x, 0.0));
+            if scale == "attached" {
+                assert_eq!(samples, [1.0, 0.75, 0.0]);
+                let effect = cx.set.main.find_tag(r"objects\weapons\pistol\needler\fx\projectile", FourCc::new("effe").unwrap()).unwrap();
+                assert!(cx.effect(effect).unwrap().is_none());
+                for reason in ["part cntl left out", "part ltvl left out", NO_PART] {
+                    assert!(cx.losses.iter().any(|(_, why)| why.contains(reason)), "{reason}: {:?}", cx.losses);
+                }
+            } else {
+                assert_eq!(samples, [0.0, 0.25, 1.0]);
+                assert_eq!(f.at("flags"), Some(&Val::Flags(4)));
+            }
+        }
+    }
 }
 
 /// A vehicle collection holds its one vehicle at the weight 1, under the

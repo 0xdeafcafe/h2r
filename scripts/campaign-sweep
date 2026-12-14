@@ -57,42 +57,28 @@ target/play/h2 build $iso --tier $H2_TIER --out $image 2>&1 | tail -1
 h2=target/play/h2
 data=(); [ -n "${H2_DATA:-}" ] && data=(--data $H2_DATA)
 num() { print -r -- $1 | grep -o "\"$2\": *[0-9]*" | head -1 | grep -o '[0-9]*$' }
+# Both helpers cut everything before the first `{`, then parse the rest.
+json_from_brace() { awk '!f && /{/ { sub(/^[^{]*/, ""); f = 1 } f'; }
 # Fields of an `h2 agent` reply (JSON on stdin), tab-separated: each
 # argument is a dotted path into the result; a missing one prints `-`.
 fields() {
-  python3 -c '
-import json, sys
-text = sys.stdin.read()
-try:
-    v = json.loads(text[text.index("{"):])
-except ValueError:
-    v = {}
-v = v.get("result", v)
-def at(path):
-    x = v
-    for k in path.split("."):
-        x = x.get(k) if isinstance(x, dict) else None
-    return "-" if x is None else str(x).lower() if isinstance(x, bool) else str(x)
-print("\t".join(at(p) for p in sys.argv[1:]))
-' "$@"
+  json_from_brace | jq -Rrs --args '
+    (fromjson? // {}) as $r
+    | (if ($r | type) == "object" and ($r | has("result")) then $r.result else $r end) as $v
+    | [$ARGS.positional[]
+       | . as $path
+       | (try ($v | getpath($path | split("."))) catch null)
+       | if . == null then "-" else tostring end]
+    | join("\t")' "$@"
 }
 # `player.bot`'s params: on, with the route `campaign.route` gave (JSON on
 # stdin), each waypoint by its trigger volume's index.
 bot_params() {
-  python3 -c '
-import json, sys
-text = sys.stdin.read()
-try:
-    v = json.loads(text[text.index("{"):])
-except ValueError:
-    v = {}
-v = v.get("result", v)
-route = [{"trigger": e["index"]} for e in v.get("route", [])]
-p = {"on": True}
-if route:
-    p["route"] = route
-print(json.dumps(p))
-'
+  json_from_brace | jq -Rrsc '
+    (fromjson? // {}) as $r
+    | (if ($r | type) == "object" and ($r | has("result")) then $r.result else $r end) as $v
+    | ([($v.route // [])[] | {trigger: .index}]) as $route
+    | {on: true} + (if ($route | length) > 0 then {route: $route} else {} end)'
 }
 sum=$out/summary.tsv
 print -r -- $'level\tstate\tmap_ticks\tticks_per_s\tlast_map\treached\ttotal\tskipped\treplans\tdeaths\tbot\tgaps\tfirst_panic' > $sum

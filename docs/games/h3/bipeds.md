@@ -60,7 +60,7 @@ The converter marks the multiplayer Spartan (`mp_masterchief`) and Elite (`mp_el
 | `elite`, `elite_major` | `elite\elite` | `ai\generic` for Elite, `elite` for Major |
 | `ai\generic` | none | none |
 
-The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent.
+The converter checks each parent and promotion link, including the Elite’s promotion back to `elite_major`. It checks variant names and indices against the biped’s source `hlmt` and carries a single voice designator when present. General, vitality, placement, perception, look and ready rows follow the source, including empty blocks that inherit from the parent. The surprise distance moves from `+0x28` to `+0x30`, while matching template rows keep the three Halo 2 perception times because Halo 3 only supplies one.
 
 `characters/actor_colours.rs` copies named AI colour palettes from `bipd +0xd4` to Halo 2’s `unit.obje.change_colors` at `+0xac`. The [object shader](material-inputs.md#change-colours) receives the Brute’s two channels of twelve ranks and the Jackal’s three channels of minor and major colours. Each channel keeps its permutation order, names, weights and RGB bounds. Players and actors without named permutations keep their template channels.
 
@@ -68,7 +68,7 @@ The converter checks each parent and promotion link, including the Elite’s pro
 
 `ai::summit` reads the human, Brute and Elite Flood combat forms and the Stalker from `120_halo`. The shielded Elite shares the Elite biped and keeps its promotion link. The unitless Pure Form supplies the Flood actor class for the Stalker. The converter records the missing Stalker class and transformations as a loss.
 
-`ai::control_room` reads the Monitor and Johnson from this mission. Johnson's boss biped uses the Marine model's `johnson_dead` variant at index 35 and inherits Johnson's style and vitality. The Monitor uses its own model, collision and animation graph, with a single rigid body and no joints for its one solid shell. Its Halo 3 Guilty team maps to the Halo 2 Monitor's Sentinel team, whose allegiance changes in the encounter.
+`ai::control_room` reads Johnson, the Arbiter, the Elite promotion pair and both Monitor roles, including `monitor_combat` with its Monitor parent and model variant one. Johnson's boss biped uses the Marine model's `johnson_dead` variant at index 35 and inherits Johnson's style and vitality. The Monitor uses its own model, collision and animation graph, with a single rigid body and no joints for its one solid shell. Its Halo 3 Guilty team maps to the Halo 2 Monitor's Sentinel team, whose allegiance changes in the encounter.
 
 The Jackal keeps its minor, shieldless, sniper and major variants in source order, with the authored shield permutations on minors and majors. Halo 2 cannot express the unshielded condition on the inactive permutation. The importer reports and omits that visual transition so it cannot hide a shield at spawn.
 

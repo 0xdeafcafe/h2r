@@ -1,6 +1,6 @@
-# Merges take the lower count per line (`merge=ledger-min`, scripts/ledger-merge.py;
+# Merges take the lower count per line (`merge=ledger-min`, scripts/agenthooks/ledger.go;
 # register it once per clone: git config merge.ledger-min.driver
-# 'python3 scripts/ledger-merge.py %O %A %B'). After a merge, bless each line down
+# 'sh scripts/agent-hook ledger-merge %O %A %B'). After a merge, bless each line down
 # to its measured count: SEAM_LEDGER_BLESS=1 cargo xtask test -p sim-bridge
 # -E 'test(seam_ratchet)'. Bless never raises a line.
 # The objects row's four lifecycle slots (`0xb69d0`, `0xb6ab0`, `0xb6bb0`, `0xb6c50`, `engine::lifecycle_objects`) are `Slot::Native` in

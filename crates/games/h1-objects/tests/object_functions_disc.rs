@@ -190,14 +190,14 @@ fn engine_imports(strings: &[Option<String>]) -> Vec<(&'static str, Vec<String>)
 }
 
 fn tree_name(tree: &Tree, id: TagId) -> String {
-    if id.0 & 0xffff_0000 != h1_objects::convert::local(0).0 {
+    if h1_objects::convert::local_index(id).is_none() {
         return String::new();
     }
     tree.tags.get(id.0 as usize & 0xffff).map(|t| t.0.clone()).unwrap_or_default()
 }
 
 fn local(tree: &Tree, id: TagId) -> Option<&Converted> {
-    if id.0 & 0xffff_0000 != h1_objects::convert::local(0).0 {
+    if h1_objects::convert::local_index(id).is_none() {
         return None;
     }
     tree.tags.get(id.0 as usize & 0xffff).map(|t| &t.1)

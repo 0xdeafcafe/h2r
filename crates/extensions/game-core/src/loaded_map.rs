@@ -230,6 +230,7 @@ mod tests {
                 halo1_hud: false,
                 halo3_hud: true,
                 movement: String::new(),
+                game: "halo3".into(),
                 formats: table,
             }),
         );

@@ -4,6 +4,9 @@ use super::*;
 use crate::campaign::transition::Warehouse;
 #[path = "squads_pure.rs"]
 mod pure;
+#[path = "squads_workertown_exit.rs"]
+mod exit;
+pub use exit::{WorkertownExit, read_workertown_exit};
 #[path = "squads_combat.rs"]
 mod combat;
 pub use combat::{CombatWaves, read_floodgate_combat};

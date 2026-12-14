@@ -1134,7 +1134,8 @@ fn the_installed_list_is_the_hosted_catalogue() {
     *HOSTED.lock().unwrap() = catalogue;
     let z = hosted_level(" HALO3_zanzibar ").unwrap();
     assert_eq!(z.map_id, 0x99);
-    assert_eq!(z.scenario, r"scenarios\multi\halo3_zanzibar\halo3_zanzibar");
+    assert_eq!(z.scenario, r"t:\$C\4d53006400000102\halo3_zanzibar");
+    assert_eq!(hosted_level("turf").unwrap().scenario, r"t:\$C\4d53006400000103\Turf");
     assert_eq!(hosted_level("turf").unwrap().map_id, 0x9a);
     assert!(hosted_level("halo3_guardian").is_none());
     HOSTED.lock().unwrap().clear();

@@ -724,7 +724,7 @@ fn convert_and_enter<R: Read + Seek>(
     };
     let mut src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
     scenario::read_flock_params(m, &mut src);
-    let env_losses = environment_objects(set, &mut src);
+    let mut env_losses = environment_objects(set, &mut src);
 
     let (content, bsps) = if let Some(campaign) = inputs.campaign {
         if inputs.bsps.len() != campaign.mission.bsps.len() {
@@ -741,7 +741,18 @@ fn convert_and_enter<R: Read + Seek>(
 
     // The objects and skies, before the placeholders: their render models
     // name more material keys.
-    let mut objects = object_step(store, source, set, inputs, &src, content.sky_fallback, variants, step);
+    let mut children = BTreeMap::<Object, Vec<scenario::SkyAttachment>>::new();
+    for row in &src.sky_attachments {
+        if let Some(why) = &row.unsupported {
+            env_losses.push((row.child.key(prefix), format!("sky attachment for scenery {}: {why}", row.scenery_index)));
+            continue;
+        }
+        let parent = src.skies.get(row.sky_index).and_then(Option::as_ref)
+            .ok_or_else(|| format!("{path}: scenery {} references absent sky {}", row.scenery_index, row.sky_index))?;
+        children.entry(parent.clone()).or_default().push(row.clone());
+    }
+    let mut objects = object_step(store, source, set, inputs, &src, &children, content.sky_fallback, variants, step);
+    src.bound_sky_scenery = std::mem::take(&mut objects.bound_sky_scenery);
     objects.losses.extend(env_losses);
     character_step(store, source, set, inputs.globals, inputs.particles, inputs.sounds, &mut objects, variants, step)?;
     if inputs.campaign.is_some() {
@@ -930,6 +941,20 @@ fn convert_and_enter<R: Read + Seek>(
         Some(c) => scenario::campaign::convert_slots(&set.main, &c.mission, &c.opening, &src, &level, &c.slots),
         None => scenario::convert(&src, &level),
     }.map_err(|e| e.to_string())?;
+    if let Some(campaign) = inputs.campaign.filter(|c| source.stem == "020_base" && c.onward.len() == 2) {
+        let install = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::Hangar)
+            .and_then(|_| {
+                let written = objects.written.keys().cloned().collect();
+                scenario::campaign::schedule_hangar(&mut c, &set.main, &campaign.mission, &campaign.opening, &written)
+                    .map_err(|e| e.to_string())
+            });
+        if let Err(why) = install {
+            step.objects_failed += 1;
+            objects.losses.push((losses_key(&path), format!("Hangar A attack not scheduled: {why}")));
+        } else {
+            objects.losses.push((losses_key(&path), "Hangar A omits Marine encounters and orders, the crane Pelican, pilot physics and shadow toggles, recycling, music and dialogue. Loop 1 stops at the first return checkpoint.".into()));
+        }
+    }
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "070_waste") {
         let install = (|| -> Result<_, String> {
             if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::ArkBowl) {
@@ -948,9 +973,9 @@ fn convert_and_enter<R: Read + Seek>(
             objects.written.insert(graph.key, bytes);
             if let Some(why) = bowl_loss {
                 step.objects_failed += 1;
-                objects.losses.push((losses_key(&path), format!("Ark Bowl 1 placements not scheduled: {why}")));
+                objects.losses.push((losses_key(&path), format!("Ark placements not scheduled from {why}")));
             } else {
-                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked".into()));
+                objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits turret orders, allied migration, music, the Legendary crystal side thread and onward dispatch".into()));
             }
             Ok(candidate)
         })();
@@ -1003,7 +1028,45 @@ fn convert_and_enter<R: Read + Seek>(
                                         let station = h3_map::campaign::squads::read_substation(&set.main, &campaign.mission)
                                             .map_err(|e| e.to_string())
                                             .and_then(|actors| squads::combine_substation(&joined, &actors).map_err(|e| e.to_string()))
-                                            .and_then(|actors| schedule(&actors));
+                                            .and_then(|station| {
+                                                if campaign.onward.iter().any(|s| s.to == 7 && s.to_mask == 0x5e0) {
+                                                    let path_b = h3_map::campaign::squads::read_path_b(&set.main, &campaign.mission)
+                                                        .map_err(|e| e.to_string())
+                                                        .and_then(|actors| squads::combine_path_b(&station, &actors).map_err(|e| e.to_string()))
+                                                        .and_then(|actors| {
+                                                            if campaign.onward.iter().any(|s| s.to == 9 && s.to_mask == 0x7c0) {
+                                                                let ambush = h3_map::campaign::squads::read_ambush(&set.main, &campaign.mission)
+                                                                    .map_err(|e| e.to_string())
+                                                                    .and_then(|wave| squads::combine_ambush(&actors, &wave).map_err(|e| e.to_string()))
+                                                                    .and_then(|all| schedule(&all));
+                                                                match ambush {
+                                                                    Ok(pair) => {
+                                                                        objects.losses.push((losses_key(&path),
+                                                                            "Brute Ambush omits the Johnson vignette, sq_ba_cov_02, sq_ba_grunt_03, Phantom, task-based reinforcements, orders and chapter presentation".into()));
+                                                                        return Ok(pair);
+                                                                    }
+                                                                    Err(why) => {
+                                                                        step.objects_failed += 1;
+                                                                        objects.losses.push((losses_key(&path), format!("Brute Ambush squads not scheduled: {why}")));
+                                                                    }
+                                                                }
+                                                            }
+                                                            schedule(&actors)
+                                                        });
+                                                    match path_b {
+                                                        Ok(pair) => {
+                                                            objects.losses.push((losses_key(&path),
+                                                                "Path B AI objective changes, dialogue, navigation and music remain unlinked".into()));
+                                                            return Ok(pair);
+                                                        }
+                                                        Err(why) => {
+                                                            step.objects_failed += 1;
+                                                            objects.losses.push((losses_key(&path), format!("Path B squads not scheduled: {why}")));
+                                                        }
+                                                    }
+                                                }
+                                                schedule(&station)
+                                            });
                                         match station {
                                             Ok(pair) => {
                                                 objects.losses.push((losses_key(&path),
@@ -1132,10 +1195,10 @@ fn convert_and_enter<R: Read + Seek>(
             // Each branch is a strict superset of the preceding one. The
             // linker commits the squad palette and script table together.
             for waves in [Infection, Marines, Alley, Base] {
-                let warehouse_error = if let Some(switch) = campaign.onward.first() {
+                let warehouse_error = if let Some(slot) = campaign.slots.first().filter(|s| s.zone == 1) {
                     match scenario::campaign::schedule_warehouse_actors(
                         &mut c, &set.main, &campaign.mission, &campaign.opening,
-                        &switch.members, &written, waves,
+                        &slot.geometry.members, &written, waves,
                     ) {
                         Ok(omissions) => {
                             for why in omissions {
@@ -1173,7 +1236,7 @@ fn convert_and_enter<R: Read + Seek>(
             objects.losses.push((losses_key(&path), format!("Workertown encounter not scheduled: {why}")));
         } else {
             objects.losses.push((losses_key(&path),
-                "Workertown placement command scripts (including cs_wt_distance_mar and cs_wt_distance_01), AI task objectives, conditional distance reinforcements and dialogue are not linked. Alternate fireteam starts share a squad. Where installed, the timed swarm uses the authored dialogue timeout.".to_owned()));
+                "Workertown placement command scripts (including cs_wt_distance_mar and cs_wt_distance_01), task movement, the distance fire effect and dialogue are not linked. Alternate fireteam starts share a squad. Where installed, the timed swarm uses the authored dialogue timeout.".to_owned()));
         }
     }
     if let Some(campaign) = inputs.campaign.filter(|_| source.stem == "050_floodvoi")
@@ -1185,7 +1248,7 @@ fn convert_and_enter<R: Read + Seek>(
             ).map_err(|e| format!("Warehouse encounter: {e}"))?;
         }
         objects.losses.push((losses_key(&path),
-            "Floodgate placement command scripts, reinforcements requiring dynamic task membership, objective transfers, Marine infection, elite insertion pods, phantoms, dialogue, music, insertion points, navigation prompts and Floodship outro films are not linked".to_owned()));
+            "Floodgate placement command scripts, reinforcements requiring dynamic task membership, objective movement outside the Workertown to Room A order, task priorities and individual goal preferences, Marine infection, elite insertion pods, phantoms, dialogue, music, insertion points, navigation prompts outside the Workertown exit branch and Floodship outro films are not linked".to_owned()));
     }
     let built = c.to_store().map_err(|e| e.to_string())?;
     let out = store
@@ -1381,10 +1444,13 @@ pub(crate) fn ai_characters<R: Read + Seek>(
     for unit in units {
         // Each failure is recorded under that role's biped. Continue with
         // independent roles and their materials even on a partial disc.
-        let _ = unit_step(
+        if let Err(why) = unit_step(
             store, source, set, globals, &mut out, &mut variants, step,
             unit.role, unit.actor(), sounds, particles,
-        );
+        ) {
+            let key = TagKey::new(FourCC(*b"bipd"), format!("{}{}", Game::Halo3.prefix(), unit.biped));
+            step.unmapped.push((key, why));
+        }
     }
     step.losses.extend(out.losses);
     store_materials(store, source, set, &out.materials, &mut variants, step)
@@ -1783,6 +1849,8 @@ pub struct Objects {
     pub placed: BTreeMap<Object, Result<TagKey, String>>,
     /// Per sky object: the Halo 2 `sky `, or why there is none.
     pub skies: BTreeMap<Object, Result<TagKey, String>>,
+    /// Source scenery already present in a successfully stored sky model.
+    bound_sky_scenery: BTreeSet<usize>,
     /// Per Halo 3 sound scenery placed: the Halo 2 `ssce` and the Halo 3
     /// tag's distance and cone angle bounds, or why there is none.
     pub sounds: BTreeMap<Object, Result<(TagKey, [[f32; 2]; 2]), String>>,
@@ -1869,6 +1937,7 @@ fn object_step<R: Read + Seek>(
     set: &mut MapSet<R>,
     inputs: &LevelInputs<'_>,
     src: &scenario::Source,
+    children: &BTreeMap<Object, Vec<scenario::SkyAttachment>>,
     sky_fallback: [f32; 3],
     variants: &mut BTreeMap<TagKey, String>,
     step: &mut LevelStep,
@@ -1902,7 +1971,7 @@ fn object_step<R: Read + Seek>(
         |reader, (o, sky, placed)| {
             let mut local = h3_convert::objects::ModelLayouts::default();
             let prepared = reader.as_mut().ok().map(|reader| {
-                prepare_object(reader, &o, sky, sky_fallback, globals, sounds, particles, &mut local)
+                prepare_object(reader, &o, sky, children, sky_fallback, globals, sounds, particles, &mut local)
             });
             (o, sky, placed, local, prepared)
         },
@@ -1911,14 +1980,17 @@ fn object_step<R: Read + Seek>(
             // rebind that chain, or use the warm map if no cursor opened.
             let done = match prepared {
                 Some(done) if layouts.accept(local) => done,
-                _ => prepare_object(set, &o, sky, sky_fallback, globals, sounds, particles, &mut layouts),
+                _ => prepare_object(set, &o, sky, children, sky_fallback, globals, sounds, particles, &mut layouts),
             };
-            let result = done.and_then(|c| {
+            let result = done.and_then(|(c, bound)| {
                 for t in &c.tags {
                     let built = t.to_store().map_err(|e| format!("{}: {e}", t.key))?;
                     let bytes = tags::repo::format::encode(&built.tag);
                     if let Some(had) = out.written.get(&t.key) {
                         if *had != bytes {
+                            if !bound.is_empty() {
+                                return Err(format!("{}: conflicting attached sky model", t.key));
+                            }
                             out.losses.push((
                                 t.key.clone(),
                                 "converted two ways (by two objects); the first is kept".into(),
@@ -1931,6 +2003,7 @@ fn object_step<R: Read + Seek>(
                     note_variant(variants, &t.key, &put);
                     out.written.insert(t.key.clone(), bytes);
                 }
+                out.bound_sky_scenery.extend(bound);
                 let materials = out.object_materials(&o.group, placed, inputs.campaign.is_some());
                 materials.extend(c.materials.iter().cloned());
                 out.losses.extend(c.losses.iter().cloned());
@@ -1961,24 +2034,26 @@ fn prepare_object<R: Read + Seek>(
     set: &mut MapSet<R>,
     o: &Object,
     sky: bool,
+    children: &BTreeMap<Object, Vec<scenario::SkyAttachment>>,
     sky_fallback: [f32; 3],
     globals: &[String],
     sounds: &BTreeSet<TagKey>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
     layouts: &mut h3_convert::objects::ModelLayouts,
-) -> Result<h3_convert::objects::Object, String> {
+) -> Result<(h3_convert::objects::Object, BTreeSet<usize>), String> {
     let prefix = Game::Halo3.prefix();
     let id = h3_map::FourCc::new(&o.group).and_then(|g| set.main.find_tag(&o.path, g));
     match id {
         None => Err(format!("{}: not in the map", o.key(prefix))),
         Some(id) => std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             if sky {
-                h3_convert::objects::convert_sky(set, id, prefix, sky_fallback)
+                let rows = children.get(o).map_or(&[][..], Vec::as_slice);
+                h3_convert::objects::convert_sky_with_children(set, id, prefix, sky_fallback, rows)
             } else {
                 let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(sounds, set, id);
                 h3_convert::objects::convert_level_object(
                     set, id, prefix, globals, Some(&mut store_sound), particles, layouts,
-                )
+                ).map(|object| (object, BTreeSet::new()))
             }
         }))
         .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
@@ -2140,9 +2215,13 @@ fn character_step<R: Read + Seek>(
     let player = match source.level {
         LevelKind::Campaign => {
             unit_step(store, source, set, halo2, out, variants, step, "the Chief", Character::Player(&CHIEF), sounds, particles)?;
-            if source.stem == "070_waste" {
+            if source.stem == "020_base" {
+                for actor in h3_convert::characters::JUNGLE_ACTORS.into_iter().chain([h3_convert::characters::JACKAL_ACTOR]) {
+                    unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles)?;
+                }
+            } else if source.stem == "070_waste" {
                 for actor in h3_convert::characters::JUNGLE_ACTORS.into_iter()
-                    .chain([h3_convert::characters::JACKAL_ACTOR])
+                    .chain([h3_convert::characters::JACKAL_ACTOR, h3_convert::characters::HUNTER_ACTOR])
                 {
                     let _ = unit_step(store, source, set, halo2, out, variants, step, actor.biped(), actor, sounds, particles);
                 }
@@ -2272,6 +2351,7 @@ fn character_tag(tag: LooseTag) -> Result<Built, String> {
 }
 
 enum Encounter {
+    Hangar,
     ArkBowl,
     Storm,
     Crater,
@@ -2301,6 +2381,7 @@ fn encounter_characters<R: Read + Seek>(
         .filter(|k| k.group == FourCC(*b"bipd") || k.group == FourCC(*b"crea"))
         .cloned().collect();
     let export = match encounter {
+        Encounter::Hangar => h3_convert::characters::ai::hangar,
         Encounter::ArkBowl => h3_convert::characters::ai::ark_bowl,
         Encounter::Summit => h3_convert::characters::ai::summit,
         Encounter::ControlRoom => h3_convert::characters::ai::control_room,

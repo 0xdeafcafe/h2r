@@ -98,6 +98,10 @@ For centred grenade counts, `hud::piece` places the ink at (8, 11) HUD pixels fr
 
 Grenade selection controls the two grenade highlights. Other state words must admit an ordinary first-person multiplayer view. A gate that excludes that view appears by name in the loss report.
 
+A crosshair whose target word includes `weapon_crosshair_state.normal`
+uses its ordinary sprite with the same hand and zoom gates. Tracking-only
+and headshot-only overlays stay in the loss report.
+
 ### Meters
 
 Halo 2's meter shader fills where the texture's blue channel is below `hud_input1` ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement"). A Halo 3 meter takes a derived bitmap: `h3_assets::ramp::meter_ramp_masked` gives it the sprite's size, blue rising across the long side (left to right when wide, bottom to top when tall), and the art's shape (`ramp::mask`: the art's alpha, or the brighter of its red and green when the alpha is flat or next to nothing; never blue, which Halo 3 reads as the fill order), so bullet ticks fill tick by tick. The fill direction is **S**. A sprite whose art does not decode gets the opaque rectangle (`meter_ramp`), named in the report.

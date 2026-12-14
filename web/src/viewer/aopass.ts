@@ -30,7 +30,7 @@ export function skipsOcclusion(o: THREE.Object3D): boolean {
 /** The occlusion is worked out and denoised at this share of the picture's
  *  size each way and upsampled where it is applied: it is soft (a radius of
  *  a metre or so, then a blur), so the picture differs by less than the
- *  frame-to-frame noise of the sampling (bench/pngdiff.py), for about a
+ *  frame-to-frame noise of the sampling, for about a
  *  third of the pass's time. */
 export const AO_SCALE = 0.5;
 

@@ -455,6 +455,12 @@ overlap; they sum to the part of the frame's span that stamped passes
 account for, and the rest is untimed work (clears, copies) or the GPU idle
 between submits. Ranking and budgets use own time.
 
+A pass without timestamps can overlap the next timed pass. Its work may
+then count towards that pass’s own time. Inspect the CSV for untimed
+stages before attributing a long interval to one shader. The renderer
+timestamps the Halo 3 object and sky draws, sky bodies, water, ripples
+and transparent surfaces separately.
+
 The frame's own work is timed in slot `frame`: its clears (`clear`, and
 the mirror's depth clear, `mirrored`), edge anti-aliasing (`smaa`) and the
 present's blit to the window (`present`, the frame's last GPU work).
@@ -1021,7 +1027,7 @@ for the socket; a frame that finds the queue full is not read back.
 
 **Recording with game sound.** In a private local game with logical audio
 time (`H2_AUDIO_CLOCK=logical`, `H2_MIX_THREAD=0`), run
-`python3 scripts/agent-record.py "$H2_AGENT" reel.mp4 --ticks 300`.
+`scripts/agent-hook record "$H2_AGENT" reel.mp4 --ticks 300`.
 The recorder steps once per picture, streams RGBA to FFmpeg and reads
 the mixer every 12 ticks. It multiplexes [stereo PCM](agent-api-input.md#audiopcm)
 from the same ticks. A missing tick holds the preceding picture. The report

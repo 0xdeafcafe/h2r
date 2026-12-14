@@ -24,7 +24,7 @@ frame (after the last stage, before the HUD)
 | Stage | `frame_graph::exposure::Measure`, planned from [`install`] | nothing: it measures whatever `Live` is installed |
 | Clock | `Clock::ticks` | its ticks a second |
 
-Halo 3 supplies RING, RAMP, `GLOBALS_FEEDBACK`, its epsilon and `exposure_decode.wgsl` (`h3_render::exposure`, [Halo 3 exposure](../../../games/h3/materials.md)); its tests (`h3_exposure.rs`) pass unchanged. The engine stage plans only while a `Live` is installed, so Retail runs no stage.
+Halo 3 supplies RING, RAMP, `GLOBALS_FEEDBACK`, its epsilon and `native-render/src/surface_transfer.wgsl` (`h3_render::exposure`, [Halo 3 exposure](../../../games/h3/materials.md)); its tests (`h3_exposure.rs`) pass unchanged. The engine stage plans only while a `Live` is installed, so Retail runs no stage.
 
 ## Dynamic's band
 

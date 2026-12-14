@@ -58,18 +58,15 @@ fn def(g: &[u8; 4]) -> &'static StructDef {
     Defs::builtin().group(FourCC(*g)).unwrap()
 }
 
-const PLACEHOLDER: u32 = 0xffff_0000;
-
 /// What a placeholder datum names: a tree tag's group, a sound or a
 /// looping sound of the tree.
 fn resolve(tree: &Tree, id: TagId) -> Option<FourCC> {
     let k = id.0 as usize & 0xffff;
-    let kind = id.0 & PLACEHOLDER;
-    if kind == h1_objects::convert::local(0).0 {
+    if h1_objects::convert::local_index(id).is_some() {
         tree.tags.get(k).map(|t| t.1.group)
-    } else if kind == h1_objects::convert::sound(0).0 {
+    } else if id == h1_objects::convert::sound(k) {
         (k < tree.sounds.len()).then_some(FourCC(*b"snd!"))
-    } else if kind == h1_objects::convert::looping(0).0 {
+    } else if id == h1_objects::convert::looping(k) {
         (k < tree.loops.len()).then_some(FourCC(*b"lsnd"))
     } else {
         None

@@ -29,6 +29,85 @@ fn the_arguments_are_a_disc_maps_a_data_root_and_two_switches() {
 }
 
 #[test]
+fn rejected_tags_survive_cache_writes_from_other_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    begin_import(&mut store, "h3.test", false).unwrap();
+    let asset = built(Game::Halo3, "levels\\shared", 1);
+    let key = &asset.tag.key;
+    let other = source_of("chill", LevelKind::Multiplayer);
+    store.record_error("guardian", key, "missing source variant").unwrap();
+    store.record_error("shared-cast", key, "missing character texture").unwrap();
+    for _ in 0..2 {
+        store.put_built(&other, 1, &asset).unwrap();
+        assert!(store.is_errored_in("guardian", key));
+        assert!(store.is_errored_in("shared-cast", key));
+        assert!(!store.is_errored_in("chill", key));
+    }
+    store.clear_level_errors("guardian");
+    store.put_built(&source_of("guardian", LevelKind::Multiplayer), 1, &asset).unwrap();
+    assert!(!store.is_errored_in("guardian", key));
+    assert!(store.is_errored_in("shared-cast", key));
+    store.start_import("other", false);
+    store.put_built(&other, 1, &asset).unwrap();
+    assert!(!store.is_errored(key));
+}
+
+#[test]
+fn rejected_tags_survive_cache_hits_and_clear_on_successful_reconversion() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let k = built(Game::Halo3, "levels\\missing", 1).tag.key;
+    store.record_error("guardian", &k, "missing texture").unwrap();
+    store.record_error("other", &k, "unrelated").unwrap();
+    let mut actor = MapReport { stem: "shared-cast".into(), ..MapReport::default() };
+    actor.level.unmapped.push((k.clone(), "missing rig".into()));
+    let mut fresh = Summary { maps: vec![], shared: vec![actor] };
+    assert!(fresh.check_complete().is_err());
+    assert!(!fresh.shared[0].line().contains("level refused"));
+    cast_diagnostics(&mut store, &mut fresh.shared, true).unwrap();
+    store.commit().unwrap();
+    drop(store);
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let hit = MapReport::cached(&store, "guardian");
+    assert!(hit.skipped && hit.line().contains("1 unresolved"));
+    assert_eq!(hit.errors, [(k.clone(), "missing texture".into())]);
+    let mut cached = Summary { maps: vec![hit], shared: Vec::new() };
+    cast_diagnostics(&mut store, &mut cached.shared, false).unwrap();
+    assert_eq!(cached.rejection_count(), 2);
+    assert!(package::unit_result(&cached, "guardian").unwrap_err().contains("1 unresolved"));
+    let why = cached.check_complete().unwrap_err().to_string();
+    assert!(why.contains("guardian") && why.contains("shared-cast") && !why.contains("other"), "{why}");
+    store.clear_level_errors("guardian");
+    cast_diagnostics(&mut store, &mut Vec::new(), true).unwrap();
+    let mut clean = Summary { maps: vec![MapReport::cached(&store, "guardian")], shared: vec![] };
+    cast_diagnostics(&mut store, &mut clean.shared, false).unwrap();
+    clean.check_complete().unwrap();
+    assert!(store.is_errored_in("other", &k));
+}
+
+#[test]
+fn incomplete_import_keeps_both_map_failures_and_entered_tag_rejections() {
+    let mut entered = MapReport { stem: "chill".into(), ..MapReport::default() };
+    entered.level.entered = true;
+    let k = built(Game::Halo3, "levels\\bad", 1).tag.key;
+    entered.errors.push((k.clone(), "bitmap".into()));
+    entered.level.unmapped.push((k, "placement".into()));
+    let failed = MapReport { stem: "missing".into(), failed: Some("bad map".into()), ..MapReport::default() };
+    let clean = MapReport { stem: "clean".into(), skipped: true, ..MapReport::default() };
+    let shared = MapReport { stem: "shared-cast".into(), errors: entered.errors.clone(), ..MapReport::default() };
+    let sum = Summary { maps: vec![entered, failed, clean], shared: vec![shared] };
+    let why = package::unit_result(&sum, "chill").unwrap_err();
+    assert!(why.contains("2 unresolved") && why.contains("errors.txt"), "{why}");
+    assert_eq!(package::unit_result(&sum, "missing").unwrap_err(), "bad map");
+    assert!(package::unit_result(&sum, "unreported").is_err());
+    package::unit_result(&sum, "clean").unwrap();
+    let why = sum.check_complete().unwrap_err().to_string();
+    assert!(why.contains("chill: 2 unresolved") && why.contains("missing: not imported: bad map"), "{why}");
+    Summary::default().check_complete().unwrap();
+}
+
+#[test]
 fn a_halo3_store_keeps_halo3_keys_in_its_own_folder_and_refuses_halo1_ones() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
@@ -326,6 +405,13 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert!(m.level.entered, "{:?}", m.level.refused);
     let scenario = m.level.scenario.clone().expect("the scenario was read");
     assert_eq!(scenario.path, "halo3\\levels\\multi\\guardian\\guardian");
+    // The waypoint and ring panels use diffuse glow. The editor gizmo
+    // adds a single overlay map. All must reach the native family.
+    for (_, why) in m.errors.iter().chain(&m.level.unmapped) {
+        for rejected in ["no native family (self_illumination=self_illum_times_diffuse)", "no native family (overlay=additive)"] {
+            assert!(!why.contains(rejected), "Guardian still uses a placeholder for {rejected}");
+        }
+    }
 
     let store = Store::open_game(Game::Halo3, &root).unwrap();
     let keys = store.keys().count();
@@ -338,11 +424,21 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert!(!store.refused_levels().contains_key("guardian"));
     assert_eq!(store.converter().as_deref(), Some(converter_version().as_str()));
     let variant = store.level("guardian").unwrap().variants[&hud].clone();
+    let expected: BTreeSet<_> = store.error_lines().into_iter()
+        .filter(|(stem, _, _)| *stem == "guardian" || stem.starts_with("shared-"))
+        .filter_map(|(stem, key, why)| Some((stem.to_owned(), key.clone(), why?.to_owned())))
+        .collect();
+    assert_eq!(sum.check_complete().is_ok(), expected.is_empty());
     drop(store);
 
     // Again: skipped as imported; forced, every key is reused and the errors are the same.
     let again = import(&req, &mut |_| {}).unwrap();
     assert!(again.maps[0].skipped);
+    let retained: BTreeSet<_> = again.maps.iter().chain(&again.shared)
+        .flat_map(|m| m.errors.iter().map(move |(key, why)| (m.stem.clone(), key.clone(), why.clone())))
+        .collect();
+    assert_eq!(retained, expected);
+    assert_eq!(again.check_complete().is_ok(), expected.is_empty());
     let forced = import(&Request { force: true, ..req }, &mut |_| {}).unwrap();
     let f = &forced.maps[0];
     assert_eq!((f.bitmaps.new, f.bsps.new, f.sounds.looping.new, f.sounds.sounds.new), (0, 0, 0, 0));
@@ -772,7 +868,7 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
     use tags::geometry::TagView;
 
     let ai = ScenarioAi::read_map(map).unwrap();
-    assert_eq!(ai.squads.len(), 63, "{sandbox}");
+    assert_eq!(ai.squads.len(), 103, "{sandbox}");
     let metadata = tags::object::Metadata::read(map).unwrap();
     let view = TagView::new(&metadata.bytes, metadata.base);
     let word = |b: &[u8], off: usize| u32::from_le_bytes(b[off..off + 4].try_into().unwrap());
@@ -791,6 +887,16 @@ fn check_jungle_cast<R: std::io::Read + std::io::Seek>(map: &mut map::Map<R>, sa
         (50, "jackal_sniper", 2, "sniper"),
         (55, "jackal", 0, "minor"),
         (62, "jackal_sniper", 2, "sniper"),
+        (63, "jackal_sniper", 2, "sniper"),
+        (68, "jackal_sniper", 2, "sniper"),
+        (78, "jackal_sniper", 2, "sniper"),
+        (80, "jackal_sniper", 2, "sniper"),
+        (81, "brute_captain_no_grenade", 1, "captain"),
+        (82, "brute_captain_no_grenade", 1, "captain"),
+        (83, "grunt", 0, "minor"),
+        (88, "brute_captain_no_grenade", 1, "captain"),
+        (92, "jackal_sniper", 2, "sniper"),
+        (102, "jackal_sniper", 2, "sniper"),
     ] {
         let squad = &ai.squads[i];
         assert!(squad.character >= 0, "{sandbox}: {} lacks a character", squad.name);
@@ -883,12 +989,12 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
         .filter(|(_, reason)| reason.contains("not scheduled"))
         .collect();
     assert!(schedule_failures.is_empty(), "incomplete Sierra encounters: {schedule_failures:?}");
-    assert_eq!(block(scnr, 0x1b8).count, 11);
-    assert_eq!(block(scnr, 0x1c0).count, 8);
+    assert_eq!(block(scnr, 0x1b8).count, 15);
+    assert_eq!(block(scnr, 0x1c0).count, 15);
     assert_eq!(block(scnr, 0x238).size, 20);
     let squads = block(scnr, 0x160);
-    // Crater through Substation, including the Path B ridge sniper.
-    assert_eq!((squads.count, squads.size), (63, 0x74));
+    // Crater through Brute Ambush, including the split sniper starts.
+    assert_eq!((squads.count, squads.size), (103, 0x74));
     for (i, count) in [
         4, 1, 4, 1, 1, 4, 3,
         1, 1, 4, 8, 4, 4, 1, 1, 4, 2,
@@ -896,6 +1002,9 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
         1, 1, 3, 4, 2, 2, 1, 1, 1, 4, 2, 4,
         2, 2, 3, 1, 1, 6, 1, 1, 6, 1, 1, 6,
         3, 3, 1, 1, 1, 2, 1, 1, 6, 1, 1, 6, 1,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+        1, 2, 4, 1, 1, 4, 1, 1, 4, 6, 6,
+        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
     ].into_iter().enumerate() {
         assert_eq!(block(squads, i as u32 * squads.size + 0x48).count, count);
     }
@@ -1040,6 +1149,35 @@ fn campaign_cast_sources_prefer_complete_coverage_and_resolve_split_roles_once()
 }
 
 #[test]
+fn rejected_tags_survive_cache_hits_with_a_smaller_cast_selection() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let mut source = MapReport { stem: "020_base".into(), ..MapReport::default() };
+    source.level.entered = true;
+    let missing = (TagKey::new(FourCC(*b"snd!"), "sample"), String::from("empty page"));
+    let unrelated = (TagKey::new(FourCC(*b"bitm"), "hud"), String::from("no glyphs"));
+    source.errors.extend([missing.clone(), unrelated]);
+    source.cast_error_count = 1;
+    store.record_errors(&source.stem, source.errors.iter().map(|(k, why)| (k, why.as_str()))).unwrap();
+    let maps = [source];
+    let mut cast = vec![MapReport { stem: "shared-020_base".into(), ..MapReport::default() }];
+    assert!(cast_sounds(&maps, "020_base", &mut cast[0]).is_some());
+    cast_diagnostics(&mut store, &mut cast, true).unwrap();
+    distinct_cast_errors(&maps, &mut cast);
+    assert_eq!(maps[0].rejection_count(), 2);
+    assert_eq!(cast[0].rejection_count(), 0);
+    store.commit().unwrap();
+    drop(store);
+    let mut store = Store::open_game(Game::Halo3, dir.path()).unwrap();
+    let mut warm = vec![];
+    cast_diagnostics(&mut store, &mut warm, false).unwrap();
+    distinct_cast_errors(&[MapReport::cached(&store, "guardian")], &mut warm);
+    assert_eq!(warm[0].errors, [missing]);
+    distinct_cast_errors(&[MapReport::cached(&store, "020_base")], &mut warm);
+    assert_eq!(warm[0].rejection_count(), 0);
+}
+
+#[test]
 fn campaign_cast_reuses_only_the_exact_completed_export() {
     let rows: Vec<_> = ["other", "skipped", "failed", "incomplete", "selected"]
         .into_iter()
@@ -1052,10 +1190,11 @@ fn campaign_cast_reuses_only_the_exact_completed_export() {
             report
         })
         .collect();
-    let selected = cast_sounds(&rows, "selected").unwrap();
+    let mut cast = MapReport::default();
+    let selected = cast_sounds(&rows, "selected", &mut cast).unwrap();
     assert_eq!(selected.len(), 1);
     assert!(selected.iter().all(|k| k.path == "selected"));
     for name in ["skipped", "failed", "incomplete", "absent"] {
-        assert!(cast_sounds(&rows, name).is_none());
+        assert!(cast_sounds(&rows, name, &mut cast).is_none());
     }
 }

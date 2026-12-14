@@ -1214,19 +1214,17 @@ describes.
   game disc), lists its units (the Halo 1 store import and the Map Pack are
   one unit each) and converts the ones it is given, saying each as it
   finishes. Its own lines go through the run's `say`, never to stdout or
-  stderr, since `h2 import`'s screen may own the terminal. `h2` has two: `h1_import_package::Halo1` (the store import)
-  and `mappack_cmd::package::MapPack`.
-- **Stamps.** `<data>/packages/stamps/<package>.toml` holds, per item,
-  the key each unit was converted with, or why it failed. A unit's key
-  (`workspace::unit_key`) covers the converter's version
-  (`h1_store_import::converter_version`, the Map Pack stamp's version), the
-  input's identity (the disc's size and modification time), the settings
-  and the unit. The stamp is written after every unit, so a run that
-  stops resumes with the units it had not reached; a unit whose key moved
-  or whose output is gone converts again on its own; a unit that failed
-  with the same key is not tried again until `--force`. The Halo 1
-  import's own `import.stamp` and the Map Pack's `mappack.stamp` are kept
-  in step, so `h2 import halo1` and `h2 import-mappack` share the work.
+  stderr, since `h2 import`'s screen may own the terminal. The converters
+  include Halo 1, Halo 3 and the Map Pack.
+- **Stamps.** `<data>/packages/stamps/<package>.toml` records each unit's
+  key or failure after conversion so an interrupted run can resume.
+  `workspace::unit_key` covers the converter version, disc size and
+  modification time, settings and unit. The Halo 1 and Map Pack imports
+  share the work through their own `import.stamp` and `mappack.stamp`.
+- **Retries.** A changed key or missing output triggers conversion of
+  that unit. A failed unit records whether it left output (`had_output`).
+  If that output disappears, prepare retries the unit. A failure that
+  left no output waits for a changed key or `--force`.
 - **No disc.** A converter that finds no input gives its reason. With
   nothing converted before (no stamp entry, and `Converter::kept` false:
   no output of the converter's own command), the stamp records the
@@ -1235,8 +1233,7 @@ describes.
   set prepare runs on, so a disc that has arrived is found. Output
   converted before keeps the package on when the disc is taken away.
 - **When it runs.** `h2 package prepare` converts, with progress; a unit
-  that failed is stamped failed under its key (converter version, input,
-  settings) and is not tried again until one changes or `--force`.
+  that failed keeps its error until a retry under the rules above.
   `h2 play`, `h2 run` and `h2 serve` call `package_prepare::before_boot`
   before they boot, which runs `import_cmd::at_start` ([h2 import](../cli/import.md#at-start)):
   each source the disc folder holds that `workspace::pending` finds stale

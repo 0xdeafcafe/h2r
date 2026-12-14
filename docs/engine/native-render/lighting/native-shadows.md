@@ -116,6 +116,12 @@ flowchart LR
 | Tiles | Each caster skinned on the CPU and drawn into its tile of one depth atlas along its lighting sample's direction; the frame's first stage plans every view's tiles, then skins and uploads only the casters whose tiles it redraws | `sun_tiles`, `sun_tiles_gpu::SunShadows`, `frame_graph::shadows` |
 | Receivers | The structure parts of the view's clusters and of the placements its layer items name that the tile reaches, at the scene's W-buffer depth; no object receives, the caster included | `frame_graph::shadows::receiver_parts`, `sun_casters::WorldReceivers::shadow_parts`, `SunShadows::prepare_receivers` |
 
+A level that supplies its own lighting projects along the normalized primary
+direction. For a projected tile, `CasterModels::tile_direct_share` scales
+the caster strength after Glamour by the share of direct light at the
+body's sphere. The default share is one. The live sun's cascades use the
+original admission strength independently of this baked light fit.
+
 Retail projects an object's shadow on the environment, never on a character's body. Objects are not receivers here either: a receiver body is re-skinned on the CPU from the default variant and LOD, not from the sections the frame drew, so its depth missed the drawn body's and the multiply laid dark streaks and whole near-black bodies over characters and cutscene actors (`render.toggle pass.shadows` A/B, 2026-11-30). Test: `only_the_structure_receives_an_object_shadow`.
 
 Casters are skinned on the CPU (`sun_casters::skin_within`) from the caster's node matrices, which a blended display frame replaces with its instance's blended nodes (`FrameScene::nearby_casters`, `Blended::apply`; test `a_shadow_caster_that_is_an_instance_takes_the_blended_nodes`). The Dynamic cascades take the same nodes (`Stage::set_casters`). A triangle with a vertex weighted on a node the scene does not hold, or on a matrix no build wrote (all three axes zero), is left out and logged once: skinned, it would reach to the world origin as a long dark streak. Test: `a_triangle_on_an_unwritten_or_missing_node_is_left_out_of_the_mesh`.

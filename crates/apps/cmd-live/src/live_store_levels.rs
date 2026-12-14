@@ -44,7 +44,13 @@ fn game_of(game: Game) -> &'static str {
     game.dir()
 }
 
-/// The store, and its levels' builder, as the game boots them (no packages).
+/// Loads the content packages the game boots with (`boot::packages::baked`),
+/// which carry the Halo 1 and Halo 3 sandboxes a level's image is built
+/// against. The `h2` binary sets it at start; this crate cannot name
+/// `boot`. Unset, levels are built against no packages and fail.
+pub static PACKAGES: std::sync::OnceLock<fn() -> Vec<workspace::Loaded>> = std::sync::OnceLock::new();
+
+/// The store, and its levels' builder, as the game boots them.
 fn builds(data: &Path) -> Result<(workspace::level_sandbox::SandboxLevels, PathBuf), String> {
     let store = content::store::tags_root(data);
     if !store.is_dir() {
@@ -55,7 +61,7 @@ fn builds(data: &Path) -> Result<(workspace::level_sandbox::SandboxLevels, PathB
     let (levels, _) = workspace::level_sandbox::SandboxLevels::for_set_keys(
         store.clone(),
         images,
-        Vec::<workspace::Loaded>::new(),
+        PACKAGES.get().map(|load| load()).unwrap_or_default(),
         &keys,
     )?;
     Ok((levels, store))

@@ -2,6 +2,8 @@
 //! uses real destination placements and synthetic BSP descriptors. The
 //! geometry is checked separately by the composition tests.
 use super::super::*;
+#[path = "campaign/workertown_exit_tests.rs"]
+mod exit;
 use hs::vm::mock::{Policy, RecordingEngine};
 use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
 
@@ -148,9 +150,10 @@ fn check_route<R: Read + Seek>(
         }
     }
     if last == 5 {
-        check_room_a(&c, map, mission, opening, &members, bytes);
+        check_room_a(&c, map, mission, opening, &members, bytes, false);
     } else if last == 6 {
         install_ship(&mut c, map, mission, opening, &members);
+        check_room_a(&c, map, mission, opening, &members, bytes, true);
     }
     schedule_warehouse(&mut c, map, mission, opening, &members).unwrap();
     let linked = c.root.clone();
@@ -229,7 +232,7 @@ fn check_route<R: Read + Seek>(
     assert_eq!(vm.global(1).unwrap().short(), 13);
     assert_eq!(vm.global(wh).unwrap().short(), 1);
     assert_eq!(host.counts.get(&588), Some(&6));
-    assert_eq!(host.counts.get(&258), Some(&4));
+    assert_eq!(host.counts.get(&258), Some(&7));
     assert!(!host.counts.contains_key(&52));
     let saved = vm.export_state().encode();
     let mut resumed = Vm::new(&scenario, &catalog, &image);
@@ -306,7 +309,7 @@ fn check_route<R: Read + Seek>(
             // are both pending, with the previous doors already retired.
             assert_eq!((next, lake), (6, 0));
             assert_eq!(lake_saves, [0]);
-            assert_eq!(host.counts.get(&258), Some(&12));
+            assert_eq!(host.counts.get(&258), Some(&15));
             let saved = resumed.export_state().encode();
             resumed = Vm::new(&scenario, &catalog, &image);
             resumed
@@ -347,27 +350,29 @@ fn check_route<R: Read + Seek>(
         .iter()
         .map(|call| f32::from_bits(call.arguments[1]))
         .collect();
-    let expected = [0.75, 0.75, 0.75, 0., 0., 0., 1., 0., 0., 1., 0.85, 0.];
+    let expected = [
+        0.75, 0.75, 0.875, 0.75, 0., 0.875, 1., 0., 0., 1., 0., 0., 1., 0.85, 0.,
+    ];
     assert_eq!(
         positions,
         &expected[..if lakebed {
-            12
+            15
         } else if retire {
-            7
+            10
         } else {
-            4
+            7
         }]
     );
-    assert!(doors[..2].iter().all(|c| c.tick < 50));
-    assert!(doors[2..4].iter().all(|c| (50..100).contains(&c.tick)));
+    assert!(doors[..3].iter().all(|c| c.tick < 50));
+    assert!(doors[3..7].iter().all(|c| (50..100).contains(&c.tick)));
     assert!(
         doors
             .iter()
-            .skip(4)
+            .skip(7)
             .take(3)
             .all(|c| (100..180).contains(&c.tick))
     );
-    assert!(doors.iter().skip(7).all(|c| c.tick >= 180));
+    assert!(doors.iter().skip(10).all(|c| c.tick >= 180));
     // The identity fixture emits 28 scenery and 98 crates. One other
     // crate has no BSPs and the campaign writer excludes direct bipeds.
     // Warehouse retires 50 scenery and 70 crates between its two closing
@@ -419,6 +424,7 @@ fn check_room_a<R: Read + Seek>(
     opening: &Opening,
     members: &[ZoneMember],
     bytes: &[u8],
+    ship: bool,
 ) {
     use super::tests::child;
     use h3_map::campaign::{
@@ -437,7 +443,41 @@ fn check_room_a<R: Read + Seek>(
         written.extend(squads::required(&actors).unwrap());
         waves.push(actors);
     }
+    // Synthetic descriptors model the full graph in destination slot one.
+    // Independent graph tests exercise the rebasing at composition time.
+    let mut members: Vec<_> = members.iter().cloned().map(|source| {
+        let (clusters, sectors) = match source.bsp_index {
+            0 => (0..31, 0..5322),
+            1 => (31..48, 5322..6889),
+            2 => (48..55, 6889..7381),
+            7 => (55..56, 7381..7570),
+            _ => unreachable!(),
+        };
+        crate::structure::zone::Member {
+            source, checksum: 0, clusters, sectors: Some(sectors),
+            placements: 0..0, materials: 0..0, surfaces: vec![],
+        }
+    }).collect();
     let mut converted = base.clone();
+    if ship {
+        let saved = members[1].sectors.take();
+        let mut partial = base.clone();
+        let omitted = schedule_warehouse_actors(
+            &mut partial, map, mission, opening, &members, &written, selection,
+        ).unwrap();
+        assert_eq!(omitted.len(), 1);
+        assert!(omitted[0].contains("missing complete Warehouse navigation"));
+        assert!(!partial.root.fixups.iter().any(|f| matches!(f.offset, 0x168 | 0x240)));
+        assert!(fade::tests::decode(&partial.root).script("cs_wt_navpoint_end").is_ok());
+        members[1].sectors = saved;
+        let skipped = schedule_warehouse_actors(
+            &mut converted, map, mission, opening, &members, &written, selection,
+        ).unwrap();
+        assert!(skipped.is_empty(), "{skipped:?}");
+        check_disposal(&converted.root, bytes);
+        exit::check(&converted.root, bytes);
+        return;
+    }
     let mut missing = written.clone();
     missing.retain(|key| !key.path.ends_with("flood_infection"));
     assert!(
@@ -446,7 +486,7 @@ fn check_room_a<R: Read + Seek>(
             map,
             mission,
             opening,
-            members,
+            &members,
             &missing,
             WorkertownWaves::Marines
         )
@@ -458,7 +498,7 @@ fn check_room_a<R: Read + Seek>(
     let mut no_carrier = written.clone();
     no_carrier.retain(|key| !key.path.ends_with("flood_carrier"));
     let skipped = schedule_warehouse_actors(
-        &mut partial, map, mission, opening, members, &no_carrier, selection,
+        &mut partial, map, mission, opening, &members, &no_carrier, selection,
     ).unwrap();
     assert_eq!(skipped.len(), 1);
     assert!(skipped[0].contains("flood_carrier"));
@@ -471,7 +511,7 @@ fn check_room_a<R: Read + Seek>(
         map,
         mission,
         opening,
-        members,
+        &members,
         &written,
         selection,
     )
@@ -610,6 +650,7 @@ fn check_room_a<R: Read + Seek>(
         expected.extend([(22, 3), (23, 3)]);
         assert_eq!(actual, expected);
         assert_eq!(vm.global(3).unwrap().short(), 0);
+        assert!(!host.counts.contains_key(&299));
         assert!(!host.counts.contains_key(&588));
     }
 
@@ -740,6 +781,67 @@ fn check_room_a<R: Read + Seek>(
     }
     assert_eq!(factory(&host),full);
     assert_eq!(vm.global(7).unwrap().short(),5);
+}
+
+// Drive the actual mission dispatch and the first control of each section
+// separately. Restoring inside the Factory wait must not replay Workertown.
+fn check_disposal(root: &Block, bytes: &[u8]) {
+    let scenario = fade::tests::decode(root);
+    assert_eq!(scenario.script("gs_disposable_ai").unwrap().kind(), 1);
+    let exe = xbe::Xbe::parse(bytes).unwrap();
+    let mut catalog = hs::Catalog::from_xbe(&exe).unwrap();
+    catalog.observe(&scenario).unwrap();
+    assert_eq!(scenario.validate(&catalog).unwrap().unrooted_live_nodes, 0);
+    assert!(scenario.unrunnable(&catalog).unwrap().is_empty());
+    let image = VmImage::from_xbe(&exe, &catalog).unwrap();
+    let mut host = RecordingEngine::new(Policy::Neutral);
+    host.keep = 16384;
+    let mut vm = Vm::new(&scenario, &catalog, &image);
+    vm.bindings.bind(38, Box::new(|_, _| Ok(Cell::from_short(1))));
+    vm.bindings.bind(510, Box::new(|_, _| Ok(Cell::from_short(1))));
+    vm.bindings.bind(33, Box::new(|engine, call| {
+        let tick = engine.game_time();
+        Ok(Cell::from_bool(match call.arguments[0].short() {
+            44 => tick >= 10,
+            45 => tick >= 70,
+            58 => tick >= 95,
+            59 => tick >= 140,
+            69 => tick >= 170,
+            70 => tick >= 210,
+            77 => tick >= 240,
+            79 => tick >= 280,
+            90 => tick >= 350,
+            _ => false,
+        }))
+    }));
+    assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
+    for tick in 0..=440 {
+        host.time = tick;
+        assert_eq!(vm.update(&mut host), Pass::Done);
+        assert!(vm.faults().is_empty(), "{:?}", vm.faults());
+        if tick == 205 {
+            assert_eq!(host.counts.get(&299), Some(&3));
+            let saved = vm.export_state().encode();
+            vm.import_state(VmState::decode(&saved).unwrap()).unwrap();
+        }
+    }
+    let (_, groups) = super::tests::child(root, 0x158);
+    let calls: Vec<_> = host.log.iter().filter(|c| c.index == 299).collect();
+    assert_eq!(calls.len(), 6);
+    for (call, (name, range)) in calls.iter().zip([
+        ("gr_wt_flood", 70..140),
+        ("gr_wt_marines", 70..140),
+        ("gr_wh_flood", 140..210),
+        ("gr_lb_flood", 210..280),
+        ("gr_fb_flood", 280..350),
+        ("gr_la_flood", 350..440),
+    ]) {
+        let target = groups.bytes.chunks_exact(0x24)
+            .position(|g| g.starts_with(format!("{name}\0").as_bytes())).unwrap();
+        assert_eq!(call.arguments, [0x4000_0000 | target as u32, 1], "{name}");
+        assert!(range.contains(&call.tick), "{calls:?}");
+    }
+    assert_eq!(calls[0].tick, calls[1].tick);
 }
 
 fn install_ship<R: Read + Seek>(

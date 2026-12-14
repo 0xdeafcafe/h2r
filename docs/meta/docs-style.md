@@ -25,7 +25,7 @@ are the two family folders.
 
 - A crate with more than about 20 pages groups them in topic folders below
   its folder (`docs/engine/native-render/lighting/`). Topic folders are free;
-  `docs-check.py` checks only the `<group>/<crate>` level (the `tree` check).
+  `cargo xtask docs-check` checks only the `<group>/<crate>` level (the `tree` check).
 - Retail-binary maps with no single owner go in `docs/retail/`.
 - `docs/dev` holds build and repository guides, `docs/reviews` holds reviews
   and `docs/meta` holds this page.
@@ -77,7 +77,7 @@ Code comments cite docs by path and often by section (`docs/formats/content/maps
 naming a section.
 
 - A page moves only when its crate does, or when its topic changes crates.
-  Move it with `scripts/docs-move.py` (dry run first, `--apply` after): it
+  Move it with `cargo xtask docs-move` (dry run first, `--apply` after): it
   runs `git mv` and repoints every relative link and every `docs/...md`
   citation in code and docs. Don't rename a page for style. To split one,
   keep its path and add new files beside it.
@@ -223,13 +223,13 @@ that doc in the same branch. The agent rule is "Keep the docs current" in
 
 ## Checking
 
-`scripts/docs-check.py` reads the tree with git and python3 and runs nothing
+`cargo xtask docs-check` reads the tree with git and runs nothing
 from the project.
 
 ```sh
-scripts/docs-check.py                  # everything
-scripts/docs-check.py docs/perf        # only these paths
-scripts/docs-check.py --strict docs/x  # soft findings fail too
+cargo xtask docs-check                  # everything
+cargo xtask docs-check docs/perf        # only these paths
+cargo xtask docs-check --strict docs/x  # soft findings fail too
 ```
 
 | Check | Finds | Fails the run |

@@ -118,9 +118,8 @@ pub fn halo1(v: [f32; 3], a: [f32; 3], b: [f32; 3]) -> Halo1Light {
 
 /// Writes a level's own light ([`crate::render::level_light`]) as the
 /// record's light at `light` (record `+0x54`), every field the build
-/// writes: ambient `+0x00`, the shadow's direction `+0xc` (the primary's,
-/// its z halved and the vector normalised, as the default arm makes it
-/// from the sample), the sample length `+0x18` (1, a unit direction), the
+/// writes: ambient `+0x00`, the shadow's direction `+0xc` (the normalised
+/// primary supplied by the level), the sample length `+0x18` (1), the
 /// strength `+0x1c` (1, the default arm's), the primary `+0x20`, `+0x2c`
 /// and the secondary `+0x38`, `+0x44`; the colours clamped to 0..1 as
 /// the build clamps them (`0x000d4691`). Not retail: retail has no level
@@ -136,7 +135,7 @@ pub fn write_level(m: &mut dyn GuestMemory, light: u32, l: &crate::render::level
 /// what a host with no guest puts in an object's lighting copy
 /// (`frame_scene::Lighting`, the light at its `+0x10`;
 /// docs/engine/native-render/objects/native-objects-host.md).
-pub fn level_words(l: &crate::render::level_light::ObjectLight) -> Vec<(u32, f32)> {
+pub fn level_words(l: &crate::render::level_light::ObjectLight) -> [(u32, f32); 20] {
     let colour = |c: [f32; 3]| c.map(|x| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 });
     let unit = |v: [f32; 3], fallback: [f32; 3]| {
         let n = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -144,19 +143,23 @@ pub fn level_words(l: &crate::render::level_light::ObjectLight) -> Vec<(u32, f32
     };
     let down = [0.0f32, 0.0, -1.0];
     let primary_direction = unit(l.primary_direction, down);
-    let [x, y, z] = primary_direction;
+    // The level already supplied a direction of travel. Halving its z
+    // as for the default sample doubles the cast length on a flat floor.
     let fields: [(u32, [f32; 3]); 6] = [
         (0, colour(l.ambient)),
-        (0xc, unit([x, y, 0.5 * z], down)),
+        (0xc, primary_direction),
         (0x20, colour(l.primary)),
         (0x2c, primary_direction),
         (0x38, colour(l.secondary)),
         (0x44, unit(l.secondary_direction, [0.0, 0.0, 1.0])),
     ];
-    let mut words: Vec<(u32, f32)> =
-        fields.into_iter().flat_map(|(o, v)| v.into_iter().enumerate().map(move |(i, c)| (o + 4 * i as u32, c))).collect();
-    words.push((0x18, 1.0));
-    words.push((0x1c, 1.0));
+    // The issue-time light fit also writes these for each visible body.
+    let mut words = [(0, 0.0); 20];
+    for (dst, (o, [r, g, b])) in words[..18].chunks_exact_mut(3).zip(fields) {
+        dst.copy_from_slice(&[(o, r), (o + 4, g), (o + 8, b)]);
+    }
+    words[18] = (0x18, 1.0);
+    words[19] = (0x1c, 1.0);
     words
 }
 
