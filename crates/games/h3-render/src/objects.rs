@@ -787,6 +787,9 @@ impl H3Objects {
         let mut staged = 0usize;
         let pack = level.and_then(|l| l.pack.as_deref());
         let generation = level.map_or(0, |l| l.generation);
+        let slot = crate::camera_atmosphere::slot();
+        let setting = crate::camera_atmosphere::setting(slot);
+        let fog = level.map_or(world::LevelFog::Halo2, |l| l.fog);
         for d in order {
             let Some(resident) = self.parts.get_mut(&d.key) else {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?} is not resident: it draws nothing", d.key);
@@ -814,7 +817,7 @@ impl H3Objects {
                 None
             };
             let material = self.material(queue, &look, level, &d.change_colours, picked, colour_inputs(&look.shader, &d.functions), pair);
-            let atmosphere = atmosphere_of(&look.shader, sky, level.map_or(world::LevelFog::Halo2, |l| l.fog));
+            let atmosphere = part_atmosphere(&look.shader, sky, fog, slot, setting);
             let mut probe = d.probe;
             // The first three .w values hold dominant RGB. The fourth
             // travels with each draw and never contributes to SH.
@@ -956,13 +959,32 @@ pub fn sky_view(view: &ViewInputs) -> ViewInputs {
     v
 }
 
+// A character from a shared cast can carry a different map's table.
+// Camera selection belongs to this view. Fixed settings, sky materials
+// and explicit fog opt-outs retain their own authored behaviour.
+fn part_atmosphere(
+    shader: &h3_tags::shader::Halo3Shader,
+    sky: bool,
+    fog: world::LevelFog,
+    slot: u8,
+    setting: Option<h3_tags::shader::Atmosphere>,
+) -> h3_tags::shader::Atmosphere {
+    if !sky && fog == world::LevelFog::Halo3 && !shader.camera_atmospheres.is_empty()
+        && let Some(a) = setting
+    {
+        return a;
+    }
+    atmosphere_at(shader, sky, fog, slot)
+}
+
 /// The atmosphere a part draws under: a sky part's, its material's
 /// (`Halo3Shader::atmosphere`) whatever the level's fog, as Halo 2's
 /// screen pass draws before the sky; an object part's as a level surface's
 /// ([`world::surface_atmosphere`]): its material's on a level that takes
 /// Halo 3's, none under Halo 2's authored fog, which fogs it instead.
 pub fn atmosphere_of(shader: &h3_tags::shader::Halo3Shader, sky: bool, fog: world::LevelFog) -> h3_tags::shader::Atmosphere {
-    atmosphere_at(shader, sky, fog, crate::camera_atmosphere::slot())
+    let slot = crate::camera_atmosphere::slot();
+    part_atmosphere(shader, sky, fog, slot, crate::camera_atmosphere::setting(slot))
 }
 
 /// [`atmosphere_of`] with the camera's cluster in atmosphere slot `slot`
@@ -1380,6 +1402,23 @@ mod tests {
         for (sky, fog) in [(true, Halo2), (false, Halo3)] {
             assert_eq!(atmosphere_of(&none, sky, fog), h3_tags::shader::ATMOSPHERE_OFF);
         }
+    }
+
+    #[test]
+    fn mixed_objects_use_the_scene_table_without_overriding_custom_or_unfogged_parts() {
+        use h3_tags::shader::{ATMOSPHERE_OFF, Halo3Shader};
+        use world::LevelFog::{Halo2, Halo3};
+        let source = [[1.0; 4]; 7];
+        let scene = [[2.0; 4]; 7];
+        let mut shader = Halo3Shader { atmosphere: Some(source), camera_atmospheres: vec![source], ..Default::default() };
+        assert_eq!(part_atmosphere(&shader, false, Halo3, 2, Some(scene)), scene);
+        assert_eq!(part_atmosphere(&shader, false, Halo2, 2, Some(scene)), ATMOSPHERE_OFF);
+        assert_eq!(part_atmosphere(&shader, true, Halo3, 2, Some(scene)), source);
+        assert_eq!(part_atmosphere(&shader, false, Halo3, 2, None), source);
+        shader.camera_atmospheres.clear();
+        assert_eq!(part_atmosphere(&shader, false, Halo3, 2, Some(scene)), source);
+        shader.atmosphere = None;
+        assert_eq!(part_atmosphere(&shader, false, Halo3, 2, Some(scene)), ATMOSPHERE_OFF);
     }
 
     /// A material that follows the camera's cluster draws under its

@@ -22,11 +22,32 @@ use wgpu::util::DeviceExt;
 use crate::gpu::{Image, texture};
 use crate::light_gpu::StaticLightTexture;
 
+// The level atmosphere follows the ordinary pixel constants on object
+// draws only. The shared bind group exposes both blocks to both stages.
+const OBJECT_PIXEL_SIZE: usize = PixelUniforms::SIZE + std::mem::size_of::<crate::surface_fog::Atmosphere>();
+
+fn object_source<'a>(device: &wgpu::Device, pass: &ObjectPass, wgsl: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+    let source = crate::stereo::single_pass::program_source(device, wgsl, pass.program.stereo_entry.as_deref());
+    if !pass.opaque_base {
+        return Some(source);
+    }
+    match crate::surface_fog::object_source(&source) {
+        Ok(s) => Some(std::borrow::Cow::Owned(s)),
+        Err(why) => {
+            logging::warn_once!(target: "native_objects", "cannot build the opaque object shader: {why}");
+            None
+        }
+    }
+}
+
 /// The objects' uniforms group: the light passes' vertex and pixel blocks
 /// (`light_gpu::uniforms_layout_entries`) and the stereo eye block, which
 /// only a program's `vs_stereo` reads (docs/engine/native-render/stereo-single-pass.md).
 fn uniforms_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    let [vertex, pixel] = crate::light_gpu::uniforms_layout_entries();
+    let [vertex, mut pixel] = crate::light_gpu::uniforms_layout_entries();
+    if let wgpu::BindingType::Buffer { min_binding_size, .. } = &mut pixel.ty {
+        *min_binding_size = wgpu::BufferSize::new(OBJECT_PIXEL_SIZE as u64);
+    }
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("native object uniforms"),
         entries: &[vertex, pixel, crate::stereo::single_pass::eye_layout_entry()],
@@ -779,10 +800,7 @@ impl LitModelInput {
         let mut seen = std::collections::HashSet::new();
         self.programs
             .iter()
-            .map(|p| {
-                let p = &p.pass.program;
-                crate::stereo::single_pass::program_source(device, &p.wgsl, p.stereo_entry.as_deref())
-            })
+            .filter_map(|p| object_source(device, &p.pass, &p.pass.program.wgsl))
             .filter(|source| seen.insert(crate::shader_cache::key(source)))
             .map(std::borrow::Cow::into_owned)
             .collect()
@@ -2008,7 +2026,7 @@ impl LitObjects {
                 .collect();
         }
         let textures_layout = self.shared.layout(device, &layout_entries);
-        let source = crate::stereo::single_pass::program_source(device, &p.wgsl, p.stereo_entry.as_deref());
+        let source = object_source(device, &pass, &p.wgsl)?;
         let stereo = p.stereo_entry.is_some() && crate::stereo::single_pass::multiview(device);
         let compiler = self.shared.shader(device, &source, &self.uniforms_layout, (&layout_entries, &textures_layout))?;
         let wgsl = self.shared.intern_wgsl(&p.wgsl);
@@ -2639,8 +2657,7 @@ impl LitObjects {
         );
         if draw.stipple.is_some() && program.stipple.is_none() {
             let compiled = crate::object_program::stipple_module(&program.wgsl, &program.pass.program).ok().and_then(|wgsl| {
-                let stereo = program.pass.program.stereo_entry.as_deref();
-                let source = crate::stereo::single_pass::program_source(device, &wgsl, stereo);
+                let source = object_source(device, &program.pass, &wgsl)?;
                 self.shared.shader(device, &source, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout))
             });
             program.stipple = Some(compiled);
@@ -2747,7 +2764,7 @@ impl LitObjects {
         texaccum: Option<Texaccum<'_>>,
     ) -> Result<ExternalDraws, &'static str> {
         self.draws_with_view(
-            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None, None, false,
+            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None, None, None, false,
         )
     }
 
@@ -2757,7 +2774,8 @@ impl LitObjects {
     /// texels, as the level), and `scene_copy`, the downsample a draw
     /// sampling engine texture 17 binds ([`Self::scene_copy`]), its guest
     /// size [`crate::object_program::SCENE_COPY_SIZE`]. Such a draw is
-    /// refused without its copy.
+    /// refused without its copy. Only the opaque object run supplies
+    /// `atmosphere`, excluding sky, first person and later layers.
     #[allow(clippy::too_many_arguments)]
     pub fn draws_with_view(
         &mut self,
@@ -2774,10 +2792,11 @@ impl LitObjects {
         view_copy: Option<Texaccum<'_>>,
         scene_copy: Option<Texaccum<'_>>,
         camera: Option<Texaccum<'_>>,
+        atmosphere: Option<crate::surface_fog::Atmosphere>,
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         let Some(armed) = crate::object_tap::armed() else {
-            return self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, require_pipeline);
+            return self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, require_pipeline);
         };
         // An armed object: note its draws, then what the encode made of them
         // ([`crate::object_tap`]).
@@ -2786,7 +2805,7 @@ impl LitObjects {
         for (_, d) in draws.iter().filter(|(_, d)| d.instance.0 == armed) {
             crate::object_tap::note(d.tapped(&label, target_size, Some(depth_format)));
         }
-        let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, require_pipeline);
+        let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, require_pipeline);
         match &made {
             Ok(_) => crate::object_tap::encoded_from(start),
             Err(why) => crate::object_tap::drop_from(start, why),
@@ -2810,6 +2829,7 @@ impl LitObjects {
         view_copy: Option<Texaccum<'_>>,
         scene_copy: Option<Texaccum<'_>>,
         camera: Option<Texaccum<'_>>,
+        atmosphere: Option<crate::surface_fog::Atmosphere>,
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         if draws.is_empty() {
@@ -2840,11 +2860,14 @@ impl LitObjects {
         }
         let eyes = crate::stereo::single_pass::eye_buffer(device);
         let uniforms = uploads.resident_uniform_run_with(
-            device, queue, &self.uniforms_layout, [VertexUniforms::SIZE, PixelUniforms::SIZE],
+            device, queue, &self.uniforms_layout, [VertexUniforms::SIZE, OBJECT_PIXEL_SIZE],
             issued.len(), Some((crate::stereo::single_pass::EYE_VIEWS_BINDING, &eyes)), |i, v, p| {
-                let (_, (vertex, pixel)) = &issued[i];
+                let (planned, (vertex, pixel)) = &issued[i];
                 vertex.write_bytes(v);
-                pixel.write_bytes(p);
+                let (base, tail) = p.split_at_mut(PixelUniforms::SIZE);
+                pixel.write_bytes(base);
+                let air = atmosphere.as_ref().filter(|_| planned.1.drawn_aux_depth().is_none() && planned.1.state.blend.is_none());
+                tail.copy_from_slice(bytemuck::bytes_of(air.unwrap_or(&crate::surface_fog::OFF)));
             },
         ).ok_or("object constants unavailable")?;
         let scissor = ScissorRect::full(target_size.0, target_size.1);

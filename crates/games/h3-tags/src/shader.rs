@@ -943,8 +943,8 @@ pub struct Halo3Shader {
     /// `shader_flags` bit 1 and `custom_fog_setting_index`); `None` for
     /// none.
     pub atmosphere: Option<Atmosphere>,
-    /// The settings a camera selection chooses between when the level's
-    /// structure BSPs have atmosphere palettes: slot `k` is the setting a
+    /// The camera settings, including a single default setting when
+    /// the level has no palette. Slot `k` is the setting a
     /// cluster whose slot is `k` draws under ([`Halo3Shader::atmosphere_at`]);
     /// slot 0 is the setting a cluster naming none takes, and
     /// [`Self::atmosphere`] holds it too. Empty when the selection does not

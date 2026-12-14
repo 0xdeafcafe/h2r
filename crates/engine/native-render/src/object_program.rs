@@ -172,6 +172,8 @@ pub fn sets_cull(imp: &ResolvedImplementation) -> bool {
 /// implementation its per-object constants are put in from.
 #[derive(Clone, Debug)]
 pub struct ObjectPass {
+    /// Only the opaque base pass receives the level's surface atmosphere.
+    pub(crate) opaque_base: bool,
     pub program: MaterialProgram,
     /// The material leaves hardware c[18] untouched and the program reads it.
     pub inherits_c18: bool,
@@ -694,6 +696,7 @@ fn compile_object_pass(
         ..Default::default()
     };
     Ok(ObjectPass {
+        opaque_base: !blends,
         program,
         inherits_c18,
         inherits_c20,
@@ -2297,6 +2300,27 @@ pub(crate) mod tests {
         assert_eq!(stippled[..vertex], p.wgsl[..vertex], "the vertex half is the module's own");
         let edited = MaterialProgram { wgsl: format!("{}// edited", p.wgsl), ..p };
         assert!(stipple_wgsl(&edited).is_err(), "a module not ending with its pixel shader is refused");
+    }
+
+    #[test]
+    fn opaque_atmosphere_links_with_the_translated_and_stippled_object() {
+        let pass = frame_pass(3);
+        assert!(pass.opaque_base);
+        let p = &pass.program;
+        for source in [p.wgsl.clone(), stipple_wgsl(p).unwrap()] {
+            let mono = crate::surface_fog::object_source(&source).unwrap();
+            assert!(mono.contains("surface_display(r.color.rgb, v.extinction, v.inscatter), r.color.a"));
+            assert!(mono.contains("object_scatter(xps.atmosphere, o.pos)"));
+            shaders::validate(&mono).unwrap_or_else(|e| panic!("{e:?}"));
+            if let Some(entry) = p.stereo_entry.as_deref() {
+                let stereo = crate::surface_fog::object_source(&format!("{source}{entry}")).unwrap();
+                assert!(stereo.contains("return xvs_c(i)"));
+                use wgpu::naga::{front::wgsl, valid::{Capabilities, ValidationFlags, Validator}};
+                let module = wgsl::parse_str(&stereo).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&stereo)));
+                Validator::new(ValidationFlags::all(), Capabilities::MULTIVIEW).validate(&module).unwrap();
+            }
+        }
+        assert!(crate::surface_fog::object_source("unknown program").is_err());
     }
 
     /// A sky's painted cloud layer's variant is the same module but for its

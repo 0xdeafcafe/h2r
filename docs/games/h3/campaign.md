@@ -130,10 +130,12 @@ volumes change the active structure.
 | `bc` → `cd` | 98 | 2, 3 | 2 | 1 or 2 → 3 |
 | `cd` → `de` | 99 | 4 | 3 | 3 or 4 → 5 |
 
-Each destination has two collision slots. Cluster switches connect
-the pair in both directions. Entering `cd` retires the origin of the
-`bc` rows, in line with the source disabling those boxes. The automatic
-route excludes the reverse `ab` box, onward `ef` and the final `f` change.
+Each destination has two collision slots. Generated switches use cluster membership alone.
+Their extents and radius are zero because Halo 2 treats every outgoing switch box as
+a placement exclusion at `0x14e61c`.
+
+Entering `cd` retires the origin of the `bc` rows, as the source disables those boxes.
+The automatic route excludes the reverse `ab` box, onward `ef` and the final `f` change.
 
 The source requests vehicle transfer at every crossing. The two zones
 share the same collision member, so the switch preserves world coordinates.

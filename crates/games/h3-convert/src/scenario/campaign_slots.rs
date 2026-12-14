@@ -93,15 +93,16 @@ fn change(volume: usize, from: usize, to: u16) -> Result<Block> {
     Ok(b)
 }
 
-fn trigger(name: &str, clusters: Range<usize>, bounds: [f32; 6]) -> Result<Block> {
+// This switch is defined exclusively by cluster membership. A nonempty
+// box would also reject co-op placements throughout its interior, since
+// 0x14e61c tests every outgoing switch as an ordinary volume at 0x11c470.
+// Keep valid world axes and leave extents and radius zero. Authored
+// transfers retain their own boxes through Changes::qualify.
+fn trigger(name: &str, clusters: Range<usize>) -> Result<Block> {
     let mut volume = Block::zeroed(flocks::TRIGGER_VOLUME);
     volume.string_id(0, name);
     put3(&mut volume, 0xc, [1., 0., 0.]);
     put3(&mut volume, 0x18, [0., 0., 1.]);
-    put3(&mut volume, 0x24, [bounds[0], bounds[2], bounds[4]]);
-    let extents = std::array::from_fn(|i| bounds[2 * i + 1] - bounds[2 * i]);
-    put3(&mut volume, 0x30, extents);
-    volume.put_f32(0x3c, radius(extents));
     if !cluster_switch::mark(&mut volume.bytes, clusters) {
         return Err(invalid("invalid switch cluster span"));
     }
@@ -186,11 +187,7 @@ impl Changes {
             let end = zone.members[first - 1].clusters.end;
             let volume = source_volumes + self.extra.len();
             let name = format!("zone_{}_member_{}", slots[0].zone, member.source.bsp_index);
-            self.extra.push(trigger(
-                &name,
-                member.clusters.start..end,
-                zone.structure.bounds,
-            )?);
+            self.extra.push(trigger(&name, member.clusters.start..end)?);
             for (local, slot) in slots.iter().enumerate() {
                 if local != to && !slot.full[start..first].iter().all(|&full| full) {
                     self.internal
@@ -479,8 +476,28 @@ mod tests {
     }
 
     #[test]
+    fn qualifying_an_authored_switch_keeps_its_physical_box() {
+        let mut changes = Changes::default();
+        changes.transfers.insert(7, 8..20);
+        let mut authored = Block::zeroed(flocks::TRIGGER_VOLUME);
+        authored.put_u16(4, u16::MAX).put_u16(0x40, u16::MAX);
+        put3(&mut authored, 0xc, [1., 0., 0.]);
+        put3(&mut authored, 0x18, [0., 0., 1.]);
+        put3(&mut authored, 0x24, [-5., -2., 0.]);
+        put3(&mut authored, 0x30, [8., 4., 6.]);
+        authored.put_f32(0x3c, radius([8., 4., 6.]));
+        let physical = authored.bytes[0xc..0x40].to_vec();
+        changes.qualify(7, &mut authored).unwrap();
+        assert_eq!(authored.bytes[0xc..0x40], physical);
+        assert!(cluster_switch::is_transfer(&authored.bytes));
+        assert_eq!(cluster_switch::range(&authored.bytes), Some(8..20));
+    }
+
+    #[test]
     fn switch_owns_its_destination_and_keeps_default_tails() {
-        let volume = trigger("zone_member_2", 8..20, [-5., 3., -2., 2., 0., 6.]).unwrap();
+        let volume = trigger("zone_member_2", 8..20).unwrap();
+        assert_eq!(volume.bytes[0x30..0x40], [0; 16]);
+        assert!(!cluster_switch::is_transfer(&volume.bytes));
         assert_eq!(cluster_switch::range(&volume.bytes), Some(8..20));
         let row = change(51, 1, 2).unwrap();
         assert_eq!(row.bytes[..6], [51, 0, 1, 0, 2, 0]);

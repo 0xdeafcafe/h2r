@@ -44,8 +44,9 @@ pub fn light_wgsl() -> String {
     // the water's view block.
     let core = crate::lights::LIGHTS_CORE_WGSL.replace("@group(0) @binding(4)", &format!("@group(0) @binding({VIEW_BINDING})"));
     format!(
-        "{}\n{core}\n{}\n@group(1) @binding({LIGHT_BINDING}) var water_sh: texture_2d_array<f32>;\n@group(1) @binding({}) var water_sh_sampler: sampler;\n@group(1) @binding({ATMOSPHERE_BINDING}) var<uniform> water_atmosphere: H3Atmosphere;\n{}",
+        "{}\n{core}\n{}\n{}\n@group(1) @binding({LIGHT_BINDING}) var water_sh: texture_2d_array<f32>;\n@group(1) @binding({}) var water_sh_sampler: sampler;\n@group(1) @binding({ATMOSPHERE_BINDING}) var<uniform> water_atmosphere: H3Atmosphere;\n{}",
         shaders::psh::LIGHTMAP_WGSL,
+        native_render::surface_fog::WGSL,
         crate::ATMOSPHERE,
         LIGHT_BINDING + 1,
         r#"

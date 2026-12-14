@@ -357,18 +357,10 @@ fn h3_degamma(c: vec3<f32>, curve: f32) -> vec3<f32> {
     return c;
 }
 
-// final_composite's tone curve constants, pixel c3 (`h3::reference::
-// tone_curve_constants` at `TONE_WHITE`): min(x, c.x), then
-// x * (c.y + x * (c.z + x * c.w)).
-const H3_TONE_CURVE: vec4<f32> = vec4<f32>(1.0, 1.5, 0.0, -0.5);
-
-// The lit, exposed colour to Halo 2's frame as retail takes it to the
-// screen with no bloom (`h3::reference::to_screen`): clamped to the LDR
-// target's 0..1, the tone curve, then gamma 2. max/min keep a NaN at 0.
+// The normalized, gamma-2 curve at TONE_WHITE. Other object families
+// use its inverse to fog their already shaded colour in linear light.
 fn h3_to_screen(exposed: vec3<f32>) -> vec3<f32> {
-    let x = min(min(max(exposed, vec3<f32>(0.0)), vec3<f32>(1.0)), vec3<f32>(H3_TONE_CURVE.x));
-    let t = x * (vec3<f32>(H3_TONE_CURVE.y) + x * (vec3<f32>(H3_TONE_CURVE.z) + x * H3_TONE_CURVE.w));
-    return sqrt(t);
+    return surface_encode(exposed);
 }
 
 // The irradiance an object's light probe gives unit `n`, times pi as the

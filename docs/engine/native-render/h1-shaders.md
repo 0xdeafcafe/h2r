@@ -80,6 +80,20 @@ of its own (`h1::objects::ObjectStage`), beside Halo 2's object passes
 
 **No Halo 1 tag reaches a `shad` read.** A native part is marked by tag group (`native_objects_glue::is_family`, `ShaderLibrary::drawn`; Halo 3's stored shaders take the same path, [materials.md](../../games/h3/materials.md), "Object materials") and leaves the item walk before any shader read: load builds an `H1Look` and uploads the part to the map's `H1Objects`; opaque draws are one `ObjectStage` after layer 3 and transparent draws are `SortedH1` entries in layer 15's list, cut where one falls. Test: `a_native_familys_part_is_handed_over_without_reading_its_shader`. The step table (load, walk, opaque, transparent, draw) and the readers avoided: [reference](notes/2026-12-05-h1-shaders-reference.md#objects-in-the-frame).
 
+The opaque model pass reads the level atmosphere once per view
+(`native_render::surface_fog::current`). Its frame group binds those seven
+rows and the draw walk’s camera position at binding 1.
+
+`h1-render/src/object_fog.wgsl` computes extinction and inscattering at
+each skinned world vertex. The fragment decodes screen colour into exposed
+linear light, applies the interpolated extinction and inscattering, then
+encodes the result with the same curve as the terrain. Alpha and W-buffer
+depth pass through unchanged. With no
+atmosphere the surface colour passes through.
+
+First-person and sorted draws never ask for the atmosphere. World batches
+and transparent parts keep their original view binding and fog rules.
+
 ### Pass table
 
 Halo 1 draws an environment surface in many additive and multiplicative

@@ -68,8 +68,8 @@ use crate::h3_store_losses::{self, Loss};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Includes chartless debris models, exact geometry recovery and mode-specific starts.
-pub const CONVERTER: u32 = 212;
+/// Preserve camera selection and particle inputs. Cluster-only switches have no physical box.
+pub const CONVERTER: u32 = 214;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the

@@ -930,7 +930,7 @@ pub fn source(family: Family) -> String {
     let body = match family {
         Family::Standard | Family::Terrain | Family::Halogram | Family::Decal => super::STANDARD,
     };
-    format!("{}\n{}\n{}\n{body}", native_render::family::VIEW, shaders::psh::LIGHTMAP_WGSL, crate::lights::wgsl())
+    format!("{}\n{}\n{}\n{}\n{body}", native_render::family::VIEW, shaders::psh::LIGHTMAP_WGSL, crate::lights::wgsl(), native_render::surface_fog::WGSL)
 }
 
 /// The vertex attributes of [`native_render::world::WorldVertex`] the family reads:
@@ -1309,7 +1309,7 @@ impl H3World {
                 lives.extend(live);
                 // A material that follows the camera's cluster takes its
                 // slot's setting each frame ([`H3World::frame_write`]).
-                if fog == LevelFog::Halo3 && !s.camera_atmospheres.is_empty() {
+                if fog == LevelFog::Halo3 && s.camera_atmospheres.len() > 1 {
                     cameras.push((buffer, s.camera_atmospheres.clone()));
                 }
                 material_groups.insert((m, keys), group);
