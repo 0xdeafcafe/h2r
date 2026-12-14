@@ -910,7 +910,10 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
     let total = arrayLength(&xps_dl_clusters);
     let k = xps_dl_clusters[min(cluster, total - 1u)];
     var e = mix(k.ground.rgb, k.upper.rgb, 0.5 + 0.5 * n.z);
-    e += k.bounce.rgb * max(0.5 - 0.5 * n.z, 0.0);
+    // This warm fill is reflected sunlight, stored at the authored sun's
+    // power. Let it fade and cool with the same light as the probe bounce.
+    let sun_scale = xps_dl_sun_scale();
+    e += k.bounce.rgb * sun_scale * max(0.5 - 0.5 * n.z, 0.0);
     if total > 512u && k.box1.x > 0.5 {
         let h = xps_dl_clusters[512u];
         if h.upper.w > 0.5 && h.ground.w > 0.5 {
@@ -921,7 +924,7 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
             let s = xps_gi_slot(g, dims, zoff, atlas, 0.0);
             let vis = clamp(max(s.x * 0.2820948 + (2.0 / 3.0) * 0.4886025 * (s.y * n.x + s.z * n.y + s.w * n.z), 0.0), 0.0, 1.0);
             let outdoor = xps_dl_clusters[511u];
-            let sun = k.sun.rgb * xps_dl_sun_scale();
+            let sun = k.sun.rgb * sun_scale;
             let b = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 1.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 2.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 3.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 4.0).rgb, n);
             let em = xps_gi_lit(xps_gi_slot(g, dims, zoff, atlas, 5.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 6.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 7.0).rgb, xps_gi_slot(g, dims, zoff, atlas, 8.0).rgb, n);
             // The volume never darkens a cluster under half its own ambient
@@ -941,7 +944,7 @@ fn xps_dl_light(cluster: u32, p: vec3f, n: vec3f, lit: f32) -> vec3f {
         let a = clamp(1.0 - r / max(pos.w, 1e-3), 0.0, 1.0);
         e += col.rgb * (a * a) * max(dot(n, d / r), 0.0);
     }
-    e += k.sun.rgb * xps_dl_sun_scale() * max(dot(n, xps_sun.light.xyz), 0.0) * lit;
+    e += k.sun.rgb * sun_scale * max(dot(n, xps_sun.light.xyz), 0.0) * lit;
     return e;
 }
 

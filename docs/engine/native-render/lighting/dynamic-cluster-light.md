@@ -21,10 +21,14 @@ the page a second time. A batch missing its decoded page uses the live
 calculation alone, even if another batch in its cluster has a page.
 
 ```
-cluster record = hemisphere(n) + bounce * (0.5 - 0.5 n.z)
+cluster record = hemisphere(n) + bounce * sun_scale * (0.5 - 0.5 n.z)
                + up to 4 cluster lights (diffuse, (1 - r/range)^2)
                + sun * max(0, dot(sun, n)) * xps_sun_lit(p, n)
 ```
+
+The ground bounce is stored at the authored sun's power. The live light's
+colour and strength scale it along with the direct sun and probe bounce.
+The room's lamps keep their own colour and strength at night.
 
 | Part | Where |
 |---|---|
