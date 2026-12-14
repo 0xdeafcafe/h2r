@@ -492,6 +492,13 @@ fn a_disc_levels_collision_census() -> Res<()> {
         say!("  flags {f:#04x}: {n} surfaces");
     }
     say!("  material 0xffff: {} surfaces", per_row.get(&0xffff).copied().unwrap_or(0));
+    let mut none_flags: BTreeMap<u8, usize> = BTreeMap::new();
+    for s in bsp.surfaces.iter().filter(|s| s.material == 0xffff) {
+        *none_flags.entry(s.flags).or_default() += 1;
+    }
+    for (f, n) in &none_flags {
+        say!("    material 0xffff, flags {f:#04x}: {n} surfaces");
+    }
 
     let view = tags::geometry::TagView::new(&bytes, address);
     let rows = view.block(view.bytes(), MATERIALS_FIELD, MATERIAL_SIZE)?;
@@ -505,5 +512,335 @@ fn a_disc_levels_collision_census() -> Res<()> {
             per_row.get(&(i as u16)).copied().unwrap_or(0)
         );
     }
+    Ok(())
+}
+
+// Rooms and portals reach the structure: the written clusters and portals
+// read back, and the engine's portal flood over them.
+
+use h1_convert::flood::{NODES, Portal, View, flood};
+
+/// A structure's visibility as the flood reads it, and what locates a point
+/// in a cluster.
+struct Graph {
+    portals: Vec<Portal>,
+    /// Per cluster, its portals.
+    lists: Vec<Vec<u16>>,
+    /// Per collision leaf, its cluster.
+    leaf_cluster: Vec<u16>,
+    bsp: tags::collision::Bsp,
+}
+
+impl Graph {
+    /// The cluster of the collision leaf holding `p`.
+    fn cluster_at(&self, p: [f32; 3]) -> Res<usize> {
+        let leaf = collision_build::query::locate(&self.bsp, p).ok_or("the point is in no leaf")?;
+        let cluster = self.leaf_cluster.get(leaf).ok_or("a leaf has no cluster")?;
+        Ok(usize::from(*cluster))
+    }
+}
+
+/// The first structure of the map `source` opens, read for the flood.
+fn read_graph(source: &scenario_edit::MapSource) -> Res<Graph> {
+    // Offsets of the structure tag: `scene_extract::visibility::graph::layout`
+    // (portals `+0x5c` of `0x24` bytes, clusters `+0x9c` of `0xb0` bytes, a
+    // cluster's portal list `+0x8c`, a portal's vertex list `+0x1c`); the
+    // leaf clusters, `sbsp +0x2c` of 8 bytes with an i16 cluster at `+0`
+    // (`h1_convert::structure::Sound`).
+    const PORTALS: usize = 0x5c;
+    const PORTAL_SIZE: usize = 0x24;
+    const CLUSTERS: usize = 0x9c;
+    const CLUSTER_SIZE: usize = 0xb0;
+    const CLUSTER_PORTALS: usize = 0x8c;
+    const PORTAL_VERTICES: usize = 0x1c;
+    const LEAF_CLUSTERS: usize = 0x2c;
+
+    let u16_at = |b: &[u8], o: usize| u16::from_le_bytes([b[o], b[o + 1]]);
+    let f32_at = |b: &[u8], o: usize| f32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]);
+
+    let mut map = source.open()?;
+    let ids = scenario_edit::geometry::scenario_bsps(&mut map)?;
+    let id = *ids.first().ok_or("the map has no structure")?;
+    let address = map.tag(id)?.location.ok_or("the structure has no payload")?.address;
+    let bytes = map.read_tag_bytes(id)?;
+    let bsp = scenario_edit::collision_view::structure_collision(&bytes, address)?
+        .ok_or("the structure has no collision")?;
+    let view = tags::geometry::TagView::new(&bytes, address);
+    let root = view.bytes();
+
+    let mut portals = Vec::new();
+    for e in view.block(root, PORTALS, PORTAL_SIZE)? {
+        let plane = u32::from_le_bytes([e[4], e[5], e[6], e[7]]) as usize;
+        let plane = bsp.planes.get(plane).ok_or("a portal names a plane there isn't")?.0;
+        let vertices = view
+            .block(e, PORTAL_VERTICES, 12)?
+            .iter()
+            .map(|v| [f32_at(v, 0), f32_at(v, 4), f32_at(v, 8)])
+            .collect();
+        portals.push(Portal { clusters: [u16_at(e, 0), u16_at(e, 2)], plane, vertices });
+    }
+    let mut lists = Vec::new();
+    for c in view.block(root, CLUSTERS, CLUSTER_SIZE)? {
+        let list: Vec<u16> =
+            view.block(c, CLUSTER_PORTALS, 2)?.iter().map(|p| u16_at(p, 0)).collect();
+        assert!(list.iter().all(|&p| usize::from(p) < portals.len()), "a cluster lists a missing portal");
+        lists.push(list);
+    }
+    let leaf_cluster: Vec<u16> =
+        view.block(root, LEAF_CLUSTERS, 8)?.iter().map(|l| u16_at(l, 0)).collect();
+    assert_eq!(leaf_cluster.len(), bsp.leaves.len(), "a cluster for each collision leaf");
+    for p in &portals {
+        assert!(p.clusters.iter().all(|&c| usize::from(c) < lists.len()), "a portal names a missing cluster");
+    }
+    Ok(Graph { portals, lists, leaf_cluster, bsp })
+}
+
+/// The built map's structure, read for the flood.
+fn graph_of(built: &starter_map::Built) -> Res<(Graph, scenario_edit::MapSource)> {
+    let source = built.session.source().cloned().ok_or("the built map is not open")?;
+    Ok((read_graph(&source)?, source))
+}
+
+type Quad = ([[f32; 3]; 4], u32);
+
+/// A rectangle on `axis = at` over `lo..hi` on the other two axes, facing
+/// `+axis` when `up`.
+fn rect(axis: usize, at: f32, up: bool, lo: [f32; 3], hi: [f32; 3]) -> [[f32; 3]; 4] {
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let corner = |a: f32, b: f32| {
+        let mut p = [0.0; 3];
+        p[axis] = at;
+        p[u] = a;
+        p[v] = b;
+        p
+    };
+    let mut q = [corner(lo[u], lo[v]), corner(hi[u], lo[v]), corner(hi[u], hi[v]), corner(lo[u], hi[v])];
+    if !up {
+        q.reverse();
+    }
+    q
+}
+
+/// The unit normal of a quad's winding.
+fn facing(p: [[f32; 3]; 4]) -> [f32; 3] {
+    let n = cross(sub(p[1], p[0]), sub(p[2], p[0]));
+    let len = dot(n, n).sqrt();
+    n.map(|c| c / len)
+}
+
+/// A Z-up scene in world units (build with [`world_units`]) of `quads`.
+fn quad_scene(materials: Vec<Material>, quads: &[Quad]) -> Scene {
+    let mut mesh = empty_mesh("rooms");
+    for (p, m) in quads {
+        quad(&mut mesh, *p, facing(*p), [0.0, 0.0, 1.0, 1.0], *m);
+    }
+    Scene { up: Up::Z, metres: Some(1.0), materials, meshes: vec![mesh], notes: vec![] }
+}
+
+/// Options that take the scene's units as world units, Z up.
+fn world_units() -> Options {
+    Options { scale: Some(1.0), up: Some(Up::Z), ..Options::default() }
+}
+
+const ROOM: f32 = 4.0;
+const WALL: f32 = 0.5;
+const DOOR_Y: [f32; 2] = [1.5, 2.5];
+const DOOR_TOP: f32 = 2.0;
+/// Material indices of [`two_rooms_scene`].
+const M_WALL: u32 = 0;
+const M_PORTAL: u32 = 1;
+const M_CARPET: u32 = 2;
+const M_GROUND: u32 = 3;
+
+/// Two closed rooms in a row (x in 0..4 and 4.5..8.5, y in 0..4, z in 0..3),
+/// joined by a doorway through a wall half a unit thick, a `+portal` quad
+/// filling the doorway and one drawn floor under both rooms.
+fn two_rooms_scene() -> Scene {
+    let room_x = |i: usize| {
+        let x0 = i as f32 * (ROOM + WALL);
+        [x0, x0 + ROOM]
+    };
+    let door_x = room_x(0)[1] + WALL / 2.0;
+    let mut out: Vec<Quad> = Vec::new();
+    let door_wall = |at: f32, up: bool, out: &mut Vec<Quad>| {
+        out.push((rect(0, at, up, [0.0; 3], [0.0, DOOR_Y[0], 3.0]), M_WALL));
+        out.push((rect(0, at, up, [0.0, DOOR_Y[1], 0.0], [0.0, ROOM, 3.0]), M_WALL));
+        out.push((rect(0, at, up, [0.0, DOOR_Y[0], DOOR_TOP], [0.0, DOOR_Y[1], 3.0]), M_WALL));
+    };
+    for i in 0..2 {
+        let [x0, x1] = room_x(i);
+        out.push((rect(2, 0.0, true, [x0, 0.0, 0.0], [x1, ROOM, 0.0]), M_GROUND));
+        out.push((rect(2, 3.0, false, [x0, 0.0, 0.0], [x1, ROOM, 0.0]), M_WALL));
+        out.push((rect(1, 0.0, true, [x0, 0.0, 0.0], [x1, 0.0, 3.0]), M_WALL));
+        out.push((rect(1, ROOM, false, [x0, 0.0, 0.0], [x1, 0.0, 3.0]), M_WALL));
+        if i == 0 {
+            out.push((rect(0, x0, true, [0.0; 3], [0.0, ROOM, 3.0]), M_WALL));
+            door_wall(x1, false, &mut out);
+            // The doorway's tunnel through the wall.
+            let t = [x1, x1 + WALL];
+            out.push((rect(2, 0.0, true, [t[0], DOOR_Y[0], 0.0], [t[1], DOOR_Y[1], 0.0]), M_GROUND));
+            out.push((rect(2, DOOR_TOP, false, [t[0], DOOR_Y[0], 0.0], [t[1], DOOR_Y[1], 0.0]), M_WALL));
+            out.push((rect(1, DOOR_Y[0], true, [t[0], 0.0, 0.0], [t[1], 0.0, DOOR_TOP]), M_WALL));
+            out.push((rect(1, DOOR_Y[1], false, [t[0], 0.0, 0.0], [t[1], 0.0, DOOR_TOP]), M_WALL));
+        } else {
+            door_wall(x0, true, &mut out);
+            out.push((rect(0, x1, false, [0.0; 3], [0.0, ROOM, 3.0]), M_WALL));
+        }
+    }
+    out.push((rect(2, 0.0, true, [0.0; 3], [room_x(1)[1], ROOM, 0.0]), M_CARPET));
+    out.push((rect(0, door_x, true, [0.0, DOOR_Y[0], 0.0], [0.0, DOOR_Y[1], DOOR_TOP]), M_PORTAL));
+    let materials = vec![
+        material("wall", Some(plain())),
+        material("+portal", None),
+        material("carpet!", Some(checker())),
+        material("ground@", None),
+    ];
+    quad_scene(materials, &out)
+}
+
+/// A field of view of 70 degrees.
+const FOV: f32 = 1.2217;
+
+/// Two rooms and a portal in a mesh become two clusters and a portal in the
+/// structure, and the engine's flood crosses it only when looking at it.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn rooms_and_a_portal_reach_the_structure() -> Res<()> {
+    let maps = disc_maps()?;
+    let disc = |stem: &str| read_map(&maps, stem);
+
+    let scene = two_rooms_scene();
+    scene.check()?;
+    let mesh = Mesh { scene, options: world_units(), origin: "import-rooms.glb".into() };
+    let built = build_with(
+        &Template::named("empty")?,
+        &Request::new("Import Rooms", Kind::Multiplayer)?,
+        &disc,
+        Some(&mesh),
+    )?;
+    let r = built.report.imported.clone().ok_or("the report has no imported structure")?;
+    say!(
+        "report: {} clusters, {} portals ({} faces, {} idle, {} auto), {} faces cut, {} unplaced, {} drawn triangles",
+        r.clusters,
+        r.portals,
+        r.portal_faces,
+        r.idle_portals,
+        r.auto_portals,
+        r.faces_cut,
+        r.faces_unplaced,
+        r.drawn_triangles
+    );
+    assert_eq!((r.clusters, r.portals, r.idle_portals), (2, 1, 0), "{:?}", r.problems);
+    assert!(r.faces_cut >= 1, "{} faces cut", r.faces_cut);
+
+    // The same counts in the written structure.
+    let (g, source) = graph_of(&built)?;
+    say!("structure: {} clusters, {} portals, lists {:?}", g.lists.len(), g.portals.len(), g.lists);
+    assert_eq!((g.lists.len(), g.portals.len()), (2, 1));
+    let portal = &g.portals[0];
+    let mut pair = portal.clusters;
+    pair.sort_unstable();
+    assert_eq!(pair, [0, 1]);
+    assert!(g.lists.iter().all(|l| l == &[0]), "each room lists the portal: {:?}", g.lists);
+    assert_eq!(portal.vertices.len(), 4);
+    say!("portal plane {:?}, vertices {:?}", portal.plane, portal.vertices);
+    assert!(portal.plane[0].abs() > 0.99, "a plane across x: {:?}", portal.plane);
+    assert!((portal.plane[3] / portal.plane[0] - 4.25).abs() < 0.01, "the plane of the doorway");
+
+    // The eye in the middle of the first room; its cluster is the side of
+    // the portal plane it is on, and the leaf it is in agrees.
+    let eye = [2.0, 2.0, 1.5];
+    let side = portal.plane[0] * eye[0] + portal.plane[1] * eye[1] + portal.plane[2] * eye[2] - portal.plane[3];
+    let start = usize::from(portal.clusters[usize::from(side >= 0.0)]);
+    assert_eq!(g.cluster_at(eye)?, start, "the eye's leaf is in the cluster on its side");
+    let other = 1 - start;
+    let at = |yaw: f32| flood(&View::level(eye, yaw, FOV), &g.portals, &g.lists, start, NODES);
+
+    let toward = at(0.0);
+    say!("looking at the door: {:?}", toward);
+    assert!(toward.clusters.iter().all(|&c| c), "both rooms reached");
+    assert!(toward.nodes < NODES && toward.dropped == 0);
+    let away = at(std::f32::consts::PI);
+    say!("looking away: {:?}", away);
+    assert!(away.clusters[start] && !away.clusters[other], "only the eye's room");
+    assert!(away.nodes < NODES && away.dropped == 0);
+
+    // The level exports with every drawn triangle.
+    let mut map = source.open()?;
+    let mut raw = scenario_edit::geometry::RawFiles::open(&source)?;
+    let mut files = scenario_edit::scene::resource_files(&source);
+    let out = level::export(&mut map, &mut raw, &mut files, 0)?;
+    say!("exported: {} triangles (drawn {})", out.scene.triangles(), r.drawn_triangles);
+    assert!(out.scene.triangles() >= r.drawn_triangles);
+    Ok(())
+}
+
+/// A mesh past the drawing caps is cut into rooms by portals the build adds,
+/// and the flood from the middle reaches every room without running out of
+/// nodes.
+#[test]
+#[ignore = "reads the Halo 2 disc ($H2_DISC)"]
+fn a_big_mesh_is_cut_into_rooms() -> Res<()> {
+    let maps = disc_maps()?;
+    let disc = |stem: &str| read_map(&maps, stem);
+
+    // 170 by 170 quads: 115,600 corners, past the 65,535 a part holds. The
+    // drawn tiles sit over one colliding ground quad.
+    let n = 170u32;
+    let side = n as f32;
+    let mut mesh = empty_mesh("grid");
+    grid(&mut mesh, [0.0; 3], [side, 0.0, 0.0], [0.0, side, 0.0], n, [0.0, 0.0, 1.0], 0);
+    let ground = [[0.0, 0.0, 0.0], [side, 0.0, 0.0], [side, side, 0.0], [0.0, side, 0.0]];
+    quad(&mut mesh, ground, [0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0], 1);
+    assert!(mesh.positions.len() > 65_535);
+    let scene = Scene {
+        up: Up::Z,
+        metres: Some(1.0),
+        materials: vec![material("tiles!", Some(checker())), material("ground@", None)],
+        meshes: vec![mesh],
+        notes: vec![],
+    };
+    scene.check()?;
+    let mesh = Mesh { scene, options: world_units(), origin: "import-grid.glb".into() };
+    let built = build_with(
+        &Template::named("empty")?,
+        &Request::new("Import Grid", Kind::Multiplayer)?,
+        &disc,
+        Some(&mesh),
+    )?;
+    let r = built.report.imported.clone().ok_or("the report has no imported structure")?;
+    say!(
+        "report: {} clusters, {} portals ({} auto), {} faces cut, {} unplaced, {} drawn vertices",
+        r.clusters,
+        r.portals,
+        r.auto_portals,
+        r.faces_cut,
+        r.faces_unplaced,
+        r.drawn_vertices
+    );
+    assert!(r.auto_portals > 0, "{:?}", r.notes);
+    assert!(r.clusters > 1);
+
+    let (g, _) = graph_of(&built)?;
+    say!("structure: {} clusters, {} portals", g.lists.len(), g.portals.len());
+    assert_eq!((g.lists.len(), g.portals.len()), (r.clusters, r.portals));
+
+    let eye = [side / 2.0, side / 2.0, 1.5];
+    let start = g.cluster_at(eye)?;
+    say!("the eye is in cluster {start}");
+    let mut seen = vec![false; g.lists.len()];
+    for k in 0..8 {
+        let yaw = k as f32 * std::f32::consts::FRAC_PI_4;
+        let got = flood(&View::level(eye, yaw, FOV), &g.portals, &g.lists, start, NODES);
+        let count = got.clusters.iter().filter(|&&c| c).count();
+        say!("yaw {k}/8: {count} clusters, {} nodes, {} dropped", got.nodes, got.dropped);
+        assert_eq!(got.dropped, 0, "yaw {k}: portals dropped");
+        assert!(got.nodes < NODES, "yaw {k}: {} nodes", got.nodes);
+        for (s, c) in seen.iter_mut().zip(&got.clusters) {
+            *s |= *c;
+        }
+    }
+    let missed: Vec<usize> = (0..seen.len()).filter(|&c| !seen[c]).collect();
+    assert!(missed.is_empty(), "clusters no yaw reaches: {missed:?}");
     Ok(())
 }
