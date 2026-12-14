@@ -1914,6 +1914,15 @@ fn run_configured(
             audit.add_method(&a.agent, Arc::clone(&loaded.runtime));
         }
     }
+    // Only the loop that actually runs this match may change the shared
+    // thinker. Building a feature registry can also be a profile query.
+    let overlap_bots = !replaying
+        && features.switches().feature(sim_glue::FEATURE, true)
+        && features.switches().implementation("sim.bot-overlap", false)
+        && sim_mode.as_ref().is_some_and(|s| {
+            let m = s.matched();
+            m.bots.len() > 1 && m.config.train.is_none() && !m.superbounce
+        });
     // Sim match metrics and match.* on the agent.
     if let Some(s) = &sim_mode {
         let playback = film.as_ref().filter(|f| f.has_engine_track()).map(|_| replaying);
@@ -2347,6 +2356,7 @@ fn run_configured(
     // Seal the game in play's film even when the loop below exits by error
     // or panic, skipping its teardown (`theater::Session::seal_on_drop`).
     let _film_seal = film.as_ref().and_then(|f| f.seal_on_drop());
+    let overlap_guard = overlap_bots.then(|| bots::phantom::global().overlap_for_match());
     let first_slice = 0;
     let mut next_slice = 0;
     while next_slice < opts.max_slices {
@@ -2521,6 +2531,7 @@ fn run_configured(
             break;
         }
     }
+    drop(overlap_guard);
     drop(controller_lights);
     if let Some(audit) = &audit {
         audit.finish(&loaded.runtime)?;

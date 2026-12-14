@@ -138,6 +138,10 @@ think on workers during that decision and the caller's private action build.
 `Phantoms::supply` joins them even if the build fails, before the live action
 check.
 
+The boot loop holds a `MatchOverlap` guard for the eligible match. Dropping
+it discards an unfinished batch and restores the configured thinker mode,
+including on error or unwind. Building a hook profile leaves the mode alone.
+
 The host publishes radio calls in slot order. Each decision belongs to a
 session, tick, phantom handle and input generation. The join checks those
 identities before publishing, and the gather checks them again on use.
