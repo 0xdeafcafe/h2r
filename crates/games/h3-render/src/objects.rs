@@ -430,6 +430,7 @@ struct Part {
     vertices: wgpu::Buffer,
     indices: wgpu::Buffer,
     index_count: u32,
+    colour_sky: bool,
 }
 
 struct Resident {
@@ -453,7 +454,7 @@ const MAX_GROUPS: usize = 4096;
 /// A pipeline by its target formats and its kind: an object part's
 /// (`None`: opaque, depth written) or a sky part's by its blend mode
 /// ([`H3Objects::encode`]'s `sky`).
-type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<h3_tags::shader::BlendMode>);
+type Built = (wgpu::TextureFormat, wgpu::TextureFormat, Option<h3_tags::shader::BlendMode>, bool);
 
 /// A device's resident Halo 3 object parts and the family pipeline they
 /// draw with.
@@ -562,6 +563,7 @@ impl H3Objects {
                 vertices: make("h3 object vertices", wgpu::BufferUsages::VERTEX, bytemuck::cast_slice(&p.vertices)),
                 indices: make("h3 object indices", wgpu::BufferUsages::INDEX, bytemuck::cast_slice(&p.indices)),
                 index_count: p.indices.len() as u32,
+                colour_sky: colour_sky(&p.look.shader, &p.vertices, &p.indices),
             };
             self.unsupported.remove(&(model, p.section, p.part));
             self.parts.insert((model, p.section, p.part), Resident { look: p.look, part, texture_generation });
@@ -598,8 +600,9 @@ impl H3Objects {
     /// The family's object pipeline over these formats: an object part's
     /// (`sky` `None`), or a sky part's drawn with blend mode `sky`
     /// ([`sky_states`]).
-    fn pipeline(&mut self, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, sky: Option<h3_tags::shader::BlendMode>) -> wgpu::RenderPipeline {
-        if let Some(p) = self.pipelines.get(&(color, depth, sky)) {
+    fn pipeline(&mut self, color: wgpu::TextureFormat, depth: wgpu::TextureFormat, sky: Option<h3_tags::shader::BlendMode>, colour_sky: bool) -> wgpu::RenderPipeline {
+        let key = (color, depth, sky, colour_sky);
+        if let Some(p) = self.pipelines.get(&key) {
             return p.clone();
         }
         let device = &self.device;
@@ -634,7 +637,7 @@ impl H3Objects {
             },
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fs_main"),
+                entry_point: Some(if colour_sky { "fs_sky_colour" } else { "fs_main" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState { format: color, blend, write_mask: wgpu::ColorWrites::ALL })],
             }),
@@ -652,7 +655,7 @@ impl H3Objects {
             multiview_mask: None,
             cache: None,
         });
-        self.pipelines.insert((color, depth, sky), pipeline.clone());
+        self.pipelines.insert(key, pipeline.clone());
         pipeline
     }
 
@@ -843,7 +846,7 @@ impl H3Objects {
             // part's blended material too (with no depth write, after the
             // stage's opaque parts), an opaque one as the objects do.
             let mode = look.shader.blend_mode;
-            let pipeline = self.pipeline(formats.0, formats.1, (sky || mode.blended()).then_some(mode));
+            let pipeline = self.pipeline(formats.0, formats.1, (sky || mode.blended()).then_some(mode), sky && part.colour_sky);
             recorded.push(Recorded { material, group, offsets, part, pipeline });
         }
         let count = recorded.len();
@@ -932,10 +935,26 @@ fn object_family(family: Family) -> bool {
     matches!(family, Family::Standard | Family::Halogram | Family::Decal)
 }
 
-/// The family's object WGSL: the world's ([`world::source`]) and the object
-/// vertex stage.
+/// Check once at upload. A mixed triangle needs the fragment's colour
+/// test, and glass can replace the vertex lighting with the probe again.
+fn colour_sky(s: &h3_tags::shader::Halo3Shader, vertices: &[ObjectVertex], indices: &[u32]) -> bool {
+    use h3_tags::shader::{Albedo, Glow};
+    s.family == Family::Standard
+        && s.fresnel.is_none()
+        && s.alpha_test.is_none()
+        && s.parallax.is_none()
+        && s.warp.is_none()
+        && s.overlay.is_none()
+        && s.scroll.is_none()
+        && s.self_illum.as_ref().is_none_or(|i| i.glow == Glow::Map && i.times_diffuse.is_none())
+        && matches!(s.albedo, Albedo::Default | Albedo::ConstantColor | Albedo::DetailBlend
+            | Albedo::TwoDetailOverlay | Albedo::TwoDetailBlackPoint | Albedo::ThreeDetailBlend)
+        && indices.iter().all(|&i| vertices[i as usize].colour[3] > 0.5)
+}
+
+/// Object and sky stages share the world's material definitions.
 pub fn source() -> String {
-    format!("{}\n{}", world::source(Family::Standard), super::OBJECT)
+    format!("{}\n{}\n{}", world::source(Family::Standard), super::OBJECT, include_str!("sky_colour.wgsl"))
 }
 
 struct Recorded {
@@ -1710,6 +1729,21 @@ mod tests {
         f.insert(OCCUPIED_BOOST, 0.75);
         assert_eq!(colour_inputs(&pick([FrameInput::RandomGlow, FrameInput::Talking, FrameInput::DriverSeatPower]), &f), [Some(8), Some(32), Some(16)]);
         assert_eq!(colour_inputs(&pick([FrameInput::OccupiedBoost, FrameInput::RandomGlow, FrameInput::Talking]), &f), [Some(24), Some(8), Some(32)]);
+    }
+
+    #[test]
+    fn sky_colour_needs_every_drawn_vertex_and_supported_material_options() {
+        use h3_tags::shader::{Albedo, Halo3Shader};
+        let coloured = ObjectVertex { colour: [1.0; 4], ..Default::default() };
+        let vertices = [coloured, coloured, coloured, ObjectVertex::default()];
+        let mut shader = Halo3Shader { albedo: Albedo::TwoDetailOverlay, ..Default::default() };
+        assert!(colour_sky(&shader, &vertices, &[0, 1, 2]));
+        assert!(!colour_sky(&shader, &vertices, &[0, 1, 3]));
+        shader.fresnel = Some([0.0; 3]);
+        assert!(!colour_sky(&shader, &vertices, &[0, 1, 2]));
+        shader.fresnel = None;
+        shader.alpha_test = Some(None);
+        assert!(!colour_sky(&shader, &vertices, &[0, 1, 2]));
     }
 
     /// The family's fragment stage with the object vertex stage parses and

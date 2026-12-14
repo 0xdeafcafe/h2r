@@ -98,8 +98,8 @@ fn take_lightmap(name: &str) -> (String, Vec<(String, f32)>) {
     (tokens.join(" "), head)
 }
 
-/// `s` without a trailing `.` and three digits.
-fn strip_duplicate(s: &str) -> &str {
+/// `s` without a trailing `.` and three digits (Blender's duplicate suffix).
+pub(crate) fn strip_duplicate(s: &str) -> &str {
     let b = s.as_bytes();
     if b.len() >= 4 && b[b.len() - 4] == b'.' && b[b.len() - 3..].iter().all(u8::is_ascii_digit) {
         &s[..s.len() - 4]

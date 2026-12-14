@@ -296,7 +296,8 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
     for a in 0..3 {
         let mid = body.points.iter().map(|p| p.position[a]).sum::<f32>() / n;
         put(&mut root, phys::CENTER_OF_MASS + 4 * a, mid);
-        put(&mut root, phys::MOMENTS + 4 * a, get(&root, phys::MOMENTS + 4 * a) * by);
+        let moment = get(&root, phys::MOMENTS + 4 * a) * by;
+        put(&mut root, phys::MOMENTS + 4 * a, moment);
     }
     root[phys::MASS_POINTS..phys::MASS_POINTS + 4].copy_from_slice(&(body.points.len() as u32).to_le_bytes());
     let mut matrices = blocks[0].to_vec();

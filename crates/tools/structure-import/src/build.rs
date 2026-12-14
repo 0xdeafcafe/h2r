@@ -8,6 +8,12 @@
 //! face when the two make one flat convex quad; collision is the colliding
 //! triangles, joined and compiled by `collision-build`.
 //!
+//! A scene with a collision mesh (named `collision`, any case, Blender's
+//! `.NNN` suffix allowed) gives the level's collision from that mesh: its
+//! faces are never drawn and collide as their names say, and a drawn face
+//! of any other mesh does not collide. Faces that are not drawn (`@`, `*`,
+//! `+sky`, `+seamsealer`) still collide wherever they are.
+//!
 //! `+portal` faces cut the level into rooms (clusters): they are compiled
 //! into the collision as splitters (`collision_build::build_zoned`), each
 //! face goes to its room, cut where it crosses a portal. A level too big
@@ -38,6 +44,8 @@ const MIN_AREA: f32 = 1e-8;
 const TILE: f32 = 2.56;
 /// Most corners, and most indices, of the faces of one cluster.
 const ROOM_CAP: usize = 65_535;
+/// Most clusters of a structure (the stage's bound).
+const MAX_ROOMS: usize = 512;
 /// Rounds of automatic portals before a level too big for its rooms is
 /// refused.
 const AUTO_ROUNDS: usize = 6;
@@ -47,6 +55,9 @@ const AUTO_FILL: f64 = 0.6;
 /// under this share of its area and under `STRAY_AREA` square world units.
 const STRAY: f64 = 0.02;
 const STRAY_AREA: f64 = 0.02;
+/// A cluster is a pocket when over this share of the one-sided surface
+/// area its leaves see is seen from behind (`Zoned::behind`).
+const POCKET: f64 = 0.25;
 /// Steps off a face along its normal, in world units, tried for its
 /// cluster when the face lies in no open leaf.
 const NUDGE: [f32; 3] = [0.01, 0.05, 0.2];
@@ -162,6 +173,15 @@ pub struct Report {
     pub faces_cut: usize,
     /// Faces in no open leaf, given the cluster beside them.
     pub faces_unplaced: usize,
+    /// Clusters with a drawn face, sealed pockets with no portal, joined
+    /// to the nearest room.
+    pub clusters_folded: usize,
+    /// Clusters of open space seen mostly from behind, inside solids:
+    /// placed faces take them as solid and they become no room.
+    pub pockets: usize,
+    /// Meshes named `collision`: when there are any, the collision comes
+    /// from them and drawn faces do not collide.
+    pub collision_meshes: usize,
     pub notes: Vec<String>,
     pub problems: Vec<String>,
 }
@@ -346,7 +366,7 @@ const SURFACE_INVISIBLE: u8 = 0x02;
 const SURFACE_CLIMBABLE: u8 = 0x04;
 
 /// The collision surface flags of a material named `name`.
-fn surface_flags(name: &Name, two_sided: bool) -> u8 {
+pub(crate) fn surface_flags(name: &Name, two_sided: bool) -> u8 {
     let mut flags = 0;
     if two_sided {
         flags |= SURFACE_TWO_SIDED;
@@ -520,6 +540,26 @@ fn reason(name: &Name) -> String {
 /// A triangle of a `+portal` material: its material and corners.
 type PortalTri = (usize, [[f32; 3]; 3]);
 
+/// Whether a mesh named `name` is a collision mesh: `collision`, lower
+/// case, without Blender's `.NNN` suffix.
+pub(crate) fn is_collision_mesh(name: &str) -> bool {
+    names::strip_duplicate(name.trim().to_lowercase().as_str()) == crate::level::COLLISION_MESH
+}
+
+/// Whether a triangle is drawn and collides. With a collision mesh in the
+/// scene, its faces are not drawn and a drawn face elsewhere does not
+/// collide.
+fn uses(name: &Name, has_collision: bool, in_collision: bool) -> (bool, bool) {
+    let (drawn, collides) = (name.drawn(), name.collides());
+    if !has_collision {
+        (drawn, collides)
+    } else if in_collision {
+        (false, collides)
+    } else {
+        (drawn, !drawn && collides)
+    }
+}
+
 /// Every triangle that is kept, with its material taken into the palette,
 /// and the portal triangles apart.
 fn gather(
@@ -528,6 +568,7 @@ fn gather(
     resolved: &[Resolved],
     palette: &mut Palette,
 ) -> (Vec<Tri>, Vec<PortalTri>, Counts) {
+    let has_collision = scene.meshes.iter().any(|m| is_collision_mesh(&m.name));
     let none = resolved.len() - 1;
     let mut counts = Counts {
         per_material: vec![0; resolved.len()],
@@ -536,6 +577,7 @@ fn gather(
     let mut tris = Vec::new();
     let mut portals = Vec::new();
     for (mi, mesh) in scene.meshes.iter().enumerate() {
+        let in_collision = has_collision && is_collision_mesh(&mesh.name);
         for t in &mesh.triangles {
             let res = t.material.map_or(none, |m| m as usize);
             counts.per_material[res] += 1;
@@ -548,9 +590,16 @@ fn gather(
                 portals.push((res, pts));
                 continue;
             }
-            let (drawn, collides) = (resolved[res].drawn(), resolved[res].collides());
+            let name = &resolved[res].name;
+            let (drawn, collides) = uses(name, has_collision, in_collision);
             if !drawn && !collides {
-                *counts.dropped.entry(reason(&resolved[res].name)).or_insert(0) += 1;
+                // A plain collision face that does not collide is a `!` one.
+                let why = if in_collision && name.drawn() {
+                    "collision face marked `!`".into()
+                } else {
+                    reason(name)
+                };
+                *counts.dropped.entry(why).or_insert(0) += 1;
                 continue;
             }
             // A sky and a seam sealer collide with no material, as retail
@@ -857,7 +906,12 @@ impl Collider {
     /// polygons the build still refuses loses its smaller one, with a
     /// problem, up to [`OVERLAP_RETRIES`] times in all.
     fn compile(&mut self, portals: &[Vec<[f32; 3]>]) -> Result<Zoned> {
-        let opts = collision_build::Options::default();
+        // A structure's leaves hold 23-bit first references
+        // (`Limits::STRUCTURE`), past retail's 16.
+        let opts = collision_build::Options {
+            limits: collision_build::Limits::STRUCTURE,
+            ..Default::default()
+        };
         loop {
             match collision_build::build_zoned(&self.polys, portals, &opts) {
                 Ok(z) => return Ok(z),
@@ -927,9 +981,9 @@ fn overlap_note(cut: usize, covered: usize) -> Option<String> {
 // Portals.
 
 /// One input portal: its polygon and the material that names its flags.
-struct InPortal {
-    res: usize,
-    points: Vec<[f32; 3]>,
+pub(crate) struct InPortal {
+    pub(crate) res: usize,
+    pub(crate) points: Vec<[f32; 3]>,
 }
 
 /// A corner as a key: its bits, -0 read as 0.
@@ -1059,7 +1113,7 @@ fn outline(tris: &[[[f32; 3]; 3]], n: [f32; 3]) -> Option<Vec<[f32; 3]>> {
 /// A written portal's flags from its material's symbols. `<` closes it to
 /// a camera behind the polygon: behind the plane when the polygon's
 /// winding agrees with `plane`, else in front.
-fn portal_flags(input: &InPortal, name: &Name, plane: [f32; 4]) -> u32 {
+pub(crate) fn portal_flags(input: &InPortal, name: &Name, plane: [f32; 4]) -> u32 {
     let has = |c: char| name.symbols.contains(&c);
     let mut flags = 0;
     if has('&') {
@@ -1168,12 +1222,58 @@ fn largest(shares: &[(u16, f64)]) -> Option<(u16, f64)> {
     })
 }
 
+/// Per cluster, whether it is a pocket: open space mostly seen from behind
+/// (`behind` over [`POCKET`] of the one-sided area its leaves see), so
+/// inside a solid.
+fn pockets(z: &Zoned) -> Vec<bool> {
+    (0..z.clusters)
+        .map(|c| {
+            let f = z.facing.get(c).copied().unwrap_or(0.0);
+            let b = z.behind.get(c).copied().unwrap_or(0.0);
+            f + b > 0.0 && b > POCKET * (f + b)
+        })
+        .collect()
+}
+
+/// A compile with its pockets, which placing faces takes as solid.
+struct Open<'a> {
+    z: &'a Zoned,
+    pocket: Vec<bool>,
+}
+
+impl<'a> Open<'a> {
+    fn new(z: &'a Zoned) -> Self {
+        Self { z, pocket: pockets(z) }
+    }
+
+    fn is_pocket(&self, c: u16) -> bool {
+        self.pocket.get(usize::from(c)).copied().unwrap_or(false)
+    }
+
+    /// [`Zoned::areas`] without the pockets' shares.
+    fn areas(&self, points: &[[f32; 3]], normal: [f32; 3]) -> Vec<(u16, f64)> {
+        let mut shares = self.z.areas(points, normal);
+        shares.retain(|s| !self.is_pocket(s.0));
+        shares
+    }
+
+    /// The cluster of BSP leaf `l`; `None` in a pocket.
+    fn leaf(&self, l: usize) -> Option<u16> {
+        self.z.leaf_cluster.get(l).copied().filter(|&c| !self.is_pocket(c))
+    }
+
+    /// [`Zoned::cluster_at`]; `None` in a pocket.
+    fn cluster_at(&self, p: [f32; 3]) -> Option<u16> {
+        self.z.cluster_at(p).filter(|&c| !self.is_pocket(c))
+    }
+}
+
 /// The cluster just off `c` along `n`, at the first of [`NUDGE`] that is
-/// open.
-fn nudge(z: &Zoned, c: [f32; 3], n: [f32; 3]) -> Option<u16> {
+/// open and no pocket.
+fn nudge(o: &Open, c: [f32; 3], n: [f32; 3]) -> Option<u16> {
     NUDGE
         .iter()
-        .find_map(|&d| z.cluster_at(std::array::from_fn(|a| c[a] + n[a] * d)))
+        .find_map(|&d| o.cluster_at(std::array::from_fn(|a| c[a] + n[a] * d)))
 }
 
 /// The cluster of the face whose centroid is nearest `p`, of those
@@ -1226,10 +1326,10 @@ fn whole_in(shares: &[(u16, f64)]) -> Option<u16> {
 /// `p`, spread over clusters, cut down the BSP of `z`: a piece goes to the
 /// child it lies wholly on, to the side `normal` points to when it lies on
 /// the node's plane, or is cut there; each half stays whole when
-/// [`whole_in`] says so, else walks on. A piece in solid, or with no open
-/// area, takes `fallback`.
-fn tree_cut(z: &Zoned, p: Piece, normal: [f32; 3], fallback: u16) -> Vec<(Piece, u16)> {
-    let bsp = &z.compiled.bsp;
+/// [`whole_in`] says so, else walks on. A piece in solid or a pocket, or
+/// with no open area, takes `fallback`.
+fn tree_cut(o: &Open, p: Piece, normal: [f32; 3], fallback: u16) -> Vec<(Piece, u16)> {
+    let bsp = &o.z.compiled.bsp;
     let root = if bsp.nodes.is_empty() { Child::Leaf(0) } else { Child::Node(0) };
     let mut out = Vec::new();
     let mut stack = vec![(root, p)];
@@ -1240,7 +1340,7 @@ fn tree_cut(z: &Zoned, p: Piece, normal: [f32; 3], fallback: u16) -> Vec<(Piece,
                 continue;
             }
             Child::Leaf(l) => {
-                let c = z.leaf_cluster.get(l as usize).copied().unwrap_or(fallback);
+                let c = o.leaf(l as usize).unwrap_or(fallback);
                 out.push((p, c));
                 continue;
             }
@@ -1268,7 +1368,7 @@ fn tree_cut(z: &Zoned, p: Piece, normal: [f32; 3], fallback: u16) -> Vec<(Piece,
         }
         // `cut` gives the front, then the back; the front is walked first.
         for (half, child) in halves.into_iter().zip([node.front, node.back]).rev() {
-            let shares = z.areas(&half.points, normal);
+            let shares = o.areas(&half.points, normal);
             match (largest(&shares), whole_in(&shares)) {
                 (None, _) => out.push((half, fallback)),
                 (_, Some(c)) => out.push((half, c)),
@@ -1283,8 +1383,10 @@ fn tree_cut(z: &Zoned, p: Piece, normal: [f32; 3], fallback: u16) -> Vec<(Piece,
 /// cut by the plane of each portal joining two of them; a piece still
 /// spread is cut down the BSP ([`tree_cut`]); each piece goes to its
 /// cluster of most area. A face in no open leaf takes the cluster just
-/// off it ([`nudge`]), else the nearest placed face's.
-fn place(faces: &Faces, z: &Zoned) -> Placed {
+/// off it ([`nudge`]), else the nearest placed face's. Area in a pocket
+/// counts as solid, so no face is cut to split off a piece in one.
+fn place(faces: &Faces, o: &Open) -> Placed {
+    let z = o.z;
     let mut out = Faces {
         joined: faces.joined,
         drawn_triangles: faces.drawn_triangles,
@@ -1299,7 +1401,7 @@ fn place(faces: &Faces, z: &Zoned) -> Placed {
             normals: faces.normals[i].clone(),
         };
         let slot = faces.material[i];
-        let shares = z.areas(&f.points, f.normal);
+        let shares = o.areas(&f.points, f.normal);
         let Some(best) = largest(&shares) else {
             out.add_piece(f.normal, whole, slot);
             cluster.push(None);
@@ -1325,11 +1427,11 @@ fn place(faces: &Faces, z: &Zoned) -> Placed {
         }
         let mut done: Vec<(Piece, u16)> = Vec::new();
         for p in pieces {
-            let shares = z.areas(&p.points, f.normal);
+            let shares = o.areas(&p.points, f.normal);
             match (largest(&shares), whole_in(&shares)) {
                 (None, _) => done.push((p, best.0)),
                 (_, Some(c)) => done.push((p, c)),
-                _ => done.extend(tree_cut(z, p, f.normal, best.0)),
+                _ => done.extend(tree_cut(o, p, f.normal, best.0)),
             }
         }
         if done.len() > 1 {
@@ -1349,7 +1451,7 @@ fn place(faces: &Faces, z: &Zoned) -> Placed {
         unplaced += 1;
         let f = &out.faces[k];
         let c = centroid(&f.points);
-        cluster[k] = Some(nudge(z, c, f.normal).unwrap_or_else(|| nearest(&out.faces, &first, c)));
+        cluster[k] = Some(nudge(o, c, f.normal).unwrap_or_else(|| nearest(&out.faces, &first, c)));
     }
     Placed {
         faces: out,
@@ -1360,22 +1462,24 @@ fn place(faces: &Faces, z: &Zoned) -> Placed {
 }
 
 /// Each sky triangle's cluster as compiled, placed as a whole face is.
-fn place_sky(sky: &[[[f32; 3]; 3]], z: &Zoned, placed: &Placed) -> Vec<u16> {
+fn place_sky(sky: &[[[f32; 3]; 3]], o: &Open, placed: &Placed) -> Vec<u16> {
     let known: Vec<Option<u16>> = placed.cluster.iter().copied().map(Some).collect();
     sky.iter()
         .map(|t| {
             let n = fan_normal(t);
             let c = centroid(t);
-            largest(&z.areas(t, n))
+            largest(&o.areas(t, n))
                 .map(|s| s.0)
-                .or_else(|| nudge(z, c, n))
+                .or_else(|| nudge(o, c, n))
                 .unwrap_or_else(|| nearest(&placed.faces.faces, &known, c))
         })
         .collect()
 }
 
-/// One compile's rooms: the clusters with a drawn face or a portal,
-/// numbered densely in cluster order; the rest fold into the first.
+/// One compile's rooms: the clusters a portal names that are not pockets,
+/// and the cluster of largest drawn load, numbered densely in cluster
+/// order. Every other cluster, pockets included, folds into one of them
+/// ([`fold`]). A portal with an end in a pocket is dropped.
 struct Rooms {
     count: usize,
     face: Vec<u16>,
@@ -1384,30 +1488,85 @@ struct Rooms {
     portals: Vec<collision_build::ZonePortal>,
     /// Per cluster as compiled, its room.
     map: Vec<u16>,
+    /// Clusters with a drawn face folded into another room.
+    folded: usize,
 }
 
-fn rooms(z: &Zoned, face_cluster: &[u16]) -> Rooms {
+/// Per cluster as compiled, the kept cluster it is drawn with: itself when
+/// `kept`; else the kept cluster of the face nearest (by centroid) its
+/// first drawn face; else, with no drawn face, the first kept cluster.
+/// Returns that and how many clusters with a drawn face were folded.
+fn fold(kept: &[bool], faces: &[Face], face_cluster: &[u16]) -> (Vec<usize>, usize) {
+    let first_kept = kept.iter().position(|k| *k).unwrap_or(0);
+    let mut first_face: Vec<Option<usize>> = vec![None; kept.len()];
+    for (i, &c) in face_cluster.iter().enumerate() {
+        if let Some(f) = first_face.get_mut(usize::from(c))
+            && f.is_none()
+        {
+            *f = Some(i);
+        }
+    }
+    let centres: Vec<[f32; 3]> = faces.iter().map(|f| centroid(&f.points)).collect();
+    let mut folded = 0;
+    let host = (0..kept.len())
+        .map(|c| {
+            if kept[c] {
+                return c;
+            }
+            let Some(f) = first_face[c] else { return first_kept };
+            folded += 1;
+            let mut best: Option<(f32, usize)> = None;
+            for (i, &k) in face_cluster.iter().enumerate() {
+                let k = usize::from(k);
+                if !kept.get(k).copied().unwrap_or(false) {
+                    continue;
+                }
+                let d = sub(centres[i], centres[f]);
+                let d = dot(d, d);
+                if best.is_none_or(|b| d < b.0) {
+                    best = Some((d, k));
+                }
+            }
+            best.map_or(first_kept, |b| b.1)
+        })
+        .collect();
+    (host, folded)
+}
+
+fn rooms(o: &Open, faces: &[Face], face_cluster: &[u16]) -> Rooms {
+    let z = o.z;
     let mut kept = vec![false; z.clusters];
-    let named = face_cluster
-        .iter()
-        .copied()
-        .chain(z.portals.iter().flat_map(|p| p.clusters));
-    for c in named {
+    for c in z.portals.iter().flat_map(|p| p.clusters).filter(|&c| !o.is_pocket(c)) {
         if let Some(k) = kept.get_mut(usize::from(c)) {
             *k = true;
         }
     }
-    let mut map = vec![0u16; z.clusters];
+    // The cluster of largest drawn load, the lowest on a tie, so a level
+    // with no working portal is still one room.
+    let load = loads(faces, face_cluster, z.clusters);
+    if let Some(big) = (0..z.clusters).fold(None, |b: Option<usize>, c| match b {
+        Some(b) if load[b] >= load[c] => Some(b),
+        _ => Some(c),
+    }) {
+        kept[big] = true;
+    }
+    let (host, folded) = fold(&kept, faces, face_cluster);
+    let mut room = vec![0u16; z.clusters];
     let mut count = 0usize;
     for (c, k) in kept.iter().enumerate() {
         if *k {
-            map[c] = count as u16;
+            room[c] = count as u16;
             count += 1;
         }
     }
+    let map: Vec<u16> = host.iter().map(|&h| room[h]).collect();
     let to = |c: u16| map.get(usize::from(c)).copied().unwrap_or(0);
     let mut portals: Vec<collision_build::ZonePortal> = Vec::new();
     for p in &z.portals {
+        // A pocket is solid to the rooms: a portal into one joins none.
+        if p.clusters.iter().any(|&c| o.is_pocket(c)) {
+            continue;
+        }
         let clusters = p.clusters.map(to);
         if clusters[0] == clusters[1] || portals.iter().any(|q| q.source == p.source && q.clusters == clusters) {
             continue;
@@ -1422,6 +1581,7 @@ fn rooms(z: &Zoned, face_cluster: &[u16]) -> Rooms {
         leaves,
         portals,
         map,
+        folded,
     }
 }
 
@@ -1482,6 +1642,10 @@ struct Zoning {
     auto: usize,
     cut: usize,
     unplaced: usize,
+    /// Clusters with a drawn face folded into another room.
+    folded: usize,
+    /// Pocket clusters found.
+    pockets: usize,
 }
 
 /// The level compiled with the input portals as splitters, its faces in
@@ -1526,12 +1690,19 @@ fn zone(
         let mut all = input.clone();
         all.extend(auto.iter().map(|&at| square(axis, at, centre, half)));
         let z = collider.compile(&all)?;
-        let placed = place(faces, &z);
-        let found = rooms(&z, &placed.cluster);
-        let load = loads(&placed.faces.faces, &found.face, found.count);
+        let open = Open::new(&z);
+        let placed = place(faces, &open);
+        let found = rooms(&open, &placed.faces.faces, &placed.cluster);
+        if found.count > MAX_ROOMS {
+            return Err(Error::Build(format!(
+                "the portals cut the level into {} rooms, more than the {MAX_ROOMS} a structure holds: use fewer `+portal` faces",
+                found.count
+            )));
+        }
+        let load =loads(&placed.faces.faces, &found.face, found.count);
         let over: Vec<usize> = (0..found.count).filter(|&r| load[r] > ROOM_CAP).collect();
         if over.is_empty() {
-            let skies = place_sky(&sky, &z, &placed);
+            let skies = place_sky(&sky, &open, &placed);
             let mut sky_rooms = Vec::new();
             if !skies.is_empty() {
                 sky_rooms = vec![false; found.count];
@@ -1557,6 +1728,7 @@ fn zone(
                 .collect();
             let idle: Vec<usize> = z.idle.iter().copied().filter(|&s| s < inputs.len()).collect();
             let count = portals.len();
+            let pockets = open.pocket.iter().filter(|p| **p).count();
             return Ok(Zoning {
                 collision: collider.finish(z.compiled.bsp, materials),
                 zones: Zones {
@@ -1572,6 +1744,8 @@ fn zone(
                 auto: auto.len(),
                 cut: placed.cut,
                 unplaced: placed.unplaced,
+                folded: found.folded,
+                pockets,
             });
         }
         let worst = over.iter().map(|&r| load[r]).max().unwrap_or(0);
@@ -1669,16 +1843,23 @@ fn rows(scene: &Scene, resolved: &[Resolved], counts: &Counts) -> Vec<MaterialRo
     rows
 }
 
-/// The problems of materials the build could not resolve and used.
-fn material_problems(scene: &Scene, resolved: &[Resolved], palette: &Palette) -> Vec<String> {
+/// The problems of materials the build could not resolve and used. A
+/// material no drawn face uses only collides.
+fn material_problems(scene: &Scene, resolved: &[Resolved], palette: &Palette, tris: &[Tri]) -> Vec<String> {
+    let mut drawn = vec![false; resolved.len()];
+    for t in tris.iter().filter(|t| t.drawn) {
+        drawn[t.res] = true;
+    }
     let mut out = Vec::new();
     for (i, m) in scene.materials.iter().enumerate() {
-        if matches!(resolved[i].class, Class::Dev) && palette.slots[i].is_some() {
-            out.push(format!(
-                "material {}: no shader of that name in the base and no picture; drawn with the dev ruler",
-                m.name
-            ));
+        if !matches!(resolved[i].class, Class::Dev) || palette.slots[i].is_none() {
+            continue;
         }
+        out.push(if drawn[i] {
+            format!("material {}: no shader of that name in the base and no picture; drawn with the dev ruler", m.name)
+        } else {
+            format!("material {}: no shader of that name in the base; its collision is the default material", m.name)
+        });
     }
     let none = resolved.len() - 1;
     if palette.slots[none].is_some() {
@@ -1688,13 +1869,21 @@ fn material_problems(scene: &Scene, resolved: &[Resolved], palette: &Palette) ->
 }
 
 /// The notes of the build, after the scene's own.
-fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts) -> Vec<String> {
+fn notes(scene: &Scene, opts: &Options, resolved: &[Resolved], counts: &Counts, tris: &[Tri]) -> Vec<String> {
     let mut notes = scene.notes.clone();
     if scene.metres.is_none() && opts.scale.is_none() {
         notes.push("the file has no unit: read as metres".into());
     }
+    let collision = scene.meshes.iter().filter(|m| is_collision_mesh(&m.name)).count();
+    if collision > 0 {
+        notes.push(format!(
+            "collision comes from the `collision` mesh ({collision}): its faces are not drawn, and drawn faces of other meshes do not collide"
+        ));
+    }
     for (mi, m) in scene.meshes.iter().enumerate() {
-        if m.uvs.is_empty() && !m.triangles.is_empty() {
+        // Coordinates matter only to a mesh with a drawn face (not a
+        // collision or portal mesh).
+        if m.uvs.is_empty() && tris.iter().any(|t| t.mesh == mi && t.drawn) {
             notes.push(format!(
                 "mesh {} ({}): no texture coordinates; projected from the world",
                 mi, m.name
@@ -1735,6 +1924,8 @@ struct RoomCounts {
     auto: usize,
     cut: usize,
     unplaced: usize,
+    folded: usize,
+    pockets: usize,
 }
 
 /// Builds `scene` to a structure. `shader` names the base's shader of a
@@ -1779,6 +1970,8 @@ pub fn build(
             auto: z.auto,
             cut: z.cut,
             unplaced: z.unplaced,
+            folded: z.folded,
+            pockets: z.pockets,
         };
         let mut coll = z.collision;
         for &s in &z.idle {
@@ -1791,10 +1984,13 @@ pub fn build(
         (coll, z.faces, Some(z.zones), rc)
     };
     let surfaces = coll.bsp.surfaces.len();
-    let mut found = material_problems(scene, &resolved, &palette);
+    let mut found = material_problems(scene, &resolved, &palette, &tris);
     found.append(&mut coll.problems);
-    let mut notes = notes(scene, opts, &resolved, &counts);
+    let mut notes = notes(scene, opts, &resolved, &counts, &tris);
     notes.extend(overlap_note(coll.cut, coll.covered));
+    if rc.folded > 0 {
+        notes.push(format!("{} sealed pockets with drawn faces joined the nearest room", rc.folded));
+    }
     if rc.auto > 0 {
         notes.push(format!(
             "the level passed {ROOM_CAP} drawn vertices or indices in one room: {} portal planes added, {} rooms; `+portal` faces choose the cuts",
@@ -1828,6 +2024,9 @@ pub fn build(
         auto_portals: rc.auto,
         faces_cut: rc.cut,
         faces_unplaced: rc.unplaced,
+        clusters_folded: rc.folded,
+        pockets: rc.pockets,
+        collision_meshes: scene.meshes.iter().filter(|m| is_collision_mesh(&m.name)).count(),
         notes,
         problems: found,
     };

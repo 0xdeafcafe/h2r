@@ -101,7 +101,7 @@ source block `encode(decode(block))` is the block.
   BSP"). `unknown_0c`, the opaque vertex count, sizes lightmap bucket
   ranges ([structure-bsp.md](../../formats/tags/structure-bsp.md)): a section
   that a lightmap bucket reference reaches keeps its vertex count and
-  order, so it is refused for the grown class. A definition is reached
+  order, so an edit that changes either is refused when it is made (`GeometrySession::stage`), and a selection or a move never is. A definition is reached
   through its placements' instance references; a cluster's reference is
   chosen by a render-key field that is not mapped to clusters, so any
   cluster reference with an offset in a flagged bucket refuses every

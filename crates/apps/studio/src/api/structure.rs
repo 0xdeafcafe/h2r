@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use agent_proto::RpcError;
 use serde_json::{Value, json};
+use structure_import::level::ExportOptions;
 use structure_import::{Options, Up};
 use studio_proto::{code, method as m};
 
@@ -44,9 +45,9 @@ impl Provider for Structure {
             ),
             def(
                 m::STRUCTURE_EXPORT,
-                "Writes structure BSP `bsp` (an index into the open scenario's BSPs, default 0) of the open map to `file` as a GLB: each cluster and placed instance a mesh, each distinct shader a material named by its tag path with its base map as the picture. The map is read from its file on disk, so edits not yet saved are not in the export. Units are metres, Y up. `file` must end in .glb and its folder must exist. NO_DOCUMENT when no map is open; INVALID_PARAMS for a bad path or BSP; FAILED when the structure cannot be read or the file written",
-                r#"{"file":"string (a .glb path)","bsp?":"number (default 0)"}"#,
-                r#"{"file":"string","bsp":"string (the structure's tag path)","meshes":"number","triangles":"number","materials":"number","pictures":"number","bytes":"number","notes":"[string]"}"#,
+                "Writes structure BSP `bsp` (an index into the open scenario's BSPs, default 0) of the open map to `file` as a GLB: each cluster and placed instance a mesh, each distinct shader a material named by its tag path with its base map as the picture. The map is read from its file on disk, so edits not yet saved are not in the export. Units are metres, Y up. `collision` and `portals` (default true) leave the collision geometry and the portals out when false. `file` must end in .glb and its folder must exist. NO_DOCUMENT when no map is open; INVALID_PARAMS for a bad path or BSP; FAILED when the structure cannot be read or the file written",
+                r#"{"file":"string (a .glb path)","bsp?":"number (default 0)","collision?":"bool (default true)","portals?":"bool (default true)"}"#,
+                r#"{"file":"string","bsp":"string (the structure's tag path)","meshes":"number","triangles":"number (drawn and collision)","drawn_triangles":"number","collision_triangles":"number","portals":"number","materials":"number","pictures":"number","bytes":"number","notes":"[string]"}"#,
                 r#"{"file":"$OUT/level.glb"}"#,
             ),
         ]
@@ -194,15 +195,29 @@ fn get(app: &mut App, p: &P) -> Reply {
     }))
 }
 
+/// `k` as a boolean, none when absent.
+fn opt_bool(p: &P, k: &str) -> Result<Option<bool>, RpcError> {
+    p.get(k)
+        .map(|v| v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, format!("{k} is true or false"))))
+        .transpose()
+}
+
 fn export(app: &mut App, p: &P) -> Reply {
     let file = PathBuf::from(p.str("file")?);
     let bsp = p.opt_usize("bsp")?.unwrap_or(0);
-    let out = app.export_structure(&file, bsp).map_err(rpc)?;
+    let opts = ExportOptions {
+        collision: opt_bool(p, "collision")?.unwrap_or(true),
+        portals: opt_bool(p, "portals")?.unwrap_or(true),
+    };
+    let out = app.export_structure(&file, bsp, &opts).map_err(rpc)?;
     Ok(json!({
         "file": out.file.display().to_string(),
         "bsp": out.bsp,
         "meshes": out.meshes,
         "triangles": out.triangles,
+        "drawn_triangles": out.drawn_triangles,
+        "collision_triangles": out.collision_triangles,
+        "portals": out.portals,
         "materials": out.materials,
         "pictures": out.pictures,
         "bytes": out.bytes,

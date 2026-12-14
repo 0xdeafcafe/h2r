@@ -79,7 +79,9 @@ pub const HOLDER_UNIT: u32 = 0x000c_7100;
 pub const UNIT_EFFECT: u32 = 0x000d_03e0;
 /// `(eax: word, xmm0: float) -> xmm0`, the fade curve.
 pub const FADE_CURVE: u32 = 0x0017_ca10;
-/// `(eax: player slot; stack: 0, float); ret 8`, the player's script look.
+/// `(eax: player slot, ebx: object; stack: 0, float); ret 8`, the player's script look. The
+/// callee only saves and restores `ebx` (`push` at `1875bd`, reloaded at `1875be`), but the
+/// live-in table lists it, so the step passes the `ebx` it holds through the fired block: the object.
 pub const PLAYER_LOOK: u32 = 0x0018_7510;
 /// `(eax: holder; stack: 1); ret 4`, the holder's trigger notice.
 pub const TRIGGER_NOTICE: u32 = 0x000c_86e0;
@@ -371,7 +373,7 @@ pub async fn step<H: Callout>(h: &mut H, entry_esp: u32, object: u32, barrel_arg
                 let (from, to) = (h.f32_at(rec.wrapping_add(0xb0)), h.f32_at(rec.wrapping_add(0xb4)));
                 let v = (to - from) * x + from;
                 h.put_f32(s.wrapping_add(0x44), v);
-                h.call("barrel step player look 187510", GuestCall::new(PLAYER_LOOK).eax(selector as u32).args([0, v.to_bits()])).await;
+                h.call("barrel step player look 187510", GuestCall::new(PLAYER_LOOK).eax(selector as u32).ebx(object).args([0, v.to_bits()])).await;
             }
             h.call("barrel step trigger notice c86e0", GuestCall::new(TRIGGER_NOTICE).eax(holder).args([1])).await;
         }
@@ -417,5 +419,118 @@ pub async fn step<H: Callout>(h: &mut H, entry_esp: u32, object: u32, barrel_arg
         let call = GuestCall::new(EFFECT_INSTANCE).eax(sel_a).ecx(object).args([instance, s28.to_bits(), s20.to_bits()]);
         let r = h.call("barrel step effect instance 1039a0", call).await;
         h.write_u32(block.wrapping_add(0x30), r.eax);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use guest_layout::Datum;
+    use guest_layout::entry::{GuestCall, Regs};
+
+    use super::*;
+    use crate::damage::guest::GuestMem;
+
+    const ENTRY: u32 = 0x0200_0000;
+    const HEADERS: u32 = 0x0010_0000;
+    const BODY: u32 = 0x0011_0000;
+    const HOLDER_BODY: u32 = 0x0011_8000;
+    const DEF: u32 = 0x0012_0000;
+    const REC: u32 = 0x0013_0000;
+    const TABLE: u32 = 0x0014_0000;
+    const PLAYER_DATA: u32 = 0x0015_0000;
+    const PLAYER_ARRAY: u32 = 0x0016_0000;
+    const TYPED: u32 = 0x0017_0000;
+    const OBJECT: u32 = 0xe100_0001;
+    const HOLDER: u32 = 0xe100_0002;
+
+    struct Scripted {
+        bytes: HashMap<u32, u8>,
+        calls: Vec<GuestCall>,
+    }
+
+    impl GuestMem for Scripted {
+        fn read_u8(&self, at: u32) -> u8 {
+            self.bytes.get(&at).copied().unwrap_or(0)
+        }
+        fn read_u16(&self, at: u32) -> u16 {
+            u16::from_le_bytes([self.read_u8(at), self.read_u8(at + 1)])
+        }
+        fn read_u32(&self, at: u32) -> u32 {
+            u32::from(self.read_u16(at)) | u32::from(self.read_u16(at + 2)) << 16
+        }
+        fn write_u8(&mut self, at: u32, v: u8) {
+            self.bytes.insert(at, v);
+        }
+        fn write_u16(&mut self, at: u32, v: u16) {
+            for (i, b) in v.to_le_bytes().into_iter().enumerate() {
+                self.bytes.insert(at + i as u32, b);
+            }
+        }
+        fn write_u32(&mut self, at: u32, v: u32) {
+            for (i, b) in v.to_le_bytes().into_iter().enumerate() {
+                self.bytes.insert(at + i as u32, b);
+            }
+        }
+        fn header(&self, h: Datum) -> u32 {
+            HEADERS + (h.0 & 0xffff) * 12
+        }
+        fn definition(&self, _: u32) -> u32 {
+            DEF
+        }
+        fn info(&mut self, _: Datum) -> u32 {
+            0
+        }
+        fn enter(&mut self, _: u32) {}
+    }
+
+    impl Callout for Scripted {
+        async fn call(&mut self, _: &'static str, c: GuestCall) -> Regs {
+            let eax = if c.target == addr::GET_TYPED { TYPED } else { 0 };
+            self.calls.push(c);
+            Regs { eax, ..Regs::default() }
+        }
+    }
+
+    /// A barrel that fires (magazine word `0xffff`, no gates) with a one-entry
+    /// pattern whose effect pair is set, held by a unit whose player has a
+    /// script look selector of 3 and a look blend from 2.0 to 6.0.
+    fn fired_barrel() -> Scripted {
+        let mut s = Scripted { bytes: HashMap::new(), calls: Vec::new() };
+        s.write_u32(HEADERS + 12 + 8, BODY);
+        s.write_u32(HEADERS + 24 + 8, HOLDER_BODY);
+        s.write_u8(BODY + 0x12c, 1);
+        s.write_u32(BODY + 0x154, HOLDER);
+        s.write_u32(DEF + 0x2d4, REC);
+        s.write_u16(REC + 0x28, 0xffff);
+        s.write_u32(REC + 0xe4, 1);
+        s.write_u32(REC + 0xe8, TABLE);
+        s.write_u32(TABLE + 0x20, 0x1234);
+        s.put_f32(REC + 0xb0, 2.0);
+        s.put_f32(REC + 0xb4, 6.0);
+        s.put_f32(ONE, 1.0);
+        s.write_u32(PLAYERS, PLAYER_DATA);
+        s.write_u32(PLAYER_DATA + 0x44, PLAYER_ARRAY);
+        s.write_u16(PLAYER_ARRAY + 0x28, 3);
+        s
+    }
+
+    fn run(s: &mut Scripted) {
+        let mut f = std::pin::pin!(step(s, ENTRY, OBJECT, 0));
+        let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
+        assert!(f.as_mut().poll(&mut cx).is_ready(), "a scripted host answers at once");
+    }
+
+    #[test]
+    fn the_player_look_call_carries_the_selector_the_object_and_the_blend() {
+        let mut s = fired_barrel();
+        run(&mut s);
+        let look: Vec<&GuestCall> = s.calls.iter().filter(|c| c.target == PLAYER_LOOK).collect();
+        assert_eq!(look.len(), 1, "one look call");
+        let c = look[0];
+        // The fade curve answers 0.0, so the blend is the record's first float.
+        assert_eq!((c.eax, c.ebx), (Some(3), Some(OBJECT)));
+        assert_eq!(c.args.as_slice(), [0, 2.0f32.to_bits()].as_slice());
     }
 }

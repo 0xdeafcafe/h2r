@@ -111,18 +111,25 @@ enum SeatKind {
     Passenger,
 }
 
+impl SeatKind {
+    /// The kind of a seat whose flags are `flags`.
+    fn of(flags: u32) -> SeatKind {
+        if flags & (1 << 2) != 0 {
+            SeatKind::Driver
+        } else if flags & (1 << 3) != 0 {
+            SeatKind::Gunner
+        } else {
+            SeatKind::Passenger
+        }
+    }
+}
+
 fn seat_kind(seat: &Record) -> SeatKind {
     let flags = seat
         .bytes("flags", 4)
         .and_then(|b| <[u8; 4]>::try_from(b).ok())
         .map_or(0, u32::from_le_bytes);
-    if flags & (1 << 2) != 0 {
-        SeatKind::Driver
-    } else if flags & (1 << 3) != 0 {
-        SeatKind::Gunner
-    } else {
-        SeatKind::Passenger
-    }
+    SeatKind::of(flags)
 }
 
 /// The donor's seat that seat `i` of `kinds` takes its prompt from: the
@@ -210,6 +217,35 @@ pub struct Applied {
     /// Halo 1 tags the sheets name that the store lacks: each slot is
     /// empty (logged once).
     pub missing: Vec<TagKey>,
+    /// Seat labels a multiplayer player's graph took as a second name for
+    /// one of its own modes of the same seat kind ([`rider::share`]).
+    pub seat_modes: Vec<SeatMode>,
+    /// Seat labels a multiplayer player's graph has no mode for and no
+    /// mode of the seat's kind to share: that player cannot take the seat
+    /// (logged once).
+    pub seat_gaps: Vec<SeatGap>,
+}
+
+/// A seat label a player's graph answers with one of its own modes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatMode {
+    /// The rider graph (`jmad`).
+    pub graph: TagKey,
+    /// The seat's label, the new mode name.
+    pub seat: String,
+    /// The graph's mode it shares.
+    pub mode: String,
+}
+
+/// A seat a player's graph has no mode for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeatGap {
+    /// The rider graph (`jmad`).
+    pub graph: TagKey,
+    /// The vehicle whose seat it is.
+    pub vehicle: TagKey,
+    /// The seat's label.
+    pub seat: String,
 }
 
 /// A zooming weapon's own copy of the donor's weapon HUD, with the zoom
@@ -481,15 +517,154 @@ impl<S: TagSource> SandboxSource<S> {
 
     /// Multiplayer players can spawn in either representation. Read the
     /// resolved lists and collections before the closure visits their graphs.
+    /// Each player's graph first takes the seats installed copies of itself
+    /// hold ([`rider::complete`]), then shares its own modes for the rest
+    /// ([`Self::share_seats`]).
     pub(crate) fn multiplayer_seats(&mut self, store: &std::path::Path) -> Result<()> {
         let globals = self.globals.clone();
         let scenario = self.scenario.clone();
-        let (players, wanted) = rider::multiplayer(&globals, &scenario, |key| self.read(key))?;
+        let (players, vehicles) = rider::multiplayer(&globals, &scenario, |key| self.read(key))?;
+        let wanted: BTreeSet<String> =
+            vehicles.values().flatten().map(|s| s.label.clone()).collect();
         if wanted.is_empty() {
             return Ok(());
         }
+        let mut seats = vehicles.clone();
         for player in players {
-            self.complete_rider(store, player, wanted.clone(), BTreeMap::new())?;
+            let graph = self.complete_rider(store, player.clone(), wanted.clone(), BTreeMap::new())?;
+            self.share_seats(&player, &graph, &vehicles, &mut seats)?;
+        }
+        Ok(())
+    }
+
+    /// Gives each seat label of `vehicles` that `player`'s graph still has
+    /// no mode for one of the graph's own modes of the same seat kind
+    /// ([`rider::share`], [`seat_modes::add`]). The donor seats are looked
+    /// for, in order: on the vehicle of the seat's vehicle's role in the
+    /// player's own sandbox (its row, or its alias's row: Halo 2's
+    /// Mongoose is its Ghost); on every vehicle whose role has the same
+    /// type word (`vehicle.warthog.troop`: `warthog`); on every vehicle. The
+    /// player's own sandbox's rows come first in each, then the other
+    /// sources', then the level's vehicles. A label that finds no mode is
+    /// listed in [`Applied::seat_gaps`] and logged.
+    fn share_seats(
+        &mut self,
+        player: &TagKey,
+        graph: &TagKey,
+        vehicles: &BTreeMap<TagKey, Vec<rider::Seat>>,
+        seats: &mut BTreeMap<TagKey, Vec<rider::Seat>>,
+    ) -> Result<()> {
+        let Some(have) = self.done.get(graph).and_then(LooseTag::tree).map(rider::modes) else {
+            return Ok(());
+        };
+        let missing = vehicles
+            .values()
+            .flatten()
+            .any(|s| !have.contains(&s.label));
+        if !missing {
+            return Ok(());
+        }
+        // The vehicles a rung can name, owned, with their roles.
+        let game = level_store::key::Game::ALL.into_iter().find(|g| g.owns(player));
+        let own = self
+            .resolved
+            .sources()
+            .find(|s| {
+                s.player_multiplayer == *player
+                    || s.player_elite.as_ref().is_some_and(|e| e.unit == *player)
+            })
+            .or_else(|| self.resolved.sources().find(|s| s.store_game() == game));
+        let vehicle_rows = |s: &crate::sandbox::Sandbox| -> Vec<(String, TagKey)> {
+            s.roles
+                .iter()
+                .filter_map(|(role, row)| match row {
+                    crate::sandbox::Row::Tag(p) if p.key.group == FourCC(*b"vehi") => {
+                        Some((role.clone(), p.key.clone()))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut pool: Vec<(Option<String>, TagKey)> = Vec::new();
+        for s in own.into_iter().chain(self.resolved.sources()) {
+            for (role, key) in vehicle_rows(s) {
+                if !pool.iter().any(|(_, k)| *k == key) {
+                    pool.push((Some(role), key));
+                }
+            }
+        }
+        for key in vehicles.keys() {
+            if !pool.iter().any(|(_, k)| k == key) {
+                let role = self.resolved.role_of(key).map(|r| r.role.to_owned());
+                pool.push((role, key.clone()));
+            }
+        }
+        fn type_word(role: &str) -> Option<&str> {
+            role.strip_prefix("vehicle.")?.split('.').next()
+        }
+        let mut ladders: Vec<(TagKey, [Vec<TagKey>; 3])> = Vec::new();
+        for vehicle in vehicles.keys() {
+            let role = self.resolved.role_of(vehicle).map(|r| r.role.to_owned());
+            let donor = role
+                .as_deref()
+                .and_then(|r| own.and_then(|s| s.role_row(r)))
+                .and_then(|row| match row {
+                    crate::sandbox::Row::Tag(p) => Some(p.key.clone()),
+                    crate::sandbox::Row::None => None,
+                });
+            let word = role.as_deref().and_then(type_word);
+            let kin = pool
+                .iter()
+                .filter(|(r, _)| word.is_some() && r.as_deref().and_then(type_word) == word)
+                .map(|(_, k)| k.clone())
+                .collect();
+            let any = pool.iter().map(|(_, k)| k.clone()).collect();
+            ladders.push((vehicle.clone(), [donor.into_iter().collect(), kin, any]));
+        }
+        // A donor seat list read once per build; a vehicle the store cannot
+        // read gives no seats.
+        for key in pool.iter().map(|(_, k)| k) {
+            if !seats.contains_key(key) {
+                let rows = match self.inner.read(key) {
+                    Ok(Some(tag)) => tag.tree().map(rider::seat_rows).unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                seats.insert(key.clone(), rows);
+            }
+        }
+        let mut aliases = BTreeMap::new();
+        let mut gaps = Vec::new();
+        for (vehicle, rungs) in &ladders {
+            let ladder: Vec<Vec<&[rider::Seat]>> = rungs
+                .iter()
+                .map(|rung| rung.iter().filter_map(|k| seats.get(k).map(Vec::as_slice)).collect())
+                .collect();
+            for seat in rider::share(&have, &vehicles[vehicle], &ladder, &mut aliases) {
+                gaps.push((vehicle.clone(), seat));
+            }
+        }
+        for (vehicle, seat) in gaps {
+            if aliases.contains_key(&seat) {
+                continue;
+            }
+            logging::log_once!(
+                warn,
+                target: "sandbox_seats",
+                "sandbox {}: {graph}: no mode of {vehicle}'s seat {seat:?}'s kind to share; the player cannot take it",
+                self.target
+            );
+            self.applied.seat_gaps.push(SeatGap { graph: graph.clone(), vehicle, seat });
+        }
+        if aliases.is_empty() {
+            return Ok(());
+        }
+        let added = match self.done.get_mut(graph).map(|t| &mut t.body) {
+            Some(Body::Tree(tree)) => seat_modes::add(tree, &aliases),
+            _ => Err("expected a rider animation graph".into()),
+        };
+        added.map_err(|e| self.fail(graph, e))?;
+        for (seat, mode) in aliases {
+            self.applied.seat_modes.push(SeatMode { graph: graph.clone(), seat, mode });
         }
         Ok(())
     }
@@ -526,16 +701,19 @@ impl<S: TagSource> SandboxSource<S> {
         if aliases.is_empty() && wanted.is_empty() {
             return Ok(());
         }
-        self.complete_rider(store, key, wanted, aliases)
+        self.complete_rider(store, key, wanted, aliases)?;
+        Ok(())
     }
 
+    /// Completes the rider graph of player unit `key` and returns the
+    /// graph's key.
     fn complete_rider(
         &mut self,
         store: &std::path::Path,
         mut key: TagKey,
         wanted: BTreeSet<String>,
         aliases: BTreeMap<String, String>,
-    ) -> Result<()> {
+    ) -> Result<TagKey> {
         for (offset, group) in [(0x34, *b"hlmt"), (0x10, *b"jmad")] {
             key = self.inner.read(&key)?
                 .and_then(|t| t.tree()?.nodes.first().and_then(|n| sheets::ref_at(n, offset)))
@@ -551,8 +729,8 @@ impl<S: TagSource> SandboxSource<S> {
         if !aliases.is_empty() {
             seat_modes::add(tree, &aliases).map_err(|e| self.fail(&key, e))?;
         }
-        self.done.insert(key, graph);
-        Ok(())
+        self.done.insert(key.clone(), graph);
+        Ok(key)
     }
 
     fn resolve_elite(&mut self) -> Result<()> {

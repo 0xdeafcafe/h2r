@@ -35,7 +35,8 @@ The Halo 2 `effe` fields checked on retail and Halo 1's `effe` layout (root, eve
 (E `0x00178360`; a part with no location record is skipped, `0x0017a380`).
 Name 0 resolves to nothing. Any other name is looked up in the creator's
 list (a projectile impact, `0x001763a0`: normal, forward, backward,
-reflection, gravity, up; an object effect, `0x00176330`: gravity, up), then
+reflection, gravity, up; a projectile detonation, `0x000fcbc0`: forward,
+gravity, up, backward; an object effect, `0x00176330`: gravity, up), then
 as an object marker (`0x000b8d30`; `root` is the origin). Halo 1 has its
 own point names and gives an empty or unknown name its first, "normal"
 (H1 E `0x00094c70`). `rebuild::effect_location` writes the name Halo 2
@@ -48,11 +49,16 @@ resolves to the same place:
 | "" in an effect of point names only | normal | Halo 1's entry 0 |
 | "" in an effect naming a marker | root | an object effect (D) |
 | "" in an effect with no other name | up | in both creators' lists (D) |
+| "", normal or reflection in a projectile's detonation effect | up | a detonation gives no normal or reflection; up is a resting grenade's normal (D) |
 | any other | unchanged | normal, reflection, gravity and markers mean the same |
 
 `rebuild::effect_place` sorts an effect by its names. Without this, Halo 1
 bullet decals (at negative incident) and every part at "" (impact sounds,
-explosion lights, debris) never play. Object attachments' particle effects
+explosion lights, debris) never play. A projectile's detonation effect of
+point names is its own `_detonation` copy (`Converter::effect_after_detonation`,
+`rebuild::detonation_place`), so the same effect at an impact keeps
+normal; with normal at a detonation, a grenade's or rocket's explosion
+(frag: "", normal, gravity) plays nothing. Object attachments' particle effects
 map their marker the same way (`particles::attached_particle_effect`).
 
 **Audio placeholders.** Converted sounds and looping sounds need the map's

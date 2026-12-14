@@ -998,7 +998,26 @@ impl GeometrySession {
                     reason,
                 })?;
         }
+        if let Some(reason) = self.bucket_refusal(t, &mesh) {
+            return Err(Error::Refused { target: t.id(), reason });
+        }
         Ok((mesh, last))
+    }
+
+    /// Why `mesh` cannot stand as `t`'s edit at edit time: its section is
+    /// lit by lightmap buckets (by vertex order) and `mesh` exports other
+    /// vertices or triangles than the untouched mesh does. A selection or a
+    /// move exports the same counts, so only a topology change is refused.
+    fn bucket_refusal(&self, t: Target, mesh: &Mesh) -> Option<String> {
+        let o = self.find(t)?;
+        let Source::Structure { bucket_lit: Some(why), .. } = &o.source else {
+            return None;
+        };
+        let (now, base) = (mesh.export(), o.original.export());
+        let same = now.positions.len() == base.positions.len()
+            && now.triangles == base.triangles
+            && now.materials == base.materials;
+        (!same).then(|| why.clone())
     }
 
     /// Apply `ops` to an open target as one undo step: all of them or,
@@ -1315,10 +1334,13 @@ impl GeometrySession {
             };
             return (class, None, export);
         }
-        let source = o.original.source().expect("imported");
-        if export.positions.len() != source.positions.len()
-            || export.triangles != source.triangles
-            || export.materials != source.materials
+        // Against what the untouched mesh exports, which need not equal the
+        // raw source: an unedited mesh that a selection put in the undo state
+        // is not a grown one.
+        let base = o.original.export();
+        if export.positions.len() != base.positions.len()
+            || export.triangles != base.triangles
+            || export.materials != base.materials
         {
             let refused = if !self.is_local(o.target) {
                 Some("its raw block is in a shared cache, which the editor never writes".to_owned())
