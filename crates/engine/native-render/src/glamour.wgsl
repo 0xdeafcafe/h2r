@@ -14,6 +14,7 @@
 // The 1/4 level's alpha carries the cavity (glamour.md, "Depth and
 // contact"): the bright pass works it out per 1/4 texel, the level's blurs
 // smooth it, and the composite multiplies the scene's colour by it.
+// Smoke uses the same term in an earlier pass on the opaque scene.
 
 struct Params {
     bloom: vec4f,  // threshold, knee, level 0 gain, level 1 gain
@@ -63,6 +64,14 @@ fn quarter_uv(pos: vec4f) -> vec2f {
 fn stored(q: vec2i) -> f32 {
     let size = vec2i(textureDimensions(depth));
     return textureLoad(depth, clamp(q, vec2i(0), size - vec2i(1)), 0);
+}
+
+// One depth sample per quarter-resolution texel, shared by the
+// bright pass, both blurs and the upsample. A normalized UV round
+// trip can round a centre across a one-pixel depth discontinuity.
+fn cavity_centre(texel: vec2i) -> vec2i {
+    let last = vec2i(textureDimensions(depth)) - vec2i(1);
+    return clamp(texel * 4 + vec2i(2), vec2i(0), last);
 }
 
 // What the colour is multiplied by at scene pixel `q`: 1 less the crease,
@@ -126,6 +135,12 @@ fn cavity(q: vec2i) -> f32 {
     return 1. - p.cavity.x * shown * concave / kept + p.cavity.y * shown * convex / kept;
 }
 
+// Depth only, before smoke. The same sample and blurs as fs_bright.
+@fragment fn fs_contact(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let centre = cavity_centre(vec2i(pos.xy));
+    return vec4f(0., 0., 0., cavity(centre));
+}
+
 // Four bilinear taps over a 4 by 4 footprint of the source: the scene
 // down to the 1/4 level, thresholded; the alpha is the cavity at the
 // footprint's centre.
@@ -137,7 +152,7 @@ fn cavity(q: vec2i) -> f32 {
     let c = textureSampleLevel(tex_a, smp, t + vec2f(-d.x, d.y), 0.).rgb;
     let e = textureSampleLevel(tex_a, smp, t + vec2f(d.x, d.y), 0.).rgb;
     // Average after the threshold, so one hot texel does not flicker.
-    let centre = vec2i(floor(pos.xy)) * 4 + vec2i(2);
+    let centre = cavity_centre(vec2i(pos.xy));
     return vec4f(0.25 * (bright(a) + bright(b) + bright(c) + bright(e)), cavity(centre));
 }
 
@@ -167,20 +182,30 @@ fn blur(pos: vec4f, axis: vec2f) -> vec4f {
     let d = axis / vec2f(textureDimensions(tex_a));
     var offsets = array(0., 1.3846153846, -1.3846153846, 3.2307692308, -3.2307692308);
     var weights = array(0.2270270270, 0.3162162162, 0.3162162162, 0.0702702703, 0.0702702703);
-    var s = vec4f(0.);
-    var cavity_sum = 0.;
-    var cavity_weight = 0.;
-    let centre = stored_at(uv);
+    // The centre belongs to its own surface unconditionally. Even if
+    // all four neighbours are rejected the normalized term is its alpha.
+    let texel = clamp(vec2i(pos.xy), vec2i(0), vec2i(textureDimensions(tex_a)) - vec2i(1));
+    let middle = textureLoad(tex_a, texel, 0);
+    var s = middle * weights[0];
+    var cavity_sum = middle.a * weights[0];
+    var cavity_weight = weights[0];
     let aware = p.lens.z > 0.5;
-    for (var i = 0; i < 5; i++) {
+    var centre = 0.;
+    if aware {
+        centre = stored(cavity_centre(texel));
+    }
+    for (var i = 1; i < 5; i++) {
         let at = uv + d * offsets[i];
         let tap = textureSampleLevel(tex_a, smp, at, 0.);
         s += tap * weights[i];
-        let k = select(1., depth_weight(centre, stored_at(at)), aware);
+        if !aware {
+            continue;
+        }
+        let k = depth_weight(centre, stored_at(at));
         cavity_sum += tap.a * weights[i] * k;
         cavity_weight += weights[i] * k;
     }
-    return vec4f(s.rgb, cavity_sum / max(cavity_weight, 1e-4));
+    return vec4f(s.rgb, cavity_sum / cavity_weight);
 }
 @fragment fn fs_blur_h(@builtin(position) pos: vec4f) -> @location(0) vec4f { return blur(pos, vec2f(1., 0.)); }
 @fragment fn fs_blur_v(@builtin(position) pos: vec4f) -> @location(0) vec4f { return blur(pos, vec2f(0., 1.)); }
@@ -203,11 +228,24 @@ fn cavity_at(pos: vec4f, uv: vec2f, plain: f32) -> f32 {
         let t = clamp(vec2i(base + o), vec2i(0), vec2i(size) - vec2i(1));
         let k = select(1. - f.x, f.x, (i & 1) == 1) * select(1. - f.y, f.y, (i >> 1) == 1);
         // The depth the texel's cavity was worked out at (`fs_bright`).
-        let w = k * depth_weight(own, stored(t * 4 + vec2i(2)));
+        let w = k * depth_weight(own, stored(cavity_centre(t)));
         sum += w * textureLoad(tex_b, t, 0).a;
         total += w;
     }
-    return select(plain, sum / total, total > 1e-3);
+    if total <= 1e-3 {
+        return plain;
+    }
+    return sum / total;
+}
+
+// The scene target is unorm. Split a factor in [0, 2] into two
+// in-range components so a lifted ridge survives source clamping.
+// The RGB-only blend is src.rgb * dst.rgb + dst.rgb * src.a.
+@fragment fn fs_apply_contact(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+    let uv = pos.xy / vec2f(textureDimensions(depth));
+    let plain = textureSampleLevel(tex_b, smp, uv, 0.).a;
+    let shape = clamp(cavity_at(pos, uv, plain), 0., 2.);
+    return vec4f(vec3f(max(0., shape - 1.)), min(1., shape));
 }
 
 @fragment fn fs_composite(@builtin(position) pos: vec4f) -> @location(0) vec4f {
@@ -217,7 +255,10 @@ fn cavity_at(pos: vec4f, uv: vec2f, plain: f32) -> f32 {
     let tight = near.rgb;
     let wide = textureSampleLevel(tex_c, smp, uv, 0.).rgb;
     // The cavity shapes the scene's own colour, not the light bloom adds.
-    let shape = select(1., clamp(cavity_at(pos, uv, near.a), 0., 2.), p.lens.z > 0.5);
+    var shape = 1.;
+    if p.lens.z > 0.5 {
+        shape = clamp(cavity_at(pos, uv, near.a), 0., 2.);
+    }
     var c = scene.rgb * shape + tight * p.bloom.z + wide * p.bloom.w;
 
     // The sun's glare: a warm halo and a tighter core around the sun's

@@ -20,7 +20,7 @@ Beside Edge anti-aliasing: after the last game view's last op and its graph stag
 | blur h, blur v | 1/16 size | the same gaussian: the wide glow |
 | composite | the scene's colour | scene copy times the cavity (the 1/4 level's alpha), plus both levels at `near_gain` and `far_gain`, the sun glare, the highlight shoulder, a blend towards a smoothstep S curve (`contrast`), saturation about luma and, when the Sharpen row is on, a luma-only sharpen held within the neighbourhood's darkest and brightest luma (`sharpen_luma`), so a rim pixel is not pushed darker |
 
-The bright pass also writes the cavity ("Depth and contact") into the 1/4 level's alpha, and the level's two blurs smooth it with the bloom. Seven passes in all; the full-size work is one scene copy and the composite, bloom touches 1/16 and 1/256 of the pixels per level.
+Unless contact runs early, the bright pass writes the cavity ("Depth and contact") into the 1/4 level's alpha, and the level's two blurs smooth it with the bloom. The grade uses seven passes. Early contact adds four passes on the same targets. The grade makes one scene copy and one full-size composite.
 
 | Part | Behaviour | Code |
 |---|---|---|
@@ -51,9 +51,15 @@ Why retail reads flat, term by term, and what the row does about each:
 | Object shadows | a caster's strength `s` becomes `1 - (1 - s)^(1 + shadow)`, at most `shadow_cap`, never under `s`: 0.3 reads as 0.47, 0.5 as 0.71. The edge is already Sharp, so the shadows read crisp and dark, like the stencil look ([pstencil.md](pstencil.md)) | shadow 0.8, cap 0.85 | `glamour::shadow_strength`, `frame_graph::shadows::sun_caster` |
 | Contact | the Contact row's strength times `contact` | 1.5 (strength 2.25) | `glamour::contact_strength`, `frame_graph::contact::plan` |
 
+Each quarter texel samples scene depth at its integer centre, four times the texel coordinate plus two, clamped to the last pixel. Both blur directions keep the centre tap unconditionally. Depth rejection applies to neighbours alone, so an isolated surface retains its own shading even when every other tap fails.
+
 Each eye draws the cavity from its own depth and camera, and the shadow tiles are shared by both eyes (one plan per two-eye draw), so both eyes and a flat screen draw the same. Off draws none of it: the strengths are retail's and the cavity is not worked out.
 
-The cavity reads the scene's depth after the last game view, so it also shades through transparents and effects that do not write depth (a crease behind glass darkens through it), and in split screen it is worked out through the last view's lens for every view.
+In a full view with blended smoke, `frame_graph::particles::contact_view` schedules contact immediately before the particle stage. Smoke writes colour and keeps the background depth. Applying contact to the finished picture would put the background crease on the smoke even at full opacity. `Glamour::contact` shades the background first, then the normal blend attenuates its contribution as smoke thickens.
+
+The early pass reads the same quarter-resolution depth samples, runs the two depth-aware blurs and multiplies the scene RGB in place. `fs_apply_contact` splits a factor above one between source colour and alpha so the unorm target retains ridge highlights. The RGB-only write preserves scene alpha. The late grade skips contact after this pass and keeps bloom, glare and sharpening after Edge.
+
+Other views keep contact in the final grade. That path shades through glass or other non-depth-writing effects. Split screen uses the last view's lens for every view.
 
 ## Cost
 
@@ -74,7 +80,7 @@ The boost is on the fetch only, so the pass's own tint, mask and Fresnel combine
 
 The view uniform is written by the `reflection_copy` stage.
 
-With Reflections Full it also copies the scene and marches as before; with Glamour On and Reflections below Full the stage is still planned, copies nothing, writes the view with no march steps (`glass_march`) and the frame binds one-texel copies (`Targets::glass_view`). A program in a frame with no view uniform binds the all-zero view, whose boost is 0. Cost: the sun boost is a few multiplies per sun-lit fragment; the glass boost is one Fresnel (a normalise, a square root, a few multiplies) per marked cube fetch, and no extra pass or texture copy. Both run per eye, from the eye's own camera. Not measured on the lab Mac.
+With Reflections Full it also copies the scene and marches as before; with Glamour On and Reflections below Full the stage is still planned, copies nothing, writes the view with no march steps (`glass_march`) and the frame binds one-texel copies (`Targets::glass_view`). A program in a frame with no view uniform binds the all-zero view, whose boost is 0. Cost: the sun boost is a few multiplies per sun-lit fragment; the glass boost is one Fresnel (a normalise, a square root, a few multiplies) per marked cube fetch, and no extra pass or texture copy. Both run per eye with the eye's own camera.
 
 ## What it does not change
 
