@@ -374,12 +374,12 @@ crates/engine/sim-havok/      no runtime dependency; deps: sim-core, simd, x87
   src/support.rs                the cached support simplex transform
   src/structure.rs              a structure child's polygon and support feature
   src/weld.rs                   the weld candidate selection from captured distances
-  src/broadphase.rs             the incremental three-axis endpoint sweep
+  src/broadphase.rs             the incremental three-axis endpoint sweep and the batch update's kernel
   (planned) shape, gjk, manifold, contact, island, step, fixture
 crates/engine/engine/src/sim_physics/   the adapters and the oracle ports
   world.rs                      the step, island collide and island integrate entries
   alloc.rs                      the four memory-system entries
-  broadphase.rs                 the batch update's capture arm
+  broadphase.rs                 the batch update's adapter: register file, spans, decline counters
   motion.rs                     the two motion methods' capture arms
   parity.rs                     the arms' counters and the broadphase answering arm
   (planned)                     boundary.rs, callbacks.rs, spec.rs
