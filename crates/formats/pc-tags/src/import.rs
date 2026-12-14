@@ -6,12 +6,14 @@
 //! [`VistaImport`] is the [`TagSource`] the builder reads: the Vista map's
 //! own tags converted, the groups with no Xbox form of the Vista tag
 //! (`spas`, `vrtx`, `stem`) and every key the map does not own from the
-//! base, and the Vista mouse cursors (`mcsr`) left out.
+//! base, and the Vista mouse cursors (`mcsr`) left out. An own `shad` the
+//! base lacks is refitted onto the base's template ([`import_shaders`]).
 //! [`to_xbox_map`] builds the map and refuses it with every tag that does
 //! not import listed.
 //!
 //! See `docs/formats/map/vista-import.md`.
 use crate::convert::{self, MCSR};
+use crate::import_shaders::{self, How};
 use crate::raws;
 use crate::source::PcSource;
 use map::{FourCC, ResourceFile, TagId};
@@ -24,8 +26,9 @@ use tags::repo::{Body, Error, LooseTag, LowDetail, Origin, RawRes, Result, TagKe
 /// conversion of the Xbox one, so the base's tag of the same key is used.
 pub const FROM_BASE: [&[u8; 4]; 3] = [b"spas", b"vrtx", b"stem"];
 
-/// The shader group: an own `shad` is converted and keeps the part Vista
-/// compiled for it ([`ImportReport::vista_shaders`]).
+/// The shader group: an own `shad` the base lacks is converted and refitted
+/// onto the base's template ([`import_shaders::to_xbox_shader`],
+/// [`ImportReport::vista_shaders`]).
 pub const SHAD: FourCC = FourCC(*b"shad");
 
 /// The sound gestalt group: a root of the build, as `from_repo` makes it.
@@ -46,8 +49,9 @@ pub struct ImportReport {
     pub from_base: Vec<TagKey>,
     /// Own tags left out of the Xbox map (the `mcsr` mouse cursors).
     pub dropped: Vec<TagKey>,
-    /// Own `shad` tags converted, which keep the part Vista compiled.
-    pub vista_shaders: Vec<TagKey>,
+    /// Own `shad` tags the base lacks, converted and refitted onto the
+    /// base's template, with how ([`import_shaders::to_xbox_shader`]).
+    pub vista_shaders: Vec<(TagKey, How)>,
     /// Tags that do not import, with the reason.
     pub refused: Vec<(TagKey, String)>,
 }
@@ -78,6 +82,8 @@ pub struct VistaImport<'a> {
     own_raws: HashSet<[u8; 32]>,
     from_base: BTreeSet<TagKey>,
     refused: BTreeMap<TagKey, String>,
+    /// Own shaders refitted, and how.
+    shaders: BTreeMap<TagKey, How>,
 }
 
 impl<'a> VistaImport<'a> {
@@ -99,6 +105,7 @@ impl<'a> VistaImport<'a> {
             own_raws: HashSet::new(),
             from_base: BTreeSet::new(),
             refused: BTreeMap::new(),
+            shaders: BTreeMap::new(),
         }
     }
 
@@ -118,14 +125,7 @@ impl<'a> VistaImport<'a> {
             converted: self.done.len(),
             from_base: self.from_base.iter().cloned().collect(),
             dropped: self.dropped.clone(),
-            vista_shaders: self
-                .done
-                .keys()
-                .filter(|k| k.group == SHAD)
-                .cloned()
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .collect(),
+            vista_shaders: self.shaders.iter().map(|(k, h)| (k.clone(), *h)).collect(),
             refused: self.refused.iter().map(|(k, why)| (k.clone(), why.clone())).collect(),
         }
     }
@@ -163,6 +163,36 @@ impl<'a> VistaImport<'a> {
         }
         self.made.extend(made);
         Ok(tag)
+    }
+
+    /// Own `shad` `tag`, in the Xbox layout, refitted onto the base's
+    /// template of the key it names, or the one [`import_shaders::nearest_template`]
+    /// names for a template the base lacks.
+    fn refit(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        let named = import_shaders::template(&tag)?;
+        let vista = self.src.read(&named)?.ok_or_else(|| {
+            Error::Invalid(format!("{}: its template {named} is not in the Vista map", tag.key))
+        })?;
+        let xbox = match self.base.read(&named)? {
+            Some(s) => s,
+            None => {
+                let near = import_shaders::nearest_template(&named).ok_or_else(|| {
+                    Error::Invalid(format!(
+                        "{}: the Xbox tag store has no template {named}, and none is named nearest",
+                        tag.key
+                    ))
+                })?;
+                self.base.read(&near)?.ok_or_else(|| {
+                    Error::Invalid(format!(
+                        "{}: the Xbox tag store has neither template {named} nor its nearest, {near}",
+                        tag.key
+                    ))
+                })?
+            }
+        };
+        let refit = import_shaders::to_xbox_shader(&tag, &vista, &xbox)?;
+        self.shaders.insert(tag.key.clone(), refit.how);
+        Ok(refit.tag)
     }
 
     /// The roots of the map's build, as `from_repo` picks them: the
@@ -270,7 +300,10 @@ impl TagSource for VistaImport<'_> {
         if let Some(tag) = self.done.get(key) {
             return Ok(Some(tag.clone()));
         }
-        match self.convert(key) {
+        let got = self
+            .convert(key)
+            .and_then(|tag| if key.group == SHAD { self.refit(tag) } else { Ok(tag) });
+        match got {
             Ok(tag) => {
                 self.refused.remove(key);
                 self.done.insert(key.clone(), tag.clone());

@@ -33,6 +33,11 @@ mod disc_tests;
 pub mod import;
 #[cfg(test)]
 mod import_tests;
+/// A Vista map's own shader refitted onto an Xbox template
+/// ([`import_shaders::to_xbox_shader`]).
+pub mod import_shaders;
+#[cfg(test)]
+mod import_shaders_tests;
 /// A tag's raw resources between the Xbox and PC forms ([`raws::to_xbox`],
 /// [`raws::to_pc`]).
 pub mod raws;

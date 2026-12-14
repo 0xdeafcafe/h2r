@@ -1,7 +1,7 @@
 # A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
 
 Status: Partly built. Tags convert and the map builds on invented tags. On the owner's two multiplayer maps the closure reaches about 3900 tags and four do not import (the BSP, the lightmap and two or three tags of Vista's shared map), so no real map builds yet; no imported map has been loaded by the game.
-Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `ImportReport`, `Reached`). Tests: `crates/formats/pc-tags/src/import_tests.rs`.
+Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
 `to_xbox_map` turns a Vista map into an Xbox-layout map. Each tag the Vista
@@ -42,8 +42,48 @@ Xbox tag store (base) --> shared keys, spas / vrtx / stem ----------------------
 | Rule | Meaning |
 |---|---|
 | Vista resources | a resource of a converted tag that neither step made (in the Vista map or a Vista shared cache) becomes `Origin::Local`: its bytes are copied into the new map, never left as a pointer into an Xbox cache |
-| `shad` the base lacks | converted; it keeps the part Vista compiled for it and is listed in `vista_shaders` |
+| `shad` the base lacks | converted, then refitted onto the base's template ([Shaders](#shaders)) and listed in `vista_shaders`; a shader no rule fits is refused |
 | A failed conversion | an error naming the tag, recorded in `refused` |
+
+## Shaders
+
+A shader's compiled part (`shad +0x20`) indexes its bitmaps, colours and
+vectors through its template's bindings (`stem +0x58`), and Vista's
+templates bind other slots than the Xbox ones of the same name.
+`import_shaders::to_xbox_shader` takes the own `shad` (Xbox layout), the
+Vista map's template it names and the base's template of that key (else
+the one `nearest_template` names), and tries the rules in order:
+
+| `How` | When | The shader |
+|---|---|---|
+| `Copied` | the two templates' postprocesses are equal | as Vista has it, naming the Xbox template |
+| `Recoloured` | equal but for the colour bindings' target and lane | colours permuted; each colour animation's target, first and second parameter become the paired Xbox binding's target low byte, high byte and lane |
+| `Reslotted { dropped_animations }` | every slot the Xbox template binds is fed by one Vista slot | bitmaps, colours and vectors re-slotted (a slot no binding reads: null bitmap, zero); LODs, layers, passes, implementations, properties and animations empty; parameter bitmaps re-indexed; predicted bitmaps rebuilt |
+| refused | otherwise | an error naming the Xbox slots no Vista binding feeds, the slots two Vista slots feed, or Vista slots past the shader's arrays |
+
+Bindings pair within the k-th implementation of passes with the same
+`spas`:
+
+| Binding | Paired by |
+|---|---|
+| bitmap, vector | target, the n-th of a target with the n-th (both platforms encode them alike) |
+| colour | lane, in order: Vista target bits 5-7 (`0x40`, `0x60`, `0x80`) are Xbox lanes 2, 3, 4; Vista bits 0-4 are a D3D constant register |
+
+| Vista-only template | `nearest_template` |
+|---|---|
+| `opaque\tex_bump_env_dbl_spec` | `opaque\tex_bump_env` |
+| `opaque\tex_bump_no_alpha` | `opaque\tex_bump` |
+
+A template the Vista map does not own (Vista's `shared.map`) refuses the
+shader. A bitmap slot keeps its Vista LOD offset, which is the PC
+bitmap's size.
+
+The ignored `the_owners_shaders_refit` refits every own `shad` of each map
+of `H2_PC_MAPS` onto the template of the store at `H2_TAGS`
+([switches](../../runtime/switches.md)). It prints per map the shaders
+each rule fits and each refusal reason, and, for the shaders the store
+holds by name, how many refits equal the store's tag, whole and in the
+postprocess. It fails on a panic only.
 
 ## Building the map
 
@@ -64,7 +104,7 @@ fails the call with one line per tag. `to_xbox_map_from` takes a
 | `converted` | own tags converted |
 | `from_base` | keys read from the base, sorted |
 | `dropped` | own `mcsr` tags |
-| `vista_shaders` | own `shad` tags converted |
+| `vista_shaders` | own `shad` tags refitted, each with its `How`, sorted |
 | `refused` | tags that did not import, with the reason |
 
 ## Rules and limits
@@ -82,7 +122,7 @@ of each map of `H2_PC_MAPS` other than the main menu and shared caches,
 through `VistaImport` over the store at `H2_TAGS`
 ([switches](../../runtime/switches.md)). It prints per group the tags
 converted, taken from the base and refused, with the first reason, and
-fails on a refusal in a group outside its `KNOWN_REFUSED` list (**V** that
+fails on a refusal in a group outside its `KNOWN_REFUSED` list (`shad` is in it: a shader no rule fits is refused) (**V** that
 test).
 
 | Map | Own tags | Closure | Do not import |
@@ -97,7 +137,7 @@ closure grows when they convert.
 
 - Whether a built map loads and plays in the game.
 - Whether the Xbox store holds every `spas` and `stem` the maps' own shaders name: the closure does not reach them until the BSP converts.
-- Whether a Vista `shad` with its Vista compiled part renders right on the Xbox engine.
+- Whether a refitted `shad` renders right on the Xbox engine, and the counts of `the_owners_shaders_refit` (not run yet).
 - Whether an own sound plays: its bytes are Xbox ADPCM on file, but its gestalt rows are not merged.
 
 ## Related
