@@ -392,3 +392,90 @@ fn a_bakes_reload_only_applies_to_its_own_map() {
     let reload = app.light_bake.run(id).unwrap().reload_json();
     assert_eq!((reload["state"].clone(), reload["why"].clone()), (json!("skipped"), json!(other)));
 }
+
+#[test]
+fn the_pane_names_the_map_a_bake_is_of() {
+    // Own map baking: the bare progress, a plain Cancel.
+    assert_eq!(progress_line("ascension", "ascension", "Baking BSP 0 (0 done) \u{b7} 3 s"), "Baking BSP 0 (0 done) \u{b7} 3 s");
+    assert_eq!(progress_line("Ascension", "maps/ascension.map", "x"), "x", "the same map under another spelling");
+    assert_eq!(cancel_label("ascension", "ascension", false), "Cancel");
+    assert_eq!(cancel_label("ascension", "ascension", true), "Cancel queue");
+    assert_eq!(bake_off_reason("ascension", true, None, false).as_deref(), Some("ascension is baking"));
+    // Another map baking: both maps are named, and Cancel is of the other.
+    let line = progress_line("yard", "ascension", "Baking BSP 0 (0 done) \u{b7} 3 s");
+    assert!(line.starts_with("yard is not baking"), "{line}");
+    assert!(line.contains("ascension is baking") && line.contains("Baking BSP 0"), "{line}");
+    assert_eq!(cancel_label("yard", "ascension", false), "Cancel ascension's bake");
+    assert!(cancel_label("yard", "ascension", true).contains("ascension"));
+    let off = bake_off_reason("yard", false, Some("ascension"), false).unwrap();
+    assert!(off.contains("ascension is baking") && off.contains("bake yard"), "{off}");
+    assert_eq!(bake_off_reason("yard", false, None, false), None, "Bake of the open map when nothing runs");
+    assert_eq!(bake_off_reason("yard", false, None, true).as_deref(), Some("A bake queue is running"));
+}
+
+#[test]
+fn a_result_names_its_map_and_where_its_lightmaps_are() {
+    let head = |map: &str, state: &str, error: Option<&str>, landing: Landing| result_head(map, state, error, 6.3, &landing);
+    // A result of the open map keeps its name in each phase.
+    assert_eq!(head("yard", "success", None, Landing::Applied), "Baked yard in 6.3 s \u{b7} live in the game");
+    assert_eq!(head("yard", "success", None, Landing::Waiting), "Baked yard in 6.3 s \u{b7} written, waiting for the game to reload");
+    assert_eq!(head("yard", "success", None, Landing::Written), "Baked yard in 6.3 s \u{b7} written");
+    let skipped = head("yard", "success", None, Landing::Skipped("the paired game plays zanzibar".into()));
+    assert!(skipped.starts_with("Baked yard") && skipped.contains("not live: the paired game plays zanzibar"), "{skipped}");
+    assert_eq!(head("yard", "stopped", None, Landing::Written), "Cancelled yard after 6.3 s");
+    assert_eq!(head("yard", "failed", Some("no GPU"), Landing::Written), "yard failed: no GPU");
+    assert_eq!(head("yard", "failed", None, Landing::Written), "yard failed (see Jobs)");
+    // The result of another map's bake reads with that map's name.
+    assert!(head("ascension", "success", None, Landing::Applied).contains("Baked ascension"));
+}
+
+#[test]
+fn a_run_is_found_by_its_map_and_lands_in_phases() {
+    let mut bake = LightBake::default();
+    let run = |job: u64, map: &str| BakeRun {
+        job,
+        ask: BakeAsk { map: map.into(), ..ask(Bsps::One(0)) },
+        recipe_saves: 0,
+        settled: true,
+        applied_ms: None,
+        reload_skipped: None,
+    };
+    bake.runs.push(run(1, "ascension"));
+    bake.runs.push(run(2, "yard"));
+    bake.runs.push(run(3, "ascension"));
+    assert_eq!(bake.run_for("Ascension").map(|r| r.job), Some(3), "the newest of the map");
+    assert_eq!(bake.run_for("yard").map(|r| r.job), Some(2));
+    assert!(bake.run_for("zanzibar").is_none());
+    assert!(same_map("maps/Yard.map", "yard") && !same_map("yard", "ascension"));
+    // Written, then waiting for the reload, then applied; or skipped.
+    assert_eq!(bake.landing(2), Some(Landing::Written));
+    bake.reload_outbox = true;
+    bake.reload_for = Some(2);
+    assert_eq!(bake.landing(2), Some(Landing::Waiting), "queued");
+    assert_eq!(bake.landing(1), Some(Landing::Written), "another bake's reload is not this one's");
+    bake.reload_outbox = false;
+    bake.reload_for = None;
+    bake.reload_inflight = Some(2);
+    assert_eq!(bake.landing(2), Some(Landing::Waiting), "asked, no answer");
+    bake.runs[1].applied_ms = Some(5);
+    assert_eq!(bake.landing(2), Some(Landing::Applied));
+    bake.skip_reload(1, "another map".into());
+    assert_eq!(bake.landing(1), Some(Landing::Skipped("another map".into())));
+    assert_eq!(bake.landing(9), None);
+}
+
+#[cfg(unix)]
+#[test]
+fn the_active_bake_is_of_its_map_not_the_open_one() {
+    let t = tempfile::tempdir().unwrap();
+    let mut app = app_with(t.path(), "echo \"lightmaps: $3 BSP 0: baking at standard\"\nsleep 1");
+    assert!(app.light_bake_active().is_none());
+    let id = app.light_bake_start(ask(Bsps::One(0))).unwrap();
+    let (map, status) = app.light_bake_active().expect("a bake runs");
+    assert_eq!((map.as_str(), status.job), ("ascension", id));
+    assert!(app.light_bake.run_for("yard").is_none(), "another map has no bake to show");
+    assert_eq!(app.light_bake.run_for("ascension").map(|r| r.job), Some(id));
+    app.light_bake_cancel(id).unwrap();
+    wait(&mut app, id);
+    assert!(app.light_bake_active().is_none());
+}

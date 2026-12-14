@@ -90,11 +90,15 @@ out  += glow * g_alt_exposure.x                                                 
 | `from_diffuse` | none | `self_illum_color`, `self_illum_intensity` | the albedo entry point's colour (base times detail times `albedo_color`) times the colour and the intensity, times `g_alt_exposure.x` (static_per_pixel of Chill's `sun_ring`: `mul c100`, `c235.x`, `c12.x` after the albedo's `mul c98`; `h3::reference::from_diffuse`); `illum.z` 8 |
 | `meter` | `meter_map` (layer 1's base slot, read raw) | `meter_color_on`, `meter_color_off`, `meter_value` | no lighting: `(tex.r >= 0.5) * (meter_value >= tex.a ? on : off) * g_alt_exposure.x` (`sge`, `sge`, `cndgt` of static_per_pixel); the Covenant weapons' gauges (`plasma_rifle_gauge`, `carbine_display`, `carbine_switch`, `plasma_pistol_display`), `illum.z` 7 |
 
+Plasma masks use the source bitmap format. The texture pack expands Y8 and R8 to opaque grey, so the converter sets `glow_p.w` to 1 to read coverage from red. Other masks use their alpha. A mask shared with the albedo keeps its original base colour and alpha.
+
 Their colours move by their functions ("Colour functions"); a meter's colour overlays, value and the compass's image follow the object and the view ("Meters", "Map frames"). The maps' scrolling and the intensity move ("Animated parameters"). A plasma with `albedo=two_detail_overlay` or `three_detail_blend` is refused (`family`): both want the third map's slot. The halogram also draws `edge_fade=none`.
 
 ### Animated parameters
 
-A material's `parameters[].animated_parameters` that move are drawn for the self-illumination: the self-illumination map's translation x and y (the plasma's noise maps in the same two slots, `noise_map_a` then `noise_map_b`) and `self_illum_intensity`. Guardian's and salvation's `rmhg` panels scroll a `multilayer_additive` map this way. The converter reads the function blob (`h3_convert::shader::ramp_of`): kind 8 is a linear map of its input onto the first and second value (the same blob the frame-index overlay's `08 34 00 00`, 0.0, 10.0 is), kind 1 a constant. A function that moves, with a `time_period` above 0, is stored as a ramp (from, to, period; `Halo3Shader::self_illum.animation`, root `0x350`).
+The standard and sky colour shaders apply translation ramps to the detail, second and third texture slots with `h3_scroll_xform`. The converter matches parameters to the bound slots, including sky cloud layers and waterfalls. Static slots keep their original transform.
+
+The self-illumination also uses `parameters[].animated_parameters` for the self-illumination map's translation x and y (the plasma's noise maps in the same two slots, `noise_map_a` then `noise_map_b`) and `self_illum_intensity`. Guardian's and salvation's `rmhg` panels scroll a `multilayer_additive` map this way. The converter reads the function blob (`h3_convert::shader::ramp_of`): kind 8 is a linear map of its input onto the first and second value (the same blob the frame-index overlay's `08 34 00 00`, 0.0, 10.0 is), kind 1 a constant. A function that moves, with a `time_period` above 0, is stored as a ramp (from, to, period; `Halo3Shader::self_illum.animation`, root `0x350`).
 
 ```text
 value = from + (to - from) * fract(t / period)        h3::reference::ramp, standard.wgsl h3_ramp

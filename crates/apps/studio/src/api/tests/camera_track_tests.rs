@@ -1,0 +1,265 @@
+//! `camera_track.*` over an invented package track and an invented JMA
+//! (docs/apps/studio/camera-tracks.md). No game data: the default unit
+//! track's evidence is `jma`'s tests.
+
+use super::*;
+use crate::app::assets::camera_track::{self as track, Track};
+use jma::camera_track::{Point, pitch_orientation};
+
+const ITEM: &str = "item:track-test:0";
+
+/// Nine points from straight down (above) to straight up (below), three
+/// back from a marker one up, as a retail track runs; `falls` stores them
+/// the way Halo 1 does (each orientation conjugated).
+pub(super) fn invented(falls: bool) -> Track {
+    let points = (0..9)
+        .map(|i| {
+            let r = (-90.0 + 22.5 * i as f32).to_radians();
+            let mut p = Point::at_pitch([-3.0 * r.cos(), 0.0, 1.0 - 3.0 * r.sin()], r);
+            if falls {
+                p.orientation = jma::conj(p.orientation);
+            }
+            p
+        })
+        .collect();
+    Track { flags: 0, points }
+}
+
+/// The local package `track-test`: item 0 the invented track
+/// `camera\test`, item 1 the same stored as Halo 1 does, `camera\fallen`.
+pub(super) fn package(dir: &Path) {
+    std::fs::create_dir_all(dir.join("tags/camera")).unwrap();
+    std::fs::write(
+        dir.join("package.toml"),
+        r#"[package]
+format = 1
+id = "track-test"
+name = "Track test"
+
+[[item]]
+kind = "tag"
+source = "tags/camera/test.trak.yaml"
+tag = "camera\\test"
+
+[[item]]
+kind = "tag"
+source = "tags/camera/fallen.trak.yaml"
+tag = "camera\\fallen"
+"#,
+    )
+    .unwrap();
+    std::fs::write(dir.join("tags/camera/test.trak.yaml"), track::source_text(&invented(false))).unwrap();
+    std::fs::write(dir.join("tags/camera/fallen.trak.yaml"), track::source_text(&invented(true))).unwrap();
+}
+
+/// An invented 16392 JMA at `path`: a root and its child `camera`,
+/// `frames` frames from straight down to straight up, three world units
+/// out, the rotations stored conjugated as before 16394.
+pub(super) fn jma_file(path: &Path, frames: usize) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut s = format!("16392\n{frames}\n30\n1\nunnamedActor\n2\n0\nroot\n1\n-1\ncamera\n-1\n-1\n");
+    for f in 0..frames {
+        let r = (-90.0 + 180.0 * f as f32 / (frames - 1) as f32).to_radians();
+        let q = jma::conj(pitch_orientation(r));
+        s.push_str("0 0 0\n0 0 0 1\n1\n");
+        s.push_str(&format!("{} 0 {}\n{} {} {} {}\n1\n", -300.0 * r.cos(), 100.0 - 300.0 * r.sin(), q[0], q[1], q[2], q[3]));
+    }
+    std::fs::write(path, s).unwrap();
+}
+
+fn setup(name: &str) -> (Temp, App, Api) {
+    let t = Temp::new(name);
+    let app = app(&t);
+    package(&t.path("data/packages/track-test"));
+    (t, app, Api::new())
+}
+
+fn source(t: &Temp, file: &str) -> String {
+    std::fs::read_to_string(t.path(&format!("data/packages/track-test/{file}"))).unwrap()
+}
+
+#[test]
+fn read_gives_each_points_offset_and_pitch_with_the_check() {
+    let (_t, mut app, mut api) = setup("ct-read");
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({"track": ITEM}));
+    assert_eq!(v["track"], "trak:camera\\test");
+    assert_eq!(v["editable"], true);
+    assert_eq!(v["origin"]["kind"], "package");
+    let points = v["points"].as_array().unwrap();
+    assert_eq!(points.len(), 9);
+    assert!((points[0]["pitch"].as_f64().unwrap() + 90.0).abs() < 1e-3);
+    assert!((points[0]["position"][2].as_f64().unwrap() - 4.0).abs() < 1e-4);
+    assert_eq!(v["check"]["ok"], true, "{}", v["check"]);
+    // By its tag path too, through the package that adds it.
+    let e = api.call(&mut app, m::CAMERA_TRACK_READ, json!({"track": "trak:camera\\absent"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}
+
+#[test]
+fn set_writes_the_package_source_and_undo_takes_it_back() {
+    let (t, mut app, mut api) = setup("ct-set");
+    call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"track": ITEM}));
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"point": {"index": 1, "position": [-0.6, 0.0, 2.1]}}));
+    assert_eq!(v["points"][1]["position"], json!([-0.6f32, 0.0, 2.1f32]));
+    assert!(source(&t, "tags/camera/test.trak.yaml").contains("\"control_points[1].position\": [-0.6, 0.0, 2.1]"));
+    assert_eq!(v["editor"]["undo"], 1);
+    // The count and the order the check enforces.
+    let e = api.call(&mut app, m::CAMERA_TRACK_SET, json!({"remove": 0})).unwrap_err();
+    assert!(e.message.contains("9 or more"), "{e}");
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"insert": {"after": 4}}));
+    assert_eq!(v["points"].as_array().unwrap().len(), 10);
+    assert_eq!(v["check"]["ok"], true, "{}", v["check"]);
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"undo": true}));
+    assert_eq!(v["points"].as_array().unwrap().len(), 9);
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"undo": true}));
+    assert_ne!(v["points"][1]["position"], json!([-0.6f32, 0.0, 2.1f32]));
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SET, json!({"redo": true}));
+    assert_eq!(v["points"][1]["position"], json!([-0.6f32, 0.0, 2.1f32]));
+    // One edit a call.
+    let e = api.call(&mut app, m::CAMERA_TRACK_SET, json!({"remove": 1, "flip": true})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn a_new_track_from_a_falling_one_is_flipped_so_its_pitch_rises() {
+    let (t, mut app, mut api) = setup("ct-new");
+    let fallen = call(&mut api, &mut app, m::CAMERA_TRACK_CHECK, json!({"track": "item:track-test:1"}));
+    assert_eq!(fallen["ok"], false);
+    assert!(fallen["findings"].as_array().unwrap().iter().any(|f| f["code"] == "order"));
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_NEW,
+        json!({"path": "camera\\mine", "package": "track-test", "from": "item:track-test:1"}),
+    );
+    assert_eq!(v["seed"]["flipped"], true);
+    assert_eq!(v["track"], "trak:camera\\mine");
+    let asset = v["asset"].as_str().unwrap().to_owned();
+    let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({"track": asset}));
+    assert_eq!(read["check"]["ok"], true, "{}", read["check"]);
+    assert!((read["points"][0]["pitch"].as_f64().unwrap() + 90.0).abs() < 1e-3);
+    // Positions kept, point for point.
+    let stored = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({"track": "item:track-test:1"}));
+    assert_eq!(read["points"][0]["position"], stored["points"][0]["position"]);
+    assert!(source(&t, "tags/camera/mine.trak.yaml").contains("op: add"));
+    // Without `from` it starts from the default unit track, which this
+    // data root does not have: refused, nothing written.
+    let e = api.call(&mut app, m::CAMERA_TRACK_NEW, json!({"path": "camera\\other", "package": "track-test"})).unwrap_err();
+    assert!(e.message.contains("default_unit_camera_track"), "{e}");
+}
+
+#[test]
+fn import_writes_a_jmas_camera_frames_as_points() {
+    let (t, mut app, mut api) = setup("ct-import");
+    let file = t.path("cam.jma");
+    jma_file(&file, 13);
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_IMPORT,
+        json!({"file": file.display().to_string(), "path": "camera\\imported", "package": "track-test"}),
+    );
+    assert_eq!(v["import"]["node"], "camera");
+    assert_eq!(v["import"]["conjugated"], true);
+    assert_eq!(v["import"]["reversed"], false);
+    let read = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({"track": v["asset"]}));
+    let points = read["points"].as_array().unwrap();
+    assert_eq!(points.len(), 13);
+    // 300 JMA units are three world units: straight down from 4 up.
+    assert!((points[0]["position"][2].as_f64().unwrap() - 4.0).abs() < 1e-3, "{}", points[0]);
+    assert_eq!(read["check"]["ok"], true, "{}", read["check"]);
+    // Over an existing track, picking frames.
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_IMPORT,
+        json!({"file": file.display().to_string(), "track": ITEM, "frames": [0, 2, 4, 6, 8, 10, 12, 11, 9]}),
+    );
+    assert_eq!(v["import"]["frames"].as_array().unwrap().len(), 9);
+    let check = call(&mut api, &mut app, m::CAMERA_TRACK_CHECK, json!({"track": ITEM}));
+    assert_eq!(check["ok"], false, "the frames picked out of order fall at the end");
+}
+
+#[test]
+fn assign_writes_an_edit_line_for_the_seat_and_refuses_a_failing_track() {
+    let (t, mut app, mut api) = setup("ct-assign");
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_ASSIGN,
+        json!({"track": ITEM, "unit": "vehi:objects\\vehicles\\test\\test", "seat": 0, "map": "example", "package": "track-test"}),
+    );
+    assert_eq!(v["path"], "seats[0].camera_tracks[0].track");
+    assert_eq!(v["value"], "trak:camera\\test");
+    assert_eq!(v["slots_checked"], false);
+    let edits = source(&t, "edits/example.yaml");
+    assert!(edits.contains("seats[0].camera_tracks[0].track") && edits.contains("trak:camera"), "{edits}");
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_ASSIGN,
+        json!({"track": ITEM, "unit": "bipd:objects\\characters\\test", "map": "example", "package": "track-test"}),
+    );
+    assert_eq!(v["path"], "unit.camera_tracks[0].track");
+    let e = api
+        .call(
+            &mut app,
+            m::CAMERA_TRACK_ASSIGN,
+            json!({"track": "item:track-test:1", "unit": "bipd:objects\\characters\\test", "map": "example", "package": "track-test"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert!(e.message.contains("check"), "{e}");
+    let e = api
+        .call(
+            &mut app,
+            m::CAMERA_TRACK_ASSIGN,
+            json!({"track": ITEM, "unit": "bipd:objects\\characters\\test", "seat": 0, "map": "example", "package": "track-test"}),
+        )
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+
+#[test]
+fn select_and_scrub_share_the_editors_state() {
+    let (_t, mut app, mut api) = setup("ct-select");
+    let e = api.call(&mut app, m::CAMERA_TRACK_SCRUB, json!({"pitch": 0.0})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    let v = call(
+        &mut api,
+        &mut app,
+        m::CAMERA_TRACK_SELECT,
+        json!({"track": ITEM, "point": 2, "anchor": {"position": [10.0, 0.0, 0.0], "yaw": 0.0}}),
+    );
+    assert_eq!(v["open"], ITEM);
+    assert_eq!(v["selected"], 2);
+    let s = call(&mut api, &mut app, m::CAMERA_TRACK_SCRUB, json!({"pitch": 0.0}));
+    // Level: three back from the marker, one up.
+    let at = s["world"]["position"].as_array().unwrap();
+    assert!((at[0].as_f64().unwrap() - 7.0).abs() < 1e-3 && (at[2].as_f64().unwrap() - 1.0).abs() < 1e-3, "{s}");
+    let s = call(&mut api, &mut app, m::CAMERA_TRACK_SCRUB, json!({"pitch": 200.0}));
+    assert_eq!(s["pitch"], 90.0);
+    let e = api.call(&mut app, m::CAMERA_TRACK_SELECT, json!({"point": 40})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    // The window's drag goes through the same state: one undo step.
+    app.camera_track_gesture(3, [-2.0, 0.0, 2.0]);
+    app.camera_track_gesture(3, [-2.5, 0.0, 2.5]);
+    assert!(app.camera_track_in_gesture());
+    app.camera_track_end_gesture();
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_READ, json!({}));
+    assert_eq!(v["points"][3]["position"], json!([-2.5f32, 0.0, 2.5f32]));
+    assert_eq!(v["editor"]["undo"], 1);
+    assert_eq!(v["editor"]["selected"], 3);
+    let v = call(&mut api, &mut app, m::CAMERA_TRACK_SELECT, json!({"close": true}));
+    assert_eq!(v["open"], Value::Null);
+}
+
+#[test]
+fn a_map_or_repository_track_is_read_only_here() {
+    let (_t, mut app, mut api) = setup("ct-readonly");
+    // No such track anywhere: named as a path.
+    let e = api.call(&mut app, m::CAMERA_TRACK_SET, json!({"track": "camera\\nowhere", "flip": true})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    let e = api.call(&mut app, m::CAMERA_TRACK_READ, json!({"track": "weap:objects\\x"})).unwrap_err();
+    assert!(e.message.contains("not a camera track"), "{e}");
+}

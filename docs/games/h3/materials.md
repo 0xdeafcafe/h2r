@@ -204,7 +204,7 @@ A surface can draw near black in this family and be right: `guardian_outside_pan
 
 Halo 3 shares the Halo 1 structure writer and its lightmap marker. The installed family requests probes through `WorldPass::material_probes_only` so the shared marker cannot schedule unused faces.
 
-For opaque, charted `two_lobe_phong` surfaces with dynamic environment mapping and a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
+For opaque, charted `two_lobe_phong` surfaces with a diffuse-alpha mask, `Params::phong` keeps the two tints, powers and lighting weights. With `environment_mapping=none` it keeps the analytical and area highlights and sets the environment weight to zero. The material on Valhalla’s dam uses a separate streak map for weathering. Its metal detail normal repeats twelve times per base tile.
 
 `h3-render/src/two_lobe_phong.wgsl` mixes the lobes by the view angle. The analytical term uses the dominant light and the green-channel energy remaining after its removal. The area term evaluates the lightmap along the reflection vector.
 
@@ -214,7 +214,7 @@ Under [Dynamic lighting](dynamic-lighting.md), analytical Phong and Cook–Torra
 
 The shader requests mip `4 × max(0.01, 1.01 − 0.005 × power) × env_roughness_scale`. The two dam probes have 128, 64 and 32 pixel faces. The dam's power of 10 and scale of 1 request mip 3.84, which clamps to the 32 pixel faces at level 2. `world::cube_texture` exposes exactly the [imported mip levels](lighting.md#reflection-probes).
 
-With Dynamic lighting and Planar or Full reflections, a visible panel with nonzero environment weight requests the [live probe](../../engine/native-render/post/graphics-options.md#the-probe). The cube approximates the scene from the camera position. `world::reflections::Panels` caches its bindings across split-screen views and reuses the material’s existing cube slots. Retail, replays and views without a complete cube use the imported pair.
+With Dynamic lighting and Planar or Full reflections, a visible panel lit by a page or a vertex atlas with nonzero environment weight requests the [live probe](../../engine/native-render/post/graphics-options.md#the-probe). The cube approximates the scene from the camera position. `world::reflections::Panels` caches its bindings across split-screen views and reuses the material’s existing cube slots. Retail, replays and views without a complete cube use the imported pair.
 
 The live path samples once at `(R.x, R.y, −R.z)` and caps blur at the last mip supplied by the local pair. It reverses the display transfer and camera exposure before applying the environment tint, Phong lobe tint, material weights and diffuse alpha. The capture includes moving lights and shadows. With no local pair the live path can use all mips and the fallback keeps the analytical and area terms.
 

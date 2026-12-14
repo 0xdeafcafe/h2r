@@ -250,6 +250,18 @@ pub struct GroundPoint {
     pub lifts: bool,
 }
 
+/// One suspension animation of a vehicle with Halo 2's drive, in its
+/// graph's order: the point whose ground distance drives it, and that
+/// distance at full extension and full compression (below the point,
+/// positive, as Halo 2's graph holds them).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct GroundSuspension {
+    /// An index into [`GroundPoints::points`].
+    pub point: usize,
+    pub extension: f32,
+    pub compression: f32,
+}
+
 /// A vehicle with Halo 2's drive, as [`from_halo2_points`] reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GroundPoints {
@@ -258,6 +270,10 @@ pub struct GroundPoints {
     /// Its model's node 0, the one node the mass points ride.
     pub root_node: String,
     pub points: Vec<GroundPoint>,
+    /// Its graph's suspension animations.
+    pub suspension: Vec<GroundSuspension>,
+    /// Its own wheel circumference; 0 keeps the donor's.
+    pub wheel_circumference: f32,
 }
 
 /// The entry for a vehicle with Halo 2's drive under Halo 1's step, the
@@ -267,14 +283,16 @@ pub struct GroundPoints {
 /// | Part | From |
 /// |---|---|
 /// | `phys` root | the donor's, its mass the vehicle's, its centre of mass the points' middle, its moments and inertial matrices scaled by the mass ratio; its powered mass points the donor's |
-/// | `phys` mass points | one per own point, in the vehicle's order, at its place and radius, on node 0: each a copy of the donor's matching point (a lifting point from the donor's lift points, those riding an antigravity powered point, the others from the rest; within those, a point ahead of the own points' middle takes the front ones, one behind the back ones, the nth of its half the nth, cycling), its mass scaled by the mass ratio; a lifting point rides an antigravity powered mass point (its match's, else the donor's first), a point with ground friction its match's powered mass point (the donor's first when it rides none), any other none |
-/// | `vehicle`, `unit`, `materials`, `player` | the donor's, whole |
+/// | `phys` mass points | one per own point, in the vehicle's order, at its place and radius, on node 0: each a copy of the donor's matching point, its mass scaled by the mass ratio ([`matches`]); a lifting point rides an antigravity powered mass point (its match's, else the donor's first), a point with ground friction its match's powered mass point (else the one its half's points ride, else the donor's first), any other none |
+/// | `vehicle` | the donor's, the wheel circumference the vehicle's own when it has one (the step's wheel travel wraps on it and the vehicle's graph and functions divide by it) |
+/// | `unit`, `materials`, `player` | the donor's, whole |
 /// | `nodes` | the vehicle's node 0 |
-/// | `tail` | the donor's flags and terminal velocity, no suspension animations (the donor's graph is not the vehicle's) |
+/// | `tail` | the donor's flags and terminal velocity; one suspension animation per own one ([`halo1_depths`]), its animation its index in the graph |
 ///
 /// The vehicle names the entry with [`write_mark`]; the caller adds the
 /// datum. A donor with no `phys`, no mass point, or no mass, and a
-/// vehicle with no point or no mass, are errors.
+/// vehicle with no point or no mass, are errors; so is a suspension
+/// animation naming no point.
 pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
     if donor.kind != Kind::Vehicle {
         return Err(Error::Entry("the donor is not a vehicle's entry"));
@@ -334,14 +352,13 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
     let pools = [pool(rest), pool(lifting)];
     let first_lift = (0..read.powered.len()).find(|&i| read.powered[i].flags & ANTIGRAVITY != 0);
     let own_mid = middle(&mut body.points.iter().map(|p| p.position[0]));
-    let mut taken = [[0usize; 2]; 2];
+    let mut taken = [[[0usize; 2]; 2]; 2];
     let mut points = Vec::with_capacity(body.points.len() * phys::MASS_POINT_LEN);
     for (i, p) in body.points.iter().enumerate() {
         let (which, side) = (usize::from(p.lifts), usize::from(p.position[0] < own_mid));
         let half = &pools[which][side];
-        let k = &mut taken[which][side];
-        let d = if half.is_empty() { i % read.points.len() } else { half[*k % half.len()] };
-        *k += 1;
+        let want = (!p.lifts).then_some(p.powered);
+        let (d, half_rides) = matches(&read, half, want, &mut taken[which][side][usize::from(p.powered)], i);
         let from = &read.points[d];
         let mut m = blocks[2][d * phys::MASS_POINT_LEN..(d + 1) * phys::MASS_POINT_LEN].to_vec();
         m[phys::point::NAME..phys::point::NAME + 32].fill(0);
@@ -356,10 +373,10 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
             }
         } else if !p.powered {
             -1
-        } else if from.powered >= 0 {
+        } else if rides(&read, d) {
             from.powered
         } else {
-            0
+            half_rides.unwrap_or(0)
         };
         m[phys::point::POWERED..phys::point::POWERED + 2].copy_from_slice(&powered.to_le_bytes());
         m[phys::point::NODE..phys::point::NODE + 2].copy_from_slice(&0i16.to_le_bytes());
@@ -381,11 +398,33 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
     node[..len].copy_from_slice(&name[..len]);
     let mut tail_part =
         donor.tail.get(..tail::HEAD_LEN).ok_or(Error::Entry("the donor's tail is short"))?.to_vec();
-    tail_part[tail::COUNT..tail::COUNT + 4].fill(0);
+    tail_part[tail::COUNT..tail::COUNT + 4].copy_from_slice(&(body.suspension.len() as u32).to_le_bytes());
+    if !body.suspension.is_empty() {
+        // Suspension animations are the vehicle's own graph's: it has one.
+        let flags = u32::from_le_bytes(tail_part[tail::FLAGS..tail::FLAGS + 4].try_into().expect("4 bytes"));
+        tail_part[tail::FLAGS..tail::FLAGS + 4].copy_from_slice(&(flags | tail::flag::GRAPH).to_le_bytes());
+    }
+    for (i, s) in body.suspension.iter().enumerate() {
+        body.points.get(s.point).ok_or(Error::Entry("a suspension animation names no point"))?;
+        let (extension, compression) = halo1_depths(s.extension, s.compression);
+        let point = i16::try_from(s.point).map_err(|_| Error::Entry("a suspension point past i16"))?;
+        let animation = i16::try_from(i).map_err(|_| Error::Entry("a suspension animation past i16"))?;
+        tail_part.extend_from_slice(&point.to_le_bytes());
+        tail_part.extend_from_slice(&animation.to_le_bytes());
+        tail_part.extend_from_slice(&extension.to_le_bytes());
+        tail_part.extend_from_slice(&compression.to_le_bytes());
+        tail_part.resize(tail_part.len() + tail::SUSPENSION_LEN - 12, 0);
+    }
+    let mut words = donor.words.clone();
+    if body.wheel_circumference > 0.0 {
+        let at = vehicle::WHEEL_CIRCUMFERENCE;
+        let w = words.get_mut(at..at + 4).ok_or(Error::Entry("the donor's vehicle words are short"))?;
+        w.copy_from_slice(&body.wheel_circumference.to_le_bytes());
+    }
     let e = Entry {
         kind: Kind::Vehicle,
         phys: phys_part,
-        words: donor.words.clone(),
+        words,
         unit: donor.unit.clone(),
         materials: donor.materials.clone(),
         nodes: node,
@@ -394,6 +433,51 @@ pub fn from_halo2_points(body: &GroundPoints, donor: &Entry) -> Result<Entry> {
     };
     e.read()?;
     Ok(e)
+}
+
+/// Whether the donor's mass point `i` rides one of its powered mass points.
+fn rides(read: &phys::Phys, i: usize) -> bool {
+    usize::try_from(read.points[i].powered).is_ok_and(|q| q < read.powered.len())
+}
+
+/// The donor point own point `i` copies, from `half` (its pool's half, by
+/// the donor's points' indices), the `k`th (cycling) of the half's points
+/// that ride a powered mass point when `want` is `Some(true)` (a point
+/// with ground friction: a tyre or tread takes a tyre or tread, so the
+/// steering turns the front ones one way and the back ones the other as
+/// the donor's do), of those that ride none for `Some(false)`, of all of
+/// them for `None` (a lifting point) or when the half has none of the
+/// kind. Also the powered mass point the half's first riding point rides,
+/// for a point whose match rides none. An empty half takes the donor's
+/// `i`th point, cycling.
+pub fn matches(read: &phys::Phys, half: &[usize], want: Option<bool>, k: &mut usize, i: usize) -> (usize, Option<i16>) {
+    let half_rides = half.iter().find(|&&d| rides(read, d)).map(|&d| read.points[d].powered);
+    let kind: Vec<usize> = match want {
+        Some(w) => half.iter().copied().filter(|&d| rides(read, d) == w).collect(),
+        None => Vec::new(),
+    };
+    let from = if kind.is_empty() { half } else { &kind[..] };
+    let d = if from.is_empty() { i % read.points.len() } else { from[*k % from.len()] };
+    *k += 1;
+    (d, half_rides)
+}
+
+/// A suspension animation's ground depths in Halo 1's form (`e`, `c`),
+/// from Halo 2's (`extension`, `compression`: distances below the point,
+/// positive): negated.
+///
+/// Halo 1's `0x369f0` casts from `P + U (c - com_z - (e - c))` along
+/// `U * 2 (e - c)`, `P` the point placed by the pose at the centre of mass
+/// (so `P - com_z U` is the point itself), and weighs the animation
+/// `clamp(2 (1 - t))`; Halo 2's `f6670` weighs it `1 - (d - compression) /
+/// (extension - compression)` for a ground `d` below the marker. With
+/// `e = -extension` and `c = -compression` the two agree for every `d`
+/// (the ray runs from `extension - 2 compression` above the point to
+/// `extension` below it), as Halo 1's own graphs hold them (the warthog's
+/// -0.314 and -0.135 where Halo 2's holds 0.308 and 0.132): the made
+/// vehicle's graph moves its wheels as Halo 2 moves them.
+pub fn halo1_depths(extension: f32, compression: f32) -> (f32, f32) {
+    (-extension, -compression)
 }
 
 /// The entry's datum a converted object's root names at [`MARK_AT`], when

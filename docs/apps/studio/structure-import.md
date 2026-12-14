@@ -208,7 +208,7 @@ An import does not light the level on the CPU. The build lights every face flat 
 | Bake | When the build succeeds, `App::bake_imported` asks `light_bake_start` for BSP 0 of the package's map at the Bake button's tier (`DEFAULT_TIER`, `standard`), at the full GPU share (not `background`) | `app/structure.rs` |
 | Answer | `structure.import` gives `bake: {job}` (follow it with `lighting.bake.result`) or `bake: {skipped: "<why>"}`; the File menu's items put the same on the status line | `api/structure.rs`, `app/new_map.rs` |
 
-A bake is skipped, and the import stands lit flat, when `bake` is false, the bake gate refuses the map (`light_bake::gate`: only a map made with New map whose package is written bakes), another bake is running, or the job's `h2` does not start (no `h2` beside a headless Studio). The block-out build keeps the content stage's quick light (`Lighting::Quick`, `blockout-build`).
+A bake is skipped, and the import stands lit flat, when `bake` is false, the bake gate refuses the map (`light_bake::gate`: only a map made with New map whose package is written bakes), another bake is running, or the job's `h2` does not start (no `h2` beside a headless Studio). The window's import says so in its status line (`<map> is flat · its lighting is not baked: <why>`), naming the map that is baking when another map's bake is the reason (`ImportBake::line`); the Bake section of the Environment tool shows that bake under its own map's name ([light-lens.md](light-lens.md)). The block-out build keeps the content stage's quick light (`Lighting::Quick`, `blockout-build`).
 
 ## API
 

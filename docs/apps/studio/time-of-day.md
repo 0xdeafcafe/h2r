@@ -24,7 +24,9 @@ game to see the colours of the sky and fog follow the clock.
 
 The sky bar shows **Sky's own** for a static map. The Sun section marks the
 hour on a graph of the sun's elevation and shows its strength, sweep and speed.
-Use **Save environment** or **Revert** above the graph. The footer shows the save state.
+Use **Save environment** or **Revert** above the graph. The footer and the
+clock say **Preview · unsaved** while a change is live and not saved, and
+Quit, Restart or another map asks first: Save all saves it, Discard reverts it.
 
 | Cycle type | Saved | Map default in Studio and the game |
 |---|---|---|

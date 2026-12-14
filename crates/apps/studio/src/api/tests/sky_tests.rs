@@ -77,7 +77,8 @@ fn sky_list_and_get_read_every_preset() {
     assert!(v["path"].as_str().unwrap().ends_with("delta.skyp.yaml"));
     assert_eq!((v["draft"].clone(), v["local"].clone()), (json!(false), json!(false)));
     assert_eq!(v["ranges"].as_array().unwrap().len(), 3);
-    assert_eq!(v["ranges"][1]["size"], json!([0.05, 60.0]));
+    let size: Vec<f64> = v["ranges"][1]["size"].as_array().unwrap().iter().map(|n| n.as_f64().unwrap()).collect();
+    assert!((size[0] - 0.05).abs() < 1e-6 && size[1] == 60.0, "{size:?}");
     assert_eq!(code_of(api.call(&mut app, m::SKY_GET, json!({"name": "nope"}))), code::REFUSED);
 }
 

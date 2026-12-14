@@ -10,7 +10,7 @@
 //! `tags::facets`; `crate::register` calls it beside the movement step, so
 //! every build that runs or assembles a Halo 1 level has them.
 
-use h1_contract::physics::entry::{self, Entry, GroundPoint, GroundPoints, Kind, MARK, MARK_AT};
+use h1_contract::physics::entry::{self, Entry, GroundPoint, GroundPoints, GroundSuspension, Kind, MARK, MARK_AT};
 use h1_contract::physics::{phys, vehicle};
 use map::FourCC;
 use tags::facets::{DriveKind, DriveMaker, DrivePoint, DriveReader, OwnDrive, ReadTag};
@@ -130,7 +130,14 @@ pub fn vehicle_points(vehicle: &LooseTag, read: &mut ReadTag<'_>) -> Result<Opti
             }
         })
         .collect();
-    Ok(Some(OwnDrive { kind, mass: p.mass, points, root_node: String::new() }))
+    Ok(Some(OwnDrive {
+        kind,
+        mass: p.mass,
+        points,
+        root_node: String::new(),
+        suspension: Vec::new(),
+        wheel_circumference: words.wheel_circumference,
+    }))
 }
 
 /// The `h1mv` entry for `vehicle`, a Halo 2-form vehicle whose own ground
@@ -165,6 +172,12 @@ pub fn make_entry(
             .iter()
             .map(|p| GroundPoint { position: p.position, radius: p.radius, powered: p.powered, lifts: p.lifts })
             .collect(),
+        suspension: own
+            .suspension
+            .iter()
+            .map(|s| GroundSuspension { point: s.point, extension: s.extension, compression: s.compression })
+            .collect(),
+        wheel_circumference: own.wheel_circumference,
     };
     let made = entry::from_halo2_points(&body, &donor_entry).map_err(|e| format!("from donor {donor_key}: {e}"))?;
     let key = TagKey::new(FourCC(entry::GROUP), vehicle.key.path.clone());

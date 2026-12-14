@@ -28,7 +28,6 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "command-bar", label: "Command bar", about: "Search commands and destinations without running a result", window: false },
     DialogInfo { id: "new-map", label: "New map", about: "Name a map, pick a starter and build it", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "Make a picture with Codex and keep it in a package", window: false },
-    DialogInfo { id: "lightmaps", label: "Lightmaps", about: "Each BSP's lightmap, the shading views and Bake", window: false },
     DialogInfo { id: "imports", label: "Imports", about: "Halo 1 and 3 conversions: state, failures and gaps", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     DialogInfo { id: "scenarios", label: "Scenarios", about: "The picker that opens a scenario", window: true },
@@ -120,7 +119,6 @@ impl App {
         match id {
             "new-map" => self.dialogs.new_map.is_some(),
             "new-asset" => self.new_asset.form.open,
-            "lightmaps" => self.lightmaps_view.open,
             "imports" => self.imports_visible(),
             "new-tag" => self.edits.new_tag.is_some(),
             _ => self.dialogs.wanted(id).unwrap_or_else(|| self.dialogs.shown.contains(&id)),
@@ -178,7 +176,6 @@ impl App {
             }
             ("new-map", false) => self.dialogs.new_map = None,
             ("new-asset", _) => self.new_asset.form.open = open,
-            ("lightmaps", _) => self.lightmaps_view.open = open,
             ("imports", _) => self.imports_show(open, None),
             ("new-tag", true) => {
                 self.edits.new_tag.get_or_insert(NewTagDraft {
@@ -260,7 +257,7 @@ mod tests {
     #[test]
     fn the_state_dialogs_switch_their_own_flags() {
         let mut app = App::new();
-        for id in ["new-asset", "lightmaps", "imports", "new-tag"] {
+        for id in ["new-asset", "imports", "new-tag"] {
             app.dialog_set(id, true, &Value::Null, false).ok().unwrap();
             assert!(app.dialog_open(id), "{id}");
             app.dialog_set(id, false, &Value::Null, false).ok().unwrap();

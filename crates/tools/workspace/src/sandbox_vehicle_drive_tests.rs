@@ -96,7 +96,7 @@ impl DriveReader for Jeep {
             return Ok(None);
         }
         let kind = if vehicle.key.path.contains("ghost") { DriveKind::Hover } else { DriveKind::Wheeled };
-        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points: jeep_points(), root_node: String::new() }))
+        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points: jeep_points(), root_node: String::new(), suspension: Vec::new(), wheel_circumference: 0.0 }))
     }
 }
 
@@ -601,7 +601,7 @@ impl DriveReader for Table {
             .ok_or_else(|| format!("{}: not a table vehicle", vehicle.key))?;
         let lifts = matches!(kind, DriveKind::Hover | DriveKind::Flying);
         let points = jeep_points().into_iter().map(|p| DrivePoint { lifts, ..p }).collect();
-        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points, root_node: String::new() }))
+        Ok(Some(OwnDrive { kind, mass: OWN_MASS, points, root_node: String::new(), suspension: Vec::new(), wheel_circumference: 0.0 }))
     }
 }
 

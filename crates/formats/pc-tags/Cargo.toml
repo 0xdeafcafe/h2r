@@ -8,7 +8,11 @@ license.workspace = true
 [dependencies]
 map.workspace = true
 map-pc.workspace = true
+tag-repo-build.workspace = true
 tags.workspace = true
+
+[dev-dependencies]
+tag-defs-data.workspace = true
 
 [lints]
 workspace = true

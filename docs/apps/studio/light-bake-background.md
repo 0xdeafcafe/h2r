@@ -38,14 +38,14 @@ Studio writes a package):
 
 | Way in | A map that is not custom |
 |---|---|
-| `App::light_bake_start` (Bake, the Lightmaps window, `lighting.bake`, the queue, this page's scheduler) | REFUSED with the reason |
+| `App::light_bake_start` (Bake, `lighting.bake`, the queue, this page's scheduler) | REFUSED with the reason |
 | a structure import's bake (`App::bake_imported`: `structure.import`, File > New map from mesh, Replace structure from mesh; [structure-import.md](structure-import.md#lighting)) | no bake; the import stands, lit flat, and answers `bake: {skipped}` with the reason |
 | the `bake-lightmaps` background job (`job.start`) | REFUSED before any job or log; it needs `map` |
 | `lighting.bake {ask}`, `lighting.view {confirm}` | REFUSED; no confirm is armed |
 | Generate lightmaps (`light_queue`) | its list and `All custom maps` hold custom maps only; a queue naming any other map is REFUSED whole |
 | this page's scheduler (`light_bake_auto_tick`) | nothing scanned, dirty, asked or started; `lighting.bake.status` `phase` `not_custom` with `refused` |
 | the recipe (`App::light_recipe_write`, `lighting.recipe.set`) | REFUSED: it feeds no bake |
-| `lighting.lightmaps` and the Lightmaps window | `custom` false with `refused`; no BSP rows, no Bake; the shading views stay |
+| `lighting.lightmaps` and the Bake section | `custom` false with `refused`; no BSP rows, no Bake; the shading views stay in the World toolbar |
 | the Environment tool's Bake section, BSP editing's "Needs rebake" | not shown |
 
 Bakes are offline, in a process of Studio's own. The game's own rebuild

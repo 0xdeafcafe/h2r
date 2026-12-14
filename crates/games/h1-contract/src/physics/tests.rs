@@ -458,6 +458,8 @@ fn ground() -> entry::GroundPoints {
         mass: 1200.0,
         root_node: "frame".into(),
         points: vec![p(1.2, 0.8, true), p(1.2, -0.8, true), p(-1.0, 0.8, false), p(-1.0, -0.8, false)],
+        suspension: Vec::new(),
+        wheel_circumference: 0.0,
     }
 }
 
@@ -518,6 +520,8 @@ fn lifting_points_ride_the_donors_antigravity_point() {
         mass: 600.0,
         root_node: "hull".into(),
         points: vec![p(1.0, true), p(-1.0, true), p(0.0, false)],
+        suspension: Vec::new(),
+        wheel_circumference: 0.0,
     };
     let e = entry::from_halo2_points(&body, &donor).unwrap();
     let r = e.read().unwrap();
@@ -525,4 +529,97 @@ fn lifting_points_ride_the_donors_antigravity_point() {
     let rides: Vec<i16> = points.iter().map(|m| m.powered).collect();
     assert_eq!(rides, [0, 0, -1]);
     assert_eq!(r.vehicle.unwrap().kind, vehicle::Type::Hover);
+}
+
+/// A wheeled donor laid out as Halo 1's warthog: two powered mass points
+/// (front, back) and, in each half, a hull point that rides none ahead of
+/// a tyre that rides one: front hull, front tyre (powered 0), back hull,
+/// back tyre (powered 1), of masses 10, 20, 30 and 40.
+fn steered_donor() -> Entry {
+    let mut e = vehicle_entry(1).unwrap();
+    putf(&mut e.phys, phys::MASS, 3000.0);
+    let powered = phys::ROOT_LEN + 2 * phys::MATRIX_LEN;
+    let copy = e.phys[powered..powered + phys::POWERED_LEN].to_vec();
+    let rest = e.phys.split_off(powered + phys::POWERED_LEN);
+    e.phys.extend(copy);
+    e.phys.extend(rest);
+    put(&mut e.phys, phys::POWERED_MASS_POINTS, 2);
+    // Both drive by ground friction alone (no antigravity).
+    for i in 0..2 {
+        put(&mut e.phys, powered + i * phys::POWERED_LEN + phys::powered::FLAGS, 1);
+    }
+    let first = powered + 2 * phys::POWERED_LEN;
+    let point = e.phys[first..first + phys::MASS_POINT_LEN].to_vec();
+    e.phys.extend_from_slice(&point);
+    put(&mut e.phys, phys::MASS_POINTS, 4);
+    for (i, (x, rides, mass)) in [(1.0f32, -1i16, 10.0f32), (1.0, 0, 20.0), (-1.0, -1, 30.0), (-1.0, 1, 40.0)].into_iter().enumerate() {
+        let at = first + i * phys::MASS_POINT_LEN;
+        putf(&mut e.phys, at + phys::point::POSITION, x);
+        e.phys[at + phys::point::POWERED..at + phys::point::POWERED + 2].copy_from_slice(&rides.to_le_bytes());
+        putf(&mut e.phys, at + phys::point::MASS, mass);
+    }
+    e
+}
+
+/// Every one of a Halo 2 warthog's four friction points is powered. Each
+/// takes a tyre of its half, not the hull point listed first, so the front
+/// pair rides the front powered point and the back pair the back one:
+/// Halo 1's wheeled control turns the two the opposite ways and the
+/// vehicle yaws. Riding one powered point, all four would turn alike and
+/// the vehicle would crab sideways, away from where the driver looks.
+#[test]
+fn powered_points_take_the_tyres_of_their_half_so_the_back_steers_against_the_front() {
+    let mut body = ground();
+    for p in &mut body.points {
+        p.powered = true;
+    }
+    let e = entry::from_halo2_points(&body, &steered_donor()).unwrap();
+    let points = e.read().unwrap().phys.unwrap().points;
+    let rides: Vec<i16> = points.iter().map(|m| m.powered).collect();
+    assert_eq!(rides, [0, 0, 1, 1]);
+    let by = 1200.0 / 3000.0;
+    let masses: Vec<f32> = points.iter().map(|m| m.mass).collect();
+    assert_eq!(masses, [20.0 * by, 20.0 * by, 40.0 * by, 40.0 * by]);
+}
+
+/// The made entry carries the vehicle's own wheel circumference (its
+/// wheels' travel wraps on it, and its graph and functions divide by it)
+/// and one suspension animation per own one, in the graph's order, its
+/// depths negated into Halo 1's form; the tail then names a graph.
+#[test]
+fn a_made_entry_carries_its_own_wheel_circumference_and_suspension() {
+    let mut body = ground();
+    body.wheel_circumference = 2.75;
+    body.suspension = vec![
+        entry::GroundSuspension { point: 2, extension: 0.308, compression: 0.132 },
+        entry::GroundSuspension { point: 0, extension: 0.3, compression: 0.1 },
+    ];
+    let e = entry::from_halo2_points(&body, &donor_entry(1)).unwrap();
+    let r = e.read().unwrap();
+    assert_eq!(r.vehicle.unwrap().wheel_circumference, 2.75);
+    assert!(r.tail.graph);
+    let s: Vec<(i16, i16, f32, f32)> =
+        r.tail.suspension.iter().map(|s| (s.point, s.animation, s.extension, s.compression)).collect();
+    assert_eq!(s, [(2, 0, -0.308, -0.132), (0, 1, -0.3, -0.1)]);
+    let mut stray = body.clone();
+    stray.suspension[1].point = 9;
+    assert!(entry::from_halo2_points(&stray, &donor_entry(1)).is_err());
+}
+
+/// Halo 1's suspension ray (`0x369f0`) over the made depths weighs each
+/// animation as Halo 2's `f6670` does: `1 - (d - compression) /
+/// (extension - compression)`, clamped, for a ground `d` below the point.
+/// The ray starts at `P + U (c - com_z - (e - c))` where the pose's `P`
+/// is the point lifted by the centre of mass's height.
+#[test]
+fn halo_1s_suspension_ray_weighs_the_made_depths_as_halo_2_does() {
+    let (extension, compression, com_z) = (0.308f32, 0.132f32, 0.19f32);
+    let (e, c) = entry::halo1_depths(extension, compression);
+    for d in [0.05f32, 0.132, 0.2, 0.25, 0.308, 0.4] {
+        let start = com_z + (c - com_z - (e - c));
+        let t = (-d - start) / (2.0 * (e - c));
+        let halo1 = (2.0 * (1.0 - t)).clamp(0.0, 1.0);
+        let halo2 = (1.0 - (d - compression) / (extension - compression)).clamp(0.0, 1.0);
+        assert!((halo1 - halo2).abs() < 1e-5, "ground {d} below: Halo 1 {halo1}, Halo 2 {halo2}");
+    }
 }

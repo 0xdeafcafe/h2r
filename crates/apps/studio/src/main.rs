@@ -374,15 +374,17 @@ fn main() -> Result<()> {
         || args.camera.is_some()
         || args.nudge.is_some()
         || args.dialog.is_some();
-    // A run that did not end last time offers a safe start (Home, the
-    // default layout, no game) in place of its session; this run's marker
+    // A run that did not end last time offers a safe start (Get Started,
+    // the default layout, no game) over its session; this run's marker
     // goes down now and comes up at a clean exit (`App::begin_run`).
     if normal_session {
         app.begin_run(!explicit_document && args.restore.is_none());
     }
-    // A plain start shows the window first, then opens the sources and the
-    // last level from it, the level on its worker (docs/apps/studio/loading.md,
-    // "Starting"). A start that names what to show reads it all here.
+    // A plain start shows the window first, then opens the sources and
+    // holds the last session for Get Started's Continue, which checks it
+    // before it reopens anything (docs/apps/studio/home.md, "Get Started").
+    // A start that names what to show (`--map`, `--tool`, ...) skips Get
+    // Started and reads it all here; `--restore` (a restart) applies at once.
     let sources: Vec<PathBuf> = [disc, mappack, halo1].into_iter().flatten().collect();
     let mut startup = None;
     if window_session && !names_document && !scripted {
@@ -688,8 +690,8 @@ fn restore_from(app: &mut App, file: &std::path::Path) {
 }
 
 /// What a plain start opens once the window is on screen: the sources,
-/// then the restart's level or the last session's (its level loads on its
-/// worker, `studio::app::loading`).
+/// then the restart's level (its level loads on its worker,
+/// `studio::app::loading`), or Get Started with the last session held.
 struct Startup {
     sources: Vec<PathBuf>,
     restore: Option<PathBuf>,
@@ -1614,6 +1616,10 @@ impl ApplicationHandler for Runner {
         // A level read on its worker, before the agent calls waiting on it.
         if self.app.poll_loads() {
             self.redraw.wake(std::time::Instant::now(), "level loaded");
+        }
+        // A Continue whose level did not land returns to Get Started.
+        if self.app.settle_continue() {
+            self.redraw.wake(std::time::Instant::now(), "continue settled");
         }
         // A seek of the game lands, a release included, whether or not the
         // preview plays or the Cinematics panel is open.

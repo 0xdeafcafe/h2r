@@ -293,12 +293,28 @@ pub fn scripted_by(app: &mut App) -> Option<String> {
     found
 }
 
+/// What the clock and the tool's foot say while the draft differs from
+/// what is saved: the change is live in the picture and in no file.
+pub const UNSAVED: &str = "Preview \u{b7} unsaved";
+
 impl EnvState {
     /// Whether the draft's time of day differs from what is saved (the
     /// draft's cloud fields are the `clds` tag's, saved by `app::clouds`).
     pub fn dirty(&self) -> bool {
         let timed = |d: &EnvDoc| EnvDoc { clouds: Default::default(), ..d.clone() };
         self.saved.as_ref().map_or(!timed(&self.draft).same_file(&EnvDoc::default()), |s| !timed(s).same_file(&timed(&self.draft)))
+    }
+
+    /// Whether the environment is saved, from the real comparison: a live
+    /// change reads [`UNSAVED`] even where a saved file exists.
+    pub fn status_word(&self) -> &'static str {
+        if self.dirty() {
+            UNSAVED
+        } else if self.saved.is_some() {
+            "Saved"
+        } else {
+            "The game's own"
+        }
     }
 
     /// The hour the game's sun stands at, as Studio reckons it: a running
@@ -1285,5 +1301,20 @@ mod tests {
         assert_eq!(panel_of("fog.aerial"), Some("Fog & rays"));
         assert_eq!(panel_of("clouds.coverage"), Some("Clouds"));
         assert_eq!(panel_of("lightmap.scale"), Some("Lightmaps"));
+    }
+
+    #[test]
+    fn the_status_comes_from_the_comparison_not_from_a_saved_file_existing() {
+        let mut env = EnvState::default();
+        assert_eq!(env.status_word(), "The game's own");
+        env.saved = Some(EnvDoc { hour: Some(12.0), ..EnvDoc::default() });
+        env.draft = EnvDoc { hour: Some(12.0), ..EnvDoc::default() };
+        assert_eq!(env.status_word(), "Saved");
+        // A live change over a saved file is not saved.
+        env.draft.hour = Some(18.5);
+        assert!(env.dirty());
+        assert_eq!(env.status_word(), UNSAVED);
+        env.saved = None;
+        assert_eq!(env.status_word(), UNSAVED);
     }
 }

@@ -10,7 +10,7 @@ use dear_imgui_rs::Ui;
 use super::{Studio, interact};
 use crate::app::commands::MenuCommand;
 use crate::app::commands::menu_bar::WindowItem;
-use crate::app::dock::{Panel, Preset};
+use crate::app::dock::Panel;
 use crate::app::rules_view::RulesViewCommand;
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::{Action, App};
@@ -65,7 +65,7 @@ pub(super) enum Entry {
     Chat,
     CheatSheet,
     Std(Std),
-    /// The window's layout: reset it, set a preset, show or close a panel.
+    /// The window's layout: reset it, show or hide a panel.
     Dock(DockItem),
 }
 
@@ -73,7 +73,6 @@ pub(super) enum Entry {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum DockItem {
     Reset,
-    Preset(Preset),
     Panel(Panel),
 }
 
@@ -201,7 +200,7 @@ fn key_text(app: &App, entry: Entry) -> String {
 fn title(app: &App, entry: Entry) -> String {
     match entry {
         Entry::Window(item) => item.info().2.to_owned(),
-        Entry::Command(c) => c.item(app).label.to_owned(),
+        Entry::Command(c) => c.item(app).title(),
         Entry::RulesFind => "Find".to_owned(),
         Entry::RulesSelectAll => "Select All".to_owned(),
         Entry::Clip(K::Cut) => "Cut".to_owned(),
@@ -211,7 +210,6 @@ fn title(app: &App, entry: Entry) -> String {
         Entry::Review => "Review".to_owned(),
         Entry::Chat => "Chat".to_owned(),
         Entry::Dock(DockItem::Reset) => "Reset layout".to_owned(),
-        Entry::Dock(DockItem::Preset(p)) => format!("{} layout", p.label()),
         Entry::Dock(DockItem::Panel(p)) => p.label().to_owned(),
         Entry::CheatSheet => "Keyboard shortcuts".to_owned(),
         Entry::Std(Std::About) => "About Studio".to_owned(),
@@ -267,6 +265,7 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
                 cmd(MenuCommand::Save),
                 win(W::ExportMap),
                 win(W::ExportHud),
+                win(W::CloseScenario),
                 sep(),
                 win(W::ImportMesh),
                 win(W::ReplaceStructure),
@@ -343,9 +342,8 @@ pub(super) fn menus(app: &App) -> Vec<Menu> {
             title: "Window",
             rows: [sys(Std::Minimize), sys(Std::Zoom), sep(), sys(Std::BringAllToFront), sep(), item(Entry::Dock(DockItem::Reset))]
                 .into_iter()
-                .chain(Preset::ALL.into_iter().map(|p| item(Entry::Dock(DockItem::Preset(p)))))
                 .chain([sep()])
-                .chain(Panel::ALL.into_iter().map(|p| item(Entry::Dock(DockItem::Panel(p)))))
+                .chain(Panel::ALL.into_iter().filter(|p| p.closable()).map(|p| item(Entry::Dock(DockItem::Panel(p)))))
                 .collect(),
         },
         Menu { title: "Help", rows: vec![item(Entry::CheatSheet)] },
@@ -408,7 +406,7 @@ impl Studio {
             Entry::Home => (true, app.frame.chain.cursor.is_none()),
             Entry::Review => (true, self.show_review),
             Entry::Chat => (true, self.console.chat_open()),
-            Entry::Dock(DockItem::Panel(p)) => (p.closable(), app.frame.docks[super::frame::panel_index(app)].is_open(p)),
+            Entry::Dock(DockItem::Panel(p)) => (p.closable(), app.panel_open(p)),
             Entry::Dock(_) => (true, false),
             Entry::Clip(_) | Entry::CheatSheet | Entry::Std(_) => (true, false),
         };
@@ -458,8 +456,7 @@ impl Studio {
             Entry::Review => self.show_review = !self.show_review,
             Entry::Chat => self.toggle_chat(),
             Entry::CheatSheet => interact::toggle_sheet(),
-            Entry::Dock(DockItem::Reset) => app.reset_layout(Preset::Default),
-            Entry::Dock(DockItem::Preset(p)) => app.reset_layout(p),
+            Entry::Dock(DockItem::Reset) => app.reset_layout(),
             Entry::Dock(DockItem::Panel(p)) => app.toggle_panel(p),
             // The system runs these itself.
             Entry::Std(_) | Entry::RulesFind | Entry::RulesSelectAll => {}
@@ -561,14 +558,15 @@ mod tests {
         let window: Vec<_> = all.iter().filter(|(m, _)| *m == "Window").collect();
         let system = window.iter().filter(|(_, i)| matches!(i.entry, Entry::Std(_))).count();
         assert_eq!(system, 3);
-        // The layout: Reset, a row for each preset, and every panel.
+        // The layout: Reset, and every panel that can hide (no presets).
         let dock: Vec<&str> = window
             .iter()
             .filter(|(_, i)| matches!(i.entry, Entry::Dock(_)))
             .map(|(_, i)| i.title.as_str())
             .collect();
-        assert_eq!(dock.len(), 1 + Preset::ALL.len() + Panel::ALL.len());
-        assert_eq!(&dock[..4], ["Reset layout", "Default layout", "Mapping layout", "Content layout"]);
+        assert_eq!(dock.len(), 1 + Panel::ALL.iter().filter(|p| p.closable()).count());
+        assert_eq!(dock[0], "Reset layout");
+        assert!(!dock.contains(&"World") && !dock.iter().any(|t| t.ends_with(" layout") && *t != "Reset layout"));
         assert!(dock.contains(&"Scenario tags") && dock.contains(&"Outliner") && dock.contains(&"Console"));
     }
 

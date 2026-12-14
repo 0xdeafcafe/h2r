@@ -111,6 +111,8 @@ pub(super) const MAPS_POPUP: &str = "##bar-maps-list";
 /// game's key or Content; the open level's game when none is chosen).
 #[derive(Default)]
 pub struct LevelPicker {
+    /// The path typed in the empty state's source setup.
+    source: String,
     query: String,
     tab: Option<String>,
 }
@@ -157,6 +159,8 @@ pub(super) fn maps_popup(
             app.dispatch(open_action(open));
         }
         Some(Pick::Import(id)) => app.dispatch(crate::app::Action::InstallContent(id)),
+        // The empty state's setup: the source opens and its levels list here.
+        Some(Pick::Source(path)) => app.dispatch(crate::app::Action::OpenSource(path)),
         // The level opens when its source's import ends (`App::poll_content`).
         Some(Pick::ImportOpen(id, open)) => match app.content_install(&id) {
             Ok(_) => app.open_after_install(open),
@@ -234,8 +238,46 @@ enum Pick {
     ImportOpen(String, OpenWith),
     /// A package under `<data>/maps`, by its key.
     Package(String),
+    /// A disc image, map or folder to open, from the empty state.
+    Source(std::path::PathBuf),
     /// A level's file stem, in the scene use.
     Scene(String),
+}
+
+/// The empty picker's source setup: a path to open, or Choose, and the disc
+/// folder Studio looks in. A first start reaches a level from here without
+/// tags or packages (docs/apps/studio/home.md, "Get Started").
+fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
+    if let Some(folder) = app.content_folder() {
+        ui.text_disabled(format!("Disc folder \u{b7} {}", folder.display()));
+    }
+    let mut pick = None;
+    ui.set_next_item_width((ui.content_region_avail()[0] - 180.0).max(64.0));
+    let enter = ui
+        .input_text("##here-source-path", &mut state.source)
+        .hint("Path to a disc image, map or maps folder")
+        .enter_returns_true(true)
+        .build();
+    ui.same_line();
+    let path = state.source.trim();
+    if (controls::action_off(ui, "Open", "here-source-open", path.is_empty().then_some("Enter a path")) || enter)
+        && !path.is_empty()
+    {
+        pick = Some(Pick::Source(std::path::PathBuf::from(path)));
+    }
+    ui.same_line();
+    if controls::picker(ui, "Choose", "here-source-choose")
+        && let Some(p) = rfd::FileDialog::new()
+            .set_title("Open a disc image or map")
+            .add_filter("Disc image or map", &["iso", "xiso", "map"])
+            .pick_file()
+    {
+        pick = Some(Pick::Source(p));
+    }
+    if pick.is_some() {
+        state.source.clear();
+    }
+    pick
 }
 
 /// The picker's search, tabs and cards in the open popup.
@@ -292,7 +334,12 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     let Some(tab) = catalog.tabs.get(at) else {
         ui.dummy([0.0, 8.0]);
         if query.is_empty() {
-            theme::empty_state(ui, theme::icon::DISC, "No levels yet", "Put a disc or a folder of maps in the disc folder, or open one");
+            theme::empty_state(ui, theme::icon::DISC, "No levels yet", "Open a disc image, a map or a folder of maps, or put them in the disc folder");
+            if !scene {
+                if let Some(p) = source_setup(ui, app, state) {
+                    pick = Some(p);
+                }
+            }
         } else {
             theme::empty_state(ui, theme::icon::SEARCH, "No level matches", "Try another name or file name");
         }

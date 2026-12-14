@@ -141,6 +141,8 @@ pub struct LightUi {
     ab: super::light_ab::AbUi,
     /// The clouds' and the world's rows (`ui::light_sky`).
     sky: super::light_sky::SkyTagsUi,
+    /// The BSPs' atlas thumbnails in Bake (`ui::light_bake`).
+    pics: super::map_list::MapListUi,
 }
 
 /// Whether a dial has a value to show: one the game has not said draws
@@ -264,7 +266,7 @@ pub fn draw(
                 save_row(ui, app, st);
             }
         }
-        Tab::Bake => super::light_bake::draw(ui, app),
+        Tab::Bake => super::light_bake::draw(ui, app, &mut st.pics, gpu),
         Tab::More => {
             super::light_ab::draw(ui, app, &mut st.ab);
             let other = of(Group::Other);

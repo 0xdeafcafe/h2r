@@ -224,7 +224,7 @@ replace vista jmad 0xac align 4
     0x0 string
   0x2c block 0x60 align 4
     0x0 string
-    0x28 block 0x1 align 4
+    0x28 block 0x1 align 16
     0x40 block 0x4 align 4
     0x48 block 0x8 align 4
       0x4 string
@@ -330,6 +330,10 @@ replace vista vrtx 0x10 align 4
   0x4 block 0x14 align 4
     0x4 block 0x1 align 4
     0xc block 0x1 align 4
+# The mouse cursor, a group the Xbox game lacks: bitmaps and a frame rate.
+replace vista mcsr 0xc align 4
+  0x0 block 0x8 align 4
+    0x0 tagref
 replace mcc spas 0x24 align 4
   0x0 block 0x1 align 4
   0x8 block 0x2c align 4

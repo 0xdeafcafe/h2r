@@ -579,20 +579,28 @@ fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: 
 
 /// The words Halo 1's vehicle pose `0x36500` (**E**) weighs the graph's
 /// vehicle slots and suspension by, as [`StepEvent::Pose`] for the
-/// converted graph:
+/// vehicle's graph:
 ///
 /// | `0x36500` | Reads | `Pose` |
 /// |---|---|---|
 /// | slot 0 steering (`0x36587`, the screen `0xa39b0`) | the turn `+0x434` | `steering` |
 /// | slot 2 throttle (`0x3664d`) | the speed `+0x42c` over `vehi +0x2f8` or `+0x2fc` | `speed`, times 30 (a second's) |
-/// | slot 5 ground speed (`0x3678e`) | the travel `+0x438` over `vehi +0x310` (0 when that is not above 0) | `thrust` |
+/// | slot 5 ground speed (`0x3678e`) | the travel `+0x438` over `vehi +0x310` (0 when that is not above 0) | `thrust` and `brake` |
+/// | none (the tread exports) | the treads' travel `+0x43c`, `+0x440` | `treads` |
 /// | suspension entry `i` (`0x367f0`) | the byte `+0x44c + i`, `ff` full | `suspension` |
 ///
 /// Slot 1 (roll) and slot 3 (velocity) are worked out from the body's
 /// velocity, as Halo 2's `f0760` does from the host's; slot 4 (braking)
 /// is not read. Halo 2's sixth channel (`ground_speed_rear`, the brake
-/// word) has no Halo 1 slot, so `brake` is 0. Halo 2 divides by the
-/// converter's copies of Halo 1's divisors (`h1_objects::rebuild::VEHI_POSE_WORDS`;
+/// word: the back wheels' travel, body `+364`) has no Halo 1 slot; Halo
+/// 1's wheels share one travel, so `brake` is the front's, and a Halo 2
+/// graph's back wheels turn with its front ones. The treads' travel goes
+/// to Halo 2's tread words (`+368`, `+36c`) its tread exports read. Halo
+/// 2 divides by the definition's `+20c`: the converter's copies of Halo
+/// 1's divisors for a converted vehicle; for a made one its own wheel
+/// circumference, which the made entry's words carry so the travel wraps
+/// on it (`h1_contract::physics::entry::from_halo2_points`; the
+/// converter's are `h1_objects::rebuild::VEHI_POSE_WORDS`;
 /// docs/games/h1/physics.md, "Outputs to animation and effects").
 ///
 /// The suspension bytes follow the converted graph's suspension block,
@@ -602,6 +610,9 @@ fn end(state: &mut VehicleState, words: &Vehicle, tail_words: &TailWords, phys: 
 /// vehicle). An entry whose animation index passes the graph's count is
 /// dropped there too; the step cannot see the count and keeps it (**S**:
 /// no retail Halo 1 graph has one).
+/// A made entry's suspension animations are its own Halo 2 graph's, one
+/// per entry in order, so the bytes land where Halo 2's `f6670` keeps
+/// them.
 /// Ticks a second: Halo 1's speed is a tick's, Halo 2's a second's.
 const TICKS: f32 = 30.0;
 
@@ -620,5 +631,13 @@ fn pose(state: &VehicleState, tail_words: &TailWords, phys: Option<&Phys>) -> St
         .filter(|(s, _)| kept(s))
         .map(|(_, level)| level)
         .collect();
-    StepEvent::Pose { steering: state.turn, speed: state.speed * TICKS, thrust: state.travel[0], brake: 0.0, suspension }
+    let [wheels, left, right] = state.travel;
+    StepEvent::Pose {
+        steering: state.turn,
+        speed: state.speed * TICKS,
+        thrust: wheels,
+        brake: wheels,
+        treads: [left, right],
+        suspension,
+    }
 }
