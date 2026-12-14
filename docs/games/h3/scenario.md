@@ -222,7 +222,7 @@ A zone, field or mode Halo 2's game has no concept of leaves nothing it draws or
 | the water values a vehicle or object keeps in the engine extension | kept, nothing lost: Halo 2's tag has no water fields |
 | a texture-pack image no map of the disc holds pixels for | the retail game finds the pixels in no map either ([bitmaps.md](bitmaps.md), "Empty resource rows") |
 
-Not by design, so still errors: `game_engine_flags` of an object (it is placed in modes Halo 3 left it out of), effect scenery whose effect has no part Halo 2 plays, units, a crate or object that did not convert.
+Unresolved placements remain errors. These include a crate or unit that fails to convert and placed effect scenery without a playable effect. A standalone library effect with no playable part is a named loss.
 
 ### Gameplay tags
 
@@ -267,9 +267,9 @@ Halo 3's `skya` is read for each material's atmosphere ([objects.md](objects.md)
 | # | Step |
 |---|---|
 | 1 | Read the scenario (`halo3\<scenario path>.scnr`), level content, three sandbox files, the store's multiplayer collections. Halo 2 must be extracted (`h2 tags extract`) |
-| 2 | Convert and put every object a scenery, machine or control placement names, and the sky ([objects.md](objects.md)); then each weapon and equipment row of `halo3.sandbox.yaml` the map holds (`item_step`, [weapons.md](weapons.md)), its losses under `halo3\<scenario path>\items.scnr` (`items_key`) |
+| 2 | Convert and put every object a scenery, machine or control placement names, and the sky ([objects.md](objects.md)); then each weapon and equipment row of `halo3.sandbox.yaml` the map holds (`item_step`, [weapons.md](weapons.md)), its losses under the original tag keys in `losses.txt` |
 | 3 | Put the stored shader or a copy of `shaders\invalid` under each material key the BSPs and render models name (`halo3\<render method path>.shad`; [materials.md](materials.md), "The stored material") |
-| 4 | Convert and put the scenario; record unmapped entries. A key the object step put goes under `halo3\<scenario path>\objects.scnr` (`losses_key`) since the level reaches it |
+| 4 | Convert and put the scenario; record unmapped entries. An unresolved placement whose key the object step put goes under `halo3\<scenario path>\objects.scnr` (`losses_key`) since the level reaches it |
 | 5 | Enter the level (`Store::add_level`, sandbox `halo2`) with the import's variants. A missing or errored key stops the build and appears in the report |
 
 A step that cannot run refuses the level with a named error under the scenario's key. Discovery reads every game's folder (`level_store::LevelEntry::{find, list}`, `Game::ALL`), so `workspace::level_sandbox::level_ref`, `game_core::sandbox::store_levels` and custom map packages find a Halo 3 level; an image records the Halo 3 store's revision (`level_sandbox::revision_of`).

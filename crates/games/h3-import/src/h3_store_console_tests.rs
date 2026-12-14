@@ -140,3 +140,18 @@ fn a_sound_index_is_local_to_the_map_but_the_missing_take_is_shared() {
     assert!(console.digest(&r, false).console.join("\n").contains("bit 798"));
     assert_eq!(r.errors.len(), 1);
 }
+
+#[test]
+fn absent_takes_are_reported_once_and_logged_with_each_local_slot() {
+    let mut console = Console::default();
+    let mut report = MapReport::default();
+    let note = |slot| format!(r"halo3\sound\voice.snd!: empty resource {slot}, no populated entry in the disc index");
+    report.sounds.notes.push(note(786));
+    assert!(console.digest(&report, false).console.join("\n").contains(&note(786)));
+    report.sounds.notes[0] = note(1305);
+    let next = console.digest(&report, false);
+    assert!(!next.console.join("\n").contains(&note(1305)));
+    assert!(next.log.join("\n").contains(&note(1305)));
+    assert!(console.digest(&report, true).console.join("\n").contains(&note(1305)));
+    assert_eq!(report.rejection_count(), 0);
+}

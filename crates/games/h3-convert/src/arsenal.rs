@@ -2636,7 +2636,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             }
             EquipmentKind::Uncharged => {
                 if int(s, "charges")? != 0 || !elements(s, "multiplayer_powerup")?.is_empty() {
-                    return Err(Error::Unsupported(format!("{what}: pickup needs an equipment role")));
+                    return Err(Error::EquipmentRoleRequired(what));
                 }
                 // The placed body and its activator are separate eqip
                 // tags. Only the latter can enter the player's inventory.
@@ -3086,6 +3086,29 @@ fn reference_context<'a, 's, R: Read + Seek>(
     }
 }
 
+/// Standalone exports have no reference slots. An effect with no playable
+/// parts or an empty material table returns Ok(None) and names its losses.
+/// A failed export must still be reported even if no scenario reaches it.
+#[derive(Debug)]
+pub struct EffectLibrary {
+    /// Successfully exported roots and dependencies.
+    pub tags: Vec<Out>,
+    /// Materials needed by those exports.
+    pub materials: BTreeSet<TagKey>,
+    /// Omissions, including entries with no playable parts.
+    pub losses: Vec<(TagKey, String)>,
+    /// Failed conversions, independent of the scenario's references.
+    pub errors: Vec<(TagKey, String)>,
+}
+
+fn library_export(convert: impl FnOnce() -> Result<()>) -> std::result::Result<(), String> {
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(convert)) {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(e)) => Err(format!("library export: {e}")),
+        Err(_) => Err("library export: the conversion panicked".into()),
+    }
+}
+
 /// Export the rest of the effect library after objects and material
 /// sweeteners. A standalone light or particle is a root for export even
 /// when no event names it. These are not additional scenario roots.
@@ -3096,8 +3119,9 @@ pub fn effect_library<R: Read + Seek>(
     sounds: Option<&mut Sounds<'_, R>>,
     particles: Option<&[ParticleShader]>,
     written: impl Fn(&TagKey) -> bool,
-) -> Converted {
+) -> EffectLibrary {
     let mut cx = reference_context(set, prefix, globals, sounds, particles);
+    let mut errors = Vec::new();
     for group in ["foot", "effe", "proj", "jpt!", "ligh", "lens", "prt3", "decs", "cntl"] {
         for id in cx.set.main.tags_of_group(FourCc::new(group).expect("effect group")) {
             let Ok(key) = cx.key(id) else { continue };
@@ -3124,14 +3148,12 @@ pub fn effect_library<R: Read + Seek>(
                 }
                 Ok(())
             };
-            match std::panic::catch_unwind(std::panic::AssertUnwindSafe(convert)) {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => cx.loss(&key, format!("library export: {e}")),
-                Err(_) => cx.loss(&key, "library export: the conversion panicked"),
+            if let Err(why) = library_export(convert) {
+                errors.push((key, why));
             }
         }
     }
-    Converted { keys: Vec::new(), tags: cx.tags, materials: cx.materials, losses: cx.losses }
+    EffectLibrary { tags: cx.tags, materials: cx.materials, losses: cx.losses, errors }
 }
 
 /// Converts the effect or sound each of `refs` names ([`Converted`]):

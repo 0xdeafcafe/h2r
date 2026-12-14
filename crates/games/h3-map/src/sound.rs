@@ -389,10 +389,27 @@ pub fn samples<R: Read + Seek>(
     owner: TagId,
     sound: &Sound,
 ) -> Result<Vec<u8>> {
+    available_samples(set, zone, play, owner, sound)?.ok_or_else(|| {
+        Error::NoSamples(format!(
+            "{}: empty resource {}, no populated entry in the disc index",
+            sound.name, sound.resource & 0xffff
+        ))
+    })
+}
+
+/// Like [`samples`], but distinguish an explicitly absent take with no
+/// populated copy on the disc from an unavailable index or a broken copy.
+pub fn available_samples<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    zone: &Zone,
+    play: &Play,
+    owner: TagId,
+    sound: &Sound,
+) -> Result<Option<Vec<u8>>> {
     let index = (sound.resource & 0xffff) as usize;
     let absent = zone.resources.get(index).is_some_and(|e| {
         if e.is_empty() {
-            return e.parent.is_none() && e.segment == -1;
+            return e.is_vacant();
         }
         e.parent == owner
             && sample_resource(zone, e)
@@ -410,19 +427,15 @@ pub fn samples<R: Read + Seek>(
                 "resource {index}: wrong sound owner"
             )));
         }
-        let why = match &set.resources {
-            None => "no disc index",
-            Some(resources) => match resources.sound(sound)? {
-                Some(bytes) => return Ok(bytes),
-                None => "no populated entry in the disc index",
-            },
+        let Some(resources) = &set.resources else {
+            return Err(Error::NoSamples(format!(
+                "{}: empty resource {index}, no disc index",
+                sound.name
+            )));
         };
-        return Err(Error::NoSamples(format!(
-            "{}: empty resource {index}, {why}",
-            sound.name
-        )));
+        return resources.sound(sound);
     }
-    resource_bytes(set, zone, play, owner, sound.resource)
+    resource_bytes(set, zone, play, owner, sound.resource).map(Some)
 }
 
 /// The bytes of the resource `datum` names (its low 16 bits index the

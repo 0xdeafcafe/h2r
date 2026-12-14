@@ -476,10 +476,9 @@ pub struct LevelStep {
     pub items_absent: usize,
     /// The scenario put.
     pub tags: Counts,
-    /// The unmapped entries recorded as errors, one per key, merged.
+    /// Failed exports and unresolved placements, recorded as errors.
     pub unmapped: Vec<(TagKey, String)>,
-    /// The same entries one loss each: the tag it concerns (the shader, the
-    /// object, the placed tag) and its reason, unmerged
+    /// Each omission or approximation with the original tag and reason
     /// ([`crate::h3_store_losses`]).
     pub losses: Vec<(TagKey, String)>,
     /// Whether the level was entered.
@@ -489,6 +488,46 @@ pub struct LevelStep {
 }
 
 impl LevelStep {
+    /// Preserve the original keys of optional losses. Only unresolved
+    /// placements join the explicit failures collected during export.
+    fn collect_diagnostics(
+        &mut self,
+        path: &str,
+        report: &Report,
+        halo1_misses: Vec<(TagKey, String)>,
+        objects: Objects,
+        item_losses: Vec<(TagKey, String)>,
+    ) {
+        let mut merged: BTreeMap<TagKey, Vec<String>> = BTreeMap::new();
+        let mut lost: Vec<(TagKey, String)> = Vec::new();
+        let notes = losses_key(path);
+        let mut note = |k: TagKey, why: String| {
+            lost.push((k.clone(), why.clone()));
+            // A by-design difference is a loss in `losses.txt`, not an error.
+            if crate::h3_store_losses::is_by_design(&why) {
+                return;
+            }
+            if objects.written.contains_key(&k) {
+                merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
+            } else {
+                merged.entry(k).or_default().push(why);
+            }
+        };
+        for u in &report.unmapped {
+            let what = if u.dropped { "not placed" } else { "placed without" };
+            let n = if u.count == 1 { String::new() } else { format!(" (x{})", u.count) };
+            note(u.key.clone(), format!("{what}{n}: {}", u.why));
+        }
+        for (k, why) in halo1_misses {
+            note(k, why);
+        }
+        lost.extend(objects.losses);
+        lost.extend(item_losses);
+        lost.extend(self.native_losses.iter().cloned());
+        self.losses = lost;
+        self.unmapped.extend(merged.into_iter().map(|(k, whys)| (k, whys.join("; "))));
+    }
+
     /// The line the import prints.
     pub fn line(&self) -> String {
         let Some(r) = &self.report else {
@@ -727,7 +766,8 @@ fn convert_and_enter<R: Read + Seek>(
     };
     let mut src = scenario::read(m, &scnr.root, &path).map_err(|e| e.to_string())?;
     scenario::read_flock_params(m, &mut src);
-    let mut env_losses = environment_objects(set, &mut src);
+    step.unmapped.extend(environment_objects(set, &mut src));
+    let mut env_losses = Vec::new();
 
     let (content, bsps) = if let Some(campaign) = inputs.campaign {
         if inputs.bsps.len() != campaign.mission.bsps.len() {
@@ -778,6 +818,7 @@ fn convert_and_enter<R: Read + Seek>(
     );
     objects.library_materials.extend(library.materials);
     objects.losses.extend(library.losses);
+    step.unmapped.extend(library.errors);
     for tag in library.tags {
         if objects.written.contains_key(&tag.key) {
             continue;
@@ -792,7 +833,7 @@ fn convert_and_enter<R: Read + Seek>(
                 note_variant(variants, &tag.key, &out);
                 objects.written.insert(tag.key, bytes);
             }
-            Err(e) => objects.losses.push((tag.key, format!("library tag not stored: {e}"))),
+            Err(e) => step.unmapped.push((tag.key, format!("library tag not stored: {e}"))),
         }
     }
     // The map's leaf systems (`lswd`) and muffins (`mffn`): Halo 2 has no
@@ -954,7 +995,7 @@ fn convert_and_enter<R: Read + Seek>(
             });
         if let Err(why) = install {
             step.objects_failed += 1;
-            objects.losses.push((losses_key(&path), format!("Hangar A attack not scheduled: {why}")));
+            step.unmapped.push((losses_key(&path), format!("Hangar A attack not scheduled: {why}")));
         } else {
             objects.losses.push((losses_key(&path), "Hangar A omits Marine encounters and orders, the crane Pelican, pilot physics and shadow toggles, recycling, music and dialogue. Loop 1 stops at the first return checkpoint.".into()));
         }
@@ -963,7 +1004,7 @@ fn convert_and_enter<R: Read + Seek>(
         let install = (|| -> Result<_, String> {
             if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, Encounter::ArkBowl) {
                 step.objects_failed += 1;
-                objects.losses.push((losses_key(&path), format!("Ark Bowl 1 character graph: {why}")));
+                step.unmapped.push((losses_key(&path), format!("Ark Bowl 1 character graph: {why}")));
             }
             let written = objects.written.keys().cloned().collect();
             let (candidate, graph, bowl_loss) = scenario::campaign::schedule_ark_flights(
@@ -977,7 +1018,7 @@ fn convert_and_enter<R: Read + Seek>(
             objects.written.insert(graph.key, bytes);
             if let Some(why) = bowl_loss {
                 step.objects_failed += 1;
-                objects.losses.push((losses_key(&path), format!("Ark placements not scheduled from {why}")));
+                step.unmapped.push((losses_key(&path), format!("Ark placements not scheduled from {why}")));
             } else {
                 objects.losses.push((losses_key(&path), "Ark Bowl 1 patrols, wake and hold commands, watchtower boarding, orders and later waves remain unlinked. Bowl 2 omits turret orders, allied migration, music, the Legendary crystal side thread and onward dispatch".into()));
             }
@@ -990,7 +1031,7 @@ fn convert_and_enter<R: Read + Seek>(
             }
             Err(why) => {
                 step.objects_failed += 1;
-                objects.losses.push((losses_key(&path), format!("Ark Pelican flights not scheduled: {why}")));
+                step.unmapped.push((losses_key(&path), format!("Ark Pelican flights not scheduled: {why}")));
             }
         }
     }
@@ -1051,7 +1092,7 @@ fn convert_and_enter<R: Read + Seek>(
                                                                     }
                                                                     Err(why) => {
                                                                         step.objects_failed += 1;
-                                                                        objects.losses.push((losses_key(&path), format!("Brute Ambush squads not scheduled: {why}")));
+                                                                        step.unmapped.push((losses_key(&path), format!("Brute Ambush squads not scheduled: {why}")));
                                                                     }
                                                                 }
                                                             }
@@ -1065,7 +1106,7 @@ fn convert_and_enter<R: Read + Seek>(
                                                         }
                                                         Err(why) => {
                                                             step.objects_failed += 1;
-                                                            objects.losses.push((losses_key(&path), format!("Path B squads not scheduled: {why}")));
+                                                            step.unmapped.push((losses_key(&path), format!("Path B squads not scheduled: {why}")));
                                                         }
                                                     }
                                                 }
@@ -1079,7 +1120,7 @@ fn convert_and_enter<R: Read + Seek>(
                                             }
                                             Err(why) => {
                                                 step.objects_failed += 1;
-                                                objects.losses.push((losses_key(&path), format!("Substation squads not scheduled: {why}")));
+                                                step.unmapped.push((losses_key(&path), format!("Substation squads not scheduled: {why}")));
                                             }
                                         }
                                     }
@@ -1093,7 +1134,7 @@ fn convert_and_enter<R: Read + Seek>(
                                 }
                                 Err(why) => {
                                     step.objects_failed += 1;
-                                    objects.losses.push((losses_key(&path), format!("Path A squads not scheduled: {why}")));
+                                    step.unmapped.push((losses_key(&path), format!("Path A squads not scheduled: {why}")));
                                     None
                                 }
                             }
@@ -1115,7 +1156,7 @@ fn convert_and_enter<R: Read + Seek>(
                         Ok(candidate) => return Ok(candidate),
                         Err(why) => {
                             step.objects_failed += 1;
-                            objects.losses.push((losses_key(&path), format!("Grunt Camp squads not scheduled: {why}")));
+                            step.unmapped.push((losses_key(&path), format!("Grunt Camp squads not scheduled: {why}")));
                         }
                     }
                 }
@@ -1137,7 +1178,7 @@ fn convert_and_enter<R: Read + Seek>(
                 }
                 Err(why) => {
                     step.objects_failed += 1;
-                    objects.losses.push((losses_key(&path), format!("Jungle Walk squads not scheduled: {why}")));
+                    step.unmapped.push((losses_key(&path), format!("Jungle Walk squads not scheduled: {why}")));
                 }
             }
             let written = objects.written.keys().cloned().collect();
@@ -1147,7 +1188,7 @@ fn convert_and_enter<R: Read + Seek>(
         })();
         if let Err(why) = install {
             step.objects_failed += 1;
-            objects.losses.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
+            step.unmapped.push((losses_key(&path), format!("crater encounter not scheduled: {why}")));
         }
     }
     if let Some(campaign) = inputs.campaign.filter(|c| source.stem == "040_voi" && c.onward.len() >= 2) {
@@ -1191,7 +1232,7 @@ fn convert_and_enter<R: Read + Seek>(
             ] {
                 if let Err(why) = encounter_characters(store, source, set, &mut objects, variants, step, group) {
                     step.objects_failed += 1;
-                    objects.losses.push((losses_key(&path), format!("Floodgate {name}: {why}")));
+                    step.unmapped.push((losses_key(&path), format!("Floodgate {name}: {why}")));
                 }
             }
             let written = objects.written.keys().cloned().collect();
@@ -1207,7 +1248,7 @@ fn convert_and_enter<R: Read + Seek>(
                         Ok(omissions) => {
                             for why in omissions {
                                 step.objects_failed += 1;
-                                objects.losses.push((losses_key(&path), why));
+                                step.unmapped.push((losses_key(&path), why));
                             }
                             warehouse_linked = true;
                             return Ok(());
@@ -1223,7 +1264,7 @@ fn convert_and_enter<R: Read + Seek>(
                     Ok(()) => {
                         if let Some(why) = warehouse_error {
                             step.objects_failed += 1;
-                            objects.losses.push((losses_key(&path),
+                            step.unmapped.push((losses_key(&path),
                                 format!("Warehouse Room A not scheduled: {why}")));
                         }
                         return Ok(());
@@ -1237,7 +1278,7 @@ fn convert_and_enter<R: Read + Seek>(
         })();
         if let Err(why) = install {
             step.objects_failed += 1;
-            objects.losses.push((losses_key(&path), format!("Workertown encounter not scheduled: {why}")));
+            step.unmapped.push((losses_key(&path), format!("Workertown encounter not scheduled: {why}")));
         } else {
             objects.losses.push((losses_key(&path),
                 "Workertown placement command scripts (including cs_wt_distance_mar and cs_wt_distance_01), task movement, the distance fire effect and dialogue are not linked. Alternate fireteam starts share a squad. Where installed, the timed swarm uses the authored dialogue timeout.".to_owned()));
@@ -1261,65 +1302,16 @@ fn convert_and_enter<R: Read + Seek>(
     step.tags.add(&out);
     note_variant(variants, &key, &out);
 
-    // Each unmapped entry is a named error under its Halo 3 tag's key: the
-    // level does not reach those keys, so they refuse nothing. A key the
-    // object step wrote (a placed scenery object, its model) is one the
-    // level reaches: its entries go under the scenario's `objects` key
-    // instead, each naming the tag ([`losses_key`]).
+    // Only unresolved placements and explicit export failures enter the
+    // error ledger. The library also visits tags the scenario never uses,
+    // so absence from the written set does not imply a failed conversion.
     let (lines, halo1_misses) = if inputs.campaign.is_some() {
         (Vec::new(), Vec::new())
     } else {
         placement_rows(&rows, &src, spiker.as_ref().map(|(item, _)| item))
     };
     step.rows = lines;
-    let mut merged: BTreeMap<TagKey, Vec<String>> = BTreeMap::new();
-    let mut lost: Vec<(TagKey, String)> = Vec::new();
-    let notes = losses_key(&path);
-    let mut note = |k: TagKey, why: String| {
-        lost.push((k.clone(), why.clone()));
-        // A by-design difference is a loss in `losses.txt`, not an error.
-        if crate::h3_store_losses::is_by_design(&why) {
-            return;
-        }
-        if objects.written.contains_key(&k) {
-            merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
-        } else {
-            merged.entry(k).or_default().push(why);
-        }
-    };
-    for u in &c.report.unmapped {
-        let what = if u.dropped { "not placed" } else { "placed without" };
-        let n = if u.count == 1 { String::new() } else { format!(" (x{})", u.count) };
-        note(u.key.clone(), format!("{what}{n}: {}", u.why));
-    }
-    for (k, why) in halo1_misses {
-        note(k, why);
-    }
-    for (k, why) in &objects.losses {
-        note(k.clone(), why.clone());
-    }
-    // Keep losses on converted items under the scenario's items key.
-    // Failed exports carry an error under the unavailable item's own key.
-    let items = items_key(&path);
-    for (k, why) in item_losses {
-        lost.push((k.clone(), why.clone()));
-        if crate::h3_store_losses::is_by_design(&why) {
-            continue;
-        }
-        if objects.written.contains_key(&k) {
-            merged.entry(items.clone()).or_default().push(format!("{k}: {why}"));
-        } else {
-            merged.entry(k).or_default().push(why);
-        }
-    }
-    // A native shader's key is one the level reaches: its losses go under
-    // the scenario's `objects` key, each naming the shader.
-    for (k, why) in &step.native_losses {
-        lost.push((k.clone(), why.clone()));
-        merged.entry(notes.clone()).or_default().push(format!("{k}: {why}"));
-    }
-    step.losses = lost;
-    step.unmapped.extend(merged.into_iter().map(|(k, whys)| (k, whys.join("; "))));
+    step.collect_diagnostics(&path, &c.report, halo1_misses, objects, item_losses);
     // Each commit persists the full tag index. Publish the diagnostics
     // together, before add_level checks the scenario's closure.
     store.record_errors(&stem, step.unmapped.iter().map(|(k, why)| (k, why.as_str())))
@@ -1402,17 +1394,15 @@ fn store_materials<R: Read + Seek>(
     }
     for k in material_keys {
         if k.group == h3_tags::shader::GROUP {
-            let built = halo3_shader(&mut set.main, k);
-            match built.and_then(|(b, lost)| {
-                let out = store.put_built(source, CONVERTER, &b).map_err(|e| format!("{k}: {e}"))?;
-                Ok((out, lost))
-            }) {
-                Ok((out, lost)) => {
+            match halo3_shader(&mut set.main, k) {
+                Ok((b, lost)) => {
+                    let out = store.put_built(source, CONVERTER, &b).map_err(|e| format!("{k}: {e}"))?;
                     step.native_shaders.add(&out);
                     note_variant(variants, k, &out);
                     step.native_losses.extend(lost.into_iter().map(|why| (k.clone(), why)));
                 }
-                Err(why) => step.native_losses.push((k.clone(), format!("not stored: {why}"))),
+                Err(h3_convert::Error::Unsupported(why)) => step.native_losses.push((k.clone(), format!("not stored: {why}"))),
+                Err(e) => step.unmapped.push((k.clone(), format!("shader not stored: {e}"))),
             }
             continue;
         }
@@ -1474,12 +1464,6 @@ pub fn object_methods(keys: &BTreeSet<TagKey>) -> BTreeSet<String> {
 /// scenario's path and `objects`, as a `scnr` the level never names.
 pub fn losses_key(scenario: &str) -> TagKey {
     TagKey::new(FourCC(*b"scnr"), format!("{}{}\\objects", Game::Halo3.prefix(), scenario.to_ascii_lowercase()))
-}
-
-/// The key the losses of the converted Halo 3 items are recorded under:
-/// the scenario's path and `items`, as a `scnr` the level never names.
-pub fn items_key(scenario: &str) -> TagKey {
-    TagKey::new(FourCC(*b"scnr"), format!("{}{}\\items", Game::Halo3.prefix(), scenario.to_ascii_lowercase()))
 }
 
 /// What a Halo 3 sandbox row converts as: a weapon, a grenade of Halo 2's
@@ -1572,12 +1556,17 @@ fn item_step<R: Read + Seek>(
                 Ok(()) => step.items_converted += 1,
                 Err(why) => {
                     step.items_failed += 1;
-                    losses.push((key.clone(), format!("role {role}: not converted: {why}")));
+                    step.unmapped.push((key.clone(), format!("role {role}: not converted: {why}")));
                 }
             }
             continue;
         }
         let unassigned = !in_sandbox && role == "unassigned";
+        // A vehicle may already have exported its integrated weapon. It
+        // has no pickup model and needs no second standalone conversion.
+        if unassigned && objects.written.contains_key(key) {
+            continue;
+        }
         let kind = if unassigned && unit_only.contains(key) {
             Some(arsenal::ItemKind::UnitWeapon)
         } else if unassigned && key.group == FourCC(*b"eqip") {
@@ -1586,7 +1575,7 @@ fn item_step<R: Read + Seek>(
             item_kind(key.group, role)
         };
         let Some(kind) = kind else {
-            losses.push((key.clone(), format!("role {role}: Halo 2 has no equipment of its kind; not converted")));
+            step.unmapped.push((key.clone(), format!("role {role}: Halo 2 has no equipment of its kind; not converted")));
             step.items_failed += 1;
             continue;
         };
@@ -1600,9 +1589,15 @@ fn item_step<R: Read + Seek>(
             let mut store_sound = |set: &mut MapSet<R>, id| exported_sound(inputs.sounds, set, id);
             arsenal::convert_item_with_particles(set, id, prefix, inputs.globals, kind, Some(&mut store_sound), inputs.particles)
         }))
-        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())))
-        .map_err(|e| e.to_string());
-        let result = done.and_then(|c| {
+        .unwrap_or_else(|_| Err(h3_convert::Error::Invalid("the conversion panicked".into())));
+        // A charged pickup without a role cannot be exported as an
+        // uncharged library body. A placement still has to resolve below.
+        if unassigned && let Err(why @ h3_convert::Error::EquipmentRoleRequired(_)) = &done
+        {
+            losses.push((key.clone(), format!("role {role}: not converted: {why}")));
+            continue;
+        }
+        let result = done.map_err(|e| e.to_string()).and_then(|c| {
             if c.key != *key {
                 return Err(format!("converted as {}, not the row's key", c.key));
             }
@@ -1638,7 +1633,7 @@ fn item_step<R: Read + Seek>(
             }
             Err(why) => {
                 step.items_failed += 1;
-                losses.push((key.clone(), format!("role {role}: not converted: {why}")));
+                step.unmapped.push((key.clone(), format!("role {role}: not converted: {why}")));
             }
         }
     }
@@ -1687,7 +1682,7 @@ fn material_step<R: Read + Seek>(
         arsenal::convert_refs(set, prefix, inputs.globals, Some(&mut store_sound), &key, &wanted, inputs.particles)
     }))
     .unwrap_or_else(|_| {
-        losses.push((key.clone(), "the sweeteners' conversion panicked: every slot left empty".into()));
+        step.unmapped.push((key.clone(), "the sweeteners' conversion panicked: every slot left empty".into()));
         arsenal::Converted { keys: vec![None; wanted.len()], ..Default::default() }
     });
     losses.extend(converted.losses.iter().cloned());
@@ -1709,7 +1704,7 @@ fn material_step<R: Read + Seek>(
                 objects.written.insert(t.key.clone(), bytes);
             }
             Ok(None) => {}
-            Err(why) => losses.push((key.clone(), format!("a sweetener not stored: {why}"))),
+            Err(why) => step.unmapped.push((t.key.clone(), format!("a sweetener not stored: {why}"))),
         }
     }
     // A sweetener whose tag did not store is left empty: the sheet names
@@ -2020,7 +2015,7 @@ fn object_step<R: Read + Seek>(
             }
             if !placed {
                 if let Err(why) = result {
-                    out.losses.push((o.key(prefix), format!("object export: {why}")));
+                    step.unmapped.push((o.key(prefix), format!("object export: {why}")));
                 }
             } else if sky {
                 out.skies.insert(o, result);
@@ -2106,7 +2101,7 @@ fn sound_scenery_step<R: Read + Seek>(
                 Ok((c.out.key, [s.distance, s.cone]))
             });
         if !placed.contains(&o) && let Err(why) = &result {
-            out.losses.push((o.key(prefix), format!("object export: {why}")));
+            step.unmapped.push((o.key(prefix), format!("object export: {why}")));
         }
         if result.is_ok() {
             step.objects_converted += 1;
@@ -2184,7 +2179,7 @@ fn effect_scenery_step<R: Read + Seek>(
             Ok(c.out.key)
         });
         if !placed.contains(&o) && let Err(why) = &result {
-            out.losses.push((o.key(prefix), format!("object export: {why}")));
+            step.unmapped.push((o.key(prefix), format!("object export: {why}")));
         }
         if result.is_ok() {
             step.objects_converted += 1;
@@ -2510,32 +2505,34 @@ pub fn bsp_ref(c: &h3_convert::structure::Converted) -> BspRef {
 /// read from the map, and what it draws as a simpler option (named)
 /// (docs/games/h3/materials.md, "The stored material"). Its maps are keys
 /// into the BSP's texture pack, not tags: the built map carries none.
-pub fn halo3_shader<R: Read + Seek>(m: &mut h3_map::H3Map<R>, k: &TagKey) -> Result<(Built, Vec<String>), String> {
+pub fn halo3_shader<R: Read + Seek>(m: &mut h3_map::H3Map<R>, k: &TagKey) -> h3_convert::Result<(Built, Vec<String>)> {
+    use h3_convert::Error;
     use h3_convert::shader::{self as sh, Chart};
     let prefix = Game::Halo3.prefix();
-    let (base, chart) = Chart::split(&k.path).ok_or_else(|| format!("{k}: no chart in the key"))?;
+    let (base, chart) = Chart::split(&k.path).ok_or_else(|| Error::Invalid("no chart in the key".into()))?;
     let path = base.strip_prefix(prefix).unwrap_or(base);
     // A scenario decal's material: its decal system's render method
     // (docs/games/h3/decals.md).
     if sh::find(m, path).is_none()
         && let Some(id) = h3_convert::decals::find(m, path)
     {
-        let (stored, lost) = h3_convert::decals::stored(m, id, chart).map_err(|why| format!("{k}: {why}"))?;
+        let (stored, lost) = h3_convert::decals::stored(m, id, chart)?;
         let root = Block::new(stored.shader.to_bytes());
-        let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1_store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
+        let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1_store::Refs::new(), None)?;
         return Ok((built, lost));
     }
-    let id = sh::find(m, path).ok_or_else(|| format!("{k}: no rmsh, rmtr, rmhg or decs {path} in the map"))?;
-    let family = sh::family_of(m, id).map_err(|why| format!("{k}: no native family ({why})"))?;
-    let rm = sh::read(m, id).map_err(|e| format!("{k}: {e}"))?;
+    let id = sh::find(m, path).ok_or_else(|| Error::Invalid(format!("no render method or decal {path} in the map")))?;
+    let rm = sh::read(m, id)?;
+    let family = sh::family_for(&rm.group.to_string(), &rm.picks)
+        .map_err(|why| Error::Unsupported(format!("no native family ({why})")))?;
     let mut stored = sh::stored(family, &rm.picks, &rm.params, chart);
-    let drawn = h3_convert::atmosphere::drawn(m, id).map_err(|e| format!("{k}: {e}"))?;
+    let drawn = h3_convert::atmosphere::drawn(m, id)?;
     let atmosphere_lost = drawn.lost;
     stored.shader.atmosphere = drawn.atmosphere;
     stored.shader.camera_atmospheres = drawn.camera;
     let root = Block::new(stored.shader.to_bytes());
     let lost = sh::approximations_of(rm.group, &rm.picks).into_iter().chain(sh::value_approximations(&rm.params)).map(str::to_owned).chain(atmosphere_lost).collect();
-    let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1_store::Refs::new(), None).map_err(|e| format!("{k}: {e}"))?;
+    let built = Built::new_in(Game::Halo3, k.clone(), &root, &[], None, &h1_store::Refs::new(), None)?;
     Ok((built, lost))
 }
 

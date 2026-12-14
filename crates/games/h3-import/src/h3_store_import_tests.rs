@@ -381,7 +381,9 @@ fn disc_guardian_imports_into_a_temp_store() {
         let code = h3_map::FourCc::new(group).unwrap();
         for id in map.main.tags_of_group(code) {
             let key = h3_assets::sounds::key_or_prefixed(group.parse().unwrap(), map.main.tag_name(id).unwrap());
-            assert!(sounds.stored.contains(&key) || m.errors.iter().any(|(k, _)| *k == key), "unaccounted {key}");
+            assert!(sounds.stored.contains(&key)
+                || sounds.notes.iter().any(|n| n.starts_with(&format!("{key}: empty resource ")))
+                || m.errors.iter().any(|(k, _)| *k == key), "unaccounted {key}");
         }
     }
     assert!(sounds.sounds.new >= 4, "the two tracks of each background sound");
@@ -393,7 +395,7 @@ fn disc_guardian_imports_into_a_temp_store() {
     assert_eq!(scenario.path, "halo3\\levels\\multi\\guardian\\guardian");
     // The waypoint and ring panels use diffuse glow. The editor gizmo
     // adds a single overlay map. All must reach the native family.
-    for (_, why) in m.errors.iter().chain(&m.level.unmapped) {
+    for (_, why) in m.errors.iter().chain(&m.level.unmapped).chain(&m.level.losses) {
         for rejected in ["no native family (self_illumination=self_illum_times_diffuse)", "no native family (overlay=additive)"] {
             assert!(!why.contains(rejected), "Guardian still uses a placeholder for {rejected}");
         }
@@ -414,7 +416,9 @@ fn disc_guardian_imports_into_a_temp_store() {
         .filter(|(stem, _, _)| *stem == "guardian" || stem.starts_with("shared-"))
         .filter_map(|(stem, key, why)| Some((stem.to_owned(), key.clone(), why?.to_owned())))
         .collect();
-    assert_eq!(sum.check_complete().is_ok(), expected.is_empty());
+    assert!(expected.is_empty(), "{expected:?}");
+    sum.check_complete().unwrap();
+    unit_result(&sum, "guardian").unwrap();
     drop(store);
 
     // Again: skipped as imported; forced, every key is reused and the errors are the same.
@@ -424,7 +428,8 @@ fn disc_guardian_imports_into_a_temp_store() {
         .flat_map(|m| m.errors.iter().map(move |(key, why)| (m.stem.clone(), key.clone(), why.clone())))
         .collect();
     assert_eq!(retained, expected);
-    assert_eq!(again.check_complete().is_ok(), expected.is_empty());
+    again.check_complete().unwrap();
+    unit_result(&again, "guardian").unwrap();
     let forced = import(&Request { force: true, ..req }, &mut |_| {}).unwrap();
     let f = &forced.maps[0];
     assert_eq!((f.bitmaps.new, f.bsps.new, f.sounds.looping.new, f.sounds.sounds.new), (0, 0, 0, 0));
@@ -547,7 +552,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
     // not touched, named.
     assert!(r.crate_palette >= 2, "the battery and the power core: {:?}", l.unmapped);
     assert!(r.crates >= 2, "{}", r.crates);
-    let crate_lines = l.unmapped.iter().filter(|(_, w)| w.contains("not placed: a crate") || w.contains("a crate with no collision model")).count();
+    let crate_lines = l.losses.iter().filter(|(_, w)| w.contains("not placed: a crate") || w.contains("a crate with no collision model")).count();
     assert_eq!(crate_lines, 0, "no crate is left out: {:?}", l.unmapped);
     for name in [
         "man_cannon_guardian_ii",
@@ -559,7 +564,7 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         "jittery_holo_04",
         "jittery_holo_05",
     ] {
-        let named = l.unmapped.iter().any(|(k, w)| {
+        let named = l.losses.iter().any(|(k, w)| {
             [
                 h3_convert::objects::CRATE_NO_COLLISION,
                 h3_convert::objects::CRATE_COLLISION_LEFT_OUT,
@@ -578,10 +583,11 @@ fn disc_guardian_enters_and_builds_under_both_sandboxes() {
         let keys: Vec<String> = Store::open_game(Game::Halo3, &root).unwrap().keys().filter(|k| k.path.contains(name)).map(|k| k.to_string()).collect();
         assert!(named || stored, "{name}: {keys:?}: its collision from the physics model, or its loss, is named: {:?}", l.unmapped);
     }
-    // A tag the level reaches carries no error: its losses are under the
-    // scenario's objects key.
-    let losses = h3_store_level::losses_key("levels\\multi\\guardian\\guardian");
-    assert!(l.unmapped.iter().any(|(k, _)| *k == losses), "the objects' losses are named");
+    // The optional effect library contains effects with no playable part.
+    // Keep their own keys in the loss report without rejecting the level.
+    assert!(l.losses.iter().any(|(k, why)| k.group == FourCC(*b"effe") && why.contains("no part Halo 2 plays")));
+    unit_result(&sum, "guardian").unwrap();
+    sum.check_complete().unwrap();
     // A crate's static bodies and a weapon's physics model are no loss.
     assert!(
         !l.losses.iter().any(|(_, w)| w.contains("static: its Halo 3 rigid bodies") || w.contains("Halo 2 items have none")),
@@ -687,6 +693,23 @@ fn disc_every_map_enters_and_builds_under_each_sandbox() {
     let content = crate::repo_root().join("content");
     let req = Request { iso: &DiscRef::Path(iso.clone()), data: data.path(), maps: &maps, content: &content, force: false, dry_run: false, verbose: false };
     let sum = import(&req, &mut |l| eprintln!("{l}")).unwrap();
+    // A level can build while the install unit and the explicit command
+    // still report failure. Check both, including shared cast diagnostics.
+    for m in sum.maps.iter().chain(&sum.shared) {
+        for (k, why) in m.errors.iter().chain(&m.level.unmapped) {
+            eprintln!("{}: {k}: {why}", m.stem);
+        }
+    }
+    sum.check_complete().unwrap();
+    for stem in &maps {
+        unit_result(&sum, stem).unwrap();
+    }
+    let cached = import(&req, &mut |_| {}).unwrap();
+    cached.check_complete().unwrap();
+    assert!(cached.maps.iter().all(|m| m.skipped));
+    for stem in &maps {
+        unit_result(&cached, stem).unwrap();
+    }
     let dirs = checkout_dirs(&crate::repo_root()).unwrap();
     let set = resolve_in(read_dirs(&dirs).unwrap(), &root).unwrap();
     let mut rows = Vec::new();

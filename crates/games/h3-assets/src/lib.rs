@@ -48,6 +48,10 @@ pub enum Error {
     /// docs/games/h3/bitmaps.md, "Arrays").
     #[error("array bitmap: {0}")]
     Array(String),
+    /// The source explicitly has no playable take. A damaged resource,
+    /// unsupported populated codec or failed decode is a different error.
+    #[error("no playable sound: {0}")]
+    EmptySound(String),
 }
 
 /// Result alias for this crate.

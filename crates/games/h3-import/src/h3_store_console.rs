@@ -66,7 +66,7 @@ pub fn sound_note(note: &str) -> Option<String> {
 
 // A zone resource index only identifies a slot within one source map.
 // Compare the reason without that number when the disc index found no
-// samples. Keep the original text in the log and in each map's receipt.
+// samples. Keep the original text in each map's log.
 fn missing_sound(why: &str) -> Option<&str> {
     if let Some((reason, slot)) = why
         .strip_suffix(", no populated entry in the disc index")
@@ -124,7 +124,7 @@ impl Console {
         }
         for note in &report.sounds.notes {
             let new = match sound_note(note) {
-                Some(n) => self.first(format!("sound\t{n}")),
+                Some(n) => self.first(format!("sound\t{}", missing_sound(&n).unwrap_or(&n))),
                 None => false,
             };
             detail(&mut log, &mut shown, format!("  {note}"), new);
