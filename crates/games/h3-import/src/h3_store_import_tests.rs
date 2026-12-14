@@ -779,8 +779,8 @@ fn explicit_campaign_source_requires_a_unique_playable_header() {
     assert_eq!(source.level, LevelKind::Campaign);
     assert_eq!(select_source(&maps, "Guardian").unwrap().level, LevelKind::Multiplayer);
     assert_eq!(select_source(&maps, "100_citadel").unwrap().level, LevelKind::Campaign);
+    maps.push(disc::DiscMap { stem: "missing_insertion".into(), kind: Ok(h3_map::MapType::Campaign) });
     for stem in ["005_intro", "130_epilogue", "missing_insertion"] {
-        maps.push(disc::DiscMap { stem: stem.into(), kind: Ok(h3_map::MapType::Campaign) });
         assert!(select_source(&maps, stem).is_err(), "{stem}");
     }
     for rejected in ["mainmenu", "campaign", "shared", "broken", "missing"] {
@@ -1161,15 +1161,18 @@ fn disc_sierra_opening_imports_into_a_temp_store() {
 }
 
 #[test]
-fn the_default_maps_are_every_multiplayer_map_on_the_disc() {
+fn default_import_selects_multiplayer_then_the_nine_playable_missions() {
     let dir = tempfile::tempdir().unwrap();
     let iso = dir.path().join("halo3.iso");
     std::fs::write(&iso, fixture_disc(&retail_listing())).unwrap();
-    assert_eq!(disc_maps(&DiscRef::Path(iso.clone())).unwrap(), RETAIL_MULTIPLAYER);
-    // A disc with no multiplayer map, and no disc, are named.
+    let maps = disc_maps(&DiscRef::Path(iso.clone())).unwrap();
+    assert_eq!(maps, [RETAIL_MULTIPLAYER.as_slice(), RETAIL_MISSIONS.as_slice()].concat());
+    // A partial source selects only the missions it actually holds.
+    std::fs::write(&iso, fixture_disc(&[("010_jungle.map".into(), h3_header(0))])).unwrap();
+    assert_eq!(disc_maps(&DiscRef::Path(iso)).unwrap(), ["010_jungle"]);
     let empty = dir.path().join("empty.iso");
     std::fs::write(&empty, fixture_disc(&[("shared.map".into(), h3_header(3))])).unwrap();
-    assert!(disc_maps(&DiscRef::Path(empty)).unwrap_err().to_string().contains("no multiplayer map"));
+    assert!(disc_maps(&DiscRef::Path(empty)).unwrap_err().to_string().contains("no playable Halo 3 map"));
     assert!(disc_maps(&DiscRef::Path(dir.path().join("none.iso"))).is_err());
 }
 
@@ -1213,9 +1216,9 @@ fn disc_every_multiplayer_map_is_listed_with_its_menu_data() {
         return;
     };
     let maps = disc_maps(&DiscRef::Path(iso.clone())).unwrap();
-    assert_eq!(maps, RETAIL_MULTIPLAYER);
+    assert_eq!(maps, [RETAIL_MULTIPLAYER.as_slice(), RETAIL_MISSIONS.as_slice()].concat());
     let content = crate::repo_root().join("content");
-    for m in &maps {
+    for m in &maps[..RETAIL_MULTIPLAYER.len()] {
         let menu = crate::h3_store_info::read(|| File::open(&iso).map(BufReader::new), m);
         assert!(menu.notes.is_empty(), "{m}: {:?}", menu.notes);
         assert!(menu.info.names.contains_key("en") && menu.info.descriptions.contains_key("en"), "{m}");

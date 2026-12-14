@@ -5,7 +5,7 @@
 //! It sits beside `h2 import halo1` ([`h1_import::import`]) and uses the
 //! same [`h1_store::Store`], opened for [`Game::Halo3`]: its files are in
 //! `<store>/halo3/`, its keys carry the `halo3\` prefix. Per map of the
-//! request (default every multiplayer map of the disc, [`disc_maps`]), the
+//! request (default all playable maps on the disc, [`disc_maps`]), the
 //! import opens the map and the shared maps
 //! its `play` tag names. One index of the disc's populated bitmap rows
 //! ([`h3_map::disc::resource_index`]) serves the whole export.
@@ -66,20 +66,16 @@ use crate::h3_store_packs::{PackFiles, Written};
 /// Recompute receipts that counted optional library losses as failures.
 pub const CONVERTER: u32 = 246;
 
-/// The maps imported when none is asked for: every `maps/*.map` of the disc
-/// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
-/// retail disc has eleven), sorted by stem.
+/// Keep the multiplayer batch first, then convert missions in campaign order.
+/// This keeps existing multiplayer imports and fresh installs in the same
+/// order for shared tags, and switches gameplay templates just once.
 pub fn disc_maps(iso: &DiscRef) -> Result<Vec<String>> {
-    let image = iso.stream().with_context(|| format!("opening {}", iso.label()))?;
-    let maps = disc::multiplayer_maps(image).map_err(|e| anyhow!("{}: listing the maps: {e}", iso.label()))?;
-    if maps.is_empty() {
-        return Err(anyhow!("{}: no multiplayer map in maps/", iso.label()));
-    }
+    let mut maps = playable_maps(iso)?;
+    maps.sort_by_key(|stem| h3_map::campaign::playable_mission(stem));
     Ok(maps)
 }
 
-/// All playable map headers on a visitor's disc. The CLI keeps its
-/// multiplayer default and accepts explicit campaign stems.
+/// All playable map headers shared by native and browser imports, sorted by stem.
 pub fn playable_maps(iso: &DiscRef) -> Result<Vec<String>> {
     let list = disc::map_kinds(iso.stream()?)
         .map_err(|e| anyhow!("{}: listing the maps: {e}", iso.label()))?;
@@ -333,8 +329,7 @@ pub fn converter_version() -> String {
     format!("h3.{CONVERTER}")
 }
 
-/// Select the source by its disc header. Campaign export is explicit and
-/// requires a playable scenario. The intro and epilogue have no player insertion.
+/// Select the source by its disc header. The intro and epilogue have no player insertion.
 fn select_source(list: &[disc::DiscMap], stem: &str) -> Result<Source> {
     use h3_map::MapType;
     let mut matches = list.iter().filter(|m| m.stem.eq_ignore_ascii_case(stem));
