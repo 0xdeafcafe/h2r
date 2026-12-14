@@ -90,6 +90,19 @@ fn texture_packs(data: &Path, stem: &str) -> Vec<PathBuf> {
         .collect()
 }
 
+/// A level's picture: the store's own (`level_store::preview_path`),
+/// else, for a Halo 1 campaign level, its card from the import
+/// (`<data>/campaigns/halo1/cards/<level>.png`): the store keeps no
+/// campaign pictures, and the art then needs no converted `.map`.
+fn preview(data: &Path, store: &Path, game: Game, stem: &str) -> Option<PathBuf> {
+    level_store::preview_path(&store.join(game.dir()), stem).or_else(|| {
+        let card = crate::h1_import::campaign_dir(data)
+            .join(content::names::CARDS_DIR)
+            .join(format!("{stem}.png"));
+        (game == Game::Halo1 && card.is_file()).then_some(card)
+    })
+}
+
 /// A level's display name: English, else whichever language the import has.
 fn display_name(entry: &LevelEntry) -> String {
     let names = &entry.info.names;
@@ -155,7 +168,7 @@ pub fn installed(data: &Path) -> Found {
             },
             info: Halo1Map {
                 name: display_name(&entry),
-                preview: level_store::preview_path(&store.join(game.dir()), &entry.stem),
+                preview: preview(data, &store, game, &entry.stem),
                 game: Some(game_of(game).to_string()),
                 packs: texture_packs(data, &entry.stem),
             },
@@ -210,6 +223,20 @@ mod tests {
         let root = std::env::temp_dir().join(format!("h2-store-art-{}", std::process::id()));
         assert_eq!(installed(&root), Found::default());
         assert!(write(&root, &scratch(&root), &[]).is_empty());
+    }
+
+    #[test]
+    fn a_halo1_level_without_a_store_picture_takes_its_campaign_card() {
+        let root = std::env::temp_dir().join(format!("h2-store-art-card-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = content::store::tags_root(&root);
+        assert_eq!(preview(&root, &store, Game::Halo1, "a10"), None);
+        let cards = crate::h1_import::campaign_dir(&root).join(content::names::CARDS_DIR);
+        std::fs::create_dir_all(&cards).unwrap();
+        std::fs::write(cards.join("a10.png"), b"png").unwrap();
+        assert_eq!(preview(&root, &store, Game::Halo1, "a10"), Some(cards.join("a10.png")));
+        assert_eq!(preview(&root, &store, Game::Halo3, "a10"), None, "a card is Halo 1's");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

@@ -249,7 +249,10 @@ under `<data>/live-art-levels/` for the run and removes it after.
 - **Manifest.** The entry carries `"game": "halo1"` or `"halo3"` and
   `"name"` (the level's English name from `LevelInfo`, else any language it
   has). `map/<stem>/preview` is `level_store::preview_path`'s picture, as
-  stored; a level without one lists it under `skipped`. Store levels are not
+  stored; a Halo 1 campaign level without one takes its card from the
+  import, `<data>/campaigns/halo1/cards/<level>.png`
+  (`live_store_levels::preview`), so its art needs no converted `.map`. A
+  level with neither lists it under `skipped`. Store levels are not
   in the catalogue (`catalog.json`).
 - **Cache key.** Each level's header, size and image build id (what it was
   built from: tags, sandbox, packages) join the art's cache key, so a
