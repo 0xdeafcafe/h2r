@@ -463,6 +463,11 @@ pub struct Bridge {
     /// restarts or is gone (`play::recovery`), set once a frame by
     /// `Play::publish`; `game.status` gives it as `recovery`.
     pub recovery: super::recovery::Recovery,
+    /// The own game's runs, the first failure kept before any retry and
+    /// the deliberate stop (`play::run`); `game.status` gives it as `world`.
+    pub run: super::run::Record,
+    /// The World's phase (`recovery::Phase`), set once a frame by `Play::publish`.
+    pub phase: super::recovery::Phase,
     /// How many times in a row the game at rest was started again on its
     /// own after an exit.
     pub restarts: u32,
@@ -571,6 +576,8 @@ impl Default for Bridge {
             start_failure: None,
             exited: None,
             recovery: Default::default(),
+            run: Default::default(),
+            phase: Default::default(),
             restarts: 0,
             flight: None,
             pending: Default::default(),

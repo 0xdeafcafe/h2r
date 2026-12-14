@@ -4,6 +4,7 @@
 //! screen").
 //!
 //! ```text
+//! stopped on purpose, no game       ─> Stopped
 //! restart due (rest_due)            ─> Restarting {why, restarts, max, backoff, in}
 //! exited, not restarting            ─> Crashed    {code, signal, why, tail, log, report}
 //! start failed, no exit             ─> Failed     {why}
@@ -119,6 +120,8 @@ pub enum Recovery {
     Lost { why: String },
     Crashed(Box<Crashed>),
     Failed { why: String },
+    /// The World was stopped on purpose: nothing starts it again but Retry.
+    Stopped,
 }
 
 /// The link as the screen reads it.
@@ -151,10 +154,17 @@ pub struct Inputs<'a> {
     pub load: Option<String>,
     /// The game's picture of the level has arrived.
     pub shown: bool,
+    /// The World was stopped on purpose (`run::Record::is_stopped`).
+    pub stopped: bool,
 }
 
 /// What is drawn over the World for `i`.
 pub fn state(i: &Inputs<'_>) -> Recovery {
+    // A stop on purpose stays stopped: no exit, restart or failure before
+    // it is shown, and nothing runs to start again.
+    if i.stopped && !i.child && !i.paired {
+        return Recovery::Stopped;
+    }
     if let Some(due_in) = i.restart_in {
         return Recovery::Restarting {
             why: i.exited.map(|e| e.why.clone()).unwrap_or_else(|| "The game exited".into()),
@@ -225,6 +235,32 @@ impl Recovery {
             Recovery::Lost { .. } => "lost",
             Recovery::Crashed(_) => "crashed",
             Recovery::Failed { .. } => "failed",
+            Recovery::Stopped => "stopped",
+        }
+    }
+
+    /// The World's phase this screen stands for. `None` is a World that
+    /// is live or has no game: [`phase`] tells which.
+    pub fn phase(&self) -> Phase {
+        match self {
+            Recovery::None => Phase::Idle,
+            Recovery::Starting(s) if matches!(s.step, Step::Load | Step::Picture) => Phase::WaitingForMap,
+            Recovery::Starting(_) => Phase::Starting,
+            Recovery::Restarting { .. } => Phase::RetryDue,
+            Recovery::Reconnecting { .. } => Phase::Reconnecting,
+            Recovery::Lost { .. } => Phase::Lost,
+            Recovery::Crashed(_) | Recovery::Failed { .. } => Phase::Exited,
+            Recovery::Stopped => Phase::Stopped,
+        }
+    }
+
+    /// Why the World is not live, in one line.
+    pub fn reason(&self) -> Option<String> {
+        match self {
+            Recovery::None | Recovery::Stopped => None,
+            Recovery::Starting(s) => s.slow.as_ref().map(|w| format!("waiting for {w}")),
+            Recovery::Restarting { why, .. } | Recovery::Reconnecting { why, .. } | Recovery::Lost { why } | Recovery::Failed { why } => Some(why.clone()),
+            Recovery::Crashed(c) => Some(c.why.clone()),
         }
     }
 
@@ -257,6 +293,7 @@ impl Recovery {
                 "gives_up_in_ms": ms(gives_up_in),
             }),
             Recovery::Lost { why } | Recovery::Failed { why } => json!({"why": why}),
+            Recovery::Stopped => json!({}),
             Recovery::Crashed(c) => json!({
                 "why": c.why,
                 "code": c.code,
@@ -272,6 +309,84 @@ impl Recovery {
         out["state"] = json!(self.name());
         out
     }
+}
+
+/// Where the World is, read from three separate facts: the game process,
+/// the link, and the picture. Losing the link is never the game's death:
+/// "Broken pipe" is [`Phase::Reconnecting`], not [`Phase::Exited`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Phase {
+    /// No game, and none asked for.
+    #[default]
+    Idle,
+    /// The process is starting or its socket is not answering yet.
+    Starting,
+    /// Connected, the level is not in yet.
+    WaitingForMap,
+    /// The level's picture shows.
+    Live,
+    /// The link dropped; the game may still run. Studio reconnects.
+    Reconnecting,
+    /// The link was given up on; the game may still run.
+    Lost,
+    /// The process ended, or the start failed.
+    Exited,
+    /// The process ended and its start again is due.
+    RetryDue,
+    /// Stopped on purpose; nothing starts it but Retry.
+    Stopped,
+}
+
+impl Phase {
+    pub fn id(self) -> &'static str {
+        match self {
+            Phase::Idle => "idle",
+            Phase::Starting => "starting",
+            Phase::WaitingForMap => "waiting_for_map",
+            Phase::Live => "live",
+            Phase::Reconnecting => "reconnecting",
+            Phase::Lost => "lost",
+            Phase::Exited => "exited",
+            Phase::RetryDue => "retry_due",
+            Phase::Stopped => "stopped",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Phase::Idle => "No game",
+            Phase::Starting => "Starting",
+            Phase::WaitingForMap => "Waiting for the map",
+            Phase::Live => "Live",
+            Phase::Reconnecting => "Reconnecting",
+            Phase::Lost => "Link lost",
+            Phase::Exited => "Exited",
+            Phase::RetryDue => "Retry due",
+            Phase::Stopped => "Stopped",
+        }
+    }
+}
+
+/// The World's phase: the screen's, or [`Phase::Live`] when nothing is
+/// drawn over a game whose level shows.
+pub fn phase(i: &Inputs<'_>, r: &Recovery) -> Phase {
+    if matches!(r, Recovery::None) && i.paired && i.shown { Phase::Live } else { r.phase() }
+}
+
+/// `game.status`' `world`: the phase and what the status screen shows
+/// with it.
+pub fn world_json(phase: Phase, r: &Recovery, run: &super::run::Record, map: Option<&str>) -> Value {
+    let current = run.current.as_ref();
+    json!({
+        "phase": phase.id(),
+        "map": current.map(|c| c.map.as_str()).or(map),
+        "attempt": current.map_or(0, |c| c.attempt),
+        "host": current.map(|c| c.host.as_str()),
+        "reason": r.reason(),
+        "stopped": run.stopped.is_some(),
+        "run": current.map(super::run::Run::json),
+        "first_failure": run.first_failure.as_ref().map(super::run::Failure::json),
+    })
 }
 
 /// `done`, `active` or `pending`: where `step` is with `at` under way.
@@ -393,6 +508,77 @@ mod tests {
         );
         let i = Inputs { link: LinkPhase::Lost("gone".into()), ..Default::default() };
         assert_eq!(state(&i).json(), json!({"state": "lost", "why": "gone"}));
+    }
+
+    fn phase_of(i: &Inputs<'_>) -> Phase {
+        phase(i, &state(i))
+    }
+
+    #[test]
+    fn the_phase_comes_from_the_process_the_link_and_the_picture() {
+        assert_eq!(phase_of(&Inputs::default()), Phase::Idle);
+        let mut i = Inputs { child: true, link: LinkPhase::Connecting, ..Default::default() };
+        assert_eq!(phase_of(&i), Phase::Starting);
+        i.paired = true;
+        i.link = LinkPhase::Connected;
+        assert_eq!(phase_of(&i), Phase::WaitingForMap);
+        i.shown = true;
+        assert_eq!(phase_of(&i), Phase::Live);
+        let e = exited();
+        let gone = Inputs { exited: Some(&e), ..Default::default() };
+        assert_eq!(phase_of(&gone), Phase::Exited);
+        let due = Inputs { exited: Some(&e), restart_in: Some(Duration::from_secs(1)), ..Default::default() };
+        assert_eq!(phase_of(&due), Phase::RetryDue);
+        let lost = Inputs { link: LinkPhase::Lost("gone".into()), child: true, ..Default::default() };
+        assert_eq!(phase_of(&lost), Phase::Lost);
+    }
+
+    #[test]
+    fn a_broken_pipe_is_link_loss_with_the_game_still_running() {
+        let i = Inputs {
+            child: true,
+            link: LinkPhase::Reconnecting { why: "Broken pipe".into(), elapsed: Duration::from_secs(1) },
+            ..Default::default()
+        };
+        // The process is alive: not an exit, not a crash, not a start.
+        assert_eq!(phase_of(&i), Phase::Reconnecting);
+        assert_eq!(state(&i).reason().as_deref(), Some("Broken pipe"));
+        // The link answering again is the next state, with no step between.
+        let back = Inputs { child: true, paired: true, shown: true, link: LinkPhase::Connected, ..Default::default() };
+        assert_eq!(phase_of(&back), Phase::Live);
+    }
+
+    #[test]
+    fn a_deliberate_stop_stays_stopped_over_an_old_exit_and_a_due_restart() {
+        let e = exited();
+        let i = Inputs { stopped: true, exited: Some(&e), restart_in: Some(Duration::from_secs(1)), start_failure: Some("x"), ..Default::default() };
+        assert_eq!(state(&i), Recovery::Stopped);
+        assert_eq!(phase_of(&i), Phase::Stopped);
+        assert_eq!(state(&i).json(), json!({"state": "stopped"}));
+        // A game that runs after all is not hidden by a stale stop.
+        let up = Inputs { stopped: true, child: true, ..Default::default() };
+        assert_eq!(phase_of(&up), Phase::Starting);
+    }
+
+    #[test]
+    fn the_world_json_names_the_phase_map_attempt_host_and_reason() {
+        let mut run = super::super::run::Record::default();
+        run.begin(super::super::run::Run {
+            id: 2,
+            host: "mac".into(),
+            pid: Some(9),
+            build: "h2".into(),
+            map: "ascension".into(),
+            log: None,
+            attempt: 1,
+        });
+        let e = exited();
+        let i = Inputs { exited: Some(&e), ..Default::default() };
+        let r = state(&i);
+        let v = world_json(phase(&i, &r), &r, &run, Some("other"));
+        assert_eq!((v["phase"].as_str(), v["map"].as_str(), v["attempt"].as_u64(), v["host"].as_str()), (Some("exited"), Some("ascension"), Some(1), Some("mac")));
+        assert!(v["reason"].as_str().unwrap().contains("signal 11"));
+        assert_eq!(v["run"]["id"], 2);
     }
 
     #[test]

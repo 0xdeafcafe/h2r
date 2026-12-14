@@ -38,6 +38,7 @@ pub mod session;
 pub mod playtest;
 pub mod recording_path;
 pub mod recovery;
+pub mod run;
 pub(crate) mod presence;
 pub(crate) mod collision_sync;
 pub(crate) mod raw_sync;
@@ -1185,6 +1186,7 @@ impl Play {
         let line = l.shell_line();
         match warm_copy::launch_or_resume(opening, &l, &log) {
             Ok((child, started)) => {
+                app.pairing.run.begin(run::Run::new(u64::from(self.launches), &l.level, Some(child.id()), &l.h2, &log));
                 self.child = Some(child);
                 self.spawned_at = Some(started);
                 self.log_path = Some(log.clone());
@@ -1399,6 +1401,10 @@ impl Play {
             return;
         }
         let Some(map) = app.session.map_name().map(str::to_owned) else { return };
+        // A World stopped on purpose stays stopped until Retry.
+        if app.pairing.run.is_stopped(Some(map.as_str())) {
+            return;
+        }
         if self.rest_due.is_some_and(|due| now < due) || self.rest_tried.as_deref() == Some(map.as_str()) {
             return;
         }
@@ -1423,6 +1429,14 @@ impl Play {
             app.error(head);
         }
         for line in lines {
+            app.log_only(line);
+        }
+        // The first failure and the log's tail are kept before any retry
+        // overwrites the exit (`play::run`).
+        if app.pairing.run.fail(&exited.why, &exited.tail, exited.log.as_deref())
+            && let Some(run) = &app.pairing.run.current
+        {
+            let line = format!("first failure of this start: {}", run.line());
             app.log_only(line);
         }
         let at_rest = app.pairing.held && app.pairing.play_state != PlayState::Playing;
@@ -1508,11 +1522,62 @@ impl Play {
 
     /// The World's Restart: boot the open map's game again.
     pub fn retry_rest(&mut self, app: &mut App) {
+        app.pairing.run.resume();
         self.rest_tried = None;
         self.rest_due = None;
         app.pairing.restarts = 0;
         app.pairing.exited = None;
         app.pairing.start_failure = None;
+    }
+
+    /// The status screen's Stop: the own game ends and is not started again
+    /// on its own, and a link being retried is given up. The World stays
+    /// stopped until Retry, a new start or another map
+    /// (`run::Record::is_stopped`).
+    pub fn stop_world(&mut self, app: &mut App) {
+        let map = app.session.map_name().unwrap_or_default().to_owned();
+        app.pairing.run.stop(&map);
+        self.rest_due = None;
+        self.rest_tried = Some(map);
+        self.release_game(app, WarmEvent::Release);
+        if self.is_paired() || !matches!(self.conn, Conn::Off) {
+            self.link = None;
+            self.disconnect(app);
+        }
+        self.own_game = None;
+        self.own_document = None;
+        self.child_endpoint = None;
+        app.pairing.exited = None;
+        app.pairing.start_failure = None;
+        app.pairing.restarts = 0;
+        Self::back_to_map(app);
+    }
+
+    /// The status screen's Reconnect: open the link to the game again now,
+    /// with a fresh clock, without touching the game's process.
+    pub fn reconnect_now(&mut self, app: &mut App, now: Instant) {
+        match &self.conn {
+            Conn::Reconnecting { why, .. } => {
+                let why = why.clone();
+                self.link = None;
+                self.conn = Conn::Reconnecting { backoff: auto::Backoff::new(now), why };
+            }
+            Conn::Lost(_) => {
+                if let Some(endpoint) = self.retry.clone() {
+                    self.conn = Conn::Off;
+                    self.pair(app, endpoint);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// `game.debug.drop_link`: the link ends as if the socket broke while
+    /// the game runs on; Studio reconnects (`Event::Lost`).
+    fn drop_link(&mut self, app: &mut App) {
+        if self.link.is_some() && matches!(self.conn, Conn::Connected) {
+            self.on_event(app, Event::Lost("the link was dropped by game.debug.drop_link".into()));
+        }
     }
 
     /// Stop: the World returns to the map at once. A game Studio started
@@ -1778,6 +1843,9 @@ impl Play {
             self.child_exited(app, exited, now);
         }
         self.look_for_crash_report(app, now);
+        if std::mem::take(&mut app.pairing.run.drop_link) {
+            self.drop_link(app);
+        }
         self.announce_own_game(app);
         self.follow_document(app);
         self.warm_upkeep(app, now);
@@ -2142,7 +2210,12 @@ impl Play {
     /// What the World draws over itself now (`play::recovery`): the start
     /// under way, the link lost or retried, the restart due or the game
     /// that ended.
+    #[cfg(test)]
     fn recovery(&self, app: &App) -> recovery::Recovery {
+        recovery::state(&self.recovery_inputs(app))
+    }
+
+    fn recovery_inputs<'a>(&'a self, app: &'a App) -> recovery::Inputs<'a> {
         let now = Instant::now();
         let link = match &self.conn {
             Conn::Off => recovery::LinkPhase::Off,
@@ -2160,7 +2233,7 @@ impl Play {
             .as_ref()
             .and_then(|p| p.frame())
             .is_some_and(|f| self.world_cut.shows(f.present));
-        recovery::state(&recovery::Inputs {
+        recovery::Inputs {
             level: self.own_game.as_ref().map(|(level, _)| level.as_str()),
             exited: app.pairing.exited.as_ref(),
             restarts: app.pairing.restarts,
@@ -2172,12 +2245,20 @@ impl Play {
             paired: self.is_paired(),
             load: self.game_load().map(|load| load.describe()),
             shown,
-        })
+            stopped: app.pairing.run.is_stopped(app.session.map_name()),
+        }
     }
 
     /// What `game.status` and `game.list` answer, read each frame.
     fn publish(&self, app: &mut App) {
-        app.pairing.recovery = self.recovery(app);
+        let inputs = self.recovery_inputs(app);
+        let screen = recovery::state(&inputs);
+        let phase = recovery::phase(&inputs, &screen);
+        app.pairing.recovery = screen;
+        app.pairing.phase = phase;
+        if phase == recovery::Phase::Live {
+            app.pairing.run.live();
+        }
         let (state, why) = match &self.conn {
             Conn::Off => ("off", None),
             Conn::Connecting => ("connecting", None),
@@ -2290,7 +2371,11 @@ impl Play {
             }
             Event::Lost(why) => {
                 // No toast: the World's recovery screen says it is lost,
-                // why, and how long it is retried (`play::recovery`).
+                // why, and how long it is retried (`play::recovery`). The
+                // link's loss is not the game's death, and the picture of
+                // the game before it is not shown after it: the cut
+                // starts over with the first level status of the new link.
+                self.world_cut.reset();
                 app.pairing.possession.clear();
                 self.objects.transport_lost();
                 if matches!(self.waiting, Waiting::Spawn(_)) {
