@@ -522,6 +522,10 @@ modeling-targets.md's ("Structure collision", step 1):
   Overlapping coplanar surfaces have no separating line and are refused.
   Leaf flag bit 0 is set where a reference reaches a two-sided surface.
 
+`Limits::STRUCTURE` is `HALO2` with 2D references up to the 23 bits a
+leaf's first reference holds (16 at `+2` and 7 in its flags byte, which
+every query reads); the mesh importer compiles a level with it.
+
 `Limits::HALO2` refuses what the packed fields cannot hold: 32,767
 surfaces, 65,535 edges and vertices, 32,768 planes and 2D nodes, 65,535
 references, 2^23 3D nodes, 2^23 - 1 leaves (leaf `0x7fffff` would encode

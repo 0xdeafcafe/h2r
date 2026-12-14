@@ -104,7 +104,7 @@ A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sid
 
 Errors: `nothing is drawn` when no face is drawn, `no triangle collides` when nothing collides, `TooBig` when a room is still over the cap after six rounds of automatic portals, and `Build` when the scale is not finite and positive, the collision does not compile, or the rooms pass a limit.
 
-The collision is compiled from the colliding faces, so it must fit the collision BSP's own limits (32,767 surfaces, 65,535 2D references). A dense mesh passes them before it passes the room cap: name detail materials with `!` and add simpler faces named with `@`. The error says so.
+The collision is compiled from the colliding faces with `collision_build::Limits::STRUCTURE`: 32,767 surfaces, and 2D references up to the 23 bits a leaf holds. A dense mesh passes the surface limit before it passes the room cap: give it a `collision` mesh, or name detail materials with `!` and add simpler faces named with `@`. The error says so.
 
 ### Rooms and portals
 
@@ -130,13 +130,13 @@ no +portal faces, fits one room  ->  one cluster, no portals (Brushed::zones = N
 | Rooms | Leaves of the collision BSP joined by open space are one room; a portal that closes its opening separates two. A portal floating in a room, short of its opening, or on a level open around it joins nothing: it is a problem row and the build goes on | `collision_build::build_zoned`, `Zoned::idle` |
 | A face's room | The room holding most of its area (`Zoned::areas`). A face is whole when what lies outside that room is under 2% of it and under 0.02 square units. Otherwise it is cut on the plane of each portal joining its rooms, then down the BSP while a piece still spans rooms; texture coordinates and corner normals are interpolated | `place`, `cut` |
 | A face in no open leaf | The room just off it along its normal (0.01, 0.05, 0.2 units), else the nearest placed face's. Counted in `faces_unplaced` | `nudge`, `nearest` |
-| Rooms kept | Those with a drawn face or a portal, numbered in order; the rest fold into the first | `rooms` |
+| Rooms kept | Those a portal names, and the one with the largest drawn load. Every other cluster folds into the room of the face nearest its first drawn face: solids that poke through one another leave sealed pockets of open space, and a pocket's faces draw with the room around it. `clusters_folded` counts them, with a note | `rooms`, `fold` |
 | Automatic rooms | While a room is over the cap: planes across the longest axis of the drawn faces' bounds, between the quantiles of the room's face centroids, so each share is about 60% of the cap. Every plane of an import crosses the same axis, so the rooms are slabs: the flood makes a node for each chain of portals and stops at 256, and a grid's chains multiply. Six rounds, then `TooBig`. An automatic portal is written as its plane's rectangle over the level's bounds grown by 1.0 | `zone`, `AUTO_ROUNDS`, `AUTO_FILL` |
 | Portal flags | From the portal material's symbols: `&` `0x1`, `<` `0x2` or `0x10` (closed to a camera behind the polygon as wound), `~` `0x8`, `}` `0x20`. Automatic portals have none | `portal_flags` |
 | Sky | A room with `+sky` faces shows the sky; a room without takes the nearest such room's through portals (`h1_convert::clusters::spread_skies`). With no `+sky` face every room shows it | `place_sky`, `kit::zoned_visibility` |
-| Limits | 512 clusters, 512 portals, 64 corners a portal | `Zones::check` |
+| Limits | 512 rooms (more is an error that says to use fewer `+portal` faces), 512 portals, 64 corners a portal | `MAX_ROOMS`, `Zones::check` |
 
-The report counts `clusters`, `portals`, `portal_faces`, `idle_portals`, `auto_portals`, `faces_cut` and `faces_unplaced`. Model a portal as one flat face that fills its opening edge to edge and touches the walls, floor and ceiling around it; a level with no closed hull (an open-air ground plane) is one room outside every building, and a portal in a doorway still separates the building.
+The report counts `clusters`, `portals`, `portal_faces`, `idle_portals`, `auto_portals`, `faces_cut`, `faces_unplaced`, `clusters_folded` and `collision_meshes`. Model a portal as one flat face that fills its opening edge to edge and touches the walls, floor and ceiling around it; a level with no closed hull (an open-air ground plane) is one room outside every building, and a portal in a doorway still separates the building.
 
 ## API
 

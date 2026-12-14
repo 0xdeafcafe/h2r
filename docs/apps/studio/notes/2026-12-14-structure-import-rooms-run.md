@@ -84,3 +84,31 @@ On this the import gives `+sky` and `+seamsealer` faces no material. Which faces
 | Unit tests, `content-kit` and `starter-map` | 145 pass |
 | Disc tests | 8 of 8 pass |
 | Studio window, Blender, a game | Not run |
+
+## Export with collision and portals
+
+Base `966c39f427`. `level::export` writes the level's own collision and its
+rigid instances' as the `collision` mesh and its portals as `portals`; the
+import compiles them again (`a_disc_level_goes_out_and_comes_back`).
+
+| Figure | The `empty` template's base | A larger multiplayer level |
+|---|---|---|
+| Drawn triangles out | 18,379 | 23,397 |
+| Collision surfaces out, own and instances | 6,666 and 3,208 | 6,562 and 4,771 |
+| Portals out | 95 | 125 |
+| Collision surfaces in | 9,526 | 10,401 |
+| Collision faces under another on one plane, left out | not read | 306 of 339 overlapping |
+| Rooms | 81, 159 pockets folded | 71, 558 pockets folded |
+| Portals written, portal faces in, idle | 118, 115, 29 | 121, 135, 29 |
+| Drawn faces cut, unplaced | 697, 200 | 1,329, 429 |
+| Drawn triangles out again | 22,116 | 29,528 |
+| Time, debug build | 31 s | 32 s |
+
+The campaign level (17,286 collision surfaces of its own, 16,311 of
+instances, 246 portals) does not import at this commit: its portals name
+519 rooms, over the 512 a structure holds. Before `Limits::STRUCTURE` it
+stopped at 65,535 2D references.
+
+Not explained: why collision surfaces of a compiled level overlap on one
+plane, and how many of the 306 are an instance's base on the ground. The
+drawn triangles grow because faces are cut where they pass into a pocket.
