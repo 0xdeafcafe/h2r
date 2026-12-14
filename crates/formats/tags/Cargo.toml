@@ -15,6 +15,8 @@ sha2 = { workspace = true }
 flate2 = "1"
 
 [dev-dependencies]
+# Reads the owner's Vista maps in an ignored test (pc_bitmap_tests.rs).
+map-pc.workspace = true
 tag-defs-data.workspace = true
 xiso.workspace = true
 

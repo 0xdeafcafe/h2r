@@ -28,6 +28,9 @@ pub mod rgba_bitmap;
 /// A `bitm` taken apart into its records and laid out again with images or
 /// sequences added, for a save that moves the tag.
 pub mod bitmap_grow;
+/// A bitmap image's pixels between the Xbox cache form and the Halo 2 PC
+/// forms (Vista, MCC); see `docs/formats/tags/pc-bitmaps.md`.
+pub mod pc_bitmap;
 /// The main menu's level lists (multiplayer maps and campaign levels) in
 /// the globals tag: names, descriptions, pictures.
 pub mod ui_levels;

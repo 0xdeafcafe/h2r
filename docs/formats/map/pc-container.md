@@ -1,7 +1,7 @@
 # Halo 2 PC cache containers (Vista and MCC)
 
-Status: Partly built. The reader, the checksum and MCC's compression are built; nothing writes a PC map, and no tag layout is read.
-Code: `crates/formats/map-pc/src/header.rs` (`VISTA`, `MCC`, `PcHeader`), `crates/formats/map-pc/src/reader.rs` (`PcMap`), `crates/formats/map-pc/src/compress.rs`. Tests: `crates/formats/map-pc/src/tests.rs`.
+Status: Partly built. The reader, the builder, the checksum and MCC's compression are built; no tag layout is read or written.
+Code: `crates/formats/map-pc/src/header.rs` (`VISTA`, `MCC`, `PcHeader`), `crates/formats/map-pc/src/reader.rs` (`PcMap`), `crates/formats/map-pc/src/build.rs` (`PcSet`), `crates/formats/map-pc/src/compress.rs`. Tests: `crates/formats/map-pc/src/tests.rs`, `crates/formats/map-pc/src/build_tests.rs`.
 Switch: none.
 
 | | Xbox v8 | Halo 2 Vista | MCC |
@@ -103,6 +103,59 @@ reads the deflate data without the zlib trailer, as some files leave it off
 `compress::compress` writes valid zlib streams, not the retail tool's
 bytes. The checksum is of the uncompressed image.
 
+## Building
+
+`build::PcSet::build` lays a set of tags out as an uncompressed image
+that `PcMap::parse` reads back. A tag of this map is a tree of
+`map::build::Block`s, the Xbox builder's tag payload
+([map-builder.md](map-builder.md)); the layout is this container's.
+
+```
+header (template bytes, then every field)
+raws, each at region_align         RawRef::Local(i) is its file offset
+[Vista: 128-byte string slots]     Fields::string_block
+string index, string blob
+tag-name blob, tag-name index
+metadata (ends the file)
+  index header 0x20, group table, tag table, zeros to 0x1000 = index size
+  tag data, slot order, zeros to 0x1000 = tag data size
+```
+
+Every region starts at `PcKind::region_align`. An address is the mask
+plus the offset from the index header.
+
+| Slot | Tag table entry | A reference to it writes |
+|---|---|---|
+| `PcPayload::Built(block)` | root address; size from the root to the end of its tree | group and datum |
+| `PcPayload::Shared`, at or past `shared_base` | address 0, size 0 | group and datum |
+| `None` | group and datum `-1` | refused |
+
+| Fixup | Writes |
+|---|---|
+| `Block`, `Data`, `Pointer` | count or length, then the child's address; 0 for an empty child |
+| `TagRef`, `TagId` | group and datum, or the datum; null is `-1` |
+| `StringId` | `index \| length << 24`, the string interned: an existing one keeps its index, a new one is appended |
+| `Raw` | `Local`: the file offset; `External`: the selector (0 this map, 1 main menu, 2 shared, 3 campaign shared) in bits 31 to 30, the offset below; `Null`: `-1` |
+| `TagOffset` | count, then the tag's root address plus the offset, once every tag is placed |
+| `Bsp` | refused (`Error::Invalid`): PC BSPs are ordinary tags |
+
+- A block's children follow it depth first, each at its `align` and
+  `phase`. Blocks with one `share` key are placed once.
+- `sort_by_string_id` sorts a block's elements by their first word once
+  every fixup is written.
+- MCC: minor version `0x0201` at `+0xc`, flags `FLAG_TOOL_BUILT`, store
+  mask 0, no shared dependency graph (`-1`, 0 at `+0x2dc`), compression
+  words 0. Vista: the newest of `VISTA_BUILDS`.
+- No locale globals, sound gestalt `-1`. The raw table spans the raws,
+  or is the header's end and 0 with none.
+- The checksum is written last. `PcMap::to_file(true)` compresses an MCC
+  image.
+- Refused: a slot whose datum is not its index, a group missing from the
+  group table, a shared tag below the shared base or a built one past it,
+  a reference to a tag not in the set, a fixup past its block, an
+  alignment that is not a power of two, a string id over 255 bytes, a raw
+  offset of 2^30 or more, a header template of another length.
+
 ## Rules and limits
 
 - `PcMap` holds the whole uncompressed file in memory.
@@ -121,6 +174,8 @@ bytes. The checksum is of the uncompressed image.
 | Vista's shared slots start at 10000 | **V** `h2 cache info` on a multiplayer map of `h2pc/` |
 | MCC's header fields, compression and shared base 17000 | **S**: from public descriptions of the format (Assembly's layouts, the Halo 2 map converter's notes). An MCC map read by `h2 cache info` would verify them |
 | The reader on both layouts, compression both ways | **Test** `crates/formats/map-pc/src/tests.rs`, on invented maps |
+| The builder on both layouts: read back, addresses, references, strings, raws, refusals | **Test** `crates/formats/map-pc/src/build_tests.rs`, on invented tag sets |
+| MCC's minor version word, shared dependency graph field | **S**: from public descriptions of the format; a built map loaded by MCC would verify them |
 
 ## Not verified
 
@@ -128,6 +183,7 @@ bytes. The checksum is of the uncompressed image.
 - Whether MCC accepts the streams `compress` writes. Its own maps use a
   fixed-code deflate with a small window.
 - Cache version 10.
+- Whether Vista or MCC loads a map `PcSet` builds.
 
 ## Related
 
