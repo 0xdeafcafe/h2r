@@ -72,6 +72,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"op":"move","translate":[0,0,0.25]}"#,
     ),
     def(
+        m::BSP_MESH_REBUILD_COLLISION,
+        "Rebuild stale collision, portals and pathfinding for all edited clusters of the open area or whole BSP. One undo step. A refusal leaves the geometry and history unchanged",
+        "{}",
+        r#"{"bsp":"string (tag id, hex)","collision":"{state:in_step,removed:integer,added:integer}"}"#,
+        "{}",
+    ),
+    def(
         m::BSP_MESH_UNDO,
         "Undo the map's last step (with `redo`, redo it): a geometry edit comes back with its collision rebuild",
         r#"{"redo?":"boolean"}"#,
@@ -253,6 +260,23 @@ fn step(app: &mut App, t: geometry_edit::Target, ops: Vec<MeshOp>, merge: Option
 fn call(app: &mut App, method: &str, p: &P) -> Reply {
     app.sync_modeling();
     match method {
+        m::BSP_MESH_REBUILD_COLLISION => {
+            if app.bsp.whole.is_none() {
+                open(app)?;
+            }
+            let tag = app.bsp_rebuild_tag().map_err(|why| err(code::REFUSED, why))?;
+            run(app, Action::Bsp(BspAction::RebuildCollision(tag)))?;
+            let level = app.modeling.session.level_change(tag)
+                .ok_or_else(|| err(code::REFUSED, "No rebuilt collision for this BSP"))?;
+            Ok(json!({
+                "bsp": format!("{:08x}", tag.0),
+                "collision": {
+                    "state": "in_step",
+                    "removed": level.rebuilt.removed,
+                    "added": level.rebuilt.added,
+                },
+            }))
+        }
         m::BSP_MESH_STATE => Ok(state(app)),
         m::BSP_MESH_PICK => {
             let (origin, dir) = (p.vec3("origin")?, p.vec3("dir")?);
