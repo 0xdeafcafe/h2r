@@ -14,14 +14,15 @@
 //! font the HUD's eight direction arrows (`font::arrows`,
 //! U+E2B0..U+E2B7; docs/tools/hud-kit/hud-kit.md, "Direction arrows") and the
 //! charge ring's arcs (`font::ring`, U+E2C0..U+E2FE; "The charge
-//! segments") and the Firefight HUD's skull pictures (`font::skulls`,
-//! U+E600..U+E60D; docs/formats/firefight/firefight.md, "The HUD").
+//! segments") and the Firefight HUD's pictures (`font::skulls`: the
+//! skull badges, the round and wave pips and the lives' mark,
+//! U+E620..U+E62F; docs/formats/firefight/firefight.md, "The HUD").
 
 /// The font file `name` (a bare name or its path) with the gear and
 /// the Mods list's marks (`font::mod_marks`: new, installed,
 /// downloading), the HUD's direction arrows (`font::arrows`) and the
-/// charge ring's arcs (`font::ring`) and the Firefight HUD's skull
-/// pictures (`font::skulls`) added,
+/// charge ring's arcs (`font::ring`) and the Firefight HUD's pictures
+/// (`font::skulls`) added,
 /// and the superbounce medals for a message font
 /// (`font::medals::wants_font`), or `None` if it is not a font or draws
 /// them all already. The game's fonts get it through the `glyphs` kit
