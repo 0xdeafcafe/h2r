@@ -9,7 +9,19 @@ use sim_collision::{Bail, layout};
 use runtime::watch::CONTIGUOUS_BASE;
 use runtime::{Guest, WatchId};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
+
+static REUSE: AtomicBool = AtomicBool::new(true);
+
+/// A/B control for exact BSP revalidation across journal rounds.
+pub fn set_journal_reuse(enabled: bool) {
+    REUSE.store(enabled, Ordering::Relaxed);
+}
+
+pub(crate) fn reuse_journal(g: &Guest) -> bool {
+    g.journaling() && REUSE.load(Ordering::Relaxed)
+}
 
 const OWNER: &str = "collision-bsp-sources";
 // Bound the auxiliary address index even for a guest presenting fresh
@@ -17,6 +29,8 @@ const OWNER: &str = "collision-bsp-sources";
 const MAX_WATCHED_BSPS: usize = 1024;
 
 struct Subscription {
+    // The mapping proof can cross a live/alias boundary. The watch cannot.
+    layout: u64,
     epoch: (u64, u64),
     id: WatchId,
     bsps: HashSet<u32>,
@@ -28,6 +42,40 @@ struct Subscription {
 }
 
 impl Subscription {
+    fn subscribe(g: &mut Guest) -> WatchId {
+        for (id, owner) in g.write_watch_owners() {
+            if owner == OWNER {
+                g.unsubscribe_writes(id);
+            }
+        }
+        g.subscribe_writes(OWNER)
+    }
+
+    /// At alias open/undo the watch loses its dirty history. Compare ALL
+    /// bytes, including descriptors and constants, before retaining a
+    /// decode. The caller established identical virtual-to-physical spans.
+    fn revalidate(&mut self, g: &mut Guest, epoch: (u64, u64)) -> Result<bool, Bail> {
+        let ram = g.physical_ram();
+        if !self.copies.iter().all(|(pa, bytes)| {
+            let start = *pa as usize;
+            ram.get(start..start + bytes.len()) == Some(bytes.as_ref())
+        }) {
+            return Ok(false);
+        }
+        if self.epoch.0 != epoch.0 {
+            // Different Guest. Arm its own watch before accepting the
+            // revision. The original owner's watch is untouched.
+            let id = Self::subscribe(g);
+            for (pa, bytes) in &self.copies {
+                g.watch_writes(id, CONTIGUOUS_BASE + *pa, bytes.len() as u32)
+                    .map_err(|_| Bail::Fault)?;
+            }
+            self.id = id;
+        }
+        self.epoch = epoch;
+        Ok(true)
+    }
+
     /// Watch `[start, start + len)` and keep a copy of its bytes.
     fn watch(&mut self, g: &mut Guest, start: u32, len: u32) -> Result<(), Bail> {
         // watch_virtual_read validates the whole non-wrapping virtual read
@@ -47,7 +95,8 @@ impl Subscription {
     fn changed(&self, g: &mut Guest) -> Result<bool, Bail> {
         if !g.has_dirty(self.id) {
             return Ok(false);
-        }        let dirty = g.take_dirty(self.id).map_err(|_| Bail::Fault)?;
+        }
+        let dirty = g.take_dirty(self.id).map_err(|_| Bail::Fault)?;
         let ram = g.physical_ram();
         Ok(self.copies.iter().any(|(pa, bytes)| {
             let (lo, hi) = (u64::from(*pa), u64::from(*pa) + bytes.len() as u64);
@@ -92,27 +141,25 @@ struct Sources {
 
 impl Sources {
     fn revision(&mut self, g: &mut Guest, addr: u32) -> Result<(u64, u64), Bail> {
+        self.revision_with(g, addr, REUSE.load(Ordering::Relaxed))
+    }
+
+    fn revision_with(&mut self, g: &mut Guest, addr: u32, reuse: bool) -> Result<(u64, u64), Bail> {
         let epoch = g.write_watch_epoch();
-        let reset = match &self.active {
+        let layout = if reuse { g.journal_layout() } else { epoch.0 };
+        let reset = match &mut self.active {
             None => true,
-            Some(s) => {
-                s.epoch != epoch
-                    || s.changed(g)?
-                    || (s.bsps.len() >= MAX_WATCHED_BSPS && !s.bsps.contains(&addr))
-            }
+            Some(s) if s.layout != layout => true,
+            Some(s) if s.bsps.len() >= MAX_WATCHED_BSPS && !s.bsps.contains(&addr) => true,
+            Some(s) if s.epoch == epoch => s.changed(g)?,
+            Some(s) => !reuse || !s.revalidate(g, epoch)?,
         };
         if reset {
-            // Watch IDs belong to this Guest. A previous Guest may still
-            // exist; switching back retires its old subscription by owner.
-            for (id, owner) in g.write_watch_owners() {
-                if owner == OWNER {
-                    g.unsubscribe_writes(id);
-                }
-            }
             self.generation += 1;
             self.active = Some(Subscription {
+                layout,
                 epoch,
-                id: g.subscribe_writes(OWNER),
+                id: Subscription::subscribe(g),
                 bsps: HashSet::new(),
                 copies: Vec::new(),
             });
@@ -139,7 +186,7 @@ impl Sources {
             }
             s.bsps.insert(addr);
         }
-        Ok((epoch.0, self.generation))
+        Ok((layout, self.generation))
     }
 }
 
@@ -233,6 +280,67 @@ mod tests {
     use sim_collision::{CollisionWorld, Entry};
     use runtime::{CpuAbi, guest::Permissions};
     use sim_core::Epoch;
+
+    #[test]
+    fn journal_seats_keep_an_unchanged_decode_and_recheck_both_sides_of_undo() {
+        use runtime::{Dispatch, Runtime, executor::SecondExecutor};
+
+        const BSP: u32 = 0x10_000;
+        const ALIAS: u32 = 0x20_000;
+        static EPOCH: Epoch = Epoch::new();
+        let mut g = Guest::new();
+        g.map(BSP, 0x1000, 0, Permissions::RW).unwrap();
+        g.map(ALIAS, 0x1000, 0, Permissions::RW).unwrap();
+        g.map(layout::PROJECTION, 36, 0x1000, Permissions::RW).unwrap();
+        g.map(layout::ZERO, 4, 0x2000, Permissions::RW).unwrap();
+        let mut b = Builder::default();
+        b.planes.push([1.0, 0.0, 0.0, 0.0]);
+        b.nodes.push((0, leaf(0), SOLID));
+        b.leaves.push((0, 0, 0));
+        b.write(BSP, |at, bytes| g.write_bytes(at, bytes, 1).unwrap());
+        let plane = g.u32(BSP + (8 * block::PLANES + 4) as u32).unwrap();
+        let distance = ALIAS + (plane - BSP) + 12;
+        let main = Runtime::new(g, Dispatch::default());
+        let mut exec = SecondExecutor::new(&main, |_, _| false);
+        for reuse in [false, true] {
+            let world = CollisionWorld::new(&EPOCH);
+            let mut sources = Sources::default();
+            let mut decode = |g: &mut Guest| {
+                let token = sources.revision_with(g, BSP, reuse).unwrap();
+                let read = Read(&*g, token);
+                world.bsp(&read, BSP, || crate::bsp::consts(&read))
+                    .unwrap()
+                    .point_to_leaf(0, [0.5f32.to_bits(), 0, 0])
+                    .unwrap()
+            };
+            let original = decode(&mut main.memory());
+            for _ in 0..4 {
+                let _alias = exec.alias(&main).unwrap();
+                let mut seat = exec.runtime().memory();
+                seat.set_u32(ALIAS + 0xff0, 1).unwrap();
+                assert_eq!(decode(&mut seat), original);
+            }
+            assert_eq!(decode(&mut main.memory()), original);
+            assert_eq!(world.stats().decodes, if reuse { 1 } else { 6 });
+
+            let _alias = exec.alias(&main).unwrap();
+            assert_eq!(decode(&mut exec.runtime().memory()), original);
+            exec.runtime().memory().set_u32(distance, 1f32.to_bits()).unwrap();
+            let changed = decode(&mut exec.runtime().memory());
+            assert_ne!(changed, original);
+            exec.undo();
+            assert_eq!(decode(&mut exec.runtime().memory()), original);
+            drop(_alias);
+            // No collision query in the live Guest before the next alias.
+            main.memory().set_u32(distance, 1f32.to_bits()).unwrap();
+            let _alias = exec.alias(&main).unwrap();
+            assert_eq!(decode(&mut exec.runtime().memory()), changed);
+            drop(_alias);
+            assert_eq!(decode(&mut main.memory()), changed);
+            main.memory().set_u32(distance, 0).unwrap();
+            assert_eq!(decode(&mut main.memory()), original);
+        }
+    }
 
     #[test]
     fn growing_a_mopp_watches_its_new_tail_even_after_another_query() {

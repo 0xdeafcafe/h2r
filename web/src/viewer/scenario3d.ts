@@ -183,6 +183,8 @@ export class ScenarioObjects {
   /** The kinds the level has, in the menu's order. */
   kinds(): string[] { return objectKinds([...this.placed.values()].map((p) => p.info.kind)); }
   has(): boolean { return this.placed.size > 0; }
+  /** The batches' instanced meshes. They change only when `changed` is told. */
+  meshes(): THREE.InstancedMesh[] { return this.batches.flatMap((b) => b.meshes); }
 
   /** Every placement where the level puts it, game coordinates, keyed
    *  `<kind>:<index>`: its kind, the item a multiplayer spawn holds, its

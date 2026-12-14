@@ -408,7 +408,9 @@ match's `map`, a batch's `maps`, else its match's `map`; a sweep's batch's,
 plus the sweep's `confirm_maps`) the client
 uploads `bots/<map>.<bsp>.bots` and `.vis` from the data root, up to 64
 files and 60 MiB (`bots::cache::file_name`, `bots::vis::file_name`,
-`simbench::bot_data`). A map whose `<map>.0.bots` is missing is refused
+`simbench::bot_data`; the files are named by the map's nav key, so a
+qualified name such as `halo1/beavercreek` ships `halo1_beavercreek` and
+never Halo 2's `beavercreek`, `bots::cache::nav_key_of`). A map whose `<map>.0.bots` is missing is refused
 on the driving Mac, naming `h2 bots nav <map>`: a sim never builds a mesh,
 and bots without one stand still, so the benchmark would measure an empty
 match. The host keeps the uploaded keys to `bots/<plain name>.bots|.vis`
