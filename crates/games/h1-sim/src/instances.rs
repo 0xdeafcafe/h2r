@@ -1,7 +1,9 @@
 //! Static structure placements. The BSP walk runs in definition space,
 //! but the biped's vertical extent, contact planes and edge rings all
 //! belong in world space. A surface id retains its placement across ticks.
+use crate::structure::QUERY_MXCSR;
 use sim_collision::{Bail, Bsp, Consts, GuestRead, queries::PlacementMatrix};
+use sim_core::det::Fp;
 use std::{cell::OnceCell, rc::Rc};
 
 #[derive(Clone, Copy)]
@@ -19,10 +21,14 @@ impl Placement {
     }
 
     pub(crate) fn local_ray(self, start: [f32; 3], delta: [f32; 3]) -> Result<([f32; 3], [f32; 3]), Bail> {
-        let (p, d) = self
-            .matrix
-            .local_ray(1f32.to_bits(), start.map(f32::to_bits), delta.map(f32::to_bits))?;
-        Ok((p.map(f32::from_bits), d.map(f32::from_bits)))
+        let mut fp = Fp::guest(QUERY_MXCSR);
+        let (p, d) =
+            self.matrix.local_ray_with(&mut fp, 1f32.to_bits(), start.map(f32::to_bits), delta.map(f32::to_bits));
+        let (p, d) = (p.map(f32::from_bits), d.map(f32::from_bits));
+        if !fp.exact() || !p.into_iter().chain(d).all(f32::is_finite) {
+            return Err(Bail::Float);
+        }
+        Ok((p, d))
     }
 
     pub(crate) fn point(self, p: [f32; 3]) -> [f32; 3] {
@@ -31,7 +37,12 @@ impl Placement {
     }
 
     pub(crate) fn plane(self, p: [f32; 4]) -> Result<[f32; 4], Bail> {
-        Ok(self.matrix.plane(p.map(f32::to_bits), false)?.map(f32::from_bits))
+        let mut fp = Fp::guest(QUERY_MXCSR);
+        let plane = self.matrix.plane_with(&mut fp, p.map(f32::to_bits), false).map(f32::from_bits);
+        if !fp.exact() || !plane.into_iter().all(f32::is_finite) {
+            return Err(Bail::Float);
+        }
+        Ok(plane)
     }
 }
 
@@ -169,6 +180,19 @@ impl Instances {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tiny_basis_and_plane_components_survive_instance_queries() {
+        let eps = 8.4703295e-22;
+        let matrix =
+            PlacementMatrix::from_words([1., 1., eps, 0., -eps, 1., 0., 0., 0., 1., 0., 0., 0.].map(f32::to_bits));
+        let p = Placement { matrix, scale: 1., prefix: 1 << 16 };
+        let (local, dir) = p.local_ray([1., 0., 0.], [0., 0., -1.]).unwrap();
+        assert_eq!(local, [1., -eps, 0.]);
+        assert_eq!(dir, [0., 0., -1.]);
+        assert_eq!(p.plane([1., eps, 0., 2.]).unwrap(), [1., 2. * eps, 0., 2.]);
+        assert_eq!(p.plane([1., f32::NAN, 0., 2.]), Err(Bail::Float));
+    }
 
     #[test]
     fn rotated_scaled_floor_and_ray_agree_in_world_space() {

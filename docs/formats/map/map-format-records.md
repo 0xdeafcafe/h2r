@@ -271,9 +271,9 @@ flags and value checks. No engine table has been located yet.
 | `0x01` | 12 | f32×3 position | Only in sections without position compression; must be finite. |
 | `0x02` | 6 | s16×3 position | Classification 1; maps into the compression bounds. |
 | `0x04` | 8 | s16×3 position, u8 node, u8 zero | Classification 2. |
-| `0x06` | 12 | s16×3, 2 zero bytes, u8×2 nodes, u8×2 weights | Weights sum to 255. |
-| `0x08` | 12 | s16×3, u8×3 nodes, u8×3 weights | Weights sum to 255. |
-| `0x0a` | 16 | s16×3, 2 zero bytes, u8×4 nodes, u8×4 weights | Weights sum to 255. |
+| `0x06` | 12 | s16×3, 2 zero bytes, u8×2 nodes, u8×2 weights | Byte weights can sum to 254, 255 or 256. |
+| `0x08` | 12 | s16×3, u8×3 nodes, u8×3 weights | Byte weights can sum to 254, 255 or 256. |
+| `0x0a` | 16 | s16×3, 2 zero bytes, u8×4 nodes, u8×4 weights | Byte weights, decoded individually as byte / 255. |
 | `0x18` | 8 | f32×2 texcoord | Only without texcoord compression. |
 | `0x19` | 4 | s16×2 texcoord | |
 | `0x1b` | 12 | 3 × NORMPACKED3 (11:11:10, x in the low bits) | Word 0 is the normal: its mean dot with the face normal derived from the strip is +0.88 over 19.8M corners (words 1 and 2: about 0). 99.9% are unit length. |

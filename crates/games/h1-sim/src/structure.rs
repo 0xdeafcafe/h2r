@@ -23,13 +23,21 @@ use crate::world::{Contact, Feature, Hit, ObjectInfo, RingEdge, Surface, World};
 use sim_collision::bsp::NONE;
 use sim_collision::queries::features::{Geometry, in_sphere};
 use sim_collision::queries::liquid;
-use sim_collision::{Bsp, GuestRead, Segment};
+use sim_collision::{Bail, Bsp, GuestRead, Segment};
+use sim_core::det::Fp;
 use std::cell::Cell;
 
 /// `0x1f0f38`: what `0x171f10` adds to the radius for the BSP walk.
 pub const GATHER_EPSILON: f32 = 0.0625;
 /// Segment query bit 0: front-facing surfaces only.
 const FRONT_FACING: u32 = 1;
+
+// A valid imported plane or basis can have a nonzero component below
+// 2^-63. Use the guest's masked, nearest-even SSE arithmetic for these
+// operands. This World consumes values only, so PE can start sticky and
+// ordinary operations still run on the host (sim_core::det::fast_env).
+pub(crate) const QUERY_MXCSR: u32 = 0x1fa0;
+const QUERY_CONTROL: u16 = 0x027f;
 
 /// The structure, as the Halo 1 step sees it.
 pub struct Structure<'a, G> {
@@ -162,7 +170,14 @@ impl<'a, G: GuestRead> Structure<'a, G> {
         if self.bsp.nodes.is_empty() {
             return Ok((u32::MAX, -1));
         }
-        let leaf = self.bsp.point_to_leaf(0, point.map(f32::to_bits))?;
+        if !point.into_iter().all(f32::is_finite) {
+            return Err(Bail::Float.into());
+        }
+        let point = point.map(f32::to_bits);
+        let leaf = match self.bsp.point_to_leaf(0, point) {
+            Err(Bail::Float) => self.bsp.point_result_with(&mut Fp::guest(QUERY_MXCSR), 0, point)?.leaf,
+            result => result?,
+        };
         if leaf == NONE {
             return Ok((u32::MAX, -1));
         }
@@ -196,7 +211,14 @@ impl<'a, G: GuestRead> Structure<'a, G> {
             prev_kind: 0,
             plane: NONE,
         };
-        let out = match bsp.vector_test(self.g, &q, 0, 0, 1f32.to_bits()) {
+        if !local.into_iter().chain(dir).all(f32::is_finite) {
+            return self.fail(Bail::Float);
+        }
+        let result = match bsp.vector_test(self.g, &q, 0, 0, 1f32.to_bits()) {
+            Err(Bail::Float) => bsp.vector_test_under(QUERY_MXCSR, QUERY_CONTROL, self.g, &q, 0, 0, 1f32.to_bits()),
+            result => result,
+        };
+        let out = match result {
             Ok(o) => o,
             Err(b) => return self.fail(b),
         };
@@ -452,6 +474,27 @@ mod tests {
         let first = floor.ring(0, &points, false);
         floor.surfaces.push((0, first, 0, 0, material));
         floor
+    }
+
+    #[test]
+    fn a_tiny_finite_plane_component_still_locates_and_stops_the_body() {
+        let mut floor = floor_with_material(0);
+        floor.planes[0][1] = -4.758947e-22;
+        let mut g = Image::new(0x1000, 0x5000);
+        floor.write(0x1000, |at, bytes| g.put(at, bytes));
+        let bsp = Bsp::decode(&g, 0x1000, Bsp::read_header(&g, 0x1000).unwrap(), &CONSTS).unwrap();
+        let world = Structure::new(&bsp, &g, 0, &[4], &[Some(7)], ([-10.; 3], [10.; 3]));
+        let start = [0., 0., 0.25];
+        assert_eq!(bsp.point_to_leaf(0, start.map(f32::to_bits)), Err(Bail::Float));
+        assert_eq!(world.try_location(start).unwrap(), (0, 4));
+        let hit = world.ray(start, [0., 0., -0.5]).unwrap();
+        assert_eq!(hit.t, 0.5);
+        assert_eq!(hit.surface.normal, [0., -4.758947e-22, 1.]);
+        assert_eq!(world.take_error(), None);
+
+        assert!(world.ray(start, [0., 0., f32::NAN]).is_none());
+        assert_eq!(world.take_error(), Some(Error::Collision(Bail::Float)));
+        assert_eq!(world.try_location([f32::INFINITY; 3]), Err(Error::Collision(Bail::Float)));
     }
 
     #[test]

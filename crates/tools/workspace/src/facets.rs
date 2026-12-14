@@ -344,6 +344,27 @@ pub fn climb(set: &Resolved, x: &Sandbox, subject: &Subject, facet: &Facet) -> R
             && !lacks_hud(source, k)
             && !lacks_hud(x, k)
     };
+    // A starting role can cover several weapons. Prefer the exact panel
+    // where the HUD offers one, keeping the placement role for all swaps.
+    if facet.name == "weapon.hud"
+        && let Some(Row::Tag(p)) = own.roles.get(&subject.role)
+    {
+        let panel = if p.key == subject.object {
+            p.hud_role.as_deref()
+        } else {
+            // The precision variant can have a direct row of its own.
+            own.roles.iter().find_map(|(name, row)| match row {
+                Row::Tag(q) if name.starts_with("weapon.") && q.key == subject.object => Some(name.as_str()),
+                _ => None,
+            })
+        };
+        if let Some(role) = panel
+            && let Own::Tag(k) = own_row(x, role)
+            && usable(k)
+        {
+            return Ok(step(Rung::Role, Some(k)));
+        }
+    }
     match own_row(x, &subject.role) {
         Own::Tag(k) if usable(k) => return Ok(step(Rung::Role, Some(k))),
         Own::None => return Ok(step(Rung::Absent, None)),
