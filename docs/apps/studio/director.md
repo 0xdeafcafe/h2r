@@ -20,7 +20,11 @@ The Director reads the paired game once a second, keeps a pace line against a ro
 
 ## Falls Road
 
-Open **Console → Director → Incursion · Falls Road**. Pair Studio with a
+Falls Road is a playable blockout for testing driving and orders. Its
+terrain patches, solid gates and buildings use placeholder scenery.
+Water, distant scenery and finished materials are outside this test.
+
+Open **Console → Director → Incursion · Falls Road blockout**. Pair Studio with a
 writable solo game on the `incursion` map, locally or on the lab. Start
 with the player alive on the pad. **Start Falls Road** builds the route and
 shows the current order, countdown or hold progress and retries.

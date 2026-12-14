@@ -562,7 +562,7 @@ fn order_line(j: &Value) -> Option<String> {
 }
 
 fn falls_road(ui: &Ui, status: &Value, paired: bool) -> Option<Intent> {
-    theme::group_header(ui, "Incursion · Falls Road");
+    theme::group_header(ui, "Incursion · Falls Road blockout");
     let state = status["state"].as_str().unwrap_or("idle");
     let active = matches!(state, "building" | "driving");
     let (label, action, off) = if active {
@@ -572,7 +572,7 @@ fn falls_road(ui: &Ui, status: &Value, paired: bool) -> Option<Intent> {
     };
     let clicked = controls::action_off(ui, label, "director-expedition", off);
     if state == "idle" {
-        ui.text_wrapped("Pair with Incursion and start on the pad to drive all five places.");
+        ui.text_wrapped("Drive all five places with placeholder scenery and no combat. Pair with Incursion and start on the pad.");
     } else {
         ui.text_disabled(format!(
             "{} · {} patches · {} instances",
