@@ -74,3 +74,7 @@ pub(crate) fn object_source(source: &str) -> Result<String, &'static str> {
         "{WGSL}\nfn object_view_row(i: i32) -> vec4f {{ return {row}; }}\n{vertex}\n{body}"
     ))
 }
+
+#[cfg(all(test, feature = "gpu"))]
+#[path = "surface_fog_tests.rs"]
+mod tests;
