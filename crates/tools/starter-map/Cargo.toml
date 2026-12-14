@@ -21,7 +21,7 @@ content-kit = { path = "../content-kit" }
 # The pieces: definitions, and their install as tags with crate rows.
 forge-shapes = { path = "../../formats/forge-shapes" }
 # The structure: brushes built to faces, materials and collision.
-blockout-build = { path = "../blockout-build" }
+blockout-build = { path = "../blockout-build" } # The structure from a mesh file: the scene, its build and its record. structure-import = { path = "../structure-import" }
 forge-build = { path = "../forge-build" }
 # The placements and the derived package.
 scenario-edit = { path = "../scenario-edit", default-features = false }

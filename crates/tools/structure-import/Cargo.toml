@@ -25,7 +25,7 @@ serde_json.workspace = true
 # A material's picture, read and written as PNG.
 png.workspace = true
 # The map's BSP sections, shaders and bitmaps (`scenario_edit::geometry`, `scenario_edit::scene`).
-scenario-edit = { path = "../scenario-edit" }
+scenario-edit = { path = "../scenario-edit", default-features = false }
 # The map a level is read from.
 map.workspace = true
 # A bitmap's pixels (`assets::ResourceFiles`).
