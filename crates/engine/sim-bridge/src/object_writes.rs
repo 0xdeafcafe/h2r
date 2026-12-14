@@ -51,51 +51,74 @@ const HELD: usize = 2;
 /// Unit and biped entries only read the current object's tree. A nested
 /// entry must have its own table while the outer entry is suspended.
 /// Retain its storage too, instead of discarding it on the outer return.
-pub(crate) struct Trees(Mutex<Vec<ObjectTable>>);
+pub(crate) struct Trees {
+    held: Mutex<Vec<(TreeEpoch, ObjectTable)>>,
+    reuse: std::sync::atomic::AtomicBool,
+    #[cfg(test)]
+    reconciled: AtomicU64,
+}
 
-pub(crate) static REUSE_TREES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// The same addresses, salts and allocation counts may describe another
+/// level. Carry the admission epoch through a suspended entry to its return.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TreeEpoch(u64, u64);
 
 impl Trees {
     pub(crate) const fn new() -> Self {
-        Self(Mutex::new(Vec::new()))
+        Self {
+            held: Mutex::new(Vec::new()),
+            reuse: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            reconciled: AtomicU64::new(0),
+        }
     }
 
-    pub(crate) fn take(&self, m: &dyn GuestMemory, raw: u32) -> ObjectTable {
-        let held = self.0.lock().unwrap_or_else(|e| e.into_inner()).pop();
-        if let Some(mut table) = held {
+    pub(crate) fn configure(&self, switches: &hooks::Switches) {
+        let reuse = switches.implementation("sim.tick-trees", false);
+        self.reuse.store(reuse, Ordering::Relaxed);
+        self.held.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+
+    pub(crate) fn take(&self, m: &dyn GuestMemory, raw: u32) -> (Option<TreeEpoch>, ObjectTable) {
+        let epoch = m.machine().map(|g| TreeEpoch(g.write_watch_epoch().0, sim_core::epoch::SIM.get()));
+        let held = self.held.lock().unwrap_or_else(|e| e.into_inner()).pop();
+        if let Some((source, mut table)) = held
+            && Some(source) == epoch
+        {
             {
                 let _time = engine::seam_static!("object tree admission", "read", "").time();
                 if table.resync_tree(m, raw).unwrap_or(false) {
                     table.clear_dirty();
-                    return table;
+                    return (epoch, table);
                 }
             }
             // An allocation can invalidate the tree without invalidating
             // the buffers. Reconcile every slot without any watch credit.
-            if REUSE_TREES.load(Ordering::Relaxed) {
+            if self.reuse.load(Ordering::Relaxed) {
                 let _time = engine::seam_static!("object tree reconcile", "read", "").time();
                 if table.resync_with(m, &AnyWritten).unwrap_or(false) {
-                    return table;
+                    #[cfg(test)]
+                    self.reconciled.fetch_add(1, Ordering::Relaxed);
+                    return (epoch, table);
                 }
             }
         }
         let _time = engine::seam_static!("object tree full import", "read", "").time();
-        ObjectTable::import(m)
+        let table = ObjectTable::import(m)
             .unwrap_or_else(|e| panic!("object tree {raw:#x}: the objects array does not import: {e:?}"))
-            .unwrap_or_else(|| panic!("object tree {raw:#x}: the update ran with no objects array"))
+            .unwrap_or_else(|| panic!("object tree {raw:#x}: the update ran with no objects array"));
+        (epoch, table)
     }
 
-    pub(crate) fn put(&self, table: ObjectTable) {
-        self.retain(table, if REUSE_TREES.load(Ordering::Relaxed) { HELD } else { 1 });
-    }
-
-    fn retain(&self, table: ObjectTable, limit: usize) {
-        let mut held = self.0.lock().unwrap_or_else(|e| e.into_inner());
+    pub(crate) fn put(&self, epoch: Option<TreeEpoch>, table: ObjectTable) {
+        let Some(epoch) = epoch else { return };
+        let limit = if self.reuse.load(Ordering::Relaxed) { HELD } else { 1 };
+        let mut held = self.held.lock().unwrap_or_else(|e| e.into_inner());
         if held.len() >= limit {
             let discard = held.len() + 1 - limit;
             held.drain(..discard);
         }
-        held.push(table);
+        held.push((epoch, table));
     }
 }
 

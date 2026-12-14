@@ -465,7 +465,8 @@ impl Feature for TickDriver {
             b.switches().implementation("sim.tick-walks", true),
             std::sync::atomic::Ordering::Relaxed,
         );
-        crate::object_writes::REUSE_TREES.store(b.switches().implementation("sim.tick-trees", false), std::sync::atomic::Ordering::Relaxed);
+        crate::sim_units::HELD.configure(b.switches());
+        crate::sim_biped::HELD.configure(b.switches());
         sim_players::REUSE_VIEW_INPUTS.store(b.switches().implementation("sim.tick-views", false), std::sync::atomic::Ordering::Relaxed);
         GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
         crate::physics_writes::ENABLED.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);

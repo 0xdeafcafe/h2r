@@ -305,8 +305,12 @@ slice K1.
 The live host is `sim_bridge::sim_units::UnitCalls`: the entries
 for `c6b30`, `c60c0` and `111650` share a table between calls. The bridge
 can retain a second table for nested entries, independently for units
-and bipeds, and reconcile allocation changes in place with a full read. An
-entry reads the unit's object tree again (`ObjectTable::resync_tree`: the
+and bipeds, and reconcile allocation changes in place with a full read.
+Each table stays tied to the guest mapping and simulation epoch that lent
+it, including across nested calls. A level reload discards old tables
+even when the new pool has the same addresses and salts.
+
+An entry reads the unit's object tree again (`ObjectTable::resync_tree`: the
 root it rides in and every child, the slots the systems read) and imports
 the whole array only when the allocation state moved or a tree slot is not
 the table's. It writes the slots the systems changed before each callout

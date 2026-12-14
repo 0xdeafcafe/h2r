@@ -212,6 +212,7 @@ pub struct BipedCalls {
     cx: Cx,
     /// The bytes of guest stack the kernel's frames hold ([`BipedHost::frame`]).
     held: u32,
+    tree_epoch: Option<crate::object_writes::TreeEpoch>,
     table: ObjectTable,
     /// The object being updated: a callout's return reads its tree again.
     object: u32,
@@ -263,7 +264,7 @@ fn damage_send(packet: u32, object: u32, setup_ecx: u32) -> GuestCall {
 }
 
 /// Tables held between entries, including a separate one for nested calls.
-static HELD: crate::object_writes::Trees = crate::object_writes::Trees::new();
+pub(crate) static HELD: crate::object_writes::Trees = crate::object_writes::Trees::new();
 
 /// Each vector occupies a 16-byte slot. Zero the padding and any output
 /// record in the same write, before the guest can observe the frame.
@@ -289,15 +290,15 @@ impl BipedCalls {
     /// allocation state agrees and `object`'s tree reads again
     /// ([`ObjectTable::resync_tree`]); otherwise the arena is imported.
     pub fn new(cx: Cx, object: u32) -> Self {
-        let table = cx.read(|m| HELD.take(m, object));
-        Self { cx, held: 0, table, object, stores: None, solid: false }
+        let (tree_epoch, table) = cx.read(|m| HELD.take(m, object));
+        Self { cx, held: 0, tree_epoch, table, object, stores: None, solid: false }
     }
 
     /// The entry's end: the changed slots go back to the arena and the
     /// table is kept for the next entry.
     pub fn finish(mut self) {
         self.flush();
-        HELD.put(self.table);
+        HELD.put(self.tree_epoch, self.table);
     }
 
     /// Publish both kinds of state before calling another entry. A movement
@@ -1296,6 +1297,7 @@ fn scaled_landing_does_not_force_depletion_even_at_full_share() {
     let mut host = BipedCalls {
         cx: Cx::new(Mutex::new(guest), Regs::default()),
         held: 0,
+        tree_epoch: None,
         table: ObjectTable::default(),
         object: 1,
         stores: None,
@@ -1328,6 +1330,7 @@ fn a_nested_damage_call_releases_the_movement_stores_even_with_a_clean_table() {
     let mut host = BipedCalls {
         cx: Cx::new(Mutex::new(runtime::guest::Guest::new()), Regs::default()),
         held: 0,
+        tree_epoch: None,
         table: ObjectTable::default(),
         object: 1,
         stores: Some(Default::default()),

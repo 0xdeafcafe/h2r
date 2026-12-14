@@ -247,6 +247,7 @@ const ASSASSINS: u8 = points::skull_gates::ASSASSINS;
 /// through the entry's `Cx`.
 pub struct UnitCalls {
     cx: Cx,
+    tree_epoch: Option<crate::object_writes::TreeEpoch>,
     table: ObjectTable,
     /// The unit being updated: the callouts read the objects around it
     /// again.
@@ -266,7 +267,7 @@ pub struct UnitCalls {
 const NONE: u32 = u32::MAX;
 
 /// Tables held between entries, including a separate one for nested calls.
-static HELD: crate::object_writes::Trees = crate::object_writes::Trees::new();
+pub(crate) static HELD: crate::object_writes::Trees = crate::object_writes::Trees::new();
 
 impl UnitCalls {
     /// The host for one entry. The table is the one the last entry left
@@ -276,12 +277,8 @@ impl UnitCalls {
     /// Otherwise the arena is imported in whole. An import per entry costs
     /// the whole object heap for every unit, every tick.
     pub fn new(cx: Cx, unit: Datum) -> Self {
-        let table = cx.read(|m| HELD.take(m, unit.raw()));
-        Self::with(cx, table, unit)
-    }
-
-    fn with(cx: Cx, table: ObjectTable, unit: Datum) -> Self {
-        Self { cx, table, unit, stores: None, grenades: None, format: std::sync::OnceLock::new() }
+        let (tree_epoch, table) = cx.read(|m| HELD.take(m, unit.raw()));
+        Self { cx, tree_epoch, table, unit, stores: None, grenades: None, format: std::sync::OnceLock::new() }
     }
 
     /// The root of the match's globals tag (`[0x4e034c]`, the global the
@@ -297,7 +294,7 @@ impl UnitCalls {
         if let Some(stores) = self.stores.take() {
             sim_objects::steps::put_stores(stores);
         }
-        HELD.put(self.table);
+        HELD.put(self.tree_epoch, self.table);
     }
 
     /// The changed slots go back to the arena.
