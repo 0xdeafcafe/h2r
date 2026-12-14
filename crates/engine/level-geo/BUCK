@@ -60,6 +60,7 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/formats/tag-defs-data:tag-defs-data",
         "//crates/formats/tags:tags",
     ],
 )
