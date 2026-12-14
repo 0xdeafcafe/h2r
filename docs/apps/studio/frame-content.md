@@ -72,8 +72,11 @@ The tag browser and inline inspection draw on [Baboon](https://github.com/Zoephi
 
 ### Content menu
 
-**Content** groups scenario tools, library items and sources. **New
-picture** sits in the library with its generator settings. **Rules →
+**Content** has three groups: **Scenario** (Scenarios, New scenario, Forge,
+Lightmaps), **Library** (Tag repo, Strings, Fonts, Films & Screenshots) and
+**Sources** (Games, Imports). The sky and water are the level's Environment
+tool's; **File > New picture** holds the picture generator and its Codex
+settings. **Rules →
 Browse rules** lists scripts for all modes. Selecting Firefight or Siege
 also exposes its map setup. Variants and playlists sit under **Rules**.
 

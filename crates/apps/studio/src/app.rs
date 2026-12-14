@@ -349,10 +349,10 @@ pub enum Action {
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
     OpenSky,
-    /// Content > Water: the Water tool in hand on the open level
+    /// Environment > World > Place water: the Water tool in hand on the open level
     /// (`water.tool {on: true}`; docs/apps/studio/water.md).
     PlaceWater,
-    /// File > New map: build a starter map of the kind, called `title`,
+    /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
         title: String,
@@ -963,7 +963,7 @@ pub struct App {
     new_map_written: Option<new_map::Written>,
     /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
     structure_read: f32,
-    /// A map package was written under `<data>/maps` (File > New map, a
+    /// A map package was written under `<data>/maps` (File > New scenario, a
     /// block-out build, a package saved again): the paired game reads its
     /// map list again (`maps.rescan`, `play::send_maps_rescan`), so the
     /// map is in Custom Maps at once.

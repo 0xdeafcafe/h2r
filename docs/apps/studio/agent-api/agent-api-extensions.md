@@ -682,7 +682,7 @@ Maps: each package under `maps/` whose manifest says Studio made it
 map_id, derived}]}`. The game lists the same packages under Custom Maps
 in Select Map, and its `maps.list` names the same `map_id`s under
 `custom` ([map-select.md](../../../extensions/game/map-select.md#custom-maps)).
-After each map package Studio writes (File > New map, `blockout.build`,
+After each map package Studio writes (File > New scenario, `blockout.build`,
 an opened package saved again) it calls `maps.rescan` on the paired game,
 so the map is listed at once; a game without a pairing finds it with its
 watcher.
@@ -693,7 +693,7 @@ positions). Every starter holds its spawns, so a new map is playable as
 built. `map.new`'s answer adds `template`, `holds` (the same) and `next`, the
 steps from there to a block-out and a play-test.
 
-`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New map
+`map.new {name, kind?, template?, replace?}` (`api/new_map.rs`) is File > New scenario
 ([editor.md](../editor.md), "New maps"). It builds a starter map over the open
 Halo 2 source and writes it as a derived package, waits for the build, then
 opens the map.
@@ -724,7 +724,7 @@ h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 
 The block-out document is saved as `sources/<map>/blockout.yaml`.
 
-The dialog behind File > New map opens with `shell.dialog {id: "new-map",
+The dialog behind File > New scenario opens with `shell.dialog {id: "new-map",
 fields: {name?, kind?, starter?}}` and closes with `open: false`
 ([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
 built from the dialog opens in block-out with the Plan tool on and the status

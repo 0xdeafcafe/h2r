@@ -283,8 +283,7 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let item = tile(id);
         match id {
             "maps" => item.current(app.session.is_open() && !app.frame.home && !app.frame.repository),
-            "map-tags" | "sky" | "lightmaps" | "forge" => item.off((!app.session.is_open()).then_some("Open a scenario first")),
-            "water" => item.off(app.water_off().as_deref()),
+            "lightmaps" | "forge" => item.off((!app.session.is_open()).then_some("Open a scenario first")),
             "tags" => item.current(app.frame.repository && !app.frame.home),
             "films" => item.current(!app.frame.home && films_shown(app)),
             "games" => item.current(app.frame.home && !app.frame.devices),
@@ -307,12 +306,8 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         }
         Some("new-map") => app.dialogs.new_map = Some(Default::default()),
         Some("games") => actions.push(Action::Row(Row::Games)),
-        Some("new-asset") => app.new_asset.form.open = true,
         Some("tags") => actions.push(Action::Row(Row::Tags)),
-        Some("map-tags") => actions.push(Action::Row(Row::MapTags)),
         Some("text") => actions.push(Action::OpenText),
-        Some("sky") => actions.push(Action::OpenSky),
-        Some("water") => actions.push(Action::PlaceWater),
         Some("fonts") => actions.push(Action::OpenFonts),
         Some("lightmaps") => actions.push(Action::OpenLightmaps),
         Some("imports") => actions.push(Action::Row(Row::Imports)),

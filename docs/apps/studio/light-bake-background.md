@@ -8,7 +8,7 @@ Part of the Environment tool ([light-lens.md](light-lens.md), "Bake").
 
 ## Which maps bake
 
-Studio bakes maps made with File > New map. A custom map can carry a
+Studio bakes maps made with File > New scenario. A custom map can carry a
 lightmap tag for its chart layout. Halo 1, 2 and 3 maps, and every map built from one
 (a patch, a conversion, a download, a mode of a map), keep the lighting they
 shipped with and are never baked by Studio.
@@ -27,7 +27,7 @@ map ──> Library::choose ──> no package: the disc's map ─────�
 
 | `custom_manifest` asks | Refused as |
 |---|---|
-| `[package] tool = "studio"` (File > New map writes it; a download drops it) | "was not made with Studio's File > New map" |
+| `[package] tool = "studio"` (File > New scenario writes it; a download drops it) | "was not made with Studio's File > New scenario" |
 | `[base] derived = true` (the package carries its whole map; the disc's is not read) | "patches a disc map" |
 | no `[[variant]]` | "is a converted map" |
 | no `[package] mode` | "is a mode of another map" |

@@ -352,9 +352,9 @@ fn clean_name(name: &str) -> Result<String, String> {
 /// What to do about a picture the source could not make.
 pub fn fix_for(error: &str) -> Option<&'static str> {
     match error {
-        "missing" => Some("Install the Codex CLI (`npm install -g @openai/codex` or `brew install codex`), then choose Content > New picture > Codex > Sign in."),
-        "unauthenticated" => Some("Choose Content > New picture > Codex > Sign in (it opens your browser), or run `codex login` and sign in with ChatGPT."),
-        "quota" => Some("The ChatGPT allowance is used up: try again after it resets, or sign in to another account (Content > New picture > Codex > Sign out, then Sign in)."),
+        "missing" => Some("Install the Codex CLI (`npm install -g @openai/codex` or `brew install codex`), then choose File > New picture > Codex > Sign in."),
+        "unauthenticated" => Some("Choose File > New picture > Codex > Sign in (it opens your browser), or run `codex login` and sign in with ChatGPT."),
+        "quota" => Some("The ChatGPT allowance is used up: try again after it resets, or sign in to another account (File > New picture > Codex > Sign out, then Sign in)."),
         "no_image" => Some("Codex answered without a picture: try again, or say more plainly what the picture shows."),
         _ => None,
     }

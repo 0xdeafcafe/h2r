@@ -240,7 +240,7 @@ for a converted `h1_` map.
 
 | Who writes the package | `tool` | Category |
 |---|---|---|
-| File > New map and block-out builds (`starter_map::write`) | `studio` | Custom Maps |
+| File > New scenario and block-out builds (`starter_map::write`) | `studio` | Custom Maps |
 | An opened map package saved again in Studio (`Session::rewrite_package`) | kept from the package | as before |
 | A Live download (`live_hle::maps`) | dropped | Mods |
 | `h2 live maps import`, mod packs, content-package `map` items, test maps | none | Mods |

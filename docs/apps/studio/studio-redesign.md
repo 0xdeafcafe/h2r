@@ -107,12 +107,12 @@ footer drawer or a second library.
 | Thing | Its one home | Reached by |
 |---|---|---|
 | What the map places | Scenario > **Outliner**: the placements by kind, Properties for the selection, the placement tool | the Scenario tab; picking in the viewport |
-| The map's tags | Scenario > **Scenario tags**: every tag the map holds, by type, with type chips and a path filter. The scenario tag is one row of it | Cmd+L; **Content > Scenario tags** |
+| The map's tags | Scenario > **Scenario tags**: every tag the map holds, by type, with type chips and a path filter. The scenario tag is one row of it | Cmd+L |
 | The selected thing's editor | the **Bench**: a placement's Properties, or a tag's editor (model, animation, texture, sound, effect, sky, shader, or the field form) | a click on a tag anywhere: a list, a Links row, a reference field |
 | The environment | Scenario > **Environment** ([light-lens.md](light-lens.md)): time and weather, sky, lighting and bake, power tools folded. The hour and cycle are the viewport's time bar's | **View > Environment** (Shift+Cmd+L) |
 | The map's structure | Scenario > **Geometry**: areas by BSP, cluster and instance, the mesh tools | a double-click on a surface |
 | Running it | Scenario > **Playtest**, **Scripts**, **Cinematics** | the tool rail |
-| Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tags** |
+| Content across maps | the **Tags** home: the tree of every map and package, search, the new-tag picker | the Tags tab; **Content > Tag repo** |
 | Work waiting or running | the footer: **Jobs** (the edits not yet in the game, and generation), **Problems**, **Console** | the footer's row |
 
 **One editor per tag.** A tag opens the same editor from either home, in

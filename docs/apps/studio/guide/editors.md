@@ -49,13 +49,13 @@ Keep Simulation open to retain the sample history.
 | Edit a mesh or its UVs | Expand **Modeling** in the Outliner inspector for a model section or level cluster. Use **Geometry** for a whole structure. [Modeling](../../../tools/mesh-edit/modeling.md) |
 | Arrange squads and starting locations | **World → Encounters**. [Encounters](../encounters.md) |
 | Adjust sunlight, sky, night or exposure | **World → Environment**. Compare Retail and Dynamic in the game. See [time of day](../time-of-day.md), [local lighting](../cluster-light.md) and [clouds](../clouds-editor.md). |
-| Edit the sky or a water surface | **Content → Sky** or **Content → Water**. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
+| Edit the sky or a water surface | The level's **Environment** tool: its **Sky** section, or **Place water** in its **World** section. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
 | Inspect or bake lighting | **Content → Lightmaps**. Offline baking is for custom maps. Shipped levels use their original lightmaps. [Baking](../light-bake-background.md) |
 | Check the map before a long test | **Playtest → Map Review** on the open level. Inspect reported starts, geometry, navigation and dark areas. Check what the scan skipped. [Map Review](../playtest.md#map-review) |
 
 ## Edit assets
 
-**Content → Scenario tags** searches the current level. **Content → Tags**
+The Scenario home's **Scenario tags** tool (Cmd+L) searches the current level. **Content → Tag repo**
 browses the wider collection. Use **Path** to find a folder, **Related** for
 direct references and **Similar** to compare candidates. A tag document can
 offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patches**.
@@ -69,7 +69,7 @@ offer a specialised editor alongside **Fields**, **Bytes**, **Live** and **Patch
 | Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Compare Rendered and Schematic. [Effects](../rich-editors.md#effects-particles-decals-and-sky) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
 | Edit menus and in-game graphics | **Engine → UI** for [screens](editor-guide-content.md), **Engine → HUD** for [meters and text](../../../tools/hud-edit/hud-editor.md). |
-| Find reference material | **Content → Tags → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
+| Find reference material | **Content → Tag repo → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
 | Bring in a level from another game | **Content → Imports…** shows conversion status and logs for Halo 1 and Halo 3. [Imports](../imports.md) |
 
 ## Script, play and publish

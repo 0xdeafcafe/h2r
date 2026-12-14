@@ -62,7 +62,7 @@ fn app_with(dir: &Path, body: &str) -> App {
     let mut app = App::new();
     app.set_data_root(dir.join("data"));
     app.jobs.set_program(fake_h2(dir, body));
-    // The test map is a custom one, as File > New map writes it (`gate`).
+    // The test map is a custom one, as File > New scenario writes it (`gate`).
     gate::studio_map(&dir.join("data"), "ascension");
     app
 }
