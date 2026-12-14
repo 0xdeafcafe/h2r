@@ -912,16 +912,16 @@ impl PlayUi {
         // screen (`play::recovery`), set by `Play::publish` this frame.
         if !matches!(app.pairing.recovery, play::recovery::Recovery::None) {
             let shown = app.pairing.recovery.clone();
-            let off = Request::StartOwn.refusal(&link)
-                .or_else(|| app.pairing.resolver.may_replace_map().err())
-                .or_else(|| (link.paired || link.can_stop).then_some("Stop the running game first"));
+            let off = recovery::retry_off(
+                app.pairing.phase,
+                Request::StartOwn.refusal(&link),
+                app.pairing.resolver.may_replace_map().err(),
+                link.paired || link.can_stop,
+            );
             let run = app.pairing.run.clone();
             let screen = recovery::Screen { recovery: &shown, phase: app.pairing.phase, run: &run, map: Some(level), retry_off: off };
             match recovery::draw(ui, [x, y, w, h], &screen) {
-                Some(recovery::Act::Retry) => {
-                    app.pairing.live_world = true;
-                    self.play.retry_rest(app);
-                }
+                Some(recovery::Act::Retry) => self.play.retry_world(app, std::time::Instant::now()),
                 Some(recovery::Act::Reconnect) => self.play.reconnect_now(app, std::time::Instant::now()),
                 Some(recovery::Act::Stop) => self.play.stop_world(app),
                 None => {}

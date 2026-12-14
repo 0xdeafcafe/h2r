@@ -710,7 +710,7 @@ Every screen but the picture carries one line (`ui/play/recovery.rs`, `context_l
 
 | Button | On in | Does |
 |---|---|---|
-| **Retry** | exited, retry due, link lost, stopped, no game | `Play::retry_rest`: ends a stop, clears the count and the exit and starts the open level at rest; off while a game runs or the session may not replace the map |
+| **Retry** | exited, retry due, reconnecting, link lost, stopped, no game | `Play::retry_world`: ends a stop, clears the count and the exit (`Play::retry_rest`). Reconnecting or link lost: opens the link again as Reconnect does, and no second game starts. Otherwise it starts the open level at rest. `retry_off` turns it off while another game runs (not in reconnecting, link lost or exited) or while the session may not replace the map |
 | **Reconnect** | reconnecting, link lost | `Play::reconnect_now`: opens the link again with a fresh clock; the game process is left alone |
 | **Stop** | starting, waiting for the map, reconnecting, link lost, retry due | `Play::stop_world`: ends the own game and the link, cancels a due restart, and stays stopped |
 | **Copy details** | always | the phase line, the reason, the run, its log path, the first failure with its tail and, for a crash, the log's tail and report frames (`console::copy_text`) |

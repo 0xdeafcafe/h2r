@@ -1530,6 +1530,18 @@ impl Play {
         app.pairing.start_failure = None;
     }
 
+    /// The status screen's Retry. A link that is reconnecting or lost is
+    /// opened again now, as Reconnect does: the game runs on and no second
+    /// game starts. Otherwise the open map's game boots again
+    /// ([`Self::retry_rest`]).
+    pub fn retry_world(&mut self, app: &mut App, now: Instant) {
+        app.pairing.live_world = true;
+        self.retry_rest(app);
+        if matches!(app.pairing.phase, recovery::Phase::Reconnecting | recovery::Phase::Lost) {
+            self.reconnect_now(app, now);
+        }
+    }
+
     /// The status screen's Stop: the own game ends and is not started again
     /// on its own, and a link being retried is given up. The World stays
     /// stopped until Retry, a new start or another map
