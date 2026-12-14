@@ -203,6 +203,8 @@ Material names are shader tag paths, so a material left alone matches its shader
 
 The disc test sends a level out and back this way: every material finds its shader again and the triangle count is unchanged ([the run](notes/2026-12-14-structure-import-disc-run.md)).
 
+The export writes the drawn mesh only: no portal faces and no separate collision. A level made with portals goes back as one mesh, and a level as dense as a large retail one does not import again, since collision derived from its drawn mesh passes the collision limits ([the rooms run](notes/2026-12-14-structure-import-rooms-run.md)).
+
 ## Package files
 
 | File | Holds |
@@ -221,6 +223,7 @@ The disc test sends a level out and back this way: every material finds its shad
 | `.blend`, `.3ds` | Not read; export a `.glb` |
 | Door portals (`\|`), `+sky1` and up | Read, with a note; a scenario holds one sky |
 | Weather polyhedra, fog planes, media, breakable and conveyor surfaces, lightmap parameters | Read from the name; the structure writer has no input for them |
+| Portals and collision on export | The export writes the drawn mesh; portal faces and the level's own collision are not written |
 | A second BSP in one scenario | One structure per import |
 | Replacing a retail map's structure | Only a map made by `map.new` |
 | Instanced geometry on import | The importer reads meshes; a placed instance is not rebuilt as an instance |
