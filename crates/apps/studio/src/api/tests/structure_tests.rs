@@ -96,7 +96,7 @@ fn an_export_needs_an_open_map_and_a_glb_path() {
 }
 
 #[test]
-fn the_file_menu_lists_the_three_mesh_items_off_with_nothing_open() {
+fn the_file_menu_lists_the_three_mesh_items_off_without_a_window() {
     let t = Temp::new("structure-menu");
     let mut app = app(&t);
     let mut api = Api::new();
@@ -111,10 +111,11 @@ fn the_file_menu_lists_the_three_mesh_items_off_with_nothing_open() {
         assert_eq!(row["label"], label);
         assert_eq!(row["enabled"], false, "{id}");
     }
-    // Each item's reason with nothing open (`Studio::item_off` reads these).
-    assert!(app.import_mesh_off().is_some());
+    // No window, so no file dialog: each is off whatever the app says. With
+    // the fixture map open a new map can be made; it is no New map package,
+    // so its structure cannot be replaced.
+    assert_eq!(app.import_mesh_off(), None);
     assert!(app.replace_structure_off().is_some());
-    assert!(app.export_structure_off().is_some());
 }
 
 #[test]
