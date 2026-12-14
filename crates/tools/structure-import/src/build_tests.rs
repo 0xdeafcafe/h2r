@@ -754,6 +754,7 @@ fn zoned_of(b: &Built) -> Zoned {
         behind: Vec::new(),
         open_links: Vec::new(),
         portal_links: Vec::new(),
+        portal_points: Vec::new(),
     }
 }
 
@@ -1089,6 +1090,7 @@ fn a_portal_naming_a_pocket_makes_no_room() {
         behind: vec![0.0, 0.5, 4.0],
         open_links: Vec::new(),
         portal_links: Vec::new(),
+        portal_points: Vec::new(),
     };
     let open = Open::new(&z);
     assert_eq!(open.pocket, [false, false, true]);
