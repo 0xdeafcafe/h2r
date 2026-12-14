@@ -2887,6 +2887,50 @@ pub fn split_backdrop(tris: Vec<Tri>) -> (Vec<Tri>, Vec<Tri>) {
     (level, back)
 }
 
+/// How far past the netgame points' box the playable space reaches, as a
+/// fraction of the box's longest side (and at least [`PLAYABLE_LEAST`]).
+const PLAYABLE_MARGIN: f32 = 0.3;
+/// The least margin (world units) past the netgame points' box.
+const PLAYABLE_LEAST: f32 = 25.0;
+
+/// The playable space of a multiplayer level whose structure carries its
+/// out-of-bounds backdrop as ordinary small triangles (Halo 3's rings,
+/// towers and far shells, which [`is_backdrop`] cannot tell by size): the
+/// box of the scenario's netgame points (`live_features::netgame_points`),
+/// grown by [`PLAYABLE_MARGIN`]. `None` with fewer than 8 points.
+pub fn playable_box(points: &[[f32; 3]]) -> Option<Bounds> {
+    if points.len() < 8 {
+        return None;
+    }
+    let mut b = Bounds::EMPTY;
+    for p in points {
+        b.add(*p);
+    }
+    let side = (0..3).map(|k| b.max[k] - b.min[k]).fold(0.0, f32::max);
+    let margin = (side * PLAYABLE_MARGIN).max(PLAYABLE_LEAST);
+    for k in 0..3 {
+        b.min[k] -= margin;
+        b.max[k] += margin;
+    }
+    Some(b)
+}
+
+/// Splits triangles into (inside, outside) the box by centroid; the
+/// outside is backdrop. Nothing is split when it would leave no level.
+pub fn split_outside(tris: Vec<Tri>, playable: &Bounds) -> (Vec<Tri>, Vec<Tri>) {
+    let inside = |t: &Tri| {
+        (0..3).all(|k| {
+            let c = (t.p[0][k] + t.p[1][k] + t.p[2][k]) / 3.0;
+            c >= playable.min[k] && c <= playable.max[k]
+        })
+    };
+    let (level, back): (Vec<Tri>, Vec<Tri>) = tris.into_iter().partition(|t| inside(t));
+    if level.is_empty() {
+        return (back, Vec::new());
+    }
+    (level, back)
+}
+
 /// The scenario's BSP switch trigger volumes (`scnr+0x130`, 0xe-byte
 /// entries: trigger volume, source BSP, destination BSP as i16s).
 const BSP_SWITCHES: usize = 0x130;
@@ -2970,6 +3014,17 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
     // A store level's pictures are in its texture packs (`live_store_looks`).
     let packs = m.halo1.as_ref().map(|h| h.packs.as_slice()).unwrap_or_default();
     let _packs = crate::live_store_looks::activate(packs);
+    // A Halo 3 level's backdrop is ordinary geometry: only where the game
+    // is played tells it from the level; its Forerunner shaders are named
+    // for their metal, which would draw the structures as dark slate.
+    let halo3 = m.halo1.as_ref().and_then(|h| h.game.as_deref()) == Some("halo3");
+    let playable = if halo3 && kind == MapKind::Multiplayer {
+        crate::live_features::netgame_points(&mut map)
+            .ok()
+            .and_then(|p| playable_box(&p))
+    } else {
+        None
+    };
     for (i, bsp_id) in scenario_bsps(&mut map)?.into_iter().enumerate() {
         if let Some(n) = map.tag(bsp_id).ok().and_then(|t| t.name.clone()) {
             bsp_names.insert(i, n.rsplit(['\\', '/']).next().unwrap_or(&n).to_string());
@@ -2978,7 +3033,14 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
             if bsp_id == TagId::NULL {
                 return Err(anyhow!("no BSP tag"));
             }
-            let (surfaces, named) = material_surfaces(&mut map, bsp_id);
+            let (mut surfaces, named) = material_surfaces(&mut map, bsp_id);
+            if halo3 {
+                for s in &mut surfaces {
+                    if *s == Surface::Class(Class::Metal) {
+                        *s = Surface::Unknown;
+                    }
+                }
+            }
             stats.shaders_named += named;
             stats.materials += surfaces.len();
             let bsp = StructureRender::read(&mut map, bsp_id)
@@ -3009,7 +3071,15 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
                     .collect();
                 bsp_layers.insert(i, (layers, shaders, surfaces));
             }
-            let (level, backdrop) = split_backdrop(t);
+            let (level, mut backdrop) = split_backdrop(t);
+            let level = match &playable {
+                Some(p) => {
+                    let (level, outside) = split_outside(level, p);
+                    backdrop.extend(outside);
+                    level
+                }
+                None => level,
+            };
             Ok((build_mesh(&level), build_mesh(&backdrop)))
         })();
         bsps.push((i, mesh));
