@@ -511,6 +511,73 @@ fn the_methods_answer_for_an_idle_director() {
 }
 
 #[test]
+fn director_replay_writes_the_page_and_refuses_a_bad_trace() {
+    let dir = std::env::temp_dir().join(format!("h2s-replay-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("pages")).unwrap();
+    std::fs::create_dir_all(dir.join("runs")).unwrap();
+    let trace = dir.join("runs/run.jsonl");
+    std::fs::write(&trace, super::replay::tests::sample()).unwrap();
+    std::fs::write(
+        dir.join("runs/frames.jsonl"),
+        "{\"frame\":1,\"tick\":120}\n{\"frame\":0,\"tick\":100}\n",
+    )
+    .unwrap();
+    let out = dir.join("pages/replay.html");
+    let mut app = App::new();
+    let mut api = Api::new();
+    let p = |extra: Value| {
+        let mut v = json!({"trace": trace.display().to_string(), "out": out.display().to_string()});
+        v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        v
+    };
+
+    // Without a video: a scrubber page.
+    let r = api.call(&mut app, m::DIRECTOR_REPLAY, p(json!({}))).unwrap();
+    let html = std::fs::read_to_string(&out).unwrap();
+    assert_eq!(r["out"], out.display().to_string());
+    assert_eq!(r["cards"], 8);
+    assert_eq!(r["decisions"], 1);
+    assert_eq!(r["bytes"], html.len());
+    assert!(!html.contains("__DATA__"));
+
+    // With one: referenced relative to the page, with its frames.
+    let video = dir.join("runs/run.mp4");
+    let r = api
+        .call(
+            &mut app,
+            m::DIRECTOR_REPLAY,
+            p(json!({
+                "video": video.display().to_string(),
+                "frames": dir.join("runs/frames.jsonl").display().to_string(),
+            })),
+        )
+        .unwrap();
+    assert_eq!(r["cards"], 8);
+    let html = std::fs::read_to_string(&out).unwrap();
+    assert!(html.contains(r#""src":"../runs/run.mp4""#), "relative to the page");
+    assert!(html.contains(r#""frames":[[0,100],[1,120]]"#), "sorted frames");
+
+    // Refused: the video's companions without a video, a missing trace, a
+    // bad row (with its line).
+    for extra in [json!({"video_fps": 24}), json!({"video_start_tick": 5}), json!({"frames": "x"})] {
+        let e = api.call(&mut app, m::DIRECTOR_REPLAY, p(extra)).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS);
+    }
+    let e = api
+        .call(&mut app, m::DIRECTOR_REPLAY, json!({"trace": dir.join("none.jsonl").display().to_string(), "out": out.display().to_string()}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    let e = api.call(&mut app, m::DIRECTOR_REPLAY, json!({"out": out.display().to_string()})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    std::fs::write(&trace, "{\"kind\":\"run\",\"run\":\"r\",\"source\":\"off\"}\nnot json\n").unwrap();
+    let e = api.call(&mut app, m::DIRECTOR_REPLAY, p(json!({}))).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    assert!(e.message.contains("line 2"), "{}", e.message);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn the_chat_is_refused_the_three_owner_only_methods() {
     for method in [m::DIRECTOR_START, m::DIRECTOR_ACT, m::DIRECTOR_RATE] {
         let e = crate::api::scope::chat_refusal(method).unwrap_or_else(|| panic!("{method}"));
@@ -527,6 +594,7 @@ fn the_chat_is_refused_the_three_owner_only_methods() {
         m::DIRECTOR_OBS,
         m::DIRECTOR_DECISIONS,
         m::DIRECTOR_RUNS,
+        m::DIRECTOR_REPLAY,
     ] {
         assert!(
             crate::api::scope::chat_refusal(method).is_none(),

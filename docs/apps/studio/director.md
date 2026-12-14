@@ -202,6 +202,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 | `director.act` | yes | `{decision, verdicts, now}`: actions through the gate, as source `manual` from the owner or `rush` from the Director's socket (which names `run`); needs a run that is on |
 | `director.rate` | yes | `{run, score}` |
 | `director.runs` | no | `{runs: [{run, started, seconds, source, agent, turns, total, rating}]}`, newest first |
+| `director.replay` | no | `{out, cards, decisions, bytes}`: writes the replay page for a trace to `out` (see Replay) |
 
 The `meter` is `{pushes, mid_turn, skipped, turns, acts, ok, clipped, refused, stale, waits, interrupts, fallbacks, act_ms_p50, act_ms_p95, turn_ms_p50, turn_ms_p95, cadence_s, slow, turns_left}`.
 
@@ -209,18 +210,20 @@ Params and examples: `h2 studio methods`, and [the methods page](agent-api/agent
 
 ## Replay
 
-`scripts/director-replay.py` makes one self-contained HTML page from a trace (Python standard library only):
+`director.replay {trace, out, video?, frames?, video_start_tick?, video_fps?}` (`director/replay.rs`, `api/director.rs`) writes one self-contained HTML page from a trace to `out` and answers `{out, cards, decisions, bytes}`. It reads `trace` (and `frames`) and writes only `out`; a missing trace or a row that is not valid answers `INVALID_PARAMS`, naming the line.
 
 ```sh
-scripts/director-replay.py director/runs/<run>.jsonl --video run.mp4 \
-    --frames frames.jsonl -o replay.html
+h2 studio director.replay '{"trace":"director/runs/<run>.jsonl","out":"replay.html",
+  "video":"run.mp4","frames":"frames.jsonl"}'
 ```
 
-| Option | Meaning |
+| Param | Meaning |
 |---|---|
-| `--video FILE` | The game's video, referenced by a path relative to the page; without it the page shows a scrubber and a Play button in its place |
-| `--frames FILE` | One `{"frame":i,"tick":n}` line a video frame; it wins over the two options below |
-| `--video-start-tick N`, `--video-fps F` | Without `--frames`: video frame `i` is game tick `N + i`, and the video plays `F` frames a second (default 30, with `N` the first `obs` tick) |
+| `video` | The game's video, referenced by a path relative to `out`; without it the page shows a scrubber and a Play button in its place |
+| `frames` | One `{"frame":i,"tick":n}` line a video frame; it wins over the two params below |
+| `video_start_tick`, `video_fps` | Without `frames`: video frame `i` is game tick `N + i`, and the video plays `F` frames a second (default 30, with `N` the first `obs` tick) |
+
+`frames`, `video_start_tick` and `video_fps` need `video`.
 
 The trace and the page's data are embedded as JSON; the page loads nothing from a network. The game's tick is the one time axis: a row's milliseconds (`ended_ms`, `replied_ms`, `at_ms`) become ticks through the `obs` rows' `t` and `tick`.
 
@@ -231,7 +234,7 @@ A trace from before the `words` row shows the cards without the model's words.
 ## Not verified
 
 - A run against a real paired game (the loop is tested on a scripted game link and a fake Rush runner).
-- The replay page in a browser with a video: the script's output was read as HTML and its page script run against a stub of the page, with no video element.
+- The replay page in a browser with a video: its output was read as HTML and its page script run against a stub of the page, with no video element.
 - `rush session read --json` for a Codex session and the shape of a tool call's arguments and result.
 - Claude as the Director's agent: its permission mode is unset and a clean-environment session may reach no Claude login.
 - The Console view's layout at both densities.

@@ -195,6 +195,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        // A run's trace to make the page from (`director::replay::tests`).
+        m::DIRECTOR_REPLAY => {
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            std::fs::write(t.path("out/trace.jsonl"), crate::director::replay::tests::sample()).unwrap();
+        }
         m::LIGHTING_BAKE | m::LIGHTING_RECIPE_SET => {
             let map = if name == m::LIGHTING_BAKE { "example" } else { "ascension" };
             crate::app::light_bake::gate::studio_map(&t.path("data"), map);

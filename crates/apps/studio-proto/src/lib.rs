@@ -694,6 +694,7 @@ pub mod method {
     pub const DIRECTOR_ACT: &str = "director.act";
     pub const DIRECTOR_RATE: &str = "director.rate";
     pub const DIRECTOR_RUNS: &str = "director.runs";
+    pub const DIRECTOR_REPLAY: &str = "director.replay";
 
     pub const MIRROR_STATUS: &str = "mirror.status";
     pub const MIRROR_PENDING: &str = "mirror.pending";

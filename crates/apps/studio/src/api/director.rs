@@ -25,6 +25,7 @@ use crate::director::actions::{Action, Reply as ModelReply, Source};
 use crate::director::brain::rush::{RushBrain, StartSpec};
 use crate::director::brain::{BrainError, BrainEvent, Scripted};
 use crate::director::plan::{self, Plan};
+use crate::director::replay;
 use crate::director::run::{BrainCtx, Made, Mode, Seat, StartOpts, State};
 use crate::director::trace;
 
@@ -123,6 +124,13 @@ const METHODS: &[MethodDef] = &[
         r#"{"runs":"[{run,started,seconds,source,agent?,turns,total,rating?}]"}"#,
         "null",
     ),
+    def(
+        m::DIRECTOR_REPLAY,
+        "Write the replay page for a run's trace: one self-contained HTML file, the video (or a scrubber) beside the model's words, the decisions, the gate's verdicts and the pace over the run. `trace` is a director-trace/1 file (director/runs/<run>.jsonl), `out` the page. `video` is referenced by a path relative to `out`; `frames` (a JSONL of {frame, tick}) or `video_start_tick` and `video_fps` (default 30) map video frames to game ticks, and all three need `video`. Reads `trace`, `frames` and writes only `out`. INVALID_PARAMS for a missing file or a bad row, with its line",
+        r#"{"trace":"string (a path)","out":"string (a path)","video?":"string (a path)","frames?":"string (a path)","video_start_tick?":"integer","video_fps?":"number"}"#,
+        r#"{"out":"string","cards":"integer","decisions":"integer","bytes":"integer"}"#,
+        r#"{"trace":"$OUT/trace.jsonl","out":"$OUT/replay.html"}"#,
+    ),
 ];
 
 impl Provider for DirectorApi {
@@ -152,6 +160,7 @@ impl Provider for DirectorApi {
             m::DIRECTOR_RUNS => {
                 trace::runs(&runs_dir(app), params).map_err(|e| err(code::INVALID_PARAMS, e))
             }
+            m::DIRECTOR_REPLAY => replay(params),
             _ => return None,
         })
     }
@@ -163,6 +172,118 @@ fn runs_dir(app: &App) -> PathBuf {
 
 fn invalid(why: impl Into<String>) -> RpcError {
     err(code::INVALID_PARAMS, why)
+}
+
+/// `director.replay`: reads the trace (and the frames file), writes the
+/// page to `out`; nothing else on disk changes.
+fn replay(p: &Value) -> Reply {
+    let path = |k: &str| -> Result<Option<PathBuf>, RpcError> {
+        match p.get(k) {
+            None | Some(Value::Null) => Ok(None),
+            Some(Value::String(s)) if !s.is_empty() => Ok(Some(PathBuf::from(s))),
+            Some(_) => Err(invalid(format!("{k}: a path"))),
+        }
+    };
+    let trace = path("trace")?.ok_or_else(|| invalid("trace: a director-trace/1 file"))?;
+    let out = path("out")?.ok_or_else(|| invalid("out: the page to write"))?;
+    let video = path("video")?;
+    let frames = path("frames")?;
+    let start_tick = match p.get("video_start_tick") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_u64()
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| invalid("video_start_tick: a whole number of ticks"))?,
+        ),
+    };
+    let fps = match p.get("video_fps") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(
+            v.as_f64()
+                .filter(|f| f.is_finite() && *f > 0.0)
+                .ok_or_else(|| invalid("video_fps: a number above 0"))? as f32,
+        ),
+    };
+    if video.is_none() && (frames.is_some() || start_tick.is_some() || fps.is_some()) {
+        return Err(invalid("frames, video_start_tick and video_fps need video"));
+    }
+    let text = std::fs::read_to_string(&trace)
+        .map_err(|e| invalid(format!("trace: {}: {e}", trace.display())))?;
+    let frames = match frames {
+        None => None,
+        Some(f) => {
+            let text = std::fs::read_to_string(&f)
+                .map_err(|e| invalid(format!("frames: {}: {e}", f.display())))?;
+            Some(read_frames(&text).map_err(|e| invalid(format!("{}: {e}", f.display())))?)
+        }
+    };
+    let video = match video {
+        None => None,
+        Some(v) => Some(replay::Video {
+            href: relative(&out, &v),
+            frames,
+            start_tick,
+            fps,
+        }),
+    };
+    let made = replay::render(&text, video.as_ref())
+        .map_err(|e| invalid(format!("{}: {e}", trace.display())))?;
+    std::fs::write(&out, &made.html)
+        .map_err(|e| err(code::FAILED, format!("write {}: {e}", out.display())))?;
+    Ok(json!({
+        "out": out.display().to_string(),
+        "cards": made.cards,
+        "decisions": made.decisions,
+        "bytes": made.html.len(),
+    }))
+}
+
+/// A frames file: one `{frame, tick}` line a video frame, sorted.
+fn read_frames(text: &str) -> Result<Vec<(u32, u32)>, String> {
+    let mut frames = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let row: Value =
+            serde_json::from_str(line).map_err(|e| format!("line {}: not JSON: {e}", i + 1))?;
+        let n = |k: &str| {
+            row.get(k)
+                .and_then(Value::as_f64)
+                .filter(|x| *x >= 0.0 && *x <= f64::from(u32::MAX))
+                .map(|x| x as u32)
+                .ok_or_else(|| format!("line {}: `{k}` is not a whole number", i + 1))
+        };
+        frames.push((n("frame")?, n("tick")?));
+    }
+    frames.sort_unstable();
+    Ok(frames)
+}
+
+/// `to` as a path from the directory of `from`, with `/` separators, both
+/// made absolute and tidied of `.` and `..` first (as Python's `relpath`).
+fn relative(from: &Path, to: &Path) -> String {
+    fn parts(p: &Path) -> Vec<std::ffi::OsString> {
+        let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+        let mut out: Vec<std::ffi::OsString> = Vec::new();
+        for c in abs.components() {
+            match c {
+                std::path::Component::ParentDir => {
+                    out.pop();
+                }
+                std::path::Component::CurDir | std::path::Component::RootDir => {}
+                other => out.push(other.as_os_str().to_owned()),
+            }
+        }
+        out
+    }
+    let mut dir = parts(from);
+    dir.pop();
+    let to = parts(to);
+    let same = dir.iter().zip(&to).take_while(|(a, b)| a == b).count();
+    let mut out: Vec<String> = vec!["..".to_owned(); dir.len() - same];
+    out.extend(to[same..].iter().map(|c| c.to_string_lossy().into_owned()));
+    out.join("/")
 }
 
 fn start(app: &mut App, p: &Value) -> Reply {
