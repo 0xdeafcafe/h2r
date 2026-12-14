@@ -366,7 +366,7 @@ fn three_games_with_no_invitation_reader_join_through_the_browser_and_start() {
         assert!(
             has(
                 &w.lines,
-                &format!("{g}: press a on screen 0xba row 5 (Custom Game Browser)")
+                &format!("{g}: press a on screen 0xba row 6 (Custom Game Browser)")
             ),
             "{all}"
         );
@@ -443,7 +443,7 @@ fn the_late_guest_joins_after_the_start() {
     assert!(
         has(
             &w.lines,
-            "Charlie: press a on screen 0xba row 5 (Custom Game Browser)"
+            "Charlie: press a on screen 0xba row 6 (Custom Game Browser)"
         ),
         "{all}"
     );
@@ -872,15 +872,33 @@ fn the_level_is_picked_in_the_lobby_before_the_guests_are_waited_for() {
     d.line(100, "Alpha", "coop-live: hosting a co-op campaign in the game's own lobby");
     assert!(matches!(d.step, Step::PickLevel { .. }));
     let mut t = 100;
-    d.line(t, "Alpha", "ui: screen 0x40 (window 5, slot 4)");
-    // Change Level is the lobby's row 1.
-    assert_eq!(presses(&mut d, &mut t, 5000), ["down", "a"]);
-    // The level list: DOWN to the level's place, A.
-    d.line(t, "Alpha", "ui: screen 0x0b (window 3, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 8000), ["down", "down", "down", "a"]);
-    // Back in the lobby: up to Start Game, then it waits for Bravo.
-    d.line(t, "Alpha", "ui: screen 0x40 (window 5, slot 4)");
-    assert_eq!(presses(&mut d, &mut t, 4000), ["up"]);
+    let rows = |labels: &[&str], focus: u32| Rows {
+        rows: labels.iter().enumerate().map(|(i, s)| (i as u32, s.to_string())).collect(),
+        focus: Some(focus),
+    };
+    let lobby = ["Start Game", "Game Setup"];
+    let setup = ["Change Level...", "Change Difficulty..."];
+    let levels = ["The Pillar of Autumn", "Halo", "The Truth and Reconciliation", "Halo", "Assault on the Control Room"];
+    // Nothing pressed until the lobby's rows are read.
+    assert!(presses(&mut d, &mut t, 3000).is_empty());
+    d.rows(t, rows(&lobby, 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["down", "a"], "Game Setup");
+    // Rows read before the presses settled are not taken.
+    d.rows(t, rows(&lobby, 1));
+    t += 2000;
+    d.rows(t, rows(&setup, 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["a"], "Change Level");
+    t += 2000;
+    // The level by its name, not its place: a30 is the second "Halo"'s
+    // place, but the name finds the first; a name the list holds wins.
+    d.rows(t, rows(&levels, 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["down", "a"], "the level");
+    t += 2000;
+    d.rows(t, rows(&setup, 0));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["b"], "out of Game Setup");
+    t += 2000;
+    d.rows(t, rows(&lobby, 1));
+    assert_eq!(presses(&mut d, &mut t, 3000), ["up"], "to Start Game");
     assert!(matches!(d.step, Step::Lobby { .. }));
     assert!(presses(&mut d, &mut t, 4000).is_empty());
     d.line(t, "Bravo", "coop-live: guest: joined Alpha's co-op session 839a");

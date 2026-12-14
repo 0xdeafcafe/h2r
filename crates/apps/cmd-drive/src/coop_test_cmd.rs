@@ -406,18 +406,96 @@ pub fn window_title(tag: &str, host: bool) -> String {
     format!("Halo 2 — {tag} ({})", if host { "host" } else { "guest" })
 }
 
-/// This Mac's LAN address (the one a packet to the internet would leave
-/// from), else loopback.
+/// This Mac's LAN address: the one a packet to the internet would leave
+/// from, when a datagram sent to it arrives. A VPN's tunnel address (a
+/// default route through utun) swallows datagrams sent to itself, so the
+/// games could never reach each other; then the first broadcast
+/// interface's address that does deliver. Else loopback (which Halo
+/// treats as in-process, so co-op won't join; the test says so).
 fn lan_ip() -> Ipv4Addr {
-    (|| {
+    let default = (|| {
         let s = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
         s.connect((Ipv4Addr::new(192, 0, 2, 1), 9)).ok()?;
         match s.local_addr().ok()? {
             std::net::SocketAddr::V4(a) => Some(*a.ip()),
             _ => None,
         }
-    })()
-    .unwrap_or(Ipv4Addr::LOCALHOST)
+    })();
+    if let Some(ip) = default.filter(|ip| delivers_to_itself(*ip)) {
+        return ip;
+    }
+    if let Some(ip) = broadcast_ips().into_iter().find(|ip| delivers_to_itself(*ip)) {
+        if let Some(d) = default {
+            eprintln!(
+                "coop test: datagrams to the default route's {d} never arrive (a VPN tunnel?); \
+                 the games use {ip}"
+            );
+        }
+        return ip;
+    }
+    eprintln!("coop test: no LAN address delivers to itself; using loopback");
+    Ipv4Addr::LOCALHOST
+}
+
+/// Whether a datagram sent to `ip` from `ip` arrives.
+fn delivers_to_itself(ip: Ipv4Addr) -> bool {
+    let Ok(s) = UdpSocket::bind((ip, 0)) else {
+        return false;
+    };
+    let Ok(at) = s.local_addr() else { return false };
+    if s.set_read_timeout(Some(Duration::from_millis(300))).is_err() {
+        return false;
+    }
+    let mut buf = [0u8; 8];
+    for _ in 0..3 {
+        if s.send_to(b"coop", at).is_err() {
+            return false;
+        }
+        if matches!(s.recv_from(&mut buf), Ok((4, from)) if from == at) {
+            return true;
+        }
+    }
+    false
+}
+
+/// IPv4 addresses of interfaces that are up, broadcast and not loopback or
+/// point-to-point (Wi-Fi and Ethernet, not tunnels).
+#[cfg(unix)]
+fn broadcast_ips() -> Vec<Ipv4Addr> {
+    let mut out = Vec::new();
+    let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: getifaddrs fills `list`, walked read-only and freed once.
+    unsafe {
+        if libc::getifaddrs(&mut list) != 0 {
+            return out;
+        }
+        let mut at = list;
+        while !at.is_null() {
+            let i = &*at;
+            let flags = i.ifa_flags as libc::c_int;
+            let wanted = flags & libc::IFF_UP != 0
+                && flags & libc::IFF_BROADCAST != 0
+                && flags & (libc::IFF_LOOPBACK | libc::IFF_POINTOPOINT) == 0;
+            if wanted
+                && !i.ifa_addr.is_null()
+                && (*i.ifa_addr).sa_family as libc::c_int == libc::AF_INET
+            {
+                let sin = &*(i.ifa_addr as *const libc::sockaddr_in);
+                let ip = Ipv4Addr::from(u32::from_be(sin.sin_addr.s_addr));
+                if !ip.is_link_local() && !out.contains(&ip) {
+                    out.push(ip);
+                }
+            }
+            at = i.ifa_next;
+        }
+        libc::freeifaddrs(list);
+    }
+    out
+}
+
+#[cfg(not(unix))]
+fn broadcast_ips() -> Vec<Ipv4Addr> {
+    Vec::new()
 }
 
 /// A shell line for `game` (for the plan and the user to rerun one game).
@@ -979,6 +1057,19 @@ impl Drive {
                     )?,
                 }
             }
+            if self.drivers[i].wants_rows()
+                && now.saturating_sub(self.campaign_at[i]) >= CAMPAIGN_READ_MS
+            {
+                self.campaign_at[i] = now;
+                match self.read_rows(i, game) {
+                    Ok(Some(r)) => self.drivers[i].rows(now, r),
+                    Ok(None) => {}
+                    Err(e) => sup.note(
+                        i,
+                        &format!("coop-drive: {}: ui.audit failed: {e:#}", game.tag),
+                    )?,
+                }
+            }
             if let Some(p) = self.drivers[i].poll(now) {
                 let line = self.drivers[i].press_line(&p);
                 sup.note(i, &line)?;
@@ -1004,6 +1095,22 @@ impl Drive {
             Err(e) => {
                 self.clients[i] = None;
                 bail!("ui.campaign: {e}");
+            }
+        }
+    }
+
+    /// The focused list of the game's `ui.audit`, for its lobby level pick.
+    fn read_rows(
+        &mut self,
+        i: usize,
+        game: &Game,
+    ) -> Result<Option<crate::bots_drive::map::Rows>> {
+        let c = self.client(i, game)?;
+        match c.call(agent_proto::method::UI_AUDIT, serde_json::json!({})) {
+            Ok(v) => Ok(crate::bots_drive::map::rows_from_audit(&v)),
+            Err(e) => {
+                self.clients[i] = None;
+                bail!("ui.audit: {e}");
             }
         }
     }

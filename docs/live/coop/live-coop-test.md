@@ -196,7 +196,7 @@ Checked in the code, not by a run:
 
 | Shared thing | How the games keep apart |
 |---|---|
-| XNet ports | Base 31000 and 31010 (`--port`, 10 up per game) on `--ip` (this Mac's LAN address, else loopback). Each game binds base to base+6 (title channels +0, +1, +5, +6; QoS and the co-op ping +2; the co-op channel +4); `NetworkConfig::validate` wants bases 7 apart on one IP. `H2_XNET_LOOPBACK_PEERS` names the others for discovery. |
+| XNet ports | Base 31000 and 31010 (`--port`, 10 up per game) on `--ip` (this Mac's default-route address when a datagram sent to it arrives; else the first Wi-Fi or Ethernet address that delivers to itself, since a VPN's tunnel address swallows datagrams to itself and the games never find each other; else loopback). Each game binds base to base+6 (title channels +0, +1, +5, +6; QoS and the co-op ping +2; the co-op channel +4); `NetworkConfig::validate` wants bases 7 apart on one IP. `H2_XNET_LOOPBACK_PEERS` names the others for discovery. |
 | Data | `--data <root>/<gamertag>/data` each: profiles, settings, saves. |
 | Live account | `H2_LIVE_DIR` each: `accounts.json` and `play-accounts.json` (the one account handed to the game). Without it two games on one Mac write the same `play-accounts.json`, and the one that reads last may sign in as the other. |
 | The game image | One `--out` (default `$TMPDIR/h2boot`), read by both. Only the host may build it: the guests open after the host's `live: playing as`, which `h2 play` prints after its build. Set `H2_OPT` as you do for `h2 play`, or the image rebuilds. |
@@ -405,10 +405,13 @@ With `--drive` the host (`coop_drive::Driver::with_target`):
    last game picked, [campaign-picker.md](../../games/h1-runtime/campaign-picker.md));
    on `levels` with that `game`, B three times; on `other`, the main
    menu. Xbox Live and Co-op Campaign follow as in 12.6.
-2. On `coop-live: hosting`, in the lobby: DOWN to Change Level
-   (`coop_drive::LOBBY_LEVEL_ROW`, row 1; retried one row down), A, the
-   level list (screen 11), DOWN to the level's place, A, then UP to Start
-   Game and the usual wait for the guests.
+2. On `coop-live: hosting`, in the lobby, by the focused list's rows
+   that `ui.audit` reads (the harness feeds them to `Driver::rows`; the
+   lobby and its dialogs read as no screen): Game Setup, A; Change Level,
+   A; the level's row by its name (else its place in the campaign), A;
+   B out of Game Setup; UP to Start Game and the usual wait for the
+   guests. Each row is found by its text, so a moved row is still found;
+   a phase that times out backs out to the lobby and tries again.
 
 The lobby's list offers only the levels the host's progress has opened
 (campaign-picker.md "Only the first level listed"), so a level past the first
