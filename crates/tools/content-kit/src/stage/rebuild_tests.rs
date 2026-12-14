@@ -145,6 +145,9 @@ fn the_stage_dome_is_named_again_and_a_base_sky_kept() {
     let t = tree(&tag);
     assert!(!t.nodes[0].fields.iter().any(|(o, _)| *o == SKIES));
     assert_eq!(&t.nodes[0].bytes[SKIES as usize..SKIES as usize + 8], &[0; 8]);
+    // The scenario no longer names the dome anywhere: the closure follows
+    // every node's references, and the dome is hidden from the rebuild.
+    assert!(!tag.references().contains(&keys.sky), "{:?}", tag.references());
     // The section words go; the level's references stay.
     let desc = &t.nodes[2];
     assert!(!desc.fields.iter().any(|(_, v)| matches!(v, Value::Bsp)));

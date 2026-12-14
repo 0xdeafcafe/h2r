@@ -987,12 +987,19 @@ pub fn own_scenario(mut tag: LooseTag, keys: &Keys) -> Result<(LooseTag, Option<
             }
         }
     }
-    let sky = child(tree, 0, skies).and_then(|c| {
+    let old = child(tree, 0, skies);
+    let sky = old.and_then(|c| {
         tree.nodes[c as usize].fields.iter().find_map(|(_, v)| match v {
             Value::Ref(k) if k.group == SKY && *k != keys.sky => Some(k.clone()),
             _ => None,
         })
     });
+    // The old element names the stage's dome, which the rebuild hides: a
+    // tag's references are every node's (`LooseTag::references`), reached
+    // or not, so the node gives its fields up with the block.
+    if let Some(c) = old {
+        tree.nodes[c as usize].fields.clear();
+    }
     if tree.nodes[0].bytes.len() >= skies as usize + 8 {
         empty_block(tree, 0, skies);
     }
