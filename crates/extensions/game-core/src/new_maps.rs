@@ -508,7 +508,7 @@ pub struct HostedLevel {
     /// The list slot's map id (`Report::installed`'s third field): the id the
     /// lobby's squad carries for the map.
     pub map_id: u32,
-    /// The scenario the game loads it as ([`hosted_scenario`]).
+    /// The offer's load path in the active game options, without the file extension.
     pub scenario: String,
 }
 
@@ -523,8 +523,11 @@ fn catalogue_of(report: &Report) -> Vec<(String, HostedLevel)> {
     report
         .installed
         .iter()
-        .map(|(map, _, id)| {
-            (map.to_ascii_lowercase(), HostedLevel { map_id: *id, scenario: hosted_scenario(map) })
+        .map(|(map, offer, id)| {
+            // The installed slot keeps the basename of the patch record's
+            // scenario and loads it under the offer (map_select::map_of_package).
+            let scenario = format!(r"t:\$C\{offer:016x}\{map}");
+            (map.to_ascii_lowercase(), HostedLevel { map_id: *id, scenario })
         })
         .collect()
 }

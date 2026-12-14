@@ -2188,9 +2188,13 @@ mod tests {
         crate::new_maps::tests::store_level_in(&dir, "halo3", "guardian", "multiplayer", "disc", r"levels\guardian");
         let r = store_request(&dir, "halo3_guardian", Difficulty::Normal).unwrap();
         assert_eq!(r.map, u32::MAX, "the store alone has no list id");
-        let hosted = |m: &str| (m == "halo3_guardian").then(|| (0x77, r"scenarios\multi\halo3_guardian\halo3_guardian".to_owned()));
+        let slot = r"t:\$C\4d530064e27e373f\halo3_guardian";
+        let hosted = |m: &str| (m == "halo3_guardian").then(|| (0x77, slot.to_owned()));
         let h = with_hosted_catalogue(r.clone(), &hosted);
-        assert_eq!((h.map, h.scenario.as_str()), (0x77, r"scenarios\multi\halo3_guardian\halo3_guardian"));
+        assert_eq!((h.map, h.scenario.as_str()), (0x77, slot));
+        assert!(is_wanted(Some(&h), MODE_MULTIPLAYER, &slot.to_ascii_uppercase()));
+        assert!(!is_wanted(Some(&h), MODE_MULTIPLAYER, r"t:\$C\4d53006400000001\halo3_guardian"));
+        assert!(!is_wanted(Some(&h), MODE_MULTIPLAYER, &crate::new_maps::hosted_scenario(&h.name)));
         assert_eq!(h.name, r.name);
         let other = Request { name: "halo3_nowhere".into(), ..r.clone() };
         assert_eq!(with_hosted_catalogue(other.clone(), &hosted), other, "a map the list lacks stays as it was");
