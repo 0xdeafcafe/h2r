@@ -2293,10 +2293,10 @@
         },
         {
           "id": "last_line",
-          "note": "a covenant camp across both trails where they meet: barricades, a shade, a watch platform",
+          "note": "a covenant camp between the trails where they meet: barricades, a shade, a watch platform",
           "at": [
-            150,
-            98
+            140,
+            95
           ],
           "yaw_deg": 0,
           "materials": {
@@ -2385,11 +2385,11 @@
               "kind": "wall",
               "from": [
                 -1.6,
-                2.4
+                4.4
               ],
               "to": [
                 -1.6,
-                2.8
+                4.8
               ],
               "height": 2.4,
               "thick": 0.24
@@ -2398,11 +2398,11 @@
               "kind": "wall",
               "from": [
                 1.6,
-                2.4
+                4.4
               ],
               "to": [
                 1.6,
-                2.8
+                4.8
               ],
               "height": 2.4,
               "thick": 0.24

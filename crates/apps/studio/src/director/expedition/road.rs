@@ -317,12 +317,14 @@ fn waypoints(places: &[Place]) -> Vec<[f32; 2]> {
 /// Sample the low road at most half a unit apart. Use the same patch
 /// coordinates on either side of zero, including negative y.
 fn survey(regions: &[Region], line: &[[f32; 2]]) -> Result<Value, String> {
-    // The depot is scenery beside the low road. Unlike the chicane and
-    // pass, no part of its roof or barricades should narrow the lane.
+    // The camps are scenery beside the low road. Unlike the chicane and
+    // pass, no roof or barricade should narrow the lane.
     let camp = regions
         .iter()
         .flat_map(|r| &r.instances)
-        .filter(|i| i.id.starts_with("falls.island.camp:"))
+        .filter(|i| {
+            i.id.starts_with("falls.island.camp:") || i.id.starts_with("falls.forest.last_line:")
+        })
         .flat_map(|i| &i.hulls)
         .map(|h| {
             let mut lo = [f32::INFINITY; 2];
@@ -337,7 +339,7 @@ fn survey(regions: &[Region], line: &[[f32; 2]]) -> Result<Value, String> {
         })
         .collect::<Vec<_>>();
     if camp.is_empty() {
-        return Err("missing island camp".into());
+        return Err("missing roadside camps".into());
     }
     let mut clearance = f32::INFINITY;
     let cells = regions
@@ -388,7 +390,7 @@ fn survey(regions: &[Region], line: &[[f32; 2]]) -> Result<Value, String> {
     // Half the sample spacing covers the worst case between samples.
     if clearance < 4.25 {
         return Err(format!(
-            "island camp narrows the low road to {clearance:.2} wu from centre"
+            "camp narrows the low road to {clearance:.2} wu from centre"
         ));
     }
     Ok(json!({"length_wu":length,"steepest_deg":steepest,"at":at,"camp_clearance_wu":clearance}))

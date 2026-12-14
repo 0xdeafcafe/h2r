@@ -43,7 +43,7 @@ reports its length in world units, steepest grade in degrees and the
 position of that grade.
 
 The island camp sits on a turnout. The check reports the minimum distance
-from a road sample to the camp's horizontal hull bounds in
+from a road sample to the island and forest camps’ horizontal hull bounds in
 `camp_clearance_wu`. It reserves four units on each side of the centreline
 plus a quarter unit for the gap between samples. Drive the route to check
 the deliberate obstacles, turns and headroom.
