@@ -771,7 +771,9 @@ fn read_object(reply: &Value) -> Raw {
     Raw {
         alive,
         pos: vec3(&o["pos"]),
-        aim: vec3(&o["aim"]).or_else(|| vec3(&o["facing"])),
+        aim: vec3(&o["forward"])
+            .or_else(|| vec3(&o["aim"]))
+            .or_else(|| vec3(&o["facing"])),
         hp,
         shield,
         vehicle: name_of(&o["vehicle"]),
