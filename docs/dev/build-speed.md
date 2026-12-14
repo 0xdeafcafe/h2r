@@ -573,7 +573,7 @@ directory; output in `<target>/prune-after.log`) and returns at once.
 It runs the target's own `debug/xtask` when it exists.
 
 - **Agents:** the PostToolUse hook in `.claude/settings.json` runs
-  `scripts/prune-after-build.py` after each Bash command that ran `cargo`
+  `scripts/agent-hook prune-after-build` after each Bash command that ran `cargo`
   or `h2 build`/`h2 emit` (not `cargo xtask prune` itself), and it starts
   `prune-target-after` for the worktree the command ran in.
 - **Plain `cargo build` in the main checkout:** `scripts/cargo-after
@@ -793,7 +793,7 @@ h2 lab build --host NAME --branch NAME --build-env H2_OPT=2 --wait
 #### Agent hooks
 
 Coding agents can't skip the caches. `.claude/settings.json` runs
-`scripts/agent-cargo-guard.py` before every shell command an agent
+`scripts/agent-hook cargo-guard` before every shell command an agent
 runs in any worktree, and it refuses:
 
 - `cargo test` and `cargo nextest`: tests go through `cargo xtask test`
@@ -818,9 +818,16 @@ worktree with no `target` yet, the guard links and seeds it with the
 hooks directory's `target-on-builds.sh` and `seed-target.py` (section 2):
 an agent harness that makes its worktrees without the post-checkout hook
 would otherwise build cold onto the source volume. People at a shell are
-not affected. Tests: `python3 scripts/agent_cargo_guard_test.py`.
+not affected.
 
-Lanes never wait. `scripts/lane-no-wait.py` runs before every Bash,
+The hooks, the seam-ledger merge driver and the two agent tools
+(`record`, `live-mirror`) are one Go program, `scripts/agenthooks`.
+`scripts/agent-hook <subcommand>` builds it to
+`~/Library/Caches/h2recomp/bin/h2-agenthooks` when the binary is missing or
+older than its sources, then runs it. A hook subcommand passes when Go is
+missing or the build fails. Tests: `cd scripts/agenthooks && go test ./...`.
+
+Lanes never wait. `scripts/agent-hook lane-no-wait` runs before every Bash,
 Monitor, ScheduleWakeup and TaskOutput call. In a subagent (the hook's
 input names `agent_id` or `agent_type`; a main session never counts,
 whatever worktree it runs in), it refuses these calls:
@@ -833,7 +840,7 @@ whatever worktree it runs in), it refuses these calls:
 | cargo, rustc, clang, make, buck, `h2 build/emit/run/sim/serve/lab`, except the form below | builds, boots and full runs are the coordinator's |
 | `cargo xtask test` | a lane's test binaries grew its target past 30 GB; the coordinator runs the tests the lane names |
 
-One cargo form passes, alone in its command (`ALLOWED` in the script):
+One cargo form passes, alone in its command (`laneAllowed` in `scripts/agenthooks/lanewait.go`):
 
 | Allowed | Flags |
 |---|---|

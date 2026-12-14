@@ -108,7 +108,7 @@ See [docs/dev/multi-game.md](docs/dev/multi-game.md).
   worktree for a whole session, rather than deleting it between runs. Check
   before testing (`cargo check -p <crate> --tests`), and test only the crates
   a change touches (`cargo xtask test -p a -p b`).
-- **Forced for agents:** `scripts/agent-cargo-guard.py` (a hook in
+- **Forced for agents:** `scripts/agent-hook cargo-guard` (a hook in
   `.claude/settings.json`) refuses `cargo test`, `cargo install` and cache
   overrides; test with `cargo xtask test -p <crate>`
   ([docs/dev/build-speed.md](docs/dev/build-speed.md), "6. Agents and the caches").
