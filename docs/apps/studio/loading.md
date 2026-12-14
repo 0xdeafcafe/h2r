@@ -172,6 +172,11 @@ one card, centred on the empty pane (`ui/play/loading.rs`, drawn by
 it at its first frame here (`play::world_cut`), as
 [game-view.md](game-view.md), "No loading screens", says.
 
+Studio sends the opening camera with the held launch (`--editor-view`).
+The game binds the eye to the requested scenario on its first loaded
+draw, after activation clears the old camera. A camera already placed
+by the tool takes precedence. Later frames follow `render.view` as usual.
+
 ```text
 ┌ ─────────────────────────────────────────┐
   OPENING LEVEL

@@ -503,6 +503,7 @@ fn wait_frame_called_directly_answers_the_picture_now() {
     let none = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms": 60_000}));
     assert_eq!(none["ready"], false);
     assert_eq!(none["frames"], 0);
+    assert!(none["frame"].is_null() && none["present"].is_null());
     assert_eq!(none["state"], "none");
     assert!(none["tick"].is_null());
     assert_eq!(api.frame_waiting(), 0, "a direct call is not parked");
@@ -511,6 +512,10 @@ fn wait_frame_called_directly_answers_the_picture_now() {
     let first = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms": 0}));
     assert_eq!(first["ready"], true, "{first}");
     assert_eq!(first["frames"], 1);
+    assert_eq!(first["frame"], 2, "one frame taken even though the game published two");
+    assert_eq!(first["present"], 2);
+    let snap = call(&mut api, &mut app, m::GAME_SNAPSHOT, json!({"out": t.path("first.png")}));
+    assert_eq!(first["frame"], snap["frame"]);
     assert_eq!(first["tick"], 102);
     assert_eq!(first["state"], "open");
     let loading = call(&mut api, &mut app, m::GAME_WAIT_FRAME, json!({"timeout_ms": 0, "level": true}));

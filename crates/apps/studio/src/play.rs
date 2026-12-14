@@ -1118,6 +1118,7 @@ impl Play {
             map_variant_file: None,
             size: self.world_size,
             hold: std::mem::take(&mut app.pairing.hold_next),
+            editor_view: None,
             walkthrough: false,
             audio: app.pairing.game_audio,
             film: None,
