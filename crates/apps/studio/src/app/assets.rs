@@ -1215,4 +1215,4 @@ pub use forge::forge_items;
 pub use thumbs::{THUMB_EDGE, has_thumb, shrink};
 pub use browse::{Browse, BrowseMode, BrowseRow, BrowseView};
 pub use creation::CreateAsset;
-pub(crate) use creation::{NewTagDraft, NewTagScope, SourceAsset, SourceView, new_tag_path};
+pub(crate) use creation::{NewTagContext, NewTagDraft, NewTagScope, SourceAsset, SourceView, new_tag_path};
