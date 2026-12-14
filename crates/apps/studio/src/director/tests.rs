@@ -591,6 +591,7 @@ fn the_chat_is_refused_the_three_owner_only_methods() {
     for method in [
         m::DIRECTOR_STATUS,
         m::DIRECTOR_PLANS,
+        m::DIRECTOR_PLACES,
         m::DIRECTOR_STOP,
         m::DIRECTOR_OBS,
         m::DIRECTOR_DECISIONS,
@@ -665,3 +666,33 @@ fn director_terrain_builds_without_a_game_and_applying_needs_one() {
         .unwrap_err();
     assert_eq!(e.code, code::REFUSED);
 }
+
+#[test]
+fn director_places_lists_a_maps_bank_without_the_spec() {
+    let mut app = App::new();
+    let mut api = Api::new();
+    let v = api
+        .call(&mut app, m::DIRECTOR_PLACES, json!({"map": "Coagulation"}))
+        .unwrap();
+    assert_eq!(v["map"], "Coagulation");
+    let places = v["places"].as_array().unwrap();
+    assert_eq!(places.len(), 1);
+    assert_eq!(places[0]["id"], "knoll");
+    assert_eq!(places[0]["cells"], 2);
+    assert_eq!(places[0]["open"], false);
+    assert!(places[0]["note"].as_str().unwrap().len() <= 120);
+    assert!(places[0].get("spec").is_none());
+    // An unknown map has none.
+    let v = api
+        .call(&mut app, m::DIRECTOR_PLACES, json!({"map": "nowhere"}))
+        .unwrap();
+    assert_eq!(v["places"], json!([]));
+    // With no run and no map there is nothing to name.
+    let e = api.call(&mut app, m::DIRECTOR_PLACES, json!({})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+    let e = api
+        .call(&mut app, m::DIRECTOR_PLACES, json!({"map": 3}))
+        .unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS);
+}
+

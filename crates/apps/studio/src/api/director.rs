@@ -863,6 +863,19 @@ mod tests {
     }
 
     #[test]
+    fn the_directors_terrain_with_apply_needs_a_run() {
+        let app = App::new();
+        let p = json!({"spec": {"cells": [[0, 0]]}, "apply": true});
+        let e = as_director(|| build_terrain(&app, &p)).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(e.message.contains("no run"), "{}", e.message);
+        // The owner's call is unchanged: unpaired, it is refused for that.
+        let e = build_terrain(&app, &p).unwrap_err();
+        assert_eq!(e.code, code::REFUSED);
+        assert!(!e.message.contains("no run"), "{}", e.message);
+    }
+
+    #[test]
     fn a_rush_start_asks_the_pairing_first() {
         let mut app = App::new();
         let p = json!({"source": "rush"});
