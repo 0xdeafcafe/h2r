@@ -130,8 +130,14 @@ const BAR_WIDTH: f32 = 140.0;
 
 fn spinner(ui: &Ui) {
     let size = ui.text_line_height();
-    let [x, y] = ui.cursor_screen_pos();
+    let at = ui.cursor_screen_pos();
     ui.dummy([size, size]);
+    spinner_at(ui, at, theme::ACCENT);
+}
+
+/// The spinner a text line high at `[x, y]`, in `colour`, taking no room.
+pub(crate) fn spinner_at(ui: &Ui, [x, y]: [f32; 2], colour: [f32; 4]) {
+    let size = ui.text_line_height();
     let radius = size * 0.36;
     // Eight steps a second.
     let turn = (ui.time() * 8.0) as usize;
@@ -144,7 +150,7 @@ fn spinner(ui: &Ui) {
             x + size * 0.5 + angle.cos() * radius,
             y + size * 0.5 + angle.sin() * radius,
         ];
-        draw.add_circle(at, size * 0.08, theme::faded(theme::ACCENT, alpha))
+        draw.add_circle(at, size * 0.08, theme::faded(colour, alpha))
             .filled(true)
             .build();
     }
@@ -152,9 +158,12 @@ fn spinner(ui: &Ui) {
 
 /// Work in progress: a bar when the share done is known, else a spinner,
 /// then the step. Whether **Cancel** was pressed (drawn only for work
-/// that can stop).
+/// that can stop). A [quiet](Loading::quiet) state draws nothing.
 pub fn loading(ui: &Ui, state: &Loading) -> bool {
     record(Kind::Loading, &state.step);
+    if state.quiet {
+        return false;
+    }
     match state.fraction {
         Some(fraction) => ui
             .progress_bar(fraction)
