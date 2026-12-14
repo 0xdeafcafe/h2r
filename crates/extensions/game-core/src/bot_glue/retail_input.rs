@@ -134,6 +134,9 @@ pub enum Path {
     /// On live RAM ([`SecondExecutor::alias`]), every store journaled and
     /// undone before the seat's gather returns.
     Alias,
+    /// Same alias and undo, without the snapshot dirty watch or per-seat
+    /// stack copies on a fast page match.
+    Journal,
     /// In a copy-on-write snapshot of the tick's first gather
     /// ([`SecondExecutor::snapshot`]), reverted between seats.
     View,
@@ -141,10 +144,12 @@ pub enum Path {
 
 /// The path `impl.sim.phantom-alias` picks: the alias unless it is off.
 pub fn path_for(switches: &hooks::Switches) -> Path {
-    if switches.implementation("sim.phantom-alias", true) {
-        Path::Alias
-    } else {
+    if !switches.implementation("sim.phantom-alias", true) {
         Path::View
+    } else if switches.implementation("sim.phantom-journal", true) {
+        Path::Journal
+    } else {
+        Path::Alias
     }
 }
 
@@ -189,21 +194,32 @@ fn check_mode() -> bool {
 const STACK_WINDOW: u32 = 0x10000;
 const STACK_PAGE: u32 = 0x1000;
 
+type StackPage = (u32, Box<[u8; STACK_PAGE as usize]>);
+
 /// The game thread's stack pages around the gather's ESP, as the tick's
 /// first gather left them: the view path shows a later seat these bytes,
 /// so the alias path writes them back (journaled) where live RAM has
 /// moved on. Unmapped pages are left out.
-fn stack_window(m: &Guest, esp: u32) -> Vec<(u32, Box<[u8; STACK_PAGE as usize]>)> {
+fn stack_window(m: &Guest, esp: u32, pages: &mut Vec<StackPage>) {
     let lo = u64::from(esp.saturating_sub(STACK_WINDOW) & !(STACK_PAGE - 1));
     let above = u64::from(esp) | u64::from(STACK_PAGE - 1);
     let hi = (above + 1 + u64::from(STACK_PAGE)).min(1 << 32);
-    (lo..hi)
-        .step_by(STACK_PAGE as usize)
-        .filter_map(|va| {
-            let va = va as u32;
-            m.read::<{ STACK_PAGE as usize }>(va).ok().map(|b| (va, Box::new(b)))
-        })
-        .collect()
+    let mut used = 0;
+    for va in (lo..hi).step_by(STACK_PAGE as usize) {
+        let va = va as u32;
+        if let Some((saved, bytes)) = pages.get_mut(used) {
+            if m.read_bytes(va, bytes.as_mut_slice(), 1).is_err() {
+                continue;
+            }
+            *saved = va;
+        } else if let Ok(bytes) = m.read::<{ STACK_PAGE as usize }>(va) {
+            pages.push((va, Box::new(bytes)));
+        } else {
+            continue;
+        }
+        used += 1;
+    }
+    pages.truncate(used);
 }
 
 pub const WORK_BYTES: u32 = 0x1000;
@@ -258,7 +274,7 @@ pub struct Builder {
     /// The builder's body runs in Rust ([`Builder::with_body`]).
     body: bool,
     /// Alias path: the stack window of the tick's first gather.
-    stack: Vec<(u32, Box<[u8; STACK_PAGE as usize]>)>,
+    stack: Vec<StackPage>,
     /// Check mode: the same seats built on the other path with the guest
     /// input stage, with their own executor and history.
     other: Option<Box<Builder>>,
@@ -347,7 +363,7 @@ impl Builder {
     /// reference arm.
     fn new(main: &Runtime, workspace: u32, path: Path, stage: Stage) -> Self {
         let usable = |path| {
-            if path == Path::Alias && main.flat_ram() {
+            if path != Path::View && main.flat_ram() {
                 static SAID: std::sync::Once = std::sync::Once::new();
                 SAID.call_once(|| {
                     logging::info!(
@@ -363,7 +379,7 @@ impl Builder {
         let mut builder = Self::on(main, workspace, path, stage);
         if check_mode() {
             let other = usable(match path {
-                Path::Alias => Path::View,
+                Path::Alias | Path::Journal => Path::View,
                 Path::View => Path::Alias,
             });
             if other != path || stage != Stage::Guest {
@@ -374,7 +390,11 @@ impl Builder {
     }
 
     fn on(main: &Runtime, workspace: u32, path: Path, stage: Stage) -> Self {
-        let exec = SecondExecutor::new(main, runs_in_private);
+        let exec = if path == Path::Journal {
+            SecondExecutor::for_alias(main, runs_in_private)
+        } else {
+            SecondExecutor::new(main, runs_in_private)
+        };
         exec.runtime().edit_dispatch(|d| {
             d.prefer_generated();
             // The native cone replaces its guest body. With the touch player's
@@ -566,10 +586,23 @@ impl Builder {
         };
         let mut m = self.exec.runtime().memory();
         if first {
-            self.stack = stack_window(&m, esp);
+            if self.path != Path::Journal {
+                self.stack = Vec::new();
+            }
+            stack_window(&m, esp, &mut self.stack);
         } else {
             for (va, bytes) in &self.stack {
-                if m.read::<{ STACK_PAGE as usize }>(*va).is_ok_and(|now| now != **bytes) {
+                // Compare in place only with the same permission and page
+                // checks as Guest::read. A partial page still uses that read.
+                let changed = if self.path == Path::Journal
+                    && let Some(at) = m.fast_physical(*va, bytes.len(), runtime::guest::Access::Read, 1)
+                {
+                    let start = at as usize;
+                    &m.physical_ram()[start..start + bytes.len()] != bytes.as_slice()
+                } else {
+                    m.read::<{ STACK_PAGE as usize }>(*va).is_ok_and(|now| now != **bytes)
+                };
+                if changed {
                     m.write(*va, **bytes)?;
                 }
             }
@@ -621,7 +654,7 @@ impl Builder {
         // Alias path: undone as this drops, after the read back below, on
         // a faulted or refused call's early return, and on a panic.
         let alias = match self.path {
-            Path::Alias => Some(self.alias(main, first, cpu.esp)?),
+            Path::Alias | Path::Journal => Some(self.alias(main, first, cpu.esp)?),
             Path::View => {
                 self.view(main, first);
                 None
@@ -789,7 +822,7 @@ mod tests {
 
     #[test]
     fn private_prefetch_skips_io_and_a_refused_wait_discards_only_the_sample() {
-        for path in [Path::Alias, Path::View] {
+        for path in [Path::Journal, Path::Alias, Path::View] {
             private_prefetch_on(path);
         }
     }
@@ -881,7 +914,7 @@ mod tests {
         // image's constants), so every piece runs its stand-in. The Rust
         // body declines at the builder's entry (its first read faults), so
         // the builder's stand-in answers with the body on too.
-        for path in [Path::Alias, Path::View] {
+        for path in [Path::Journal, Path::Alias, Path::View] {
             for stage in [Stage::Guest, Stage::Rust] {
                 for with_body in [false, true] {
                     binds_the_requested_seat_on(path, stage, with_body);
@@ -1093,7 +1126,7 @@ mod path_tests {
     /// the gathers.
     #[test]
     fn later_seats_of_a_tick_see_the_first_gathers_world_on_both_paths() {
-        for path in [Path::Alias, Path::View] {
+        for path in [Path::Journal, Path::Alias, Path::View] {
             let main = runtime();
             let mut builder = Builder::new(&main, WORK, path, Stage::Guest);
             let first = builder.action(&main, cpu(), seat(21, 1)).unwrap();
@@ -1134,9 +1167,30 @@ mod path_tests {
     }
 
     #[test]
+    fn saved_pages_follow_the_new_stack_across_holes() {
+        let mut g = Guest::new();
+        let mut pages = Vec::new();
+        for va in [0x1000, 0x3000, 0x4000] {
+            g.map_zeroed(va, STACK_PAGE, runtime::guest::Permissions::RW).unwrap();
+            g.set_u32(va, va).unwrap();
+        }
+        stack_window(&g, 0x3000, &mut pages);
+        assert_eq!(pages.len(), 3);
+        let first = pages[0].1.as_ptr();
+        g.set_u32(0x3000, 42).unwrap();
+        stack_window(&g, STACK_WINDOW + 0x2000, &mut pages);
+        assert_eq!(pages.len(), 2);
+        assert_eq!(pages[0].1.as_ptr(), first);
+        assert_eq!(pages[0].0, 0x3000);
+        assert_eq!(&pages[0].1[..4], &42u32.to_le_bytes());
+        assert_eq!(pages[1].0, 0x4000);
+    }
+
+    #[test]
     fn the_switch_picks_the_alias_by_default_and_the_view_when_off() {
         let parse = |spec: &str| path_for(&hooks::Switches::parse(spec).unwrap());
-        assert_eq!(parse(""), Path::Alias);
+        assert_eq!(parse(""), Path::Journal);
+        assert_eq!(parse("-impl.sim.phantom-journal"), Path::Alias);
         assert_eq!(parse("-impl.sim.phantom-alias"), Path::View);
         assert_eq!(parse("impl.sim.phantom-alias=off"), Path::View);
         assert_eq!(parse("-impl.sim"), Path::View, "through its parent");
@@ -1200,6 +1254,7 @@ fn retail_pad_sequence_matches_local_angles_target_and_fire() -> Result<()> {
     // Both paths, and the alias with each input stage, each from the
     // checkpoint as saved.
     for (path, stage) in [
+        (Path::Journal, Stage::Rust),
         (Path::Alias, Stage::Rust),
         (Path::Alias, Stage::Guest),
         (Path::View, Stage::Guest),
@@ -1438,7 +1493,7 @@ mod stage_tests {
     fn the_rust_stage_runs_no_input_entry_and_leaves_live_ram() {
         let player = DatumHandle::new(21, 5);
         let unit = DatumHandle::new(9, 50);
-        for path in [Path::Alias, Path::View] {
+        for path in [Path::Journal, Path::Alias, Path::View] {
             let mut d = Dispatch::default();
             for address in [0x1872d0, 0x190c34, 0x124c00, 0x217c40] {
                 d.register_generated_rust(address, move |_, _, _| {

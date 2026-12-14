@@ -172,6 +172,16 @@ impl SecondExecutor {
         Self::fork(main, true, allow)
     }
 
+    /// Like `new`, for callers starting with a journaled alias. Until a
+    /// snapshot sets a base, `written` is empty and only the journal needs
+    /// every store. Leave native callees' own subscriptions intact.
+    pub fn for_alias(main: &Runtime, allow: impl Fn(u32, &str) -> bool) -> Self {
+        let exec = Self::new(main, allow);
+        exec.runtime.memory().unwatch_writes(exec.watch, CONTIGUOUS_BASE, RAM_SIZE as u32)
+            .expect("the executor's own subscription");
+        exec
+    }
+
     /// A preparation pass that can discard its private execution and retry
     /// on the owner. Even a context-only host observer can count or emit a
     /// draw, so stop before every installed override.
@@ -302,6 +312,12 @@ impl SecondExecutor {
         let mut view = self.runtime.memory();
         let mut live = main.memory();
         self.runtime.restore_tsc_last(main.tsc_last());
+        if self.base.is_none() {
+            // Idempotent for a regular executor. An alias-first executor
+            // needs this subscription from its first snapshot onwards.
+            view.watch_writes(self.watch, CONTIGUOUS_BASE, RAM_SIZE as u32)
+                .expect("the executor's own subscription");
+        }
         let kind = view.cow_refresh(&live);
         for owner in &self.shared_watches {
             view.adopt_watch(&mut live, owner);
@@ -1021,6 +1037,29 @@ mod tests {
 
     fn first_difference(a: &[u8], b: &[u8]) -> Option<usize> {
         a.iter().zip(b).position(|(x, y)| x != y)
+    }
+
+    #[test]
+    fn alias_first_keeps_native_watches_and_restores_snapshot_tracking() {
+        let main = alias_runtime();
+        let mut exec = SecondExecutor::for_alias(&main, |_, _| false);
+        let before = main.memory().u32(WIDE).unwrap();
+        let alias = exec.alias(&main).unwrap();
+        {
+            let mut g = exec.runtime().memory();
+            g.prepare_fast_pages();
+            let native = g.subscribe_writes("native");
+            g.watch_writes(native, CONTIGUOUS_BASE, RAM_SIZE as u32).unwrap();
+            g.set_u32(WIDE, !before).unwrap();
+            assert!(g.has_dirty(native));
+            assert!(!g.has_dirty(exec.watch));
+        }
+        assert_eq!(alias.close(), 1);
+        assert_eq!(main.memory().u32(WIDE).unwrap(), before);
+        exec.snapshot(&main);
+        exec.runtime().memory().set_u32(WIDE, !before).unwrap();
+        assert_eq!(exec.written().len(), 1);
+        assert_eq!(main.memory().u32(WIDE).unwrap(), before);
     }
 
     #[test]
