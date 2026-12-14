@@ -3843,49 +3843,7 @@ pub fn lit_model(
     let mut out = LitBuild { implementations: u8::MAX, ..LitBuild::default() };
     // (section, declaration) -> buffer.
     let mut buffers: HashMap<(u16, Vec<Element>), usize> = HashMap::new();
-    // Per section, its lit parts' triangles in one list: (material, part,
-    // range, subpart ranges, the range as a list), one per part (a record
-    // draws one part), each part's subparts and list after it.
-    type Listed = (u16, u8, Range<u32>, Option<SubpartRanges>, Option<Range<u32>>);
-    let mut lists: HashMap<u16, (Vec<u32>, Vec<Listed>)> = HashMap::new();
-    for s in sections {
-        let mut list = Vec::new();
-        let mut ranges = Vec::new();
-        for (part, material, triangles) in &s.parts {
-            if !materials.contains_key(material) {
-                continue;
-            }
-            let start = list.len() as u32;
-            list.extend(triangles.iter().flatten().map(|&i| u32::from(i)));
-            let whole = start..list.len() as u32;
-            let subparts = s.subparts.get(part).map(|sub| {
-                let ranges = sub
-                    .triangles
-                    .iter()
-                    .map(|t| {
-                        let start = list.len() as u32;
-                        list.extend(t.iter().flatten().map(|&i| u32::from(i)));
-                        start..list.len() as u32
-                    })
-                    .collect();
-                // A strip part's subparts as the list draw reads them,
-                // verbatim after their own triangles.
-                let listed = sub.listed.as_ref().map(|l| {
-                    let start = list.len() as u32;
-                    list.extend(l.indices.iter().map(|&i| u32::from(i)));
-                    ListedRanges { indices: start..list.len() as u32, spans: l.spans.clone() }
-                });
-                SubpartRanges { first: sub.first, ranges, listed }
-            });
-            let listed = s.listed.get(part).map(|t| {
-                let start = list.len() as u32;
-                list.extend(t.iter().flatten().map(|&i| u32::from(i)));
-                start..list.len() as u32
-            });
-            ranges.push((*material, *part, whole, subparts, listed));
-        }
-        lists.insert(s.index, (list, ranges));
-    }
+    let lists = section_lists(sections, |m| materials.contains_key(&m));
     let mut ids: Vec<u16> = materials.keys().copied().collect();
     ids.sort_unstable();
     // Layer 3 at every shader level the material has: an item draws the
@@ -4143,14 +4101,103 @@ pub fn lit_model(
     if out.taken.is_empty() {
         out.implementations = 0;
     }
+    // The first reason each material's layer did not compile, for the
+    // plan to name.
+    for (m, layer, why) in &out.layer_refused {
+        if let Some(lit) = materials.get(m) {
+            out.input.layer_refused.entry((*layer, lit.material.shader.0)).or_insert_with(|| why.clone());
+        }
+    }
+    compile_layers(sections, &lists, ids.into_iter().map(|m| (m, &materials[&m])),
+        formats, engine, vertex, image, &mut buffers, &mut out);
+    out
+}
+
+type Listed = (u16, u8, Range<u32>, Option<SubpartRanges>, Option<Range<u32>>);
+type SectionLists = HashMap<u16, (Vec<u32>, Vec<Listed>)>;
+
+fn section_lists(sections: &[LitSection<'_>], include: impl Fn(u16) -> bool) -> SectionLists {
+    // Per section, its lit parts' triangles in one list: (material, part,
+    // range, subpart ranges, the range as a list), one per part (a record
+    // draws one part), each part's subparts and list after it.
+    let mut lists = SectionLists::new();
+    for s in sections {
+        let mut list = Vec::new();
+        let mut ranges = Vec::new();
+        for (part, material, triangles) in &s.parts {
+            if !include(*material) {
+                continue;
+            }
+            let start = list.len() as u32;
+            list.extend(triangles.iter().flatten().map(|&i| u32::from(i)));
+            let whole = start..list.len() as u32;
+            let subparts = s.subparts.get(part).map(|sub| {
+                let ranges = sub
+                    .triangles
+                    .iter()
+                    .map(|t| {
+                        let start = list.len() as u32;
+                        list.extend(t.iter().flatten().map(|&i| u32::from(i)));
+                        start..list.len() as u32
+                    })
+                    .collect();
+                // A strip part's subparts as the list draw reads them,
+                // verbatim after their own triangles.
+                let listed = sub.listed.as_ref().map(|l| {
+                    let start = list.len() as u32;
+                    list.extend(l.indices.iter().map(|&i| u32::from(i)));
+                    ListedRanges { indices: start..list.len() as u32, spans: l.spans.clone() }
+                });
+                SubpartRanges { first: sub.first, ranges, listed }
+            });
+            let listed = s.listed.get(part).map(|t| {
+                let start = list.len() as u32;
+                list.extend(t.iter().flatten().map(|&i| u32::from(i)));
+                start..list.len() as u32
+            });
+            ranges.push((*material, *part, whole, subparts, listed));
+        }
+        lists.insert(s.index, (list, ranges));
+    }
+    lists
+}
+
+/// Overrides all draw the same parts. Build their entire index list once
+/// and gather each (section, declaration) once across the shaders. The
+/// base can have a different index list, so it keeps its own buffers.
+pub fn lit_overrides<'a>(
+    sections: &[LitSection<'_>],
+    overrides: impl IntoIterator<Item = &'a LitMaterial>,
+    formats: &StreamFormats,
+    engine: &EngineStages,
+    vertex: &mut VertexSource<'_>,
+    image: &mut dyn StageSource,
+) -> LitModelInput {
+    let _live_cubes = crate::object_program::live_cubes_scope(engine.live_cubes);
+    let mut out = LitBuild::default();
+    let lists = section_lists(sections, |m| m == OVERRIDE_MATERIAL);
+    compile_layers(sections, &lists, overrides.into_iter().map(|lit| (OVERRIDE_MATERIAL, lit)),
+        formats, engine, vertex, image, &mut HashMap::new(), &mut out);
+    out.input
+}
+
+fn compile_layers<'a>(
+    sections: &[LitSection<'_>],
+    lists: &SectionLists,
+    materials: impl Iterator<Item = (u16, &'a LitMaterial)>,
+    formats: &StreamFormats,
+    engine: &EngineStages,
+    vertex: &mut VertexSource<'_>,
+    image: &mut dyn StageSource,
+    buffers: &mut HashMap<(u16, Vec<Element>), usize>,
+    out: &mut LitBuild,
+) {
     // The world layers besides 3: each pass's implementations compiled
     // per section as layer 3's are, over the same buffers, without the
     // lightmap's stream (the draw adds it only in layer 3).
-    let mut ids: Vec<u16> = materials.keys().copied().collect();
-    ids.sort_unstable();
-    for m in ids {
-        let lit = &materials[&m];
-        let parts = material_parts(sections, &lists, m);
+    for (m, lit) in materials {
+        let refused = out.layer_refused.len();
+        let parts = material_parts(sections, lists, m);
         if parts.is_empty() {
             continue;
         }
@@ -4188,7 +4235,7 @@ pub fn lit_model(
                         let imp = resolved.as_ref();
                         let index_list = |s: u16| lists[&s].0.clone();
                         let compiled = compile_layer_sections(
-                            None, pass.pass, imp, &lit.properties, &secs, formats, engine, layer, &mut *vertex, &mut *image, &mut buffers,
+                            None, pass.pass, imp, &lit.properties, &secs, formats, engine, layer, &mut *vertex, &mut *image, buffers,
                             &mut out.input.buffers, &index_list, blend_color.clone(),
                         );
                         match compiled {
@@ -4214,7 +4261,7 @@ pub fn lit_model(
                             let compiled = formats.elements(PRT_STREAM).and_then(|prt| {
                                 compile_layer_sections(
                                     Some(prt.as_slice()), pass.pass, imp, &lit.properties, &secs, formats, engine, layer, &mut *vertex, &mut *image,
-                                    &mut buffers, &mut out.input.buffers, &index_list, None,
+                                    buffers, &mut out.input.buffers, &index_list, None,
                                 )
                             });
                             match compiled {
@@ -4257,15 +4304,10 @@ pub fn lit_model(
                 }
             }
         }
-    }
-    // The first reason each material's layer did not compile, for the
-    // plan to name.
-    for (m, layer, why) in &out.layer_refused {
-        if let Some(lit) = materials.get(m) {
+        for (_, layer, why) in &out.layer_refused[refused..] {
             out.input.layer_refused.entry((*layer, lit.material.shader.0)).or_insert_with(|| why.clone());
         }
     }
-    out
 }
 
 /// A material's part in [`lit_model`]'s lists: its section, its index
@@ -4277,7 +4319,7 @@ type MaterialPart<'s, 'a> = (&'s LitSection<'a>, u8, Range<u32>, Option<SubpartR
 /// and its parts' ranges), in `sections`' order.
 fn material_parts<'s, 'a>(
     sections: &'s [LitSection<'a>],
-    lists: &HashMap<u16, (Vec<u32>, Vec<(u16, u8, Range<u32>, Option<SubpartRanges>, Option<Range<u32>>)>)>,
+    lists: &SectionLists,
     m: u16,
 ) -> Vec<MaterialPart<'s, 'a>> {
     sections
@@ -6108,6 +6150,18 @@ mod tests {
         assert!(sections[0].parts.iter().all(|(_, m, _)| *m == OVERRIDE_MATERIAL));
         let built = lit_model(&sections, &overrides, &formats(), &engine, &mut vertex, &mut image);
         assert!(built.taken.is_empty(), "it has no layer 3");
+        let first = &overrides[&OVERRIDE_MATERIAL];
+        let mut other = LitMaterial { material: first.material.clone(), shader: first.shader, properties: Vec::new() };
+        other.material.shader = map::TagId(shader.0 + 1);
+        let batch = lit_overrides(&sections, [first, &other], &formats(), &engine, &mut vertex, &mut image);
+        assert_eq!(batch.buffers.len(), built.input.buffers.len(), "one gather per declaration");
+        assert_eq!(batch.layers.len(), 2 * built.input.layers.len());
+        assert!(batch.valid_draw_references());
+        for id in [shader.0, other.material.shader.0] {
+            assert_eq!(batch.layers.iter().filter(|p| p.shader_tag == id).count(), 6);
+            assert_eq!(batch.layer_refused[&(7, id)], built.input.layer_refused[&(7, shader.0)]);
+        }
+
         assert_eq!(built.input.layers.len(), 6, "layers 18, 19 and 21 over both parts");
         assert!(built.input.layers.iter().all(|p| p.shader_tag == shader.0));
         for layer in OVERRIDE_LAYERS {

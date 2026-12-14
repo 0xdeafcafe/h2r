@@ -21,7 +21,7 @@ use native_render::object_lighting::ShaderValues;
 use native_render::object_nodes::{Compression, decompression_rows};
 use native_render::object_program_gpu::{
     EngineStages, LitBuild, LitMaterial, LitModelInput, LitObjects, LitSection, OVERRIDE_LAYERS, OVERRIDE_MATERIAL, PlannedDraw, Texaccum,
-    lit_listed, lit_model, lit_subparts, override_sections, uniform,
+    lit_listed, lit_model, lit_overrides, lit_subparts, override_sections, uniform,
 };
 use h1_render::objects::H1Objects;
 use native_render::object_state::EntryStates;
@@ -3290,13 +3290,13 @@ fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<u16,
     // material has no base pass.
     if (!overrides.is_empty() || o.hologram_material.is_some()) && sections.iter().any(|s| !s.parts.is_empty()) {
         let every_part = override_sections(&sections);
-        for m in &overrides {
-            let theirs = lit_model(&every_part, m, &formats, &engine, &mut vertex, &mut image);
-            let shader = m[&OVERRIDE_MATERIAL].material.shader.0;
-            for (_, layer, why) in &theirs.layer_refused {
-                log_override_refusal(shader, *layer, why);
+        if !overrides.is_empty() {
+            let materials = overrides.iter().map(|m| &m[&OVERRIDE_MATERIAL]);
+            let theirs = lit_overrides(&every_part, materials, &formats, &engine, &mut vertex, &mut image);
+            for (&(layer, shader), why) in &theirs.layer_refused {
+                log_override_refusal(shader, layer, why);
             }
-            build.input.append(theirs.input);
+            build.input.append(theirs);
         }
         if let Some(source) = &mut o.hologram_material {
             build.input.append(source.compile(&every_part, &formats, &engine).input);
