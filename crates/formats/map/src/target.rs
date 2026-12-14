@@ -320,7 +320,7 @@ mod tests {
             assert_eq!(t.to_string(), t.word());
         }
         assert_eq!("XBOX".parse::<CacheTarget>().unwrap(), CacheTarget::Xbox);
-        assert!("vista".parse::<CacheTarget>().is_err());
+        assert!("ps2".parse::<CacheTarget>().is_err());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! tags under real group names, laid out with [`to_pc_set`] and read with
 //! invented layouts; the base is an in-memory Xbox store.
 use crate::disc_tests::{maps, source};
-use crate::import::{VistaImport, from_base, to_xbox_map_from};
+use crate::import::{VistaImport, from_base, to_xbox_map_from, to_xbox_map_over_store};
 use crate::import_shaders::How;
 use crate::lay::{PcOptions, to_pc_set};
 use crate::source::PcSource;
@@ -286,12 +286,31 @@ fn a_missing_base_tag_is_an_error_naming_it() {
 #[test]
 fn every_tag_that_does_not_import_is_listed() {
     let map = vista_map();
-    let mut store = base(&[pass_key(), strings_key()]);
+    let mut store = base(&[pass_key(), stem_key()]);
     let err = to_xbox_map_from(reader(&map), &mut store, &template()).unwrap_err().to_string();
-    for k in [pass_key(), strings_key()] {
-        assert!(err.contains(&k.to_string()), "{k} missing from: {err}");
-    }
-    assert!(err.contains("2 tags do not import"), "{err}");
+    // The shader fails for its template; the walk goes no further down it.
+    assert!(err.contains(&shader_key().to_string()) && err.contains(&stem_key().to_string()), "{err}");
+    assert!(err.contains("1 tags do not import"), "{err}");
+    let mut store = base(&[pass_key()]);
+    let err = to_xbox_map_from(reader(&map), &mut store, &template()).unwrap_err().to_string();
+    assert!(err.contains(&pass_key().to_string()) && err.contains("1 tags do not import"), "{err}");
+}
+
+/// A tag only Vista's shared map holds: the map builds without it, the
+/// reference to it is null and the report names it with the tag naming it.
+#[test]
+fn a_tag_in_neither_the_map_nor_the_base_is_left_out_and_reported() {
+    let map = vista_map();
+    let mut store = base(&[strings_key()]);
+    let (bytes, report) = to_xbox_map_from(reader(&map), &mut store, &template()).unwrap();
+    assert_eq!(report.absent, [(strings_key(), scenario_key())]);
+    assert!(report.refused.is_empty());
+    let mut xbox = Map::from_reader(Cursor::new(bytes)).unwrap();
+    assert!(xbox.tags().iter().all(|t| t.group != strings_key().group), "the absent tag is not in the map");
+    let scenario = xbox.scenario().unwrap().id;
+    let data = xbox.read_tag_bytes(scenario).unwrap();
+    assert_eq!(data[8 + 4..8 + 8], [0xff; 4], "the reference to it is null");
+    assert_ne!(data[4..8], [0xff; 4], "the reference to the shader is kept");
 }
 
 #[test]
@@ -326,7 +345,7 @@ fn the_built_map_parses_and_lists_its_tags() {
     assert_eq!(report.from_base, [pass_key(), stem_key(), strings_key()]);
     assert_eq!(report.dropped, [cursor_key()]);
     assert_eq!(report.vista_shaders, [(shader_key(), How::Copied)]);
-    assert!(report.refused.is_empty());
+    assert!(report.refused.is_empty() && report.absent.is_empty());
 }
 
 /// Groups with tags the owner's maps do not import yet. Filled from the
@@ -375,11 +394,17 @@ fn the_owners_multiplayer_maps_import() {
             }
         }
         println!(
-            "{stem}: {} own tags; the closure reaches {} tags, {} do not import",
+            "{stem}: {} own tags; the closure reaches {} tags, {} do not import, {} are absent",
             own.len(),
             reached.tags.len(),
-            reached.failed.len()
+            reached.failed.len(),
+            reached.absent.len()
         );
+        let mut absent: BTreeMap<String, usize> = BTreeMap::new();
+        for (key, _) in &reached.absent {
+            *absent.entry(hex_fourcc(key.group)).or_default() += 1;
+        }
+        println!("absent by group: {absent:?}");
         println!("group  converted  from base  refused  first reason");
         for (group, (converted, based, refused, why)) in &groups {
             println!(
@@ -394,4 +419,53 @@ fn the_owners_multiplayer_maps_import() {
         bad.len(),
         bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
     );
+}
+
+/// The owner's Vista multiplayer maps built over the Xbox tag store
+/// ([`to_xbox_map_over_store`]): each must build and read back as an Xbox
+/// map with a scenario and globals. Prints the size, the tag count and the
+/// report's counts.
+#[test]
+#[ignore = "needs H2_PC_MAPS (Halo 2 Vista maps) and H2_TAGS (the Xbox tag store)"]
+fn the_owners_multiplayer_maps_build_over_the_store() {
+    let store = PathBuf::from(std::env::var_os("H2_TAGS").expect("H2_TAGS: the Xbox tag store"));
+    let (paths, caches) = maps();
+    let caches: Vec<(map::ResourceFile, &PcMap)> = caches.iter().map(|(f, m)| (*f, m)).collect();
+    let mut bad: Vec<String> = Vec::new();
+    let mut built = 0;
+    for path in &paths {
+        let map = PcMap::open(path).unwrap();
+        if map.header().cache_type != CacheType::Multiplayer {
+            continue;
+        }
+        let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
+        let (bytes, report) = match to_xbox_map_over_store(&map, &caches, &store) {
+            Ok(done) => done,
+            Err(e) => {
+                bad.push(format!("{stem}: {e}"));
+                continue;
+            }
+        };
+        let xbox = Map::from_reader(Cursor::new(&bytes[..])).unwrap();
+        assert!(xbox.scenario().is_some() && xbox.globals().is_some(), "{stem}");
+        let mut how: BTreeMap<String, usize> = BTreeMap::new();
+        for (_, h) in &report.vista_shaders {
+            *how.entry(format!("{h:?}")).or_default() += 1;
+        }
+        let mut absent: BTreeMap<String, usize> = BTreeMap::new();
+        for (key, _) in &report.absent {
+            *absent.entry(hex_fourcc(key.group)).or_default() += 1;
+        }
+        println!(
+            "{stem}: {} bytes, {} tags; {} converted, {} from the store, {} sounds settled, shaders {how:?}, absent {absent:?}",
+            bytes.len(),
+            xbox.tags().len(),
+            report.converted,
+            report.from_base.len(),
+            report.sounds
+        );
+        built += 1;
+    }
+    assert!(bad.is_empty(), "{} maps do not build:\n{}", bad.len(), bad.join("\n"));
+    assert!(built > 0, "no multiplayer map in H2_PC_MAPS");
 }

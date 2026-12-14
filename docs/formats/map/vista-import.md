@@ -1,7 +1,7 @@
 # A Halo 2 Vista map as an Xbox map (`pc-tags::import`)
 
 Status: Partly built. Tags convert and the map builds on invented tags. On the owner's two multiplayer maps the closure reaches about 3900 tags and four do not import (the BSP, the lightmap and two or three tags of Vista's shared map), so no real map builds yet; no imported map has been loaded by the game.
-Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
+Code: `crates/formats/pc-tags/src/import.rs` (`VistaImport`, `to_xbox_map`, `to_xbox_map_from`, `to_xbox_map_over_store`, `ImportReport`, `Reached`), `crates/formats/pc-tags/src/import_sounds.rs` (`settle`, `Settled`), `crates/formats/pc-tags/src/import_shaders.rs` (`to_xbox_shader`, `nearest_template`, `How`). `crates/apps/h2-tools/src/cache_import.rs` (`h2 cache import`). Tests: `crates/formats/pc-tags/src/import_tests.rs`, `crates/formats/pc-tags/src/import_sounds_tests.rs`, `crates/formats/pc-tags/src/import_shaders_tests.rs`.
 Switch: none.
 
 `to_xbox_map` turns a Vista map into an Xbox-layout map. Each tag the Vista
@@ -95,9 +95,30 @@ postprocess. It fails on a panic only.
 | Roots | the globals, the scenario and every `ugh!` key the map names in the shared map |
 
 `to_xbox_map` reads the closure once before building and keeps on past a
-failure. Any tag that fails, or a key in neither the Vista map nor the base,
-fails the call with one line per tag. `to_xbox_map_from` takes a
-`PcSource` already set up (other layouts, caches).
+failure. Any tag that fails fails the call with one line per tag. The set
+is laid out from that closure (`tag_repo_build::build::to_tag_set`).
+`to_xbox_map_from` takes a `PcSource` already set up (other layouts,
+caches).
+
+| A key the closure reaches that is in | Result |
+|---|---|
+| the Vista map or the base | read as [How a key reads](#how-a-key-reads) says |
+| neither (a tag only Vista's shared map holds), named by a tag | left out of the map; each reference to it is null; listed in `absent` with the first tag naming it |
+| neither, and a root | fails the call |
+
+`to_xbox_map_over_store(map, caches, store)` is `to_xbox_map` over the tag
+store at `store`:
+
+| Input | Is |
+|---|---|
+| base | `TagRepo::gameplay(store, cache type)`: the store as the shared map of the Vista map's mode reads it, so the sounds and the gestalt taken from the base are one map's |
+| `strings` | the store's |
+| `index_word_14` | the shared map's |
+| `header_template`, `low_detail` | none: every low-detail picture is laid into the new map's own region |
+
+A main menu has no gameplay view and is refused. A `snd!` taken from the
+base that the shared map's manifest does not list would index another
+map's gestalt: the call fails naming each.
 
 | `ImportReport` field | Holds |
 |---|---|
@@ -106,6 +127,7 @@ fails the call with one line per tag. `to_xbox_map_from` takes a
 | `dropped` | own `mcsr` tags |
 | `vista_shaders` | own `shad` tags refitted, each with its `How`, sorted |
 | `refused` | tags that did not import, with the reason |
+| `absent` | tags only Vista's shared map holds, left out, each with the tag naming it |
 | `sounds` | own sounds settled into the map's gestalt ([Sounds](#sounds)) |
 
 ## Sounds
@@ -138,12 +160,33 @@ A refused sound fails the import with a line naming it; every refusal is
 listed and nothing is merged. More than one own gestalt with own sounds
 in the set fails the import.
 
+## The command
+
+```sh
+h2 cache import ~/halo2-vista/maps/riverworld.map --out /tmp/port/riverworld.map
+```
+
+`h2 cache import` (`crates/apps/h2-tools/src/cache_import.rs`) runs
+`to_xbox_map_over_store` and writes the map.
+
+| Flag | Is |
+|---|---|
+| `MAP` | a Halo 2 Vista map; an MCC map is refused |
+| `-o, --out <FILE>` | the cache file to write (required; `--force` overwrites) |
+| `--tags <DIR>` | the Xbox tag store (default: the data root's) |
+| `--caches <DIR>` | the folder of the Vista `mainmenu.map`, `shared.map` and `single_player_shared.map` the map's raw pointers name (default: `MAP`'s folder) |
+| `--json` | the report as JSON |
+
+The report gives the own tags converted, the tags taken from the store,
+the sounds merged, the shaders refitted by `How`, the cursors dropped and
+each tag left out with the tag naming it.
+
 ## Rules and limits
 
 - Locale tables are not placed (`from_repo` runs `tag_repo_build::locales::place`; this path does not).
 - A BSP or lightmap whose geometry `raws::to_xbox` refuses ([pc-layouts.md](../tags/pc-layouts.md#converting-raw-resources)) fails the import.
-- A tag only Vista's shared map holds (it is in neither the map nor the store) fails the import.
-- A reference to an `mcsr` tag that survives conversion fails the build.
+- A tag only Vista's shared map holds (it is in neither the map nor the store) is left out and listed; what it placed in the level (a scenery, a sound scenery, a crate) is missing from the imported map.
+- A reference to an `mcsr` tag is null in the built map.
 
 ## Checked on the owner's maps
 

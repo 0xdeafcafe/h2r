@@ -123,6 +123,7 @@ h2 cache export maps/riverworld.map --target vista --pc-maps ~/halo2-vista/maps 
 |---|---|
 | `export MAP --target T --out FILE` | writes the export and prints its report; `--json` prints it as JSON, `--force` overwrites |
 | `check MAP [--target T]` | prints the report (default target `xbox`), lays the export out in memory to test the bounds, writes nothing; fails when the target cannot run the map |
+| `import MAP --out FILE` | writes a Halo 2 Vista map as a cache file for this engine, over the Xbox tag store ([vista-import.md](vista-import.md#the-command)) |
 | `info MAP` | says which container a cache file is (Xbox, Halo 2 Vista or MCC), its header's sizes, how many tags are its own and how many the shared map's, and whether its checksum holds ([pc-container.md](pc-container.md)); `--json` prints it as JSON |
 
 | `export MAP --target vista\|mcc --out FILE` | reads `MAP` as tags with the Xbox shared caches of `--caches DIR` (default: `MAP`'s folder) and writes the PC cache (`cache_pc.rs`, [Vista and MCC](#vista-and-mcc)). `--pc-maps DIR` gives the target game's maps: the donors of templates, passes and the cursor, and the string ids the map starts from. `--shared` leaves every tag those maps name in the shared map to it; without it the map holds every tag. `check` runs the same export and writes nothing |

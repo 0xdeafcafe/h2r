@@ -1,5 +1,5 @@
-//! `h2 cache export|check|info`: write a map as a cache file for another engine
-//! (docs/formats/map/cache-targets.md).
+//! `h2 cache export|check|import|info`: write a map as a cache file for another
+//! engine, or another engine's as one for this (docs/formats/map/cache-targets.md).
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -15,22 +15,25 @@ pub(crate) static HELP: Help = Help {
     usage: &[
         "h2 cache export MAP --target <TARGET> --out <FILE> [OPTIONS]",
         "h2 cache check MAP [--target <TARGET>] [OPTIONS]",
+        "h2 cache import MAP --out <FILE> [--tags <DIR>] [--caches <DIR>] [OPTIONS]",
         "h2 cache info MAP [--json]",
     ],
-    summary: "Export a map as a cache file for retail Xbox, this engine, Halo 2 Vista or MCC.",
+    summary: "Export a map as a cache file for retail Xbox, this engine, Halo 2 Vista or MCC; import a Halo 2 Vista map.",
     commands: &[
         ("export MAP", "write MAP as a cache file for the target"),
         ("check MAP", "say what an export would change or refuse; write nothing"),
+        ("import MAP", "write a Halo 2 Vista map as a cache file for this engine, over the Xbox tag store"),
         ("info MAP", "say which container a cache file is (Xbox, Vista or MCC) and what its index holds"),
     ],
     options: &[
         ("--target <TARGET>", "xbox, port, vista or mcc (export: required; check: xbox)"),
-        ("-o, --out <FILE>", "the cache file to write (export: required)"),
+        ("-o, --out <FILE>", "the cache file to write (export, import: required)"),
         ("--json", "print the report as JSON"),
         ("--force", "overwrite an existing output"),
         ("--pc-maps <DIR>", "vista, mcc: the target game's maps, for the shader templates, passes and cursor"),
         ("--shared", "vista, mcc: leave the tags the --pc-maps name in the shared map to it"),
-        ("--caches <DIR>", "vista, mcc: the Xbox shared caches MAP points into (default: MAP's folder)"),
+        ("--caches <DIR>", "vista, mcc: the Xbox shared caches MAP points into; import: the Vista ones (default: MAP's folder)"),
+        ("--tags <DIR>", "import: the Xbox tag store (default: the data root's)"),
     ],
     sections: &[(
         "TARGET",
@@ -45,6 +48,7 @@ pub(crate) static HELP: Help = Help {
         "h2 cache check maps/riverworld.map",
         "h2 cache export maps/riverworld.map --target xbox --out /tmp/xbox/riverworld.map",
         "h2 cache export maps/riverworld.map --target vista --pc-maps ~/halo2-vista/maps --out /tmp/vista/riverworld.map",
+        "h2 cache import ~/halo2-vista/maps/riverworld.map --out /tmp/port/riverworld.map",
     ],
     see: &["docs/formats/map/cache-targets.md"],
 };
@@ -72,7 +76,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
         Some("export") => true,
         Some("check") => false,
         Some("-h" | "--help") => return Ok(None),
-        _ => return Err(HELP.error("expected `export`, `check` or `info`")),
+        _ => return Err(HELP.error("expected `export`, `check`, `import` or `info`")),
     };
     let (mut map, mut target, mut out) = (None, None, None);
     let (mut json, mut force, mut shared) = (false, false, false);
@@ -123,6 +127,9 @@ pub(crate) fn parse(args: &[String]) -> Result<Option<Args>> {
 pub(super) fn run(args: Vec<String>) -> Result<()> {
     if args.first().map(String::as_str) == Some("info") {
         return crate::cache_info::run(&args[1..]);
+    }
+    if args.first().map(String::as_str) == Some("import") {
+        return crate::cache_import::run(&args[1..]);
     }
     let Some(args) = parse(&args)? else {
         print!("{}", HELP.render());
@@ -291,7 +298,8 @@ mod tests {
 
     #[test]
     fn help_documents_every_flag() {
-        cli_help::assert_help_documented!(HELP, &[]);
+        // --tags is import's (cache_import.rs).
+        cli_help::assert_help_documented!(HELP, &["--tags"]);
     }
 
     fn args(s: &str) -> Result<Option<Args>> {

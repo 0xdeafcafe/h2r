@@ -13,6 +13,7 @@ use cli_common::{default_disc, load_xbe, open_iso, safe_out};
 mod anim;
 mod anim_usage;
 mod cache_cmd;
+mod cache_import;
 mod cache_info;
 mod cache_pc;
 mod collision;

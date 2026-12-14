@@ -122,6 +122,11 @@ impl<'m> PcSource<'m> {
         self.map
     }
 
+    /// The shared caches given with [`PcSource::set_cache`].
+    pub fn cache_maps(&self) -> Vec<&'m PcMap> {
+        self.caches.iter().flatten().copied().collect()
+    }
+
     /// The map that holds the bytes a raw pointer into `file` names.
     fn file_map(&self, file: ResourceFile) -> Option<&'m PcMap> {
         if file == ResourceFile::Local || file == self.own_file {

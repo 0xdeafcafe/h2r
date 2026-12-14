@@ -507,6 +507,7 @@ fn nearest_templates_are_the_researched_ones() {
 /// the store's template of its template's name (or the nearest).
 fn refit_one(
     src: &mut crate::source::PcSource<'_>,
+    donors: &mut [crate::source::PcSource<'_>],
     repo: &mut dyn tags::repo::TagSource,
     kind: map_pc::PcKind,
     key: &TagKey,
@@ -519,10 +520,13 @@ fn refit_one(
         .map_err(|e| format!("convert: {e}"))?
         .tag;
     let named = template(&xbox).map_err(|e| format!("template: {e}"))?;
-    let vista = src
-        .read(&named)
-        .map_err(|e| format!("Vista template: {e}"))?
-        .ok_or_else(|| "the Vista template is not in the map (a shared-map tag)".to_string())?;
+    let mut vista = src.read(&named).map_err(|e| format!("Vista template: {e}"))?;
+    for donor in donors.iter_mut() {
+        if vista.is_none() {
+            vista = donor.read(&named).map_err(|e| format!("Vista template: {e}"))?;
+        }
+    }
+    let vista = vista.ok_or_else(|| format!("the Vista template is in no map given: {}", named.path))?;
     let theirs = match repo.read(&named).map_err(|e| format!("store template: {e}"))? {
         Some(s) => s,
         None => nearest_template(&named)
@@ -561,13 +565,14 @@ fn the_owners_shaders_refit() {
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         let map = map_pc::PcMap::open(path).unwrap();
         let mut src = source(&map, &caches);
+        let mut donors: Vec<_> = caches.iter().map(|(_, m)| crate::source::PcSource::new(m).unwrap()).collect();
         let keys: Vec<TagKey> = src.keys().into_iter().filter(|k| k.group == four("shad")).collect();
         // Per rule: shaders, held by the store, equal whole, equal postprocess.
         let mut hows: BTreeMap<&str, [usize; 4]> = BTreeMap::new();
         let mut dropped = 0;
         let mut reasons: BTreeMap<String, (usize, Vec<String>)> = BTreeMap::new();
         for key in &keys {
-            match refit_one(&mut src, &mut repo, map.kind(), key) {
+            match refit_one(&mut src, &mut donors, &mut repo, map.kind(), key) {
                 Ok(refit) => {
                     let rule = match refit.how {
                         How::Copied => "copied",
