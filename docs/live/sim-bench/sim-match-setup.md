@@ -30,7 +30,7 @@ regular phantom uplink and remote gather.
 | `map` | the lobby's map row, resolved against the disc |
 | `game_type` | the lobby's variant built from the type's built-in list index (`VARIANT_DEFAULTS`, `0x19d220`) |
 | `time_limit_s`, `score_limit`, `team_play`, more `settings` | edits of the variant record with `variants::GameVariant::set` (setting 10 the time limit, the type's score setting, 91 team play, any other id) |
-| `seed` | written to the engine's shared random seed `[0x004e7408]+0` at the first tick, to the game options' two spawn words (`[[0x004e6948]+0x10]`, `+0x14`; `sim_glue::spawn_words`) ahead of the game's first spawn, and folded into each brain's seed |
+| `seed` | written to the engine's shared random seed `[0x004e7408]+0` at the first tick, to the game options' two spawn words (`sim_glue::spawn_words`): in the options `GAME_ACTIVATE` takes (`+0x8`, `+0xc`) and in the globals' copy (`[[0x004e6948]+0x10]`, `+0x14`) ahead of the game's first spawn, and folded into each brain's seed |
 
 ### The playerless start
 
