@@ -12,7 +12,7 @@
 //! | the multiplayer Elite biped (`bipd`) | when the Elite row sets `camera` (Halo 1's does not: the biped's own), its standing and crouched camera heights |
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
-//! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health widget added; Halo 2 or 3, the widget removed ([`crate::sandbox_health`]) |
+//! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health meter (a backing and a fill, drawing two bitmaps the build writes from the shield meter's image) added; Halo 2 or 3, the meter removed ([`crate::sandbox_health`], [`crate::sandbox_health_strip`]) |
 //! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
 //! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias |
 //! | the HUD globals (`hudg`) the globals name | with the target's alarms for the level's mode, Halo 1's warning sounds in place of the sound cues |
@@ -68,6 +68,7 @@ use crate::edit::def_of;
 use crate::facets::{self, Step};
 use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
+use crate::sandbox_health_strip;
 use crate::sandbox_globals::{self as sheets, Copied};
 
 /// The item's prompt strings a weapon takes from its HUD donor
@@ -204,6 +205,10 @@ pub struct SandboxSource<S> {
     done: HashMap<TagKey, LooseTag>,
     /// Graphs created for the first-person slots of individual ported items.
     port_graphs: BTreeMap<TagKey, LooseTag>,
+    /// The health meter's bitmaps ([`crate::sandbox_health_strip`]), and
+    /// the pixels behind their raw resources by hash.
+    strip_bitmaps: BTreeMap<TagKey, LooseTag>,
+    strip_pixels: HashMap<[u8; 32], Vec<u8>>,
     /// The inner source's keys, read once when a sheet asks.
     held: Option<HashSet<TagKey>>,
     /// The HUD globals the level's globals name, once looked up.
@@ -256,6 +261,8 @@ impl<S: TagSource> SandboxSource<S> {
             material_remap: None,
             done: HashMap::new(),
             port_graphs: BTreeMap::new(),
+            strip_bitmaps: BTreeMap::new(),
+            strip_pixels: HashMap::new(),
             held: None,
             hud_globals: None,
             player_huds: None,
@@ -1453,17 +1460,37 @@ impl<S: TagSource> SandboxSource<S> {
         let health = self.resolved.get(&self.target).expect("checked in new").health;
         let mut rec = self.rec_of(&tag)?;
         let changed = if health == Game::Halo1 {
-            let (bitmap, shader) = sandbox_health::strip();
+            let (ammo, backing) = sandbox_health::shaders();
             if self.held.is_none() {
                 self.held = Some(self.inner.keys().into_iter().collect());
             }
             let held = self.held.as_ref().expect("read above");
-            for k in [&bitmap, &shader] {
+            for k in [&ammo, &backing] {
                 if !held.contains(k) {
                     return Err(self.fail(&key, format!("the health meter draws {k}, which the store lacks")));
                 }
             }
-            sandbox_health::add_health(&mut rec, &bitmap, &shader).map_err(|e| self.fail(&key, e))?
+            match sandbox_health::shield_of(&rec, &ammo).map_err(|e| self.fail(&key, e))? {
+                None => false,
+                Some(shield) => {
+                    let Some(art) = self.inner.read(&shield.bitmap)? else {
+                        return Err(self.fail(&key, format!("the health meter is made from {}, which the store lacks", shield.bitmap)));
+                    };
+                    let strips = sandbox_health_strip::make(&shield.bitmap, &art, shield.sequences, &mut |r| {
+                        self.inner.raw(r).map_err(|e| e.to_string())
+                    })
+                    .map_err(|e| self.fail(&key, e))?;
+                    let changed = sandbox_health::add_health(&mut rec, &strips, &ammo, &backing)
+                        .map_err(|e| self.fail(&key, e))?;
+                    for (res, bytes) in strips.raws {
+                        self.strip_pixels.insert(res.hash, bytes);
+                    }
+                    for tag in [strips.fill, strips.backing] {
+                        self.strip_bitmaps.insert(tag.key.clone(), tag);
+                    }
+                    changed
+                }
+            }
         } else {
             sandbox_health::remove_health(&mut rec)
         };
@@ -1716,11 +1743,12 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         let mut keys = self.inner.keys();
         keys.extend(self.numbers_apart.clone());
         keys.extend(self.port_graphs.keys().cloned());
+        keys.extend(self.strip_bitmaps.keys().cloned());
         keys
     }
 
     fn read(&mut self, key: &TagKey) -> Result<Option<LooseTag>> {
-        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)) {
+        if let Some(t) = self.done.get(key).or_else(|| self.port_graphs.get(key)).or_else(|| self.strip_bitmaps.get(key)) {
             return Ok(Some(t.clone()));
         }
         if self.numbers_apart.as_ref() == Some(key) {
@@ -1770,6 +1798,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     }
 
     fn raw(&mut self, raw: &RawRes) -> Result<Vec<u8>> {
+        if let Some(bytes) = self.strip_pixels.get(&raw.hash).filter(|b| b.len() == raw.len as usize) {
+            return Ok(bytes.clone());
+        }
         self.inner.raw(raw)
     }
 
@@ -1780,6 +1811,9 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
     /// A swapped tag (scenario, globals, lists) is no bitmap: its region is
     /// the inner source's.
     fn low_detail_region(&mut self, key: &TagKey) -> Result<Option<tags::repo::LowDetail>> {
+        if self.strip_bitmaps.contains_key(key) {
+            return Ok(None);
+        }
         self.inner.low_detail_region(key)
     }
 }
