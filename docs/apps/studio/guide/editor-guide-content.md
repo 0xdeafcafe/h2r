@@ -146,8 +146,8 @@ before accepting. Accept uses the same undo step as a texture import.
 Codex makes the pictures. Studio spends OpenAI API credit only when you
 ask for it by name (`H2_IMAGEGEN=openai`, or `source: "openai"` on a
 concept board); a key in your Keychain never switches it on. If Codex is
-signed out, Studio refuses and says to sign in: choose **File > New picture
-> Codex** and press **Sign in** (it runs
+signed out, Studio refuses and says to sign in: choose
+**File > New picture > Codex** and press **Sign in** (it runs
 `codex login` and opens your browser). The same section shows whether Codex
 is installed, who is signed in, the model it uses and a **Test** button that
 makes one tiny picture ([Codex link](../codex-link.md)).
