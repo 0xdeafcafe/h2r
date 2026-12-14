@@ -16,7 +16,6 @@
 use h1_import::disc::DiscRef;
 use h1_import::import::halo2_extracted;
 use std::io::{Read, Seek, SeekFrom};
-use vfs::ReadAt as _;
 use std::path::Path;
 use tag_repo_build::drive::{DiscEntry, MapInfo, Run, SHARED_CACHES, disc_entries, extract};
 use tag_repo_build::{EXTRACT_VERSION, extract::file_hash};
