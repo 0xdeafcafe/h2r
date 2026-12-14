@@ -1,7 +1,7 @@
 # Editing the level's geometry in the Geometry tool
 
-Status: Partly built (the whole BSP: selection, soft shaping and the strip are built; the viewport gizmo, retexture picker and painting are not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). Tested on the invented level map only; no game run has loaded a saved geometry patch.
-Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. Tests: `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
+Status: Partly built (the whole BSP: selection, soft shaping and the strip are built; retexturing, painting and a shader dropped on the surface are built; the viewport gizmo is not, see the [plan](notes/2026-12-07-whole-bsp-editing.md)). Tested on the invented level map only; no game run has loaded a saved geometry patch.
+Code: `crates/apps/studio/src/app/bsp_edit.rs` (`BspAction`, `App::bsp_status`, `App::save_bsp`, `geometry_map`), `crates/apps/studio/src/ui/bsp_edit.rs` (`rows`, `closed`), `crates/apps/studio/src/viewport/bsp_area.rs` (`area_input`, `bsp_tab`), `crates/apps/studio/src/app/geometry_kind.rs` (`GeometryKind`, `CollisionView`), `crates/apps/studio/src/api/bsp_mesh.rs` (`bsp.mesh.*`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`, `mesh_patch_files`), `crates/tools/geometry-edit/src/bsp_step.rs` (`keep_collision`, `rebuild_collision`, `CollisionState`, `lightmap_stale`), `crates/tools/mesh-edit/src/coplanar.rs` (`coplanar_faces`), the whole BSP: `crates/apps/studio/src/app/bsp_whole.rs` (`WholeAction`), `crates/apps/studio/src/app/bsp_surface.rs` (`surface_plan`, `surface_apply`), `crates/apps/studio/src/api/bsp_whole.rs` (`bsp.whole.*`), `crates/tools/geometry-edit/src/whole.rs` (`Whole`), `GeometrySession::{open_structure, apply_many}`. Tests: `geometry_edit::whole::tests`, `api::tests::bsp_whole_tests`, `geometry_edit::session::bsp_step::tests`, `mesh_edit::coplanar::tests`, `app::bsp_edit::tests`, `app::geometry_kind::tests`, `ui::bsp_edit::tests`, `api::tests::bsp_mesh_tests`, `api::tests::areas_tests`.
 Switch: none (Edit > Allow unverified geometry writes gates the save).
 
 The Scenario home's Geometry tool edits the structure BSP's own render geometry in
@@ -295,7 +295,11 @@ The BSP's materials are read when it opens: element 0x20 bytes at
 `sbsp +0xa4`, the shader's id at `+0xc`, and each shader's base map
 (`native_render::load::base_map`). Retexturing is `MeshOp::SetMaterial`
 with an index of that list, one undo step of the map. A shader the list
-lacks is added to the structure's materials with `tag.block.add` first.
+lacks is added to the structure's materials block (`App::add_slot`, a block add on `materials` of the structure's tag) in the same call, by the
+strip, by `bsp.whole.op` `set_material` with `shader`, and by a drop on the
+surface. The geometry and the tag document keep separate histories: one
+undo of the geometry takes the faces back and leaves the added slot, which
+no face uses.
 
 Painting (`WholeAction::Paint`) finds the face under the ray
 (`Mesh::raycast_hit`: the fan triangle and its corner weights), its
@@ -308,6 +312,35 @@ live (`viewport/paint.rs`). The bitmap is the shader's, so every face
 that uses it shows the paint. **Save** puts it in the edit target's
 package as a `raw` patch (`App::save_bitmap_to_package`), never into a
 shared map.
+
+### Drop a shader on the surface
+
+A shader dragged from the Browser over the World drops on the level's
+surface (`Target::Surface { origin, dir, narrow }`: the pointer's ray, `narrow`
+when Alt is held; `drop.check` and `drop.apply` take `{surface: {origin, dir, narrow?}}`).
+`App::surface_plan` answers what the drop does, `App::surface_apply` does it
+(`app/bsp_surface.rs`). Faces are reached through the whole-BSP edit, so the
+steps, the collision rebuild and the save are the retexture's own.
+
+| Drop | Faces changed | `drop.check` says |
+|---|---|---|
+| On a face that is not selected | every face of the hit face's material, over every cluster | `<old> → <new>, N faces` |
+| With `narrow` (Alt) | the faces joined to the hit face within the coplanar defaults (`BspEdit::coplanar`), in its cluster | `<old> → <new>, N faces of this flat area` |
+| On a selected face | the selected faces of every cluster | `<old> → <new>, the N selected faces` |
+| The whole BSP is not open | none yet: the drop opens the default structure's whole BSP, then plans again | `open the whole BSP, then change the material of the faces under the pointer to <new>` |
+
+A shader the BSP's list lacks adds ` (the shader is added to the BSP's materials)` to the line. A
+refusal is a sentence with its reason: no level is open, the pointer meets
+no surface, the tag is not a shader, the faces already use the shader, or
+the whole BSP cannot be opened (a shared cache).
+
+The drop is one undo step of the geometry and leaves each cluster's
+selection and select mode as they were: it selects the faces, sets the
+material and puts the selection back inside the same step. A material-only
+step counts as a surface change (`changes_surface`), so with Keep collision in
+step every cluster it touches has its level collision, portals and pathfinding
+rebuilt. `bsp.whole.materials` lists each material's index, shader (`name`), the
+shader's base map (`base_name`) and its face count.
 
 ### The shaping edits
 
@@ -341,7 +374,7 @@ time on a full map is not measured.
 | A face stays in its cluster | no re-clustering; the cluster's bounds grow |
 | No sculpt stroke across clusters | `MeshOp::Sculpt` refines one mesh; use Dab, or a soft drag |
 | Painting writes the shader's bitmap | a face-only paint would need a copied bitmap and a new shader; not built |
-| A shader the BSP lacks | is not added by the picker: `tag.block.add` on the materials block, then retexture |
+| A shader the BSP lacks | is added as a new slot; the add and the retexture are rolled back together when the retexture is refused, but undoing the retexture leaves the slot |
 | Box and lasso test faces facing the eye, not occlusion | a face behind a nearer hill but turned toward the eye is taken |
 
 | Method | Params | Does |
@@ -351,7 +384,7 @@ time on a full map is not measured.
 | `bsp.whole.state` | | counts, selection, edited clusters, collision, rebake |
 | `bsp.whole.pick` | `origin, dir, mode?, extend?` | a click across clusters |
 | `bsp.whole.select` | `all, none, invert, linked, grow, shrink, normal, sphere, box` or `screen` | selection, one step |
-| `bsp.whole.op` | `op` or `ops`, `merge?`; `set_material` by `material` or `shader` | one step on every selected cluster |
+| `bsp.whole.op` | `op` or `ops`, `merge?`; `set_material` by `material` or `shader` (a shader the BSP lacks gains a slot) | one step on every selected cluster |
 | `bsp.whole.key` | `key, origin?, dir?` | a command of the keymap |
 | `bsp.whole.shape` | `kind` (soft, raise, smooth, round_off, dab, transform), `radius?, falloff?, ...` | the surface-reading edits |
 | `bsp.whole.drag` | as `shape` | one frame of a live drag |

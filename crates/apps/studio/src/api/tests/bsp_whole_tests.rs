@@ -444,9 +444,8 @@ fn a_shader_drop_opens_the_whole_bsp_and_set_material_adds_a_slot() {
     let t = Temp::new("bsp-whole-drop-open");
     let (mut api, mut app) = level(&t);
     // Nothing is open: the drop opens the whole BSP first.
-    let r = api.call(&mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 0.5, 1.5, false));
-    let r = r.expect("a reply");
-    assert!(r["does"].as_str().unwrap_or("").contains("open the whole BSP") || r["ok"] == false, "{r}");
+    let r = call(&mut api, &mut app, m::DROP_CHECK, surface_drop(FLOOR_SHADER, 0.5, 1.5, false));
+    assert!(r["does"].as_str().unwrap_or("").contains("open the whole BSP"), "{r}");
 
     call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
     forget_floor_shader(&mut app);
