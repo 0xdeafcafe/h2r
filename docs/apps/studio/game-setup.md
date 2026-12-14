@@ -160,9 +160,10 @@ optional `[[level]]` fields (`LevelInfo::check_setup`):
 
 ### Game content
 
-**Content > Game content** (`SetupAction::Hub`) shows the list in the Game
-setup document's panes until a page is picked (`App::game_content_rows`,
-cached until a save or a films rescan).
+**Content > Game content** (`SetupAction::Hub`) shows the list in its own
+tab (`Doc::GameContent`, titled Game content, with no Save and no dirty
+mark of its own; `App::game_content_rows`, cached until a save or a films
+rescan).
 
 | Row | From | Actions |
 |---|---|---|
@@ -171,11 +172,14 @@ cached until a save or a films rescan).
 | Game variant | the `game-variants` folder, under its game type (scriptless for a retail type) | Edit variants (opens that file), Playtest |
 | Map variant | Forge's packaged and saved map variants | Open (in Forge) |
 | Film | the films folder | Open (in the player) |
+| Clip | a film's saved range (`films.clips`) | Open (in the player, at its in) |
 
 Search matches every column; the kind filter narrows to one kind. The
 detail pane shows source, settings, checks and usage (playlist entries,
 the open variant), and each action greyed with its reason
-(`App::game_content_refusal`). Film clips are not listed.
+(`App::game_content_refusal`). The detail follows the rows shown
+(`App::game_content_selected`): a selected row the search or the kind
+hides has no detail and no actions until it shows again.
 
 ### Game type page
 
@@ -193,8 +197,12 @@ Each lens has its own dirty mark and its own Save (`App::game_type_save`).
 There is no save of all three. Opening another game type, or a new or
 opened script (New, Open, a starter), over a changed script asks
 **Save**, **Discard** or **Cancel** first (`App::rules_replace`,
-`RulesEditor::pending`); the changed script stays open until the next
-one loads, and a failed save keeps it.
+`RulesEditor::replacing`); the changed script comes forward to ask,
+reopened when its tab was closed, and stays open until the next one
+loads; a failed save keeps it. The request waits whole
+(`game_type::Held`): its lens and the variant file **Edit variants**
+named open only once the script is replaced, and Cancel puts back the
+page and lens it came from.
 
 ### Game types & modes
 
