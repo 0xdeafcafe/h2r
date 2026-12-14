@@ -34,8 +34,8 @@ fn process_alive(pid: u32) -> bool {
     #[cfg(unix)]
     {
         // SAFETY: signal 0 sends nothing; it only checks the process.
-        unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
-            || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+        let alive = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
+        alive || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
     }
     #[cfg(not(unix))]
     {

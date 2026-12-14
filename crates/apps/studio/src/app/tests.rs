@@ -1473,7 +1473,8 @@ fn undo_and_discard_ask_the_same_owner() {
     assert_edit_agrees(&app);
     assert_eq!(app.edit_menu_text(true), "Nothing to undo");
 
-    move_flag(&mut app, flag_x(&app) + 5.0);
+    let x = flag_x(&app) + 5.0;
+    move_flag(&mut app, x);
     assert_edit_agrees(&app);
     assert!(app.is_dirty() && app.can_undo());
     assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Scenario)));
@@ -1509,7 +1510,8 @@ fn other_dirty_editors_are_named_in_the_prompt_list() {
     let p = t.map("example", &fixture::fixture());
     let mut app = app_with(&t);
     app.dispatch(Action::OpenSource(p));
-    move_flag(&mut app, flag_x(&app) + 5.0);
+    let x = flag_x(&app) + 5.0;
+    move_flag(&mut app, x);
     assert!(app.other_dirty_names(ToolKind::Scenario).is_empty());
     assert_eq!(app.other_dirty_names(ToolKind::Playlists), ["example".to_string()]);
 }

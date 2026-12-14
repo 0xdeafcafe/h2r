@@ -123,6 +123,13 @@ impl Panel {
         })
     }
 
+    /// Whether the panel may be closed. The World never closes: it is the
+    /// level's picture and the game's loading and recovery screen
+    /// (docs/apps/studio/frame-world.md, "World never closes").
+    pub fn closable(self) -> bool {
+        self != Panel::World
+    }
+
     pub fn of_tool(tab: LevelTab) -> Panel {
         Self::ALL.into_iter().find(|p| p.tool() == Some(tab)).unwrap_or(Panel::Outliner)
     }
@@ -517,7 +524,7 @@ impl Dock {
     }
 
     pub fn is_open(&self, panel: Panel) -> bool {
-        !self.closed.contains(&panel)
+        !panel.closable() || !self.closed.contains(&panel)
     }
 
     /// Every panel of the tree, in reading order.
@@ -664,8 +671,11 @@ impl Dock {
         self.closed.remove(&panel);
     }
 
+    /// Close `panel`; the World stays open ([`Panel::closable`]).
     pub fn close(&mut self, panel: Panel) {
-        self.closed.insert(panel);
+        if panel.closable() {
+            self.closed.insert(panel);
+        }
     }
 
     /// Show `panel` again where it was, and bring its tab forward.
@@ -790,7 +800,7 @@ impl Dock {
     // --- placing ---
 
     fn shows(&self, panel: Panel, vis: &dyn Fn(Panel) -> bool) -> bool {
-        !self.closed.contains(&panel) && vis(panel)
+        self.is_open(panel) && vis(panel)
     }
 
     fn any_shown(&self, node: &Node, vis: &dyn Fn(Panel) -> bool) -> bool {
@@ -976,6 +986,8 @@ impl Dock {
             .into_iter()
             .flatten()
             .filter_map(|p| Panel::parse(p.as_str()?))
+            // A layout kept from before the World could not close opens it.
+            .filter(|p| p.closable())
             .collect();
         if seen.is_empty() {
             return Dock::default();

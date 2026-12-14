@@ -645,6 +645,7 @@ pub mod method {
     pub const GAME_DISCONNECT: &str = "game.disconnect";
     pub const GAME_START: &str = "game.start";
     pub const GAME_STOP: &str = "game.stop";
+    pub const GAME_DEBUG_DROP_LINK: &str = "game.debug.drop_link";
     pub const GAME_PLAY: &str = "game.play";
     pub const GAME_EDIT: &str = "game.edit";
     pub const GAME_CONTROL: &str = "game.control";

@@ -183,4 +183,20 @@ fn settle(ctx: &mut Context) {
     let io = ctx.io_mut();
     io.set_config_windows_move_from_title_bar_only(true);
     io.set_config_debug_highlight_id_conflicts(false);
+    recoverable_errors(io, cfg!(test));
+}
+
+/// Dear ImGui's recoverable user errors (a window that ends on a cursor
+/// set past its content, a missing pop, an `End` too many) abort Studio
+/// through `__assert_rtn` while `ConfigErrorRecoveryEnableAssert` is on: a
+/// whole-window abort from `ImGui::End()` under `dock_panel`
+/// (docs/apps/studio/frame-world.md, "World never closes"). In the window
+/// they are logged (`[imgui-error]` in ImGui's debug log and its error
+/// tooltip) and recovered; the tests (`assert`) keep the abort, so a
+/// headless frame still fails on one.
+pub(crate) fn recoverable_errors(io: &mut dear_imgui_rs::Io, assert: bool) {
+    io.set_config_error_recovery(true);
+    io.set_config_error_recovery_enable_assert(assert);
+    io.set_config_error_recovery_enable_debug_log(true);
+    io.set_config_error_recovery_enable_tooltip(true);
 }

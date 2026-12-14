@@ -1035,6 +1035,33 @@ fn a_cursor_set_last_in_a_window_is_settled_on_an_item() {
     drop(turn);
 }
 
+/// The window's setting ([`crate::recoverable_errors`] with no assert): a
+/// window that ends on a cursor set past its content, the error behind
+/// the `__assert_rtn` abort in `ImGui::End()` under `dock_panel`, is
+/// recovered and the frame goes on.
+#[test]
+fn a_recoverable_imgui_error_does_not_abort_the_window() {
+    use dear_imgui_rs::{Condition, WindowFlags};
+    let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Ok(mut h) = Headless::new([640.0, 480.0], 1.0) else {
+        return;
+    };
+    crate::recoverable_errors(h.ctx.io_mut(), false);
+    let drew = h.draw(|ui| {
+        ui.window("Unsettled###unsettled")
+            .size([240.0, 200.0], Condition::Always)
+            .position([20.0, 20.0], Condition::Always)
+            .flags(WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SAVED_SETTINGS)
+            .build(|| {
+                ui.button("Strip");
+                ui.set_cursor_pos([0.0, 400.0]);
+            });
+    });
+    crate::recoverable_errors(h.ctx.io_mut(), true);
+    drew.unwrap();
+    drop(turn);
+}
+
 /// A synthetic scene, `w` by `h`: a sky, a far ridge and a lit ground, so a
 /// shot of the film player or the viewer reads as a game's picture.
 fn scene_rgba(w: u32, h: u32, seed: f32) -> Vec<u8> {
