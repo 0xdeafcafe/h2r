@@ -80,7 +80,8 @@ What the frames show of the layout at commit `1d174973`:
 - No frame has a talking player. Voice is not built
   ([live-voice.md](../../../platform/voice/live-voice.md)).
 - The round and wave pips, glyph gauges at -108, are in no frame, in any
-  stage. The cause is not traced. The skull slots are glyph gauges too.
+  stage. The skull slots are glyph gauges too. The cause is in
+  "2026-12-14: why no gauge of pictures drew" below.
 
 ### The font
 
@@ -104,3 +105,54 @@ rows 5 to 16 and a descender reaches row 19. Widths in pixels: a digit 9,
 **To read it again:** `h2 tags <map>` for the tag's place, the widget
 layouts above for its records, and the `ffmpeg` line above on any run's
 frames with the scale worked from the frame's height.
+
+## 2026-12-14: why no gauge of pictures drew
+
+Lab job 0161 ran a match on the Firefight Coagulation kit at commit
+`f1134f1183`. `firefight.command` appended `skull {id: catch, on: true}`
+at tick 976 and Famine's at tick 982. A frame 6 s later (`corner-2.png`
+of the run) has the two lines over the plate and no skull picture.
+`firefight.state` at tick 1169 gave `director.skulls: ["ghost"]`. The
+run's log has Ghost, Catch and Famine switched on in the engine, no
+`ERROR gap` line and no HUD walk refusal. The causes were read from the
+code and the font files; nothing was run for this part.
+
+| What | Where | Value |
+|---|---|---|
+| Font 6's line (`conduit-13` on the disc) | header | ascent 16, descent 4, leading 0 |
+| A letter's glyph (`L`) | its record | 7 by 21, 16 above the baseline: a cell of the whole line |
+| A skull's picture (U+E601), in the rewritten font | its record | 14 by 14, 16 above the baseline: rows 0 to 13 of the line |
+| The ring's arcs | `font::ring::BOXES` | 16, 16, 15, 10, 4, 10, 15, 16 and 16 rows |
+| The measure's bounds of one skull picture | `hud_kit_core::walk::text_bounds` | top 0, bottom 15 |
+| The rectangle the string was shaped in | `hud_kit_core::walk::text_rect` | 15 high |
+| The row's baseline in it | `hud_overlay::menu_text::shape_label_wrap` | 16 under the top |
+
+1. **No picture drew.** The line draw draws a row only while the
+   rectangle's bottom is below the row's baseline (`0x0013f331`). 15 is
+   not below 16, so the gauge's one row was skipped: no glyph, no quad,
+   and no gap, since an empty row is not a refusal. A letter's cell gives
+   bounds 22 high, so every word drew. A pip (10 rows) and an arc under 16
+   rows failed the same way, which is why the pips of commit `1d174973`
+   were in no frame; by the same rule only the ring's four 16-row arcs
+   draw. The HUD walk shapes a seam's string in the measure's room down as
+   well as across (`render_bridge::native_hud::walk::lay_out_text`; test
+   `a_seams_picture_that_ends_above_the_baseline_is_drawn`).
+2. **Catch and Famine were in no slot's value.** The HUD's skulls are the
+   director script's `skulls` mask (`FirefightHost::state`,
+   `hud::Mode::of`). The host applied a `Skull` to the game alone, so an
+   operator's skull was on in the engine and not in the mask. The host
+   records an operator's skull in the mask (`FirefightHost::set_skull`; test
+   `an_operators_skull_is_the_directors_and_the_huds`).
+
+Not checked in a game: that the pictures and the whole ring draw with the
+two changes, and that Catch and Famine light slots 1 and 4.
+
+**To read it again:** the font file's bytes with `od`, the disc's
+`maps/fonts/conduit-13` and the rewritten copy the game leaves in its
+cache partition's `fonts` folder: the header at `font::HEADER_OFFSET`, a
+character's glyph index at `font::CHARMAP_OFFSET` plus 4 times its code
+unit, and the glyph's 16-byte record at `font::RECORDS_OFFSET` plus 16
+times the index. Then a match on a Firefight kit with
+`firefight.command {"command": {"skull": {"id": "catch", "on": true}}}`,
+then `firefight.state` for `director.skulls` and a screenshot of the
+bottom right corner.

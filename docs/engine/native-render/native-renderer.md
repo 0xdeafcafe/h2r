@@ -107,8 +107,8 @@ same-map BSP switch or revert also detaches the old BSP and its indexed and
 packed draw caches through `reload_bsp`.
 
 The native map loader workers serialise their bulk decode and upload work
-through `game::native_map::begin_load`, one build at a time in each of two
-lanes (world, models; [Cache slots](../../runtime/cache-slots.md)), and wait
+through `game::native_map::begin_load`, one build at a time in each of three
+lanes (world, objects, light models; [Cache slots](../../runtime/cache-slots.md)), and wait
 for queued retirement on the worker thread. First-person loading opens the map for a batch of model
 requests and releases its map readers and decoded images when the batch
 ends. Material images share their backing allocation across passes, object

@@ -684,6 +684,17 @@ impl Host {
                             *erased = true;
                         }
                     }
+                    // A skull that is not the director's own (an entry
+                    // with an author: the operator's) is recorded in the
+                    // director's mask, which the HUD's skull slots and the
+                    // score's skull factor read. The script set its own
+                    // entries' bits as it made them. Where no director
+                    // runs the entry is the game's alone.
+                    Command::Skull { id, on } if entry.author.is_some() => {
+                        if let Some(director) = self.director.as_mut() {
+                            director.set_skull(*id, *on);
+                        }
+                    }
                     _ => {}
                 },
                 Err(error) => {

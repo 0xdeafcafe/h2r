@@ -1111,6 +1111,58 @@ fn an_operator_team_pool_is_the_one_the_director_spends() {
     assert!(replay.calls.contains(&Call::TeamLives(1, 0)));
 }
 
+/// A skull an operator switches is the director's as well as the game's:
+/// its bit in the script's mask is what the HUD's skull slots and the
+/// score's skull factor read. Catch and Famine switched on by
+/// `firefight.command` were on in the game and in no slot of the HUD.
+/// Off clears the bit, and the director's other skulls are as they were.
+#[test]
+fn an_operators_skull_is_the_directors_and_the_huds() {
+    use crate::firefight::hud;
+    // Holdout: Ghost is round one's skull, Famine round two's.
+    let mut game = FakeGame::new();
+    let mut host = start(Role::Host, &game);
+    run(&mut host, &mut game, 0);
+    run(&mut host, &mut game, 1);
+    let before = host.director().unwrap().state().skulls;
+    assert!(!before.contains(&Skull::Catch) && !before.contains(&Skull::Famine));
+    host.set_held(true).unwrap();
+    for id in [Skull::Catch, Skull::Famine] {
+        host.append(2, Command::Skull { id, on: true }).unwrap();
+    }
+    assert!(host.pre_tick(2, &mut game).is_empty());
+    assert_eq!(game.calls.last(), Some(&Call::Skull(Skull::Famine, true)));
+    let mut with = before.clone();
+    with.extend([Skull::Catch, Skull::Famine]);
+    assert_eq!(host.director().unwrap().state().skulls, with);
+    let mode = hud::Mode::of(host.director().unwrap(), 2, None).unwrap();
+    assert_eq!(mode.skulls, hud::skull_mask(&with));
+    assert_ne!(mode.skulls & hud::skull_mask(&[Skull::Catch, Skull::Famine]), 0);
+    // On again changes nothing; off clears the one bit.
+    host.append(3, Command::Skull { id: Skull::Famine, on: true }).unwrap();
+    host.append(3, Command::Skull { id: Skull::Catch, on: false }).unwrap();
+    assert!(host.pre_tick(3, &mut game).is_empty());
+    assert_eq!(game.calls.last(), Some(&Call::Skull(Skull::Catch, false)));
+    with.remove(&Skull::Catch);
+    assert_eq!(host.director().unwrap().state().skulls, with);
+    let mode = hud::Mode::of(host.director().unwrap(), 3, None).unwrap();
+    assert_eq!(mode.skulls, hud::skull_mask(&with));
+    // Iron is the director's rule: it has no bit, and the game takes no call.
+    let calls = game.calls.len();
+    host.append(4, Command::Skull { id: Skull::Iron, on: true }).unwrap();
+    assert!(host.pre_tick(4, &mut game).is_empty());
+    assert!(!game.calls[calls..].iter().any(|call| matches!(call, Call::Skull(..))));
+    assert_eq!(host.director().unwrap().state().skulls, with);
+    // A replica keeps no director: the entry is the game's alone.
+    let mut replay = FakeGame::new();
+    let mut replica = start(Role::Replica, &replay);
+    for entry in host.log().since(0) {
+        replica.receive(entry.clone()).unwrap();
+    }
+    assert!(replica.pre_tick(2, &mut replay).is_empty());
+    assert!(replay.calls.contains(&Call::Skull(Skull::Catch, true)));
+}
+
 #[test]
 fn a_draw_ends_the_game() {
     let mut game = FakeGame::two_teams();

@@ -413,6 +413,8 @@ pub struct Bridge {
     /// What `Play` last published: `None` until a window has drawn a
     /// frame (headless, there is no pairing).
     pub published: Option<Value>,
+    /// The World's frame boundary for the currently paired game.
+    pub(crate) cut: super::world_cut::Cut,
     /// The same game-link state the bar and Game panel read.
     pub link: Option<Arc<LinkView>>,
     /// Where Studio's own game is around Play (`play::warm`): `play.state`.
@@ -547,6 +549,7 @@ impl Default for Bridge {
             peer_confirmation: None,
             requests: Vec::new(),
             published: None,
+            cut: Default::default(),
             link: None,
             play_state: Default::default(),
             keep_game_loaded: true,

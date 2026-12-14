@@ -348,9 +348,9 @@ sealed scene at a tick, not whatever was last presented.
 | Session | a local game; Live, System Link, film and input recording are off, so every edit method is allowed. With `--bots N`, a System Link lobby on loopback XNet that only this Mac's phantoms join ([Bots](#bots)) |
 | Edits | the pairing starts in Edit, as a game Studio launches does |
 | Socket | the private socket Studio names (`H2_AGENT=<cache>/editor-<pid>-<n>.sock`), which other clients do not discover as the shared game |
-| Light | an editor launch passes `--no-audio` (no output device; the meters still read) unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section; `game.settings {game_audio}`): the device is opened at boot, so changing it ends a game at rest and starts it again, and a game being played keeps its sound until its next start and `--editor-size WxH`, the World view's size in points, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
+| Light | an editor launch passes `--no-audio` (no output device; the meters still read) unless the Game menu's **Game audio** is on (`Bridge::game_audio`, off by default, saved in the layout's `[Studio][Game]` section; `game.settings {game_audio}`): the device is opened at boot, so changing it ends a game at rest and starts it again, and a game being played keeps its sound until its next start and `--editor-size WxH`, the World picture area in physical pixels after removing the strip and footer, so the hidden window and the picture are that size and no larger (`Launch::command`, `Play::world_size`) |
 | Loading screen | none, and Studio shows none of the load ([No loading screens](#no-loading-screens)) |
-| During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas reads the one quiet line `Preparing the live view of <level>…`, with no stage or percentage ([design-standards.md](design-standards.md#editor-words)). Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
+| During the load | the game's status says it is loading, with the stage (`session.status`'s `load`, [agent-api-session.md](../../extensions/agent/agent-api-session.md#during-a-map-load)). The canvas shows the current stage and percentage from the game. Studio sends no `render.view`, `editor.link`, `editor.marks` or `edit.map` while `load` is set (`Play::game_load`), keeps quiet about `LOADING` refusals and the timeout of a call queued as the load began (`Play::quiet_refusal`), and sends the camera, the presence and the tag-index read once a status has no `load`. The camera waits for the game to name its map too; a refused `render.view` is sent again at most once a second (`camera::RETRY`), with one console line for a run of refusals |
 | Hold | `--editor-hold` (editor only): the level's load unmounts the simulation (`game_core::sim_mount`, set by `boot` as `level_boot::set_holder`) instead of pausing the game. The frame runs and draws every frame at the game's rate; only the tick count is answered 0 (a before-hook on `GAME_UPDATE_TICKS`, ordered last, as Theater's pause answers it), so no AI, physics, script or clock moves. The agent is told (`Agent::set_unmounted`): it serves game methods between frames as it does paused, and reports no load. `sim.mount {mounted: true}` runs the sim; `sim.mount {mounted: false}` puts it at rest again ([The game at rest](#the-game-at-rest)) |
 | Frame rate | For this launch, `launch::editor_fps` selects 60 on displays up to 60 Hz and 120 for faster displays or an unknown rate. The player's saved setting stays intact. |
 | Pause | paused when Studio says so (or held, above); never by a focus change of its own |
@@ -359,19 +359,11 @@ sealed scene at a tick, not whatever was last presented.
 
 #### Held until Full
 
-Studio starts no game to show the open map: the World draws it with Studio's
-own render (Draft) from the moment a map opens, and opening a map or changing
-tabs queues no start. A game starts only on an explicit action: **Walk
-here**, **Launch**, bots, a package preview, `game.start`,
-or the **Live view (starts a game)** toggle in the World's bar (`world.source`
-`game` asks the same). **Launch** starts the game
-unheld (`Request::Launch`) and the level plays at once.
-
-The toggle starts the game held with `--editor-hold`: `App::world_live_wanted`
-queues that launch once per level, and the host records whether it is held.
-The viewport keeps drawing its own frame (the game's renderer, no game) while a matching game frame is
-prepared. **Walk here** on a held game resumes it (`Play::walk_here`); nothing
-else does. The launch's own finish
+With Live World on, opening a level starts the game at rest (`Play::drive_rest`,
+`--editor-hold`). The World shows progress until the game presents the
+level. With Live World off, the World offers to enable it. **Walk here**
+resumes a held game (`Play::walk_here`). **Launch** starts the game
+unheld (`Request::Launch`). The launch's own finish
 (`Play::finish_playtest`) resumes only a launch that is not held: a held
 multiplayer level resumed there played its round to the end, and the engine
 went to its main menu. View and lighting changes leave it held. Active
@@ -531,14 +523,11 @@ mode nothing waits in Pending for a click.
 
 #### No loading screens
 
-A Studio start goes from Studio's own frame of the level straight to the
-game's render, in every mode: the toggle's held start (fly cam), Player, **Walk
-here**, **Launch**, a script mode, Forge, bots,
-a package preview and a map reload. No Halo 2 menu, movie or loading
-screen is drawn in the World.
+The World waits for a frame of the level on every launch and reload.
+It skips menus, movies and the game's loading screens.
 
 ```text
-World:  Studio's frame + "Preparing the live view of <level>…" ──► the game's render
+World:  Launch and level progress                             ──► the game's render
 Game:   boot ─► load (map named) ─► level up at present N ─► frame N+1
                                                            ▲ the cut
 ```
@@ -555,7 +544,7 @@ other kind), and the game skips each screen on its side:
 | The bots path's lobby and its load | `editor_bots::host`, a System Link lobby on the main-menu map | drawn by the game, never shown: the World waits for the level (below) |
 | A level's own opening fade or cutscene | the level's scripts | kept: it is the level's render |
 
-On Studio's side the World keeps its own frame until the game's first
+On Studio's side the World shows progress until the game's first
 frame in the level (`play::world_cut::Cut`). A game names its level's map
 as soon as the cache is read, before the level is drawn, so the map alone
 is not the cut.
@@ -568,6 +557,25 @@ frame only once that frame's present count is higher
 reload Studio asked for (`reload_copy`) starts the wait over; so does
 every new pairing. While it waits, the canvas shows a spinner and the launch or connection
 status at the bottom left (`PlayUi::world_note`, `toasts::loading`).
+
+### Menu work at launch
+
+An editor boot into a level still has a main menu to go to (a round ends, or
+the pause menu quits), and the level and the session use much of what the menu
+does. It skips the campaign level pictures alone
+(`crates/apps/boot/src/menu_work.rs`, `campaign_pictures`):
+
+| Launch step | Editor boot into a level | Why |
+|---|---|---|
+| Campaign level pictures: reading the cards, the game picker's art, `campaign-cards` on mainmenu and their 4x copies | skipped | only the level select draws them. A menu reached from such a game is served mainmenu without them |
+| Map list install (`new_maps::install_at_boot`) | runs | registers the paths of store and package levels, Halo 1 and Halo 3 ones too, and mounts packages |
+| Map select (`map_select::prepare_at_boot`) | runs | `game.load` of a Firefight kit, `maps.list` and the publishing of packages written while the game runs read its catalogue |
+| Campaign records (`campaigns::boot_state`) | runs | a campaign level loads with them |
+| Map list growth, button icons and weapon glyphs (`workspace::KitInputs`) | runs | the fonts draw the HUD |
+
+A boot with no level, `--bots N` (its lobby is on the main menu) and every
+player's boot make the pictures. An editor boot does not set
+`Host::levels_only`, which also drops the map select and every kit input.
 
 ### The game at rest
 
@@ -754,12 +762,19 @@ fills the pane with its centre cut to the pane's aspect
 | Studio's frame | the pane's pixels, every frame (`viewport::target_px`) | the editor's vertical lens kept, wider panes show more at the sides (`level_frame::fit_aspect`) |
 | The game's frame (Play) | the pane's pixels once they have held 300 ms: `Play::drive_pane_size` sends `host.window.resize {width, height}` (clamped to 64..16384) once per size and game (`Pairing.pane`, `play::pane_size::Fit`); until a frame of the new size arrives the old one fills the pane cropped | the game is Hor+ at 4:3 and wider (the same vertical lens), and keeps the horizontal lens in a narrower pane (`canvas_fit::Lens::for_window`); `Pose::of` sends the lens that draws the viewport's vertical field at the frame's aspect |
 
+Studio measures below the toolbar and above the footer for both launch
+and resize. The game takes the initial size in physical pixels. If the
+first frame already fits, Studio skips the initial resize request.
+
 `view.stats`' `picture` gives the pane's pixels against the frame's
 (`pane`, `frame`, `shown` (the part of the frame on show), both aspects
 and `cropped`;
-`pane_size::Drawn`). A paused game, or one kept warm, shows its last frame
-with no line under it: no size, no rate, no "no new frame"
-(`ui::game_view::line`, `still`).
+`pane_size::Drawn`). Both windows keep the picture quiet while the game
+is held, paused or warm. The two-second stall timer excludes that time.
+While the game reports a map load, the line gives its stage and percentage.
+If load updates stop for two seconds the pane can warn again. The transport
+age in `game.status` always measures the actual frame age
+(`ui::game_view::FrameWait`).
 
 ### Input
 
@@ -1175,6 +1190,7 @@ Studio ([agent-api.md](agent-api/agent-api.md)):
 | `forge.variant.place`, `forge.variant.move`, `forge.variant.delete` | act | a Forge document edit, sent to the launched game in Forge as `forge.propose` ([agent-api-workspace.md](agent-api/agent-api-workspace.md)) (built) |
 | `game.camera {mode: player \| free \| editor, eye?, yaw?, pitch?}` | act | the launched game's camera; `eye` (with optional `yaw`, `pitch`) places a free view; refused unless the session is a launched game (built) |
 | `game.snapshot {out}` | act | the panel's newest frame as a PNG, refused in a Git checkout (built) |
+| `game.wait_frame {timeout_ms, level?, after_frames?, min_tick?}` | read | wait for the first frame or a later frame at the requested tick or beyond |
 
 `game.play` and F5 start the launched game as `game.start` does (`Play::start_own`) when there is no session.
 

@@ -116,6 +116,15 @@ its own controls until released.
 `Figure` (`play/figure.rs`, `play.state`'s `figure`): he stays in the game's own
 world at rest, where he stood, in the pose of the animation channels read, with
 his weapon, drawn by the game. The next Play (Walk here, Launch, F5) replaces him.
+A Play pressed while Stop is still reading him wins: the mount goes
+out and the read's answer keeps no figure and sends no unmount
+(`Play::overtake_figure_read`).
+
+If Play arrives while the held level is checking its initial edit journal,
+Studio keeps the requested position for that map. Once the journal answers,
+Studio checks the move again before mounting. A changed map, Stop or a
+newer play command cancels the pending walk. A nonempty journal still
+requires the owner's decision in Patches (`Play::take_requests`).
 
 **Stop** (Shift+F5) unmounts the simulation of the game the editor
 started (`sim.mount {mounted: false}`): the game stays booted, following the

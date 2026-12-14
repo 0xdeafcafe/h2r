@@ -302,7 +302,10 @@ round), and its next `hunt` heads for that
 team's base (team 0's until one is set); `team_lives` sets one team's
 shared pool and `lives` the one-team pool or a player's own lives, in
 the director, so its next respawns spend from the new count (a team at 0
-waits for the wave to end). It is appended at the tick after the last one
+waits for the wave to end). `skull` sets the skull in the game and in the
+director's mask, so `director.skulls`, the HUD's skull slots and the
+score's skull factor have it; a new set switches it off if it is one of
+the set's round skulls and the match did not begin with it. It is appended at the tick after the last one
 the runtime stepped, with the author `agent`, and applied before that
 tick like the director's own. `director: "hold"` stops the director
 stepping, so only appended commands reach the game; `"run"` starts it

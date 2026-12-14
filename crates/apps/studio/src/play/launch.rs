@@ -513,7 +513,7 @@ pub struct Launch {
     /// `--map-variant`: the `.h2mapvariant` the Forge session opens with.
     pub map_variant_file: Option<PathBuf>,
     /// `--editor-size WxH`: the size of the World view the picture fills,
-    /// in points (only with `editor`).
+    /// in pixels (only with `editor`).
     pub size: Option<[u32; 2]>,
     /// `--editor-hold`: the game pauses as its level loads, before the World
     /// is told it runs (docs/apps/studio/game-view.md, "Own mode"). Only

@@ -17,6 +17,8 @@ pub use game::*;
 mod beside;
 mod controller_lights;
 mod idle_audio;
+// Which main menu work a launch does (menu_work.rs).
+mod menu_work;
 // The game's content packages and `packages.list` (packages.rs).
 pub mod packages;
 // `store.status`: the tag store and the maps it serves (store_status.rs).
@@ -856,8 +858,15 @@ fn run_configured(
     let level_builds = cfg.levels.as_ref().map(|l| l.builds.clone());
     // Our campaigns' level pictures, added to mainmenu as the VFS serves it
     // (docs/games/h1-runtime/campaign-picker.md, "Pictures").
-    // A host without a menu needs no pictures.
-    let cards = campaigns.as_ref().filter(|_| has_menu).and_then(|s| {
+    // A host without a menu needs no pictures, nor does an editor boot into
+    // a level (menu_work.rs).
+    let pictures = menu_work::campaign_pictures(
+        has_menu,
+        level_boot::editor(),
+        host.level.is_some(),
+        editor_request.is_some(),
+    );
+    let cards = campaigns.as_ref().filter(|_| pictures).and_then(|s| {
         let levels: Vec<(String, String)> = s
             .built
             .iter()
