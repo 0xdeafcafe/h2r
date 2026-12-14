@@ -35,11 +35,11 @@ impl App {
                 }
                 Action::Save
             }
-            Doc::GameSetup => {
-                let what = match self.game_setup.page {
-                    super::game_setup::SetupPage::Skulls => super::game_setup::Saved::Skulls,
-                    super::game_setup::SetupPage::Campaigns => super::game_setup::Saved::Campaign,
-                    super::game_setup::SetupPage::Variants => super::game_setup::Saved::Variants,
+            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => {
+                let what = match doc {
+                    Doc::Skulls => super::game_setup::Saved::Skulls,
+                    Doc::Campaigns => super::game_setup::Saved::Campaign,
+                    _ => super::game_setup::Saved::Variants,
                 };
                 Action::GameSetup(super::game_setup::SetupAction::Save(what))
             }

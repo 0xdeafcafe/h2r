@@ -316,19 +316,11 @@ fn content_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("fonts") => actions.push(Action::OpenPage("fonts".into())),
         Some("lightmaps") => actions.push(Action::OpenLightmaps),
         Some("imports") => actions.push(Action::Row(Row::Imports)),
-        Some("rules-script") => actions.push(Action::Row(Row::RulesScript)),
+        Some("rules-script") => actions.push(Action::OpenPage("rules".into())),
         Some("forge") => actions.push(Action::OpenForge),
         Some("game-modes") => actions.push(Action::GameSetup(SetupAction::Hub(true))),
-        Some("game-variants") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
-            crate::app::game_setup::SetupPage::Variants,
-        ))),
-        Some("skulls") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
-            crate::app::game_setup::SetupPage::Skulls,
-        ))),
-        Some("campaigns") => actions.push(Action::GameSetup(crate::app::game_setup::SetupAction::Page(
-            crate::app::game_setup::SetupPage::Campaigns,
-        ))),
-        Some("playlists") => actions.push(Action::Row(Row::Playlists)),
+        // Every Rules row is a tab of its own, opened by its key.
+        Some(id @ ("game-variants" | "skulls" | "campaigns" | "playlists")) => actions.push(Action::OpenPage(id.into())),
         _ => {}
     }
 }

@@ -793,7 +793,9 @@ impl Action {
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // The script's text stays in the editor when its tab closes.
             // A variant with unsaved edits refuses to close (`App::close_doc`).
-            Action::CloseDoc(Doc::Rules | Doc::Voice | Doc::Forge | Doc::GameSetup | Doc::SourceAsset(_)) => None,
+            Action::CloseDoc(
+                Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameVariants | Doc::SourceAsset(_),
+            ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
         }

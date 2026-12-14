@@ -195,10 +195,14 @@ fn open(app: &mut App, p: &P) -> Reply {
 /// `shell.open {page}`: a page by its key, as `shell.tabs` lists it under
 /// `frame.strip` ([`App::open_page`], run as [`Action::OpenPage`], the
 /// menu rows' and the strip's own command): `home`, `world`, `tags`,
-/// `scripts`, `cinematics`, a link page (`session`, `rendering`,
-/// `objects`, `devices`, `vr`, `films`, `packages`, `strings`, `fonts`),
-/// `ui` and `hud` (open with nothing in them), an open tab's key or id, or
-/// a tool document's id that opens it. There is one of each page: a page
+/// `scripts` and `cinematics` (or `scripts:<map>`, `cinematics:<map>`), a
+/// link page (`session`, `rendering`, `objects`, `devices`, `vr`, `films`,
+/// `packages`, `strings`, `fonts`), a single-instance tab open with
+/// nothing in it (`ui`, `hud`, `playlists`, `rules`, `skulls`,
+/// `campaigns`, `game-variants`), an open tab's key or id, a tool
+/// document's id that opens it, or an item's id (`film:<path>`,
+/// `shot:<path>`, `forge:<map>:<file>`, `tag:<group>:<path>`, a package,
+/// an item, a voice). There is one of each page: a page
 /// already open comes forward. Any other key is refused with the reason.
 fn open_page(app: &mut App, p: &P, page: &str, discard: bool) -> Reply {
     if p.has("asset") || p.has("tag") || p.has("map") {

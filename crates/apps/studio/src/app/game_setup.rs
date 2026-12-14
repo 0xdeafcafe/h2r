@@ -1,6 +1,8 @@
-//! Game setup in Studio (docs/apps/studio/game-setup.md): the skull sets
-//! and campaigns of the Game setup document (`Doc::GameSetup`), and the Firefight and Siege
-//! tools of the Map home. Each saves as content of the edit target: a
+//! Game setup in Studio (docs/apps/studio/game-setup.md): the skull sets,
+//! the campaigns and the game variants, each a tab of its own
+//! (`Doc::Skulls`, `Doc::Campaigns`, `Doc::GameVariants`, opened by page
+//! key with `App::open_page`), and the Firefight and Siege tools of the
+//! Map home. Each saves as content of the edit target: a
 //! skull set and a campaign as a `data` item, a Firefight or Siege setup as
 //! the open map's map variant (`map-variant` item). The Game variants page
 //! makes `.h2variant` files of the game's `game-variants` folder.
@@ -138,44 +140,9 @@ impl Check {
     }
 }
 
-/// Game setup's pages, one document (`Doc::GameSetup`) on the Engine
-/// bench: the skull sets and the campaigns.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SetupPage {
-    #[default]
-    Skulls,
-    Campaigns,
-    Variants,
-}
-
-impl SetupPage {
-    pub const ALL: [Self; 3] = [Self::Skulls, Self::Campaigns, Self::Variants];
-
-    /// The page's tab id after `game-setup:` (`shell.tabs`).
-    pub fn slug(self) -> &'static str {
-        match self {
-            Self::Skulls => "skulls",
-            Self::Campaigns => "campaigns",
-            Self::Variants => "game-variants",
-        }
-    }
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Skulls => "Skulls",
-            Self::Campaigns => "Campaigns",
-            Self::Variants => "Game variants",
-        }
-    }
-}
-
 /// The game setup's state in the App.
 #[derive(Default)]
 pub struct GameSetup {
-    /// The page the document shows.
-    pub page: SetupPage,
-    /// The document's tab is open.
-    pub opened: bool,
     pub skulls: skulls::SkullsPage,
     pub campaign: campaign::CampaignEditor,
     pub variants: game_variants::VariantsPage,
@@ -197,7 +164,6 @@ pub struct GameSetup {
 /// functions.
 #[derive(Clone, Debug, PartialEq)]
 pub enum SetupAction {
-    Page(SetupPage),
     Skulls(skulls::SkullsEdit),
     Campaign(campaign::CampaignEdit),
     Firefight(firefight::FirefightEdit),
@@ -245,12 +211,6 @@ impl super::App {
     /// [`super::Action::GameSetup`].
     pub(super) fn run_game_setup(&mut self, action: SetupAction) {
         let done = match action {
-            SetupAction::Page(page) => {
-                self.game_setup.page = page;
-                self.game_setup.opened = true;
-                self.open_doc(super::Doc::GameSetup);
-                Ok(())
-            }
             SetupAction::Skulls(edit) => self.game_setup.skulls.apply(edit),
             SetupAction::Campaign(edit) => self.game_setup.campaign.apply(edit),
             SetupAction::Firefight(edit) => self.firefight_edit(edit),

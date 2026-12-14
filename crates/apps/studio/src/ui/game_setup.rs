@@ -15,7 +15,7 @@ use crate::app::game_setup::firefight::{self as ff, FirefightEdit, Supply, Suppl
 use crate::app::game_setup::siege::{self, Side, SiegeEdit};
 use crate::app::game_setup::skulls::{Card, Listed, SkullsEdit, cards};
 use crate::app::game_setup::game_variants::{Picker, VariantsEdit, VariantsPage};
-use crate::app::game_setup::{Check, MapMode, Saved, SetupAction, SetupPage};
+use crate::app::game_setup::{Check, MapMode, Saved, SetupAction};
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
 use crate::ui::controls;
@@ -99,19 +99,14 @@ fn save_row(row: &mut controls::ActionGroup, app: &App, id: &str, dirty: bool, r
     clicked
 }
 
-/// The page switch at the head of the Game setup list, under the way back
-/// to every game type and mode (Firefight and Siege are map editors, not
-/// pages here).
-pub fn page_switch(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
+/// The way back to every game type and mode at the head of a Game setup
+/// tab's list. Skulls, Campaigns and Game variants are tabs of their own
+/// (`App::open_page`): no switch between them here.
+pub fn page_switch(ui: &Ui, _app: &App, actions: &mut Vec<Action>) {
     if controls::ghost(ui, &format!("{} Browse rules...", icon::SWORDS), "setup-hub") {
         send(actions, SetupAction::Hub(true));
     }
     ui.set_item_tooltip("Browse rule scripts and their map settings");
-    let labels: Vec<&str> = SetupPage::ALL.iter().map(|p| p.label()).collect();
-    let on = SetupPage::ALL.iter().position(|p| *p == app.game_setup.page).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &labels, "setup-page", on) {
-        send(actions, SetupAction::Page(SetupPage::ALL[i]));
-    }
     ui.spacing();
 }
 

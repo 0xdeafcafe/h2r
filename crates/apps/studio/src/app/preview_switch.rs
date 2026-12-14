@@ -127,7 +127,7 @@ impl App {
             Doc::Rules => Err(
                 "a script reloads into Studio's own game".into(),
             ),
-            Doc::GameSetup => Err(
+            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => Err(
                 "a skull set or a campaign has no preview: Play from here starts a mission".into(),
             ),
             Doc::Voice => Err(

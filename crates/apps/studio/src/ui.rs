@@ -147,7 +147,7 @@ use crate::app::shell::Scope;
 use crate::app::shortcuts::{self, Context};
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::Kind as ModalKind;
-use crate::app::{Action, Answer, App, EditChoice, NavAction, SaveTarget, Surface};
+use crate::app::{Action, Answer, App, Doc, EditChoice, NavAction, SaveTarget, Surface};
 use crate::theme::{self, Fonts, icon};
 use crate::viewport::{GizmoOp, Gpu, ViewportView};
 use layout::Keys;
@@ -1353,30 +1353,28 @@ impl Studio {
         }
     }
 
-    /// Game setup's Skulls, Campaigns and Game variants pages (docs/apps/studio/game-setup.md):
-    /// the page switch and the page's list, its cards or missions, and its
-    /// inspector.
-    fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
-        use crate::app::game_setup::SetupPage;
-        let page = app.game_setup.page;
+    /// Game setup's Skulls, Campaigns and Game variants tabs
+    /// (docs/apps/studio/game-setup.md), each its own document `doc`: its
+    /// list, its cards or missions, and its inspector.
+    fn game_setup_windows(&mut self, ui: &Ui, app: &mut App, doc: Doc, r: [frame::Rect; 3], actions: &mut Vec<Action>) {
         let gs = &mut self.game_setup;
         frame::pinned(ui.window("Game setup###game-setup-list"), r[0], WindowFlags::empty()).build(|| {
             game_setup::page_switch(ui, app, actions);
-            match page {
-                SetupPage::Skulls => game_setup::skulls_list(ui, app, gs, actions),
-                SetupPage::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
-                SetupPage::Variants => game_setup::variants_list(ui, app, gs, actions),
+            match doc {
+                Doc::Skulls => game_setup::skulls_list(ui, app, gs, actions),
+                Doc::Campaigns => game_setup::campaign_list(ui, app, gs, actions),
+                _ => game_setup::variants_list(ui, app, gs, actions),
             }
         });
-        frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match page {
-            SetupPage::Skulls => game_setup::skulls_cards(ui, app, actions),
-            SetupPage::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
-            SetupPage::Variants => game_setup::variants_form(ui, app, actions),
+        frame::pinned(ui.window("###game-setup-centre"), r[1], WindowFlags::empty()).build(|| match doc {
+            Doc::Skulls => game_setup::skulls_cards(ui, app, actions),
+            Doc::Campaigns => game_setup::campaign_missions(ui, app, gs, actions),
+            _ => game_setup::variants_form(ui, app, actions),
         });
-        frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match page {
-            SetupPage::Skulls => game_setup::skulls_inspector(ui, app, actions),
-            SetupPage::Campaigns => game_setup::campaign_inspector(ui, app, actions),
-            SetupPage::Variants => game_setup::variants_inspector(ui, app, gs, actions),
+        frame::pinned(ui.window("###game-setup-inspector"), r[2], WindowFlags::empty()).build(|| match doc {
+            Doc::Skulls => game_setup::skulls_inspector(ui, app, actions),
+            Doc::Campaigns => game_setup::campaign_inspector(ui, app, actions),
+            _ => game_setup::variants_inspector(ui, app, gs, actions),
         });
     }
 

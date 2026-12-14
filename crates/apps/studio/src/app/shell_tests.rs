@@ -1041,7 +1041,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Doc(kit)), Body::Dock);
     assert_eq!(
         app.strip_pages(),
-        [Page::World, Page::Tags, Page::Scripts, Page::Cinematics, Page::Doc(kit)]
+        [Page::World, Page::Scripts, Page::Cinematics, Page::Tags, Page::Doc(kit)]
     );
 
     app.dispatch(Action::NewHopper);
@@ -1125,7 +1125,8 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
     assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
     assert_eq!(app.page_body(app.front_page()), Body::Bench);
     let (keys, lit) = strip(&app);
-    assert_eq!(keys, ["world", "tags", "scripts", "cinematics", "vr"]);
+    let map = app.loaded_map().unwrap().to_owned();
+    assert_eq!(keys, ["world".to_owned(), format!("scripts:{map}"), format!("cinematics:{map}"), "tags".into(), "vr".into()]);
     assert_eq!(lit, ["vr"], "one tab lit, the page the body draws");
     assert_eq!(app.frame_view()["body"], "bench");
 

@@ -17,7 +17,7 @@ use crate::app::frame::sync::{brought_by, off_chain};
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
 use crate::app::level_tab::LevelTab;
-use crate::app::{Action, App};
+use crate::app::{Action, App, ToolKind};
 
 /// How many disagreements [`BodyCheck`] keeps.
 const KEPT: usize = 32;
@@ -244,6 +244,77 @@ fn wide_surface(surface: Surface) -> bool {
     )
 }
 
+/// Where a deep link goes ([`App::go`]).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Dest {
+    /// A page or an item by its key ([`App::open_page`]).
+    Key(String),
+    /// A document's tab: brought forward when open, else opened.
+    Doc(Doc),
+    /// A tag (`tag:<group>:<path>`) with one of its fields shown: a
+    /// Problems row's finding.
+    Field { asset: String, field: String },
+    /// The page a tool's document is on ([`tool_key`]).
+    Tool(ToolKind),
+    /// World in front, for a route that edits the level
+    /// ([`App::open_world`]).
+    Level,
+    /// One hop along the chain on a lens ([`App::hop_to`]).
+    Hop { address: Address, lens: String },
+}
+
+/// The single-instance tabs `key` names: their tab opens with nothing in
+/// it when their editor holds nothing, and stays until it is closed.
+pub fn single_doc(key: &str) -> Option<Doc> {
+    Some(match key {
+        "ui" => Doc::Ui,
+        "hud" => Doc::Hud,
+        "playlists" => Doc::Playlists,
+        "rules" => Doc::Rules,
+        "skulls" => Doc::Skulls,
+        "campaigns" => Doc::Campaigns,
+        "game-variants" => Doc::GameVariants,
+        _ => return None,
+    })
+}
+
+/// The level page `key` names (`scripts`, `cinematics`, or one bound to a
+/// map, `scripts:<map>`), with that map.
+pub fn level_page(key: &str) -> Option<(Page, Option<&str>)> {
+    let (word, map) = match key.split_once(':') {
+        Some((word, map)) if !map.is_empty() => (word, Some(map)),
+        Some(_) => return None,
+        None => (key, None),
+    };
+    let page = match word {
+        "scripts" => Page::Scripts,
+        "cinematics" => Page::Cinematics,
+        _ => return None,
+    };
+    Some((page, map))
+}
+
+/// An item id `key` is ([`App::open_page`]): its kind and the rest.
+pub fn item_key(key: &str) -> Option<(&str, &str)> {
+    let (kind, rest) = key.split_once(':')?;
+    let known = matches!(kind, "tag" | "package" | "item" | "voice" | "forge")
+        || kind == crate::app::films::FILM
+        || kind == crate::app::films::SHOT;
+    (known && !rest.is_empty()).then_some((kind, rest))
+}
+
+/// The page a tool's document is on: the level's tools are World's.
+pub fn tool_key(tool: ToolKind) -> &'static str {
+    match tool {
+        ToolKind::Scenario | ToolKind::Tags | ToolKind::Textures => "world",
+        ToolKind::Scripts => "scripts",
+        ToolKind::Playlists => "playlists",
+        ToolKind::UiScreens => "ui",
+        ToolKind::Hud => "hud",
+        ToolKind::Package => "packages",
+    }
+}
+
 impl App {
     /// A tab's stable key: the same for the tab's whole life, whatever its
     /// document shows. The map's tab is `world`; a tool's document its
@@ -275,14 +346,21 @@ impl App {
         }
     }
 
-    /// A page's key, as `shell.tabs` answers it under `frame`.
+    /// A page's key, as `shell.tabs` answers it under `frame`. The level's
+    /// Scripts and Cinematics are its own, `scripts:<map>` and
+    /// `cinematics:<map>`: a key kept across a scenario replacement opens
+    /// nothing on the next one.
     pub fn page_key(&self, page: Page) -> String {
+        let level = |word: &str| match self.loaded_map() {
+            Some(map) => format!("{word}:{map}"),
+            None => word.to_owned(),
+        };
         match page {
             Page::Home => "home".to_owned(),
             Page::World => "world".to_owned(),
             Page::Tags => "tags".to_owned(),
-            Page::Scripts => "scripts".to_owned(),
-            Page::Cinematics => "cinematics".to_owned(),
+            Page::Scripts => level("scripts"),
+            Page::Cinematics => level("cinematics"),
             Page::Link(link) => link.key().to_owned(),
             Page::Doc(doc) => self.doc_key(doc),
         }
@@ -405,19 +483,19 @@ impl App {
         if wide || self.on_repository() { Body::Bench } else { Body::Dock }
     }
 
-    /// The strip's pages, in order: World (pinned, while a level is open),
-    /// Tags, the level's Scripts and Cinematics, the link pages in the
-    /// order they opened (the one in front included), then every other
-    /// open tab in tab order.
+    /// The strip's pages, in order: World (pinned, while a level is open)
+    /// and the level's Scripts and Cinematics beside it, Tags, the link
+    /// pages in the order they opened (the one in front included), then
+    /// every other open tab in tab order.
     pub fn strip_pages(&self) -> Vec<Page> {
         let mut pages = Vec::new();
         if self.tabs.has(Doc::Map) {
             pages.push(Page::World);
         }
-        pages.push(Page::Tags);
         if self.level_tools() {
             pages.extend([Page::Scripts, Page::Cinematics]);
         }
+        pages.push(Page::Tags);
         let mut links: Vec<LinkPage> = self.tabs.links.iter().map(|(page, _)| *page).collect();
         if let Page::Link(front) = self.front_page()
             && !links.contains(&front)
@@ -448,16 +526,24 @@ impl App {
         }
     }
 
-    /// Bring the page `key` names to the front, the one way every menu row,
-    /// strip click and `shell.open {page}` opens a page
-    /// ([`Action::OpenPage`]):
+    /// Bring the page `key` names to the front: the one resolver every
+    /// menu row, strip click, deep link and `shell.open {page}` goes
+    /// through ([`Action::OpenPage`], [`Self::go`]):
     ///
     /// - a link page, opened on the link it was left on, else its first;
-    /// - `home`, `tags` (the Tags home), `world`, `scripts`, `cinematics`;
-    /// - `ui` and `hud`: their tool's tab, opened with no screen or HUD in
-    ///   it when none is ([`Tabs::hold`](super::Tabs::hold));
+    /// - `home`, `tags` (the Tags home), `world`;
+    /// - the level's `scripts` and `cinematics`, or `scripts:<map>` and
+    ///   `cinematics:<map>`, refused when `<map>` is not the level open;
+    /// - a single-instance tab, opened empty when nothing is in it
+    ///   ([`single_doc`]): `ui`, `hud`, `playlists`, `rules`, `skulls`,
+    ///   `campaigns`, `game-variants`;
     /// - an open tab by its key ([`Self::doc_key`]), or a tool document's
-    ///   id (`playlists`, `rules`) that opens it.
+    ///   id that opens it;
+    /// - an item by its id: a film (`film:<path>`, played as a double-click
+    ///   plays it, asking before it replaces a session), a screenshot
+    ///   (`shot:<path>`), a map variant (`forge:<map>:<file>`, in Forge's
+    ///   document), a tag (`tag:<group>:<path>`, or a closed tab's
+    ///   `tag:<map>:<group>:<path>`), a package, an item or a voice.
     ///
     /// A page already open comes forward: there is one of each. `Err`
     /// names a key no page has, or a page that cannot open now.
@@ -475,22 +561,26 @@ impl App {
                 self.show_tags_home();
                 return Ok(());
             }
-            "world" | "scripts" | "cinematics" => return self.open_level_page(key),
-            "ui" | "hud" => {
-                let doc = if key == "ui" { Doc::Ui } else { Doc::Hud };
-                self.frame.home = false;
-                self.frame.repository = false;
-                self.tabs.hold(doc);
-                self.sync_tool_tabs(false);
-                self.dispatch(Action::FocusDoc(doc));
-                return Ok(());
-            }
+            "world" => return self.open_level_page(Page::World),
             _ => {}
         }
+        if let Some((page, map)) = level_page(key) {
+            if let Some(map) = map
+                && self.loaded_map() != Some(map)
+            {
+                return Err(format!("{key} is {map}'s: open {map} first"));
+            }
+            return self.open_level_page(page);
+        }
+        if let Some(doc) = single_doc(key) {
+            self.open_single(doc);
+            return Ok(());
+        }
         let open = self.tabs.list().iter().map(|t| t.doc).find(|&d| self.doc_key(d) == key);
-        let doc = open
-            .or_else(|| super::TOOL_DOCS.into_iter().find(|d| d.tool_id() == Some(key)))
-            .ok_or_else(|| format!("no page is {key}: shell.tabs lists the keys under frame.strip"))?;
+        let tool = || super::TOOL_DOCS.into_iter().find(|d| d.tool_id() == Some(key));
+        let Some(doc) = open.or_else(tool) else {
+            return self.open_item(key);
+        };
         let action = if self.tabs.has(doc) { Action::FocusDoc(doc) } else { Action::OpenDoc(doc) };
         self.dispatch(action);
         if !self.tabs.has(doc) {
@@ -500,13 +590,172 @@ impl App {
     }
 
     /// Whether [`Self::open_page`] knows `key`: a fixed page, a link page,
-    /// `ui` or `hud`, an open tab's key or a tool document's id. A known
-    /// key can still be refused (World with no level open).
+    /// the level's pages, a single-instance tab, an open tab's key, a tool
+    /// document's id or an item's id. A known key can still be refused
+    /// (World with no level open, a tag the open level lacks).
     pub fn is_page_key(&self, key: &str) -> bool {
         LinkPage::from_key(key).is_some()
-            || matches!(key, "home" | "tags" | "world" | "scripts" | "cinematics" | "ui" | "hud")
+            || matches!(key, "home" | "tags" | "world")
+            || level_page(key).is_some()
+            || single_doc(key).is_some()
             || self.tabs.list().iter().any(|t| self.doc_key(t.doc) == key)
             || super::TOOL_DOCS.into_iter().any(|d| d.tool_id() == Some(key))
+            || item_key(key).is_some()
+    }
+
+    /// Go where a deep link points ([`Dest`]): every link of a Problems
+    /// row, a review, a pick in the viewport, a reference in a tag or a
+    /// row of a list resolves here and nowhere else, so the same asset
+    /// opens the same tab from any of them. A route that edits the level
+    /// brings World forward ([`Self::open_world`]).
+    pub fn go(&mut self, dest: Dest) -> Result<(), String> {
+        match dest {
+            Dest::Key(key) => self.open_page(&key),
+            Dest::Doc(doc) if self.tabs.has(doc) => {
+                self.dispatch(Action::FocusDoc(doc));
+                Ok(())
+            }
+            Dest::Doc(doc) => {
+                self.dispatch(Action::OpenDoc(doc));
+                if self.tabs.has(doc) { Ok(()) } else { Err(format!("{} did not open", self.doc_id(doc))) }
+            }
+            Dest::Field { asset, field } => {
+                self.open_page(&asset)?;
+                let text = asset.strip_prefix("tag:").unwrap_or(&asset);
+                let tag = crate::app::tag_api::find_tag(&self.tags, text)
+                    .ok_or_else(|| format!("no tag {text} in the open scenario"))?;
+                self.navigate(crate::app::NavAction::Go { tag, path: Some(field), element: None })
+            }
+            Dest::Tool(tool) => match tool_key(tool) {
+                "world" => self.open_world(),
+                key => self.open_page(key),
+            },
+            Dest::Level => self.open_world(),
+            Dest::Hop { address, lens } => {
+                self.hop_to(address, &lens);
+                Ok(())
+            }
+        }
+    }
+
+    /// World in front for a route that edits the open level (a placement
+    /// revealed, block-out, a level tool): World keeps the level's tool it
+    /// was left on, and Scripts or Cinematics give way to it. With no level
+    /// open the Tags home shows instead, where a map's tags are listed.
+    pub fn open_world(&mut self) -> Result<(), String> {
+        if self.tabs.has(Doc::Map) {
+            self.open_level_page(Page::World)
+        } else {
+            self.show_tags_home();
+            Ok(())
+        }
+    }
+
+    /// One hop along the chain from the bench in front, the bench open on
+    /// `lens` (a reference followed in a tag, a row of a tag list): Home
+    /// gives way and a link page it lands on joins the strip.
+    pub fn hop_to(&mut self, address: Address, lens: &str) {
+        self.frame.home = false;
+        let ask = self.frame.repository.then_some("repository");
+        let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), ask);
+        self.frame.chain.hop(Link { address, lens: lens.into(), selection: None, scope });
+        self.sync_pages();
+    }
+
+    /// The next page of the strip in front (`forward`), else the one
+    /// before, wrapping: the keyboard's way to every page, those the
+    /// strip's width hides included.
+    pub fn step_page(&mut self, forward: bool) -> Result<(), String> {
+        let strip = self.strip_pages();
+        if strip.is_empty() {
+            return Err("no page is open".into());
+        }
+        let front = self.front_page();
+        let at = strip.iter().position(|&p| p == front);
+        let n = strip.len();
+        let next = match (at, forward) {
+            (Some(i), true) => (i + 1) % n,
+            (Some(i), false) => (i + n - 1) % n,
+            (None, true) => 0,
+            (None, false) => n - 1,
+        };
+        let key = self.page_key(strip[next]);
+        self.open_page(&key)
+    }
+
+    /// Close the page in front as the strip's **Close page** does: a
+    /// document's tab (its editor asking about unsaved edits first) or a
+    /// link page. World, Tags and the level's Scripts and Cinematics stay.
+    pub fn close_front_page(&mut self) -> Result<(), String> {
+        match self.front_page() {
+            Page::Doc(Doc::Map) | Page::World => Err("World is pinned: File > Close scenario closes it".into()),
+            Page::Doc(doc) => {
+                self.dispatch(Action::CloseDoc(doc));
+                Ok(())
+            }
+            Page::Link(link) => {
+                self.close_link_page(link);
+                Ok(())
+            }
+            page @ (Page::Home | Page::Tags | Page::Scripts | Page::Cinematics) => {
+                Err(format!("{} stays open", self.page_title(page)))
+            }
+        }
+    }
+
+    /// A single-instance tab to the front, open with nothing in it when
+    /// its editor holds nothing ([`Tabs::hold`](super::Tabs::hold)); the
+    /// script's tab is registered before the editor opens a starter or a
+    /// file. Home, the Tags home and the link in front give way.
+    fn open_single(&mut self, doc: Doc) {
+        self.frame.peek = None;
+        self.frame.home = false;
+        self.frame.repository = false;
+        if doc == Doc::Rules {
+            self.rules.opened = true;
+        } else {
+            self.tabs.hold(doc);
+        }
+        self.sync_tool_tabs(false);
+        self.dispatch(Action::FocusDoc(doc));
+    }
+
+    /// An item by its id ([`item_key`]): a capture on the Captures page, a
+    /// map variant, a tag, a package, an item or a voice in its document.
+    fn open_item(&mut self, key: &str) -> Result<(), String> {
+        let no_page = || format!("no page is {key}: shell.tabs lists the keys under frame.strip");
+        let (kind, rest) = item_key(key).ok_or_else(no_page)?;
+        self.frame.home = false;
+        match kind {
+            crate::app::films::FILM => self.open_film(std::path::Path::new(rest)),
+            crate::app::films::SHOT => self.open_shot(std::path::Path::new(rest)),
+            _ => {
+                self.frame.repository = false;
+                let logged = self.logged;
+                match crate::app::assets::AssetId::parse(key) {
+                    Ok(_) => self.open_asset(key, None),
+                    // A tag tab's key names the map it was opened on.
+                    Err(why) => {
+                        let (map, tag) = rest.split_once(':').filter(|_| kind == "tag").ok_or(why)?;
+                        if self.loaded_map() != Some(map) {
+                            return Err(format!("{key} is {map}'s: open {map} first"));
+                        }
+                        let asset = format!("tag:{tag}");
+                        crate::app::assets::AssetId::parse(&asset)?;
+                        self.open_asset(&asset, None);
+                    }
+                }
+                // The opener says why it refused in the log, as an action does.
+                if self.logged > logged
+                    && let Some(line) = self.log.last()
+                    && let editor_core::Status::Error(why) = &line.status
+                {
+                    return Err(why.clone());
+                }
+            }
+        }
+        self.sync_pages();
+        Ok(())
     }
 
     /// The Tags home in front (Content > Tag repo, the strip's Tags):
@@ -525,16 +774,17 @@ impl App {
     /// World, Scripts or Cinematics in front: the open level's pages.
     /// World keeps the level's tool it was left on, unless that is Scripts
     /// or Cinematics, which are pages of their own.
-    fn open_level_page(&mut self, key: &str) -> Result<(), String> {
+    fn open_level_page(&mut self, page: Page) -> Result<(), String> {
+        let word = self.page_title(page).to_lowercase();
         if !self.tabs.has(Doc::Map) {
-            return Err(format!("{key} is the open level's: open a scenario first"));
+            return Err(format!("{word} is the open level's: open a scenario first"));
         }
-        if key != "world" && !self.level_tools() {
-            return Err(format!("{key} is a Halo 2 level's: open one first"));
+        if page != Page::World && !self.level_tools() {
+            return Err(format!("{word} is a Halo 2 level's: open one first"));
         }
-        let tab = match (key, self.level_tab().unwrap_or_default()) {
-            ("scripts", _) => LevelTab::Scripts,
-            ("cinematics", _) => LevelTab::Cinematics,
+        let tab = match (page, self.level_tab().unwrap_or_default()) {
+            (Page::Scripts, _) => LevelTab::Scripts,
+            (Page::Cinematics, _) => LevelTab::Cinematics,
             (_, LevelTab::Scripts | LevelTab::Cinematics) => LevelTab::Outliner,
             (_, kept) => kept,
         };

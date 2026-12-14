@@ -43,7 +43,7 @@ use super::textures::BitmapAction;
 use super::{Action, App, Pick, TagAction, ToolKind};
 
 mod view;
-pub use view::{Body, LinkPage, Mismatch, Page};
+pub use view::{Body, Dest, LinkPage, Mismatch, Page};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
 /// (writes of the tag's bytes), and the editor of the tag's kind whose
@@ -106,9 +106,14 @@ pub enum Doc {
     Voice,
     /// The Forge map variant open as a document (`app::forge_variants`).
     Forge,
-    /// Game setup's Skulls and Campaigns pages (`app::game_setup`,
-    /// docs/apps/studio/game-setup.md).
-    GameSetup,
+    /// The skull sets (`app::game_setup::skulls`): a tab of its own, open
+    /// with no set in it until one is picked (docs/apps/studio/game-setup.md).
+    Skulls,
+    /// The campaigns (`app::game_setup::campaign`), a tab of its own.
+    Campaigns,
+    /// The game variants (`app::game_setup::game_variants`), a tab of its
+    /// own: the Game content page draws in it.
+    GameVariants,
     /// The focused package manifest and its items.
     Package,
     /// A tag of the open map, in the editor its group gets.
@@ -299,14 +304,16 @@ impl Default for Scopes {
 }
 
 /// The tools' documents, in the order their tabs are first given.
-pub const TOOL_DOCS: [Doc; 9] = [
+pub const TOOL_DOCS: [Doc; 11] = [
     Doc::Map,
     Doc::Playlists,
     Doc::Ui,
     Doc::Hud,
     Doc::Rules,
     Doc::Voice,
-    Doc::GameSetup,
+    Doc::Skulls,
+    Doc::Campaigns,
+    Doc::GameVariants,
     Doc::Forge,
     Doc::Package,
 ];
@@ -325,8 +332,8 @@ impl Doc {
             // The voice document draws over the field panel's surface,
             // as the sound editor does (`ui::voices::window`).
             Doc::Voice => ToolKind::Tags,
-            // Its pages draw over the Engine bench, as the script does.
-            Doc::GameSetup => ToolKind::Playlists,
+            // Game setup's tabs draw over the Engine bench, as the script does.
+            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => ToolKind::Playlists,
             // The variant's window draws over the same surface.
             Doc::Forge => ToolKind::Tags,
             Doc::Package => ToolKind::Package,
@@ -343,7 +350,9 @@ impl Doc {
             Doc::Hud => "hud",
             Doc::Rules => "rules",
             Doc::Voice => "voice",
-            Doc::GameSetup => "game-setup",
+            Doc::Skulls => "skulls",
+            Doc::Campaigns => "campaigns",
+            Doc::GameVariants => "game-variants",
             Doc::Forge => "forge",
             Doc::SourceAsset(_) => "item",
             Doc::Package => "package",
@@ -587,7 +596,6 @@ impl App {
             },
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Doc::Voice => format!("voice:{}", self.voices.doc.as_deref().unwrap_or_default()),
-            Doc::GameSetup => format!("game-setup:{}", self.game_setup.page.slug()),
             Doc::Forge => self
                 .forge_variants
                 .open
@@ -603,12 +611,8 @@ impl App {
     /// The open tab `id` names: [`Self::doc_id`], the tool document's own
     /// name when its tab was opened from an item, or a tag's `0x...` id.
     pub fn find_doc(&self, id: &str) -> Option<Doc> {
-        // A page's id as its title spells it (`game-setup:game variants`)
-        // names it too.
-        let page = |text: &str| text.to_lowercase().replace([' ', '_', '-'], "");
         self.tabs.list().iter().map(|t| t.doc).find(|&d| {
             self.doc_id(d) == id
-                || d == Doc::GameSetup && page(id) == page(&format!("game-setup:{}", self.game_setup.page.label()))
                 || matches!(d, Doc::Tag(t) if format!("{:#010x}", t.0).eq_ignore_ascii_case(id))
                 || d.tool_id().is_some_and(|t| t == id)
         })
@@ -634,7 +638,9 @@ impl App {
                 .as_ref()
                 .map_or_else(|| "HUD".to_owned(), |s| s.name.clone()),
             Doc::Rules => self.rules.title.clone(),
-            Doc::GameSetup => self.game_setup.page.label().to_owned(),
+            Doc::Skulls => "Skulls".to_owned(),
+            Doc::Campaigns => "Campaigns".to_owned(),
+            Doc::GameVariants => "Game variants".to_owned(),
             Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
             Doc::Voice => self
                 .voices
@@ -668,12 +674,11 @@ impl App {
             // Lines that are said and not kept are the batch's, not a
             // document's edits: nothing to ask about on close.
             Doc::Voice => false,
-            // The tab shows one page, and its mark is that page's.
-            Doc::GameSetup => match self.game_setup.page {
-                super::game_setup::SetupPage::Skulls => self.game_setup.skulls.dirty(),
-                super::game_setup::SetupPage::Campaigns => self.game_setup.campaign.dirty(),
-                super::game_setup::SetupPage::Variants => self.game_setup.variants.dirty(),
-            },
+            // Each tab's mark is its own: the sets, the campaign, the
+            // variant, whichever tab is in front.
+            Doc::Skulls => self.game_setup.skulls.dirty(),
+            Doc::Campaigns => self.game_setup.campaign.dirty(),
+            Doc::GameVariants => self.game_setup.variants.dirty(),
             Doc::Forge => self.forge_variants.open.as_ref().is_some_and(|open| open.dirty()),
             Doc::Map => self.tool_dirty(ToolKind::Scenario) || self.tool_dirty(ToolKind::Textures),
             other => self.tool_dirty(other.holder().expect("a tool document")),
@@ -709,7 +714,7 @@ impl App {
             Doc::Rules => (false, false),
             Doc::SourceAsset(_) => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
             // A voice's lines are rows: Remove takes one away.
-            Doc::Voice | Doc::Package | Doc::GameSetup => (false, false),
+            Doc::Voice | Doc::Package | Doc::Skulls | Doc::Campaigns | Doc::GameVariants => (false, false),
             // Each field edit is a step of the variant's own stack.
             Doc::Forge => self
                 .forge_variants
@@ -730,12 +735,14 @@ impl App {
     fn tool_doc_open(&self, doc: Doc) -> bool {
         match doc {
             Doc::Map => self.session.is_open() || self.loaded_halo1().is_some(),
-            Doc::Playlists => self.hoppers.is_open(),
+            Doc::Playlists => self.hoppers.is_open() || self.tabs.held(doc),
             Doc::Ui => self.ui_screens.pick.is_some() || self.tabs.held(doc),
             Doc::Hud => self.hud.session.is_some() || self.tabs.held(doc),
             Doc::Rules => self.rules.opened,
             Doc::Voice => self.voices.doc.is_some(),
-            Doc::GameSetup => self.game_setup.opened,
+            // Open from their page key until closed; what they edit stays
+            // in `game_setup` either way.
+            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => self.tabs.held(doc),
             Doc::Forge => self.forge_variants.open.is_some(),
             Doc::Package => self.package_document.id().is_some(),
             Doc::Tag(_) => false,
@@ -932,7 +939,7 @@ impl App {
     /// their windows draw over.
     pub fn doc_scope(&self, doc: Doc) -> Scope {
         match doc {
-            Doc::Voice | Doc::GameSetup => Scope::Engine,
+            Doc::Voice | Doc::Skulls | Doc::Campaigns | Doc::GameVariants => Scope::Engine,
             Doc::Forge => Scope::Level,
             other => Scope::of_tool(self.doc_tool(other)),
         }
@@ -1237,8 +1244,9 @@ impl App {
             Doc::Rules => self.rules.opened = false,
             // The batch keeps its rows for the next open.
             Doc::Voice => self.voices.doc = None,
-            // The sets and the campaign stay for the next open.
-            Doc::GameSetup => self.game_setup.opened = false,
+            // The sets, the campaign and the variant stay for the next
+            // open; the tab lets go of its hold below.
+            Doc::Skulls | Doc::Campaigns | Doc::GameVariants => {}
             Doc::Forge => {
                 self.forge_variants.open = None;
                 self.forge_variants.picker = false;
@@ -1377,7 +1385,7 @@ impl App {
             }
             return;
         }
-        if doc == Doc::GameSetup {
+        if matches!(doc, Doc::Skulls | Doc::Campaigns | Doc::GameVariants) {
             return self.info("game setup edits have no undo: change the value back");
         }
         if doc == Doc::Voice {
