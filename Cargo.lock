@@ -4618,6 +4618,7 @@ dependencies = [
  "sim-objects",
  "sim-tags",
  "sim-world",
+ "tags",
  "xbe",
  "xiso",
 ]
