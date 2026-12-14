@@ -285,12 +285,13 @@ order and before the objective's:
 | the team's lives at or under its living players (the bot and teammates in view or marked) | hold home within `REGROUP_RADIUS` (3) |
 | shield (at most 1) plus health under the name's fall-back line | hold home within `FALLBACK_RADIUS` (2.5) |
 | between waves, within the errand radius of home, and not at a drop zone alone | none: the bot rearms, collects grenades and roams as in any game |
-| fighting, no living enemy actor within the hold radius of home, no enemy in sight, and that for `HUNT_AFTER` (120 ticks, 4 s) | hunt: `Goal::Hunt` for the nearest living actor |
+| fighting, no enemy in sight, and that for `HUNT_AFTER` (120 ticks, 4 s) | hunt: `Goal::Hunt` for the nearest living actor |
 | otherwise | hold home within the name's hold radius |
 
 The first two rows come first: a bot short of lives or hurt holds and never
-hunts. Fighting, an enemy actor inside the hold radius of home, or any enemy
-the bot sees, is a fight to defend, so it holds and the wait starts again.
+hunts. Fighting, any enemy the bot sees is a fight to defend, so it holds and
+the wait starts again. An actor near home that stays out of sight, behind a
+wall of the base, is hunted like a far one: the bot walks round to it.
 The nearest actor is by straight-line distance from the bot, not by path.
 
 The bot keeps the actor it picked while that actor lives, and picks again

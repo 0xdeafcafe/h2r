@@ -46,8 +46,8 @@ pub const FALLBACK_RADIUS: f32 = 2.5;
 /// A point this near a drop zone outside the hold radius is the drop
 /// zone's.
 pub const DROP_NEAR: f32 = 8.0;
-/// Fighting, with no enemy actor near home and none in sight for this many
-/// ticks (4 s), a bot goes out to hunt the nearest.
+/// Fighting, with no enemy in sight for this many ticks (4 s), a bot goes
+/// out to hunt the nearest actor, one near home that it cannot see included.
 pub const HUNT_AFTER: u32 = 120;
 /// Within this far of the actor it hunts (world units), the bot turns to
 /// face it, so the notice cone picks it up.
@@ -265,8 +265,8 @@ pub struct State {
     /// Walking back inside the hold radius: between waves it is not free
     /// again until there.
     returning: bool,
-    /// The tick the bot last had nothing to defend against: no enemy
-    /// actor within the hold radius of home and none in sight.
+    /// The tick the bot last had nothing to defend against: no enemy in
+    /// sight.
     quiet_since: Option<u32>,
     /// The actor it is hunting and the tick it was picked.
     hunted: Option<(u32, u32)>,
@@ -295,13 +295,14 @@ impl State {
         self.hunted = None;
     }
 
-    /// While fighting, the hunt: `None` to hold as usual (an enemy actor
-    /// within `hold` of `home`, an enemy in `seen`, or not yet
-    /// [`HUNT_AFTER`] ticks of quiet), otherwise [`Goal::Hunt`] for the
-    /// nearest living actor, kept while it lives.
-    fn hunt(&mut self, p: &Perception, me: &Me, home: Vec3, hold: f32, seen: &[Seen]) -> Option<Goal> {
+    /// While fighting, the hunt: `None` to hold as usual (an enemy in
+    /// `seen`, or not yet [`HUNT_AFTER`] ticks of quiet), otherwise
+    /// [`Goal::Hunt`] for the nearest living actor, kept while it lives. An
+    /// actor near home that stays out of sight (behind a wall of the base)
+    /// is hunted like any other, so the bot walks round to it.
+    fn hunt(&mut self, p: &Perception, me: &Me, seen: &[Seen]) -> Option<Goal> {
         let actors = || p.others.iter().filter(|o| is_actor(o.id));
-        if !seen.is_empty() || actors().any(|o| dist(o.position, home) <= hold) {
+        if !seen.is_empty() {
             self.stand_down();
             return None;
         }
@@ -359,10 +360,9 @@ impl State {
     /// - otherwise hold within [`Traits::hold`] of home. Once outside the
     ///   free area it walks back inside the hold radius before it is free
     ///   again.
-    /// - fighting, with no enemy actor within the hold radius of home, none
-    ///   in `seen` and that for [`HUNT_AFTER`] ticks: hunt the nearest
-    ///   living actor ([`Goal::Hunt`]), the one it picked while it lives;
-    ///   with an enemy near home or in sight it holds as below;
+    /// - fighting, with no enemy in `seen` for [`HUNT_AFTER`] ticks: hunt
+    ///   the nearest living actor ([`Goal::Hunt`]), the one it picked while
+    ///   it lives; with an enemy in sight it holds as below;
     pub fn plan(&mut self, p: &Perception, me: &Me, weights: Option<Weights>, seen: &[Seen]) -> Option<Goal> {
         // Its own handle on the context: the hunt below changes `self`.
         let ctx = self.ctx.clone()?;
@@ -390,7 +390,7 @@ impl State {
             return Some(Goal::Hold(home, FALLBACK_RADIUS));
         }
         if ctx.phase == Phase::Fighting {
-            if let Some(goal) = self.hunt(p, me, home, traits.hold, seen) {
+            if let Some(goal) = self.hunt(p, me, seen) {
                 return Some(goal);
             }
         } else {

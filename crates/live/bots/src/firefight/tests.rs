@@ -511,15 +511,21 @@ fn a_far_enemy_is_hunted_after_four_seconds() {
 }
 
 #[test]
-fn an_enemy_near_home_or_in_sight_is_defended_against() {
+fn an_enemy_in_sight_is_defended_against_and_an_unseen_one_near_home_is_hunted() {
     let hold = Traits::of(None).hold;
+    // An actor inside the hold radius that the bot never sees (the lab's
+    // Elite behind the base wall, 6.5 wu away for three minutes) is hunted
+    // once the wait is over, before a farther one.
     let mut state = fighting();
     let near = [(ACTOR, [hold - 1.0, 0.0, 0.0]), (ACTOR + 1, [50.0, 0.0, 0.0])];
     let (p, me) = at_tick([2.0, 0.0, 0.0], &near, 0);
     assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
-    let (p, me) = at_tick([2.0, 0.0, 0.0], &near, 1000);
-    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hold(HOME, hold)));
-    // One in sight holds too, however far.
+    let (p, me) = at_tick([2.0, 0.0, 0.0], &near, HUNT_AFTER);
+    assert_eq!(state.plan(&p, &me, None, &[]), Some(Goal::Hunt(ACTOR, [hold - 1.0, 0.0, 0.0])));
+    // In sight, it is a fight to defend: the bot holds.
+    let sight = [seen(ACTOR, 3, [hold - 1.0, 0.0, 0.0])];
+    assert_eq!(state.plan(&p, &me, None, &sight), Some(Goal::Hold(HOME, hold)));
+    // One in sight holds, however far.
     let mut state = fighting();
     let far = [(ACTOR, [50.0, 0.0, 0.0])];
     let (p, me) = at_tick([2.0, 0.0, 0.0], &far, 0);
