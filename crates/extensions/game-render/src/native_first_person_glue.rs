@@ -1083,7 +1083,7 @@ fn h3_draws(
             }
         };
         let group = usize::from(aux_for(native.flags, view).is_some());
-        out[group].1.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows) });
+        out[group].1.push(h3_render::objects::Draw { key, palette: native.rows, probe: lit, change_colours: native.change_colours, functions: native.functions, scene_rows: Some(native.scene_rows), sphere: None });
         admissions.push(Admission::Submitted);
     }
     note_admissions("halo3", &admissions);

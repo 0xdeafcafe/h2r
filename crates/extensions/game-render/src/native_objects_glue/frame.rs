@@ -749,7 +749,7 @@ impl H3Draws {
                 probe
             }
         };
-        self.opaque.push(h3_render::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours, functions, scene_rows: None });
+        self.opaque.push(h3_render::objects::Draw { key, palette: section.rows.clone(), probe, change_colours: colours, functions, scene_rows: None, sphere: Some(sphere) });
         true
     }
 }

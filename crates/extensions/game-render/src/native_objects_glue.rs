@@ -3694,6 +3694,8 @@ impl native_render::stage::Stage for ObjectsPass {
     /// representation of it, not a ship over a painting.
     fn mirrors(&self) -> bool { !(self.sky && self.slot == ViewSlot::OpaqueBase) }
 
+    fn probe_objects(&self) -> bool { !self.sky && self.slot == ViewSlot::OpaqueBase }
+
     fn bodies_after(&self) -> u32 { self.bodies_after }
 
     /// A far model of the 3D sky draws on the walk's far layer
@@ -3883,23 +3885,20 @@ impl ObjectsPass {
     fn mirrored_packets(
         &self, t: &gfx::external::ExternalAttachments, request: &native_render::program::ViewInputs,
     ) -> Result<gfx::external::ExternalDraws, &'static str> {
-        let accumulation = texaccum_level(t, self.texaccum)?;
-        let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
-        let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
-        let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
         // A replay that lays the live 3D sky leaves the bodies' painted parts out.
         let bodies: &[(u32, PlannedDraw)] = if native_render::sky_draw::reflecting() { &[] } else { &self.mirror_bodies };
-        if self.draws.iter().chain(&self.mirror_extra).chain(bodies).any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
-            return Err("planned object geometry or material unavailable");
-        }
-        if self.draws.iter().chain(&self.mirror_extra).chain(bodies).any(|(_, d)| d.indices.is_empty()) {
-            return Err("planned object indices empty");
-        }
-        let volume = native_render::frame_graph::mirror::frustum_of(request);
         // A probe face's camera is an ordinary one: its winding stays.
         let turned = native_render::frame_graph::mirror::turned(request);
         let mirror = turned;
+        let probe = (!self.sky && !mirror).then(|| native_render::frame_graph::probe::ObjectCull::new(request));
+        // The eye sits inside the local body. Its mirror-only parts must
+        // never enter the probe, even if a limb crosses a face boundary.
+        let extra: &[(u32, PlannedDraw)] = if probe.is_some() { &[] } else { &self.mirror_extra };
+        let volume = native_render::frame_graph::mirror::frustum_of(request);
         let seen = |draw: &PlannedDraw| {
+            if let Some(cull) = &probe {
+                return self.spheres.get(&draw.instance).is_some_and(|&s| cull.visible(s));
+            }
             self.spheres.get(&draw.instance).is_none_or(|&(c, r)| {
                 volume.may_see(&native_render::world::Aabb { min: [c[0] - r, c[1] - r, c[2] - r], max: [c[0] + r, c[1] + r, c[2] + r] })
             })
@@ -3908,7 +3907,7 @@ impl ObjectsPass {
         // "The painted mask"): the sky's painted cloud layers alone (the
         // draws with a fade band), each whole.
         let painting = native_render::clouds::painting();
-        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(&self.mirror_extra).chain(bodies).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
+        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(extra).chain(bodies).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
             let mut draw = draw.clone();
             if painting {
                 draw.sky_fade = Some(native_render::clouds::PAINT_BAND);
@@ -3931,6 +3930,17 @@ impl ObjectsPass {
                 );
             }
             return Ok(gfx::external::ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() });
+        }
+        // Empty probe faces take no model lock or material lookup.
+        let accumulation = texaccum_level(t, self.texaccum)?;
+        let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
+        let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
+        let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
+        if turned.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
+            return Err("planned object geometry or material unavailable");
+        }
+        if turned.iter().any(|(_, draw)| draw.indices.is_empty()) {
+            return Err("planned object indices empty");
         }
         let view = ViewInputs { size: t.size, ..*request };
         // The frame graph installs the reflected projection for layer 3.
