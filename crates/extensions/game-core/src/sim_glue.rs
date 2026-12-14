@@ -1337,6 +1337,9 @@ fn build_report(inner: &Inner, s: &State) -> Report {
         if let Some(phases) = &mut report.tick_phases {
             let outside = now.outside.since(start.outside);
             phases.set_outside(outside.gaps, outside.slices, outside.preemptions, outside.rows());
+            phases.set_nest(&now.nest.since(&start.nest), |addr| {
+                (engine::guest_owner::system(addr), engine::guest_owner::name(addr))
+            });
             for (name, delta) in engine::store_stats::changes(&now.callouts, &start.callouts) {
                 phases.detail(format!("call/{name}"), delta.ns, delta.calls, None);
             }
@@ -1534,6 +1537,8 @@ struct Costs {
     /// The tick driver's ledger (`sim_bridge::tick::ledger`): time per phase.
     ticks: engine::sim_tick::Ledger,
     outside: timeline::sim_loop::Totals,
+    /// `H2_SIM_NEST=1`: the rows' time by call target (`timeline::nest`).
+    nest: timeline::nest::Totals,
 }
 
 fn costs_now() -> Costs {
@@ -1546,6 +1551,7 @@ fn costs_now() -> Costs {
         phantom: crate::bot_glue::phantom_build_costs(),
         ticks: sim_bridge::tick::ledger(),
         outside: timeline::sim_loop::totals(),
+        nest: timeline::nest::totals(),
     }
 }
 

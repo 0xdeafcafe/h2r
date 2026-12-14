@@ -320,6 +320,8 @@ pub async fn gather_with(
         let started = Instant::now();
         let outcome = {
             let _build = timeline::sim_loop::work("phantom");
+            // `H2_SIM_NEST=1`: its guest calls and Rust pieces by target.
+            let _nest = timeline::nest::row("phantom_build");
             builder.sample_checked(main, cpu, seat)
         };
         BUILD_NS.fetch_add(elapsed_ns(started), Ordering::Relaxed);
@@ -631,8 +633,10 @@ impl Builder {
             seat_input::READ_PADS => 3,
             _ => 4,
         };
+        let nest = timeline::nest::enter(timeline::nest::Kind::Rust, entry);
         let started = Instant::now();
         let outcome = piece(&mut self.exec.runtime().memory(), regs);
+        drop(nest);
         add(&CALL_NS[role], elapsed_ns(started));
         let Err(refusal) = outcome else { return true };
         add(&REFUSED, 1);
@@ -731,7 +735,9 @@ impl Builder {
             let faults = minor_faults();
             let decodes = sim_bridge::sim_native::thread_bsp_decodes();
             let started = Instant::now();
+            let nest = timeline::nest::enter(timeline::nest::Kind::Guest, addr);
             let outcome = exec.call(&mut regs, addr, args);
+            drop(nest);
             add(&CALL_NS[role], elapsed_ns(started));
             add(&CALL_MINOR_FAULTS[role], minor_faults().saturating_sub(faults));
             add(&CALL_BSP_DECODES[role], sim_bridge::sim_native::thread_bsp_decodes().wrapping_sub(decodes));

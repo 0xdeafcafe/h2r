@@ -116,6 +116,10 @@ struct Running {
     entry: Regs,
     render: bool,
     setter: Option<RegisterSetter>,
+    /// The body's frame in a tick row's nested timing (`timeline::nest`):
+    /// open from its start until the body returns, its guest calls below it.
+    /// A render entry has none: it can move between threads.
+    nest: Option<timeline::nest::Frame>,
 }
 
 fn regs(cpu: &CpuAbi) -> Regs {
@@ -207,8 +211,9 @@ pub fn start_with(
 ) -> Result<TransferAbi, GuestFault> {
     let entry = regs(cpu);
     let cx = Cx::new(RtMem(Arc::clone(ctx.runtime())), entry);
+    let nest = timeline::nest::enter(timeline::nest::Kind::Rust, at);
     let fut = make(cx.clone());
-    drive(cpu, ctx, Running { cx, fut, entry, render: false, setter: None }, at)
+    drive(cpu, ctx, Running { cx, fut, entry, render: false, setter: None, nest }, at)
 }
 
 /// Like [`start_with`], for an owned render operation which may migrate
@@ -236,7 +241,7 @@ pub(crate) fn start_render_with(
     let generation = setter_generation(&setter, ctx);
     let mut mem = rt.memory();
     let fut = with_render_memory(&mut *mem, || make(cx.clone()));
-    let mut r = Running { cx, fut, entry, render: true, setter };
+    let mut r = Running { cx, fut, entry, render: true, setter, nest: None };
     let step = poll_render(&mut r, cpu, &rt, &mut mem, generation);
     transfer(cpu, ctx, &mut mem, r, at, step)
 }
@@ -381,7 +386,11 @@ fn transfer(
                 x87_load(cpu, *v);
             }
             let render = r.render;
+            // The callee's frame closes as its registers come back, before
+            // the body runs again.
+            let call = (!render).then(|| timeline::nest::enter(timeline::nest::Kind::Guest, c.target)).flatten();
             let resume = move |cpu: &mut CpuAbi, ctx: &mut ExecCtx| {
+                drop(call);
                 let st0 = x87_result(cpu, before);
                 entry::resume(&r.cx, Regs { st0, ..regs(cpu) });
                 // Whatever the callee popped, the stack is ours again.

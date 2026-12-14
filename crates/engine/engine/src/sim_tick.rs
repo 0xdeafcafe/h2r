@@ -1355,6 +1355,9 @@ pub async fn run_table(
                 }
                 continue;
             }
+            // `H2_SIM_NEST=1`: the row's guest calls and Rust entries by
+            // target, inclusive and exclusive (`timeline::nest`).
+            let _nest = timeline::nest::row(phase.name);
             // A presentation phase draws from the presentation's seeds, in
             // Rust or in the guest.
             let isolate = present == Present::LocalOnly && is_presentation(i);

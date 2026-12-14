@@ -556,6 +556,60 @@ callback), the verification worker's wait and hand-off, the sound, xapi,
 audio-clock and pacer pumps, and the phantom build and bot think each have
 a row, so `named_pct_of_gap` shows how much of the gap has a name. What stays
 in `guest` is guest code on the game thread; `impl.sim.loop-items` splits it
-by main-loop item. A per-system count of guest frames entered per tick (a
-guest-residue ledger) is not built: it needs per-target counts from the
-runner and an address-to-system map in Rust.
+by main-loop item. Inside the tick body and the phantom build,
+[nested timing by call target](#nested-timing-by-call-target) splits each
+row into guest code per target and typed Rust per entry.
+
+## Nested timing by call target
+
+`tick_phases.breakdown` times each callout inclusively, so a callout whose
+target is already typed Rust reads as guest work: the type slot `+40` call
+to `dd360` holds the typed biped update and every guest callee it awaits.
+`H2_SIM_NEST=1` adds `tick_phases.nest`, which splits each row by what
+runs inside it ([sim-metrics.md](sim-metrics.md)).
+
+```
+row objects_before_physics                    self: driver Rust, store copies
+ ├─ guest bc470   object pre update           guest code of bc470
+ │   └─ guest dd360  (type slot +40)          ~0: the runtime answers in Rust
+ │       └─ rust dd360  biped update          typed body, less its awaits
+ │           ├─ guest <callee>                 a guest callee it still awaits
+ │           └─ rust e45e0  BIPED_FALL_UPDATE another typed entry
+ └─ ...
+```
+
+| Frame | Opens | Closes | Key |
+|---|---|---|---|
+| row | each `SYSTEMS` row in `sim_tick::run_table`; `phantom_build` around one seat's `sample_checked` | the row's end | row name |
+| `guest` | a Rust body's guest call: `hooks::entry::transfer`, `sim_bridge::port_callout::finish`, the phantom builder's `exec.call` | the callee's return to the body | target address |
+| `rust` | an async Rust entry (`hooks::entry::start_with`); a phantom input-stage piece | the body's return | entry address |
+
+Exclusive time is inclusive time less the frames directly below. Per row,
+`self_ms_per_tick + guest_ms_per_tick + rust_ms_per_tick = ms_per_tick`.
+A target recursing within a row counts its inclusive time once. Frames
+outside a row are not kept, and rows do not nest.
+
+What the split cannot see:
+
+- A register-level override (not an async entry) runs inside its caller's
+  frame, so its time is that frame's exclusive time. `H2_ENTRY_STATS=1`
+  counts those handlers (`rust-handler`).
+- Guest code reaching guest code directly is one frame: a guest target's
+  exclusive time includes its own guest callees.
+- In `phantom_build` the row's own time includes guest code the second
+  executor runs outside a named call.
+- Render entries move between threads and are never framed.
+- `nest.lost` counts frames closed out of order. Nonzero means some time
+  stayed in a parent frame.
+
+Labels come from `engine::guest_owner`: `system` from the owner map's
+windows (the H, M, L windows of [Method](#method), with its per-function
+overrides) and `name` from its `TARGETS` (the object walks' callees, the
+type slots, the Havok step's calls), then the point table. Unnamed targets,
+such as Havok listeners reached through a vtable, show their address and
+system.
+
+Cost: off, each frame site loads one cached flag. On, each frame costs two
+clock reads and a mutex, and an object walk makes several frames per object.
+Compare a nested run only with another nested run, and take loop times
+from runs without it.
