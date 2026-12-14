@@ -158,15 +158,16 @@ src.raw (local resources, once per hash) --------> PcSet::raws -----+
 |---|---|
 | Slots | the globals in slot 0 (unless the shared map holds them), the scenario next, then the rest in the order given; slot `n`'s salt is `0xe174 + n` |
 | Shared tags | each `shared` entry is a `PcPayload::Shared` slot at its datum's index, at or past `PcKind::shared_base`; a reference to its key resolves there |
+| Aliases | a `Body::Alias` of a whole tag of the set is a `PcPayload::Alias` slot: the owner's address and no size, as the retail maps hold a tag the compiler shared |
 | Mask | 0 with `shared` empty; else `0x01400000` for Vista, `0x03200000` for MCC |
 | Groups | `pc_groups()`: the retail table without `fkcu`, with `pixl` and `mcsr` (no parents), sorted as the retail table is |
-| Errors | a reference to a key in neither the set nor `shared` (naming both tags), an alias body (PC maps have none), a group outside `pc_groups()`, a scenario not in the set, globals in neither, a tag given twice |
+| Errors | a reference to a key in neither the set nor `shared` (naming both tags), an alias of part of a tag or of a tag outside the set, a group outside `pc_groups()`, a scenario not in the set, globals in neither, a tag given twice |
 
 Tests: `src/lay_tests.rs` (**Test**) builds invented tags under real group
 names, parses the image with `PcMap` and reads it back through `PcSource`
 on Vista and MCC: the trees match, a shared reference lands on its slot, a
 shared node is placed once, a local raw is in the file at the pointer, and
-a missing reference and an alias are refused.
+an alias reads back as one, and a missing reference is refused.
 
 ## Left out
 

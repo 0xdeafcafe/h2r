@@ -289,23 +289,26 @@ fn a_reference_to_no_tag_is_refused() {
 }
 
 #[test]
-fn an_alias_is_refused() {
-    let alias = LooseTag {
-        key: key("bitm", "invented\\alias"),
-        body: Body::Alias {
-            owner: globals_key(),
-            offset: 0,
-        },
+fn an_alias_takes_its_owners_address_and_no_size() {
+    let alias = |owner: TagKey, offset| LooseTag {
+        key: key("matg", "invented\\alias"),
+        body: Body::Alias { owner, offset },
     };
-    let err = to_pc_set(
-        &mut Raws,
-        &[globals(), scenario(&globals_key(), false), alias.clone()],
-        &opts(PcKind::Mcc, Vec::new()),
-    )
-    .unwrap_err()
-    .to_string();
-    assert!(err.contains(&alias.key.to_string()), "{err}");
-    assert!(err.contains("no aliases"), "{err}");
+    for kind in [PcKind::Vista, PcKind::Mcc] {
+        let want = alias(globals_key(), 0);
+        let tags = [globals(), scenario(&globals_key(), false), want.clone()];
+        let (_, map) = build(kind, &tags, Vec::new());
+        let (owner, tag) = (*map.tag(id(0)).unwrap(), *map.tag(id(2)).unwrap());
+        assert_eq!((tag.address, tag.size), (owner.address, 0), "{kind}");
+        let mut src = PcSource::with_schema(&map, schema()).unwrap();
+        assert_eq!(src.read(&want.key).unwrap().unwrap(), want, "{kind}");
+    }
+    // Part of a tag, or a tag outside the set, has no PC form.
+    for bad in [alias(globals_key(), 4), alias(key("matg", "invented\\absent"), 0)] {
+        let tags = [globals(), scenario(&globals_key(), false), bad.clone()];
+        let err = to_pc_set(&mut Raws, &tags, &opts(PcKind::Mcc, Vec::new())).unwrap_err().to_string();
+        assert!(err.contains(&bad.key.to_string()), "{err}");
+    }
 }
 
 #[test]

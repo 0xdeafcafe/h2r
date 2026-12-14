@@ -129,6 +129,7 @@ plus the offset from the index header.
 |---|---|---|
 | `PcPayload::Built(block)` | root address; size from the root to the end of its tree | group and datum |
 | `PcPayload::Shared`, at or past `shared_base` | address 0, size 0 | group and datum |
+| `PcPayload::Alias(owner)` | the owner's root address, size 0 | group and datum |
 | `None` | group and datum `-1` | refused |
 
 | Fixup | Writes |

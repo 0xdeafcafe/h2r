@@ -161,11 +161,25 @@ pub fn to_pc_set(src: &mut dyn TagSource, tags: &[LooseTag], opts: &PcOptions) -
         }
         let tree = match &tag.body {
             Body::Tree(t) => t,
-            Body::Alias { owner, .. } => {
-                return Err(invalid(format!(
-                    "{}: an alias of {owner}: PC maps have no aliases",
-                    tag.key
-                )));
+            Body::Alias { owner, offset } => {
+                // A tag the compiler shared whole: the owner's address,
+                // no size.
+                let target = local.get(owner).copied().filter(|_| *offset == 0).ok_or_else(|| {
+                    invalid(format!(
+                        "{}: an alias of {owner} at {offset:#x}: a PC alias is a whole tag of this map",
+                        tag.key
+                    ))
+                })?;
+                if !matches!(tags.iter().find(|t| t.key == *owner), Some(LooseTag { body: Body::Tree(_), .. })) {
+                    return Err(invalid(format!("{}: an alias of {owner}, itself an alias", tag.key)));
+                }
+                slots[slot] = Some(PcSlot {
+                    group: tag.key.group,
+                    id: ids[&tag.key],
+                    name: Some(tag.key.path.clone()),
+                    payload: PcPayload::Alias(target),
+                });
+                continue;
             }
         };
         if tree.nodes.is_empty() {
