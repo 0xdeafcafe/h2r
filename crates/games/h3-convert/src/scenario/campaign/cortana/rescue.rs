@@ -2,7 +2,7 @@
 //! mission-thread wait for the return volume. Both are live HS waits.
 use super::super::{
     FLAGS, invalid, name32,
-    opening_threads::{delay, require_object, table, word},
+    opening_threads::{delay, require_object, require_scenery_or_crate, table, word},
 };
 use super::{Block, Result, checkpoint, fade, save, title_checkpoint};
 use crate::scenario::{CONTROL_PLACEMENT, CONTROLS, SCENERY_PLACEMENT, object_type, placement};
