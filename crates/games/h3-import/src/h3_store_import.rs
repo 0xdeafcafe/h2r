@@ -69,8 +69,8 @@ use crate::h3_store_packs::{PackFiles, Written};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Include the Workertown transfer order and warehouse door crossings.
-pub const CONVERTER: u32 = 245;
+/// Recompute receipts that counted optional library losses as failures.
+pub const CONVERTER: u32 = 246;
 
 /// The maps imported when none is asked for: every `maps/*.map` of the disc
 /// whose header says multiplayer (`h3_map::disc::multiplayer_maps`; the
@@ -1563,15 +1563,14 @@ fn sounds<R: std::io::Read + std::io::Seek>(
     use std::collections::HashMap;
 
     // A malformed tag must not take down a worker or stop the rest of the map.
-    fn attempt<T>(work: impl FnOnce() -> h3_assets::Result<T>) -> std::result::Result<T, String> {
+    fn attempt<T>(work: impl FnOnce() -> h3_assets::Result<T>) -> h3_assets::Result<T> {
         catch_unwind(AssertUnwindSafe(work))
-            .map_err(|_| "the conversion panicked".to_owned())?
-            .map_err(|e| e.to_string())
+            .map_err(|_| h3_assets::Error::Invalid("the conversion panicked".into()))?
     }
 
     enum Job<T> {
         Sound(T),
-        Loop(std::result::Result<LoopSource, String>),
+        Loop(h3_assets::Result<LoopSource>),
     }
     impl<T> Job<T> {
         fn map<U>(self, f: impl FnOnce(T) -> U) -> Job<U> {
@@ -1704,8 +1703,10 @@ fn sounds<R: std::io::Read + std::io::Seek>(
                         }
                         Ok(())
                     }));
-                    if let Err(why) = written {
-                        report.errors.push((key, why));
+                    match written {
+                        Ok(()) => {}
+                        Err(h3_assets::Error::EmptySound(why)) => step.notes.push(format!("{key}: {why}")),
+                        Err(e) => report.errors.push((key, e.to_string())),
                     }
                 }
                 Job::Loop(src) => {
@@ -1720,7 +1721,7 @@ fn sounds<R: std::io::Read + std::io::Seek>(
                                 step.stored.insert(k);
                             }
                         }
-                        Err(why) => report.errors.push((key, why)),
+                        Err(e) => report.errors.push((key, e.to_string())),
                     }
                 }
             }

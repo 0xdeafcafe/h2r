@@ -93,7 +93,7 @@ pub(crate) fn launch_entries(search: &str) -> Vec<crate::play::mode::Entry> {
         .collect()
 }
 
-/// The line along the World's foot while the game asked for in Play is not
+/// The World's line while the game asked for in Play is not
 /// shown: why it ended or did not start, the restart under way, or the
 /// level being prepared (`PlayUi::world_note`).
 pub(crate) fn render_wait_line(app: &App, restarting: bool, level: &str) -> String {
@@ -122,9 +122,9 @@ pub struct PlayUi {
     vr_picker: super::chain_row::LevelPicker,
     /// **Pair over lab**'s fields.
     lab: lab::LabPair,
-    /// The World drew the scenario read's card this frame, so the work
-    /// area's busy notice leaves it out (`PlayUi::took_read_card`).
-    read_card: bool,
+    /// The World drew the scenario read's line this frame, so the work
+    /// area's busy notice leaves it out (`PlayUi::took_read_line`).
+    read_line: bool,
 }
 
 impl Default for PlayUi {
@@ -140,7 +140,7 @@ impl Default for PlayUi {
             world_seen: Source::Draft,
             vr_picker: Default::default(),
             lab: Default::default(),
-            read_card: false,
+            read_line: false,
         }
     }
 }
@@ -437,7 +437,7 @@ impl PlayUi {
     /// Keep a menu, a different level, a load or a stale frame out of the
     /// scenario canvas: the game's picture shows only from its first frame
     /// in the level (`play::world_cut`); until then the canvas keeps
-    /// Studio's progress card (docs/apps/studio/game-view.md, "No loading screens").
+    /// Studio's waiting line (docs/apps/studio/game-view.md, "No loading screens").
     pub(super) fn show_engine_picture(&self, app: &App) -> bool {
         self.level_game
             && !app.game_window.popped()
@@ -914,23 +914,14 @@ impl PlayUi {
         let idle = !app.pairing.live_world && app.pairing.play_state == play::warm::PlayState::Idle
             && !link.paired && !link.can_stop && !self.play.restarting();
         if !failed && !idle {
-            // The open's second and third legs: the game starting and
-            // loading the map, then the wait for its first frame here.
-            let card = if app.pairing.exited.is_some() {
-                loading::waiting(level, loading::Leg::Game, render_wait_line(app, self.play.restarting(), level))
-            } else if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. }) {
-                loading::waiting(level, loading::Leg::Game, link.text.clone())
-            } else if let Some(load) = self.play.game_load() {
-                loading::game_load(level, load)
-            } else if link.paired && !self.play.world_cut.waiting() {
-                loading::waiting(level, loading::Leg::Frame, "Drawing the level".to_owned())
-            } else if link.paired {
-                loading::waiting(level, loading::Leg::Game, "Opening the level".to_owned())
-            } else {
-                loading::waiting(level, loading::Leg::Game, play::STARTING.trim_end_matches('\u{2026}').to_owned())
+            // The game starting, loading or about to present: one quiet
+            // line, and why when it ended or stopped answering.
+            let line = match &link.state {
+                LinkState::Reconnecting { .. } if app.pairing.exited.is_none() => link.text.clone(),
+                _ => render_wait_line(app, self.play.restarting(), level),
             };
             let back = ui.cursor_screen_pos();
-            loading::draw(ui, [x, y, w, h], &card);
+            loading::draw(ui, [x, y, w, h], &line, false);
             ui.set_cursor_screen_pos(back);
             return;
         }
@@ -951,10 +942,11 @@ impl PlayUi {
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
         let Some([x, y, w, h]) = rect else { return };
         if let Some(progress) = app.loading() {
-            // The open's first leg: the scenario read on its worker.
-            self.read_card = true;
+            // The scenario read on its worker.
+            self.read_line = true;
+            if !progress.show_notice() { return; }
             let back = ui.cursor_screen_pos();
-            if loading::draw(ui, [x, y, w, h], &loading::scenario(&progress)) {
+            if loading::draw(ui, [x, y, w, h], &loading::opening(&progress.label), true) {
                 app.cancel_load();
             }
             ui.set_cursor_screen_pos(back);
@@ -983,10 +975,10 @@ impl PlayUi {
         }
     }
 
-    /// Whether the World drew the scenario read's card since the last
+    /// Whether the World drew the scenario read's line since the last
     /// ask; the busy notice then leaves the read out.
-    pub(super) fn took_read_card(&mut self) -> bool {
-        std::mem::take(&mut self.read_card)
+    pub(super) fn took_read_line(&mut self) -> bool {
+        std::mem::take(&mut self.read_line)
     }
 
     /// G over the World: **Walk here** at the point under the cursor (else

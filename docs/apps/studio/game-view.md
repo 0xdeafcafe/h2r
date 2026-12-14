@@ -360,7 +360,7 @@ sealed scene at a tick, not whatever was last presented.
 #### Held until Full
 
 With Live World on, opening a level starts the game at rest (`Play::drive_rest`,
-`--editor-hold`). The World shows progress until the game presents the
+`--editor-hold`). The World shows one quiet line until the game presents the
 level. With Live World off, the World offers to enable it. **Walk here**
 resumes a held game (`Play::walk_here`). **Launch** starts the game
 unheld (`Request::Launch`). The launch's own finish
@@ -530,11 +530,11 @@ mode nothing waits in Pending for a click.
 
 The World waits for a frame of the level on every launch and reload.
 It skips menus, movies and the game's loading screens; until the frame
-it shows Studio's own loading card ([loading.md](loading.md), "The World
+it shows Studio's one quiet line ([loading.md](loading.md), "The World
 while a level loads").
 
 ```text
-World:  Launch and level progress                             ──► the game's render
+World:  one quiet line                                        ──► the game's render
 Game:   boot ─► load (map named) ─► level up at present N ─► frame N+1
                                                            ▲ the cut
 ```
@@ -551,7 +551,7 @@ other kind), and the game skips each screen on its side:
 | The bots path's lobby and its load | `editor_bots::host`, a System Link lobby on the main-menu map | drawn by the game, never shown: the World waits for the level (below) |
 | A level's own opening fade or cutscene | the level's scripts | kept: it is the level's render |
 
-On Studio's side the World shows progress until the game's first
+On Studio's side the World shows its line until the game's first
 frame in the level (`play::world_cut::Cut`). A game names its level's map
 as soon as the cache is read, before the level is drawn, so the map alone
 is not the cut.
@@ -587,7 +587,9 @@ player's boot make the pictures. An editor boot does not set
 ### The game at rest
 
 Opening a map starts its game in the background, once per map, with the
-simulation unmounted (`Play::drive_rest`, `Request::StartAtRest`,
+simulation unmounted. Direct disc and store opens can overlap renderer
+startup with [the scenario read](loading.md#the-world-while-a-level-loads).
+Studio pairs the game after installing the document (`Play::drive_rest`, `Request::StartAtRest`,
 `--editor-hold`). The game draws the World through the editor camera.
 `Play::live_pump` sends Environment and Lighting changes as they happen.
 

@@ -557,3 +557,28 @@ mod tests {
         assert_eq!(presses, pause_menu::POLLS as usize, "a short press, then Start is hidden again");
     }
 }
+
+/// Studio closes this pipe after publishing the exact preview. Early EOF
+/// cancels startup so the game can never silently open the stock level.
+pub(super) fn opening_view(input: impl std::io::Read) -> Result<Option<String>, String> {
+    use std::io::Read;
+    let mut view = String::new();
+    input.take(4097).read_to_string(&mut view).map_err(|e| format!("Studio preview: {e}"))?;
+    if view.len() > 4096 {
+        return Err("Studio preview camera exceeds 4096 bytes".into());
+    }
+    match view.trim() {
+        "" => Err("Studio closed before publishing the preview".into()),
+        "null" => Ok(None),
+        _ => Ok(Some(view)),
+    }
+}
+
+#[test]
+fn opening_view_requires_a_complete_handoff() {
+    assert!(opening_view(&b""[..]).is_err());
+    assert!(opening_view(&[b' '; 4097][..]).is_err());
+    assert_eq!(opening_view(&b"null\n"[..]), Ok(None));
+    let pose = r#"{"eye":[1,2,3],"yaw":0,"pitch":0,"fov":70}"#;
+    assert_eq!(opening_view(pose.as_bytes()), Ok(Some(pose.into())));
+}

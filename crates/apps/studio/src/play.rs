@@ -382,6 +382,8 @@ pub struct Play {
     /// The map whose game at rest was last asked for (`drive_rest`).
     rest_tried: Option<String>,
     rest_copy: Option<warm_copy::Pending>,
+    opening: Option<warm_copy::Opening>,
+    opening_attempt: Option<u64>,
     /// When the game at rest that exited is started again (`play::exit`).
     rest_due: Option<Instant>,
     /// The Spartan's eye while the World shows it (`play::fly_out`): the
@@ -541,6 +543,8 @@ impl Play {
             launches: 0,
             rest_tried: None,
             rest_copy: None,
+            opening: None,
+            opening_attempt: None,
             rest_due: None,
             spartan: None,
             spawned_at: None,
@@ -1011,7 +1015,7 @@ impl Play {
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
     ) -> Result<launch::Launch, String> {
-        self.prepare_with_copy(app, variant, package, None)
+        self.prepare_with_copy(app, variant, package, None, None)
     }
 
     fn prepare_with_copy(
@@ -1020,6 +1024,7 @@ impl Play {
         variant: Option<&str>,
         package: Option<&launch::PackageMap>,
         ready: Option<warm_copy::Ready>,
+        opening_dir: Option<&std::path::Path>,
     ) -> Result<launch::Launch, String> {
         if package.is_none() && app.session.map_name().is_none() {
             return Err("open a scenario first".into());
@@ -1048,14 +1053,17 @@ impl Play {
             // reload contract. It contains no map bytes or host paths.
             let root = launch::scratch();
             std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
-            let dir = tempfile::Builder::new().prefix("store-").tempdir_in(root)
-                .map_err(|e| format!("Preparing the store launch: {e}"))?;
-            preview.write(dir.path()).map_err(|e| format!("Preparing {}: {e}", preview.stem))?;
-            (app.data_root(), dir.keep(), preview.stem, false)
+            let dir = match opening_dir {
+                Some(dir) => dir.to_owned(),
+                None => tempfile::Builder::new().prefix("store-").tempdir_in(root)
+                    .map_err(|e| format!("Preparing the store launch: {e}"))?.keep(),
+            };
+            preview.write(&dir).map_err(|e| format!("Preparing {}: {e}", preview.stem))?;
+            (app.data_root(), dir, preview.stem, false)
         } else {
             let session = &app.session;
             let data = session.maps_dir().parent().map(PathBuf::from).ok_or("no data root")?;
-            let map_dir = launch::scratch().join("maps");
+            let map_dir = opening_dir.map_or_else(|| launch::scratch().join("maps"), PathBuf::from);
             let (level, from_store) = launch::prepare_map(session, &disc, &data, &map_dir, variant, setup.sandbox, ready)?;
             if from_store {
                 setup::check_store_edits(app)?;
@@ -1131,6 +1139,16 @@ impl Play {
     }
 
     fn run_preview(&mut self, app: &mut App, l: launch::Launch, package: Option<launch::PackageMap>) -> Result<(), String> {
+        self.run_prepared(app, l, package, None)
+    }
+
+    fn run_prepared(
+        &mut self,
+        app: &mut App,
+        l: launch::Launch,
+        package: Option<launch::PackageMap>,
+        opening: Option<warm_copy::Opening>,
+    ) -> Result<(), String> {
         // A launch replaces the game Studio started; it never replaces a
         // game someone else started that Studio is connected to.
         app.pairing
@@ -1153,10 +1171,10 @@ impl Play {
         }
         let log = launch::scratch().join(format!("play-{}.log", self.launches));
         let line = l.shell_line();
-        match l.spawn(&log) {
-            Ok(child) => {
+        match warm_copy::launch_or_resume(opening, &l, &log) {
+            Ok((child, started)) => {
                 self.child = Some(child);
-                self.spawned_at = Some(Instant::now());
+                self.spawned_at = Some(started);
                 self.log_path = Some(log.clone());
                 self.last_command = Some(line.clone());
                 let endpoint = Endpoint::Unix(l.socket.clone());
@@ -1535,7 +1553,8 @@ impl Play {
             return;
         }
         let Some(started_for) = self.own_document.as_deref() else { return };
-        let Some(here) = app.session.map_name() else { return };
+        let opening = app.loads.opening_target();
+        let Some(here) = app.session.map_name().or_else(|| opening.as_ref().map(|(name, _)| name.as_str())) else { return };
         if here.eq_ignore_ascii_case(started_for) {
             return;
         }
@@ -1607,6 +1626,7 @@ impl Play {
 
     /// End the game this editor started.
     pub fn stop_game(&mut self, app: &mut App) {
+        self.opening = None;
         self.rest_copy = None;
         if let Some(mut c) = self.child.take() {
             if matches!(c.try_wait(), Ok(None)) {
@@ -1751,6 +1771,7 @@ impl Play {
             }
         }
         // Revalidate queued controls against the newest map, session and local unit.
+        self.prepare_opening(app);
         self.take_requests(app, now);
         self.observe_possession(app);
         self.poll_rest_copy(app);
@@ -2886,8 +2907,6 @@ pub(crate) fn quiet_control(what: &str) -> bool {
 }
 
 /// The World's one quiet line until the game's first frame of the level.
-pub const STARTING: &str = "Starting the game\u{2026}";
-
 pub fn preparing(level: &str) -> String {
     format!("Preparing the live view of {level}\u{2026}")
 }

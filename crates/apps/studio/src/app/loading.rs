@@ -172,6 +172,11 @@ pub struct Progress {
 }
 
 impl Progress {
+    /// A quick read should never flash a loading indicator.
+    pub(crate) fn show_notice(&self) -> bool {
+        self.elapsed >= Duration::from_millis(750)
+    }
+
     /// The notice's step: `Opening ascension (1.4 s): the structure`.
     pub fn step_text(&self) -> String {
         format!(
@@ -272,6 +277,20 @@ impl Loads {
     /// Whether an open is in flight.
     pub fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+
+    /// Only direct sources have an unambiguous launch name before the
+    /// worker resolves packages, patches and fallback levels.
+    pub(crate) fn opening_target(&self) -> Option<(String, bool)> {
+        let pending = self.pending.as_ref()?;
+        if pending.cancel.load(Ordering::Relaxed) {
+            return None;
+        }
+        match &pending.open {
+            Open::Map { name } => Some((name.clone(), false)),
+            Open::Store { game, stem } => Some((game.map_name(stem), true)),
+            _ => None,
+        }
     }
 
     /// Changes whenever an open starts.

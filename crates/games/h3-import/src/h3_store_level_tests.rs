@@ -114,10 +114,40 @@ fn the_stored_cloud_layer_takes_the_sky_s_sun() {
 }
 
 #[test]
-fn the_losses_of_tags_the_level_reaches_go_under_the_scenario_s_objects_key() {
+fn placement_errors_for_exported_tags_use_the_scenario_s_objects_key() {
     let k = losses_key("levels\\multi\\Guardian\\guardian");
     assert_eq!(k, key(b"scnr", "halo3\\levels\\multi\\guardian\\guardian\\objects"));
     assert!(Game::Halo3.owns(&k));
+}
+
+#[test]
+fn optional_losses_do_not_reject_a_level_or_mask_a_failed_export_or_placement() {
+    let path = r"levels\multi\guardian\guardian";
+    let item = key(b"weap", r"halo3\items\example");
+    let effect = key(b"effe", r"halo3\fx\unused");
+    let shader = key(b"rmsh", r"halo3\shaders\unused@none");
+    let mut objects = Objects::default();
+    objects.written.insert(item.clone(), Vec::new());
+    objects.losses.push((effect.clone(), "no playable parts".into()));
+    let mut step = LevelStep::default();
+    step.native_losses.push((shader.clone(), "unsupported family".into()));
+    step.collect_diagnostics(path, &Report::default(), vec![], objects, vec![(item.clone(), "simplified".into())]);
+    assert!(step.unmapped.is_empty());
+    assert_eq!(step.losses.iter().map(|(k, _)| k).collect::<Vec<_>>(), [&effect, &item, &shader]);
+
+    let mut step = LevelStep::default();
+    step.unmapped.push((effect.clone(), "write failed".into()));
+    let mut report = Report::default();
+    report.unmapped.push(scenario::Unmapped {
+        key: item.clone(), why: "missing collection".into(), dropped: true, count: 1,
+    });
+    let mut objects = Objects::default();
+    objects.written.insert(item.clone(), Vec::new());
+    step.collect_diagnostics(path, &report, vec![], objects, vec![]);
+    assert_eq!(step.unmapped, [
+        (effect, "write failed".into()),
+        (losses_key(path), format!("{item}: not placed: missing collection")),
+    ]);
 }
 
 #[test]

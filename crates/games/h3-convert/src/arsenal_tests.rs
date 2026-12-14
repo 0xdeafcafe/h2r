@@ -1761,6 +1761,30 @@ fn a_pickup_takes_halo_2_s_own_tags_where_halo_2_has_the_same_thing() {
 }
 
 #[test]
+fn library_export_keeps_conversion_failures_and_panics_separate_from_losses() {
+    assert_eq!(library_export(|| Ok(())), Ok(()));
+    assert_eq!(library_export(|| Err(invalid("bad effect"))), Err("library export: bad effect".into()));
+    assert_eq!(library_export(|| panic!("bad effect")), Err("library export: the conversion panicked".into()));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_unplayable_library_effects_remain_named_losses() {
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    for (map, group, name, why) in [
+        ("guardian", *b"effe", r"halo3\objects\weapons\pistol\needler\fx\projectile", NO_PART),
+        ("construct", *b"foot", r"halo3\fx\material_effects\objects\characters\sentinel_constructor", "no sound or effect Halo 2 plays"),
+    ] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), map).unwrap();
+        let key = TagKey::new(FourCC(group), name);
+        let library = effect_library(&mut set, "halo3\\", &[], None, None, |k| k != &key);
+        assert!(library.errors.is_empty(), "{map}: {:?}", library.errors);
+        assert!(library.losses.iter().any(|(k, w)| k == &key && w.contains(why)), "{map}: {:?}", library.losses);
+        assert!(!library.tags.iter().any(|out| out.key == key));
+    }
+}
+
+#[test]
 #[ignore = "reads the Halo 3 disc ($H3_ISO)"]
 fn disc_guardian_exports_standalone_lights_and_lenses_without_scenario_roots() {
     let mut set = guardian_set().expect("set H3_ISO");
@@ -1775,7 +1799,7 @@ fn disc_guardian_exports_standalone_lights_and_lenses_without_scenario_roots() {
     let first = expected.iter().find(|key| key.group == FourCC(*b"ligh")).unwrap().clone();
     expected.remove(&first);
     let converted = effect_library(&mut set, prefix, &[], None, None, |k| !expected.contains(k));
-    assert!(converted.keys.is_empty());
+    assert!(converted.errors.is_empty(), "{:?}", converted.errors);
     let mut keys = BTreeSet::new();
     for tag in converted.tags {
         assert!(keys.insert(tag.key.clone()), "duplicate {}", tag.key);
@@ -1798,7 +1822,7 @@ fn disc_guardian_equipment_body_is_not_a_second_pickup() {
     assert_eq!(body.at("h3_equipment_kind"), Some(&Val::Int(0)));
     assert!(!o.tags.iter().any(|t| t.key.group == FourCC(*b"itmc")));
     let pickup = find(&set, "eqip", "bubbleshield_equipment");
-    assert!(convert_item(&mut set, pickup, "halo3\\", &globals, kind).is_err());
+    assert!(matches!(convert_item(&mut set, pickup, "halo3\\", &globals, kind), Err(Error::EquipmentRoleRequired(_))));
 }
 
 #[test]
