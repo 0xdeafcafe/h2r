@@ -2379,6 +2379,28 @@ impl App {
         }
     }
 
+    /// Undo or redo on the first of the other tools' stacks that holds a
+    /// step the map's dirty mark counts; false when none does.
+    fn undo_redo_other_stack(&mut self, undo: bool) -> bool {
+        let depth = |app: &Self| app.scripts.edit.as_ref().map(|d| d.depth());
+        let (tags, textures, scripts) = if undo {
+            (self.tags.can_undo(), self.textures.can_undo(), depth(self).is_some_and(|d| d.0 > 0))
+        } else {
+            (self.tags.can_redo(), self.textures.can_redo(), depth(self).is_some_and(|d| d.1 > 0))
+        };
+        let other = if tags {
+            ToolKind::Tags
+        } else if textures {
+            ToolKind::Textures
+        } else if scripts {
+            ToolKind::Scripts
+        } else {
+            return false;
+        };
+        self.undo_redo(other, undo);
+        true
+    }
+
     fn undo_redo(&mut self, tool: ToolKind, undo: bool) {
         // The Plan tool's draft keeps its marks' steps (app/plan_marks.rs).
         if tool == ToolKind::Scenario && self.plan_takes_undo() {
@@ -2443,6 +2465,13 @@ impl App {
                 r.is_some()
             }
         };
+        // The map's unsaved mark counts the tag editor's, the textures' and
+        // the scripts' edits as well as the scenario's own steps, so a
+        // Scenario Undo that finds its own stack empty tries the stack that
+        // holds them.
+        if !done && tool == ToolKind::Scenario && self.session.is_dirty() && self.undo_redo_other_stack(undo) {
+            return;
+        }
         match (done, undo) {
             (false, true) => self.info("nothing to undo"),
             (false, false) => self.info("nothing to redo"),

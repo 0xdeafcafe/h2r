@@ -30,7 +30,8 @@
 //! right-hand normal points out of the solid. A two-sided polygon
 //! ([`TWO_SIDED`]) is open on both sides.
 //!
-//! What the packed fields cannot hold is refused ([`Limits::HALO2`]).
+//! What the packed fields cannot hold is refused ([`Limits::HALO2`], or
+//! [`Limits::STRUCTURE`] for a level's structure).
 //! [`verify::check`] is the acceptance: `Bsp::validate`, the centroid
 //! walk, the reference side and the leaf flag rule; [`query`] is the
 //! engine's walks, which tests run random segments through.
@@ -130,7 +131,8 @@ pub struct Limits {
     /// 2D references: a leaf's `u16` first reference, `0xffff` none, as
     /// retail stores it. A leaf can hold 23 bits
     /// (`tags::collision::LEAF_FIRST_LIMIT`), which every engine query
-    /// reads; [`Limits::HALO2`] keeps retail's 16.
+    /// reads; [`Limits::HALO2`] keeps retail's 16 and [`Limits::STRUCTURE`]
+    /// takes the 23.
     pub refs: usize,
     /// 3D nodes: 23 bits of a 24-bit child.
     pub nodes: usize,
@@ -153,6 +155,17 @@ impl Limits {
         nodes: 0x80_0000,
         leaves: 0x7f_ffff,
         leaf_refs: 0xff,
+    };
+
+    /// [`Limits::HALO2`] with 2D references up to what a leaf's first
+    /// reference holds: its 16 bits at `+2` and 7 more in its flags byte
+    /// (`tags::collision::LEAF_FIRST_LIMIT`), which every engine query
+    /// reads. Retail never sets the 7 (its structures stay under `0xffff`
+    /// references); a large imported level needs them.
+    /// `h1_convert::scenery_collision` compiles to the same bound.
+    pub const STRUCTURE: Limits = Limits {
+        refs: tags::collision::LEAF_FIRST_LIMIT as usize - 1,
+        ..Limits::HALO2
     };
 
     pub(crate) fn check(&self, what: &'static str, value: usize) -> Result<()> {

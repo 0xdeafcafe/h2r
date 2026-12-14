@@ -58,17 +58,18 @@ impl Frag {
     }
 }
 
-/// What a node kept, for `zones.rs`: its surface fragments (any facing)
-/// and its splitter fragments (portal piece, points), each clipped by its
-/// ancestors only.
+/// What a node kept, for `zones.rs`: its surface fragments with the side
+/// they face, and its splitter fragments (portal piece, points), each
+/// clipped by its ancestors only.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Kept {
-    pub surfaces: Vec<Vec<V3>>,
+    pub surfaces: Vec<(Vec<V3>, Facing)>,
     pub splitters: Vec<(u32, Vec<V3>)>,
 }
 
+/// The side of a node's plane a kept surface fragment is open to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Facing {
+pub(crate) enum Facing {
     Front,
     Back,
     Both,
@@ -275,7 +276,7 @@ pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
         kept: nodes
             .into_iter()
             .map(|n| Kept {
-                surfaces: n.kept.into_iter().map(|(f, _)| f.pts).collect(),
+                surfaces: n.kept.into_iter().map(|(f, facing)| (f.pts, facing)).collect(),
                 splitters: n.splitters.into_iter().map(|f| (f.surface, f.pts)).collect(),
             })
             .collect(),

@@ -138,6 +138,7 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
     let mut flags = io.config_flags();
     flags.insert(ConfigFlags::DOCKING_ENABLE);
     io.set_config_flags(flags);
+    install_clipboard(&mut ctx);
     settle(&mut ctx);
     let fonts = theme::load_fonts(&mut ctx);
     theme::apply(ctx.style_mut());
@@ -152,10 +153,26 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
 pub fn game_window_context(ctx: &mut Context) {
     ctx.set_ini_filename(None::<std::path::PathBuf>)
         .expect("no ini path");
+    install_clipboard(ctx);
     settle(ctx);
     theme::load_body_font(ctx);
     theme::apply(ctx.style_mut());
 }
+
+/// The system clipboard behind every copy button: without a platform
+/// backend Dear ImGui keeps copied text in its own buffer, so the toast says
+/// "Copied" and the pasteboard never changes. Left as ImGui's default when
+/// the desktop clipboard cannot be opened (and in the browser build).
+#[cfg(all(feature = "native", not(target_arch = "wasm32")))]
+fn install_clipboard(ctx: &mut Context) {
+    match dear_imgui_rs::SystemClipboard::new() {
+        Ok(clipboard) => ctx.set_clipboard_backend(clipboard),
+        Err(err) => eprintln!("studio: no system clipboard: {err}"),
+    }
+}
+
+#[cfg(not(all(feature = "native", not(target_arch = "wasm32"))))]
+fn install_clipboard(_ctx: &mut Context) {}
 
 /// What every Studio context shares: windows move by their title bars only
 /// (so dragging in a picture never drags the window), and no ID-conflict
