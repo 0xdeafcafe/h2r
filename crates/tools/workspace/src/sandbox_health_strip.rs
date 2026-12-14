@@ -61,7 +61,7 @@ pub fn band(rgba: &[u8], width: usize, height: usize) -> Option<Band> {
             }
         }
     }
-    (x1 > 0).then_some(Band { x0, y0, width: x1 - x0, height: y1 - y0 })
+    (x1 > 0).then(|| Band { x0, y0, width: x1 - x0, height: y1 - y0 })
 }
 
 /// The alpha of the band squashed to [`METER_HEIGHT`] rows, row by row:

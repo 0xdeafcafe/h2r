@@ -468,6 +468,7 @@ pub const REPORT: &str = "h1";
 /// [`sim_objects::grenade_steps::register_launch`]).
 pub fn register() {
     steps::register(Arc::new(Halo1Movement));
+    sim_objects::weapon_steps::register_release_cancels_repeat(TagFormat::Halo1);
     sim_objects::object_floats::register(Arc::new(crate::floats::Halo1Floats));
     sim_objects::grenade_steps::register_launch(Arc::new(crate::grenade::Halo1Launch));
     steps::register_store(store::KIND, || Box::new(H1Store::new()));
