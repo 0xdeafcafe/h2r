@@ -54,6 +54,14 @@ impl Target {
             Action::Setup | Action::Run | Action::Debug | Action::Reload => false,
         }
     }
+
+    /// Whether `action`'s recipe can address a simulator. None can: the
+    /// Apple recipes build for `iphoneos`/`appletvos` and `h2_device`
+    /// (scripts/just.sh) skips `reality == "simulated"` devices, so a
+    /// simulator is listed but never offered as a destination.
+    pub fn takes_simulator(self, _action: Action) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -208,6 +216,56 @@ impl Options {
     pub fn preview(&self, action: Action) -> Result<String, String> {
         Ok(display(&self.arguments(action)?))
     }
+
+    /// The carry step: fill the Halo 1 and Halo 3 disc fields from levels
+    /// already imported on this Mac, so the recipe's pack step
+    /// (ship/platform/pack-content.sh) imports them again for the device.
+    /// The device seed is always a fresh import (crates/apps/h2host/src/maps/imports.rs
+    /// refuses a desktop store), so the step names each store's source
+    /// image rather than copying the store. A field already holding a path
+    /// is kept. Returns what each carry did, in words.
+    pub fn carry(&mut self, action: Action, imports: &[Carry]) -> Result<Vec<String>, String> {
+        if !self.target.takes_iso(action) {
+            return Err("This recipe does not take disc images.".into());
+        }
+        if self.target.apple() && self.external && action != Action::Data {
+            return Err(
+                "A Separate ISO build carries no levels. Use Bundled, or Data after installing."
+                    .into(),
+            );
+        }
+        let mut done = Vec::new();
+        for carry in imports {
+            let (field, game) = match carry.game {
+                CarryGame::Halo1 => (&mut self.halo1, "Halo 1"),
+                CarryGame::Halo3 => (&mut self.halo3, "Halo 3"),
+            };
+            let path = carry.iso.display().to_string();
+            if field.trim().is_empty() {
+                *field = path.clone();
+                done.push(format!("{game}: {} imported levels from {path}", carry.levels));
+            } else if field.trim() != path {
+                done.push(format!("{game}: kept {}", field.trim()));
+            }
+        }
+        Ok(done)
+    }
+}
+
+/// Which disc field a carry fills.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CarryGame {
+    Halo1,
+    Halo3,
+}
+
+/// Imported levels the recipe can carry: the source disc image the tag
+/// store's `sources.txt` names, found in the disc folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Carry {
+    pub game: CarryGame,
+    pub iso: PathBuf,
+    pub levels: usize,
 }
 
 /// The first line of a reload names the screen from the YAML filename.
@@ -320,6 +378,8 @@ pub struct DeviceBuild {
     pub state: State,
     pub command: String,
     pub log: VecDeque<String>,
+    /// Devices and content to pick from, looked up on a worker.
+    pub scan: crate::device_discovery::Scan,
     child: Option<ChildJob>,
     // Drop the child before removing the Device Portal cookie jar and netrc.
     portal: Option<tempfile::TempDir>,
@@ -485,6 +545,36 @@ mod tests {
             "just quest-viewer-setup"
         );
         assert_eq!(opts.preview(Action::Build).unwrap(), "just quest-viewer");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn carry_fills_empty_disc_fields_from_imported_levels_and_keeps_typed_ones() {
+        let imports = [
+            Carry { game: CarryGame::Halo1, iso: "/disc/halo1.iso".into(), levels: 10 },
+            Carry { game: CarryGame::Halo3, iso: "/disc/halo3.iso".into(), levels: 4 },
+        ];
+        let mut opts = Options {
+            target: Target::Xbox,
+            halo3: "/other/halo3.iso".into(),
+            ..Default::default()
+        };
+        let done = opts.carry(Action::Install, &imports).unwrap();
+        assert_eq!(opts.halo1, "/disc/halo1.iso");
+        assert_eq!(opts.halo3, "/other/halo3.iso");
+        assert_eq!(done.len(), 2);
+        assert_eq!(
+            opts.preview(Action::Install).unwrap(),
+            "just xbox-install halo1=/disc/halo1.iso halo3=/other/halo3.iso"
+        );
+        // Carrying again changes nothing and says nothing new for Halo 1.
+        assert_eq!(opts.carry(Action::Install, &imports).unwrap().len(), 1);
+        assert!(opts.carry(Action::Run, &imports).is_err());
+        let mut apple = Options { target: Target::Ios, external: true, ..Default::default() };
+        assert!(apple.carry(Action::Build, &imports).is_err());
+        assert!(apple.carry(Action::Data, &imports).is_ok());
+        assert_eq!(apple.halo3, "/disc/halo3.iso");
+        assert!(!Target::Ios.takes_simulator(Action::Install));
     }
 
     #[cfg(unix)]

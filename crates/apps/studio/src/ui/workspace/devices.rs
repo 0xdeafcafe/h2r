@@ -1,6 +1,7 @@
 //! The Devices workspace. The job belongs to App
 //! so changing pages never interrupts the build or loses its output.
 mod art;
+mod found;
 mod signing;
 mod targets;
 
@@ -10,6 +11,7 @@ use dear_imgui_rs::{StyleVar, Ui, WindowFlags};
 
 use crate::app::{App, panel_state::Loading};
 use crate::device_build::{self, Action, Options, State, Target};
+use crate::device_discovery::{self, Destination};
 use crate::theme::{self, Fonts};
 use crate::ui::{console, controls, states, toast};
 
@@ -109,6 +111,15 @@ impl Panel {
             }
         }
         ui.dummy([0., 1.]);
+        app.device_build.scan.poll();
+        // The first look starts when the page opens; tests never run xcrun.
+        if !cfg!(test)
+            && !busy
+            && app.device_build.scan.found.is_none()
+            && !app.device_build.scan.scanning()
+        {
+            crate::device_discovery::refresh(app);
+        }
         if busy {
             self.output(ui, app, fonts);
             return;
@@ -117,7 +128,7 @@ impl Panel {
         if width >= 770. {
             let left = (width * 0.59).floor();
             theme::panel_pane(ui, "##device-settings", left, WindowFlags::empty(), || {
-                self.form(ui, dialogs);
+                self.form(ui, app, dialogs);
             });
             ui.same_line();
             let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
@@ -125,7 +136,7 @@ impl Panel {
                 self.review(ui, app, fonts);
             });
         } else {
-            self.form(ui, dialogs);
+            self.form(ui, app, dialogs);
             ui.separator();
             self.review(ui, app, fonts);
         }
@@ -224,7 +235,7 @@ impl Panel {
         }
     }
 
-    fn form(&mut self, ui: &Ui, dialogs: bool) {
+    fn form(&mut self, ui: &Ui, app: &mut App, dialogs: bool) {
         let target = PLATFORMS[self.platform];
         let apple = target.apple();
         // Keep the action itself stable as tabs appear and disappear.
@@ -306,6 +317,9 @@ impl Panel {
                 }
             };
             controls::note(ui, note, None);
+            if target.takes_iso(action) && !external {
+                self.detected_content(ui, app, action);
+            }
             if target.takes_iso(action)
                 && path_input(
                     ui,
@@ -389,20 +403,33 @@ impl Panel {
         if action != Action::Build {
             let slot = self.device_slot();
             theme::group_header(ui, "Destination");
-            ui.set_next_item_width(ui.content_region_avail()[0]);
-            let hint = match target {
-                Target::Ios | Target::Tvos => "Paired name or UDID · leave blank for one device",
-                Target::Quest | Target::QuestViewer => {
-                    "ADB serial · leave blank for one USB headset"
+            if self.detected_devices(ui, app, target) {
+                crate::device_discovery::refresh(app);
+            }
+            // Apple devices are picked from the list; typing is the folded
+            // fallback. The Xbox address and the Quest serial stay in view.
+            let open = !apple
+                || theme::fold(
+                    ui,
+                    "Enter manually##device-manual",
+                    !self.devices[slot].is_empty(),
+                );
+            if open {
+                ui.set_next_item_width(ui.content_region_avail()[0]);
+                let hint = match target {
+                    Target::Ios | Target::Tvos => "Paired name or UDID · leave blank for one device",
+                    Target::Quest | Target::QuestViewer => {
+                        "ADB serial · leave blank for one USB headset"
+                    }
+                    Target::Xbox => "Xbox IP address · defaults to H2_XBOX",
+                };
+                if ui
+                    .input_text("##device-destination", &mut self.devices[slot])
+                    .hint(hint)
+                    .build()
+                {
+                    self.error = None;
                 }
-                Target::Xbox => "Xbox IP address · defaults to H2_XBOX",
-            };
-            if ui
-                .input_text("##device-destination", &mut self.devices[slot])
-                .hint(hint)
-                .build()
-            {
-                self.error = None;
             }
         }
         if matches!(action, Action::Build | Action::Install) {
@@ -420,7 +447,7 @@ impl Panel {
         let action = ACTIONS[self.action];
         let target = PLATFORMS[self.platform];
         let apple = target.apple();
-        let options = self.options();
+        let mut options = self.options();
         {
             let _font = ui.push_font(fonts.title);
             ui.text(LABELS[self.platform]);
@@ -491,12 +518,26 @@ impl Panel {
                 "Read device logs"
             }
         };
+        // Check the destination against the last lookup, as the recipe will:
+        // a blank one takes the single available device by its UDID, a
+        // stale pick is refused with why (device_discovery::destination).
+        let destination = if matches!(action, Action::Build | Action::Setup) {
+            Ok(())
+        } else {
+            let found = app.device_build.scan.found.as_ref();
+            device_discovery::destination(found, target, &options.device).map(|pick| {
+                if let Destination::Device(id) = pick {
+                    options.device = id;
+                }
+            })
+        };
         let command = options.preview(action);
         let reason = match &self.checkout {
             Some(Err(why)) => Some(why.as_str()),
             _ => self
                 .signing
                 .problem(target, action)
+                .or_else(|| destination.as_ref().err().map(String::as_str))
                 .or_else(|| command.as_ref().err().map(String::as_str)),
         };
         if let Some(why) = reason {
@@ -713,6 +754,11 @@ mod tests {
         assert!(h.scene.find("##device-halo1").is_err());
         h.step(&mut app, &click("Data###device-task-4")).unwrap();
         assert!(h.scene.find("##device-mappack").is_ok());
+        // Apple destinations are picked from the lookup; typing is folded.
+        assert!(h.scene.find("##device-destination").is_err());
+        assert!(h.controls.iter().any(|c| c.label == "Refresh###device-refresh"));
+        h.step(&mut app, &click("Enter manually##device-manual"))
+            .unwrap();
         assert!(h.scene.find("##device-destination").is_ok());
         h.step(&mut app, &click("Quest###device-target-2")).unwrap();
         assert!(h.scene.find("##device-iso").is_err());

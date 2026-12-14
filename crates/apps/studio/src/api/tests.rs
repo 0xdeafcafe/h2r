@@ -208,6 +208,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             crate::app::light_bake::gate::studio_map(&t.path("data"), map);
             app.package_sets.changed();
         }
+        // A look already landed, so the example runs no xcrun.
+        m::DEVICES_LIST => app
+            .device_build
+            .scan
+            .set_for_test(crate::device_discovery::Found::default()),
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.
             app.jobs.set_program(std::env::current_exe().unwrap());

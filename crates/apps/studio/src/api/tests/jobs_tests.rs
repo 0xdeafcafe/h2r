@@ -504,3 +504,67 @@ fn device_build_streams_bounded_output_and_only_cancels_the_current_job() {
     assert_eq!(log[198], "line 239");
     assert!(log[199].as_str().unwrap().contains("exited"));
 }
+
+#[test]
+fn device_build_resolves_destinations_and_carries_imports_from_the_last_lookup() {
+    use crate::device_build::{Carry, CarryGame};
+    use crate::device_discovery::{Content, Found, parse_devicectl};
+    let mut app = App::new();
+    let temp = Temp::new("device-found");
+    app.device_build.program = Some(temp.path("no-program"));
+    let mut api = Api::new();
+    let method = m::DEVICE_BUILD;
+    let preview = |api: &mut Api, app: &mut App, extra: Value| {
+        let mut params = json!({"op":"preview","target":"ios","action":"run"});
+        params.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        api.call(app, method, params)
+    };
+    // Carry needs a lookup first.
+    assert_eq!(
+        code_of(preview(&mut api, &mut app, json!({"action":"install","carry":true}))),
+        code::REFUSED
+    );
+    let devices = parse_devicectl(
+        r#"{"result":{"devices":[
+         {"identifier":"A","deviceProperties":{"name":"Phone"},
+          "hardwareProperties":{"deviceType":"iPhone","platform":"iOS","udid":"UDID-A"},
+          "connectionProperties":{"pairingState":"paired","tunnelState":"connected"}},
+         {"identifier":"B","deviceProperties":{"name":"Old Pad"},
+          "hardwareProperties":{"deviceType":"iPad","platform":"iOS","udid":"UDID-B"},
+          "connectionProperties":{"pairingState":"paired","tunnelState":"unavailable"}}]}}"#,
+    )
+    .unwrap();
+    let carry = Carry { game: CarryGame::Halo3, iso: "/discs/halo3.iso".into(), levels: 3 };
+    app.device_build.scan.set_for_test(Found {
+        devices,
+        content: vec![Content {
+            label: "Halo 3 levels in the tag store (3)".into(),
+            game: "Halo 3".into(),
+            origin: "store",
+            path: "/data/tags/halo3/levels".into(),
+            slot: None,
+            carry: Some(carry),
+            unavailable: None,
+            levels: vec!["a".into(), "b".into(), "c".into()],
+        }],
+        apple_listed: true,
+        notes: Vec::new(),
+    });
+    // Single: blank takes the one available device by UDID; a name resolves too.
+    let reply = preview(&mut api, &mut app, json!({})).unwrap();
+    assert_eq!(reply["command"], "just ios-run device=UDID-A");
+    let reply = preview(&mut api, &mut app, json!({"device":"Phone"})).unwrap();
+    assert_eq!(reply["command"], "just ios-run device=UDID-A");
+    // Stale: unavailable or no longer listed.
+    for device in ["Old Pad", "Gone"] {
+        assert_eq!(code_of(preview(&mut api, &mut app, json!({"device":device}))), code::REFUSED);
+    }
+    // Build takes no destination and is not checked.
+    let reply = preview(&mut api, &mut app, json!({"action":"build","carry":true})).unwrap();
+    assert_eq!(reply["command"], "just ios halo3=/discs/halo3.iso");
+    // A Separate ISO build cannot carry levels.
+    assert_eq!(
+        code_of(preview(&mut api, &mut app, json!({"action":"build","external":true,"carry":true}))),
+        code::INVALID_PARAMS
+    );
+}
