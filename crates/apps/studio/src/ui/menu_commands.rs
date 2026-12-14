@@ -1,13 +1,14 @@
-//! Commands shared by the native menus and the command bar. Commands
-//! submitted over the socket are serviced on the window thread.
-use dear_imgui_rs::Ui;
-
-use super::{Studio, hud, palette, playlists, textures};
+//! The window's own commands ([`WindowItem`]): what each needs to run
+//! now, whether it is checked, and running it. The menu bar
+//! (`native_menu`), the bar's popovers and `shell.menu` reach them through
+//! the command catalogue (`app::commands::catalogue`); requests from the
+//! socket are serviced on the window thread.
+use super::{Studio, frame, hud, interact, palette, playlists, textures};
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
+use crate::app::dock::Preset;
 use crate::app::{Action, App, Doc, Surface};
 use crate::play::pair::Request;
-use crate::theme::icon;
 use crate::viewport::GizmoOp;
 
 impl Studio {
@@ -17,7 +18,7 @@ impl Studio {
 
     /// The same preconditions drive drawing, socket requests and the
     /// second check when a queued command reaches the window thread.
-    fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
+    pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
         match item {
             OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | OpenPlaylist | ExportPlaylist
             | ImportMesh | ReplaceStructure | ExportStructure
@@ -52,8 +53,20 @@ impl Studio {
             // The held editor game can step without a session pause.
             Step => self.play.play.step_route(app, app.pairing.inspect.step_ticks()).refusal(),
             LightLens => (!app.surface().is_map()).then_some("Switch to World"),
+            // The layout is the panels' of the page in front: Home and the
+            // full-width editors have none.
+            LockLayout | DockSide | ResetLayout | LayoutDefault | LayoutMapping | LayoutContent
+                if app.frame.home || frame::full_width_editor(app) =>
+            {
+                Some("The page in front has no panels to lay out")
+            }
+            LockLayout => None,
+            DockSide | ResetLayout | LayoutDefault | LayoutMapping | LayoutContent => app.frame.panels
+                [frame::panel_index(app)]
+            .locked
+            .then_some("The layout is locked: unlock it first"),
             NewMap | NewAsset | DeviceBuilds | CommandBar | QuickOpen | Move | Rotate | Scale | Local | SnapGrid
-            | SnapAngles | SlideGround | PauseEditing | GameAudio => None,
+            | SnapAngles | SlideGround | PauseEditing | GameAudio | Review | Chat | CheatSheet | Back | Forward => None,
         }
     }
 
@@ -70,44 +83,10 @@ impl Studio {
             GameAudio => app.pairing.game_audio,
             AimSelect => app.pairing.selection.enabled,
             Edit => self.play.play.live_edits,
+            Review => self.show_review,
+            Chat => self.console.chat_open(),
+            LockLayout => !app.frame.home && app.frame.panels[frame::panel_index(app)].locked,
             _ => false,
-        }
-    }
-
-    pub(super) fn window_menu_item(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        item: WindowItem,
-        actions: &mut Vec<Action>,
-    ) {
-        let (_, _, label, _) = item.info();
-        let icon = match item {
-            NewMap => Some(icon::PLUS),
-            NewAsset => Some(icon::IMAGE),
-            OpenFolder => Some(icon::FOLDER),
-            OpenSource | OpenPlaylist | ImportPng | ImportMesh | ReplaceStructure => Some(icon::FOLDER_OPEN),
-            OpenPackage => Some(icon::PACKAGE_OPEN),
-            DeviceBuilds => Some(icon::PACKAGE),
-            ExportPng | ExportHud | ExportStructure => Some(icon::SAVE),
-            Move => Some(icon::MOVE),
-            Rotate => Some(icon::ROTATE),
-            Scale => Some(icon::MAXIMIZE),
-            _ => None,
-        };
-        let label = icon.map_or_else(|| label.to_owned(), |icon| format!("{icon} {label}"));
-        let off = self.item_off(item, app);
-        if ui.menu_item_enabled_selected_with_shortcut(
-            label,
-            item.shortcut(app),
-            self.item_checked(item, app),
-            off.is_none(),
-        ) {
-            self.run_window_item(item, app, actions);
-        } else if let Some(why) = off
-            && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
-        {
-            ui.tooltip_text(why);
         }
     }
 
@@ -163,13 +142,31 @@ impl Studio {
                 .play
                 .play
                 .request(Request::Edit(!self.play.play.live_edits)),
+            Review => self.show_review = !self.show_review,
+            Chat => self.toggle_chat(),
+            CheatSheet => interact::toggle_sheet(),
+            // The chain's own hops (Cmd+[ and Cmd+]); nothing behind or
+            // ahead leaves it where it is.
+            Back => frame::step(app, false),
+            Forward => frame::step(app, true),
+            LockLayout => {
+                let index = frame::panel_index(app);
+                app.frame.panels[index].locked = !app.frame.panels[index].locked;
+            }
+            DockSide => {
+                let index = frame::panel_index(app);
+                app.frame.docks[index].mirror_main();
+            }
+            ResetLayout | LayoutDefault => app.reset_layout(Preset::Default),
+            LayoutMapping => app.reset_layout(Preset::Mapping),
+            LayoutContent => app.reset_layout(Preset::Content),
         }
     }
 
     pub(super) fn service_window_menu(&mut self, app: &mut App, actions: &mut Vec<Action>) {
         for item in std::mem::take(&mut app.window_menus.queued) {
             if let Some(why) = self.item_off(item, app) {
-                app.error(format!("{} — {why}", item.info().2));
+                app.error(format!("{} — {why}", item.label()));
             } else {
                 self.run_window_item(item, app, actions);
             }
@@ -187,28 +184,6 @@ impl Studio {
         }
         app.window_menus.disabled = disabled;
         app.window_menus.enabled = enabled;
-    }
-
-    pub(super) fn game_menu(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let Some(_menu) = ui.begin_menu("Game") else {
-            return;
-        };
-        let pause = if self.play.play.displayed_link(app).paused {
-            Resume
-        } else {
-            Pause
-        };
-        for group in [
-            &[Play, Stop][..],
-            &[PauseEditing, GameAudio, AimSelect, pause, Step, Edit],
-        ] {
-            if group[0] != Play {
-                ui.separator();
-            }
-            for &item in group {
-                self.window_menu_item(ui, app, item, actions);
-            }
-        }
     }
 }
 
