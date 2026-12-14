@@ -1157,12 +1157,14 @@ pub const SUN_RECEIVE_BINDINGS: [u32; 3] = [0, 1, 2];
 /// `share` the record's direct share, `facing` the part of it the face
 /// holds (0 for a face turned from the sun), `lit` the cascades' lit
 /// fraction and `strength` the live sun's scale. The diffuse is ambient
-/// plus direct, and only the direct part takes the shadow.
+/// plus direct, and only the direct part takes the shadow. A negative
+/// share means the fitted key already includes the live strength.
 pub fn sun_receive_factor(share: f32, facing: f32, lit: f32, strength: f32) -> f32 {
-    if share <= 0.0 {
+    if share == 0.0 {
         return 1.0;
     }
-    let s = share.clamp(0.0, 1.0);
+    let strength = if share < 0.0 { 1.0 } else { strength };
+    let s = share.abs().clamp(0.0, 1.0);
     let d = s * facing.clamp(0.0, 1.0);
     let held = d / ((1.0 - s) + d).max(1e-6);
     (1.0 - held) + held * lit * strength
@@ -1195,11 +1197,11 @@ pub fn sun_receive_wgsl() -> String {
 // tree's far side is) holds no direct light, so it keeps its whole diffuse.
 // `facing` is how much of the record's direct share the face holds, 0 to 1.
 fn xps_sun_receive_n(p: vec4f, n: vec3f, share: f32, facing: f32) -> f32 {
-    if share <= 0.0 {
+    if share == 0.0 {
         return 1.0;
     }
     let lit = xps_sun_lit(p, n);
-    let s = clamp(share, 0.0, 1.0);
+    let s = clamp(abs(share), 0.0, 1.0);
     // The direct part's share of the diffuse this face holds.
     let d = s * clamp(facing, 0.0, 1.0);
     let held = d / max((1.0 - s) + d, 1e-6);
@@ -1207,7 +1209,9 @@ fn xps_sun_receive_n(p: vec4f, n: vec3f, share: f32, facing: f32) -> f32 {
     // is the lit fraction at the sun's strength (the Glamour boost and the
     // live scale), so a strength of 0 leaves no direct light in the sun or
     // half in shadow.
-    let strength = (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w);
+    // Negative shares carry a fitted live key. Its strength and colour
+    // are already in v0, so it needs only the cascade visibility.
+    let strength = select((1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w), 1.0, share < 0.0);
     return (1.0 - held) + held * lit * strength;
 }
 
@@ -1221,7 +1225,8 @@ fn xps_sun_receive(p: vec4f, share: f32) -> f32 {
     if nl > 1e-12 {
         var g = n / nl;
         if dot(g, eye - wpos) < 0.0 { g = -g; }
-        facing = smoothstep(-0.2, 0.3, dot(g, xps_sun.light.xyz));
+        let cosine = dot(g, xps_sun.light.xyz);
+        facing = select(smoothstep(-0.2, 0.3, cosine), max(cosine, 0.0), share < 0.0);
     }
     return xps_sun_receive_n(p, n, share, facing);
 }
@@ -3062,6 +3067,18 @@ mod tests {
     fn the_probe_volume_keeps_a_floor_under_the_clusters_ambient() {
         assert!(super::DYNAMIC_LIGHT_WGSL.contains("const XPS_GI_FLOOR: f32 = 0.5;"));
         assert!(super::DYNAMIC_LIGHT_WGSL.contains("e = max(probed, e * XPS_GI_FLOOR);"));
+    }
+
+    #[test]
+    fn fitted_live_keys_take_visibility_once_and_native_keys_keep_their_boost() {
+        for strength in [0.0, 0.4, 1.35] {
+            assert_eq!(sun_receive_factor(-0.75, 1.0, 1.0, strength), 1.0);
+            assert_eq!(sun_receive_factor(-0.75, 1.0, 0.0, strength), 0.25);
+            assert_eq!(sun_receive_factor(-0.75, 1.0, 0.5, strength), 0.625);
+            assert_eq!(sun_receive_factor(-0.75, 0.0, 0.0, strength), 1.0);
+            assert_eq!(sun_receive_factor(-0.0, 1.0, 0.0, strength), 1.0);
+            assert_eq!(sun_receive_factor(0.75, 1.0, 1.0, strength), 0.25 + 0.75 * strength);
+        }
     }
 
     /// An object in shade under Dynamic keeps its ambient. The diffuse is

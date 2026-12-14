@@ -114,6 +114,29 @@ An h3 object is lit by one SH probe ([materials.md](materials.md), "Object light
 
 Not taken: the extra rays along −up of types 0 and 6 and the 2- and 9-ray variants, objects as hits, the cluster-probe fallback, the temporal cache (`0x8244ec60`) and the floor scale (`0x82170c98`, off by default).
 
+### Opaque objects under Dynamic lighting
+
+When the level supplies a sky sun and the view has live cascades,
+`ProbeLight::live_objects` fits each translated opaque body at draw time.
+It uses the displayed sphere and active bundle. For a normal `n` pointing
+toward the casting light, `LiveFit::sample` subtracts the authored sky ray
+with `lights::bounded_stored_sun` before multiplying the remainder by the
+ambient sky tint. The removal uses the original sky irradiance, even when
+the light dims or moves.
+
+The ambient is half the display colour of that indirect light at `n`.
+The primary travels along `−n` and holds half the positive display
+increment from the sun or moon, including colour, weight and live scale.
+The secondary holds any brighter indirect fill at `−n`. This two-direction
+fit approximates off-axis light and the tone curve between the samples.
+
+The [object receiver](../../engine/native-render/objects/native-objects-programs.md)
+applies cascade visibility to the fitted direct share.
+
+Projected tiles
+stand down while those cascades are live. First-person draws, static
+lighting and views without a live sun keep the stored record.
+
 ## Interfaces
 
 | Binding (group 0) | Resource | From |
