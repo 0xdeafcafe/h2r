@@ -197,16 +197,16 @@ fn water_displacement(uv: vec2<f32>, z: f32) -> vec3<f32> {
     return vec3<f32>(t.y * r.y - 0.5 * r.y, t.x * r.x - 0.5 * r.x, t.z * r.z - 0.5 * r.z);
 }
 
-// The global shape at `uv`: x the height factor, y the choppiness, z the
-// painted foam.
-fn water_shape(uv: vec2<f32>, depth: f32) -> vec3<f32> {
+// The vertex stage uses the height factor and choppiness independently
+// of the pixel stage's painted foam.
+fn water_shape(uv: vec2<f32>, depth: f32) -> vec2<f32> {
     if (look.diffuse.w > 1.5) {
-        return vec3<f32>(clamp(depth / max(look.waves.z, 1e-6), 0.0, 1.0), 1.0, 0.0);
+        return vec2<f32>(clamp(depth / max(look.waves.z, 1e-6), 0.0, 1.0), 1.0);
     }
     if (look.diffuse.w > 0.5) {
-        return textureSampleLevel(shape_map, clamped_map, uv, 0.0).xyz;
+        return textureSampleLevel(shape_map, clamped_map, uv, 0.0).xy;
     }
-    return vec3<f32>(1.0, 1.0, 0.0);
+    return vec2<f32>(1.0);
 }
 
 @vertex
@@ -217,11 +217,15 @@ fn vs_main(i: VIn) -> V {
     let n = normalize(cross(t, side));
     let shape = water_shape(i.water.zw, i.water.y);
     var d = vec3<f32>(0.0);
-    if (look.slope.z == 0.0) {
+    var top = 0.0;
+    let area = abs(look.displ_xform.x * look.displ_xform.y);
+    if (look.slope.z == 0.0 && area > 0.0) {
         let main = water_displacement(water_xform(i.uv, look.displ_xform), look.chop.w);
         let aux = water_displacement(water_xform(i.uv, look.slope_xform), look.bank.w);
-        let k = i.water.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
+        let k = i.water.x / sqrt(area);
         d = (main * look.waves.x + aux * look.waves.y) * k;
+        // o8.w is the crest bound before the bank damps the actual rise.
+        top = 0.5 * k * look.displ_range.z * (look.waves.x + look.waves.y);
     }
     var forward = d.x * select(look.chop.x, look.chop.y, d.x >= 0.0) * shape.y;
     var across = d.y * look.chop.z * shape.y;
@@ -252,10 +256,6 @@ fn vs_main(i: VIn) -> V {
         max(distance / max(look.displ_range.w, 1e-6), 1.0),
         i.water.y,
     );
-    var top = 0.0;
-    if (look.slope.z == 0.0) {
-        top = 0.5 * i.water.x * look.displ_range.z * (look.waves.x + look.waves.y) * shape.x / sqrt(max(look.displ_xform.x, look.displ_xform.y));
-    }
     out.foam = vec4<f32>(i.water.zw, up * 10.0, top * 10.0);
     let fog = water_fog(p, look.eye.xyz);
     out.fog_extinction = fog.extinction;
@@ -484,8 +484,14 @@ fn fs_main(v: V) -> Out {
     // Foam: by wave height, painted, or the larger.
     let foam_t = textureSample(foam_map, wrap, water_xform(v.uv, look.foam_xform));
     let foam_d = textureSample(foam_detail_map, wrap, water_xform(v.uv, look.foam_detail_xform));
-    let height_foam = pow(clamp((v.foam.z - look.foam.x) / select(v.foam.w - look.foam.x, 1.0, abs(v.foam.w - look.foam.x) < 1e-6), 0.0, 1.0), look.foam.y);
-    let painted = water_shape(v.foam.xy, v.shape.w).z;
+    // Saturate before taking the reciprocal. A negative range would
+    // invert the ramp and cover shallow triangles with foam at rest.
+    let span = clamp(v.foam.w - look.foam.x, 0.0, 1.0);
+    var height_foam = 0.0;
+    if (span > 0.0 && (look.foam.z == 1.0 || look.foam.z == 3.0)) {
+        height_foam = pow(clamp((v.foam.z - look.foam.x) / span, 0.0, 1.0), look.foam.y);
+    }
+    let painted = textureSample(shape_map, clamped_map, v.foam.xy).b;
     var amount = 0.0;
     if (look.foam.z > 2.5) {
         amount = max(height_foam, painted);

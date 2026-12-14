@@ -39,7 +39,7 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
 
-The importer reads only the constants selected by each water option. Painted foam uses the global shape map's blue channel and both foam textures with their own transforms and scroll. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
+The importer reads only the constants selected by each water option. Painted foam reads the global shape map's blue channel even when depth controls wave height. Both foam textures use their own transforms and scroll. A missing shape texture leaves height and choppiness at one and paints no foam. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
 
 Sierra 117's `water_river_010` and `water_river_060` use separate shape maps. Each binds `wave_foam` for both foam samples with independent transforms. The disc test `disc_sierra_river_surfaces_round_trip_with_their_painted_maps` in `crates/games/h3-convert/src/water_tests.rs` checks the five river BSPs, reads the three texture resources and compares the stored geometry with the converted surfaces.
 
@@ -138,7 +138,7 @@ Built-in and placed surfaces can take a game's look on any level: `halo1`, `halo
 |---|---|---|---|
 | `halo1` | `native_water_h2::look_of` of a Halo 1 shader, the ripples from `h1_render::preset_water_ripples` through `h1_slopes` | four slope layers scrolling at their own angles and speeds over the aux slope; refraction 0 with bank alpha 1 over a constant depth (water value 1), so a teal tint covers the scene behind at 0.62 and nothing bends; the cube by the look's Fresnel (`FRESNEL_COEFFICIENT` 0.3, power 2.5); `cube_reflection`, so never a mirror | a 128 ripple bump, a 32 cube of a cool, hazy sky |
 | `halo2` | `native_water_h2::look_of` of a Halo 2 pool shader, unchanged | refraction 2 (the fixed bump offset), a clear body, the cube by Halo 2's linear ramp; no waves, no colour | a 256 bump of tighter crossing ripples, a 32 cube of a warm late sky |
-| `halo3` | `h3_render::water::style::make` | amplitude 0.05 over the displacement array: crests rise about 0.12 units, pulled forward (choppiness 1.3, 0.7, 0.9); the main, aux (another tile, scrolled) and detail slopes; foam from 0.55 of the crests' height; refraction 1, lost with depth (murkiness 0.45); the cube with a sun spot (alpha over the cut of 0.8) | displacement 32 and slope 128 arrays of 16 slices, foam 128, foam detail 64, a 64 cube |
+| `halo3` | `h3_render::water::style::make` | normalized amplitude `sqrt(2) / 10` over the displacement array with crests about 0.12 units high, pulled forward (choppiness 1.3, 0.7, 0.9); the main, aux (another tile, scrolled) and detail slopes; foam from 0.55 of the crests' height; refraction 1, lost with depth (murkiness 0.45); the cube with a sun spot (alpha over the cut of 0.8) | displacement 32 and slope 128 arrays of 16 slices, foam 128, foam detail 64, a 64 cube |
 
 For a flat lake with the Halo 3 preset, `native_water_authored::surfaces::paint`
 uses world XY at `UV_PER_UNIT` with the same tangent frame as placed
@@ -178,7 +178,7 @@ Vertex (`static_per_pixel`'s vertex shader):
 1. The frame: tangent `T`, side `B' = -binormal`, normal `cross(T, B')`.
 2. The global shape at the water's coordinates (values 6, 7): painted, the shape map's red (height) and green (choppiness); by depth, `saturate(depth / globalshape_infuence_depth)`; none, 1.
 3. Two fetches of the displacement array: the main at the uv through its transform, slice `time_warp`; the aux through the slope array's transform, slice `time_warp_aux`. Each texel is `(g, r, b) * range - range / 2` (forward, side, up).
-4. `d = (main * wave_height + aux * wave_height_aux) * amplitude / sqrt(max scale)`; forward times `choppiness_backward` where it leans back, `choppiness_forward` ahead; side times `choppiness_side`; both times the shape's choppiness; up times the shape's height.
+4. The shared displacement in `water.wgsl` and `sim_core::water::displace` is `d = (main * wave_height + aux * wave_height_aux) * amplitude / sqrt(abs(scale.x * scale.y))`. A zero scale on either axis gives no displacement. Forward uses `choppiness_backward` where it leans back and `choppiness_forward` ahead. Side uses `choppiness_side`. The shape scales both horizontal components by its choppiness and the vertical component by its height.
 
 With paired normals, the vertex stage skips array displacement and retains ripple lift. The pixel stage reads signed XY from each normal map and limits each vector to unit length. It adds the vectors and divides by the base normal's reconstructed Z, clamped to at least 0.01 (`water.wgsl` and `water::reference::paired_slope`).
 
@@ -192,7 +192,7 @@ Pixel:
 4. Reflection: the cube along `reflect(-V, N)` times `reflection_coefficient`, weighed by `min(a, sunspot_cut) + saturate(a - cut) * saturate(light - shadow_intensity_mark)^2`.
 5. Fresnel `F0 + (1 - F0)(1 - N.V)^2.5`, `F0` the look's `fresnel_coefficient` (Halo 2's option 2: `0.72 (1 - Ng.V)`, `Ng` the surface's own normal).
 6. Diffuse `saturate(N.z) * water_diffuse * light`; bank `saturate(depth / bankalpha_infuence_depth)`, or with painted bank alpha (option 2) the colour map's alpha at the colour uv.
-7. Foam: by height `saturate((rise - foam_height) / (top - foam_height))^foam_pow`, painted the shape map's blue, or the larger; times the foam maps' alphas.
+7. Height foam uses ten times the damped rise and ten times the crest bound before damping. With `span = saturate(top - foam_height)`, the amount is `saturate((rise - foam_height) / span)^foam_pow` for positive spans and zero otherwise. Painted foam reads blue at the shape coordinates. The combined mode takes the larger amount. Both foam maps' alphas modulate the result.
 8. `lit = lerp(lerp(scene, lerp(refraction, reflection, F) + diffuse, bank), foam, foam amount)`.
 9. The atmosphere, last (`reference::fogged`): `lit * extinction + inscatter * exposure`, the extinction and inscatter from the adapter's `water_fog` at the vertex (the displaced position and the eye). Then the dynamic lights (`reference::with_lamps`, `lit_by`): `water colour * watercolor_coefficient * water_dynamic(world, N)` weighted by `bank * (1 - foam amount)`, so they light the water where it is the surface drawn and not the scene it shows through. Then to the screen as the level families take it (`h3_to_screen`).
 

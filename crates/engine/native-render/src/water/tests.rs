@@ -348,9 +348,26 @@ fn the_displacement_chops_by_its_lean() {
     assert!((d[0] - 0.05 * 0.5).abs() < 1e-6, "back: the backward choppiness");
     assert!((d[1] - 0.1 * 0.4).abs() < 1e-6);
     assert!((d[2] - 0.15 * 0.5).abs() < 1e-6, "up times the shape");
+    // Both axes contribute to the area, irrespective of handedness.
+    for scale in [[4.0, 9.0], [9.0, -4.0]] {
+        let scaled = displace(&Wave { scale, ..w });
+        assert!((scaled[2] - d[2] / 3.0).abs() < 1e-6);
+    }
+    assert_eq!(displace(&Wave { scale: [0.0, 4.0], ..w }), [0.0; 3]);
     let ahead = displace(&Wave { main: [-0.1, 0.0, 0.0], ..w });
     assert!((ahead[0] + 0.05).abs() < 1e-6, "ahead: the forward choppiness");
     assert_eq!(displacement_texel([0.0, 1.0, 0.5], [0.5, 0.4, 0.3]), [0.2, -0.25, 0.0]);
+}
+
+#[test]
+fn height_foam_saturates_the_range_before_dividing() {
+    for top in [0.0, 0.296, 0.4, 0.401] {
+        assert_eq!(auto_foam(0.0, top, 0.4, 2.0), 0.0, "still water, top {top}");
+        assert_eq!(auto_foam(-0.1, top, 0.4, 2.0), 0.0, "trough, top {top}");
+    }
+    assert_eq!(auto_foam(0.4, 0.4, 0.4, 2.0), 0.0, "zero range");
+    assert!((auto_foam(0.9, 1.8, 0.4, 2.0) - 0.25).abs() < 1e-6, "range saturates at one");
+    assert!((auto_foam(0.6, 0.8, 0.4, 2.0) - 0.25).abs() < 1e-6, "short range");
 }
 
 /// The light through the water dies with the ray's length, the drop's as
@@ -462,6 +479,12 @@ fn the_water_module_is_valid_and_composes_as_the_reference_does() {
     let flat: String = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
     // fogged: lit * extinction + inscatter * exposure; with_lamps: + lamps * bank * (1 - foam).
     assert!(flat.contains("lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount))"), "the fragment stage's composition");
+    assert!(flat.contains("let area = abs(look.displ_xform.x * look.displ_xform.y);"));
+    assert!(flat.contains("let k = i.water.x / sqrt(area);"));
+    // The undamped crest and painted foam are independent of the bank.
+    assert!(flat.contains("top = 0.5 * k * look.displ_range.z * (look.waves.x + look.waves.y);"));
+    assert!(flat.contains("let span = clamp(v.foam.w - look.foam.x, 0.0, 1.0);"));
+    assert!(flat.contains("let painted = textureSample(shape_map, clamped_map, v.foam.xy).b;"));
     // lit_by: the water's colour times its coefficient times the irradiance.
     assert!(flat.contains("lamps = colour * look.colour.x * water_dynamic(v.world, n);"));
     for name in ["water_light", "water_dynamic", "water_fog"] {
