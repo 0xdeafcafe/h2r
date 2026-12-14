@@ -26,7 +26,7 @@ const RUN_PARAMS: &str = r#"{"preset?":"probe|standard|soak","game_types?":"[str
 const COMPARE_PARAMS: &str = r#"{"a?":"run id|baseline","b?":"run id","game_type?":"string"}"#;
 const COMPARE_RESULT: &str = r#"{"compared":"boolean","why?":"string","a":"string","b":"string","game_type":"string","measures":"[{name,a,b,spread,n_a,n_b,changed}]","changed":"[string]","traces":"{a,b}","layers":"{layer: {marks, top?, refused?}}","static":"{gained: [string], lost: [string]}"}"#;
 const RUN_RESULT: &str = r#"{"run":"string","build":"string","matches":"number","parallel":"number","cached":"boolean"}"#;
-const STATUS_RESULT: &str = r#"{"run":"string|null","state":"none|running|done|failed|cancelled","preset":"string","build":"string","compare_to":"string|null","done":"number","total":"number","speedup":"number|null","stale":"boolean","coarse":"boolean","failed":"[{game_type,seed,swapped,why}]"}"#;
+const STATUS_RESULT: &str = r#"{"run":"string|null","state":"none|running|done|failed|cancelled","preset":"string","build":"string","compare_to":"string|null","done":"number","total":"number","speedup":"number|null","stale":"boolean","coarse":"boolean","failed":"[{game_type,seed,swapped,why,died: {run,trial,tick,phase,outcome,wall_s}|null}]"}"#;
 const RESULT_PARAMS: &str =
     r#"{"run?":"string","game_type?":"string","measure?":"heat|spawns|flow|sight|items|stuck"}"#;
 const RESULT_RESULT: &str = r#"{"run":"string|null","state":"string","stale":"boolean","coarse":"boolean","partial":"boolean","build":"string","map":"string","match_file":"string","seeds":"[number]","game_types":"[string]","game_type":"string","traces":"number","seconds":"number","bounce?":"{matches,matches_expected,failed:[{seed,why}],sites_tried,sites_proven,sites:[{site,proven,...counts}],...counts}. Batch and site counts include attempts, bounced_tries, failed_tries, bounce_rate, seeds_tried, seeds_bounced, practice_bounces, why, chain_bounces, chains, best_chain, chain_links_planned, chain_links_tried, chain_links_made, chain_link_rate, monster_tries, monster_bounces, bounced_deaths, launch, best_launch. Rates are null with no attempts or links tried","measures":"{name: {ok, refused?}}","measure":"string?","ok":"boolean?","value":"any?","refused":"{measure,what,have,need}?"}"#;
@@ -81,7 +81,7 @@ impl Provider for Playtest {
                 m::MAP_REVIEW,
                 "Inspect the open level before playing. Check current starts for overlap, floor, headroom, navigation and dark areas. Geometry and light samples use the loaded BSP and stored lightmaps. No game or bake. Starts on first call. Read again for results, refresh to rerun after edits, wait to finish synchronously, go to frame a finding by zero-based index, show to toggle the report in the Playtest panel.",
                 r#"{"wait?":"boolean","refresh?":"boolean","go?":"integer","show?":"boolean"}"#,
-                r#"{"map":"string","busy":"boolean","stale":"boolean","show":"boolean","source":"string","counts?":"{errors,warnings,starts}","skipped?":"[string]","findings?":"[{kind,message,severity,at:[x,y,z]|null}]","selected":"integer|null"}"#,
+                r#"{"map":"string","busy":"boolean","stale":"boolean","show":"boolean","source":"string","counts?":"{errors,warnings,starts}","skipped?":"[string]","findings?":"[{kind,message,severity,at:[x,y,z]|null}]","selected":"integer|"highlight":"{trial,spot,positions,launches,stop}|null","trail":"{job,trial,tick,phase,done,total,outcome,seen_s}: where the run last was, kept after a failure"}"#,
                 r#"{"wait":true}"#,
             ),
             def(
@@ -482,7 +482,17 @@ pub fn status_json(r: &Run) -> Value {
             "seed": j.seed,
             "swapped": j.swapped,
             "why": why,
+            "died": r.died().iter().find(|(d, _)| d == j).map(|(_, d)| died_json(d)),
         })).collect::<Vec<_>>(),
+    })
+}
+
+/// Where a match died: its run directory, trial, last tick, how far it got and
+/// how it ended.
+fn died_json(d: &crate::app::playtest::Died) -> Value {
+    json!({
+        "run": d.run, "trial": d.trial, "tick": d.tick,
+        "phase": d.phase, "outcome": d.outcome, "wall_s": d.wall_s,
     })
 }
 
