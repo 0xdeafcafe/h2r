@@ -549,6 +549,72 @@ mod tests {
             hulls::publish(vec![Hull { planes }]);
         }
 
+        /// Points the scene's ray from `from` to `to`.
+        fn aim(g: &mut Guest, from: [f32; 3], to: [f32; 3]) {
+            for k in 0..3 {
+                g.set_u32(INPUT + 4 * k, f(from[k as usize])).unwrap();
+                g.set_u32(INPUT + 0x10 + 4 * k, f(to[k as usize])).unwrap();
+                g.set_u32(RESULT + 0x0c + 4 * k, f(to[k as usize] - from[k as usize])).unwrap();
+            }
+        }
+
+        fn box_hull(min: [f32; 3], max: [f32; 3]) -> Hull {
+            Hull {
+                planes: vec![
+                    [1., 0., 0., max[0]],
+                    [-1., 0., 0., -min[0]],
+                    [0., 1., 0., max[1]],
+                    [0., -1., 0., -min[1]],
+                    [0., 0., 1., max[2]],
+                    [0., 0., -1., -min[2]],
+                ],
+            }
+        }
+
+        /// The hit fraction of a ray straight down through `top` at `(x, y)`,
+        /// from 0.5 above to 0.5 below.
+        fn drop_on(world: &CollisionWorld, x: f32, y: f32, top: f32) -> Option<f32> {
+            let mut g = scene();
+            aim(&mut g, [x, y, top + 0.5], [x, y, top - 0.5]);
+            let mut c = cpu();
+            begin(&mut g, &c, world).run(&mut g, &mut c).unwrap();
+            (g.u8(COLLECTOR + 0x10).unwrap() == 1)
+                .then(|| f32::from_bits(g.u32(RESULT + 0x18).unwrap()))
+        }
+
+        /// The lab's acceptance set: a deck, a wall on it and a larger,
+        /// higher deck, published together. A wheel's ray finds the top of
+        /// each deck wherever it stands on it.
+        #[test]
+        fn a_ray_down_finds_the_top_of_each_deck_of_a_set_wherever_it_stands() {
+            static EPOCH: Epoch = Epoch::new();
+            let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+            let world = CollisionWorld::new(&EPOCH);
+            live_faces::register_bodies();
+            hulls::publish(vec![
+                box_hull([66., -124., 5.0], [78., -112., 5.5]),
+                box_hull([75.5, -124., 5.5], [76., -112., 8.0]),
+                box_hull([80., -150., 12.0], [110., -120., 12.5]),
+            ]);
+            let mut missed = Vec::new();
+            let small = [(70.0, -115.98), (71.97, -119.03), (69.0, -121.0), (67.0, -113.0), (74.0, -123.0)];
+            for (x, y) in small {
+                if drop_on(&world, x, y, 5.5).is_none_or(|t| (t - 0.5).abs() > 0.02) {
+                    missed.push((x, y, drop_on(&world, x, y, 5.5)));
+                }
+            }
+            for i in 0..5 {
+                for j in 0..5 {
+                    let (x, y) = (83.0 + 6.0 * i as f32, -147.0 + 6.0 * j as f32);
+                    if drop_on(&world, x, y, 12.5).is_none_or(|t| (t - 0.5).abs() > 0.02) {
+                        missed.push((x, y, drop_on(&world, x, y, 12.5)));
+                    }
+                }
+            }
+            hulls::publish(Vec::new());
+            assert!(missed.is_empty(), "{missed:?}");
+        }
+
         fn begin<'w>(g: &mut Guest, c: &CpuAbi, world: &'w CollisionWorld) -> CollectorCast<'w> {
             CollectorCast::begin(c, g, world).unwrap()
         }
