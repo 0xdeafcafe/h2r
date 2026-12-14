@@ -202,11 +202,20 @@ fn run(mode: Mode) -> Run {
     let g = FakeGuest::new();
     let (pads, shot_ranges) = (0..TICKS)
         .map(|tick| {
-            let seats = seats(&w, tick);
+            let mut seats = seats(&w, tick);
+            for seat in &mut seats {
+                seat.generation = u64::from(seat.key) + 7;
+            }
             let caller = tick as usize % seats.len();
             let mut reports = thinker.start_gather(tick, &g, &seats, caller);
             let first = reports[caller].pad;
-            thinker.finish_gather(|key, result| reports[key as usize] = result);
+            thinker.finish_gather(|when, key, generation, result| {
+                assert_eq!((when, generation), (tick, seats[key as usize].generation));
+                if let Some(report) = result {
+                    reports[key as usize] = report;
+                }
+                true
+            });
             assert_eq!(first, reports[caller].pad);
             reports
                 .into_iter()

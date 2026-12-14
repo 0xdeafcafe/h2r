@@ -196,6 +196,129 @@ fn refused_first_build_still_joins_the_other_seats_current_think() {
     assert_eq!(g.f32(OUT + 0x14).unwrap(), 1.);
 }
 
+#[test]
+fn suspended_build_rejects_retired_seats_sessions_and_ticks() {
+    use crate::pad_source::Sampled;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    struct Other(Arc<AtomicBool>);
+    impl PadSource for Other {
+        fn pad(&mut self, _: &Frame<'_>) -> HostPadState {
+            // A new life sampled outside the original batch.
+            HostPadState::default()
+        }
+        fn observe(&mut self, _: &Frame<'_>) -> Sampled {
+            Sampled::Think
+        }
+        fn think(&mut self) -> HostPadState {
+            active_pad()
+        }
+        fn conclude(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+        fn phantom_latency(&self) -> PhantomLatency {
+            PhantomLatency {
+                ping_ms: Some(0.),
+                jitter_ms: 0.,
+            }
+        }
+    }
+
+    use Change::*;
+    #[derive(Clone, Copy, Debug)]
+    enum Change {
+        ResetOther,
+        ResetCaller,
+        Session,
+        Tick,
+        ResetAfterJoin,
+    }
+
+    for change in [ResetOther, ResetCaller, Session, Tick, ResetAfterJoin] {
+        let (ph, mut g, slot) = game(|_| active_pad());
+        ph.lock().thinker = crate::think::Thinker::on_radio(
+            crate::think::Mode::Overlap { threads: 1 },
+            Box::leak(Box::default()),
+        );
+        let concluded = Arc::new(AtomicBool::new(false));
+        let other = ph
+            .add(
+                Identity {
+                    gamertag: "Other".into(),
+                    xuid: 2,
+                },
+                None,
+                Box::new(Other(concluded.clone())),
+            )
+            .unwrap();
+        ph.tick(&mut g, 2).unwrap();
+        game_makes(&mut g, 2, machine_id(other), [1., 0., 0.]);
+        ph.tick(&mut g, 3).unwrap();
+        let second = slot_of(&g, machine_id(other)).unwrap().unwrap();
+        g.map(OUT, ACTION_SIZE as u32)
+            .put_u32(STACK + 4, slot)
+            .put_u32(STACK + 8, OUT);
+        let stamp = g.u32(slot + SLOT_STAMP).unwrap();
+        let first = ph.clone();
+        let mut calls = 0;
+        let run = entry::testing::run(
+            &move |cx| {
+                let first = first.clone();
+                Box::pin(async move {
+                    first
+                        .slot_action(cx.clone(), slot, |s| async move {
+                            cx.call(GuestCall::new(0x14d0a0).ecx(OUT)).await.ok()?;
+                            Some(fixture_record(s.pad.gamepad))
+                        })
+                        .await
+                })
+            },
+            g,
+            Regs {
+                esp: STACK,
+                ..Default::default()
+            },
+            |call, m| {
+                calls += 1;
+                if calls == 1 {
+                    let mut books = ph.lock();
+                    assert!(books.thinker.gathering());
+                    match change {
+                        ResetOther => books.list[1].invalidate_input(),
+                        ResetCaller => books.list[0].invalidate_input(),
+                        Session => books.hosted_game = None,
+                        Tick => {
+                            let next = guest::game_tick(m).unwrap() + 1;
+                            m.set_u32(TIME + guest::GAME_TIME_TICK, next).unwrap();
+                        }
+                        ResetAfterJoin => {}
+                    }
+                } else if matches!(change, ResetAfterJoin) {
+                    ph.lock().list[0].invalidate_input();
+                }
+                guest_query(call, m)
+            },
+        );
+        assert!(!ph.lock().thinker.gathering());
+        assert_eq!(
+            concluded.load(Ordering::Relaxed),
+            matches!(change, ResetCaller | ResetAfterJoin),
+            "{change:?}"
+        );
+        if matches!(change, ResetOther) {
+            assert_eq!(run.result, Ok(Ret::new(1, 8)));
+            let g = gather(&ph, run.guest, second);
+            assert_eq!(g.f32(OUT + 0x14).unwrap(), 0.);
+        } else {
+            assert_eq!(run.result, Ok(Ret::new(0, 8)), "{change:?}");
+            assert_eq!(run.guest.u32(slot + SLOT_STAMP).unwrap(), stamp);
+        }
+    }
+}
+
 fn at_tick(g: &mut FakeGuest, tick: u32) {
     g.put_u32(TIME + guest::GAME_TIME_TICK, tick);
 }

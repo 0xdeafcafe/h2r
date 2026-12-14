@@ -265,7 +265,7 @@ pub fn churn_line(frames: u32, m: &Maintenance) -> String {
 struct Batch {
     session: u32,
     tick: u32,
-    pads: Vec<(PhantomHandle, crate::think::Report)>,
+    pads: Vec<(PhantomHandle, u64, crate::think::Report)>,
 }
 
 /// Why a Clankermatch's phantom waits outside the match.

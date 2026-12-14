@@ -138,9 +138,12 @@ think on workers during that decision and the caller's private action build.
 `Phantoms::supply` joins them even if the build fails, before the live action
 check.
 
-The host publishes radio calls in slot order and stores the remaining
-reports by handle. No input crosses a tick boundary and the transport delay
-is unchanged. A one-seat batch takes the synchronous path.
+The host publishes radio calls in slot order. Each decision belongs to a
+session, tick, phantom handle and input generation. The join checks those
+identities before publishing, and the gather checks them again on use.
+A reset during a suspended build retires that seat's decision. The caller
+also rechecks its stream after the live action check. A one-seat batch
+takes the synchronous path with the same transport delay.
 
 **Pipelined**, the thinks staged at tick N run while the guest simulates
 N, and their pads are tick N+1's: the bot acts on what it saw a tick ago.

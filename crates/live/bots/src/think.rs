@@ -421,7 +421,10 @@ impl Thinker {
     /// Finishes and publishes pipelined decisions before changing modes,
     /// dropping their pads. A game transition uses `end_game` instead.
     pub fn settle(&mut self) {
-        if let Some(f) = self.in_flight.take() {
+        if self.gathering() {
+            // Only the gather owner can validate a suspended batch.
+            self.finish_gather(|_, _, _, _| false);
+        } else if let Some(f) = self.in_flight.take() {
             self.conclude(&f);
         }
     }
@@ -518,20 +521,28 @@ impl Thinker {
         matches!(self.mode, Mode::Overlap { .. }) && self.in_flight.is_some()
     }
 
-    /// Join even when the builder refused the first action. Conclude in
-    /// slot order, including the inline seat, then release the other pads.
-    pub(crate) fn finish_gather(&mut self, mut put: impl FnMut(u32, Report)) {
+    /// Join even when the builder refused the first action. The owner
+    /// validates the stream before publishing each decision in slot order.
+    /// The inline seat has no pending pad, but still needs a radio commit.
+    pub(crate) fn finish_gather(
+        &mut self,
+        mut accept: impl FnMut(u32, u32, u64, Option<Report>) -> bool,
+    ) {
         if !self.gathering() {
             return;
         }
         let _timer = GameThreadTimer::start();
         let f = self.in_flight.take().unwrap();
-        self.conclude(&f);
+        if let Some(pool) = &self.pool {
+            pool.wait();
+        }
         for t in f.thoughts {
-            if let Some(report) = lock(&t.pad).take() {
-                put(t.key, report);
+            let report = lock(&t.pad).take();
+            if accept(f.tick, t.key, t.generation, report) {
+                lock_source(&t.source).conclude();
             }
         }
+        radio::lock(self.radio).end_batch();
     }
 
     /// One pad per seat for `tick`, in seat order.
