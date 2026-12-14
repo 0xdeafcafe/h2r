@@ -266,6 +266,25 @@ pub const FOLLOW_RETICLE: u16 = 0x0803;
 /// A scope sprite whose outermost texels continue to the edge of the view.
 pub const SCOPE_BORDER: u16 = 0x0804;
 
+/// Bitmap special type of a legacy meter whose colour follows its level
+/// ([`vitality_colour`]): the health meter a build adds to a player's HUD
+/// (`workspace::sandbox_health`). The first input is its fill, the second
+/// the HUD clock.
+pub const VITALITY_METER: u16 = 0x0805;
+
+/// At or under this fill a [`VITALITY_METER`] is drawn in
+/// [`CAUTION_COLOUR`]: half, four of its eight segments.
+pub const VITALITY_CAUTION: f32 = 0.5;
+
+/// At or under this fill a [`VITALITY_METER`] pulses the warning red an
+/// empty [`DEPLETION_METER`] does: a quarter, two of its eight segments.
+pub const VITALITY_DANGER: f32 = 0.25;
+
+/// The colour of a [`VITALITY_METER`] at or under [`VITALITY_CAUTION`],
+/// ARGB: Halo 2's HUD warning yellow (V `shared.map`:
+/// `ui\hud\shaders\dashlight_yellow`, colour 3, `#fee181`).
+pub const CAUTION_COLOUR: u32 = 0xfffe_e181;
+
 /// The dual reticle's halves (`h1_contract::hud::RETICLE_LEFT`,
 /// `RETICLE_RIGHT`): converted reticles too, which keep their special
 /// type for the crop.
@@ -315,9 +334,28 @@ pub fn depletion_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
     if u16_at(widget, 0x60) != DEPLETION_METER || !inputs[0].is_finite() || inputs[0] > 0.0 {
         return None;
     }
-    let pulse = crate::flash::strength(inputs[1], 0.6, 0.0, 0.6, 1);
+    Some(warning_pulse(inputs[1]))
+}
+
+/// The warning red of a meter, ARGB, `clock` seconds on the HUD clock: a
+/// 0.6 second pulse from `#602525` to `#f02525`.
+fn warning_pulse(clock: f32) -> u32 {
+    let pulse = crate::flash::strength(clock, 0.6, 0.0, 0.6, 1);
     let red = (96.0 + 144.0 * pulse).round() as u8;
-    Some(u32::from_be_bytes([255, red, 37, 37]))
+    u32::from_be_bytes([255, red, 37, 37])
+}
+
+/// The colour a [`VITALITY_METER`] takes for its fill (`inputs[0]`; the
+/// HUD clock is `inputs[1]`): none above [`VITALITY_CAUTION`], where the
+/// shader's own colour stands; [`CAUTION_COLOUR`] down to
+/// [`VITALITY_DANGER`]; at or under that the warning pulse. Any other
+/// widget, and a fill that is not a number, has none.
+pub fn vitality_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    let fill = inputs[0];
+    if special(widget) != Some(VITALITY_METER) || !fill.is_finite() || fill > VITALITY_CAUTION {
+        return None;
+    }
+    Some(if fill > VITALITY_DANGER { CAUTION_COLOUR } else { warning_pulse(inputs[1]) })
 }
 
 /// `0x0013ad48`: a widget's four inputs from its four input bytes. The
