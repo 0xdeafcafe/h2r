@@ -101,7 +101,8 @@ of its roots over one map's tags, and a root the base lacks is an error.
 | Need | From | Mechanism |
 |---|---|---|
 | Soldier, battle rifle, Warthog | base | the biped and the placed items are roots |
-| Ghost, Scorpion, the base's sky | base | `multiplayer.keep` |
+| Ghost, Scorpion | base | `multiplayer.keep` |
+| The scenario's sky | base | `multiplayer.sky` |
 | `ground.grass`, `ground.rock`, `cliff.rock` | base, picked by tag name | `multiplayer.roles` |
 | `ground.dirt`, `ground.sand`, `ground.snow`, `road.dirt` | no shader on the base | a donor map |
 | Covenant infantry with weapons | no `char` on a multiplayer map | donors, by the firefight kit |

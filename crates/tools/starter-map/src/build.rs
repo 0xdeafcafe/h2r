@@ -313,7 +313,7 @@ pub fn build_over(
             roots,
             key: key.clone(),
             brushed,
-            sky: template.sky(),
+            sky: template.sky_for(kind),
             volume: template.volume.map(|v| v.bounds()),
         },
     )?;

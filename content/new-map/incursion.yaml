@@ -54,6 +54,7 @@ volume: { min: [-32, -224, -32], max: [1312, 224, 160] }
 multiplayer:
   # The disc map whose globals, shaders and objects the map is built over.
   base: coagulation
+  sky: 'scenarios\skies\multi\halo\coagulation\coagulation'
   biped: 'objects\characters\masterchief\masterchief_mp'
   scenario: 'scenarios\multi\{name}\{name}'
   modes: [slayer]
@@ -77,7 +78,6 @@ multiplayer:
   keep:
     - 'vehi:objects\vehicles\ghost\ghost'
     - 'vehi:objects\vehicles\scorpion\scorpion'
-    - 'sky:scenarios\skies\multi\halo\coagulation\coagulation'
   # The ground roles the base has a shader for (content/incursion/templates/README.md,
   # "Format"), picked by tag name. ground.dirt, ground.sand, ground.snow and
   # road.dirt have none on this base.

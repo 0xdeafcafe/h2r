@@ -267,6 +267,9 @@ impl Volume {
 #[serde(deny_unknown_fields)]
 pub struct Multiplayer {
     pub base: String,
+    /// Sky path on this base when the structure has no sky of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky: Option<String>,
     pub biped: String,
     pub scenario: String,
     pub modes: Vec<Mode>,
@@ -559,6 +562,16 @@ impl Template {
         Some(tags::repo::TagKey::new(map::FourCC(*b"sky "), path.to_owned()))
     }
 
+    /// An authored mood takes priority over the multiplayer base's sky.
+    pub fn sky_for(&self, kind: Kind) -> Option<TagKey> {
+        self.sky().or_else(|| match kind {
+            Kind::Multiplayer => self.multiplayer.sky.as_ref().map(|path| {
+                TagKey::new(map::FourCC(*b"sky "), path.clone())
+            }),
+            Kind::Campaign => None,
+        })
+    }
+
     pub fn common(&self, kind: Kind) -> Common<'_> {
         match kind {
             Kind::Multiplayer => Common {
@@ -707,6 +720,9 @@ impl Template {
 
     fn check_multiplayer(&self) -> Result<()> {
         let mp = &self.multiplayer;
+        if let Some(path) = &mp.sky {
+            tag_path("multiplayer: sky", path)?;
+        }
         if mp.spawns.is_empty() {
             return Err(Error::Template("multiplayer: no spawns".into()));
         }

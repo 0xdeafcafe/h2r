@@ -407,10 +407,11 @@ A template may say where things can be beyond its built faces, and keep tags of 
 | Field | Is | Code |
 |---|---|---|
 | `volume: {min, max}` | a box in world units joined with the structure's world box. Every spawn, flag, item, start, squad and crate is inside it, or the template is refused | `starter_map::template::Volume`, `content_kit::stage::kit::world_box` |
+| `multiplayer.sky` | sky tag path on the multiplayer base. A sky in the structure's mood takes precedence. Campaign uses a different base and ignores this field | `Template::sky_for` |
 | `multiplayer.keep` | tags of the base as `<group>:<path>`, each a root of the closure: in the map with all it reaches though nothing places it. A tag the base lacks stops the build by name | `Multiplayer::kept`, `starter_map::build::place` |
 | `multiplayer.roles` | a ground role (`ground.grass`) to the base `shad` it draws with; each is kept like `keep`. A role with no entry has no shader on the base | `Multiplayer::role` |
 
-A map without the three fields builds and keys as it does without them (`the_other_templates_have_no_volume_and_keep_nothing`).
+Omitted fields leave the build key unchanged (`the_other_templates_have_no_volume_and_keep_nothing`).
 
 Why a volume. The collision BSP's space outside the brushes is open leaves of the map's one cluster (`collision_build`), so a point off the built faces has a location. Havok's world is the structure's world box (`sbsp +0x1ec`) grown by 64 u, and a body that leaves it is deleted (E, [geometry.md](../../games/h3/geometry.md#world-bounds)). Without a volume that box is the faces' box and 1 u (`WORLD_MARGIN`): on `empty` a body lives within about 75 u of the origin.
 

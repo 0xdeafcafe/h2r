@@ -145,7 +145,11 @@ fn the_kept_tags_are_the_vehicles_the_sky_and_the_role_shaders() {
     let has = |group: &[u8; 4], end: &str| kept.iter().any(|k| k.group == FourCC(*group) && k.path.ends_with(end));
     assert!(has(b"vehi", "\\ghost"));
     assert!(has(b"vehi", "\\scorpion"));
-    assert!(has(b"sky ", "\\coagulation"), "a sky's group is padded");
+    let sky = t.sky_for(Kind::Multiplayer).unwrap();
+    assert_eq!(sky.group, FourCC(*b"sky "));
+    assert!(sky.path.ends_with("\\coagulation"));
+    assert!(!kept.contains(&sky), "the active sky is already a build root");
+    assert!(t.sky_for(Kind::Campaign).is_none());
     // The Warthog is placed, so it is a root without being kept.
     assert!(mp.items.iter().any(|i| i.tag.ends_with("\\warthog")));
     assert!(!mp.keep.iter().any(|k| mp.items.iter().any(|i| &i.tag == k)), "a placed tag is not kept too");
@@ -174,6 +178,10 @@ fn a_kept_tag_is_a_group_and_a_path_named_once() {
     for bad in ["objects\\v", ":objects\\v", "vehic:objects\\v", "vehi:", "vehi:objects/v"] {
         assert!(matches!(tag_key("keep", bad), Err(Error::Template(_))), "{bad}");
     }
+
+    let mut t = incursion();
+    t.multiplayer.sky = Some("not/a/tag".into());
+    assert!(refusal(&t).contains("sky"));
 
     let mut t = incursion();
     let twice = t.multiplayer.keep[0].clone();
