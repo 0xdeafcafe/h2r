@@ -391,13 +391,31 @@ pub fn batch_uniform(shader: &Halo3Shader, lit: bool, curves: [[Curve; 2]; LAYER
     // A terrain's environment map (`standard.wgsl`'s `env`, `env_k`,
     // `env_s`): the tint with w 1 when the cube is drawn, then each
     // layer's contribution and Fresnel steepness, and its specular tint.
-    if let Some(e) = shader.env.as_ref().filter(|e| e.map.is_some()) {
-        u[ENV..ENV + 3].copy_from_slice(&e.tint);
-        u[ENV + 3] = 1.0;
+    if let Some(e) = shader.env.as_ref() {
+        if e.map.is_some() {
+            u[ENV..ENV + 3].copy_from_slice(&e.tint);
+            u[ENV + 3] = 1.0;
+        }
         for (l, row) in e.layers.iter().enumerate() {
             u[ENV + 4 + 4 * l] = row[0];
             u[ENV + 5 + 4 * l] = row[1];
             u[ENV + 20 + 4 * l..ENV + 23 + 4 * l].copy_from_slice(&row[2..5]);
+        }
+        // Terrain has no self-illumination. Reuse its four extra vectors
+        // as channel masks, powers and the two pre-scaled light gains.
+        // Zero-strength specular layers still share the blended exponent.
+        if lit && shader.family == Family::Terrain {
+            for (i, slot) in shader.terrain_specular.iter().enumerate() {
+                let Some(s) = slot else { continue };
+                u[GLOW + i] = 1.0;
+                u[GLOW + 4 + i] = s.power;
+                u[GLOW + 8 + i] = s.coefficient * s.area;
+                u[GLOW + 12 + i] = s.coefficient * s.analytical;
+                u[ENV + 23 + 4 * i] = s.albedo_blend;
+                if s.coefficient > 0.0 && (s.area > 0.0 || s.analytical > 0.0) {
+                    u[4] = 1.0;
+                }
+            }
         }
     }
     // The change colours: white, a part with no object's
@@ -868,7 +886,7 @@ pub const SWAY: usize = 244;
 /// Where the block's terrain environment map starts (`standard.wgsl`'s
 /// `env`, `env_k`, `env_s`): the tint (w 1 when drawn); four vectors of
 /// (contribution, steepness, 0, 0), one a layer; four of the specular
-/// tints.
+/// tints with the albedo blend in w.
 pub const ENV: usize = 208;
 
 /// Where the block's `ext` starts (`standard.wgsl`'s `ext`): x 1 when the

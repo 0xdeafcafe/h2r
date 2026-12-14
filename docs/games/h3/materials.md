@@ -483,7 +483,7 @@ xy_i     = signed(bump_i.xy) + signed(detail_bump_i.xy)           missing detail
 z_i      = sqrt(1 - saturate(dot(xy_i, xy_i)))
 n        = T/B/N * normalize(sum(w_i * (xy_i, z_i)))
 diffuse  = sum(w_i * diffuse_coefficient_i)                       static_per_pixel: mad r2.w, w1, diffuse_coefficient_m_1, w0
-out      = sqrt(max(albedo * E / pi * diffuse * exposure, 0))
+out      = sqrt(max((albedo * E / pi * diffuse + highlights + env) * exposure, 0))
 ```
 
 `h3_convert::shader::stored` takes `detail_bump_m_<i>` and its UV transform from each drawn layer's texture bindings. The albedo program adds both signed samples before reconstructing Z. Only four active materials disable detail bumps. A blend with layer 0 off and layers 1–3 drawn can use all three detail normals. The blend map's alpha still weights layer 3.
@@ -493,6 +493,23 @@ out      = sqrt(max(albedo * E / pi * diffuse * exposure, 0))
 The batch's `ext.w` is the unused layer index plus one, or zero without detail. A bump flag of 2 reads the extra normal. Missing maps leave the layer's original normal intact. This keeps the 16 sampled textures and the same bind group for all families.
 
 Where every weight is 0 the family draws black and lights the interpolated normal (retail's normal is NaN there).
+
+`terrain_specular.wgsl` evaluates one lobe about the reflection of the mixed normal. A page or vertex stream supplies the four SH rows. The [Riverworld shader instructions](notes/2026-12-14-terrain-highlights.md) give the following weights. Here `q` keeps only the `diffuse_plus_specular` channels of `w`.
+
+```text
+mask       = sum(w * base.a * detail.a)
+power      = (0.001 + dot(q, specular_power)) / (0.001 + sum(q))
+steepness  = (0.005 + dot(q, fresnel_curve_steepness)) / (0.001 + sum(q))
+F0         = sum(q * mix(specular_tint, albedo, albedo_specular_tint_blend))
+F          = mix(F0, 1, (1 - saturate(N.V)) ^ steepness)
+area       = dot(q, specular_coefficient * area_specular_contribution)
+analytical = dot(q, specular_coefficient * analytical_specular_contribution)
+highlights = mask * F * (area * reflected_SH / pi + analytical * direct)
+```
+
+The reflected SH term uses the full RGB constant and first band along the reflection. The direct term uses the dominant light times `(power + 1) / (2 pi) * max(R.L, 0)^power` on front-lit, front-facing surfaces. Both terms replace the authored sun with the visible moving sun, sharing the diffuse shadow sample.
+
+The five layer scalars at `0x640` share storage with nonterrain scrolls. Extras bits 12 through 15 select specular channels. The shared `TerrainEnv` rows carry tint and steepness even without a cube. The batch packs the channel mask, powers and scaled light strengths into the four vectors used by other families for self-illumination. The mask uses existing texture samples.
 
 A terrain's `environment_map` (`per_pixel` or `dynamic`) reflects a cube map the shading normal reflects the eye vector in, lit by the SH irradiance along the reflection (`h3::reference::terrain_environment`, `standard.wgsl`'s `env_add`):
 
@@ -511,7 +528,7 @@ The converter stores the cube, the tint and each layer's three values (`h3_tags:
 
 | What the family leaves out | Drawn instead |
 |---|---|
-| A `diffuse_plus_specular` layer's specular | nothing |
+| Local simple lights' highlights | diffuse response |
 | a `dynamic` `environment_map`'s cube made at run time | the cube bitmap the material names (the converter names it as an approximation, `shader::approximations`) |
 
 `disc_the_level_rmtr_pixel_shaders_disassemble` (`h3-map`) writes each level `rmtr` option set's albedo and static_per_pixel shaders to `$H3_RMTR_UCODE_OUT`. `disc_the_level_rmsh_variants_and_rmhg_pixel_shaders_disassemble` writes every other level `rmsh` option set's and the `rmhg` sets' to `$H3_VARIANTS_UCODE_OUT`: the spec for the variants still drawn as placeholders. `disc_the_character_materials_list_their_refusals_and_disassemble` (`h3-convert`) lists every `objects\characters\` render method of `$H3_UCODE_MAP` (default `riverworld`) with its family or refusal, and writes the refused and `four_change_color` sets' albedo, static_per_pixel and static_sh shaders to `$H3_CHARACTER_UCODE_OUT`.
@@ -565,7 +582,7 @@ The maps' sampler (`h3::world::wrap_sampler`) is in the view group, one group pe
 | Albedo pass (albedo, normal targets) | `rmsh`, `rmtr`, `rmhg` | each option set's albedo entry point |
 | SH lightmap lighting | `rmsh`, `rmtr` | static_per_pixel ([lighting.md](lighting.md)) |
 | Per-object SH (10 constants + dominant) | objects, instances | static_sh (diffuse drawn from the probe at retail's first ray, "Object lighting") |
-| Other Phong variants and area specular | Other `rmsh` masks and `rmtr` diffuse_plus_specular | static_per_pixel |
+| Other Phong variants and area specular | Other `rmsh` masks | static_per_pixel |
 | Dynamic cube maps, blend, roughness LOD | `rmsh` dynamic (53) | static_per_pixel |
 | Simple lights loop | every lit family | dynamic_light (diffuse drawn, [dynamic-lighting.md](dynamic-lighting.md); gel and specular not) |
 | Glass's specular and dynamic cube map | `rmsh` glass (3) | static_per_pixel |

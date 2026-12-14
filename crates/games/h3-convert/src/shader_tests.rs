@@ -472,16 +472,43 @@ fn the_terrain_family_takes_up_to_four_layers() {
     assert_eq!(family_for(RMTR, &terrain_picks(["off", "off", "off", "off"])), Err("material_0..3=off".into()));
     assert!(family_for("rmhg", &[]).is_err());
     assert_eq!(family_for(RMSH, &picks(&[])), Ok(Family::Standard));
-    // Specular and a dynamic environment map are named as drawn simpler; a
-    // per_pixel one draws its cube.
+    // Only the dynamic environment map is approximated.
     let mut spec = terrain_picks(["diffuse_plus_specular", "off", "off", "off"]);
-    assert_eq!(approximations(&spec).len(), 1);
-    assert_eq!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_SPECULAR])).len(), 1);
+    assert!(approximations(&spec).is_empty());
+    assert!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_SPECULAR])).is_empty());
     assert!(approximations(&terrain_picks(["off", "off", "off", FOUR_MATERIAL_DIFFUSE])).is_empty());
     spec[1].1 = "per_pixel".into();
-    assert_eq!(approximations(&spec).len(), 1);
+    assert!(approximations(&spec).is_empty());
     spec[1].1 = "dynamic".into();
-    assert_eq!(approximations(&spec).len(), 2);
+    assert_eq!(approximations(&spec).len(), 1);
+}
+
+#[test]
+fn terrain_highlights_keep_their_own_channels_without_a_cube() {
+    let mut params = Params::default();
+    // riverworld_ground_snow: the alpha channel is a shiny layer.
+    for (name, value) in [
+        ("specular_coefficient", 0.5), ("specular_power", 1.0), ("specular_tint", 1.0),
+        ("fresnel_curve_steepness", 5.0), ("area_specular_contribution", 0.1),
+        ("analytical_specular_contribution", 1.0), ("albedo_specular_tint_blend", 0.0),
+    ] {
+        for i in [1, 3] {
+            params.floats.push((format!("{name}_m_{i}"), [value; 4]));
+        }
+    }
+    let picks = terrain_picks(["off", "diffuse_only", "diffuse_only", FOUR_MATERIAL_SPECULAR]);
+    let t = stored(Family::Terrain, &picks, &params, Chart::Page(0)).shader;
+    assert_eq!(t.terrain_specular, [None, None, None, Some(h3_tags::shader::TerrainSpecular {
+        coefficient: 0.5, power: 1.0, area: 0.1, analytical: 1.0, albedo_blend: 0.0,
+    })]);
+    let env = t.env.unwrap();
+    assert_eq!(env.map, None);
+    assert_eq!(env.layers[3], [0.0, 5.0, 1.0, 1.0, 1.0]);
+    assert_eq!(Halo3Shader::parse(&t.to_bytes()), Some(t));
+    params.floats.pop();
+    let incomplete = stored(Family::Terrain, &picks, &params, Chart::Page(0)).shader;
+    assert_eq!(incomplete.terrain_specular, [None; 4]);
+    assert_eq!(incomplete.env, None);
 }
 
 #[test]
