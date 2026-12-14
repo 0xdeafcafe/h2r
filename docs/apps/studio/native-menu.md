@@ -44,9 +44,13 @@ same rows, keys and states in the window.
 
 At startup `Studio::install_native_menu` builds the NSMenu (`appkit::install`)
 and sets `native_menu`; `menu_bar` then draws nothing. Each item's tag is
-its index in `native_menu::flat`. Every frame `native_menu_frame` sets the
-enabled and check state that changed (`appkit::sync`) and runs the picks
-queued since (`appkit::take_picks`).
+its index in `native_menu::flat`. Every frame `native_menu_frame` works out
+each item's `State`: enabled, checked and its title. The title is the
+catalogue label, except a `MenuCommand`'s, which is `MenuItem::title`: Undo
+and Redo name the owner they act on ("Undo in ascension") while they can
+run. `appkit::sync` sets only what changed since the last frame, so AppKit
+sees a `setTitle:` only when an owner changes. The frame then runs the picks queued since
+(`appkit::take_picks`). The window-drawn bar shows the same titles.
 
 The AppKit target records the tag and its destination when the user picks
 the item. `about_to_wait` wakes the redraw so the next frame can deliver
