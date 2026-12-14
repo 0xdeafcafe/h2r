@@ -317,6 +317,29 @@ fn waypoints(places: &[Place]) -> Vec<[f32; 2]> {
 /// Sample the low road at most half a unit apart. Use the same patch
 /// coordinates on either side of zero, including negative y.
 fn survey(regions: &[Region], line: &[[f32; 2]]) -> Result<Value, String> {
+    // The depot is scenery beside the low road. Unlike the chicane and
+    // pass, no part of its roof or barricades should narrow the lane.
+    let camp = regions
+        .iter()
+        .flat_map(|r| &r.instances)
+        .filter(|i| i.id.starts_with("falls.island.camp:"))
+        .flat_map(|i| &i.hulls)
+        .map(|h| {
+            let mut lo = [f32::INFINITY; 2];
+            let mut hi = [f32::NEG_INFINITY; 2];
+            for v in h.faces.iter().flat_map(|f| &f.ring) {
+                for k in 0..2 {
+                    lo[k] = lo[k].min(v[k]);
+                    hi[k] = hi[k].max(v[k]);
+                }
+            }
+            (lo, hi)
+        })
+        .collect::<Vec<_>>();
+    if camp.is_empty() {
+        return Err("missing island camp".into());
+    }
+    let mut clearance = f32::INFINITY;
     let cells = regions
         .iter()
         .flat_map(|r| &r.patches)
@@ -350,6 +373,10 @@ fn survey(regions: &[Region], line: &[[f32; 2]]) -> Result<Value, String> {
             let t = step as f32 / n as f32;
             let (x, y) = (a + (c - a) * t, b + (d - b) * t);
             let next = height(x, y)?;
+            for &(lo, hi) in &camp {
+                let d = (x - x.clamp(lo[0], hi[0])).hypot(y - y.clamp(lo[1], hi[1]));
+                clearance = clearance.min(d);
+            }
             let slope = ((next - z).abs() * n as f32 / dist).atan().to_degrees();
             if slope > steepest {
                 steepest = slope;
@@ -358,7 +385,13 @@ fn survey(regions: &[Region], line: &[[f32; 2]]) -> Result<Value, String> {
             z = next;
         }
     }
-    Ok(json!({"length_wu":length,"steepest_deg":steepest,"at":at}))
+    // Half the sample spacing covers the worst case between samples.
+    if clearance < 4.25 {
+        return Err(format!(
+            "island camp narrows the low road to {clearance:.2} wu from centre"
+        ));
+    }
+    Ok(json!({"length_wu":length,"steepest_deg":steepest,"at":at,"camp_clearance_wu":clearance}))
 }
 
 pub(super) fn build() -> Result<Road, String> {
@@ -408,6 +441,13 @@ mod tests {
     #[test]
     fn five_places_join_the_pad_with_closed_gates() {
         let mut road = build().unwrap();
+        assert!(
+            road.report["low_road"]["camp_clearance_wu"]
+                .as_f64()
+                .unwrap()
+                > 4.25
+        );
+        assert!(road.report["low_road"]["steepest_deg"].as_f64().unwrap() < 11.);
         assert_eq!(road.report["patches"], 155);
         assert_eq!(road.regions.len(), 5);
         assert!(road.regions[..4].iter().all(|r| !r.gate.is_empty()));
@@ -421,6 +461,24 @@ mod tests {
         assert_eq!(
             ids.len(),
             road.report["instances"].as_u64().unwrap() as usize
+        );
+        // Recreate the camp at the bend, where a car tracking wide can
+        // catch the shelter wall even though the centreline is clear.
+        for vertex in road.regions[2]
+            .instances
+            .iter_mut()
+            .filter(|i| i.id.starts_with("falls.island.camp:"))
+            .flat_map(|i| &mut i.hulls)
+            .flat_map(|h| &mut h.faces)
+            .flat_map(|f| &mut f.ring)
+        {
+            vertex[1] -= 11.;
+        }
+        let line: Vec<[f32; 2]> = serde_json::from_value(road.report["waypoints"].clone()).unwrap();
+        assert!(
+            survey(&road.regions, &line)
+                .unwrap_err()
+                .contains("camp narrows")
         );
         let p = road.regions[0]
             .patches

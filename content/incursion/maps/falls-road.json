@@ -1160,6 +1160,12 @@
             "floor": 14
           },
           {
+            "kind": "pad",
+            "at": [120, 55],
+            "radius": 7,
+            "z": 4
+          },
+          {
             "kind": "road",
             "points": [
               [
@@ -1419,10 +1425,10 @@
         },
         {
           "id": "camp",
-          "note": "a covenant camp in the low road's basin: curved barricades and a shade roof, the tank depot's guard",
+          "note": "a covenant camp on the north turnout in the low road's basin, with curved barricades and a shade roof",
           "at": [
             120,
-            44
+            55
           ],
           "yaw_deg": 0,
           "materials": {
