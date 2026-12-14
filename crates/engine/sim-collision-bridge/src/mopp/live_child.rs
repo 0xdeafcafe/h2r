@@ -4,7 +4,7 @@
 //! A key of type 6 (`key >> 29`, [`sim_collision::live_faces::KEY_TYPE`])
 //! names a face of a live hull. A live one is written as the polygon
 //! `0x001edd00` writes for a level surface ([`sim_havok::structure::build_live`],
-//! flag 1, owner -1, tail the key), with the default material; a stale one
+//! flag 1, owner -1, tail the key), with a valid structure material row ([`material_row`]); a stale one
 //! as the empty shape [`super::ray::callbacks::level_child`] gives a rejected
 //! key. Any other key is declined, and the lifted `0x001ef950` runs.
 //!
@@ -18,14 +18,46 @@
 use crate::glue::Memory;
 use crate::preflight::CollisionMemory;
 use runtime::{CpuAbi, GuestFault, TransferAbi};
+use sim_collision::layout;
 use sim_collision::live_faces::{self, KEY_TYPE, Lookup};
 use sim_havok::mem::{Journal, Words};
 use sim_havok::structure::build_live;
 
 use super::ray::callbacks::empty_shape;
 
-/// The word `hulls_hit` takes a live hull's material from: a half-word.
+/// The word `hulls_hit` takes a live hull's material from: a half-word. Its
+/// value is the global material id [`material_row`] prefers.
 const DEFAULT_MATERIAL: u32 = 0x0047_d8e0;
+
+/// The row of the active structure's material table a live face names at
+/// `+0x18`: `0x1ee410` (owner -1) takes it as a signed row, unchecked, and
+/// `0x182b90` reads the friction pair from a null row when the row's id is
+/// `0xffff`, negative or not below the global count. The first row with a
+/// valid id, or the first with the [`DEFAULT_MATERIAL`] id if there is one.
+/// `None` for no table, no valid row or an unreadable table.
+fn material_row(g: &impl CollisionMemory) -> Option<u16> {
+    let structure = g.u32(layout::ACTIVE_STRUCTURE).ok()?;
+    let count = g.u32(structure.wrapping_add(layout::STRUCTURE_MATERIAL_COUNT)).ok()? as i32;
+    let table = g.u32(structure.wrapping_add(layout::STRUCTURE_MATERIALS)).ok()?;
+    let scenario = g.u32(layout::SCENARIO).ok()?;
+    let globals = g.u32(scenario.wrapping_add(layout::GLOBAL_MATERIAL_COUNT)).ok()? as i32;
+    let preferred = g.u16(DEFAULT_MATERIAL).ok()? as i16;
+    let mut first = None;
+    // The polygon's row is an `i16`: at most 0x8000 rows.
+    for row in 0..count.clamp(0, 0x8000) {
+        let at = table
+            .wrapping_add(row as u32 * layout::STRUCTURE_MATERIAL_ROW + layout::STRUCTURE_MATERIAL_ID);
+        let id = g.u16(at).ok()? as i16;
+        if id < 0 || i32::from(id) >= globals {
+            continue;
+        }
+        if id == preferred {
+            return Some(row as u16);
+        }
+        first.get_or_insert(row as u16);
+    }
+    first
+}
 
 struct View<'a, M>(&'a M);
 
@@ -52,7 +84,14 @@ pub fn level_child_live(
     if buffer != 0 {
         match live_faces::face(key) {
             Lookup::Live(face) => {
-                let material = g.u16(DEFAULT_MATERIAL)?;
+                let Some(material) = material_row(&*g) else {
+                    live_faces::note_declined();
+                    if empty_shape(g, buffer).is_err() {
+                        return Ok(None);
+                    }
+                    c.eax = buffer;
+                    return Ok(Some(g.ret(c, 8)?));
+                };
                 let writes = {
                     let view = View(&*g);
                     let mut j = Journal::new(&view);
@@ -105,6 +144,10 @@ pub(crate) mod tests {
     const SENTINEL: u32 = 0x5a5a_5a5a;
     const RADIUS: u32 = 0x3c23_d70a;
     const DEFAULT: u16 = 0xffff;
+    const STRUCTURE: u32 = ARENA + 0x3000;
+    const TABLE: u32 = ARENA + 0x3100;
+    const SCENARIO_AT: u32 = ARENA + 0x3400;
+    const GLOBALS_COUNT: u32 = 100;
 
     fn guest() -> Guest {
         let mut g = Guest::new();
@@ -113,10 +156,27 @@ pub(crate) mod tests {
             .unwrap();
         g.set_u32(POLYGON_RADIUS, RADIUS).unwrap();
         g.set_u16(DEFAULT_MATERIAL, DEFAULT).unwrap();
+        material_table(&mut g, &[7]);
         for at in (0..0x80).step_by(4) {
             g.set_u32(SHAPE + at, SENTINEL).unwrap();
         }
         g
+    }
+
+    /// Invented: the structure at `STRUCTURE`, its table at `TABLE` with one
+    /// row per id, and a global table of `GLOBALS_COUNT` materials.
+    fn material_table(g: &mut Guest, ids: &[u16]) {
+        g.set_u32(layout::ACTIVE_STRUCTURE, STRUCTURE).unwrap();
+        g.set_u32(STRUCTURE + layout::STRUCTURE_MATERIAL_COUNT, ids.len() as u32)
+            .unwrap();
+        g.set_u32(STRUCTURE + layout::STRUCTURE_MATERIALS, TABLE).unwrap();
+        g.set_u32(layout::SCENARIO, SCENARIO_AT).unwrap();
+        g.set_u32(SCENARIO_AT + layout::GLOBAL_MATERIAL_COUNT, GLOBALS_COUNT)
+            .unwrap();
+        for (i, id) in ids.iter().enumerate() {
+            let at = TABLE + i as u32 * layout::STRUCTURE_MATERIAL_ROW + layout::STRUCTURE_MATERIAL_ID;
+            g.set_u16(at, *id).unwrap();
+        }
     }
 
     fn call(g: &mut Guest, key: u32, buffer: u32) -> (CpuAbi, Option<TransferAbi>) {
@@ -181,9 +241,56 @@ pub(crate) mod tests {
         assert_eq!(g.u32(SHAPE + 0x10).unwrap(), key);
         assert_eq!(g.u32(SHAPE + 0x08).unwrap(), key, "the tail is the key");
         assert_eq!(g.u32(SHAPE + 0x14).unwrap(), 4);
-        assert_eq!(g.u32(SHAPE + 0x18).unwrap(), 1 << 24 | u32::from(DEFAULT));
+        assert_eq!(g.u32(SHAPE + 0x18).unwrap(), 1 << 24, "row 0, flag byte 0");
         assert_eq!(g.u32(SHAPE + 0x1c).unwrap(), u32::MAX);
         assert_eq!(g.u32(SHAPE + 0x2c).unwrap(), FEATURE_BITS);
+    }
+
+    /// What `+0x18` holds after a call, and the declined count it moved.
+    fn answer(g: &mut Guest) -> (u32, u64) {
+        let key = up_key(&box_keys());
+        let before = live_faces::stats().declined;
+        call(g, key, SHAPE);
+        (g.u32(SHAPE).unwrap(), live_faces::stats().declined - before)
+    }
+
+    #[test]
+    fn the_first_valid_row_is_the_material_and_the_flag_byte_stays_clear() {
+        let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = guest();
+        material_table(&mut g, &[0xffff, 0x8001, 100, 5, 6]);
+        let (first, declined) = answer(&mut g);
+        assert_eq!((first, declined), (POLYGON_VTABLE, 0));
+        // Row 3 in the low half, flag byte (`+0x1a`) 0 so `0x08` and `0x20`
+        // (unchecked table reads in retail) are clear, type byte 1.
+        assert_eq!(g.u32(SHAPE + 0x18).unwrap(), 1 << 24 | 3);
+        assert_eq!(g.u32(SHAPE + 0x18).unwrap() >> 16 & 0xff, 0);
+    }
+
+    #[test]
+    fn the_preferred_id_wins_over_an_earlier_valid_row() {
+        let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+        let mut g = guest();
+        material_table(&mut g, &[5, 6, 9, 7]);
+        g.set_u16(DEFAULT_MATERIAL, 9).unwrap();
+        answer(&mut g);
+        assert_eq!(g.u32(SHAPE + 0x18).unwrap(), 1 << 24 | 2);
+    }
+
+    #[test]
+    fn an_empty_or_all_invalid_table_gives_the_empty_shape_and_one_declined() {
+        let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+        for ids in [&[][..], &[0xffff, 0x8000, 100, 200][..]] {
+            let mut g = guest();
+            material_table(&mut g, ids);
+            let key = up_key(&box_keys());
+            let before = live_faces::stats().declined;
+            let (c, t) = call(&mut g, key, SHAPE);
+            assert_eq!(t.unwrap().target_pc, RETURN);
+            assert_eq!((c.eax, c.esp), (SHAPE, SP + 12));
+            assert_eq!(g.u32(SHAPE).unwrap(), data::EMPTY_SHAPE);
+            assert_eq!(live_faces::stats().declined - before, 1);
+        }
     }
 
     #[test]
