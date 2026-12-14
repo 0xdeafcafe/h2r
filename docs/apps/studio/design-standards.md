@@ -47,6 +47,7 @@ Use `controls::action_off` for a disabled command with a reason.
 | `controls::field_column` and `field_row` | Measure labels and units together. Stack the value underneath if it would be narrower than 120 pt | Exposure, Play setup |
 | `controls::action_group` | Wrap before an item crosses the edge. Use the button methods for commands and `item` for a measured chip, menu or switch. Pass its width without the gap | Key tools, Forge, Game setup, command preview |
 | `controls::list_row` and `ListRow` | Give a choice one full-width hit area. Use `keep_open` for a picker with a separate Apply step | History, Play setup, Physics, Forge |
+| `controls::option_row` | Size a menu or combo option from its text. Keep the full ID and the list row pitch at either density | Rules, Play, models, voices and VR |
 | `controls::list_heading_space` | Reserve one row in a scrolling list for a heading with custom paint | Cmd+K sections |
 | `theme::group_header` and `controls::section_tabs` | Separate a group of controls or switch inspector pages | Pose channels, Environment |
 
@@ -87,6 +88,23 @@ Closing the lightmap queue leaves its jobs running.
 `ui/controls/actions.rs`, `form.rs` and `list.rs` test wrapping, label
 widths, pane edges and row pitch. Use `shell.capture` at 1024 × 700 and
 at a wider size to check the whole editor, including its layout findings.
+
+### Inspect the native kit
+
+The headless [Studio API](agent-api/agent-api.md) renders the real widgets
+with sample values in `ui/controls/catalogue.rs`. Capture both densities
+when changing shared controls. The catalogue exercises selection, list
+rows, switches, form columns, wrapping commands, disabled actions and
+status colours without starting a game or changing a document.
+
+```sh
+h2 studio shell.capture '{"components":"comfortable","size":[900,640]}'
+h2 studio shell.capture '{"components":"compact","size":[900,640]}'
+```
+
+Check the same controls in a working editor. The catalogue tests the
+shared styles. The enclosing editor owns its available width, overflow
+and what happens after a command.
 
 ## Toolbar controls
 

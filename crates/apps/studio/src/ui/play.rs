@@ -221,6 +221,7 @@ impl PlayUi {
             Resume,
             Step,
             Aim,
+            MovePicture,
         }
         let held = app.pairing.held;
         let mut rows: Vec<MenuRow<Session>> = Vec::new();
@@ -241,6 +242,16 @@ impl PlayUi {
             });
         }
         let first_others = rows.len();
+        // Offer the move once World has a frame. A detached window can
+        // always be brought back, including during a reconnect.
+        if app.game_window.hosted() && (app.game_window.popped() || self.show_engine_picture(app)) {
+            let (glyph, label, hint) = if app.game_window.popped() {
+                (icon::UNDO, "Snap back", "Return the game picture to World")
+            } else {
+                (icon::MAXIMIZE, "Move game to window", "Keep the game in view while you edit another tab")
+            };
+            rows.push(MenuItem::new(Session::MovePicture, "session-window", glyph, label, hint).row());
+        }
         if view.step.refusal().is_none() {
             rows.push(
                 MenuItem::new(Session::Step, "session-step", icon::SKIP_FORWARD, "Step simulation", "Run a few ticks, then pause again").row(),
@@ -268,6 +279,11 @@ impl PlayUi {
             Some(Session::Pause) => self.play.request(Request::Pause),
             Some(Session::Resume) => self.play.request(Request::Resume),
             Some(Session::Step) => self.step_by(app.pairing.inspect.step_ticks()),
+            Some(Session::MovePicture) => {
+                if let Err(why) = app.game_window.toggle() {
+                    app.error(why);
+                }
+            }
             Some(Session::Aim) => {
                 let enabled = app.pairing.selection.enabled;
                 if let Err(why) = crate::play::Play::set_aim_select(app, !enabled) {
@@ -526,7 +542,7 @@ impl PlayUi {
         let mut chosen = None;
         theme::bounded_list(ui, "##launch-types", 320.0, ui.text_line_height_with_spacing(), entries.len() + 4, 18, || {
             for entry in &entries {
-                if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(entry.mode == current).build() {
+                if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == current) {
                     chosen = Some(entry.mode.clone());
                 }
             }
@@ -653,7 +669,7 @@ impl PlayUi {
                     group = entry.group;
                     ui.text_disabled(group);
                 }
-                if ui.selectable_config(format!("{}##{}", entry.label, entry.mode.id())).selected(entry.mode == mode).build() {
+                if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == mode) {
                     chosen = Some(entry.mode.clone());
                 }
             }
@@ -981,7 +997,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     let shown = |n: u8| if n == 0 { "None".to_owned() } else { n.to_string() };
     if let Some(_combo) = theme::combo(ui, "Bots", &shown(count).as_str(), 124.0) {
         for n in 0..=15u8 {
-            if ui.selectable_config(shown(n).as_str()).selected(n == count).build() {
+            if crate::ui::controls::option_row(ui, shown(n).as_str(), n == count) {
                 play.bots = Request::new(n, difficulty).ok();
             }
         }
@@ -998,7 +1014,7 @@ fn bots_picker(ui: &Ui, play: &mut Play) {
     }
     if let Some(_combo) = theme::combo(ui, "Difficulty##bots", &difficulty.label(), 124.0) {
         for d in Difficulty::ALL {
-            if ui.selectable_config(d.label()).selected(d == difficulty).build() {
+            if crate::ui::controls::option_row(ui, d.label(), d == difficulty) {
                 play.bots = Request::new(count, d).ok();
             }
         }

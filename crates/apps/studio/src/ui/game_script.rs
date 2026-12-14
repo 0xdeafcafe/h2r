@@ -456,7 +456,7 @@ fn symbols_picker(ui: &Ui, app: &mut App) {
             for &i in &shown {
                 let s = &items[i];
                 let indent = "    ".repeat(s.depth);
-                if ui.selectable_config(format!("{indent}{}##symbol{i}", s.name)).selected(i == st.picked).build() {
+                if controls::option_row(ui, format!("{indent}{}##symbol{i}", s.name), i == st.picked) {
                     go = Some(s.at);
                 }
                 if moved && i == st.picked {
@@ -552,7 +552,7 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
         let height = (ui.content_region_avail()[1] - footer).max(120.0);
         theme::fixed_pane(ui, "##rules-new-list", [260.0, height], || {
             if q.is_empty() || "blank script".contains(&q) {
-                if ui.selectable_config("Blank script").selected(st.pick.is_none()).build() {
+                if controls::option_row(ui, "Blank script", st.pick.is_none()) {
                     st.pick = None;
                 }
                 if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
@@ -568,7 +568,7 @@ fn new_picker(ui: &Ui, app: &mut App, fonts: &Fonts) {
                     heading = group;
                 }
                 let on = st.pick.as_deref() == Some(label.as_str());
-                if ui.selectable_config(format!("{name}##new-{label}")).selected(on).build() {
+                if controls::option_row(ui, format!("{name}##new-{label}"), on) {
                     st.pick = Some(label.clone());
                 }
                 if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {

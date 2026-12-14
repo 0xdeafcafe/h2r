@@ -46,6 +46,7 @@ use crate::h1_cmd;
 use crate::h1_store_console::{Log, MAX_NOTES, Notes, map_line};
 use crate::h3_store_console::Timings;
 
+mod brute_pistol;
 mod cast;
 mod elite_hands;
 
@@ -61,7 +62,7 @@ pub fn converter_version() -> String {
 }
 
 /// Raised when the level step's output changes for the same source.
-pub const LEVEL_CONVERTER: u32 = 41;
+pub const LEVEL_CONVERTER: u32 = 42;
 
 /// The sandbox a level is native to.
 const NATIVE: &str = "halo1";
@@ -676,9 +677,10 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
     }
     // The CE roster also applies to other games' campaigns. Generate it
     // once, including for a multiplayer-only import, from loose tags.
+    let first_source = wanted[0];
     if halo2_extracted(&root) {
         let mut repo = TagRepo::gameplay(&root, map::CacheType::Campaign)?;
-        let counts = cast::install(&mut repo, &mut store, wanted[0])?;
+        let counts = cast::install(&mut repo, &mut store, first_source)?;
         say(format!("Brute and Drone: {} new, {} reused", counts.new, counts.reused));
     }
     let mut bases = Bases {
@@ -806,6 +808,12 @@ pub fn import(r: &Request, say_out: &mut dyn FnMut(String)) -> Result<Summary> {
             .map_err(|e| anyhow!("{e}"))
     })?;
     glyphs.finish(&mut say)?;
+    // Resolve the imported pistol only after all the selected maps have
+    // supplied their first-person and world models.
+    let pistol = brute_pistol::install(&mut store, first_source)?;
+    if pistol.new + pistol.reused != 0 {
+        say(format!("Brute Plasma Pistol: {} new, {} reused", pistol.new, pistol.reused));
+    }
     // The log is what the maps said; the notes and timings below are its summary.
     let full = log.take();
     // What the maps said, a line several said once with its count.

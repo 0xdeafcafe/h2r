@@ -31,7 +31,7 @@ player:
   campaign:    { group: bipd, path: 'halo3\objects\characters\masterchief\masterchief' }
   campaign_arms: { group: mode, path: 'halo3\objects\characters\masterchief\fp\fp' }
   # The campaign Chief has Pelican passenger animations for row 05.
-  # Keep the mission's front seats and use the matching side's poses.
+  # Share each side's pose if a script requests a missing row 01 mode.
   campaign_seats:
     pelican_p_l01: pelican_p_l05
     pelican_p_r01: pelican_p_r05

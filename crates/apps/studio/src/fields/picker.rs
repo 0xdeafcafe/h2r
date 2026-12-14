@@ -274,7 +274,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
             ui.text_disabled("Kept for this field of every tag of the kind.");
             for to in list {
                 let label = format!("{}##pick-{}", to.words(), to.id());
-                if ui.selectable_config(label).selected(shown == to).build() {
+                if controls::option_row(ui, label, shown == to) {
                     let mut settings = st.settings.clone();
                     settings.show_as.insert(open.key.clone(), to);
                     st.set_settings(settings);

@@ -44,7 +44,7 @@ fn strip(ui: &Ui, app: &mut App, key: &str, paired: bool) -> StageView {
             for (i, label) in LABELS.iter().enumerate() {
                 let off = [None, none, none][i];
                 let _off = ui.begin_disabled_with_cond(off.is_some());
-                if ui.selectable_config(format!("{label}###stage-view-{i}")).selected(i == on).build() {
+                if controls::option_row(ui, format!("{label}###stage-view-{i}"), i == on) {
                     picked = Some(i);
                 }
                 if let Some(why) = off {
@@ -318,7 +318,7 @@ pub(in crate::ui) fn kit_menu(ui: &Ui, app: &mut App, current: Option<&str>) {
     let Some(_menu) = controls::menu(ui, &title, "kit-picker", "Preview extra HUD fields") else { return };
     let list = crate::api::kit_list(app);
     let mut entry = |name: &str, package: &str, label: &str| {
-        if ui.selectable_config(format!("{label}##kit-{package}-{name}")).selected(current == Some(name)).build() {
+        if controls::option_row(ui, format!("{label}##kit-{package}-{name}"), current == Some(name)) {
             app.bench_stage.view = StageView::Draft;
             super::hop(app, Address::Other { kind: "hud".into(), rest: format!("{package}/{name}") });
         }
@@ -355,7 +355,7 @@ fn kit_draft(ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, image: &mut StageImage) 
     let label = format!("State · {}", image.state);
     if let Some(_combo) = theme::combo(ui, "##kit-state", &label, ui.content_region_avail()[0].min(300.0)) {
         for state in rail.read["states"].as_array().into_iter().flatten().filter_map(Value::as_str) {
-            if ui.selectable_config(state).selected(state == image.state).build() {
+            if controls::option_row(ui, state, state == image.state) {
                 image.state = state.to_owned();
             }
         }

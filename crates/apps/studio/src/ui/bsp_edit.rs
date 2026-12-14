@@ -258,7 +258,7 @@ fn surgery_rows(ui: &Ui, app: &mut App, s: &BspStatus, actions: &mut Vec<Action>
         .collect();
     for (d, p) in snipped {
         let picked = target == Some((d, p));
-        if ui.selectable_config(format!("Instance {d} · placement {p}##bsp-instance-{d}-{p}")).selected(picked).build() {
+        if crate::ui::controls::option_row(ui, format!("Instance {d} · placement {p}##bsp-instance-{d}-{p}"), picked) {
             actions.push(act(SurgeryAction::PickInstance((!picked).then_some((d, p)))));
         }
     }
@@ -514,7 +514,7 @@ fn material_row(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let needle = search.to_lowercase();
         for m in materials.iter().filter(|m| needle.is_empty() || m.name.to_lowercase().contains(&needle)) {
             let label = format!("{}  ({} faces)##whole-mat-{}", short(&m.name), faces.get(&m.index).copied().unwrap_or(0), m.index);
-            if ui.selectable_config(&label).selected(selected == Some(m.index)).build() {
+            if crate::ui::controls::option_row(ui, &label, selected == Some(m.index)) {
                 picked = Some(m.index);
             }
             if ui.is_item_hovered() {

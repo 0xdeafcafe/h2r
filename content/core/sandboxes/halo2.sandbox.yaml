@@ -13,8 +13,8 @@ player:
   elite:
     unit: { group: bipd, path: 'objects\characters\elite\elite_mp' }
     arms: { group: mode, path: 'objects\characters\elite\fp_arms\fp_arms' }
-  # The campaign player has the aft pair of passenger poses. The
-  # insertion scripts use the forward pair, on the same respective sides.
+  # A script requesting row 01 can use the same side's row 05 pose
+  # when the campaign player's graph omits row 01.
   campaign_seats:
     pelican_p_l01: pelican_p_l05
     pelican_p_r01: pelican_p_r05

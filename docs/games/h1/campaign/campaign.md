@@ -157,11 +157,12 @@ under a different movement model would take a different route. The vehicle
 uses its definition's physics through playback and scripted hover, independently
 of its passengers' sandbox ([physics.md](../physics.md#which-objects)).
 
-The Halo 2 and Halo 3 campaign players have Pelican passenger modes for
-row 05. Each sandbox's `player.campaign_seats` aliases give row 01 the
-poses for the same side of row 05. The player boards the seat the mission
-requests. The player's graph supplies the animations and the Pelican
-supplies the seat transform.
+The [passenger modes](../objects/models.md#animation-names) follow the
+seat markers. The insertion script's `P-riderLF` selects the original
+front left seat and the campaign player's `pelican_p_l05` pose.
+The Marines' graphs have modes for all five rows on each side.
+The rider's graph supplies the animations and the Pelican supplies
+the seat transform.
 
 The cryotube uses the `CT-driver` seat, converted to `c_turret_ap_d`.
 The Halo 3 Chief supplies the `turret_g` animations for that seat.

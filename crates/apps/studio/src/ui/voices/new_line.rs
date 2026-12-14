@@ -90,7 +90,7 @@ pub(crate) fn pane(ui: &Ui, app: &mut App, tag: &str) {
     }
     for (i, v) in variants.iter().enumerate() {
         let on = app.voices.new_lines.draft(id).is_some_and(|d| d.text == *v);
-        if ui.selectable_config(format!("{v}##variant-{i}")).selected(on).build() {
+        if crate::ui::controls::option_row(ui, format!("{v}##variant-{i}"), on) {
             let _ = app.new_line_pick(id, i + 1);
         }
     }

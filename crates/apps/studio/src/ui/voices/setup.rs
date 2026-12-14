@@ -40,7 +40,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut VoicesUi, c: &'static Charac
     let backend = app.voices.backend();
     if let Some(_combo) = theme::combo(ui, "##voices-backend", &backend_label(backend), 300.0) {
         for b in Backend::ALL {
-            if ui.selectable_config(backend_label(b)).selected(b == backend).build() {
+            if crate::ui::controls::option_row(ui, backend_label(b), b == backend) {
                 app.voices.set_backend(b);
             }
         }

@@ -63,7 +63,7 @@ impl super::PlayUi {
             }
             for w in self.play.bench.weapons.clone() {
                 let picked = self.play.bench.equipped.as_ref().is_some_and(|e| e.name == w.name);
-                if ui.selectable_config(format!("{}  ·  {}##vh-{}", w.name, class_words(w.class), w.name)).selected(picked).build() {
+                if controls::option_row(ui, format!("{}  ·  {}##vh-{}", w.name, class_words(w.class), w.name), picked) {
                     self.play.request(R::VrEditor(EditorOp::Weapon(w.name)));
                     super::vr_editor::show_view(super::vr_editor::View::Body);
                 }
@@ -376,7 +376,7 @@ impl super::PlayUi {
                     }
                 } else if let Some(_list) = controls::menu(ui, &row.shown(), &id, "") {
                     for (i, (n, _, label)) in choices.iter().enumerate() {
-                        if ui.selectable_config(format!("{label}##{id}-{i}")).selected(i == at).build() {
+                        if controls::option_row(ui, format!("{label}##{id}-{i}"), i == at) {
                             set(self, json!(n));
                         }
                     }

@@ -81,12 +81,12 @@ pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::
     ui.text("Geometry source");
     ui.same_line();
     if let Some(_combo) = theme::combo(ui, "##geometry-source", &label, 160.0) {
-        if ui.selectable_config("Level geometry").selected(st.model.is_none()).build() {
+        if crate::ui::controls::option_row(ui, "Level geometry", st.model.is_none()) {
             st.model = None;
             st.targets = None;
         }
         for tag in app.tags.tags().iter().filter(|tag| tag.group.0 == *b"mode") {
-            if ui.selectable_config(&tag.name).selected(st.model == Some(tag.id)).build() {
+            if crate::ui::controls::option_row(ui, &tag.name, st.model == Some(tag.id)) {
                 st.model = Some(tag.id);
                 st.targets = None;
             }
@@ -135,7 +135,7 @@ fn target_picker(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate
     ui.same_line();
     if let Some(_c) = theme::combo(ui, "##modeling-target", &label(&targets[picked]), 160.0) {
         for (i, t) in targets.iter().enumerate() {
-            if ui.selectable_config(label(t)).selected(i == picked).build() {
+            if crate::ui::controls::option_row(ui, label(t), i == picked) {
                 st.picked = i;
             }
         }
@@ -206,7 +206,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
         ui.same_line();
         if let Some(_combo) = theme::combo(ui, "##collision-source", &source.map_or_else(|| "Choose an open section".to_owned(), label), 160.0) {
             for candidate in sources.into_iter().filter(|s| s.kind != TargetKind::Coll) {
-                if ui.selectable_config(label(candidate)).selected(source == Some(candidate)).build() {
+                if crate::ui::controls::option_row(ui, label(candidate), source == Some(candidate)) {
                     st.collision_source = Some(candidate);
                 }
             }

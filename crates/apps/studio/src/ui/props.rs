@@ -374,7 +374,7 @@ pub(super) fn menu(
             }
             let [rx, ry] = ui.cursor_screen_pos();
             let label = format!("{}{}##{id}-choice-{i}", mark_room(ui, c.mark), c.text);
-            if ui.selectable_config(&label).selected(Some(c.value) == current).build() {
+            if crate::ui::controls::option_row(ui, &label, Some(c.value) == current) {
                 picked = Some(c.value);
             }
             let rh = ui.item_rect_max()[1] - ry;
