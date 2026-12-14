@@ -61,16 +61,18 @@ impl Ask {
             }
             None => (0, None, "none"),
         };
+        let frame = app.pairing.picture.as_ref().and_then(|p| p.frame());
         let ready = frames > self.after
             && matches!(state, "open" | "stalled")
             && self.min_tick.is_none_or(|min| tick.is_some_and(|t| t >= min))
             && (!self.level || (matches!(app.game_at(), crate::app::world::GameAt::Here)
                 && app.pairing.link.as_ref().is_some_and(|link| link.paired)
-                && app.pairing.picture.as_ref().and_then(|p| p.frame())
-                    .is_some_and(|f| app.pairing.cut.shows(f.present))));
+                && frame.is_some_and(|f| app.pairing.cut.shows(f.present))));
         json!({
             "ready": ready,
             "frames": frames,
+            "frame": frame.map(|f| f.number),
+            "present": frame.map(|f| f.present),
             "tick": tick,
             "state": state,
             "elapsed_ms": waited.as_millis() as u64,
