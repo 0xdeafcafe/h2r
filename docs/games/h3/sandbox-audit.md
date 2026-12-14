@@ -59,26 +59,34 @@ A spawn check covers the opening only.
 Use `--crows-nest-route --captures DIR SOCKET halo3:halo3/020_base` to
 check the command centre, delayed initial objective, Cave A and Highway A.
 The 60-tick opening probe walks for five ticks to stay clear of Cave A
-until it samples the command centre. The probe then places the player
-in the loaded trigger boxes. It requires
+until it samples the command centre.
+
+The probe places the player in the loaded trigger boxes using navigation
+sectors 153, 231 and 27 in the first BSP
+and 121 in the second. Each placement checks terrain and instanced
+collision before and after the move, then verifies the same grounded
+player at the intended floor. A checkpoint revert invalidates the run.
+The probe requires the initial objective from `obj_init_set`,
 control 20 before the automatic structure change, control 30 after it,
 four save requests and a new checkpoint.
 
 Use `--tsavo-route --captures DIR SOCKET halo3:halo3/030_outskirts` for Tsavo Highway. The probe checks the elevator controls, save request and scripted entrance button. It requires eight cavern controls and a new checkpoint at both the first and fifth cavern gates. The title save alone cannot satisfy these checks.
 
-The seventh cavern gate enters the first Highway switch box. The probe follows the automatic changes through `de`, including both intervening cluster switches. Each placement checks the floor against the source height, the live floor on arrival, player contact and script faults. The route JSON and frames cover on-foot placements.
+The co-op placement routine rejects positions inside an outgoing switch
+box. The probe approaches volumes 1, 2 and 4 from navigation sectors
+1388, 445 and 1112. It walks across each boundary with forward pad input
+and verifies the automatic switch before placing the player farther inside.
+The first walk enters `bc` before the seventh cavern objective.
 
-If `PLAYER_PLACE_NEAR` refuses sector 2104 at `tv_cav_oc7`, the probe records
-the floor, player, loaded and active BSPs and script faults in the route JSON.
-It can try sectors 1629 and 694 while the same living player remains grounded
-at the last sample, the original BSP stays active and scripts have no faults.
-All three points lie in the seventh gate and commit volume 1, outside the eighth
-gate. Each successful placement must meet the same automatic transfer,
-objective and floor checks.
+The route JSON records the walk, both cluster switches, floor samples,
+player contact, script faults and any refused placement. The same unit must
+remain grounded at both ends of each walk. A refused placement stops the run.
 
 Continuous driving, combat and onward progression are separate checks.
 
-Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. Controlled placements exercise 14 volume waits, 13 objective updates and five save requests. The check requires a newly valid checkpoint. It does not measure continuous traversal.
+Use `--workertown-route --captures DIR SOCKET halo3:halo3/050_floodvoi` for the Floodgate opening. The check exercises 14 volume waits, 13 objective updates and five save requests. It requires a newly valid checkpoint. Most gates use controlled placements.
+
+The player walks from gate 9 through Warehouse switch 4 into gate 10. The check requires the same live unit to reach the retained floor in section 1, matching floor rays in both sections and no script faults. The route file records movement and collision results. This checks one physical crossing.
 
 Use `--warehouse-route` to continue the same probe through the Floodship entry checkpoint. The verifier checks 13 Warehouse objectives, seven Transition A objectives and ten Lakebed B objectives. It requires eight Warehouse save requests, seven Lakebed B save requests and a new checkpoint write in each encounter.
 

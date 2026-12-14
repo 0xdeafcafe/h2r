@@ -720,7 +720,7 @@ def workertown_route(call, case, captures):
     route = call("campaign.route")
     centres = {item["trigger"]: item["centre"] for item in route["route"]}
     destination = captures / (case.split(":")[0] + "-workertown-route.json")
-    evidence = dict(case=case, method="controlled placements at Workertown triggers",
+    evidence = dict(case=case, method="controlled Workertown placements and a walk through Warehouse switch 4",
                     route=route, samples=[])
 
     def sample(trigger):
@@ -738,15 +738,58 @@ def workertown_route(call, case, captures):
             raise ValueError(f"{trigger}: missing g_wt_obj_control")
         return row
 
+    # Trigger 10 sits inside transfer 4, where PLAYER_PLACE_NEAR refuses
+    # placements. Walk from the actual settled WT09 player. Sectors 934
+    # through 936 share the same strip in source BSP 0 and both H2 slots.
+    def walk_gate(prior):
+        links = [r for r in route["switches"] if r["volume"] == 4]
+        before = call("sim.bsps")
+        if (len(links) != 1 or (links[0]["from"], links[0]["to"]) != (0, 1)
+                or (before["active"], before["loaded"]) != (0, 0) or prior["control"] != 9):
+            raise ValueError("tv_wt_10: expected Workertown control 9 and switch 4 from 0 to 1")
+        start = [-97.331, 8.108, -0.350]
+        end = [-89.900, 8.100, -0.458]
+        walk = evidence["warehouse_switch"] = dict(start=start, end=end, before=before)
+
+        def floor(label):
+            hit = call("collision.trace", start=[*end[:2], 0.1], delta=[0, 0, -1], flags=1)
+            walk[label] = hit
+            destination.write_text(json.dumps(evidence, indent=2) + "\n")
+            if not hit["hit_type"] or not 0 <= hit["fraction"] <= 1:
+                raise ValueError(f"tv_wt_10: missing retained floor {label}")
+            return 0.1 - hit["fraction"]
+
+        surface = floor("floor_before")
+        walk["movement"] = walk_transfer(call, start, end, 105)
+        call("session.wait", until={"ticks": 45}, timeout_ms=90000)
+        row = sample("tv_wt_10")
+        walk["after"] = bsp = call("sim.bsps")
+        faults = walk["faults"] = call("hs.faults")["faults"]
+        height = floor("floor_after")
+        if (bsp["active"], bsp["loaded"]) != (1, 1) or faults:
+            raise ValueError(f"tv_wt_10: automatic transfer failed: {bsp}, faults={faults}")
+        player = row["player"]
+        # Deck contact can sit 0.108 above the base mesh.
+        if (not player.get("unit") or player["unit"] != prior["player"].get("unit")
+                or player["physics"]["airborne"]
+                or not math.dist(player["pos"][:2], end[:2]) <= 1.5
+                or not abs(height - surface) <= 0.03
+                or not abs(player["pos"][2] - height) <= 0.16):
+            raise ValueError("tv_wt_10: player or retained floor changed during the walk")
+        return row
+
     first = row = sample("start")
     for n in range(1, 15):
         trigger = f"tv_wt_{n:02}"
         if trigger not in centres:
             raise ValueError(f"script route lacks {trigger}")
-        if row["control"] < n:
-            call("sim.state.set", player="player.0", pos=centres[trigger])
-            call("session.wait", until={"ticks": 45}, timeout_ms=90000)
-        row = sample(trigger)
+        if n == 10:
+            row = walk_gate(row)
+        else:
+            if row["control"] < n:
+                call("sim.state.set", player="player.0", pos=centres[trigger])
+                call("session.wait", until={"ticks": 45}, timeout_ms=90000)
+            row = sample(trigger)
         if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
             call("session.wait", until={"ticks": 215}, timeout_ms=180000)
             row = sample(trigger + "_settled")
@@ -763,9 +806,9 @@ def workertown_route(call, case, captures):
 def crows_nest_route(call, case, captures):
     """Verify the handoff and the conditioned Highway A checkpoint on the loaded map."""
     route = call("campaign.route")
-    centres = {item["trigger"]: item["centre"] for item in route["route"]}
     path = captures / (case.split(":")[0] + "-crows-nest-route.json")
-    evidence = dict(case=case, method="controlled placements using the loaded scenario", route=route, samples=[])
+    evidence = dict(case=case, method="controlled placements using the loaded scenario",
+                    route=route, placements=[], samples=[])
 
     def sample(label):
         state = call("sim.view", roots=["player", "at"])
@@ -777,41 +820,72 @@ def crows_nest_route(call, case, captures):
                    faults=call("hs.faults")["faults"], checkpoint=call("campaign.checkpoint"))
         evidence["samples"].append(row)
         path.write_text(json.dumps(evidence, indent=2) + "\n")
+        origin = evidence["samples"][0]
+        checkpoint = row["checkpoint"]
+        if (checkpoint["revert_requested"] or checkpoint["reverted_tick"] != origin["checkpoint"]["reverted_tick"]
+                or row["at"]["tick"] < origin["at"]["tick"]):
+            raise ValueError(f"{label}: Crow's Nest reverted during the route")
         if not row["player"] or row["player"].get("health", 0) <= 0 or row["faults"]:
             raise ValueError(f"{label}: missing player or script faults")
         return row
 
-    def place(label, pos, ticks):
+    def place(label, pos, ticks, sector=None):
+        # The command centre box spans two storeys. Its centre has no
+        # support nearby. The switch box centre is inside a solid leaf.
+        def floor(phase):
+            readings = placement[phase] = {}
+            for flags in (1, 5):
+                hit = call("collision.trace", start=[*pos[:2], pos[2] + 0.5], delta=[0, 0, -1], flags=flags)
+                readings[flags] = hit
+                path.write_text(json.dumps(evidence, indent=2) + "\n")
+                if not hit["hit_type"] or not abs(hit["fraction"] - 0.65) < 0.02:
+                    raise ValueError(f"{label}: expected floor in sector {sector} {phase} placement")
+
+        if sector is not None:
+            placement = dict(trigger=label, sector=sector, pos=pos)
+            evidence["placements"].append(placement)
+            floor("before")
         call("sim.state.set", player="player.0", pos=pos)
+        if sector is not None:
+            call("session.wait", until={"ticks": 15}, timeout_ms=180000)
+            landed = sample(label + "_landing")["player"]
+            floor("after")
+            if (landed["physics"]["airborne"] or landed["unit"] != first["player"]["unit"]
+                    or not math.dist(landed["pos"], [*pos[:2], pos[2] - 0.15]) < 0.18):
+                raise ValueError(f"{label}: player did not land on sector {sector}")
+            ticks -= 15
         call("session.wait", until={"ticks": ticks}, timeout_ms=180000)
         return sample(label)
 
     first = sample("handoff")
     if first["control"] != 10 or first["insertion"] != 1 or first["bsp"]["active"] != 0:
         raise ValueError("missing Command Center handoff")
-    for name in ("command_center_intro_marines", "cave_a_start_trig", "highway_a_start_trig"):
-        if name not in centres:
-            raise ValueError(f"missing Crow's Nest wait {name}")
-    row = place("marines", centres["command_center_intro_marines"], 310)
-    if not row["shown"] or len(row["saves"]) < 2:
+    for name, index in (("command_center_intro_marines", 82), ("cave_a_start_trig", 8), ("highway_a_start_trig", 7)):
+        if [v["index"] for v in route["route"] if v["trigger"] == name] != [index]:
+            raise ValueError(f"missing or mismatched Crow's Nest wait {name}")
+    # Source navigation sectors in 020_base BSP 0, then BSP 1 at Highway A.
+    # Start 0.15 above each floor. Sector 27 has support in both sections.
+    row = place("marines", [-31.074, 45.880, -4.85], 310, sector=153)
+    if not any(c.get("script") == "obj_init_set" for c in row["shown"]) or len(row["saves"]) < 2:
         raise ValueError("missing objective or title checkpoint")
-    row = place("cave", centres["cave_a_start_trig"], 90)
+    row = place("cave", [-25.484, 43.294, -7.35], 90, sector=231)
     if row["control"] != 20 or row["bsp"]["active"] != 0:
         raise ValueError("Cave A did not hold control before the section change")
     links = [s for s in route.get("switches", []) if (s["volume"], s["from"], s["to"]) == (153, 0, 1)]
     if len(links) != 1 or not links[0]["centre"]:
         raise ValueError("missing Highway A activation box")
-    row = place("activation", links[0]["centre"], 60)
+    row = place("activation", [-22.810, 15.169, -4.65], 60, sector=27)
     if (row["bsp"]["active"], row["bsp"]["loaded"]) != (1, 1):
         raise ValueError("Highway A structure did not activate")
     if row["control"] != 30:
-        row = place("highway", centres["highway_a_start_trig"], 90)
+        row = place("highway", [-46.792, 24.269, -6.65], 90, sector=121)
     if row["checkpoint"]["saving"] or row["checkpoint"]["save_level"]:
         call("session.wait", until={"ticks": 215}, timeout_ms=180000)
         row = sample("highway_settled")
     if row["control"] != 30 or len({c["seq"] for r in evidence["samples"] for c in r["saves"]}) < 4:
         raise ValueError("Highway A objective or save requests incomplete")
-    if not any(checkpoint_written(a, b) for a, b in zip(evidence["samples"], evidence["samples"][1:])):
+    # A save requested before a landing sample may commit after it.
+    if not any(checkpoint_written(first, r) for r in evidence["samples"][1:]):
         raise ValueError("no new Crow's Nest checkpoint confirmed")
     print(f"{case}  Highway A control 30, BSP 1 and checkpoint confirmed", flush=True)
 
@@ -1045,6 +1119,23 @@ def warehouse_route(call, case, captures, opening_doors=()):
           "Lakebed A 9, Floodship entry checkpoint and 18 door commands", flush=True)
 
 
+def walk_transfer(call, start, end, ticks):
+    """Walk from a settled approach using normal forward input, then brake."""
+    length = math.dist(start[:2], end[:2])
+    if not math.isfinite(length) or length < 0.5:
+        raise ValueError("invalid transfer walk")
+    facing = [(b - a) / length for a, b in zip(start[:2], end[:2])] + [0.0]
+    call("sim.state.set", player="player.0", facing=facing)
+    steps = [{"ticks": 5}, {"left": [0, 1], "ticks": ticks}, {"ticks": 30}]
+    report = call("probe.move", player=0, ticks=ticks + 35, steps=steps)
+    positions = [row["position"] for row in [report["initial"], *report["ticks"]]]
+    if (len(positions) != ticks + 36 or any(not math.isfinite(v) for p in positions for v in p)
+            or math.dist(positions[0][:2], start[:2]) > 0.35
+            or math.dist(positions[-1][:2], end[:2]) > max(0.45, length * 0.20)):
+        raise ValueError(f"transfer walk missed its landing: {positions[0]} to {positions[-1]}")
+    return report
+
+
 def retained_crossings(call, case, captures, mission, counts):
     """Record the surface below each placement before and after the engine switches."""
     route = call("campaign.route")
@@ -1069,43 +1160,66 @@ def retained_crossings(call, case, captures, mission, counts):
             raise ValueError(f"missing {mission} floor below {pos}")
         return start[2] - hit["fraction"]
 
-    def crossing(label, pos, targets, *, sector=None, alternatives=()):
-        prior = evidence["samples"][-1]["player"] if alternatives else None
+    def crossing(label, pos, targets, *, sector=None, walk=None):
         sample = dict(label=label, pos=pos, start=active())
+        if sector is not None:
+            sample["sector"] = sector
         evidence["samples"].append(sample)
         save()
         if sample["start"] not in targets:
             raise ValueError(f"{label}: unexpected origin")
-        for i, (sector, pos) in enumerate(((sector, pos), *alternatives)):
-            if sector is not None:
-                sample.update(sector=sector, pos=pos)
-            if alternatives:
-                sample.pop("before", None)
-                save()
-            sample["before"] = floor(pos)
-            if alternatives:
-                save()
+        sample["before"] = floor(pos)
+        save()
+
+        def place(point):
             try:
-                call("sim.state.set", player="player.0", pos=pos)
-                break
+                call("sim.state.set", player="player.0", pos=point)
             except RuntimeError as error:
-                if not alternatives or "placement (PLAYER_PLACE_NEAR 0x14e970) refused:" not in str(error):
-                    raise
-                # A placement refusal can mean the player lost their unit.
-                # Never retry into a new life, a new partition or a failed script.
-                bsp = call("sim.bsps")
-                player = call("sim.view", roots=["player"])["player"].get("0")
-                faults = call("hs.faults")["faults"]
-                sample.setdefault("refused", []).append(dict(
-                    sector=sector, pos=pos, before=sample["before"], error=str(error),
-                    bsp=bsp, player=player, faults=faults))
-                save()
-                if (i == len(alternatives) or faults or bsp["count"] not in counts
-                        or bsp["active"] != sample["start"] or bsp["loaded"] != sample["start"]
-                        or not player or not player.get("unit") or player["unit"] != prior.get("unit")
-                        or player["health"] <= 0 or player["physics"]["airborne"]
-                        or math.dist(player["pos"], prior["pos"]) > 0.35):
-                    raise
+                if "PLAYER_PLACE_NEAR" in str(error):
+                    sample["refused"] = dict(pos=point, error=str(error), bsp=call("sim.bsps"),
+                                             player=call("sim.view", roots=["player"])["player"].get("0"),
+                                             faults=call("hs.faults")["faults"])
+                    save()
+                raise
+
+        if walk:
+            # The co-op placement routine rejects the interior of an
+            # outgoing BSP switch (0x14e61c). Enter on foot and prove the
+            # transfer before sampling the original objective farther in.
+            approach_sector, start, end, ticks = walk
+            prior = evidence["samples"][-2]["player"]["unit"]
+            leg = sample["walk"] = dict(sector=approach_sector, approach=start, landing=end)
+            leg.update(origin_floor=floor(start), before=floor(end))
+            save()
+            if (abs(leg["origin_floor"] - (start[2] - 0.15)) > 0.01
+                    or abs(leg["before"] - (end[2] - 0.15)) > 0.01):
+                raise ValueError(f"{label}: unexpected transfer floor")
+            place(start)
+            call("session.wait", until={"ticks": 30}, timeout_ms=90000)
+            leg["start"] = active()
+            leg["from_player"] = p = call("sim.view", roots=["player"])["player"].get("0")
+            leg["faults"] = call("hs.faults")["faults"]
+            save()
+            if (leg["start"] != sample["start"] or leg["faults"] or not p or p.get("unit") != prior
+                    or p["health"] <= 0 or p["physics"]["airborne"]
+                    or math.dist(p["pos"], [*start[:2], leg["origin_floor"]]) > 0.35):
+                raise ValueError(f"{label}: unstable transfer approach")
+            leg["probe"] = walk_transfer(call, start, end, ticks)
+            save()
+            call("session.wait", until={"ticks": 30}, timeout_ms=90000)
+            leg["end"] = active()
+            leg["to_player"] = p = call("sim.view", roots=["player"])["player"].get("0")
+            leg["faults"] = call("hs.faults")["faults"]
+            save()
+            if (leg["probe"]["model"] != case.split(":")[0] or leg["end"] not in targets[leg["start"]]
+                    or leg["faults"] or not p or p.get("unit") != prior or p["health"] <= 0
+                    or p["physics"]["airborne"] or math.dist(p["pos"][:2], end[:2]) > 0.45):
+                raise ValueError(f"{label}: failed automatic walk transfer")
+            leg.update(after=floor(end), contact=floor(p["pos"]))
+            save()
+            if abs(leg["before"] - leg["after"]) > 0.01 or abs(p["pos"][2] - leg["contact"]) > 0.08:
+                raise ValueError(f"{label}: transfer floor changed or contact lost")
+        place(pos)
         call("session.wait", until={"ticks": 60}, timeout_ms=90000)
         sample["end"] = active()
         sample["player"] = player = call("sim.view", roots=["player"])["player"].get("0")
@@ -1118,7 +1232,7 @@ def retained_crossings(call, case, captures, mission, counts):
         if abs(sample["before"] - sample["after"]) > 0.01:
             raise ValueError(f"{label}: floor changed under player")
         if (sample["faults"] or not player or player["health"] <= 0 or player["physics"]["airborne"]
-                or ("refused" in sample and player.get("unit") != prior["unit"])
+                or (walk and player.get("unit") != prior)
                 or math.dist(player["pos"], [pos[0], pos[1], sample["after"]]) > 0.35):
             raise ValueError(f"{label}: failed to settle on retained ground")
         frame = call("render.capture")["path"]
@@ -1298,13 +1412,13 @@ TSAVO_STEPS = (
 )
 
 
-# Both alternate centres are on source BSP 1 in tv_cav_oc7 and commit
-# volume 1, outside tv_cav_oc8. Sectors 1629 and 694 cross from clusters
-# 6 and 4 to 4 and 2 respectively, with the same floor in both slots.
-TSAVO_OC7_ALTERNATIVES = (
-    (1629, [174.791, -277.300, -27.770]),
-    (694, [159.573, -282.656, -28.114]),
-)
+# Outside approach sector, approach and landing at floor + 0.15, forward ticks.
+# Cross the edges of volumes 1, 2 and 4 on the retained member of each zone.
+TSAVO_WALKS = {
+    "tv_cav_oc7": (1388, [170.927, -268.105, -27.096], [170.927, -269.345, -27.463], 18),
+    "cd": (445, [18.752, -188.989, -4.075], [17.620, -188.483, -4.065], 18),
+    "de": (1112, [63.299, -42.516, -2.499], [64.527, -42.342, -2.582], 18),
+}
 
 
 def tsavo_route(call, case, captures):
@@ -1324,8 +1438,7 @@ def tsavo_route(call, case, captures):
     for label, bsp, sector, pos, start, end in TSAVO_STEPS:
         if label.startswith("tv_") and label not in waits:
             raise ValueError(f"missing Tsavo script wait {label}")
-        alternatives = TSAVO_OC7_ALTERNATIVES if label == "tv_cav_oc7" else ()
-        row, save = crossing(label, pos, {start: (end,)}, sector=sector, alternatives=alternatives)
+        row, save = crossing(label, pos, {start: (end,)}, sector=sector, walk=TSAVO_WALKS.get(label))
         row.update(source_bsp=bsp)
         save()
         if abs(row["before"] - (row["pos"][2] - 0.15)) > 0.01:

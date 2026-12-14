@@ -287,30 +287,45 @@ class CampaignCheckpoint(unittest.TestCase):
                 restore(call, saved, moved, lambda _: bad)
 
     def test_crows_nest_needs_a_live_section_change_and_fresh_save(self):
-        def exercise(activate=True, write=True, skip=False):
+        def exercise(activate=True, write=True, skip=False, problem=None):
             stage = 0
+            points = [[-31.074, 45.880, -4.85], [-25.484, 43.294, -7.35],
+                      [-22.810, 15.169, -4.65], [-46.792, 24.269, -6.65]]
             names = ("command_center_intro_marines", "cave_a_start_trig", "highway_a_start_trig")
 
             def call(method, **args):
                 nonlocal stage
                 if method == "campaign.route":
-                    return dict(route=[dict(trigger=name, centre=[n, 0, 0])
-                                       for n, name in zip((1, 2, 4), names)],
+                    return dict(route=[dict(trigger=name, index=i, centre=[0, 0, 0])
+                                       for i, name in zip((82, 8, 7), names)],
                                 switches=[{"volume": 153, "from": 0, "to": 1, "centre": [3, 0, 0]}])
+                if method == "collision.trace":
+                    self.assertEqual(args["delta"], [0, 0, -1])
+                    self.assertIn(args["flags"], (1, 5))
+                    bad = problem == "floor" and args["flags"] == 5 and stage == 1
+                    return dict(hit_type=1, fraction=0.25 if bad else 0.65)
                 if method == "sim.state.set":
-                    stage = args["pos"][0]
+                    self.assertEqual(args, dict(player="player.0", pos=points[stage]))
+                    stage += 1
                 elif method == "session.wait":
                     return {}
                 elif method == "sim.view":
-                    return dict(at={}, player={"0": dict(health=1)})
+                    p = points[max(stage - 1, 0)]
+                    player = dict(health=1, unit=17, physics=dict(airborne=problem == "airborne"),
+                                  pos=[*p[:2], p[2] - 0.15] if problem != "miss" else [0, 0, 0])
+                    return dict(at=dict(tick=100), player={"0": player})
                 elif method == "hs.globals":
                     control = 10 if stage < 2 else 30 if skip or stage == 4 else 20
                     return dict(globals=[dict(name="base_obj_control", value=dict(number=control)),
                                          dict(name="g_insertion_index", value=dict(number=1))])
                 elif method == "hs.calls":
+                    if args["builtin"] == "objectives_show_up_to":
+                        script = "other" if problem == "objective" else "obj_init_set"
+                        return dict(calls=[dict(seq=8, script=script)] if stage else [])
                     return dict(calls=[dict(seq=i) for i in range((1, 2, 3, 3, 4)[stage])])
                 elif method == "campaign.checkpoint":
-                    return dict(slot=int(write and stage >= 2), valid=[True, True], saving=False, save_level=0)
+                    return dict(slot=int(write and stage >= (3 if problem == "delayed" else 2)), valid=[True, True], saving=False, save_level=0,
+                                revert_requested=False, reverted_tick=57 if stage and problem == "rollback" else -1)
                 elif method == "sim.bsps":
                     active = int(activate and stage >= 3)
                     return dict(active=active, loaded=active)
@@ -324,6 +339,12 @@ class CampaignCheckpoint(unittest.TestCase):
             self.assertEqual(stage, 4)
 
         exercise()
+        exercise(problem="delayed")
+        for problem, message in (("floor", "expected floor"), ("airborne", "did not land"),
+                                 ("miss", "did not land"), ("rollback", "reverted"),
+                                 ("objective", "missing objective")):
+            with self.subTest(problem=problem), self.assertRaisesRegex(ValueError, message):
+                exercise(problem=problem)
         with self.assertRaisesRegex(ValueError, "did not activate"):
             exercise(activate=False)
         with self.assertRaisesRegex(ValueError, "checkpoint"):
@@ -624,7 +645,10 @@ class CampaignCheckpoint(unittest.TestCase):
 
         def run(root, fault=None):
             placed = []
-            refused = []
+            walked = []
+            stage = None
+            walks = {9: checks["TSAVO_WALKS"]["tv_cav_oc7"], 12: checks["TSAVO_WALKS"]["cd"],
+                     14: checks["TSAVO_WALKS"]["de"]}
             waited = []
             switches = []
             for v, origins, dest, span in [(0, [0], 1, [2, 8]), (1, [0], 1, [2, 8]),
@@ -643,57 +667,82 @@ class CampaignCheckpoint(unittest.TestCase):
                 switches.pop()
 
             def call(method, **kw):
+                nonlocal stage
                 n = len(placed)
                 if method == "campaign.route":
                     return dict(switches=switches, route=[dict(trigger=t) for t in gates
                                                          if fault != "wait" or t != gates[1]])
                 if method == "sim.bsps":
                     active = slots[n-1] if n else 0
-                    if n == 9 and refused and fault == "switched":
-                        active = 1
+                    if stage == "landed" and fault != "no transfer":
+                        active = slots[n]
+                    if stage == "ready" and fault == "early":
+                        active = slots[n]
                     if n == 12 and fault == "seam":
                         active = 1
                     return dict(count=7, active=active, loaded=active)
                 if method == "sim.state.set":
-                    self.assertEqual(set(kw), {"player", "pos"})
                     self.assertEqual(kw["player"], "player.0")
-                    if n == 9:
-                        if fault == "transport":
-                            raise RuntimeError("sim.state.set: lost session")
-                        if fault in ("retry", "twice", "exhaust", "dead", "new unit", "moved",
-                                     "switched", "bad script", "replaced after", "bad floor", "lost unit"):
-                            if len(refused) < {"twice": 2, "exhaust": 3}.get(fault, 1):
-                                refused.append(kw["pos"])
+                    if "facing" in kw:
+                        self.assertEqual(set(kw), {"player", "facing"})
+                        self.assertEqual(stage, "ready")
+                        _, start, end, _ = walks[n]
+                        _, _, z = kw["facing"]
+                        self.assertEqual(z, 0)
+                        self.assertGreater(sum((b - a) * v for a, b, v in zip(start, end, kw["facing"])), 1.2)
+                        stage = "aimed"
+                        return {}
+                    self.assertEqual(set(kw), {"player", "pos"})
+                    if n in walks:
+                        if stage is None:
+                            self.assertEqual(kw["pos"], walks[n][1])
+                            if fault == "transport":
+                                raise RuntimeError("sim.state.set: lost session")
+                            if fault == "refused":
                                 raise RuntimeError("sim.state.set: placement (PLAYER_PLACE_NEAR 0x14e970) refused: no room")
+                            stage = "ready"
+                            return {}
+                        self.assertEqual(stage, "landed")
+                        stage = None
                     placed.append(kw["pos"])
                     return {}
+                if method == "probe.move":
+                    self.assertEqual(stage, "aimed")
+                    key, start, end, ticks = walks[n]
+                    self.assertEqual(kw, dict(player=0, ticks=ticks+35,
+                                              steps=[{"ticks": 5}, {"left": [0, 1], "ticks": ticks}, {"ticks": 30}]))
+                    walked.append(key)
+                    stage = "landed"
+                    pos = start if fault == "stalled" else end
+                    return dict(model="halo3" if fault == "movement" else "halo1", initial=dict(position=start),
+                                ticks=[dict(position=pos)] * (kw["ticks"] - int(fault == "short")))
                 if method == "session.wait":
                     waited.append(kw["until"]["ticks"])
                     return {}
                 if method == "collision.trace":
                     self.assertEqual((kw["delta"], kw["flags"]), ([0, 0, -1], 1))
-                    if n == 9 and refused and fault == "bad floor":
+                    if n == 9 and fault == "bad floor" and kw["start"][0] == walks[n][1][0]:
                         return dict(hit_type=0, fraction=0)
-                    return dict(hit_type=int(fault != "hole" or n != 14),
-                                fraction=0.75 if n == 10 and fault == "height" else 0.65)
+                    contact = stage == "landed" and abs(kw["start"][2] - (walks[n][2][2] + 0.35)) < 0.01
+                    fraction = 0.50 if contact else 0.65
+                    if (n == 10 and fault == "height") or (stage == "landed" and fault == "leg floor"):
+                        fraction += 0.1
+                    return dict(hit_type=int(fault != "hole" or n != 14), fraction=fraction)
                 if method == "sim.view":
-                    x, y, z = placed[-1]
-                    p = dict(health=1, physics=dict(airborne=fault == "air"), pos=[x, y, z-0.15])
-                    p["unit"] = "first"
-                    if n == 9 and refused:
+                    x, y, z = walks[n][2 if stage == "landed" else 1] if stage else placed[-1]
+                    p = dict(health=1, physics=dict(airborne=fault == "air"), pos=[x, y, z-0.15], unit="first")
+                    if stage == "ready":
                         if fault == "dead":
                             p["health"] = 0
-                        if fault == "new unit":
-                            p["unit"] = "replacement"
                         if fault == "lost unit":
                             return dict(player={})
                         if fault == "moved":
                             p["pos"][0] += 1
-                    if n == 10 and fault == "replaced after":
+                    if stage == "landed" and fault == "new unit" or n == 10 and fault == "replaced after":
                         p["unit"] = "replacement"
                     return dict(player={"0": p})
                 if method == "hs.faults":
-                    bad = fault == "hs" or (refused and fault == "bad script")
+                    bad = fault == "hs" or (stage == "landed" and fault == "bad script")
                     return dict(faults=["fault"] if bad else [])
                 if method == "render.capture":
                     return dict(path=str(root / "frame.png"))
@@ -724,29 +773,33 @@ class CampaignCheckpoint(unittest.TestCase):
             rows = json.loads((root / "halo1-tsavo-route.json").read_text())["samples"]
             self.assertEqual([r["end"] for r in rows], slots)
             self.assertEqual([r["label"] for r in rows[:11]], gates)
-            chosen = {"retry": 1629, "twice": 694}.get(fault, 2104)
-            self.assertEqual([r["sector"] for r in rows[9:]], [chosen, 731, 1908, 2881, 1271, 67])
-            self.assertEqual([r["pos"] for r in rows[9].get("refused", [])], refused)
-            self.assertEqual(rows[9]["pos"], placed[9])
+            self.assertEqual([r["sector"] for r in rows[9:]], [2104, 731, 1908, 2881, 1271, 67])
+            self.assertEqual([r["pos"] for r in rows], placed)
+            self.assertEqual(walked, [1388, 445, 1112])
+            self.assertEqual([(r["walk"]["start"], r["walk"]["end"]) for r in rows if "walk" in r],
+                             [(0, 1), (2, 3), (4, 5)])
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "frame.png").touch()
             run(root)
-            run(root, "retry")
-            run(root, "twice")
-            for fault in ("dead", "new unit", "lost unit", "moved", "switched", "bad script", "exhaust"):
-                with self.subTest(fault=fault):
-                    with self.assertRaisesRegex(RuntimeError, "PLAYER_PLACE_NEAR"):
-                        run(root, fault)
-                    last = json.loads((root / "halo1-tsavo-route.json").read_text())["samples"][-1]
-                    rejected = last["refused"]
-                    self.assertEqual([r["sector"] for r in rejected],
-                                     [2104, 1629, 694] if fault == "exhaust" else [2104])
-                    self.assertIn("player", rejected[-1])
-                    self.assertIn("bsp", rejected[-1])
-                    self.assertIn("faults", rejected[-1])
-                    self.assertIn("before", rejected[-1])
+            with self.assertRaisesRegex(RuntimeError, "PLAYER_PLACE_NEAR"):
+                run(root, "refused")
+            last = json.loads((root / "halo1-tsavo-route.json").read_text())["samples"][-1]
+            self.assertEqual(last["refused"]["pos"], [170.927, -268.105, -27.096])
+            for key in ("player", "bsp", "faults"):
+                self.assertIn(key, last["refused"])
+            for fault in ("dead", "lost unit", "moved", "early"):
+                with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, "unstable transfer approach"):
+                    run(root, fault)
+            for fault in ("new unit", "bad script", "no transfer", "movement"):
+                with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, "failed automatic walk"):
+                    run(root, fault)
+            for fault in ("stalled", "short"):
+                with self.subTest(fault=fault), self.assertRaisesRegex(ValueError, "transfer walk missed"):
+                    run(root, fault)
+            with self.assertRaisesRegex(ValueError, "transfer floor changed"):
+                run(root, "leg floor")
             with self.assertRaisesRegex(RuntimeError, "lost session"):
                 run(root, "transport")
             with self.assertRaisesRegex(ValueError, "missing tsavo"):
@@ -884,13 +937,32 @@ class CampaignCheckpoint(unittest.TestCase):
             def call(method, **args):
                 nonlocal gate
                 if method == "campaign.route":
-                    return dict(route=[dict(trigger=f"tv_wt_{n:02}", centre=[n, 0, 0]) for n in range(1, 15)])
+                    return {"route": [dict(trigger=f"tv_wt_{n:02}", centre=[n, 0, 0])
+                                      for n in range(1, 15)],
+                            "switches": [{"volume": 4, "from": 0, "to": 1}]}
                 if method == "sim.state.set":
+                    if "facing" in args:
+                        self.assertEqual(gate, 9)
+                        self.assertNotIn("pos", args)
+                        return {}
                     gate = args["pos"][0]
+                    self.assertNotEqual(gate, 10)
+                elif method == "probe.move":
+                    self.assertEqual(gate, 9)
+                    gate = 10
+                    return dict(initial=dict(position=[-97.331, 8.108, -0.5]),
+                                ticks=[dict(position=[-89.9, 8.1, -0.5])] * args["ticks"])
+                elif method == "sim.bsps":
+                    return dict(active=int(gate >= 10), loaded=int(gate >= 10))
+                elif method == "collision.trace":
+                    return dict(hit_type=1, fraction=0.708)
+                elif method == "hs.faults":
+                    return dict(faults=[])
                 elif method == "session.wait":
                     return {}
                 elif method == "sim.view":
-                    return dict(at={}, player={"0": dict(health=1)})
+                    return dict(at={}, player={"0": dict(health=1, unit="first",
+                                pos=[-89.9, 8.1, -0.5], physics=dict(airborne=False))})
                 elif method == "hs.globals":
                     control = min(stall, 1 if gate == 2 else gate)
                     return dict(globals=[dict(name="g_wt_obj_control", value=dict(number=control))])
