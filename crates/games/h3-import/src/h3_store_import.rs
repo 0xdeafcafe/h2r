@@ -63,8 +63,8 @@ use crate::h3_store_packs::{PackFiles, Written};
 
 /// Raised when this import's output changes for the same source. Part of
 /// every inputs hash and of the converter version the store records.
-/// Scroll the water's main wave by its displacement array's translation.
-pub const CONVERTER: u32 = 248;
+/// Draw each instance triangle in every cluster it lies in.
+pub const CONVERTER: u32 = 249;
 
 /// Keep the multiplayer batch first, then convert missions in campaign order.
 /// This keeps existing multiplayer imports and fresh installs in the same
@@ -158,6 +158,9 @@ pub struct MapReport {
     /// The streams each structure's render meshes name that the conversion
     /// leaves out (`structure::Converted::left_out`): named losses.
     pub structure_losses: Vec<String>,
+    /// Each structure's instances over clusters
+    /// (`structure::Converted::instance_clusters`): not losses.
+    pub structure_notes: Vec<String>,
     /// Each structure BSP's lightmap bundle and texture pack written
     /// (`lightmaps`).
     pub lightmaps: Vec<String>,
@@ -1815,6 +1818,11 @@ fn structures(
         for (why, pieces) in &c.left_out {
             report.structure_losses.push(format!("{key}: {why} ({pieces} piece(s))"));
         }
+        let ic = c.instance_clusters;
+        report.structure_notes.push(format!(
+            "{key}: instances over clusters: {} split over several, {} triangle(s) in more than one ({} extra copies), {} triangle(s) fell back",
+            ic.split, ic.shared, ic.copies, ic.fallback
+        ));
         // The scenario's decals on this BSP (docs/games/h3/decals.md).
         for (why, n) in &c.decals.losses {
             report.structure_losses.push(format!("{key}: decal {why} ({n} decal(s))"));

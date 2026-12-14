@@ -69,7 +69,7 @@ The water parts' triangles are also in the mesh's index buffer, as a list over t
 | Halo 3 | Halo 2 |
 |---|---|
 | cluster `c`'s world mesh | section of cluster `c` |
-| placement's definition mesh (rigid) | moved by the placement (`position + scale (x forward + y left + z up)`, frames renormalised), baked into the cluster whose box holds the sphere centre, else the nearest (`structure::cluster_of`) |
+| placement's definition mesh (rigid) | moved by the placement (`position + scale (x forward + y left + z up)`, frames renormalised); each triangle baked into every cluster its samples lie in, by point location in the structure collision BSP ([Visibility](#visibility)); one piece per placement and cluster, its vertices compacted with every stream |
 | triangles past one section (65,535 vertices) | extra clusters, no collision leaves, linked from the spill parent ([Visibility](#visibility)) |
 | part materials | one Halo 1 writer mesh per piece and material; `fix_winding` flips all if most disagree with normals |
 | lightmap coordinates (mesh's, or the placement's `per_instance_lightmap_texcoords`) | stream `0x1f` of each section; `Piece::lightmap_texture` keeps the page |
@@ -211,6 +211,18 @@ Halo 2's main view draws the clusters its portal flood reaches from the camera's
 | vertices within `PLANE_FIT` (0.01) of the plane, else an error naming the portal | the flood faces a portal by its plane |
 | a polygon clockwise from its plane's front is reversed (`Converted::rewound_portals`) | the flood clips front views in stored order, back views reversed |
 | at most 512 portals (`h1_convert::clusters::MAX_PORTALS`) | the flood's crossed set |
+
+The flood draws a section only when it reaches its cluster, so an instance's triangles go to the clusters they lie in (`structure::instance_clusters`), not one cluster for the whole placement:
+
+| Step | Rule |
+|---|---|
+| samples | each triangle's centroid and its corners pulled 10% toward it, after the placement |
+| locate | each sample moved 0.001 off the face along its normal, then point, leaf, cluster in the structure collision BSP (`h1_convert::collision::locate`, `Converted::leaf_clusters`); in solid, the other side of the face |
+| write | the triangle in every distinct cluster a sample lands in: one across a portal is drawn from either side |
+| fallback | a triangle no sample locates goes to the cluster most of its placement's triangles took, else the cluster whose box holds the placement's sphere centre, else the nearest (`structure::cluster_of`) |
+| water | an instance's water surfaces take the cluster most of its triangles took |
+
+`Converted::instance_clusters` counts the placements split over several clusters, the triangles written to more than one (and the extra copies), and the triangles that fell back; the import writes them to its log beside the structure's losses.
 
 An extra cluster has no collision leaf, so the camera is never in it, and no Halo 3 portal names it. A single structure gives it six link portals from its parent (`Converted::spill_parents`): the faces of the world bounds grown by `LINK_MARGIN` (16 units), facing out, parent first. The six planes are appended to the BSP's planes after the MOPP is built; no node or surface names them. A camera in the box is behind every face, so each seen face is a `Back` portal crossed from the parent; the extra cluster's own list is empty, so the flood stops there.
 
