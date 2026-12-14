@@ -410,3 +410,29 @@ fn stands_belong_to_the_probe_and_are_at_most_sixteen() {
     labels.stands = vec![stand_at(f32::NAN, 14.)];
     assert!(build(&base, NAME, &labels, &Recipe::new(Mode::Probe)).is_err());
 }
+
+#[test]
+fn an_open_recipe_builds_no_zones_and_round_trips_through_its_receipt() {
+    let base = testkit::court();
+    let open = Recipe::new(Mode::Open);
+    let ground = build(&base, NAME, &Labels::default(), &open).unwrap();
+    assert_eq!(ground.receipt.recipe.mode, Mode::Open);
+    assert_eq!(ground.receipt.stale(Sha256::of(&base), &Labels::default(), &open), None);
+    assert_eq!(
+        ground.receipt.stale(Sha256::of(&base), &Labels::default(), &recipe()),
+        Some(Stale::Recipe)
+    );
+    assert_eq!(ground.zones, 0);
+    assert_eq!(ground.bases.source, Source::Park);
+    let ai = ai(&ground.bytes);
+    assert!(ai.zones.is_empty() && ai.orders.is_empty());
+    // An open kit places no drops and arms no bases.
+    let e = build(&base, NAME, &placed(), &open).err().expect("drops refused");
+    assert!(format!("{e:#}").contains("ff_drop"), "{e:#}");
+    let bases = Labels {
+        bases: vec![base_at(2., 14., Team::Red), base_at(26., 14., Team::Blue)],
+        ..Labels::default()
+    };
+    let e = build(&base, NAME, &bases, &open).err().expect("bases refused");
+    assert!(format!("{e:#}").contains("ff_base"), "{e:#}");
+}

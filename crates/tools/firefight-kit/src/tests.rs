@@ -727,3 +727,50 @@ fn the_built_in_layouts_keep_their_drops_and_a_zone_has_a_column_for_the_ship() 
         );
     }
 }
+
+#[test]
+fn an_open_build_starts_its_squads_at_the_park_with_no_zones_or_orders() {
+    let base = fixture();
+    let open = build(&base, "court", Mode::Open, &Config::default()).unwrap();
+    // Two open builds are byte-equal.
+    assert_eq!(open.bytes, build(&base, "court", Mode::Open, &Config::default()).unwrap().bytes);
+    assert_eq!(open.zones, 0);
+    // No bases: both points are the park, the starts' mean.
+    let park = [14., 14., 0.];
+    assert_eq!(open.bases.source, Source::Park);
+    assert_eq!(open.bases.points, [park; 2]);
+    let mut map = Map::from_reader(Cursor::new(&open.bytes[..])).unwrap();
+    // The starting locations keep their teams.
+    assert_eq!(start_teams(&mut map), STARTS.map(|(_, _, team)| team));
+    let ai = ScenarioAi::read_map(&mut map).unwrap();
+    assert!(ai.zones.is_empty());
+    assert!(ai.orders.is_empty());
+    assert_eq!(ai.squads.len(), 17);
+    for (index, squad) in ai.squads[..16].iter().enumerate() {
+        assert_eq!(squad.name, format!("ff_slot_{index:02}"));
+        assert_eq!(squad.initial_zone, -1);
+        assert_eq!(squad.starting_locations.len(), 8);
+        assert!(squad.starting_locations.iter().all(|s| s.position == park && s.reference_frame == -1));
+    }
+    assert_eq!(ai.squads[16].name, "ff_class_elite");
+    assert_eq!(ai.character_palette, [map.tag(ai::ELITE_PATH).unwrap().id]);
+    assert!(
+        ai.point_sets
+            .iter()
+            .all(|s| !s.name.starts_with("ff_path_") && !s.name.starts_with("ff_fall_"))
+    );
+    // Each BSP has its pathfinding: every in-map sector, the arena's
+    // included.
+    let mut kept = 0;
+    for index in 0..2 {
+        let bsp = map.tag(format!("court_{index}").as_str()).unwrap().id;
+        let sectors = PathfindingData::read(&mut map, bsp).unwrap().unwrap();
+        assert!(sectors.validate(Some(51)).is_empty());
+        assert!(sectors.sectors.len() >= 49, "{}", sectors.sectors.len());
+        kept += sectors.sectors.len();
+    }
+    assert_eq!(open.costs.sectors_kept, kept);
+    // The kit's own build is not the open one.
+    let kit = build(&base, "court", Mode::Kit, &Config::default()).unwrap();
+    assert_ne!(kit.bytes, open.bytes);
+}
