@@ -600,3 +600,19 @@ fn a_ground_read_that_is_too_big_is_refused() {
     let e = run(Some(&mut game), &wide, "t").unwrap_err();
     assert!(matches!(e, Fail::Invalid(m) if m.contains("ground samples")));
 }
+
+#[test]
+fn the_docs_outpost_example_parses_and_builds() {
+    let doc = include_str!("../../../../../../docs/apps/studio/director.md");
+    let from = doc.find("director.site '").expect("the outpost example") + "director.site '".len();
+    let body = &doc[from..];
+    let call: Value = serde_json::from_str(&body[..body.find("}}'").unwrap() + 2]).unwrap();
+    assert_eq!(call["prefix"], "outpost");
+    let built = build(&spec(call["spec"].clone()), "outpost", None).unwrap();
+    assert_eq!(built.report.parts, 5);
+    for i in &built.instances {
+        for (k, h) in i.hulls.iter().enumerate() {
+            assert_hull(&format!("{} hull {k}", i.id), h);
+        }
+    }
+}
