@@ -171,6 +171,24 @@ fn a_colour_multiplies_the_picture() {
 }
 
 #[test]
+fn a_picture_is_named_for_the_last_segment_of_a_shader_path() {
+    // An exported level names a material by its shader's tag path; the
+    // picture made for it on the way back keeps the short name.
+    let mut m = material("scenarios\\multi\\room\\shaders\\import\\Brick Wall");
+    m.picture = Some(ScenePicture {
+        name: String::new(),
+        width: 4,
+        height: 4,
+        rgba: vec![200; 4 * 4 * 4],
+    });
+    let mut scene = scene_of(&[], vec![room(walls())]);
+    scene.materials.push(m);
+    let b = build(&scene, &Options::default(), &no_shader).unwrap();
+    let Material::Picture(p) = &b.brushed.materials[0] else { panic!() };
+    assert_eq!(p.name, "brick_wall");
+}
+
+#[test]
 fn triangles_with_no_material_use_the_dev_ruler() {
     let b = built(&[], [None; 6]);
     assert_eq!(b.brushed.materials, vec![Material::Stage(Surface::Ruler)]);

@@ -40,6 +40,9 @@ fn an_import_names_what_is_wrong_with_its_params() {
         // A package with no report.json was not made by map.new.
         (json!({"file": file, "map": "yard"}), code::REFUSED),
         (json!({"file": file, "map": "../yard"}), code::INVALID_PARAMS),
+        // Placements are a choice only when a package is rebuilt.
+        (json!({"file": file, "placements": "keep"}), code::INVALID_PARAMS),
+        (json!({"file": file, "map": "yard", "placements": "sideways"}), code::INVALID_PARAMS),
     ] {
         assert_eq!(code_of(api.call(&mut app, m::STRUCTURE_IMPORT, params.clone())), want, "{params}");
     }

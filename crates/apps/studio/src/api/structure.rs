@@ -29,8 +29,8 @@ impl Provider for Structure {
         vec![
             def(
                 m::STRUCTURE_IMPORT,
-                "Builds a new map whose structure is the mesh file `file` (a path on this machine; .glb, .gltf or .obj). The file's size is its metres (`scale` gives world units per file unit instead; a world unit is 3.048 m) and its up axis the file's (`up`: y or z). Each material is matched by name to a shader of the base map, else takes the file's own picture (at most `max_picture` pixels a side, a power of two from 4 to 2048, default 1024), else the dev ruler with a row in `imported.problems`. The level is one cluster (at most 65,535 drawn vertices); its placements (spawns, flags, crates) are the template's. With `map` (a package made by map.new) that package is rebuilt with this structure and replaced; without it a new map called `title` (default the file's stem) is built, over `template` (default empty) as a `kind` (default multiplayer) map, and `replace` overwrites a package of that name. Waits for the build; the receipt is the new report's `imported`. REFUSED when no source is open, the package was not made by map.new, a build is running, or a package of that name exists; INVALID_PARAMS when the file cannot be read; FAILED when the build fails",
-                r#"{"file":"string (path to .glb, .gltf or .obj)","title?":"string","map?":"string (a package to rebuild)","kind?":"multiplayer|campaign","template?":"courtyard|empty|range","scale?":"number (world units per file unit)","up?":"y|z","max_picture?":"number (4..2048, a power of two)","replace?":"boolean"}"#,
+                "Builds a map whose structure is the mesh file `file` (a path on this machine; .glb, .gltf or .obj). The file's size is its metres (`scale` gives world units per file unit instead; a world unit is 3.048 m) and its up axis the file's (`up`: y or z). Each material is matched by name to a shader of the base map, else takes the file's own picture (at most `max_picture` pixels a side, a power of two from 4 to 2048, default 1024), else the dev ruler with a row in `imported.problems`. The level is one cluster (at most 65,535 drawn vertices). Without `map` a new map called `title` (default the file's stem) is built over `template` (default empty) as a `kind` (default multiplayer) map, its placements (spawns, flags, crates) the template's, and `replace` overwrites a package of that name. With `map` (a package made by map.new) that package's structure is replaced and its scenario kept as saved: every placement, palette and script stays (`placements`: keep, the default); `placements`: template builds the package again from its template instead, as a new map. Waits for the build; the receipt is the new report's `imported`. REFUSED when no source is open, the package was not made by map.new, the open package has unsaved edits, a build is running, or a package of that name exists; INVALID_PARAMS when the file cannot be read; FAILED when the build fails",
+                r#"{"file":"string (path to .glb, .gltf or .obj)","title?":"string","map?":"string (a package to rebuild)","placements?":"keep|template (with map; default keep)","kind?":"multiplayer|campaign","template?":"courtyard|empty|range","scale?":"number (world units per file unit)","up?":"y|z","max_picture?":"number (4..2048, a power of two)","replace?":"boolean"}"#,
                 r#"{"map":"string","dir":"string","map_id":"string","scenario":"string","opened":"boolean","imported":"{materials,problems,...}"}"#,
                 r#"{"file":"$OUT/level.glb","title":"Yard"}"#,
             ),
@@ -119,6 +119,14 @@ fn import(app: &mut App, p: &P) -> Reply {
         None => None,
         Some(v) => Some(v.as_bool().ok_or_else(|| invalid(format!("replace: expected a boolean, not {v}")))?),
     };
+    let keep = match p.opt_str("placements")? {
+        None | Some("keep") => true,
+        Some("template") => false,
+        Some(other) => return Err(invalid(format!("placements: keep or template, not {other:?}"))),
+    };
+    if p.opt_str("map")?.is_none() && p.get("placements").is_some() {
+        return Err(invalid("placements: only with map; a new map's placements are its template's"));
+    }
     // The package to rebuild, with the title, kind and template it was made
     // from.
     let (title, kind, template_name, replace) = match p.opt_str("map")? {
@@ -136,6 +144,9 @@ fn import(app: &mut App, p: &P) -> Reply {
             }
             let kind = starter_map::Kind::parse(report["kind"].as_str().unwrap_or("multiplayer"))
                 .map_err(|e| err(code::REFUSED, e.to_string()))?;
+            if keep {
+                return restructure(app, &name, kind, &file, opts);
+            }
             let title = report["title"].as_str().unwrap_or(&name).to_owned();
             let template = p
                 .opt_str("template")?
@@ -169,9 +180,44 @@ fn import(app: &mut App, p: &P) -> Reply {
     };
     app.start_new_map_mesh(&title, kind, replace, template, Some(mesh))
         .map_err(|e| err(code::REFUSED, e))?;
+    built(app)
+}
+
+/// `structure.import {map}` keeping the scenario: the package's structure
+/// replaced by the mesh (`starter_map::restructure`). The build reads the
+/// package as saved, so unsaved edits of the open package refuse it.
+fn restructure(
+    app: &mut App,
+    name: &str,
+    kind: starter_map::Kind,
+    file: &Path,
+    opts: Options,
+) -> Reply {
+    if app.opened_package() == Some(name) && app.session.is_dirty() {
+        return Err(err(
+            code::REFUSED,
+            format!("{name} has unsaved edits; save it first: the structure is replaced in the saved package"),
+        ));
+    }
+    let scene = structure_import::read(file).map_err(|e| invalid(format!("file: {e}")))?;
+    let mesh = starter_map::Mesh {
+        scene,
+        options: opts,
+        origin: file.display().to_string(),
+    };
+    app.start_restructure(name, kind, mesh)
+        .map_err(|e| err(code::REFUSED, e))?;
+    built(app)
+}
+
+/// Waits for the build started and gives its receipt.
+fn built(app: &mut App) -> Reply {
     app.wait_new_map();
     if let Some(e) = app.new_map_error() {
-        let refused = e.contains("already exists") || e.contains("Git checkout") || e.contains("not picked");
+        let refused = e.contains("already exists")
+            || e.contains("Git checkout")
+            || e.contains("not picked")
+            || e.contains("only a map made by map.new");
         return Err(err(if refused { code::REFUSED } else { code::FAILED }, e.to_owned()));
     }
     let w = app

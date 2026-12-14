@@ -137,6 +137,58 @@ impl App {
         Ok(())
     }
 
+    /// Start replacing the structure of package `name`, a map made by New
+    /// map, with `mesh`; its scenario stays as saved
+    /// (`structure.import {map}`, `starter_map::restructure`). The map is
+    /// the package's own; the open source gives the shared caches. The
+    /// package opens again when the build is done, as a new map does.
+    pub fn start_restructure(
+        &mut self,
+        name: &str,
+        kind: Kind,
+        mesh: starter_map::Mesh,
+    ) -> Result<(), String> {
+        if self.new_map.is_some() {
+            return Err("a new map is already building".into());
+        }
+        let source = self.source.as_ref().ok_or_else(|| {
+            "Open your Halo 2 disc first: a rebuilt map reads the shared caches from it.".to_owned()
+        })?;
+        let names = source.map_names();
+        let mut locations = Vec::new();
+        for stem in SHARED.iter().map(|(s, _)| *s) {
+            if let Some(n) = names.iter().find(|n| n.eq_ignore_ascii_case(stem)) {
+                let at = source.location(n).map_err(|e| format!("{n}: {e:#}"))?;
+                locations.push((stem.to_owned(), at));
+            }
+        }
+        let data = self.data_root();
+        let package = name.to_owned();
+        let (tx, rx) = mpsc::channel();
+        std::thread::spawn(move || {
+            let disc = |stem: &str| -> Result<Vec<u8>, String> {
+                let (_, (path, region)) = locations
+                    .iter()
+                    .find(|(s, _)| s == stem)
+                    .ok_or_else(|| format!("the open source has no {stem}"))?;
+                scenario_edit::MapSource::region(path.clone(), *region)
+                    .read_base()
+                    .map_err(|e| format!("reading {stem}: {e}"))
+            };
+            let r = starter_map::restructure(&data, &package, &mesh, &disc).map_err(|e| e.to_string());
+            let _ = tx.send(r);
+        });
+        self.new_map_error = None;
+        self.info(format!("replacing the structure of {name}..."));
+        self.new_map = Some(Running {
+            title: name.to_owned(),
+            kind,
+            started: Instant::now(),
+            rx,
+        });
+        Ok(())
+    }
+
     /// A reader of the maps of the open source, by file stem: `base` and the
     /// shared caches it leans on (what [`starter_map::open`] takes). Err
     /// when no source is open or it lacks `base`.

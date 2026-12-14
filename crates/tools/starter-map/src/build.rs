@@ -1,7 +1,7 @@
 //! The build (crate docs): the floor's fresh map, the pieces, the
 //! placements, and the derived package.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -806,8 +806,14 @@ pub fn restructure(
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     let base = Base::from_map(&mut src, name)?;
     let keys = Keys::new(&base.scenario.path);
-    let imported = structure_import::build(&mesh.scene, &mesh.options, &|n| shader_of(&base, n))
-        .map_err(|e| Error::Structure(e.to_string()))?;
+    // A material named for a shader of the last import (an exported level
+    // names them so) takes the file's picture: that shader goes with the
+    // old structure.
+    let hidden = content_kit::stage::map::rebuild_hidden(&keys, &base.keys);
+    let imported = structure_import::build(&mesh.scene, &mesh.options, &|n| {
+        shader_among(&base, n, &hidden)
+    })
+    .map_err(|e| Error::Structure(e.to_string()))?;
     let facts = Facts::read_for(&mut src, &base.globals, template.common(kind).biped)?;
     let layout = template.lit_layout(facts.player)?;
     let project = Project {
@@ -884,8 +890,19 @@ pub fn restructure(
 /// whose path equals `name` ignoring case, `/` read as `\`; else the one
 /// whose last path segment equals it, when exactly one does; else `None`.
 pub fn shader_of(base: &Base, name: &str) -> Option<TagKey> {
+    shader_among(base, name, &HashSet::new())
+}
+
+/// [`shader_of`] over the shaders of `base` not in `hidden`: a rebuild
+/// hides the shaders of the map's last import, which the new structure
+/// cannot name ([`restructure`]).
+fn shader_among(base: &Base, name: &str, hidden: &HashSet<TagKey>) -> Option<TagKey> {
     let want = name.replace('/', "\\").to_ascii_lowercase();
-    let shaders = || base.keys.iter().filter(|k| k.group == FourCC(*b"shad"));
+    let shaders = || {
+        base.keys
+            .iter()
+            .filter(|k| k.group == FourCC(*b"shad") && !hidden.contains(*k))
+    };
     if let Some(k) = shaders().find(|k| k.path.to_ascii_lowercase() == want) {
         return Some(k.clone());
     }
