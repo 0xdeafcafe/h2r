@@ -122,9 +122,6 @@ pub struct PlayUi {
     vr_picker: super::chain_row::LevelPicker,
     /// **Pair over lab**'s fields.
     lab: lab::LabPair,
-    /// The World drew the scenario read's line this frame, so the work
-    /// area's busy notice leaves it out (`PlayUi::took_read_line`).
-    read_line: bool,
 }
 
 impl Default for PlayUi {
@@ -140,7 +137,6 @@ impl Default for PlayUi {
             world_seen: Source::Draft,
             vr_picker: Default::default(),
             lab: Default::default(),
-            read_line: false,
         }
     }
 }
@@ -920,9 +916,7 @@ impl PlayUi {
                 LinkState::Reconnecting { .. } if app.pairing.exited.is_none() => link.text.clone(),
                 _ => render_wait_line(app, self.play.restarting(), level),
             };
-            let back = ui.cursor_screen_pos();
-            loading::draw(ui, [x, y, w, h], &line, false);
-            ui.set_cursor_screen_pos(back);
+            loading::draw(ui, [x, y, w, h], &line);
             return;
         }
         let (glyph, title, hint, label, id) = if let Some(why) = app.pairing.start_failure.as_deref() {
@@ -941,15 +935,7 @@ impl PlayUi {
 
     pub fn overlay(&mut self, ui: &Ui, app: &mut App, rect: Option<[f32; 4]>) {
         let Some([x, y, w, h]) = rect else { return };
-        if let Some(progress) = app.loading() {
-            // The scenario read on its worker.
-            self.read_line = true;
-            if !progress.show_notice() { return; }
-            let back = ui.cursor_screen_pos();
-            if loading::draw(ui, [x, y, w, h], &loading::opening(&progress.label), true) {
-                app.cancel_load();
-            }
-            ui.set_cursor_screen_pos(back);
+        if app.loads.busy() {
             return;
         }
         self.world_note(ui, app, [x, y, w, h]);
@@ -973,12 +959,6 @@ impl PlayUi {
                 None => self.play.game_refusal(app, "no ground under the cursor to teleport to"),
             }
         }
-    }
-
-    /// Whether the World drew the scenario read's line since the last
-    /// ask; the busy notice then leaves the read out.
-    pub(super) fn took_read_line(&mut self) -> bool {
-        std::mem::take(&mut self.read_line)
     }
 
     /// G over the World: **Walk here** at the point under the cursor (else

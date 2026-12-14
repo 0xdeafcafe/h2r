@@ -141,7 +141,7 @@ fn regions(ui: &Ui, app: &App, top: f32) -> Regions {
     let all = Rect::new(pos[0], pos[1] + top, size[0], size[1] - top);
     let row_h = theme::DRAWER_ROW;
     let (above, drawer_row) = all.split_y(all.size[1] - row_h - PANE_GAP);
-    let above = if app.frame.home { all } else { above };
+    let above = if app.frame.home && !app.loads.busy() { all } else { above };
     let (main, drawer) = match active_drawer(app) {
         Some(_) => {
             let h = drawer_height(app, above.size[1]);
@@ -618,7 +618,10 @@ impl Studio {
             let _t = crate::perf::span("ui.dock");
             self.dock_body(ui, app, gpu, r.above, actions);
         }
-        if !app.frame.home {
+        if app.frame.home && app.loads.busy() {
+            // Returning Home during an open must leave Cancel reachable.
+            self.footer(ui, app, r.drawer_row);
+        } else if !app.frame.home {
             let _t = crate::perf::span("ui.drawer");
             // The dock draws the drawer's panels itself; a page that has no
             // dock keeps the drawer under it.

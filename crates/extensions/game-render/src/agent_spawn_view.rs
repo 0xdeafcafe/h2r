@@ -114,26 +114,63 @@ pub fn set_editor_view(json: &str) -> Result<(), String> {
     OPENING.set(Opening::parse(json)?).map_err(|_| "opening view already set".into())
 }
 
+/// A parked renderer can load the selected map while Studio still computes
+/// the camera. Do not wait on the pipe until the first loaded world draw.
+pub fn defer_editor_view(
+    read: impl FnOnce() -> Result<Option<String>, String> + Send + 'static,
+    failed: impl FnOnce(String) + Send + 'static,
+) -> Result<(), String> {
+    OPENING.set(Opening::deferred(read, failed)).map_err(|_| "opening view already set".into())
+}
+
+type OpeningEye = Box<dyn FnOnce() -> Option<ViewRequest> + Send>;
+
 struct Opening {
-    request: ViewRequest,
+    request: Mutex<Option<OpeningEye>>,
     taken: AtomicBool,
 }
 
 impl Opening {
-    fn parse(json: &str) -> Result<Self, String> {
+    fn check(json: &str) -> Result<ViewRequest, String> {
         let request = serde_json::from_str::<ViewParams>(json).map_err(|e| e.to_string())?.check()?;
         if request == ViewRequest::Reset {
             return Err("the opening view needs an eye, yaw and pitch".into());
         }
-        Ok(Self { request, taken: AtomicBool::new(false) })
+        Ok(request)
+    }
+
+    fn new(request: OpeningEye) -> Self {
+        Self { request: Mutex::new(Some(request)), taken: AtomicBool::new(false) }
+    }
+
+    fn parse(json: &str) -> Result<Self, String> {
+        let request = Self::check(json)?;
+        Ok(Self::new(Box::new(move || Some(request))))
+    }
+
+    fn deferred(
+        read: impl FnOnce() -> Result<Option<String>, String> + Send + 'static,
+        failed: impl FnOnce(String) + Send + 'static,
+    ) -> Self {
+        Self::new(Box::new(move || {
+            match read().and_then(|json| json.as_deref().map(Self::check).transpose()) {
+                Ok(request) => request,
+                Err(error) => {
+                    failed(error);
+                    None
+                }
+            }
+        }))
     }
 
     fn take(&self, loaded: bool, views: &SpawnViews, memory: impl FnOnce(ViewRequest) -> Option<View>) {
         if !loaded || self.taken.swap(true, Ordering::AcqRel) {
             return;
         }
+        let read = self.request.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let Some(request) = read.and_then(|read| read()) else { return };
         // A newer camera from the tool wins, including a live flight.
-        if views.private().is_none() && let Some(view) = memory(self.request) {
+        if views.private().is_none() && let Some(view) = memory(request) {
             views.select(Some(Arc::new(view)));
         }
     }
@@ -366,13 +403,12 @@ impl SpawnViews {
     ) -> Result<(), hooks::BuildError> {
         let scratch = b.guest_alloc(VIEW_STRIDE, runtime::guest::Permissions::RW)?;
         let views = self.clone();
-        let opening = OPENING.get();
         b.render_row(
             hooks::render_rows::At::Start,
             hooks::Kind::Before,
             "draw agent spawn camera",
             move |rt, records| {
-                if let Some(opening) = opening && !opening.taken.load(Ordering::Acquire) {
+                if let Some(opening) = OPENING.get() && !opening.taken.load(Ordering::Acquire) {
                     opening.take(crate::level_boot::loaded_at().is_some(), &views, |request| {
                         eye(&*rt.memory(), request).ok()
                     });
@@ -716,6 +752,42 @@ mod tests {
         }
         .check()
         .unwrap()
+    }
+
+    #[test]
+    fn opening_eye_waits_for_a_loaded_draw_before_reading_the_pipe() {
+        let views = SpawnViews::with_flycam(Arc::new(Flycam::default()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let opening = Opening::deferred(
+            move || {
+                tx.send(()).unwrap();
+                Ok(Some(r#"{"eye":[4,5,6],"yaw":0,"pitch":0}"#.into()))
+            },
+            |error| panic!("{error}"),
+        );
+        opening.take(false, &views, |_| panic!("the menu cannot draw the editor eye"));
+        assert!(rx.try_recv().is_err());
+        views.release();
+        opening.take(true, &views, |request| eye(&scenario(), request).ok());
+        rx.try_recv().unwrap();
+        assert_eq!(views.private().unwrap().pose.position, [4., 5., 6.]);
+        views.release();
+        opening.take(true, &views, |_| panic!("the next map needs no pipe"));
+        assert!(views.private().is_none());
+    }
+
+    #[test]
+    fn opening_eye_accepts_default_and_rejects_a_bad_pipe() {
+        let views = SpawnViews::with_flycam(Arc::new(Flycam::default()));
+        let default = Opening::deferred(|| Ok(None), |error| panic!("{error}"));
+        default.take(true, &views, |_| panic!("the default keeps the normal view"));
+        for bad in [Err("early EOF".to_owned()), Ok(Some(r#"{"reset":true}"#.to_owned()))] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let opening = Opening::deferred(move || bad, move |error| tx.send(error).unwrap());
+            opening.take(true, &views, |_| panic!("an invalid eye is never selected"));
+            assert!(!rx.try_recv().unwrap().is_empty());
+        }
+        assert!(views.private().is_none());
     }
 
     #[test]

@@ -278,7 +278,7 @@ view**, never a game, a test or a launch it was not asked for. Code:
 
 | Moment | What Studio shows |
 |---|---|
-| A level opening, the live view starting | One dim line in the empty World ([loading.md](loading.md), "The World while a level loads"): `Opening <level>…` with a small spinner and **Cancel** after 750 ms of reading, then `Preparing the live view of <level>…`. No card, bar, stage list or loading screen. The bar's link and the Game panel keep the same quiet line. No percentage or engine map name (`mainmenu`) |
+| A level opening, the live view starting | The footer shows `Opening <level>…` and **Cancel** after 750 ms of reading. The work area stays clear. Once the read finishes the World shows `Preparing the live view of <level>…` until the first frame ([loading.md](loading.md), "The World while a level loads"). The bar's link and the Game panel keep the same quiet line. No loading screen, percentage or engine map name (`mainmenu`) |
 | Play booting | The same quiet line; no loading screen. Stop returns the preview at once and the game stays loaded, paused |
 | It failed | A centred explanation with **Restart** in the empty World |
 | Someone else's engine | `Engine running`, `Engine on <map>`, `N engines running` |
