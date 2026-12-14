@@ -125,6 +125,12 @@ pub(super) fn overlay(ui: &Ui, app: &App, cam: &Camera, rect: [f32; 4], by_game:
     }
     if let Some(m) = screen(anchor.position) {
         dl.add_text([m[0] + 8.0, m[1] - 7.0], theme::WARN, "camera marker");
+        // What an edit broke, under the marker while it lasts.
+        let findings = jma::camera_track::check(&points);
+        for (n, f) in findings.iter().take(3).enumerate() {
+            let colour = if f.severity == jma::camera_track::Severity::Error { theme::ERROR } else { theme::WARN };
+            dl.add_text([m[0] + 8.0, m[1] + 8.0 + n as f32 * 15.0], colour, &f.why);
+        }
     }
     for (i, p) in points.iter().enumerate() {
         let (at, ypr) = place(&anchor, p);
