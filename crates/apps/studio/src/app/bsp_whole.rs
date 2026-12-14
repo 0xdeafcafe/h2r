@@ -728,7 +728,13 @@ impl App {
         let collision = meshes
             .iter()
             .map(|(t, _)| g.collision_state(*t))
-            .find(|c| matches!(c, CollisionState::InStep { .. } | CollisionState::Pending | CollisionState::Stale))
+            // A rebuilt cluster must not mask a pending drag or a stale instance.
+            .max_by_key(|c| match c {
+                CollisionState::Pending => 3,
+                CollisionState::Stale => 2,
+                CollisionState::InStep { .. } => 1,
+                CollisionState::File => 0,
+            })
             .unwrap_or(CollisionState::File);
         let status = WholeStatus {
             tag: w.tag,

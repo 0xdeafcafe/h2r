@@ -1157,6 +1157,59 @@ fn slices_while_ticking_keep_the_last_ticks_state() {
     none(&rx);
 }
 
+/// Arm a tick-only capture and let one sample land before a simulated load.
+/// The request tick itself is skipped by the deferred answer's freshness check.
+fn capture_across_load() -> (Agent, Fake, ConnId, Receiver<String>) {
+    let a = Agent::new();
+    a.add_game_method("test.capture", Access::Read, |_, ctx| {
+        let mut samples = Vec::new();
+        ctx.defer(
+            4,
+            Box::new(move |ctx| {
+                if ctx.at.boundary != Boundary::Tick {
+                    return None;
+                }
+                samples.push(ctx.at.tick);
+                (samples.len() == 2).then(|| Ok(json!({"samples": samples})))
+            }),
+        );
+        Ok(Value::Null)
+    });
+    let (c, rx) = client(&a);
+    let mut g = level();
+    ask(&a, c, 1, "test.capture", Value::Null);
+    a.on_tick(&mut g);
+    g.status.tick = Some(101);
+    a.on_tick(&mut g);
+    none(&rx);
+    g.status.bsp = None;
+    a.lock().last_tick = Some(Instant::now() - TICK_STALE);
+    (a, g, c, rx)
+}
+
+#[test]
+fn idle_slices_during_a_bsp_load_do_not_replay_a_tick() {
+    let (a, mut g, _c, rx) = capture_across_load();
+    a.between_slices(&mut g, 5);
+    a.between_slices(&mut g, 6);
+    none(&rx);
+    g.status.bsp = Some(1);
+    g.status.tick = Some(102);
+    a.on_tick(&mut g);
+    assert_eq!(next(&rx)["result"]["samples"], json!([101, 102]));
+}
+
+#[test]
+fn a_stalled_tick_capture_expires_between_slices() {
+    let (a, mut g, c, rx) = capture_across_load();
+    a.expire_deferred_for_test(c);
+    a.between_slices(&mut g, 5);
+    let v = next(&rx);
+    assert_eq!(v["error"]["code"], code::TIMEOUT);
+    assert_eq!(v["error"]["data"]["boundary"], "slice");
+    assert_eq!(v["error"]["data"]["tick"], 101);
+}
+
 #[test]
 fn a_maps_first_tick_says_one_in_its_events() {
     let a = Agent::new();

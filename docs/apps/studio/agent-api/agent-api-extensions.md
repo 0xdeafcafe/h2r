@@ -406,7 +406,10 @@ the window and the API stay one path.
   `merge {at?}`, `dissolve`, `flip` or a list of `ops`, one undo step with
   the level collision rebuilt (REFUSED with the reason when it cannot
   be); `bsp.mesh.undo {redo?}`; `bsp.mesh.save {package?}` writes a
-  `map-patch` item. Each answers `bsp.mesh.state`: the area, its
+  `map-patch` item. `bsp.mesh.rebuild_collision {}` rebuilds stale level
+  collision for the open area or whole BSP in one undo step and returns
+  `bsp` (hex) and `collision {state, removed, added}`. A refusal keeps
+  the mesh and history intact. `bsp.mesh.state` reports the area, its
   `geometry` (`both` in step, else `render`), mode, counts, `collision` (`file`, `in_step`, `pending`, `stale`),
   `lightmap_stale`, `needs_rebake`, `save_refusal`, `sealed` (`{sealed,
   open, non_manifold}`) and `instance` (the picked snipped placement).

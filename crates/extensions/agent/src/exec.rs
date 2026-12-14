@@ -510,6 +510,13 @@ enum Where {
     Slice,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeferredPoll {
+    Tick,
+    Slice,
+    TheaterPaused,
+}
+
 impl Agent {
     pub fn new() -> Agent {
         Agent::default()
@@ -1113,7 +1120,7 @@ impl Agent {
         s.serve(reader, Where::Tick);
         s.run_tickers(reader);
         s.capture_live(reader, None, stepping);
-        s.settle_deferred(reader);
+        s.settle_deferred(reader, DeferredPoll::Tick);
         s.settle_waits();
         s.settle_capture();
         s.settle_held();
@@ -1135,7 +1142,7 @@ impl Agent {
                 .0;
             s.boundary_seen = Some(Instant::now());
             s.serve(reader, Where::Tick);
-            s.settle_deferred(reader);
+            s.settle_deferred(reader, DeferredPoll::Tick);
             s.settle_waits();
             s.settle_capture();
             s.settle_held();
@@ -1187,7 +1194,7 @@ impl Agent {
         let idle_work =
             !s.ticking() && due && (local_views || !s.waits.is_empty() || s.wants_events());
         if !s.deferred.is_empty() && !s.ticking() {
-            s.settle_deferred(reader);
+            s.settle_deferred(reader, DeferredPoll::Slice);
         }
         if s.pending.is_empty() && !idle_work {
             if !s.waits.is_empty() {
@@ -1563,18 +1570,20 @@ impl State {
 
     /// Polls the deferred answers: answers what is ready, times out what
     /// waited too long.
-    fn settle_deferred(&mut self, reader: &mut dyn Reader) {
-        self.settle_deferred_at(reader, false);
-    }
-
-    fn settle_deferred_at(&mut self, reader: &mut dyn Reader, theater_paused: bool) {
+    fn settle_deferred(&mut self, reader: &mut dyn Reader, poll: DeferredPoll) {
         if self.deferred.is_empty() {
             return;
         }
         let now = Instant::now();
-        let at = self.at();
+        let mut at = self.at();
+        // A BSP load can outlast TICK_STALE. The cached status still describes
+        // the last tick, but this poll must only advance wall-clock work.
+        // Leave the published status alone until the next refresh.
+        if poll == DeferredPoll::Slice {
+            at.boundary = Boundary::Slice;
+        }
         for mut d in std::mem::take(&mut self.deferred) {
-            if theater_paused && !d.paused_safe {
+            if poll == DeferredPoll::TheaterPaused && !d.paused_safe {
                 self.deferred.push(d);
                 continue;
             }

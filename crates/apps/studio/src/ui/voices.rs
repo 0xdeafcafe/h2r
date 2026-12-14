@@ -25,6 +25,7 @@ use crate::voice::dataset;
 pub(super) mod lines;
 pub(super) mod new_line;
 mod setup;
+mod targets;
 
 /// The document's UI-only state.
 #[derive(Default)]
@@ -37,10 +38,7 @@ pub struct VoicesUi {
     voice: String,
     /// Lines typed or pasted, one per line, not yet rows.
     paste: String,
-    /// The target-sound picker's search, and the tags it lists (read when
-    /// the picker first opens, so it is not read every frame).
-    tag_filter: String,
-    tags: Option<Result<Vec<String>, String>>,
+    targets: targets::Picker,
     /// What the last import or save said.
     batch_note: Option<Result<String, String>>,
     /// The clone's reference line, or empty.
@@ -118,8 +116,4 @@ pub fn window(ui: &Ui, app: &mut App, st: &mut VoicesUi, dialogs: bool) {
 /// set. True when it was clicked and is on.
 fn action(ui: &Ui, label: &str, why: Option<&str>) -> bool {
     crate::ui::controls::label_action(ui, label, why)
-}
-
-fn contains(hay: &str, needle: &str) -> bool {
-    needle.trim().is_empty() || hay.to_lowercase().contains(&needle.trim().to_lowercase())
 }

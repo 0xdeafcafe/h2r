@@ -28,6 +28,6 @@ impl Agent {
             }
         }
         s.pending = keep;
-        s.settle_deferred_at(reader, true);
+        s.settle_deferred(reader, DeferredPoll::TheaterPaused);
     }
 }

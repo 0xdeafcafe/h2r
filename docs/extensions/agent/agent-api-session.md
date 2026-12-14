@@ -97,6 +97,11 @@ boundary, so nothing queued for it is answered
 A client sees a load as a status with `load`, and asks again once a status
 has none. A call it queued before the load began is answered after it.
 
+During a long BSP load, the agent checks deferred calls between slices.
+These polls carry a `slice` boundary even when the cached status still
+describes the last tick. Tick captures such as `probe.move` require
+consecutive engine ticks and keep their wall-clock timeout during the load.
+
 `until` takes `tick`, `ticks` (more ticks than when the wait began),
 `activation` (exact match), `map_ticks`, `present`, `phase`, `map` and `paused`; all given must hold,
 at least one is required. `wait` settles at tick boundaries (and between

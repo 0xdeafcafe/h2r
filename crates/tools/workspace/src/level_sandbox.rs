@@ -71,7 +71,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 22;
+pub const SANDBOX_BUILD_VERSION: u32 = 23;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -831,6 +831,7 @@ fn settle<S: TagSource>(
     src: &mut SandboxSource<S>,
 ) -> Result<Parts, String> {
     let reach = level_reach(tags)?;
+    let mut samples = tag_writers::sounds::payload::SamplePool::default();
     let mut gestalt = SoundGestalt::from_set(set).map_err(|e| format!("the sound gestalt: {e}"))?;
     // The globals' existing lists keep their ranges. New lists start
     // after the last English row, even under a cross-game HUD.
@@ -861,7 +862,7 @@ fn settle<S: TagSource>(
         let why = |what: &str| format!("{}: {what}", t.key);
         match g {
             SND => {
-                tag_writers::sounds::payload::place(&bytes, &mut gestalt, set, &mut block)
+                samples.place(&bytes, &mut gestalt, set, &mut block)
                     .map_err(|e| why(&e.to_string()))?;
                 sounds += 1;
             }
