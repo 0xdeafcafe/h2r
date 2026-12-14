@@ -23,7 +23,8 @@ const FRAMES_SHOWN: usize = 8;
 /// What the screen asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Act {
-    /// Start the game again.
+    /// Start the game again; with the link reconnecting or lost, open
+    /// the link again (the game runs on: no second game).
     Retry,
     /// Open the link to the running game again.
     Reconnect,
@@ -45,14 +46,31 @@ pub(super) struct Screen<'a> {
 /// Why `act` is not offered in `phase`.
 pub(super) fn phase_off(phase: Phase, act: Act) -> Option<&'static str> {
     match (act, phase) {
-        (Act::Retry, Phase::Exited | Phase::Lost | Phase::RetryDue | Phase::Stopped | Phase::Idle) => None,
-        (Act::Retry, Phase::Reconnecting) => Some("The game is still running: reconnecting"),
+        (Act::Retry, Phase::Exited | Phase::Lost | Phase::Reconnecting | Phase::RetryDue | Phase::Stopped | Phase::Idle) => None,
         (Act::Retry, Phase::Starting | Phase::WaitingForMap) => Some("The game is starting"),
         (Act::Retry, Phase::Live) => Some("The game is live"),
         (Act::Reconnect, Phase::Reconnecting | Phase::Lost) => None,
         (Act::Reconnect, _) => Some("There is no link to reconnect"),
         (Act::Stop, Phase::Starting | Phase::WaitingForMap | Phase::Reconnecting | Phase::Lost | Phase::RetryDue) => None,
         (Act::Stop, _) => Some("Nothing is running"),
+    }
+}
+
+/// Why Retry cannot run now. `start` is `Request::StartOwn`'s refusal,
+/// `replace` the map resolver's, `running` a game paired or Studio's own
+/// game up. A link that is reconnecting or lost is retried, not a game
+/// started, so nothing refuses it; a game that exited is started again
+/// whatever process is left.
+pub(super) fn retry_off(
+    phase: Phase,
+    start: Option<&'static str>,
+    replace: Option<&'static str>,
+    running: bool,
+) -> Option<&'static str> {
+    match phase {
+        Phase::Reconnecting | Phase::Lost => None,
+        Phase::Exited => start.or(replace),
+        _ => start.or(replace).or_else(|| running.then_some("Stop the running game first")),
     }
 }
 
@@ -367,14 +385,27 @@ mod tests {
         assert_eq!(phase_off(Phase::Exited, Act::Retry), None);
         assert!(phase_off(Phase::Exited, Act::Reconnect).is_some());
         assert!(phase_off(Phase::Exited, Act::Stop).is_some());
-        // A dropped link: reconnect it, or stop; retrying would start a second game.
+        // A dropped link: reconnect it, retry it (the link, not a second
+        // game), or stop.
         assert_eq!(phase_off(Phase::Reconnecting, Act::Reconnect), None);
         assert_eq!(phase_off(Phase::Reconnecting, Act::Stop), None);
-        assert!(phase_off(Phase::Reconnecting, Act::Retry).is_some());
+        assert_eq!(phase_off(Phase::Reconnecting, Act::Retry), None);
         // A stop on purpose is left by Retry alone.
         assert_eq!(phase_off(Phase::Stopped, Act::Retry), None);
         assert!(phase_off(Phase::Stopped, Act::Stop).is_some());
         assert_eq!(phase_off(Phase::Starting, Act::Stop), None);
+    }
+
+    #[test]
+    fn retry_is_not_told_to_stop_a_game_whose_link_is_only_reconnecting() {
+        let busy = Some("open a scenario first, and wait for the game link and any playtest to finish");
+        for phase in [Phase::Reconnecting, Phase::Lost] {
+            assert_eq!(retry_off(phase, busy, None, true), None, "{phase:?}");
+        }
+        assert_eq!(retry_off(Phase::Exited, None, None, true), None);
+        assert_eq!(retry_off(Phase::Exited, busy, None, false), busy);
+        assert_eq!(retry_off(Phase::Idle, None, None, true), Some("Stop the running game first"));
+        assert_eq!(retry_off(Phase::Idle, None, None, false), None);
     }
 
     #[test]

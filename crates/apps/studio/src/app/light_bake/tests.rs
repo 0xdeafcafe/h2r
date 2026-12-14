@@ -340,3 +340,55 @@ fn the_lens_draws_no_reload_control() {
     assert!(!ui.contains(&format!("\"{label}\"")), "no {label} button");
     assert!(!ui.contains("light-bake-reload"));
 }
+
+#[cfg(unix)]
+#[test]
+fn a_panicked_bake_keeps_start_first_panic_and_cleanup_apart() {
+    let t = tempfile::tempdir().unwrap();
+    let body = "echo 'lightmaps: ascension BSP 0: baking at standard'\n\
+                echo \"thread 'main' panicked at src/bsp.rs:10:5:\" >&2\n\
+                echo 'index out of bounds' >&2\n\
+                echo 'note: run with `RUST_BACKTRACE=1` to display a backtrace' >&2\nexit 101";
+    let mut app = app_with(t.path(), body);
+    let id = app.light_bake_start(ask(Bsps::One(0))).unwrap();
+    let s = wait(&mut app, id);
+    let p = &s.phases;
+    let started = p.started_ms.expect("the worker's start is logged");
+    let (panic_at, panic) = p.panic.clone().expect("the panic is its own phase");
+    assert_eq!(panic, "thread 'main' panicked at src/bsp.rs:10:5: index out of bounds");
+    let (cleanup_at, how) = p.cleanup.clone().expect("the cleanup is its own phase");
+    assert_eq!(how, "failed");
+    assert!(started <= panic_at && panic_at <= cleanup_at);
+    assert!(p.output.is_empty());
+    assert_eq!(s.error.as_deref(), Some(panic.as_str()), "the first panic, not the backtrace note");
+    let v = s.json(app.light_bake.run(id).unwrap(), &app.light_bake.reload);
+    assert_eq!(v["lifecycle"]["panic"]["text"], panic);
+    assert_eq!(v["lifecycle"]["cleanup"]["how"], "failed");
+    assert_eq!(v["lifecycle"]["reload"]["state"], "waiting");
+    app.light_bake_settle();
+    assert!(!app.light_bake.reload_outbox);
+    assert_eq!(app.light_bake.run(id).unwrap().reload_json()["state"], "not_applied");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bakes_reload_only_applies_to_its_own_map() {
+    let t = tempfile::tempdir().unwrap();
+    let body = format!("cat <<'EOF'\n{BAKED}\nEOF");
+    let mut app = app_with(t.path(), &body);
+    let id = app.light_bake_start(ask(Bsps::One(0))).unwrap();
+    let s = wait(&mut app, id);
+    assert_eq!(s.phases.output, [PathBuf::from("/d/lightmaps/ascension-bsp0/abc.h2lm")]);
+    assert!(s.phases.started_ms.is_some() && s.phases.panic.is_none());
+    app.light_bake_settle();
+    let bake = &app.light_bake;
+    assert_eq!(bake.reload_refusal(Some(id), Some("ascension")), None);
+    assert_eq!(bake.reload_refusal(Some(id), Some("maps/Ascension.map")), None);
+    let other = bake.reload_refusal(Some(id), Some("zanzibar")).unwrap();
+    assert!(other.contains("zanzibar"), "{other}");
+    assert!(bake.reload_refusal(Some(id), None).is_some(), "a game whose map is not known");
+    assert_eq!(bake.reload_refusal(None, Some("zanzibar")), None, "lighting.reload with no bake");
+    app.light_bake.skip_reload(id, other.clone());
+    let reload = app.light_bake.run(id).unwrap().reload_json();
+    assert_eq!((reload["state"].clone(), reload["why"].clone()), (json!("skipped"), json!(other)));
+}

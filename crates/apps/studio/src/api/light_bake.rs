@@ -22,7 +22,7 @@ use crate::app::light_queue::{self, DEFAULT_MEMORY, MEMORIES, Plan};
 
 pub struct LightBakeApi;
 
-const RESULT_SHAPE: &str = r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string","state":"running|success|failed|stopped","done":"boolean","failed":"boolean","seconds":"number","progress":"string","percent":"integer (BSPs finished of those asked, when known)","bsps":"[{bsp,state:running|baked|kept|none|failed|stopped,tier,seconds,bytes,memory,phases:[{name,seconds}],phases_line,transport_phases,bundle,error}]","outputs":"[string] (.h2lm)","error":"string|null","log_path":"string","reload":"{state:idle|sending|done|refused, bsps?, why?}","applied":"boolean (the paired game took the bundle)","applied_at_ms":"integer|null (unix ms)"}"#;
+const RESULT_SHAPE: &str = r#"{"id":"integer","map":"string","bsp":"integer|null","all":"boolean","tier":"string","state":"running|success|failed|stopped","done":"boolean","failed":"boolean","seconds":"number","progress":"string","percent":"integer (BSPs finished of those asked, when known)","bsps":"[{bsp,state:running|baked|kept|none|failed|stopped,tier,seconds,bytes,memory,phases:[{name,seconds}],phases_line,transport_phases,bundle,error}]","outputs":"[string] (.h2lm)","error":"string|null","log_path":"string","reload":"{state:idle|sending|done|refused, bsps?, why?}","applied":"boolean (the paired game took the bundle)","applied_at_ms":"integer|null (unix ms)","lifecycle":"{started_ms:integer|null, panic:{at_ms,text}|null (the first), cleanup:{at_ms,how:success|failed|stopped}|null, output:[string], reload:{state:waiting|applied|skipped|not_applied, at_ms?, why?}} (docs/apps/studio/light-bake-background.md)"}"#;
 
 const QUEUE_SHAPE: &str = r#"{"state":"idle|running|done|cancelled","active":"boolean","tier":"string","memory":"string","skip_up_to_date":"boolean","percent":"integer 0-100","counts":"{queued,running,done,kept,failed,cancelled}","estimate_seconds":"number","summary":"string|null","items":"[{map,bsp:integer|null,all,state:queued|running|done|kept|failed|cancelled,percent,job:integer|null,bsps_done,bsps_kept,bsps_expected,seconds,error:string|null}]"}"#;
 
@@ -75,7 +75,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::LIGHTING_BAKE_RESULT,
-        "A bake's state read from its log: each BSP's outcome (`baked`, `kept`, `none`: no lightmap, `failed`, `running`), tier, seconds and bytes, its steps (`phases`, from the \"phases, memory\" line) and the transport's when it traced, the bundle (.h2lm) written, `done`, `failed` with `error`, the seconds so far, and the paired game's `reload`. `id` defaults to the last bake. `wait_ms` (at most 60000) holds the call until the bake ends or the time is up; the window does not draw while it waits",
+        "A bake's state read from its log: each BSP's outcome (`baked`, `kept`, `none`: no lightmap, `failed`, `running`), tier, seconds and bytes, its steps (`phases`, from the \"phases, memory\" line) and the transport's when it traced, the bundle (.h2lm) written, `done`, `failed` with `error`, the seconds so far, the paired game's `reload`, and `lifecycle`: the worker start, first panic, cleanup, output and reload kept apart (a reload only applies to its own map). `id` defaults to the last bake. `wait_ms` (at most 60000) holds the call until the bake ends or the time is up; the window does not draw while it waits",
         r#"{"id?":"integer","wait_ms?":"integer"}"#,
         RESULT_SHAPE,
         r#"{"id":1,"wait_ms":20000}"#,

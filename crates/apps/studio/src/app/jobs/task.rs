@@ -85,6 +85,8 @@ pub(crate) struct ChildJob {
     rx: Receiver<Message>,
     reaped: bool,
     stopped: Option<Instant>,
+    /// Its start is in the log (`started_line`).
+    announced: bool,
 }
 
 impl ChildJob {
@@ -116,6 +118,7 @@ impl ChildJob {
             rx,
             reaped: false,
             stopped: None,
+            announced: false,
         };
         reader(out, "stdout", tx.clone())?;
         reader(err, "stderr", tx)?;
@@ -140,6 +143,12 @@ impl ChildJob {
         {
             self.child.kill()
         }
+    }
+
+    /// The log's line for the worker's start, apart from its first output
+    /// and its end (`light_bake::Phases`, `light_bake::STARTED`).
+    fn started_line(&self) -> String {
+        format!("{}{}{}", self.label, crate::app::light_bake::STARTED, self.child.id())
     }
 
     /// Signal first, then drain readers. They may be blocked on a full
@@ -238,6 +247,9 @@ impl ChildJob {
 
 impl Job for ChildJob {
     fn poll(&mut self, _app: &mut App, log: &mut Log) -> Result<Option<()>, String> {
+        if !std::mem::replace(&mut self.announced, true) {
+            log.line("system", self.started_line());
+        }
         self.drain(|stream, text| log.line(stream, text))
     }
 

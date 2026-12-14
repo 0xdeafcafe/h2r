@@ -279,6 +279,20 @@ mod tests {
     }
 
     #[test]
+    fn a_mirror_worker_that_panicked_is_a_lost_link_not_a_crash() {
+        let (_temp, game, mut app, mut play) = paired("mirror-died", "example", SessionKind::Local);
+        play.finder = finder_for(&[&game]);
+        fake::until(&mut play, &mut app, "listed game", |p, _| !p.finder.running().is_empty());
+        app.pairing.mirror = Some(std::sync::Arc::new(crate::play::stream::Stream::dead("bad delta")));
+        play.update(&mut app);
+        assert_eq!(app.pairing.phase, crate::play::recovery::Phase::Reconnecting);
+        let recovery = play.recovery(&app);
+        assert_eq!(recovery.name(), "reconnecting");
+        assert!(recovery.json()["why"].as_str().unwrap().contains("bad delta"));
+        assert!(app.pairing.mirror.is_none(), "the dead mirror is dropped with the link");
+    }
+
+    #[test]
     fn the_drop_link_fault_is_refused_with_no_connected_link() {
         let mut app = App::new();
         let mut api = crate::api::Api::new();

@@ -566,6 +566,22 @@ fn page_slice(order: &[usize], capacity: usize, page: usize) -> &[usize] {
     &rest[..rest.len().min(capacity)]
 }
 
+/// The run's targets for `picked`, read from the bots' data as it is now.
+/// A reload or edit of that data between the pick and Run can leave a
+/// picked spot out of range: that is refused, not indexed.
+fn targets_for(nav: &BotNav, picked: &[usize]) -> Result<Vec<Target>, String> {
+    picked
+        .iter()
+        .map(|&spot| match nav.spots.get(spot) {
+            Some(s) => Ok(Target { spot, stand: s.stand }),
+            None => Err(format!(
+                "the bots' data changed since spot {spot} was picked ({} spots now); pick again",
+                nav.spots.len()
+            )),
+        })
+        .collect()
+}
+
 #[cfg(test)]
 fn choose(nav: &BotNav, kind: Kind, scope: Scope, selected: Option<usize>) -> (Vec<usize>, usize) {
     let order = ordered(nav, kind, scope, selected, &Default::default());
@@ -771,13 +787,7 @@ impl App {
                 Scope::All => format!("the level has no {} spots", kind.spot_kind().name()),
             });
         }
-        let targets: Vec<Target> = picked
-            .iter()
-            .map(|&spot| Target {
-                spot,
-                stand: nav.spots[spot].stand,
-            })
-            .collect();
+        let targets = targets_for(nav, picked)?;
         let sim = &mut self.sim;
         let restore = sim.restore(nav);
         sim.run_page = sim.page;
@@ -789,10 +799,9 @@ impl App {
             .map(|t| {
                 (
                     t.spot,
-                    restore
-                        .get(&t.spot)
-                        .copied()
-                        .unwrap_or_else(|| nav.spots[t.spot].state()),
+                    restore.get(&t.spot).copied().unwrap_or_else(|| {
+                        nav.spots.get(t.spot).map_or(SpotState::Likely, |s| s.state())
+                    }),
                 )
             })
             .collect();
@@ -1297,6 +1306,18 @@ mod tests {
             assert_eq!(choose(&n, kind, Scope::Selected, Some(4)).0, [4]);
         }
         assert_eq!(choose(&n, Kind::Crouch, Scope::All, None).0, [2]);
+    }
+
+    #[test]
+    fn a_pick_past_reloaded_bots_data_is_refused_not_indexed() {
+        let n = nav();
+        let targets = targets_for(&n, &[3, 1]).unwrap();
+        assert_eq!(targets.iter().map(|t| t.spot).collect::<Vec<_>>(), [3, 1]);
+        assert_eq!(targets[0].stand, [3.0, 0.0, 0.0]);
+        let mut shrunk = nav();
+        shrunk.spots.truncate(2);
+        let err = targets_for(&shrunk, &[3, 1]).unwrap_err();
+        assert!(err.contains("spot 3"), "{err}");
     }
 
     #[test]
