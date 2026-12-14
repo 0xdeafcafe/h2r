@@ -15,15 +15,15 @@ impl Provider for JobApi {
             def(
                 m::DEVICE_BUILD,
                 "Open a target in Device builds without running it. Preview a root device recipe, start it (except setup), read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data copies Apple discs or the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require Studio's H2_XBOX.",
-                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","id?":"integer, required to cancel"}"#,
+                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","carry?":"boolean: fill blank halo1/halo3 from imported levels devices.list can carry","id?":"integer, required to cancel"}"#,
                 r#"{"opened?":"target requested in the UI","command?":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines"}"#,
                 r#"{"op":"status"}"#,
             ),
             def(
                 m::DEVICES_LIST,
-                "The devices and game content Device builds can pick from. Apple hardware is `xcrun devicectl list devices` (iPhone, iPad, Apple TV, Apple Vision) and simulators `xcrun simctl list devices`; Xbox is the console H2_XBOX names (the repo has no network discovery for dev kits). Content is the disc folder's sources, the Halo 1 and Halo 3 levels imported into the tag store, and custom maps and packages. `carried_as` is the device recipe argument a disc image fills (iso, mappack, halo1, halo3); store levels and packages are not carried by the recipe. The lookup runs on a worker: the first call, or `refresh`, starts it; `wait` holds the call up to 25 s for it",
+                "The devices and game content Device builds can pick from. Apple hardware is `xcrun devicectl list devices` (iPhone, iPad, Apple TV, Apple Vision) and simulators `xcrun simctl list devices`; Xbox is the console H2_XBOX names (the repo has no network discovery for dev kits). `id` is stable (UDID, else devicectl identifier, else address); `available` false comes with `why` (unpaired, unavailable, simulator: the recipes install on paired hardware only, or no recipe for the hardware). Content is the disc folder's sources, the Halo 1 and Halo 3 levels imported into the tag store and custom maps and packages. `carried_as` is the recipe argument an item fills (iso, mappack, halo1, halo3); imported levels are carried through their source disc image (`carry_iso`, device.build `carry`); custom maps are listed with `why`. The lookup runs on a worker: the first call, or `refresh`, starts it; `wait` holds the call up to 25 s for it",
                 r#"{"refresh?":"boolean","wait?":"boolean"}"#,
-                r#"{"scanning":"boolean","devices":"[{id,name,target,kind,os,state,simulator}] (target: ios|tvos|xbox|null)","content":"[{label,game,origin,path,carried_as,levels}]","notes":"[string] lookups that failed"}"#,
+                r#"{"scanning":"boolean","devices":"[{id,name,target,kind,os,state,simulator,available,why}] (target: ios|tvos|xbox|null)","content":"[{label,game,origin,path,carried_as,carry_iso,available,why,levels}]","apple_listed":"boolean: devicectl answered","notes":"[string] lookups that failed"}"#,
                 r#"{"refresh":true,"wait":true}"#,
             ),
             def(
@@ -120,13 +120,14 @@ fn devices(app: &mut App, p: &P<'_>) -> Reply {
     let mut reply = scan
         .found
         .as_ref()
-        .map_or_else(|| json!({"devices": [], "content": [], "notes": []}), |f| f.json());
+        .map_or_else(|| json!({"devices": [], "content": [], "apple_listed": false, "notes": []}), |f| f.json());
     reply["scanning"] = json!(scan.scanning());
     Ok(reply)
 }
 
 fn device(app: &mut App, p: &P<'_>) -> Reply {
     use crate::device_build::{Action, Options, Target, checkout};
+    use crate::device_discovery::{Destination, destination};
     let invalid = |why| err(code::INVALID_PARAMS, why);
     let refused = |why| err(code::REFUSED, why);
     let job = &mut app.device_build;
@@ -134,7 +135,7 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
     let allowed: &[&str] = match op {
         "preview" | "start" => &[
             "op", "target", "action", "device", "iso", "mappack", "halo1", "halo3", "team",
-            "external", "screen",
+            "external", "screen", "carry",
         ],
         "open" => &["op", "target"],
         "cancel" => &["op", "id"],
@@ -204,7 +205,7 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                     "Use Apple data transfer for extra discs with an external build.",
                 ));
             }
-            let opts = Options {
+            let mut opts = Options {
                 target,
                 device: p.opt_str("device")?.unwrap_or_default().into(),
                 iso: p.opt_str("iso")?.unwrap_or_default().into(),
@@ -217,6 +218,22 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                 external,
                 screen: p.opt_str("screen")?.unwrap_or_default().into(),
             };
+            // The last devices.list look: a blank Apple destination takes the one
+            // available device by UDID, and a stale pick is refused with why.
+            let found = job.scan.found.as_ref();
+            if !matches!(action, Action::Build | Action::Setup)
+                && let Destination::Device(id) =
+                    destination(found, target, &opts.device).map_err(refused)?
+            {
+                opts.device = id;
+            }
+            if p.bool("carry")? {
+                let found = found.ok_or_else(|| {
+                    err(code::REFUSED, "Call devices.list first to find imported levels.")
+                })?;
+                opts.carry(action, &found.carries())
+                    .map_err(|e| err(code::INVALID_PARAMS, e))?;
+            }
             let command = opts
                 .preview(action)
                 .map_err(|e| err(code::INVALID_PARAMS, e))?;
