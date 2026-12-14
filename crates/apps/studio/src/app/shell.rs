@@ -435,6 +435,10 @@ pub struct Tabs {
     /// front once it started: landing, the map's tab comes to the front
     /// only while that page still is ([`App::sync_tool_tabs`]).
     opening: Option<(u64, Page)>,
+    /// The tool documents whose tab stays open with nothing in it: UI and
+    /// HUD opened from the Engine menu with no screen or HUD picked
+    /// ([`Self::hold`]). Closing the tab lets go.
+    held: Vec<Doc>,
 }
 
 impl Tabs {
@@ -469,6 +473,15 @@ impl Tabs {
             .copied()
             .find(|&d| self.has(d))
             .or_else(|| self.has(Doc::Map).then_some(Doc::Map))
+    }
+    /// Keep `doc`'s tab open with nothing in it, until it is closed.
+    pub(crate) fn hold(&mut self, doc: Doc) {
+        if !self.held.contains(&doc) {
+            self.held.push(doc);
+        }
+    }
+    fn held(&self, doc: Doc) -> bool {
+        self.held.contains(&doc)
     }
     fn add(&mut self, tab: Tab) {
         if !self.has(tab.doc) {
@@ -513,6 +526,7 @@ impl Tabs {
     fn remove(&mut self, doc: Doc) -> Option<Doc> {
         let i = self.open.iter().position(|t| t.doc == doc)?;
         self.open.remove(i);
+        self.held.retain(|&d| d != doc);
         self.history.retain(|&d| d != doc);
         if self.front != Some(doc) {
             return None;
@@ -612,7 +626,7 @@ impl App {
             Doc::Ui => match &self.ui_screens.pick {
                 Some(Pick::Native { screen, state }) => format!("{screen} / {state}"),
                 Some(Pick::Retail { tag, .. }) => tag.clone(),
-                None => "screen".to_owned(),
+                None => "UI".to_owned(),
             },
             Doc::Hud => self
                 .hud
@@ -717,8 +731,8 @@ impl App {
         match doc {
             Doc::Map => self.session.is_open() || self.loaded_halo1().is_some(),
             Doc::Playlists => self.hoppers.is_open(),
-            Doc::Ui => self.ui_screens.pick.is_some(),
-            Doc::Hud => self.hud.session.is_some(),
+            Doc::Ui => self.ui_screens.pick.is_some() || self.tabs.held(doc),
+            Doc::Hud => self.hud.session.is_some() || self.tabs.held(doc),
             Doc::Rules => self.rules.opened,
             Doc::Voice => self.voices.doc.is_some(),
             Doc::GameSetup => self.game_setup.opened,
@@ -899,7 +913,6 @@ impl App {
     /// [`super::Action::ShowHome`]: bring the Home tab forward. The
     /// documents stay open and keep what they had in front.
     pub(super) fn show_home(&mut self) {
-        self.frame.devices = false;
         self.set_scope(Scope::Project);
     }
 

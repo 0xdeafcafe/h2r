@@ -64,21 +64,16 @@ fn leave(app: &mut App) {
 
 /// Runs `row` as the bar's menu does.
 pub(crate) fn run(app: &mut App, row: Row) {
-    use crate::app::graph::Address;
     if let Some(why) = row.needs_scenario().filter(|_| !app.session.is_open()) {
         app.error(why);
         return;
     }
-    let game = |rest: &str| Address::Other { kind: "game".into(), rest: rest.into() };
     match row {
         Row::Maps => {
             // The window opens its picker on its next frame.
             let _ = app.dialog_set("scenarios", true, &Value::Null, true);
         }
-        Row::Games => {
-            app.frame.home = true;
-            app.frame.devices = false;
-        }
+        Row::Games => app.frame.home = true,
         Row::All => {
             frame::show_repository(app);
             app.frame.tags_show_all = true;
@@ -101,9 +96,11 @@ pub(crate) fn run(app: &mut App, row: Row) {
             leave(app);
             app.dispatch(Action::OpenDoc(Doc::Rules));
         }
-        Row::EngineSession => frame::hop_lens(app, game("session"), "primary"),
-        Row::EngineRendering => frame::hop_lens(app, game("session"), "passes"),
-        Row::EngineObjects => frame::hop_lens(app, game("session"), "live"),
+        // Pages of their own, never a lens of a hidden Bench
+        // (docs/apps/studio/frame.md, "Pages and focus").
+        Row::EngineSession => app.dispatch(Action::OpenPage("session".into())),
+        Row::EngineRendering => app.dispatch(Action::OpenPage("rendering".into())),
+        Row::EngineObjects => app.dispatch(Action::OpenPage("objects".into())),
         Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
             app.physics_lab.open = matches!(row, Row::EnginePhysics);

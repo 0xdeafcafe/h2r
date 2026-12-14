@@ -27,8 +27,6 @@ const KEPT: usize = 32;
 pub enum Page {
     /// Home (Workspace → Home), where a level or a package is picked.
     Home,
-    /// Device builds, over Home's area.
-    Devices,
     /// The level's viewport and its tools. Pinned: first in the strip while
     /// a level is open, and the strip never closes it (File > Close
     /// scenario does). The map's tab is this page.
@@ -48,14 +46,21 @@ pub enum Page {
 
 /// A page one kind of chain link opens: one of each, kept in the strip
 /// from its first open until it is closed, and showing the link it was
-/// left on when it comes back ([`App::open_page`]).
+/// left on when it comes back ([`App::open_page`]). Each opens with
+/// nothing to show (no game paired, no headset, no film) and says so on
+/// the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinkPage {
     /// The VR editor (`game:vr`).
     Vr,
-    /// The engine's session and its views (`game:session`, any other
-    /// `game:` link).
-    Engine,
+    /// The paired game's session (`game:session`).
+    Session,
+    /// The paired game's renderer (`game:rendering`).
+    Rendering,
+    /// The paired game's objects and memory (`game:objects`).
+    Objects,
+    /// Device builds (`devices:builds`).
+    Devices,
     /// Films and screenshots (`films:`, `film:`, `shot:`).
     Films,
     /// The write target's packages (`pkg:<target>`).
@@ -67,21 +72,35 @@ pub enum LinkPage {
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 6] =
-        [LinkPage::Vr, LinkPage::Engine, LinkPage::Films, LinkPage::Packages, LinkPage::Strings, LinkPage::Fonts];
+    pub const ALL: [LinkPage; 9] = [
+        LinkPage::Vr,
+        LinkPage::Session,
+        LinkPage::Rendering,
+        LinkPage::Objects,
+        LinkPage::Devices,
+        LinkPage::Films,
+        LinkPage::Packages,
+        LinkPage::Strings,
+        LinkPage::Fonts,
+    ];
 
-    /// The page a link to `address` opens, if it opens one.
+    /// The page a link to `address` opens, if it opens one. A face of the
+    /// game (`game:face/...`) opens none: it is the inspector's, on the
+    /// Bench of the page in front.
     pub fn of(address: &Address) -> Option<LinkPage> {
         let Address::Other { kind, rest } = address else {
             return None;
         };
-        Some(match kind.as_str() {
-            "game" if rest == "vr" => LinkPage::Vr,
-            "game" => LinkPage::Engine,
-            "pkg" => LinkPage::Packages,
-            "text" => LinkPage::Strings,
-            "font" => LinkPage::Fonts,
-            k if crate::app::films::is_kind(k) => LinkPage::Films,
+        Some(match (kind.as_str(), rest.as_str()) {
+            ("game", "vr") => LinkPage::Vr,
+            ("game", "session") => LinkPage::Session,
+            ("game", "rendering") => LinkPage::Rendering,
+            ("game", "objects") => LinkPage::Objects,
+            ("devices", _) => LinkPage::Devices,
+            ("pkg", _) => LinkPage::Packages,
+            ("text", _) => LinkPage::Strings,
+            ("font", _) => LinkPage::Fonts,
+            (k, _) if crate::app::films::is_kind(k) => LinkPage::Films,
             _ => return None,
         })
     }
@@ -90,7 +109,10 @@ impl LinkPage {
     pub fn key(self) -> &'static str {
         match self {
             LinkPage::Vr => "vr",
-            LinkPage::Engine => "engine",
+            LinkPage::Session => "session",
+            LinkPage::Rendering => "rendering",
+            LinkPage::Objects => "objects",
+            LinkPage::Devices => "devices",
             LinkPage::Films => "films",
             LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
@@ -106,7 +128,10 @@ impl LinkPage {
     pub fn title(self) -> &'static str {
         match self {
             LinkPage::Vr => "VR",
-            LinkPage::Engine => "Engine",
+            LinkPage::Session => "Session",
+            LinkPage::Rendering => "Rendering",
+            LinkPage::Objects => "Objects",
+            LinkPage::Devices => "Devices",
             LinkPage::Films => "Films",
             LinkPage::Packages => "Packages",
             LinkPage::Strings => "Strings",
@@ -114,12 +139,13 @@ impl LinkPage {
         }
     }
 
-    /// The body it draws: VR, the films and the packages have the whole
-    /// width; the others draw in the dock's Bench.
+    /// The body it draws: the Engine pages and Devices draw their own page
+    /// ([`Body::Page`]); the others draw their link on the full-width
+    /// Bench. None draws in the dock, whose Bench can be hidden.
     pub fn body(self) -> Body {
         match self {
-            LinkPage::Vr | LinkPage::Films | LinkPage::Packages => Body::Bench,
-            LinkPage::Engine | LinkPage::Strings | LinkPage::Fonts => Body::Dock,
+            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Devices => Body::Page(self),
+            LinkPage::Vr | LinkPage::Films | LinkPage::Packages | LinkPage::Strings | LinkPage::Fonts => Body::Bench,
         }
     }
 
@@ -129,7 +155,10 @@ impl LinkPage {
         let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
         match self {
             LinkPage::Vr => other("game", "vr"),
-            LinkPage::Engine => other("game", "session"),
+            LinkPage::Session => other("game", "session"),
+            LinkPage::Rendering => other("game", "rendering"),
+            LinkPage::Objects => other("game", "objects"),
+            LinkPage::Devices => other("devices", "builds"),
             LinkPage::Films => other(crate::app::films::LIBRARY, crate::app::films::LIBRARY_REST),
             LinkPage::Packages => other("pkg", package),
             LinkPage::Strings => other("text", "Text"),
@@ -150,6 +179,9 @@ pub enum Body {
     Bench,
     /// The dock: World, the Tags home and the Bench beside them.
     Dock,
+    /// A link page's own full-width page, with no Bench head
+    /// (`page:<key>`).
+    Page(LinkPage),
 }
 
 impl Body {
@@ -160,6 +192,11 @@ impl Body {
             Body::Cinematics => "cinematics",
             Body::Bench => "bench",
             Body::Dock => "dock",
+            Body::Page(LinkPage::Session) => "page:session",
+            Body::Page(LinkPage::Rendering) => "page:rendering",
+            Body::Page(LinkPage::Objects) => "page:objects",
+            Body::Page(LinkPage::Devices) => "page:devices",
+            Body::Page(_) => "page",
         }
     }
 }
@@ -242,7 +279,6 @@ impl App {
     pub fn page_key(&self, page: Page) -> String {
         match page {
             Page::Home => "home".to_owned(),
-            Page::Devices => "devices".to_owned(),
             Page::World => "world".to_owned(),
             Page::Tags => "tags".to_owned(),
             Page::Scripts => "scripts".to_owned(),
@@ -256,7 +292,6 @@ impl App {
     pub fn page_title(&self, page: Page) -> String {
         match page {
             Page::Home => "Home".to_owned(),
-            Page::Devices => "Devices".to_owned(),
             Page::World => "World".to_owned(),
             Page::Tags => "Tags".to_owned(),
             Page::Scripts => "Scripts".to_owned(),
@@ -266,7 +301,7 @@ impl App {
         }
     }
 
-    /// The page in front, in this order: Home or Devices while Home is
+    /// The page in front, in this order: Home while Home is
     /// shown (`frame.home`); the link page whose link the chain is on; the
     /// Tags home while it is shown with no link of a tab in front; Home
     /// for an empty editor with nothing to open; else the front tab's
@@ -275,7 +310,7 @@ impl App {
     /// with a level open, the Tags home without one.
     pub fn front_page(&self) -> Page {
         if self.frame.home {
-            return if self.frame.devices { Page::Devices } else { Page::Home };
+            return Page::Home;
         }
         let link = self.frame.chain.current();
         if let Some(page) = link.and_then(|l| LinkPage::of(&l.address)) {
@@ -345,7 +380,7 @@ impl App {
     /// tool's document whose tool has the width), else the dock.
     pub fn page_body(&self, page: Page) -> Body {
         match page {
-            Page::Home | Page::Devices => Body::Home,
+            Page::Home => Body::Home,
             Page::Scripts => Body::Scripts,
             Page::Cinematics => Body::Cinematics,
             Page::World | Page::Tags => Body::Dock,
@@ -413,28 +448,91 @@ impl App {
         }
     }
 
-    /// Bring the page `key` names to the front: a link page (opened on the
-    /// link it was left on, else its first), an open tab, or `home`. The
-    /// old open actions arrive here as keys (`Action::OpenEngineVr` is
-    /// `vr`, `Action::OpenFonts` is `fonts`) until each has a page of its
-    /// own. `Err` names a key no page has.
+    /// Bring the page `key` names to the front, the one way every menu row,
+    /// strip click and `shell.open {page}` opens a page
+    /// ([`Action::OpenPage`]):
+    ///
+    /// - a link page, opened on the link it was left on, else its first;
+    /// - `home`, `tags` (the Tags home), `world`, `scripts`, `cinematics`;
+    /// - `ui` and `hud`: their tool's tab, opened with no screen or HUD in
+    ///   it when none is ([`Tabs::hold`](super::Tabs::hold));
+    /// - an open tab by its key ([`Self::doc_key`]), or a tool document's
+    ///   id (`playlists`, `rules`) that opens it.
+    ///
+    /// A page already open comes forward: there is one of each. `Err`
+    /// names a key no page has, or a page that cannot open now.
     pub fn open_page(&mut self, key: &str) -> Result<(), String> {
         if let Some(page) = LinkPage::from_key(key) {
             self.open_link_page(page);
             return Ok(());
         }
-        if key == "home" {
-            self.dispatch(Action::ShowHome);
-            return Ok(());
+        match key {
+            "home" => {
+                self.dispatch(Action::ShowHome);
+                return Ok(());
+            }
+            "tags" => {
+                self.show_tags_home();
+                return Ok(());
+            }
+            "world" | "scripts" | "cinematics" => return self.open_level_page(key),
+            "ui" | "hud" => {
+                let doc = if key == "ui" { Doc::Ui } else { Doc::Hud };
+                self.frame.home = false;
+                self.frame.repository = false;
+                self.tabs.hold(doc);
+                self.sync_tool_tabs(false);
+                self.dispatch(Action::FocusDoc(doc));
+                return Ok(());
+            }
+            _ => {}
         }
-        let doc = self
-            .tabs
-            .list()
-            .iter()
-            .map(|t| t.doc)
-            .find(|&d| self.doc_key(d) == key)
+        let open = self.tabs.list().iter().map(|t| t.doc).find(|&d| self.doc_key(d) == key);
+        let doc = open
+            .or_else(|| super::TOOL_DOCS.into_iter().find(|d| d.tool_id() == Some(key)))
             .ok_or_else(|| format!("no page is {key}: shell.tabs lists the keys under frame.strip"))?;
-        self.dispatch(Action::FocusDoc(doc));
+        let action = if self.tabs.has(doc) { Action::FocusDoc(doc) } else { Action::OpenDoc(doc) };
+        self.dispatch(action);
+        if !self.tabs.has(doc) {
+            return Err(format!("{key} did not open"));
+        }
+        Ok(())
+    }
+
+    /// The Tags home in front (Content > Tag repo, the strip's Tags):
+    /// Home gives way, and a link that is not a tag of every map leaves
+    /// the chain.
+    pub fn show_tags_home(&mut self) {
+        self.frame.home = false;
+        self.frame.repository = true;
+        if !self.frame.chain.current().is_some_and(|link| {
+            matches!(link.address, Address::Tag { .. }) && link.scope == frame::Scope::Everywhere
+        }) {
+            self.frame.chain.restore(None);
+        }
+    }
+
+    /// World, Scripts or Cinematics in front: the open level's pages.
+    /// World keeps the level's tool it was left on, unless that is Scripts
+    /// or Cinematics, which are pages of their own.
+    fn open_level_page(&mut self, key: &str) -> Result<(), String> {
+        if !self.tabs.has(Doc::Map) {
+            return Err(format!("{key} is the open level's: open a scenario first"));
+        }
+        if key != "world" && !self.level_tools() {
+            return Err(format!("{key} is a Halo 2 level's: open one first"));
+        }
+        let tab = match (key, self.level_tab().unwrap_or_default()) {
+            ("scripts", _) => LevelTab::Scripts,
+            ("cinematics", _) => LevelTab::Cinematics,
+            (_, LevelTab::Scripts | LevelTab::Cinematics) => LevelTab::Outliner,
+            (_, kept) => kept,
+        };
+        self.frame.home = false;
+        self.frame.repository = false;
+        if !self.choose_level_tab(tab) {
+            self.dispatch(Action::FocusDoc(Doc::Map));
+        }
         Ok(())
     }
 

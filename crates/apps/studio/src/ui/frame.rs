@@ -212,14 +212,9 @@ fn repository(app: &App) -> bool {
     app.on_repository()
 }
 
+/// The Tags home in front ([`App::show_tags_home`]).
 pub(super) fn show_repository(app: &mut App) {
-    app.frame.home = false;
-    app.frame.repository = true;
-    if !app.frame.chain.current().is_some_and(|link| {
-        matches!(link.address, Address::Tag { .. }) && link.scope == frame::Scope::Everywhere
-    }) {
-        app.frame.chain.restore(None);
-    }
+    app.show_tags_home();
 }
 
 /// The Map home: back to the open level, on the tool it was left on. The

@@ -534,8 +534,10 @@ pub enum Action {
     /// Show another tool.
     SetTool(ToolKind),
     OpenEngineVr,
-    /// The Engine bench (render passes and frame timing), from the Engine menu.
-    OpenEngineBench,
+    /// A page of the strip by its key, as `shell.tabs` lists it
+    /// (`App::open_page`): every menu row that opens a page and
+    /// `shell.open {page}` run this.
+    OpenPage(String),
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -1771,7 +1773,6 @@ impl App {
             && !open_before.contains(&front)
         {
             self.frame.home = false;
-            self.frame.devices = false;
             self.frame.repository = false;
             // As `sync_bench` does once the frame sees it: a document with
             // no address shows at Here, unless the link in front brought it.
@@ -1787,7 +1788,7 @@ impl App {
             Action::SelectMap(_) | Action::SelectHalo1Map(_) | Action::OpenMapPack(_) | Action::OpenContent { .. }
             | Action::OpenStoreLevel { .. } | Action::OpenPackageEntry(_) | Action::OpenAsset { .. } | Action::OpenFields { .. }
             | Action::SetTool(_) | Action::Show(_) | Action::OpenDoc(_)
-            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenEngineBench | Action::OpenCinematicDrafts { .. }
+            | Action::OpenText | Action::OpenFonts | Action::OpenForge | Action::OpenFilms | Action::OpenFilm(_) | Action::OpenShot(_) | Action::OpenEngineVr | Action::OpenPage(_) | Action::OpenCinematicDrafts { .. }
         ) {
             self.frame.home = false;
             if self.frame.repository && matches!(&action, Action::SelectMap(_)) {
@@ -2167,7 +2168,11 @@ impl App {
             Action::OpenShot(path) => self.open_shot(&path),
             Action::PlaceMapTextAt(at) => self.place_map_text(at),
             Action::OpenEngineVr => self.open_link_page(shell::LinkPage::Vr),
-            Action::OpenEngineBench => self.open_link_page(shell::LinkPage::Engine),
+            Action::OpenPage(key) => {
+                if let Err(why) = self.open_page(&key) {
+                    self.error(why);
+                }
+            }
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);
