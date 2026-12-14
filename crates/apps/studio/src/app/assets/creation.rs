@@ -2,6 +2,7 @@
 use std::{fs, io::Write, path::Path};
 
 use super::*;
+use crate::app::shell::Dest;
 use crate::app::{audition::Clip, sound_import};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -50,7 +51,62 @@ impl NewTagScope {
             Self::Hud(_) => matches!(&group.0, b"nhdt" | b"hudg"),
         })
     }
+
+    /// The type and path a New tag of this scope starts on when its
+    /// context names neither.
+    fn start(&self) -> (map::FourCC, &'static str) {
+        match self {
+            Self::Repository | Self::Map(_) => (map::FourCC(*b"ligh"), ""),
+            Self::Screens => (map::FourCC(*b"wgit"), "ui\\screens\\"),
+            Self::Hud(_) => (map::FourCC(*b"nhdt"), "ui\\hud\\"),
+        }
+    }
+
+    /// Where its tags apply, as New tag says it.
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Repository => "All scenarios",
+            Self::Map(map) | Self::Hud(map) => map,
+            Self::Screens => "Main menu",
+        }
+    }
 }
+
+/// What an entry point knows when it opens New tag
+/// ([`App::open_new_tag`]): the local package in front, and the folder and
+/// type of the tag it was opened beside.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct NewTagContext {
+    pub package: Option<String>,
+    /// A folder such as `objects\weapons\`, ending in `\`.
+    pub folder: Option<String>,
+    pub group: Option<map::FourCC>,
+}
+
+impl NewTagContext {
+    /// The folder and type of the tag `address` names (`tag:<group>:<path>`,
+    /// an `@map` or `#part` after it too); nothing for another address.
+    pub fn of_tag(address: &str) -> Self {
+        let Ok(crate::app::graph::Address::Tag { key, .. }) = crate::app::graph::Address::parse(address) else {
+            return Self::default();
+        };
+        let folder = key.path.rsplit_once('\\').map(|(folder, _)| format!("{folder}\\"));
+        Self { package: None, folder, group: Some(key.group) }
+    }
+}
+
+/// A New tag written to its package ([`App::submit_new_tag`]).
+#[derive(Debug)]
+pub(crate) struct NewTagMade {
+    /// `asset.create`'s answer: the package, the tag, its item and, once
+    /// open, its `doc`.
+    pub reply: Value,
+    /// Why it was written but did not open. The package keeps the tag.
+    pub unopened: Option<String>,
+}
+
+/// How a written item is brought forward: [`App::go`] outside tests.
+type Opener = fn(&mut App, Dest) -> Result<(), String>;
 
 pub(crate) struct NewTagDraft {
     pub scope: NewTagScope,
@@ -64,15 +120,51 @@ pub(crate) struct NewTagDraft {
     pub checked: Option<(String, Option<String>)>,
 }
 
+impl NewTagDraft {
+    /// A draft for `scope` prefilled from `context`: its type when the
+    /// scope offers it, its folder when it lies under the scope's own, and
+    /// its package when that is one of `locals` (else the destination
+    /// falls back to the edit target).
+    pub(crate) fn new(scope: NewTagScope, context: NewTagContext, locals: &[(String, String)]) -> Self {
+        let (start, prefix) = scope.start();
+        let group = context.group.filter(|g| scope.groups().any(|s| s == *g)).unwrap_or(start);
+        let path = context
+            .folder
+            .filter(|f| f.to_ascii_lowercase().starts_with(prefix))
+            .unwrap_or_else(|| prefix.to_owned());
+        let package = context.package.filter(|p| locals.iter().any(|(id, _)| id == p)).unwrap_or_default();
+        Self {
+            scope,
+            group,
+            path,
+            package,
+            destination: Default::default(),
+            query: String::new(),
+            checked: None,
+        }
+    }
+}
+
+/// Groups whose tag is its imported payload (pixels, samples, a mesh, a
+/// skeleton): New tag never writes one blank. Import it, or make it with
+/// an asset maker (docs/apps/studio/asset-makers.md).
+const PAYLOAD_GROUPS: [&[u8; 4]; 8] = [b"bitm", b"snd!", b"ugh!", b"mode", b"hlmt", b"coll", b"phmo", b"jmad"];
+/// Groups a level owns: the scenario and what its build writes.
+const LEVEL_GROUPS: [&[u8; 4]; 3] = [b"scnr", b"sbsp", b"ltmp"];
+
 /// Data tags that can start as a schema-backed draft. Structural tags and
 /// tags whose primary payload is imported use their own authoring routes.
 fn tag_groups() -> impl Iterator<Item = map::FourCC> {
-    ::tags::defs::Defs::builtin().groups.keys().copied().filter(|group| {
-        !matches!(
-            &group.0,
-            b"scnr" | b"sbsp" | b"ltmp" | b"bitm" | b"snd!" | b"ugh!" | b"mode" | b"hlmt" | b"coll" | b"phmo" | b"jmad"
-        )
-    })
+    ::tags::defs::Defs::builtin()
+        .groups
+        .keys()
+        .copied()
+        .filter(|group| !PAYLOAD_GROUPS.contains(&&group.0) && !LEVEL_GROUPS.contains(&&group.0))
+}
+
+/// Whether New tag can start a tag of `group` (the asset makers' table asks).
+pub(crate) fn new_tag_offers(group: map::FourCC) -> bool {
+    tag_groups().any(|g| g == group)
 }
 
 pub(crate) fn new_tag_path(path: &str) -> Result<String, String> {
@@ -138,6 +230,7 @@ impl App {
         package: &str,
     ) -> Result<Value, CopyRefusal> {
         let data = self.data_root();
+        let tag = matches!(request, CreateAsset::Tag { .. });
         let mut reply = match request {
             CreateAsset::Copy { asset, to } => {
                 let id = AssetId::parse(&asset).map_err(CopyRefusal::Params)?;
@@ -150,6 +243,12 @@ impl App {
             CreateAsset::Tag { group, path, maps } => self.new_tag(package, group, &path, maps)?,
         };
         self.refresh_package_document();
+        // A new tag opens as any link to it does; a copy or an import from
+        // its source, beside the map's tag it may share a key with.
+        if tag {
+            self.open_written(package, &mut reply, App::go).map_err(CopyRefusal::Failed)?;
+            return Ok(reply);
+        }
         let id = format!("item:{package}:{}", reply["item"]);
         if !self.open_source_asset(&id, true) {
             return Err(CopyRefusal::Failed(format!(
@@ -158,6 +257,104 @@ impl App {
         }
         reply["doc"] = json!(id);
         Ok(reply)
+    }
+
+    /// The context New tag opens with from the page in front: the tag it
+    /// shows (its folder and type) and the package it belongs to, else the
+    /// edit target ([`NewTagContext`]).
+    pub(crate) fn new_tag_context(&self) -> NewTagContext {
+        let front = self.visible_doc().filter(|&doc| doc != Doc::Map);
+        let mut context = front
+            .and_then(|doc| self.doc_asset(doc))
+            .map(|asset| NewTagContext::of_tag(&asset))
+            .unwrap_or_default();
+        context.package = match front {
+            Some(doc @ Doc::SourceAsset(_)) => self.source_asset(doc).map(|s| s.package.clone()),
+            Some(Doc::Package) => self.package_document.id().map(str::to_owned),
+            _ => None,
+        }
+        .or_else(|| self.edit_target());
+        context
+    }
+
+    /// Open New tag: the one flow every entry point opens (the Tags home,
+    /// the viewport's More menu and key, New screen tag, New HUD tag,
+    /// `shell.dialog {id:"new-tag"}`), prefilled from `context`.
+    pub(crate) fn open_new_tag(&mut self, scope: NewTagScope, context: NewTagContext) {
+        let locals = self.local_packages();
+        self.edits.new_tag = Some(NewTagDraft::new(scope, context, &locals));
+    }
+
+    /// Close New tag, writing nothing.
+    pub(crate) fn cancel_new_tag(&mut self) {
+        self.edits.new_tag = None;
+    }
+
+    /// Why a New tag in `scope` cannot be written to `package` at `path`,
+    /// writing nothing: no package chosen, a type the scope does not offer,
+    /// then [`Self::new_tag_check`]'s path, open maps, repository and
+    /// package. The tag's key when it can.
+    pub(crate) fn new_tag_ready(
+        &mut self,
+        scope: &NewTagScope,
+        package: &str,
+        group: map::FourCC,
+        path: &str,
+    ) -> Result<TagKey, CopyRefusal> {
+        if package.trim().is_empty() {
+            return Err(CopyRefusal::Params("Choose or create a local package".into()));
+        }
+        if tag_groups().any(|g| g == group) && !scope.groups().any(|g| g == group) {
+            return Err(CopyRefusal::Refused(format!(
+                "{} is not a tag type of {}",
+                fourcc_text(group),
+                scope.label()
+            )));
+        }
+        self.new_tag_check(Some(package), group, path)
+    }
+
+    /// New tag's **Create tag**: check it again ([`Self::new_tag_ready`]:
+    /// another editor may have got there first), write the tag's defaults
+    /// into `package`, then open the item through [`App::go`]. A refusal
+    /// writes nothing. A tag that is written and then does not open stays
+    /// in the package; [`NewTagMade::unopened`] and the log say why.
+    pub(crate) fn submit_new_tag(
+        &mut self,
+        scope: &NewTagScope,
+        package: &str,
+        group: map::FourCC,
+        path: &str,
+    ) -> Result<NewTagMade, CopyRefusal> {
+        self.submit_new_tag_with(scope, package, group, path, App::go)
+    }
+
+    pub(crate) fn submit_new_tag_with(
+        &mut self,
+        scope: &NewTagScope,
+        package: &str,
+        group: map::FourCC,
+        path: &str,
+        open: Opener,
+    ) -> Result<NewTagMade, CopyRefusal> {
+        let key = self.new_tag_ready(scope, package, group, path)?;
+        let mut reply = self.new_tag(package, group, &key.path, scope.maps())?;
+        self.refresh_package_document();
+        let unopened = self.open_written(package, &mut reply, open).err();
+        if let Some(why) = &unopened {
+            self.error(why.clone());
+        }
+        Ok(NewTagMade { reply, unopened })
+    }
+
+    /// Bring the item `reply` names forward through `open`, and name its
+    /// `doc` in the reply.
+    fn open_written(&mut self, package: &str, reply: &mut Value, open: Opener) -> Result<(), String> {
+        let id = format!("item:{package}:{}", reply["item"]);
+        open(self, Dest::Key(id.clone()))
+            .map_err(|why| format!("{id} was written to {package} but did not open: {why}"))?;
+        reply["doc"] = json!(id);
+        Ok(())
     }
 
     fn new_tag(
@@ -194,6 +391,12 @@ impl App {
         path: &str,
     ) -> Result<TagKey, CopyRefusal> {
         use CopyRefusal::{Params, Refused};
+        if PAYLOAD_GROUPS.contains(&&group.0) {
+            return Err(Refused(format!(
+                "a {} tag is its imported payload: import it or make it with an asset maker, as New tag writes none blank",
+                fourcc_text(group)
+            )));
+        }
         if !tag_groups().any(|g| g == group) {
             return Err(Refused(format!("{} has no starter tag source", fourcc_text(group))));
         }

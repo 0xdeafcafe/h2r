@@ -436,6 +436,60 @@ fn a_signed_out_codex_is_named_before_any_run() {
     assert!(!t.path("ran").exists());
 }
 
+// The choice reads no Keychain: an OpenAI key being there changes nothing.
+#[test]
+fn with_no_source_named_codex_is_used_key_or_not() {
+    let src = source_named(None, || Arc::new(FakeCodex));
+    assert_eq!(src.name(), "codex");
+    let src = source_named(Some(""), || Arc::new(FakeCodex));
+    assert_eq!(src.name(), "codex");
+}
+
+#[test]
+fn openai_is_used_only_when_named() {
+    let src = source_named(Some("openai"), || Arc::new(FakeCodex));
+    assert_eq!(src.name(), "openai");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_signed_out_codex_by_default_is_refused_not_sent_to_openai() {
+    let t = Temp::new("default-signed-out");
+    let program = script(
+        &t.path("bin"),
+        "case \"$1\" in --version) echo 'codex-cli 0.170.0';; login) echo 'Not logged in'; exit 1;; exec) touch ran;; esac",
+    );
+    let src = source_named(None, move || {
+        Arc::new(CodexCli {
+            program,
+            ..CodexCli::default()
+        })
+    });
+    assert_eq!(src.name(), "codex");
+    let req = GenRequest {
+        edit: None,
+        prompt: "x".into(),
+        references: Vec::new(),
+        size: None,
+        work_dir: t.0.clone(),
+    };
+    let e = src.generate(&req).unwrap_err();
+    assert_eq!(e.kind(), "unauthenticated");
+    assert!(e.message().contains("codex login"), "{e}");
+    assert!(!t.path("ran").exists());
+}
+
+/// A Codex stand-in that is never run.
+struct FakeCodex;
+impl ImageSource for FakeCodex {
+    fn name(&self) -> &'static str {
+        "codex"
+    }
+    fn generate(&self, _: &GenRequest) -> Result<Generated, GenError> {
+        unreachable!("the choice runs nothing")
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_codex_run_is_driven_and_its_picture_taken() {
