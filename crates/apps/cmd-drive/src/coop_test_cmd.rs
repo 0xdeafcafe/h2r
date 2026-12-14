@@ -20,6 +20,7 @@ use anyhow::{Context, Result, bail};
 use cli_help::Help;
 
 use crate::coop_drive;
+use crate::coop_level::{self, Target, Title};
 use crate::coop_verdict::{self, Roles};
 use crate::live_accounts::{self, LocalAccount};
 use crate::live_cmd::{Client, FriendAction, LIVE_DIR_ENV, friend_run, status_of};
@@ -40,7 +41,7 @@ static HELP: Help = Help {
 
 static HELP_TEST: Help = Help {
     name: "h2 coop test",
-    usage: &["h2 coop test [--disc <PATH>] [--players <N>] [--auto] [OPTIONS] [-- <PLAY ARGS>]"],
+    usage: &["h2 coop test [--disc <PATH>] [--players <N>] [--auto] [--game <GAME>] [--level <NAME>] [OPTIONS] [-- <PLAY ARGS>]"],
     summary: "Run co-op over Live on this Mac: a Live server and one `h2 play` window per player.",
     commands: &[],
     options: &[
@@ -50,6 +51,8 @@ static HELP_TEST: Help = Help {
         ("--late", "with --auto, 3+ players: the last guest joins in progress"),
         ("--solo-start", "with --auto: the host starts alone; every guest joins in progress"),
         ("--drive", "with --auto: press through the menus over the agent sockets"),
+        ("--game <halo1|halo2|halo3>", "the campaign to play (default halo2); halo1 and halo3 must be imported in the host's data"),
+        ("--level <NAME>", "with --game halo1 or halo3: the level's map or name (default: the campaign's first)"),
         ("--pad <host|guest>", "who gets the controllers (default host)"),
         ("--root <PATH>", "server data, games and logs (default: coop-test in the app data folder)"),
         ("--out <PATH>", "the game image folder, built first if empty"),
@@ -75,6 +78,7 @@ static HELP_TEST: Help = Help {
         "h2 coop test --players 2",
         "h2 coop test --players 3 --auto --drive",
         "h2 coop test --players 4 --auto --solo-start --drive",
+        "h2 coop test --players 2 --auto --drive --extras --game halo1 --level a30",
     ],
     see: &["docs/live/coop/live-coop.md"],
 };
@@ -120,6 +124,10 @@ pub struct Opts {
     pub solo_start: bool,
     /// Press through the menus ([`crate::coop_drive`]).
     pub drive: bool,
+    /// The game to play (`--game`) and, for an imported one, its level
+    /// (`--level`, a map or a name; none is the campaign's first).
+    pub game: Title,
+    pub level: Option<String>,
     pub root: PathBuf,
     pub out: Option<PathBuf>,
     pub ip: Option<Ipv4Addr>,
@@ -164,6 +172,8 @@ pub fn parse(
     let mut late = false;
     let mut solo_start = false;
     let mut drive = false;
+    let mut game = Title::Halo2;
+    let mut level = None;
     let mut root = None;
     let mut out = None;
     let mut ip = None;
@@ -190,6 +200,12 @@ pub fn parse(
             "--late" => late = true,
             "--solo-start" => solo_start = true,
             "--drive" => drive = true,
+            "--game" => {
+                let v = value("--game")?;
+                game = Title::parse(&v)
+                    .with_context(|| format!("--game {v}: halo1, halo2 or halo3"))?;
+            }
+            "--level" => level = Some(value("--level")?),
             "--root" => root = Some(PathBuf::from(value("--root")?)),
             "--out" => out = Some(PathBuf::from(value("--out")?)),
             "--ip" => {
@@ -230,6 +246,9 @@ pub fn parse(
     if late && !solo_start && (!auto || players < 3) {
         bail!("--late needs --auto and --players 3 or more (the last guest joins late)");
     }
+    if game == Title::Halo2 && level.is_some() {
+        bail!("--level needs --game halo1 or halo3 (Halo 2's lobby opens on its first level)");
+    }
     if drive && !auto {
         bail!("--drive needs --auto (the invitations are what it waits on)");
     }
@@ -250,6 +269,8 @@ pub fn parse(
         late,
         solo_start,
         drive,
+        game,
+        level,
         root,
         out,
         ip,
@@ -518,8 +539,17 @@ fn test(opts: Opts) -> Result<()> {
         .map(Path::to_path_buf)
         .unwrap_or_else(std::env::temp_dir);
     let games = plan(&opts, &server, ip, &sockets);
+    let target = resolve_target(&opts, &games[0].data)?;
     let exe_s = exe.display().to_string();
     if opts.dry_run {
+        if let Some(t) = &target {
+            println!(
+                "level: {} (picker row {}, level {} of the campaign)",
+                t.label(),
+                t.campaign_row,
+                t.level_index
+            );
+        }
         println!(
             "server: {server} (data in {})",
             opts.root.join("server").display()
@@ -584,7 +614,8 @@ fn test(opts: Opts) -> Result<()> {
     eprintln!("coop test: logs in {}", logs.display());
     let merged = logs.join("coop.log");
     let mut sup = Supervisor::new(&merged, &logs, &roles)?;
-    let mut drive = opts.drive.then(|| Drive::new(&games, &roles));
+    sup.note_run(&run_info(&opts, target.as_ref()))?;
+    let mut drive = opts.drive.then(|| Drive::new(&games, &roles, target.clone()));
     sup.spawn(&exe, &games[0])?;
     eprintln!(
         "coop test: {} opening first (it builds the game if --out has none)",
@@ -640,6 +671,29 @@ fn test(opts: Opts) -> Result<()> {
     }
     println!("log: {}", merged.display());
     Ok(())
+}
+
+/// What `--game` and `--level` name, among the campaigns the host's data
+/// holds (`--extras` adds Halo 1's built-in one). `None`: Halo 2's default.
+pub fn resolve_target(opts: &Opts, host_data: &Path) -> Result<Option<Target>> {
+    if opts.game == Title::Halo2 {
+        return coop_level::resolve(opts.game, opts.level.as_deref(), &[]);
+    }
+    // The disc's maps, as the game's picker filters its levels; a disc that
+    // can't be read here (a dry run without one) filters nothing, and the
+    // run itself refuses it.
+    let names = game_core::campaigns::read_disc(&opts.disc).map(|d| d.0).ok();
+    let disc_has = |m: &str| names.as_ref().is_none_or(|n| n.iter().any(|x| x == m));
+    let manifests = coop_level::installed(host_data, &disc_has, opts.extras);
+    coop_level::resolve(opts.game, opts.level.as_deref(), &manifests)
+}
+
+/// The run's game and level for the log's header, the verdict's first line.
+pub fn run_info(opts: &Opts, target: Option<&Target>) -> coop_verdict::RunInfo {
+    coop_verdict::RunInfo {
+        game: opts.game.key().into(),
+        level: target.map(|t| format!("{} ({})", t.map, t.name)),
+    }
 }
 
 /// Prints the checklist the merged log makes; whether there was one.
@@ -836,7 +890,7 @@ struct Drive {
 }
 
 impl Drive {
-    fn new(games: &[Game], roles: &Roles) -> Self {
+    fn new(games: &[Game], roles: &Roles, target: Option<Target>) -> Self {
         let drivers = games
             .iter()
             .map(|g| {
@@ -849,7 +903,9 @@ impl Drive {
                 } else {
                     coop_drive::Role::Guest
                 };
-                coop_drive::Driver::new(&g.tag, role).for_games(games.len())
+                coop_drive::Driver::new(&g.tag, role)
+                    .for_games(games.len())
+                    .with_target(if g.host { target.clone() } else { None })
             })
             .collect();
         Drive {
@@ -980,6 +1036,12 @@ impl Supervisor {
     }
 
     /// Merges the game lines `filter` keeps instead (`h2 bots test`).
+    /// Names the run's game and level in the log's header.
+    pub fn note_run(&mut self, run: &coop_verdict::RunInfo) -> Result<()> {
+        self.merged.write_all(run.header().as_bytes())?;
+        Ok(())
+    }
+
     pub fn with_filter(mut self, filter: fn(&str) -> bool) -> Self {
         self.filter = filter;
         self

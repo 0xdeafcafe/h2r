@@ -867,3 +867,92 @@ fn empty_spawn_selections_and_missing_converted_targets_are_distinct() {
         "{err}"
     );
 }
+
+#[test]
+fn task_areas_are_sparse_and_follow_the_order_through_serialization() {
+    use h1_campaign::ai::control::{Action, Operation, Request, prepare};
+    use tags::order_areas::{GUARD, MARKER, PURSUIT, SEARCH, alternate};
+
+    let mut src = invented();
+    // Only A and C exist. B disappears, and the guard set equals the main set.
+    src.encounters[0].squads[0].groups = [4, 3, 6, 0, 0, 0, 1];
+    src.encounters[0].squads[1].groups = [4, 2, 4, 0, 0, 0, 0];
+    let opts = Options::default();
+    let mut plan = convert(&src, &opts).unwrap();
+    let follow = Request {
+        operation: Operation::FollowPlayers,
+        reference: 0x8000_0000,
+        target: None,
+    };
+    let controls = prepare(&src, &mut plan, &opts, &[follow]).unwrap();
+    let order = controls.actions[&follow]
+        .iter()
+        .find_map(|action| match action {
+            Action::SetOrder { squad: 0, order } => Some(*order),
+            _ => None,
+        })
+        .expect("the first squad follows the player");
+    let (ai, _, links) = common::build_with_orders(&plan);
+    assert_eq!(ai.orders.len(), plan.ai.orders.len() + 2);
+    assert_eq!(ai.squads[0].initial_order, 0);
+    assert_eq!(ai.orders[0].primary_areas[0].area, 1);
+    assert_eq!(links[0], (MARKER | SEARCH | PURSUIT, plan.ai.orders.len() as u16));
+    assert_eq!(links[usize::from(order)], links[0]);
+    assert_eq!(links[1], (0, 0));
+    assert_eq!(links[2], (0, 0));
+    let (descriptor, first) = links[0];
+    let row = |task| alternate(descriptor, first, task, 0, ai.orders.len() as u32);
+    assert_eq!(row(GUARD), None);
+    for task in [SEARCH, PURSUIT] {
+        let index = usize::from(row(task).unwrap());
+        assert_eq!(links[index], (0, 0));
+        assert_eq!(ai.orders[index].primary_areas[0].area, 0);
+    }
+    assert!(ai.orders.iter().all(|order| order.secondary_areas.is_empty()));
+}
+
+#[test]
+fn migration_destinations_with_the_same_union_keep_distinct_search_and_guard_sets() {
+    use h1_campaign::ai::control::{install_automatic_destinations, prepare_with_indices};
+    use tags::order_areas::{GUARD, MARKER, SEARCH};
+
+    let mut src = invented();
+    let squads = &mut src.encounters[0].squads;
+    squads[1].flags |= 0x20;
+    squads[2].flags |= 0x20;
+    squads[1].groups = [1, 4, 1, 4, 1, 4, 0];
+    squads[2].groups = [1, 1, 4, 4, 4, 1, 0];
+    let mut retained = src.clone();
+    retained.encounters[0].squads.truncate(1);
+    let opts = Options::default();
+    let mut plan = convert(&retained, &opts).unwrap();
+    let mut control =
+        prepare_with_indices(&src, &mut plan, &opts, &[], vec![vec![Some(0), None, None]]).unwrap();
+    install_automatic_destinations(
+        &src,
+        &mut plan,
+        &opts,
+        &mut control,
+        &[(0, 0)].into_iter().collect(),
+        None,
+    )
+    .unwrap();
+    let routes = &control.automatic_encounters[&0].destinations;
+    assert_eq!(routes.len(), 2);
+    assert_eq!(routes[0].masks, routes[1].masks);
+    let (ai, _, links) = common::build_with_orders(&plan);
+    for (route, task) in routes.iter().zip([SEARCH, GUARD]) {
+        for (posture, index) in route.orders.unwrap().into_iter().enumerate() {
+            let (descriptor, first) = links[usize::from(index)];
+            assert_eq!(descriptor, MARKER | task);
+            assert_eq!(
+                ai.orders[usize::from(index)].primary_areas[0].area,
+                posture as i16
+            );
+            assert_eq!(
+                ai.orders[usize::from(first)].primary_areas[0].area,
+                1 - posture as i16
+            );
+        }
+    }
+}

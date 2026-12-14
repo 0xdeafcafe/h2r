@@ -81,6 +81,9 @@ pub struct OwnerShape<'a> {
     /// Count the plan's block costs instead ([`crate::clock`]; needs
     /// `accounting`): `H2_CLOCK` at the function entry and each loop trip.
     pub block_clock: bool,
+    /// Native fast paths that skip exception flags no guest code reads
+    /// ([`crate::Codegen::for_image`]).
+    pub fp: crate::FpForms,
     /// The module's function entries (each has a handler `h2fn_<entry>`)
     /// and their entry indices (RUNTIME-CONTRACT.md §2, the entry table;
     /// the C names an index by [`entry_index_symbol`], which the registry
@@ -1225,7 +1228,7 @@ impl Emitter<'_> {
                     self.line(d, format!("H2X87_WAIT({pc:#x}u);"));
                 }
                 Stmt::Intrinsic { op: Intrinsic::X87(op), args, dsts } => {
-                    for l in crate::x87::stmt(*op, args, dsts, pc, at) {
+                    for l in crate::x87::stmt(*op, args, dsts, pc, at, self.shape.fp.x87) {
                         self.line(d, l);
                     }
                 }
@@ -1236,12 +1239,24 @@ impl Emitter<'_> {
                     for t in dsts {
                         self.line(d, format!("{} t{} = 0;", ty(t.width), t.id));
                     }
+                    // With MXCSR's flags unread (FpForms::sse) the native
+                    // arithmetic takes the form that leaves PE alone; a
+                    // nested one samples the host mode itself (-1).
+                    use ir::SseOp::*;
+                    let unread = match op {
+                        Intrinsic::Sse(o @ (AddSs | AddPs | SubSs | SubPs | MulSs | MulPs | DivSs | DivPs
+                            | SqrtSs | SqrtPs)) if self.shape.fp.sse => Some(*o),
+                        _ => None,
+                    };
                     let mut call = if let Some(sse) = native_fp {
                         if !self.fp_ready {
                             self.line(d, "h2fp_ = H2_FP_SAMPLE();");
                             self.fp_ready = true;
                         }
-                        format!("H2_SSE_RUN(h2fp_, {}, cpu", sse.name())
+                        let run = if unread.is_some() { "H2_SSE_RUN_NF" } else { "H2_SSE_RUN" };
+                        format!("{run}(h2fp_, {}, cpu", sse.name())
+                    } else if let Some(sse) = unread {
+                        format!("H2_SSE_RUN_NF(-1, {}, cpu", sse.name())
                     } else {
                         format!("h2i_{}(cpu", op.name())
                     };

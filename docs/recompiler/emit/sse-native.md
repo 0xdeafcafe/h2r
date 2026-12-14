@@ -67,7 +67,9 @@ ignore that bit, as the existing reference does.
 ## Observable precision flags
 
 The float operation rounds once to binary32. Its sticky PE is reconstructed
-without relying on host flags:
+without relying on host flags (in an image where no live code reads
+MXCSR's flags, the generated code calls the `_nf` forms, which skip it:
+[fp-unread-flags.md](fp-unread-flags.md)):
 
 - PE is sticky, and within the guard's range it is the only exception
   possible, so once the guest's PE is set no reconstruction runs.

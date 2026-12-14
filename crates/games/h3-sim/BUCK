@@ -39,9 +39,13 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/sim-bridge:sim-bridge",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
+        "//crates/extensions/game-core:game-core",
+        "//crates/games/h3-convert:h3-convert",
+        "//crates/hooking/guest-layout:guest-layout",
     ],
 )
 
@@ -56,9 +60,13 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//crates/engine/sim-bridge:sim-bridge",
         "//crates/engine/sim-collision:sim-collision",
         "//crates/engine/sim-objects:sim-objects",
         "//crates/engine/sim-tags:sim-tags",
         "//crates/engine/sim-world:sim-world",
+        "//crates/extensions/game-core:game-core",
+        "//crates/games/h3-convert:h3-convert",
+        "//crates/hooking/guest-layout:guest-layout",
     ],
 )

@@ -34,10 +34,10 @@ fn guest(layout: Layout, store: Arc<settings::Store>, xbe: Vec<u8>) -> app::work
     Box::new(move |mut host: app::GuestHost| -> Result<()> {
         let seeded = layout
             .install_content()
-            .context("installing Map Pack offers")?;
+            .context("installing Map Pack offers and imported levels")?;
         if seeded != 0 {
             eprintln!(
-                "h2host: installed {seeded} Map Pack file(s) in {}",
+                "h2host: installed {seeded} game content file(s) in {}",
                 layout.data.display()
             );
         }
@@ -282,7 +282,7 @@ pub unsafe fn start_in(
 /// analysis has to be redone. Call after setting the runtime paths.
 fn check_bundle(layout: &Layout) -> Result<Vec<u8>> {
     // The stamp names the registered entries.
-    boot::register_image_entries();
+    device_pack::register_image_entries();
     let xbe = layout.read_xbe()?;
     if !boot::dylib_current(&xbe, &layout.module) {
         if layout.external_games.is_some() {

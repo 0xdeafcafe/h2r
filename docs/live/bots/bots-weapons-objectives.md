@@ -61,6 +61,7 @@ layer (`Me::arms` is `None`); it never blinds it.
 | triggers block | `D+0x2c8` count, `+0x2cc` pointer, `0x40` each; `+6` the behaviour (`u16`: 0 while held, 1/4/5 once per pull, 2/3 charge) | checked on Zanzibar's tags | `boot::touch_glue`; [halo1/objects.md](../../games/h1/objects/objects.md). None on the energy sword |
 | rounds a second | barrel `+8` (`f32`, the most) | checked on Zanzibar's tags | `boot::touch_glue` |
 | projectiles per shot | barrel `+0x6a` (`i16`) | field order from data, value pattern on retail | [halo1/objects.md](../../games/h1/objects/objects.md) |
+| charging time | trigger `+0x1c` | `f32` seconds | checked on converted Halo 1 and 3 weapons | `arms::TRIGGER_DEF_CHARGING_TIME`; `Profile::charge_time` |
 | projectile | barrel `+0x8c` (tag reference, datum at `+0x90`) | field order from data, value pattern on retail | [halo1/objects.md](../../games/h1/objects/objects.md); the bot accepts it only when the entry's group is `proj` |
 | projectile speed | `proj+0x17c` (`f32`, world units a second) | confirmed (engine) | `live-telemetry` (`0xf8487`) |
 | projectile reach | `proj+0x16c` air damage range end, `proj+0xe0` maximum travel (`f32`, world units) | engine and disc | `0xfc016` copies the air endpoint into the live projectile. Blood Gulch's converted shotgun carries Halo 1's endpoint, 3, below its 40-unit travel limit. Coagulation's shotgun has 8 in both fields. |
@@ -74,7 +75,12 @@ launcher, fuel rod, brute shot); 4 or more projectiles per shot a
 once per pull otherwise
 **precise** (magnum, battle rifle, carbine); held or charged **spray**
 (SMG, plasma rifle, needler, plasma pistol); no trigger but aim assist a
-**blade** (energy sword). The Zanzibar flag, ball and bomb each have a trigger. Each role has a band it is best at and a range
+**blade** (energy sword). A charging trigger (`+0x1c` charging time, in
+seconds) is held through the charge, plus a few ticks, then let go at the
+discharge and pressed again after a short rest (`tactics::Pull::Charge`,
+the Halo 3 Spartan Laser and the plasma pistol's overcharge); the press
+survives a stray aim and is let go 20 ticks after the target is lost.
+Without a charging time it is tapped like a once-per-pull trigger. The Zanzibar flag, ball and bomb each have a trigger. Each role has a band it is best at and a range
 it shoots to (world units):
 
 | Role | Band (`arms::preferred_range`) | Shoots from, to | Rating |
@@ -163,7 +169,7 @@ loaded map, so object handles and tag datums can change between games.
 | Field | Where | Trace |
 |---|---|---|
 | Off-hand eligibility | `D+0x12c`, u32 bits 22 or 23 | `0xcd8a8..0xcd8d7` tests the pickup. `0xcdaee..0xcdb0d` disables both off-hand choices if the primary fails the same test. Actions 5/6 recheck both objects through `0x101640` at `0xcd1a6` and `0xcd1b5`. Bit 23 also suppresses the primary pickup choices. The preferred retail pairs all have bit 22. |
-| Weapon identity | `matg=[0x4e034c]`, mulg datum at `matg+0x16c`, universal block at mulg `+8/+0xc`, weapon list at universal `+0x68/+0x6c` | `0x15eb80` searches the eight-byte entries for the weapon datum at `+4`. Zanzibar entries 1, 6, 7, 8 and 9 resolve to SMG, plasma pistol, plasma rifle, brute plasma rifle and needler. Unrecognized definitions skip the pairing policy. |
+| Weapon identity | `weap+0x12c` bits 22 and 23 (dual-wield flag), trigger behaviour, ammunition kind, first projectile speed | The retail engine's own pairing (`0x15eb80`) searches the multiplayer weapon list (`matg+0x16c`, universal block, list at `+0x68/+0x6c`) by index, which exists only in Halo 2 maps. The bots read the weapon's own tag instead (`arms::DualGun::classify`): a battery with a charge trigger is a plasma pistol, a battery on a held trigger a plasma rifle, a slow-round magazine gun a needler, any other magazine gun an SMG. Converted Halo 1 and Halo 3 weapons pair by what they are; a weapon without the flag never pairs. |
 | Multiplayer weapon type | `D+0x290`, i16 | Getter `0x101280`; the Assault carrier check at `0x24044d` compares with 1. Zanzibar has 0 for an ordinary gun or sword, 1 for a flag or bomb, 2 for a ball and 4 for the Juggernaut item. |
 | Placement and nominal interval | object `+0xaf`, unsigned index (`0xff` none, [netgame-equipment.md](../../engine/engine/netgame-equipment.md)) into scenario `+0x120/+0x124`, stride `0x90`; spawn XYZ at placement `+0x40` | `0x15ae00` indexes the placement from the object. `0x15ac50` reads signed seconds at placement `+0xe`, then collection `+8` through the `itmc/vehc` reference at placement `+0x58/+0x5c`; zero falls through to 30 seconds. |
 | Variant interval | placement class byte `+0x14`; game globals `G+0x211` for class 0, `G+0x208` for classes 1–7 | `0x15b0ef..0x15b134` applies option 1 disabled, 2 half, 3 double; other values keep the interval. |
@@ -196,6 +202,15 @@ grenade: the thrower first solves a safe grenade arc, taps Y and waits for
 the left slot to clear before using the grenade trigger. A lone enemy
 walking in, out of the left gun's band or lost for a moment keeps both guns
 on it.
+
+The arc is flown with the grenade's own projectile: the globals' grenade
+block (`matg+0x100`, row `+0x28`) gives the `proj` tag, whose initial
+velocity (`+0x17c`) is the throw speed, air gravity scale (`+0x164`) times
+the engine's gravity (`[0x4455d8]`) the fall, timer bounds (`+0xd4`) the
+fuse and a material response of 3 (attach) the stick (`grenades::read_flight`,
+set each perception). A speed no hand throws, or a projectile that does not
+read, keeps the assumed frag and plasma values; the bounce, friction and
+blast radius are always assumed.
 
 The placement table has no last-taken timestamp. The host keeps the last
 successful take per placement, with these two read-only gameplay observers:

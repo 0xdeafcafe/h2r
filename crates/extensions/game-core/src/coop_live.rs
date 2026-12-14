@@ -125,6 +125,20 @@ pub fn host_line(role: &Role, s: Option<&coop_probe::Session>, max: u32, solo: b
     line
 }
 
+/// The lobby line of a refused join: the campaign the host's level needs,
+/// or the level whose content differs from the host's copy.
+fn refusal_line(c: &Campaign, differs: bool) -> String {
+    let key: String = c.campaign.as_deref().unwrap_or("Halo 2").chars().take(16).collect();
+    if differs {
+        let level: String = c.label().chars().take(16).collect();
+        let key: String = key.chars().take(12).collect();
+        return format!(
+            "Cannot join: {level} differs from host's.\r\nReinstall the {key} campaign, then rejoin."
+        );
+    }
+    format!("Cannot join: {key} campaign level missing.\r\nInstall that campaign, then rejoin.")
+}
+
 /// The lobby line for a co-op limit of `max` players: [`LOBBY_LINE`] for
 /// two, else "up to `max`". Each line fits the lobby's 52 characters.
 pub fn lobby_line(max: u32) -> String {
@@ -150,6 +164,9 @@ pub struct Level {
     pub map: u32,
     /// The level select's name for it (English), read from the disc.
     pub name: Option<String>,
+    /// The key of the imported campaign it belongs to (`halo1`, `halo3`),
+    /// as its `campaign.toml` names it; `None` for Halo 2's own.
+    pub campaign_key: Option<String>,
 }
 
 impl Level {
@@ -226,9 +243,64 @@ pub fn levels(start: &[(u32, u32, String)], names: &[(u32, u32, String)]) -> Vec
                     .iter()
                     .find(|(nc, nm, n)| nc == c && nm == m && !n.is_empty())
                     .map(|(_, _, n)| n.clone()),
+                campaign_key: None,
             })
         })
         .collect()
+}
+
+/// The levels of the imported campaigns, as the campaign picker lists them
+/// (`crate::campaigns::build_installed`): each one's file stem (the name
+/// the game opens, `halo1_a30`), the campaign and map ids the picker's
+/// lists give it, and its English name.
+pub fn imported_levels(built: &[content::campaign_list::Built]) -> Vec<Level> {
+    built
+        .iter()
+        .flat_map(|b| {
+            b.levels.iter().filter_map(move |l| {
+                Some(Level {
+                    stem: l.stem()?,
+                    campaign: b.campaign_id,
+                    map: l.map_id,
+                    name: Some(l.names[0].trim().to_owned()).filter(|n| !n.is_empty()),
+                    campaign_key: Some(b.key.clone()),
+                })
+            })
+        })
+        .collect()
+}
+
+/// The campaign key and level stem a loaded game names, for the log line
+/// `h2 coop test` checks against its request. `path` is the active game's
+/// scenario path; a level of the list whose stem is that file's name (or
+/// the name the game opens it by, `halo1_a30` for `a30`) names its
+/// campaign: `halo2` for Halo 2's own, `?` for a level no list holds.
+pub fn loaded_level_line(levels: &[Level], path: &str) -> String {
+    let file = path.rsplit(['\\', '/']).next().unwrap_or(path).to_ascii_lowercase();
+    let file = file.strip_suffix(".scenario").unwrap_or(&file).to_owned();
+    let hit = levels.iter().find(|l| {
+        let stem = l.stem.to_ascii_lowercase();
+        stem == file || file.ends_with(&format!("_{stem}"))
+    });
+    let (key, stem) = match hit {
+        Some(l) => (l.campaign_key.as_deref().unwrap_or("halo2"), l.stem.as_str()),
+        None => ("?", file.as_str()),
+    };
+    format!("level loaded: campaign {key} stem {stem} (scenario {path})")
+}
+
+/// The imported campaigns' co-op levels under `data_root`, built against
+/// the disc's lists exactly as the picker is ([`crate::campaigns::boot_state`]),
+/// so host and guest agree on the ids. Empty when none is installed.
+pub fn installed_levels(data_root: &Path, disc: &Path) -> anyhow::Result<Vec<Level>> {
+    let (names, campaigns, maps) = crate::campaigns::read_disc(disc)?;
+    let (ms, _) = crate::campaigns::installed(data_root, &|m| names.iter().any(|n| n == m));
+    if ms.is_empty() {
+        return Ok(Vec::new());
+    }
+    let built = crate::campaigns::build_installed(data_root, &ms, &campaigns, &maps)
+        .map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(imported_levels(&built))
 }
 
 /// The disc's co-op levels, from `mainmenu.map`'s globals. `disc` is a
@@ -552,6 +624,10 @@ struct Inner {
     /// Why the retail lobby's publisher last stood down, said when it
     /// changes ([`Lobby::unsaid_line`]); None once it advertised.
     unsaid: Option<&'static str>,
+    /// A co-op session this console refused to join, with the lobby text
+    /// saying why: its host's level is of a campaign not installed here.
+    #[serde(skip)]
+    refused: Option<(String, String)>,
 }
 
 /// What the HLE does for the lobby; a trait so tests run without one.
@@ -567,9 +643,15 @@ pub trait Live: Send + Sync {
     /// Host: the round trip its co-op session advertises.
     fn set_coop_ping(&self, ms: Option<u16>);
     fn sync_squad_slots(&self, slots: live_hle::SessionSlots);
+    /// Guest: the check run before this console's title joins a co-op
+    /// session (`live_hle::Hle::set_join_gate`); the default has none.
+    fn set_join_gate(&self, _gate: Option<live_hle::JoinGate>) {}
 }
 
 impl Live for live_hle::Hle {
+    fn set_join_gate(&self, gate: Option<live_hle::JoinGate>) {
+        live_hle::Hle::set_join_gate(self, gate)
+    }
     fn set_coop(&self, campaign: Option<Campaign>, skulls: Option<Vec<u8>>) {
         live_hle::Hle::set_coop(self, campaign, skulls)
     }
@@ -644,6 +726,11 @@ pub struct Lobby {
     /// profiles, read at arming.
     host_skulls: HostSkulls,
     pub texts: Arc<Texts>,
+    /// Names an imported level's built content by its map file stem
+    /// ([`Lobby::set_fingerprints`]); the sandbox's, when none is set.
+    fingerprints: Mutex<Option<crate::sandbox::Fingerprints>>,
+    /// The fingerprints named so far, by stem: a name is asked once.
+    named: Mutex<std::collections::BTreeMap<String, String>>,
 }
 
 impl Lobby {
@@ -660,6 +747,8 @@ impl Lobby {
             live,
             host_skulls,
             texts: Arc::default(),
+            fingerprints: Mutex::new(None),
+            named: Mutex::default(),
         }
     }
     fn lock(&self) -> std::sync::MutexGuard<'_, Inner> {
@@ -667,6 +756,33 @@ impl Lobby {
     }
     pub fn levels(&self) -> &[Level] {
         &self.levels
+    }
+    /// Sets what names an imported level's content (a test, or a tool with
+    /// its own store); without it the sandbox's ([`crate::sandbox::fingerprint`]).
+    pub fn set_fingerprints(&self, f: crate::sandbox::Fingerprints) {
+        *self.fingerprints.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+        self.named.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+    /// The fingerprint of an imported level's built content on this
+    /// console: the store's build identity, so the same level built from
+    /// the same source and packages has the same one on every console.
+    /// `None` for Halo 2's own levels (the disc is the content) and for a
+    /// level not named now.
+    pub fn fingerprint_of(&self, level: &Level) -> Option<String> {
+        level.campaign_key.as_ref()?;
+        if let Some(f) = self.named.lock().unwrap_or_else(|e| e.into_inner()).get(&level.stem) {
+            return Some(f.clone());
+        }
+        let source = self.fingerprints.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let f = match source {
+            Some(source) => source(&level.stem),
+            None => crate::sandbox::fingerprint(&level.stem),
+        }?;
+        self.named
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(level.stem.clone(), f.clone());
+        Some(f)
     }
     pub fn role(&self) -> Role {
         self.lock().role.clone()
@@ -690,7 +806,9 @@ impl Lobby {
         let level = self.levels.get(l)?;
         Some(Campaign {
             level: level.stem.clone(),
+            campaign: level.campaign_key.clone(),
             name: level.name.clone(),
+            fingerprint: self.fingerprint_of(level),
             difficulty: d,
         })
     }
@@ -904,6 +1022,7 @@ impl Lobby {
             Some(guest) => guest,
             None => {
                 // Not (or no longer) in a co-op session.
+                self.lock().refused = None;
                 let was = matches!(self.lock().role, Role::Guest(_));
                 if was {
                     self.lock().role = Role::Idle;
@@ -915,10 +1034,40 @@ impl Lobby {
                 return false;
             }
         };
-        let mut i = self.lock();
-        if i.role == Role::Host {
+        if self.lock().role == Role::Host {
             return false;
         }
+        if let Err((why, line)) = self.check_join(&guest.campaign) {
+            // The join gate refuses before the title admits this console;
+            // this is the way out when a join got past it (a session not
+            // read in time): leave no guest role, no pending join screen.
+            let (was_guest, new) = {
+                let mut i = self.lock();
+                let new = i.refused.as_ref().map(|r| &r.0) != Some(&guest.session);
+                let was = matches!(i.role, Role::Guest(_));
+                if was {
+                    i.role = Role::Idle;
+                }
+                i.open_join = false;
+                i.ping = None;
+                i.refused = Some((guest.session.clone(), line));
+                (was, new)
+            };
+            if was_guest {
+                if let Some(arm) = &self.arm {
+                    arm.disarm();
+                }
+            }
+            if new {
+                logging::warn!(
+                    target: "coop_live",
+                    "guest: not joining {}'s co-op session {}: {why}", guest.host, guest.session
+                );
+            }
+            return false;
+        }
+        let mut i = self.lock();
+        i.refused = None;
         let new = !matches!(&i.role, Role::Guest(g) if g.session == guest.session);
         if new {
             logging::info!(
@@ -935,12 +1084,102 @@ impl Lobby {
             );
             i.open_join = true;
         }
+        // The retail session carries the host's ids; this console's own
+        // for the same level go over them (`coop_probe::local_fix`).
+        let local = self.local_want(&guest.campaign);
         i.role = Role::Guest(guest);
         drop(i);
         if let Some(arm) = &self.arm {
             arm.arm(None);
+            arm.set_local(local);
         }
         new
+    }
+    /// The level of an advertised co-op campaign on this console. Halo 2's
+    /// own (no campaign key) needs nothing here; an imported campaign's
+    /// must be installed with that level (same key, same file stem) and,
+    /// when the host named its content's fingerprint, built to the same
+    /// one, or the join is refused: never another level in its place.
+    pub fn resolve_level(&self, c: &Campaign) -> Result<(), String> {
+        self.check_join(c).map_err(|(why, _)| why)
+    }
+    /// The level the host's wire selection names, as this console has it:
+    /// the wire carries the campaign key and the file stem only, never an
+    /// id, since ids follow what is installed here
+    /// ([`content::campaign_list::local_ids`]). `None` for a Halo 2 level
+    /// this console's list does not hold.
+    pub fn local_level(&self, c: &Campaign) -> Option<&Level> {
+        self.levels
+            .iter()
+            .find(|l| l.campaign_key == c.campaign && l.stem == c.level)
+    }
+    /// The retail setup this console would do for the host's level: its
+    /// own campaign and map ids for it, and the host's difficulty.
+    pub fn local_want(&self, c: &Campaign) -> Option<Want> {
+        let l = self.local_level(c)?;
+        (l.campaign != u32::MAX && l.map != u32::MAX).then(|| Want {
+            name: l.stem.clone(),
+            campaign: l.campaign,
+            map: l.map,
+            difficulty: u16::from(c.difficulty),
+        })
+    }
+    /// Whether this console can play the advertised level: `Err` is the
+    /// reason for the log and the line the lobby shows.
+    fn check_join(&self, c: &Campaign) -> Result<(), (String, String)> {
+        let Some(key) = &c.campaign else {
+            return Ok(());
+        };
+        let Some(level) = self.local_level(c) else {
+            return Err((
+                format!("the {key} campaign with level {} is not installed here", c.level),
+                refusal_line(c, false),
+            ));
+        };
+        let Some(theirs) = &c.fingerprint else {
+            return Ok(());
+        };
+        match self.fingerprint_of(level) {
+            Some(ours) if &ours == theirs => Ok(()),
+            Some(_) => Err((
+                format!("the {key} level {} differs from the host's copy", c.level),
+                refusal_line(c, true),
+            )),
+            None => Err((
+                format!("cannot tell whether the {key} level {} matches the host's copy", c.level),
+                refusal_line(c, true),
+            )),
+        }
+    }
+    /// The join gate: asked before the title registers the session's key,
+    /// so a console that cannot play the host's level is refused before
+    /// the retail lobby admits it. A refusal keeps the lobby line saying
+    /// why ([`Lobby::line_ours`]), as the later check does.
+    pub fn refuse_join(&self, session: &str, c: &Campaign) -> Result<(), String> {
+        if self.lock().role == Role::Host {
+            return Ok(());
+        }
+        match self.check_join(c) {
+            Ok(()) => {
+                self.lock().refused = None;
+                Ok(())
+            }
+            Err((why, line)) => {
+                let new = {
+                    let mut i = self.lock();
+                    let new = i.refused.as_ref().map(|r| &r.0) != Some(&session.to_owned());
+                    i.open_join = false;
+                    i.refused = Some((session.to_owned(), line));
+                    new
+                };
+                if new {
+                    logging::warn!(
+                        target: "coop_live", "guest: refusing to join co-op session {session}: {why}"
+                    );
+                }
+                Err(why)
+            }
+        }
     }
     /// The join screen is due (once).
     pub fn take_open_join(&self) -> bool {
@@ -989,15 +1228,19 @@ impl Lobby {
     /// co-op. Split screen (no session, or class 0) keeps the game's text.
     pub fn line_ours(&self) -> bool {
         let i = self.lock();
-        i.role != Role::Idle || (self.live.is_some() && i.session.is_some_and(|s| s.class != 0))
+        i.role != Role::Idle || i.refused.is_some() || (self.live.is_some() && i.session.is_some_and(|s| s.class != 0))
     }
     /// The lobby line for now ([`host_line`]), into its slot; written to
     /// the guest at the tick.
     pub fn refresh_line(&self) {
-        let (role, s) = {
+        let (role, s, refused) = {
             let i = self.lock();
-            (i.role.clone(), i.session)
+            (i.role.clone(), i.session, i.refused.clone())
         };
+        if let (Role::Idle, Some((_, line))) = (&role, &refused) {
+            self.texts.set(LINE_SLOT, line);
+            return;
+        }
         self.texts.set(
             LINE_SLOT,
             &host_line(&role, s.as_ref(), self.max_players(), self.solo_start()),
@@ -1737,6 +1980,16 @@ impl hooks::Feature for CoopScreens {
         self.lobby.set_text_base(base);
         let lobby = Arc::clone(&self.lobby);
         b.locale().source("co-op texts", move |id| lobby.string(id));
+        // What the game loaded, in the log: `h2 coop test` fails a run whose
+        // peers did not all load the level it asked for.
+        let lobby = Arc::clone(&self.lobby);
+        b.game().on_start("say the loaded level", move |o| {
+            if let Some((mode, path)) = crate::level_boot::active_game(&*o.guest())
+                && mode != crate::level_boot::MODE_MAINMENU
+            {
+                logging::info!(target: "coop_live", "{}", loaded_level_line(lobby.levels(), &path));
+            }
+        });
         let lobby = Arc::clone(&self.lobby);
         b.frame().on_tick("co-op texts and lobby", move |o| {
             let mut g = o.guest();
@@ -1921,6 +2174,7 @@ pub fn install(
     arm: Option<Arc<Arm>>,
     store: Option<Arc<settings::Store>>,
     disc: &Path,
+    data_root: &Path,
 ) -> anyhow::Result<bool> {
     let Some(hle) = hle else { return Ok(false) };
     if std::env::var_os("H2_NO_COOP_ROW").is_some() {
@@ -1932,7 +2186,17 @@ pub fn install(
         Vec::new()
     } else {
         match disc_levels(disc) {
-            Ok(l) => l,
+            Ok(mut l) => {
+                // The imported campaigns' levels, as the campaign picker
+                // lists them; the guest resolves them by key and name.
+                match installed_levels(data_root, disc) {
+                    Ok(more) => l.extend(more),
+                    Err(e) => logging::warn!(
+                        target: "coop_live", "cannot list the imported campaigns' levels: {e:#}"
+                    ),
+                }
+                l
+            }
             Err(e) => {
                 logging::warn!(target: "coop_live", "cannot read the disc's campaign levels: {e:#}");
                 Vec::new()
@@ -1940,9 +2204,10 @@ pub fn install(
         }
     };
     let named = levels.iter().filter(|l| l.name.is_some()).count();
+    let imported = levels.iter().filter(|l| l.campaign_key.is_some()).count();
     if known {
         logging::info!(
-            target: "coop_live", "{} campaign levels ({named} named){}",
+            target: "coop_live", "{} campaign levels ({named} named, {imported} imported){}",
             levels.len(),
             if arm.is_some() { "" } else { "; the co-op hooks are off" }
         );
@@ -1979,6 +2244,11 @@ pub fn install(
     // The pinger and the guest watcher are the run's lobby's: no menu row
     // reaches another registration's.
     if runs {
+        let weak = Arc::downgrade(&lobby);
+        live.set_join_gate(Some(Arc::new(move |session: &str, c: &Campaign| match weak.upgrade() {
+            Some(lobby) => lobby.refuse_join(session, c),
+            None => Ok(()),
+        })));
         start_watchers(Arc::downgrade(&lobby), live)?;
     }
     Ok(true)

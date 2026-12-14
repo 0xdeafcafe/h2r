@@ -294,7 +294,19 @@ pub struct Hle {
     tape: std::sync::OnceLock<Arc<tape::Tape>>,
     /// The host-facing reads' requests in flight ([`client::Asked`]).
     asks: Asks,
+    /// Asked before the title registers a co-op session's key, which is
+    /// the retail join ([`Hle::set_join_gate`]).
+    join_gate: Mutex<Option<JoinGate>>,
 }
+/// Decides whether this console may join the co-op session `session` (hex
+/// id) whose host advertised the campaign level: `Err` refuses the join
+/// before the title's lobby admits this console. It runs with guest
+/// memory held, so it must not wait on a long job or take guest memory.
+pub type JoinGate =
+    Arc<dyn Fn(&str, &live_proto::session::Campaign) -> Result<(), String> + Send + Sync>;
+/// What `XNetRegisterKey` answers for a join [`JoinGate`] refused
+/// (`WSAEACCES`).
+const JOIN_REFUSED: u32 = 10013;
 /// What [`Hle::joined`], [`Hle::fetch_rules_ir`], [`Hle::my_game_variants`]
 /// and [`Hle::players_lacking`] asked the worker and have no answer to yet
 /// (the browser, [`client::Waits::Poll`]), by what they asked.
@@ -322,6 +334,32 @@ impl Hle {
     /// guest runs; a second tape is refused.
     pub fn set_tape(&self, tape: Arc<tape::Tape>) -> Result<(), Arc<tape::Tape>> {
         self.tape.set(tape)
+    }
+
+    /// Sets (or clears) the gate asked before a co-op session's key is
+    /// registered: the title's join of a session whose advertised campaign
+    /// level this console cannot play fails with an error, so it is never
+    /// admitted to that session's lobby. A session this console has not
+    /// read, or that is not co-op, is not asked about.
+    pub fn set_join_gate(&self, gate: Option<JoinGate>) {
+        *self.join_gate.lock().unwrap_or_else(|e| e.into_inner()) = gate;
+    }
+
+    /// The refusal of joining the session `kid`, when a gate is set and
+    /// refuses the co-op level it advertises. Never waits.
+    pub fn join_refusal(&self, kid: [u8; 8]) -> Option<String> {
+        let gate = self.join_gate.lock().unwrap_or_else(|e| e.into_inner()).clone()?;
+        let id = live_proto::sign::hex(&kid);
+        let seen = self.lock().seen()?;
+        let campaign = {
+            let seen = seen.lock().unwrap_or_else(|e| e.into_inner());
+            let session = seen.get(&id)?;
+            if !session.advertisement.is_coop() {
+                return None;
+            }
+            session.advertisement.campaign.clone()?
+        };
+        gate(&id, &campaign).err()
     }
 
     pub fn tape(&self) -> Option<&Arc<tape::Tape>> {
@@ -431,6 +469,7 @@ impl Hle {
             network: network::Network::new(network, version),
             tape: std::sync::OnceLock::new(),
             asks: Asks::default(),
+            join_gate: Mutex::new(None),
         }))
     }
     /// Once a frame, from a host whose Live worker has no thread of its
@@ -1546,6 +1585,26 @@ fn perform(
         } else {
             None
         };
+        let registering = if op == network::Op::RegisterKey {
+            let mut id = [0; 8];
+            ctx.memory().read_bytes(args[0], &mut id, 1).ok().map(|()| id)
+        } else {
+            None
+        };
+        if let Some(kid) = registering
+            && let Some(why) = hle.join_refusal(kid)
+        {
+            eprintln!(
+                "live: xnet: key for session {} refused: {why}",
+                live_proto::sign::hex(&kid)
+            );
+            let outputs = capture.then(|| Outputs {
+                zeroed: Vec::new(),
+                writes: Vec::new(),
+                alloc: None,
+            });
+            return (Performed::Return(JOIN_REFUSED), outputs);
+        }
         let (value, captured) = network::capture(capture, || {
             hle.network.invoke(op, args, ctx.thread_id, ctx.runtime())
         });

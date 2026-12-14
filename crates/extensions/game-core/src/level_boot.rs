@@ -9,7 +9,7 @@
 //! call normally gets answered here with the same three calls building campaign
 //! options (mode 1) for the requested scenario and difficulty, filled the way
 //! the main menu's own campaign start (`0x23643f`) fills them. A
-//! rendered retail campaign uses the main-menu cache and opens the retail loading
+//! rendered campaign with a local profile uses the menu cache and opens the loading
 //! widget at the root screen request. Its completed load queues the requested
 //! options. A multiplayer map gets mode 2 options filled the way the game's session
 //! start (`0x6ec80`) fills them for a local game, with a default Slayer
@@ -210,6 +210,9 @@ pub struct Request {
     pub options: Option<Vec<u8>>,
 }
 
+/// The game variant setting for the time limit in seconds, 0 for none.
+const VARIANT_TIME_LIMIT: u32 = 10;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BootVariant {
     record: variants::GameVariant,
@@ -237,6 +240,37 @@ impl Request {
         }
         self.variant = Some(BootVariant { record, script: bundle.ir()? });
         Ok(())
+    }
+
+    /// Use a stock game type by name (the names `h2 sim` and the dedicated
+    /// host's `--variant` take: slayer, oddball, juggernaut, king, ctf,
+    /// assault, territories; none is Slayer) for a local multiplayer boot,
+    /// with the time limit in seconds and the score to win it is given
+    /// (0 for none).
+    pub fn set_stock_variant(
+        &mut self,
+        name: Option<&str>,
+        time_limit: Option<u32>,
+        score_limit: Option<u32>,
+    ) -> Result<()> {
+        let ty = match name {
+            Some(n) => {
+                let t = sim_bench::config::GameType::parse(n).map_err(anyhow::Error::msg)?;
+                variants::GameType::from_list_index(t.list_index())
+            }
+            None => Some(variants::GameType::Slayer),
+        }
+        .context("no such game type")?;
+        let mut v = variants::GameVariant::stock(ty).context("no stock record for that game type")?;
+        if let Some(secs) = time_limit {
+            v.set(variants::SettingId(VARIANT_TIME_LIMIT), secs as i32)
+                .map_err(|e| anyhow::anyhow!("the time limit: {e}"))?;
+        }
+        if let Some(score) = score_limit {
+            let id = ty.score_setting().context("this game type has no score to win")?;
+            v.set(id, score as i32).map_err(|e| anyhow::anyhow!("the score to win: {e}"))?;
+        }
+        self.set_variant(&variants::portable::export(&v))
     }
 
     /// The request for a recorded game: its options block as the game held
@@ -527,64 +561,73 @@ enum Choice<'a> {
     Elsewhere(anyhow::Error),
 }
 
-/// The store level `n` names among `levels`: its stem, its map's name
+/// Whether store level `l` is the one `n` names: its stem, its map's name
 /// (`halo3_zanzibar`, `halo1_a30`) or its scenario's basename.
-fn find_store<'a>(levels: &'a [crate::sandbox::StoreLevel], n: &str) -> Option<&'a crate::sandbox::StoreLevel> {
-    levels.iter().find(|l| {
-        l.stem.eq_ignore_ascii_case(n)
-            || l.map().eq_ignore_ascii_case(n)
-            || l.scenario.rsplit('\\').next().is_some_and(|b| b.eq_ignore_ascii_case(n))
-    })
+fn names_store(l: &crate::sandbox::StoreLevel, n: &str) -> bool {
+    l.stem.eq_ignore_ascii_case(n)
+        || l.map().eq_ignore_ascii_case(n)
+        || l.scenario.rsplit('\\').next().is_some_and(|b| b.eq_ignore_ascii_case(n))
 }
 
-/// Chooses between the disc's maps and the store's levels for `name`: a name
+/// The store level `n` names among `levels` (first match).
+fn find_store<'a>(levels: &'a [crate::sandbox::StoreLevel], n: &str) -> Option<&'a crate::sandbox::StoreLevel> {
+    levels.iter().find(|l| names_store(l, n))
+}
+
+/// Every store level `n` names: more than one is a name two games share.
+fn store_hits<'a>(levels: &'a [crate::sandbox::StoreLevel], n: &str) -> Vec<&'a crate::sandbox::StoreLevel> {
+    levels.iter().filter(|l| names_store(l, n)).collect()
+}
+
+/// Chooses between the disc's maps and the store's levels for `name`, read
+/// as every resolver reads it (`level_store::key::parse_map_ref`): a name
 /// qualified by its source (`halo2/beavercreek`, `halo1/beavercreek`,
-/// `halo3/guardian`: `halo2` is the disc, any other the store's folder of that
-/// game) is that source's; a bare name that both the disc and the store hold is
-/// an error naming both qualified choices.
+/// `halo3/guardian`, or a store map's file name `halo3_guardian`: `halo2` is
+/// the disc, any other the store's folder of that game) is that source's; a
+/// bare name that more than one source holds (the disc and the store, or two
+/// games' store levels) is an error naming each qualified choice.
 fn choose<'a>(disc: &'a [DiscLevel], data_root: Option<&Path>, name: &str) -> Result<Choice<'a>> {
-    use level_store::key::Game;
+    use level_store::key::{MapRef, parse_map_ref};
     let n = name.trim().trim_end_matches(".map");
-    let qualified = n.split_once(['/', '\\']).filter(|(source, bare)| {
-        !bare.is_empty()
-            && !bare.contains(['/', '\\'])
-            && (source.eq_ignore_ascii_case("halo2") || Game::from_dir(source).is_some())
-    });
-    if let Some((source, bare)) = qualified {
-        let Some(game) = Game::from_dir(source) else {
-            return pick(disc, bare).map(Choice::Disc);
-        };
-        let Some(root) = data_root else {
-            bail!("no level {n:?}: there is no data directory to hold the {} store levels", game.dir());
-        };
-        let all = crate::sandbox::game_levels(root, game);
-        let Some(level) = find_store(&all, bare) else {
-            let mut stems: Vec<&str> = all.iter().map(|l| l.stem.as_str()).collect();
-            stems.sort_unstable();
-            bail!(
-                "no level {n:?}: the store's {} folder has {}",
-                game.dir(),
-                if stems.is_empty() { "no levels".to_owned() } else { stems.join(", ") }
-            );
-        };
-        return Ok(Choice::Store(level.clone()));
-    }
-    let on_disc = pick(disc, n);
+    let bare = match parse_map_ref(n) {
+        MapRef::Disc(bare) => return pick(disc, bare).map(Choice::Disc),
+        MapRef::Store(game, bare) if n.contains(['/', '\\']) => {
+            let Some(root) = data_root else {
+                bail!("no level {n:?}: there is no data directory to hold the {} store levels", game.dir());
+            };
+            let all = crate::sandbox::game_levels(root, game);
+            let Some(level) = find_store(&all, bare) else {
+                let mut stems: Vec<&str> = all.iter().map(|l| l.stem.as_str()).collect();
+                stems.sort_unstable();
+                bail!(
+                    "no level {n:?}: the store's {} folder has {}",
+                    game.dir(),
+                    if stems.is_empty() { "no levels".to_owned() } else { stems.join(", ") }
+                );
+            };
+            return Ok(Choice::Store(level.clone()));
+        }
+        // A store map's file name (`halo3_guardian`) is a bare name here: the
+        // installed campaigns and Map Pack maps are tried before the store.
+        MapRef::Store(..) | MapRef::Bare(_) => n,
+    };
+    let on_disc = pick(disc, bare);
     let in_store = data_root.map(crate::sandbox::store_levels);
-    let store = in_store.as_deref().and_then(|l| find_store(l, n));
-    match (on_disc, store) {
-        (Ok(d), Some(s)) => bail!(
-            "level {n:?} is both Halo 2's {} map on the disc and the {} level {} in the store: \
-             say which, --level halo2/{} for the disc's or --level {}/{} for the store's",
-            d.name,
-            s.folder,
-            s.stem,
-            d.name,
-            s.folder,
-            s.stem
-        ),
-        (Ok(d), None) => Ok(Choice::Disc(d)),
-        (Err(e), _) => Ok(Choice::Elsewhere(e)),
+    let hits = in_store.as_deref().map(|l| store_hits(l, bare)).unwrap_or_default();
+    let disc_choice = on_disc.as_ref().ok().map(|d| format!("halo2/{}", d.name));
+    let choices: Vec<String> = disc_choice
+        .into_iter()
+        .chain(hits.iter().map(|s| format!("{}/{}", s.folder, s.stem)))
+        .collect();
+    if choices.len() > 1 {
+        bail!(
+            "level {n:?} is more than one level; say which: {}",
+            choices.iter().map(|c| format!("--level {c}")).collect::<Vec<_>>().join(" or ")
+        );
+    }
+    match on_disc {
+        Ok(d) => Ok(Choice::Disc(d)),
+        Err(e) => Ok(Choice::Elsewhere(e)),
     }
 }
 
@@ -603,6 +646,65 @@ fn store_level_request(level: &crate::sandbox::StoreLevel, difficulty: Difficult
         variant: None,
         options: None,
     })
+}
+
+/// The names of every multiplayer map there is, as `--level` and a match
+/// file's `map` take them: the disc's (`ascension`; `halo2/ascension` when a
+/// store level shares the stem, [`choose`]) then the store's, qualified by
+/// game (`halo1/bloodgulch`, `halo3/guardian`), each once.
+pub fn multiplayer_names(disc: &Path, data_root: Option<&Path>) -> Result<Vec<String>> {
+    let on_disc: Vec<String> = disc_levels(disc)?
+        .into_iter()
+        .filter(|l| l.kind == Kind::Multiplayer)
+        .map(|l| l.name)
+        .collect();
+    let store: Vec<(String, String)> = data_root
+        .map(crate::sandbox::store_levels)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|l| l.kind == Kind::Multiplayer)
+        .map(|l| (l.folder.to_owned(), l.stem))
+        .collect();
+    Ok(qualified_names(&on_disc, &store))
+}
+
+/// [`multiplayer_names`] over the disc's multiplayer names and the store's
+/// `(game folder, stem)` pairs.
+fn qualified_names(on_disc: &[String], store: &[(String, String)]) -> Vec<String> {
+    let mut disc: Vec<String> = on_disc
+        .iter()
+        .map(|n| {
+            if store.iter().any(|(_, stem)| stem.eq_ignore_ascii_case(n)) {
+                format!("halo2/{n}")
+            } else {
+                n.clone()
+            }
+        })
+        .collect();
+    disc.sort();
+    disc.dedup();
+    let mut levels: Vec<String> = store.iter().map(|(game, stem)| format!("{game}/{stem}")).collect();
+    levels.sort();
+    levels.dedup();
+    disc.extend(levels);
+    disc
+}
+
+/// A request for a store multiplayer level, given the id and hosted
+/// scenario the installed map list holds for it (`hosted`: map name to
+/// `(list map id, scenario)`, `crate::new_maps::hosted_level`): the ids a
+/// System Link lobby hosts it by. A request that already has a map id, a
+/// campaign level, or a map the list does not hold is returned as it is.
+pub fn with_hosted_catalogue(mut req: Request, hosted: &dyn Fn(&str) -> Option<(u32, String)>) -> Request {
+    if req.kind == Kind::Multiplayer
+        && req.map == u32::MAX
+        && let Some((id, scenario)) = hosted(&req.name)
+        && scenario.len() < OPT_PATH_LEN as usize
+    {
+        req.map = id;
+        req.scenario = scenario;
+    }
+    req
 }
 
 /// Resolves `name` against the disc's campaign and multiplayer maps, then,
@@ -1249,7 +1351,7 @@ pub fn install(
     let Some(req) = req else { return Ok(()) };
     rt.memory().map_zeroed(BUFFER, 0x2000, Permissions::RW)?;
     let editor = editor();
-    if loading_widget::eligible(&req, show_campaign_loading, editor) {
+    if loading_widget::eligible(&req, show_campaign_loading, editor, local_profile) {
         rt.memory().set_u8(REQUEST_TAKEN, loading_widget::ARMED)?;
         logging::info!(target: "level_boot", "widget: armed for {} (waiting for the shell's root-screen request at 0x1484df)", req.name);
         registry.add(&loading_widget::CampaignWidget(req, local_profile))
@@ -1260,9 +1362,8 @@ pub fn install(
         logging::warn!(target: "level_boot", "no generated entry at {REQUEST_MAINMENU:#x}; hook skipped");
         return Ok(());
     };
-    let sign_in = local_profile && loading_widget::player_campaign(&req, show_campaign_loading, editor);
     registry
-        .add(&MenuRequest { request: req, original: menu, sign_in })
+        .add(&MenuRequest { request: req, original: menu })
         .map_err(|e| anyhow::anyhow!("level boot menu: {e}"))?;
     Ok(())
 }
@@ -1270,7 +1371,6 @@ pub fn install(
 /// Replaces the first main-menu request in the feature plan. Sharing the
 /// registry chain lets `frame-items` observe both sides of this call.
 struct MenuRequest {
-    sign_in: bool,
     request: Arc<Request>,
     original: Arc<OriginalHandler>,
 }
@@ -1287,7 +1387,6 @@ impl hooks::Feature for MenuRequest {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         let request = Arc::clone(&self.request);
         let original = Arc::clone(&self.original);
-        let sign_in = self.sign_in;
         b.raw().implement(
             &guest_layout::points::LOOP_TRANSITION_MAP,
             "start the requested level",
@@ -1295,7 +1394,7 @@ impl hooks::Feature for MenuRequest {
                 if !take_level_request(&mut ctx.runtime().memory())? {
                     return Ok(original.invoke(cpu, ctx, REQUEST_MAINMENU));
                 }
-                request_level(cpu, ctx, Arc::clone(&request), sign_in)
+                request_level(cpu, ctx, Arc::clone(&request))
             },
         );
         Ok(())
@@ -1365,7 +1464,7 @@ fn not_requested_note(name: &str, mode: u32, write_failures: u64) -> String {
 /// options at [`BUFFER`], then return as the original does (`ret 4`, ESI
 /// preserved; the game's functions preserve the other callee-saved
 /// registers).
-fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>, sign_in: bool) -> Result<TransferAbi, GuestFault> {
+fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>) -> Result<TransferAbi, GuestFault> {
     let rt = Arc::clone(ctx.runtime());
     let mem = rt.memory();
     let ret_pc = mem.u32(cpu.esp)?;
@@ -1380,18 +1479,6 @@ fn request_level(cpu: &mut CpuAbi, ctx: &mut ExecCtx, req: Arc<Request>, sign_in
         req.campaign as i32,
         req.map as i32
     );
-    if sign_in {
-        // Imported missions bypass the retail loading widget. Pause still
-        // needs the controller's signed-in player. request_mainmenu pops reason.
-        let mut writes = Writes::default();
-        if !fill_options(&mut writes, BUFFER, &req) {
-            logging::warn!(target: "level_boot", "could not write the options; loading the main menu");
-            return Ok(TransferAbi::jump(REQUEST_MAINMENU));
-        }
-        return hooks::entry::start_with(cpu, ctx, REQUEST_MAINMENU, move |cx| {
-            Box::pin(loading_widget::start_campaign(cx, writes, true, 4))
-        });
-    }
     let entry = Entry { ret_pc, esp: cpu.esp, esi: cpu.esi };
     let todo = steps_for(&req).into();
     run_from(cpu, ctx, req, todo, entry)
@@ -1475,6 +1562,24 @@ fn run_from(
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
+
+
+    #[test]
+    fn a_stock_variant_takes_its_time_and_score_limits() {
+        let mut req = mp_request();
+        req.set_stock_variant(Some("Slayer"), Some(0), Some(0)).unwrap();
+        let rec = &req.variant.as_ref().unwrap().record;
+        assert_eq!(rec.get(variants::SettingId(10)), Some(0));
+        assert_eq!(rec.get(variants::SettingId(2)), Some(0));
+        let mut ctf = mp_request();
+        ctf.set_stock_variant(Some("ctf"), Some(600), None).unwrap();
+        let rec = &ctf.variant.as_ref().unwrap().record;
+        assert_eq!(rec.get(variants::SettingId(10)), Some(600));
+        assert!(mp_request().set_stock_variant(Some("nonsense"), None, None).is_err());
+        let mut campaign = mp_request();
+        campaign.kind = Kind::Campaign;
+        assert!(campaign.set_stock_variant(None, Some(0), None).is_err());
+    }
 
     #[test]
     fn editor_mode_holds_the_loaded_level_only_when_asked() {
@@ -2067,7 +2172,49 @@ mod tests {
         let e = choose(&l, root, "halo3/lockout").unwrap_err().to_string();
         assert!(e.contains("no levels"), "{e}");
         assert!(choose(&l, root, "halo2/bloodgulch").is_err(), "the disc has no bloodgulch");
+        // A bare name two games' store levels share lists both choices.
+        crate::new_maps::tests::store_level_in(&dir, "halo1", "shared", "multiplayer", "disc", r"levels\ce\shared");
+        crate::new_maps::tests::store_level_in(&dir, "halo3", "shared", "multiplayer", "disc", r"levels\shared");
+        let e = choose(&l, root, "shared").unwrap_err().to_string();
+        assert!(e.contains("--level halo1/shared") && e.contains("--level halo3/shared"), "{e}");
+        assert!(matches!(choose(&l, root, "halo3/shared").unwrap(), Choice::Store(s) if s.folder == "halo3"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_store_level_is_hosted_by_its_installed_catalogue_entry() {
+        let dir = std::env::temp_dir().join(format!("h2-hosted-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        crate::new_maps::tests::store_level_in(&dir, "halo3", "guardian", "multiplayer", "disc", r"levels\guardian");
+        let r = store_request(&dir, "halo3_guardian", Difficulty::Normal).unwrap();
+        assert_eq!(r.map, u32::MAX, "the store alone has no list id");
+        let hosted = |m: &str| (m == "halo3_guardian").then(|| (0x77, r"scenarios\multi\halo3_guardian\halo3_guardian".to_owned()));
+        let h = with_hosted_catalogue(r.clone(), &hosted);
+        assert_eq!((h.map, h.scenario.as_str()), (0x77, r"scenarios\multi\halo3_guardian\halo3_guardian"));
+        assert_eq!(h.name, r.name);
+        let other = Request { name: "halo3_nowhere".into(), ..r.clone() };
+        assert_eq!(with_hosted_catalogue(other.clone(), &hosted), other, "a map the list lacks stays as it was");
+        let campaign = Request { kind: Kind::Campaign, ..r };
+        assert_eq!(with_hosted_catalogue(campaign.clone(), &hosted), campaign);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn every_multiplayer_map_is_named_once_and_the_names_resolve() {
+        let disc = ["lockout".to_string(), "ascension".to_string()];
+        let store = [
+            ("halo3".to_string(), "guardian".to_string()),
+            ("halo1".to_string(), "lockout".to_string()),
+            ("halo1".to_string(), "bloodgulch".to_string()),
+        ];
+        assert_eq!(
+            qualified_names(&disc, &store),
+            ["ascension", "halo2/lockout", "halo1/bloodgulch", "halo1/lockout", "halo3/guardian"]
+        );
+        assert_eq!(qualified_names(&disc, &[]), ["ascension", "lockout"]);
+        // Each name picks the one level: the qualified disc name is the disc's.
+        let l = levels();
+        assert!(matches!(choose(&l, None, "halo2/lockout").unwrap(), Choice::Disc(d) if d.name == "lockout"));
     }
 
     #[test]

@@ -1,0 +1,15 @@
+[package]
+name = "device-pack"
+description = "Device bundle layout, disc selection and cross-platform clang module packer"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+guest-layout = { path = "../../hooking/guest-layout" }
+recomp = { path = "../../runtime/recomp", features = ["clang-build"] }
+xiso.workspace = true
+
+[lints]
+workspace = true

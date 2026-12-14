@@ -2051,6 +2051,7 @@ fn load_ready(
         let sun = light.cluster_sun(baked.as_ref());
         let clusters = crate::native_cluster_glue::install(&mut set, &device, crate::native_cluster_glue::Level {
             map: &mut map,
+            world: &world,
             name: &key.map,
             bsp_tag,
             lightmap: bsps.get(index).and_then(|b| b.1),
@@ -2071,6 +2072,26 @@ fn load_ready(
                 None
             }
         };
+        // Lighting Dynamic's irradiance probe volume (dynamic-cluster-light.md,
+        // "Probe volume"): the structure's own geometry, each material's
+        // bounce colour and glow, and the baked lights the cluster set
+        // holds, traced once here. A Halo 1 or Halo 3 level has no Halo 2
+        // shader tags to read the materials from: its clusters keep their
+        // hemisphere until its source supplies albedo.
+        if foreign.is_empty() && h3_bundle.is_none() {
+            let (lights, interiors) = published
+                .as_ref()
+                .map(|c| {
+                    let set = c.lock().unwrap_or_else(|e| e.into_inner());
+                    (set.lights(), set.interiors(native_render::level_world::gi_volume::INTERIOR_OPENNESS))
+                })
+                .unwrap_or_default();
+            let to_sun = light.sky_sun.as_ref().map_or(native_render::sky_visibility::STAND_IN_SUN, |s| s.to_sun);
+            match native_render::level_world::gi_volume::for_level(&mut map, &mut files, &world, &layer3.shaders, interiors, lights, to_sun, true) {
+                Some(volume) => set.install_volume(&device, &queue, Arc::new(volume)),
+                None => logging::debug!(target: "native_world", "{} BSP {}: no structure triangle for Dynamic's probe volume", key.map, key.index),
+            }
+        }
         let rejections = top_rejections(&refused);
         let summary = format!(
             "{} BSP {} at {:#010x}: {} of {} materials native ({} of them drawn by the Halo 1/3 renderers; a material with no layer-3 pass counts: retail draws nothing for it); {} draws in {} batches, {} parts, in {:.1} s; {} BSP material slots, {} geometry sections skipped; top material rejections: {:?}",

@@ -102,6 +102,22 @@ typedef struct H2GenResume {
 /* The IR passes ran with imprecise-faults (crates/recompiler/opt): a memory
  * fault's exit has exact EIP and registers, EFLAGS as it happens to be. */
 #define H2GEN_FEATURE_IMPRECISE_FAULTS 128u
+/* No live guest code reads MXCSR's sticky flags, and the native SSE
+ * arithmetic stops computing PE (H2_SSE_RUN_NF); no live guest code reads
+ * the x87 PE flag or C1, and native x87 arithmetic and fsqrt stop
+ * computing them (h2x87n_arith_nf, h2x87n_unary_nf).
+ * docs/recompiler/emit/fp-unread-flags.md. Each is 0 in a build without that
+ * native path, whose module keeps every flag exact. */
+#if H2_SSE_NATIVE
+#define H2GEN_FEATURE_SSE_FLAGS_UNREAD 256u
+#else
+#define H2GEN_FEATURE_SSE_FLAGS_UNREAD 0u
+#endif
+#if H2_X87_NATIVE
+#define H2GEN_FEATURE_X87_FLAGS_UNREAD 512u
+#else
+#define H2GEN_FEATURE_X87_FLAGS_UNREAD 0u
+#endif
 typedef struct H2GenModule {
     uint32_t abi_version, entry_count, resume_count, features;
     const H2GenEntry *entries;
@@ -247,6 +263,9 @@ static inline uint32_t h2i_emms(CpuAbi *cpu) {
  * h2simd.h returning 1 on #XM. Results written only on success. */
 #define H2_SSE_RES(r) ((r) ? H2SHIM_SIMD_EXCEPTION : 0u)
 #define H2_SSE_RUN(host, name, cpu, ...) H2_SSE_RES(h2sn_##name##_mode(host, &(cpu)->mxcsr, __VA_ARGS__))
+/* The same where MXCSR's flags are unread (H2GEN_FEATURE_SSE_FLAGS_UNREAD):
+ * equal results, PE left alone on the fast path. */
+#define H2_SSE_RUN_NF(host, name, cpu, ...) H2_SSE_RES(h2sn_##name##_nf(host, &(cpu)->mxcsr, __VA_ARGS__))
 #define H2_SSE_SS(op, impl)                                                           \
     static inline uint32_t h2i_sse_##op(CpuAbi *cpu, h2u128 a, uint32_t b, h2u128 *out) { \
         return H2_SSE_RES(impl(&cpu->mxcsr, a, b, out));                   \

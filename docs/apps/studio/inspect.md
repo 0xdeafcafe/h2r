@@ -355,7 +355,11 @@ the named stage builds its uniforms.
 | `glow.lights` (built) | 1 | under Lighting Dynamic, whether glowing objects cast their glow lights (1) or not (0), for an A/B ([glow-lights.md](../../engine/native-render/lighting/glow-lights.md)) | `native_render::glow_lights` | nothing |
 | `glow.lights.scale` (built) | 2 | a multiplier on every glow light's colour | `native_render::glow_lights` | nothing |
 | `emitted.lights` (built) | 1 | under Lighting Dynamic, whether plasma bolts in flight and shield hits and pops cast their lights (1) or not (0) ([emitted-lights.md](../../engine/native-render/lighting/emitted-lights.md)) | `native_render::glow_lights` | nothing |
+| `lights.budget` (built) | 20 | under Lighting Dynamic, how many of the game's own lights a view ranks at full weight (3: retail's, which fades muzzle flashes and blasts out; at most 32) ([dynamic-lighting.md](../../engine/native-render/lighting/dynamic-lighting.md), "Gunfire and explosions") | `native_render::glow_lights` | nothing |
 | `flashlight.spot` (built) | 1 | under Lighting Dynamic, whether the first-person flashlight draws as a gelled spot (1) or with retail's program (0) ([flashlight-spot.md](../../engine/native-render/lighting/flashlight-spot.md)) | `native_render::glow_lights` | nothing |
+| `dynamic.ambient`, `dynamic.sun`, `dynamic.sun_saturation` (built) | 0.6, 1, 0.3 | under Dynamic, scales on every cluster's sky hemisphere and sun, and how much of the sky light's hue the sun keeps (0 white) ([dynamic-cluster-light.md](../../engine/native-render/lighting/dynamic-cluster-light.md), "Dials") | `native_render::cluster_light::dials` | nothing |
+| `dynamic.gi`, `dynamic.gi.bounce`, `dynamic.gi.fill` (built) | 1, 1, 0.25 | under Dynamic, 1 lights interiors from the probe volume (the sky's, the sun's bounce and the glow and baked lights, traced at load) and 0 from each cluster's hemisphere; the bounce's scale; the share of the hemisphere kept where no sky is seen ([dynamic-cluster-light.md](../../engine/native-render/lighting/dynamic-cluster-light.md), "Probe volume") | `native_render::cluster_light::dials` | nothing |
+| `exposure.lock` (built) | NaN | under Dynamic, holds the exposure at these stops; NaN runs the adaptive law. For measures against Retail | `native_render::exposure` | nothing |
 | `nobake.sun`, `nobake.sky` (built) | 0.9, 1.4 | under Dynamic on a BSP with no bundle, the sky sun's strength in page units and the sky term's gain (both **Guess**; [dynamic-live-gi.md](../../engine/native-render/lighting/dynamic-live-gi.md), "No bake") | `native_render::nobake` | nothing |
 | `sky.authored`, `sky.cloud`, `sky.repaint` (built; NaN is the item's) | NaN (0.6, 0.5, 0.5) | under Dynamic, the painted sky's share against the model; how far cloud cover dims and greys the sky light; the dome's tint (read by nothing yet) | `native_render::atmosphere` | the map's `sky-light` item, by **Save to scenario...** |
 | `atmo.rayleigh`, `atmo.mie`, `atmo.albedo`, `atmo.scale` (built; NaN is the item's) | NaN (1, 1, 0.3, 0.05) | under Dynamic, the model's Rayleigh and Mie scales, the ground albedo, and km of air a world unit | `native_render::atmosphere` | the same |
@@ -384,16 +388,14 @@ The listing grows so a client can draw a row without a table of its own:
 
 ## Views
 
-`render.mode` (and Studio's `inspect.mode`) chooses how the game draws
-the scenario: the default **Lit** view is the finished game picture, the
-geometry and lighting groups inspection views, each private to the
-editor view and leaving the simulation unchanged. In the World
-the View menu's **Shading** picks the views it offers (Game, Flat,
-Lightmap only, Texel density, Collision: [frame.md](frame.md#one-world)); the rest are
-reached through the API.
-Every view but Lit draws the structure with the fixed pass from each batch's base map and lightmap page, in the game's view too (`GpuWorld::write_debug_frame`): the first such `render.mode` reloads the world with them bound (`debug_mode::take_world_reload`), and the structure's passes in other layers stand aside (`debug_mode::world_debug_view`), only while the world that draws is one with the maps (`GpuWorld::draws_debug_view` notes it; a replacement built but not yet published leaves the older world's layers whole). A layer stage drops those runs for the frame it records and draws the runs it was made with when recorded again (`LayerViewPass::record`).
-Cut-out materials keep their holes: each material's layer-3 alpha test (`cutouts::world_layer3_cutouts`, read once a view is asked; a later shader level of the material, a synthetic slot, takes its base material's) runs in the casters' test (`sun_tiles_gpu::CUT_TEST_WGSL`; [native-shadows.md](../../engine/native-render/lighting/native-shadows.md#cutout-casters)), each split-screen view copies its own frame block in draw order, into its own rectangle, and a lake mirror's replay draws the view from the mirrored camera, clipped at the water plane (`GpuWorld::write_debug_frame_rows`, `WorldPass::mirrored_draws`).
-Objects but the 3D sky's draw a flat grey in `lightmap`, `lightmap_seams`, `lightmap_density` and `flat` (`debug_mode::objects_grey`; `PixelOptions::debug_grey`, `object_program::debug_grey_module`, chosen in `LitObjects::request_draw`), as their base map is a stage of a translated program; first-person draws and widget models keep their colour.
+Use `render.mode` or Studio’s `inspect.mode` to choose how the game draws
+the scenario. **Lit** shows the finished game picture by default. Geometry
+and lighting inspection views are private to the editor and leave the
+simulation unchanged.
+
+In World, [View → Shading](frame.md#one-world) offers Game, Flat,
+Lightmap only, Texel density and Collision. The API exposes the remaining
+views.
 
 | View group | Modes | API projection |
 |---|---|---|

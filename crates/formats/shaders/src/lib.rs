@@ -51,9 +51,11 @@ pub(crate) mod common {
         rest
     }
 
-    /// The varyings struct, with or without flat colour interpolation.
-    pub fn varyings_struct(flat: bool) -> String {
+    /// The varyings struct, with or without flat colour interpolation, and
+    /// with the vertex's world normal at location 9 where `normal`.
+    pub fn varyings_struct(flat: bool, normal: bool) -> String {
         let interp = if flat { " @interpolate(flat)" } else { "" };
+        let normal = if normal { "    @location(9) n: vec3f,\n" } else { "" };
         format!(
             "struct XboxVaryings {{
     @builtin(position) @invariant position: vec4f,
@@ -66,7 +68,7 @@ pub(crate) mod common {
     @location(6) t2: vec4f,
     @location(7) t3: vec4f,
     @location(8) fog: f32,
-}}
+{normal}}}
 "
         )
     }
@@ -92,9 +94,11 @@ pub fn link(
     if vertex.flat_shading != pixel.flat_shading {
         return Err(LinkError::FlatMismatch);
     }
+    // The world normal travels where either side asks for it: a vertex
+    // program without it leaves it zero, which the pixel side reads as none.
     Ok(format!(
         "{}{}{}",
-        common::varyings_struct(vertex.flat_shading),
+        common::varyings_struct(vertex.flat_shading, vertex.world_normal || pixel.world_normal),
         vertex.body,
         pixel.body
     ))

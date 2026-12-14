@@ -201,6 +201,19 @@ fn before_transparents(slot: Slot) -> bool {
     matches!(slot, Slot::Opaque | Slot::AfterOpaque | Slot::AfterLights)
 }
 
+/// Smoke keeps the opaque depth under it. Only a single full view can
+/// use the whole-target contact pass with this camera's lens.
+pub(super) fn contact_view(set: &Set, cameras: &Cameras) -> Option<u8> {
+    let [(view, camera)] = cameras.views.as_slice() else { return None };
+    let (w, h) = super::GUEST;
+    if guest_rect(camera)? != (0, 0, w, h) {
+        return None;
+    }
+    set.systems.iter().any(|s| {
+        !s.births.is_empty() && s.first_person.is_none_or(|v| v == *view) && particle_light::lit_blend(s.blend)
+    }).then_some(*view)
+}
+
 /// The particle stage of each game view, by the index of the op it
 /// follows, from the set that sealed with this frame.
 pub(crate) fn plan(frame: &Frame, cameras: &Cameras) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
@@ -732,6 +745,29 @@ mod tests {
 
     fn bitmap(tag: u32) -> Arc<SpriteBitmap> {
         Arc::new(SpriteBitmap { tag, image: Image::solid([255, 128, 0, 255]) })
+    }
+
+    #[test]
+    fn only_a_full_view_with_its_own_blended_sprites_takes_contact_early() {
+        let mut cameras = cameras();
+        let mut set = Set { systems: vec![system(&bitmap(1), 1)] };
+        assert_eq!(contact_view(&set, &cameras), None);
+        cameras.views.truncate(1);
+        assert_eq!(contact_view(&set, &cameras), Some(0));
+        set.systems[0].first_person = Some(1);
+        assert_eq!(contact_view(&set, &cameras), None);
+        set.systems[0].first_person = Some(0);
+        for blend in Blend::ALL {
+            set.systems[0].blend = blend;
+            let smoke = matches!(blend, Blend::Alpha | Blend::MultiplyAdd | Blend::AlphaTint);
+            assert_eq!(contact_view(&set, &cameras), smoke.then_some(0));
+        }
+        set.systems[0].blend = Blend::Alpha;
+        cameras.views[0].1.viewport = [0, 0, 240, 640];
+        assert_eq!(contact_view(&set, &cameras), None);
+        cameras.views[0].1 = camera();
+        set.systems[0].births.clear();
+        assert_eq!(contact_view(&set, &cameras), None);
     }
 
     #[test]

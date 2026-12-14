@@ -5,6 +5,18 @@ Everything in this repository is either this project's own code and art
 and on what terms it ships. Nothing of the game itself ships: executables
 and maps come from each visitor's own disc.
 
+## Studio device marks
+
+The Devices tab uses the Apple, Meta and Xbox marks from
+[Simple Icons 11.15.0](https://github.com/simple-icons/simple-icons/tree/11.15.0/icons).
+The [collection](https://github.com/simple-icons/simple-icons/blob/11.15.0/LICENSE.md)
+is CC0. The brands and marks belong to Apple Inc., Meta Platforms, Inc.
+and Microsoft Corporation respectively. Their use identifies supported
+devices and implies no affiliation or endorsement.
+
+`crates/apps/studio/assets/fonts/device-marks.py` verifies the source
+SVGs and converts their paths to the three glyphs in `device-marks.ttf`.
+
 ## The game's media, under the Game Content Usage Rules
 
 | What | Where | Whose |

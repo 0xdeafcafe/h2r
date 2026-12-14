@@ -14,9 +14,9 @@ impl Provider for JobApi {
         vec![
             def(
                 m::DEVICE_BUILD,
-                "Preview a root device recipe, start it, read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data copies Apple discs or the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require Studio's H2_XBOX.",
-                r#"{"op":"preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Apple or Xbox Map Pack ISO or off","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","id?":"integer, required to cancel"}"#,
-                r#"{"command":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines"}"#,
+                "Open a target in Device builds without running it. Preview a root device recipe, start it (except setup), read status and output or cancel by id. Install builds and deploys. Run and debug use an installed app. Data copies Apple discs or the existing standalone Quest pack. Reload sends one checkout screen YAML to Apple or Xbox. iOS includes iPad. Xbox device actions require Studio's H2_XBOX.",
+                r#"{"op":"open|preview|start|status|cancel","target?":"ios|tvos|quest|quest-viewer|xbox","action?":"setup|build|install|run|debug|data|reload","device?":"device name, identifier or Xbox address","iso?":"Halo 2 ISO","mappack?":"Map Pack ISO or off","halo1?":"absolute Halo 1 ISO path","halo3?":"absolute Halo 3 ISO path","team?":"Apple team ID for signed build or install","external?":"boolean for Apple build or install","screen?":"content/ui/screens/<name>.yaml for reload","id?":"integer, required to cancel"}"#,
+                r#"{"opened?":"target requested in the UI","command?":"string","checkout?":"path for preview","id?":"integer","state?":"idle|running|cancelling|succeeded|failed|cancelled","target?":"string|null","action?":"string|null","elapsed_s?":"number","log?":"last 200 lines"}"#,
                 r#"{"op":"status"}"#,
             ),
             def(
@@ -104,8 +104,10 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
     let op = p.str("op")?;
     let allowed: &[&str] = match op {
         "preview" | "start" => &[
-            "op", "target", "action", "device", "iso", "mappack", "external", "screen",
+            "op", "target", "action", "device", "iso", "mappack", "halo1", "halo3", "team",
+            "external", "screen",
         ],
+        "open" => &["op", "target"],
         "cancel" => &["op", "id"],
         _ => &["op"],
     };
@@ -119,7 +121,7 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
     }
     job.poll();
     match op {
-        "preview" | "start" => {
+        "open" | "preview" | "start" => {
             let target = match p.str("target")? {
                 "ios" => Target::Ios,
                 "tvos" => Target::Tvos,
@@ -132,7 +134,12 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                     ));
                 }
             };
+            if op == "open" {
+                job.open_target = Some(target);
+                return Ok(json!({"opened":target.name()}));
+            }
             let action = match p.str("action")? {
+                "setup" => Action::Setup,
                 "build" => Action::Build,
                 "install" => Action::Install,
                 "run" => Action::Run,
@@ -141,28 +148,31 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                 "reload" => Action::Reload,
                 _ => {
                     return Err(invalid(
-                        "action must be build, install, run, debug, data or reload",
+                        "action must be setup, build, install, run, debug, data or reload",
                     ));
                 }
             };
-            if action == Action::Build && p.has("device") {
-                return Err(invalid("Build does not take a device."));
+            if matches!(action, Action::Build | Action::Setup) && p.has("device") {
+                return Err(invalid("Build and setup do not take a device."));
             }
             if action != Action::Reload && p.has("screen") {
                 return Err(invalid("Only reload takes a screen."));
             }
-            if !target.takes_iso(action) && (p.has("iso") || p.has("mappack")) {
+            let extras = p.has("mappack") || p.has("halo1") || p.has("halo3");
+            if !target.takes_iso(action) && (p.has("iso") || extras) {
                 return Err(invalid("This recipe does not take disc image paths."));
             }
-            if p.has("external")
+            if (p.has("external") || p.has("team"))
                 && !(target.apple() && matches!(action, Action::Build | Action::Install))
             {
-                return Err(invalid("Only an Apple build or install takes external."));
+                return Err(invalid(
+                    "Only an Apple build or install takes external or team.",
+                ));
             }
             let external = p.bool("external")?;
-            if p.has("mappack") && (external || !(target.apple() || target == Target::Xbox)) {
+            if extras && external {
                 return Err(invalid(
-                    "Use mappack with a bundled Apple build, Apple data transfer or Xbox build.",
+                    "Use Apple data transfer for extra discs with an external build.",
                 ));
             }
             let opts = Options {
@@ -170,6 +180,11 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                 device: p.opt_str("device")?.unwrap_or_default().into(),
                 iso: p.opt_str("iso")?.unwrap_or_default().into(),
                 mappack: p.opt_str("mappack")?.unwrap_or_default().into(),
+                halo1: p.opt_str("halo1")?.unwrap_or_default().into(),
+                halo3: p.opt_str("halo3")?.unwrap_or_default().into(),
+                team: p.opt_str("team")?.unwrap_or_default().into(),
+                // Only a local user can choose where private keys are created.
+                signing_dir: String::new(),
                 external,
                 screen: p.opt_str("screen")?.unwrap_or_default().into(),
             };
@@ -178,6 +193,12 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
                 .map_err(|e| err(code::INVALID_PARAMS, e))?;
             if op == "preview" {
                 return Ok(json!({"command":command, "checkout":checkout().map_err(refused)?}));
+            }
+            if action == Action::Setup {
+                return Err(err(
+                    code::REFUSED,
+                    "Start setup locally from Device builds or the terminal.",
+                ));
             }
             // Only the local UI may choose where to send Device Portal
             // credentials. An agent must use this Studio process's console.
@@ -202,7 +223,7 @@ fn device(app: &mut App, p: &P<'_>) -> Reply {
             }
             job.cancel().map_err(refused)?;
         }
-        _ => return Err(invalid("op must be preview, start, status or cancel")),
+        _ => return Err(invalid("op must be open, preview, start, status or cancel")),
     }
     Ok(json!({
         "command": job.command, "id": job.id, "state": job.state.name(),

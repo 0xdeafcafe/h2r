@@ -60,6 +60,9 @@ LEVEL OPTIONS
                          a campaign level's difficulty (default: normal, or
                          $H2_DIFFICULTY)
   --game-variant <PATH>  play a multiplayer level with this .h2variant
+  --variant <NAME>       play this stock game type (slayer, ctf, ...)
+  --time-limit <SECS>    the game variant's time limit, 0 for none
+  --endless              no time limit or score to win (multiplayer)
 
 MOVIE AND IMPORT OPTIONS
   --movies <PATH>  play the movies `h2 movies` installed there (default: the

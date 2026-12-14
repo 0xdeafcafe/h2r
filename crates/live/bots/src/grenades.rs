@@ -12,12 +12,12 @@
 //!   included, and goes off its fuse later.
 //!
 //! Halo 2 has no cooking: the fuse starts at the first touch, whatever the
-//! bot does. None of the numbers is read from the game yet: the grenade's
-//! projectile tag is reached through the globals' grenades block, which is
-//! not traced, and the gravity the projectile update applies (`0x000f9726`,
-//! docs/live/live-telemetry/live-telemetry.md) comes from a field not traced either.
-//! [`FRAG`] and [`PLASMA`] are assumed values, named as such, for a run to
-//! check (section "What needs a game run").
+//! bot does. The flight's speed, gravity, fuse and whether it sticks are
+//! read from the grenade's projectile tag, reached through the globals'
+//! grenades block ([`read_flight`], set each perception by [`set_flight`]);
+//! the bounce, the friction and the blast radius are not read.
+//! [`FRAG`] and [`PLASMA`] are assumed values, named as such, used for what
+//! does not read (section "What needs a game run").
 //!
 //! Pure and deterministic: the thrower's chance comes from its own seeded
 //! generator, and time is the game's tick (30 a second).
@@ -49,12 +49,111 @@ impl Kind {
             _ => None,
         }
     }
+    /// How this grenade flies: the loaded map's projectile tag's
+    /// ([`set_flight`]), else the assumed [`FRAG`] or [`PLASMA`].
     pub fn ballistics(self) -> Ballistics {
+        if let Some(read) = *FLIGHT.lock().unwrap_or_else(|e| e.into_inner()) {
+            return read[self.index()];
+        }
         match self {
             Kind::Frag => FRAG,
             Kind::Plasma => PLASMA,
         }
     }
+}
+
+/// The flight read from the loaded map's grenade projectiles, when it
+/// reads ([`read_flight`]).
+static FLIGHT: std::sync::Mutex<Option<[Ballistics; 2]>> = std::sync::Mutex::new(None);
+
+/// Sets what [`Kind::ballistics`] answers; `None` is the assumed values.
+pub fn set_flight(flight: Option<[Ballistics; 2]>) {
+    *FLIGHT.lock().unwrap_or_else(|e| e.into_inner()) = flight;
+}
+
+/// The engine's gravity (`f32`, world units a second squared: 4.1712594),
+/// which a projectile's air gravity scale multiplies
+/// (docs/games/h1/physics.md, "Gravity").
+const WORLD_GRAVITY: u32 = 0x0044_55d8;
+/// `proj` fields: the air gravity scale, the detonation timer's bounds
+/// (seconds), the initial velocity, and the material responses block
+/// (count at `+0x19c`, address after it, elements 0x58 apart, the response
+/// a `u16` at `+2`, 3 attaching).
+const PROJ_AIR_GRAVITY_SCALE: u32 = 0x164;
+const PROJ_TIMER: u32 = 0xd4;
+const PROJ_INITIAL_VELOCITY: u32 = 0x17c;
+const PROJ_RESPONSES: u32 = 0x19c;
+const RESPONSE_STRIDE: u32 = 0x58;
+const RESPONSE_ATTACH: u16 = 3;
+/// A projectile speed outside this (world units a second) is not one a
+/// hand throws.
+const THROWN_SPEED: std::ops::RangeInclusive<f32> = 0.5..=60.0;
+
+/// What the grenade projectile tags of the loaded map say of their flight:
+/// the speed it leaves at, the gravity it falls under (the world's times
+/// the projectile's scale), the fuse (the timer's mean) and whether it
+/// attaches. A grenade that does not read keeps its assumed values; `None`
+/// when no projectile reads at all.
+pub fn read_flight(m: &dyn guest_layout::memory::GuestMemory) -> Option<[Ballistics; 2]> {
+    let defs = crate::incoming::grenade_defs(m)?;
+    let world = m
+        .f32(WORLD_GRAVITY)
+        .ok()
+        .filter(|g| g.is_finite() && (0.5..=20.0).contains(g))
+        .unwrap_or(ASSUMED_GRAVITY);
+    let mut any = false;
+    let mut out = [FRAG, PLASMA];
+    for (b, def) in out.iter_mut().zip(defs) {
+        if let Some(read) = def.and_then(|def| flight_of(m, def, *b, world)) {
+            *b = read;
+            any = true;
+        }
+    }
+    any.then_some(out)
+}
+
+fn flight_of(
+    m: &dyn guest_layout::memory::GuestMemory,
+    def: guest_layout::handle::DatumHandle,
+    mut b: Ballistics,
+    world: f32,
+) -> Option<Ballistics> {
+    use guest_layout::tags::GroupTag;
+    use guest_layout::view::Tags;
+    let tag = Tags.entry(m, def).ok()??;
+    if tag.group(m).ok()? != GroupTag::from_chars(*b"proj") {
+        return None;
+    }
+    let proj = tag.address(m).ok().filter(|&a| a != 0)?;
+    let speed = m.f32(proj + PROJ_INITIAL_VELOCITY).ok()?;
+    if !THROWN_SPEED.contains(&speed) {
+        return None;
+    }
+    b.speed = speed;
+    if let Ok(scale) = m.f32(proj + PROJ_AIR_GRAVITY_SCALE)
+        && scale.is_finite()
+        && scale > 0.0
+    {
+        b.gravity = world * scale;
+    }
+    if let (Ok(lo), Ok(hi)) = (m.f32(proj + PROJ_TIMER), m.f32(proj + PROJ_TIMER + 4))
+        && lo.is_finite()
+        && hi.is_finite()
+        && lo >= 0.0
+        && hi >= lo
+        && hi > 0.0
+    {
+        b.fuse = 0.5 * (lo + hi);
+    }
+    if let (Ok(count), Ok(at)) = (m.i32(proj + PROJ_RESPONSES), m.u32(proj + PROJ_RESPONSES + 4))
+        && count > 0
+        && at != 0
+    {
+        let attaches = (0..count.min(64) as u32)
+            .any(|i| m.u16(at + i * RESPONSE_STRIDE + 2).is_ok_and(|r| r == RESPONSE_ATTACH));
+        b.sticks = attaches;
+    }
+    Some(b)
 }
 
 /// How a grenade flies.

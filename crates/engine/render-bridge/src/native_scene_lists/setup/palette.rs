@@ -167,6 +167,11 @@ fn blend(m: &dyn GuestMemory, matrix_rows: &[Matrix], blend: u32, entry: u32) ->
     Ok(result)
 }
 
+/// The pose the setup draws for `handle`: the sim's node matrices (body
+/// `+i16 [+0x116]`), or the drawn copy a speaking unit or the look adjust
+/// makes (`0x000bd7ca`..`0x000bd934`). `published`: the frame path takes
+/// the drawn copy the sim published ([`published_pose`]) and makes none
+/// itself; the dirty-pose check stays the walk's.
 pub(super) fn object_pose(
     m: &mut Staged<'_>,
     tags: u32,
@@ -178,9 +183,8 @@ pub(super) fn object_pose(
     definition: u32,
     hlmt: u32,
     sections: &[u8],
+    published: Option<&frame_scene::ObjectRecords>,
 ) -> Result<u32> {
-    let mut speaks = false;
-    let mut adjusts = false;
     if m.u16(at(body, 0x112)?)? != u16::MAX && m.u8(at(body, 0xb3)?)? == 0 {
         // The animation helper can clear the dirty bit and evaluate a pose.
         // Otherwise it returns the node pointer it was passed. A biped
@@ -198,15 +202,43 @@ pub(super) fn object_pose(
                 }
             }
         }
-        // Bipeds and vehicles (`0x000bd7ca`).
-        if m.u8(at(slot, 3)?)? <= 1 {
-            // `render.toggle pass.speaking_overlay off` draws the sim's
-            // pose instead (native_render::passes).
-            speaks = speaking(m, body)?
-                && native_render::passes::drawn(native_render::passes::Pass::SpeakingOverlay);
-            adjusts = adjusts_unit_nodes(m, body, definition)?;
+    }
+    let Some(published) = published else {
+        let (speaks, adjusts) = drawn_copy(m, body, slot, definition)?;
+        return pose_of(m, tags, objects, handle, model, body, hlmt, speaks, adjusts);
+    };
+    let pose = sim_pose(m, model, body)?.0;
+    match published.pose(handle) {
+        None => Ok(pose),
+        Some(frame_scene::DrawnPose::Matrices(bytes)) => {
+            m.write(overlay::MATRICES, bytes)?;
+            Ok(overlay::MATRICES)
+        }
+        Some(frame_scene::DrawnPose::Refused(why)) => {
+            if logging::once::first(format_args!("drawn pose refused\0{handle:#x}")) {
+                logging::warn!(target: "object_setup", "{handle:#010x}: its drawn pose did not build at publish: {why}");
+            }
+            refuse(PaletteRefusal::PublishedPose { object: handle })
         }
     }
+}
+
+/// Whether the unit at `body` draws a speaking copy and turns its nodes
+/// (`0x000bd7ca`, `0x00113260`): bipeds and vehicles whose animation
+/// state is set and not locked (`+0x112`, `+0xb3`).
+fn drawn_copy(m: &Staged<'_>, body: u32, slot: u32, definition: u32) -> Result<(bool, bool)> {
+    if m.u16(at(body, 0x112)?)? == u16::MAX || m.u8(at(body, 0xb3)?)? != 0 || m.u8(at(slot, 3)?)? > 1 {
+        return Ok((false, false));
+    }
+    // `render.toggle pass.speaking_overlay off` draws the sim's pose
+    // instead (native_render::passes).
+    let speaks = speaking(m, body)? && native_render::passes::drawn(native_render::passes::Pass::SpeakingOverlay);
+    Ok((speaks, adjusts_unit_nodes(m, body, definition)?))
+}
+
+/// The sim's pose (body `+i16 [+0x116]`) and the model's node count, or
+/// the refusal when the block cannot hold the model's nodes.
+fn sim_pose(m: &Staged<'_>, model: u32, body: u32) -> Result<(u32, u32)> {
     let nodes = m.u32(at(model, 0x48)?)?;
     let position = m.u16(at(body, 0x116)?)? as i16;
     let size = m.u16(at(body, 0x114)?)? as i16;
@@ -222,7 +254,24 @@ pub(super) fn object_pose(
             nodes,
         });
     }
-    let mut pose = at(body, position as u32)?;
+    Ok((at(body, position as u32)?, nodes))
+}
+
+/// The pose drawn for `handle` given whether it `speaks` and `adjusts`:
+/// the sim's, or the copy at [`overlay::MATRICES`] on `m`.
+#[allow(clippy::too_many_arguments)]
+fn pose_of(
+    m: &mut Staged<'_>,
+    tags: u32,
+    objects: Pool,
+    handle: u32,
+    model: u32,
+    body: u32,
+    hlmt: u32,
+    speaks: bool,
+    adjusts: bool,
+) -> Result<u32> {
+    let (mut pose, nodes) = sim_pose(m, model, body)?;
     if speaks {
         // Display only: the copy is drawn, the sim's pose is not written.
         pose = overlay::apply(m, &mut overlay::Kernel, body, model, hlmt, pose)?;
@@ -232,6 +281,24 @@ pub(super) fn object_pose(
         pose = adjust::apply(m, tags, objects, handle, body, hlmt, nodes, pose)?;
     }
     Ok(pose)
+}
+
+/// The drawn copy of `handle`'s pose (its render model hlmt `+4`): `None`
+/// when it draws the sim's, else the model's `nodes` matrices as
+/// [`object_pose`] makes them on `m`, which the caller drops
+/// (`publish_answers::pose`).
+pub(super) fn drawn_pose(m: &mut Staged<'_>, tags: u32, objects: Pool, handle: u32) -> Result<Option<Vec<u8>>> {
+    let body = objects.body(m, handle)?;
+    let definition = tag(m, tags, m.u32(body)?)?;
+    let (speaks, adjusts) = drawn_copy(m, body, objects.slot(m, handle)?, definition)?;
+    if !speaks && !adjusts {
+        return Ok(None);
+    }
+    let hlmt = tag(m, tags, m.u32(at(definition, 0x38)?)?)?;
+    let model = tag(m, tags, m.u32(at(hlmt, 4)?)?)?;
+    let pose = pose_of(m, tags, objects, handle, model, body, hlmt, speaks, adjusts)?;
+    let nodes = m.u32(at(model, 0x48)?)?;
+    Ok(Some(m.bytes(pose, nodes as usize * NODE_MATRIX_SIZE)?))
 }
 
 /// The unit state block at body `+i16 [body + field]`.

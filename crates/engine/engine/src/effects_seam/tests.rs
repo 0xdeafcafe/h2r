@@ -121,6 +121,7 @@ fn run_row(
     if let Some(objects) = objects {
         world.attach(Box::new(Objects(objects))).unwrap();
     }
+    world.attach(Box::new(sim_players::PlayersState::default())).unwrap();
     let lend: &'static Lend = Box::leak(Box::new(Lend(Mutex::new(Some(world)))));
     let ledger: &'static Mutex<Ledger> = Box::leak(Box::new(Mutex::new(Ledger::new())));
     let rows: &'static Rows<'static> =

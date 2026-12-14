@@ -573,8 +573,13 @@ typedef struct H2GenModule {
   on every direct-call module), `H2GEN_FEATURE_BLOCK_CLOCK` (64, §1.5 "The
   block clock"), `H2GEN_FEATURE_IMPRECISE_FAULTS` (128: a memory fault's
   exit leaves EFLAGS and its defined mask inexact; registers and EIP stay
-  exact; docs/runtime/block-clock-imprecise-faults.md), or 0. It was
-  `reserved`, always 0.
+  exact; docs/runtime/block-clock-imprecise-faults.md),
+  `H2GEN_FEATURE_SSE_FLAGS_UNREAD` (256: native SSE arithmetic does not
+  compute MXCSR's PE, which no live guest code reads) and
+  `H2GEN_FEATURE_X87_FLAGS_UNREAD` (512: native x87 arithmetic and `fsqrt`
+  do not compute PE and C1; both docs/recompiler/emit/fp-unread-flags.md; one
+  dispatch refuses modules that differ in them,
+  `RegistrationError::MixedFpFlags`), or 0. It was `reserved`, always 0.
 - **The entry table** (feature 8, on every module `h2gen.h` builds). The
   entry rows are sorted by address, and row `r` has entry index `r + 1`;
   0 is no entry, so a module has at most 65,535 rows. `pcmap` holds, for

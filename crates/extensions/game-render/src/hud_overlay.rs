@@ -734,6 +734,22 @@ fn fit_overlay(overlay: &mut Overlay, fit: Option<[f32; 4]>) {
     }
 }
 
+/// `overlay` placed in `fit`; with `widen` (a menu's list) the frame's
+/// pieces on a canvas edge grow to the window's edge, and its marks near
+/// an edge keep their distance from the window's ([`widen`]).
+pub(crate) fn fitted(overlay: &Overlay, fit: [f32; 4], widen: bool) -> Overlay {
+    let mut placed = overlay.clone();
+    let (strips, moves) = if widen {
+        (widen::extensions(&placed, fit), widen::anchors(&placed, fit))
+    } else {
+        (Vec::new(), Vec::new())
+    };
+    fit_overlay(&mut placed, Some(fit));
+    widen::shift(&mut placed, &moves);
+    widen::splice(&mut placed, strips);
+    placed
+}
+
 /// An overlay's items, drawn where the pass was placed in the frame, with
 /// the placed draw's UI fit ([`render_bridge::ui_layout`]): the same
 /// placement the guest's own draws carry at this point in the frame.
@@ -832,12 +848,10 @@ impl Stage for OverlayPass {
             drawn.hidden.is_none() && drawn.ndc.iter().any(Option::is_some)
         };
         let fitted_overlay = |layer: bool| {
-            let mut overlay = (*self.overlay).clone();
-            if let Some(fit) = self.fit {
-                let strips = if self.widen { widen::extensions(&overlay, fit) } else { Vec::new() };
-                fit_overlay(&mut overlay, Some(fit));
-                widen::splice(&mut overlay, strips);
-            }
+            let mut overlay = match self.fit {
+                Some(fit) => fitted(&self.overlay, fit, self.widen),
+                None => (*self.overlay).clone(),
+            };
             if layer {
                 // The canvas as it is: the layer's target is the plane.
                 native_render::ui_fit::place_hud(&mut overlay, [1.0, 1.0, 0.0, 0.0], [0.0; 2], &|_| None);

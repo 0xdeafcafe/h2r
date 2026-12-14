@@ -452,6 +452,38 @@ pub const CHIEF: Player = Player {
     ..SPARTAN
 };
 
+/// The Arbiter's player body in a co-op campaign seat: the player biped
+/// `dervish`, not the AI Arbiter's `dervish_ai`.
+pub const ARBITER_SEAT_BIPED: &str = r"objects\characters\dervish\dervish";
+
+/// The body a retail Halo 3 co-op seat plays, as its biped tag path under the
+/// import prefix: seat 0 the Chief, seat 1 the Arbiter, seats 2 and 3 the
+/// Elites (N'tho and Usze). A seat past the fourth plays an Elite.
+pub fn h3_coop_seat_body(seat: usize) -> &'static str {
+    match seat {
+        0 => CHIEF.biped,
+        1 => ARBITER_SEAT_BIPED,
+        _ => ELITE.biped,
+    }
+}
+
+/// The tag key a seat's biped has in the store and so in the loaded map's
+/// tag names: its path under the Halo 3 import prefix.
+pub fn h3_coop_seat_key(seat: usize) -> String {
+    format!("{}{}", h1_store::key::Game::Halo3.prefix(), h3_coop_seat_body(seat))
+}
+
+/// The role a start's `campaign_player_type` (0 Chief, 1 Arbiter, 4 Elite)
+/// plays; `None` for any other value.
+pub fn coop_seat_role(player_type: u16) -> Option<&'static str> {
+    match player_type {
+        0 => Some("chief"),
+        1 => Some("arbiter"),
+        4 => Some("elite"),
+        _ => None,
+    }
+}
+
 /// The multiplayer Elite (V: every multiplayer map on the disc holds
 /// these, scripts/h3-sandbox-inventory.py): `mp_elite`, its hands and body
 /// models, the first-person graphs under the Arbiter's (`dervish`) folder,

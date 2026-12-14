@@ -194,13 +194,13 @@ A sandbox row names a role (`weapon.rifle.automatic`, `vehicle.warthog`) and the
 
 A `weapon_ports` row prefers an installed weapon over a required local alias. A `path` names a generated weapon under the package prefix. A `from` field selects the same role in another sandbox after the resolver indexes its native keys.
 
-The Weapons axis brings the source's store variants into the build. Missing ports use the alias, which also supplies the local HUD for a borrowed item.
+The Weapons axis brings the source's store variants into the build. Missing ports use the alias, which also supplies the local HUD for a borrowed item. The game checks for an idle pose before a unit can take a weapon. With Halo 1 Weapons, `sandbox_source/weapon_modes.rs` fills missing combat and crouch bindings from the same skeleton, preserving existing class actions and the stored graphs.
 
-| Halo 1 role | Preferred item | Local alias |
-|---|---|---|
-| `weapon.brute.plasma` | Brute Plasma Pistol (crimson CE finish) | Plasma Pistol |
-| `weapon.spiker` | Halo 3 Spiker | Needler |
-| `weapon.brute.shot` | Halo 2 Brute Shot | Rocket Launcher |
+| Halo 1 role | Preferred item | Local alias | Missing third-person poses |
+|---|---|---|---|
+| `weapon.brute.plasma` | Brute Plasma Pistol (crimson CE finish) | Plasma Pistol | CE and Halo 2 Brutes use their rifle stance for `pistol:pp`. |
+| `weapon.spiker` | Halo 3 Spiker | Needler | The same Brute graph supplies the rifle stance for `pistol:spr` when installed. |
+| `weapon.brute.shot` | Halo 2 Brute Shot | Rocket Launcher | For `support:bs`, the CE Spartan and Halo 2 players use their missile stance, the CE Elite uses its pistol stance and the Brute uses its rifle stance. |
 
 The resolver checks player dependencies separately for each mode. Multiplayer needs `player.multiplayer` and the configured `player.arms`. Campaign needs `player.campaign` and uses `player.campaign_arms` when the sandbox defines separate hands, or `player.arms` otherwise. An absent player model blocks only its own mode.
 

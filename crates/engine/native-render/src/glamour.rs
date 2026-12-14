@@ -20,7 +20,9 @@
 //! works at 1/4 and 1/16 of the scene's size, so its six passes touch a
 //! small share of the pixels; the full-size work is the scene copy and one
 //! composite pass. The cavity adds nine depth loads per 1/4 texel (about
-//! half a load per pixel) and one alpha read in the composite.
+//! half a load per pixel) and one alpha read in the composite. When
+//! smoke blends over opaque depth, the cavity runs separately before
+//! the smoke, reusing the same surfaces and leaving the grade late.
 
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
@@ -30,6 +32,8 @@ use crate::frame_graph::targets::{COLOUR_FORMAT, Target};
 /// Passes one application records: bright, two blurs, down, two blurs,
 /// composite.
 pub const PASSES: u64 = 7;
+
+const CONTACT_PASSES: u64 = 4;
 
 const BLOOM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -361,6 +365,8 @@ pub fn level_size(size: (u32, u32), level: u32) -> (u32, u32) {
 /// The pipelines, made once, and the textures of the size last drawn.
 pub struct Glamour {
     layout: wgpu::BindGroupLayout,
+    contact: wgpu::RenderPipeline,
+    apply_contact: wgpu::RenderPipeline,
     bright: wgpu::RenderPipeline,
     down: wgpu::RenderPipeline,
     blur_h: wgpu::RenderPipeline,
@@ -405,6 +411,23 @@ fn texture(device: &wgpu::Device, label: &str, size: (u32, u32), format: wgpu::T
         usage,
         view_formats: &[],
     })
+}
+
+/// Multiply the opaque RGB in place. The shader splits the factor between
+/// source colour and alpha to preserve highlights on the unorm target.
+fn contact_target() -> wgpu::ColorTargetState {
+    wgpu::ColorTargetState {
+        format: COLOUR_FORMAT,
+        blend: Some(wgpu::BlendState {
+            color: wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Dst,
+                dst_factor: wgpu::BlendFactor::SrcAlpha,
+                operation: wgpu::BlendOperation::Add,
+            },
+            alpha: wgpu::BlendComponent::REPLACE,
+        }),
+        write_mask: wgpu::ColorWrites::COLOR,
+    }
 }
 
 impl Glamour {
@@ -452,7 +475,7 @@ impl Glamour {
             bind_group_layouts: &[Some(&layout)],
             immediate_size: 0,
         });
-        let pipe = |label: &str, entry: &str, format: wgpu::TextureFormat| {
+        let pipeline = |label: &str, entry: &str, target: wgpu::ColorTargetState| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pipeline_layout),
@@ -466,7 +489,7 @@ impl Glamour {
                     module: &module,
                     entry_point: Some(entry),
                     compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
+                    targets: &[Some(target)],
                 }),
                 primitive: Default::default(),
                 depth_stencil: None,
@@ -475,7 +498,10 @@ impl Glamour {
                 cache: None,
             })
         };
+        let pipe = |label, entry, format: wgpu::TextureFormat| pipeline(label, entry, format.into());
         Self {
+            contact: pipe("Glamour contact", "fs_contact", BLOOM_FORMAT),
+            apply_contact: pipeline("Glamour apply contact", "fs_apply_contact", contact_target()),
             bright: pipe("Glamour bright", "fs_bright", BLOOM_FORMAT),
             down: pipe("Glamour down", "fs_down", BLOOM_FORMAT),
             blur_h: pipe("Glamour blur h", "fs_blur_h", BLOOM_FORMAT),
@@ -538,15 +564,45 @@ impl Glamour {
         sun: Option<[f32; 2]>,
         lens: Option<Lens>,
     ) -> u64 {
+        self.record(device, encoder, scene, depth, look, sun, lens, false)
+    }
+
+    /// Shape the opaque background before a non-depth-writing particle pass.
+    /// A zero return leaves the ordinary composite responsible for contact.
+    pub(crate) fn contact(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Target,
+        depth: &Target,
+        lens: Lens,
+    ) -> u64 {
+        self.record(device, encoder, scene, Some(depth), &Look::GLAMOUR, None, Some(lens), true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn record(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Target,
+        depth: Option<&Target>,
+        look: &Look,
+        sun: Option<[f32; 2]>,
+        lens: Option<Lens>,
+        contact: bool,
+    ) -> u64 {
         assert_eq!(scene.format, COLOUR_FORMAT, "glamour: the scene's colour is {:?}", scene.format);
         assert_eq!(scene.level, 0, "glamour: the scene's colour is mip level {}", scene.level);
         self.sized(device, scene.size);
         let sized = self.sized.as_ref().expect("sized above");
-        encoder.copy_texture_to_texture(
-            scene.image_copy(),
-            sized.copy.as_image_copy(),
-            wgpu::Extent3d { width: scene.size.0, height: scene.size.1, depth_or_array_layers: 1 },
-        );
+        if !contact {
+            encoder.copy_texture_to_texture(
+                scene.image_copy(),
+                sized.copy.as_image_copy(),
+                wgpu::Extent3d { width: scene.size.0, height: scene.size.1, depth_or_array_layers: 1 },
+            );
+        }
         let depth_view = depth.filter(|d| d.format.has_depth_aspect() && d.size == scene.size && d.level == 0).map(|d| {
             d.texture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("Glamour depth"),
@@ -556,6 +612,9 @@ impl Glamour {
             })
         });
         let lens = lens.filter(|_| depth_view.is_some());
+        if contact && lens.is_none() {
+            return 0;
+        }
         let depth_view = depth_view.as_ref().unwrap_or(&sized.no_depth);
         let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("Glamour params"),
@@ -576,15 +635,14 @@ impl Glamour {
                 ],
             })
         };
-        let mut pass = |label: &'static str, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, to: &wgpu::TextureView| {
+        let mut pass = |label: &'static str, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, to: &wgpu::TextureView, load| {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: to,
                     depth_slice: None,
                     resolve_target: None,
-                    // Every pass covers its target.
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations { load, store: wgpu::StoreOp::Store },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: gfx::timing::pass_stamps(label).render(),
@@ -599,13 +657,23 @@ impl Glamour {
         // does not read hold one that is not its target.
         let [[near, near_tmp], [far, far_tmp]] = &sized.levels;
         let filler = &sized.copy_view;
-        pass("Glamour bright", &self.bright, &group(filler, near_tmp, far_tmp), near);
-        pass("Glamour blur h", &self.blur_h, &group(near, filler, far_tmp), near_tmp);
-        pass("Glamour blur v", &self.blur_v, &group(near_tmp, filler, far_tmp), near);
-        pass("Glamour down", &self.down, &group(near, near_tmp, far_tmp), far);
-        pass("Glamour blur h", &self.blur_h, &group(far, filler, near_tmp), far_tmp);
-        pass("Glamour blur v", &self.blur_v, &group(far_tmp, filler, near_tmp), far);
-        pass("Glamour composite", &self.composite, &group(filler, near, far), &scene.view);
+        let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
+        let input = group(filler, near_tmp, far_tmp);
+        if contact {
+            pass("Glamour contact", &self.contact, &input, near, clear);
+        } else {
+            pass("Glamour bright", &self.bright, &input, near, clear);
+        }
+        pass("Glamour blur h", &self.blur_h, &group(near, filler, far_tmp), near_tmp, clear);
+        pass("Glamour blur v", &self.blur_v, &group(near_tmp, filler, far_tmp), near, clear);
+        if contact {
+            pass("Glamour apply contact", &self.apply_contact, &group(filler, near, far_tmp), &scene.view, wgpu::LoadOp::Load);
+            return CONTACT_PASSES;
+        }
+        pass("Glamour down", &self.down, &group(near, near_tmp, far_tmp), far, clear);
+        pass("Glamour blur h", &self.blur_h, &group(far, filler, near_tmp), far_tmp, clear);
+        pass("Glamour blur v", &self.blur_v, &group(far_tmp, filler, near_tmp), far, clear);
+        pass("Glamour composite", &self.composite, &group(filler, near, far), &scene.view, clear);
         PASSES
     }
 }
@@ -613,6 +681,28 @@ impl Glamour {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_background_contact_preserves_alpha_and_only_modulates_transmitted_light() {
+        let target = contact_target();
+        assert_eq!(target.write_mask, wgpu::ColorWrites::COLOR);
+        let colour = target.blend.unwrap().color;
+        assert_eq!(colour.src_factor, wgpu::BlendFactor::Dst);
+        assert_eq!(colour.dst_factor, wgpu::BlendFactor::SrcAlpha);
+        assert_eq!(colour.operation, wgpu::BlendOperation::Add);
+        for shape in [0.55_f32, 1.0, 1.12] {
+            let (background, smoke) = (0.4, 0.8);
+            let shaded = background * (shape - 1.).max(0.) + background * shape.min(1.);
+            assert!((shaded - background * shape).abs() < 1e-6);
+            for opacity in [0., 0.5, 1.] {
+                let shown = opacity * smoke + (1. - opacity) * shaded;
+                assert!((shown - (opacity * smoke + (1. - opacity) * background * shape)).abs() < 1e-6);
+                if opacity == 1. {
+                    assert_eq!(shown, smoke);
+                }
+            }
+        }
+    }
 
     #[test]
     fn glamour_shader_validates() {
@@ -698,6 +788,34 @@ mod tests {
         assert_eq!(cavity(10.0, &[(9.999, 10.0)], 0.2, 0.6), (0.0, 0.0));
         assert_eq!(cavity_shade(&l, (0.0, 0.0), 1.0), 1.0);
         assert_eq!(cavity_shade(&l, crease, 0.0), 1.0, "nothing where the tap is too short to see");
+    }
+
+    #[test]
+    fn an_isolated_quarter_texel_keeps_its_own_contact_when_all_neighbours_fail() {
+        // 1080p, quarter row 99. Two evaluation orders on the same UV
+        // can pick different depth rows even for a nominal zero offset.
+        let centre = 99.5_f32;
+        let reciprocal = 1.0_f32 / 270.;
+        let a = ((centre * reciprocal) * 1080.) as u32;
+        let b = (centre * (reciprocal * 1080.)) as u32;
+        assert_eq!((a, b), (397, 398));
+        let pixel = |row: u32, height: u32| (row * 4 + 2).min(height - 1);
+        assert_eq!(pixel(99, 1080), b);
+        assert_eq!(pixel(415, 1662), 1661);
+        let centre_weight = 0.22702703;
+        for (own, other) in [(0.1, 0.25), (0.25, 0.1)] {
+            assert_eq!(depth_weight(own, other), 0.);
+            for contact in [0.55, 1., 1.12] {
+                let mut sum = centre_weight * contact;
+                let mut weight = centre_weight;
+                for k in [0.31621623, 0.31621623, 0.07027027, 0.07027027] {
+                    let tap = k * depth_weight(own, 0.4);
+                    sum += tap;
+                    weight += tap;
+                }
+                assert!((sum / weight - contact).abs() < 1e-6);
+            }
+        }
     }
 
     #[test]

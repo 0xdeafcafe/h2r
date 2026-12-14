@@ -120,7 +120,9 @@ Pass supported `h2 play` flags after `--`, for example
 
 Use `--serve` for a run you control through the agent API. It opens the
 same graphical session as a bounded lab run and stays up until stopped.
-`--frames` and `--wait` are refused with `--serve`. Keep
+`--frames` and `--wait` are refused with `--serve`. A multiplayer `--level`
+game never ends by itself; `--variant NAME` picks the game type and
+`--time-limit SECS` gives it a limit. Keep
 `H2_BOOT_STOP_AT_PRESENT` unset for this workflow.
 
 ```sh

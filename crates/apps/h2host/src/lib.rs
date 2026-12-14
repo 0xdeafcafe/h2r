@@ -37,7 +37,7 @@ pub mod text;
 pub mod touch;
 
 // `app::embedded` is built for Apple, Windows and Android, so the shell and the
-// C interface are too; the packer example and the host-neutral modules above
+// C interface are too; the host-neutral modules above
 // build everywhere (the Linux CI job checks them).
 #[cfg(any(target_vendor = "apple", windows, target_os = "android"))]
 mod host;

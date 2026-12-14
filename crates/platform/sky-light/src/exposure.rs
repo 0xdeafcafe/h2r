@@ -14,7 +14,7 @@ pub const TARGET: f32 = -2.0;
 /// The day's bounds on the exposure, in stops: about half a stop either way.
 pub const DAY_MIN: f32 = -0.5;
 pub const DAY_MAX: f32 = 0.5;
-/// The night's bounds, which a dark sun and a deep interior widen to.
+/// The night's bounds, which a dark sun widens to.
 pub const NIGHT_MIN: f32 = -1.0;
 pub const NIGHT_MAX: f32 = 3.0;
 /// The largest share of the way to the target the exposure moves a tick
@@ -35,7 +35,7 @@ pub struct ExposureDoc {
     /// By day, the least and most stops, each within +-[`STOPS_MAX`].
     pub day_min: f32,
     pub day_max: f32,
-    /// By night (and in a deep interior), the least and most stops.
+    /// By night, the least and most stops.
     pub night_min: f32,
     pub night_max: f32,
     /// The largest share of the way to the target a tick moves, 0.001 to 0.2.

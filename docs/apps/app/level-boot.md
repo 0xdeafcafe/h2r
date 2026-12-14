@@ -9,15 +9,19 @@ Switch: `H2_LEVEL`, `H2_DIFFICULTY` (unset), listed in [switches.md](../../runti
 play`), starts the requested campaign level without asking for a menu selection.
 The difficulty is `easy`, `normal` (the default), `heroic` or `legendary`.
 
-A rendered retail campaign opens screen `0xd1` on the main-menu map. Its
-widget owns the loading clock, progress and transition.
+A rendered retail campaign opens screen `0xd1` on the main-menu map. In
+`h2 play` this also applies to imported campaigns with level-select IDs.
+The widget owns the loading clock, progress and transition.
 
-In `h2 play`, the launch uses controller one's last saved Halo 2 profile,
-then the first saved profile
-in the selected data directory, then a new saved profile named Player.
-The game uses that profile's settings and local player identity for the
-pause menu. If sign-in fails, the log says why and the level starts with
-the default player.
+Direct play keeps an active profile on controller one. Otherwise it loads
+the controller's last saved profile, then the first saved profile in the
+selected data directory, then the game's built-in Default. It creates no
+profile.
+
+The campaign player builder uses the signed-in profile's settings
+and local identity so Start can open the pause menu. If enumeration or
+sign-in fails, the log says why and the game starts with an unsigned
+default player.
 
 `h2 play --editor` uses the default player and routes Start to the editor.
 [Loading screen](../../engine/native-render/ui/native-menus-overlay.md#the-loading-screen-in-rust).
@@ -157,15 +161,24 @@ ids and difficulty from the menu's selection globals (`0x54e7c0`,
 (`0x19c270`), players from the signed-in profiles (`0x23654b`), and queues
 them through the same `0x18e790`.
 
-A rendered player launch with a retail campaign and map ID mounts the main-menu map. At `0x1484df` the shell has built its root-screen request. The level boot writes the requested map, campaign and difficulty to the selection globals and selects loader `0x2b1467` on window 5, slot 4 for local player one. The loader opens screen `0xd1`.
+The main-menu map owns the profile list. Its saved-file manager allocates
+the index at `[0x51ea14]` (`0x2157e0` → `0x215880`) and fills it from disk
+(`0x215790`). Before this, `0x215900` returns an empty list even with saves
+on disk. A rendered retail campaign or a local-profile launch of an indexed
+imported campaign enters the menu map before requesting the level.
 
-Its init at `0x2c529c` passes the widget progress float to `0x28980`, its update at `0x2c552e` advances the float from the cache and UI clock, and its close tail calls `0x28950`. The widget reaches campaign start at `0x2c551b` once the cache and progress are ready. The direct launch signs in through the profile UI's calls (`editor_bots::profile::sign_in_local`) and fills its options' player records through the retail campaign player builder (`0x23654b`). The one-shot state and profile scratch space live beside the options in guest RAM.
+At `0x1484df` the shell has built its root-screen request. The level boot writes the requested map, campaign and difficulty to the selection globals and selects loader `0x2b1467` on window 5, slot 4 for local player one. The loader opens screen `0xd1`.
+
+Its init at `0x2c529c` passes the widget progress float to `0x28980`, its update at `0x2c552e` advances the float from the cache and UI clock, and its close tail calls `0x28950`. The widget reaches campaign start at `0x2c551b` once the cache and progress are ready. The direct launch signs in through the profile UI's calls (`editor_bots::profile::sign_in_campaign`) and fills its options' player records through the retail campaign player builder (`0x23654b`). The one-shot state and profile scratch space live beside the options in guest RAM.
 
 The widget needs a signed-in local player. While the menu game (mode 3) has no player slot with bit 4 (`[0x54e8e0 + n*0xc70]`, counted by `0x18f911`), the network-screen sync (`0x199b08`, return `0x19b302`) calls `request_mainmenu(0)` and the root request puts press-start over the screen. When the widget opens before a profile is available, level boot sets the bit temporarily and clears it before the profile UI's sign-in.
 
 The widget logs each step on target `level_boot`, all prefixed `widget:`: `armed` at install, one `shell root request at 0x1484df` line per root request (latch state, window, slot, loader), `opening the loading widget`, `campaign start reached` or `campaign start left to the menu` (latch and selected campaign and map), and `a loading screen closed` with the latch. A run that stays on the menu without `opening the loading widget` never had an armed latch at a root request; one that opened it and then shows `closed before the campaign start` lost the widget to another loading screen or screen request.
 
-A launch without a renderer, a sim, lockstep run, recorded options block, multiplayer map or campaign outside the retail selector queues its options at the first `request_mainmenu` call. A rendered campaign in `h2 play` outside the retail selector signs in and builds campaign players at this call so Start can open the pause menu. Recorded options keep their own players. Other launches on this path use a default local player.
+Headless, sim, lockstep, recorded and multiplayer launches queue options at
+the first `request_mainmenu` call. So do campaigns without level-select IDs
+and imported campaigns run without a local profile. Recordings keep their
+own players. Other launches on this path use a default local player.
 
 Subsequent menu requests use the regular shell. Both paths use the engine's cache slots, new-map callbacks and BSP activation.
 
@@ -189,6 +202,12 @@ starts the game directly (`0x18e8b0`, after the check
   game variant at `+0x134`;
 - the player block (`+0x268`, `0x6c` bytes) and players (`+0x2d4`) from the
   session's.
+
+`h2 play --variant NAME` (a stock game type: slayer, oddball, juggernaut,
+king, ctf, assault, territories), `--time-limit SECS` and `--endless` (no
+time limit and no score to win) build that variant
+(`Request::set_stock_variant`) and reach the same boot variant as
+`--game-variant FILE`; `--endless` alone leaves a campaign level as it is.
 
 There is no session at boot, so the level boot fills those fields itself,
 builds the variant with the game's own defaults for a game type
@@ -251,7 +270,7 @@ membership changes at their existing boundaries.
 | `0x00138110` | `OPTIONS_NEW` | clear the `0x1118`-byte options (ESI) and default them: mode 1, difficulty 1, ids -1, tick rate, seed |
 | `0x00138640` | `OPTIONS_PLAYERS` | stdcall `(count, options)`, `ret 8`: `count` default local players (`+0x268`, `+0x2cc`, entries at `+0x2d4`, `0xe4` each) |
 | `0x0018e790` | `OPTIONS_QUEUE` | copy options (EAX) to the pending block `0x4ed3a8`, set pending `0x4ed39d` |
-| `0x001484df` | shell root screen request | selects the campaign loading widget for a direct retail campaign |
+| `0x001484df` | shell root screen request | selects the campaign loading widget for a direct indexed campaign |
 | `0x0023643f` | menu campaign start | queues the requested campaign options when the direct launch widget finishes |
 | `0x0023654b` | campaign player builder | fills the options' local player records from signed-in profiles |
 | `0x0006ec80` | session game start | builds options from the network session for every multiplayer start, and a campaign's when the session holds a difficulty; asks `OPTIONS_CHECK` of what it built and gives up on the game when it answers false (`0x6f00c`); the multiplayer fields we write follow its local branch |
@@ -292,7 +311,7 @@ Our guest memory: `0xa2f40000` (the activation original's alias, RX) and
 
 Proved by tests over a fake guest (the options fields, the globals read,
 the level match, the perf trigger, the level-list read, the name lookup)
-and the CLI parsing tests. The loading-widget tests cover the first root request, selection globals, clock and one-shot state. A rendered direct launch through widget teardown and first gameplay frame needs a game run.
+and the CLI parsing tests. The loading-widget tests cover the first root request, selection globals, profile selection and player identity, clock and one-shot state. A rendered direct launch through widget teardown and first gameplay frame needs a game run.
 
 For multiplayer the open questions are whether a game without a network
 session runs (local games normally have one), and whether the code-only

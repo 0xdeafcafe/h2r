@@ -211,6 +211,19 @@ fn the_vehicles_their_seats_and_their_riders_are_read() {
 }
 
 #[test]
+fn the_tags_bounding_radius_sizes_a_vehicle_with_no_model_bounds() {
+    let mut g = world();
+    // The Ghost (tag 2) has no model: its radius is all the tag gives.
+    g.put_f32(TAGS + 0x2000 + OBJE_BOUNDING_RADIUS, 2.0);
+    let s = sight(&g, BOT_MACHINE).unwrap();
+    let ghost = s.get(handle(4).raw()).unwrap();
+    assert_eq!(ghost.hull, radius_hull(2.0));
+    assert_eq!(ghost.hull, Some([1.2, 1.4]));
+    let hog = s.get(handle(2).raw()).unwrap();
+    assert_eq!(hog.hull, None, "a zero radius is unread");
+}
+
+#[test]
 fn a_rider_is_where_its_vehicle_is() {
     let g = world();
     let p = crate::guest::perceive(&g, BOT_MACHINE).unwrap();
@@ -389,4 +402,71 @@ fn a_mounted_weapons_shot_is_the_seated_players_and_a_held_one_is_its_holder() {
         firing_player(&g, handle(7)).unwrap(),
         Some(FiredBy::Seated(0))
     );
+}
+
+#[test]
+fn the_collision_models_box_sizes_a_vehicle_before_its_radius() {
+    let mut g = world();
+    let hlmt = TAGS + 0x4000;
+    let coll = TAGS + 0x5000;
+    g.put_u32(TAG_INDEX + 0x18, 5);
+    for (i, kind, at) in [(3, *b"hlmt", hlmt), (4, *b"coll", coll)] {
+        let e = TAG_ENTRIES + i * 0x10;
+        g.put_u32(e, u32::from_be_bytes(kind))
+            .put_u32(e + 4, tag(i))
+            .put_u32(e + 8, at)
+            .map(at, 0x400);
+    }
+    let (region, perm, boxes) = (coll + 0x100, coll + 0x140, coll + 0x180);
+    g.put_u32(TAGS + 0x38, tag(3))
+        .put_u32(hlmt + 0xc, tag(4))
+        // The radius would say 0.6 wide and 0.7 high: not used.
+        .put_f32(TAGS + OBJE_BOUNDING_RADIUS, 1.0)
+        .put_u32(coll + 0x1c, 1)
+        .put_u32(coll + 0x20, region)
+        .put_u32(region + 4, 1)
+        .put_u32(region + 8, perm)
+        .put_u32(perm + 0xc, 1)
+        .put_u32(perm + 0x10, boxes);
+    vec3(&mut g, boxes + 0x10, [0.0, 0.0, 0.7]);
+    vec3(&mut g, boxes + 0x20, [2.0, 1.2, 0.7]);
+    let sight = sight(&g, BOT_MACHINE).unwrap();
+    let hog = sight.get(handle(2).raw()).unwrap();
+    let [width, height] = hog.hull.expect("the collision box reads");
+    assert!((width - 1.2).abs() < 1e-5 && (height - 1.4).abs() < 1e-5, "{:?}", hog.hull);
+    assert_ne!(hog.hull, radius_hull(1.0));
+}
+
+#[test]
+fn a_mounted_guns_projectile_speed_and_reach_are_read() {
+    let mut g = world();
+    let weap = TAGS + 0x6000;
+    let proj = TAGS + 0x7000;
+    g.put_u32(TAG_INDEX + 0x18, 5);
+    for (i, kind, at) in [(3, *b"weap", weap), (4, *b"proj", proj)] {
+        let e = TAG_ENTRIES + i * 0x10;
+        g.put_u32(e, u32::from_be_bytes(kind))
+            .put_u32(e + 4, tag(i))
+            .put_u32(e + 8, at)
+            .map(at, 0x400);
+    }
+    // The turret (tag 1): one weapon; the weapon one barrel firing a
+    // projectile at 35 a second that reaches 60.
+    let turret = TAGS + 0x1000;
+    let (list, barrel) = (turret + 0x600, weap + 0x100);
+    g.put_u32(turret + 0x1c0, 1)
+        .put_u32(turret + 0x1c4, list)
+        .put_u32(list, u32::from_be_bytes(*b"weap"))
+        .put_u32(list + 4, tag(3))
+        .put_u32(weap + crate::arms::WEAP_BARRELS, 1)
+        .put_u32(weap + crate::arms::WEAP_BARRELS + 4, barrel)
+        .put_u32(barrel + crate::arms::BARREL_DEF_PROJECTILE, u32::from_be_bytes(*b"proj"))
+        .put_u32(barrel + crate::arms::BARREL_DEF_PROJECTILE + 4, tag(4))
+        .put_f32(proj + crate::arms::PROJ_INITIAL_VELOCITY, 35.0)
+        .put_f32(proj + crate::arms::PROJ_MAXIMUM_RANGE, 60.0);
+    let sight = sight(&g, BOT_MACHINE).unwrap();
+    let gun = sight.get(handle(3).raw()).unwrap().gun.expect("the turret's gun reads");
+    assert_eq!((gun.shot_speed, gun.damage_reach), (35.0, 60.0));
+    // A vehicle with no weapon block has none.
+    assert_eq!(sight.get(handle(2).raw()).unwrap().gun, None);
 }

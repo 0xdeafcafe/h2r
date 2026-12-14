@@ -148,3 +148,128 @@ fn put_writes_the_scratch_element_and_restore_puts_it_back() {
     assert_eq!(g.u32(element(2) + UNIT + 4).unwrap(), 0);
     assert_eq!(g.u32(element(2) + HANDS).unwrap(), 0);
 }
+
+/// A fake game: every seat the level's own hero, seat `n` colour `n`.
+struct Fake {
+    name: &'static str,
+    hero: u32,
+    body: Option<u32>,
+}
+
+impl RosterProvider for Fake {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn seat(&self, _m: &dyn GuestMemory, seat: u16, hero: u32) -> Option<SeatLook> {
+        (hero == self.hero).then_some(SeatLook {
+            body: self.body,
+            primary: Some(seat as u8),
+        })
+    }
+}
+
+#[test]
+fn a_provider_answers_a_level_the_table_does_not_know() {
+    let providers = Providers::new();
+    assert!(providers.register(Arc::new(Fake {
+        name: "fake",
+        hero: 0xdead_beef,
+        body: Some(0x1234_5678),
+    })));
+    // One provider per name.
+    assert!(!providers.register(Arc::new(Fake {
+        name: "fake",
+        hero: 1,
+        body: None,
+    })));
+    let mut g = world(0xdead_beef);
+    let p2 = put_player(&mut g, 2);
+    assert_eq!(
+        spawn_body_in(&g, p2, &providers).unwrap(),
+        Some((PLAYERS_DATA + 2 * PLAYER_SIZE, 0x1234_5678, 0))
+    );
+    assert_eq!(
+        spawn_colour_in(&g, p2, &providers).unwrap(),
+        Some((
+            PLAYERS_DATA + 2 * PLAYER_SIZE + crate::appearance::PLAYER_LOOK,
+            2
+        ))
+    );
+}
+
+#[test]
+fn a_provider_whose_body_is_the_hero_keeps_the_stock_body_but_not_the_colour() {
+    let providers = Providers::new();
+    providers.register(Arc::new(Fake {
+        name: "fake",
+        hero: 0xdead_beef,
+        body: Some(0xdead_beef),
+    }));
+    let mut g = world(0xdead_beef);
+    let p1 = put_player(&mut g, 1);
+    assert_eq!(spawn_body_in(&g, p1, &providers).unwrap(), None);
+    assert!(spawn_colour_in(&g, p1, &providers).unwrap().is_some());
+}
+
+#[test]
+fn a_missing_key_falls_back_to_the_stock_bodies() {
+    let providers = Providers::new();
+    providers.register(Arc::new(Fake {
+        name: "fake",
+        hero: 0x0bad_f00d,
+        body: Some(7),
+    }));
+    let mut g = world(0xdead_beef);
+    let p1 = put_player(&mut g, 1);
+    assert_eq!(spawn_body_in(&g, p1, &providers).unwrap(), None);
+    assert_eq!(spawn_colour_in(&g, p1, &providers).unwrap(), None);
+    // No provider at all.
+    assert_eq!(spawn_body_in(&g, p1, &Providers::new()).unwrap(), None);
+}
+
+#[test]
+fn a_retail_level_ignores_the_providers() {
+    let providers = Providers::new();
+    providers.register(Arc::new(Fake {
+        name: "fake",
+        hero: HERO_05A,
+        body: Some(7),
+    }));
+    let mut g = world(HERO_05A);
+    let p2 = put_player(&mut g, 2);
+    assert_eq!(
+        spawn_body_in(&g, p2, &providers).unwrap(),
+        Some((PLAYERS_DATA + 2 * PLAYER_SIZE, RANGER_05A, 0))
+    );
+    assert_eq!(spawn_colour_in(&g, p2, &providers).unwrap(), None);
+}
+
+/// A fake game that names a starting profile for seat 0 only.
+struct Profiled;
+
+impl RosterProvider for Profiled {
+    fn name(&self) -> &'static str {
+        "profiled"
+    }
+    fn seat(&self, _m: &dyn GuestMemory, _seat: u16, _hero: u32) -> Option<SeatLook> {
+        None
+    }
+    fn profile(&self, _m: &dyn GuestMemory, seat: u16, hero: u32) -> Option<i16> {
+        (hero == 0xdead_beef && seat == 0).then_some(3)
+    }
+}
+
+#[test]
+fn a_provider_names_the_seats_starting_profile() {
+    let providers = Providers::new();
+    providers.register(Arc::new(Profiled));
+    let mut g = world(0xdead_beef);
+    let p0 = put_player(&mut g, 0);
+    let p1 = put_player(&mut g, 1);
+    assert_eq!(spawn_profile_in(&g, p0, &providers).unwrap(), Some(3));
+    assert_eq!(spawn_profile_in(&g, p1, &providers).unwrap(), None);
+    // A retail level keeps its own profile.
+    let mut g = world(HERO_05A);
+    let p0 = put_player(&mut g, 0);
+    assert_eq!(spawn_profile_in(&g, p0, &providers).unwrap(), None);
+}

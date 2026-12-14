@@ -223,7 +223,20 @@ static inline __attribute__((always_inline)) int h2sn_arith4_mode(int host, uint
     } \
     static inline H2SN_FAST uint32_t h2sn_##name##ps_mode(int host, uint32_t *mx, h2u128 a, h2u128 b, h2u128 *out) { \
         H2SN_TRY4(op, a, b); return h2sn_##name##ps_slow(mx, a, b, out); \
+    } \
+    static inline H2SN_FAST uint32_t h2sn_##name##ss_nf(int host, uint32_t *guest, h2u128 a, uint32_t b, h2u128 *out) { \
+        H2SN_UNREAD; H2SN_TRY(op, a, b, 1); return h2sn_##name##ss_slow(guest, a, b, out); \
+    } \
+    static inline H2SN_FAST uint32_t h2sn_##name##ps_nf(int host, uint32_t *guest, h2u128 a, h2u128 b, h2u128 *out) { \
+        H2SN_UNREAD; H2SN_TRY4(op, a, b); return h2sn_##name##ps_slow(guest, a, b, out); \
     }
+/* The _nf forms, for modules whose guest code never reads MXCSR's flags
+ * (docs/recompiler/emit/fp-unread-flags.md): the fast path works on a copy of MXCSR
+ * with PE already set, so it skips the PE reconstruction (and on x86-64
+ * takes the packed path) and its PE update dies with the copy. Results are
+ * the _mode forms' bit for bit. The integer authority still gets the
+ * guest's MXCSR and keeps every flag it raises exact. */
+#define H2SN_UNREAD uint32_t pe_ = *guest | H2S_PE, *mx = &pe_; (void)mx
 H2SN_BINARY(add, 0u) H2SN_BINARY(sub, 1u)
 H2SN_BINARY(mul, 2u) H2SN_BINARY(div, 3u)
 static H2SN_SLOW uint32_t h2sn_sqrtss_slow(uint32_t *mx, h2u128 a, uint32_t b, h2u128 *out) {
@@ -237,6 +250,12 @@ static inline H2SN_FAST uint32_t h2sn_sqrtss_mode(int host, uint32_t *mx, h2u128
 }
 static inline H2SN_FAST uint32_t h2sn_sqrtps_mode(int host, uint32_t *mx, h2u128 b, h2u128 *out) {
     H2SN_TRY4(4u, 0, b); return h2sn_sqrtps_slow(mx, b, out);
+}
+static inline H2SN_FAST uint32_t h2sn_sqrtss_nf(int host, uint32_t *guest, h2u128 a, uint32_t b, h2u128 *out) {
+    H2SN_UNREAD; H2SN_TRY(4u, a, b, 1); return h2sn_sqrtss_slow(guest, a, b, out);
+}
+static inline H2SN_FAST uint32_t h2sn_sqrtps_nf(int host, uint32_t *guest, h2u128 b, h2u128 *out) {
+    H2SN_UNREAD; H2SN_TRY4(4u, 0, b); return h2sn_sqrtps_slow(guest, b, out);
 }
 /* A standalone helper checks the host at this operation. A generated
  * register-only run can supply a sample taken at its first arithmetic op.
@@ -261,6 +280,7 @@ static inline H2SN_FAST uint32_t h2sn_sqrtps_mode(int host, uint32_t *mx, h2u128
 #undef H2SN_TRY
 #undef H2SN_TRY4
 #undef H2SN_BINARY
+#undef H2SN_UNREAD
 #undef H2SN_SLOW
 #undef H2SN_FAST
 #endif

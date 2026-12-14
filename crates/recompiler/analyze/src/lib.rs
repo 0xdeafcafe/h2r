@@ -21,6 +21,7 @@ pub mod access;
 pub mod cfg;
 pub mod compare;
 pub mod dispatch;
+pub mod fpfacts;
 pub mod fpstats;
 pub mod prune;
 pub mod tables;

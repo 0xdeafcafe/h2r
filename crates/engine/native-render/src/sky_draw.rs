@@ -148,7 +148,7 @@ pub fn sky_block(camera: &SkyCamera, rect: [f32; 4], tint: Option<&crate::atmosp
             // scintillation's time.
             rgb(t.glow, crate::sky_compose::clock(crate::sun_live::game_tick())),
             rgb(t.floor, 1.0),
-            rgb(t.to_sun, t.repaint.clamp(0.0, 1.0)),
+            rgb(t.to_sun, t.colour_share()),
             rgb(t.light.map(|k| k * crate::atmosphere::DISC_PEAK), crate::atmosphere::disc_radius()),
         ]
     });
@@ -1127,9 +1127,13 @@ mod tests {
         assert_eq!(b.sky_depth[0], SKY_DEPTH);
         assert_eq!(b.camera, lens.rows());
         assert_eq!(b.sky[8][3], 0.0, "no tint: the sky as painted");
-        let t = crate::atmosphere::SkyTint { repaint: 0.5, floor: [0.1, 0.2, 0.3], ..crate::atmosphere::SkyTint::NONE };
+        // A day sun: the colour's share is the repaint's.
+        let t = crate::atmosphere::SkyTint { repaint: 0.5, floor: [0.1, 0.2, 0.3], to_sun: [0.6, 0.0, 0.8], ..crate::atmosphere::SkyTint::NONE };
         let b = sky_block(&lens, [0.0, 0.0, 1280.0, 720.0], Some(&t));
-        assert_eq!((b.sky[8], b.sky[9]), ([0.1, 0.2, 0.3, 1.0], [1.0, 0.0, 0.0, 0.5]));
+        assert_eq!((b.sky[8], b.sky[9]), ([0.1, 0.2, 0.3, 1.0], [0.6, 0.0, 0.8, 0.5]));
+        // A sun under the horizon: the blue hour takes the colour whole.
+        let dusk = crate::atmosphere::SkyTint { to_sun: [0.9976, 0.0, -0.0698], ..t };
+        assert_eq!(sky_block(&lens, [0.0, 0.0, 1280.0, 720.0], Some(&dusk)).sky[9][3], 1.0);
         // Row 0's w is the painted dome's share (`SkyTint::dome`): whole
         // with the 3D sky off.
         assert_eq!((b.sky[0], b.sky[7]), ([1.0, 1.0, 1.0, 1.0], [1.0, 1.0, 1.0, 0.0]));

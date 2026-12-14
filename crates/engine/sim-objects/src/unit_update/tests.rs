@@ -617,17 +617,39 @@ fn player_unit(h: &mut Host) -> Datum {
 }
 
 #[test]
-fn the_light_ignores_a_unit_without_a_player_or_outside_the_campaign() {
+fn the_light_ignores_a_unit_without_a_player() {
     let mut h = Host::default();
     let u = h.add(0);
     h.rec(u).set_unit_field(UnitPart::LIGHT_LEVEL, 0.5);
     block_on(light(&mut h, u));
     assert_eq!(h.rec(u).unit_field(UnitPart::LIGHT_LEVEL), 0.5);
+    assert!(h.log.is_empty());
+}
+
+/// Multiplayer: a player's unit has the flashlight (retail's gate on the
+/// campaign is lifted), and the camouflage toggle stays the campaign's.
+#[test]
+fn a_multiplayer_player_has_the_flashlight() {
+    let mut h = Host { dt: 0.5, ..Default::default() };
+    let u = h.add(0);
     h.campaign = false;
     h.rec(u).set_unit_field(UnitPart::PLAYER, Datum(3));
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 4);
     block_on(light(&mut h, u));
-    assert_eq!(h.rec(u).unit_field(UnitPart::LIGHT_LEVEL), 0.5);
-    assert!(h.log.is_empty());
+    assert_eq!(h.log, ["light_state(5)"]);
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 29), 1 << 29);
+    assert_eq!(h.rec(u).unit_field(UnitPart::LIGHT_LEVEL), 0.125);
+
+    // The player's flag and the Envy skull are campaign rules: out of the
+    // campaign they leave the flashlight, not the camouflage toggle.
+    let mut h = Host { dt: 0.5, player_flag: true, envy: true, ..Default::default() };
+    let u = h.add(0);
+    h.campaign = false;
+    h.rec(u).set_unit_field(UnitPart::PLAYER, Datum(3));
+    h.rec(u).set_unit_field(UnitPart::CONTROL_FLAGS, 4);
+    block_on(light(&mut h, u));
+    assert_eq!(h.log, ["light_state(5)"]);
+    assert_eq!(h.rec(u).unit_field(UnitPart::FLAGS) & (1 << 15), 0, "no camouflage flip");
 }
 
 #[test]
