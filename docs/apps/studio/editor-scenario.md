@@ -393,6 +393,8 @@ The template is data, not code: `content/new-map/courtyard.yaml` (and `empty.yam
 A new map plays from its tags as they are: the Game tab starts it by name with
 no package or build step ([game-view.md](game-view.md), "Which level the game opens").
 
+**Played with no Studio.** `h2 play --level incursion` builds the `incursion` template over the disc with the same `starter_map::build` Studio's `map.new` runs, and saves the whole map as `<data>/incursion-map/coagulation.map` beside a stamp of the build version, the template and the disc, so a current stamp skips the build (`crates/apps/cli/src/starter_serve.rs`). `H2_MAP_DIR` serves that directory for the base's level, which boots; an `H2_MAP_DIR` already set is refused and a failed build is an error. The game plays Slayer with no time limit and no score to win unless the caller gives a variant, and `h2 run` and `h2 serve` do the same for `H2_LEVEL=incursion` but take no variant. `h2 lab run --level incursion` passes the name to the host's `h2 play` unchanged, so the lab Mac builds the map into its own data directory ([switches.md](../../runtime/switches.md)).
+
 The pieces are the Forge block-out set, so the map is edited later with
 the same pieces. A piece that does not install, a tag the template names
 that the base lacks, or a mode it does not cover stops the build and
