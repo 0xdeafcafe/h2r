@@ -279,8 +279,8 @@ impl SurfaceLook {
 /// Seconds since the first frame, wrapped, for the shimmer (cosmetic: it
 /// feeds no game state).
 fn shimmer_clock() -> f32 {
-    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
-    (START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32()) % 600.0
+    static START: std::sync::OnceLock<timeline::host_clock::Instant> = std::sync::OnceLock::new();
+    (START.get_or_init(timeline::host_clock::Instant::now).elapsed().as_secs_f32()) % 600.0
 }
 
 /// The colour a materialising surface takes when its average is not known:

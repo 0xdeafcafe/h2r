@@ -228,7 +228,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         .to_string_lossy();
     let (tmp, mut f) = loop {
         let id = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
-        let tmp = dir.join(format!(".{name}.{}.{id}.tmp", std::process::id()));
+        let tmp = dir.join(format!(".{name}.{}.{id}.tmp", timeline::process_id()));
         match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)

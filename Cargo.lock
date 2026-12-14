@@ -1725,6 +1725,7 @@ dependencies = [
  "live-proto",
  "live-server",
  "map",
+ "mappack-layout",
  "png 0.18.1",
  "rules",
  "scenario-edit",
@@ -3390,6 +3391,7 @@ dependencies = [
  "serde",
  "serde_json",
  "settings",
+ "timeline",
 ]
 
 [[package]]
@@ -3716,6 +3718,7 @@ dependencies = [
  "gfx",
  "guest-layout",
  "hooks",
+ "hostfs",
  "hot-render",
  "hot-tags",
  "hs",
@@ -4072,6 +4075,7 @@ dependencies = [
  "sim-collision",
  "sim-collision-bridge",
  "sim-objects",
+ "timeline",
  "vr-grip",
  "vr-tuning",
  "wgpu",
@@ -4587,6 +4591,7 @@ dependencies = [
  "tags",
  "tempfile",
  "thiserror 2.0.21",
+ "timeline",
  "xiso",
 ]
 
@@ -4829,6 +4834,7 @@ dependencies = [
  "native-render",
  "shaders",
  "tags",
+ "timeline",
  "wgpu",
 ]
 
@@ -5044,6 +5050,10 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "hostfs"
+version = "0.1.0"
 
 [[package]]
 name = "hot-render"
@@ -5571,6 +5581,7 @@ dependencies = [
  "frame-types",
  "input",
  "serde",
+ "timeline",
  "vr-tuning",
 ]
 
@@ -6476,6 +6487,15 @@ name = "map"
 version = "0.1.0"
 dependencies = [
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "mappack-layout"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "xiso",
 ]
 
 [[package]]
@@ -9866,6 +9886,7 @@ dependencies = [
  "mopp",
  "sha2 0.10.9",
  "sim-core",
+ "timeline",
 ]
 
 [[package]]
@@ -10133,6 +10154,7 @@ dependencies = [
  "lockstep",
  "runtime",
  "thiserror 2.0.21",
+ "timeline",
  "zstd",
 ]
 
@@ -10881,6 +10903,7 @@ version = "0.1.0"
 dependencies = [
  "content-hash",
  "flate2",
+ "hostfs",
  "map",
  "sha2 0.10.9",
  "tag-defs-data",
@@ -11869,6 +11892,7 @@ dependencies = [
  "content",
  "content-hash",
  "host-dirs",
+ "hostfs",
  "libc",
  "mem-watch",
  "memmap2",
@@ -12289,6 +12313,7 @@ name = "web-runtime"
 version = "0.1.0"
 dependencies = [
  "agent",
+ "anyhow",
  "audio",
  "background",
  "bink-hle",
@@ -12305,6 +12330,7 @@ dependencies = [
  "live-net",
  "live-proto",
  "logging",
+ "mappack-layout",
  "native-render",
  "render-bridge",
  "runtime",
@@ -12324,6 +12350,7 @@ dependencies = [
  "x87",
  "xapi",
  "xbe",
+ "xiso",
 ]
 
 [[package]]
@@ -13273,6 +13300,7 @@ dependencies = [
  "tag-writers",
  "tags",
  "thiserror 2.0.21",
+ "timeline",
  "toml 0.9.12+spec-1.1.0",
  "ui-prim",
  "variants",

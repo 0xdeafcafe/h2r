@@ -27,6 +27,7 @@ font = { path = "../../formats/font", optional = true }
 assets = { workspace = true, optional = true }
 map = { workspace = true, optional = true }
 xiso = { workspace = true, optional = true }
+mappack-layout.workspace = true
 # `h2 lighting split`: the solver's shadow mask uses the state tables (CPU only).
 gfx = { path = "../../platform/gfx", default-features = false, optional = true }
 # `h2 lighting bake` and `h2 lighting rays`: the light bake's core and GPU tracer.

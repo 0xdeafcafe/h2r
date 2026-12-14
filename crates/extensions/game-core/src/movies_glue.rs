@@ -313,7 +313,7 @@ mod tests {
 
     #[test]
     fn off_and_none_installed_skip() {
-        let dir = std::env::temp_dir().join(format!("boot-movies-glue-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("boot-movies-glue-{}", timeline::process_id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let disc = dir.join("no-such.iso");
@@ -354,7 +354,7 @@ mod tests {
 
     #[test]
     fn the_disc_movies_play_before_any_transcode() {
-        let dir = std::env::temp_dir().join(format!("boot-movies-glue-disc-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("boot-movies-glue-disc-{}", timeline::process_id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let disc = dir.join("no-such.iso");

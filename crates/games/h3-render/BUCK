@@ -54,6 +54,7 @@ workspace_library(
         "//crates/platform/gfx:gfx",
         "//crates/runtime/logging:logging",
         "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -84,6 +85,7 @@ workspace_test(
         "//crates/platform/gfx:gfx",
         "//crates/runtime/logging:logging",
         "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
     ],
 )
 
@@ -114,6 +116,7 @@ workspace_test(
         "//crates/platform/gfx:gfx",
         "//crates/runtime/logging:logging",
         "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
         ":h3-render",
     ],
 )
@@ -145,6 +148,7 @@ workspace_test(
         "//crates/platform/gfx:gfx",
         "//crates/runtime/logging:logging",
         "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
         ":h3-render",
     ],
 )

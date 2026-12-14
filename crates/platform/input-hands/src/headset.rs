@@ -20,7 +20,7 @@
 //!   server's answer (`x-h2-rumble`), which the headset applies.
 
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use serde::{Deserialize, Serialize};
 

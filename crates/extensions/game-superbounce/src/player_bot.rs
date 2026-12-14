@@ -718,7 +718,7 @@ fn bot(v: Value, ctx: &mut GameCtx<'_>) -> Result<Value, RpcError> {
     };
     // Read only the host's route book. In an accelerated game the seat
     // can play many hundreds of ticks inside the normal RPC deadline.
-    let since = std::time::Instant::now();
+    let since = timeline::host_clock::Instant::now();
     ctx.defer_host_wall(std::time::Duration::from_secs(60), move || {
         let result = {
             let b = lock(&BOOKS);

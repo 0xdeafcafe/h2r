@@ -18,7 +18,7 @@
 //!   ([`crate::frame_graph`]) share.
 //! - [`apply`] (`gpu`): Dynamic's adaptive exposure.
 
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 /// The numbers a game's law runs on.
 #[derive(Clone, Copy, Debug, PartialEq)]

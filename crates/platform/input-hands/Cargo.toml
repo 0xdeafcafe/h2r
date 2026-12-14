@@ -12,6 +12,8 @@ workspace = true
 doc = ["platform/input/input.md"]
 
 [dependencies]
+# The host clock (`timeline::host_clock`): std's `Instant::now` panics in the browser.
+timeline = { path = "../../runtime/timeline" }
 # The gamepad model, the host pad and the `HostBackend` trait the headset pad implements.
 input = { path = "../input", default-features = false }
 frame-types = { path = "../frame-types" }

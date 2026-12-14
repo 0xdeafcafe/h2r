@@ -113,6 +113,21 @@ pub extern "C" fn h2rt_disc_xbe(disc: u32) -> u32 {
     }
 }
 
+/// The page's file for another disc is held, for the next `h2rt_init`
+/// (`crate::extra`): `kind` 0 the Multiplayer Map Pack, 1 Halo 1, 2 Halo 3;
+/// its file handle is `2 + kind` (`gameWorker.ts`). Returns 0, or 1 for a
+/// kind the runtime does not know.
+#[unsafe(no_mangle)]
+pub extern "C" fn h2rt_extra_disc(kind: u32) -> u32 {
+    match crate::extra::Kind::from_code(kind) {
+        Some(k) => {
+            crate::extra::give(k);
+            0
+        }
+        None => 1,
+    }
+}
+
 /// Boot from the page's file `disc` with the lifted module: its
 /// `h2w_abi_version()`, its two sections, and where its `count` handlers
 /// are in this module's function table (`base`). Returns 0, or 1 with the

@@ -32,7 +32,7 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 use input_hands::hand_admit::{Admission, Admitted};
 

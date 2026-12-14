@@ -113,6 +113,9 @@ impl Backend for SharedVolume {
     fn volume_info(&mut self) -> Result<VolumeInfo> {
         self.lock().volume_info()
     }
+    fn file_source(&mut self, path: &str) -> Option<vfs::FileSource> {
+        self.lock().file_source(path)
+    }
     fn create(&mut self, path: &str, directory: bool, attributes: u32) -> Result<()> {
         self.lock().create(path, directory, attributes)
     }
@@ -161,6 +164,11 @@ impl Storage {
             p1.take_changed();
         }
         Ok(s)
+    }
+
+    /// Run `f` on partition `n`'s volume (1 to 5).
+    pub fn volume<R>(&self, n: u8, f: impl FnOnce(&mut MemoryBackend) -> R) -> R {
+        f(&mut self.partitions[usize::from(n - 1)].lock())
     }
 
     /// Put back what [`Storage::export`] gave a previous visit. Entries

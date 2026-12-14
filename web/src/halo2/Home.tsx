@@ -31,7 +31,8 @@ import type { MessageButton } from "../xdash/message";
 import { LEVEL_MOVE } from "../xdash/level";
 import { Report } from "./DiscReport";
 import { BIOS_SECONDS } from "./bios";
-import { canRemember, discId, forget, last, discardLegacyScore, mark, pickFolder, pickIso, reopen, type Remembered } from "./remember";
+import { canRemember, discId, forget, forgetExtra, last, lastExtras, discardLegacyScore, mark, pickExtra, pickFolder, pickIso, reopen, reopenExtra, type Remembered } from "./remember";
+import { EXTRA_INFO, EXTRA_KINDS, addDisc, addedDiscs, extraImage, onDiscs, removeDisc, type ExtraKind } from "./extraDiscs";
 import { FINE_SECONDS, abandoned, broke, brokeText, fine, lastFailure, mayStartByItself, shortReason, started, type DiscId } from "./bootMark";
 import { INTRO, NO_INTRO, canSkip, introDone, introHolds, introStart, introStep, introStopped, tvShows, type IntroEvent } from "./introState";
 import { playIntro, type IntroPlayer } from "./intro";
@@ -214,6 +215,10 @@ export function Home(props: { where: Accessor<Where> }) {
     if (DEMO === "disc" || DEMO === "boot" || DEMO === "launch" || DEMO === "quit") void import("./roomDemo").then(({ demoDisc }) => { setOpened(demoDisc()); if (DEMO === "boot") { setStage("lift"); setFetched({ done: 31_000_000, total: 31_000_000 }); setBuilt("analyse"); } if (DEMO === "launch" || DEMO === "quit") { setStage("run"); setFetched("cached"); setBuilt("cached"); } if (DEMO === "quit") stepSeat("glass"); });
     if (DEMO === "broke") void import("./roomDemo").then(({ demoBroken }) => setKept(demoBroken()));
     else void last().then(setKept);
+    // The other discs an earlier visit remembered: back in where the browser
+    // already allows it; the rest wait for a click (`resume`).
+    void restoreExtras(false);
+    onCleanup(onDiscs(() => setExtras(addedDiscs())));
     void discardLegacyScore();
     if (props.where().at === "play") atGamePath();
     import("./room")
@@ -437,6 +442,46 @@ export function Home(props: { where: Accessor<Where> }) {
   createEffect(() => room()?.lamp(lampOn()));
   const live = () => roomReady() && !roomErr();
 
+  /** The other discs added (extraDiscs.ts), for the list. */
+  const [extras, setExtras] = createSignal(addedDiscs());
+
+  /** The other discs an earlier visit remembered, back in. `ask` (from a click)
+   * may ask the browser's permission for each. */
+  async function restoreExtras(ask: boolean) {
+    for (const r of await lastExtras()) {
+      if (addedDiscs()[r.kind]) continue;
+      const f = await reopenExtra(r, ask).catch(() => null);
+      if (f) addDisc(r.kind, f);
+    }
+  }
+
+  /** Add (or take out) one of the other discs, beside Halo 2's. */
+  async function toggleExtra(kind: ExtraKind) {
+    if (addedDiscs()[kind]) {
+      removeDisc(kind);
+      void forgetExtra(kind);
+      return;
+    }
+    try {
+      if (canRemember()) addDisc(kind, await pickExtra(kind));
+      else {
+        const files = await new Promise<File[]>((ok) => {
+          const el = document.createElement("input");
+          el.type = "file";
+          el.accept = ".iso,.xiso";
+          el.onchange = () => ok([...(el.files ?? [])]);
+          el.oncancel = () => ok([]);
+          el.click();
+        });
+        const got = extraImage(files);
+        if (files.length && !got.ok) fail("read", got.why);
+        else if (got.ok) addDisc(kind, got.file as File);
+      }
+    } catch (e) {
+      if ((e as Error).name !== "AbortError") fail("read", (e as Error).message);
+    }
+  }
+
   /** A read started for a visit that has since gone Back: its disc is dropped. */
   let readId = 0;
   /** `files` in, then the game up. `of` is the remembered disc they are,
@@ -510,6 +555,8 @@ export function Home(props: { where: Accessor<Where> }) {
       return;
     }
     setWaiting(null);
+    // From the same click: the other discs, where the browser must be asked.
+    await restoreExtras(true).catch(() => {});
     await take(files, `Reading ${r.name}`, discId(r));
   }
 
@@ -971,6 +1018,12 @@ export function Home(props: { where: Accessor<Where> }) {
     const list: Item[] = [
       { label: "Open your Halo 2 ISO", hint: "An .iso or .xiso of your own disc", go: () => void choose(pickIso, isoInput, "Reading the disc image") },
       { label: "Open a game folder", hint: "A folder with default.xbe and the maps folder", go: () => void choose(pickFolder, dirInput, "Reading the game folder") },
+      ...EXTRA_KINDS.map((k): Item => {
+        const f = extras()[k];
+        return f
+          ? { label: `${EXTRA_INFO[k].label}: ${f.name}`, hint: `Added beside Halo 2; take it out`, go: () => void toggleExtra(k) }
+          : { label: `Add the ${EXTRA_INFO[k].label} disc`, hint: `${EXTRA_INFO[k].hint}, read in this browser only`, go: () => void toggleExtra(k) };
+      }),
       { label: "Open the editor", hint: "Edit your own maps' tags, in the browser", go: startEditor },
     ];
     if (!r) return list;

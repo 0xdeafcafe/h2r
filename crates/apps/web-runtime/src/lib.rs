@@ -42,7 +42,11 @@ mod exports;
 #[cfg(feature = "services")]
 pub mod content;
 #[cfg(feature = "machine")]
+pub mod extra;
+#[cfg(feature = "machine")]
 pub mod lifted;
+#[cfg(feature = "machine")]
+pub mod map_pack;
 #[cfg(feature = "machine")]
 pub mod machine;
 #[cfg(feature = "services")]

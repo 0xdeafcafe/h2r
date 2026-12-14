@@ -3,7 +3,6 @@
 //! The VFS resolves the map at that offer's path on demand.
 use std::{
     collections::{BTreeSet, HashMap},
-    fs::File,
     io::BufReader,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock},
@@ -15,6 +14,7 @@ use content::{
     manifest::LANGUAGES,
     map_list::{self, BaseEntry, Entry},
 };
+use hostfs::{File, PathExt};
 use vfs::Backend;
 
 pub use content::names::{HALO2_TITLE, NEW_MAP_MARKER as MARKER};
@@ -162,13 +162,13 @@ fn slot_plan(slots: &[Vec<u8>], content: &[Entry], keys: &[MapId]) -> (Vec<u32>,
 }
 
 fn existing_content(root: &Path) -> Vec<Entry> {
-    std::fs::read_dir(root)
+    hostfs::read_dir(root)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| !generated_offer(&e.file_name().to_string_lossy()))
         .filter_map(|e| {
-            let bytes = std::fs::read(e.path().join(LVL)).ok()?;
+            let bytes = hostfs::read(e.path().join(LVL)).ok()?;
             Entry::from_v2(bytes.get(..content::patch_lvl::V2_LEN)?).ok()
         })
         .collect()
@@ -188,7 +188,7 @@ fn base_file(data_root: &Path, disc: &mut dyn Disc, map: &str) -> Result<vfs::Ho
         .with_context(|| format!("the disc and Map Pack have no {map}.map"))?;
     Ok(vfs::HostFile {
         generation: None,
-        len: path.metadata()?.len(),
+        len: hostfs::metadata(&path)?.len(),
         path,
         offset: 0,
     })
@@ -265,7 +265,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
     // no user packages or imported levels.
     let manifests = content::store::tags_root(data_root).join("maps");
     for (stem, _) in content::map_pack::MAPS {
-        if manifests.join(format!("{stem}.txt")).is_file()
+        if manifests.join(format!("{stem}.txt")).fs_is_file()
             && let Some((dir, _, _)) = crate::map_bases::map_pack_file(data_root, stem)
             && let Some(offer) = parse_offer(&dir)
         {
@@ -275,7 +275,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
     let mut keep = BTreeSet::new();
     {
         let mut library = Library::open(&maps);
-        if maps.is_dir() {
+        if maps.fs_is_dir() {
             report.notices.extend(library.take_notices());
         }
         let stored = store_packages(data_root);
@@ -483,7 +483,7 @@ pub fn install(data_root: &Path, disc: &mut dyn Disc) -> Result<Report> {
             }
         }
     }
-    if let Ok(dir) = std::fs::read_dir(&content_root) {
+    if let Ok(dir) = hostfs::read_dir(&content_root) {
         for e in dir.flatten() {
             let name = e.file_name();
             let name = name.to_string_lossy();
@@ -517,9 +517,9 @@ fn parse_offer(name: &str) -> Option<u64> {
 }
 
 fn remove(path: &Path) -> std::io::Result<()> {
-    match std::fs::symlink_metadata(path) {
-        Ok(m) if m.is_dir() => std::fs::remove_dir_all(path),
-        Ok(_) => std::fs::remove_file(path),
+    match hostfs::symlink_metadata(path) {
+        Ok(m) if m.is_dir() => hostfs::remove_dir_all(path),
+        Ok(_) => hostfs::remove_file(path),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
@@ -527,7 +527,7 @@ fn remove(path: &Path) -> std::io::Result<()> {
 
 /// An installed Map Pack package's ContentMeta.xbx, if there is one.
 fn map_pack_meta(content_root: &Path) -> Option<Vec<u8>> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(content_root)
+    let mut dirs: Vec<PathBuf> = hostfs::read_dir(content_root)
         .ok()?
         .flatten()
         .filter(|e| {
@@ -542,7 +542,7 @@ fn map_pack_meta(content_root: &Path) -> Option<Vec<u8>> {
         .collect();
     dirs.sort();
     dirs.iter().find_map(|d| {
-        std::fs::read(d.join(META))
+        hostfs::read(d.join(META))
             .ok()
             .filter(|m| m.len() >= 0x88 && m[0x14..0x18] == *b"XCSF")
     })
@@ -551,13 +551,13 @@ fn map_pack_meta(content_root: &Path) -> Option<Vec<u8>> {
 /// Writes `bytes` to `path` unless it already holds them: a temporary file
 /// beside it, then a rename.
 fn write_file(path: &Path, bytes: &[u8]) -> Result<bool> {
-    if std::fs::read(path).is_ok_and(|have| have == bytes) {
+    if hostfs::read(path).is_ok_and(|have| have == bytes) {
         return Ok(false);
     }
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
     let tmp = path.with_file_name(format!(".{name}.tmp"));
-    std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
-    std::fs::rename(&tmp, path).with_context(|| format!("renaming to {}", path.display()))?;
+    hostfs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
+    hostfs::rename(&tmp, path).with_context(|| format!("renaming to {}", path.display()))?;
     Ok(true)
 }
 
@@ -580,7 +580,7 @@ struct Marker {
 /// Whether the offer `dir` holds a Studio map: its marker says so
 /// ([`Marker::custom`], from the package's `[package] tool`).
 pub fn is_custom(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join(MARKER))
+    hostfs::read_to_string(dir.join(MARKER))
         .ok()
         .and_then(|text| toml::from_str::<Marker>(&text).ok())
         .is_some_and(|m| m.custom)
@@ -589,7 +589,7 @@ pub fn is_custom(dir: &Path) -> bool {
 /// Whether the offer `dir` holds a store level of the community's
 /// ([`Marker::community`]).
 pub fn is_community(dir: &Path) -> bool {
-    std::fs::read_to_string(dir.join(MARKER))
+    hostfs::read_to_string(dir.join(MARKER))
         .ok()
         .and_then(|text| toml::from_str::<Marker>(&text).ok())
         .is_some_and(|m| m.community)
@@ -597,7 +597,7 @@ pub fn is_community(dir: &Path) -> bool {
 
 /// The full package identity of the offer whose record names `file`.
 pub fn package_id(dir: &Path, file: &str) -> Option<MapId> {
-    let marker = std::fs::read_to_string(dir.join(MARKER)).ok()?;
+    let marker = hostfs::read_to_string(dir.join(MARKER)).ok()?;
     let marker: Marker = toml::from_str(&marker).ok()?;
     marker.map.eq_ignore_ascii_case(file).then_some(marker.map_id)
 }
@@ -615,12 +615,12 @@ fn install_one(
     let offer = vfs::offer_id(HALO2_TITLE, map_list::offer_content(entry.map_id));
     let lvl = entry.to_v2()?;
     let dir = cfg.content_dir(offer);
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    hostfs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let map_name = format!("{map}.map");
     let map_file = dir.join(&map_name);
     // Retire whole maps materialised by previous versions. Only files
     // in this generated offer are affected.
-    for e in std::fs::read_dir(&dir)?.flatten() {
+    for e in hostfs::read_dir(&dir)?.flatten() {
         if e.file_name()
             .to_string_lossy()
             .to_ascii_lowercase()

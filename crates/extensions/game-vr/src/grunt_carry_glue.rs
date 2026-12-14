@@ -744,7 +744,7 @@ fn before_tick(m: &mut runtime::ffi::MemoryGuard<'_>) -> Option<Plan> {
     });
     pad.set_near(Source::Grunt, Hand::Right, plan.grunt_grip || plan.grunt_held);
     if let Some((level, ticks)) = plan.pulse {
-        pad.pulse_right(level, ticks, std::time::Instant::now());
+        pad.pulse_right(level, ticks, timeline::host_clock::Instant::now());
     }
     Some(plan)
 }

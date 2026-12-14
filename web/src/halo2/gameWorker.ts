@@ -13,6 +13,7 @@
 // reads it for h2-web, in the runtime's blocks of 64 KiB.
 
 import { agentUrl, bindAgent, connectAgent, type AgentRuntime } from "./agentLink";
+import { EXTRA_INFO, EXTRA_KINDS, extraCode, fileOf, type ExtraFiles } from "./extraDiscs";
 import { keeps, type Kept } from "./gameKeep";
 import { cachedLift, entryName, opfsStore } from "./liftCache";
 import { functionImports, functionTable, liftStage, outcomeName, quitOf, runnable, runtimeWasmUrl, sizeOf, trapReason, type GameReply, type GameRequest } from "./liftedRun";
@@ -32,6 +33,8 @@ interface Runtime {
   h2rt_import_count(): number;
   h2rt_abi_version(): number;
   h2rt_disc_xbe(disc: number): number;
+  /** Another disc's file is held under `extraHandle(kind)`: before `h2rt_init`; nonzero for a kind it doesn't know. */
+  h2rt_extra_disc?(kind: number): number;
   h2rt_init(
     disc: number,
     version: number,
@@ -118,6 +121,8 @@ const DISC = 1;
 
 const reader = new FileReaderSync();
 let disc: File | null = null;
+/** The other discs the visitor added, each under its own handle (./extraDiscs.ts). */
+let extras: ExtraFiles | undefined;
 let rt: Runtime | null = null;
 let started = false;
 /** The disc's saves and the settings, kept between visits (./gameKeep.ts). */
@@ -189,9 +194,10 @@ const h2rt = {
   // (crates/apps/web-runtime/src/disc.rs, `BlockCache`) asks in blocks
   // of 64 KiB and runs of 512 KiB.
   read_at(handle: number, offset: number, ptr: number, len: number): number {
-    if (handle !== DISC || !disc || offset >= disc.size) return 0;
+    const file = fileOf(handle, disc, extras);
+    if (!file || offset >= file.size) return 0;
     const t0 = performance.now();
-    const buf = reader.readAsArrayBuffer(disc.slice(offset, Math.min(offset + len, disc.size)));
+    const buf = reader.readAsArrayBuffer(file.slice(offset, Math.min(offset + len, file.size)));
     bytesAt(rt!.memory, ptr, buf.byteLength).set(new Uint8Array(buf));
     discReads.calls++;
     discReads.bytes += buf.byteLength;
@@ -199,7 +205,7 @@ const h2rt = {
     return buf.byteLength;
   },
   file_size(handle: number): number {
-    return handle === DISC && disc ? disc.size : 0;
+    return fileOf(handle, disc, extras)?.size ?? 0;
   },
   now_ms: () => performance.now(),
   wall_ms: () => Date.now(),
@@ -318,6 +324,7 @@ function agentRuntime(m: Runtime): AgentRuntime {
 
 async function start(q: Extract<GameRequest, { op: "start" }>) {
   disc = q.disc;
+  extras = q.extras;
   size = { width: q.width, height: q.height };
   let t = performance.now();
   // The agent API, on localhost with the dev server's relay only (./agentLink.ts).
@@ -407,6 +414,13 @@ async function start(q: Extract<GameRequest, { op: "start" }>) {
   if (settings && m.h2rt_settings_load) withBytes(m, settings, (ptr, len) => m.h2rt_settings_load!(ptr, len));
   if (disk || settings) log(`Kept from an earlier visit: ${disk ? `the saves (${(disk.length / 1e3).toFixed(0)} kB)` : "no saves"}, ${settings ? "the settings" : "no settings"}`);
   const [reg, str, opt, sav] = [put(registry), put(strings), put(options), put(disk ?? new Uint8Array())] as const;
+  // The other discs: each its own handle, read through its own cache.
+  for (const kind of EXTRA_KINDS) {
+    if (!extras?.[kind]) continue;
+    if (!m.h2rt_extra_disc) log(`The runtime has no support for the ${EXTRA_INFO[kind].label} disc; leaving it out`);
+    else if (m.h2rt_extra_disc(extraCode(kind)) !== 0) log(`The runtime refused the ${EXTRA_INFO[kind].label} disc`);
+    else log(`Holding the ${EXTRA_INFO[kind].label} disc: ${extras[kind]!.name}`);
+  }
   t = performance.now();
   const ok = m.h2rt_init(DISC, version, reg.ptr, reg.len, str.ptr, str.len, base, handlers, opt.ptr, opt.len, sav.ptr, sav.len);
   for (const b of [reg, str, opt, sav]) if (b.len) m.h2rt_free(b.ptr, b.len);

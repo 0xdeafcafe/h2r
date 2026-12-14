@@ -36,7 +36,7 @@ impl Timestamp {
     pub fn now() -> Self {
         #[cfg(not(all(target_arch = "wasm32", target_os = "unknown")))]
         {
-            Self::from_system(SystemTime::now()).fatx()
+            Self::from_system(timeline::host_clock::system_now()).fatx()
         }
         // `SystemTime::now` panics in the browser: the web runtime sets
         // the page's wall clock before each step (docs/apps/web-runtime/web-runtime.md).
@@ -160,7 +160,7 @@ impl SplicedFile {
     /// The served bytes, opening the base.
     pub fn open(&self) -> std::io::Result<SplicedSource> {
         let base = match &self.base {
-            SpliceBase::Host(file) => OpenBase::Host(std::fs::File::open(&file.path)?, file.clone()),
+            SpliceBase::Host(file) => OpenBase::Host(hostfs::File::open(&file.path)?, file.clone()),
             SpliceBase::Stream(file) => OpenBase::Stream(file.clone()),
         };
         Ok(SplicedSource { base, overlay: std::sync::Arc::clone(&self.overlay) })
@@ -185,7 +185,7 @@ pub struct SplicedSource {
 /// shared reader's region (read as the overlay asks, a whole unchanged
 /// range per call).
 enum OpenBase {
-    Host(std::fs::File, HostFile),
+    Host(hostfs::File, HostFile),
     Stream(crate::StreamFile),
 }
 

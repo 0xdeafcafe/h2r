@@ -270,7 +270,7 @@ impl FrameCapture {
             .cloned();
         let seq = s.next_seq;
         s.next_seq += 1;
-        let path = dir.join(format!("capture-{}-{seq}-scene.png", std::process::id()));
+        let path = dir.join(format!("capture-{}-{seq}-scene.png", timeline::process_id()));
         let job = Job {
             source,
             tick,

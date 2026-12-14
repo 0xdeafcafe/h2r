@@ -62,7 +62,7 @@ struct Layers {
     torso: arms::Torso,
     /// The headset and that heading this extract ([`body_anchor`]).
     anchor: Option<BodyAnchor>,
-    at: Option<std::time::Instant>,
+    at: Option<timeline::host_clock::Instant>,
     /// Seconds from the extract before the newest one.
     dt: f32,
 }
@@ -311,7 +311,7 @@ pub fn current_grip(camera: &Camera, weapon_root: Option<&NodeMatrix>, grip: &Gr
     let placed = place(camera, Anchors::root(weapon_root), hand.as_ref(), left.is_some(), grip);
     let placed = placed.map(|p| {
         let layers = s.layers.get_or_insert_with(Layers::default);
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         layers.dt = layers.at.map_or(0.0, |at| now.duration_since(at).as_secs_f32());
         layers.at = Some(now);
         // The body heading lags the head and leans toward the hands.
