@@ -38,7 +38,7 @@ use wgpu::util::DeviceExt;
 
 use std::sync::Arc;
 
-use crate::sun_casters::{Cutout, CutoutAddress, CutoutRange};
+use crate::sun_casters::{Cutout, CutoutAddress, CutoutMap, CutoutRange};
 use crate::sun_tiles::{SunCaster, SunPlan, SunTilePlanner};
 
 /// The atlas's texel format.
@@ -172,7 +172,7 @@ fn fs_receive(i: Recv) -> Term {
 
 /// The caster tiles' alpha-tested vertex stage ([`SunShadows`]'s
 /// `vs_cut`): the tile's transform as `vs_tile`'s, and the model's texture
-/// coordinate through the stage's transform. With [`CUT_FRAGMENT_WGSL`]
+/// coordinate before either mask transform. With [`CUT_FRAGMENT_WGSL`]
 /// ([`cut_wgsl`]).
 pub(crate) const CUT_TILE_WGSL: &str = r#"
 struct Draw {
@@ -196,7 +196,7 @@ fn vs_cut(@location(0) p: vec3f, @location(2) uv: vec2f) -> CutIn {
     var q = apply(d.clip, p);
     q.z = clamp(q.z, 0.0, 1.0);
     o.pos = q;
-    o.uv = uv * cut.transform.xy + cut.transform.zw;
+    o.uv = uv;
     return o;
 }
 "#;
@@ -207,7 +207,7 @@ fn vs_cut(@location(0) p: vec3f, @location(2) uv: vec2f) -> CutIn {
 /// (four texels a word) at group 1 ([`cut_layout`]) with the stage's
 /// addressing and filter. A fragment that fails it writes no depth, so
 /// light passes the hole. A vertex stage `vs_cut` writes [`CutIn`]'s
-/// coordinate already through `cut.transform`.
+/// raw texture coordinate.
 pub(crate) const CUT_FRAGMENT_WGSL: &str = r#"
 @group(1) @binding(0) var<uniform> cut: Cut;
 @group(1) @binding(1) var<storage, read> texels: array<u32>;
@@ -226,20 +226,26 @@ fn fs_cut(i: CutIn) {
 "#;
 
 /// The alpha test itself, with no bindings: the `Cut` block, `alpha(uv)`
-/// (the image's alpha at a coordinate already through `cut.transform`)
+/// (the filtered mask or product of masks at the mesh coordinate)
 /// and `passes(a)`. The shader that appends it declares `cut: Cut` and
 /// `texels: array<u32>` (the casters' [`CUT_FRAGMENT_WGSL`], the world's
 /// fixed pass in `world.wgsl`).
 pub(crate) const CUT_TEST_WGSL: &str = r#"
-struct Cut {
+struct CutMap {
     // xy scale, zw offset of the texture coordinate.
     transform: vec4f,
     // width, height, then the u and v addressing: 0 repeat, 1 mirror,
     // 2 clamp, 3 border, 4 mirror once.
     shape: vec4u,
-    // the comparison (sun_casters::AlphaCompare::code), the reference,
-    // bilinear, the border's alpha.
+};
+
+struct Cut {
+    base: CutMap,
+    // Comparison (sun_casters::AlphaCompare::code), reference, then one
+    // sampler per map: bit 0 bilinear, bits 8..15 the border alpha.
     test: vec4u,
+    // A zero width marks a single-mask material.
+    multiply: CutMap,
 };
 
 // Index `i` of `n` under addressing `mode`; -1 outside a bordered image.
@@ -257,37 +263,44 @@ fn address(i: i32, n: i32, mode: u32) -> i32 {
     return clamp(i, 0, n - 1);
 }
 
-fn texel(x: i32, y: i32) -> f32 {
-    let w = i32(cut.shape.x);
-    let h = i32(cut.shape.y);
-    let u = address(x, w, cut.shape.z);
-    let v = address(y, h, cut.shape.w);
+fn texel(p: vec2i, shape: vec4u, start: u32, filter_bits: u32) -> f32 {
+    let u = address(p.x, i32(shape.x), shape.z);
+    let v = address(p.y, i32(shape.y), shape.w);
     if u < 0 || v < 0 {
-        return f32(cut.test.w) / 255.0;
+        return f32(filter_bits >> 8u) / 255.0;
     }
-    let i = u32(v * w + u);
+    let i = start + u32(v) * shape.x + u32(u);
     return f32((texels[i >> 2u] >> ((i & 3u) * 8u)) & 0xffu) / 255.0;
 }
 
-fn alpha(uv_in: vec2f) -> f32 {
-    var uv = uv_in;
-    if cut.shape.z == 4u {
+fn mask_alpha(raw_uv: vec2f, mask: CutMap, start: u32, filter_bits: u32) -> f32 {
+    var uv = raw_uv * mask.transform.xy + mask.transform.zw;
+    let shape = mask.shape;
+    if shape.z == 4u {
         uv.x = abs(uv.x);
     }
-    if cut.shape.w == 4u {
+    if shape.w == 4u {
         uv.y = abs(uv.y);
     }
-    let size = vec2f(f32(cut.shape.x), f32(cut.shape.y));
-    if cut.test.z == 0u {
-        let p = floor(uv * size);
-        return texel(i32(p.x), i32(p.y));
+    let size = vec2f(shape.xy);
+    if (filter_bits & 1u) == 0u {
+        return texel(vec2i(floor(uv * size)), shape, start, filter_bits);
     }
     let p = uv * size - vec2f(0.5);
     let b = vec2i(floor(p));
     let f = p - floor(p);
-    let top = mix(texel(b.x, b.y), texel(b.x + 1, b.y), f.x);
-    let bottom = mix(texel(b.x, b.y + 1), texel(b.x + 1, b.y + 1), f.x);
+    let top = mix(texel(b, shape, start, filter_bits), texel(b + vec2i(1, 0), shape, start, filter_bits), f.x);
+    let bottom = mix(texel(b + vec2i(0, 1), shape, start, filter_bits), texel(b + vec2i(1, 1), shape, start, filter_bits), f.x);
     return mix(top, bottom, f.y);
+}
+
+fn alpha(uv: vec2f) -> f32 {
+    let a = mask_alpha(uv, cut.base, 0u, cut.test.z);
+    if cut.multiply.shape.x == 0u {
+        return a;
+    }
+    let start = cut.base.shape.x * cut.base.shape.y;
+    return a * mask_alpha(uv, cut.multiply, start, cut.test.w);
 }
 
 fn passes(a: f32) -> bool {
@@ -412,8 +425,8 @@ pub fn cut_group(device: &wgpu::Device, cutout: &Arc<Cutout>) -> wgpu::BindGroup
     })
 }
 
-/// One `Cut` uniform block of [`CUT_TEST_WGSL`]: transform, shape, test.
-const CUT_BYTES: usize = 48;
+/// One `Cut` uniform block of [`CUT_TEST_WGSL`]: base, test, multiply.
+const CUT_BYTES: usize = 80;
 
 /// A mesh in world space: positions and per-vertex normals; a caster's
 /// alpha-tested runs at the end of its indices, with its texture
@@ -659,28 +672,26 @@ pub(crate) fn cut_block(c: &Cutout) -> [u8; CUT_BYTES] {
         CutoutAddress::Border(_) => 3,
         CutoutAddress::MirrorOnce => 4,
     };
-    let border = c
-        .address
-        .iter()
-        .find_map(|a| match a {
+    let filter_bits = |map: &CutoutMap| {
+        let border = map.address.iter().find_map(|a| match a {
             CutoutAddress::Border(alpha) => Some(u32::from(*alpha)),
             _ => None,
-        })
-        .unwrap_or(0);
-    let words: [u32; 12] = [
-        c.transform[0].to_bits(),
-        c.transform[1].to_bits(),
-        c.transform[2].to_bits(),
-        c.transform[3].to_bits(),
-        c.width,
-        c.height,
-        mode(c.address[0]),
-        mode(c.address[1]),
-        c.compare.code(),
-        u32::from(c.reference),
-        u32::from(c.linear),
-        border,
-    ];
+        });
+        u32::from(map.linear) | (border.unwrap_or(0) << 8)
+    };
+    let mut words = [0u32; CUT_BYTES / 4];
+    let write_map = |dst: &mut [u32], map: &CutoutMap| {
+        dst[..4].copy_from_slice(&map.transform.map(f32::to_bits));
+        dst[4..].copy_from_slice(&[map.width, map.height, mode(map.address[0]), mode(map.address[1])]);
+    };
+    write_map(&mut words[..8], &c.map);
+    words[8] = c.compare.code();
+    words[9] = u32::from(c.reference);
+    words[10] = filter_bits(&c.map);
+    if let Some(other) = &c.multiply {
+        words[11] = filter_bits(other);
+        write_map(&mut words[12..], other);
+    }
     let mut out = [0u8; CUT_BYTES];
     for (i, w) in words.iter().enumerate() {
         out[i * 4..i * 4 + 4].copy_from_slice(&w.to_le_bytes());
@@ -688,11 +699,15 @@ pub(crate) fn cut_block(c: &Cutout) -> [u8; CUT_BYTES] {
     out
 }
 
-/// A cutout's alpha, four texels a word (at least one word).
+/// The two images share a storage buffer. The second starts immediately
+/// after the first, even mid-word. Only the end of the buffer is padded.
 pub(crate) fn cut_texels(c: &Cutout) -> Vec<u8> {
-    let texels = (c.width as usize).saturating_mul(c.height as usize).min(c.alpha.len());
-    let mut bytes = c.alpha[..texels].to_vec();
-    bytes.resize(texels.div_ceil(4).max(1) * 4, 0);
+    let mut bytes = Vec::with_capacity(c.map.alpha.len() + c.multiply.as_ref().map_or(0, |m| m.alpha.len()) + 3);
+    for map in std::iter::once(&c.map).chain(&c.multiply) {
+        let texels = (map.width as usize).saturating_mul(map.height as usize).min(map.alpha.len());
+        bytes.extend_from_slice(&map.alpha[..texels]);
+    }
+    bytes.resize(bytes.len().div_ceil(4).max(1) * 4, 0);
     bytes
 }
 
@@ -1514,14 +1529,17 @@ mod tests {
     /// then the test, as `fs_cut` reads them.
     #[test]
     fn a_cutouts_block_and_texels_are_laid_out_for_the_program() {
-        use crate::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
+        use crate::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutMap};
         let c = Cutout {
-            width: 3,
-            height: 1,
-            alpha: vec![0, 128, 255],
-            transform: [2.0, 1.0, 0.5, 0.0],
-            address: [CutoutAddress::Mirror, CutoutAddress::Border(9)],
-            linear: true,
+            map: CutoutMap {
+                width: 3,
+                height: 1,
+                alpha: vec![0, 128, 255],
+                transform: [2.0, 1.0, 0.5, 0.0],
+                address: [CutoutAddress::Mirror, CutoutAddress::Border(9)],
+                linear: true,
+            },
+            multiply: None,
             compare: AlphaCompare::Greater,
             reference: 0x7f,
         };
@@ -1530,7 +1548,25 @@ mod tests {
         assert_eq!(f32::from_bits(word(0)), 2.0);
         assert_eq!(f32::from_bits(word(2)), 0.5);
         assert_eq!([word(4), word(5), word(6), word(7)], [3, 1, 1, 3]);
-        assert_eq!([word(8), word(9), word(10), word(11)], [4, 0x7f, 1, 9]);
+        assert_eq!([word(8), word(9), word(10), word(11)], [4, 0x7f, (9 << 8) | 1, 0]);
+        assert_eq!(word(16), 0, "no second image");
         assert_eq!(super::cut_texels(&c), [0, 128, 255, 0]);
+
+        let other = CutoutMap {
+            width: 1,
+            height: 2,
+            alpha: vec![75, 96],
+            transform: [1.0, 3.0, 0.0, -0.25],
+            address: [CutoutAddress::Clamp, CutoutAddress::Border(127)],
+            linear: false,
+        };
+        let product = Cutout { multiply: Some(other), ..c };
+        let b = super::cut_block(&product);
+        let word = |i: usize| u32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().unwrap());
+        assert_eq!(word(11), 127 << 8);
+        assert_eq!(f32::from_bits(word(13)), 3.0);
+        assert_eq!(f32::from_bits(word(15)), -0.25);
+        assert_eq!([word(16), word(17), word(18), word(19)], [1, 2, 2, 3]);
+        assert_eq!(super::cut_texels(&product), [0, 128, 255, 75, 96, 0, 0, 0]);
     }
 }

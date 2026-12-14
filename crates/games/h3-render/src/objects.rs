@@ -1238,30 +1238,35 @@ impl Stage for SkyStage {
     }
 }
 
-/// The alpha test a stored Halo 3 material's shadow caster pass draws
-/// with (docs/engine/native-render/lighting/native-shadows.md, "Cutout
-/// casters"): the standard family's `alpha_test=simple`, which discards a
-/// texel whose map alpha is below one half (`standard.wgsl`,
-/// `H3_ALPHA_REFERENCE`), read from `pack`'s map through the option's own
-/// transform and the wrap sampler. `Ok(None)`: the material does not test,
-/// or its map is missing from the pack (it reads white, which passes), so
-/// it casts solid. `alpha_test=multiply_map` tests a product of two maps
-/// and is refused.
+/// The same half-alpha test as `standard.wgsl` for object and structure
+/// shadows. Each map wraps and filters at its own transformed coordinate.
+/// A missing map reads white, so a lone multiply map is itself the mask
+/// (docs/engine/native-render/lighting/native-shadows.md, "Cutout casters").
 pub fn alpha_cutout(shader: &h3_tags::shader::Halo3Shader, pack: &Pack) -> Result<Option<native_render::sun_casters::Cutout>, String> {
-    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress};
-    let Some(map) = shader.alpha_test else { return Ok(None) };
-    if shader.alpha_multiply.is_some() {
-        return Err("alpha_test=multiply_map tests the product of two maps".into());
-    }
-    let Some(texture) = map.and_then(|key| pack.get(key)) else { return Ok(None) };
-    let rgba = texture.rgba_levels().into_iter().next().ok_or("the alpha test map has no levels")?;
+    use native_render::sun_casters::{AlphaCompare, Cutout, CutoutAddress, CutoutMap};
+    let Some(key) = shader.alpha_test else { return Ok(None) };
+    let read = |key: Option<u64>, transform| -> Result<Option<CutoutMap>, String> {
+        let Some(texture) = key.and_then(|key| pack.get(key)) else { return Ok(None) };
+        let rgba = texture.rgba_levels().into_iter().next().ok_or("the alpha test map has no levels")?;
+        Ok(Some(CutoutMap {
+            width: texture.width,
+            height: texture.height,
+            alpha: rgba.chunks_exact(4).map(|p| p[3]).collect(),
+            transform,
+            address: [CutoutAddress::Repeat; 2],
+            linear: true,
+        }))
+    };
+    let map = read(key, shader.alpha_test_transform)?;
+    let multiply = read(shader.alpha_multiply, shader.alpha_multiply_transform)?;
+    let (map, multiply) = match (map, multiply) {
+        (Some(map), multiply) => (map, multiply),
+        (None, Some(map)) => (map, None),
+        (None, None) => return Ok(None),
+    };
     Ok(Some(Cutout {
-        width: texture.width,
-        height: texture.height,
-        alpha: rgba.chunks_exact(4).map(|p| p[3]).collect(),
-        transform: shader.alpha_test_transform,
-        address: [CutoutAddress::Repeat; 2],
-        linear: true,
+        map,
+        multiply,
         // alpha < 0.5 is discarded: a byte passes from 128 (127.5 / 255).
         compare: AlphaCompare::Greater,
         reference: 127,
@@ -1410,9 +1415,8 @@ mod tests {
     }
 
     /// The object caster reads `alpha_test=simple`'s map: its alpha bytes,
-    /// the option's transform and the half-alpha reference; no test, a map
-    /// the pack lacks, and a multiply map are the solid, solid and refused
-    /// cases.
+    /// the option's transform and the half-alpha reference. A multiply
+    /// map has its own transform, and a missing map reads white.
     #[test]
     fn a_halo3_alpha_test_gives_the_caster_its_cutout() {
         use level_packs::texture_pack::{Format, Texture};
@@ -1429,17 +1433,32 @@ mod tests {
         };
         let tested = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(7)), alpha_test_transform: [2.0, 3.0, 0.5, 0.25], ..Default::default() };
         let cut = alpha_cutout(&tested, &pack).unwrap().unwrap();
-        assert_eq!((cut.width, cut.height), (2, 1));
-        assert_eq!(cut.alpha, vec![255, 10]);
-        assert_eq!(cut.transform, [2.0, 3.0, 0.5, 0.25]);
+        assert_eq!((cut.map.width, cut.map.height), (2, 1));
+        assert_eq!(cut.map.alpha, vec![255, 10]);
+        assert_eq!(cut.map.transform, [2.0, 3.0, 0.5, 0.25]);
+        assert!(cut.multiply.is_none());
         assert!(cut.compare.passes(128, cut.reference) && !cut.compare.passes(127, cut.reference));
         assert_eq!(alpha_cutout(&Default::default(), &pack), Ok(None), "no test casts solid");
         let lacking = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(8)), ..Default::default() };
         assert_eq!(alpha_cutout(&lacking, &pack), Ok(None), "a map the pack lacks reads white");
         let no_map = h3_tags::shader::Halo3Shader { alpha_test: Some(None), ..Default::default() };
         assert_eq!(alpha_cutout(&no_map, &pack), Ok(None));
-        let multiply = h3_tags::shader::Halo3Shader { alpha_test: Some(Some(7)), alpha_multiply: Some(7), ..Default::default() };
-        assert!(alpha_cutout(&multiply, &pack).is_err());
+        let mut multiply = h3_tags::shader::Halo3Shader {
+            alpha_multiply: Some(7),
+            alpha_multiply_transform: [1.0, 1.0, -0.125, 0.0],
+            ..tested
+        };
+        let product = alpha_cutout(&multiply, &pack).unwrap().unwrap();
+        assert_eq!(product.map, cut.map);
+        assert!(product.covers([0.375, 0.5]));
+        assert!(!product.covers([0.875, 0.5]), "the second map opens a hole in the first");
+        multiply.alpha_test = Some(None);
+        let only_second = alpha_cutout(&multiply, &pack).unwrap().unwrap();
+        assert_eq!(Some(only_second.map), product.multiply);
+        assert!(only_second.multiply.is_none());
+        multiply.alpha_test = Some(Some(7));
+        multiply.alpha_multiply = Some(8);
+        assert_eq!(alpha_cutout(&multiply, &pack).unwrap().unwrap(), cut);
     }
 
     /// A Halo 1 or Halo 2 object on a Halo 3 level reads the probe of the

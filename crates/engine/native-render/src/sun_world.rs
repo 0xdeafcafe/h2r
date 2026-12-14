@@ -777,7 +777,7 @@ fn vs_main(@location(0) p: vec3f) -> @builtin(position) vec4f {
 "#;
 
 /// The cascades' alpha-tested vertex stage: [`DEPTH_WGSL`]'s rows, and
-/// the texture coordinate through the cutout's transform, for the shared
+/// the raw texture coordinate for both masks in the shared
 /// `fs_cut` (`sun_tiles_gpu::cut_wgsl`).
 const CUT_DEPTH_WGSL: &str = r#"
 struct Rows { m: array<vec4f, 4> };
@@ -788,7 +788,7 @@ fn vs_cut(@location(0) p: vec3f, @location(2) uv: vec2f) -> CutIn {
     let q = vec4f(p, 1.0);
     var o: CutIn;
     o.pos = vec4f(dot(rows.m[0], q), dot(rows.m[1], q), dot(rows.m[2], q), dot(rows.m[3], q));
-    o.uv = uv * cut.transform.xy + cut.transform.zw;
+    o.uv = uv;
     return o;
 }
 "#;

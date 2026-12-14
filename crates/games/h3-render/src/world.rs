@@ -152,8 +152,11 @@ pub fn sun_cutouts(
     let mut slots = HashMap::new();
     for (&material, look) in looks {
         let shader = &look.shader;
-        let Some(Some(map)) = shader.alpha_test else { continue };
-        let key = (map, shader.alpha_test_transform.map(f32::to_bits), shader.alpha_multiply);
+        let Some(map) = shader.alpha_test else { continue };
+        let key = (
+            map.map(|k| (k, shader.alpha_test_transform.map(f32::to_bits))),
+            shader.alpha_multiply.map(|k| (k, shader.alpha_multiply_transform.map(f32::to_bits))),
+        );
         let mask = masks.entry(key).or_insert_with(|| match crate::objects::alpha_cutout(shader, pack) {
             Ok(mask) => mask.map(Arc::new),
             Err(why) => {
@@ -2075,17 +2078,26 @@ mod map_tests {
         };
         let mut product = leaf(7, 1.0);
         product.shader.alpha_multiply = Some(7);
+        let mut shifted = product.clone();
+        shifted.shader.alpha_multiply_transform[2] = 0.5;
+        let mut second_only = shifted.clone();
+        second_only.shader.alpha_test = Some(None);
         let looks = HashMap::from([
             (102, leaf(7, 1.0)), (9, leaf(7, 1.0)), (19, leaf(7, 2.0)),
-            (3, leaf(8, 1.0)), (4, product), (5, H3Look { tag: map::TagId(12), shader: Halo3Shader::default() }),
+            (3, leaf(8, 1.0)), (5, H3Look { tag: map::TagId(12), shader: Halo3Shader::default() }),
+            (140, product.clone()), (141, shifted), (142, product), (143, second_only),
         ]);
         let slots = sun_cutouts(&looks, &p);
-        assert_eq!(slots.len(), 3);
+        assert_eq!(slots.len(), 7);
         assert!(Arc::ptr_eq(&slots[&102], &slots[&9]));
-        assert_eq!(slots[&19].transform[0], 2.0);
+        assert_eq!(slots[&19].map.transform[0], 2.0);
+        assert!(Arc::ptr_eq(&slots[&140], &slots[&142]));
+        assert!(!Arc::ptr_eq(&slots[&140], &slots[&141]));
+        assert_eq!(slots[&141].multiply.as_ref().unwrap().transform[2], 0.5);
+        assert_eq!(slots[&143].map.transform[2], 0.5);
         let mask = &slots[&102];
-        assert!(!mask.compare.passes(mask.alpha[0], mask.reference));
-        assert!(mask.compare.passes(mask.alpha[1], mask.reference));
+        assert!(!mask.compare.passes(mask.map.alpha[0], mask.reference));
+        assert!(mask.compare.passes(mask.map.alpha[1], mask.reference));
     }
 
     /// 8 x 8 BC1: 4 + 1 + 1 + 1 blocks of 8 bytes.
