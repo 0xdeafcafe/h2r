@@ -267,8 +267,6 @@ fn tile(id: &'static str) -> MenuItem<&'static str> {
     };
     item.title = match id {
         "films" => "Captures",
-        "engine-simulations" => "Playtests",
-        "engine-benchmarking" => "Timing",
         "game-modes" => "Browse rules",
         "game-variants" => "Variants",
         "imports" => "Imports",
@@ -348,7 +346,7 @@ fn films_shown(app: &App) -> bool {
 /// running game.
 fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let picked = controls::ribbon(ui, "Engine", "bar-engine", "Interface, live game and testing tools", ENGINE_GROUPS, |id| {
-        let needs_level = matches!(id, "engine-physics" | "map-review" | "engine-simulations" | "engine-benchmarking" | "engine-patches");
+        let needs_level = matches!(id, "engine-patches");
         tile(id).off((needs_level && !app.session.is_open()).then_some("Open a scenario first"))
     });
     use crate::ui::content_rows::Row;
@@ -361,10 +359,6 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         Some("engine-session") => actions.push(Action::Row(Row::EngineSession)),
         Some("engine-rendering") => actions.push(Action::Row(Row::EngineRendering)),
         Some("engine-objects") => actions.push(Action::Row(Row::EngineObjects)),
-        Some("engine-physics") => actions.push(Action::Row(Row::EnginePhysics)),
-        Some("map-review") => actions.push(Action::Row(Row::MapReview)),
-        Some("engine-simulations") => actions.push(Action::Row(Row::EngineSimulations)),
-        Some("engine-benchmarking") => actions.push(Action::OpenEngineBench),
         Some("engine-patches") => actions.push(Action::Row(Row::EnginePatches)),
         _ => {}
     }

@@ -116,10 +116,6 @@ pub(crate) const BAR_ITEMS: &[BarItem] = {
         bar("engine-session", "Engine", i::RUN, "Session", "The running game: its link, state and timing"),
         bar("engine-rendering", "Engine", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each"),
         bar("engine-objects", "Engine", i::BOX, "Objects", "The objects alive in the running game"),
-        bar("engine-physics", "Engine", i::MOVE, "Physics", "Edit shapes, step game ticks and track bodies and contacts"),
-        bar("map-review", "Engine", i::ALERT, "Map Review", "Check starts, geometry, navigation and dark areas"),
-        bar("engine-simulations", "Engine", i::PLAY, "Playtests and Simulations", "Launch in a game type, simulate superbounce, check readiness"),
-        bar("engine-benchmarking", "Engine", i::COG, "Benchmarking", "The game's frame timing and render pass groups"),
         bar("engine-patches", "Engine", i::DIFF, "Patches", "The edits the running engine has not taken yet"),
     ]
 };
@@ -140,7 +136,6 @@ pub(crate) const RULES_GROUPS: Groups = &[
 pub(crate) const ENGINE_GROUPS: Groups = &[
     ("Interface", &["engine-ui", "engine-hud", "engine-vr"]),
     ("Live game", &["engine-session", "engine-rendering", "engine-objects", "engine-patches"]),
-    ("Test and measure", &["engine-physics", "engine-simulations", "map-review", "engine-benchmarking"]),
 ];
 
 pub(crate) fn content_group(id: &str) -> Option<&'static str> {
@@ -326,9 +321,6 @@ pub(crate) fn off_reason(app: &App, id: &str) -> Option<&'static str> {
     use crate::ui::content_rows::Row;
     let row = match id {
         "map-tags" => Row::MapTags,
-        "engine-physics" => Row::EnginePhysics,
-        "map-review" => Row::MapReview,
-        "engine-simulations" => Row::EngineSimulations,
         "engine-patches" => Row::EnginePatches,
         _ => return None,
     };
@@ -382,9 +374,6 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("engine-session", Action::Row(Row::EngineSession)),
         ("engine-rendering", Action::Row(Row::EngineRendering)),
         ("engine-objects", Action::Row(Row::EngineObjects)),
-        ("engine-physics", Action::Row(Row::EnginePhysics)),
-        ("map-review", Action::Row(Row::MapReview)),
-        ("engine-simulations", Action::Row(Row::EngineSimulations)),
         ("engine-patches", Action::Row(Row::EnginePatches)),
         ("engine-vr", Action::OpenEngineVr),
         ("game-variants", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Variants))),
@@ -396,7 +385,6 @@ pub(crate) fn entries(app: &App) -> Vec<BarEntry> {
         ("campaigns", Action::GameSetup(crate::app::game_setup::SetupAction::Page(crate::app::game_setup::SetupPage::Campaigns))),
         ("engine-ui", Action::SetTool(crate::app::ToolKind::UiScreens)),
         ("engine-hud", Action::SetTool(crate::app::ToolKind::Hud)),
-        ("engine-benchmarking", Action::OpenEngineBench),
         ("text", Action::OpenText),
         ("fonts", Action::OpenFonts),
         ("sky", Action::OpenSky),
@@ -452,7 +440,7 @@ mod tests {
         }
         // The command bar lists them under the bar's titles.
         let rows = entries(&App::new());
-        for id in ["engine-physics", "map-review"] {
+        for id in ["engine-patches"] {
             assert!(rows.iter().any(|row| row.id == format!("menu:{id}")));
             assert!(off_reason(&App::new(), id).is_some());
         }

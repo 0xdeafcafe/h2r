@@ -172,10 +172,11 @@ point physics, from `+0xdc` the `part`'s shader words (`+0xe2` blend: 298
 fire states 3, 104 smoke states 0). Each lasting particle state becomes its
 own system (`prt3` built as from a `part`), all created with the part: the
 type's initial count, duration plus transition as lifespan, its radius and
-colour. Halo 1 moves each particle through the states in order; here every
-state's particles appear at once, still, at the part's location. Not
-carried: state sequence, creation physics and constants (no proven meaning),
-system states, rotation rate.
+colour, and the type's creation physics (explosion `0x0010f2d0`, jet
+`0x0010f150`; [rebuild-effects.md](../rebuild-effects.md#particle-creation-physics)).
+Halo 1 moves each particle through the states in order; here every
+state's particles appear at once at the part's location. Not carried:
+state sequence, system states, rotation rate.
 
 **Contrails.** Halo 2 effect parts never name a `cont` (the part groups on
 the disc are `deca`, `snd!`, `obje`, `ligh`, `lens`, `jpt!`, `MGS2`,
