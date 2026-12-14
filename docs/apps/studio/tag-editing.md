@@ -416,21 +416,20 @@ reads `tag · breadcrumb · reason`, without addresses.
 
 ### The tag sheet
 
-The Bench's Fields lens for a tag (`ui/tags.rs` `fields`), under the Bench
-head. The head says what is open and where an edit goes; the sheet has the
-fields, editable at once, with the references beside or after them:
+The Bench header names the tag and says where edits go. Its Fields lens
+(`ui/tags.rs`, `fields`) shows editable fields and their references.
 
 ```text
- Scenario tags 212      x | < > [#] battle_rifle                                   More  Ask Agent
- [Filter tags...   ] | weap  objects\weapons\rifle\battle_rifle\battle_rifle [copy]
- All Bitmap Weapon   | Shared - edits reach all 9 maps - saved in street-pass
+ Scenario tags 212 x | [#] weap > objects\test\blaster [copy]   Shared · edits reach all 9 maps · saved in street-pass
+ [Filter tags...   ] |     blaster                                 < >   Tag actions v   Ask Agent
+ All Bitmap Weapon   | ---------------------------------------------------------------------------
                      | Fields  VR poses  Bytes  Live  Patches
  v Weapons  (14)     | 8.2 KB - 1 unsaved                      [All scenarios] [>] [Tag v]
- | battle_rifle  weap|
- | smg           weap+--------------------------------+----------------------------+
+ | blaster       weap|
+ | flare         weap+--------------------------------+----------------------------+
  v Bitmaps  (96)     | [Search fields] [ ] Changed ...| preview (model, bitmap)    |
  | ...               | Object type      [ Weap     ]  | Links                      |
-                     | Model  battle_rifle [Open] ... | [All] [Uses 39] [Used by 2]|
+                     | Model  blaster      [Open] ... | [All] [Uses 39] [Used by 2]|
                      | ...                            | > History  > Resources     |
                      +--------------------------------+----------------------------+
 ```
@@ -439,9 +438,10 @@ The column at the left is the Scenario tags column ([frame.md](frame.md#map-tags
 
 | Part | What it holds |
 |---|---|
-| Bench head | Back and Forward, type and name, **Tag actions** and [Ask Agent](studio-chat.md). **Tag actions** groups [World beside](frame.md#docking), return to the map or preceding link, **New from this** and **Bring into**. Narrow panes move the actions below the title |
-| Path | The group code and selectable path with Copy share a row with the destination when both fit. Long paths get the whole row and wrap at separators |
-| Destination | What an edit does: **Read-only** and why, **Editable**, or **Shared** with how many maps it reaches, and the package it is saved in. Under it, the lens tabs |
+| Bench head | A coloured type icon spans the breadcrumb and title (`ui/frame/tag_header.rs`). Back, Forward, **Tag actions** and [Ask Agent](studio-chat.md) sit at the right or below the title in narrow panes. Hover a shortened request for its full status or click to review it |
+| Tag actions | [World beside](frame.md#docking), return to the map or preceding link, **New from this** and **Bring into**. The menu keeps its chevron on narrow panes |
+| Path | The group code and selectable path sit above the title. Long paths wrap at a separator, then scroll within the second line. **Copy** takes the entire path |
+| Destination | The right of the breadcrumb or a separate row shows **Read-only** with the reason, **Editable**, or **Shared** with how many maps it reaches and the package it is saved in. The lens tabs sit under the header |
 | Size row | The size, unsaved count and BSP share a row with scope, **Open scenario** for scenario tags, the wide sheet's preview toggle and **Tag**. The menu holds favourite, **Export...** with its two options and **Import over this tag...**. Use the lens tabs for each type's own editor |
 | Scope | Click **This scenario** or **All scenarios** to switch where edits go. Hover for the affected maps and package. The tag keeps the choice while the map is open (`TagsUi::set_scope`, the link's `Scope`). The document tab reflects that choice. When browsing a map read-only, the Bench head names the map and **Edit in a map** offers writable destinations |
 | Status chips | Below the size row, only when the tag is not plainly editable (`TagHeader::draw_status`): **Read only** for a tag this map may not write, the reason said once, in its tooltip; **Queued in Patches** or **Sent to the game** while a game is linked; **Shared** with the shared-cache note as its tooltip. A tag that cannot be read says why in words. **Edit in a map** follows them and lists **Edit only in <map>** for each map that holds the tag and **Edit in all n maps**; a pick opens that map with the tag's tab in front and that scope |

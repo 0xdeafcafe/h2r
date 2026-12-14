@@ -242,7 +242,7 @@ pub(crate) fn readout_eye(app: &App) -> Option<[f32; 3]> {
 }
 
 /// The UI and tool.readout describe the same displayed picture.
-pub fn readout(app: &App) -> String {
+fn readings(app: &App) -> [String; 5] {
     let xyz = |point: Option<[f32; 3]>| point.map_or_else(
         || "—".to_owned(),
         |[x, y, z]| format!("{x:.1}, {y:.1}, {z:.1}"),
@@ -253,10 +253,38 @@ pub fn readout(app: &App) -> String {
         let [w, h] = v.pixels;
         format!("{w}×{h}")
     });
-    format!(
-        "Pointer {}  ·  Camera {}  ·  Speed {:.1} wu/s  ·  {} selected  ·  {} px",
-        xyz(pointer), xyz(readout_eye(app)), app.fly_speed(), selection_count(app), dimensions,
-    )
+    [
+        xyz(pointer),
+        xyz(readout_eye(app)),
+        format!("{:.1} wu/s", app.fly_speed()),
+        selection_count(app).to_string(),
+        dimensions,
+    ]
+}
+
+fn full_line([hit, camera, speed, count, size]: &[String; 5]) -> String {
+    format!("Pointer {hit}  ·  Camera {camera}  ·  Speed {speed}  ·  {count} selected  ·  {size} px")
+}
+
+pub fn readout(app: &App) -> String {
+    full_line(&readings(app))
+}
+
+const FIELD_GAP: f32 = 16.0;
+const VALUE_GAP: f32 = 4.0;
+
+/// Keep complete measurements in priority order. A short measurement
+/// can still fit when a longer one has to move to the tooltip.
+fn visible_fields(mut room: f32, widths: [f32; 5]) -> [bool; 5] {
+    let mut gap = 0.0;
+    widths.map(|width| {
+        if width + gap > room {
+            return false;
+        }
+        room -= width + gap;
+        gap = FIELD_GAP;
+        true
+    })
 }
 
 pub(crate) fn footer_height(app: &App) -> f32 {
@@ -273,9 +301,47 @@ pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: super::fram
     let _font = ui.push_font(fonts.caption);
     ui.set_cursor_screen_pos([rect.pos[0], y]);
     ui.separator();
-    ui.set_cursor_screen_pos([rect.pos[0] + 6.0, y + 4.0]);
-    let line = readout(app);
-    let display = super::controls::fit_text(ui, &line, (rect.size[0] - 12.0).max(1.0));
-    super::controls::readout(ui, &display, None);
-    ui.set_item_tooltip(format!("{line} · X, Y, Z in world units"));
+    let top = y + ((footer_height(app) - ui.text_line_height()) * 0.5).round();
+    ui.set_cursor_screen_pos([rect.pos[0] + 8.0, top]);
+    let values = readings(app);
+    let labels = ["Pointer", "Camera", "Speed", "selected", "px"];
+    let widths = std::array::from_fn(|i| {
+        ui.calc_text_size(labels[i])[0] + VALUE_GAP + ui.calc_text_size(&values[i])[0]
+    });
+    let visible = visible_fields(rect.size[0] - 16.0, widths);
+    ui.group(|| {
+        let mut first = true;
+        for (i, value) in values.iter().enumerate().filter(|(i, _)| visible[*i]) {
+            if !first {
+                ui.same_line_with_spacing(0.0, FIELD_GAP);
+            }
+            first = false;
+            let label = (labels[i], None);
+            let number = (value.as_str(), Some(theme::TEXT));
+            let (left, right) = if i < 3 { (label, number) } else { (number, label) };
+            super::controls::readout(ui, left.0, left.1);
+            ui.same_line_with_spacing(0.0, VALUE_GAP);
+            super::controls::readout(ui, right.0, right.1);
+        }
+        if first {
+            super::controls::readout(ui, "…", None);
+        }
+    });
+    if ui.is_item_hovered() {
+        ui.tooltip_text(format!("{} · X, Y, Z in world units", full_line(&values)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coordinates_are_never_cut_between_axes() {
+        let widths = [150.0, 140.0, 85.0, 65.0, 78.0];
+        assert_eq!(visible_fields(231.0, widths), [true, false, false, true, false]);
+        assert_eq!(visible_fields(230.0, widths), [true, false, false, false, false]);
+        assert_eq!(visible_fields(582.0, widths), [true; 5]);
+        assert_eq!(visible_fields(0.0, widths), [false; 5]);
+    }
 }

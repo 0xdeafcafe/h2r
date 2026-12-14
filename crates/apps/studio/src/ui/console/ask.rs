@@ -46,7 +46,7 @@ fn ask(opened: &AskScope, now: Option<&AskScope>, request: &str) -> Result<Ask, 
 }
 
 /// The one-line chip beside the button.
-fn chip(view: &RequestView) -> String {
+pub(super) fn chip(view: &RequestView) -> String {
     let review = match view.review {
         Some((id, state)) => format!(" · review {id} {}", state.label().to_lowercase()),
         None => String::new(),
@@ -74,28 +74,36 @@ pub(super) fn button(
     id: &str,
     subject: Option<AskScope>,
     view: Option<RequestView>,
+    chip_width: Option<f32>,
     off: &str,
     actions: &mut Vec<Action>,
 ) {
     let popup = format!("Ask Agent###{id}-box");
     let why = subject.is_none().then_some(off);
-    let mut open = controls::action_off(ui, &format!("{} Ask Agent", theme::icon::SPARKLES), id, why);
+    let mut open = controls::action_off(ui, &super::ask_label(), id, why);
     if !open && why.is_none() && ui.is_item_hovered() {
         ui.tooltip_text("Ask the Chat for a change to this. It runs on your Rush account");
     }
-    if let Some(view) = &view {
+    if let Some(view) = &view
+        && chip_width.is_none_or(|w| w >= ui.calc_text_size("…")[0])
+    {
         ui.same_line();
+        if chip_width.is_some() {
+            ui.align_text_to_frame_padding();
+        }
         let colour = match view.phase {
             Phase::Working | Phase::Proposed if !view.notes.is_empty() => theme::WARN,
             Phase::Working | Phase::Proposed => theme::OK,
             Phase::RolledBack | Phase::Ended => theme::DIM,
         };
-        ui.text_colored(colour, chip(view));
+        let full = chip(view);
+        let shown = chip_width.map(|w| controls::fit_text(ui, &full, w));
+        ui.text_colored(colour, shown.as_deref().unwrap_or(&full));
         if ui.is_item_clicked() {
             open = true;
         }
         if ui.is_item_hovered() {
-            ui.tooltip_text("Agent request: click to compare and review it");
+            ui.tooltip_text(format!("{full}\nClick to compare and review this request"));
         }
     }
     if open {
