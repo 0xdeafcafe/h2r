@@ -234,11 +234,12 @@ B reads the current structure and leaf-table pointers on each active lookup.
 A watched table is decoded into one signed cluster word per leaf.
 The version covers its extent and the physical pages behind it. Dirty
 pages (including stores through aliases), a remap, a RAM replacement or a
-map epoch change require a fresh decode. If the count, range or watch is
+map epoch change require a fresh decode.
+
+If the count, range or watch is
 unusable, B reads the selected cluster word directly.
 
-A journaled seat
-with BSP reuse enabled also reads just that word. Its short-lived watch
+A journaled seat with BSP reuse enabled also reads just that word. Its short-lived watch
 would evict the live table on every seat.
 
 ### Entry E - instance trace of one cluster
@@ -621,11 +622,17 @@ hook reads for the panic.
 compares the 16 header words on every lookup. The runtime adapter watches
 the physical pages backing those words, the eight blocks, ZERO and the
 projection rows, and keeps a copy of those bytes
-(`sim-collision-bridge/src/sources.rs`). The watch is a page's, and ZERO and the
+(`sim-collision-bridge/src/sources.rs`).
+
+The watch is a page's, and ZERO and the
 projection rows share `.data` pages the game writes every tick, so a
 written page discards the previous generation only when it changed one
 of the watched bytes. Writes through a virtual alias count. A changed
 mapping discards the generation.
+
+For alias checks, `sim-collision-bridge/src/preflight.rs` caches large
+physical spans by layout, address and length. Each query compares those
+spans with its own outputs and stack. A trap bypasses the cache.
 
 With [BSP reuse](../../runtime/switches.md)
 enabled, the live guest and its journaled views share a mapping identity.
@@ -634,8 +641,7 @@ against RAM before retaining a generation and arms a separate watch when
 switching guests. The comparison covers edits during a seat and changes
 between seats, including undo, which clears dirty bits.
 
-A new BSP
-generation drops the BSPs, the cluster table and the portal graph, not
+A new BSP generation drops the BSPs, the cluster table and the portal graph, not
 the MOPP trees, which carry their own revision (below). The numbers are
 in [the cache churn note](notes/2026-12-03-collision-cache-churn.md).
 

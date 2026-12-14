@@ -78,6 +78,9 @@ impl Feature for SimNative {
 
     fn build(&self, b: &mut Builder) -> Result<(), BuildError> {
         sim::set_simd(simd_on(b.switches()));
+        sim_collision_bridge::preflight::set_cache_spans(
+            b.switches().implementation("sim.collision-spans", true),
+        );
         sim_collision_bridge::sources::set_journal_reuse(
             b.switches().implementation("sim.phantom-bsp", true),
         );
