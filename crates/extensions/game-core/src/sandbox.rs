@@ -569,6 +569,7 @@ mod tests {
             halo1_hud: false,
             halo3_hud: id == "halo3",
             movement: id.into(),
+            game: if id == "halo3" { "halo3".into() } else { String::new() },
             formats: Default::default(),
         };
         served.images.insert("zanzibar".into(), built("halo2"));
@@ -597,6 +598,7 @@ mod tests {
             halo1_hud: true,
             halo3_hud: false,
             movement: String::new(),
+            game: "halo1".into(),
             formats: Default::default(),
         };
         record("BloodGulch", Some(b.clone()));
