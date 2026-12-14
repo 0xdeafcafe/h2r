@@ -22,7 +22,9 @@ For a self-illumination mask, the renderer samples each triangle's
 centroid in the base texture and keeps triangles reaching 20% in any
 colour channel. This separates small bright tips from a dark stem.
 Masked patches use four times the authored emission to compensate
-for local falloff. The probe bake still uses the texture mean.
+for local falloff. Dim patches get up to one extra stop before ranking,
+limited to half intensity in the brightest channel before the default
+2× glow scale. The probe bake still uses the texture mean.
 
 The frame step ranks these patches with the objects and applies the same
 minimum area, strength, reach and fade. `sim.lights` identifies a patch
