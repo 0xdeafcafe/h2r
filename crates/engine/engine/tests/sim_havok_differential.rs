@@ -5771,7 +5771,7 @@ fn sh_skip_report(cpu: &mut Cpu, mem: &FlatMemory) -> bool {
 
 /// The callees the lifted shell reaches, stubbed: entry, kind, stack
 /// arguments, bytes the callee pops.
-const SH_STUBS: [(u32, ShellCallee, u32, u32); 26] = [
+const SH_STUBS: [(u32, ShellCallee, u32, u32); 25] = [
     (0x0032_12d6, ShellCallee::Control, 2, 0),
     (SH_LISTENER, ShellCallee::Listener, 2, 8),
     (SH_BP_QUERY, ShellCallee::BroadphaseQuery, 2, 8),
@@ -5783,7 +5783,6 @@ const SH_STUBS: [(u32, ShellCallee, u32, u32); 26] = [
     (SH_DESTRUCTOR, ShellCallee::Destroy, 1, 4),
     // What the island passes call (they and the agent pass run lifted in the oracle).
     (0x0037_28c0, ShellCallee::PairUpdate, 5, 0x14),
-    (0x0031_6460, ShellCallee::Substep, 4, 0x10),
     (SH_BP_UPDATE, ShellCallee::BroadphaseUpdate, 5, 0x14),
     (SH_AABB, ShellCallee::Aabb, 3, 12),
     // What the integrate phase calls (it runs lifted in the oracle, with the islands to
@@ -6436,7 +6435,7 @@ fn sh_call(callee: ShellCallee, target: u32, ecx: u32, edi: u32, eax: u32, args:
         ShellCallee::Aabb => (call.ecx, call.a0, call.a1, call.a2) = (ecx, a0, a1, a2),
         ShellCallee::BroadphaseQuery => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         // The island passes' callees: stack-held arrays and frames folded to one value.
-        ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate | ShellCallee::Substep => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
+        ShellCallee::PairUpdate | ShellCallee::BroadphaseUpdate => (call.ecx, call.a0, call.a1, call.a2) = (ecx, sh_norm(a0), sh_norm(a1), a2),
         ShellCallee::Listener => (call.ecx, call.a0, call.a1) = (ecx, a0, sh_norm(a1)),
         ShellCallee::Next | ShellCallee::Sync => call.ecx = sh_norm(ecx),
         ShellCallee::Destroy => (call.ecx, call.a0) = (ecx, a0),
@@ -9127,5 +9126,148 @@ fn list_pair_pass_matches_lifted() {
         assert_eq!(regs.esp, STACK + 8);
         clear_frame([&mut m, &mut expected], 4);
         assert_eq!(first_difference(&m, &expected), None, "seed {seed}");
+    }
+}
+
+/// The adaptive pass and every motion retime run in full. The first
+/// cases drive an external leaf through the branches that depend on its
+/// answers. The final cases run the sphere agent itself on every retry.
+#[test]
+fn adaptive_substeps_match_lifted() {
+    use engine::havok_passes::{PairStep, Pairs};
+    use sim_havok::{halo::process, sphere};
+
+    const PASS: u32 = 0x0031_7950;
+    const LEAF: u32 = 0x0060_0fc0;
+    const PAIR: u32 = ISLAND + 0x100;
+    const INPUT: u32 = WORLD + 0x140;
+    const COLLIDE: u32 = WORLD + 0x300;
+    const MOTIONS: [u32; 2] = [MOTION, MOTION + 0x200];
+    const TABLES: [u32; 6] = [0x4143a8, 0x414428, 0x4152b0, 0x415230, 0x415130, 0x4151b0];
+
+    fn sample(bytes: &mut [u8], handle: u32, replies: &mut Vec<[u32; 5]>, scenario: usize) {
+        let array = sh_word(bytes, handle);
+        assert_eq!(sh_word(bytes, array + 4), 0, "each retry starts with an empty collector");
+        let log = [MOTIONS[0] + 0x7c, MOTIONS[1] + 0x7c, PAIR + 12, COLLIDE + 12, COLLIDE + 16];
+        let i = replies.len();
+        replies.push(log.map(|at| sh_word(bytes, at)));
+        let mut put = |at: u32, v: u32| bytes[at as usize..at as usize + 4].copy_from_slice(&v.to_le_bytes());
+        // Begin with a point below tolerance. Then drive the alignment,
+        // interval bisections and exits with contact, separation, a mode
+        // change or persistent penetration. Include a second point so
+        // the first one alone cannot decide the comparison.
+        if i != 0 {
+            match scenario {
+                0 | 1 => {
+                    put(COLLIDE + 12, 0);
+                    return;
+                }
+                2 | 3 if i == 1 => return,
+                4 if i % 2 == 0 => return,
+                5 | 6 => return,
+                _ => {}
+            }
+        }
+        let touching = i != 0 && (scenario == 7 || (scenario == 2 && i >= 3));
+        put(array + 4, 2);
+        put(BUFFER + 12, 1f32.to_bits());
+        put(BUFFER + 0x20, 0);
+        put(BUFFER + 0x30 + 12, if touching { 0 } else { (-1f32).to_bits() });
+        put(BUFFER + 0x30 + 0x20, 1);
+    }
+
+    let Some((image, base)) = ram() else { return };
+    let mut code = image.original();
+    for entry in [
+        PASS, 0x317060, 0x317100, 0x316460, 0x3163c0, 0x31a2b0, 0x31b700, 0x24dc50,
+        0x319300, 0x1d8d60, 0x372500, 0x2db7a0, sphere::COLLIDE, process::PROCESS,
+    ] {
+        code.prime(entry);
+    }
+    for seed in 0..48usize {
+        let scenario = seed % 12;
+        let native_sphere = scenario >= 8;
+        let mut r = Rng(0x3164_6000 + seed as u64);
+        let mut m = base.clone();
+        seed_world(&mut r, &mut m);
+        let times = match (seed / 12 + scenario) % 3 {
+            0 => [1f32, 1.0],
+            1 => [0.37, 0.91],
+            _ => [0.89, 0.22],
+        };
+        for i in 0..2 {
+            let motion = MOTIONS[i];
+            let entity = ENTITY + i as u32 * 0x100;
+            let collidable = [CL_A, CL_B][i];
+            let shape = [QUERY_A, QUERY_B][i];
+            seed_motion(&mut r, &mut m, motion);
+            word(&mut m, motion, TABLES[(scenario + seed / 12 + i * 2) % TABLES.len()]);
+            word(&mut m, motion + 0x7c, times[i].to_bits());
+            word(&mut m, entity + 0x3c, motion);
+            word(&mut m, collidable, shape);
+            word(&mut m, shape + 12, 64f32.to_bits());
+            word(&mut m, collidable + 8, motion + 0x60);
+            word(&mut m, collidable + 0x20, entity);
+        }
+        for (at, value) in [
+            (MONITOR_HEAD, 0), (MONITOR_END, 0), (0x0048_0118, BUFFER_OBJECT),
+            (BUFFER_OBJECT + 8, BUFFER), (BUFFER_OBJECT + 12, BUFFER_BYTES), (BUFFER_OBJECT + 0x14, BUFFER - 16),
+            (ISLAND + 0x20, WORLD), (ISLAND + 0x68, PAIR), (ISLAND + 0x6c, 1),
+            (WORLD + 0x244, (-0.05f32).to_bits()), (WORLD + 0x248, (-0.04f32).to_bits()),
+            (WORLD + 0x24c, if scenario == 1 { 1f32 } else { 0.03f32 }.to_bits()), (WORLD + 0x254, COLLIDE),
+            (PAIR, CL_A + 16), (PAIR + 4, CL_B + 16), (PAIR + 8, CL_AGENT), (PAIR + 12, 0),
+            (CL_AGENT, CL_AGENT + 0x40), (CL_AGENT + 0x50, if native_sphere { sphere::COLLIDE } else { LEAF }),
+            (CL_AGENT + 8, CL_MANAGER), (CL_AGENT + 12, 0),
+            (CL_MANAGER, CL_VTABLE), (CL_VTABLE + 12, process::PROCESS), (CL_MANAGER + 12, 2),
+            (CL_MANAGER + 0x30, CL_DATA), (CL_DATA, 0x100), (CL_MANAGER + 0x44, CL_DATA + 0x100),
+        ] {
+            word(&mut m, at, value);
+        }
+        random_bytes(&mut r, &mut m, BUFFER, 0x60);
+        let mut expected = m.clone();
+        let mut port = guest_layout::FlatMemory { base: 0, bytes: expected.bytes };
+        let mut pass = Pairs::new(STACK - 0x300, ISLAND, INPUT, true);
+        let (mut model_log, mut lifted_log) = (Vec::new(), Vec::new());
+        loop {
+            match pass.advance(&mut port, 0).unwrap() {
+                PairStep::Done => break,
+                PairStep::Call(call) => {
+                    assert_eq!((call.target, call.ecx, &call.args[..3]), (LEAF, Some(CL_AGENT), &[CL_A, CL_B, INPUT][..]));
+                    sample(&mut port.bytes, call.args[3], &mut model_log, scenario);
+                }
+                other => panic!("seed {seed}: unexpected {other:?}"),
+            }
+        }
+        expected.bytes = port.bytes;
+
+        word(&mut m, STACK, EXIT);
+        word(&mut m, STACK + 4, INPUT);
+        let mut cpu = Cpu { gpr: [0, ISLAND, 0, 0x1111, STACK, 0x2222, 0x3333, 0x4444], eip: PASS, ..Cpu::default() };
+        cpu.mxcsr = shell::MXCSR_MASKS;
+        cpu.x87.control = shell::X87_CONTROL;
+        loop {
+            lifted::code::run_until(&mut code, &mut cpu, &mut m, 500_000, |c| matches!(c.eip, EXIT | LEAF))
+                .unwrap_or_else(|e| panic!("seed {seed}: {e}"));
+            if cpu.eip == EXIT {
+                break;
+            }
+            let sp = cpu.gpr[4];
+            assert_eq!(cpu.gpr[1], CL_AGENT);
+            assert_eq!([4, 8, 12].map(|off| sh_word(&m.bytes, sp + off)), [CL_A, CL_B, INPUT]);
+            let handle = sh_word(&m.bytes, sp + 16);
+            sample(&mut m.bytes, handle, &mut lifted_log, scenario);
+            cpu.eip = sh_word(&m.bytes, sp);
+            cpu.gpr[4] += 20;
+        }
+        assert_eq!(cpu.gpr[4], STACK + 8);
+        assert_eq!(model_log, lifted_log, "seed {seed}: time samples");
+        if native_sphere {
+            assert!(model_log.is_empty());
+            assert_eq!(sh_word(&m.bytes, PAIR + 12), (-3i32) as u32);
+        } else {
+            assert!(model_log.len() > 1, "seed {seed}: no substep");
+        }
+        clear_frame([&mut m, &mut expected], 4);
+        assert_eq!(first_difference(&m, &expected), None, "seed {seed}: motion and contact writes");
     }
 }

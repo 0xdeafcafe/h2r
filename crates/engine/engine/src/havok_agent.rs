@@ -122,6 +122,17 @@ impl Words for GuestWords<'_> {
     }
 }
 
+/// Commit both pose updates before the next agent observes the sweep.
+pub(super) fn retime(m: &mut dyn GuestMemory, motion: u32, fraction: u32, step: u32) -> R<()> {
+    let words = GuestWords(m);
+    let mut journal = Journal::new(&words);
+    let fpu = Fpu { mxcsr: MXCSR_MASKS, control: X87_CONTROL };
+    sim_havok::motion_solve::retime(&mut journal, motion, fraction, step, fpu)
+        .unwrap_or_else(|reason| panic!("physics.substep: motion {motion:#x} at fraction {fraction:#x}: {reason:?}"));
+    let writes = journal.finish();
+    apply(m, writes)
+}
+
 /// The two island pair passes call the same process virtual, including
 /// the adaptive pass on a collector with no points.
 pub(crate) fn process_points(
