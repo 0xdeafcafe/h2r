@@ -39,11 +39,20 @@ pub struct BspEdit {
     pub whole_tools: super::bsp_whole::WholeTools,
     /// The material picker's search.
     pub whole_search: String,
+    /// A failed rebuild belongs to one map, geometry revision and BSP.
+    rebuild_error: Option<(u64, u64, map::TagId, String)>,
 }
 
 impl Default for BspEdit {
     fn default() -> Self {
-        BspEdit { keep_collision: true, coplanar: Coplanar::default(), whole: None, whole_tools: Default::default(), whole_search: String::new() }
+        BspEdit {
+            keep_collision: true,
+            coplanar: Coplanar::default(),
+            whole: None,
+            whole_tools: Default::default(),
+            whole_search: String::new(),
+            rebuild_error: None,
+        }
     }
 }
 
@@ -65,6 +74,8 @@ pub enum BspAction {
     /// Keep collision in step (the open area's structure, and every area
     /// the tab opens after).
     KeepCollision(bool),
+    /// Retry the current structure's stale collision without another mesh edit.
+    RebuildCollision(map::TagId),
     /// Put the edits in `package` (the edit target by default).
     Save { package: Option<String> },
     /// Draw the level's collision over the render mesh, alone, or not at
@@ -161,10 +172,11 @@ impl App {
                 self.info(if on {
                     "level collision follows every edit of the structure"
                 } else {
-                    "level collision is left as it is until a sculpt stroke"
+                    "Automatic rebuilds off. Sculpted or rebuilt levels still follow surface edits."
                 });
                 Ok(())
             }
+            BspAction::RebuildCollision(tag) => self.bsp_rebuild_collision(tag),
             BspAction::CollisionView(view) => {
                 self.set_collision_view(view);
                 Ok(())
@@ -182,6 +194,64 @@ impl App {
             self.error(format!("BSP: {e}"));
         }
         self.push_geometry_changes();
+    }
+
+    /// The open area and whole-BSP tools rebuild the same structure.
+    pub(crate) fn bsp_rebuild_tag(&self) -> Result<map::TagId, &'static str> {
+        const INSTANCE: &str = "Instance collision cannot be rebuilt. Edit the surrounding cluster instead.";
+        let g = &self.modeling.session;
+        let tag = if let Some(w) = &self.bsp.whole {
+            if w.drag == Some(g.rev()) {
+                return Err("Finish the current drag before rebuilding collision");
+            }
+            if w.instances && self.whole_targets().iter().any(|t| {
+                t.kind == TargetKind::InstanceDef && g.collision_state(*t) == CollisionState::Stale
+            }) {
+                return Err(INSTANCE);
+            }
+            w.tag
+        } else {
+            let t = g.active.ok_or("Open a cluster or a whole BSP first")?;
+            if t.kind == TargetKind::InstanceDef {
+                return Err(INSTANCE);
+            }
+            if g.collision_state(t) == CollisionState::Pending {
+                return Err("Finish the current drag before rebuilding collision");
+            }
+            if t.kind != TargetKind::Cluster || g.collision_state(t) != CollisionState::Stale {
+                return Err("Open a cluster with stale collision first");
+            }
+            t.tag
+        };
+        g.collision_rebuild_target(tag)?;
+        Ok(tag)
+    }
+
+    fn bsp_rebuild_collision(&mut self, tag: map::TagId) -> Result<(), String> {
+        self.sync_modeling();
+        if self.bsp_rebuild_tag()? != tag {
+            return Err("The open BSP changed. Check the current geometry and retry.".into());
+        }
+        match self.modeling.session.rebuild_collision(tag) {
+            Ok(()) => {
+                self.bsp.rebuild_error = None;
+                self.info("Rebuilt collision, portals and pathfinding for the edited clusters");
+                Ok(())
+            }
+            Err(reason) => {
+                let message = format!("Collision unchanged. {reason}. Check the edited surface and retry.");
+                self.bsp.rebuild_error = Some((
+                    self.session.world_rev(), self.modeling.session.rev(), tag, message.clone(),
+                ));
+                Err(message)
+            }
+        }
+    }
+
+    pub(crate) fn bsp_rebuild_error(&self, tag: map::TagId) -> Option<&str> {
+        let (world, rev, bsp, message) = self.bsp.rebuild_error.as_ref()?;
+        (*world == self.session.world_rev() && *rev == self.modeling.session.rev() && *bsp == tag)
+            .then_some(message.as_str())
     }
 
     /// Open `t` for editing as the BSP tab does: the geometry mode on it,
