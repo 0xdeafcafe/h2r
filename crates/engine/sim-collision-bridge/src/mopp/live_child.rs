@@ -8,6 +8,10 @@
 //! as the empty shape [`super::ray::callbacks::level_child`] gives a rejected
 //! key. Any other key is declined, and the lifted `0x001ef950` runs.
 //!
+//! Registers, from the getter's exits (`pop edi; pop esi; pop ecx; ret 8`):
+//! ECX, ESI, EDI and EBX come back as they entered, EBP is untouched, EAX is
+//! the buffer, and EDX and the flags are scratch (left as they were).
+//!
 //! Not retail: the level never has a type 6 key (its filter `0x001ef3e0`
 //! refuses them). See `docs/engine/sim-havok/havok-structure.md`.
 
@@ -76,7 +80,7 @@ pub fn level_child_live(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::mopp::ray::callbacks::data;
     use runtime::Guest;
@@ -86,7 +90,7 @@ mod tests {
     use std::sync::Mutex;
 
     /// The faces are one process-wide set; these tests publish to it.
-    static FACES: Mutex<()> = Mutex::new(());
+    pub(crate) static FACES: Mutex<()> = Mutex::new(());
 
     const ARENA: u32 = 0x0001_0000;
     const GLOBALS: u32 = 0x0040_0000;

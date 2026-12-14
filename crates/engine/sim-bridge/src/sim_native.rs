@@ -556,6 +556,9 @@ fn install_collision(b: &mut Builder) {
     // The level collection's child for a live face key
     // (`sim_collision::live_faces`); any other key runs the lifted getter.
     install_live_child(b);
+    // The level's key filter pass, which appends the live keys; the bodies
+    // read both, so they register after both.
+    install_live_keys(b);
     sim_collision::live_faces::register_bodies();
     // The MOPP ray's body runs its callbacks in Rust; no arm runs the guest.
     b.raw().implement(&points::COLLISION_MOPP_RAY, COLLISION, mopp_ray).optional().replaces_guest();
@@ -638,6 +641,35 @@ fn install_live_child(b: &mut Builder) {
                 let mut mem = rt.memory();
                 let g: &mut Guest = &mut mem;
                 if let Some(transfer) = sim_collision_bridge::mopp::live_child::level_child_live(cpu, g)? {
+                    return Ok(transfer);
+                }
+            }
+            if let Some(original) = ctx.runtime().resolve_original(addr) {
+                return Ok(original.invoke(cpu, ctx, addr));
+            }
+            let event = ctx.emit(runtime::Event::UnsupportedTarget {
+                pc: cpu.eip,
+                target: addr,
+                kind: runtime::abi::JUMP,
+                route: runtime::abi::ENTRY,
+            });
+            Ok(TransferAbi::fault(event))
+        })
+        .optional();
+}
+
+/// `0x001eece0`: with a live face the level's filter pass is answered here
+/// (`sim_collision_bridge::mopp::live_keys`); with none, or when it hands
+/// the pass back, the lifted original runs.
+fn install_live_keys(b: &mut Builder) {
+    let point = &points::HAVOK_LEVEL_KEYS;
+    b.raw()
+        .implement(point, COLLISION, move |cpu, ctx, addr| {
+            if addr == point.base {
+                let rt = Arc::clone(ctx.runtime());
+                let mut mem = rt.memory();
+                let g: &mut Guest = &mut mem;
+                if let Some(transfer) = sim_collision_bridge::mopp::live_keys::level_keys(cpu, g)? {
                     return Ok(transfer);
                 }
             }

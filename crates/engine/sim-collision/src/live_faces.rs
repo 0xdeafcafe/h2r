@@ -73,6 +73,9 @@ pub struct Stats {
     pub stale: u64,
     /// Faces of the last publish that did not fit [`MAX_FACES`].
     pub dropped: u32,
+    /// Level filter passes handed back to the guest with a face live
+    /// ([`note_declined`]): that tick's live keys are missing.
+    pub declined: u64,
 }
 
 struct Slot {
@@ -108,6 +111,7 @@ impl State {
                 children: 0,
                 stale: 0,
                 dropped: 0,
+                declined: 0,
             },
         }
     }
@@ -210,6 +214,7 @@ impl State {
 
 static STATE: Mutex<State> = Mutex::new(State::new());
 static BODIES: AtomicBool = AtomicBool::new(false);
+static ANY: AtomicBool = AtomicBool::new(false);
 
 fn state() -> std::sync::MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|e| e.into_inner())
@@ -220,7 +225,20 @@ fn state() -> std::sync::MutexGuard<'static, State> {
 /// its slots and bumps their generation; faces past [`MAX_FACES`] are not
 /// held and are counted in [`Stats::dropped`].
 pub fn publish(hulls: &[Hull]) {
-    state().publish(hulls);
+    let mut s = state();
+    s.publish(hulls);
+    ANY.store(s.stats.faces > 0, Ordering::Release);
+}
+
+/// Whether a face is held: one atomic load, no lock. The level's filter
+/// pass asks before it reads anything.
+pub fn any() -> bool {
+    ANY.load(Ordering::Acquire)
+}
+
+/// A level filter pass was handed back to the guest with a face live.
+pub fn note_declined() {
+    state().stats.declined += 1;
 }
 
 /// Appends to `out` the keys of the faces whose box meets `min..=max`,

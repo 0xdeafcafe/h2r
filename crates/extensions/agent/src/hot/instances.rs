@@ -394,6 +394,7 @@ where
             "children": b.children,
             "stale": b.stale,
             "dropped": b.dropped,
+            "declined": b.declined,
         });
         reply["instances"] = json!(set.iter().map(json_of).collect::<Vec<_>>());
         Ok(reply)

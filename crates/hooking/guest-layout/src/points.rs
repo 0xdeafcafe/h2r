@@ -826,6 +826,13 @@ points! { ALL;
     /// (docs/engine/sim-havok/havok-structure.md). A type 6 key is a live
     /// hull face's.
     HAVOK_LEVEL_CHILD @ 0x001e_f950: [fn(this: ecx, key: stack 0, buffer: stack 1) -> eax ret 8], Hot; "docs/engine/sim-havok/havok-structure.md";
+    /// The level shape's key filter pass: every key of the array run through
+    /// the filter `0x001ef3e0`, the ones it rejects removed. Called by the
+    /// box query `0x001eea50` (return `0x001eea78`) and the oriented query
+    /// `0x001ee820` (return `0x001ee852`). With a live hull face the pass
+    /// also appends the face keys the query box meets
+    /// (docs/engine/sim-havok/havok-structure.md).
+    HAVOK_LEVEL_KEYS @ 0x001e_ece0: [fn(array: esi, shape: stack 0) ret 4], Hot; "docs/engine/sim-havok/havok-structure.md";
     HAVOK_STRUCTURE_POLYGON @ 0x001e_dd00: [fn(shape: ecx, transform: edi, bsp: stack 0, flag: stack 1, owner: stack 2, surface: stack 3, tail: stack 4) -> eax ret 20], Hot; "docs/engine/sim-havok/havok-structure.md";
     /// The convex agent's process call, which the convex agent
     /// `0x00412c48` and the biped wrapper's agent call
