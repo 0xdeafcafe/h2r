@@ -25,7 +25,9 @@ text for the next open.
 
 - **New** starts a blank script, or one of the built-in game types or
   examples to change. **Open** reads a `.rules` file and brings its
-  tab forward. The header's **Save** writes to the edit target, and
+  tab forward. Either one over a script with unsaved edits asks
+  **Save**, **Discard** or **Cancel** first and keeps the script until
+  the next one loads. The header's **Save** writes to the edit target, and
   **Export script...** writes a standalone file. **Format**
   (**Shift+Alt+F**) lays the script out the standard way; it refuses a
   script that does not parse.

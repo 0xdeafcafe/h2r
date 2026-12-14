@@ -185,8 +185,8 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::VARIANTS_OPEN,
-        "Open a game variant on the Game variants page: `new` a game type's key (slayer, oddball, king, juggernaut, ctf, assault, territories) for a variant with its engine's built-in script; `builtin` a built-in variant's index or name, as a copy to edit; `file` a .h2variant path; or `close`. Exactly one. With `brief` true the answer keeps each setting's id, title, value and text and leaves out the help and choices (variants.list has them). Answers the open variant and its file",
-        r#"{"new?":"string","builtin?":"integer|string","file?":"string","close?":"boolean","brief?":"boolean"}"#,
+        "Open a game variant on the Game variants page: `new` a game type's key (slayer, oddball, king, juggernaut, ctf, assault, territories) for a variant with its engine's built-in script; `builtin` a built-in variant's index or name, as a copy to edit; `file` a .h2variant path; or `close`. Exactly one. With `brief` true the answer keeps each setting's id, title, value and text and leaves out the help and choices (variants.list has them). UNSAVED when the open variant has unsaved edits, unless `discard` is true. Answers the open variant and its file",
+        r#"{"new?":"string","builtin?":"integer|string","file?":"string","close?":"boolean","brief?":"boolean","discard?":"boolean"}"#,
         r#"{"open":"object|null","file":"string|null"}"#,
         r#"{"new":"slayer"}"#,
     ),
@@ -199,8 +199,8 @@ const METHODS: &[(&str, &str, &str, &str, &str)] = &[
     ),
     (
         m::VARIANTS_SAVE,
-        "Save the open game variant as <name>.h2variant in the data root's game-variants folder, where Custom Games, Launch and a playlist entry read it. REFUSED with no variant, no name, or a setting the game would reject (the reason names it). Answers {path, name}",
-        "{}",
+        "Save the open game variant as <name>.h2variant in the data root's game-variants folder, where Custom Games, Launch and a playlist entry read it. When that file holds a different variant (two names can share a file name), it is kept and this one is saved as a copy under a free name (the variant renamed to match), unless `replace` is true. REFUSED with no variant, no name, or a setting the game would reject (the reason names it). Answers {path, name}",
+        r#"{"replace?":"boolean"}"#,
         r#"{"path":"string","name":"string"}"#,
         "{}",
     ),

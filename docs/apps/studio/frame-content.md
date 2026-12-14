@@ -77,8 +77,8 @@ Lightmaps), **Library** (Tag repo, Strings, Fonts, Films & Screenshots) and
 **Sources** (Games, Imports). The sky and water are the level's Environment
 tool's; **File > New picture** holds the picture generator and its Codex
 settings. **Rules →
-Browse rules** lists scripts for all modes. Selecting Firefight or Siege
-also exposes its map setup. Variants and playlists sit under **Rules**.
+Game content** lists game types, scripts, variants, map variants and films;
+a Firefight or Siege row also has its map setup. Variants and playlists sit under **Rules**.
 
 ### Drawer
 
