@@ -59,6 +59,14 @@ impl Captures {
         Ok(())
     }
 
+    /// A window that has seen a header but holds no capture for it.
+    #[cfg(test)]
+    pub(super) fn with_header_only(mut self, header: Header, at: Instant) -> Self {
+        self.store = Store::new(self.tick_rate, 1).unwrap();
+        self.recent.push_back((header, at));
+        self
+    }
+
     pub(super) fn latest_header(&self) -> Option<(u64, Header)> {
         Some((self.segment, self.recent.back()?.0))
     }
