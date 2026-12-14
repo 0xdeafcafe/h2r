@@ -144,13 +144,14 @@ impl Report {
 
 /// Make `set` a cache for `target`. [`CacheTarget::Port`] changes nothing;
 /// [`CacheTarget::Xbox`] takes out what retail lacks (the module's list)
-/// and sets retail's bounds; [`CacheTarget::Mcc`] is refused, as nothing
-/// writes its container.
+/// and sets retail's bounds; [`CacheTarget::Vista`] and [`CacheTarget::Mcc`]
+/// are refused: a PC cache is another container, which `pc_tags::export`
+/// writes from tags, not from a set.
 pub fn export(set: &mut TagSet, target: CacheTarget) -> Result<Report> {
     let mut report = Report::new(target);
     match target {
         CacheTarget::Port => return Ok(report),
-        CacheTarget::Mcc => return Err(Error::Unsupported(MCC_REFUSAL.into())),
+        CacheTarget::Vista | CacheTarget::Mcc => return Err(Error::Unsupported(PC_REFUSAL.into())),
         CacheTarget::Xbox => {}
     }
     let gone = remove_tags(set, &mut report)?;
@@ -180,10 +181,10 @@ pub fn export(set: &mut TagSet, target: CacheTarget) -> Result<Report> {
     Ok(report)
 }
 
-/// Why [`CacheTarget::Mcc`] is refused.
-pub const MCC_REFUSAL: &str = "an MCC cache is not written yet: its container (cache version 13, its own \
-    header, compressed sections) and its PC tag layouts have no writer here \
-    (docs/formats/map/cache-targets.md, \"MCC\")";
+/// Why [`export`] refuses a PC target.
+pub const PC_REFUSAL: &str = "a Vista or MCC cache is another container with other tag layouts: \
+    `pc_tags::export::to_pc_map` writes it from the map's tags \
+    (docs/formats/map/cache-targets.md, \"Vista and MCC\")";
 
 /// A map [`export_map`] wrote.
 #[derive(Debug)]

@@ -19,21 +19,26 @@ pub enum CacheTarget {
     Xbox,
     /// This engine: the same container with everything it adds.
     Port,
-    /// Halo 2 in The Master Chief Collection on PC. Its container is not
-    /// the Xbox one, and no writer for it exists
+    /// Halo 2 for Windows Vista. Its container and some tag layouts are
+    /// not the Xbox ones; `pc_tags::export` writes it
+    /// (docs/formats/map/cache-targets.md, "Vista and MCC").
+    Vista,
+    /// Halo 2 in The Master Chief Collection on PC: Vista's container
+    /// grown again, written by the same exporter
     /// (docs/formats/map/cache-targets.md, "MCC").
     Mcc,
 }
 
 impl CacheTarget {
     /// Every target, in the order help and reports list them.
-    pub const ALL: [Self; 3] = [Self::Xbox, Self::Port, Self::Mcc];
+    pub const ALL: [Self; 4] = [Self::Xbox, Self::Port, Self::Vista, Self::Mcc];
 
     /// The word a command line names the target by.
     pub const fn word(self) -> &'static str {
         match self {
             Self::Xbox => "xbox",
             Self::Port => "port",
+            Self::Vista => "vista",
             Self::Mcc => "mcc",
         }
     }
@@ -43,8 +48,15 @@ impl CacheTarget {
         match self {
             Self::Xbox => "Halo 2 (Xbox)",
             Self::Port => "this engine",
+            Self::Vista => "Halo 2 (Vista)",
             Self::Mcc => "Halo 2 (MCC, PC)",
         }
+    }
+
+    /// Whether the target is a PC game, whose cache is another container
+    /// with other tag layouts.
+    pub const fn is_pc(self) -> bool {
+        matches!(self, Self::Vista | Self::Mcc)
     }
 
     /// Whether the target reads what this engine adds to a cache: its own
@@ -58,7 +70,7 @@ impl CacheTarget {
         match self {
             Self::Port => cache_size_limit(cache_type),
             Self::Xbox => retail_cache_size_limit(cache_type),
-            Self::Mcc => Err(Error::Unsupported("no bounds are known for an MCC cache".into())),
+            Self::Vista | Self::Mcc => Err(Error::Unsupported("no bounds are known for a PC cache".into())),
         }
     }
 
@@ -75,7 +87,7 @@ impl CacheTarget {
                     _ => disc,
                 })
             }
-            Self::Mcc => Err(Error::Unsupported("no bounds are known for an MCC cache".into())),
+            Self::Vista | Self::Mcc => Err(Error::Unsupported("no bounds are known for a PC cache".into())),
         }
     }
 
@@ -83,7 +95,7 @@ impl CacheTarget {
     pub const fn limits(self) -> Limits {
         match self {
             Self::Port => Limits::ENGINE,
-            Self::Xbox | Self::Mcc => Limits::RETAIL,
+            Self::Xbox | Self::Vista | Self::Mcc => Limits::RETAIL,
         }
     }
 }
@@ -100,7 +112,7 @@ impl std::str::FromStr for CacheTarget {
         Self::ALL
             .into_iter()
             .find(|t| t.word().eq_ignore_ascii_case(s))
-            .ok_or_else(|| Error::Unsupported(format!("cache target {s:?}; one of xbox, port, mcc")))
+            .ok_or_else(|| Error::Unsupported(format!("cache target {s:?}; one of xbox, port, vista, mcc")))
     }
 }
 

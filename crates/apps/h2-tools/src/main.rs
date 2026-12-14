@@ -14,6 +14,7 @@ mod anim;
 mod anim_usage;
 mod cache_cmd;
 mod cache_info;
+mod cache_pc;
 mod collision;
 mod effects;
 mod extract_shaders;

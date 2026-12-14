@@ -4775,6 +4775,7 @@ dependencies = [
  "lsp-types",
  "map",
  "map-pc",
+ "pc-tags",
  "rules",
  "scenario-edit",
  "serde_json",
