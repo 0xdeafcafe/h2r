@@ -131,8 +131,8 @@ import. It is `h2 tags extract`'s extraction: `tag_repo_build::drive::extract`
 reading the maps of the page's Halo 2 disc in place
 (`drive::disc_entries`, `Map::from_region` over a `DiscRef` stream). The three shared caches (`mainmenu`, `shared`,
 `single_player_shared`) supply the mode-specific globals. The importer also
-reads loose character and AI templates from `01a_tutorial`, `04b_floodlab`
-and `07a_highcharity`, and shader templates from `coagulation`.
+reads loose character, AI and shader templates from `01a_tutorial`,
+`03a_oldmombasa`, `04b_floodlab` and `07a_highcharity`.
 
 `<tags>/web-extract.stamp` records the disc size, selected map names and
 extents, extractor version and tag format. An identical stamp skips extraction.
