@@ -106,9 +106,30 @@ the values shown, one step each (`pose_values`, `key_values`). **Copy
 pose** holds the keyed channels at the head; **Paste pose** keys them at
 the head. **Clear node** deletes every key of the node.
 
+## Curves
+
+In **Curves**, choose a node, channel and axis. Click a key to select it
+or click empty space to scrub. Double-click empty space to insert a key
+at the nearest frame. An occupied frame selects its key and keeps its
+value.
+
+Only the chosen axis takes the pointer value. The others come
+from the animation at that frame, or from the pose inspector's unkeyed
+values on an empty track. Rotations follow the plotted angle across
+the 180° boundary. A new key inherits the preceding interpolation.
+
+Drag a key vertically to change its value, or drag a smooth tangent to
+change its slope. In **Timeline**, drag keys horizontally to change their
+timing. Each drag is one undo step.
+
+Escape restores the original keys during a drag. Undo or an external
+edit clears stale selections and drags. See `crates/apps/studio/src/ui/anim/edit.rs`.
+
 ## Shortcuts
 
-While the window has focus and no field is being typed in:
+Pose and stepping shortcuts require document focus. Track shortcuts
+ignore repeats and yield to text entry, popups, active controls and
+game input.
 
 | Key | Does |
 |---|---|
@@ -116,7 +137,7 @@ While the window has focus and no field is being typed in:
 | Shift+K | key the selected node |
 | Cmd/Ctrl+K | open command search without keying the pose |
 | [ and ] | the track's previous and next key |
-| Delete, Backspace | delete the selected keys |
+| Delete, Backspace | delete selected keys with the pointer over the timeline or curve plot |
 
 ## Checks
 
