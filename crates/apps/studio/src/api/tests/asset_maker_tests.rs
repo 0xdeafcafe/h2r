@@ -232,3 +232,75 @@ fn make_code_runs_the_script_with_sliders_previews_it_and_keeps_it_with_the_cont
     assert!(std::fs::read_to_string(gens.join("swatch.params.json")).unwrap().contains("\"size\": 6"));
     assert!(std::fs::read_to_string(gens.join("swatch.generator.json")).unwrap().contains("script_sha256"));
 }
+
+#[test]
+fn make_kinds_lists_each_kind_by_classic_and_ai_bitmap_first_and_makes_nothing() {
+    let t = Temp::new("make-kinds");
+    let (mut api, mut app, requests) = open(&t);
+    let before = std::fs::read(t.path("data/packages/mine/package.toml")).unwrap();
+    let r = call(&mut api, &mut app, m::MAKE_KINDS, json!({}));
+    assert_eq!(r["source"], "fake");
+    let kinds = r["kinds"].as_array().unwrap();
+    let ids: Vec<&str> = kinds.iter().map(|k| k["kind"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["bitmap", "sound", "model", "shader", "material", "effect"]);
+    let cell = |kind: &str, route: &str| kinds.iter().find(|k| k["kind"] == kind).unwrap()[route].clone();
+    // The bitmap's two makers run here: a local package, the fake source.
+    assert_eq!(cell("bitmap", "classic")["state"], "ready", "{}", cell("bitmap", "classic"));
+    let ai = cell("bitmap", "ai");
+    assert_eq!(ai["state"], "ready", "{ai}");
+    assert_eq!(ai["source"], "fake");
+    assert!(ai["methods"].as_array().unwrap().contains(&json!("make.like")));
+    assert!(ai["input"].as_str().unwrap().contains("never a retail picture"));
+    // Kinds with no generator say so; the material needs a block-out.
+    for kind in ["sound", "model", "shader", "effect"] {
+        let c = cell(kind, "ai");
+        assert_eq!(c["state"], "none", "{kind}");
+        assert!(c["none"].as_str().is_some_and(|why| !why.is_empty()), "{kind}");
+    }
+    for kind in ["sound", "model", "shader", "effect"] {
+        assert_eq!(cell(kind, "classic")["state"], "ready", "{kind}: {}", cell(kind, "classic"));
+    }
+    assert_eq!(cell("material", "classic")["state"], "needs");
+    assert_eq!(cell("material", "classic")["missing"], json!(["a block-out map open"]));
+    // One kind, and a kind there is none of.
+    let one = call(&mut api, &mut app, m::MAKE_KINDS, json!({"kind": "sound"}));
+    assert_eq!(one["kinds"].as_array().unwrap().len(), 1);
+    assert_eq!(code_of(api.call(&mut app, m::MAKE_KINDS, json!({"kind": "texture"}))), code::INVALID_PARAMS);
+    // Reading the table generates and writes nothing.
+    assert!(requests.lock().unwrap().is_empty());
+    assert_eq!(std::fs::read(t.path("data/packages/mine/package.toml")).unwrap(), before);
+}
+
+#[test]
+fn the_window_makes_nothing_before_a_maker_is_chosen_and_refuses_one_studio_lacks() {
+    use crate::app::asset_maker::{MakeKind, MakeRoute};
+    let t = Temp::new("make-choose");
+    let (_, mut app, requests) = open(&t);
+    assert!(app.maker.ui.chosen.is_none());
+    let why = app.make_choose(MakeKind::Sound, MakeRoute::Ai).unwrap_err();
+    assert!(why.contains("no sound-effect generator"), "{why}");
+    assert!(app.maker.ui.chosen.is_none());
+    let cell = app.make_choose(MakeKind::Bitmap, MakeRoute::Ai).unwrap();
+    assert_eq!(cell.state(), "ready");
+    assert_eq!(app.maker.ui.chosen, Some((MakeKind::Bitmap, MakeRoute::Ai)));
+    // Choosing starts nothing: the window's Make three like it does.
+    assert!(requests.lock().unwrap().is_empty());
+}
+
+#[test]
+fn keep_waits_for_the_preview_of_the_candidates_beside_the_original() {
+    let t = Temp::new("make-like-preview");
+    let (mut api, mut app, _) = open(&t);
+    let (gated, go) = FakeSource::gated();
+    app.imagegen.set_source(Arc::new(gated));
+    let set = call(&mut api, &mut app, m::MAKE_LIKE, json!({"bitmap": "floor", "n": 1}))["set"].as_u64().unwrap();
+    let keep = json!({"set": set, "candidate": 0, "package": "mine", "tag": "ui\\early"});
+    let early = api.call(&mut app, m::MAKE_LIKE_KEEP, keep.clone());
+    assert_eq!(code_of(early), code::REFUSED);
+    assert!(!t.path("data/packages/mine/bitmaps/early.png").exists());
+    go.send(()).unwrap();
+    let done = finish(&mut api, &mut app, set);
+    assert!(done["sheet"].is_string(), "{done}");
+    let k = call(&mut api, &mut app, m::MAKE_LIKE_KEEP, keep);
+    assert_eq!(k["tag"], "tag:bitm:ui\\early");
+}
