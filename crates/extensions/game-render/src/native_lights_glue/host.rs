@@ -31,17 +31,34 @@ pub(super) struct Sphere<'a> {
 }
 
 impl Sphere<'_> {
-    /// The same light drawn as a spot.
-    fn as_spot(self) -> Self {
-        Self { spot: true, ..self }
-    }
-
     /// Whether Dynamic draw the light as a spot: a gelled
     /// first-person cone (`engine::light_passes::takes_spot`).
     fn takes_spot(&self) -> bool {
         let c = self.constants;
         engine::light_passes::takes_spot(c.flags, c.definition_flags as u8, c.gel.is_some())
     }
+}
+
+/// Narrow the gel around its own axis. In the projected frame (0x497a0)
+/// c33 and c34 each contain a transverse vector plus a multiple of c35's
+/// forward vector. Keep that multiple, including the map's offsets, and
+/// magnify only the transverse component. The distance and front tests
+/// (c35 and c36), colour, sway and original frame stay unchanged.
+fn focused_spot(mut light: LightConstants, focus: f32) -> LightConstants {
+    let axis = [16, 17, 18].map(|i| f32::from_bits(light.frame[i]));
+    let dot = |v: [f32; 3]| v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2];
+    let length2 = dot(axis);
+    if focus == 1.0 || !length2.is_normal() {
+        return light;
+    }
+    for start in [8, 12] {
+        let row = [0, 1, 2].map(|i| f32::from_bits(light.frame[start + i]));
+        let along = dot(row) / length2;
+        for i in 0..3 {
+            light.frame[start + i] = (row[i] + (focus - 1.0) * (row[i] - along * axis[i])).to_bits();
+        }
+    }
+    light
 }
 
 impl<'a> From<&'a HostLight> for Sphere<'a> {
@@ -211,7 +228,9 @@ impl Glue {
             if sphere.takes_spot() && native_render::glow_lights::spot_active() {
                 let view = (clusters, placements);
                 let retail = scene_drawn(self.host_light(mem, &ready, sphere, view, Draws::Replaced));
-                let spot = scene_drawn(self.host_light(mem, &ready, sphere.as_spot(), view, Draws::Spot));
+                let constants = focused_spot(*sphere.constants, native_render::glow_lights::spot_focus());
+                let focused = Sphere { constants: &constants, spot: true, ..sphere };
+                let spot = scene_drawn(self.host_light(mem, &ready, focused, view, Draws::Spot));
                 if retail == Some(false) && spot == Some(false) {
                     no_part(light.handle);
                 }
@@ -601,6 +620,21 @@ mod tests {
                 animated_gel: false,
             },
         }
+    }
+
+    #[test]
+    fn flashlight_focus_scales_only_across_the_beam() {
+        let mut c = light(0).constants;
+        c.frame[8..12].copy_from_slice(&[1.5_f32, -0.5, 0.0, 0.125].map(f32::to_bits));
+        c.frame[12..16].copy_from_slice(&[0.75_f32, 0.75, -2.0, -0.25].map(f32::to_bits));
+        c.frame[16..20].copy_from_slice(&[1.0_f32, 1.0, 0.0, 0.5].map(f32::to_bits));
+        assert_eq!(focused_spot(c, 1.0), c);
+        let mut expected = c;
+        expected.frame[8..11].copy_from_slice(&[1.75_f32, -0.75, 0.0].map(f32::to_bits));
+        expected.frame[14] = (-2.5_f32).to_bits();
+        assert_eq!(focused_spot(c, 1.25), expected, "unchanged axis, gel offsets, depth and colour");
+        c.frame[16..19].fill(0);
+        assert_eq!(focused_spot(c, 1.25), c, "a degenerate axis cannot define a lens");
     }
 
     #[test]

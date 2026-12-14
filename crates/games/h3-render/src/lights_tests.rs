@@ -32,7 +32,7 @@ fn a_cone_falls_to_none_at_its_edge() {
 }
 
 fn sphere_light(colour: [f32; 3]) -> Light {
-    Light { handle: 7, position: [0.0, 0.0, 1.0], forward: [0.0, 0.0, 1.0], colour, falloff: Falloff::sphere(2.0) }
+    Light { handle: 7, position: [0.0, 0.0, 1.0], forward: [0.0, 0.0, 1.0], colour, falloff: Falloff::sphere(2.0), first_person_spot: false }
 }
 
 /// The diffuse arm: colour times falloff times `n . l`, nothing on a face
@@ -107,6 +107,30 @@ fn a_sphere_light_takes_its_volume_and_its_passes_colour() {
 fn spotlight() -> Light {
     let v = LightVolume::Projected { kind: FRUSTUM, origin: [0.0; 3], axis: [1.0, 0.0, 0.0], near: 0.0, far: 4.0, far_extent: [3.0, 1.0] };
     of_scene(&scene(v, [1.0; 3], 0)).unwrap()
+}
+
+#[test]
+fn dynamic_flashlight_concentrates_the_core_and_keeps_a_soft_edge() {
+    let v = LightVolume::Projected { kind: FRUSTUM, origin: [0.0; 3], axis: [1.0, 0.0, 0.0], near: 0.0, far: 4.0, far_extent: [3.0, 1.0] };
+    let mut input = scene(v, [1.0; 3], 0);
+    let uploaded = |light: Light, live| record(&bytes(&[light], [0.0; 3], None, live, None, None), 0);
+    let u = &mut input.candidate.as_mut().unwrap().constants.as_mut().unwrap().unshadowed;
+    u.definition_flags = u32::from(engine::light_passes::DEFINITION_BIT_5);
+    assert!(!of_scene(&input).unwrap().first_person_spot, "no gel");
+    input.candidate.as_mut().unwrap().constants.as_mut().unwrap().unshadowed.gel = Some(1);
+    let l = of_scene(&input).unwrap();
+    assert!(l.first_person_spot);
+    let retail = uploaded(l, false);
+    let live = uploaded(l, true);
+    assert_eq!(retail, uploaded(spotlight(), true), "ordinary cones keep the original response");
+    let mut expected = retail;
+    expected.colour[3] = native_render::glow_lights::DEFAULT_FOCUS.powi(2);
+    assert_eq!(live, expected);
+    let beam = Falloff { cone_exponent: live.colour[3], ..l.falloff };
+    assert!(close(beam.attenuation(1.0, 1.0), l.falloff.attenuation(1.0, 1.0)), "same central intensity");
+    let shoulder = beam.attenuation(1.0, 0.9);
+    assert!(shoulder > 0.0 && shoulder < l.falloff.attenuation(1.0, 0.9));
+    assert!(close(beam.attenuation(1.0, 0.8), 0.0));
 }
 
 /// A frustum lights from its apex along its axis, out to its far corner,
@@ -531,7 +555,7 @@ fn box_at(min: [f32; 3], max: [f32; 3]) -> native_render::world::Aabb {
 }
 
 fn lamp(handle: u32, at: [f32; 3], radius: f32) -> Light {
-    Light { handle, position: at, forward: [0.0, 0.0, 1.0], colour: [1.0; 3], falloff: Falloff::sphere(radius) }
+    Light { handle, position: at, forward: [0.0, 0.0, 1.0], colour: [1.0; 3], falloff: Falloff::sphere(radius), first_person_spot: false }
 }
 
 /// A sphere's attenuation ends at its radius; a falloff that never ends
