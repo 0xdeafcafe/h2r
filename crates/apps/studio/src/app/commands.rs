@@ -107,12 +107,14 @@ impl MenuCommand {
         let (action, off) = match self {
             Self::Save => {
                 let def = catalogue::command(self);
-                let action = app.front_doc().and_then(|doc| app.doc_save_action(doc));
+                // The page in front's own save (`App::save_action`), never
+                // a document hidden behind the page.
+                let saves = app.save_action();
                 return MenuItem {
                     label: def.label,
                     shortcut: def.shortcut(),
-                    off: action.is_none().then_some("The page in front has nothing to save"),
-                    action,
+                    off: saves.as_ref().err().copied(),
+                    action: saves.ok(),
                     detail: None,
                 };
             }

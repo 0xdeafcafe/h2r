@@ -1512,3 +1512,33 @@ fn deep_links_write_no_focus_of_their_own() {
     }
     assert_eq!(found, Vec::<String>::new(), "focus written beside the resolver");
 }
+
+/// Save and Undo resolve from the page in front: a page that edits no
+/// document saves nothing of the changed level behind it, Strings saves
+/// its own drafts, and an Undo there brings the level's editor forward
+/// before it steps.
+#[test]
+fn save_and_undo_follow_the_page_in_front() {
+    use super::commands::MenuCommand;
+    use super::string_drafts::DraftKey;
+    let t = Temp::new("visible-save");
+    let mut app = app(&t.0);
+    let first = count(&app);
+    set(&mut app, kit_id(), "count", json!(first + 1));
+    assert_eq!(app.visible_doc(), Some(Doc::Map));
+    for key in ["session", "devices", "strings"] {
+        app.open_page(key).unwrap();
+        assert_eq!(app.visible_doc(), None, "{key}");
+        assert!(app.save_action().is_err(), "{key} saves nothing of the level");
+        assert!(MenuCommand::Save.item(&app).action.is_none(), "{key}: File > Save is off");
+    }
+    let draft = DraftKey { map: "alpha".into(), language: "English".into(), id: "x".into(), package: String::new() };
+    app.string_drafts.set(draft, "words".into());
+    assert_eq!(app.save_action(), Ok(Action::SaveStrings), "Strings saves its drafts");
+    assert_eq!(MenuCommand::Save.item(&app).action, Some(Action::SaveStrings));
+
+    app.open_page("session").unwrap();
+    app.dispatch(Action::Undo);
+    assert_eq!(count(&app), first, "the level's step is taken");
+    assert_eq!(app.front_page(), Page::World, "and the level is in sight");
+}

@@ -547,6 +547,9 @@ pub enum Action {
     /// Close the page in front as the strip's **Close page** does
     /// (`App::close_front_page`): Go > Close page and Cmd+W.
     ClosePage,
+    /// Save on the Strings page: every string draft
+    /// (`App::save_strings`).
+    SaveStrings,
     OpenText,
     /// The Font editor's bench (docs/apps/studio/fonts.md).
     OpenFonts,
@@ -2179,6 +2182,7 @@ impl App {
                     self.info(why);
                 }
             }
+            Action::SaveStrings => self.save_strings(),
             Action::SetTool(tool) => {
                 self.set_tool(tool);
                 self.follow_tool(tool);

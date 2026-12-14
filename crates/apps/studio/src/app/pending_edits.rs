@@ -222,6 +222,23 @@ impl App {
         }
     }
 
+    /// [`Action::SaveStrings`]: Save on the Strings page saves every
+    /// string draft, group by group, and says which group did not.
+    pub(super) fn save_strings(&mut self) {
+        let edits: Vec<_> = self
+            .pending_edits(Scope::Exit)
+            .into_iter()
+            .filter(|e| matches!(e, PendingEdit::Strings { .. }))
+            .collect();
+        match self.save_pending(&edits).first() {
+            Some((edit, why)) => {
+                let label = edit.label(self);
+                self.error(format!("Strings: {label} did not save: {why}"));
+            }
+            None => self.info(format!("Strings: saved {} group{}", edits.len(), if edits.len() == 1 { "" } else { "s" })),
+        }
+    }
+
     /// Save each row that saves here; the rows that did not, with why.
     pub fn save_pending(&mut self, edits: &[PendingEdit]) -> Vec<(PendingEdit, String)> {
         let mut failed = Vec::new();

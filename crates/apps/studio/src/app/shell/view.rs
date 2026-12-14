@@ -665,6 +665,34 @@ impl App {
         }
     }
 
+    /// The document of the page in front: the tab it shows, the map for the
+    /// level's World, Scripts and Cinematics, none for Home, Tags or a link
+    /// page. Save and Undo resolve from it, never from a document hidden
+    /// behind the page.
+    pub fn visible_doc(&self) -> Option<Doc> {
+        match self.front_page() {
+            Page::Doc(doc) => Some(doc),
+            Page::World | Page::Scripts | Page::Cinematics => self.tabs.has(Doc::Map).then_some(Doc::Map),
+            Page::Home | Page::Tags | Page::Link(_) => None,
+        }
+    }
+
+    /// What Save (File > Save, Cmd+S) runs on the page in front, or why
+    /// it is off: the visible document's save, the Strings page's drafts
+    /// (`Action::SaveStrings`), and nothing on a page that edits no
+    /// document (Home, Tags, Session, Devices, ...).
+    pub fn save_action(&self) -> Result<Action, &'static str> {
+        match self.front_page() {
+            Page::Link(LinkPage::Strings) if self.string_drafts.is_empty() => Err("Strings has no unsaved edits"),
+            Page::Link(LinkPage::Strings) => Ok(Action::SaveStrings),
+            Page::Home | Page::Tags | Page::Link(_) => Err("The page in front has no document to save"),
+            _ => self
+                .visible_doc()
+                .and_then(|doc| self.doc_save_action(doc))
+                .ok_or("The page in front has nothing to save"),
+        }
+    }
+
     /// World in front for a route that edits the open level (a placement
     /// revealed, block-out, a level tool): World keeps the level's tool it
     /// was left on, and Scripts or Cinematics give way to it. With no level

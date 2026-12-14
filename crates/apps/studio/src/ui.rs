@@ -972,14 +972,18 @@ impl Studio {
                 C::CheatSheet => interact::toggle_sheet(),
                 C::OpenSource => self.open_source_dialog(actions),
                 C::Save => {
-                    let front = app.front_doc();
+                    // The page in front's save, as File > Save runs it
+                    // (`App::save_action`): never a document behind it.
                     // AppKit owns Cmd+S for the disposable model, including
                     // while a native Inspector control has the keyboard.
                     let rules_menu = app.rules_view.enabled
                         && self.native_menu
-                        && front == Some(crate::app::Doc::Rules);
+                        && app.visible_doc() == Some(crate::app::Doc::Rules);
                     if !rules_menu {
-                        actions.extend(front.and_then(|doc| app.doc_save_action(doc)));
+                        match app.save_action() {
+                            Ok(action) => actions.push(action),
+                            Err(why) => app.info(why),
+                        }
                     }
                 }
                 C::ExportMap => self.save_map_dialog(app, actions),
