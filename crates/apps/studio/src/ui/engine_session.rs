@@ -42,7 +42,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     theme::group_header(ui, "Process");
     let process = [
         ("Process id", or_dash(s.pid)),
-        ("Window", s.windowed.map_or_else(|| "-".to_owned(), |w| if w { "yes" } else { "headless" }.to_owned())),
+        ("Window", s.windowed.map_or_else(|| "-".to_owned(), |w| (if w { "yes" } else { "headless" }).to_owned())),
         ("Uptime", s.uptime_ms.map_or_else(|| "-".to_owned(), span)),
         ("Memory", s.footprint.map_or_else(|| "-".to_owned(), bytes)),
         ("Frame rate", s.fps.map_or_else(|| "-".to_owned(), |f| format!("{f:.1} fps"))),
