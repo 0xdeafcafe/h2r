@@ -27,7 +27,6 @@
 //! - [`skin`]: list skins of ours as data, built by the package's `skin` item.
 //! - [`screens`]: our existing screens described, with samples.
 //! - [`preview`]: a screen drawn offline from the disc's tags and fonts.
-//! - [`quest_screens`]: the Quest apps' own menu and cards through the dialog path.
 //! - [`picker`]: the value picker, retail's `low_level_settings`.
 //! - [`points`]: the data points features register by name.
 //! - [`page`]: a screen's behaviour as a pure state machine, table-tested.
@@ -61,7 +60,6 @@ pub mod page;
 pub mod picker;
 pub mod points;
 pub mod preview;
-pub mod quest_screens;
 pub mod screen_ids;
 pub mod retail_edits;
 pub mod screen;

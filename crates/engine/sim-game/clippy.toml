@@ -1,7 +1,2 @@
 # Float rules (docs/engine/sim-rewrite.md section 3): no fused multiply-add.
-disallowed-methods = [
-    "f32::mul_add", "f64::mul_add",
-    { path = "std::time::Instant::now", reason = "panics on wasm32-unknown-unknown: use timeline::host_clock::Instant (docs/apps/web-runtime/wasm32-port.md, \"Host clocks\")" },
-    { path = "std::time::SystemTime::now", reason = "panics on wasm32-unknown-unknown: use timeline::host_clock::system_now (docs/apps/web-runtime/wasm32-port.md, \"Host clocks\")" },
-    { path = "std::process::id", reason = "panics on wasm32-unknown-unknown: use timeline::process_id (docs/apps/web-runtime/wasm32-port.md, \"Host clocks\")" },
-]
+disallowed-methods = ["f32::mul_add", "f64::mul_add"]

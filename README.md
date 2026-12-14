@@ -198,29 +198,11 @@ cargo run --release -p cli --bin h2 -- studio --disc disc/halo2.iso
 
 The Mac runs Halo 2 and draws it twice, once per eye. The **Meta Quest 3** displays the two views with OpenXR and sends the position of your head and hands back down the USB cable.
 
-There are two ways to play. Plug the headset into the Mac over USB and authorise ADB first; `just quest-setup` installs any missing Android tools.
-
-**Streamed from the Mac.** Install the viewer once, then start the game in VR.
+[Build and install the Quest app](ship/platform/quest/README.md#building), plug in the headset, authorise ADB and run this on the Mac.
 
 ```sh
-just quest-viewer-install
 h2 vr disc/halo2.iso --level ascension
 ```
-
-**Standalone on the headset.** The game runs on the Quest itself, on a virtual screen. One recipe builds it from your disc, installs it, sends the game files and launches it.
-
-```sh
-just quest-install iso=disc/halo2.iso
-```
-
-| After that | Command |
-|---|---|
-| Launch it again. If the headset lacks this build's game files, they're sent first | `just quest-run` |
-| Resume an interrupted transfer (close the game first) | `just quest-data` |
-| Follow the game's log | `just quest-debug` |
-| Make an installer for another Mac | `just quest-kit` or `just quest-viewer-kit` |
-
-The [standalone guide](docs/apps/h2host/quest.md) covers the disc, controls and hardware checks.
 
 Already in a game? Open the app on the Quest and press a button on either Touch controller. Halo 2 will ask if you want to switch to VR.
 

@@ -380,44 +380,14 @@ impl Disc {
             })
         };
         let menu = region("mainmenu")?;
-        Self::build(fonts, menu, region("shared").ok())
-    }
-
-    /// The disc as a pack directory has it (the Quest app's `disc/`, the
-    /// disc's files under `root`): `maps/mainmenu.map`, `maps/shared.map`
-    /// and `maps/fonts`. Reads the same tags and fonts as [`Disc::open`].
-    pub fn open_pack(root: &Path) -> Result<Disc> {
-        let file = |name: &str| root.join(name.trim_start_matches('/'));
-        let fonts = Fonts::read(|name| {
-            let path = file(name);
-            std::fs::read(&path).with_context(|| path.display().to_string())
-        })?;
-        let region = |name: &str| -> Result<assets::Region> {
-            let path = file(&format!("/maps/{name}.map"));
-            let length = std::fs::metadata(&path)
-                .with_context(|| path.display().to_string())?
-                .len();
-            Ok(assets::Region { path, base: 0, length })
-        };
-        Self::build(fonts, region("mainmenu")?, region("shared").ok())
-    }
-
-    fn build(
-        fonts: Fonts,
-        menu: assets::Region,
-        shared: Option<assets::Region>,
-    ) -> Result<Disc> {
         let mut res = assets::ResourceFiles::new();
         res.set(map::ResourceFile::Local, menu.clone())?;
         res.set(map::ResourceFile::MainMenu, menu.clone())?;
-        if let Some(r) = shared {
+        if let Ok(r) = region("shared") {
             res.set(map::ResourceFile::Shared, r)?;
         }
-        let mut m = map::Map::from_region(
-            BufReader::new(File::open(&menu.path)?),
-            menu.base,
-            menu.length,
-        )?;
+        let mut m =
+            map::Map::from_region(BufReader::new(File::open(iso)?), menu.base, menu.length)?;
         let id_of = |m: &map::Map<BufReader<File>>, name: &str| -> Result<TagId> {
             Ok(m.tag(map::TagQuery::NameInGroup(name, tui::SCREEN))?.id)
         };
