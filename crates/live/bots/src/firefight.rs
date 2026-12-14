@@ -364,7 +364,11 @@ impl State {
     ///   living actor ([`Goal::Hunt`]), the one it picked while it lives;
     ///   with an enemy near home or in sight it holds as below;
     pub fn plan(&mut self, p: &Perception, me: &Me, weights: Option<Weights>, seen: &[Seen]) -> Option<Goal> {
-        let (ctx, t, home) = self.home(me)?;
+        // Its own handle on the context: the hunt below changes `self`.
+        let ctx = self.ctx.clone()?;
+        let ctx = &*ctx;
+        let t = ctx.team_index(me.team)?;
+        let home = *ctx.bases.get(t)?;
         let traits = Traits::of(weights);
         let living = 1 + p
             .others
