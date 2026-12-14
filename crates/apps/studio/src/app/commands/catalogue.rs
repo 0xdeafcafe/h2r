@@ -1,0 +1,677 @@
+//! The command catalogue (docs/apps/studio/frame.md, "Menus"): every
+//! command a menu, the command bar or a key runs, once, with its id, its
+//! one label, its one-line explanation, its key, when it applies (and why
+//! not, in the editor's words) and its one place.
+//!
+//! Everything that shows a command reads this table: the bar's Content and
+//! Engine popovers (`ui::bar`), the menu bar (`ui::native_menu`, the
+//! system's on macOS, drawn in the window elsewhere), the command bar
+//! (`menu_bar::entries`) and `shell.menus` (`menu_bar::listing`). A key
+//! is never written here: [`Bind`] names a row of the one shortcut table
+//! (`app::shortcuts`), so the hint a menu shows is the chord the keyboard
+//! runs.
+use super::MenuCommand;
+use super::menu_bar::WindowItem;
+use crate::app::game_setup::{MapMode, SetupAction, SetupPage};
+use crate::app::shell::Page;
+use crate::app::shortcuts::{self, Command as K};
+use crate::app::{Action, App, Doc};
+use crate::theme::icon as i;
+use crate::ui::content_rows::Row;
+
+/// The menus, in the order the bar and the system draw them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Menu {
+    Studio,
+    File,
+    Edit,
+    View,
+    Go,
+    Game,
+    Window,
+    Help,
+    /// The bar's places: what can be opened, by scope.
+    Content,
+    Engine,
+    /// The bar's Devices button: one tab.
+    Devices,
+    /// The bar's Live account chip.
+    Account,
+    /// No menu: the command bar (Cmd+K) finds it.
+    CommandBar,
+}
+
+impl Menu {
+    pub const ALL: [Menu; 13] = [
+        Menu::Studio,
+        Menu::File,
+        Menu::Edit,
+        Menu::View,
+        Menu::Go,
+        Menu::Game,
+        Menu::Window,
+        Menu::Help,
+        Menu::Content,
+        Menu::Engine,
+        Menu::Devices,
+        Menu::Account,
+        Menu::CommandBar,
+    ];
+
+    pub const fn title(self) -> &'static str {
+        match self {
+            Menu::Studio => "Studio",
+            Menu::File => "File",
+            Menu::Edit => "Edit",
+            Menu::View => "View",
+            Menu::Go => "Go",
+            Menu::Game => "Game",
+            Menu::Window => "Window",
+            Menu::Help => "Help",
+            Menu::Content => "Content",
+            Menu::Engine => "Engine",
+            Menu::Devices => "Devices",
+            Menu::Account => "Account",
+            Menu::CommandBar => "Command bar",
+        }
+    }
+
+    /// A menu of the menu bar (the system's on macOS), not of the bar.
+    pub const fn native(self) -> bool {
+        matches!(
+            self,
+            Menu::Studio | Menu::File | Menu::Edit | Menu::View | Menu::Go | Menu::Game | Menu::Window | Menu::Help
+        )
+    }
+
+    /// Where the menu sits in [`Menu::ALL`].
+    pub fn rank(self) -> usize {
+        Self::ALL.iter().position(|m| *m == self).unwrap_or(Self::ALL.len())
+    }
+}
+
+/// The groups of a menu bar menu that are submenus; every other group is
+/// a section between rules.
+pub(crate) const SUBMENUS: &[(Menu, &str)] = &[
+    (Menu::File, "New"),
+    (Menu::File, "Open"),
+    (Menu::File, "Import"),
+    (Menu::File, "Export"),
+    (Menu::View, "Gizmo"),
+    (Menu::View, "Snapping"),
+    (Menu::View, "Layout"),
+];
+
+/// The system's own items, which AppKit runs down the responder chain.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum System {
+    About,
+    Hide,
+    HideOthers,
+    ShowAll,
+    Minimize,
+    Zoom,
+    BringAllToFront,
+}
+
+/// The key a command shows: a row of the shortcut table the shell runs,
+/// or one a panel runs itself, named by its label. Never a chord.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Bind {
+    None,
+    Shell(K),
+    Panel(&'static str),
+}
+
+/// What a command runs.
+#[derive(Clone, Copy)]
+pub(crate) enum Run {
+    /// The window runs it (a file dialog, the viewport, the game link, a
+    /// panel of the window): `shell.menu` queues it for the next frame.
+    Window(WindowItem),
+    /// One of [`MenuCommand`]'s actions.
+    Command(MenuCommand),
+    /// Opens the page with this key (`shell.open {page}`).
+    Page(&'static str),
+    /// A Content row (`ui::content_rows`).
+    Row(Row),
+    /// An action of the app.
+    Act(fn(&App) -> Action),
+    /// Cut, Copy and Paste: for the panel that has the keyboard, so only
+    /// the menus run them.
+    Clip(K),
+    /// AppKit's own.
+    System(System),
+    /// Agent methods (`shell.menu` answers with the first).
+    Methods(&'static [&'static str]),
+    /// Listed where it goes, not built yet: off with this reason.
+    Later(&'static str),
+}
+
+/// One command.
+#[derive(Clone, Copy)]
+pub(crate) struct Def {
+    pub id: &'static str,
+    /// Its one label, in every menu, the command bar and `shell.menus`.
+    pub label: &'static str,
+    /// What it does, in one line of 60 characters or fewer.
+    pub explain: &'static str,
+    pub icon: &'static str,
+    pub menu: Menu,
+    /// A Content or Engine group, a menu bar menu's submenu or section;
+    /// "" for none.
+    pub group: &'static str,
+    pub key: Bind,
+    pub run: Run,
+    /// Why it is off now, beyond what [`Run`] says; `None` when it applies.
+    pub when: fn(&App) -> Option<String>,
+}
+
+impl Def {
+    const fn key(self, key: K) -> Def {
+        Def { key: Bind::Shell(key), ..self }
+    }
+
+    const fn panel_key(self, label: &'static str) -> Def {
+        Def { key: Bind::Panel(label), ..self }
+    }
+
+    const fn when(self, when: fn(&App) -> Option<String>) -> Def {
+        Def { when, ..self }
+    }
+
+    /// The key as the menus write it (`Shift+Cmd+S`); empty for none.
+    pub fn shortcut(&self) -> String {
+        match self.key {
+            Bind::None => String::new(),
+            Bind::Shell(k) => shortcuts::text(k),
+            Bind::Panel(label) => shortcuts::panel_text(label),
+        }
+    }
+
+    /// Its place in words: `Content › Library`, `File › Export`, `Go`.
+    pub fn place(&self) -> String {
+        if self.group.is_empty() {
+            self.menu.title().to_owned()
+        } else {
+            format!("{} \u{203a} {}", self.menu.title(), self.group)
+        }
+    }
+
+    /// Shown in menus and found by the command bar and `shell.menus`.
+    /// Cut, Copy, Paste and the system's items are the menu bar's only.
+    pub fn listed(&self) -> bool {
+        !matches!(self.run, Run::Clip(_) | Run::System(_))
+    }
+}
+
+const fn def(id: &'static str, menu: Menu, group: &'static str, icon: &'static str, label: &'static str, explain: &'static str, run: Run) -> Def {
+    Def { id, label, explain, icon, menu, group, key: Bind::None, run, when: always }
+}
+
+fn always(_: &App) -> Option<String> {
+    None
+}
+
+fn scenario(app: &App) -> Option<String> {
+    (!app.session.is_open()).then(|| "Open a scenario first".to_owned())
+}
+
+fn water(app: &App) -> Option<String> {
+    (!app.session.is_open()).then(|| "Open a scenario first: the water is the level's".to_owned())
+}
+
+fn world_open(app: &App) -> Option<String> {
+    (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then(|| "Open a scenario first".to_owned())
+}
+
+fn tabs(app: &App) -> Option<String> {
+    (app.strip_pages().len() < 2).then(|| "Only one tab is open".to_owned())
+}
+
+fn preview(app: &App) -> Option<String> {
+    match app.front_doc() {
+        None => Some("Open a document to preview first".to_owned()),
+        Some(doc) => app.in_game_available(doc).err(),
+    }
+}
+
+fn forge(_: &App) -> Action {
+    Action::OpenForge
+}
+
+fn lightmaps(_: &App) -> Action {
+    Action::OpenLightmaps
+}
+
+fn variants(_: &App) -> Action {
+    Action::GameSetup(SetupAction::Page(SetupPage::Variants))
+}
+
+fn skulls(_: &App) -> Action {
+    Action::GameSetup(SetupAction::Page(SetupPage::Skulls))
+}
+
+fn campaigns(_: &App) -> Action {
+    Action::GameSetup(SetupAction::Page(SetupPage::Campaigns))
+}
+
+fn firefight(_: &App) -> Action {
+    Action::GameSetup(SetupAction::OpenMode(MapMode::Firefight))
+}
+
+fn siege(_: &App) -> Action {
+    Action::GameSetup(SetupAction::OpenMode(MapMode::Siege))
+}
+
+fn new_cinematic(_: &App) -> Action {
+    Action::OpenCinematicDrafts { create: true }
+}
+
+fn cinematic_drafts(_: &App) -> Action {
+    Action::OpenCinematicDrafts { create: false }
+}
+
+fn preview_in_game(app: &App) -> Action {
+    Action::PreviewInGame(app.front_doc())
+}
+
+fn place_water(_: &App) -> Action {
+    Action::PlaceWater
+}
+
+/// The page `by` tabs along the strip from the one in front, wrapping.
+fn step_tab(app: &App, by: isize) -> Action {
+    let pages = app.strip_pages();
+    let front = app.front_page();
+    let at = pages.iter().position(|p| *p == front).unwrap_or(0) as isize;
+    let n = pages.len().max(1) as isize;
+    let page = pages.get((at + by).rem_euclid(n) as usize).copied().unwrap_or(Page::Tags);
+    Action::OpenPage(app.page_key(page))
+}
+
+fn next_tab(app: &App) -> Action {
+    step_tab(app, 1)
+}
+
+fn previous_tab(app: &App) -> Action {
+    step_tab(app, -1)
+}
+
+const GAME_CONTENT_LATER: &str = "Arrives with the Game content page";
+
+use Menu as M;
+use Run as R;
+use WindowItem as W;
+
+/// Every command, menu by menu in the bar's order, each group's rows in
+/// their order.
+pub(crate) const CATALOGUE: &[Def] = &[
+    // Studio.
+    def("about", M::Studio, "", i::INFO, "About Studio", "The version and the credits", R::System(System::About)),
+    def("hide", M::Studio, "Hide", i::EYE, "Hide Studio", "Hide Studio's windows", R::System(System::Hide)),
+    def("hide-others", M::Studio, "Hide", i::EYE, "Hide Others", "Hide the other apps' windows", R::System(System::HideOthers)),
+    def("show-all", M::Studio, "Hide", i::EYE, "Show All", "Show every app's windows", R::System(System::ShowAll)),
+    def("quit", M::Studio, "Quit", i::CLOSE, "Quit", "Close Studio, asking about unsaved edits", R::Command(MenuCommand::Quit)).key(K::Quit),
+    // File: open, save, export, Close scenario.
+    def("new-asset", M::File, "New", i::IMAGE, "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
+    def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
+    def("new-playlist", M::File, "New", i::PLUS, "New playlist file", "An empty playlist file in the Playlists editor", R::Command(MenuCommand::NewPlaylist)),
+    def("default-playlist", M::File, "New", i::PLUS, "New playlist file from the default lineup", "The game's own playlists, ready to edit", R::Command(MenuCommand::DefaultPlaylist)),
+    def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or scenario...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
+    def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
+    def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "The packages made for the open scenario", R::Window(W::OpenPackage)),
+    def("open-playlist", M::File, "Open", i::FOLDER_OPEN, "Open playlist file...", "Open a playlist file in the Playlists editor", R::Window(W::OpenPlaylist)),
+    def("save", M::File, "Save", i::SAVE, "Save", "Save the document in front", R::Command(MenuCommand::Save)).key(K::Save),
+    def("close-scenario", M::File, "Save", i::CLOSE, "Close scenario", "Close the open scenario, asking about its edits", R::Window(W::CloseScenario)),
+    def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
+    def("import-png", M::File, "Import", i::FOLDER_OPEN, "Import PNG...", "Put a PNG into the selected bitmap layer", R::Window(W::ImportPng)),
+    def("export-map", M::File, "Export", i::SAVE, "Export map...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
+    def("export-hud", M::File, "Export", i::SAVE, "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
+    def("export-structure", M::File, "Export", i::SAVE, "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
+    def("export-png", M::File, "Export", i::SAVE, "Export PNG...", "Write the selected bitmap layer as a PNG", R::Window(W::ExportPng)),
+    def("export-playlist", M::File, "Export", i::SAVE, "Export playlist file...", "Write the open playlists to a file", R::Window(W::ExportPlaylist)),
+    // The New picture dialog's Codex rows: agent methods.
+    def("codex-status", M::File, "New picture", i::SPARKLES, "Codex status", "Whether Codex is signed in and ready", R::Methods(&["codex.status"])),
+    def("codex-sign-in", M::File, "New picture", i::SPARKLES, "Codex: Sign in", "Sign Codex in for picture generation", R::Methods(&["codex.sign_in"])),
+    def("codex-sign-out", M::File, "New picture", i::SPARKLES, "Codex: Sign out", "Sign Codex out on this Mac", R::Methods(&["codex.sign_out"])),
+    def("codex-test", M::File, "New picture", i::SPARKLES, "Codex: Test", "Make one small picture to test Codex", R::Methods(&["codex.test"])),
+    def("codex", M::File, "New picture", i::SPARKLES, "Codex", "The New picture dialog's Codex settings", R::Methods(&["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"])),
+    // Edit: follows the keyboard's focus.
+    def("undo", M::Edit, "", i::UNDO, "Undo", "Undo the last edit of the focused document", R::Command(MenuCommand::Undo)).key(K::Undo),
+    def("redo", M::Edit, "", i::REDO, "Redo", "Redo the edit undone last", R::Command(MenuCommand::Redo)).key(K::Redo),
+    def("cut", M::Edit, "Clipboard", i::COPY, "Cut", "Cut from the focused panel", R::Clip(K::Cut)).key(K::Cut),
+    def("copy", M::Edit, "Clipboard", i::COPY, "Copy", "Copy from the focused panel", R::Clip(K::Copy)).key(K::Copy),
+    def("paste", M::Edit, "Clipboard", i::COPY, "Paste", "Paste into the focused panel", R::Clip(K::Paste)).key(K::Paste),
+    def("duplicate", M::Edit, "Selection", i::COPY, "Duplicate", "Copy the selected placements in place", R::Command(MenuCommand::Duplicate)).key(K::Duplicate),
+    def("delete", M::Edit, "Selection", i::TRASH, "Delete", "Delete the selected placements", R::Command(MenuCommand::Delete)).key(K::Delete),
+    def("snap-to-ground", M::Edit, "Selection", i::MOVE, "Snap to ground", "Put the selection on the surface below it", R::Command(MenuCommand::SnapToGround)).key(K::SnapToGround),
+    def("allow-growth", M::Edit, "Write rules", i::SHIELD, "Allow growing full blocks", "Let a full block grow past what the map had", R::Command(MenuCommand::AllowGrowth)),
+    def("allow-unverified-geometry", M::Edit, "Write rules", i::SHIELD, "Allow unverified geometry writes", "Write geometry no check has passed yet", R::Command(MenuCommand::AllowUnverifiedGeometry)),
+    // View.
+    def("frame-all", M::View, "Frame", i::MAXIMIZE, "Frame scenario", "Fit the whole level in the viewport", R::Command(MenuCommand::FrameAll)).key(K::FrameAll),
+    def("focus-selected", M::View, "Frame", i::FOCUS, "Frame selection", "Fit the selection in the viewport", R::Command(MenuCommand::FocusSelected)).key(K::Frame),
+    def("move-gizmo", M::View, "Gizmo", i::MOVE, "Move gizmo", "The gizmo moves the selection", R::Window(W::Move)).key(K::GizmoMove),
+    def("rotate-gizmo", M::View, "Gizmo", i::ROTATE, "Rotate gizmo", "The gizmo turns the selection", R::Window(W::Rotate)).key(K::GizmoRotate),
+    def("scale-gizmo", M::View, "Gizmo", i::MAXIMIZE, "Scale gizmo", "The gizmo sizes the selection", R::Window(W::Scale)).key(K::GizmoScale),
+    def("local-axes", M::View, "Gizmo", i::CROSSHAIR, "Gizmo in local axes", "The gizmo follows the selection's own axes", R::Window(W::Local)).key(K::LocalAxes),
+    def("snap-grid", M::View, "Snapping", i::CROSSHAIR, "Snap to grid", "Moves land on the grid's steps", R::Window(W::SnapGrid)),
+    def("snap-angles", M::View, "Snapping", i::ROTATE, "Snap angles", "Turns land on the angle steps", R::Window(W::SnapAngles)),
+    def("slide-ground", M::View, "Snapping", i::MOUNTAIN, "Slide along the ground", "Moved placements keep to the ground", R::Window(W::SlideGround)),
+    def("overlay", M::View, "Show", i::LAYERS, "Halo 1 overlay", "Show the Halo 1 level over this one", R::Command(MenuCommand::Overlay)),
+    def("light-lens", M::View, "Show", i::SPARKLES, "Environment", "The level's sky, water, lighting and Bake", R::Window(W::LightLens)).key(K::LightLens),
+    def("review", M::View, "Show", i::CHECK, "Review", "The review queue beside the window", R::Window(W::Review)),
+    def("chat", M::View, "Show", i::TERMINAL, "Chat", "The Chat in the Console", R::Window(W::Chat)),
+    def("lock-layout", M::View, "Layout", i::SHIELD, "Lock layout", "Keep the panels where they are", R::Window(W::LockLayout)),
+    def("dock-side", M::View, "Layout", i::MOVE, "Dock on the other side", "Move the side panels to the other edge", R::Window(W::DockSide)),
+    def("reset-layout", M::View, "Layout", i::UNDO, "Reset layout", "Put every panel back where it starts", R::Window(W::ResetLayout)),
+    def("layout-default", M::View, "Layout", i::LAYERS, "Default layout", "The viewport beside the Inspector and the tools", R::Window(W::LayoutDefault)),
+    def("layout-mapping", M::View, "Layout", i::LAYERS, "Mapping layout", "The viewport large, the Outliner at its right", R::Window(W::LayoutMapping)),
+    def("layout-content", M::View, "Layout", i::LAYERS, "Content layout", "The tag tree large, the Inspector beside it", R::Window(W::LayoutContent)),
+    // Go: Get Started, the history and the tabs.
+    def("command-bar", M::Go, "Find", i::COMMAND, "Command bar...", "Go to anything, run any command", R::Window(W::CommandBar)).key(K::CommandBar),
+    def("quick-open", M::Go, "Find", i::SEARCH, "Quick open...", "Open a level, tag, package or voice by name", R::Window(W::QuickOpen)).key(K::Palette),
+    def("home", M::Go, "Pages", i::FOLDER_OPEN, "Get Started", "Your maps, packages and the disc's levels", R::Page("home")).key(K::Home),
+    def("world", M::Go, "Pages", i::MAP, "World", "The open level's viewport and tools", R::Page("world")).when(world_open),
+    def("back", M::Go, "History", i::SKIP_BACK, "Back", "What the editor showed before", R::Window(W::Back)).key(K::ChainBack),
+    def("forward", M::Go, "History", i::SKIP_FORWARD, "Forward", "Forward again along the history", R::Window(W::Forward)).key(K::ChainForward),
+    def("next-tab", M::Go, "Tabs", i::SKIP_FORWARD, "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).when(tabs),
+    def("previous-tab", M::Go, "Tabs", i::SKIP_BACK, "Previous tab", "The tab to the left of the one in front", R::Act(previous_tab)).when(tabs),
+    // Game.
+    def("play", M::Game, "Run", i::PLAY, "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),
+    def("stop", M::Game, "Run", i::STOP, "Stop", "Stop the game and return to the editor", R::Window(W::Stop)).panel_key("Stop the game"),
+    def("pause", M::Game, "Run", i::STOP, "Pause", "Hold the game where it is", R::Window(W::Pause)).panel_key("Pause or resume the game"),
+    def("resume", M::Game, "Run", i::PLAY, "Resume", "Let the paused game run again", R::Window(W::Resume)),
+    def("step", M::Game, "Run", i::SKIP_FORWARD, "Step", "Run the paused game a few ticks", R::Window(W::Step)),
+    def("game-edit", M::Game, "Run", i::PENCIL_RULER, "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
+    def("preview-in-game", M::Game, "Run", i::SEND, "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),
+    def("pause-while-editing", M::Game, "Switches", i::STOP, "Pause the game while I edit", "Hold the game while an edit is in hand", R::Window(W::PauseEditing)),
+    def("game-audio", M::Game, "Switches", i::SOUND, "Game audio", "Hear the running game in Studio", R::Window(W::GameAudio)),
+    def("aim-select", M::Game, "Switches", i::CROSSHAIR, "Aim select", "Select what the player aims at in the game", R::Window(W::AimSelect)),
+    def("engine-patches", M::Game, "Engine", i::DIFF, "Pending edits", "The edits the running engine has not taken yet", R::Row(Row::EnginePatches)),
+    // Window.
+    def("minimize", M::Window, "", i::MAXIMIZE, "Minimize", "Put the window in the Dock", R::System(System::Minimize)),
+    def("zoom", M::Window, "", i::MAXIMIZE, "Zoom", "Fill the screen with the window", R::System(System::Zoom)),
+    def("bring-all-to-front", M::Window, "Front", i::LAYERS, "Bring All to Front", "Every Studio window in front", R::System(System::BringAllToFront)),
+    // Help.
+    def("cheat-sheet", M::Help, "", i::COMMAND, "Keyboard shortcuts", "Every key, from the one shortcut table", R::Window(W::CheatSheet)).key(K::CheatSheet),
+    // Content: what can be opened.
+    def("maps", M::Content, "Scenario", i::MAP, "Scenarios", "Pick a scenario to open, or close the open one", R::Row(Row::Maps)),
+    def("new-map", M::Content, "Scenario", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)),
+    def("forge", M::Content, "Scenario", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).when(scenario),
+    def("lightmaps", M::Content, "Scenario", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, the shading views, and Bake", R::Act(lightmaps)).when(scenario),
+    def("tags", M::Content, "Library", i::TREE, "Tag repo", "Browse every tag in the store, across all maps", R::Page("tags")),
+    def("text", M::Content, "Library", i::SCROLL, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
+    def("fonts", M::Content, "Library", i::PENCIL_RULER, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
+    def("films", M::Content, "Library", i::PLAY, "Captures", "Watch recorded games and browse your screenshots", R::Page("films")),
+    def("game-variants", M::Content, "Game content", i::SLIDERS, "Game variants and rules", "Pick a game type, set its rules, save a variant", R::Act(variants)),
+    def("map-variants", M::Content, "Game content", i::MAP, "Map variants", "Saved Forge map variants, to open and edit", R::Later(GAME_CONTENT_LATER)),
+    def("theater-films", M::Content, "Game content", i::PLAY, "Theater films", "The game's saved films and their ranges", R::Later(GAME_CONTENT_LATER)),
+    def("clips", M::Content, "Game content", i::SKIP_FORWARD, "Clips", "Saved ranges of films, to watch again", R::Later(GAME_CONTENT_LATER)),
+    def("playlists", M::Content, "Game content", i::LOG, "Playlists", "Which maps and variants a playlist rotates", R::Row(Row::Playlists)),
+    def("skulls", M::Content, "Game content", i::SHIELD, "Skulls", "Skull sets: which skulls are on and their effects", R::Act(skulls)),
+    def("campaigns", M::Content, "Game content", i::FLAG, "Campaigns", "Ordered missions of Halo 1, 2 and 3 levels", R::Act(campaigns)),
+    def("games", M::Content, "Sources", i::DISC, "Games", "The discs and games installed in your disc folder", R::Row(Row::Games)),
+    def("imports", M::Content, "Sources", i::PACKAGE, "Imports...", "Halo 1 and 3 conversions: state, failures and gaps", R::Row(Row::Imports)),
+    // Engine: the game's own parts and the running game.
+    def("engine-ui", M::Engine, "Interface", i::MAXIMIZE, "UI", "The game's menus and screens, laid out and checked", R::Page("ui")),
+    def("engine-hud", M::Engine, "Interface", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
+    def("engine-vr", M::Engine, "Interface", i::FOCUS, "VR", "Test scenes, hands and weapon grips in a headset", R::Page("vr")),
+    def("engine-session", M::Engine, "Live game", i::RUN, "Session", "The running game: its link, state and timing", R::Page("session")),
+    def("engine-rendering", M::Engine, "Live game", i::LAYERS, "Rendering", "The game's render passes, with Off and Solo on each", R::Page("rendering")),
+    def("engine-objects", M::Engine, "Live game", i::BOX, "Objects", "The objects alive in the running game", R::Page("objects")),
+    // Devices: one tab.
+    def("device-builds", M::Devices, "", i::PACKAGE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
+    // Account.
+    def("account", M::Account, "", i::USERS, "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
+    // The command bar's own.
+    def("all", M::CommandBar, "", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library", R::Row(Row::All)),
+    def("check", M::CommandBar, "", i::SHIELD_CHECK, "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
+    def("save-playlist", M::CommandBar, "", i::SAVE, "Save playlist file", "Save the open playlist file where it was read", R::Command(MenuCommand::SavePlaylist)),
+    def("rules-script", M::CommandBar, "", i::TERMINAL, "Rules script editor", "Write and check a .rules game type script", R::Row(Row::RulesScript)),
+    def("firefight", M::CommandBar, "", i::USERS, "Firefight", "Waves, drops and crates on a multiplayer map", R::Act(firefight)),
+    def("siege", M::CommandBar, "", i::FLAG, "Siege", "Phases, sites, spawns and gates on a multiplayer map", R::Act(siege)),
+    def("new-cinematic", M::CommandBar, "", i::PLAY, "New cinematic", "Start a cinematic draft in the open level", R::Act(new_cinematic)),
+    def("cinematic-drafts", M::CommandBar, "", i::PLAY, "Cinematic drafts", "The open level's cinematic drafts", R::Act(cinematic_drafts)),
+    def("place-water", M::CommandBar, "", i::MOUNTAIN, "Place water", "The Environment tool's water: draw a lake or sea", R::Act(place_water)).when(water),
+];
+
+/// Ids the menus had before, and the command each is now.
+pub(crate) const RENAMED: &[(&str, &str)] = &[
+    // The Browse rules dialog's place: the game variants and their rules.
+    ("game-modes", "game-variants"),
+];
+
+/// The command `id` names: its id or an id it had before.
+pub(crate) fn find(id: &str) -> Option<&'static Def> {
+    let id = RENAMED.iter().find(|(old, _)| *old == id).map_or(id, |(_, new)| *new);
+    CATALOGUE.iter().find(|d| d.id == id)
+}
+
+/// The command `id`; a missing one is a bug of the caller.
+pub(crate) fn get(id: &str) -> &'static Def {
+    find(id).unwrap_or_else(|| panic!("no command {id:?}"))
+}
+
+/// The command a window item is.
+pub(crate) fn window(item: WindowItem) -> &'static Def {
+    CATALOGUE
+        .iter()
+        .find(|d| matches!(d.run, Run::Window(w) if w == item))
+        .unwrap_or_else(|| panic!("{item:?} has no command"))
+}
+
+/// The command a [`MenuCommand`] is.
+pub(crate) fn command(c: MenuCommand) -> &'static Def {
+    CATALOGUE
+        .iter()
+        .find(|d| matches!(d.run, Run::Command(m) if m == c))
+        .unwrap_or_else(|| panic!("{c:?} has no command"))
+}
+
+/// A menu's groups in order, each with its ids in order.
+pub(crate) fn groups(menu: Menu) -> Vec<(&'static str, Vec<&'static str>)> {
+    let mut out: Vec<(&'static str, Vec<&'static str>)> = Vec::new();
+    for d in CATALOGUE.iter().filter(|d| d.menu == menu) {
+        match out.iter_mut().find(|(g, _)| *g == d.group) {
+            Some((_, ids)) => ids.push(d.id),
+            None => out.push((d.group, vec![d.id])),
+        }
+    }
+    out
+}
+
+/// Why `d` cannot run now, in the editor's words; `None` when it can.
+/// A window item's reason is the one the window published last frame
+/// (`Studio::service_window_menu`).
+pub(crate) fn off(app: &App, d: &Def) -> Option<String> {
+    if let Some(why) = (d.when)(app) {
+        return Some(why);
+    }
+    match d.run {
+        Run::Window(item) => (!app.window_menus.enabled.contains(&item))
+            .then(|| app.window_menus.reason(item).unwrap_or("Open the Studio window first").to_owned()),
+        Run::Command(c) => {
+            let item = c.item(app);
+            match item.action {
+                Some(_) => None,
+                None => Some(item.off.unwrap_or("Not available now").to_owned()),
+            }
+        }
+        Run::Row(row) => row.needs_scenario().filter(|_| !app.session.is_open()).map(str::to_owned),
+        Run::Later(why) => Some(why.to_owned()),
+        Run::Page(_) | Run::Act(_) | Run::Clip(_) | Run::System(_) | Run::Methods(_) => None,
+    }
+}
+
+/// The action `d` runs now, when it is one and applies. A window item,
+/// Cut, Copy, Paste and the system's items are the window's to run.
+pub(crate) fn action(app: &App, d: &Def) -> Option<Action> {
+    if off(app, d).is_some() {
+        return None;
+    }
+    match d.run {
+        Run::Command(c) => c.item(app).action,
+        Run::Page(key) => Some(Action::OpenPage(key.to_owned())),
+        Run::Row(row) => Some(Action::Row(row)),
+        Run::Act(f) => Some(f(app)),
+        Run::Window(_) | Run::Clip(_) | Run::System(_) | Run::Methods(_) | Run::Later(_) => None,
+    }
+}
+
+/// Whether `d` opens the page in front: a menu marks it current.
+pub(crate) fn current(app: &App, d: &Def) -> bool {
+    let front = app.page_key(app.front_page());
+    match (d.run, d.id) {
+        (Run::Page(key), _) => front == key,
+        (_, "games") => front == "home",
+        (_, "playlists" | "forge") => front == d.id,
+        (_, id @ ("skulls" | "campaigns" | "game-variants")) => {
+            front == "game-setup" && app.game_setup.page.slug() == id
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::{HashMap, HashSet};
+
+    /// Every id `shell.menus` listed before the menus were redone.
+    const OLD_IDS: &[&str] = &[
+        "new-map", "new-asset", "open-source", "open-folder", "export-map", "close-scenario", "open-package",
+        "device-builds", "export-hud", "import-mesh", "replace-structure", "export-structure", "import-png",
+        "export-png", "open-playlist", "export-playlist", "command-bar", "quick-open", "move-gizmo",
+        "rotate-gizmo", "scale-gizmo", "local-axes", "snap-grid", "snap-angles", "slide-ground", "light-lens",
+        "play", "stop", "pause-while-editing", "game-audio", "aim-select", "pause", "resume", "step",
+        "game-edit", "maps", "game-modes", "firefight", "siege", "rules-script", "game-variants", "forge",
+        "playlists", "skulls", "campaigns", "text", "games", "films", "all", "tags", "lightmaps", "imports",
+        "fonts", "engine-vr", "engine-ui", "engine-hud", "engine-session", "engine-rendering",
+        "engine-objects", "engine-patches", "new-cinematic", "cinematic-drafts", "preview-in-game",
+        "codex-status", "codex-sign-in", "codex-sign-out", "codex-test", "codex", "account",
+    ];
+
+    /// Every old id resolves to one command in one place, and the cut
+    /// menus (Workspace, Rules) hold nothing.
+    #[test]
+    fn every_old_menu_id_resolves_to_one_new_place() {
+        for old in OLD_IDS {
+            let found: Vec<&Def> = CATALOGUE.iter().filter(|d| Some(d.id) == find(old).map(|f| f.id)).collect();
+            assert_eq!(found.len(), 1, "{old}");
+        }
+        assert_eq!(find("game-modes").map(|d| d.id), Some("game-variants"));
+        for (old, new) in RENAMED {
+            assert!(CATALOGUE.iter().all(|d| d.id != *old), "{old} is renamed, not kept");
+            assert!(find(new).is_some(), "{old} names {new}");
+        }
+    }
+
+    /// An id is in one menu and one group: ids, and labels in any case,
+    /// are unique, so a label names one command everywhere.
+    #[test]
+    fn no_id_sits_in_two_menus_and_each_label_is_one_command() {
+        let mut ids = HashSet::new();
+        let mut labels = HashSet::new();
+        for d in CATALOGUE {
+            assert!(ids.insert(d.id), "{} is listed twice", d.id);
+            assert!(labels.insert(d.label.to_lowercase()), "{:?} names two commands", d.label);
+            assert!(!d.icon.is_empty() && !d.label.is_empty(), "{}", d.id);
+            let n = d.explain.chars().count();
+            assert!((1..=60).contains(&n) && !d.explain.contains('\n'), "{}: {n} characters", d.id);
+        }
+        // A menu's groups are contiguous: a group never comes back later.
+        for menu in Menu::ALL {
+            let mut seen: Vec<&str> = Vec::new();
+            for d in CATALOGUE.iter().filter(|d| d.menu == menu) {
+                if seen.last() != Some(&d.group) {
+                    assert!(!seen.contains(&d.group), "{} {} comes back at {}", menu.title(), d.group, d.id);
+                    seen.push(d.group);
+                }
+            }
+        }
+        // The menus come in the bar's order.
+        let ranks: Vec<usize> = CATALOGUE.iter().map(|d| d.menu.rank()).collect();
+        assert!(ranks.windows(2).all(|w| w[0] <= w[1]));
+    }
+
+    /// No key is shown on two commands, every key a command shows is a
+    /// row of the one table that runs that command, and the table itself
+    /// refuses a chord bound twice (`shortcuts::clashes`).
+    #[test]
+    fn no_shortcut_is_bound_twice() {
+        let mut keys: HashMap<String, &str> = HashMap::new();
+        for d in CATALOGUE {
+            let text = d.shortcut();
+            match d.key {
+                Bind::None => assert!(text.is_empty()),
+                Bind::Shell(k) => {
+                    let row = shortcuts::TABLE.iter().find(|s| s.run == shortcuts::Run::Shell(k));
+                    let row = row.unwrap_or_else(|| panic!("{}: {k:?} has no row", d.id));
+                    assert_eq!(shortcuts::resolve(row.context, row.chord), Some(k), "{}", d.id);
+                }
+                Bind::Panel(label) => assert!(!text.is_empty(), "{}: no panel row {label:?}", d.id),
+            }
+            if !text.is_empty() {
+                assert!(keys.insert(text.clone(), d.id).is_none(), "{text} is on {} and {}", keys[&text], d.id);
+            }
+        }
+        assert!(shortcuts::clashes(&shortcuts::all()).is_empty());
+        // The gizmo's hints are the keys that run it.
+        assert_eq!(get("scale-gizmo").shortcut(), "Shift+S");
+        assert_eq!(get("local-axes").shortcut(), "Alt+X");
+        assert_eq!(get("export-map").shortcut(), "Shift+Cmd+S");
+        assert_eq!(get("play").shortcut(), "F5");
+        assert_eq!(get("home").shortcut(), "Cmd+1");
+    }
+
+    /// The owner's tree: Content's and Engine's groups and rows.
+    #[test]
+    fn content_and_engine_hold_the_owners_tree() {
+        let content: Vec<(&str, Vec<&str>)> = groups(Menu::Content);
+        let heads: Vec<&str> = content.iter().map(|g| g.0).collect();
+        assert_eq!(heads, ["Scenario", "Library", "Game content", "Sources"]);
+        let labels = |ids: &[&str]| ids.iter().map(|id| get(id).label).collect::<Vec<_>>();
+        assert_eq!(labels(&content[0].1), ["Scenarios", "New scenario...", "Forge", "Lightmaps"]);
+        assert_eq!(labels(&content[1].1), ["Tag repo", "Strings", "Fonts", "Captures"]);
+        assert_eq!(content[2].1.len(), 7);
+        assert_eq!(labels(&content[3].1), ["Games", "Imports..."]);
+        let engine = groups(Menu::Engine);
+        assert_eq!(labels(&engine[0].1), ["UI", "HUD", "VR"]);
+        assert_eq!(labels(&engine[1].1), ["Session", "Rendering", "Objects"]);
+        assert_eq!(groups(Menu::Devices)[0].1, ["device-builds"]);
+        // Every group a menu bar menu names as a submenu has rows.
+        for (menu, group) in SUBMENUS {
+            assert!(CATALOGUE.iter().any(|d| d.menu == *menu && d.group == *group), "{group}");
+        }
+    }
+
+    /// Water is found by its word and opens the Environment tool's Place
+    /// water; without a level it says why.
+    #[test]
+    fn the_command_bar_finds_water() {
+        let app = App::new();
+        let water = CATALOGUE
+            .iter()
+            .find(|d| d.label.to_lowercase().contains("water"))
+            .expect("a water command");
+        assert_eq!(water.id, "place-water");
+        assert!(off(&app, water).unwrap().starts_with("Open a scenario first"));
+        assert!(matches!(water.run, Run::Act(f) if f(&app) == Action::PlaceWater));
+    }
+
+    /// The rows of the open scenario are off with none open and say why;
+    /// pages open by their key.
+    #[test]
+    fn off_rows_say_why_and_pages_open_by_key() {
+        let app = App::new();
+        assert_eq!(off(&app, get("engine-patches")).as_deref(), Some("Open a scenario first: it is tested in one"));
+        assert_eq!(off(&app, get("forge")).as_deref(), Some("Open a scenario first"));
+        assert_eq!(off(&app, get("games")), None);
+        assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));
+        assert_eq!(action(&app, get("map-variants")), None);
+        assert_eq!(off(&app, get("clips")).as_deref(), Some(GAME_CONTENT_LATER));
+        // A window item with no window is off and says so.
+        assert!(off(&app, get("open-source")).is_some());
+    }
+}

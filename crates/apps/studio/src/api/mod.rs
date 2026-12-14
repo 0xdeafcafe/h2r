@@ -1522,7 +1522,7 @@ impl Api {
     fn shell_menu(&mut self, app: &mut App, p: &P) -> Reply {
         use crate::app::commands::{BarTarget, menu_bar};
         let asked = p.str("item")?;
-        let id = menu_bar::resolve(app, asked).ok_or_else(|| menu_bar::unknown(app, asked))?;
+        let id = menu_bar::resolve(asked).ok_or_else(|| menu_bar::unknown(asked))?;
         if id == menu_bar::ACCOUNT {
             return Ok(json!({"result": self.call(app, m::LIVE_STATUS, Value::Null)?}));
         }
@@ -1546,7 +1546,7 @@ impl Api {
                 Ok(json!({"result": {"log": app.perform(action, false).map_err(scenario::refused)?}}))
             }
             Some(BarTarget::Disabled) => {
-                let why = menu_bar::off_reason(app, &id).map_or_else(|| format!("{id} is unavailable"), str::to_owned);
+                let why = menu_bar::off_reason(app, &id).unwrap_or_else(|| format!("{id} is unavailable"));
                 Err(err(code::REFUSED, why))
             }
         }
