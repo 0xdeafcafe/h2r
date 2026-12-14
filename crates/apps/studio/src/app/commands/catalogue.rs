@@ -525,6 +525,7 @@ pub(crate) fn current(app: &App, d: &Def) -> bool {
     match (d.run, d.id) {
         (Run::Page(key), _) => front == key,
         (_, "games") => front == "home",
+        (_, "maps") => front == "world",
         (_, "playlists" | "forge") => front == d.id,
         (_, id @ ("skulls" | "campaigns" | "game-variants")) => {
             front == "game-setup" && app.game_setup.page.slug() == id
