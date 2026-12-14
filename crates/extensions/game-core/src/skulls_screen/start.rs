@@ -414,32 +414,29 @@ mod tests {
                 "The Silent Cartographer",
                 "Difficulty",
                 "Heroic",
+                "Gameplay",
+                "Halo 1",
                 "HUD",
                 "Halo 3",
-                "Gameplay",
+                "Weapons",
+                "Halo 3",
+                "Vehicles",
                 "Halo 1",
                 "Player",
                 "Halo 2",
                 "AI Characters",
                 "Native",
-                "Weapons",
-                "Halo 3",
-                "Vehicles",
-                "Halo 1"
             ]
         );
         assert_eq!(
             spec.texts.iter().map(|t| &t.text).collect::<Vec<_>>(),
             cells.iter().collect::<Vec<_>>()
         );
-        // Follow Sandbox values change together after returning to Sandbox.
+        // All replaces every override when returning from Review.
         choose(&h1_options::CAMPAIGN_SANDBOX, "Halo 2");
         let revised = start.focused_panel(0).unwrap();
-        assert_eq!(
-            [revised[5].as_str(), revised[13].as_str()],
-            ["Halo 2", "Halo 2"]
-        );
-        assert_eq!(revised[7], "Halo 1");
+        assert_eq!(revised[4..6], ["Sandbox", "Halo 2"]);
+        assert!(revised[6..16].iter().all(String::is_empty));
         (flip.set)(0);
         assert_eq!(
             start.presented().description_text().unwrap(),
@@ -467,7 +464,7 @@ mod tests {
             skulls::record_pickup(&setup.store(), &["Chief".into()], i);
         }
         h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_SANDBOX, 1);
-        h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_GAMEPLAY, 1);
+        h1_options::choose(&setup.store(), &h1_options::CAMPAIGN_GAMEPLAY, 0);
         let spec = Start(setup).presented();
         assert_eq!(spec.texts[15].text, "Halo 1");
         assert_eq!(spec.texts[16].id, "text.rally");

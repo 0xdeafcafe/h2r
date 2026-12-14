@@ -263,6 +263,17 @@ fn every_effect_rebuilds_from_its_definition() {
                         let tag = tag.unwrap_or_else(|| panic!("{name}: null part"));
                         let g = resolve(tree, tag)
                             .unwrap_or_else(|| panic!("{name}: part names {tag:?}"));
+                        // The same source can be a non-dynamic marker and
+                        // an effect part. Even in that case the effect lights.
+                        if g == FourCC(*b"ligh") {
+                            let light = read_back(&tree.tags[tag.0 as usize & 0xffff].1, &name);
+                            let range = if light.at("kind") == Some(&Val::Enum(2)) {
+                                "cutoff_distance"
+                            } else {
+                                "radius"
+                            };
+                            assert!(matches!(light.at(range), Some(Val::Float(r)) if *r > 0.0), "{name}");
+                        }
                         let tg = match p.at("type_group") {
                             Some(Val::Int(v)) => (*v as u32).to_be_bytes(),
                             x => panic!("{x:?}"),
@@ -303,17 +314,32 @@ fn every_effect_rebuilds_from_its_definition() {
                 let got = &tree.tags[id.0 as usize & 0xffff].1;
                 assert_eq!(got.group, FourCC(*b"ligh"), "{name}");
                 let r = read_back(got, &name);
-                let kind = if l.is_cone() { 2 } else { 0 };
+                let dynamic = l.flags & 1 != 0;
+                let cone = dynamic && l.is_cone();
+                let kind = if cone { 2 } else { 0 };
                 assert_eq!(r.at("kind"), Some(&Val::Enum(kind)), "{name}");
-                let range = if l.is_cone() { "cutoff_distance" } else { "radius" };
-                assert_eq!(r.at(range), Some(&Val::Float(l.radius)), "{name}");
+                let range = if cone { "cutoff_distance" } else { "radius" };
+                let radius = if dynamic { l.radius } else { 0.0 };
+                assert_eq!(r.at(range), Some(&Val::Float(radius)), "{name}");
+                if !dynamic {
+                    assert_eq!(r.at("specular_radius"), Some(&Val::Float(0.0)), "{name}");
+                    if l.lens_flare.is_some() {
+                        let bound = l.radius.max(l.lens_flare_radius);
+                        assert!(bound > 0.0, "{name}");
+                        assert_eq!(r.at("bounding_radius"), Some(&Val::Float(bound)), "{name}");
+                        assert_eq!(r.at("flags"), Some(&Val::Int(8)), "{name}");
+                        assert!(target(&r, "lens_flare").1.is_some(), "{name}");
+                    } else {
+                        assert_eq!(r.at("flags"), Some(&Val::Int(9)), "{name}");
+                    }
+                }
                 assert_eq!(
                     r.at("diffuse_colour_upper"),
                     Some(&Val::floats(&l.colour_upper[1..])),
                     "{name}"
                 );
                 lit += 1;
-                cones += usize::from(l.is_cone());
+                cones += usize::from(cone);
             }
             for (t, id) in &decals {
                 let name = format!("{level} {}", t.name);

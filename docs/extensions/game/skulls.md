@@ -199,12 +199,13 @@ layout, from the design system's parts (`skulls_menu::SkullsScreen`,
   disabled, the first row leads straight to Review Mission.
 - **Sandbox** uses a two-column list (`h1_options::CampaignPage`,
   `content/ui/screens/skulls.sandbox.yaml`). After **Review Mission**,
-  the list offers a base preset and six independent choices for HUD,
-  Gameplay, Player, AI Characters, Weapons and Vehicles.
-  - Follow Sandbox uses the base game. Native uses the level's own game.
-    Choosing an installed game fixes that row to its selection.
-  - A opens a picker and B goes back one screen at a time.
-    Multiplayer has separate settings.
+  the rows are **All**, **Gameplay**, **HUD**, **Weapons**, **Vehicles**,
+  **Player** and **AI Characters**, in multiplayer order.
+  - **All** sets all six options, replacing any individual choices.
+    It shows **Custom** when the rows differ.
+  - Each option shows its effective game. **Native** uses the level's game.
+    A opens the picker and B goes back one screen at a time.
+    Multiplayer saves its own choices.
 - **A collected skull** is its name and its value, "Mythic: On" or
   "Mythic: Off" (`components::row::pick` on the level select's skin,
   which has one text a row, so the value is in the label; the design
@@ -381,7 +382,7 @@ The list's anchor is `-215,130` on skin 0, the skull's top-left
 
 The multiplayer screen uses the same layout, picture and description.
 Video and campaign Sandbox keep the Controls list at (-254, 130) on skin 2,
-with separate label and value columns. Sandbox shows seven rows and places
+with separate label and value columns. Sandbox shows eight rows including Review Mission and places
 the focused row's help below them.
 
 The Skulls page starts 39 units to the right of Controls. The retail `ul_02` bracket extends under the left part of the list, as it

@@ -1916,8 +1916,9 @@ fn rebuilt_light_is_halo_1s_sphere_or_cone_with_its_colours() {
     use crate::h1::Light;
     use tags::defs::{self, Defs, Val};
     let mut l = Light {
-        flags: 0,
+        flags: Light::DYNAMIC,
         radius: 2.5,
+        lens_flare_radius: 0.0,
         falloff_angle: std::f32::consts::PI,
         cutoff_angle: std::f32::consts::PI,
         colour_lower: [1.0, 0.1, 0.2, 0.3],
@@ -1943,6 +1944,41 @@ fn rebuilt_light_is_halo_1s_sphere_or_cone_with_its_colours() {
     assert_eq!(r.at("field_of_view"), Some(&Val::Float(1.0)));
     assert_eq!(r.at("cutoff_distance"), Some(&Val::Float(2.5)));
     assert_eq!(r.at("radius"), Some(&Val::Float(0.0)));
+}
+
+#[test]
+fn a_static_light_links_its_flare_without_lighting_the_wall() {
+    use crate::h1::Light;
+    use tags::defs::{self, Defs, Val};
+    let mut source = Light {
+        flags: 0,
+        radius: 1.0,
+        lens_flare_radius: 0.0,
+        falloff_angle: std::f32::consts::PI,
+        cutoff_angle: std::f32::consts::PI,
+        colour_lower: [0.0, 0.0, 1.0, 0.58],
+        colour_upper: [0.0, 0.0, 1.0, 0.53],
+        duration_ticks: 0.0,
+        lens_flare: Some(h1_map::TagId(42)),
+    };
+    let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
+    let read = |l| defs::from_built(d, &crate::rebuild::light(l).unwrap()).unwrap();
+    for (cutoff, flare, bound) in [(std::f32::consts::PI, 0.0, 1.0), (0.5, 3.0, 3.0)] {
+        source.cutoff_angle = cutoff;
+        source.lens_flare_radius = flare;
+        let r = read(&source);
+        assert_eq!(r.at("flags"), Some(&Val::Int(8)));
+        assert_eq!(r.at("kind"), Some(&Val::Enum(0)));
+        assert_eq!(r.at("bounding_radius"), Some(&Val::Float(bound)));
+        assert_eq!(r.at("radius"), Some(&Val::Float(0.0)));
+        assert_eq!(r.at("specular_radius"), Some(&Val::Float(0.0)));
+        assert_eq!(r.at("diffuse_colour_lower"), Some(&Val::floats(&source.colour_lower[1..])));
+        assert_eq!(r.at("intensity_bounds"), Some(&Val::floats(&[0.0, 1.0])));
+    }
+    source.lens_flare = None;
+    let inert = read(&source);
+    assert_eq!(inert.at("flags"), Some(&Val::Int(9)));
+    assert_eq!(inert.at("bounding_radius"), Some(&Val::Float(0.0)));
 }
 
 #[test]
@@ -3639,8 +3675,9 @@ fn only_the_source_projectile_slots_get_references() {
 #[test]
 fn a_fixture_changes_the_light_emission_and_keeps_the_shape() {
     let source = crate::h1::Light {
-        flags: 0,
+        flags: crate::h1::Light::DYNAMIC,
         radius: 3.5,
+        lens_flare_radius: 0.0,
         falloff_angle: 0.0,
         cutoff_angle: std::f32::consts::PI,
         colour_lower: [1.0; 4],

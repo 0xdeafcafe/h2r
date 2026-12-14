@@ -1457,6 +1457,8 @@ pub struct Light {
     /// (radians, full angle; pi for a sphere).
     pub falloff_angle: f32,
     pub cutoff_angle: f32,
+    /// `+0x18`, the minimum extent when linking a flare (0x00092462).
+    pub lens_flare_radius: f32,
     /// `+0x38` and `+0x48`: alpha, red, green, blue.
     pub colour_lower: [f32; 4],
     pub colour_upper: [f32; 4],
@@ -1466,6 +1468,10 @@ pub struct Light {
 }
 
 impl Light {
+    /// Attachment constructor 0x00092724 copies this bit to the instance.
+    /// Only these instances enter the surface light list at 0x00092cde.
+    pub const DYNAMIC: u32 = 1;
+
     pub fn read(map: &H1Map, tag: &Tag) -> Result<Self> {
         let b = tag_bytes(map, tag, b"ligh", LIGH_SIZE)?;
         let argb = |at| std::array::from_fn(|i| f32_at(b, at + 4 * i));
@@ -1474,6 +1480,7 @@ impl Light {
             radius: f32_at(b, 4),
             falloff_angle: f32_at(b, 0x10),
             cutoff_angle: f32_at(b, 0x14),
+            lens_flare_radius: f32_at(b, 0x18),
             colour_lower: argb(0x38),
             colour_upper: argb(0x48),
             duration_ticks: f32_at(b, 0xf4),

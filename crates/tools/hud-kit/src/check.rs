@@ -297,7 +297,10 @@ fn prompt_fault(kind: &Kind, frame: &hud_edit::place::Frame, lines: &[[f32; 2]])
 
 /// Checks one HUD over its states in `modes`, keeping the pictures.
 pub fn hud(src: &mut Source, d: &dyn Describe, modes: &[Mode]) -> Result<Report> {
-    let hud = d.hud();
+    hud_layout(src, d, modes, d.hud())
+}
+
+fn hud_layout(src: &mut Source, d: &dyn Describe, modes: &[Mode], hud: Hud) -> Result<Report> {
     let states = d.states();
     let mut r = Report::default();
     let name = hud.name;
@@ -780,7 +783,18 @@ fn sample_game(name: &str) -> Option<&str> {
 /// Check the registered examples as a sheet of separate games. For an
 /// explicit set of HUDs used together by a custom script, use [`together`].
 pub fn all(src: &mut Source, ds: &[&dyn Describe], modes: &[Mode]) -> Result<Report> {
-    check_set(src, ds, modes, |a, b| {
+    all_with_layouts(src, ds, modes, &std::collections::HashMap::new())
+}
+
+/// Check the authored layouts with the registered examples' states,
+/// monitor and split-screen rules. Absent layouts use their built-in data.
+pub fn all_with_layouts(
+    src: &mut Source,
+    ds: &[&dyn Describe],
+    modes: &[Mode],
+    layouts: &std::collections::HashMap<&str, Hud>,
+) -> Result<Report> {
+    check_set(src, ds, modes, layouts, |a, b| {
         match (sample_game(a), sample_game(b)) {
             (Some(a), Some(b)) => a == b,
             _ => true,
@@ -791,13 +805,14 @@ pub fn all(src: &mut Source, ds: &[&dyn Describe], modes: &[Mode]) -> Result<Rep
 /// Check a single composition, including scripts that mix objective slots
 /// from different built-in games. Runtime `never_with` still applies.
 pub fn together(src: &mut Source, ds: &[&dyn Describe], modes: &[Mode]) -> Result<Report> {
-    check_set(src, ds, modes, |_, _| true)
+    check_set(src, ds, modes, &std::collections::HashMap::new(), |_, _| true)
 }
 
 fn check_set(
     src: &mut Source,
     ds: &[&dyn Describe],
     modes: &[Mode],
+    layouts: &std::collections::HashMap<&str, Hud>,
     compare: fn(&str, &str) -> bool,
 ) -> Result<Report> {
     struct Claims {
@@ -809,7 +824,9 @@ fn check_set(
     let mut out = Report::default();
     let mut claims = Vec::new();
     for d in ds {
-        let r = hud(src, *d, modes)?;
+        let builtin = d.hud();
+        let layout = layouts.get(builtin.name).cloned().unwrap_or(builtin);
+        let r = hud_layout(src, *d, modes, layout)?;
         for f in r.findings {
             out.push(f);
         }

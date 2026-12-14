@@ -481,7 +481,7 @@ impl Host for Glue {
         let palettes = scene_load_palettes(mem);
         crate::native_objects_glue::install_function_tables(mem);
         let relight_requested = self.relight_requested;
-        let launched = background::spawn("native-world load", move || {
+        let launched = background::spawn_load("native-world load", move || {
             let loaded = load_ready(&key, device, palettes, relight_requested, &finished);
             report_load(&key, &finished, loaded);
         });

@@ -168,7 +168,7 @@ fn plan(retail: [bool; PANEL_ROWS], quick: Option<&[u32]>, extra: &[u32]) -> [Sl
 }
 
 /// Whether the lobby's game is in another game's sandbox than its map's
-/// own (any of the four `game.sandbox.<axis>` is not `native`), whatever
+/// own (any of the six multiplayer choices is not `native`), whatever
 /// the map.
 fn halo1_active(store: &Store) -> bool {
     crate::setting_defs::SANDBOX_AXES

@@ -203,7 +203,8 @@ mod tests {
     #[test]
     fn a_light_names_its_flare_and_a_fixture_its_lights() {
         let l = h1::Light {
-            flags: 0,
+            flags: h1::Light::DYNAMIC,
+            lens_flare_radius: 0.0,
             radius: 2.0,
             falloff_angle: std::f32::consts::PI,
             cutoff_angle: std::f32::consts::PI,

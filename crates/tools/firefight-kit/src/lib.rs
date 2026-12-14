@@ -372,17 +372,17 @@ fn build_with_classes(
 ///
 /// The Elite's behaviour rows are `elite`'s: the campaign Elite's, read
 /// from the tag tree ([`EliteRows::from_tree`]).
-fn build_with_elite(
+fn build_with_elite<'a>(
     base: &[u8],
     base_name: &str,
     mode: Mode,
     config: &Config,
     labels: &Labels,
     classes: Option<&Classes<'_>>,
-    elite: &EliteRows,
+    elite: impl Into<ai::Elite<'a>>,
 ) -> Result<Built> {
     let available = headroom(base)?;
-    fit_within(base, base_name, mode, config, labels, classes, elite, available)
+    fit_within(base, base_name, mode, config, labels, classes, elite.into(), available)
 }
 
 /// The most `+0x1c` a kit may take a multiplayer map to:
@@ -423,7 +423,7 @@ fn fit_within(
     config: &Config,
     labels: &Labels,
     classes: Option<&Classes<'_>>,
-    elite: &EliteRows,
+    elite: ai::Elite<'_>,
     available: u32,
 ) -> Result<Built> {
     let total = classes.map_or(0, |c| c.specs.len());
@@ -533,7 +533,7 @@ fn assemble(
     config: &Config,
     labels: &Labels,
     classes: Option<&Classes<'_>>,
-    elite_rows: &EliteRows,
+    body: ai::Elite<'_>,
     keep: usize,
     ships: usize,
     pod: bool,
@@ -739,7 +739,7 @@ fn assemble(
         nav.zones,
         nav.base_zones,
         elite,
-        elite_rows,
+        body,
         &named,
         mode == Mode::Probe,
         &labels.stands,
@@ -996,6 +996,33 @@ fn install(
         replace,
     )?;
     Ok(manifest.map_id())
+}
+
+/// Build a built-in kit directly on an assembled multiplayer map. The
+/// caller includes the selected AI biped and its dependencies in the
+/// base. Only the generated character uses that biped. Existing tag IDs
+/// and the player's unit references stay as the base supplied them.
+pub fn build_builtin_with_unit(
+    base: &[u8],
+    map: &str,
+    tree: &Path,
+    unit_path: &str,
+) -> Result<Vec<u8>> {
+    let target = builtin::targets()
+        .into_iter()
+        .find(|t| t.map.eq_ignore_ascii_case(map))
+        .with_context(|| format!("no built-in Firefight kit for {map}"))?;
+    let rows = EliteRows::from_tree(tree).map_err(anyhow::Error::msg)?;
+    let built = build_with_elite(
+        base,
+        target.map,
+        Mode::Kit,
+        &target.config,
+        &Labels::default(),
+        None,
+        ai::Elite { rows: &rows, unit_path },
+    )?;
+    Ok(built.bytes)
 }
 
 /// Install a versioned file patch in the standard map library. The source
