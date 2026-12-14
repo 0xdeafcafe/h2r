@@ -32,9 +32,32 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
     };
     let device = B::Device::default();
     let start = Instant::now();
-    let model = Model::<B>::load(Path::new(dir), device)?;
+    if cmd == "train" {
+        let [manifest, steps, lr, seed, out] = tail else {
+            bail!("expected train DATA.jsonl STEPS LR SEED ADAPTER.safetensors")
+        };
+        let mut model = Model::<burn::backend::Autodiff<B>>::load(Path::new(dir), device)?;
+        eprintln!("loaded in {:.2}s", start.elapsed().as_secs_f32());
+        return model.train(
+            Path::new(manifest),
+            steps.parse()?,
+            lr.parse()?,
+            seed.parse()?,
+            Path::new(out),
+        );
+    }
+    let mut model = Model::<B>::load(Path::new(dir), device)?;
+    let (cmd, tail) = if cmd == "adapted" {
+        let [adapter, tsv @ ..] = tail else {
+            bail!("expected adapted ADAPTER.safetensors BATCH.tsv")
+        };
+        model.load_adapter(Path::new(adapter))?;
+        ("batch", tsv)
+    } else {
+        (cmd.as_str(), tail)
+    };
     eprintln!("loaded in {:.2}s", start.elapsed().as_secs_f32());
-    match cmd.as_str() {
+    match cmd {
         "say" => say(&model, tail),
         "batch" => {
             ensure!(tail.len() == 1, "expected a TSV file of say arguments");
@@ -44,7 +67,7 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!("expected say or batch"),
+        _ => bail!("expected say, batch, train or adapted"),
     }
 }
 fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {

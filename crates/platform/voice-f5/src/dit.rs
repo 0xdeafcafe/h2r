@@ -227,3 +227,22 @@ mod tests {
         assert!((r[195] - phase.cos()).abs() < 1e-6);
     }
 }
+
+// Keep a fixed target set so the loader can check every key and dimension.
+impl<B: Backend> Dit<B> {
+    pub(crate) fn targets(&mut self) -> Vec<(String, &mut Dense<B>)> {
+        let mut layers = vec![];
+        for (i, block) in self.blocks.iter_mut().enumerate().skip(18) {
+            for (key, layer) in [
+                ("attn.to_q", &mut block.q),
+                ("attn.to_v", &mut block.v),
+                ("attn.to_out.0", &mut block.out),
+                ("ff.ff.2", &mut block.down),
+            ] {
+                layers.push((format!("transformer.transformer_blocks.{i}.{key}"), layer));
+            }
+        }
+        layers.push(("transformer.proj_out".into(), &mut self.output));
+        layers
+    }
+}

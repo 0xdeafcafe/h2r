@@ -4,6 +4,7 @@ pub mod audio;
 mod dit;
 mod layers;
 mod noise;
+pub mod train;
 mod vocos;
 
 use anyhow::{Context, Result, ensure};

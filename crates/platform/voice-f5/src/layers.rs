@@ -40,6 +40,7 @@ impl<B: Backend> Weights<'_, B> {
     }
     pub fn dense(&self, p: &str, input: usize, out: usize) -> Result<Dense<B>> {
         Ok(Dense {
+            lora: None,
             w: self.get(&format!("{p}.weight"), [out, input])?.transpose(),
             bias: self.get(&format!("{p}.bias"), [out])?.reshape([1, 1, out]),
         })
@@ -69,16 +70,19 @@ impl<B: Backend> Weights<'_, B> {
 }
 
 pub(crate) struct Dense<B: Backend> {
-    w: Tensor<B, 2>,
+    pub lora: Option<[Tensor<B, 2>; 2]>,
+    pub w: Tensor<B, 2>,
     bias: Seq<B>,
 }
 impl<B: Backend> Dense<B> {
     pub fn apply(&self, x: Seq<B>) -> Seq<B> {
         let [b, t, c] = x.dims();
-        x.reshape([b * t, c])
-            .matmul(self.w.clone())
-            .reshape([b, t, self.bias.dims()[2]])
-            + self.bias.clone()
+        let x = x.reshape([b * t, c]);
+        let mut out = x.clone().matmul(self.w.clone());
+        if let Some([a, b]) = &self.lora {
+            out = out + x.matmul(a.clone()).matmul(b.clone());
+        }
+        out.reshape([b, t, self.bias.dims()[2]]) + self.bias.clone()
     }
 }
 
