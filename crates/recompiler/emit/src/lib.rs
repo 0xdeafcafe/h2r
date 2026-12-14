@@ -524,7 +524,7 @@ fn write_selected(
     let functions = function_indices(&native, &rows);
     // Each owner's C is independent of the others': generate it on every
     // core, then lay it out in owner order as before.
-    let texts = par::map(&native, |o| {
+    let texts = par::map_init(&native, c::FormulaCache::default, |cache, o| {
         if strict_hot.is_some_and(|hot| !hot.contains(&o.func.entry)) {
             return c::Emitted { formulas: Vec::new(), text: cold_owner(o.func.entry) };
         }
@@ -536,7 +536,7 @@ fn write_selected(
             fp: codegen.fp,
             functions: Some(&functions),
         };
-        c::function_emitted(&o.func, &shape, split)
+        c::function_cached(&o.func, &shape, split, cache)
     });
     // The lazy-flag formula functions each file defines, by name.
     let mut defined: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
