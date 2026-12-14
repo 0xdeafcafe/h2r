@@ -2375,6 +2375,7 @@ fn run_configured(
         let slice = next_slice;
         next_slice += 1;
         if let Some(f) = &film {
+            let _film = timeline::sim_loop::host("film");
             f.observe_pause(&loaded.runtime.memory());
             if measure_recording {
                 f.measure_recording_pages(&loaded.runtime)?;
@@ -2454,6 +2455,7 @@ fn run_configured(
         }
         #[cfg(feature = "local-io")]
         if let Some(link) = voice_link.as_mut() {
+            let _voice = timeline::sim_loop::host("voice_link");
             link.pump();
         }
         if let Some(lights) = &mut controller_lights {
@@ -2474,12 +2476,15 @@ fn run_configured(
             input_errors += 1;
         }
         if let Some(h) = &harness {
+            let _hook = timeline::sim_loop::host("slice_hooks");
             h.after_slice(&loaded.runtime, presents::presents());
         }
         if let Some(c) = &mut coverage {
+            let _hook = timeline::sim_loop::host("slice_hooks");
             c.tick();
         }
         if let Some(a) = &agent {
+            let _hook = timeline::sim_loop::host("agent");
             a.after_slice(&loaded.runtime, presents::presents());
         }
         // A `state.save` or `state.load` is due: run it here, between
@@ -2487,6 +2492,7 @@ fn run_configured(
         if let (Some(a), Some(shelf)) = (&agent, &shelf)
             && a.agent.snapshot_pending()
         {
+            let _snap = timeline::sim_loop::host("snapshots");
             let mut machine =
                 snap_host.machine(&mut m, &plan, &rebuilders, shelf, presents::presents());
             a.agent.run_snapshots(&mut machine);
@@ -2497,6 +2503,7 @@ fn run_configured(
         if let Some(shelf) = &shelf
             && sim_bounces::fork_pending()
         {
+            let _snap = timeline::sim_loop::host("snapshots");
             let forked = {
                 let mut machine =
                     snap_host.machine(&mut m, &plan, &rebuilders, shelf, presents::presents());
@@ -2515,6 +2522,7 @@ fn run_configured(
             }
         }
         if let Some(p) = &mut snapshot_probe {
+            let _snap = timeline::sim_loop::host("snapshots");
             p.after_slice(&m, &plan, || snap_host.blockers());
         }
         if let Some(a) = &ds
@@ -2531,12 +2539,16 @@ fn run_configured(
             r.tick(a);
         }
         if let Some(f) = &mut host.between_slices
-            && !f(&k)
+            && !{
+                let _pump = timeline::sim_loop::host("between_slices");
+                f(&k)
+            }
         {
             host_stop = true;
             break;
         }
         if !uploading_sim && let Some(f) = &film {
+            let _film = timeline::sim_loop::host("film");
             f.finish(false)?;
         }
         // Sim mode: the match is over (its end, its limits, match.stop).

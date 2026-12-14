@@ -172,7 +172,10 @@ deltas, so shared entries can also include work between ticks.
 `tick_phases.outside` measures each complete gap from the return of
 `sim_tick::run_rows` to the next call (`timeline::sim_loop`, started by
 boot on the machine thread). Its `rows` are exclusive ms per gap and
-sum to `ms_per_gap`. Add the signed `boundary_ms_per_tick` to reconcile
+sum to `ms_per_gap`. `named_ms_per_gap` is every row but `guest` and
+`host`, `unnamed_ms_per_gap` is those two, and `named_pct_of_gap` is the
+named share of `loop_ms_per_tick - tick_ms_per_tick` (the aim is 95 or more;
+the rest is the `guest` slice, which `impl.sim.loop-items` splits). Add the signed `boundary_ms_per_tick` to reconcile
 with `loop_ms_per_tick - tick_ms_per_tick`. The entry spans include the
 first sampled body where the tick totals include the last, and the two
 clocks bracket the driver a few instructions apart.
@@ -184,6 +187,8 @@ clocks bracket the driver a few instructions apart.
 | `bots`, `phantom` | Only pad sampling and action builds outside the driver. The corresponding `wall` totals include gathers inside the driver too |
 | `scheduler`, `pacer`, `other_threads`, `xapi`, `audio_clock`, `host` | Machine and DPC work, pacing, other guest threads, input, DirectSound and remaining host work. `slices` counts guest slices starting in a gap and `preemptions` counts those reported in a gap |
 | `sound_service` | Frame sound service, including listener refreshes and clock updates |
+| `film`, `voice_link`, `slice_hooks`, `agent`, `snapshots`, `between_slices` | Host work between machine slices: film recording, voice link, harness and coverage hooks, agent `after_slice`, state saves and bounce forks, and the embedder callback (network and session pumping) |
+| `verify_wait`, `verify_handoff` | Verification worker: the game thread waiting for the previous sample, and handing the next one over |
 | `frame_wait`, `guest` | Skipped frame wait checks and the remaining game thread slice, including guest dispatch and hooks |
 
 The [verification worker](sim-determinism.md#post-tick-state-hashes)

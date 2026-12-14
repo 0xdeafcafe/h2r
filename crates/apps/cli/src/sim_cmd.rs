@@ -48,6 +48,8 @@ static HELP: Help = Help {
         "h2 sim drops|bounces FILE.toml [OPTIONS]",
         "h2 sim diff REPORT_A.json REPORT_B.json [--sound]",
         "h2 sim blind [--ticks N] [--no-arena] NAME=FILE...",
+        "h2 sim golden pin REPORT --out GOLDEN --fixture NAME [--pin K=V]... [--no-components]",
+        "h2 sim golden check GOLDEN [NAME=]REPORT...",
         "h2 sim spatial TRACE|DIR...",
         "h2 sim audit-merge OUTPUT INPUT...",
         "h2 sim audit-coverage OUTPUT AUDIT...",
@@ -64,6 +66,7 @@ static HELP: Help = Help {
         ("bounces <file>", "the forked bounce search over the sites; ranked report"),
         ("diff <a> <b>", "the first state where two reports differ"),
         ("blind <arm=file>...", "the render-blind gate: one tape's hash series across arms"),
+        ("golden pin|check", "pin a report's digest series as a golden; hold reports against it, exit non-zero on a difference"),
         ("spatial <trace>...", "the measures of spatial traces"),
         ("audit-merge, audit-coverage", "merge host audit reports; check what they cover"),
         ("store ...", "the store of map reads (`h2 sim store --help`)"),
@@ -158,6 +161,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         }
         Some("spatial") => spatial(it.collect()),
         Some("blind") => blind(it.collect()),
+        Some("golden") => golden(it.collect()),
         Some("diff") => {
             let a = it.next().ok_or_else(|| HELP.error("diff needs two reports"))?;
             let b = it.next().ok_or_else(|| HELP.error("diff needs two reports"))?;
@@ -218,6 +222,68 @@ pub fn run(args: Vec<String>) -> Result<()> {
 /// the reference (the render skipped); each file is a sim report or a
 /// `sim.hashes` reply. Fails unless every arm has the reference's series
 /// (docs/engine/sim-bridge/sim-render-split.md, "The proof").
+/// `h2 sim golden pin|check` (docs/live/sim-bench/sim.md, "Golden series").
+fn golden(args: Vec<String>) -> Result<()> {
+    use sim_bench::golden as g;
+    let read_report = |path: &str| -> Result<sim_bench::metrics::Report> {
+        let file = File::open(path).with_context(|| format!("opening {path}"))?;
+        serde_json::from_reader(std::io::BufReader::new(file)).with_context(|| format!("reading {path}"))
+    };
+    let mut it = args.into_iter();
+    match it.next().as_deref() {
+        Some("pin") => {
+            let (mut report, mut out, mut fixture, mut components) = (None, None, None, true);
+            let mut pins = std::collections::BTreeMap::new();
+            while let Some(a) = it.next() {
+                match a.as_str() {
+                    "--out" => out = Some(it.next().context("--out needs a file")?),
+                    "--fixture" => fixture = Some(it.next().context("--fixture needs a name")?),
+                    "--pin" => {
+                        let kv = it.next().context("--pin needs K=V")?;
+                        let (k, v) = kv.split_once('=').ok_or_else(|| HELP.error(format!("{kv}: want K=V")))?;
+                        pins.insert(k.to_owned(), v.to_owned());
+                    }
+                    "--no-components" => components = false,
+                    "-h" | "--help" => HELP.exit(),
+                    f if f.starts_with('-') => return Err(HELP.unknown(f)),
+                    _ if report.is_none() => report = Some(a),
+                    _ => return Err(HELP.unknown(&a)),
+                }
+            }
+            let report = report.ok_or_else(|| HELP.error("golden pin needs a report"))?;
+            let out = out.ok_or_else(|| HELP.error("golden pin needs --out"))?;
+            let fixture = fixture.ok_or_else(|| HELP.error("golden pin needs --fixture"))?;
+            let golden = g::pin(&read_report(&report)?, &fixture, pins, components).map_err(anyhow::Error::msg)?;
+            std::fs::write(&out, g::to_text(&golden).map_err(anyhow::Error::msg)?).with_context(|| format!("writing {out}"))?;
+            println!("pinned {fixture}: {} ticks to {out}", golden.hashes.len());
+            Ok(())
+        }
+        Some("check") => {
+            let path = it.next().ok_or_else(|| HELP.error("golden check needs a golden"))?;
+            let golden = g::from_text(&std::fs::read_to_string(&path).with_context(|| format!("reading {path}"))?)
+                .map_err(anyhow::Error::msg)
+                .with_context(|| path.clone())?;
+            let mut failed = 0;
+            let mut seen = 0;
+            for a in it {
+                if a.starts_with('-') {
+                    return Err(HELP.unknown(&a));
+                }
+                let (name, file) = a.split_once('=').unwrap_or((a.as_str(), a.as_str()));
+                let verdict = g::check(&golden, &read_report(file)?);
+                print!("{name}: {}", verdict.render(&golden));
+                seen += 1;
+                failed += usize::from(!verdict.passed());
+            }
+            anyhow::ensure!(seen > 0, "golden check needs a report");
+            anyhow::ensure!(failed == 0, "{failed} of {seen} reports do not match the golden");
+            Ok(())
+        }
+        Some(other) => Err(HELP.unknown(other)),
+        None => Err(HELP.error("golden needs pin or check")),
+    }
+}
+
 fn blind(args: Vec<String>) -> Result<()> {
     let mut needs = sim_bench::blind::Needs { ticks: 0, arena: true };
     let mut arms = Vec::new();

@@ -362,6 +362,22 @@ Each new sim report records `state_hashes_v1` in guest tick order. Detail: [Sim 
 
 `h2 sim blind [--ticks N] [--no-arena] <arm=file>...` holds every arm's hash series (a report, or a `sim.hashes` reply) against the first and names the first differing tick and arm: the comparison of the render-blind gate ([sim-render-split.md](../../engine/sim-bridge/sim-render-split.md), "Running the gate").
 
+### Golden series
+
+A golden is the committed digest series of one fixed match: `state_hashes_v1` (gameplay and arena, every tick) and `state_components_v1` with each value reduced to 32 bits, one text row per tick, no report data (`crates/live/sim-bench/src/golden.rs`). Files live in [sim-examples/goldens/](../../runtime/sim-examples/goldens/), named `<fixture>-s<seed>.json`, with the fixture's map, seed, tick count and end pinned in the file. Pin the fixture `tune-bots-match.toml` for seeds 0-7 on the maps the lab A/B uses.
+
+- `h2 sim golden check GOLDEN [NAME=]REPORT...` holds each report against the golden and exits non-zero when any differs. It stops at the first differing tick, names the field (`gameplay`, `arena` or `components`) and lists the components that differ there, with the golden's and the report's digest. A lab A/B runs it once per arm, so an arm is held against the stored series and not only against its own reference arm.
+- A report that cannot be compared completely is not a pass: another map, seed, tick count or end, a tick missing or extra, no arena hash where the golden has one, no or truncated components where the golden has them. The message says which.
+- The check builds on the same report fields as `h2 sim diff` and does not change its exit code.
+
+Re-pin only when the owner accepts a state change (an intended port, a new image or content pin), never to make a check pass:
+
+1. Run the fixture on the clang tier with `detail` at its default (component series on) and `impl.sim.arena-hash` on, for the seed: `h2 sim run docs/runtime/sim-examples/tune-bots-match.toml` with the seed set.
+2. `h2 sim golden pin REPORT.json --fixture tune-bots-match --out docs/runtime/sim-examples/goldens/tune-bots-match-s<seed>.json --pin image=<commit> --pin content=<id>` (repeat `--pin` for nav, config and roster). `--no-components` pins hashes only (the check then cannot name a component).
+3. Run the same build again and `h2 sim golden check` it against the new file (an A/A), then commit the file with the reason in the message.
+
+`pin` refuses a report with no hashes, a repeated tick or, with components, a truncated or missing series.
+
 #### Bot thinking across cores
 
 See [Sim mode: state hashes and bot navigation cost](sim-determinism.md).

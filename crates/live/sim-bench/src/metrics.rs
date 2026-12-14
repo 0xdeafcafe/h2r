@@ -903,6 +903,16 @@ pub struct Outside {
     pub ms_per_gap: f64,
     /// Ledger subtraction includes the first body instead of the last.
     pub boundary_ms_per_tick: f64,
+    /// Rows other than `guest` and `host`: the gap time that has a name.
+    #[serde(default)]
+    pub named_ms_per_gap: f64,
+    /// `guest` plus `host`: the remainder no scope claims.
+    #[serde(default)]
+    pub unnamed_ms_per_gap: f64,
+    /// Named time as a share of `loop_ms_per_tick - tick_ms_per_tick`. The
+    /// design wants at least 95.
+    #[serde(default)]
+    pub named_pct_of_gap: f64,
     pub rows: Vec<PhaseMs>,
 }
 
@@ -920,12 +930,22 @@ impl TickPhases {
             ms_per_tick: ns as f64 / gaps as f64 / 1e6,
         }).collect();
         let ms_per_gap = rows.iter().map(|p| p.ms_per_tick).sum::<f64>();
+        let unnamed_ms_per_gap = rows
+            .iter()
+            .filter(|p| matches!(p.name.as_str(), "guest" | "host"))
+            .map(|p| p.ms_per_tick)
+            .sum::<f64>();
+        let named_ms_per_gap = ms_per_gap - unnamed_ms_per_gap;
+        let ledger_gap = loop_ms - self.tick_ms_per_tick;
         self.outside = Some(Outside {
             gaps,
             slices,
             preemptions,
             ms_per_gap,
             boundary_ms_per_tick: loop_ms - self.tick_ms_per_tick - ms_per_gap,
+            named_ms_per_gap,
+            unnamed_ms_per_gap,
+            named_pct_of_gap: if ledger_gap > 0. { named_ms_per_gap / ledger_gap * 100. } else { 0. },
             rows,
         });
     }
@@ -1933,6 +1953,11 @@ mod tests {
         let out = t.outside.unwrap();
         assert_eq!((out.slices, out.preemptions), (12, 1));
         assert_eq!((out.ms_per_gap, out.boundary_ms_per_tick), (2., -0.5));
+        assert_eq!((out.named_ms_per_gap, out.unnamed_ms_per_gap), (0., 2.));
+        t.set_outside(2, 12, 1, [("guest", 500_000), ("verify_wait", 1_500_000), ("host", 0)]);
+        let out = t.outside.unwrap();
+        assert_eq!((out.named_ms_per_gap, out.unnamed_ms_per_gap), (0.75, 0.25));
+        assert!((out.named_pct_of_gap - 50.).abs() < 1e-9);
     }
 
     #[test]
