@@ -76,7 +76,7 @@ static HELP: Help = Help {
         (
             "LEVEL OPTIONS",
             &[
-                ("--level <MAP>", "start this level instead of the main menu (or $H2_LEVEL)"),
+                ("--level <MAP>", "start this level instead of the main menu (or $H2_LEVEL); incursion builds its map from the disc"),
                 ("--difficulty <easy|normal|heroic|legendary>", "a campaign level's difficulty (default: normal, or $H2_DIFFICULTY)"),
                 ("--game-variant <PATH>", "play a multiplayer level with this .h2variant"),
                 ("--variant <NAME>", "play this stock game type (slayer, ctf, ...)"),
@@ -938,12 +938,22 @@ pub(crate) fn run_with_theater(
         },
         gamepads: config.gamepads,
     };
-    let requested = level_choice(
+    let mut requested = level_choice(
         level_flag,
         difficulty_flag,
         std::env::var("H2_LEVEL").ok(),
         std::env::var("H2_DIFFICULTY").ok(),
     )?;
+    // A starter template named as the level (`--level incursion`) is built
+    // from the disc, served through H2_MAP_DIR and booted as its base's
+    // level, with no time limit or score to win unless a variant is given.
+    if let Some((name, _)) = &mut requested {
+        let want_variant = game_variant.is_none() && !variant_flags.is_set();
+        if let Some(p) = crate::starter_serve::prepare_level("play", name, &disc, &data, want_variant)? {
+            *name = p.level;
+            game_variant = game_variant.or(p.variant);
+        }
+    }
     // A targeted lab run can identify disc maps before importing anything.
     // Reuse the headers for final resolution, including store ambiguity checks.
     let work = editor::boot_work(editor.is_some());

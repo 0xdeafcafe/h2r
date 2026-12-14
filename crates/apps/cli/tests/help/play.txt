@@ -55,7 +55,7 @@ SPEED OPTIONS
 
 LEVEL OPTIONS
   --level <MAP>          start this level instead of the main menu (or
-                         $H2_LEVEL)
+                         $H2_LEVEL); incursion builds its map from the disc
   --difficulty <easy|normal|heroic|legendary>
                          a campaign level's difficulty (default: normal, or
                          $H2_DIFFICULTY)
