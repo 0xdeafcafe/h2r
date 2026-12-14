@@ -145,6 +145,7 @@ including on error or unwind. Building a hook profile leaves the mode alone.
 The host publishes radio calls in slot order. Each decision belongs to a
 session, tick, phantom handle and input generation. The join checks those
 identities before publishing, and the gather checks them again on use.
+
 A reset during a suspended build retires that seat's decision. The caller
 also rechecks its stream after the live action check. A one-seat batch
 takes the synchronous path with the same transport delay.

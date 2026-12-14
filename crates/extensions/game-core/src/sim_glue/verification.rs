@@ -7,8 +7,15 @@ use sim_bench::metrics::{CensusSample, Verification};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
 
+/// Runs on the verification thread (inline in the reference arm). Keep
+/// probe output in the ordered records so a tally reset retires it too.
+/// Never lock State here: flush_verification may be waiting under its lock.
+pub(super) type ArenaObserver = dyn FnMut(&mut Verification, u32, Option<&[u8]>) + Send;
+
 #[derive(Default)]
 pub(super) struct Sample {
+    /// Install once on the reusable sample before the first handoff.
+    pub(super) arena_observer: Option<Box<ArenaObserver>>,
     arena: Vec<u8>,
     region: Option<(u32, Option<u64>)>,
     blocks: Vec<u64>,
@@ -87,6 +94,12 @@ impl Sample {
             components.push(("havok.world".into(), havok));
             self.records
                 .components(tick, self.region.map(|r| r.0), components, &self.blocks);
+            if let Some(observe) = &mut self.arena_observer {
+                // A failed recapture of this same tick must replace the old
+                // probe too. The allocation may still contain prior bytes.
+                let bytes = self.region.map(|_| self.arena.as_slice());
+                observe(&mut self.records, tick, bytes);
+            }
         }
     }
 }
@@ -165,6 +178,57 @@ impl State {
             sample.record();
             std::mem::swap(&mut sample.records, self.tally.verification_mut());
             self.sample = Some(sample);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn arena_observer_borrows_the_ordered_capture_before_reuse() {
+        for threaded in [false, true] {
+            let worker = threaded.then(|| Worker::start().unwrap());
+            let (send, seen) = mpsc::channel();
+            let mut sample = Box::<Sample>::default();
+            sample.detail = Detail::Full;
+            sample.arena = vec![1, 2, 3];
+            let address = sample.arena.as_ptr() as usize;
+            sample.arena_observer = Some(Box::new(move |_, tick, bytes| {
+                let capture = bytes.map(|b| (b.as_ptr() as usize, b.to_vec()));
+                send.send((thread::current().id(), tick, capture)).unwrap();
+            }));
+            let verifier = match &worker {
+                Some(w) => w.thread.as_ref().unwrap().thread().id(),
+                None => thread::current().id(),
+            };
+
+            for (tick, readable, components) in [
+                (7, true, true),
+                (7, false, true),
+                (8, true, true),
+                (9, true, false),
+            ] {
+                sample.snapshot.tick = tick;
+                sample.components = components;
+                sample.region = readable.then_some((0x1000, None));
+                if readable {
+                    sample.arena[0] = tick as u8;
+                }
+                if let Some(w) = &worker {
+                    w.send.as_ref().unwrap().send(sample).unwrap();
+                    sample = w.done.recv().unwrap();
+                } else {
+                    sample.record();
+                }
+                // The callback must be finished before the box comes back.
+                if components {
+                    let capture = readable.then_some((address, vec![tick as u8, 2, 3]));
+                    assert_eq!(seen.try_recv().unwrap(), (verifier, tick as u32, capture));
+                }
+                assert!(seen.try_recv().is_err());
+            }
         }
     }
 }
