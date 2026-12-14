@@ -1,6 +1,6 @@
 # Structure import and export
 
-Status: Built. One cluster only: no portals, no second BSP, no instanced geometry on import ("Not built").
+Status: Built. The disc test builds, replaces and exports ([notes/2026-12-14-structure-import-disc-run.md](notes/2026-12-14-structure-import-disc-run.md)); not opened in a window or a game. One cluster only: no portals, no second BSP, no instanced geometry on import ("Not built").
 Code: `crates/tools/structure-import/src/` (`lib.rs`, `scene.rs`, `gltf.rs`, `obj.rs`, `picture.rs`, `names.rs`, `build.rs`, `glb.rs`, `level.rs`, `doc.rs`), `crates/apps/studio/src/api/structure.rs` (`structure.*`), `crates/apps/studio/src/app/structure.rs` (what the API and the File menu share), `crates/apps/studio/src/ui/menu_commands.rs` (the File items), `crates/apps/studio/src/app/new_map.rs` (`start_new_map_mesh`, `start_restructure`), `crates/tools/starter-map/src/build.rs` (`Mesh`, `build_with`, `restructure`). Tests: `crates/tools/structure-import/src/*_tests.rs`, `crates/apps/studio/src/api/tests/structure_tests.rs`.
 Switch: none.
 
@@ -153,6 +153,8 @@ structure.import {file, map, placements: keep}  <------------+
 ```
 
 Material names are shader tag paths, so a material left alone matches its shader on import. In a keep rebuild the hidden import shaders do not match, so a renamed or repainted material takes its picture. Blender's `.001` duplicate suffix and the symbols above are read from the name.
+
+The disc test sends a level out and back this way: every material finds its shader again and the triangle count is unchanged ([the run](notes/2026-12-14-structure-import-disc-run.md)).
 
 ## Package files
 
