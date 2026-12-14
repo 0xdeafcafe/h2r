@@ -293,12 +293,16 @@ pub fn instantiate(t: &Template, cell: [i32; 2], z: f32, roles: &Roles) -> Resul
             terrain::MAX_CELLS
         ));
     }
+    if cell[0].checked_add(w as i32 - 1).is_none() || cell[1].checked_add(h as i32 - 1).is_none() {
+        return Err(format!("{}: footprint at {cell:?} exceeds the lattice", t.id));
+    }
     let (dx, dy) = (terrain::SIZE * cell[0] as f32, terrain::SIZE * cell[1] as f32);
     let role = |what: String, material: &str| {
         roles.resolve(material).map_err(|e| format!("{}: {what}: {e}", t.id))
     };
 
     let mut ground = t.terrain.clone();
+    ground.noise_origin = [dx, dy];
     ground.cells = (0..w as i32)
         .flat_map(|i| (0..h as i32).map(move |j| [cell[0] + i, cell[1] + j]))
         .collect();

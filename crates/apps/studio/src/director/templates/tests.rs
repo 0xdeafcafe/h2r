@@ -97,6 +97,25 @@ fn instantiate_moves_a_feature_a_site_and_a_height() {
 }
 
 #[test]
+fn a_stamp_keeps_the_checked_relief_even_with_warp() {
+    let mut t = small();
+    t.terrain.features.clear();
+    t.terrain.relief.warp = 0.4;
+    t.terrain.relief.ridged = true;
+    let build = |cell| {
+        let stamp = instantiate(&t, cell, 0.0, &roles_for("")).unwrap();
+        terrain::build(&stamp.terrain, "test", None).unwrap().patches
+    };
+    let original = build([0, 0]);
+    let moved = build([37, -3]);
+    for (a, b) in original.iter().zip(&moved) {
+        assert_eq!(a.z0, b.z0);
+        assert_eq!(a.heights, b.heights);
+    }
+    assert!(instantiate(&t, [i32::MAX, 0], 0.0, &roles_for("")).is_err());
+}
+
+#[test]
 fn a_map_overrides_the_default_roles() {
     let plain = roles_for("somewhere");
     let coag = roles_for("scenarios\\multi\\coagulation\\coagulation");

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::obs::GameLink;
-use super::terrain::{Fail, Ground};
+use super::terrain::{Fail, Ground, WORLD_GROUND};
 
 mod parts;
 
@@ -26,14 +26,8 @@ pub const MAX_PARTS: usize = 32;
 pub const MAX_HULLS: usize = 16;
 /// Instances in one `world.instance.set`.
 const CHUNK: usize = 16;
-/// The ground tile the builder asks for, a side in samples (65 x 65 is
-/// within the 4,225 samples a `world.ground` takes).
-const TILE: usize = 65;
-/// The most ground samples one build reads.
-const MAX_GROUND: usize = 262_144;
 /// The game's methods this module calls.
 const EDIT_MAP: &str = "edit.map";
-const WORLD_GROUND: &str = "world.ground";
 const INSTANCE_SET: &str = "world.instance.set";
 const INSTANCE_REMOVE: &str = "world.instance.remove";
 const INSTANCES: &str = "world.instances";
@@ -356,40 +350,7 @@ fn read_ground(link: &mut dyn GameLink, spec: &Spec, prefix: &str) -> Result<Gro
     let y0 = lo[1].floor() - 1.0;
     let nx = (hi[0].ceil() + 1.0 - x0) as usize + 1;
     let ny = (hi[1].ceil() + 1.0 - y0) as usize + 1;
-    if nx * ny > MAX_GROUND {
-        return Err(Fail::Invalid(format!(
-            "parts: their bounding rectangle needs {} ground samples, over {MAX_GROUND}",
-            nx * ny
-        )));
-    }
-    let mut z: Vec<Option<f32>> = vec![None; nx * ny];
-    for ty in (0..ny).step_by(TILE) {
-        for tx in (0..nx).step_by(TILE) {
-            let (w, h) = (TILE.min(nx - tx), TILE.min(ny - ty));
-            let reply = link
-                .call(
-                    WORLD_GROUND,
-                    json!({"at": [x0 + tx as f32, y0 + ty as f32], "step": 1, "size": [w, h], "live": true}),
-                )
-                .map_err(Fail::Game)?;
-            let tile: Vec<Option<f32>> = serde_json::from_value(reply["z"].clone())
-                .map_err(|e| Fail::Game(format!("{WORLD_GROUND} answered something else: {e}")))?;
-            if tile.len() != w * h {
-                return Err(Fail::Game(format!(
-                    "{WORLD_GROUND} answered {} heights for a {w} x {h} tile",
-                    tile.len()
-                )));
-            }
-            for r in 0..h {
-                for c in 0..w {
-                    z[(ty + r) * nx + tx + c] = tile[r * w + c];
-                }
-            }
-        }
-    }
-    let ground = Ground { at: [x0, y0], step: 1.0, size: [nx, ny], z };
-    ground.check().map_err(Fail::Game)?;
-    Ok(ground)
+    Ground::read(link, [x0, y0], [nx, ny], true)
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! The Director's terrai builder: a small spec in, live terrain patches
+//! The Director's terrain builder: a small spec in, live terrain patches
 //! out (`director.terrain`; docs/apps/studio/director.md, "Terrain").
 //!
 //! One global height function (noise, then the features in order) is read
@@ -39,7 +39,7 @@ const SINK: f32 = 0.25;
 const WALL_DEG: f32 = 75.0;
 /// The game's methods this module calls.
 const EDIT_MAP: &str = "edit.map";
-const WORLD_GROUND: &str = "world.ground";
+pub(super) const WORLD_GROUND: &str = "world.ground";
 const PATCH_SET: &str = "world.patch.set";
 
 /// What to build. Every field has a default but `cells`.
@@ -47,6 +47,10 @@ const PATCH_SET: &str = "world.patch.set";
 #[serde(default, deny_unknown_fields)]
 pub struct Spec {
     pub seed: u32,
+    /// A stamped template keeps its checked relief when moved. Raw terrain
+    /// specs share the world origin so separately built neighbours agree.
+    #[serde(skip)]
+    pub(super) noise_origin: [f32; 2],
     /// Lattice cells `[i, j]`; cell `[i, j]` covers x `32i..32i+32`, y `32j..32j+32`.
     pub cells: Vec<[i32; 2]>,
     /// The height the noise rises and falls about, in wu.
@@ -67,6 +71,7 @@ impl Default for Spec {
     fn default() -> Spec {
         Spec {
             seed: 0,
+            noise_origin: [0.0; 2],
             cells: Vec::new(),
             base: 0.0,
             relief: Relief::default(),
@@ -185,6 +190,50 @@ pub struct Ground {
 }
 
 impl Ground {
+    /// Read at 1 wu, within the game's limit of 4,225 samples per call.
+    /// Terrain joins the level alone. Sites also stand on live patches.
+    pub(super) fn read(
+        link: &mut dyn GameLink,
+        at: [f32; 2],
+        [nx, ny]: [usize; 2],
+        live: bool,
+    ) -> Result<Self, Fail> {
+        const TILE: usize = 65;
+        let count = nx.saturating_mul(ny);
+        if count > MAX_GROUND {
+            return Err(Fail::Invalid(format!(
+                "the bounding box needs {count} ground samples, over {MAX_GROUND}"
+            )));
+        }
+        let mut z = vec![None; count];
+        for ty in (0..ny).step_by(TILE) {
+            for tx in (0..nx).step_by(TILE) {
+                let origin = [at[0] + tx as f32, at[1] + ty as f32];
+                let (w, h) = (TILE.min(nx - tx), TILE.min(ny - ty));
+                let reply = link
+                    .call(WORLD_GROUND, json!({"at": origin, "step": 1, "size": [w, h], "live": live}))
+                    .map_err(Fail::Game)?;
+                let tile: Ground = serde_json::from_value(reply)
+                    .map_err(|e| Fail::Game(format!("{WORLD_GROUND} answered something else: {e}")))?;
+                // A final tile can have a single row or column. Only the
+                // assembled grid must support bilinear sampling.
+                if tile.at != origin || tile.step != 1.0 || tile.size != [w, h] || tile.z.len() != w * h {
+                    return Err(Fail::Game(format!(
+                        "{WORLD_GROUND} expected a {w} x {h} tile at {origin:?} with step 1, got {:?} at {:?} with step {} and {} heights",
+                        tile.size, tile.at, tile.step, tile.z.len()
+                    )));
+                }
+                for (r, row) in tile.z.chunks_exact(w).enumerate() {
+                    let start = (ty + r) * nx + tx;
+                    z[start..start + w].copy_from_slice(row);
+                }
+            }
+        }
+        let ground = Ground { at, step: 1.0, size: [nx, ny], z };
+        ground.check().map_err(Fail::Game)?;
+        Ok(ground)
+    }
+
     /// Why this is not a ground, if it is not.
     pub fn check(&self) -> Result<(), String> {
         let [nx, ny] = self.size;
@@ -365,7 +414,7 @@ pub fn validate(spec: &Spec, prefix: &str) -> Result<(), String> {
     }
     let mut seen = BTreeSet::new();
     for &[i, j] in &spec.cells {
-        if i.abs() > LATTICE || j.abs() > LATTICE {
+        if i.unsigned_abs() > LATTICE as u32 || j.unsigned_abs() > LATTICE as u32 {
             return Err(format!("cells: [{i}, {j}] is outside +-{LATTICE}"));
         }
         if !seen.insert([i, j]) {
@@ -690,6 +739,7 @@ fn prepare(spec: &Spec) -> Result<Vec<Prep>, String> {
 /// The noise alone: base plus amplitude times fbm, warped or ridged when asked.
 fn noise(spec: &Spec, x: f32, y: f32) -> f32 {
     let r = &spec.relief;
+    let (x, y) = (x - spec.noise_origin[0], y - spec.noise_origin[1]);
     let (mut px, mut py) = (x, y);
     if r.warp > 0.0 {
         let k = r.warp * r.scale * 0.5;
@@ -1198,23 +1248,8 @@ fn read_ground(link: &mut dyn GameLink, spec: &Spec) -> Result<Ground, Fail> {
     let lo = |k: usize| spec.cells.iter().map(|c| c[k]).min().unwrap_or(0);
     let hi = |k: usize| spec.cells.iter().map(|c| c[k]).max().unwrap_or(0);
     let size = |k: usize| (hi(k) - lo(k) + 1) as usize * SIZE as usize + 1;
-    let (nx, ny) = (size(0), size(1));
-    if nx * ny > MAX_GROUND {
-        return Err(Fail::Invalid(format!(
-            "cells: their bounding box needs {} ground samples, over {MAX_GROUND}",
-            nx * ny
-        )));
-    }
-    let reply = link
-        .call(
-            WORLD_GROUND,
-            json!({"at": [lo(0) as f32 * SIZE, lo(1) as f32 * SIZE], "step": 1, "size": [nx, ny]}),
-        )
-        .map_err(Fail::Game)?;
-    let ground: Ground = serde_json::from_value(reply)
-        .map_err(|e| Fail::Game(format!("{WORLD_GROUND} answered something else: {e}")))?;
-    ground.check().map_err(Fail::Game)?;
-    Ok(ground)
+    let at = [lo(0) as f32 * SIZE, lo(1) as f32 * SIZE];
+    Ground::read(link, at, [size(0), size(1)], false)
 }
 
 #[cfg(test)]

@@ -312,34 +312,72 @@ fn a_spec_reads_with_its_defaults_and_refuses_what_it_does_not_know() {
 /// A scripted game: the methods it lists, what each answers, every call made.
 struct Script {
     answers: BTreeMap<&'static str, Result<Value, String>>,
+    ground: Option<fn(f32, f32) -> Option<f32>>,
     calls: Vec<(String, Value)>,
 }
 
 impl Script {
-    fn game(ground: Option<Value>) -> Script {
+    fn game(ground: Option<fn(f32, f32) -> Option<f32>>) -> Script {
         let mut answers = BTreeMap::new();
         answers.insert("edit.map", Ok(json!({"epoch": 9})));
         answers.insert("world.patch.set", Ok(json!({"set": 1, "live": 1})));
-        if let Some(g) = ground {
-            answers.insert("world.ground", Ok(g));
-        }
-        Script { answers, calls: Vec::new() }
+        Script { answers, ground, calls: Vec::new() }
     }
 }
 
 impl GameLink for Script {
     fn has(&self, method: &str) -> bool {
-        self.answers.contains_key(method)
+        self.answers.contains_key(method) || (method == WORLD_GROUND && self.ground.is_some())
     }
 
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         self.calls.push((method.to_owned(), params));
+        if method == WORLD_GROUND && let Some(sample) = self.ground {
+            let params = &self.calls.last().unwrap().1;
+            let [w, h]: [usize; 2] = serde_json::from_value(params["size"].clone()).unwrap();
+            let [x, y]: [f32; 2] = serde_json::from_value(params["at"].clone()).unwrap();
+            assert!((1..=4225).contains(&(w * h)), "{w} x {h}");
+            assert_eq!(params["live"], false);
+            assert_eq!(params["step"], 1);
+            let z: Vec<_> = (0..w * h)
+                .map(|i| sample(x + (i % w) as f32, y + (i / w) as f32))
+                .collect();
+            return Ok(json!({"at": [x, y], "size": [w, h], "step": 1, "z": z}));
+        }
         self.answers.get(method).cloned().unwrap_or_else(|| Err(format!("{method}: no")))
     }
 }
 
-fn ground_reply(n: usize, z: f32) -> Value {
-    json!({"at": [0.0, 0.0], "step": 1.0, "size": [n, n], "z": vec![json!(z); n * n]})
+#[test]
+fn winter_crown_ground_keeps_world_coordinates_and_misses_across_tile_edges() {
+    fn height(x: f32, y: f32) -> Option<f32> {
+        (x != 97.0 && y != -31.0).then_some(y * 256.0 + x)
+    }
+    let mut game = Script::game(Some(height));
+    let cells: Vec<_> = (1..=6).flat_map(|x| (-3..=3).map(move |y| [x, y])).collect();
+    let ground = read_ground(&mut game, &flat(&cells)).unwrap();
+    assert_eq!(ground.at, [32.0, -96.0]);
+    assert_eq!(ground.size, [193, 225]);
+    assert_eq!(game.calls.len(), 12);
+    assert_eq!(game.calls[11].1["size"], json!([63, 30]));
+    for (i, z) in ground.z.iter().enumerate() {
+        let x = 32.0 + (i % 193) as f32;
+        let y = -96.0 + (i / 193) as f32;
+        assert_eq!(*z, height(x, y), "at {x}, {y}");
+    }
+}
+
+#[test]
+fn one_sample_remainders_are_valid_but_a_short_reply_stops_before_writing() {
+    let mut game = Script::game(Some(|x, y| Some(x + y)));
+    let ground = Ground::read(&mut game, [0.0, 0.0], [66, 66], false).unwrap();
+    assert_eq!(game.calls[3].1["size"], json!([1, 1]));
+    assert_eq!(ground.sample(65.0, 65.0), Some(130.0));
+
+    let mut game = Script::game(None);
+    game.answers.insert(WORLD_GROUND, Ok(json!({"at": [0, 0], "size": [33, 33], "step": 1, "z": []})));
+    assert!(matches!(run(Some(&mut game), &flat(&[[0, 0]]), "t"), Err(Fail::Game(_))));
+    assert!(!game.calls.iter().any(|c| c.0 == PATCH_SET));
 }
 
 #[test]
@@ -354,20 +392,23 @@ fn without_apply_nothing_is_asked_of_a_game() {
 #[test]
 fn applying_asks_the_epoch_and_the_ground_then_sends_each_chunk() {
     let cells: Vec<[i32; 2]> = (0..17).map(|i| [i, 0]).collect();
-    let mut game = Script::game(Some(ground_reply(545, 10.0)));
+    let mut game = Script::game(Some(|_, _| Some(10.0)));
     let v = run(Some(&mut game), &flat(&cells), "t").unwrap();
     let names: Vec<&str> = game.calls.iter().map(|c| c.0.as_str()).collect();
-    assert_eq!(names, ["edit.map", "world.ground", "world.patch.set", "world.patch.set"]);
+    assert_eq!(names[0], EDIT_MAP);
+    assert_eq!(names[1..10], [WORLD_GROUND; 9]);
+    assert_eq!(names[10..], [PATCH_SET; 2]);
     let ask = &game.calls[1].1;
     assert_eq!(ask["at"], json!([0.0, 0.0]));
     assert_eq!(ask["step"], 1);
-    assert_eq!(ask["size"], json!([545, 33]));
-    assert!(game.calls[2..].iter().all(|c| c.1["epoch"] == 9));
+    assert_eq!(ask["size"], json!([65, 33]));
+    assert_eq!(game.calls[9].1["size"], json!([25, 33]));
+    assert!(game.calls[10..].iter().all(|c| c.1["epoch"] == 9));
     assert_eq!(v["applied"], 17);
     assert_eq!(v["ground"], true);
     assert_eq!(v["game"].as_array().unwrap().len(), 2);
     // The ground reached the heights: the western edge sits under it.
-    let first = &game.calls[2].1["patches"][0];
+    let first = &game.calls[10].1["patches"][0];
     let heights = STANDARD.decode(first["heights"].as_str().unwrap()).unwrap();
     let z0 = first["z0"].as_f64().unwrap();
     let h = f64::from(u16::from_le_bytes([heights[0], heights[1]]));
@@ -396,7 +437,8 @@ fn a_game_that_cannot_take_the_patches_fails_before_and_after_the_build() {
     let Err(Fail::Game(e)) = run(Some(&mut game), &spec, "t") else { panic!() };
     assert!(e.contains("epoch"));
 
-    let mut game = Script::game(Some(json!({"at": [0, 0]})));
+    let mut game = Script::game(None);
+    game.answers.insert(WORLD_GROUND, Ok(json!({"at": [0, 0]})));
     assert!(matches!(run(Some(&mut game), &spec, "t"), Err(Fail::Game(_))));
 
     let mut game = Script::game(None);

@@ -270,7 +270,7 @@ A template is a whole place in local coordinates: ground, structures, joins, one
 | `director.templates {id?, check?, template?}` | no | No params: `{templates: [{id, name, theme, kind, faction, cells, pitch, order}]}`, `order` the order's text. With `id`: `{theme, template}`, the whole template. With `check`: `{checks: [{id, ok, errors, terrain, sites}], ok, failed}` for the `id` or every template. With `template`, a draft given whole: the same `checks` answer for that draft alone, the bank untouched. Changes nothing; also the Director's own socket |
 | `director.template {id, cell, z?, prefix?, apply?}` | yes | `{terrain, sites: [{id, report, instances}]}`: `terrain` is what `director.terrain` answers, each site what `director.site` answers. With `apply` the terrain goes under `prefix` (default the template's id) and each site under `<prefix>.<site id>`, and the replies gain `applied`, `ground` and `game` |
 
-`director.template` stamps with the paired game's map roles (`edit.map`'s `name`); with no game, dry, it uses the default roles. It builds every spec before it sends any, so a spec that cannot be built sends nothing; `apply` needs a paired game.
+`director.template` stamps with the paired game's map roles (`edit.map`'s `name`); with no game, dry, it uses the default roles. The relief and its domain warp use template coordinates, so moving the stamp keeps the hills and valleys the builder checked. The builder checks every spec before it sends any. Applying a stamp needs a paired game.
 
 ### Roles
 
@@ -298,7 +298,9 @@ A material of `role:<name>` (terrain `flat`, `steep`, `road`, `peak`; a site's `
 
 `director.terrain {spec, prefix?, apply?}` (`director/terrain.rs`, `api/director.rs`) turns a small spec into live terrain patches ([`world.patch.set`](../../extensions/agent/agent-api-edit.md#live-terrain-patches)) so the Director can lay out a place. It is the owner's and the Director's session's (`scope::OWNER_ONLY`, `scope::DIRECTOR_ADMITTED`).
 
-Without `apply` it builds and answers `{report, patches: [{id, at, z0, min, max}]}` and touches no game. With `apply: true` it needs the paired game: it reads the epoch from `edit.map`, reads the level's ground over the cells' bounding box at 1 wu when the game lists `world.ground` (otherwise the place is not blended), builds, sends the patches 16 a call and answers also `{applied, ground, game: [replies]}`. A patch is one 32 wu lattice cell; its id is `<prefix>:<i>,<j>` (default prefix `terrain`).
+Without `apply` the builder returns `{report, patches: [{id, at, z0, min, max}]}` without contacting a game. Each patch covers one 32 wu lattice cell and has the id `<prefix>:<i>,<j>` (default prefix `terrain`).
+
+With `apply: true` the builder reads the paired game’s epoch from `edit.map`. If the game lists `world.ground`, the builder samples the level alone at 1 wu across the bounding box in tiles of up to 65 × 65 samples, with a limit of 262,144 samples in total. Otherwise it skips blending. It sends up to 16 patches per call and includes `{applied, ground, game: [replies]}` in the result.
 
 One height function `h(x, y) = base + amplitude * fbm(seed, x / scale, y / scale, octaves)` (with `relief.ridged`, `1 - |fbm|` in place of the fbm; with `relief.warp`, the sample point first moves by up to `warp * scale / 2` along a second noise) (`forge_shapes::noise`, the same bits on every host), then the features in order, gives every sample of every patch, so shared edges match by construction. Within `blend` wu of the outer boundary of the cell set (a side no other cell of the spec shares, as the distance to that boundary) the height eases to the level's ground minus a quarter of a wu: `lerp(ground - 0.25, h, smoothstep(d / blend))`, but only where that is a join a player could cross.
 
