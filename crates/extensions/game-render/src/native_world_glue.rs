@@ -2056,6 +2056,7 @@ fn load_ready(
         let clusters = crate::native_cluster_glue::install(&mut set, &device, crate::native_cluster_glue::Level {
             map: &mut map,
             world: &world,
+            pages: &lightmaps,
             name: &key.map,
             bsp_tag,
             lightmap: bsps.get(index).and_then(|b| b.1),

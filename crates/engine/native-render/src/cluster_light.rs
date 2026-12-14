@@ -397,11 +397,13 @@ pub mod dials {
     pub const GI_BOUNCE: f32 = 1.0;
     /// `dynamic.gi.fill` by default: the share of a cluster's hemisphere and
     /// bounce kept where the volume does not see the sky.
-    pub const GI_FILL: f32 = 0.25;
+    // Openness already attenuated the room. A probe with zero sky
+    // visibility must not attenuate that indirect light a second time.
+    pub const GI_FILL: f32 = 1.0;
 
     static GI_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
     static GI_BOUNCE_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
-    static GI_FILL_V: AtomicU32 = AtomicU32::new(0x3e80_0000);
+    static GI_FILL_V: AtomicU32 = AtomicU32::new(GI_FILL.to_bits());
     static AMBIENT_V: AtomicU32 = AtomicU32::new(0x3f19_999a);
     static SUN_V: AtomicU32 = AtomicU32::new(0x3f80_0000);
     static SAT_V: AtomicU32 = AtomicU32::new(0x3e99_999a);
@@ -481,7 +483,9 @@ pub struct ClusterSet {
     records: Vec<GpuCluster>,
     /// Each cluster's probe grid rows, where it has one ([`Self::set_boxes`]).
     boxes: Vec<Option<[[f32; 4]; 2]>>,
-    last: Option<SkyFollow>,
+    /// Diffuse wall light at the authored sun, where the level provides it.
+    wall_light: Vec<Option<[f32; 3]>>,
+    last: Option<(SkyFollow, [f32; 3], f32)>,
     overrides: std::collections::BTreeMap<usize, ClusterOverride>,
     outdoor: GpuCluster,
     generation: u64,
@@ -513,18 +517,24 @@ impl ClusterSet {
             records: vec![GpuCluster::default(); fixed.len()],
             boxes: vec![None; fixed.len()],
             fixed,
+            wall_light: Vec::new(),
             last: None,
             overrides: Default::default(),
             outdoor: GpuCluster::default(),
             generation: 0,
             override_generation: 0,
         };
-        set.fill(&SkyFollow::default());
+        set.fill(&SkyFollow::default(), [1.0; 3], 0.0);
         set.last = None;
         set
     }
 
-    fn fill(&mut self, sky: &SkyFollow) {
+    pub(crate) fn set_wall_light(&mut self, light: Vec<Option<[f32; 3]>>) {
+        self.wall_light = light;
+        self.last = None;
+    }
+
+    fn fill(&mut self, sky: &SkyFollow, tint: [f32; 3], night: f32) {
         let exposure = finite(sky.exposure, 1.0).max(0.0);
         let sun = clean(sky.light).map(|v| v * exposure);
         {
@@ -546,12 +556,23 @@ impl ClusterSet {
                 down = std::array::from_fn(|k| clean(d)[k].max(floor[k] * 0.5));
             }
             let scale = ov.and_then(|o| o.bounce).map_or(1.0, |s| finite(s, 1.0).clamp(0.0, MAX_BOUNCE_SCALE));
-            let b = bounce(f.openness, sky).map(|v| v * scale);
+            let mut b = bounce(f.openness, sky).map(|v| v * scale);
             let lights = Self::record_lights(f, ov);
             if ov.and_then(|o| o.hemi).is_none() {
                 let fill = light_fill(f.openness, lights.iter().map(|(l, _)| l));
                 up = std::array::from_fn(|k| up[k] + fill[k]);
                 down = std::array::from_fn(|k| down[k] + fill[k] * 0.5);
+                // The wall estimate includes the room's diffuse bounce and
+                // lamp fill. Keep direct lights, probe detail and the live
+                // sun separate. Fade back to the night model at dusk.
+                if let Some(Some(wall)) = self.wall_light.get(i) {
+                    let mix = |h: [f32; 3]| std::array::from_fn(|k| {
+                        wall[k] * tint[k] * exposure * (1.0 - night) + h[k] * night
+                    });
+                    up = mix(up);
+                    down = mix(down);
+                    b = b.map(|v| v * night);
+                }
             }
             let mut rows = [[0.0f32; 4]; 14];
             rows[0] = [up[0], up[1], up[2], 0.0];
@@ -700,11 +721,16 @@ impl ClusterSet {
     /// whether the records changed (an unchanged `sky` is a no-op), that
     /// is, whether to upload again.
     pub fn follow(&mut self, sky: &SkyFollow) -> bool {
-        if self.last.as_ref() == Some(sky) {
+        self.follow_tinted(sky, [1.0; 3], 0.0)
+    }
+
+    pub(crate) fn follow_tinted(&mut self, sky: &SkyFollow, tint: [f32; 3], night: f32) -> bool {
+        let key = (*sky, tint, night);
+        if self.last == Some(key) {
             return false;
         }
-        self.fill(sky);
-        self.last = Some(*sky);
+        self.fill(sky, tint, night);
+        self.last = Some(key);
         self.generation += 1;
         true
     }
@@ -1320,6 +1346,24 @@ mod tests {
         let b = set.records()[0];
         assert!((b.sun()[0] - 2.0 * a.sun()[0]).abs() < 1e-5);
         assert!((b.upper()[2] - 2.0 * a.upper()[2]).abs() < 1e-5);
+    }
+
+    #[test]
+    fn a_shaded_wall_keeps_its_daylight_when_the_probes_arrive_and_follows_the_sky() {
+        let mut set = ClusterSet::new(&[ClusterFixed::default(), ClusterFixed::default()]);
+        let sky = SkyFollow { hemisphere: [[0.2; 3], [0.1; 3]], ..Default::default() };
+        let wall = [0.08, 0.09, 0.14];
+        set.set_wall_light(vec![Some(wall)]);
+        set.follow(&sky);
+        let fallback = set.records()[1];
+        let fill = gi_header(Some([1; 3])).rows[1][2];
+        assert_eq!(set.records()[0].upper().map(|v| v * fill), wall);
+        assert_eq!(set.records()[0].ground(), wall);
+        assert!(set.follow_tinted(&sky, [0.5; 3], 0.0));
+        assert_eq!(set.records()[0].upper(), wall.map(|v| v * 0.5));
+        assert_eq!(set.records()[1], fallback);
+        assert!(set.follow_tinted(&sky, [0.5; 3], 1.0));
+        assert_eq!(set.records()[0], fallback);
     }
 
     #[test]
