@@ -1310,6 +1310,10 @@ fn build_report(inner: &Inner, s: &State) -> Report {
         );
         report.set_phantom_costs(now.phantom.since(start.phantom));
         report.tick_phases = tick_phases(&start.ticks, &now.ticks);
+        if let Some(phases) = &mut report.tick_phases {
+            let outside = now.outside.since(start.outside);
+            phases.set_outside(outside.gaps, outside.slices, outside.preemptions, outside.rows());
+        }
     }
     let mut lean = s.lean.clone();
     lean.setup = Some(s.setup.phases(s.first_tick.unwrap_or_else(Instant::now)));
@@ -1468,6 +1472,7 @@ struct Costs {
     phantom: sim_bench::metrics::PhantomCosts,
     /// The tick driver's ledger (`sim_bridge::tick::ledger`): time per phase.
     ticks: engine::sim_tick::Ledger,
+    outside: timeline::sim_loop::Totals,
 }
 
 fn costs_now() -> Costs {
@@ -1477,6 +1482,7 @@ fn costs_now() -> Costs {
         fixups: (w.windows > 0).then_some(w.fixups),
         phantom: crate::bot_glue::phantom_build_costs(),
         ticks: sim_bridge::tick::ledger(),
+        outside: timeline::sim_loop::totals(),
     }
 }
 
@@ -1631,6 +1637,14 @@ impl hooks::Feature for SimMetrics {
 
     fn build(&self, b: &mut hooks::Builder) -> std::result::Result<(), hooks::BuildError> {
         hosted::install(b, Arc::clone(&self.sim))?;
+        // Extra observer transfers can perturb the logical schedule. Keep the
+        // detailed guest breakdown opt-in, independently of the host clock.
+        if b.switches().implementation("sim.loop-items", false) {
+            for &(point, row) in crate::frame_items::ITEMS {
+                b.raw().observe_before(point, "sim: loop entry", move |_| timeline::sim_loop::enter(row));
+                b.raw().observe_after(point, "sim: loop exit", move |_| timeline::sim_loop::exit(row));
+            }
+        }
         let policy = match self.film_playback {
             Some(playback) => film_state::policy(&self.sim, playback),
             None => hooks::SnapshotPolicy::Stateless,
@@ -1709,6 +1723,7 @@ impl hooks::Feature for SimMetrics {
         // components when the report has them.
         let havok_digest = full_detail && me.matched.config.components != Some(false);
         b.frame().on_tick("sim: tick sample", move |o| {
+            let _report = timeline::sim_loop::work("report");
             if !matches!(me.lock().phase, Phase::Playing | Phase::Binding) {
                 return;
             }
@@ -1727,6 +1742,7 @@ impl hooks::Feature for SimMetrics {
                 }
                 return;
             }
+            let snapshot_time = timeline::sim_loop::work("snapshot");
             let snap = if projected {
                 telemetry::sim_snapshot(&g)
             } else {
@@ -1743,10 +1759,12 @@ impl hooks::Feature for SimMetrics {
                 .filter(|p| *p != 0)
                 .and_then(|p| g.u8(p + telemetry::layout::GAME_ENDED).ok())
                 .is_some_and(|b| b != 0);
+            drop(snapshot_time);
             // With arena verification on, also hash it in fixed blocks so a
             // divergence names the first differing block.
             let mut arena_blocks = Vec::new();
             let arena = arena_buffer.as_ref().and_then(|buffer| {
+                let _arena = timeline::sim_loop::work("arena_hash");
                 let mut bytes = buffer.lock().unwrap_or_else(|e| e.into_inner());
                 lockstep::hash_sim_blocks(
                     &g,
@@ -1761,14 +1779,20 @@ impl hooks::Feature for SimMetrics {
                 None => (None, None),
             };
             // A handful of reads (docs/live/sim-bench/sim.md §6, `guest_census`).
-            let census = crate::sim_census::read(&*g);
+            let census = {
+                let _census = timeline::sim_loop::work("census");
+                crate::sim_census::read(&*g)
+            };
             let voice_tick = audio.as_ref().map(|_| {
                 snap.as_ref()
                     .map(|s| s.tick)
                     .unwrap_or_else(|_| telemetry::game_tick(&g).unwrap_or(0)) as u32
             });
             let havok = havok_digest
-                .then(|| live_telemetry::havok_agents::digest::read(&*g).ok())
+                .then(|| {
+                    let _heap = timeline::sim_loop::work("heap_digest");
+                    live_telemetry::havok_agents::digest::read(&*g).ok()
+                })
                 .flatten();
             drop(g);
             let voice_events = audio.as_ref().zip(voice_tick)
@@ -1803,14 +1827,18 @@ impl hooks::Feature for SimMetrics {
                     }
                     let resets = s.tally.resets();
                     let tick = sample.tick;
-                    s.tally
-                        .tick_hashed(sample, state_hash::gameplay(&snap, rng), arena);
+                    let gameplay = {
+                        let _hash = timeline::sim_loop::work("gameplay_hash");
+                        state_hash::gameplay(&snap, rng)
+                    };
+                    s.tally.tick_hashed(sample, gameplay, arena);
                     s.tally.tick_census(tick, &census);
                     // `components = false` in the match file leaves the
                     // breakdown out (a timing arm); the digests above stay.
                     // `detail = "training"` or "spatial" leaves it out too,
                     // with all but a sparse few of the digests.
                     if full_detail && me.matched.config.components != Some(false) {
+                        let _components = timeline::sim_loop::work("components");
                         let mut components = state_hash::components(&snap, rng);
                         if let Some(events) = voice_events {
                             components.push(("sound.voices".into(), events));

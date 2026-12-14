@@ -140,6 +140,30 @@ driver's mean ms per tick over the match: `tick_ms_per_tick`,
 `phases`, the 27 phases in retail order as `{name, ms_per_tick}`
 (docs/engine/sim-rewrite.md, "The tick driver").
 
+`tick_phases.outside` measures each complete gap from the return of
+`sim_tick::run_rows` to the next call (`timeline::sim_loop`, started by
+boot on the machine thread). Its `rows` are exclusive ms per gap and
+sum to `ms_per_gap`. Add the signed `boundary_ms_per_tick` to reconcile
+with `loop_ms_per_tick - tick_ms_per_tick`. The entry spans include the
+first sampled body where the tick totals include the last, and the two
+clocks bracket the driver a few instructions apart.
+
+| Rows | Scope |
+|---|---|
+| `start_rows`, `end_rows`, `water`, `poses`, `sound_phase`, `idle_record` | Work around the driver, including both pose passes |
+| `snapshot`, `census`, `gameplay_hash`, `heap_digest`, `arena_hash`, `components`, `report` | Observation, verification and remaining tally work |
+| `bots`, `phantom` | Only pad sampling and action builds outside the driver. The corresponding `wall` totals include gathers inside the driver too |
+| `scheduler`, `pacer`, `other_threads`, `xapi`, `audio_clock`, `host` | Machine and DPC work, pacing, other guest threads, input, DirectSound and remaining host work. `slices` counts guest slices starting in a gap and `preemptions` counts those reported in a gap |
+| `frame_wait`, `guest` | Skipped frame wait checks and the remaining game thread slice, including guest dispatch and hooks |
+
+The optional [loop item observers](../../runtime/switches.md) split
+`guest` by `game-core/src/frame_items.rs`, including `network_receive`,
+`network_send`, frame input, camera and sound. Their rows stay zero
+without the observers. Keep the same observer setting across arms.
+
+A guest scope pauses during another thread's slice and the host pumps.
+No report work after the last tick or before the first counts.
+
 With `H2_DISPATCH_STATS=1`, the report includes `dispatch_per_tick`
 for the observed match interval. It records the CALLs, JUMPs, RESUMEs,
 RETURNs, STOPs and FAULTs that native generated handlers hand back to the
@@ -163,7 +187,9 @@ so accuracy can exceed 1.
 
 Each phantom's `weapon_accuracy` rows count shots the multiplayer weapon
 stats register and shots the game credits with a hostile hit. The reporting
-code identifies the fired weapon. The decision range to the bot's visible
+code identifies the fired weapon.
+
+The decision range to the bot's visible
 target at fire is close (under 3 world units), mid (3 to under 12), long
 (12 and above) or unknown. A delayed projectile keeps its firing range.
 Pellets and splash from one registered shot can earn one hit.
@@ -171,7 +197,9 @@ Pellets and splash from one registered shot can earn one hit.
 `crates/extensions/game-core/src/bot_accuracy.rs` observes `WEAPON_STAT_BUCKET`.
 The shot registration at `0x15cca0` stores a 16-bit shot ID, reporting code
 and tick in one of eight entries per shooter. It looks up the weapon bucket
-at `0x15cd65` before incrementing weapon statistic 4. The hit path at
+at `0x15cd65` before incrementing weapon statistic 4.
+
+The hit path at
 `0x15cd90` checks hostility and matches a pending shot ID before its lookup
 at `0x15ce40`, increments statistic 5 and invalidates the entry. The rows
 follow these same slots across weapon switches and report hits divided by
@@ -289,6 +317,7 @@ The store file (`<map>.h2store`) contains a 24-byte header, a sorted
 range index and the recorded bytes. Version 1 of the index pads bulk
 ranges to the same offset within a 4 KiB page as their logical map
 offset. The reader also accepts packed version 0 indexes.
+
 `vfs::SimStoreBackend` maps the file read-only. The configured editor
 and server map layers take precedence. The guest sees the original
 logical file length, and an unreadable store fails its reads.
@@ -298,11 +327,14 @@ or contiguous store range can supply whole pages directly to guest RAM.
 On macOS, boot selects a dedicated paged RAM mapping when this read path
 is enabled. Ordinary play and the light profile's copy control use the
 usual heap backing. Flat RAM keeps its separate aliasable mapping.
+
 The kernel attempts one mapping for the full NtReadFile request, before
 dividing a copied read into 64 KiB chunks. At least 16 whole host pages
 must fit. The physical destination and file offset must have the same
 remainder modulo the host page size. Partial edge pages are copied,
-and guest writes to a mapped page are private to that process. Flat
+and guest writes to a mapped page are private to that process.
+
+Flat
 RAM aliases, access traps, HLE write capture, mutable files and composed
 map streams take the ordinary copy path. The host reports the first
 refusal for each reason on stderr. See [the switch registry](../../runtime/switches.md)
@@ -338,7 +370,9 @@ batches.
 `ttk_kills` and `ttk_ticks` are the time to kill. A fight is a player's
 hits with damage on one opponent, none more than 150 ticks after the
 last. When the player kills that opponent, the ticks from the fight's
-first hit to the kill are one sample. `ttk_ticks` is the mean over
+first hit to the kill are one sample.
+
+`ttk_ticks` is the mean over
 `ttk_kills`. A kill in one hit counts as 0 ticks. A kill with no damage
 report from the killer on the victim (a fall the killer caused) has no
 sample.

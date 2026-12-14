@@ -2347,6 +2347,7 @@ fn run_configured(
     // Seal the game in play's film even when the loop below exits by error
     // or panic, skipping its teardown (`theater::Session::seal_on_drop`).
     let _film_seal = film.as_ref().and_then(|f| f.seal_on_drop());
+    let _loop_clock = sim_mode.as_ref().map(|_| timeline::sim_loop::start());
     let first_slice = 0;
     let mut next_slice = 0;
     while next_slice < opts.max_slices {
@@ -2440,6 +2441,7 @@ fn run_configured(
         if let Some(x) = &xa
             && timeline::host::INPUT
                 .time(|| {
+                    let _input = timeline::sim_loop::host("xapi");
                     xapi::service_input(
                         &loaded.runtime,
                         x,
@@ -2495,7 +2497,10 @@ fn run_configured(
             p.after_slice(&m, &plan, || snap_host.blockers());
         }
         if let Some(a) = &ds
-            && let Err(e) = dsound_glue::advance(a, &k)
+            && let Err(e) = {
+                let _clock = timeline::sim_loop::host("audio_clock");
+                dsound_glue::advance(a, &k)
+            }
             && audio_errors.len() < 8
         {
             audio_errors.push(format!("slice {slice}: {e}"));

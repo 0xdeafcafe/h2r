@@ -302,7 +302,10 @@ pub async fn gather_with(
         }
         let faults = minor_faults();
         let started = Instant::now();
-        let outcome = builder.sample_checked(main, cpu, seat);
+        let outcome = {
+            let _build = timeline::sim_loop::work("phantom");
+            builder.sample_checked(main, cpu, seat)
+        };
         BUILD_NS.fetch_add(elapsed_ns(started), Ordering::Relaxed);
         add(&MINOR_FAULTS, minor_faults().saturating_sub(faults));
         outcome
