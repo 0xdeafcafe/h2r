@@ -1272,6 +1272,16 @@ fn test_page() {
     result[0] = xps_dl_daylight(page, n, fixed.y);
     result[1] = xps_dl_daylight(page, n, moving.y);
 }
+
+@compute @workgroup_size(1)
+fn test_bounce() {
+    // The face sees only the ground hemisphere and ground bounce.
+    let n = vec3f(0.0, 0.0, -1.0);
+    let p = vec3f(0.0);
+    result[0] = vec4f(xps_dl_light(0u, p, n, 0.0), 1.0);
+    xps_sun.info[2].w = -1.0;
+    result[1] = vec4f(xps_dl_light(0u, p, n, 0.0), 1.0);
+}
 "#);
     common::check(&source);
     let stride = psh::DYNAMIC_CLUSTER_STRIDE / 4;
@@ -1293,6 +1303,15 @@ fn test_page() {
     records[3] = 0.0;
     records[header + 8..header + 11].fill(0.03);
     assert_eq!(run(&records, 0.0)[..4], [0.125, 0.25, 0.75, 1.0], "indoor spill survives night");
+
+    let dim = wgpu::TextureViewDimension::D3;
+    let view = gpu.texture(dim, (1, 1, 1), &[[0; 4]]);
+    let atlas = common::GpuTexture { binding: psh::DYNAMIC_GI_BINDINGS[0], view, dim };
+    records[4..7].fill(0.125); // ambient
+    records[8..11].copy_from_slice(&[0.5, 0.25, 0.125]); // warm bounce
+    let got = gpu.run_with_textures(&source, "test_bounce", 0, &[0; 16], &records, 8, 1, &[atlas]);
+    assert_eq!(got, [0.625, 0.375, 0.25, 1.0, 0.125, 0.125, 0.125, 1.0],
+        "sunset removes the warm bounce without removing the ground hemisphere");
 }
 
 #[test]
