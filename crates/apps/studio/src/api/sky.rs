@@ -66,19 +66,22 @@ impl Provider for SkyApi {
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
-        let p = P(params);
-        Some(match method {
-            m::SKY_LIST => (|| lib::list(app, p.opt_str("query")?, p.opt_str("family")?).map_err(rpc))(),
-            m::SKY_GET => (|| lib::get(app, p.str("name")?).map_err(rpc))(),
-            m::SKY_SET => (|| {
-                let name = p.str("name")?.to_owned();
-                lib::set(app, &name, params).map_err(rpc)
-            })(),
-            m::SKY_REVERT => (|| lib::revert(app, p.str("name")?).map_err(rpc))(),
-            m::SKY_SAVE => (|| lib::save(app, p.str("name")?).map_err(rpc))(),
-            m::SKY_NEW => new(app, &p),
-            _ => return None,
-        })
+        match method {
+            m::SKY_LIST | m::SKY_GET | m::SKY_SET | m::SKY_REVERT | m::SKY_SAVE | m::SKY_NEW => Some(dispatch(app, method, params)),
+            _ => None,
+        }
+    }
+}
+
+fn dispatch(app: &mut App, method: &str, params: &Value) -> Reply {
+    let p = P(params);
+    match method {
+        m::SKY_LIST => lib::list(app, p.opt_str("query")?, p.opt_str("family")?).map_err(rpc),
+        m::SKY_GET => lib::get(app, p.str("name")?).map_err(rpc),
+        m::SKY_SET => lib::set(app, p.str("name")?, params).map_err(rpc),
+        m::SKY_REVERT => lib::revert(app, p.str("name")?).map_err(rpc),
+        m::SKY_SAVE => lib::save(app, p.str("name")?).map_err(rpc),
+        _ => new(app, &p),
     }
 }
 
