@@ -1095,7 +1095,9 @@ paths in "What exists":
    each, the key `workspace::cache_key`), its runs' bytes, with a
    `.json` receipt holding the full key, the splice's hash and where
    each run goes; a second read is a cache hit, and a changed map,
-   package or builder builds anew. Test:
+   package or builder builds anew. The tidy sweep keeps the entry of
+   each map used last, under a cap
+   ([storage.md](../../runtime/vfs/storage.md), "The packages cache"). Test:
    `crates/tools/workspace/tests/streamed_rewrite.rs` (a 200 MiB map,
    byte-equal to the buffered build, peak memory bounded). A map that fails to
    build is served unchanged and named once on stderr; a package refused

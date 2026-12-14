@@ -391,13 +391,41 @@ The code is `crates/games/h3-import/src/h3_store_console.rs`. The shape is the H
 | placed objects, skies and library | Up to four workers share the resource index and cached pages. The same queue as Halo 1 commits results in source order, with placements first. When a shared model needs a different collision layout, the writer rebuilds that chain with its own tag keys. |
 | structure BSPs | Single structures use the open map. For larger scenarios the shared Halo 1 and Halo 3 import queue runs up to four workers, each with an independent disc reader and a common resource index. The importer writes tags, water packs, variants and losses in scenario order. |
 | consecutive texture packs | `textures::BspPacks` moves decoded mip buffers between successive structures of one map when bitmap path, frame index and layout match. Each structure has its own checksum, material list and diagnostics. Failed reads are retried |
-| lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`, so the maps do not share state; their errors are recorded in the store afterwards, in map order |
+| lightmap bundles and texture packs | alongside shared character and glyph export, one job per map on up to 4 threads (`h3_store_import::run_jobs`): each job opens the map's set again and writes only its own files under `<data>/lightmaps` and `<data>/materials`; the maps share only the table of written packs a pack of the same maps clones ("Texture pack copies"); their errors are recorded in the store afterwards, in map order |
 | shared campaign characters | The cast index selects a source for each role by tag path. Shared diagnostics appear under `shared-<source>` and count towards the error total without adding a level or changing a requested map’s counts. A source exported in this pass reuses its own bitmap writes and successful sound keys. Its bitmap and sound errors are retained under both scopes and counted once when the source map is requested. A cached selection that omits that map still reports the shared errors. Skipped, incomplete and unselected sources read their own resources. The timing summary counts the cast step separately. |
 | shared default bitmaps | a bitmap under `shaders\default_bitmaps\` met again in the import is the same tag in the same shared map: it is counted as reused, or as left out again, and is not decoded (`Run::memo`) |
 
 A bitmap's reuse is decided from the bytes it converts to, so only a bitmap known to be identical in every map can skip the decode.
 
 Lightmap and texture pack wall time overlaps the shared character step. The importer waits for both before recording completed campaign sources.
+
+### Texture pack copies
+
+A composed campaign writes one texture pack per collision slot of a zone (`<stem>-bsp<N>`) and one per source BSP (`<stem>-source-bsp<N>`). The slots of one zone, and often a source BSP and a slot, hold the same maps, so their files differ only in the structure checksum (bytes 8 to 12 of the [pack header](materials.md#the-texture-pack)). Outskirts' slot 1 and slot 2 packs are 394 MB each and match from byte 12 on.
+
+`h3_store_packs::PackFiles` writes every pack of one import. It keeps the SHA-256 of each written pack's bytes without the checksum.
+
+| A pack whose bytes | Is written as |
+|---|---|
+| match an earlier pack's apart from the checksum | a clone of that file to `textures.h2tp.tmp` beside the target (APFS `clonefile`, so the two share their blocks; a plain copy on a volume or system without clones), its own checksum written over the clone's, renamed into place |
+| match no earlier pack | in full, to the same temporary file, renamed into place |
+
+Each slot and source keeps a file of its own, because readers open packs by path. A file written over with other maps stops being a clone source. The browser's file system has no clones, so there every pack is written in full. The pack's line in `import.log` names the file it was cloned from. Tested by `a_cloned_texture_pack_reads_back_identical_to_a_full_write`.
+
+### Write failures
+
+A write that fails (a full disk, a blocked directory) names the tag, the file and the OS error, and removes only its own temporary file. The store's writes (`h1_store::store::write_atomic`) name the file under the store: `store I/O: <file>: No space left on device (os error 28)`.
+
+| What failed | The map's `not imported:` reason |
+|---|---|
+| a structure BSP's `sbsp` or `ltmp` | `composing the opening: <stem>: BSP <n> is missing for zone <z>: <key>: store I/O: <file>: <OS error>`, or `<stem>: opening BSP 0 did not convert: <key>: ...` for a single opening |
+| a source lightmap bundle or texture pack of an opening BSP | `opening BSP <n> (checksum <c>) not written: <ltmp key>: texture pack: <file>: <OS error>` (or `lightmap bundle: ...`), one clause per BSP |
+| a bundle and pack that carry another checksum | `opening BSP <n>: its lightmap bundle and texture pack carry checksum <c>, the structure <s>` |
+| an opening BSP with no bundle or pack and no recorded failure | `opening BSP <n> (checksum <c>): no lightmap bundle or texture pack was built` |
+| a composed slot's texture pack | `scenario refused: <stem>: <ltmp key>: texture pack of slot <n>: <file>: <OS error>` |
+| the refusal's own commit, after any of the above | the cause first, then `; refusing the level failed too: store I/O: <file>: ...` and `; recording its errors failed too: ...` |
+
+The campaign receipt stays strict: a level with any of these is refused and not stamped, so the next run converts it again. `each_map` prints an error's causes once each (`h3_store_import::error_text`). Tested by `campaign_receipt_tells_a_failed_write_from_a_wrong_checksum`, `a_failed_tag_write_and_a_failed_refusal_both_reach_the_map_report` (an injected failing tag write and a store whose commits fail) and `a_texture_pack_that_does_not_write_names_its_path_and_leaves_no_temporary`.
 
 ### Losses
 
@@ -440,6 +468,17 @@ Steps per map, each put under `halo3\` into the Halo 3 store (`Store::open_game(
 The command in `crates/apps/cmd-h1/src/h3_store_import.rs` parses native paths and flags. It calls the same `h3_import::h3_store_import::import` as the browser. Both hosts open independent cursors through `h1_import::disc::DiscRef`.
 
 The map list is tested on an invented disc with the retail listing (`the_default_maps_are_every_multiplayer_map_on_the_disc`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list the eleven maps with their menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes).
+
+### Stale BSP folders
+
+A converter that composes a level differently, or a level with fewer BSPs, leaves `<data>/materials/<map>-bsp<N>/` and `<map>-source-bsp<N>/` folders the next import does not write. After a map imports with no failure, `h3_store_bsp_dirs::sweep` removes that map's folders under `<data>/materials/` that the run wrote nothing into.
+
+| Case | Removed |
+|---|---|
+| every BSP of the deferred packs' output (`<map>`, or `<map>-source` for a composed campaign) has a folder written this run | each of the map's `-bsp<N>` and `-source-bsp<N>` folders with no file written this run, each named on the console |
+| a BSP's lighting or texture pack did not write, the map failed or was refused, or the map had no deferred job | nothing |
+
+Lightmap bundles under `<data>/lightmaps/` are left alone: our own bakes share those folders, and `Bundle::superseded` already replaces an import's earlier bundle.
 
 ## Not verified
 

@@ -10,8 +10,10 @@ use overload::{device, object, position};
 
 pub(super) fn bind(root: &Block) -> Result<()> {
     let names = table(root, OBJECT_NAMES, OBJECT_NAME_STRIDE as usize)?;
+    // Both are scenery with physics in the source: the conversion writes
+    // them as crates, and the generic object operations take either.
     for (name, index) in [SCREEN, BARRIER] {
-        require_object(root, index, name, object_type::SCENERY)?;
+        require_scenery_or_crate(root, index, name)?;
     }
     let rows = table(root, block(BlockKind::Machines).offset, MACHINE_PLACEMENT)?;
     for (name, index) in [DOOR, PELICAN] {

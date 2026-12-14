@@ -331,6 +331,8 @@ The mission dispatches the escape encounters in order. Hall C Return follows Rea
 | Halls A and B Return | 83 | Request the entry save |
 | Pelican Hill Return | 85 | Request the entry save and wake `110_hc_mission_won` before the encounter’s AI wait |
 
+The screen `big_screen` (127) and the blockage `blockage_03` (85), like the reactor's `blockage_01` and `blockage_02`, are scenery with physics in the source, which the object conversion writes as crates ([objects.md](objects.md#crates)). Their bindings accept a scenery or crate name row whose placement in that block names it back, and refuse any other type, a missing placement row and a broken back-reference (`opening_threads::require_scenery_or_crate`). The script's generic `object_destroy` and `object_create_anew` take either.
+
 The complete route requests 61 saves. The two Halls A and B saves that depend on an AI count or a hallway volume remain unlinked. They do not guard the next dispatch.
 
 Extraction requires the original Pelican machine `ptest5` and a player in `vol_inside_pelican` (93), polled every five ticks. The approach volumes do not satisfy the wait. Boarding finishes objective 2 and runs the fade, actor cleanup and non-playtest `end_mission` shared with Floodgate.

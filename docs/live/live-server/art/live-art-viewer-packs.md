@@ -182,7 +182,9 @@ with the Halo 2 disc's shared maps.
   `--installed DATA` names (default: the one `h2 play` uses);
   `h2 play --live-local` reads the default data root. Campaign levels are
   `<data>/campaigns/halo1/<level>.map`, named by that folder's
-  `campaign.toml` and pictured by its `cards/<level>.png`. Multiplayer maps
+  `campaign.toml` and pictured by its `cards/<level>.png`; the store import
+  removes those maps for the levels the store holds, which are drawn as
+  [Store levels](#store-levels). Multiplayer maps
   are the `<data>/maps/<dir>/manifest.toml` packages with a variant whose
   `origin.game` is `halo1`: the Halo 1 sandbox's map (`h1/`) when there is
   one, else the first (the level is the same in both), named and pictured
@@ -249,7 +251,10 @@ under `<data>/live-art-levels/` for the run and removes it after.
 - **Manifest.** The entry carries `"game": "halo1"` or `"halo3"` and
   `"name"` (the level's English name from `LevelInfo`, else any language it
   has). `map/<stem>/preview` is `level_store::preview_path`'s picture, as
-  stored; a level without one lists it under `skipped`. Store levels are not
+  stored; a Halo 1 campaign level without one takes its card from the
+  import, `<data>/campaigns/halo1/cards/<level>.png`
+  (`live_store_levels::preview`), so its art needs no converted `.map`. A
+  level with neither lists it under `skipped`. Store levels are not
   in the catalogue (`catalog.json`).
 - **Cache key.** Each level's header, size and image build id (what it was
   built from: tags, sandbox, packages) join the art's cache key, so a

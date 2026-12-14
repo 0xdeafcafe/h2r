@@ -561,6 +561,9 @@ pub struct LevelInputs<'a> {
     pub open: &'a (dyn Fn() -> Result<MapSet<SourceReader>, String> + Sync),
     /// Root for the composed campaign texture pack.
     pub data: &'a Path,
+    /// The texture packs this import wrote: a slot pack of the same maps
+    /// clones one ([`crate::h3_store_packs`]).
+    pub packs: &'a crate::h3_store_packs::PackFiles,
     /// Required for campaign and forbidden for multiplayer.
     pub campaign: Option<&'a Campaign>,
     /// The checkout's `content` folder.
@@ -823,7 +826,7 @@ fn convert_and_enter<R: Read + Seek>(
             let initial = h3_convert::textures::pack(set, 0, b.checksum, &methods)
                 .map_err(|e| format!("{stem}: direct opening pack: {e}"))?;
             let path = level_packs::texture_pack::path_for(inputs.data, &stem, 0);
-            initial.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            inputs.packs.write(&initial.pack, &path).map_err(|why| format!("{}: opening texture pack: {why}", b.ltmp))?;
             objects.losses.extend(initial.losses.into_iter().map(|why| (b.ltmp.clone(), format!("opening texture pack: {why}"))));
         }
         // Collision partitions of one zone share their render layout. A
@@ -845,7 +848,8 @@ fn convert_and_enter<R: Read + Seek>(
                 }
                 pack.pack.structure_checksum = current.structure.checksum;
                 let path = level_packs::texture_pack::path_for(inputs.data, &stem, base + index as u16);
-                pack.pack.write(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+                inputs.packs.write(&pack.pack, &path)
+                    .map_err(|why| format!("{}: texture pack of slot {}: {why}", current.structure.ltmp, base + index as u16))?;
             }
             first += slots.len();
             let k = geometry.structure.ltmp.clone();
