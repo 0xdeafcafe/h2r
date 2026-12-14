@@ -263,6 +263,12 @@ The lakes and pools do not share the ocean's combine: a lake's or pool's mirror 
 
 #### The probe
 
+`render.param` exposes `reflections.probe_interval` for measuring the
+cost of live world materials independently of water. Zero selects their
+authored reflections. Values 1 through 8 set the frames between face
+updates when the material alone requests a cube. The default is 1.
+Split-screen views take turns on update frames.
+
 Visors, glass and metal on objects (Master Chief's and the Elites' helmets in cutscenes, other players, a vehicle's glass) reflect mostly what is behind the camera or off screen, which the march cannot find. Under Full in a campaign (solo or co-op) their marked cube fetches fall back to a live cube of the world around the camera before the material's own cube. Halo 2 multiplayer objects keep the march and then the cube.
 
 At Planar and Full, an opaque world material can request a live cube through `ShaderFamily::live_probe`. `WorldSelection` carries the request to `Stage::live_probe` only when the view selects such a material. The family uses an existing probe where available. Otherwise all requesting views share a budget of **one 128 × 128 face per frame**. Both eyes share the cube at their midpoint. The material keeps its authored environment until the six faces are complete, including after a cut, a jump beyond four units or a break in demand.

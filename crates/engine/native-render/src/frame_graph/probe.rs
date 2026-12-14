@@ -290,6 +290,17 @@ impl Schedules {
         &mut self.views[n].1
     }
 
+    /// Advance round robin only when a face is actually drawn. Otherwise
+    /// an even interval and two views would starve the second player.
+    fn family_turn(&mut self, views: usize, interval: u8) -> Option<usize> {
+        if interval == 0 || !self.frame.is_multiple_of(u64::from(interval)) {
+            return None;
+        }
+        let turn = self.family_next % views;
+        self.family_next = (turn + 1) % views;
+        Some(turn)
+    }
+
     /// The probes of `sites` this frame, `cut` when the scene is a cut.
     /// A Halo 2 level's one site keeps its view's [`Schedule::faces`]; a
     /// Halo 1 level's (`halo1`) share the [`Rota`]. Within the two-eye
@@ -320,8 +331,7 @@ impl Schedules {
         self.family_only = family_only;
         let plan = |s: &Site, faces: Vec<u8>, ready: bool| ProbePlan { at: s.at, view: s.view, centre: s.centre, camera: s.camera, faces, ready };
         let plans: Vec<ProbePlan> = if family_only {
-            let turn = self.family_next % sites.len();
-            self.family_next = (turn + 1) % sites.len();
+            let turn = self.family_turn(sites.len(), crate::hot_params::probe_interval());
             sites.iter().enumerate().map(|(i, s)| {
                 // A cut or teleport invalidates all six faces. The main
                 // pass uses its authored cube while we refill this one.
@@ -331,7 +341,7 @@ impl Schedules {
                 }
                 let ready = self.tally(s.view).drawn_at.iter().all(Option::is_some);
                 let mut faces = Vec::new();
-                if i == turn {
+                if Some(i) == turn {
                     let schedule = self.of(s.view);
                     faces.push(schedule.next);
                     schedule.next = (schedule.next + 1) % 6;
@@ -497,6 +507,7 @@ pub(crate) struct Site {
 /// A material requesting a shared world probe at Planar or Full.
 fn requests(op: &FrameOp) -> bool {
     matches!(op, FrameOp::Stage { slot, stage } if slot.slot == Slot::Opaque && stage.live_probe())
+        && crate::hot_params::probe_interval() != 0
 }
 
 pub(super) fn share_eyes(ops: &[FrameOp], scene: &FrameScene, options: RenderOptions) -> bool {
@@ -1275,6 +1286,17 @@ mod tests {
         let existing = sites(&ops, &cameras(), full(), &campaign(), None);
         assert_eq!(existing.len(), 1);
         assert!(!existing[0].family_only);
+    }
+
+    #[test]
+    fn a_throttled_cube_does_not_starve_split_screen_views() {
+        let mut s = Schedules::default();
+        let turns: Vec<_> = (0..8).map(|frame| {
+            s.frame = frame;
+            assert_eq!(s.family_turn(2, 0), None);
+            s.family_turn(2, 2)
+        }).collect();
+        assert_eq!(turns, [Some(0), None, Some(1), None, Some(0), None, Some(1), None]);
     }
 
     #[test]

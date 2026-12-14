@@ -1046,7 +1046,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             // Opaque material families read the previous complete cube.
             // No probe on a replay, even when this same stage requested it.
             let _binding = stage.live_probe().then(|| {
-                let ready = scene_view && mirrored.is_none()
+                let ready = scene_view && mirrored.is_none() && crate::hot_params::probe_interval() != 0
                     && self.early_rows.iter().any(|(v, rows)| *v == slot.view && rows.probe);
                 probe::bind(if ready { self.targets.probe_view(slot.view) } else { None })
             });
