@@ -126,6 +126,15 @@ also carry a 13-bit field at `key >> 16` that nothing on that path reads.
 
 Every structure surface is keyed exactly once on every retail BSP (V).
 
+Type 6 is not retail's: the engine's live faces (`sim_collision::live_faces`),
+appended to the box query's keys and the level ray's, never emitted by a
+MOPP program. Bit 28 clear is a live hull face (`generation << 16 | slot`,
+generation 12 bits, slot 16); bit 28 set is a terrain patch triangle (`slot
+<< 20 | generation << 13 | cell << 1 | triangle`, 8, 7, 12 and 1 bits).
+Nothing in retail's filter or readers decodes the low 29 bits of a type 6
+key; [havok-structure.md](../../engine/sim-havok/havok-structure.md#live-hull-faces)
+has the keys' life and limits.
+
 ### Diagonals and frame floors (V)
 
 Retail programs place a surface past a diagonal plane by one unit more

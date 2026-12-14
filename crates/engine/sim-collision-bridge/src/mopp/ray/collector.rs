@@ -1,4 +1,4 @@
-//! Entry I's collector callbacks. The walk yields a terminal at its actual
+//! Entry I's collector callbac        live_faces::along(from, to, radius, &mut keys);s. The walk yields a terminal at its actual
 //! interpreter depth. That depth selects the guest stack scratch passed to
 //! the filter, collection and child. [`CollectorCast::next`] describes each
 //! call; [`CollectorCast::run`] answers every one in Rust
@@ -389,7 +389,8 @@ impl<'w> CollectorCast<'w> {
         Ok(key)
     }
 
-    /// The live face keys overlapping the ray's box.
+    /// The live face keys along the ray: hull faces by its box, patch cells by
+    /// the grid walk.
     fn gather_live(&self, g: &impl Memory) -> Result<Vec<u32>, Bail> {
         let mut keys = Vec::new();
         if !live_faces::bodies() {
@@ -413,9 +414,7 @@ impl<'w> CollectorCast<'w> {
         let (from, to) = (at(VM_INPUT)?, at(VM_INPUT + l::INPUT_TO)?);
         // The polygon radius word, as the polygon builder reads it.
         let radius = f32::from_bits(g.u32(POLYGON_RADIUS).map_err(|_| Bail::Fault)?);
-        let min = std::array::from_fn(|k| from[k].min(to[k]) - radius);
-        let max = std::array::from_fn(|k| from[k].max(to[k]) + radius);
-        live_faces::overlapping(min, max, &mut keys);
+        live_faces::along(from, to, radius, &mut keys);
         Ok(keys)
     }
 

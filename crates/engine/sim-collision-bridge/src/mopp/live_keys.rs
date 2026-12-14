@@ -483,4 +483,43 @@ mod tests {
         );
         hulls::publish(Vec::new());
     }
+
+    /// A patch at lattice cell `[0, 0]`, flat at 1 wu.
+    fn flat_patch() -> std::sync::Arc<sim_collision::patches::Grid> {
+        let heights = vec![512u16; 65 * 65];
+        std::sync::Arc::new(sim_collision::patches::Grid::new([0, 0], 0, heights, [0; 64]).unwrap())
+    }
+
+    #[test]
+    fn the_box_query_appends_the_patch_keys_under_its_box_and_the_oriented_query_none() {
+        let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+        hulls::publish(Vec::new());
+        sim_collision::patches::publish(vec![flat_patch()]);
+        assert!(live_faces::any(), "a patch alone is a live face");
+        let mut g = level();
+        // Cells 1 and 2 along each axis: four planar cells, a key each.
+        let (min, max) = ([0.75, 0.75, 0.0], [1.2, 1.2, 2.0]);
+        put_box(&mut g, min, max);
+        let live = faces(min, max);
+        assert_eq!(live.len(), 4);
+        assert!(live.iter().all(|k| k & live_faces::PATCH_BIT != 0));
+        let (_, t) = call(
+            &mut g,
+            BOX_QUERY_RETURN,
+            &[PLAIN, BROKEN, TYPE_2],
+            3 | h::ARRAY_NOT_OWNED,
+        );
+        assert!(t.is_some());
+        let mut want = vec![PLAIN, TYPE_2];
+        want.extend(&live);
+        assert_eq!(keys_of(&g), want);
+
+        let mut g = level();
+        put_box(&mut g, min, max);
+        let (_, t) = call(&mut g, ORIENTED_QUERY_RETURN, &[PLAIN, BROKEN, TYPE_2], 8);
+        assert!(t.is_some());
+        assert_eq!(keys_of(&g), [PLAIN, TYPE_2]);
+        sim_collision::patches::publish(Vec::new());
+        assert!(!live_faces::any());
+    }
 }

@@ -110,10 +110,23 @@ is held (`sim_collision::live_faces::any`).
 
 | Entry | Point | With a face held | Code |
 |---|---|---|---|
-| The key filter pass `0x001eece0` | `HAVOK_LEVEL_KEYS` | Keeps the keys retail's filter `0x001ef3e0` keeps, in order (`ray::callbacks::level_key`), then, called from the box query (return `0x001eea78`), appends `live_faces::overlapping`'s keys for the query box | `sim_collision_bridge::mopp::live_keys` |
-| The child getter `0x001ef950` | `HAVOK_LEVEL_CHILD` | A type 6 key that names a held face is written as the polygon `0x001edd00` writes (`structure::build_live`: flag 1, owner -1, the key as the tail); a stale one is the empty shape; any other key runs the lifted getter | `sim_collision_bridge::mopp::live_child` |
+| The key filter pass `0x001eece0` | `HAVOK_LEVEL_KEYS` | Keeps the keys retail's filter `0x001ef3e0` keeps, in order (`ray::callbacks::level_key`), then, called from the box query (return `0x001eea78`), appends `live_faces::overlapping`'s keys for the query box: hull faces, then the patch triangles under it | `sim_collision_bridge::mopp::live_keys` |
+| The child getter `0x001ef950` | `HAVOK_LEVEL_CHILD` | A type 6 key that names a held face or a live patch triangle is written as the polygon `0x001edd00` writes (`structure::build_live`: flag 1, owner -1, the key as the tail); a stale one is the empty shape; any other key runs the lifted getter | `sim_collision_bridge::mopp::live_child` |
 
-A face key is `6 << 29 | generation << 16 | slot`. Retail's filter has a
+A hull face's key is `6 << 29 | generation << 16 | slot` (generation 12
+bits, slot 16, bit 28 clear). A terrain patch's triangle ([terrain
+patches](../sim-collision/terrain-patches.md)) is a type 6 key with bit 28
+set, `6 << 29 | 1 << 28 | slot << 20 | generation << 13 | cell << 1 |
+triangle` (slot 8 bits, generation 7, cell `row * 64 + column` 12,
+triangle 1), and is computed, not stored: `live_faces::overlapping`, `along`
+and `face` answer it from `sim_collision::patches`. A planar cell is one key,
+triangle 0, a quad of four corners; a bent cell has two keys of three
+corners. A patch edited in place keeps its slot and bumps its generation, so
+a key from before the edit answers as stale. A query writes at most
+`live_faces::MAX_QUERY_KEYS` (2,048) keys: every hull face, then patch keys
+in ascending order up to the limit; the rest count in `Stats::clipped`,
+and `Stats::patch_keys` counts the patch keys written.
+Retail's filter has a
 jump table of five entries (`0x001ef4ec`, types 1 to 5), so a type 6 key
 never goes through it: the pass appends after filtering. The oriented
 query `0x001ee820` (return `0x001ee852`) gets the filtering and no face
@@ -133,8 +146,9 @@ before any read.
 
 Rays. The level's Havok ray (entry I, `0x301800`) walks the tree's keys
 and then, for a collection whose `vt[+0x34]` is the level's getter, yields
-each live face key over the ray segment's box (`live_faces::overlapping`,
-the segment grown by the polygon radius), once per cast and only when
+each live face key along the ray segment (`live_faces::along`: hull faces
+by the segment's box grown by the polygon radius, patch cells by the grid
+walk of the segment, a row at a time), once per cast and only when
 `live_faces::bodies` is set. Each key takes the path a tree key takes: the
 filter if the VM has one, then the child, then the child's ray.
 `ray::callbacks::level_key` keeps a type 6 key that names a held face, and

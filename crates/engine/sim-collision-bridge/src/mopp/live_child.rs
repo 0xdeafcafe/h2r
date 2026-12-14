@@ -421,4 +421,42 @@ pub(crate) mod tests {
             "{n:?} against {p:?}"
         );
     }
+
+    /// A patch at lattice cell `[0, 0]`, every sample at 1 wu but sample
+    /// `(1, 1)`, `bump` 1/512 wu higher: cell 0 is two triangles.
+    fn bent_patch(bump: u16) -> std::sync::Arc<sim_collision::patches::Grid> {
+        let mut heights = vec![512u16; 65 * 65];
+        heights[65 + 1] += bump;
+        std::sync::Arc::new(sim_collision::patches::Grid::new([0, 0], 0, heights, [0; 64]).unwrap())
+    }
+
+    #[test]
+    fn a_patch_key_writes_a_three_corner_polygon_and_a_stale_one_the_empty_shape() {
+        let _lock = FACES.lock().unwrap_or_else(|e| e.into_inner());
+        sim_collision::hulls::publish(Vec::new());
+        sim_collision::patches::publish(vec![bent_patch(8)]);
+        let mut keys = Vec::new();
+        live_faces::overlapping([0.1, 0.1, 0.0], [0.2, 0.2, 2.0], &mut keys);
+        assert_eq!(keys.len(), 2, "a bent cell is two triangles");
+        assert!(keys.iter().all(|k| k & live_faces::PATCH_BIT != 0));
+        let mut g = guest();
+        let (c, t) = call(&mut g, keys[0], SHAPE);
+        assert_eq!(t.unwrap().target_pc, RETURN);
+        assert_eq!((c.eax, c.esp), (SHAPE, SP + 12));
+        assert_eq!(g.u32(SHAPE).unwrap(), POLYGON_VTABLE);
+        assert_eq!(g.u32(SHAPE + 0x10).unwrap(), keys[0]);
+        assert_eq!(g.u32(SHAPE + 0x14).unwrap(), 3, "three corners");
+        assert_eq!(g.u32(SHAPE + 0x18).unwrap(), 1 << 24, "row 0, flag byte 0");
+
+        // The patch is edited: the slot is kept and the key goes stale.
+        sim_collision::patches::publish(vec![bent_patch(9)]);
+        let before = live_faces::stats().stale;
+        let mut g = guest();
+        let (c, t) = call(&mut g, keys[0], SHAPE);
+        assert_eq!(t.unwrap().target_pc, RETURN);
+        assert_eq!((c.eax, c.esp), (SHAPE, SP + 12));
+        assert_eq!(g.u32(SHAPE).unwrap(), data::EMPTY_SHAPE);
+        assert_eq!(live_faces::stats().stale - before, 1, "counted stale");
+        sim_collision::patches::publish(Vec::new());
+    }
 }

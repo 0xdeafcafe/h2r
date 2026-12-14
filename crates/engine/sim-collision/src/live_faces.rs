@@ -1,22 +1,29 @@
-//! The faces of the live hulls ([`crate::hulls`]), each a convex polygon with
+(key >> 29 == KEY_TYPE && key & PATCH_BIT == 0)
+        .then(|| ((key & 0xffff) as u16, ((key >> 16) & GENERATION_MASK as u32) as u16))//! The faces of the live hulls ([`crate::hulls`]), each a convex polygon with
 //! a key that goes stale when its hull goes.
 //!
 //! [`crate::hulls::publish`] hands the set here. Every hull's planes become
 //! face polygons ([`crate::hulls::faces`]); each face holds a slot and the
 //! slot's generation. The key is `KEY_TYPE << 29 | generation << 16 | slot`
-//! (generation 13 bits, slot 16 bits, the split retail uses for a level key's
-//! part field). A hull identical to one already held keeps its slots, so its
+//! (generation 12 bits, slot 16 bits, bit 28 clear). A hull identical to one already held keeps its slots, so its
 //! keys do not change; a hull that went frees its slots and bumps their
 //! generation, so a key still held for it answers [`Lookup::Stale`], even
 //! when a new hull takes the slot.
 //!
-//! Not retail: float math, run only when there are hulls.
+//! A terrain patch's triangles ([`crate::patches`]) are keys of the same type
+//! with [`PATCH_BIT`] set: `KEY_TYPE << 29 | 1 << 28 | slot << 20 |
+//! generation << 13 | cell << 1 | triangle` (slot 8 bits, generation 7, cell 12,
+//! triangle 1). Nothing stores a patch triangle: [`overlapping`], [`along`] and
+//! [`face`] compute them from the published set.
+//!
+//! Not retail: float math, run only when there are hulls or patches.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use crate::hulls::Hull;
+use crate::patches::{self, Set};
 
 /// One face of a hull: a convex polygon on one plane.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,16 +45,50 @@ pub const MAX_FACES: usize = 1 << 16;
 /// Corners a face holds; a larger ring is cut into fans of this many.
 pub const MAX_RING: usize = 8;
 
-const GENERATION_MASK: u16 = 0x1fff;
+const GENERATION_MASK: u16 = 0x0fff;
 
-/// The key of the face in `slot` at `generation` (13 bits kept).
+/// Set in a type 6 key that names a patch triangle, clear in a hull face's.
+pub const PATCH_BIT: u32 = 1 << 28;
+
+/// The most keys one query writes: hull faces first, patch keys filling what
+/// is left, the rest counted in [`Stats::clipped`]. The level's key merge is a
+/// linear scan, so a query that grows without bound costs the guest squared.
+pub const MAX_QUERY_KEYS: usize = 2048;
+
+/// The key of the face in `slot` at `generation` (12 bits kept).
 pub fn key(slot: u16, generation: u16) -> u32 {
     KEY_TYPE << 29 | u32::from(generation & GENERATION_MASK) << 16 | u32::from(slot)
 }
 
-/// The slot and generation of a key of type [`KEY_TYPE`], or none.
+/// The slot and generation of a hull face's key (type [`KEY_TYPE`], [`PATCH_BIT`]
+/// clear), or none.
 pub fn decode(key: u32) -> Option<(u16, u16)> {
-    (key >> 29 == KEY_TYPE).then(|| ((key & 0xffff) as u16, ((key >> 16) & 0x1fff) as u16))
+    (key >> 29 == KEY_TYPE && key & PATCH_BIT == 0)
+        .then(|| ((key & 0xffff) as u16, ((key >> 16) & u32::from(GENERATION_MASK)) as u16))
+}
+
+/// The key of a patch triangle: `slot` and `generation` (7 bits kept) of the
+/// patch, `cell` `r * 64 + c` (12 bits), `triangle` (0, or a planar cell's
+/// whole quad; 1).
+pub fn patch_key(slot: u8, generation: u8, cell: u16, triangle: u8) -> u32 {
+    KEY_TYPE << 29
+        | PATCH_BIT
+        | u32::from(slot) << 20
+        | u32::from(generation & 0x7f) << 13
+        | u32::from(cell & 0xfff) << 1
+        | u32::from(triangle & 1)
+}
+
+/// The slot, generation, cell and triangle of a patch triangle's key, or none.
+pub fn decode_patch(key: u32) -> Option<(u8, u8, u16, u8)> {
+    (key >> 29 == KEY_TYPE && key & PATCH_BIT != 0).then(|| {
+        (
+            (key >> 20) as u8,
+            ((key >> 13) & 0x7f) as u8,
+            ((key >> 1) & 0xfff) as u16,
+            (key & 1) as u8,
+        )
+    })
 }
 
 /// What a key answers.
@@ -63,10 +104,14 @@ pub enum Lookup {
 pub struct Stats {
     /// Faces held now.
     pub faces: u32,
-    /// [`overlapping`] calls.
+    /// [`overlapping`] and [`along`] calls.
     pub queries: u64,
-    /// Keys those calls wrote.
+    /// Keys those calls wrote, hull and patch.
     pub keys: u64,
+    /// Of those, the patch triangles'.
+    pub patch_keys: u64,
+    /// Patch keys the calls left out for [`MAX_QUERY_KEYS`].
+    pub clipped: u64,
     /// [`face`] calls that found a live face.
     pub children: u64,
     /// [`face`] calls that found none.
@@ -108,6 +153,8 @@ impl State {
                 faces: 0,
                 queries: 0,
                 keys: 0,
+                patch_keys: 0,
+                clipped: 0,
                 children: 0,
                 stale: 0,
                 dropped: 0,
@@ -192,6 +239,73 @@ impl State {
         self.stats.keys += (out.len() - before) as u64;
     }
 
+    /// The patch triangles of `set` that `track` (or, with none, the box
+    /// `min..=max`) meets, after the hull faces already written from `before`.
+    /// Hull faces keep their place; patch keys fill what [`MAX_QUERY_KEYS`]
+    /// leaves.
+    fn patches_into(
+        &mut self,
+        set: Option<&Set>,
+        min: [f32; 3],
+        max: [f32; 3],
+        track: Option<([f32; 3], [f32; 3], f32)>,
+        before: usize,
+        out: &mut Vec<u32>,
+    ) {
+        let Some(set) = set else { return };
+        let cap = MAX_QUERY_KEYS.saturating_sub(out.len() - before);
+        let mut found = Vec::new();
+        let clipped = match track {
+            Some((from, to, radius)) => patches::along(set, from, to, radius, cap, &mut found),
+            None => patches::in_box(set, min, max, cap, &mut found),
+        };
+        out.extend(found.iter().map(|&(s, g, c, t)| patch_key(s, g, c, t)));
+        self.stats.keys += found.len() as u64;
+        self.stats.patch_keys += found.len() as u64;
+        self.stats.clipped += clipped as u64;
+    }
+
+    /// [`State::overlapping`] and then the patch triangles under the box.
+    fn query(&mut self, set: Option<&Set>, min: [f32; 3], max: [f32; 3], out: &mut Vec<u32>) {
+        let before = out.len();
+        self.overlapping(min, max, out);
+        self.patches_into(set, min, max, None, before, out);
+    }
+
+    /// [`State::overlapping`] over the track's box, then the patch cells along
+    /// the track.
+    fn query_along(
+        &mut self,
+        set: Option<&Set>,
+        from: [f32; 3],
+        to: [f32; 3],
+        radius: f32,
+        out: &mut Vec<u32>,
+    ) {
+        let before = out.len();
+        let min = std::array::from_fn(|k| from[k].min(to[k]) - radius);
+        let max = std::array::from_fn(|k| from[k].max(to[k]) + radius);
+        self.overlapping(min, max, out);
+        self.patches_into(set, min, max, Some((from, to, radius)), before, out);
+    }
+
+    /// [`State::face`] for a hull key, or a patch key answered from `set`.
+    fn face_in(&mut self, set: Option<&Set>, key: u32) -> Lookup {
+        let Some((slot, generation, cell, triangle)) = decode_patch(key) else {
+            return self.face(key);
+        };
+        match set.and_then(|s| patches::face(s, slot, generation, cell, triangle)) {
+            Some(face) => {
+                self.stats.children += 1;
+                Lookup::Live(face)
+            }
+            None => {
+                self.stats.stale += 1;
+                Lookup::Stale
+            }
+        }
+    }
+
     fn face(&mut self, key: u32) -> Lookup {
         let live = decode(key).and_then(|(slot, generation)| {
             let s = self.slots.get(usize::from(slot))?;
@@ -230,10 +344,10 @@ pub fn publish(hulls: &[Hull]) {
     ANY.store(s.stats.faces > 0, Ordering::Release);
 }
 
-/// Whether a face is held: one atomic load, no lock. The level's filter
-/// pass asks before it reads anything.
+/// Whether a face is held, a hull's or a published patch's: two atomic loads,
+/// no lock. The level's filter pass asks before it reads anything.
 pub fn any() -> bool {
-    ANY.load(Ordering::Acquire)
+    ANY.load(Ordering::Acquire) || patches::any()
 }
 
 /// A level filter pass was handed back to the guest with a face live.
@@ -241,15 +355,28 @@ pub fn note_declined() {
     state().stats.declined += 1;
 }
 
-/// Appends to `out` the keys of the faces whose box meets `min..=max`,
-/// ascending.
+/// Appends to `out` the keys of the faces whose box meets `min..=max`:
+/// hull faces, then the patch triangles under the box ([`patches::in_box`]),
+/// each group ascending. Hull faces are all written; patch keys stop when the
+/// query holds [`MAX_QUERY_KEYS`] keys, the rest counted in [`Stats::clipped`].
 pub fn overlapping(min: [f32; 3], max: [f32; 3], out: &mut Vec<u32>) {
-    state().overlapping(min, max, out);
+    let set = patches::current();
+    state().query(set.as_deref(), min, max, out);
 }
 
-/// What `key` answers now.
+/// [`overlapping`] for a ray from `from` to `to` thickened by `radius`: hull
+/// faces by the track's box, patch cells by the grid walk
+/// ([`patches::along`]), not the box's whole area.
+pub fn along(from: [f32; 3], to: [f32; 3], radius: f32, out: &mut Vec<u32>) {
+    let set = patches::current();
+    state().query_along(set.as_deref(), from, to, radius, out);
+}
+
+/// What `key` answers now: a patch key from the published set, any other from
+/// the held hull faces.
 pub fn face(key: u32) -> Lookup {
-    state().face(key)
+    let set = patches::current();
+    state().face_in(set.as_deref(), key)
 }
 
 /// The collision world's installer says it reads the faces' bodies.
