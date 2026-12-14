@@ -1857,11 +1857,13 @@ mod tests {
         pick_disc_blaster(&mut h, &mut app, Button::Left);
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
-        let (scope, _) = h.scene.find("###tag-scope").unwrap();
-        let (menu, _) = h.scene.find("###tag-more").unwrap();
-        assert!(scope[2] < menu[0] && scope[1] < menu[3] && menu[1] < scope[3]);
+        // The head says where edits go and holds Tag actions; the fold of
+        // the preview and Links is on its view row, under them.
+        let (chip, words) = h.studio.tags.drawn.chip.clone().expect("the write chip is drawn");
+        assert!(words.contains("All scenarios") || words.contains("map"), "{words}");
+        let (menu, _) = h.scene.find("###tag-head-more").unwrap();
         if let Ok((fold, _)) = h.scene.find("##tag-aside-hide") {
-            assert!(scope[2] < fold[0] && fold[2] < menu[0]);
+            assert!(fold[1] >= menu[3] && fold[1] >= chip[3], "{fold:?} {menu:?} {chip:?}");
             h.step(&mut app, &click("##tag-aside-hide")).unwrap();
             h.frames(&mut app, 2).unwrap();
             assert!(app.frame.widths.links_hidden);
@@ -2172,6 +2174,56 @@ mod tests {
         h.step(&mut app, &click("Delete all##clear")).unwrap();
         h.step(&mut app, &click("Paste###paste-empty")).unwrap();
         assert_eq!(values(&app), original);
+    }
+
+    /// The tag page at the reference size (1280×800,
+    /// docs/apps/studio/tag-editing.md, "The tag sheet"): the head holds the
+    /// identity, the write chip, the view switch and the one search, so the
+    /// form's first editable row sits within 200 points of the page's top;
+    /// the write chip is whole on screen, under no other part, and no line
+    /// of the head is cut short of its own window. Skipped without a wgpu
+    /// adapter.
+    #[test]
+    fn the_tag_page_starts_its_form_near_the_top_at_the_reference_size() {
+        use crate::app::tag_tests;
+        use crate::script::Button;
+        let Some((_turn, mut h)) = headless() else {
+            return;
+        };
+        let dir = std::env::temp_dir().join(format!("h2-editor-tag-page-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = tag_tests::app(&dir);
+        h.frames(&mut app, 4).unwrap();
+        pick_disc_blaster(&mut h, &mut app, Button::Left);
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.tags.selected, Some(tag_tests::weap_id()));
+        let drawn = h.studio.tags.drawn.clone();
+        let head = h.scene.find("win:##bench-head").expect("the tag's head").0;
+        assert!((drawn.top - head[1]).abs() <= 1.0, "the head starts the page: {drawn:?} {head:?}");
+        // One search, on the head's view row, not over the rows.
+        let search = h.scene.find("##field-search").expect("the form's search").0;
+        assert!(search[1] >= head[1] && search[3] <= head[3] + 0.5, "the search is in the head: {search:?} {head:?}");
+        assert_eq!(h.scene.items.iter().filter(|i| i.label.contains("##field-search")).count(), 1);
+        // The first editable row, within 200 points of the page's top.
+        let first = drawn.first_row.expect("the form drew its rows");
+        assert!(first >= drawn.bottom, "the form starts under the head: {drawn:?}");
+        assert!(first - drawn.top <= 200.0, "the first row is {} points down: {drawn:?}", first - drawn.top);
+        let speed = h.scene.find("Speed##label").expect("the first field's row").0;
+        assert!(speed[1] - drawn.top <= 200.0, "Speed is {} points down", speed[1] - drawn.top);
+        // The destination is never hidden: the chip lies whole in the head
+        // and on screen, and names the package edits go to.
+        let (chip, words) = drawn.chip.clone().expect("the write chip");
+        assert!(chip[2] - chip[0] >= 40.0, "the chip keeps its words: {chip:?}");
+        assert!(chip[0] >= head[0] - 0.5 && chip[2] <= head[2] + 0.5, "{chip:?} {head:?}");
+        assert!(chip[1] >= head[1] - 0.5 && chip[3] <= head[3] + 0.5, "{chip:?} {head:?}");
+        assert!(chip[2] <= 1280.0 && chip[3] <= 800.0);
+        assert!(words.contains(&app.write_target_name()), "{words}");
+        // The head fits its window: nothing in it is cut off at its edges.
+        for item in h.scene.items.iter().filter(|i| i.window.ends_with("##bench-head")) {
+            let r = item.rect;
+            assert!(r[3] <= head[3] + 0.5 && r[2] <= head[2] + 0.5, "{} runs past the head: {r:?} {head:?}", item.label);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The Tags header says how a change reaches the game in each link
