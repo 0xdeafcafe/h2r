@@ -376,8 +376,9 @@ The window is three fixed regions: the main region (the World or the Tags
 home), the side panel (the Inspector or a World tool) at the left or right,
 and the drawer under both ([frame.md](../frame.md#docking)). `layout.get`
 reads them for the workspace in front (`workspace`: `map` or `repository`);
-`layout.set` sets them, as the Workspace menu and the dividers do. Nothing
-floats, nothing moves from one region to another, and there are no presets.
+`layout.set` sets them, as View → Layout, View → Panels and the dividers
+do. Nothing floats, nothing moves from one region to another, and there
+are no presets.
 Both are `api/layout.rs`.
 
 `layout.get {}` answers:

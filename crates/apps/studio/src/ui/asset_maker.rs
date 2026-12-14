@@ -1,17 +1,21 @@
-//! The Make window (docs/apps/studio/asset-makers.md): "Make one like
-//! this" and "Make with code" for the image the Image editor has open. Both
-//! keep into the one destination the window shows, checked before Keep.
-//! State lives in [`crate::asset_maker::MakeUi`]; the work is `App::make_*`,
-//! the same calls `make.*` runs. Keep is the owner's click here.
+//! The Make window (docs/apps/studio/asset-makers.md): the capability
+//! table of each kind by its Classic and AI maker, then the maker chosen
+//! in it. Nothing generates before a maker is chosen and asked; Keep comes
+//! after the preview. The bitmap's two makers are built: "Make one like
+//! this" (AI) and "Make with code" (Classic), both keeping into the one
+//! destination the window shows, checked before Keep. State lives in
+//! [`crate::asset_maker::MakeUi`]; the work is `App::make_*`, the same
+//! calls `make.*` runs. Keep is the owner's click here.
 
 use std::path::PathBuf;
 
 use dear_imgui_rs::{Condition, Ui};
 use serde_json::Value;
 
-use super::controls;
+use super::controls::{self, ViewState};
 use crate::app::App;
-use crate::app::asset_maker::check_code_name;
+use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, check_code_name};
+use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
 
@@ -47,14 +51,121 @@ fn text(ui: &Ui, id: &str, hint: &str, buf: &mut String) {
 }
 
 fn body(ui: &Ui, app: &mut App) {
+    let cells = app.make_capabilities(false);
+    table(ui, app, &cells);
+    let Some((kind, route)) = app.maker.ui.chosen else {
+        controls::view_state(
+            ui,
+            ViewState::Empty,
+            "Choose a maker",
+            "Pick a kind's Classic or AI maker above. Nothing is made until you choose one and ask it to.",
+            None,
+        );
+        return;
+    };
+    let Some(cell) = cells.iter().find(|c| c.kind == kind && c.route == route) else {
+        return;
+    };
+    theme::section(ui, &format!("{} by {}", kind.label(), route.label()));
+    let missing = cell.missing();
+    if !missing.is_empty() {
+        controls::view_state(ui, ViewState::NoSource, "It cannot run yet", &format!("It needs {}.", missing.join(", ")), None);
+    }
+    if let Some(source) = cell.source {
+        controls::note(ui, &format!("Generates with {source}. Words and measured traits only: no retail picture is sent."), None);
+    }
     let like = app.maker.ui.like.clone();
-    theme::section(ui, "Make one like this");
-    match &like {
-        None => ui.text_disabled("Open an image in the Image editor, then Make one like this."),
+    match (kind, route) {
+        (MakeKind::Bitmap, MakeRoute::Ai) => {
+            like_this(ui, app, like.as_ref(), !missing.is_empty());
+            target(ui, app);
+            like_set(ui, app);
+        }
+        (MakeKind::Bitmap | MakeKind::Sound, MakeRoute::Classic) => {
+            controls::note(ui, cell.input, None);
+            code_source(ui, app, like.as_ref());
+            target(ui, app);
+            code_run(ui, app);
+        }
+        (MakeKind::Shader | MakeKind::Effect, MakeRoute::Classic) => {
+            let group = if kind == MakeKind::Shader { *b"shad" } else { *b"effe" };
+            let off = (!missing.is_empty()).then_some("It cannot run yet");
+            if controls::action_off(ui, &format!("New {} tag", kind.label().to_lowercase()), "make-new-tag", off) {
+                let context = NewTagContext { group: Some(map::FourCC(group)), ..Default::default() };
+                super::new_tag::open_with(app, NewTagScope::Repository, context);
+            }
+        }
+        _ => {
+            controls::note(ui, cell.input, None);
+            controls::note(ui, &format!("Runs as {}.", cell.methods.join(", ")), None);
+        }
+    }
+    if !app.maker.ui.line.is_empty() {
+        ui.separator();
+        ui.text_wrapped(&app.maker.ui.line);
+    }
+}
+
+/// The capability table: each kind's Classic and AI maker, bitmap first.
+/// A row is a choice; one Studio does not have is off, with why.
+fn table(ui: &Ui, app: &mut App, cells: &[MakerCell]) {
+    if !controls::page_section(ui, "make-kinds", "What each kind is made with", None, app.maker.ui.chosen.is_none()) {
+        return;
+    }
+    for kind in MakeKind::ALL {
+        ui.text_disabled(kind.label());
+        for cell in cells.iter().filter(|c| c.kind == kind) {
+            let chosen = app.maker.ui.chosen == Some((cell.kind, cell.route));
+            let label = format!(
+                "{}: {}###make-{}-{}",
+                cell.route.label(),
+                if cell.maker.is_empty() { "none" } else { cell.maker },
+                kind.id(),
+                cell.route.id()
+            );
+            let picked = {
+                let _off = ui.begin_disabled_with_cond(cell.none.is_some());
+                controls::list_row(ui, &label, chosen)
+            };
+            ui.set_item_tooltip(cell_tip(cell));
+            if picked && let Err(why) = app.make_choose(cell.kind, cell.route) {
+                app.maker.ui.line = why;
+            }
+        }
+    }
+}
+
+/// A cell's tooltip: why there is none, or its state and each need.
+fn cell_tip(cell: &MakerCell) -> String {
+    if let Some(why) = cell.none {
+        return why.to_owned();
+    }
+    let mut lines = vec![match cell.state() {
+        "ready" => "Ready".to_owned(),
+        _ => format!("Needs {}", cell.missing().join(", ")),
+    }];
+    lines.extend(cell.needs.iter().map(|n| {
+        let mark = if n.met { "met" } else if n.required { "missing" } else { "optional, missing" };
+        format!("{}: {mark}", n.what)
+    }));
+    lines.push(format!("Runs {}", cell.methods.join(", ")));
+    lines.join("\n")
+}
+
+/// "Make one like this" for the image the Image editor has open: the
+/// explicit ask that starts the candidates. `blocked`: a prerequisite is
+/// unmet.
+fn like_this(ui: &Ui, app: &mut App, like: Option<&(String, usize)>, blocked: bool) {
+    match like {
+        None => ui.text_disabled("Open an image in the Image editor, then Make one like this. New picture makes one from words alone."),
         Some((bitmap, image)) => {
             controls::readout(ui, &format!("Like {bitmap} image {image}"), None);
             text(ui, "##make-notes", "what it shows (optional)", &mut app.maker.ui.notes);
-            let off = app.imagegen.busy().then_some("A picture is being made");
+            let off = if blocked {
+                Some("It cannot run yet")
+            } else {
+                app.imagegen.busy().then_some("A picture is being made")
+            };
             if controls::action_off(ui, "Make three like it", "make-like-go", off) {
                 let notes = Some(app.maker.ui.notes.clone()).filter(|n| !n.trim().is_empty());
                 app.maker.ui.line = match app.make_like_quick(bitmap, *image, notes) {
@@ -63,18 +174,6 @@ fn body(ui: &Ui, app: &mut App) {
                 };
             }
         }
-    }
-
-    theme::section(ui, "Make with code");
-    code_source(ui, app, like.as_ref());
-
-    target(ui, app);
-
-    like_set(ui, app);
-    code_run(ui, app);
-    if !app.maker.ui.line.is_empty() {
-        ui.separator();
-        ui.text_wrapped(&app.maker.ui.line);
     }
 }
 
@@ -292,6 +391,9 @@ fn code_run(ui: &Ui, app: &mut App) {
 }
 
 fn ask(app: &mut App, name: &str, script: &std::path::Path, like: Option<(String, usize)>) -> Result<(), String> {
+    // A sound script makes a WAV: no image traits go with it.
+    let sound = app.maker.ui.chosen.is_some_and(|(k, _)| k == MakeKind::Sound);
+    let like = like.filter(|_| !sound);
     let (game, brief) = match &like {
         Some((b, _)) => {
             let n = app.make_bitmap_name(b)?;
@@ -302,7 +404,7 @@ fn ask(app: &mut App, name: &str, script: &std::path::Path, like: Option<(String
         None => (String::new(), None),
     };
     let l = like.as_ref().map(|(b, i)| (b.as_str(), *i, game.as_str(), brief));
-    let (text, _) = app.make_code_ask(name, "bitmap", script, l, None)?;
+    let (text, _) = app.make_code_ask(name, if sound { "sound" } else { "bitmap" }, script, l, None)?;
     app.make_code_send_to_chat(&text)
 }
 

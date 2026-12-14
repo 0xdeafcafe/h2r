@@ -245,6 +245,13 @@ impl App {
     pub fn make_like_keep(&mut self, id: u64, candidate: usize, package: &str, tag: &str) -> Result<Value, CopyRefusal> {
         self.imagegen.poll();
         let set = self.maker.set(id).ok_or_else(|| CopyRefusal::Params(format!("no set {id}")))?.clone();
+        // Nothing reaches a package before its preview: the sheet of the
+        // original beside the candidates, which make.like.result builds.
+        if set.sheet.is_none() {
+            return Err(refused(format!(
+                "set {id} has no preview yet: make.like.result shows the candidates beside the original before Keep"
+            )));
+        }
         let job = *set
             .jobs
             .get(candidate)
@@ -481,6 +488,289 @@ pub fn check_code_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// A kind of asset the Make window's table lists
+/// (docs/apps/studio/asset-makers.md, "What each kind is made with"), in
+/// the table's order: the bitmap first, as both its makers are built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MakeKind {
+    Bitmap,
+    Sound,
+    Model,
+    Shader,
+    Material,
+    Effect,
+}
+
+impl MakeKind {
+    pub const ALL: [MakeKind; 6] =
+        [MakeKind::Bitmap, MakeKind::Sound, MakeKind::Model, MakeKind::Shader, MakeKind::Material, MakeKind::Effect];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            MakeKind::Bitmap => "bitmap",
+            MakeKind::Sound => "sound",
+            MakeKind::Model => "model",
+            MakeKind::Shader => "shader",
+            MakeKind::Material => "material",
+            MakeKind::Effect => "effect",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MakeKind::Bitmap => "Bitmap",
+            MakeKind::Sound => "Sound",
+            MakeKind::Model => "Model",
+            MakeKind::Shader => "Shader",
+            MakeKind::Material => "Material",
+            MakeKind::Effect => "Effect",
+        }
+    }
+
+    pub fn of(id: &str) -> Option<MakeKind> {
+        Self::ALL.into_iter().find(|k| k.id() == id)
+    }
+}
+
+/// The two ways a kind is made: by hand or from a file (Classic), or by a
+/// generator from words (AI maker).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MakeRoute {
+    Classic,
+    Ai,
+}
+
+impl MakeRoute {
+    pub const ALL: [MakeRoute; 2] = [MakeRoute::Classic, MakeRoute::Ai];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            MakeRoute::Classic => "classic",
+            MakeRoute::Ai => "ai",
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            MakeRoute::Classic => "Classic",
+            MakeRoute::Ai => "AI maker",
+        }
+    }
+
+    pub fn of(id: &str) -> Option<MakeRoute> {
+        Self::ALL.into_iter().find(|r| r.id() == id)
+    }
+}
+
+/// One prerequisite of a maker and whether it is met now. One that is not
+/// `required` is for part of the route only (Make with code's sandbox
+/// beside Import).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MakerNeed {
+    pub what: &'static str,
+    pub met: bool,
+    pub required: bool,
+}
+
+/// One cell of the capability table: what makes `kind` by `route`, what it
+/// needs and whether it can run now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MakerCell {
+    pub kind: MakeKind,
+    pub route: MakeRoute,
+    /// The maker, as the window names it; "" where Studio has none.
+    pub maker: &'static str,
+    /// The methods (or the dialog) it runs.
+    pub methods: &'static [&'static str],
+    /// What it takes in, said once (a file, a concept board).
+    pub input: &'static str,
+    pub needs: Vec<MakerNeed>,
+    /// Why Studio has no such maker.
+    pub none: Option<&'static str>,
+    /// The image source an AI maker generates with (`codex` by default).
+    pub source: Option<&'static str>,
+}
+
+impl MakerCell {
+    /// `ready` (it runs now), `needs` (a required prerequisite is unmet)
+    /// or `none` (Studio has no such maker).
+    pub fn state(&self) -> &'static str {
+        if self.none.is_some() {
+            "none"
+        } else if self.needs.iter().all(|n| n.met || !n.required) {
+            "ready"
+        } else {
+            "needs"
+        }
+    }
+
+    /// The required prerequisites not met now.
+    pub fn missing(&self) -> Vec<&'static str> {
+        self.needs.iter().filter(|n| n.required && !n.met).map(|n| n.what).collect()
+    }
+
+    pub fn json(&self) -> Value {
+        json!({
+            "kind": self.kind.id(),
+            "route": self.route.id(),
+            "state": self.state(),
+            "maker": self.maker,
+            "methods": self.methods,
+            "input": self.input,
+            "needs": self.needs.iter().map(|n| json!({"what": n.what, "met": n.met, "required": n.required})).collect::<Vec<_>>(),
+            "missing": self.missing(),
+            "none": self.none,
+            "source": self.source,
+        })
+    }
+}
+
+/// What the table checks for each prerequisite, read once per table.
+struct Facts {
+    package: bool,
+    image_open: bool,
+    source_ready: bool,
+    sandbox: bool,
+    blockout: bool,
+    key: bool,
+    shad: bool,
+    effe: bool,
+}
+
+const PACKAGE: &str = "a local package to keep into";
+const SANDBOX: &str = "the macOS sandbox (sandbox-exec) and python3, for Make with code";
+const SOURCE: &str = "the image source ready (Codex installed and signed in, by default)";
+const BLOCKOUT: &str = "a block-out map open";
+/// The text of why no AI maker makes a kind.
+const NO_GENERATOR: &str = "Studio has no generator for it";
+
+/// The cell of `kind` by `route` given the `facts`: the one table both the
+/// window and `make.kinds` read.
+fn cell(kind: MakeKind, route: MakeRoute, f: &Facts, source: &'static str) -> MakerCell {
+    use MakeKind as K;
+    use MakeRoute as R;
+    let need = |what, met| MakerNeed { what, met, required: true };
+    let part = |what, met| MakerNeed { what, met, required: false };
+    let mut c = MakerCell { kind, route, maker: "", methods: &[], input: "", needs: Vec::new(), none: None, source: None };
+    match (kind, route) {
+        (K::Bitmap, R::Classic) => {
+            c.maker = "Import a PNG, or Make with code";
+            c.methods = &["import.bitmap", "make.code.ask", "make.code.run", "make.code.keep"];
+            c.input = "a PNG, or a generator script the Chat writes";
+            c.needs = vec![need(PACKAGE, f.package), part(SANDBOX, f.sandbox)];
+        }
+        (K::Bitmap, R::Ai) => {
+            c.maker = "Make one like this, or New picture";
+            c.methods = &["make.like", "make.like.result", "make.like.keep", "asset.new"];
+            c.input = "words and the measured traits of an image; never its pixels, never a retail picture";
+            c.needs = vec![
+                need(SOURCE, f.source_ready),
+                need(PACKAGE, f.package),
+                part("an image open in the Image editor, for Make one like this", f.image_open),
+            ];
+            c.source = Some(source);
+        }
+        (K::Sound, R::Classic) => {
+            c.maker = "Import a WAV, or Make with code";
+            c.methods = &["import.sound", "make.code.ask", "make.code.run", "make.code.keep"];
+            c.input = "a 16-bit PCM WAV, or a generator script the Chat writes";
+            c.needs = vec![need(PACKAGE, f.package), part(SANDBOX, f.sandbox)];
+        }
+        (K::Sound, R::Ai) => {
+            c.none = Some("Studio has no sound-effect generator: ai.generate's sfx kind has no provider. A dialogue line is New line's (voice.newline.*)");
+        }
+        (K::Model, R::Classic) => {
+            c.maker = "Import a model source";
+            c.methods = &["import.model"];
+            c.input = "a model.yaml (content_kit source) with its PNG atlas beside it";
+            c.needs = vec![need(PACKAGE, f.package)];
+        }
+        (K::Model, R::Ai) => {
+            c.none = Some("Studio has no model generator: ai.generate's model kind has no provider");
+        }
+        (K::Shader, R::Classic) => {
+            c.maker = "New tag (shad), then the shader editor";
+            c.methods = &["shell.dialog new-tag", "shader.set", "shader.preview"];
+            c.input = "the shader's schema defaults";
+            c.needs = vec![need(PACKAGE, f.package), need("New tag offers shad", f.shad)];
+        }
+        (K::Shader, R::Ai) => c.none = Some(NO_GENERATOR),
+        (K::Material, R::Classic) => {
+            c.maker = "Block-out materials by role";
+            c.methods = &["blockout.set"];
+            c.input = "a starter material for each brush role";
+            c.needs = vec![need(BLOCKOUT, f.blockout)];
+        }
+        (K::Material, R::Ai) => {
+            c.maker = "Material look from the key concept";
+            c.methods = &["concept.generate", "look.measure", "look.suggest", "look.draft", "look.generate"];
+            c.input = "a concept board painted from words; the owner picks and accepts its key";
+            c.needs = vec![
+                need(BLOCKOUT, f.blockout),
+                need(SOURCE, f.source_ready),
+                part("an accepted key concept (concepts/chosen.yaml), for the look", f.key),
+            ];
+            c.source = Some(source);
+        }
+        (K::Effect, R::Classic) => {
+            c.maker = "New tag (effe), then its fields";
+            c.methods = &["shell.dialog new-tag"];
+            c.input = "the effect's schema defaults";
+            c.needs = vec![need(PACKAGE, f.package), need("New tag offers effe", f.effe)];
+        }
+        (K::Effect, R::Ai) => c.none = Some(NO_GENERATOR),
+    }
+    c
+}
+
+impl App {
+    /// The capability table (`make.kinds`, the Make window): each kind by
+    /// Classic and by AI maker, what each needs and whether it runs now.
+    /// `probe` asks Codex for its sign-in when the last answer is stale
+    /// (a process); without it the last answer stands, and none yet is
+    /// "not ready".
+    pub fn make_capabilities(&mut self, probe: bool) -> Vec<MakerCell> {
+        let source = self.imagegen.source_name();
+        let source_ready = match source {
+            "codex" if probe => self.codex.status(Some(crate::codex_link::STALE)).ready(),
+            "codex" => self.codex.status_cached().is_some_and(|(s, _)| s.ready()),
+            _ => true,
+        };
+        let sources = self.blockout.path().and_then(Path::parent).map(Path::to_path_buf);
+        let facts = Facts {
+            package: !self.local_packages().is_empty(),
+            image_open: self.maker.ui.like.is_some(),
+            source_ready,
+            sandbox: code::sandbox_available(),
+            blockout: self.blockout.doc().is_some(),
+            key: sources.is_some_and(|d| d.join(crate::concepts::DIR).join(crate::concepts::CHOSEN).is_file()),
+            shad: super::assets::new_tag_offers(map::FourCC(*b"shad")),
+            effe: super::assets::new_tag_offers(map::FourCC(*b"effe")),
+        };
+        MakeKind::ALL
+            .into_iter()
+            .flat_map(|k| MakeRoute::ALL.into_iter().map(move |r| (k, r)))
+            .map(|(k, r)| cell(k, r, &facts, source))
+            .collect()
+    }
+
+    /// Choose the maker the window shows: nothing generates until one is
+    /// chosen. One Studio does not have is refused with why; one whose
+    /// prerequisites are unmet is chosen, and its cell says what is missing.
+    pub fn make_choose(&mut self, kind: MakeKind, route: MakeRoute) -> Result<MakerCell, String> {
+        let cell = self
+            .make_capabilities(false)
+            .into_iter()
+            .find(|c| c.kind == kind && c.route == route)
+            .expect("every kind has both routes");
+        if let Some(why) = cell.none {
+            return Err(format!("{} by {}: {why}", kind.label(), route.label()));
+        }
+        self.maker.ui.chosen = Some((kind, route));
+        Ok(cell)
+    }
+}
+
 /// Writes `bytes` next to an imported item's source as `<stem>.<suffix>`;
 /// the path written, when it could be.
 fn sidecar(imported: &Value, suffix: &str, bytes: &[u8]) -> Option<String> {
@@ -496,6 +786,54 @@ fn sidecar(imported: &Value, suffix: &str, bytes: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn facts(all: bool) -> Facts {
+        Facts { package: all, image_open: all, source_ready: all, sandbox: all, blockout: all, key: all, shad: true, effe: true }
+    }
+
+    #[test]
+    fn every_kind_has_both_routes_and_only_the_built_ones_can_be_ready() {
+        let table: Vec<MakerCell> = MakeKind::ALL
+            .into_iter()
+            .flat_map(|k| MakeRoute::ALL.into_iter().map(move |r| cell(k, r, &facts(true), "codex")))
+            .collect();
+        assert_eq!(table.len(), 12);
+        assert_eq!(table[0].kind, MakeKind::Bitmap, "the bitmap leads");
+        let state = |k, r| table.iter().find(|c| c.kind == k && c.route == r).unwrap().state();
+        for k in MakeKind::ALL {
+            assert_eq!(state(k, MakeRoute::Classic), "ready", "{k:?}");
+        }
+        for k in [MakeKind::Bitmap, MakeKind::Material] {
+            assert_eq!(state(k, MakeRoute::Ai), "ready", "{k:?}");
+        }
+        for k in [MakeKind::Sound, MakeKind::Model, MakeKind::Shader, MakeKind::Effect] {
+            assert_eq!(state(k, MakeRoute::Ai), "none", "{k:?}");
+        }
+        // An AI maker names its image source and promises words only.
+        let ai = table.iter().find(|c| c.kind == MakeKind::Bitmap && c.route == MakeRoute::Ai).unwrap();
+        assert_eq!(ai.source, Some("codex"));
+        assert!(ai.input.contains("never a retail picture"));
+        for k in MakeKind::ALL {
+            assert_eq!(MakeKind::of(k.id()), Some(k));
+        }
+        assert_eq!(MakeRoute::of("ai"), Some(MakeRoute::Ai));
+    }
+
+    #[test]
+    fn a_maker_says_what_it_still_needs_and_a_partial_need_does_not_block_it() {
+        let f = Facts { package: true, sandbox: false, ..facts(false) };
+        let classic = cell(MakeKind::Bitmap, MakeRoute::Classic, &f, "codex");
+        assert_eq!(classic.state(), "ready", "Import runs without the sandbox");
+        let ai = cell(MakeKind::Bitmap, MakeRoute::Ai, &f, "codex");
+        assert_eq!(ai.state(), "needs");
+        assert_eq!(ai.missing(), vec![SOURCE]);
+        let material = cell(MakeKind::Material, MakeRoute::Ai, &f, "codex");
+        assert_eq!(material.missing(), vec![BLOCKOUT, SOURCE]);
+        let shader = cell(MakeKind::Shader, MakeRoute::Classic, &Facts { shad: false, ..facts(true) }, "codex");
+        assert_eq!(shader.missing(), vec!["New tag offers shad"]);
+        assert_eq!(ai.json()["missing"], json!([SOURCE]));
+        assert_eq!(ai.json()["state"], "needs");
+    }
 
     #[test]
     fn a_script_name_is_checked_before_run_and_keep() {

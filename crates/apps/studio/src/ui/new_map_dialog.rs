@@ -1,4 +1,4 @@
-//! The New map dialog (docs/apps/studio/editor-scenario.md, "New map"):
+//! The New scenario dialog (docs/apps/studio/editor-scenario.md, "New map"):
 //! File > New scenario... and `shell.dialog {id: "new-map"}` open it. A name, a
 //! kind and a starter (the tiles `map.templates` lists, each with what it is
 //! and what a map made from it holds), then **Build map**. The build runs
@@ -16,7 +16,7 @@ use super::{controls, states};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 
-pub(super) const POPUP: &str = "New map###new-map";
+pub(super) const POPUP: &str = "New scenario###new-map";
 
 /// The kinds, as the dialog lists them, each with what it makes.
 const KINDS: [(Kind, &str, &str); 2] = [

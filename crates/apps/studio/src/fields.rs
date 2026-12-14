@@ -66,6 +66,7 @@ use tags::registry::{Field, FieldView, Hint, Kind, Layout};
 pub use row::{Drawn, Link, Row, rows};
 
 use crate::App;
+use crate::app::shell::Dest;
 use crate::app::tag_api::FieldFocus;
 use crate::app::{Action, BlockOp, NavAction, TagAction, TagDoc, TagWrite, ToolKind};
 use crate::play::issues::IssueIndex;
@@ -1800,7 +1801,7 @@ impl Cx<'_, '_> {
                     })
                 })
             };
-            self.actions.push(Action::SetTool(ToolKind::Scenario));
+            self.actions.push(Action::Go(Dest::Tool(ToolKind::Scenario)));
             self.actions
                 .push(Action::Select(index.map(|index| (def.kind, index))));
         }

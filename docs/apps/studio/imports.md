@@ -128,8 +128,8 @@ each map's `title` and `group`.
 | the tab | opening it, the game tab, search, Problems only, the picked map | `imports.view {open, game, query, problems, map}`, `imports.list`, `imports.log` |
 
 `imports.view {open: false}` puts the drawer away when Imports is the tab in
-front. `chain.layout {drawer: "imports"}` and the Workspace menu's Imports
-panel reach the same tab.
+front. `chain.layout {drawer: "imports"}` and View → Panels → Imports
+reach the same tab.
 
 Convert is refused while another install runs, for a source up to date
 without `force`, and for a game the disc folder holds no source of. An
