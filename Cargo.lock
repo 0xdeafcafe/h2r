@@ -1728,6 +1728,7 @@ dependencies = [
  "map",
  "map-pack",
  "mappack-layout",
+ "meshopt",
  "native-render",
  "png 0.18.1",
  "rules",
