@@ -24,7 +24,7 @@ preferences. Check sightlines, clearance and two-way access independently.
 **`fork_span` · target 0.70 · weight 1.0**
 
 [H2 33](https://www.halopedia.org/File:H2_Multiplayer_DesignDoc_7.png)
-shows branches sharing an approach to a goal.
+proposes a common start followed by branches that end near the same goal.
 [H3 50](https://www.halopedia.org/File:H3_OutskirtsPaperSketch.jpeg)
 gives the high line and riverbank different ground to follow.
 
@@ -72,7 +72,8 @@ walk back to the parked vehicle with both gates shut.
 [H2 26](https://www.halopedia.org/File:H2_Midship_Layout_3.jpg)
 sets a curving ascent beside a direct crossing.
 [H3 39](https://www.halopedia.org/File:H3_Journey_ideation_notes.jpeg)
-raises the cost of a long diversion.
+weighs the appeal of a new setting against the risk of losing narrative
+urgency. By analogy, keep a reminder of the goal visible on a detour.
 
 On the 1–4 scale, prefer a front walk 1.75 times the straight 3D distance
 from yard to deck. Allow a turn to look back over the yard while keeping
@@ -87,7 +88,8 @@ vote since it cannot tell whether the detour earns its time.
 [H3 15](https://www.halopedia.org/File:H3_FleeJungleToBaseWhiteboard.jpeg)
 connects a high watershed to lower crossings.
 [Mobile 93, lower study](https://online.anyflip.com/fdzxs/esbz/files/mobile/93.webp)
-sets a small crossing in a break in the cliff.
+places a tiny figure beneath a vast opening in the cliff, giving the rock
+a sense of scale.
 
 Favour a substantial height range across the outer terrain samples,
 36 of 48 world units. Give the ridge room to rise above a cut and conceal
