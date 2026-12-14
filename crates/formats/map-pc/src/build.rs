@@ -515,7 +515,15 @@ impl<'a> Layout<'a> {
                 if offset >= 1 << 30 {
                     return Err(Error::Limit);
                 }
-                Ok(offset)
+                // A shared cache names its own resources as every other
+                // map does: with its file's selector.
+                let own = match self.set.cache_type {
+                    CacheType::MainMenu => 1,
+                    CacheType::Shared => 2,
+                    CacheType::SinglePlayerShared => 3,
+                    _ => 0,
+                };
+                Ok((own << 30) | offset)
             }
             RawRef::External { file, offset } => {
                 if offset >= 1 << 30 {

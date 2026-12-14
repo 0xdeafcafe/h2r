@@ -1,7 +1,7 @@
 # Halo 2 PC tag layouts (`pc-tags`)
 
-Status: Partly built. The table, the PC schemas, element and whole-tag conversion, reading a map into tag trees and laying tags out as a map are built; the MCC edits and converting the owner's tags are not verified.
-Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), `crates/formats/pc-tags/src/convert.rs` (`to_pc`, `to_xbox`), `crates/formats/pc-tags/src/lay.rs` (`to_pc_set`, `pc_groups`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`, `crates/formats/pc-tags/src/convert_tests.rs`, `crates/formats/pc-tags/src/lay_tests.rs`.
+Status: Partly built. The table, the PC schemas, element and whole-tag conversion, reading a map into tag trees and laying tags out as a map are built and checked on the owner's Vista maps; the MCC edits are not verified, and no laid-out map has been loaded by a PC engine.
+Code: `crates/formats/pc-tags/src/lib.rs` (`schema`, `Table`, `convert_element`, `revert_element`), `crates/formats/pc-tags/src/source.rs` (`PcSource`), `crates/formats/pc-tags/src/convert.rs` (`to_pc`, `to_xbox`), `crates/formats/pc-tags/src/lay.rs` (`to_pc_set`, `pc_groups`), table `crates/formats/pc-tags/src/edits.txt`. Tests: `crates/formats/pc-tags/src/tests.rs`, `crates/formats/pc-tags/src/source_tests.rs`, `crates/formats/pc-tags/src/convert_tests.rs`, `crates/formats/pc-tags/src/lay_tests.rs`, `crates/formats/pc-tags/src/disc_tests.rs`.
 Switch: none.
 
 Halo 2 Vista and Halo 2 in MCC keep most Xbox tag layouts. `pc-tags` writes
@@ -121,7 +121,8 @@ PcMap --mask, metadata--> Memory --schema(kind)--> walk from the root --> Tree
 |---|---|
 | Arrays | lie in the tag data (past the index) and inside the metadata |
 | Errors | a tag with no layout, a root larger than the tag, an array out of bounds, a datum naming no slot, an unknown string id or a raw pointer past its file fails with the tag, the field (`root +0x10`, `block 0x20/0x8 element 3 +0x10`) and the reason |
-| Raw length | the paired size field; otherwise up to the next raw start or file region (`matg` and `scnr` sizes are a floor), as in `MapSource` |
+| Raw length | the paired size field; otherwise up to the next raw start or file region (`matg` and `scnr` sizes are a floor), as in `MapSource`; a `matg` locale table by its descriptor (eight bytes a string for the index, the byte count for the text) |
+| A shared cache's own resources | `Origin::External` of its own file, as every other map names them (the main menu's pointers carry selector 1) |
 | Cache not given | the pointer is left null and the tree gets a loss line |
 | Not checked | undescribed words holding addresses (`MapSource`'s stray-pointer check) |
 
@@ -130,8 +131,8 @@ Tests: `src/source_tests.rs` on maps built with `map_pc::build::PcSet`
 every own tag of every map in `H2_PC_MAPS`
 ([switches](../../runtime/switches.md)), prints per group how many read
 and the first failure, and fails on a group outside its `KNOWN_UNREAD`
-list. On the three maps of `h2pc/` every own tag reads, about 2000 tags of
-62 groups, but the one `mcsr`, which has no layout (**V** that test).
+list, which is empty: on the three maps of `h2pc/` every own tag reads,
+2062 tags of 65 groups (**V** that test).
 
 ## Laying out a PC map
 
@@ -152,7 +153,7 @@ src.raw (local resources, once per hash) --------> PcSet::raws -----+
 | `Block`, `Data` | `FixupKind::Block` (count from the bytes), `FixupKind::Data`; the node's alignment kept; a node reached twice is one shared block |
 | `Ref` | `FixupKind::TagId` at its offset (a tag reference's group word stays in the bytes) |
 | `String` | `FixupKind::StringId` |
-| `Raw` | `FixupKind::Raw`: a local resource goes into `PcSet::raws`; a shared cache's keeps its file and offset |
+| `Raw` | `FixupKind::Raw`: a local resource goes into `PcSet::raws`, as does a resource of the cache being built (a main menu's own); another shared cache's keeps its file and offset |
 | `Bsp` | three zero words: PC scenarios hold no region for a BSP |
 
 | Rule | Meaning |
@@ -169,6 +170,11 @@ names, parses the image with `PcMap` and reads it back through `PcSource`
 on Vista and MCC: the trees match, a shared reference lands on its slot, a
 shared node is placed once, a local raw is in the file at the pointer, and
 an alias reads back as one, and a missing reference is refused.
+`the_owners_maps_lay_out_again_as_the_same_tags` (`src/disc_tests.rs`,
+ignored) reads each map of `H2_PC_MAPS`, lays it out, builds, parses and
+reads it again: every tag of the three maps comes back the same, with a
+valid checksum (**V** that test). The image is not the retail one: tag
+data is 1 to 4% larger and resources are in tag order.
 
 ## Converting a tag
 
@@ -194,7 +200,7 @@ to_xbox(Mcc)   MCC  --undo mcc-----> Vista --undo vista-> Xbox
 | Added datum, raw pointer | `-1` |
 | Added block, data, string ID | empty, zero |
 | `jmad` | Vista step through `tags::pc_anim` (`to_pc`, `from_pc`); MCC edits after it |
-| `replace` group other than `jmad` (`spas`, `vrtx`; MCC also `snd!`, `ugh!`) | refused, naming the group: the PC form is not a conversion, take the tag from the target |
+| `replace` group other than `jmad` (`spas`, `vrtx`, `mcsr`; MCC also `snd!`, `ugh!`) | refused, naming the group: the PC form is not a conversion, take the tag from the target |
 | Group with no entry, alias body | returned unchanged |
 | Raw resources | bytes not converted (bitmap and geometry raws keep their Xbox form); `Value::Raw` fields move like any field |
 
@@ -202,6 +208,18 @@ to_xbox(Mcc)   MCC  --undo mcc-----> Vista --undo vista-> Xbox
 copy (**Test**: `to_pc_then_to_xbox_restores_the_tree`,
 `a_dropped_field_loses_its_subtree`, `jmad_round_trips_through_pc_anim`
 in `src/convert_tests.rs`).
+
+## Checked on the owner's maps
+
+The ignored tests of `src/disc_tests.rs` run on the maps of `H2_PC_MAPS`
+([switches](../../runtime/switches.md)); results in
+[notes/2026-12-14-vista-maps-round-trip.md](notes/2026-12-14-vista-maps-round-trip.md).
+
+| Test | Does | Result on `h2pc/` |
+|---|---|---|
+| `the_owners_maps_lay_out_again_as_the_same_tags` | read, `to_pc_set`, build, parse, read | every tag the same (**V**) |
+| `the_owners_tags_convert_to_the_xbox_layout_and_back` | `to_xbox` then `to_pc` on every own tag | none fails; 1911 tags of 2062 convert, 1136 come back the same, 775 lose only the bytes and fields Vista added (`bitm`, `shad`, `hudg`); 150 `spas` and `vrtx` and the `mcsr` are refused (**V**) |
+| `the_owners_maps_against_the_xbox_tag_store` | with `H2_TAGS`, the Xbox tag store: the shared tags each map names, and each own tag in the Xbox layout against the store's tag of its name | a measurement, in the note |
 
 ## Left out
 
@@ -220,8 +238,8 @@ in `src/convert_tests.rs`).
 - `DECR` and the `scnr` decorator cache blocks on Vista.
 - Whether the havok size and count words hold the same values on MCC.
 - Whether a map laid out by `to_pc_set` loads in Halo 2 Vista or MCC, and whether those engines accept a mask of 0 for a map with no shared tags.
-- Converting the owner's tags: no Xbox tag has gone through `to_pc` and been compared with the same tag read from a Vista or MCC map.
-- Raw pointers on MCC, whose resource stores can be outside the map, and whether `matg`'s locale pointers carry a file selector on PC (`MapSource` reads them as offsets in the map).
+- Whether a converted tag is right beyond its shape: the Xbox store's tag of the same name is often another build of the tag, so a difference in bytes does not tell a layout error from a content change.
+- Raw pointers on MCC, whose resource stores can be outside the map.
 
 ## Related
 

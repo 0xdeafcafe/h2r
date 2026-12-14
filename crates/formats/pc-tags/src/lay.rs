@@ -9,7 +9,7 @@
 //!
 //! See `docs/formats/tags/pc-layouts.md`, "Laying out a PC map".
 use map::build::{Block, RawId, RawRef};
-use map::{CacheType, FourCC, TagGroup, TagId};
+use map::{CacheType, FourCC, ResourceFile, TagGroup, TagId};
 use map_pc::PcKind;
 use map_pc::build::{PcPayload, PcSet, PcSlot};
 use std::collections::HashMap;
@@ -148,6 +148,12 @@ pub fn to_pc_set(src: &mut dyn TagSource, tags: &[LooseTag], opts: &PcOptions) -
         src,
         ids: &ids,
         raws: Vec::new(),
+        own: match opts.cache_type {
+            CacheType::MainMenu => ResourceFile::MainMenu,
+            CacheType::Shared => ResourceFile::Shared,
+            CacheType::SinglePlayerShared => ResourceFile::SinglePlayerShared,
+            _ => ResourceFile::Local,
+        },
         raw_ids: HashMap::new(),
         memo: HashMap::new(),
     };
@@ -242,6 +248,8 @@ struct Ctx<'a, 's> {
     ids: &'a HashMap<TagKey, TagId>,
     /// Local raw resources, in [`PcSet::raws`] order.
     raws: Vec<Vec<u8>>,
+    /// The cache being built, when other maps point into it.
+    own: ResourceFile,
     /// Hash → index in `raws`.
     raw_ids: HashMap<[u8; 32], usize>,
     /// The current tag's blocks by node, for a node reached twice.
@@ -315,8 +323,9 @@ impl Ctx<'_, '_> {
     /// The pointer to `r`: a local resource is stored once per hash.
     fn raw_ref(&mut self, r: &RawRes) -> Result<RawRef> {
         match r.origin {
-            Origin::External { file, offset } => Ok(RawRef::External { file, offset }),
-            Origin::Local => {
+            Origin::External { file, offset } if file != self.own => Ok(RawRef::External { file, offset }),
+            // This map's resources, and a shared cache's own: copied in.
+            Origin::External { .. } | Origin::Local => {
                 if let Some(&i) = self.raw_ids.get(&r.hash) {
                     return Ok(RawRef::Local(RawId(i)));
                 }

@@ -22,6 +22,8 @@ mod lay_tests;
 pub mod convert;
 #[cfg(test)]
 mod convert_tests;
+#[cfg(test)]
+mod disc_tests;
 /// A PC map's tags read into position-free trees ([`source::PcSource`]).
 pub mod source;
 #[cfg(test)]
