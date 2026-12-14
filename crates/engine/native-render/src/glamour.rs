@@ -6,8 +6,8 @@
 //! is in view, rolls the highlights off with a shoulder so the added light
 //! never clips flat, and grades with a mild contrast and saturation lift.
 //!
-//! It reads and writes pixels only (a copy of the scene's colour is read,
-//! the scene is written), so the walk's hashes do not move with it, and it
+//! It reads the Edge result or a copy of scene colour and writes the
+//! scene. The walk's hashes do not move with it, and it
 //! runs per eye on the eye's own targets and camera ([`Glamour::apply`]).
 //!
 //! It also gives the frame shape where retail's reads flat
@@ -18,8 +18,8 @@
 //!
 //! Cost (estimates, about 0.5 ms a frame at 4x, per eye in stereo): bloom
 //! works at 1/4 and 1/16 of the scene's size, so its six passes touch a
-//! small share of the pixels; the full-size work is the scene copy and one
-//! composite pass. The cavity adds nine depth loads per 1/4 texel (about
+//! small share of the pixels. The full-size composite needs a scene copy
+//! only when there is no Edge result. The cavity adds nine depth loads per 1/4 texel (about
 //! half a load per pixel) and one alpha read in the composite. When
 //! smoke blends over opaque depth, the cavity runs separately before
 //! the smoke, reusing the same surfaces and leaving the grade late.
@@ -34,6 +34,14 @@ use crate::frame_graph::targets::{COLOUR_FORMAT, Target};
 pub const PASSES: u64 = 7;
 
 const CONTACT_PASSES: u64 = 4;
+
+/// A grade samples the preceding Edge result or takes its own scene copy.
+/// Early contact only needs depth and blends onto the scene in place.
+pub(crate) enum Input<'a> {
+    Scene,
+    Smoothed(&'a wgpu::TextureView),
+    Contact,
+}
 
 const BLOOM_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
@@ -564,7 +572,7 @@ impl Glamour {
         sun: Option<[f32; 2]>,
         lens: Option<Lens>,
     ) -> u64 {
-        self.record(device, encoder, scene, depth, look, sun, lens, false)
+        self.record(device, encoder, scene, depth, look, sun, lens, Input::Scene)
     }
 
     /// Shape the opaque background before a non-depth-writing particle pass.
@@ -577,11 +585,11 @@ impl Glamour {
         depth: &Target,
         lens: Lens,
     ) -> u64 {
-        self.record(device, encoder, scene, Some(depth), &Look::GLAMOUR, None, Some(lens), true)
+        self.record(device, encoder, scene, Some(depth), &Look::GLAMOUR, None, Some(lens), Input::Contact)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn record(
+    pub(crate) fn record(
         &mut self,
         device: &wgpu::Device,
         encoder: &mut wgpu::CommandEncoder,
@@ -590,19 +598,24 @@ impl Glamour {
         look: &Look,
         sun: Option<[f32; 2]>,
         lens: Option<Lens>,
-        contact: bool,
+        input: Input<'_>,
     ) -> u64 {
         assert_eq!(scene.format, COLOUR_FORMAT, "glamour: the scene's colour is {:?}", scene.format);
         assert_eq!(scene.level, 0, "glamour: the scene's colour is mip level {}", scene.level);
         self.sized(device, scene.size);
         let sized = self.sized.as_ref().expect("sized above");
-        if !contact {
-            encoder.copy_texture_to_texture(
-                scene.image_copy(),
-                sized.copy.as_image_copy(),
-                wgpu::Extent3d { width: scene.size.0, height: scene.size.1, depth_or_array_layers: 1 },
-            );
-        }
+        let (contact, filler) = match input {
+            Input::Contact => (true, &sized.copy_view),
+            Input::Smoothed(view) => (false, view),
+            Input::Scene => {
+                encoder.copy_texture_to_texture(
+                    scene.image_copy(),
+                    sized.copy.as_image_copy(),
+                    wgpu::Extent3d { width: scene.size.0, height: scene.size.1, depth_or_array_layers: 1 },
+                );
+                (false, &sized.copy_view)
+            }
+        };
         let depth_view = depth.filter(|d| d.format.has_depth_aspect() && d.size == scene.size && d.level == 0).map(|d| {
             d.texture.create_view(&wgpu::TextureViewDescriptor {
                 label: Some("Glamour depth"),
@@ -656,7 +669,6 @@ impl Glamour {
         // A pass binds three textures and writes a fourth; the slots it
         // does not read hold one that is not its target.
         let [[near, near_tmp], [far, far_tmp]] = &sized.levels;
-        let filler = &sized.copy_view;
         let clear = wgpu::LoadOp::Clear(wgpu::Color::BLACK);
         let input = group(filler, near_tmp, far_tmp);
         if contact {

@@ -1730,7 +1730,7 @@ impl Transparents {
                         depth_ops: Some(keep()),
                         stencil_ops: stencil.then(keep),
                     }),
-                    timestamp_writes: None,
+                    timestamp_writes: gfx::timing::pass_stamps("h3 transparents").render(),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });

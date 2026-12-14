@@ -89,6 +89,17 @@ fn the_words_are_off_without_a_day() {
     let d = Day { from: [0.0, 0.0, 1.0], to_sun: [1.0, 0.0, 0.0], tint: [0.5, 0.4, 0.3] };
     let w = Day::words(Some(d));
     assert_eq!(w[0], [0.0, 0.0, 1.0, 1.0]);
-    assert_eq!(w[1], [1.0, 0.0, 0.0, 0.0]);
+    assert_eq!(w[1], [1.0, 0.0, 0.0, 1.0]);
     assert_eq!(w[2], [0.5, 0.4, 0.3, 0.0]);
+}
+
+#[test]
+fn baked_static_occlusion_hands_over_to_the_moving_sun() {
+    let from = [-0.7631295, 0.06676493, 0.6427877];
+    let weight = |to_sun| Day::words(Some(Day { from, to_sun, tint: [1.0; 3] }))[1][3];
+    assert_eq!(weight(from), 0.0);
+    let a = (0.5 * native_render::sun_world::REDRAW_ANGLE_DEG).to_radians();
+    let half = Day { from: [0.0, 0.0, 1.0], to_sun: [a.sin(), 0.0, a.cos()], tint: [1.0; 3] };
+    assert!(close(Day::words(Some(half))[1][3], 0.5));
+    assert_eq!(weight([0.0, 1.0, 0.0]), 1.0);
 }

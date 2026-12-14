@@ -4,7 +4,8 @@
 //! detection on luma writes the edges, the blend weights pass reads them
 //! with SMAA's area and search tables ([`AREA`], [`SEARCH`]: the project's
 //! own precomputed data, `data/smaa/`, licence beside it), and the
-//! neighbourhood blend writes the scene's colour from a copy of it.
+//! neighbourhood blend writes to a separate target. With Glamour the
+//! blend feeds the grade directly. In isolation it reads a scene copy.
 //!
 //! It needs no motion vectors and nothing from the guest or the scene: it
 //! reads and writes pixels, so the walk's hashes do not move with it.
@@ -46,8 +47,9 @@ struct Sized {
     size: (u32, u32),
     edges: wgpu::TextureView,
     weights: wgpu::TextureView,
-    copy: wgpu::Texture,
-    copy_view: wgpu::TextureView,
+    /// The destination before Glamour, or a source copy for in-place AA.
+    scratch: wgpu::Texture,
+    scratch_view: wgpu::TextureView,
     metrics: wgpu::Buffer,
 }
 
@@ -176,20 +178,14 @@ impl Smaa {
         if self.sized.as_ref().is_none_or(|s| s.size != size) {
             let attachment = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let view = |t: &wgpu::Texture| t.create_view(&Default::default());
-            let copy = target(
-                device,
-                "SMAA scene copy",
-                size,
-                COLOUR_FORMAT,
-                wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            );
+            let scratch = target(device, "SMAA scene scratch", size, COLOUR_FORMAT, attachment | wgpu::TextureUsages::COPY_DST);
             let metrics = [1.0 / size.0 as f32, 1.0 / size.1 as f32, size.0 as f32, size.1 as f32];
             self.sized = Some(Sized {
                 size,
                 edges: view(&target(device, "SMAA edges", size, EDGES_FORMAT, attachment)),
                 weights: view(&target(device, "SMAA blend weights", size, WEIGHTS_FORMAT, attachment)),
-                copy_view: view(&copy),
-                copy,
+                scratch_view: view(&scratch),
+                scratch,
                 metrics: device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("SMAA metrics"),
                     contents: bytemuck::cast_slice(&metrics),
@@ -222,9 +218,36 @@ impl Smaa {
         let sized = self.sized.as_ref().expect("sized above");
         encoder.copy_texture_to_texture(
             texture.as_image_copy(),
-            sized.copy.as_image_copy(),
+            sized.scratch.as_image_copy(),
             wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
         );
+        self.record(device, encoder, sized, &sized.scratch_view, unorm)
+    }
+
+    /// Sample scene colour directly and leave the result in the scratch
+    /// target for the immediately following grade, which writes the scene.
+    pub(crate) fn for_grade(
+        &mut self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        scene: &Target,
+    ) -> (u64, wgpu::TextureView) {
+        assert_eq!(scene.format, COLOUR_FORMAT);
+        assert_eq!(scene.level, 0);
+        self.sized(device, scene.size);
+        let sized = self.sized.as_ref().expect("sized above");
+        let count = self.record(device, encoder, sized, &scene.view, &sized.scratch_view);
+        (count, sized.scratch_view.clone())
+    }
+
+    fn record(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        sized: &Sized,
+        source: &wgpu::TextureView,
+        destination: &wgpu::TextureView,
+    ) -> u64 {
         let group = |a: &wgpu::TextureView, b: &wgpu::TextureView, c: &wgpu::TextureView| {
             device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("SMAA inputs"),
@@ -238,8 +261,9 @@ impl Smaa {
                 ],
             })
         };
-        let mut pass = |label: &'static str, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, to: &wgpu::TextureView, clear: bool| {
-            let load = if clear { wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT) } else { wgpu::LoadOp::Load };
+        let mut pass = |label: &'static str, pipeline: &wgpu::RenderPipeline, group: &wgpu::BindGroup, to: &wgpu::TextureView| {
+            // All three draws cover the attachment and write every channel.
+            let load = wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT);
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(label),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -258,13 +282,13 @@ impl Smaa {
             pass.draw(0..3, 0..1);
         };
         // The unused slots of each pass hold a table that is not written
-        // by it: the scene copy is read by passes 1 and 3 only.
-        let detect = group(&sized.copy_view, &self.area, &self.search);
-        pass("SMAA edges", &self.edges, &detect, &sized.edges, true);
+        // by it. Only passes 1 and 3 read the scene.
+        let detect = group(source, &self.area, &self.search);
+        pass("SMAA edges", &self.edges, &detect, &sized.edges);
         let weigh = group(&sized.edges, &self.area, &self.search);
-        pass("SMAA blend weights", &self.weights, &weigh, &sized.weights, true);
-        let blend = group(&sized.copy_view, &sized.weights, &self.search);
-        pass("SMAA blend", &self.blend, &blend, unorm, false);
+        pass("SMAA blend weights", &self.weights, &weigh, &sized.weights);
+        let blend = group(source, &sized.weights, &self.search);
+        pass("SMAA blend", &self.blend, &blend, destination);
         PASSES
     }
 }
@@ -314,6 +338,57 @@ mod tests {
         ctx.queue.submit([encoder.finish()]);
         let after = gfx::readback::read_texture(ctx, &scene.texture, wgpu::TextureAspect::All, 4, scene.size);
         (before, after, scene.size)
+    }
+
+    #[test]
+    fn edge_to_glamour_matches_two_in_place_stages_byte_for_byte() {
+        use crate::glamour::{self, Glamour, Input, Look};
+
+        let Ok(ctx) = gfx::GfxContext::headless() else {
+            eprintln!("no wgpu adapter; skipping");
+            return;
+        };
+        let (device, queue) = (&ctx.device, &ctx.queue);
+        let mut aa = Smaa::new(device, queue);
+        let mut grade = Glamour::new(device);
+        // Alternate paths and replace the targets. A stale input, wrong
+        // channel order, half-texel shift or missed border changes the bytes.
+        for (w, h) in [(129u32, 73u32), (96, 64)] {
+            let scene = Target::new(device, "SMAA grade test", (w, h), COLOUR_FORMAT, 1);
+            let mut pixels = Vec::new();
+            for y in 0..h {
+                for x in 0..w {
+                    let bright = x < 9 + y / 3 || x == w - 1 || y == h - 1;
+                    pixels.extend_from_slice(&[if bright { 255 } else { 12 }, y as u8, (x * 3) as u8, (x + y) as u8]);
+                }
+            }
+            let mut run = |direct: bool| {
+                queue.write_texture(
+                    scene.image_copy(),
+                    &pixels,
+                    wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w * 4), rows_per_image: Some(h) },
+                    scene.texture.size(),
+                );
+                let mut encoder = device.create_command_encoder(&Default::default());
+                let look = Look::GLAMOUR;
+                let sun = Some([0.63, 0.15]);
+                let count = if direct {
+                    let (passes, input) = aa.for_grade(device, &mut encoder, &scene);
+                    assert_eq!(passes, PASSES);
+                    grade.record(device, &mut encoder, &scene, None, &look, sun, None, Input::Smoothed(&input))
+                } else {
+                    assert_eq!(aa.apply(device, &mut encoder, &scene), PASSES);
+                    grade.apply(device, &mut encoder, &scene, None, &look, sun, None)
+                };
+                assert_eq!(count, glamour::PASSES);
+                queue.submit([encoder.finish()]);
+                gfx::readback::read_texture(&ctx, &scene.texture, wgpu::TextureAspect::All, 4, scene.size)
+            };
+            let direct = run(true);
+            let reference = run(false);
+            assert!(reference != pixels, "the fixture must exercise post processing");
+            assert_eq!(direct.iter().zip(&reference).position(|(a, b)| a != b), None, "first differing byte at {w}x{h}");
+        }
     }
 
     #[test]

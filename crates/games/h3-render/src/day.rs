@@ -47,13 +47,16 @@ impl Day {
 
     /// The header's three words after the count (`lights.wgsl`'s
     /// `day_from`, `day_to`, `day_tint`): `day_from.w` 1 when the day is
-    /// live, all zero when it is not.
+    /// live, all zero when it is not. A baked receiver already has the
+    /// static world's shadow at the tag. Bring the static map back over
+    /// the angle it takes to trigger its redraw (`day_to.w`).
     pub fn words(day: Option<Self>) -> [[f32; 4]; 3] {
+        use native_render::sun_world::{REDRAW_ANGLE_DEG, turned};
         match day {
             None => [[0.0; 4]; 3],
             Some(d) => [
                 [d.from[0], d.from[1], d.from[2], 1.0],
-                [d.to_sun[0], d.to_sun[1], d.to_sun[2], 0.0],
+                [d.to_sun[0], d.to_sun[1], d.to_sun[2], (turned(d.from, d.to_sun) / REDRAW_ANGLE_DEG).min(1.0)],
                 [d.tint[0], d.tint[1], d.tint[2], 0.0],
             ],
         }

@@ -863,7 +863,7 @@ impl H3Objects {
                         depth_ops: Some(keep()),
                         stencil_ops: stencil.then(keep),
                     }),
-                    timestamp_writes: None,
+                    timestamp_writes: gfx::timing::pass_stamps(if sky { "h3 sky" } else { "h3 objects" }).render(),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });

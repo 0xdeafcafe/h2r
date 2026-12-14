@@ -25,8 +25,13 @@ fn h3_dynamic_lights(world: vec3<f32>, n: vec3<f32>, geo: vec3<f32>) -> vec3<f32
 // the geometric normal `geo`: `xps_sun_lit`'s lookup with the world
 // position the pass interpolates instead of one rebuilt from the view's
 // rows.
-fn h3_cascade_lit(p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>) -> f32 {
-    return xps_sun_shadow_at(1.0 / p.w, world, geo, 1.5, 0.0);
+fn h3_cascade_lit(p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>, baked: bool) -> f32 {
+    // The BSP's SH includes the static shadow at the authored sun. Probes
+    // move, and the moon casts from a different direction. Both need the
+    // whole lookup. The moving-caster map applies in all three cases.
+    let sun = h3_day_on() && all(h3_lights.day_to.xyz == xps_sun.light.xyz);
+    let weight = select(1.0, h3_lights.day_to.w, baked && sun);
+    return xps_sun_shadow_at(1.0 / p.w, world, geo, 1.5, 0.0, weight);
 }
 
 // What Dynamic changes in a texel's irradiance `e_retail` on unit `n`
@@ -36,7 +41,7 @@ fn h3_cascade_lit(p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>) -> f32 {
 // the sun (the day's), at the cascades' lit fraction, the light's strength
 // and colour (the sun block's tint words). With the day on the rest of
 // the texel takes the day's tint. Zero under any other Lighting value.
-fn h3_sun_live(e_retail: vec3<f32>, sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f32>, sh3: vec4<f32>, n: vec3<f32>, p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>) -> vec3<f32> {
+fn h3_sun_live(e_retail: vec3<f32>, sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f32>, sh3: vec4<f32>, n: vec3<f32>, p: vec4<f32>, world: vec3<f32>, geo: vec3<f32>, baked: bool) -> vec3<f32> {
     if (h3_lights.head.y == 0u || xps_sun.off.w == 0.0) {
         return vec3<f32>(0.0);
     }
@@ -62,9 +67,12 @@ fn h3_sun_live(e_retail: vec3<f32>, sh0: vec4<f32>, sh1: vec4<f32>, sh2: vec4<f3
     if (share <= 0.0 || (cosine <= 0.0 && live_cos <= 0.0)) {
         return rest;
     }
-    let strength = (1.0 + xps_sun.light.w) * (1.0 + xps_sun.split.w);
+    // The dominant intensity is in the native HDR bake's units. Only
+    // apply the live scale and weight. light.w boosts translated direct
+    // pages and would change the authored radiance even at scale 1.
+    let strength = 1.0 + xps_sun.split.w;
     let colour = vec3<f32>(1.0 + xps_sun.info[1].z, 1.0 + xps_sun.info[1].w, 1.0 + xps_sun.info[2].z);
-    let lit = h3_cascade_lit(p, world, geo);
+    let lit = h3_cascade_lit(p, world, geo, baked);
     let k = (3.14159265 * 0.281) * share * vec3<f32>(sh0.w, sh1.w, sh2.w);
     // The baked sun's part comes out of the sky's dimming: it goes whole.
     return rest - k * cosine * ambient + k * live_cos * lit * strength * colour;

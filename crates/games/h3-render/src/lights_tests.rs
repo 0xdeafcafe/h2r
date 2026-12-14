@@ -154,17 +154,73 @@ fn spotlight_shader() -> String {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn spotlight_points_forward_gpu() {
+    let list = bytes(&[spotlight()], [0.0; 3], None, false, None);
+    if let Some([front, behind, away, _]) = light_samples(spotlight_shader(), &list) {
+        check_spotlight(front, behind, away);
+    }
+}
+
+// Supply fixed map comparisons to the real shadow combiner. The static
+// map always occludes, and world.x sets the moving map's visibility.
+// Keep the packed day header and the actual fragment irradiance code.
+fn authored_sun_shader() -> String {
+    let mut source = wgsl().replace("@group(0) @binding(5) var<uniform> xps_sun:", "var<private> xps_sun:");
+    let start = source.find("fn xps_sun_map_lit(").unwrap();
+    let end = source.find("fn xps_sun_shadow_at(").unwrap();
+    source.replace_range(start..end, r#"
+fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> f32 {
+    return select(0.0, at.x, k == 1);
+}
+"#);
+    source.push_str(r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+fn sun_delta(baked: bool, moving: f32) -> f32 {
+    let up = vec3f(0.0, 0.0, 1.0);
+    let s = vec4f(0.0, 0.0, 0.0, 1.0);
+    return h3_sun_live(vec3f(2.0), s, s, vec4f(1.0), vec4f(0.0), up,
+                       vec4f(1.0), vec3f(moving, 0.0, 0.0), up, baked).r;
+}
+@compute @workgroup_size(1) fn main() {
+    xps_sun.off.w = 1.0;
+    xps_sun.light = vec4f(0.0, 0.0, 1.0, 0.35);
+    xps_sun.split = vec4f(2.0, 3.0, 0.0, 0.0);
+    let open = sun_delta(true, 1.0);
+    let caster = sun_delta(true, 0.0);
+    let probe = sun_delta(false, 1.0);
+    xps_sun.split.w = -0.5;
+    samples = vec4f(open, caster, probe, sun_delta(true, 1.0));
+}
+"#);
+    source
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn authored_sun_keeps_the_bake_and_receives_moving_shadows_gpu() {
+    let up = [0.0, 0.0, 1.0];
+    let day = crate::day::Day { from: up, to_sun: up, tint: [1.0; 3] };
+    let list = bytes(&[spotlight()], [0.0; 3], None, true, Some(day));
+    let Some([open, caster, probe, half]) = light_samples(authored_sun_shader(), &list) else { return };
+    let direct = std::f32::consts::PI * level_packs::lightmap_bundle::irradiance::HALO3_DOMINANT;
+    assert!(close(open, 0.0), "static bake changed by {open}");
+    assert!(close(caster, -direct), "moving caster delta {caster}");
+    assert!(close(probe, -direct), "probe static shadow delta {probe}");
+    assert!(close(half, -0.5 * direct), "half-strength delta {half}");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn light_samples(source: String, list: &[u8]) -> Option<[f32; 4]> {
     use wgpu::util::DeviceExt;
 
     let Ok(ctx) = gfx::GfxContext::headless() else {
-        eprintln!("no wgpu adapter; skipping spotlight dispatch");
-        return;
+        eprintln!("no wgpu adapter; skipping light dispatch");
+        return None;
     };
     let device = &ctx.device;
-    let label = Some("spotlight direction");
+    let label = Some("surface light samples");
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label,
-        source: wgpu::ShaderSource::Wgsl(spotlight_shader().into()),
+        source: wgpu::ShaderSource::Wgsl(source.into()),
     });
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label,
@@ -176,7 +232,7 @@ fn spotlight_points_forward_gpu() {
     });
     let lights = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label,
-        contents: &bytes(&[spotlight()], [0.0; 3], None, false, None),
+        contents: list,
         usage: wgpu::BufferUsages::STORAGE,
     });
     let output = device.create_buffer(&wgpu::BufferDescriptor {
@@ -209,10 +265,10 @@ fn spotlight_points_forward_gpu() {
     encoder.copy_buffer_to_buffer(&output, 0, &readback, 0, 16);
     ctx.queue.submit([encoder.finish()]);
     let slice = readback.slice(..);
-    slice.map_async(wgpu::MapMode::Read, |result| result.expect("map spotlight samples"));
-    device.poll(wgpu::PollType::wait_indefinitely()).expect("poll spotlight samples");
-    let [front, behind, away, _]: [f32; 4] = bytemuck::pod_read_unaligned(&slice.get_mapped_range().unwrap());
-    check_spotlight(front, behind, away);
+    slice.map_async(wgpu::MapMode::Read, |result| result.expect("map light samples"));
+    device.poll(wgpu::PollType::wait_indefinitely()).expect("poll light samples");
+    let samples = bytemuck::pod_read_unaligned(&slice.get_mapped_range().unwrap());
+    Some(samples)
 }
 
 /// A light that adds nothing, or reads no constants, or has no shape the
@@ -366,7 +422,7 @@ fn the_live_sun_closes_on_retail_and_removes_the_shadowed_sun() {
 /// world's and the objects' (whose fragment stage is the world's).
 #[test]
 fn the_family_with_its_lights_is_valid_wgsl() {
-    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source(), spotlight_shader()] {
+    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source(), spotlight_shader(), authored_sun_shader()] {
         let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
             .validate(&module)

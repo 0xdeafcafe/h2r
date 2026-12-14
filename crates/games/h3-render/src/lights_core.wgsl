@@ -24,7 +24,8 @@ struct H3Lights {
     // this view's (Lighting Dynamic).
     head: vec4<u32>,
     // The day (`h3::day::Day::words`): xyz the tag's sun, w 1 when the day
-    // is live (Lighting Dynamic with a live light); the true sun now; the
+    // is live (Lighting Dynamic with a live light); the true sun now
+    // with the static shadow weight for baked receivers in w; the
     // baked sky light's and the inscatter's tint.
     day_from: vec4<f32>,
     day_to: vec4<f32>,

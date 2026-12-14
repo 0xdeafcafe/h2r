@@ -86,7 +86,9 @@ share = smoothstep(0.80, 0.95, d · to_sun)
 E_dyn = max(E + π · 0.281 · I_dom · max(0, n · d) · share · (lit · strength − 1), 0)
 ```
 
-`lit` is the cascades' lit fraction at the fragment, `strength` the live sun's scale. With `lit · strength` 1 the texel is retail's; in shadow the sun's share of the dominant light goes. `ProgramSet::has_sun` counts the sky's sun, so `attach_sun` gives Halo 3 levels the cascades and local shadow maps.
+The imported HDR bake supplies the dominant intensity. `strength` uses the live scale times the light's weight (`1 + split.w`). Glamour's boost for translated direct pages (`light.w`) does not scale this intensity. At unit strength and visibility the texel keeps its authored radiance.
+
+`lit` includes the moving casters on every receiver. The SH page and per-vertex SH already include the world's static shadows at the tag sun. As the sun turns, `Day::words` raises the static map's weight (`day_to.w`) from zero to one over the angle that triggers a cascade redraw (`sun_world::REDRAW_ANGLE_DEG`). Object probes and moonlight use both maps at full weight. `ProgramSet::has_sun` counts the sky's sun, so `attach_sun` gives Halo 3 levels the cascades and local shadow maps even without a translated sky arm.
 
 ### Day and night
 
