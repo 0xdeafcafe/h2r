@@ -469,6 +469,17 @@ The command in `crates/apps/cmd-h1/src/h3_store_import.rs` parses native paths a
 
 The map list is tested on an invented disc with the retail listing (`the_default_maps_are_every_multiplayer_map_on_the_disc`), a failing map on `each_map` (`one_map_failing_or_panicking_leaves_the_others_imported`). The disc-tier tests (`h3_store_import_tests.rs`, `$H3_ISO`) list the eleven maps with their menu data and content (`disc_every_multiplayer_map_is_listed_with_its_menu_data`) and import Guardian into a temporary store, empty (the level refused) and over an extracted Halo 2 (`$H2_TAGS`; entered and built on load under both sandboxes).
 
+### Stale BSP folders
+
+A converter that composes a level differently, or a level with fewer BSPs, leaves `<data>/materials/<map>-bsp<N>/` and `<map>-source-bsp<N>/` folders the next import does not write. After a map imports with no failure, `h3_store_bsp_dirs::sweep` removes that map's folders under `<data>/materials/` that the run wrote nothing into.
+
+| Case | Removed |
+|---|---|
+| every BSP of the deferred packs' output (`<map>`, or `<map>-source` for a composed campaign) has a folder written this run | each of the map's `-bsp<N>` and `-source-bsp<N>` folders with no file written this run, each named on the console |
+| a BSP's lighting or texture pack did not write, the map failed or was refused, or the map had no deferred job | nothing |
+
+Lightmap bundles under `<data>/lightmaps/` are left alone: our own bakes share those folders, and `Bundle::superseded` already replaces an import's earlier bundle.
+
 ## Not verified
 
 - The Deflate wrapper on every page kind ([bitmaps.md](bitmaps.md), "Not verified").

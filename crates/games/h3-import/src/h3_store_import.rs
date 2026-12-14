@@ -559,6 +559,25 @@ pub fn import(r: &Request, say: &mut dyn FnMut(String)) -> Result<Summary> {
             store.record_error(&m.stem, &key, &format!("not imported: {why}")).map_err(|e| anyhow!("{e}"))?;
         }
     }
+    // A map imported whole drops the BSP folders this run did not write
+    // (crate::h3_store_bsp_dirs). A second of slack keeps a folder written
+    // just before the run began.
+    let since = std::time::SystemTime::now() - started.elapsed() - Duration::from_secs(1);
+    for job in &jobs {
+        if !maps.iter().any(|m| m.stem == job.stem && !m.skipped && m.failed.is_none()) {
+            continue;
+        }
+        let composed = job.campaign.as_ref().is_some_and(|c| c.required.len() > 1);
+        let output = source_pack_stem(&job.stem, composed);
+        match crate::h3_store_bsp_dirs::sweep(r.data, &job.stem, &output, job.bsps, since) {
+            Ok(gone) => {
+                for dir in gone {
+                    say(format!("{}: removed {}, which this import no longer writes", job.stem, dir.display()));
+                }
+            }
+            Err(e) => say(format!("{}: stale BSP folders not removed: {e}", job.stem)),
+        }
+    }
     let sum = Summary { maps, shared: cast };
     if sum.rejection_count() != 0 {
         let log = root.join(Game::Halo3.dir()).join("errors.txt");

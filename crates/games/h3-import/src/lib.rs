@@ -18,6 +18,7 @@ fn repo_root() -> std::path::PathBuf {
 #[cfg(any(test, feature = "fixtures"))]
 pub mod fixtures;
 
+pub mod h3_store_bsp_dirs;
 pub mod h3_store_console;
 pub mod h3_store_glyphs;
 pub mod h3_store_hud;
