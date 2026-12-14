@@ -19,9 +19,9 @@ package main
 // (docs/dev/build-speed.md, "6. Agents and the caches").
 //
 // Before an allowed cargo command, a worktree with no `target` yet gets one:
-// the machine-local `target-on-builds.sh` and `seed-target.py` in the
-// repository's hooks directory link it to the Builds volume and clone the
-// closest warm target in. Worktrees made without `git worktree add`'s
+// the machine-local `target-on-builds.sh` in the repository's hooks
+// directory links it to the Builds volume and `seedTarget` (seed.go) clones
+// the closest warm target in. Worktrees made without `git worktree add`'s
 // post-checkout hook (an agent harness's own) would otherwise build cold.
 // Missing scripts or any error leave the command to run as it is.
 
@@ -125,7 +125,7 @@ func prepareTarget(dir string) {
 		_ = c.Run()
 	}
 	run(filepath.Join(hooks, "target-on-builds.sh"), 60*time.Second)
-	run(filepath.Join(hooks, "seed-target.py"), 300*time.Second)
+	_ = seedTarget(top, "", "debug") // an error leaves the target cold
 }
 
 func runCargoGuard(in io.Reader, errOut io.Writer) int {

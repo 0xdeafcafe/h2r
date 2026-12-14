@@ -8,6 +8,7 @@
 //	cargo-guard         PreToolUse: cargo goes through the shared caches
 //	lane-no-wait        PreToolUse: lanes never wait and compile only by `cargo check -p`
 //	prune-after-build   PostToolUse: sweep the target after a build
+//	seed-target WT [SEED]  warm a linked worktree target with registry dependencies
 //	ledger-merge O A B  git merge driver for the seam ledgers
 //	record SOCKET OUT   record a private local game with sound
 //	live-mirror ...     compare two replays with and without a live subscriber
@@ -31,6 +32,8 @@ func main() {
 		os.Exit(runLaneNoWait(os.Stdin, os.Stderr))
 	case "prune-after-build":
 		os.Exit(runPruneAfterBuild(os.Stdin))
+	case "seed-target":
+		exitOn(runSeedTarget(args))
 	case "ledger-merge":
 		if len(args) != 3 {
 			fmt.Fprintln(os.Stderr, "usage: ledger-merge BASE OURS THEIRS")
@@ -42,7 +45,7 @@ func main() {
 	case "live-mirror":
 		exitOn(runLiveMirror(args))
 	default:
-		fmt.Fprintln(os.Stderr, "h2-agenthooks cargo-guard|lane-no-wait|prune-after-build|ledger-merge|record|live-mirror")
+		fmt.Fprintln(os.Stderr, "h2-agenthooks cargo-guard|lane-no-wait|prune-after-build|seed-target|ledger-merge|record|live-mirror")
 		os.Exit(2)
 	}
 }

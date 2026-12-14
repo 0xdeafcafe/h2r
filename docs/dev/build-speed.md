@@ -309,7 +309,7 @@ The layout on the build machine, as of 2026-11-20:
 - Every worktree's `target` is a link to
   `/Volumes/Builds/targets/h2recomp/<worktree name>`, made by the
   post-checkout hook when the worktree is created. The hook then seeds
-  it (`seed-target.py`, below) and removes the targets of worktrees that
+  it (`seed-target`, below) and removes the targets of worktrees that
   no longer exist, when nothing has files open in them.
 - The coordinator's sweeps do not use those: they export
   `CARGO_TARGET_DIR` to one shared directory (`coord-target`, 70 GB,
@@ -339,26 +339,22 @@ after the other is enough to go wrong.
 Each worktree's own target is safe, and the default for anything that
 does not set `CARGO_TARGET_DIR`.
 
-**Seeding a new worktree's target.** A new target starts as a copy of
-a warm one. The hook's `seed-target.py` (machine-local, beside the hook
-in `.git/hooks`) picks the worktree whose working tree differs least
-from the new `HEAD` and has at least 300 debug fingerprints, and clones
-its target with `cp -cR`: an APFS clone, about five seconds, no disk
-until a file changes.
-
-Every tracked file whose content matches the
-seed's (everything outside `git -C <seed> diff --name-only <new HEAD>`)
-gets the seed's file time. Cargo judges a workspace crate's freshness by
-its sources' file times against its fingerprints, so a file with the
-seed's content and the seed's time gets the decision the seed would
-get, and a file that differs keeps its checkout time and rebuilds its
-crate and everything above it. A first `cargo check -p cli` in a new
-worktree two commits from its seed rechecked 35 crates in 31 s; a cold
-one builds about 700.
+**Seeding a new worktree's target.** A new target starts with the registry
+dependencies of the main checkout's target. `scripts/agent-hook seed-target`
+(`scripts/agenthooks/seed.go`) reads the worktree's `Cargo.lock`, takes the
+units of packages that come from a registry (a name shared with a workspace
+crate is left out), and clones their fingerprints, build outputs and
+`.rlib`/`.rmeta`/`.dylib`/`.d` files from the main target's `debug` profile
+into the worktree's, with APFS `clonefile`: no disk until a file changes.
+Workspace crates are never copied, so they build from their own sources.
+Nothing is seeded unless the worktree's `target` is a link to a sibling of
+the main target's directory (the layout above) and its profile directory
+does not exist yet. The agent cargo guard runs it before the first cargo
+in a worktree (section 6).
 
 A cold existing worktree is seeded by hand:
-`.git/hooks/seed-target.py <worktree> [<seed worktree>]`; it only fills
-an empty target. Lane worktrees (`agent-*`) are not seeded: lanes never
+`scripts/agent-hook seed-target <worktree> [<seed worktree> [<profile>]]`;
+it only fills an empty profile directory. Lane worktrees (`agent-*`) are not seeded: lanes never
 run cargo, the coordinator checks their branches in its own target, and
 a seeded clone keeps the seed's old blocks on disk once the seed
 rebuilds. A finished lane's worktree and target go with
@@ -814,8 +810,8 @@ with incremental off it stays empty. An agent's edit recompiles the
 changed crate whole, and unchanged crates are still kache hits.
 
 `cargo check`, `cargo clippy`, `cargo h2` and `cargo h2-tools` pass. Before one runs in a
-worktree with no `target` yet, the guard links and seeds it with the
-hooks directory's `target-on-builds.sh` and `seed-target.py` (section 2):
+worktree with no `target` yet, the guard links it with the hooks directory's `target-on-builds.sh` and
+seeds it with `seed-target` (section 2):
 an agent harness that makes its worktrees without the post-checkout hook
 would otherwise build cold onto the source volume. People at a shell are
 not affected.
