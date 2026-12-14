@@ -103,15 +103,21 @@ impl Shape {
     }
 }
 
-/// Whether `a` and `b` overlap on one plane, seen in `b`'s projection.
-pub(crate) fn conflict(a: &Shape, b: &Shape) -> bool {
+/// Whether the normals of `a` and `b` agree: either way when one is
+/// two-sided.
+fn facing(a: &Shape, b: &Shape) -> bool {
     let dot = geom::dot(a.n, b.n);
     let dot = if a.two_sided || b.two_sided {
         dot.abs()
     } else {
         dot
     };
-    if dot < NORMAL_DOT {
+    dot >= NORMAL_DOT
+}
+
+/// Whether `a` and `b` overlap on one plane, seen in `b`'s projection.
+pub(crate) fn conflict(a: &Shape, b: &Shape) -> bool {
+    if !facing(a, b) {
         return false;
     }
     let off = |s: &Shape, t: &Shape| {
@@ -176,11 +182,18 @@ pub fn disjoint(polygons: &[Polygon]) -> Disjoint {
         let mut frags = vec![shape.points.clone()];
         let mut touched = false;
         for k in &kept {
+            // Most kept polygons lie on another plane: no piece of this
+            // input conflicts with one its first corner is off the plane of.
+            if !facing(shape, k) || (geom::dot(k.n, shape.points[0]) - k.d).abs() > PLANAR {
+                continue;
+            }
             let mut next = Vec::new();
             for f in frags {
                 let s = Shape {
                     points: f,
-                    ..shape.clone()
+                    n: shape.n,
+                    d: shape.d,
+                    two_sided: shape.two_sided,
                 };
                 if conflict(&s, k) {
                     touched = true;
