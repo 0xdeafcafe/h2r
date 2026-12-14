@@ -25,7 +25,7 @@ mod raster;
 #[cfg(test)]
 mod tests;
 
-pub use raster::Shot;
+pub use raster::{Icon, Shot};
 
 /// Pixels per model unit, for every weapon: the assault rifle's 0.107 tall at
 /// retail's 22 pixels. Halo 1 and Halo 3 models are both in world units.
@@ -282,4 +282,29 @@ pub fn glyph(wp: &Weapon) -> Result<(Glyph, String)> {
         shot.h
     );
     Ok((raster::glyph_of(&shot), log))
+}
+
+/// The size in pixels of a model `eu` wide and `ev` tall (model units) drawn
+/// as large as fits a `box_w` x `box_h` box, keeping its proportions.
+pub fn fit(eu: f32, ev: f32, box_w: usize, box_h: usize) -> (usize, usize) {
+    let k = (box_w as f32 / eu).min(box_h as f32 / ev);
+    let w = ((eu * k).round() as usize).clamp(1, box_w.max(1));
+    let h = ((ev * k).round() as usize).clamp(1, box_h.max(1));
+    (w, h)
+}
+
+/// The silhouette of `wp`, barrel to the right, as large as fits a
+/// `box_w` x `box_h` box, and a line that says how it was drawn. The
+/// orientation is [`orient`]'s, so it is the one a pickup glyph has.
+pub fn icon(wp: &Weapon, box_w: usize, box_h: usize) -> Result<(Icon, String)> {
+    if box_w == 0 || box_h == 0 {
+        return Err(Error::Empty(wp.label.clone()));
+    }
+    let view = orient(wp)?;
+    let shot = raster::shoot_sized(wp, &view, |eu, ev| fit(eu, ev, box_w, box_h))?;
+    let log = format!(
+        "{}: barrel {:?}, up {:?}; model {:.3} x {:.3}; icon {}x{} in {}x{}",
+        wp.label, view.u, view.v, shot.eu, shot.ev, shot.w, shot.h, box_w, box_h
+    );
+    Ok((raster::icon_of(&shot), log))
 }

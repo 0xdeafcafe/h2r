@@ -417,14 +417,39 @@ A donor HUD that has zoom pieces (the rocket launcher's, the sniper's) is shared
 
 ### Weapon icons
 
-A weapon under another game's HUD draws the donor's panel, icon included: Halo 3's and Halo 1's assault rifle under Halo 2's HUD draw the SMG's weapon icon. The zoom copy (`weapon.hud`, [asset-store.md](../games/h1/asset-store.md#mixed-sandboxes)) leaves the icon as the donor has it. Swapping in the weapon's own icon is not built. What the store carries:
+A weapon of another game under Halo 2's HUD draws its own picture on the panel, drawn from its model (`workspace::sandbox_weapon_icon`, `SandboxSource::weapon_icon_hud`). The `hud` sandbox opts in with `weapon_icon: { widgets: <text> }` (Halo 2's: `background`); a weapon row opts out with `hud_icon: donor` (none does today: the Halo 1 pistol under the magnum's panel is drawn too).
 
-| Game | Own icon | Form |
-|---|---|---|
-| Halo 3 | the weapon's `<chdt>_h3_hud` (`h3_store_hud::hud`, `h3_convert::hud::plan_weapon`) has the panel's icon as a bitmap widget | a Halo 2 bitmap widget on a Halo 3 bitmap: the swap can copy that widget (bitmap, shader, sequence) over the donor panel's icon widget |
-| Halo 1 | none as a bitmap: the weapon's glyph (`<data>/h1/weapon-glyphs.h1wg`, `h1_assets::glyphs`) is a font character, and a converted `wphi` draws no weapon icon (only the ammunition type icon overlay) | a text widget would need a string row in Halo 2's `unic`; a Halo 1 weapon keeps the donor's icon |
+**What retail's panel is** (read from the disc's maps with `h2 bitmap`; no widget draws the icon alone):
 
-The writer needs two things the data does not name yet: which widget of a donor panel is the icon (the weapon panel's widget on the weapon's own state words and sequence, found by its role in the panel), and which widget of the Halo 3 HUD is the icon. Until a marker for each is in the tags (a widget `name`, a sequence name), the build cannot pick one without a per-weapon table. Weapons with no usable icon keep the donor's: every Halo 1 weapon, and any Halo 3 weapon whose `_h3_hud` has no icon widget.
+| Fact | Evidence |
+|---|---|
+| The panel has no weapon-icon widget. Its bitmap widgets are `weapon_background_right`, `_left`, `_right_out`, `_left_out`, the ammo meters, crosshairs, `backpack`, `bullets_*` | `ui\hud\smg` and `ui\hud\magnum` |
+| The picture is baked into the background bitmap `ui\hud\bitmaps\new_hud\backgrounds\<weapon>_bkd`: 8 linear `ARGB8888` images of 103 x 19 (4 sequences of 2), registration (51, 2) | `smg_bkd` |
+| Images 0 to 3 are the panel (frame, a green gradient, the picture); images 4 to 7 are the picture alone | the SMG's images |
+| The SMG's picture box is x 55..88, y 4..15 inclusive (34 x 12), the same in all 8 images, barrel to the right | measured |
+| The picture is in the **blue** channel (red is 0, green is the panel's gradient): solid 251, cut lines and creases about half (0x7e), 16 levels of about 15.7; images 4 to 7 reach 125 in 16 levels of about 7.8 | measured |
+| Alpha rises with blue over the panel's 191: 191 + blue / 4 in images 0 to 3; the box's background is blue 0 and the alpha of the panel beside it | measured |
+| The frame is blue 189 (top row, bottom row, left edge, a divider at x 40), with anti-aliased corner cuts at the border | measured |
+
+**The rule** (no weapon table): the donor's picture is the part of an image whose blue is above 0 and not the frame's (the frame's is the blue of the top row's middle pixel), leaving out every part within 3 pixels of the border; its box is that part's bounding box (`sandbox_weapon_icon::find`). The bitmaps are those of the donor panel's bitmap widgets whose name holds the sandbox's `weapon_icon.widgets` text. `repaint` erases the donor's pixels (blue 0, the alpha beside the box), paints the silhouette centred in the box, quantised to the donor's own blue levels, with the alpha line the donor's picture follows. Green and red are untouched. It keeps the donor's formats, sizes and sequences: only each image's pixels change.
+
+**The silhouette** is `weapon_glyph::draw::icon`, the drawer behind the pickup glyphs ([button-icons.md](../platform/input/button-icons.md#shared-drawer)): same orientation from the muzzle and grip markers (barrel to the right), drawn to fit the box instead of the glyph size, as coverage and seam layers. Its model is the weapon's render model read loose from the store (`tags::model_loose`, sharing the geometry decoder of the Map path): the first visible permutation of each region at its best section, parts the engine draws, markers at their node. A weapon with no model, no triangles or no marker for a barrel is a build error naming it; there is no quiet fallback to the donor's picture.
+
+**Composition.** One derived HUD per weapon: the donor's HUD, with the zoom pieces ([Zoom pieces](#zoom-pieces)) and its background widgets pointed at `<weapon path>_icon_bkd` (`Applied::weapon_icons`). The derived bitmaps and their pixels are served like the health meter's strips. Raising `SANDBOX_BUILD_VERSION` rebuilds every image.
+
+**Not built here.**
+
+| Piece | What it needs |
+|---|---|
+| The stowed-weapon icon (`backpack` widget, `backpack_weapons`: 19 images of 31 x 15, blue `ARGB8888`, one per weapon, indexed by sequence) | the same repaint into a copy of the sheet with one image added, and the widget's `sequence_*` pointed at it: a foreign weapon shows another weapon's, or none |
+| Halo 3's HUD | the converted `<chdt>_h3_hud` (`h3_convert::hud::plan_weapon`) has the panel's icon as a bitmap widget: a `weapon_icon` for the Halo 3 sandbox naming that widget, and the fit step reading its bitmap's sequence size, then the same drawer. Which widget is the icon is not in the tags yet (no marker); `crates/games/h3-convert/src/hud.rs` names the pieces |
+| Halo 1's HUD | its panel draws no weapon picture; a converted `wphi` has only the ammunition icon. What Halo 1 shows per weapon is the pickup text's glyph (`h1_tags::weapons::SLOTS`, 14 weapons, and `h3_tags::weapons::SLOTS`, 26): a weapon outside both lists, such as Halo 2's, has no glyph and shows its name only. Covering it means a glyph slot per weapon drawn at import (`h1_assets::glyphs::add_to`, `h3_convert::glyphs::add_to`) or a build-time glyph |
+
+| HUD | Weapon of Halo 1 | Weapon of Halo 2 | Weapon of Halo 3 |
+|---|---|---|---|
+| Halo 2 | own silhouette on the panel | its own panel | own silhouette on the panel |
+| Halo 3 | the donor's picture (planned) | the donor's picture (planned) | its own picture |
+| Halo 1 | its glyph in the pickup text | no glyph | its glyph (26 slots) |
 
 ### 4. When the gaps are filled
 

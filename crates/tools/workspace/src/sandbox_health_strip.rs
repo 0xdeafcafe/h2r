@@ -166,7 +166,7 @@ impl Strips {
     }
 }
 
-fn int(rec: &Record, field: &str) -> Option<i64> {
+pub(crate) fn int(rec: &Record, field: &str) -> Option<i64> {
     match rec.get(field) {
         Some(Val::Int(n)) => Some(*n),
         Some(Val::Enum(n)) => Some(i64::from(*n)),
@@ -176,7 +176,7 @@ fn int(rec: &Record, field: &str) -> Option<i64> {
 }
 
 /// `n` in the kind `rec`'s field already holds.
-fn put(rec: &mut Record, field: &str, n: i64) -> Result<(), String> {
+pub(crate) fn put(rec: &mut Record, field: &str, n: i64) -> Result<(), String> {
     let v = match rec.get(field) {
         Some(Val::Enum(_)) => Val::Enum(n as u32),
         Some(Val::Flags(_)) => Val::Flags(n as u32),

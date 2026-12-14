@@ -63,12 +63,13 @@ mod rider;
 mod seat_modes;
 mod weapon_modes;
 use tags::defs::{Record, Str, Target, Val, decode, encode_as};
-use tags::repo::{Body, Error, LooseTag, RawRes, Result, TagKey, TagSource, Value};
+use tags::repo::{Body, Error, LooseTag, Origin, RawRes, Result, TagKey, TagSource, Value, sha256};
 
 use crate::edit::def_of;
 use crate::facets::{self, Step};
 use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
+use crate::sandbox_weapon_icon as icon;
 use crate::sandbox_zoom_hud as zoom;
 use crate::sandbox_health_strip;
 use crate::sandbox_globals::{self as sheets, Copied};
@@ -186,6 +187,9 @@ pub struct Applied {
     /// Weapons given a HUD of their own with zoom pieces copied in
     /// ([`crate::sandbox_zoom_hud`]).
     pub zoom_huds: Vec<ZoomHud>,
+    /// Weapons given a picture drawn from their own model
+    /// ([`crate::sandbox_weapon_icon`]).
+    pub weapon_icons: Vec<WeaponIcon>,
     /// The ladder's fills written into a tag ([`crate::facets`]): object,
     /// facet, rung and donor. A fill whose donor's value the object already
     /// has is not listed.
@@ -211,6 +215,25 @@ pub struct ZoomHud {
     pub zoom_from: TagKey,
     /// How many pieces (widgets and screen effects) were added.
     pub pieces: usize,
+}
+
+/// A weapon of another game given its own picture on the HUD's weapon
+/// panel, drawn from its model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WeaponIcon {
+    /// The weapon.
+    pub weapon: TagKey,
+    /// The HUD it draws, the weapon's `+0x2b0`: its own copy of the donor's
+    /// (the zoom copy when it has one).
+    pub hud: TagKey,
+    /// The donor bitmap whose picture was replaced, and the bitmap that
+    /// replaces it in the copy.
+    pub from: TagKey,
+    pub bitmap: TagKey,
+    /// The picture's size in pixels, inside the donor's box.
+    pub size: (usize, usize),
+    /// How the drawer oriented and sized it.
+    pub drawn: String,
 }
 
 /// The scenario and globals of a level, read from `inner` with the swaps
@@ -1588,7 +1611,10 @@ impl<S: TagSource> SandboxSource<S> {
             _ => return Err(self.fail(&key, format!("its HUD is {from}'s, an alias with no reference of its own"))),
         };
         let hud = match hud {
-            Some(h) => Some(self.zoom_hud(&tag, h, hud_sandbox)?),
+            Some(h) => {
+                let h = self.zoom_hud(&tag, h, hud_sandbox)?;
+                Some(self.weapon_icon_hud(&tag, h, hud_sandbox)?)
+            }
             None => None,
         };
         let Body::Tree(tree) = &mut tag.body else {
@@ -1633,6 +1659,184 @@ impl<S: TagSource> SandboxSource<S> {
         self.zoom_huds.insert(derived.clone(), out);
         self.applied.zoom_huds.push(ZoomHud { weapon: key, hud: derived.clone(), base, zoom_from: from, pieces });
         Ok(derived)
+    }
+
+    /// The HUD a weapon draws, `hud` (the donor's, or the weapon's zoom
+    /// copy), with the weapon's own picture on its panel. When the `hud`
+    /// axis's sandbox says how its panel draws a weapon (`weapon_icon`),
+    /// a weapon that has not opted out (`hud_icon: donor`) gets the
+    /// panel's bitmaps with the donor's picture replaced by a silhouette of
+    /// its own model ([`crate::sandbox_weapon_icon`]): one copy of each
+    /// bitmap (`<weapon>_icon_bkd`) and one HUD carrying them and the zoom
+    /// pieces. A weapon that cannot be drawn is an error naming it; the
+    /// donor's picture is never a quiet fallback.
+    fn weapon_icon_hud(&mut self, weapon: &LooseTag, hud: TagKey, hud_sandbox: &str) -> Result<TagKey> {
+        let key = weapon.key.clone();
+        let Some(marker) = self.resolved.get(hud_sandbox).and_then(|x| x.weapon_icon.clone()) else {
+            return Ok(hud);
+        };
+        if self.keeps_donor_icon(&key) {
+            return Ok(hud);
+        }
+        let own_copy = self.zoom_huds.contains_key(&hud);
+        let hud_tag = match self.zoom_huds.get(&hud) {
+            Some(t) => t.clone(),
+            None => self
+                .inner
+                .read(&hud)?
+                .ok_or_else(|| self.fail(&key, format!("its HUD is {hud}, which the store lacks")))?,
+        };
+        let mut hud_rec = self.rec_of(&hud_tag)?;
+        // The bitmaps of the panel's picture: those of the bitmap widgets
+        // whose name holds the sandbox's text.
+        let mut sheets: Vec<TagKey> = Vec::new();
+        if let Some(Val::Block(widgets)) = hud_rec.get("bitmap_widgets") {
+            for w in widgets {
+                let named = matches!(w.get("name"), Some(Val::String(Str::Text(n))) if n.contains(marker.as_str()));
+                if let (true, Some(Val::Ref { target: Target::Key(k), .. })) = (named, w.get("bitmap"))
+                    && !sheets.contains(k)
+                {
+                    sheets.push(k.clone());
+                }
+            }
+        }
+        if sheets.is_empty() {
+            return Err(self.fail(
+                &key,
+                format!("its HUD {hud} has no bitmap widget named {marker:?}: no panel picture to replace (a row with `hud_icon: donor` keeps the donor's)"),
+            ));
+        }
+        let wp = self.weapon_silhouette(weapon)?;
+        let mut made: Vec<(TagKey, TagKey, (usize, usize), String)> = Vec::new();
+        for (n, sheet) in sheets.iter().enumerate() {
+            let suffix = if n == 0 { String::new() } else { (n + 1).to_string() };
+            let derived = TagKey::new(FourCC(*b"bitm"), format!("{}_icon_bkd{suffix}", key.path));
+            if self.inner.read(&derived)?.is_some() || self.strip_bitmaps.contains_key(&derived) {
+                return Err(self.fail(&key, format!("a generated bitmap would replace {derived}")));
+            }
+            let (size, drawn) = self.icon_bitmap(&key, &wp, sheet, &derived)?;
+            made.push((sheet.clone(), derived, size, drawn));
+        }
+        if let Some(Val::Block(widgets)) = hud_rec.get_mut("bitmap_widgets") {
+            for w in widgets {
+                let Some(Val::Ref { group, target: Target::Key(k) }) = w.get("bitmap").cloned() else { continue };
+                if let Some((_, to, _, _)) = made.iter().find(|(from, ..)| *from == k) {
+                    w.set("bitmap", Val::Ref { group, target: Target::Key(to.clone()) })
+                        .map_err(|e| self.fail(&key, format!("bitmap: {e}")))?;
+                }
+            }
+        }
+        let derived = if own_copy {
+            hud.clone()
+        } else {
+            let d = TagKey::new(FourCC(*b"nhdt"), format!("{}_icon_hud", key.path));
+            if self.inner.read(&d)?.is_some() || self.zoom_huds.contains_key(&d) {
+                return Err(self.fail(&key, format!("a generated HUD would replace {d}")));
+            }
+            d
+        };
+        let out = self.tag_of(&derived, &hud_tag, &hud_rec)?;
+        self.zoom_huds.insert(derived.clone(), out);
+        for (from, bitmap, size, drawn) in made {
+            self.applied.weapon_icons.push(WeaponIcon {
+                weapon: key.clone(),
+                hud: derived.clone(),
+                from,
+                bitmap,
+                size,
+                drawn,
+            });
+        }
+        Ok(derived)
+    }
+
+    /// Whether a sandbox row names `weapon` with `hud_icon: donor`.
+    fn keeps_donor_icon(&self, weapon: &TagKey) -> bool {
+        self.resolved.sandboxes.iter().flat_map(|s| s.roles.values()).any(|row| {
+            matches!(row, crate::sandbox::Row::Tag(p)
+                if p.donor_icon && (p.key == *weapon || p.precision.as_ref() == Some(weapon)))
+        })
+    }
+
+    /// The weapon's model as the drawer's weapon: its `model` (`hlmt`)'s
+    /// render model, read loose ([`tags::model_loose`]).
+    fn weapon_silhouette(&mut self, weapon: &LooseTag) -> Result<weapon_glyph::draw::Weapon> {
+        let key = weapon.key.clone();
+        let rec = self.rec_of(weapon)?;
+        let Some(Val::Ref { target: Target::Key(model), .. }) = rec.at("item.obje.model") else {
+            return Err(self.fail(&key, "no picture can be drawn: the weapon names no model"));
+        };
+        let Some(model_tag) = self.inner.read(model)? else {
+            return Err(self.fail(&key, format!("no picture can be drawn: its model {model} is not in the store")));
+        };
+        let model_rec = self.rec_of(&model_tag)?;
+        let Some(Val::Ref { target: Target::Key(mode), .. }) = model_rec.get("render_model") else {
+            return Err(self.fail(&key, format!("no picture can be drawn: {model} names no render model")));
+        };
+        let Some(mode_tag) = self.inner.read(mode)? else {
+            return Err(self.fail(&key, format!("no picture can be drawn: its render model {mode} is not in the store")));
+        };
+        let loose = tags::model_loose::read(&mode_tag, &mut |r| self.inner.raw(r).map_err(|e| e.to_string()))
+            .map_err(|e| self.fail(&key, format!("no picture can be drawn: {e}")))?;
+        Ok(icon::weapon_of(&mode.path, &loose))
+    }
+
+    /// A copy of the donor bitmap `sheet` with the picture of each of its
+    /// images replaced by the silhouette of `wp`, written as `derived`
+    /// and served like the health strips. The picture's size and how it
+    /// was drawn.
+    fn icon_bitmap(
+        &mut self,
+        key: &TagKey,
+        wp: &weapon_glyph::draw::Weapon,
+        sheet: &TagKey,
+        derived: &TagKey,
+    ) -> Result<((usize, usize), String)> {
+        let Some(tag) = self.inner.read(sheet)? else {
+            return Err(self.fail(key, format!("its panel picture is {sheet}, which the store lacks")));
+        };
+        let mut rec = self.rec_of(&tag)?;
+        let count = match rec.get("images") {
+            Some(Val::Block(b)) => b.len(),
+            _ => 0,
+        };
+        let mut images = Vec::new();
+        for i in 0..count {
+            let (w, h, rgba) = sandbox_health_strip::image_rgba(&rec, i, &mut |r| {
+                self.inner.raw(r).map_err(|e| e.to_string())
+            })
+            .map_err(|e| self.fail(key, format!("{sheet}: {e}")))?;
+            images.push((w, h, icon::find(&rgba, w, h), rgba));
+        }
+        let Some((_, _, Some(first), _)) = images.iter().find(|(_, _, f, _)| f.is_some()) else {
+            return Err(self.fail(key, format!("{sheet} has no picture to replace in any of its {count} images")));
+        };
+        let (bw, bh) = (first.rect.width(), first.rect.height());
+        let (drawn, log) = weapon_glyph::draw::icon(wp, bw, bh).map_err(|e| self.fail(key, format!("no picture can be drawn: {e}")))?;
+        let Some(Val::Block(blocks)) = rec.get_mut("images") else {
+            return Err(self.fail(key, format!("{sheet} has no images")));
+        };
+        for (i, (w, h, found, mut rgba)) in images.into_iter().enumerate() {
+            let Some(found) = found else { continue };
+            let format = sandbox_health_strip::int(&blocks[i], "format");
+            if format != Some(i64::from(tags::rgba_bitmap::FORMAT_ARGB8888)) {
+                return Err(self.fail(key, format!("{sheet} image {i} is format {format:?}, not ARGB8888")));
+            }
+            icon::repaint(&mut rgba, w, &found, &drawn).map_err(|e| self.fail(key, format!("{sheet} image {i}: {e}")))?;
+            let pixels = tags::rgba_bitmap::argb8888_linear(w as u16, h as u16, &rgba)
+                .map_err(|e| self.fail(key, format!("{sheet} image {i}: {e}")))?;
+            let res = RawRes { origin: Origin::Local, len: pixels.len() as u32, hash: sha256(&pixels) };
+            let img = &mut blocks[i];
+            img.set("lod_0", Val::Raw(tags::defs::RawVal::Res(res.clone())))
+                .map_err(|e| self.fail(key, format!("lod_0: {e}")))?;
+            sandbox_health_strip::put(img, "lod_0_size", i64::from(res.len)).map_err(|e| self.fail(key, e))?;
+            img.set("own_tag", Val::Datum(Target::Key(derived.clone())))
+                .map_err(|e| self.fail(key, format!("own_tag: {e}")))?;
+            self.strip_pixels.insert(res.hash, pixels);
+        }
+        let out = self.tag_of(derived, &tag, &rec)?;
+        self.strip_bitmaps.insert(derived.clone(), out);
+        Ok(((drawn.width, drawn.height), log))
     }
 
     /// Whether a sandbox row names `weapon` with `no_zoom_hud`.

@@ -193,3 +193,39 @@ fn a_glyph_has_line_work_inside() {
         .count();
     assert!(inner >= 8, "{inner} interior line pixels");
 }
+
+#[test]
+fn fit_keeps_proportions_inside_the_box() {
+    assert_eq!(fit(0.30, 0.10, 34, 12), (34, 11));
+    assert_eq!(fit(0.10, 0.10, 34, 12), (12, 12));
+    assert_eq!(fit(0.30, 0.02, 34, 12), (34, 2));
+    assert_eq!(fit(1e-3, 1.0, 34, 12), (1, 12));
+}
+
+#[test]
+fn an_icon_is_drawn_into_its_box_barrel_to_the_right() {
+    let wp = gun([1.0, 0.0, 0.0], 0.8, 0.2);
+    let (icon, log) = icon(&wp, 34, 12).unwrap();
+    assert!(icon.width <= 34 && icon.height <= 12 && icon.width > 12, "{log}");
+    assert_eq!(icon.cover.len(), icon.width * icon.height);
+    assert_eq!(icon.cut.len(), icon.cover.len());
+    assert!(icon.cover.iter().all(|c| (0.0..=1.0).contains(c)));
+    // Ink touches both ends of the long axis, and the barrel end is the
+    // thinner one on the right half: the stock block is on the left.
+    let col = |x: usize| (0..icon.height).map(|y| icon.cover[y * icon.width + x]).sum::<f32>();
+    assert!(col(0) > 0.0 && col(icon.width - 1) > 0.0);
+    assert!(col(0) > col(icon.width - 1) || col(icon.width / 2) > 0.0);
+}
+
+#[test]
+fn an_icon_into_an_empty_box_is_an_error() {
+    let wp = gun([1.0, 0.0, 0.0], 0.8, 0.2);
+    assert!(icon(&wp, 0, 12).is_err());
+}
+
+#[test]
+fn a_model_with_seams_has_cut_pixels() {
+    let wp = gun([1.0, 0.0, 0.0], 0.8, 0.2);
+    let (icon, _) = icon(&wp, 68, 24).unwrap();
+    assert!(icon.cut.iter().any(|&c| c > 0.0));
+}

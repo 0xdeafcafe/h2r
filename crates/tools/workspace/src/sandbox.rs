@@ -9,7 +9,7 @@
 //!
 //! | Part | What it holds |
 //! |---|---|
-//! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `hud_role`, `no_zoom_hud`, `variant`, `also`), or `none` |
+//! | `roles` | role name to the one tag that fills it (`group`, `path`; optionally `precision`, `hud_role`, `no_zoom_hud`, `hud_icon`, `variant`, `also`), or `none` |
 //! | `characters` | role name to a biped and optional matching `char`, `keep` for the mission’s cast, or `none` |
 //! | `aliases` | a role this game has no row for, sent to one of its own |
 //! | `weapon_ports` | prefer a generated weapon or another sandbox's installed role over a local alias |
@@ -22,6 +22,7 @@
 //! | `player_globals` | (optionally) the globals sheet (`matg`) whose engine extension a build copies into its globals and marks as that game's ([`crate::sandbox_globals::copy_extension`]); the sandbox is not offered while the store lacks it |
 //! | `homes` | (optionally) per facet of the catalogue, the models this sandbox's objects carry that facet for, when more than the sandbox's own ([`crate::facets`]) |
 //! | `zoom_donors` | (optionally) weapon roles, most preferred first, whose HUD gives the zoom pieces a zooming weapon of another game lacks, among those that fit its zoom equally ([`crate::sandbox_zoom_hud`]); a role's row may say `no_zoom_hud: true` |
+//! | `weapon_icon` | (optionally) `widgets`: the text in the names of the HUD's bitmap widgets that draw the weapon's picture; a weapon of another game gets a picture drawn from its model in their bitmaps ([`crate::sandbox_weapon_icon`]); a row may say `hud_icon: donor` |
 //! | `donors` | (optionally) per kind (`unit`, `weapon`), the role whose object fills a facet the ladder finds no role or alias for ([`crate::facets`], rung 4) |
 //!
 //! [`Resolved::compose`] builds a sandbox from the parts of several by axis
@@ -129,6 +130,8 @@ struct Doc {
     #[serde(default)]
     zoom_donors: Vec<String>,
     #[serde(default)]
+    weapon_icon: Option<WeaponIconDoc>,
+    #[serde(default)]
     roles: IndexMap<String, RowDoc>,
     #[serde(default)]
     weapon_ports: BTreeMap<String, WeaponPort>,
@@ -185,6 +188,12 @@ enum EliteHudDoc {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct WeaponIconDoc {
+    widgets: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AlarmsDoc {
     multiplayer: PickDoc,
     campaign: PickDoc,
@@ -203,6 +212,10 @@ struct PickDoc {
     /// be given ([`Pick::no_zoom_hud`]).
     #[serde(default)]
     no_zoom_hud: bool,
+    /// `donor`: the weapon draws the HUD donor's own weapon picture, not
+    /// one drawn from its model ([`Pick::donor_icon`]).
+    #[serde(default)]
+    hud_icon: Option<String>,
     #[serde(default)]
     variant: Option<String>,
     #[serde(default)]
@@ -255,6 +268,11 @@ pub struct Pick {
     /// The weapon zooms and its sandbox accepts a HUD with no zoom pieces:
     /// the build does not fail for it ([`crate::sandbox_zoom_hud`]).
     pub no_zoom_hud: bool,
+    /// The weapon keeps the HUD donor's own weapon picture (`hud_icon:
+    /// donor`) instead of one drawn from its model
+    /// ([`crate::sandbox_weapon_icon`]). For a weapon of the same kind as
+    /// the donor's (a Halo 1 pistol under the magnum's panel).
+    pub donor_icon: bool,
     /// The variant name the placed object takes.
     pub variant: Option<String>,
     /// Other tags of this game that are this role when met as a source.
@@ -436,6 +454,11 @@ pub struct Sandbox {
     /// zooming weapon whose own HUD has none, when several fit its zoom
     /// equally ([`crate::sandbox_zoom_hud`]).
     pub zoom_donors: Vec<String>,
+    /// How this HUD draws a weapon's picture: the text in the names of the
+    /// bitmap widgets whose bitmap carries it ([`crate::sandbox_weapon_icon`]).
+    /// A weapon of another game under this HUD gets a picture drawn from its
+    /// model in those bitmaps; a HUD with none leaves the donor's.
+    pub weapon_icon: Option<String>,
     /// A mixed sandbox's axes, each the id of a sandbox of the set
     /// ([`Resolved::compose`]); `None` for a sandbox file.
     pub axes: Option<Mix>,
@@ -519,6 +542,11 @@ impl Sandbox {
                 precision,
                 hud_role: p.hud_role.clone(),
                 no_zoom_hud: p.no_zoom_hud,
+                donor_icon: match p.hud_icon.as_deref() {
+                    None => false,
+                    Some("donor") => true,
+                    Some(other) => return Err(row_err(row, format!("hud_icon {other:?}: expected `donor`"))),
+                },
                 variant: p.variant.clone(),
                 also,
             })
@@ -670,7 +698,7 @@ impl Sandbox {
                     under(&row, &key)?;
                     roles.insert(role.clone(), Row::Tag(Pick {
                         key, precision: None, hud_role: doc.aliases.get(role).cloned(),
-                        no_zoom_hud: false, variant: None, also: Vec::new(),
+                        no_zoom_hud: false, donor_icon: false, variant: None, also: Vec::new(),
                     }));
                 }
             }
@@ -754,6 +782,13 @@ impl Sandbox {
             homes: doc.homes,
             donors: doc.donors,
             zoom_donors: doc.zoom_donors,
+            weapon_icon: match doc.weapon_icon {
+                Some(w) if w.widgets.trim().is_empty() => {
+                    return Err(row_err("weapon_icon", "widgets: expected the text of the widget names".into()));
+                }
+                Some(w) => Some(w.widgets),
+                None => None,
+            },
             axes: None,
         })
     }
@@ -1243,6 +1278,7 @@ impl Resolved {
             homes: BTreeMap::new(),
             donors: BTreeMap::new(),
             zoom_donors: Vec::new(),
+            weapon_icon: None,
             axes: Some(mix.clone()),
         })
     }

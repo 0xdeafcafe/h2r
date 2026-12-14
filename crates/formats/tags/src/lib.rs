@@ -105,6 +105,8 @@ pub mod geometry;
 /// The section encoder, the decoder's inverse (docs/tools/mesh-edit/modeling-targets.md).
 pub mod geometry_write;
 pub mod model;
+/// A loose `mode` tag of a store read into triangles and markers, with no map open.
+pub mod model_loose;
 pub mod structure;
 #[cfg(test)]
 mod structure_tests;
