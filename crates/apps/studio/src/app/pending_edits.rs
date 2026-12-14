@@ -318,9 +318,18 @@ impl App {
         }
     }
 
-    /// Put `tool` in front: the tab that holds it, else the tool.
+    /// Put `tool` in front: its document's tab when one is open, else the
+    /// tool.
     pub(super) fn bring_tool_forward(&mut self, tool: ToolKind) {
-        let tab = self.tabs().iter().map(|t| t.doc).find(|d| d.holder() == Some(tool));
+        let own = match tool {
+            ToolKind::Scenario => Some(Doc::Map),
+            ToolKind::Playlists => Some(Doc::Playlists),
+            ToolKind::UiScreens => Some(Doc::Ui),
+            ToolKind::Hud => Some(Doc::Hud),
+            ToolKind::Package => Some(Doc::Package),
+            ToolKind::Tags | ToolKind::Scripts | ToolKind::Textures => None,
+        };
+        let tab = own.filter(|d| self.tabs().iter().any(|t| t.doc == *d));
         match tab {
             Some(doc) => self.focus_tab(doc),
             None => self.run(Action::SetTool(tool)),

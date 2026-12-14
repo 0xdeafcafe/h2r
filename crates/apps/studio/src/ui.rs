@@ -2203,8 +2203,8 @@ fn menu_action(
 ) {
     let item = command.item(app);
     let label = match icon {
-        Some(icon) => format!("{icon} {}", item.label),
-        None => item.label.to_owned(),
+        Some(icon) => format!("{icon} {}", item.title()),
+        None => item.title(),
     };
     if ui.menu_item_enabled_selected_with_shortcut(
         label,

@@ -53,6 +53,17 @@ pub(crate) struct MenuItem {
     pub detail: Option<String>,
 }
 
+impl MenuItem {
+    /// The menu's words: Undo and Redo name the editor they act on ("Undo
+    /// in ascension") while they can run, the plain label otherwise.
+    pub fn title(&self) -> String {
+        match (&self.detail, &self.action) {
+            (Some(detail), Some(_)) => detail.clone(),
+            _ => self.label.to_owned(),
+        }
+    }
+}
+
 impl MenuCommand {
     const ALL: [Self; 16] = [
         Self::Save,

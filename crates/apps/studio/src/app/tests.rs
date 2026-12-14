@@ -1520,3 +1520,24 @@ fn other_dirty_editors_are_named_in_the_prompt_list() {
     assert!(app.other_dirty_names(ToolKind::Scenario).is_empty());
     assert_eq!(app.other_dirty_names(ToolKind::Playlists), ["example".to_string()]);
 }
+
+#[test]
+fn a_cross_editor_undo_brings_its_owner_forward_and_redo_runs_there() {
+    use super::commands::MenuCommand;
+    let t = Temp::new("edit-owner-forward");
+    let p = t.map("example", &fixture::fixture());
+    let mut app = app_with(&t);
+    app.dispatch(Action::OpenSource(p));
+    let x0 = flag_x(&app);
+    move_flag(&mut app, x0 + 5.0);
+    app.tool = ToolKind::Hud;
+    // The menus name the editor behind the one in front.
+    assert_eq!(MenuCommand::Undo.item(&app).title(), "Undo in example");
+    app.dispatch(Action::Undo);
+    assert_eq!(flag_x(&app), x0);
+    assert_eq!(app.tool, ToolKind::Scenario, "the map comes to the front with its step");
+    assert_eq!(app.status().map(|s| s.text().to_owned()).as_deref(), Some("Undid in example"));
+    assert_eq!(MenuCommand::Redo.item(&app).title(), "Redo in example");
+    app.dispatch(Action::Redo);
+    assert!((flag_x(&app) - (x0 + 5.0)).abs() < 1e-6, "Redo works from the owner in front");
+}
