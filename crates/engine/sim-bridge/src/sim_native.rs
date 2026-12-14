@@ -564,6 +564,8 @@ fn install_collision(b: &mut Builder) {
     // instances' hulls (`sim_collision::hulls`); `world.instance.set` says
     // `collides: true` from here on.
     sim_collision::hulls::register();
+    // The terrain patches (`sim_collision::patches`) answer in the same arm.
+    sim_collision::patches::register();
     // The level collection's child for a live face key
     // (`sim_collision::live_faces`); any other key runs the lifted getter.
     install_live_child(b);

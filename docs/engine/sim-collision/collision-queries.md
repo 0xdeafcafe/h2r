@@ -389,7 +389,7 @@ structure's walk and the objects' marks, before the position and the
 relocation: the live instances ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md),
 "Live instances"). `agent::hot::instances` publishes each hull's outward
 planes after every change (`sim_collision::hulls::publish`); with none
-published the query is untouched. `sim_collision_bridge::queries::query::hulls_hit` clips
+published the query is untouched. `sim_collision_bridge::queries::query::extra_hit` clips
 the segment (`flags & 1`, start to `min(limit, 1)`) against each hull in
 `f32` and, when a hull is entered before the fraction the structure or an
 object gave, writes a structure hit: type 1, that fraction, the entering
@@ -400,6 +400,24 @@ This arm is not retail and not bit-exact. `sim_native::install_collision`
 calls `sim_collision::hulls::register`, which is what `world.instance.*`
 answers `collides: true` from. Tests: `hulls::tests`,
 `agent::hot::instances::tests`.
+
+The terrain patches ([`sim_collision::patches`](terrain-patches.md)) answer
+in the same arm. `query::extra_hit` asks the hulls first, with the
+structure's fraction as the limit, then asks `patches::segment` with the
+hull's fraction as the limit when there is one, so the patch answers only
+for a crossing nearer than everything before it. `extra_nearest` joins the
+two answers through `nearest`: the lower fraction, the hull on a tie.
+`Record::write_extra` writes the winner once, as a hull's hit is written
+above: type 1, the fraction, the default material, the plane, `+0x4c` and
+`+0x50` of -1, material word `0xffff`. A patch hit therefore has no leaf
+run, the lighting's structure hit resolves nothing for it, and the
+relocation nudge is skipped. Only a crossing from above hits, so a patch
+that appears under a body does not catch it from below. With no hulls and
+no patches published, both `current()` calls return `None` behind one
+atomic load each and the query is untouched. Not retail and not bit-exact.
+`sim_native::install_collision` calls `sim_collision::patches::register`
+beside `hulls::register`; the patch methods read `registered()` for
+`collides`. Tests: `query::extra_tests`.
 
 The level's Havok ray (entry I) also sees the hulls' faces, as extra keys after the tree's own ([havok-structure.md](../sim-havok/havok-structure.md), "Live hull faces"), so a vehicle's wheel rays find a live hull as ground.
 
