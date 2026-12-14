@@ -24,7 +24,7 @@ impl Provider for JobApi {
                 "The devices and game content Device builds can pick from. Apple hardware is `xcrun devicectl list devices` (iPhone, iPad, Apple TV, Apple Vision) and simulators `xcrun simctl list devices`; Xbox is the console H2_XBOX names (the repo has no network discovery for dev kits). `id` is stable (UDID, else devicectl identifier, else address); `available` false comes with `why` (unpaired, unavailable, simulator: the recipes install on paired hardware only, or no recipe for the hardware). Content is the disc folder's sources, the Halo 1 and Halo 3 levels imported into the tag store and custom maps and packages. `carried_as` is the recipe argument an item fills (iso, mappack, halo1, halo3); imported levels are carried through their source disc image (`carry_iso`, device.build `carry`); custom maps are listed with `why`. The lookup runs on a worker: the first call, or `refresh`, starts it; `wait` holds the call up to 25 s for it",
                 r#"{"refresh?":"boolean","wait?":"boolean"}"#,
                 r#"{"scanning":"boolean","devices":"[{id,name,target,kind,os,state,simulator,available,why}] (target: ios|tvos|xbox|null)","content":"[{label,game,origin,path,carried_as,carry_iso,available,why,levels}]","apple_listed":"boolean: devicectl answered","notes":"[string] lookups that failed"}"#,
-                r#"{"refresh":true,"wait":true}"#,
+                r#"{}"#,
             ),
             def(
                 m::JOB_LIST,

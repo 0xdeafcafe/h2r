@@ -1,7 +1,7 @@
 # Studio Home
 
 Status: Built. Halo 3 levels open once installed, as the tag store builds them; retail Halo PC maps list and install but do not open in Studio; Halo 2 Vista maps list only.
-Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/workspace/devices.rs` (Device builds), `device_discovery.rs` (the device and content lookup), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`.
+Code: `crates/apps/studio/src/ui/workspace.rs` (`first_start`, the Maps page), `ui/workspace/devices.rs` and `devices/found.rs` (Device builds), `device_discovery.rs` (the device and content lookup), `device_build.rs` (the recipe and its carry step), `ui/content_home.rs` (the content sections), `app/content_sources.rs` (the scan worker, `App::open_content`), `app/jobs/install.rs` (the install job), `crates/apps/ark-install` (the installer). Tests: `crates/apps/studio/src/ui/workspace.rs` (`home_shows_the_disc_folder_by_game`), `crates/apps/studio/src/api/tests/content_tests.rs`, `device_discovery_tests.rs`, `api/tests/jobs_tests.rs` (`device_build_resolves_destinations_and_carries_imports_from_the_last_lookup`).
 Switch: `H2_DISC` names the disc folder (its folder when it names a file), else the checkout's `disc/`.
 
 Home offers **Tags**, **Content Packages**, **Rules**, **Maps** and **Device builds**.
@@ -35,15 +35,44 @@ starts the job. On macOS Studio uses Homebrew to install `just` if needed.
 | Quest viewer | Stereo stream from the Mac, no game disc on the headset | ADB serial |
 | [Xbox](../uwp-host/xbox.md) | Full disc and the Map Pack when present | Console IP address or `H2_XBOX` |
 
-**Destination** lists the devices Studio found: paired iPhones, iPads and
-Apple TVs and simulators (`xcrun devicectl`, `xcrun simctl`), and the Xbox console
-`H2_XBOX` names. **Refresh** looks again on a worker thread, so the page
-never waits. Picking a row fills the destination. **Enter manually** is the
-folded fallback; Quest headsets are entered there. **Detected content** lists
-the Halo 2, Map Pack, Halo 1 and Halo 3 disc images in the disc folder; picking
-one fills its path. Levels already imported into the tag store and custom
-maps are listed too, but the recipe packs Halo 1 and Halo 3 from ISOs only.
-The same data is [`devices.list`](agent-api/agent-api-workspace.md#deviceslist).
+**Destination** lists the devices Studio found, without typing:
+
+| Source | Listed as |
+|---|---|
+| `xcrun devicectl list devices` | Paired iPhones, iPads and Apple TVs. A row fills the destination with the UDID, which stays the same across renames and refreshes. |
+| `xcrun simctl list devices` | Simulators, greyed: the Apple recipes build for device hardware and `h2_device` (`scripts/just.sh`) skips simulated devices (`Target::takes_simulator`). |
+| `H2_XBOX` | The Xbox console Studio was started with. The address field stays in view for another console. |
+
+A device that cannot take the job is greyed with why: not paired, unavailable
+(locked or off the network), a simulator, or hardware no recipe builds for.
+**Refresh** looks again on a worker thread, so the page never waits. For
+Apple, **Enter manually** is the folded fallback. Quest headsets are not
+listed; their serial field stays in view.
+
+Before a job starts, the destination is checked against the last look the
+way the recipe checks it (`device_discovery::destination`):
+
+| Destination | Result |
+|---|---|
+| Blank, one available device | `device=` is that device's UDID. |
+| Blank, two or more available | Refused: pick one. |
+| A name, identifier or UDID of an available device | `device=` is its UDID. |
+| Unavailable now, or not in the last look (stale) | Refused with why. Refresh, or pick another. |
+| devicectl did not answer | Sent as typed. |
+
+**Detected content** lists the Halo 2, Map Pack, Halo 1 and Halo 3 disc
+images in the disc folder; picking one fills its path. Halo 1 and Halo 3
+levels already imported into the tag store are carried by **Carry imported
+levels** (`Options::carry` in `device_build.rs`): it fills a blank `halo1=`
+or `halo3=` with the disc image the store's `sources.txt` names, found in
+the disc folder, and the recipe's pack step (`ship/platform/pack-content.sh`)
+imports them again for the device. The device takes only a fresh import
+(`crates/apps/h2host/src/maps/imports.rs`), never a copy of this Mac's
+store. Levels whose disc image is not in the disc folder, folders of maps
+and custom maps (`<data>/maps`, `<data>/packages`) are listed with why they
+stay on the Mac. A Separate ISO build carries no levels; use Data after
+installing. The same data is
+[`devices.list`](agent-api/agent-api-workspace.md#deviceslist).
 
 Browse for disc images or type their paths. Blank fields use the root
 recipe defaults for Halo 2 and the Map Pack, including `disc/halo2.iso`
