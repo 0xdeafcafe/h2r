@@ -170,6 +170,8 @@ At each turn end the brain's watcher reads the turn with `rush session read <id>
 | `items[].tool`, `args`, `result` | A tool call; `args` and `result` are kept when Rush gives them, which `rush session read --json` does not yet (it gives a one-line `text` such as `running a command`) |
 | `error` | In place of `items`: why the read failed. A failed read never fails the run |
 
+Rush keeps no readable conversation for a Codex session: its first read answers `no conversation rush can read`, the run has that one `words` row and the watcher reads no later turn (`brain/rush.rs`, `NO_CONVERSATION`). The model's reasoning for such a run is each decision's `why` and each turn's last words.
+
 `director.decisions {since?, limit?}` reads the live run's decisions with their gate rows, applies and outcomes. `director.runs {limit?}` lists the files, newest first. `director.obs` answers the latest observation, or `REFUSED` when idle.
 
 ## The gate
@@ -226,6 +228,8 @@ h2 studio director.replay '{"trace":"director/runs/<run>.jsonl","out":"replay.ht
 `frames`, `video_start_tick` and `video_fps` need `video`.
 
 The trace and the page's data are embedded as JSON; the page loads nothing from a network. The game's tick is the one time axis: a row's milliseconds (`ended_ms`, `replied_ms`, `at_ms`) become ticks through the `obs` rows' `t` and `tick`.
+
+The header counts the verdicts: `applied` changed the game, `waited` is an accepted `wait`, `refused` is a refusal or a stale reply.
 
 The video is on the left with a bar under it: the pace now against the target over the run, one marker per decision (solid for the model, dashed for the rules; green applied, red refused, amber mixed) and the playhead. The right column is cards in time order: the plan, each push with a line of what it showed, the model's words and tool calls (`words` row), each decision's verbs with their parameters and `why`, the gate's verdicts (applied green, refused red with the check and the reason), the turn's end, the outcome and reaction windows, fallbacks and the final score. The card for the current time is highlighted and scrolled into view (the **follow** box turns that off); clicking a card or a marker, or the bar, seeks. The header holds the run id, model, effort, seconds, turns, applied and refused counts and the median push to decision latency.
 

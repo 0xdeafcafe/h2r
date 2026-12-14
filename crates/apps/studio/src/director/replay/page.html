@@ -102,6 +102,7 @@ const clock = (tick) => {
   hd.appendChild(stat("seconds", String(H.seconds)));
   hd.appendChild(stat("turns", String(H.turns)));
   hd.appendChild(stat("applied", String(H.applied), "ok"));
+  hd.appendChild(stat("waited", String(H.waited)));
   hd.appendChild(stat("refused", String(H.refused), H.refused ? "bad" : ""));
   hd.appendChild(stat("push to decision (median)",
     H.median_latency_ms === null ? "-" : (H.median_latency_ms / 1000).toFixed(1) + " s"));

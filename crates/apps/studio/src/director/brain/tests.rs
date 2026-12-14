@@ -567,6 +567,25 @@ fn rush_brain_reads_the_turn_before_it_reports_the_turn_ended() {
 }
 
 #[test]
+fn rush_brain_a_session_rush_cannot_read_is_asked_once() {
+    // What a Codex session answered on the lab run, every turn.
+    let (mut brain, script, _) = start(Harness::Codex, "unreadable", &[]);
+    script.lock().unwrap().read =
+        Some((false, r#"{"error":"session 8b79774e has no conversation rush can read"}"#.into()));
+    {
+        let mut s = script.lock().unwrap();
+        s.waits.push_back((true, TURN_1.to_owned()));
+        s.waits.push_back((true, TURN_1.to_owned()));
+    }
+    let ev = poll_events(&mut brain, 3);
+    assert!(matches!(&ev[0], BrainEvent::Words(Err(e)) if e.contains("no conversation")));
+    assert!(matches!(ev[1], BrainEvent::TurnEnded { .. }));
+    assert!(matches!(ev[2], BrainEvent::TurnEnded { .. }), "the second turn reads nothing: {ev:?}");
+    assert_eq!(count(&script, "read"), 1);
+    brain.stop();
+}
+
+#[test]
 fn rush_brain_a_failed_read_is_an_error_and_the_turn_still_ends() {
     let (mut brain, script, _) = start(Harness::Codex, "readfail", &[]);
     script.lock().unwrap().read = Some((false, "rush: no such session".into()));

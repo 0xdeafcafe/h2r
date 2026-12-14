@@ -184,6 +184,9 @@ impl RushBrain {
 /// the session gone.
 fn watch(run: &Runner, shared: &Shared, rush: &Path, env: &[(String, String)], id: &str) {
     let mut since = 0u64;
+    // Rush keeps no conversation it can read for some harnesses (Codex):
+    // the first answer that says so is reported, and no later turn asks.
+    let mut readable = true;
     while !shared.stopping.load(Ordering::SeqCst) {
         let inv = Invocation::new(rush, wait_args(id, "turn", since, WAIT_S), env);
         match run(&inv) {
@@ -194,7 +197,11 @@ fn watch(run: &Runner, shared: &Shared, rush: &Path, env: &[(String, String)], i
                     since += 1;
                 }
                 let reply = reply_of(run, rush, env, id);
-                shared.emit(BrainEvent::Words(words_of(run, rush, env, id)));
+                if readable {
+                    let words = words_of(run, rush, env, id);
+                    readable = !words.as_ref().is_err_and(|e| e.contains(NO_CONVERSATION));
+                    shared.emit(BrainEvent::Words(words));
+                }
                 shared.emit(BrainEvent::TurnEnded { reply });
             }
             Ok((false, out)) if is_timeout(&out) => thread::sleep(IDLE_PAUSE),
@@ -208,6 +215,10 @@ fn watch(run: &Runner, shared: &Shared, rush: &Path, env: &[(String, String)], i
         }
     }
 }
+
+/// What `rush session read` answers for a session whose harness keeps no
+/// conversation Rush can read.
+const NO_CONVERSATION: &str = "no conversation rush can read";
 
 /// `turn` of a `wait --json` answer.
 fn turn_of(out: &str) -> Option<u64> {

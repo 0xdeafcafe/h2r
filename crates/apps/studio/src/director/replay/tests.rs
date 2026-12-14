@@ -171,6 +171,27 @@ fn text_in_the_trace_cannot_close_the_data_script() {
 }
 
 #[test]
+fn an_accepted_wait_counts_as_waited_not_applied() {
+    // The gate passes a `wait` and nothing is applied: no `apply` row and
+    // a null `applied` in the verdict, as a live trace writes it.
+    let trace = sample()
+        .lines()
+        .filter(|l| !l.contains(r#""kind":"apply""#))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace(r#""kind":"ok","check":"shape""#, r#""kind":"ok","check":"confirm","applied":null"#);
+    let d = data(&page(&trace, None).unwrap());
+    assert_eq!(d["header"]["applied"], 0);
+    assert_eq!(d["header"]["waited"], 1);
+    assert_eq!(d["header"]["refused"], 0);
+    // A verdict that carries what was applied counts without an `apply` row.
+    let trace = trace.replace(r#""applied":null"#, r#""applied":{"seq":1,"tick":250}"#);
+    let d = data(&page(&trace, None).unwrap());
+    assert_eq!(d["header"]["applied"], 1);
+    assert_eq!(d["header"]["waited"], 0);
+}
+
+#[test]
 fn a_refused_decision_marks_the_bar_and_counts() {
     let trace = sample().replace(r#""kind":"ok","check":"shape""#, r#""kind":"refused","check":"reach","reason":"far""#);
     let d = data(&page(&trace, None).unwrap());

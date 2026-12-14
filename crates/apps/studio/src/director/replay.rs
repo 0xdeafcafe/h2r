@@ -537,22 +537,26 @@ fn build(rows: &[Row]) -> Result<Map<String, Value>, String> {
     }
     cards.sort_by(|a, b| a.key.total_cmp(&b.key).then(a.order.cmp(&b.order)));
 
-    let mut verdicts: Vec<&Map<String, Value>> = Vec::new();
-    for r in rows.iter().filter(|r| r.kind() == "gate") {
-        for v in r.array("verdicts")? {
-            if let Value::Object(v) = v {
-                verdicts.push(v);
-            }
-        }
-    }
+    // An accepted verdict counts as applied only when it changed the game
+    // (it carries what was applied, or an `apply` row does); an accepted
+    // `wait` changes nothing and counts as waited.
     let mut applied = 0;
+    let mut waited = 0;
     let mut refused = 0;
-    for v in &verdicts {
-        match v.get("kind").and_then(Value::as_str) {
-            Some("ok" | "clipped") => applied += 1,
-            Some("refused" | "stale") => refused += 1,
-            Some(_) => {}
-            None => return Err("a gate verdict has no `kind`".into()),
+    for r in rows.iter().filter(|r| r.kind() == "gate") {
+        let ap = applies.get(&r.req("decision")?.to_string());
+        for v in r.array("verdicts")? {
+            let Value::Object(v) = v else { continue };
+            let changed = truthy(&at(v, "applied"))
+                || v.get("index")
+                    .is_some_and(|i| ap.is_some_and(|a| a.contains_key(&i.to_string())));
+            match v.get("kind").and_then(Value::as_str) {
+                Some("ok" | "clipped") if changed => applied += 1,
+                Some("ok" | "clipped") => waited += 1,
+                Some("refused" | "stale") => refused += 1,
+                Some(_) => {}
+                None => return Err("a gate verdict has no `kind`".into()),
+            }
         }
     }
     let mut lat: Vec<f64> = Vec::new();
@@ -619,6 +623,7 @@ fn build(rows: &[Row]) -> Result<Map<String, Value>, String> {
             "seconds": seconds,
             "turns": turns,
             "applied": applied,
+            "waited": waited,
             "refused": refused,
             "median_latency_ms": median,
         }),
