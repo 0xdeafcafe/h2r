@@ -166,6 +166,9 @@ pub enum BlockOp {
     Clear,
 }
 
+/// How many block operations [`TagDoc::block_ops_since`] reaches back.
+const BLOCK_OPS_KEPT: usize = 64;
+
 /// Why **Delete all** is off on a list with no elements.
 pub const ALREADY_EMPTY: &str = "the list has no elements";
 
@@ -400,6 +403,9 @@ pub struct TagDoc {
     pub(super) uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::tag_api::UsesIndex>)>,
     /// Writes not yet taken by the fan-out ([`Self::take_changes`]).
     changes: Vec<Change>,
+    /// The latest block operations, oldest first, each with the shape
+    /// revision it made ([`Self::block_ops_since`]).
+    block_ops: std::collections::VecDeque<(u64, TagId, u32, BlockOp)>,
 }
 
 impl Default for TagDoc {
@@ -442,6 +448,7 @@ impl TagDoc {
             homes_cache: Default::default(),
             uses_cache: Default::default(),
             changes: Vec::new(),
+            block_ops: std::collections::VecDeque::new(),
         }
     }
 
@@ -1034,7 +1041,9 @@ impl TagDoc {
         if matches!(op, BlockOp::Add | BlockOp::Duplicate(_) | BlockOp::Insert(_))
             && n >= self.capacity(tag, pair)
         {
-            return self.grow(tag, pair, layout, op, n, a);
+            self.grow(tag, pair, layout, op, n, a)?;
+            self.note_block_op(tag, pair, op);
+            return Ok(());
         }
         let elem = |i: u32| a + i * size;
         let mut step = Step {
@@ -1119,7 +1128,34 @@ impl TagDoc {
         self.push_step(tag, step);
         self.sealed = true;
         self.shape_rev += 1;
+        self.note_block_op(tag, pair, op);
         Ok(())
+    }
+
+    /// Keep `op` on the block at `pair` in the short journal a view reads to
+    /// keep an element it holds by index ([`Self::block_ops_since`]).
+    fn note_block_op(&mut self, tag: TagId, pair: u32, op: &BlockOp) {
+        if self.block_ops.len() == BLOCK_OPS_KEPT {
+            self.block_ops.pop_front();
+        }
+        self.block_ops.push_back((self.shape_rev, tag, pair, op.clone()));
+    }
+
+    /// The block operations made after shape revision `rev`, oldest first:
+    /// the block's `(count, address)` pair and the operation. A view that
+    /// holds an element by its index (the field panel's selected row,
+    /// `fields::PanelState`) moves it as an insert or a removal moved the
+    /// element. `None` when the journal no longer reaches back to `rev`,
+    /// or an undo, redo or load changed the shape since.
+    pub fn block_ops_since(&self, rev: u64) -> Option<Vec<(TagId, u32, &BlockOp)>> {
+        if rev == self.shape_rev {
+            return Some(Vec::new());
+        }
+        let ops: Vec<_> = self.block_ops.iter().filter(|(made, ..)| *made > rev).collect();
+        // Every revision since `rev` is one of these operations.
+        let whole = ops.len() as u64 == self.shape_rev - rev.min(self.shape_rev)
+            && ops.iter().zip(rev + 1..).all(|((made, ..), want)| *made == want);
+        whole.then(|| ops.into_iter().map(|(_, tag, pair, op)| (*tag, *pair, op)).collect())
     }
 
     /// Whether a running game can be given `op`'s result as a block move:
