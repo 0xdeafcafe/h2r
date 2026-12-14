@@ -19,6 +19,32 @@ use std::{collections::VecDeque, sync::mpsc::SyncSender};
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
 
+fn require_traversal(status: &Value) -> Result<(), String> {
+    if status["phase"] == "traversal"
+        && status["traversal"] == true
+        && status["traversal_ready"] != false
+    {
+        return Ok(());
+    }
+    let reason = status["error"]
+        .as_str()
+        .or_else(|| status["phase"].as_str())
+        .unwrap_or("host did not confirm traversal");
+    Err(format!("Incursion traversal unavailable: {reason}"))
+}
+
+// The control is in the centre aisle, behind the window sill. Continue
+// the pilot's checked walk to the near dispatch window. The reverse order
+// follows the same waypoints back through the aisle and down the ramp.
+fn deck_route(place: &Place, traversal: bool) -> Vec<[f32; 3]> {
+    let mut route = place.to_deck.clone();
+    if !traversal {
+        let [x, y, z] = place.deck;
+        route.push([x - 3., y - y.signum() * 6., z]);
+    }
+    route
+}
+
 // Historical pilot only. A living patrol must have reached its post and
 // have a clear line across the solved static world. This is an opportunity
 // to notice the player, not a claim about native perception or facing.
@@ -241,6 +267,7 @@ impl Run {
         let zone = self.zone(sample, config.observe_only);
         let id = self.watch.sequence;
         let tick = sample.tick;
+        let can_plan = self.index < MAX_INDEX && !self.watch.answered();
         let can_redirect = self.redirect_zone.is_some() && self.watch.opportunity().is_some();
         let pending = self.pending.as_ref().map(|p| {
             let mut value = json!(p.plan);
@@ -260,7 +287,7 @@ impl Run {
                 "entry":self.place.entry,"yard":self.place.yard,"deck_or_rim":self.place.deck,
                 "exit":self.place.exit,"forward":"+x","north":"+y"
             })),
-            "pending":pending,"can_plan":self.index<MAX_INDEX && !self.watch.answered(),"can_redirect":can_redirect,
+            "pending":pending,"can_plan":can_plan,"can_redirect":can_redirect,
             "gate":{"ready":!self.live() || self.encounter["objective_complete"]==true,
                 "terminal":self.index==MAX_INDEX,
                 "distance":sample.pos.filter(|_|!config.observe_only).map(|p|(self.place.reveal_x-p[0]).max(0.).round())},
@@ -280,6 +307,7 @@ impl Run {
             self.revision,
             tick,
             self.watch.opportunity(),
+            can_plan,
             can_redirect,
         );
         state.record(json!({"kind":"obs","obs":obs}));
@@ -370,6 +398,9 @@ impl Run {
             return Ok(());
         }
         let status = link.call(STATUS, json!({"epoch":self.epoch,"index":self.index}))?;
+        if self.traversal {
+            require_traversal(&status)?;
+        }
         if matches!(
             status["phase"].as_str(),
             Some("failed" | "inactive" | "stopped")
@@ -541,17 +572,20 @@ impl Run {
             ENCOUNTER,
             json!({"action":"start","epoch":self.epoch,"index":index,
             "yard":self.place.yard,"deck":self.place.deck,"exit":self.place.exit,
-            "arrivals":arrivals,"to_deck":self.place.to_deck,"squad_size":plan.squad_size,
+            "arrivals":arrivals,"to_deck":deck_route(&self.place, self.traversal),"squad_size":plan.squad_size,
             "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
             "traversal":self.traversal}),
         );
         self.encounter = match result {
             Ok(status) => status,
             Err(error) => {
-                // A rejected start must not leave a sealed, empty location.
-                // Only bypass when the host confirms no objective is active.
+                // Recover a lost acknowledgement. Only the historical pilot
+                // permits a bypass after a confirmed rejection.
                 let status = link.call(STATUS, json!({"epoch":self.epoch,"index":index}))?;
                 if status["phase"] == "inactive" {
+                    if self.traversal {
+                        return Err(format!("Incursion traversal {index} refused: {error}"));
+                    }
                     shared
                         .lock()
                         .unwrap()
@@ -569,6 +603,9 @@ impl Run {
                 }
             }
         };
+        if self.traversal {
+            require_traversal(&self.encounter)?;
+        }
         Ok(())
     }
 }
@@ -590,6 +627,11 @@ pub(super) fn drive(
                 .as_str()
                 .unwrap_or("Start a fresh private Incursion host")
                 .into());
+        }
+        if config.traversal && host["traversal_ready"] != true {
+            return Err(
+                "Traversal needs a compatible private Incursion host with zero Clankers".into(),
+            );
         }
         for (method, key) in [
             ("world.patches", "patches"),
@@ -756,15 +798,15 @@ mod tests {
         let mut run = Run::new(17, false).unwrap();
         run.index = 1;
         run.place = run.spare.take().unwrap().place;
-        // Isolate the view test from the kit's changing architecture.
-        run.place.instances.clear();
-        for p in &mut run.place.patches {
-            p.z0 = 4 * 512;
-            p.heights.fill(0);
-        }
+        let route = deck_route(&run.place, false);
+        let post = *route.last().unwrap();
+        assert_eq!(route[route.len() - 2], run.place.deck);
+        assert_eq!(deck_route(&run.place, true), run.place.to_deck);
+        let [x, y, z] = run.place.yard;
+        let yard = [x + 4., y, z];
         run.encounter = json!({"phase":"active","target":"deck","pending_target":null,
-            "objective":"deck","objective_complete":false,"alive":1,
-            "enemies":[{"alive":true,"arrived":true,"position":run.place.deck}]});
+            "sequence":"either","objective":"deck","objective_complete":false,"alive":1,
+            "enemies":[{"alive":true,"arrived":true,"position":post}]});
         let mut sample = Sample {
             tick: 0,
             pos: Some(run.place.deck),
@@ -777,7 +819,7 @@ mod tests {
             run.track(&sample, false);
         }
         assert!(run.watch.visit().is_null(), "a required control");
-        sample.pos = Some(run.place.yard);
+        sample.pos = Some(yard);
         for tick in (126..=246).step_by(6) {
             sample.tick = tick;
             run.encounter["at"]["map_ticks"] = json!(tick);
@@ -795,19 +837,13 @@ mod tests {
             .unwrap(),
         };
         let mut host = Host(0);
-        let wall = crate::director::site::Hull {
-            faces: vec![],
-            planes: vec![[1., 0., 0., 330.1], [-1., 0., 0., -330.]],
-        };
-        run.place.instances.push(crate::director::site::Instance {
-            id: "wall".into(),
-            hulls: vec![wall],
-        });
+        // Stepping back to the aisle puts the real sill in the way.
+        run.encounter["enemies"][0]["position"] = json!(run.place.deck);
         sample.tick += 6;
         run.track(&sample, false);
         assert!(run.act(&mut host, &decision, sample.tick).is_err());
         assert_eq!(host.0, 0);
-        run.place.instances.clear();
+        run.encounter["enemies"][0]["position"] = json!(post);
         sample.tick += 6;
         run.track(&sample, false);
         let result = run.act(&mut host, &decision, sample.tick).unwrap();
@@ -816,6 +852,40 @@ mod tests {
         assert_eq!(run.encounter["target"], "deck");
         assert_eq!(run.encounter["objective"], "deck");
         assert_eq!(run.watch.events.back().unwrap()["event"], "redirect_warned");
+    }
+
+    #[test]
+    fn the_yard_patrol_can_see_voluntary_visits_at_both_dispatch_windows() {
+        let mut run = Run::new(17, false).unwrap();
+        run.index = 1;
+        for (side, scale) in [("north", "compact"), ("south", "wide")] {
+            let design = serde_json::from_value(json!({"side":side, "scale":scale})).unwrap();
+            run.place = place::build(1, &design).unwrap();
+            let [x, y, z] = run.place.deck;
+            let [a, b, c] = run.place.yard;
+            run.encounter = json!({"phase":"active","target":"yard","pending_target":null,
+                "sequence":"either","objective":"deck","objective_complete":false,"alive":1,
+                "enemies":[{"alive":true,"arrived":true,"position":run.place.yard}]});
+            for dx in [-3., 3.] {
+                run.watch.interrupt();
+                let window = [x + dx, y - y.signum() * 5.86, z];
+                assert!(
+                    clear_view(&run.place, window, [a + 4., b, c]),
+                    "{side} {dx}"
+                );
+                for tick in (0..=120).step_by(6) {
+                    let sample = Sample {
+                        tick,
+                        pos: Some(window),
+                        dead: false,
+                        in_vehicle: false,
+                    };
+                    run.encounter["at"]["map_ticks"] = json!(tick);
+                    run.track(&sample, false);
+                }
+                assert_eq!(run.redirect_zone, Some(Zone::Deck), "{side} {dx}");
+            }
+        }
     }
 
     #[test]

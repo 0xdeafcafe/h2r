@@ -89,6 +89,7 @@ struct Stamp {
     id: u64,
     tick: u64,
     visit: Option<u64>,
+    can_plan: bool,
     can_redirect: bool,
 }
 
@@ -109,6 +110,7 @@ impl Gate {
         revision: u64,
         tick: u64,
         visit: Option<u64>,
+        can_plan: bool,
         can_redirect: bool,
     ) {
         if revision != self.revision {
@@ -122,6 +124,7 @@ impl Gate {
             id,
             tick,
             visit,
+            can_plan,
             can_redirect,
         });
     }
@@ -161,7 +164,7 @@ impl Gate {
                 if !input["design"].is_object() {
                     return Err("design must be an object".into());
                 }
-                if current["can_plan"] != true {
+                if !stamp.can_plan || current["can_plan"] != true {
                     return Err("no unpublished destination".into());
                 }
                 if !(1..=4).contains(&plan.squad_size) {

@@ -107,6 +107,24 @@ fn distance2(a: Point, b: Point) -> f32 {
 }
 
 impl Plan {
+    // Studio can continue the checked ramp through the control to a nearby
+    // dispatch window. Only the patrol goes there. Capture stays at deck.
+    fn patrol_post(&self) -> (Point, f32) {
+        if self.target == Zone::Deck
+            && let [.., control, post] = self.to_deck.as_slice()
+            && *control == self.deck
+            && *post
+                == [
+                    self.deck[0] - 3.,
+                    self.deck[1] - self.deck[1].signum() * 6.,
+                    self.deck[2],
+                ]
+        {
+            return (*post, 0.32);
+        }
+        (self.point(self.target), 2.5)
+    }
+
     fn point(&self, zone: Zone) -> Point {
         match zone {
             Zone::Yard => self.yard,
@@ -346,8 +364,8 @@ impl Defender {
 
     fn direct(&mut self, m: &dyn GuestMemory, plan: &Plan, player: Option<Point>, tick: u64) {
         let Some(b) = self.live else { return };
-        let to = plan.point(plan.target);
-        self.reached |= within(b.at, to, 2.5);
+        let (to, radius) = plan.patrol_post();
+        self.reached |= within(b.at, to, radius);
         while self.path.front().is_some_and(|&p| within(b.at, p, 1.25)) {
             self.path.pop_front();
             self.best = f32::INFINITY;
@@ -367,7 +385,7 @@ impl Defender {
             || damaged
             || player.is_some_and(|p| distance2(b.at, p) <= 18. * 18.);
         let order = if self.reached {
-            Order::Hold(to, 2.5)
+            Order::Hold(to, radius)
         } else {
             Order::GoUntilCleared(next)
         };
@@ -723,6 +741,7 @@ fn apply(
             });
         let ready = ctx.read_guest(authority)?;
         status["ready"] = json!(ready.is_ok());
+        status["traversal_ready"] = json!(ready.is_ok() && phantom::global().is_empty());
         status["refusal"] = json!(ready.err().map(|e| e.message));
         return Ok(status);
     }
@@ -822,9 +841,37 @@ pub(super) fn install(agent: &Agent, calls: Shared) {
         if let Err(err) = result {
             e.stop();
             e.error = Some(err.message);
-            hud_kit::notify(0, "Encounter cancelled. Route released.");
+            let notice = if e.plan.traversal {
+                "Traversal cancelled. Reload Incursion."
+            } else {
+                "Encounter cancelled. Route released."
+            };
+            hud_kit::notify(0, notice);
         }
     });
+}
+
+#[test]
+fn dispatch_continuation_moves_only_the_patrol_post() {
+    let Request::Start(mut plan) = serde_json::from_value(json!({
+        "action":"start","epoch":1,"index":1,"target":"deck","objective":"deck",
+        "yard":[320,0,4],"deck":[340,23,7.5],"exit":[480,0,4],
+        "squad_size":1,"arrivals":[[312,-8,4]],"to_deck":[[320,0,4],[340,23,7.5]]
+    }))
+    .unwrap() else {
+        unreachable!()
+    };
+    assert_eq!(plan.patrol_post().0, plan.deck);
+    let window = [337., 17., 7.5];
+    plan.to_deck.push(window);
+    assert_eq!(plan.patrol_post().0, window);
+    assert_eq!(plan.point(plan.objective), plan.deck);
+    plan.target = Zone::Yard;
+    assert_eq!(plan.patrol_post().0, plan.yard);
+    assert_eq!(
+        plan.approach(window),
+        VecDeque::from([window, plan.deck, plan.yard])
+    );
 }
 
 #[cfg(test)]

@@ -209,7 +209,8 @@ impl Drop for Brain {
 }
 
 /// Reproducible socket-free input for the same decision gate and worker.
-/// Each place gets a first proposal, at most two reversals and a redirect.
+/// Each place gets a first proposal, at most two revisions and a redirect.
+/// Reserve the final revision for a visit after boarding and dismounting.
 #[derive(Default)]
 struct Fixture {
     index: Option<u64>,
@@ -256,7 +257,7 @@ impl Fixture {
             } else {
                 json!({"action":"wait","reason":"Leave this stop quiet and keep the existing plan."})
             }
-        } else if obs["can_plan"] == true && self.plans < 3 && self.driving != Some(driving) {
+        } else if obs["can_plan"] == true && self.plans < 2 && self.driving != Some(driving) {
             self.plans += 1;
             self.driving = Some(driving);
             if driving {
@@ -283,7 +284,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn scripted_fixture_proposes_revises_and_caps_the_same_decision_shape() {
+    fn scripted_fixture_reserves_a_revision_for_a_visit_after_driving_and_dismounting() {
         let mut brain = Brain::start(&Config {
             scripted: true,
             ..Default::default()
@@ -292,11 +293,11 @@ mod tests {
         assert_eq!(brain.session(), "scripted");
         let mut obs = json!({"run":"match-a","epoch":5,"revision":1,"observation":9,"index":0,
             "player":{"dead":false,"in_vehicle":true},"can_plan":true,"can_redirect":false});
-        for (i, driving) in [true, false, true, false].into_iter().enumerate() {
+        for (i, driving) in [false, true, false].into_iter().enumerate() {
             obs["player"]["in_vehicle"] = json!(driving);
             obs["observation"] = json!(9 + i);
             brain.push(&obs).unwrap();
-            if i == 3 {
+            if i == 2 {
                 assert!(brain.take_scripted().is_none());
                 break;
             }
@@ -310,6 +311,14 @@ mod tests {
             brain.push(&obs).unwrap();
             assert!(brain.take_scripted().is_none());
         }
+        obs["observation"] = json!(12);
+        obs["player"]["position"] = json!([337, 17, 7.5]);
+        obs["visit"] = json!({"id":30,"zone":"deck","revisits":0});
+        brain.push(&obs).unwrap();
+        let plan = brain.take_scripted().unwrap();
+        assert_eq!(plan["design"]["kind"], "shore");
+        assert_eq!(plan["sequence"], "either");
+        obs["visit"] = Value::Null;
         obs["can_redirect"] = json!(true);
         obs["encounter"] = json!({"target":"yard"});
         brain.push(&obs).unwrap();
@@ -424,8 +433,8 @@ mod tests {
             json!({"run":"a","epoch":17,"revision":0,"observation":n,
             "action":"wait","reason":"watch the route"})
         };
-        state.gate.observe(1, 0, 8, None, false);
-        state.gate.observe(2, 0, 9, None, false);
+        state.gate.observe(1, 0, 8, None, true, false);
+        state.gate.observe(2, 0, 9, None, true, false);
         state.act("rush", request(1)).unwrap();
         let shared = Arc::new(Mutex::new(state));
 

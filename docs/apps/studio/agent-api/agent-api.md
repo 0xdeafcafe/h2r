@@ -418,7 +418,9 @@ Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 [adaptive Incursion](../director.md#incursion-api). Call `check` offline
 or omit the action for `status`. The owner can `start` with `source`
 set to `rush` or `scripted`, and `stop`. Set `observe_only` to record
-proposals without publishing. For live objectives without Clankers use
+proposals without publishing.
+
+For live objectives without Clankers use
 `{"action":"start","source":"scripted","traversal":true}` or choose
 `rush` as the source. Default play uses the historical opposing bot pilot.
 Status labels each run with `mode` and `traversal`.
@@ -435,7 +437,9 @@ and returns `sweep` with `slots`, `designs`,
 
 The match's private socket admits only
 `director.incursion.obs` and `director.incursion.act`, each bound to
-that run. These tools also work on the ordinary owner socket. Plans accept
+that run. These tools also work on the ordinary owner socket.
+
+Plans accept
 `sequence` (`single`, `relay` or `either`). Observations include voluntary
 visit evidence, the current control, secured zones and any warned patrol
 target. See [decisions and observations](../director.md#incursion-api).

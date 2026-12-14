@@ -19,6 +19,18 @@ struct Stay {
     response: Option<&'static str>,
 }
 
+struct Seen {
+    anchor: [f32; 3],
+    away_since: Option<u64>,
+    departed: bool,
+    revisits: u32,
+    response: Option<&'static str>,
+}
+
+fn moved([x, y, z]: [f32; 3], pos: [f32; 3]) -> bool {
+    (x - pos[0]).hypot(y - pos[1]).hypot(z - pos[2]) > 3.
+}
+
 #[derive(Default)]
 pub(super) struct Watch {
     pub sequence: u64,
@@ -34,8 +46,7 @@ pub(super) struct Watch {
     changed: bool,
     last_tick: Option<u64>,
     stay: Option<Stay>,
-    // Last presence and return count for areas settled in this place and life.
-    seen: BTreeMap<&'static str, (u64, u32)>,
+    seen: BTreeMap<&'static str, Seen>,
 }
 
 pub(super) fn remember(list: &mut VecDeque<Value>, max: usize, row: Value) {
@@ -68,6 +79,9 @@ impl Watch {
     pub fn respond(&mut self, action: &'static str) {
         if let Some(s) = &mut self.stay {
             s.response = Some(action);
+            if let Some(area) = self.seen.get_mut(s.zone) {
+                area.response = s.response;
+            }
         }
     }
 
@@ -90,6 +104,16 @@ impl Watch {
             return;
         };
         self.last_tick = Some(tick);
+        // Occupying a seat stops dwell. It only counts as leaving if the
+        // vehicle actually takes the player out of the area for a second.
+        for (&name, area) in &mut self.seen {
+            if zone != name && moved(area.anchor, pos) {
+                let since = *area.away_since.get_or_insert(tick);
+                area.departed |= tick - since >= SETTLE;
+            } else {
+                area.away_since = None;
+            }
+        }
         // A stopped vehicle may be wrecked. Never infer a preference from
         // an approach, a road, a locked exit or the observation pad.
         if sample.in_vehicle || !matches!(zone, "rim" | "yard" | "deck" | "north" | "south") {
@@ -98,8 +122,8 @@ impl Watch {
         }
         if self.stay.as_ref().is_none_or(|s| s.zone != zone) {
             let previous = self.seen.get(zone);
-            let returning = previous.is_some_and(|&(last, _)| tick - last >= SETTLE);
-            let revisits = previous.map_or(0, |&(_, n)| n + u32::from(returning));
+            let returning = previous.is_some_and(|area| area.departed);
+            let revisits = previous.map_or(0, |area| area.revisits + u32::from(returning));
             self.stay = Some(Stay {
                 id: self.sequence,
                 zone,
@@ -108,15 +132,13 @@ impl Watch {
                 revisits,
                 returning,
                 qualified: false,
-                response: None,
+                response: previous
+                    .filter(|area| !area.departed)
+                    .and_then(|area| area.response),
             });
         }
-        if let Some((last, _)) = self.seen.get_mut(zone) {
-            *last = tick;
-        }
         let s = self.stay.as_mut().unwrap();
-        let [x, y, z] = s.anchor;
-        if (x - pos[0]).hypot(y - pos[1]).hypot(z - pos[2]) > 3. {
+        if moved(s.anchor, pos) {
             s.id = self.sequence;
             s.anchor = pos;
             s.since = tick;
@@ -124,7 +146,16 @@ impl Watch {
         }
         let dwell = tick - s.since;
         if dwell >= SETTLE {
-            self.seen.insert(zone, (tick, s.revisits));
+            self.seen.insert(
+                zone,
+                Seen {
+                    anchor: s.anchor,
+                    away_since: None,
+                    departed: false,
+                    revisits: s.revisits,
+                    response: s.response,
+                },
+            );
             if !s.qualified && (dwell >= DWELL || s.returning) {
                 s.qualified = true;
                 self.changed = true;

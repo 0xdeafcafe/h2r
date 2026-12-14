@@ -32,8 +32,8 @@ The network should invent and revise unseen routes, encounters and objectives wh
 
 ### Incursion pilot
 
-The Rush pilot chooses from fixed [layout and encounter options](#incursion-api). **Traversal** plays the objectives and gates with zero Clankers. **Opposing bot pilot** is the historical combat experiment and the default for existing starts. Neither supplies native squads. The Director can revise an unseen place, ask for one warned patrol move or leave a visit quiet.
-
+The Rush pilot offers fixed [layout and encounter options](#incursion-api). **Traversal** plays objectives and gates with zero Clankers. **Opposing bot pilot** is the default historical combat experiment. Neither supplies native squads.
+Studio checks `incursion.status.traversal_ready` before publishing the canyon. If the [host](../../extensions/agent/agent-api-sim.md#incursion-encounters) refuses or loses a traversal encounter, the run fails and the gate stays closed. Only the opposing bot pilot can bypass an unavailable encounter without another reward. A failed patrol deployment alone leaves the order in force.
 Pair Studio with a writable Incursion game and open **Console → Director → Incursion · Adaptive Director**. **Start Incursion** and **Observe** each open one silent session through the owner's Codex account in Rush.
 
 | Mode | What to expect |
@@ -63,19 +63,13 @@ Use `director.incursion` on the ordinary Studio socket. Only the owner may start
 |---|---|
 | `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations}`. With `all: true`, check all 48 designs in each of four slots, including joins and capacity. Returns a compact `sweep` report. |
 | `geometry` | Solve one place offline. Pass integer `index` 0 for the canyon or 1–4 for a destination. Only a destination accepts an optional `design` object. Returns `{report, patches, instances}`. |
-| `start` | Requires `source` set to `rush` or `scripted`. Optional booleans `traversal` and `observe_only` default to false and cannot both be true. Unknown actor options are refused. Returns the initial report. The first Rush start may return `REFUSED` while Studio checks the account. `director.status` shows account readiness. |
+| `start` | Set `source` to `rush` or `scripted`. Optional booleans `traversal` and `observe_only` default to false and cannot both be true. Studio refuses unknown actor options. If the first Rush start returns `REFUSED`, check account readiness in `director.status`. |
 | `status` (default) | Returns `state` and, for a run, `mode` (`traversal`, `opposing_bot_pilot` or `observe_only`), `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
 | `stop` | Requests shutdown and reports the current state. |
 
-For visual verification, call `director.incursion` with the following parameters.
+For a visual check, call `director.incursion` with `{"action":"geometry","index":1,"design":{"kind":"shore","side":"south","scale":"wide"}}`. Omitted fields default to freight, north, split, compact and tunnel. `live.rs` returns anchors, routes, checks, counts and the full [region payloads](../../extensions/agent/agent-api-edit.md#incursion-regions) without pairing, writing files or publishing. Patches carry base64 heights, holes and weights, and instance hulls carry draw faces and collision planes.
 
-```json
-{"action":"geometry","index":1,"design":{"kind":"shore","side":"south","scale":"wide"}}
-```
-
-The solver in `live.rs` uses the same checked layout as publication. Omitted design fields default to freight, north, split, compact and tunnel. The report includes anchors, both routes, checks and counts. The arrays contain the full [region payloads](../../extensions/agent/agent-api-edit.md#incursion-regions). Each patch has `id`, `at`, `z0`, `materials` and base64 `heights`, `holes` and `weights`. Each instance has an `id` and convex `hulls` with draw faces and collision planes. No pairing, file output, session or publication is involved.
-
-The scripted fixture uses the same worker and decision checks without Rush. It proposes wide freight in a vehicle or compact landing on foot. A stop can inspire a shore with a choice of controls. A return can suggest a relay or, with local evidence, a patrol diversion. The fixture caps revisions at two and redirects at one per place.
+The scripted fixture proposes wide freight in a vehicle or compact landing on foot. It reserves the last of two revisions for a voluntary visit. A stop can suggest a shore with either control, a return can suggest a relay, and a visible return can prompt one patrol diversion per place.
 
 The owner and this match's Director can use the following tools.
 
@@ -90,11 +84,11 @@ The owner and this match's Director can use the following tools.
 | `redirect` | Only when `can_redirect` is true. Set `target` to `visit.zone` (yard or deck). Leaves the objective and next plan intact. |
 | `wait` | No additional fields. |
 
-`sequence` is `single` (default, hold `objective`), `relay` (hold it then the opposite zone) or `either` (free choice, with `objective` preferred). `current` preserves the revealed plan. The host supplies `encounter.objective` as the current zone, `sequence`, ordered `secured` zone strings and `objective_complete`. Only completion earns the exit. During a warning `pending_target` names the new zone while `target` stays put. On release or cancellation `pending_target` returns to null.
+`sequence` is `single` (default, hold `objective`), `relay` (hold it then the opposite zone) or `either` (free choice, with `objective` preferred). `current` preserves the revealed plan. The host reports the current `encounter.objective`, `sequence`, ordered `secured` zone strings and `objective_complete`. During a warning `pending_target` names the new zone while `target` stays put, then returns to null on release or cancellation.
 
-`live/watch.rs` reports `visit` as null until the player settles on foot within three world units in the rim, yard, deck, north or south zone. A first stay takes four seconds. A return needs a second settled on each visit and a second away. The evidence includes `id`, `zone`, `dwell_ticks` (30 per second), `revisits` and `response` (null, plan, redirect or wait). Death, missing positions, stale samples, pause timeouts, mandatory holds and a new place break continuity. These measurements estimate preference. They cannot identify every blocked path.
+`live/watch.rs` reports `visit` after four seconds on foot within three world units in the rim, yard, deck, north or south zone. A return requires a second settled on each visit and a second physically outside the area, on foot or in a vehicle. Death, missing positions, stale samples, pause timeouts, mandatory holds and a new place break continuity. The evidence includes `id`, `zone`, `dwell_ticks` (30 per second), `revisits` and `response` (null, plan, redirect or wait).
 
-The Director may answer a visit once. The opposing bot pilot additionally requires a living patrol at its post, a clear line through the solved terrain and solids at 6–45 world units, an open objective and no pending move. This estimates visibility without testing actor facing or moving cover. The host owns warning, cancellation and movement. Traversal never offers a redirect.
+The Director may answer a visit once, and planning requires `can_plan` on both the cited and current samples. Only the opposing bot pilot can redirect a living patrol at its post with an open objective and no pending move. Studio estimates visibility at 6–45 world units against solved ground and solids, without testing facing or moving cover. The host checks the walk to the dispatch window and handles warning, cancellation and movement.
 
 Only one decision can await a game sample. The worker rechecks revision, the 90-second observation window, any visit and local redirect eligibility before applying it. The trace at `<data>/director/incursion/<run>/incursion.jsonl` links each decision to its observation and names the earlier decision in `supersedes` for a replacement.
 

@@ -141,6 +141,11 @@ its encounter before starting another. `target` and `objective` each
 select `yard` or `deck`. Coordinates are world XYZ at the walking surface.
 `to_deck` takes up to 24 ramp waypoints from yard to deck.
 
+For the bot pilot, Studio ends `to_deck` with the deck control followed by
+the dispatch window three units west and six toward the road at deck height.
+The host checks both legs and holds the patrol at that window. Routes
+ending at the control retain the centre post. Capture stays at the control.
+
 | `sequence` | What earns the exit |
 |---|---|
 | `single` (default) | Hold `objective`. |
@@ -149,10 +154,12 @@ select `yard` or `deck`. Coordinates are world XYZ at the walking surface.
 
 For `relay` and `either` the capture volumes must be disjoint. Hold each
 required control for 60 consecutive living ticks within 3 units horizontally
-and 1.5 vertically. A rider uses the vehicle position. Leaving, switching
-controls or dying resets only the unfinished hold. The host keeps earned
-controls, grants one overshield on final capture and marks the exit for
-Studio to open. The HUD and capture continue between calls.
+and 1.5 vertically. A rider uses the vehicle position.
+
+Leaving, switching controls or dying resets only the unfinished hold.
+The host keeps earned controls, grants one overshield on final capture
+and marks the exit for Studio to open. The HUD and capture continue
+between calls.
 
 **Traversal** (`traversal: true`) requires zero Clankers. Omit `arrivals`
 or pass `[]`. The host keeps `squad_size` (1–4) and `target` as design
@@ -168,9 +175,11 @@ destination. After 90 ticks (three seconds) the host seats opposing
 A redirect needs a living player, a deployed survivor and an unfinished
 objective. The HUD warns immediately. For 90 ticks `target` stays unchanged
 and `pending_target` names the new zone. Repeating either destination
-leaves the deadline alone. The host cancels on player death, loss of the
-warned patrol, deployment failure, completion or stop. Capture takes
-precedence on the release tick. A redirect never changes the objective.
+leaves the deadline alone.
+
+The host cancels on player death, loss of the warned patrol, deployment
+failure, completion or stop. Capture takes precedence on the release tick.
+A redirect never changes the objective.
 
 A patrol that cannot deploy withdraws, leaving the control available.
 Stop retires this encounter's phantoms.
@@ -179,8 +188,9 @@ Defeating or retiring the last defender keeps the round open for the
 next patrol. Only the private Incursion host skips the last-player forfeit
 while its original squad still has one human. Explicit game ends remain available.
 
-Status reports `ready` and `refusal` for host admission. An unmatched
-index returns `phase: "inactive"`. A matching encounter reports
+Status reports `ready` and `refusal` for host admission. `traversal_ready`
+requires both `ready` and an empty phantom roster. An unmatched index
+returns `phase: "inactive"`. A matching encounter reports
 
 - `mode` (`traversal` or `opposing_bot_pilot`), `traversal`, `phase`
   (`traversal`, `cue`, `arriving`, `active`, `cleared`, `stopped` or `failed`) and `error`.
@@ -191,11 +201,10 @@ index returns `phase: "inactive"`. A matching encounter reports
   reports handle, name, player slot, unit, position, team, current waypoint,
   arrival and retirement.
 
-`cleared` describes the patrol. Only `objective_complete` earns the
-reward. If the encounter fails, stops or becomes inactive,
-[Studio](../../apps/studio/director.md#adaptive-incursion) can release
-the route without awarding a new overshield.
-See `crates/extensions/game/src/agent_methods/incursion.rs`.
+Only `objective_complete` earns the reward, even when the patrol is `cleared`.
+[Studio](../../apps/studio/director.md#adaptive-incursion) fails traversal if the
+host refuses or loses the encounter. Only the bot pilot allows an unrewarded
+bypass. See `crates/extensions/game/src/agent_methods/incursion.rs`.
 
 ## Bounce routes
 
