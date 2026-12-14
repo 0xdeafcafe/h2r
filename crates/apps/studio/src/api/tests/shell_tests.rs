@@ -669,6 +669,86 @@ fn shell_panel_outliner_chooses_the_scenarios_outliner_tab() {
     assert!(why.message.starts_with("Open a scenario first"), "{}", why.message);
 }
 
+/// Every Rules row is a tab from `shell.menu`: Game content (and Game
+/// variants, Game content showing the variants), Skulls, Campaigns,
+/// Playlists and the game type page; Game content's title, key and mark
+/// are its own.
+#[test]
+fn shell_menu_opens_every_rules_row_as_a_tab() {
+    use crate::app::game_setup::game_content::RowKind;
+    let t = Temp::new("shell-menu-rules");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    for (id, key) in [
+        ("game-modes", "game-content"),
+        ("skulls", "skulls"),
+        ("campaigns", "campaigns"),
+        ("playlists", "playlists"),
+        ("rules-script", "rules"),
+    ] {
+        call(&mut api, &mut app, m::SHELL_MENU, json!({"item": id}));
+        let front = app.front_doc().unwrap_or_else(|| panic!("{id}: a tab in front"));
+        assert_eq!(app.doc_key(front), key, "{id}");
+    }
+    assert_eq!(app.doc_title(Doc::GameContent), "Game content");
+    assert!(!app.doc_dirty(Doc::GameContent));
+    call(&mut api, &mut app, m::SHELL_MENU, json!({"item": "game-variants"}));
+    assert_eq!(app.front_doc(), Some(Doc::GameContent));
+    assert_eq!(app.game_setup.content_kind, Some(RowKind::Variant));
+    assert_eq!(app.tabs().iter().filter(|t| t.doc == Doc::GameContent).count(), 1);
+    // Closed, Game content leaves the strip and its hold.
+    app.dispatch(Action::CloseDoc(Doc::GameContent));
+    assert!(!app.game_setup.hub && !app.tabs().iter().any(|t| t.doc == Doc::GameContent));
+}
+
+/// The game type page is one tab keyed by its game type; another game
+/// type replaces the script through the editor's dirty check.
+#[test]
+fn the_game_type_page_is_keyed_by_its_game_type() {
+    use crate::app::game_setup::game_type::Lens;
+    let t = Temp::new("shell-game-type");
+    let mut app = app(&t);
+    let first = crate::app::rules_edit::starters()[0].0.clone();
+    let key = format!("game-type:{first}");
+    app.open_page(&key).unwrap();
+    assert_eq!(app.front_doc(), Some(Doc::Rules));
+    assert_eq!(app.doc_key(Doc::Rules), key);
+    app.open_page(&key).unwrap();
+    assert_eq!(app.tabs().iter().filter(|t| t.doc == Doc::Rules).count(), 1);
+    // A changed script marks the tab, and another game type waits on it.
+    let text = format!("{}\n", app.rules.text);
+    app.rules.set_text(text);
+    assert!(app.game_type_dirty(Lens::Script) && app.doc_dirty(Doc::Rules));
+    app.open_page("game-type:Firefight (built in)").unwrap();
+    assert_eq!(app.doc_key(Doc::Rules), key, "waits on Save, Discard or Cancel");
+    assert!(app.rules.pending.is_some());
+}
+
+/// A tab that holds its own edits closes through the one unsaved-edits
+/// list: Cancel keeps it, Discard drops the edits and closes it.
+#[test]
+fn closing_a_dirty_setup_tab_asks_first() {
+    use crate::app::Answer;
+    use crate::app::game_setup::skulls::SkullsEdit;
+    use crate::app::pending_edits::PendingEdit;
+    let t = Temp::new("shell-setup-close");
+    let mut app = app(&t);
+    app.open_page("skulls").unwrap();
+    app.game_setup.skulls.apply(SkullsEdit::Name("Changed".into())).unwrap();
+    app.dispatch(Action::CloseDoc(Doc::Skulls));
+    assert_eq!(app.pending_list().map(|l| l.edits.clone()), Some(vec![PendingEdit::Doc(Doc::Skulls)]));
+    app.resolve(Answer::Cancel);
+    assert!(app.tabs().iter().any(|t| t.doc == Doc::Skulls) && app.doc_dirty(Doc::Skulls));
+    app.dispatch(Action::CloseDoc(Doc::Skulls));
+    app.resolve(Answer::Discard);
+    assert!(!app.tabs().iter().any(|t| t.doc == Doc::Skulls));
+    assert!(!app.doc_dirty(Doc::Skulls), "Discard dropped the set's edits");
+    // A clean tab closes at once.
+    app.open_page("campaigns").unwrap();
+    app.dispatch(Action::CloseDoc(Doc::Campaigns));
+    assert!(app.pending_list().is_none() && !app.tabs().iter().any(|t| t.doc == Doc::Campaigns));
+}
+
 /// Every Content row runs from `shell.menu`: the rows of the open
 /// scenario are refused in editor words with none open, and a row that
 /// opens a dialog opens it.
