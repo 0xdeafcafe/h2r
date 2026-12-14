@@ -151,3 +151,84 @@ fn source_and_destination_links_do_not_redirect_game_imports() {
     assert!(!to.join("tags/tags/halo1/extra").exists());
     fs::remove_dir_all(t).unwrap();
 }
+
+/// A custom map package as Studio writes it under `<data>/maps`, with its
+/// receipt, a source and a baked lightmap beside it.
+fn custom(root: &Path, name: &str) {
+    let map = format!("a whole map called {name}");
+    let sha = content_hash::Sha256::of(map.as_bytes());
+    put(root, &format!("maps/{name}/{name}.map"), map.as_bytes());
+    let manifest = format!(
+        "[package]\nformat = 1\nname = \"{name}\"\ntool = \"studio\"\n\n[base]\nmap = \"{name}\"\nderived = true\n\n[[patch]]\nfile = \"{name}.map\"\nsha256 = \"{sha}\"\n"
+    );
+    put(root, &format!("maps/{name}/{MANIFEST_FILE}"), manifest.as_bytes());
+    put(root, &format!("maps/{name}/report.json"), b"{}");
+    put(root, &format!("maps/{name}/sources/blockout.yaml"), b"brushes");
+    put(root, &format!("lightmaps/{name}-bsp0/{}.h2lm", "c".repeat(64)), b"bundle");
+}
+
+fn mark(root: &Path, selected: &str) {
+    put(
+        root,
+        MARKER,
+        format!("v1 0123456789abcdef0123456789abcdef {selected}\n").as_bytes(),
+    );
+}
+
+#[test]
+fn custom_maps_install_their_named_files_alone_or_beside_imported_levels() {
+    let t = temp("custom");
+    let (from, to) = (t.join("seed"), t.join("data"));
+    custom(&from, "courtyard");
+    mark(&from, "maps");
+    put(&from, "lightmaps/courtyard-bsp0/transport.h2gi", b"Halo 3 only");
+    assert!(install(&from, &to).unwrap() > 0);
+    let bundle = format!("lightmaps/courtyard-bsp0/{}.h2lm", "c".repeat(64));
+    for path in ["maps/courtyard/manifest.toml", "maps/courtyard/courtyard.map", &bundle, MARKER] {
+        assert!(to.join(path).is_file(), "{path}");
+    }
+    for path in [
+        "maps/courtyard/report.json",
+        "maps/courtyard/sources",
+        "lightmaps/courtyard-bsp0/transport.h2gi",
+        "tags",
+    ] {
+        assert!(!to.join(path).exists(), "{path}");
+    }
+    assert_eq!(install(&from, &to).unwrap(), 0, "a current receipt");
+
+    // Beside Halo 1: one receipt, both installed, the level index built.
+    let (mixed, to) = (t.join("mixed"), t.join("data-mixed"));
+    fixture(&mixed, "halo1");
+    custom(&mixed, "courtyard");
+    mark(&mixed, "halo1 maps");
+    assert!(install(&mixed, &to).unwrap() > 0);
+    assert!(to.join("maps/courtyard/courtyard.map").is_file());
+    assert!(to.join("tags/halo1/levels/test.toml").is_file());
+    let keys = boot::finish_stamp::read_levels_index(&to).unwrap();
+    assert!(keys.contains("halo1\\test"));
+    fs::remove_dir_all(t).unwrap();
+}
+
+#[test]
+fn stale_missing_or_unmarked_custom_maps_do_not_install() {
+    let t = temp("custom-refused");
+    let (from, to) = (t.join("seed"), t.join("data"));
+    custom(&from, "courtyard");
+    assert_eq!(install(&from, &to).unwrap(), 0, "no marker, no import");
+    for bad in ["", "custom", "maps halo1", "maps maps", "halo3 halo1 maps"] {
+        mark(&from, bad);
+        assert!(install(&from, &to).is_err(), "{bad:?}");
+    }
+    mark(&from, "maps");
+    put(&from, "maps/courtyard/courtyard.map", b"edited after its manifest");
+    assert!(install(&from, &to).is_err(), "stale");
+    fs::remove_file(from.join("maps/courtyard/courtyard.map")).unwrap();
+    assert!(install(&from, &to).is_err(), "missing a named file");
+    fs::remove_dir_all(from.join("maps/courtyard")).unwrap();
+    assert!(install(&from, &to).is_err(), "marked with no maps");
+    custom(&from, "cache");
+    assert!(install(&from, &to).is_err(), "the resolver's cache is no map");
+    assert!(!to.join("maps").exists() && !to.join(MARKER).exists());
+    fs::remove_dir_all(t).unwrap();
+}
