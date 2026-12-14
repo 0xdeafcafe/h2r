@@ -204,6 +204,34 @@ fn authored_angle_uses_both_live_shadow_maps_and_relits_original_shade_gpu() {
     assert!(close(relit, direct), "relit delta {relit}");
 }
 
+fn fogged_lamps_shader() -> String {
+    let mut source = wgsl();
+    source.push_str(r#"
+@group(0) @binding(0) var<storage, read_write> samples: vec4f;
+@compute @workgroup_size(1) fn main() {
+    let x = vec3f(1.0, 0.0, 0.0);
+    let lamp = h3_lights_plain(x, -x);
+    let transmit = vec3f(1.0, 0.5, 0.0);
+    let air = vec3f(0.0, 0.125, 0.25);
+    let base = h3_surface_radiance(vec3f(0.25), lamp, 2.0, transmit, air, false);
+    let glow = h3_surface_radiance(vec3f(0.25), lamp, 2.0, transmit, air, true);
+    samples = vec4f(base, glow.b);
+}
+"#);
+    source
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_atmosphere_attenuates_the_lamp_and_the_surface_together() {
+    let list = bytes(&[spotlight()], [0.0; 3], None, false, None, None);
+    let Some([clear, haze, opaque, glow]) = light_samples(fogged_lamps_shader(), &list) else { return };
+    let lit = 0.25 + (25.0 / 27.0) / 2.0;
+    assert!(close(clear, lit) && close(haze, 0.5 * lit + 0.125), "{clear} {haze}");
+    assert!(close(opaque, 0.25), "fully obscured surface shows only air: {opaque}");
+    assert!(close(glow, 0.0), "fully obscured addition contributes nothing: {glow}");
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn light_samples(source: String, list: &[u8]) -> Option<[f32; 4]> {
     use wgpu::util::DeviceExt;
@@ -413,7 +441,7 @@ fn only_the_suns_share_of_the_dominant_light_is_removed() {
 
 #[test]
 fn the_family_with_its_lights_is_valid_wgsl() {
-    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source(), spotlight_shader(), authored_sun_shader()] {
+    for source in [crate::world::source(h3_tags::shader::Family::Standard), crate::objects::source(), spotlight_shader(), authored_sun_shader(), fogged_lamps_shader()] {
         let module = wgpu::naga::front::wgsl::parse_str(&source).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&source)));
         wgpu::naga::valid::Validator::new(wgpu::naga::valid::ValidationFlags::all(), wgpu::naga::valid::Capabilities::all())
             .validate(&module)

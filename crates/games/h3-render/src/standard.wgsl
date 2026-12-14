@@ -948,11 +948,9 @@ fn fs_main(v: V) -> Out {
     // (`h3::reference::fogged_for`, docs/games/h3/materials.md, "The atmosphere").
     let additive = mode > 0.5 && mode < 1.5;
     let halogram_blended = batch.albedo_option.w > 0.5 && mode > 0.5;
-    lit = lit * v.extinction + select(v.inscatter, vec3<f32>(0.0), halogram_blended || additive);
-    // The lights after the atmosphere, as retail's dynamic_light pass adds
-    // them; a Halo 2 light's colour is display-referred, so it is taken
-    // over the exposure (docs/games/h3/dynamic-lighting.md, "Units").
-    lit = lit + light_add / max(h3_camera.x, 1e-6);
+    // The forward simple lights join static_sh and static_per_pixel
+    // before their common fog mad (docs/games/h3/dynamic-lighting.md).
+    lit = h3_surface_radiance(lit, light_add, h3_camera.x, v.extinction, v.inscatter, halogram_blended || additive);
     // pre_multiplied_alpha scales the colour by its alpha before the
     // exposure.
     if (mode > 4.5 && mode < 5.5) {

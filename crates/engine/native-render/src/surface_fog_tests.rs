@@ -107,3 +107,31 @@ fn test_air(@builtin(global_invocation_id) id: vec3u) {
     );
     assert_eq!(values[11], 1.0);
 }
+
+#[test]
+fn scene_additions_keep_extinction_without_adding_air_again() {
+    use wgpu::{BlendComponent, BlendFactor, BlendOperation, BlendState};
+    let mut air = [[0.2; 4]; 7];
+    air[1] = [0.8, 0.6, 0.4, 240.0];
+    assert_eq!(for_blend(air, None), Some(air));
+    assert_eq!(for_blend(air, Some(BlendState::REPLACE)), Some(air));
+    let mut only_extinction = air;
+    only_extinction[1] = [0.0, 0.0, 0.0, 240.0];
+    for src_factor in [BlendFactor::One, BlendFactor::SrcAlpha] {
+        let color = BlendComponent { src_factor, dst_factor: BlendFactor::One, operation: BlendOperation::Add };
+        let blend = BlendState { color, alpha: BlendComponent::REPLACE };
+        assert_eq!(for_blend(air, Some(blend)), Some(only_extinction));
+    }
+    assert_eq!(for_blend(air, Some(BlendState::ALPHA_BLENDING)), None);
+    let multiply = BlendState {
+        color: BlendComponent { src_factor: BlendFactor::Dst, ..BlendComponent::REPLACE },
+        alpha: BlendComponent::REPLACE,
+    };
+    assert_eq!(for_blend(air, Some(multiply)), None);
+    for layer in [2, 5, 7, 8, 20] {
+        assert!(object_layer(layer));
+    }
+    for layer in [1, 3, 15, 17, 18, 19, 21] {
+        assert!(!object_layer(layer));
+    }
+}

@@ -27,7 +27,7 @@ flowchart LR
 2. `WorldPass::record` sets the view (`h3::lights::set_view`), and the world's `frame_write` writes the list with `live` 0.
 3. `GpuWorld::sun_frame`, when the cascades run, appends a second write of the list with `live` 1 and each light's local shadow slot.
 4. The object pass (`H3Objects::encode`) writes its own list per record, `live` when `sun_world::cascades_live()` and the part is not the sky.
-5. The fragment adds `albedo * diffuse_coefficient * Σ lights` after the fog, divided by the view's exposure (see "Units"). Vertex-colour and halogram parts take no lights; glass's are scaled by its alpha.
+5. The fragment adds `albedo * diffuse_coefficient * Σ lights` divided by the view's exposure (see "Units"). `h3_surface_radiance` applies the atmosphere to this sum and the underlying surface together. This follows the simple lights in [static_per_pixel and static_sh](notes/2026-12-05-materials-evidence.md#what-the-commonest-rmsh-computes). An additive pass takes extinction alone. Vertex-colour and halogram parts take no lights. Glass scales its lights by alpha.
 
 Each BSP installation starts with empty light lists. A view’s world and object passes share its list until another offer replaces it. Finishing a gather for an old BSP cannot overwrite the next BSP’s lights.
 

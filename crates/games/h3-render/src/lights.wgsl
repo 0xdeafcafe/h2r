@@ -68,3 +68,11 @@ fn h3_sun_live(e_retail: vec3f, sh0: vec4f, sh1: vec4f, sh2: vec4f, sh3: vec4f, 
     }
     return indirect + direct - e_retail;
 }
+
+// The simple lights and the baked/probe response travel the same path
+// to the eye. The scene list's display-referred lamps enter HDR once.
+// A source added over an already fogged destination contributes no air.
+fn h3_surface_radiance(base: vec3f, lamps: vec3f, exposure: f32, extinction: vec3f, inscatter: vec3f, emission_only: bool) -> vec3f {
+    let lit = base + lamps / max(exposure, 1e-6);
+    return lit * extinction + select(inscatter, vec3f(0.0), emission_only);
+}
