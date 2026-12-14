@@ -92,9 +92,9 @@ group nhdt 0x28 align 4
     0x31 i8 font_half applies=frame -- E 0x0022a85b: half screen
     0x32 i8 font_quarter applies=frame -- E 0x0022a85b: quarter screen
     0x33 pad 0x1 -- V zero on Xbox
-    0x34 f32 fullscreen_scale
-    0x38 f32 halfscreen_scale
-    0x3c f32 quarterscreen_scale
+    0x34 f32 fullscreen_scale -- D Halo 2's draw does not read it; the native overlay scales a converted (not Halo 2) definition's text by it, 0 none (hud_kit_core::walk::TextPlace::scale)
+    0x38 f32 halfscreen_scale -- D half screen, as fullscreen_scale
+    0x3c f32 quarterscreen_scale -- D quarter screen, as fullscreen_scale
     0x40 i16[2] offset_full applies=frame -- E 0x0022ab46: x, y in HUD pixels from the anchor (the text's top), fullscreen
     0x44 i16[2] offset_half applies=frame -- E 0x0022ab38: half screen
     0x48 i16[2] offset_quarter applies=frame -- E 0x0022ab2a: quarter screen

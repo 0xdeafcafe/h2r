@@ -48,10 +48,24 @@ Halo 3 lays its HUD out per view in a virtual frame (`curvature_infos`). Halo 2'
 | View | widgets with no window state, or `f_480i_fullscreen` (the collection's and the widget's) | drawn; other views' widgets are skipped, not losses |
 | Offset | collection offset plus widget offset, x right, y down | (offset + anchor shift) x `SCALE` |
 | Origin | the placement point in the sprite, -1 to 1 across, y down; beyond 1 outside it | registration `(origin + 1) / 2` |
-| Text origin | counts are centred, scoreboard rows end at the bottom right | Centred counts use the disc’s Conduit 18 digit sprites at the source scale, registered to the ink centre. For text rectangles, horizontal justification follows the x origin. Halo 2 draws from the rectangle top, so `hud::piece` subtracts the registered row of the font's ink (`h1hud::TEXT_DIGIT_INK`, rows 5 to 16). Centred text moves up 11 HUD pixels and bottom-aligned text moves up 17. The [scoreboard](#the-scoreboard) aligns its two scores with their meters |
+| Text origin | counts are centred, scoreboard rows end at the bottom right | Centred counts use the disc’s Conduit 18 digit sprites at the source scale, registered to the ink centre. For text rectangles, horizontal justification follows the x origin. Halo 2 draws from the rectangle top, so `hud::piece` subtracts the registered row of the font's ink at the text's [size](#text-size) (`hud::ink_rows`: rows 5 to 16 of `h1hud::TEXT_DIGIT_INK` times the scale). At scale 1 centred text moves up 11 HUD pixels and bottom-aligned text moves up 17. The [scoreboard](#the-scoreboard) aligns its two scores with their meters |
 | Scale | collection scale times widget scale | times `SCALE`, an `nhdt` scale effect ([h1-runtime/hud.md](../h1-runtime/hud.md), "Placement") |
 | Negative scale | | widget flag bit 0 (across) or 1 (up and down), the size kept (E Halo 2 `0x22b29c`); zero is a loss |
 | Mirror flags | a second copy flipped across the placement point, per flag (**S**, from the data: notes, "The widgets") | a copy with the registration mirrored and flag bit 0 or 1 toggled (`hud::mirrored`); both flags make four |
+
+### Text size
+
+Halo 3 names a font on each text widget (`text_widgets +0x3e`, `f_06_conduit_18` and the rest: a face and its nominal size). Halo 2's text widget draws in its Conduit, font byte 0, engine font 6, `conduit-13` (`h1hud::TEXT_FONT`, `TEXT_FONT_SIZE` 13). `hud::text_style` sizes a text as authored:
+
+| Value | Where |
+|---|---|
+| Scale | Halo 3's size x the placements' scale (y) x `SCALE` / 13: Conduit 18 at scale 1 is 0.819, about 10.6 HUD pixels of a 13 pixel face |
+| Font | byte 0 in every mode (`h1hud::text::FONTS`); a face other than Conduit is drawn in Conduit at its size, named in the report |
+| Carried | the text widget's scale per mode (`+0x34`, `+0x38`, `+0x3c`, `h1hud::text::SCALES`), which Halo 2's draw never reads |
+| Drawn | the native overlay scales a converted definition's glyphs and advance by it ([native-hud-overlay.md](../../engine/native-render/ui/native-hud-overlay.md#text-scale)) |
+| Placed | the ink rows the offset registers are the font's at that scale (`hud::ink_rows`) |
+
+A text whose font does not read keeps Halo 2's size (no scale written). Counts drawn as Conduit 18 digit sprites take the sprite's own scale; the text scale only cancels its own ink shift there.
 
 ### Anchors
 
@@ -178,9 +192,9 @@ The laser's heat meter is the ordinary heat input (`0x31`, `weapon_heat`). Its c
 
 ## The scoreboard
 
-The bottom-right bar with a small arrow that drew under the `halo3` sandbox was Halo 2's scoreboard: the multiplayer globals name an `nhdt` at universal `+0x540` (**V** beavercreek: `ui\hud\scoreboard`), and Halo 2's HUD walk draws it in every multiplayer game (`hud_kit_core::walk`, record word 6). Its widgets are the two score meters (`player_score`, `other_player_score`, art `scoreboard\score_meter`), the arrow `player_arrow`, emblems, the bomb meter and five texts.
+Halo 2's scoreboard is the plate at the bottom right: the multiplayer globals name an `nhdt` at universal `+0x540` (**V** beavercreek: `ui\hud\scoreboard`), and Halo 2's HUD walk draws it in every multiplayer game (`hud_kit_core::walk`, record word 6). Its widgets are the two score meters (`player_score`, `other_player_score`, art `scoreboard\score_meter`), the arrow `player_arrow`, the emblems `player_emblem` and `other_player_emblem` (special types 1 and 2, `hud_kit_core::walk::emblem_player`), the bomb meter and five texts. From the corner leftwards a row is the arrow, the bar, the emblem and the score's digits, with the variant's name above in every multiplayer game (`hud_kit_core::plate`). A frame showing that plate under the `halo3` sandbox is Halo 2's scoreboard, not the converted one: a build whose store lacks `halo3\ui\chud\scoreboard_h3_hud` drops the sandbox's `scoreboard` row, names it once in the build log and keeps the level's own (`workspace::sandbox`).
 
-Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**V** Guardian and Riverworld). `hud::plan_scoreboard` keeps Halo 3's art and placement and feeds each piece as its Halo 2 counterpart (`hud::retail`, **V** beavercreek): Halo 2's inputs, special type (3 the viewer's colour, 4 the other row's), shader, state words and string, so Halo 2's engine fills, colours and shows them.
+Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**V** Guardian and Riverworld). `hud::plan_scoreboard` keeps Halo 3's art and placement and feeds each piece as its Halo 2 counterpart (`hud::retail`, **V** beavercreek): Halo 2's inputs, special type (3 the viewer's colour, 4 the other row's), shader, state words and string, so Halo 2's engine fills, colours and shows them. Halo 3's own gates narrow the state words (`hud::scoreboard_state`).
 
 | Halo 3 widget | Halo 2 counterpart | Fed |
 |---|---|---|
@@ -193,7 +207,20 @@ Halo 3 has its own: `chgd` `mini_scoreboard_reference`, `ui\chud\scoreboard` (**
 | `speaker_name` text | `blahblahblah`, text flag 8 | show D `0x800` |
 | `arming_meter` / `arming_meter_1st_person` | `bomb_defusal` | input 67; `bomb_defusal_meter`; show D `0x400` |
 
-`hud::align_score_rows` centres each score's digit ink vertically beside its scaled meter. It keeps the source x offset and right justification. The importer uses the sprite height saved with the ramp, including when both rows share its bitmap. A missing meter leaves the text at its source placement.
+Each text draws at its Halo 3 font's size ([Text size](#text-size)). `hud::align_score_rows` centres each score's digit ink on its scaled meter, the font's ink rows at the score's scale (`hud::ink_rows`). It keeps the source x offset and right justification. The importer uses the sprite height saved with the ramp, including when both rows share its bitmap. A missing meter leaves the text at its source placement.
+
+Halo 3's gates (`state_data` of the collection and the widget, `hud::scoreboard_state`): the words above are when Halo 2 has the data to show a piece, and Halo 3's game engine states narrow them. One flag of a word passing is enough, as for every gate.
+
+| Halo 3 `game_engine_state` | Halo 2 word D | Applied |
+|---|---|---|
+| `friendly_score_available` | every multiplayer game (`0x30`) | nothing more |
+| `enemy_score_available` | `0x100` another row, `0x200` none (record `+0x1d0`) | hide `0x200` |
+| `time_left_available` | `0x40` a time limit, `0x80` none (`+0x174`) | hide `0x80` |
+| `arming_meter_available` | `0x400` (`+0x21c`), no complement | the only show word, on a piece otherwise shown in every game |
+| `talking_player_available` | `0x800` (`+0x224`), no complement | as the arming meter |
+| `variant_name_available`, `round_start_period`, possession, `variant_custom_*`, `test_enabled` | none | the piece is a loss, named, never shown all game |
+
+Two engine states in one word with no shared bit, or a state other gates cannot ask with the piece's show words, is a loss too. The other state words are read as a unit's ([`gate`](#gates), `HOLDS`).
 
 Every piece hides on A `0x400`, as Halo 2's do. The meters take ramp bitmaps as other meters do ([Meters](#meters)). Losses, each named: the possession icons and the viewer's marker `who_am_i` (they sit on the `_score_offset` anchors, which follow the drawn score's width), the third-person arming meter, the arming meter's name, the CTF alerts, the radio indicator, the latency readout, and widgets with no render data (Halo 3 draws nothing of them).
 
@@ -229,7 +256,7 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 | Overshield layers (`shield_meter` and `meter_sup2..4`, gated by `unit_misc_state.overshield_2..4`) | not drawn, named: Halo 2's HUD has no overshield state word; its one shield meter takes the shield on input 16 (past 1 while an over shield stands, the retail sheet's overshield state in `hud-kit`) and shows on word A `0x1000` at every level, so a stacked layer has no widget of its own (`hud::OVERSHIELD_REASON`). Not yet seen in a game: a retail overshield HUD capture would settle whether a state bit exists |
 | Spike and fire grenades | built: the plan writes their collections with inputs `0x28`, `0x29` and highlight bits `0x4000`, `0x8000` of state word A; the engine answers both ([Grenade slots](#grenade-slots-past-halo-2s-two)); the pickup flash is not drawn |
 | Zoom-level widgets | weapon scopes keep their zoom gates. Scope masks extend their border texels. Binoculars remain unimplemented |
-| Scoreboard: both rows' meters and scores, variant name, time left, talking player, arming meter | planned, fed as Halo 2's scoreboard ([The scoreboard](#the-scoreboard)) |
+| Scoreboard: both rows' meters and scores, variant name, time left, talking player, arming meter | planned, fed as Halo 2's scoreboard under Halo 3's gates, texts at Halo 3's font size ([The scoreboard](#the-scoreboard)); a piece gated on a state Halo 2 lacks is a loss |
 | Scoreboard possession icons and the viewer's marker | not planned: they follow the drawn score's width |
 | Messages, training, navpoints, medals, kudos counts | not planned |
 | Other views (720p, split screen) | the 480i full-screen view only |
@@ -245,5 +272,7 @@ The report prints the counts and each widget left out. `HudStep::pairs` lists ea
 - That Halo 3's 480i virtual frame meets Halo 2's frame at its corners (both safe areas): the tracker sits 8 virtual pixels outside it, as in Halo 3.
 - Halo 2's rounds input for the loaded-ammo meter, and the ramps' fill direction.
 - That `widget_meter_custom` adds green to alpha as `ammo_meter` does.
-- Centred ammo and grenade counts use the Conduit 18 sheet from the disc font package. The importer stores one sequence of ten sprites with 12-pixel advances. The digit widgets share a centre and keep the source scale. If the sheet cannot be built, the report names the failure and counts use the Halo 2 text path. Scoreboard text also uses that path.
+- Centred ammo and grenade counts use the Conduit 18 sheet from the disc font package. The importer stores one sequence of ten sprites with 12-pixel advances. The digit widgets share a centre and keep the source scale. If the sheet cannot be built, the report names the failure and counts use the Halo 2 text path at their font's size. Scoreboard text also uses that path.
 - That Halo 2's `nhdt` draw takes Halo 3 bitmaps' sprite sequences as authored (it takes the converted sequence's first sprite).
+- That Halo 3's and Halo 2's nominal Conduit sizes (18, 13) measure alike: the text scale takes their ratio.
+- Which game engine states Guardian's scoreboard widgets gate on: the import report names each piece a state leaves out.
