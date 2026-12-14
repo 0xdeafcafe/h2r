@@ -65,11 +65,12 @@ surface word and as keys of a type retail never emits.
 
 `wgeo` is a group of our own ([tag-definitions.md](../formats/tags/tag-definitions.md),
 "Groups of our own"), one per structure BSP, named by the scenario's
-structure slot. Its root is small; every array is a raw resource
-(`TagSet::add_raw`), so it costs none of the tag metadata bound
+structure slot its root holds (`0x58`), not by the tag's name. Its root
+is small; every array is a raw resource (`TagSet::add_raw`), so it costs
+none of the tag metadata bound
 ([map-builder.md](../formats/map/map-builder.md)).
 
-The root (`defs/wgeo.txt`, `level_geo::wgeo::Root`, 0x58 bytes, every
+The root (`defs/wgeo.txt`, `level_geo::wgeo::Root`, 0x5c bytes, every
 field a little-endian `u32`):
 
 | Offset | Field |
@@ -79,6 +80,7 @@ field a little-endian `u32`):
 | `0x2c` | section count |
 | `0x30`, `0x34` | `render` block: raw pointer, size |
 | `0x38..0x58` | four reserved raw pointer and size pairs, none (`-1`, 0) |
+| `0x58` | structure: the scenario's structure slot (`scnr+0x210` element) whose BSP this is |
 
 The `render` block (`level_geo::wgeo::encode_render`, `decode_render`)
 holds offsets from its own start: a section table (offset, vertex,
@@ -86,7 +88,10 @@ index, part, subpart and stream counts), then per section its parts and
 subparts with `u32` ranges, its `u32` indices and its vertex streams as
 `tags::geometry` decodes them (type, stride, bytes). `decode_render`
 checks every offset and count against the block's length and the
-root's limits.
+root's limits. Its sections are the structure's clusters in index
+order, then its instanced geometry definitions in index order, the order
+`native_render::load::load_world` walks them, an owner with no geometry
+having a section with no vertices and no parts.
 
 | Block | Holds | Ids |
 |---|---|---|
@@ -136,8 +141,11 @@ Three lifted readers do not take such a hit as it is
 
 A wide map loads only when every reader its blocks need is Rust.
 `GeoCaps` lists what the build has (`render`, `collision`, `physics`,
-`decals`); a `wgeo` block with no matching cap refuses the map by name at
-load. No slice can ship a map that half works.
+`decals`; `GeoCaps::BUILT` has `render` alone); a `wgeo` block with no
+matching cap refuses the map by name at load (`wgeo::Root::admit`, from
+`native_render::load::wide_geometry`). A reserved reference that is not
+none has no block defined and is always refused. No slice can ship a map
+that half works.
 
 ## Slices
 

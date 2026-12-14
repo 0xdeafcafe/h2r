@@ -779,7 +779,9 @@ fn refresh_world(key: &BspKey, ready: &Ready, edits: &[render_bridge::native_edi
     };
     let mut raw = Raw(files);
     let sections = match ready.bsp_tag.filter(|_| !plan.sections.is_empty()) {
-        Some(bsp) => match load::load_sections(&mut map, &mut raw, bsp, &plan.sections) {
+        Some(bsp) => match load::wide_geometry(&mut map, &mut raw, bsp)
+            .and_then(|wide| load::load_sections(&mut map, &mut raw, bsp, &plan.sections, wide.as_ref()))
+        {
             Ok(sections) => sections,
             Err(e) => return reload(e.to_string()),
         },
@@ -1707,6 +1709,10 @@ fn load_ready(
     let index = active_scenario_bsp(&addresses, key.index, key.bsp).ok_or("the active BSP index is not a scenario BSP at the active BSP's address")?;
     let bsp_tag = bsps[index].0;
     let mut raw = Raw(files);
+    // A wide map's structure takes its sections from its `wgeo` tag's render
+    // block (docs/engine/wide-geometry.md, "One store, two sources"); a map
+    // with none loads the `sbsp`'s own.
+    let wide = load::wide_geometry(&mut map, &mut raw, bsp_tag)?;
     let LoadedWorld {
         checksum,
         mut world,
@@ -1718,7 +1724,7 @@ fn load_ready(
         failed_sections,
         cluster_atmospheres,
         ..
-    } = load::load_world(&mut map, &mut raw, index)?;
+    } = load::load_world(&mut map, &mut raw, index, wide.as_ref())?;
     let mut files = raw.0;
     if !key.current() { return Ok(()); }
 

@@ -72,3 +72,29 @@ impl Default for GeoLimits {
         Self::RETAIL
     }
 }
+
+/// The `wgeo` blocks this build has a Rust reader for
+/// (docs/engine/wide-geometry.md, "Admission"). A map whose `wgeo` tag
+/// places a block with no reader here is refused at load
+/// (`wgeo::Root::admit`), so no map loads half wide.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct GeoCaps {
+    /// Render sections from the `render` block.
+    pub render: bool,
+    /// The structure BSP's collision from a `collision` block.
+    pub collision: bool,
+    /// Physics keys into the wide collidables.
+    pub physics: bool,
+    /// Decals built on wide surfaces.
+    pub decals: bool,
+}
+
+impl GeoCaps {
+    /// What this build reads: the render block alone.
+    pub const BUILT: Self = Self {
+        render: true,
+        collision: false,
+        physics: false,
+        decals: false,
+    };
+}
