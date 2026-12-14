@@ -19,6 +19,7 @@ pub mod sound_replace;
 pub mod bot_nav;
 pub mod ground;
 pub mod commands;
+pub mod edit_owner;
 pub mod content_sources;
 pub mod disc;
 pub mod disc_search;
@@ -1395,7 +1396,7 @@ impl App {
 
     /// Any tool has unsaved edits.
     pub fn is_dirty(&self) -> bool {
-        ToolKind::ALL.into_iter().any(|t| self.tool_dirty(t)) || !self.unsaved_drafts().is_empty()
+        !self.dirty_names().is_empty()
     }
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
@@ -1473,61 +1474,6 @@ impl App {
             names.push("Siege layout".into());
         }
         names
-    }
-    /// The active tool can undo or redo: the document `Self::undo_target`
-    /// names (a tag tab in front, the bitmap on the Textures canvas), else
-    /// the tool's own stack.
-    pub fn can_undo(&self) -> bool {
-        if let Some(doc) = self.undo_target() {
-            return self.doc_can(doc).0;
-        }
-        if self.water.takes_undo() {
-            return self.water.can_undo();
-        }
-        if self.environment_takes_undo() && self.environment_can_undo(true) {
-            return true;
-        }
-        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
-            return self.blockout.can_undo();
-        }
-        match self.tool {
-            ToolKind::Scenario if self.modeling.session.active.is_some() => {
-                self.modeling.session.can_undo()
-            }
-            ToolKind::Scenario => self.session.can_undo(),
-            ToolKind::Playlists => self.hoppers.can_undo(),
-            ToolKind::UiScreens => self.ui_can_undo_redo(false),
-            ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_undo()),
-            ToolKind::Tags => self.tags.can_undo(),
-            // The compiles into the map's scripts.
-            ToolKind::Scripts => self.scripts.edit.as_ref().is_some_and(|d| d.depth().0 > 0),
-            ToolKind::Textures => self.textures.can_undo(),
-            ToolKind::Package => false,
-        }
-    }
-    pub fn can_redo(&self) -> bool {
-        if let Some(doc) = self.undo_target() {
-            return self.doc_can(doc).1;
-        }
-        if self.water.takes_undo() {
-            return self.water.can_redo();
-        }
-        if self.tool == ToolKind::Scenario && self.blockout.takes_undo() {
-            return self.blockout.can_redo();
-        }
-        match self.tool {
-            ToolKind::Scenario if self.modeling.session.active.is_some() => {
-                self.modeling.session.can_redo()
-            }
-            ToolKind::Scenario => self.session.can_redo(),
-            ToolKind::Playlists => self.hoppers.can_redo(),
-            ToolKind::UiScreens => self.ui_can_undo_redo(true),
-            ToolKind::Hud => self.hud.session.as_ref().is_some_and(|s| s.can_redo()),
-            ToolKind::Tags => self.tags.can_redo(),
-            ToolKind::Scripts => self.scripts.edit.as_ref().is_some_and(|d| d.depth().1 > 0),
-            ToolKind::Textures => self.textures.can_redo(),
-            ToolKind::Package => false,
-        }
     }
     /// The agent API socket the status bar names in a tooltip.
     pub fn agent_socket(&self) -> Option<&std::path::Path> {
@@ -1933,18 +1879,10 @@ impl App {
                     self.opened_package = Some(dir);
                 }
             }
-            Action::Undo => match self.undo_target() {
-                Some(doc) => self.undo_redo_doc(doc, true),
-                None if self.water.takes_undo() && self.water_undo_redo(true) => {}
-                None if self.environment_takes_undo() && self.environment_undo_redo(true) => {}
-                None => self.undo_redo(self.tool, true),
-            },
-            Action::Redo => match self.undo_target() {
-                Some(doc) => self.undo_redo_doc(doc, false),
-                None if self.water.takes_undo() && self.water_undo_redo(false) => {}
-                None if self.environment_takes_undo() && self.environment_undo_redo(false) => {}
-                None => self.undo_redo(self.tool, false),
-            },
+            // One owner answers the menu, the key and the API
+            // (`app::edit_owner`).
+            Action::Undo => self.edit_run(true),
+            Action::Redo => self.edit_run(false),
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
             Action::CreateAsset(request) => self.create_in_target(request),
@@ -2390,28 +2328,6 @@ impl App {
         }
     }
 
-    /// Undo or redo on the first of the other tools' stacks that holds a
-    /// step the map's dirty mark counts; false when none does.
-    fn undo_redo_other_stack(&mut self, undo: bool) -> bool {
-        let depth = |app: &Self| app.scripts.edit.as_ref().map(|d| d.depth());
-        let (tags, textures, scripts) = if undo {
-            (self.tags.can_undo(), self.textures.can_undo(), depth(self).is_some_and(|d| d.0 > 0))
-        } else {
-            (self.tags.can_redo(), self.textures.can_redo(), depth(self).is_some_and(|d| d.1 > 0))
-        };
-        let other = if tags {
-            ToolKind::Tags
-        } else if textures {
-            ToolKind::Textures
-        } else if scripts {
-            ToolKind::Scripts
-        } else {
-            return false;
-        };
-        self.undo_redo(other, undo);
-        true
-    }
-
     fn undo_redo(&mut self, tool: ToolKind, undo: bool) {
         // The Plan tool's draft keeps its marks' steps (app/plan_marks.rs).
         if tool == ToolKind::Scenario && self.plan_takes_undo() {
@@ -2477,15 +2393,11 @@ impl App {
             }
         };
         // The map's unsaved mark counts the tag editor's, the textures' and
-        // the scripts' edits as well as the scenario's own steps, so a
-        // Scenario Undo that finds its own stack empty tries the stack that
-        // holds them.
-        if !done && tool == ToolKind::Scenario && self.session.is_dirty() && self.undo_redo_other_stack(undo) {
-            return;
-        }
+        // the scripts' edits as well as the scenario's own steps: the owner
+        // lookup (`App::edit_owner`) reaches those stacks before this runs,
+        // so an empty stack here only happens for an explicit `UndoIn`.
         match (done, undo) {
-            (false, true) => self.info("nothing to undo"),
-            (false, false) => self.info("nothing to redo"),
+            (false, _) => self.edit_nothing(undo),
             (true, _)
                 if !matches!(
                     tool,
