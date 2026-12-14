@@ -68,22 +68,22 @@ pub struct DirectorApi;
 const METHODS: &[MethodDef] = &[
     def(
         m::DIRECTOR_INCURSION,
-        "Adaptive Incursion. Status is the default. Check builds the canyon and default continuation offline. Check with all=true tests every supported design in every slot and returns a compact summary. Only the owner may start or stop. Start requires a paired Incursion game and an explicit source. Rush starts one Codex session. Scripted is a bounded test fixture without a model. Observe only records decisions without publishing.",
-        r#"{"action?":"status|check|start|stop","all?":"boolean","source?":"rush|scripted","observe_only?":"boolean"}"#,
-        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report"}"#,
+        "Adaptive Incursion. Status is the default. Check builds offline, all=true sweeps every design and slot. Geometry returns solved wire arrays offline for index 0 (canyon, no design) or 1..4 (optional design). Owner start and stop only. Start needs a paired game and source rush (one Codex session) or scripted (test fixture). Traversal runs objectives without opponents. Default play uses the historical opposing bot pilot. Observe only records without publishing.",
+        r#"{"action?":"status|check|geometry|start|stop","all?":"boolean","index?":"integer","design?":"{kind?,side?,approach?,scale?,exit?}","source?":"rush|scripted","observe_only?":"boolean","traversal?":"boolean"}"#,
+        r#"{"state?":"idle|starting|observing|playing|stopping|stopped|failed|completed","run?":"string","trace?":"path","source?":"rush|scripted","mode?":"observe_only|traversal|opposing_bot_pilot","traversal?":"boolean","session?":"string","error?":"string","brain_error?":"string","canyon?":"report","fallback?":"report","plan?":"proposal","max_destinations?":"integer","sweep?":"report","report?":"object","patches?":"array","instances?":"array","encounter?":"object|null"}"#,
         r#"{"action":"status"}"#,
     ),
     def(
         m::INCURSION_OBS,
         "Read the latest Incursion observation for this run. REFUSED without a matching active run.",
         r#"{"run":"string"}"#,
-        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","tick":"integer","place":"place","route":"array","player":"object","events":"array","encounter":"object","pending":"proposal","recent":"array","can_plan":"boolean","can_redirect":"boolean"}"#,
+        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","tick":"integer","index":"integer","mode":"observe_only|traversal|opposing_bot_pilot","traversal":"boolean","observe_only":"boolean","place":"place","anchors":"object|null","route":"array","player":"object","events":"array","visit":"{id,zone,dwell_ticks,revisits,response}|null","encounter":"{phase,objective,sequence,secured,pending_target,target,objective_complete,...}|null","current":"proposal|null","pending":"proposal|null","gate":"object","recent":"array","can_plan":"boolean","can_redirect":"boolean"}"#,
         r#"{"run":"example"}"#,
     ),
     def(
         m::INCURSION_ACT,
-        "Queue one plan, redirect or wait against a specific observation. Only the owner and this match's Director can submit. Plan takes design, squad_size (1 to 4), target and objective. Redirect only takes target. Supply a short reason. The worker rechecks revision and freshness before acting.",
-        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","action":"plan|redirect|wait","reason":"string","design?":"{kind,side,approach,scale,exit}","squad_size?":"integer","target?":"yard|deck","objective?":"yard|deck"}"#,
+        "Queue one decision from the owner or match Director with a short reason. Plan takes design, squad_size (1 to 4), patrol target and initial or preferred objective. Sequence defaults to single. Relay needs both zones in order, either accepts one. Redirect takes only the visited zone as target when can_redirect is true. The host warns before moving. Wait leaves play alone. The worker rechecks freshness.",
+        r#"{"run":"string","epoch":"integer","observation":"integer","revision":"integer","action":"plan|redirect|wait","reason":"string","design?":"{kind,side,approach,scale,exit}","squad_size?":"integer","target?":"yard|deck","objective?":"yard|deck","sequence?":"single|relay|either"}"#,
         r#"{"queued":"boolean","decision":"integer","observation":"integer","revision":"integer"}"#,
         r#"{"run":"example","epoch":1,"observation":1,"revision":0,"action":"wait","reason":"Leave the current choice open."}"#,
     ),
@@ -259,19 +259,29 @@ impl Provider for DirectorApi {
 
 fn incursion(app: &mut App, p: &Value) -> Reply {
     use crate::director::live;
-    if p["action"] != "check" && p.get("all").is_some() {
-        return Err(invalid("all applies only to check"));
-    }
-    if p["action"] != "start" && (p.get("source").is_some() || p.get("observe_only").is_some()) {
-        return Err(invalid("source and observe_only apply only to start"));
+    let fields: &[&str] = match p["action"].as_str() {
+        Some("geometry") => &["index", "design"],
+        Some("check") => &["all"],
+        Some("start") => &["source", "observe_only", "traversal"],
+        _ => &[],
+    };
+    if let Some(key) = p.as_object().and_then(|obj| {
+        obj.keys().find(|key| *key != "action" && !fields.contains(&key.as_str()))
+    }) {
+        return Err(invalid(format!("unexpected Incursion parameter {key}")));
     }
     match p.get("action") {
         None => return Ok(app.incursion.status()),
         Some(a) if a == "status" => return Ok(app.incursion.status()),
         Some(a) if a == "stop" => return Ok(app.incursion.stop()),
         Some(a) if a == "check" => return live::check(opt_flag(p, "all")?).map_err(|e| err(code::FAILED, e)),
+        Some(a) if a == "geometry" => {
+            let index = p["index"].as_u64().and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| invalid("geometry needs an integer index from 0 through 4"))?;
+            return live::geometry(index, p.get("design")).map_err(invalid);
+        }
         Some(a) if a == "start" => {}
-        _ => return Err(invalid("action must be status, check, start or stop")),
+        _ => return Err(invalid("action must be status, check, geometry, start or stop")),
     }
     let scripted = match p["source"].as_str() {
         Some("rush") => false,
@@ -283,6 +293,14 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
         Some(Value::Bool(value)) => *value,
         _ => return Err(invalid("observe_only must be a boolean")),
     };
+    let traversal = match p.get("traversal") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        _ => return Err(invalid("traversal must be a boolean")),
+    };
+    if traversal && observe_only {
+        return Err(invalid("traversal needs live play, omit observe_only"));
+    }
     if matches!(app.expedition.status()["state"].as_str(), Some("building" | "driving")) {
         return Err(err(code::REFUSED, "Stop Falls Road before starting Incursion"));
     }
@@ -293,7 +311,7 @@ fn incursion(app: &mut App, p: &Value) -> Reply {
     let run_id = crate::app::chat_session::new_session_id();
     let mut config = live::Config {
         dir: app.data_root().join("director").join("incursion").join(&run_id),
-        run_id, observe_only, scripted, ..Default::default()
+        run_id, observe_only, traversal, scripted, ..Default::default()
     };
     if !scripted {
         let door = app.incursion_door.clone().ok_or_else(|| err(code::REFUSED, "No Studio listener"))?;
@@ -1059,6 +1077,35 @@ mod tests {
 
     use super::*;
     use crate::app::rush_bin::Version;
+
+    #[test]
+    fn incursion_geometry_is_offline_and_strict() {
+        let mut app = App::new();
+        for p in [
+            json!({"action":"geometry"}),
+            json!({"action":"geometry","index":-1}),
+            json!({"action":"geometry","index":1.5}),
+            json!({"action":"geometry","index":5}),
+            json!({"action":"geometry","index":0,"design":{}}),
+            json!({"action":"geometry","index":1,"design":null}),
+            json!({"action":"geometry","index":1,"design":[]}),
+            json!({"action":"geometry","index":1,"design":{"kind":"unknown"}}),
+            json!({"action":"geometry","index":1,"design":{"at":[1,2,3]}}),
+            json!({"action":"geometry","index":1,"out":"map.json"}),
+            json!({"action":"start","source":"scripted","native":true}),
+            json!({"action":"start","source":"scripted","traversal":1}),
+            json!({"action":"start","source":"scripted","traversal":true,"observe_only":true}),
+            json!({"action":"status","traversal":true}),
+        ] {
+            assert_eq!(incursion(&mut app, &p).unwrap_err().code, code::INVALID_PARAMS, "{p}");
+        }
+        let canyon = incursion(&mut app, &json!({"action":"geometry","index":0})).unwrap();
+        assert_eq!(canyon["report"]["index"], 0);
+        assert_eq!(canyon["patches"].as_array().unwrap().len() as u64, canyon["report"]["patches"]);
+        assert!(canyon["patches"][0]["heights"].is_string());
+        assert!(canyon["instances"][0]["hulls"][0]["faces"][0]["ring"].is_array());
+        assert_eq!(app.incursion.status()["state"], "idle");
+    }
 
     fn probe(current: bool, claude: bool, codex: bool) -> Probe {
         Probe {

@@ -414,11 +414,19 @@ Moved to [agent-api-media.md](agent-api-media.md#generating-images).
 
 ### Director
 
-`director.incursion {action?, source?, observe_only?, all?}` runs
+`director.incursion` runs
 [adaptive Incursion](../director.md#incursion-api). Call `check` offline
 or omit the action for `status`. The owner can `start` with `source`
 set to `rush` or `scripted`, and `stop`. Set `observe_only` to record
-proposals without publishing.
+proposals without publishing. For live objectives without Clankers use
+`{"action":"start","source":"scripted","traversal":true}` or choose
+`rush` as the source. Default play uses the historical opposing bot pilot.
+Status labels each run with `mode` and `traversal`.
+
+On the owner socket, `{"action":"geometry","index":0}` solves the canyon
+offline. Indices 1–4 solve destinations and accept an optional `design`.
+The response contains `report` and the full `patches` and `instances` wire
+arrays. The call writes no files and needs no game.
 
 Only `check` accepts `all: true`. It checks every design in every slot
 and returns `sweep` with `slots`, `designs`,
@@ -427,7 +435,10 @@ and returns `sweep` with `slots`, `designs`,
 
 The match's private socket admits only
 `director.incursion.obs` and `director.incursion.act`, each bound to
-that run. These tools also work on the ordinary owner socket.
+that run. These tools also work on the ordinary owner socket. Plans accept
+`sequence` (`single`, `relay` or `either`). Observations include voluntary
+visit evidence, the current control, secured zones and any warned patrol
+target. See [decisions and observations](../director.md#incursion-api).
 
 `director.expedition {action?}` runs [Falls Road](../director.md#falls-road) on a paired Incursion game. Use `check` to build offline and `status` (default) for the current order and progress. Only the owner can `start` or `stop` the expedition.
 

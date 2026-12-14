@@ -14,6 +14,15 @@ pub(super) enum Zone {
     Deck,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Sequence {
+    #[default]
+    Single,
+    Relay,
+    Either,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Plan {
@@ -21,6 +30,8 @@ pub(super) struct Plan {
     pub squad_size: u8,
     pub target: Zone,
     pub objective: Zone,
+    #[serde(default)]
+    pub sequence: Sequence,
 }
 
 impl Default for Plan {
@@ -30,6 +41,7 @@ impl Default for Plan {
             squad_size: 2,
             target: Zone::Yard,
             objective: Zone::Deck,
+            sequence: Sequence::Single,
         }
     }
 }
@@ -58,6 +70,7 @@ pub(super) struct Decision {
     pub source: &'static str,
     pub request: Request,
     pub obs_tick: u64,
+    pub visit: Option<u64>,
 }
 
 impl Decision {
@@ -72,18 +85,32 @@ impl Decision {
     }
 }
 
+struct Stamp {
+    id: u64,
+    tick: u64,
+    visit: Option<u64>,
+    can_redirect: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Gate {
     // Observation id and tick for this revision only. At five samples per
     // second this fits the entire 90-second reply window.
-    available: VecDeque<(u64, u64)>,
+    available: VecDeque<Stamp>,
     revision: u64,
     pub queued: Option<Decision>,
     next_id: u64,
 }
 
 impl Gate {
-    pub fn observe(&mut self, id: u64, revision: u64, tick: u64) {
+    pub fn observe(
+        &mut self,
+        id: u64,
+        revision: u64,
+        tick: u64,
+        visit: Option<u64>,
+        can_redirect: bool,
+    ) {
         if revision != self.revision {
             self.available.clear();
             self.revision = revision;
@@ -91,7 +118,12 @@ impl Gate {
         if self.available.len() >= 451 {
             self.available.pop_front();
         }
-        self.available.push_back((id, tick));
+        self.available.push_back(Stamp {
+            id,
+            tick,
+            visit,
+            can_redirect,
+        });
     }
 
     pub fn submit(
@@ -116,10 +148,19 @@ impl Gate {
         let pos = self
             .available
             .iter()
-            .position(|&(id, _)| id == request.observation)
+            .position(|s| s.id == request.observation)
             .ok_or("unknown or already answered observation for this plan revision")?;
+        let stamp = &self.available[pos];
+        if let Some(id) = stamp.visit
+            && (current["visit"]["id"] != id || !current["visit"]["response"].is_null())
+        {
+            return Err("visit ended or already answered".into());
+        }
         match &request.action {
             Action::Plan(plan) => {
+                if !input["design"].is_object() {
+                    return Err("design must be an object".into());
+                }
                 if current["can_plan"] != true {
                     return Err("no unpublished destination".into());
                 }
@@ -127,8 +168,18 @@ impl Gate {
                     return Err("squad_size must be 1..4".into());
                 }
             }
-            Action::Redirect { .. } if current["can_redirect"] != true => {
-                return Err("no active squad to redirect".into());
+            Action::Redirect { target } => {
+                let encounter = &current["encounter"];
+                if !stamp.can_redirect
+                    || stamp.visit.is_none()
+                    || current["can_redirect"] != true
+                    || current["traversal"] == true
+                    || !encounter["pending_target"].is_null()
+                    || encounter["target"] == serde_json::json!(target)
+                    || current["visit"]["zone"] != serde_json::json!(target)
+                {
+                    return Err("no fresh local patrol redirect for this zone".into());
+                }
             }
             _ => {}
         }
@@ -136,7 +187,8 @@ impl Gate {
             id: self.next_id + 1,
             request,
             source,
-            obs_tick: self.available[pos].1,
+            obs_tick: stamp.tick,
+            visit: stamp.visit,
         };
         decision.fresh(
             self.revision,

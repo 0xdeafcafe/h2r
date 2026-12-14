@@ -25,11 +25,24 @@ const TURN_TIMEOUT: Duration = Duration::from_secs(30);
 pub struct Config {
     pub run_id: String,
     pub observe_only: bool,
+    pub traversal: bool,
     pub scripted: bool,
     pub dir: PathBuf,
     pub socket: PathBuf,
     pub rush: PathBuf,
     pub listener: Option<IncursionDoor>,
+}
+
+impl Config {
+    pub(super) fn mode(&self) -> &'static str {
+        if self.observe_only {
+            "observe_only"
+        } else if self.traversal {
+            "traversal"
+        } else {
+            "opposing_bot_pilot"
+        }
+    }
 }
 
 pub struct Brain {
@@ -46,6 +59,8 @@ pub struct Brain {
 fn prompt(config: &Config) -> String {
     let mode = if config.observe_only {
         "This is an observation trial. Propose and revise as usual. Studio records the decisions without applying them."
+    } else if config.traversal {
+        "Traversal study. Objectives and exits work. There are no patrols. Keep squad_size and target as design intent only. Never redirect."
     } else {
         "Studio checks your decisions before applying them to the live game."
     };
@@ -201,6 +216,7 @@ struct Fixture {
     plans: u8,
     driving: Option<bool>,
     redirected: bool,
+    visit: Option<u64>,
 }
 
 impl Fixture {
@@ -216,8 +232,31 @@ impl Fixture {
             };
         }
         let driving = obs["player"]["in_vehicle"].as_bool()?;
-        let mut body = if obs["can_plan"] == true && self.plans < 3 && self.driving != Some(driving)
-        {
+        let visit = &obs["visit"];
+        let mut body = if let Some(id) = visit["id"].as_u64() {
+            if self.visit == Some(id) || !visit["response"].is_null() {
+                return None;
+            }
+            self.visit = Some(id);
+            let returning = visit["revisits"].as_u64()? > 0;
+            if returning && obs["can_redirect"] == true && !self.redirected {
+                self.redirected = true;
+                json!({"action":"redirect","target":visit["zone"],
+                    "reason":"A return in view of the patrol offers a warned diversion from its post."})
+            } else if obs["can_plan"] == true && self.plans < 3 {
+                self.plans += 1;
+                self.driving = Some(driving);
+                let high = matches!(visit["zone"].as_str(), Some("deck" | "rim"));
+                let south = obs["player"]["position"][1].as_f64()? < 0.;
+                json!({"action":"plan","design":{"kind":"shore","side":if south {"south"} else {"north"},
+                    "approach":"split","scale":"wide","exit":"pass"},"squad_size":1,
+                    "objective":if high {"deck"} else {"yard"},"target":if high {"yard"} else {"deck"},
+                    "sequence":if returning {"relay"} else {"either"},
+                    "reason":format!("Carry the {} visit into the next shore approach with a choice of paths.",visit["zone"].as_str()?)})
+            } else {
+                json!({"action":"wait","reason":"Leave this stop quiet and keep the existing plan."})
+            }
+        } else if obs["can_plan"] == true && self.plans < 3 && self.driving != Some(driving) {
             self.plans += 1;
             self.driving = Some(driving);
             if driving {
@@ -229,15 +268,6 @@ impl Fixture {
                     "scale":"compact","exit":"pass"},"squad_size":1,"target":"deck","objective":"yard",
                     "reason":"Scripted walking fixture brings the lower objective closer."})
             }
-        } else if obs["can_redirect"] == true && !self.redirected {
-            let other = match obs["encounter"]["target"].as_str()? {
-                "yard" => "deck",
-                "deck" => "yard",
-                _ => return None,
-            };
-            self.redirected = true;
-            json!({"action":"redirect","target":other,
-                "reason":"Scripted fixture moves the active patrol to the other approach."})
         } else {
             return None;
         };
@@ -283,11 +313,34 @@ mod tests {
         obs["can_redirect"] = json!(true);
         obs["encounter"] = json!({"target":"yard"});
         brain.push(&obs).unwrap();
+        assert!(brain.take_scripted().is_none());
+        obs["visit"] = json!({"id":31,"zone":"deck","revisits":1});
+        brain.push(&obs).unwrap();
         let act = brain.take_scripted().unwrap();
         assert_eq!(act["action"], "redirect");
         assert_eq!(act["target"], "deck");
         brain.push(&obs).unwrap();
         assert!(brain.take_scripted().is_none());
+    }
+
+    #[test]
+    fn visits_can_change_the_next_order_or_leave_the_place_quiet() {
+        let mut fixture = Fixture::default();
+        let mut obs = json!({"index":1,"can_plan":true,"can_redirect":false,
+            "player":{"dead":false,"in_vehicle":false,"position":[10,-20,7]},
+            "visit":{"id":1,"zone":"deck","revisits":0}});
+        let act = fixture.respond(&obs).unwrap();
+        assert_eq!(act["sequence"], "either");
+        assert_eq!(act["objective"], "deck");
+        assert_eq!(act["design"]["side"], "south");
+        assert!(fixture.respond(&obs).is_none());
+        obs["visit"] = json!({"id":2,"zone":"yard","revisits":1});
+        let act = fixture.respond(&obs).unwrap();
+        assert_eq!(act["sequence"], "relay");
+        assert_eq!(act["objective"], "yard");
+        obs["can_plan"] = json!(false);
+        obs["visit"]["id"] = json!(3);
+        assert_eq!(fixture.respond(&obs).unwrap()["action"], "wait");
     }
 
     #[test]
@@ -371,8 +424,8 @@ mod tests {
             json!({"run":"a","epoch":17,"revision":0,"observation":n,
             "action":"wait","reason":"watch the route"})
         };
-        state.gate.observe(1, 0, 8);
-        state.gate.observe(2, 0, 9);
+        state.gate.observe(1, 0, 8, None, false);
+        state.gate.observe(2, 0, 9, None, false);
         state.act("rush", request(1)).unwrap();
         let shared = Arc::new(Mutex::new(state));
 

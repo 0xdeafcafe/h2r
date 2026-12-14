@@ -34,6 +34,27 @@ pub fn check(all: bool) -> Result<Value, String> {
     )
 }
 
+/// The same checked, world-space payload used by expedition::publish,
+/// without the upload, gate removals or any run state.
+pub(crate) fn geometry(index: u32, design: Option<&Value>) -> Result<Value, String> {
+    let place = match (index, design) {
+        (0, None) => place::canyon()?,
+        (0, Some(_)) => return Err("the canyon has no design parameter".into()),
+        (_, Some(value)) if !value.is_object() => return Err("design must be an object".into()),
+        (_, design) => {
+            let design = design
+                .cloned()
+                .map(serde_json::from_value::<place::Design>)
+                .transpose()
+                .map_err(|e| format!("design: {e}"))?
+                .unwrap_or_default();
+            place::build(index, &design)?
+        }
+    };
+    let patches: Vec<_> = place.patches.iter().map(|patch| patch.wire()).collect();
+    Ok(json!({"report":place.report, "patches":patches, "instances":place.instances}))
+}
+
 type Shared = Arc<Mutex<State>>;
 
 struct State {
@@ -55,6 +76,7 @@ impl State {
         let path = config.dir.join("incursion.jsonl");
         let trace = File::create_new(&path).map_err(|e| e.to_string())?;
         let info = json!({"run":config.run_id, "trace":path, "observe_only":config.observe_only,
+            "mode":config.mode(), "traversal":config.traversal,
             "source":if config.scripted {"scripted"} else {"rush"}});
         let mut state = Self {
             phase: "starting",

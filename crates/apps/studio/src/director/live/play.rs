@@ -2,7 +2,7 @@
 //! held across geometry work, game waits, or publication.
 use super::{
     Config, Shared,
-    gate::{Action, Decision, Plan},
+    gate::{Action, Decision, Plan, Zone},
     place::{self, MAX_INDEX, Place},
     watch::{Watch, remember},
 };
@@ -18,6 +18,62 @@ use std::{collections::VecDeque, sync::mpsc::SyncSender};
 
 const ENCOUNTER: &str = "incursion.encounter";
 const STATUS: &str = "incursion.status";
+
+// Historical pilot only. A living patrol must have reached its post and
+// have a clear line across the solved static world. This is an opportunity
+// to notice the player, not a claim about native perception or facing.
+fn pilot_contact(place: &Place, status: &Value, player: [f32; 3]) -> bool {
+    status["alive"].as_u64().is_some_and(|n| n > 0)
+        && status["enemies"].as_array().is_some_and(|rows| {
+            rows.iter().any(|row| {
+                row["alive"] == true
+                    && row["arrived"] == true
+                    && serde_json::from_value::<[f32; 3]>(row["position"].clone())
+                        .is_ok_and(|pos| clear_view(place, pos, player))
+            })
+        })
+}
+
+fn clear_view(place: &Place, [x, y, z]: [f32; 3], [a, b, c]: [f32; 3]) -> bool {
+    let (dx, dy, dz) = (a - x, b - y, c - z);
+    let distance = dx.hypot(dy).hypot(dz);
+    if !(6.0..=45.0).contains(&distance) {
+        return false;
+    }
+    let eye = z + 0.6;
+    // Clip the eye segment against each convex solid, including thin walls.
+    for hull in place.instances.iter().flat_map(|i| &i.hulls) {
+        let (mut enter, mut leave) = (0f32, 1f32);
+        let blocked = hull.planes.iter().all(|&[nx, ny, nz, d]| {
+            let gap = d - (nx * x + ny * y + nz * eye);
+            let slope = nx * dx + ny * dy + nz * dz;
+            if slope > 0. {
+                leave = leave.min(gap / slope);
+            } else if slope < 0. {
+                enter = enter.max(gap / slope);
+            } else {
+                return gap >= 0.;
+            }
+            enter <= leave
+        });
+        if blocked {
+            return false;
+        }
+    }
+    // Half-unit terrain grid. Use the higher corner on each crossed cell.
+    let steps = (distance * 4.).ceil() as usize;
+    (0..=steps).all(|i| {
+        let t = i as f32 / steps as f32;
+        let (u, v) = (x + t * dx, y + t * dy);
+        let at = [(u / 32.).floor() as i32, (v / 32.).floor() as i32];
+        let Some(patch) = place.patches.iter().find(|p| p.at == at) else {
+            return false;
+        };
+        let col = ((u.rem_euclid(32.) * 2.) as usize).min(63);
+        let row = ((v.rem_euclid(32.) * 2.) as usize).min(63);
+        (row..=row + 1).all(|r| (col..=col + 1).all(|k| patch.z(k, r) < eye + t * dz))
+    })
+}
 
 struct Prepared {
     place: Place,
@@ -44,6 +100,7 @@ impl Prepared {
 
 struct Run {
     epoch: u64,
+    traversal: bool,
     revision: u64,
     index: u32,
     place: Place,
@@ -52,13 +109,15 @@ struct Run {
     spare: Option<Prepared>,
     encounter: Value,
     watch: Watch,
+    redirect_zone: Option<Zone>,
     recent: VecDeque<Value>,
 }
 
 impl Run {
-    fn new(epoch: u64) -> Result<Self, String> {
+    fn new(epoch: u64, traversal: bool) -> Result<Self, String> {
         Ok(Self {
             epoch,
+            traversal,
             revision: 0,
             index: 0,
             place: place::canyon()?,
@@ -67,6 +126,7 @@ impl Run {
             spare: Prepared::spare(1)?,
             encounter: Value::Null,
             watch: Watch::default(),
+            redirect_zone: None,
             recent: VecDeque::new(),
         })
     }
@@ -75,10 +135,62 @@ impl Run {
         self.index > 0 && !self.encounter.is_null() && self.encounter["phase"] != "bypass"
     }
 
-    fn can_redirect(&self) -> bool {
-        self.live()
-            && self.encounter["objective_complete"] == false
-            && self.encounter["alive"].as_u64().is_some_and(|n| n > 0)
+    fn exclude_visit(&self, sample: &Sample) -> bool {
+        if !self.live() {
+            return false;
+        }
+        let status = &self.encounter;
+        let stale = status["at"]["map_ticks"]
+            .as_u64()
+            .is_none_or(|t| t.abs_diff(sample.tick) > 30);
+        let holding = status["objective_complete"] != true
+            && status["progress"].as_f64().is_some_and(|p| p > 0.);
+        if stale || holding {
+            return true;
+        }
+        // Progress can reset between reads as a relay advances. Exclude
+        // the capture rings even on the exact sample of a handoff.
+        let Some([x, y, z]) = sample.pos else {
+            return true;
+        };
+        let controls = [("yard", self.place.yard), ("deck", self.place.deck)];
+        controls.into_iter().any(|(name, [a, b, c])| {
+            let secured = status["secured"]
+                .as_array()
+                .is_some_and(|zones| zones.iter().any(|v| v == name));
+            (status["objective"] == name || status["sequence"] == "either" || secured)
+                && (x - a).hypot(y - b) <= 3.
+                && (z - c).abs() <= 1.5
+        })
+    }
+
+    // Sample before accepting a queued decision. A visit can end while the
+    // Director thinks, even when the plan revision hasn't changed.
+    fn track(&mut self, sample: &Sample, observe_only: bool) {
+        let zone = self.zone(sample, observe_only);
+        let forced = self.exclude_visit(sample);
+        self.watch.sample(sample, zone, forced);
+        let status = &self.encounter;
+        self.redirect_zone = match zone {
+            "deck" => Some(Zone::Deck),
+            "yard" => Some(Zone::Yard),
+            _ => None,
+        }
+        .filter(|_| {
+            !self.traversal
+                && self.live()
+                && self.watch.opportunity().is_some()
+                && status["phase"] == "active"
+                && status["objective_complete"] == false
+                && status["pending_target"].is_null()
+                && matches!(
+                    (status["target"].as_str(), zone),
+                    (Some("yard"), "deck") | (Some("deck"), "yard")
+                )
+                && sample
+                    .pos
+                    .is_some_and(|pos| pilot_contact(&self.place, status, pos))
+        });
     }
 
     fn at_exit(&self, [x, y, z]: [f32; 3]) -> bool {
@@ -127,9 +239,9 @@ impl Run {
 
     fn observe(&mut self, shared: &Shared, config: &Config, sample: &Sample, tx: &SyncSender<()>) {
         let zone = self.zone(sample, config.observe_only);
-        self.watch.sample(sample, zone);
         let id = self.watch.sequence;
         let tick = sample.tick;
+        let can_redirect = self.redirect_zone.is_some() && self.watch.opportunity().is_some();
         let pending = self.pending.as_ref().map(|p| {
             let mut value = json!(p.plan);
             value["decision"] = json!(p.decision);
@@ -139,15 +251,16 @@ impl Run {
         let obs = json!({
             "run":config.run_id,"epoch":self.epoch,"revision":self.revision,
             "observation":id,"tick":tick,"index":self.index,"observe_only":config.observe_only,
+            "mode":config.mode(),"traversal":self.traversal,
             "player":{"position":sample.pos,"in_vehicle":sample.in_vehicle,"dead":sample.dead,"zone":zone},
             "place":if config.observe_only {json!("pad")} else if self.index == 0 {json!("canyon")}
                 else {self.place.report["design"].clone()},
-            "current":self.current,"encounter":self.encounter,
+            "current":self.current,"encounter":self.encounter,"visit":self.watch.visit(),
             "anchors":(!config.observe_only).then(||json!({
                 "entry":self.place.entry,"yard":self.place.yard,"deck_or_rim":self.place.deck,
                 "exit":self.place.exit,"forward":"+x","north":"+y"
             })),
-            "pending":pending,"can_plan":self.index<MAX_INDEX,"can_redirect":self.can_redirect(),
+            "pending":pending,"can_plan":self.index<MAX_INDEX && !self.watch.answered(),"can_redirect":can_redirect,
             "gate":{"ready":!self.live() || self.encounter["objective_complete"]==true,
                 "terminal":self.index==MAX_INDEX,
                 "distance":sample.pos.filter(|_|!config.observe_only).map(|p|(self.place.reveal_x-p[0]).max(0.).round())},
@@ -162,7 +275,13 @@ impl Run {
         } else {
             "playing"
         };
-        state.gate.observe(id, self.revision, tick);
+        state.gate.observe(
+            id,
+            self.revision,
+            tick,
+            self.watch.opportunity(),
+            can_redirect,
+        );
         state.record(json!({"kind":"obs","obs":obs}));
         if self.watch.due(tick, config.scripted) {
             state.push = Some(obs.clone());
@@ -178,8 +297,14 @@ impl Run {
         tick: u64,
     ) -> Result<Value, String> {
         decision.fresh(self.revision, tick)?;
+        if decision.visit.is_some() && decision.visit != self.watch.opportunity() {
+            return Err("visit ended or already answered".into());
+        }
         match &decision.request.action {
             Action::Plan(plan) => {
+                if self.watch.answered() {
+                    return Err("visit already answered".into());
+                }
                 let place = place::build(self.index + 1, &plan.design)?;
                 // Keep the last good plan on every failure.
                 let supersedes = self
@@ -195,20 +320,21 @@ impl Run {
                 Ok(json!({"action":"plan","supersedes":supersedes,"destination":self.index+1}))
             }
             Action::Redirect { target } => {
-                if !self.can_redirect() {
-                    return Err("encounter no longer accepts orders".into());
-                }
-                if self.encounter["target"] == json!(target) {
-                    return Err("patrol already has this destination".into());
+                if decision.visit.is_none() || self.redirect_zone != Some(*target) {
+                    return Err("no longer a local patrol opportunity".into());
                 }
                 self.encounter = link.call(
                     ENCOUNTER,
                     json!({"action":"redirect","epoch":self.epoch,
                     "index":self.index,"target":target}),
                 )?;
+                if self.encounter["pending_target"] != json!(target) {
+                    return Err("host did not confirm the patrol warning".into());
+                }
                 self.revision += 1;
-                self.watch.event(tick, "squad_redirected");
-                Ok(json!({"action":"redirect","target":target}))
+                self.watch.event(tick, "redirect_warned");
+                Ok(json!({"action":"redirect","target":target,
+                    "pending_target":self.encounter["pending_target"]}))
             }
             Action::Wait {} => Ok(json!({"action":"wait"})),
         }
@@ -218,8 +344,15 @@ impl Run {
         let decision = shared.lock().unwrap().gate.queued.take();
         if let Some(d) = decision {
             let outcome = self.act(link, &d, tick);
+            if d.visit.is_some() && outcome.is_ok() {
+                self.watch.respond(match &d.request.action {
+                    Action::Plan(_) => "plan",
+                    Action::Redirect { .. } => "redirect",
+                    Action::Wait {} => "wait",
+                });
+            }
             let row = json!({"kind":"apply","tick":tick,"decision":d.id,"source":d.source,
-                "reason":d.request.reason,
+                "reason":d.request.reason,"visit":d.visit,
                 "observation":d.request.observation,"obs_tick":d.obs_tick,"revision":self.revision,
                 "result":outcome.as_ref().ok(),"error":outcome.as_ref().err()});
             shared.lock().unwrap().record(row.clone());
@@ -252,9 +385,30 @@ impl Run {
                 .record(json!({"kind":"encounter_error","tick":tick,
                 "index":self.index,"status":status}));
             self.watch.event(tick, "encounter_unavailable");
-            self.encounter = json!({"phase":"bypass","error":status["error"],
-                "objective_complete":earned,"host_phase":status["phase"]});
+            if status["objective"].is_string() && status["secured"].is_array() {
+                self.encounter = status.clone();
+            }
+            self.encounter["phase"] = json!("bypass");
+            self.encounter["error"] = status["error"].clone();
+            self.encounter["host_phase"] = status["phase"].clone();
+            self.encounter["objective_complete"] = json!(earned);
+            self.encounter["pending_target"] = Value::Null;
+            self.encounter["alive"] = json!(0);
+            self.encounter["enemies"] = json!([]);
             return Ok(());
+        }
+        if status["secured"] != self.encounter["secured"] {
+            self.watch.event(tick, "control_secured");
+        }
+        if !self.encounter["pending_target"].is_null() && status["pending_target"].is_null() {
+            self.watch.event(
+                tick,
+                if status["target"] == self.encounter["pending_target"] {
+                    "squad_redirected"
+                } else {
+                    "redirect_cancelled"
+                },
+            );
         }
         if status["objective_complete"] == true && self.encounter["objective_complete"] != true {
             self.watch.event(tick, "objective_complete");
@@ -355,6 +509,7 @@ impl Run {
         } = next;
         self.revision += 1;
         self.index = index;
+        self.watch.interrupt();
         {
             let mut state = shared.lock().unwrap();
             state.record(
@@ -375,12 +530,20 @@ impl Run {
         if !shared.lock().unwrap().active() {
             return Ok(());
         }
+        // Traversal still checks the walking path and plays the full objective.
+        // Only the historical opposing-bot pilot needs arrival positions.
+        let arrivals = if self.traversal {
+            &[][..]
+        } else {
+            self.place.arrivals.as_slice()
+        };
         let result = link.call(
             ENCOUNTER,
             json!({"action":"start","epoch":self.epoch,"index":index,
             "yard":self.place.yard,"deck":self.place.deck,"exit":self.place.exit,
-            "arrivals":self.place.arrivals,"to_deck":self.place.to_deck,"squad_size":plan.squad_size,
-            "target":plan.target,"objective":plan.objective}),
+            "arrivals":arrivals,"to_deck":self.place.to_deck,"squad_size":plan.squad_size,
+            "target":plan.target,"objective":plan.objective,"sequence":plan.sequence,
+            "traversal":self.traversal}),
         );
         self.encounter = match result {
             Ok(status) => status,
@@ -398,7 +561,9 @@ impl Run {
                         status["at"]["map_ticks"].as_u64().unwrap_or(opened),
                         "encounter_unavailable",
                     );
-                    json!({"phase":"bypass","error":error,"objective_complete":false})
+                    json!({"phase":"bypass","error":error,"objective_complete":false,
+                        "objective":plan.objective,"sequence":plan.sequence,"secured":[],
+                        "pending_target":null,"traversal":self.traversal})
                 } else {
                     status
                 }
@@ -438,7 +603,7 @@ pub(super) fn drive(
             }
         }
     }
-    let mut run = Run::new(epoch)?;
+    let mut run = Run::new(epoch, config.traversal)?;
     let first = driver::sample(link, epoch, None)?;
     if !config.observe_only
         && (first.dead
@@ -450,6 +615,7 @@ pub(super) fn drive(
     }
     // Launch Rush alongside the first staged upload so a cold session has
     // the whole approach to answer. No game waits behind the model.
+    run.track(&first, config.observe_only);
     run.observe(shared, config, &first, &tx);
     if !config.observe_only && shared.lock().unwrap().active() {
         let counts = publish(
@@ -506,6 +672,7 @@ impl Run {
         let mut checkpoint = [-4.5, 0., 1.];
         while shared.lock().unwrap().active() {
             let Some(mut sample) = driver::next_live(link, self.epoch, tick)? else {
+                self.watch.interrupt();
                 continue;
             };
             if !shared.lock().unwrap().active() {
@@ -526,6 +693,7 @@ impl Run {
                 }
                 self.update(link, shared, tick)?;
             }
+            self.track(&sample, config.observe_only);
             self.accept(link, shared, tick);
             let at_exit = !sample.dead && sample.pos.is_some_and(|p| self.at_exit(p));
             let earned = !self.live() || self.encounter["objective_complete"] == true;
@@ -538,8 +706,6 @@ impl Run {
                 // Preserve any last-second turn or dismount on the old
                 // approach, but never push that position with the new
                 // encounter. Publication can take several game seconds.
-                let previous_zone = self.zone(&sample, false);
-                self.watch.sample(&sample, previous_zone);
                 self.reveal(link, shared, tick)?;
                 if !shared.lock().unwrap().active() {
                     break;
@@ -551,6 +717,7 @@ impl Run {
                 };
                 sample = fresh;
                 tick = sample.tick;
+                self.track(&sample, false);
                 respawn |= sample.dead;
                 if sample.pos.is_some_and(|p| p[0] >= self.place.entry[0]) {
                     checkpoint = self.place.entry;
@@ -567,8 +734,93 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_warned_move_requires_a_current_view_and_never_changes_the_order() {
+        struct Host(usize);
+        impl GameLink for Host {
+            fn has(&self, _: &str) -> bool {
+                true
+            }
+            fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+                assert_eq!(method, ENCOUNTER);
+                assert_eq!(
+                    params,
+                    json!({"action":"redirect","epoch":17,"index":1,"target":"yard"})
+                );
+                self.0 += 1;
+                Ok(
+                    json!({"phase":"active","target":"deck","pending_target":"yard",
+                    "objective":"deck","objective_complete":false}),
+                )
+            }
+        }
+        let mut run = Run::new(17, false).unwrap();
+        run.index = 1;
+        run.place = run.spare.take().unwrap().place;
+        // Isolate the view test from the kit's changing architecture.
+        run.place.instances.clear();
+        for p in &mut run.place.patches {
+            p.z0 = 4 * 512;
+            p.heights.fill(0);
+        }
+        run.encounter = json!({"phase":"active","target":"deck","pending_target":null,
+            "objective":"deck","objective_complete":false,"alive":1,
+            "enemies":[{"alive":true,"arrived":true,"position":run.place.deck}]});
+        let mut sample = Sample {
+            tick: 0,
+            pos: Some(run.place.deck),
+            dead: false,
+            in_vehicle: false,
+        };
+        for tick in (0..=120).step_by(6) {
+            sample.tick = tick;
+            run.encounter["at"]["map_ticks"] = json!(tick);
+            run.track(&sample, false);
+        }
+        assert!(run.watch.visit().is_null(), "a required control");
+        sample.pos = Some(run.place.yard);
+        for tick in (126..=246).step_by(6) {
+            sample.tick = tick;
+            run.encounter["at"]["map_ticks"] = json!(tick);
+            run.track(&sample, false);
+        }
+        assert_eq!(run.redirect_zone, Some(Zone::Yard));
+        let decision = Decision {
+            id: 1,
+            source: "rush",
+            obs_tick: 246,
+            visit: run.watch.opportunity(),
+            request: serde_json::from_value(json!({"action":"redirect","target":"yard",
+                "run":"trial","epoch":17,"revision":0,"observation":run.watch.sequence,
+                "reason":"Clear view of the yard."}))
+            .unwrap(),
+        };
+        let mut host = Host(0);
+        let wall = crate::director::site::Hull {
+            faces: vec![],
+            planes: vec![[1., 0., 0., 330.1], [-1., 0., 0., -330.]],
+        };
+        run.place.instances.push(crate::director::site::Instance {
+            id: "wall".into(),
+            hulls: vec![wall],
+        });
+        sample.tick += 6;
+        run.track(&sample, false);
+        assert!(run.act(&mut host, &decision, sample.tick).is_err());
+        assert_eq!(host.0, 0);
+        run.place.instances.clear();
+        sample.tick += 6;
+        run.track(&sample, false);
+        let result = run.act(&mut host, &decision, sample.tick).unwrap();
+        assert_eq!(host.0, 1);
+        assert_eq!(result["pending_target"], "yard");
+        assert_eq!(run.encounter["target"], "deck");
+        assert_eq!(run.encounter["objective"], "deck");
+        assert_eq!(run.watch.events.back().unwrap()["event"], "redirect_warned");
+    }
+
+    #[test]
     fn elevated_service_deck_and_terminal_have_real_boundaries() {
-        let mut run = Run::new(17).unwrap();
+        let mut run = Run::new(17, false).unwrap();
         run.index = MAX_INDEX;
         run.place = place::build(MAX_INDEX, &Default::default()).unwrap();
         let sample = |p| Sample {

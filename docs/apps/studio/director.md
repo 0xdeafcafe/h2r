@@ -32,13 +32,14 @@ The network should invent and revise unseen routes, encounters and objectives wh
 
 ### Incursion pilot
 
-The pilot uses a language model through Rush and Clankers as opponents. Both are temporary. The model chooses from fixed [layout and encounter options](#incursion-api) and can redirect a patrol or wait.
+The Rush pilot chooses from fixed [layout and encounter options](#incursion-api). **Traversal** plays the objectives and gates with zero Clankers. **Opposing bot pilot** is the historical combat experiment and the default for existing starts. Neither supplies native squads. The Director can revise an unseen place, ask for one warned patrol move or leave a visit quiet.
 
 Pair Studio with a writable Incursion game and open **Console → Director → Incursion · Adaptive Director**. **Start Incursion** and **Observe** each open one silent session through the owner's Codex account in Rush.
 
 | Mode | What to expect |
 |---|---|
 | Start Incursion | Start alive on the pad of a fresh [private host](editor-scenario.md#new-maps). Resume play first. The host must report `incursion.status` ready and inactive, with no live patches or instances. Studio publishes the canyon and prepares the next place. |
+| Traversal (owner API) | Start on the same pad with `{"action":"start","source":"rush","traversal":true}`. Use `source: "scripted"` to exercise the route without a model. No patrol arrives. |
 | Observe | Record observations and build proposed places offline. No host encounter or fresh map is required. Nothing is published to the game. |
 | Stop Incursion | Stop taking decisions, retire the active encounter and close the Rush session. The ground stays in place. Reload Incursion before another live run. |
 
@@ -47,40 +48,55 @@ The pilot supports one human and up to four destinations after the canyon. The D
 | Stage | What happens |
 |---|---|
 | Canyon | Drive to the exit to reveal the first destination. The Director can revise the next unseen place until the crossing. A failed revision or slow session leaves the last checked plan in reserve. |
-| Arrival | The HUD names the patrol's destination three seconds before the defenders arrive. A redirect changes the patrol's route while the control stays put. |
-| Control | Hold the marked yard or deck for two seconds to earn an overshield. The host then points to the exit. Clearing the patrol alone leaves the control to take. |
-| Exit | Reach the exit after securing the control to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
+| Arrival | In the opposing bot pilot the HUD names the patrol's destination three seconds before arrival. A redirect also gives three seconds of warning. |
+| Control | Hold each required zone for two seconds. The final capture earns one overshield and marks the exit. Defeating a patrol leaves the order in force. |
+| Exit | Reach the exit after completing the order to open the next place. At the fourth destination, finish in the turnaround between the pylons, within 1.5 world units of the floor. |
 | Recovery | Respawn at the last entry reached, or on the pad before the first crossing. If both vehicle bays are blocked, continue on foot. Pausing preserves the last sample. Resuming requires the same map epoch. |
 
 If the [host encounter](../../extensions/agent/agent-api-sim.md#incursion-encounters) fails, stops or becomes inactive, Studio records a bypass and preserves earned progress without granting a new reward. If the patrol fails to deploy but the control still works, the player must hold it.
 
 ### Incursion API
 
-Only the owner may start or stop a run with `director.incursion {action?, source?, observe_only?, all?}`. The parameters `source` and `observe_only` apply only to `start`. The Falls Road blockout and adaptive run cannot own the same game at once.
+Use `director.incursion` on the ordinary Studio socket. Only the owner may start or stop a run. The Falls Road blockout and adaptive run cannot own the same game at once.
 
 | Action | Result |
 |---|---|
 | `check` | Build the canyon and default continuation offline. Returns `{canyon, fallback, plan, max_destinations}`. With `all: true`, check all 48 designs in each of four slots, including joins and capacity. Returns a compact `sweep` report. |
-| `start` | Requires `source` set to `rush` or `scripted`. Set `observe_only: true` for an observation trial. Returns the initial report. The first Rush start may return `REFUSED` while Studio checks the account. `director.status` shows account readiness. |
-| `status` (default) | Returns `state` and, when present, `run`, `source`, `session`, `trace`, the latest observation and `error`, `brain_error` or `trace_error`. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
+| `geometry` | Solve one place offline. Pass integer `index` 0 for the canyon or 1–4 for a destination. Only a destination accepts an optional `design` object. Returns `{report, patches, instances}`. |
+| `start` | Requires `source` set to `rush` or `scripted`. Optional booleans `traversal` and `observe_only` default to false and cannot both be true. Unknown actor options are refused. Returns the initial report. The first Rush start may return `REFUSED` while Studio checks the account. `director.status` shows account readiness. |
+| `status` (default) | Returns `state` and, for a run, `mode` (`traversal`, `opposing_bot_pilot` or `observe_only`), `traversal`, `run`, `source`, `trace` and any session, latest observation or errors. States are `idle`, `starting`, `observing`, `playing`, `stopping`, `stopped`, `failed` and `completed`. |
 | `stop` | Requests shutdown and reports the current state. |
 
-The scripted fixture uses the same worker and decision checks without Rush. It proposes a wide freight yard in a vehicle or a compact landing on foot, with up to two revisions and one patrol redirect per place. Only Rush exercises the pilot's model.
+For visual verification, call `director.incursion` with the following parameters.
+
+```json
+{"action":"geometry","index":1,"design":{"kind":"shore","side":"south","scale":"wide"}}
+```
+
+The solver in `live.rs` uses the same checked layout as publication. Omitted design fields default to freight, north, split, compact and tunnel. The report includes anchors, both routes, checks and counts. The arrays contain the full [region payloads](../../extensions/agent/agent-api-edit.md#incursion-regions). Each patch has `id`, `at`, `z0`, `materials` and base64 `heights`, `holes` and `weights`. Each instance has an `id` and convex `hulls` with draw faces and collision planes. No pairing, file output, session or publication is involved.
+
+The scripted fixture uses the same worker and decision checks without Rush. It proposes wide freight in a vehicle or compact landing on foot. A stop can inspire a shore with a choice of controls. A return can suggest a relay or, with local evidence, a patrol diversion. The fixture caps revisions at two and redirects at one per place.
 
 The owner and this match's Director can use the following tools.
 
 | Method | Input and result |
 |---|---|
-| `director.incursion.obs` | `{run}` returns the latest observation, including the map `epoch`, plan `revision`, `observation` number, game `tick`, player, route, events, encounter, pending plan, recent results and `can_plan` and `can_redirect`. In play, `anchors` gives `entry`, `yard`, `deck_or_rim`, `exit`, `forward` (+x) and `north` (+y). |
+| `director.incursion.obs` | `{run}` returns the latest observation, including map `epoch`, plan `revision`, `observation` number, game `tick`, `index`, `mode`, player, route, events, `visit`, `encounter`, `current` and `pending` plans, recent results, `can_plan` and `can_redirect`. In play, `anchors` gives `entry`, `yard`, `deck_or_rim`, `exit`, `forward` (+x) and `north` (+y). |
 | `director.incursion.act` | Copy `run`, `epoch`, `revision` and `observation` from one sample. Supply `action`, a `reason` of 1 to 400 bytes and the action fields below. A receipt `{queued, decision, observation, revision}` confirms queuing. Check `recent` or the trace for the outcome. |
 
 | Action | Fields |
 |---|---|
-| `plan` | `design` with `kind` (freight, shore, landing), `side` (north, south), `approach` (split, switchback), `scale` (compact, wide) and `exit` (tunnel, pass). Also supply `squad_size` (1–4), `target` and `objective` (each yard or deck). Replaces only an unseen destination. |
-| `redirect` | `target` (yard or deck) redirects the active squad. |
+| `plan` | `design` with `kind` (freight, shore, landing), `side` (north, south), `approach` (split, switchback), `scale` (compact, wide) and `exit` (tunnel, pass). Supply `squad_size` (1–4), `target` and `objective` (each yard or deck), and optionally `sequence`. Replaces only an unseen destination. Traversal retains size and target as design intent and sends no arrivals. |
+| `redirect` | Only when `can_redirect` is true. Set `target` to `visit.zone` (yard or deck). Leaves the objective and next plan intact. |
 | `wait` | No additional fields. |
 
-Only one decision can await a game sample. The worker rechecks the revision and the 90-second observation window before applying it. The trace at `<data>/director/incursion/<run>/incursion.jsonl` links each decision to its observation and names the earlier decision in `supersedes` for a replacement.
+`sequence` is `single` (default, hold `objective`), `relay` (hold it then the opposite zone) or `either` (free choice, with `objective` preferred). `current` preserves the revealed plan. The host supplies `encounter.objective` as the current zone, `sequence`, ordered `secured` zone strings and `objective_complete`. Only completion earns the exit. During a warning `pending_target` names the new zone while `target` stays put. On release or cancellation `pending_target` returns to null.
+
+`live/watch.rs` reports `visit` as null until the player settles on foot within three world units in the rim, yard, deck, north or south zone. A first stay takes four seconds. A return needs a second settled on each visit and a second away. The evidence includes `id`, `zone`, `dwell_ticks` (30 per second), `revisits` and `response` (null, plan, redirect or wait). Death, missing positions, stale samples, pause timeouts, mandatory holds and a new place break continuity. These measurements estimate preference. They cannot identify every blocked path.
+
+The Director may answer a visit once. The opposing bot pilot additionally requires a living patrol at its post, a clear line through the solved terrain and solids at 6–45 world units, an open objective and no pending move. This estimates visibility without testing actor facing or moving cover. The host owns warning, cancellation and movement. Traversal never offers a redirect.
+
+Only one decision can await a game sample. The worker rechecks revision, the 90-second observation window, any visit and local redirect eligibility before applying it. The trace at `<data>/director/incursion/<run>/incursion.jsonl` links each decision to its observation and names the earlier decision in `supersedes` for a replacement.
 
 ### Incursion session isolation
 
@@ -345,7 +361,7 @@ The check that decided is one of `shape`, `ids`, `stale`, `engine_budget`, `dire
 
 | Method | Owner only | Answers |
 |---|---|---|
-| `director.incursion` | start and stop | Check, start, inspect or stop [adaptive Incursion](#incursion-api). |
+| `director.incursion` | geometry, start and stop | Solve geometry, check, start, inspect or stop [adaptive Incursion](#incursion-api). |
 | `director.incursion.obs` | no | Latest observation for the specified run. |
 | `director.incursion.act` | owner or match session | Queue a plan, redirect or wait against an observation. |
 | `director.expedition` | start and stop | Check, start, inspect or stop the solo [Falls Road](#falls-road) run on Incursion. Omit `action` for status. |

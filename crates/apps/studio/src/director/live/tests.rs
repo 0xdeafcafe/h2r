@@ -11,11 +11,109 @@ fn proposal(id: u64, revision: u64) -> Value {
 }
 
 #[test]
+fn geometry_matches_the_full_solved_destination() {
+    let design = json!({"kind":"shore","side":"south","scale":"wide"});
+    let reply = geometry(4, Some(&design)).unwrap();
+    let solved = place::build(4, &serde_json::from_value(design).unwrap()).unwrap();
+    assert_eq!(reply["report"], solved.report);
+    assert_eq!(reply["instances"], json!(solved.instances));
+    let patches: Vec<_> = solved.patches.iter().map(|p| p.wire()).collect();
+    assert_eq!(reply["patches"], json!(patches));
+}
+
+#[test]
+fn only_settled_visits_count_and_continuity_breaks_clear_the_history() {
+    use crate::director::expedition::driver::Sample;
+    let mut watch = watch::Watch::default();
+    let sample = |tick| Sample {
+        tick,
+        pos: Some([1., 2., 3.]),
+        in_vehicle: false,
+        dead: false,
+    };
+    for tick in (0..=120).step_by(6) {
+        watch.sample(&sample(tick), "rim", false);
+        assert_eq!(watch.visit().is_null(), tick < 120);
+    }
+    assert_eq!(watch.visit()["dwell_ticks"], 120);
+    assert_eq!(watch.visit()["revisits"], 0);
+    watch.respond("wait");
+    assert!(watch.opportunity().is_none());
+    assert_eq!(watch.visit()["response"], "wait");
+    for tick in (126..=156).step_by(6) {
+        watch.sample(&sample(tick), "road", false);
+    }
+    for tick in (162..=192).step_by(6) {
+        watch.sample(&sample(tick), "rim", false);
+    }
+    assert_eq!(watch.visit()["revisits"], 1);
+    assert_eq!(watch.visit()["dwell_ticks"], 30);
+    assert!(watch.opportunity().is_some());
+    watch.sample(&sample(300), "rim", false);
+    assert!(watch.visit().is_null(), "stale sample");
+    for tick in (306..=450).step_by(6) {
+        watch.sample(&sample(tick), "deck", true);
+    }
+    assert!(watch.visit().is_null(), "mandatory hold");
+    for tick in (456..=576).step_by(6) {
+        watch.sample(
+            &Sample {
+                in_vehicle: true,
+                ..sample(tick)
+            },
+            "yard",
+            false,
+        );
+    }
+    assert!(watch.visit().is_null(), "stalled vehicle");
+    for tick in (582..=702).step_by(6) {
+        watch.sample(&sample(tick), "deck", false);
+    }
+    assert_eq!(watch.visit()["revisits"], 0);
+    watch.sample(
+        &Sample {
+            dead: true,
+            ..sample(708)
+        },
+        "deck",
+        false,
+    );
+    assert!(watch.visit().is_null());
+    for tick in (714..=744).step_by(6) {
+        watch.sample(&sample(tick), "deck", false);
+    }
+    assert!(watch.visit().is_null(), "respawn is not a revisit");
+}
+
+#[test]
+fn redirect_must_name_an_open_local_visit_on_both_samples() {
+    let mut gate = Gate::default();
+    let mut now = json!({"run":"trial","epoch":17,"tick":156,"can_redirect":true,
+        "visit":{"id":9,"zone":"deck"},"encounter":{"target":"yard","pending_target":null}});
+    let mut act = json!({"action":"redirect","run":"trial","epoch":17,"revision":0,
+        "observation":1,"target":"deck","reason":"Patrol can see the deck visit."});
+    gate.observe(1, 0, 120, None, false);
+    gate.observe(2, 0, 150, Some(9), true);
+    assert!(gate.submit("rush", &act, &now).is_err());
+    act["observation"] = json!(2);
+    now["visit"]["id"] = json!(10);
+    assert!(gate.submit("rush", &act, &now).is_err());
+    now["visit"]["id"] = json!(9);
+    now["encounter"]["pending_target"] = json!("deck");
+    assert!(gate.submit("rush", &act, &now).is_err());
+    now["encounter"]["pending_target"] = Value::Null;
+    act["target"] = json!("yard");
+    assert!(gate.submit("rush", &act, &now).is_err());
+    act["target"] = json!("deck");
+    assert!(gate.submit("rush", &act, &now).is_ok());
+}
+
+#[test]
 fn only_real_unanswered_observations_from_this_revision_are_valid() {
     let mut gate = Gate::default();
     let mut now = json!({"run":"trial","epoch":17,"tick":600,"can_plan":true});
-    gate.observe(1, 0, 1);
-    gate.observe(2, 0, 600);
+    gate.observe(1, 0, 1, None, false);
+    gate.observe(2, 0, 600, None, false);
     for (field, bad) in [
         ("epoch", json!(8)),
         ("run", json!("other")),
@@ -26,7 +124,10 @@ fn only_real_unanswered_observations_from_this_revision_are_valid() {
         ("reason", json!(" ")),
         ("method", json!("sim.spawn")),
         ("design", json!({"x":1})),
+        ("design", json!([])),
         ("target", json!("player")),
+        ("sequence", json!("random")),
+        ("sequence", json!(null)),
     ] {
         let mut input = proposal(1, 0);
         input[field] = bad;
@@ -35,11 +136,14 @@ fn only_real_unanswered_observations_from_this_revision_are_valid() {
     assert_eq!(gate.submit("rush", &proposal(1, 0), &now), Ok(1));
     assert!(gate.submit("rush", &proposal(2, 0), &now).is_err());
     let d = gate.queued.take().unwrap();
+    assert!(
+        matches!(&d.request.action, gate::Action::Plan(p) if p.sequence == gate::Sequence::Single)
+    );
     assert_eq!(d.obs_tick, 1);
     assert!(d.fresh(1, 600).is_err());
     assert!(d.fresh(0, 2702).is_err());
     assert!(gate.submit("rush", &proposal(1, 0), &now).is_err());
-    gate.observe(3, 1, 602);
+    gate.observe(3, 1, 602, None, false);
     assert!(gate.submit("rush", &proposal(2, 1), &now).is_err());
     now["tick"] = json!(4000);
     assert!(gate.submit("rush", &proposal(3, 1), &now).is_err());
@@ -87,7 +191,13 @@ impl Game {
             18 => {
                 assert_eq!(obs["pending"]["design"]["kind"], "freight");
                 assert_eq!(obs["player"]["in_vehicle"], false);
-                state.act("scripted", proposal(n, r)).unwrap();
+                let mut plan = proposal(n, r);
+                plan["sequence"] = json!(if obs["traversal"] == true {
+                    "relay"
+                } else {
+                    "either"
+                });
+                state.act("scripted", plan).unwrap();
             }
             24 => {
                 assert_eq!(obs["pending"]["design"]["kind"], "shore");
@@ -113,13 +223,16 @@ impl Game {
                         .any(|v| v["event"] == "destination_open" && v["tick"] == 95)
                 );
                 assert!(state.act("scripted", proposal(n - 1, r - 1)).is_err());
-                state
-                    .act(
-                        "scripted",
-                        json!({"action":"redirect","target":"deck","reason":"climbing",
+                assert_eq!(obs["can_redirect"], false, "only on the approach");
+                assert!(
+                    state
+                        .act(
+                            "scripted",
+                            json!({"action":"redirect","target":"deck","reason":"climbing",
                     "run":"trial","epoch":17,"revision":r,"observation":n}),
-                    )
-                    .unwrap();
+                        )
+                        .is_err()
+                );
             }
             36 => {
                 // Already at the trigger, but the host has not awarded the exit.
@@ -129,7 +242,16 @@ impl Game {
                     assert_eq!(obs["can_redirect"], false);
                     assert_eq!(obs["gate"]["ready"], false);
                 } else {
-                    assert_eq!(obs["encounter"]["target"], "deck");
+                    assert_eq!(obs["encounter"]["target"], "yard");
+                }
+                if obs["traversal"] == true {
+                    assert_eq!(obs["mode"], "traversal");
+                    assert_eq!(obs["encounter"]["phase"], "traversal");
+                    assert_eq!(obs["encounter"]["secured"], json!(["deck"]));
+                    assert_eq!(obs["encounter"]["objective"], "yard");
+                    assert_eq!(obs["current"]["objective"], "deck");
+                    assert_eq!(obs["gate"]["ready"], false);
+                    assert_eq!(obs["can_redirect"], false);
                 }
                 assert_eq!(obs["encounter"]["objective_complete"], false);
             }
@@ -271,9 +393,18 @@ impl GameLink for Game {
                     "status" => {}
                     _ => panic!(),
                 }
-                json!({"phase":"active","target":if self.redirects>0 {"deck"} else {"yard"},
+                let plan = self.starts.last().unwrap();
+                let traversal = plan["traversal"] == true;
+                let relay = plan["sequence"] == "relay" && self.tick >= 30;
+                let complete = self.tick >= 36 && self.starts.len() == 1;
+                json!({"phase":if traversal {"traversal"} else {"active"},"target":plan["target"],
+                    "objective":if relay {"yard"} else {"deck"},"sequence":plan["sequence"],
+                    "secured":match (relay,complete) {
+                        (true,true) => vec!["deck","yard"], (true,false) | (false,true) => vec!["deck"],
+                        _ => vec![],
+                    },"pending_target":null,
                     "at":{"map_ticks":now+if params["action"]=="start" {79} else {0}},
-                    "objective_complete":self.tick>=36 && self.starts.len()==1,"alive":2})
+                    "objective_complete":complete,"alive":if traversal {0} else {2}})
             }
             _ => panic!("unexpected game call {method}"),
         })
@@ -281,11 +412,16 @@ impl GameLink for Game {
 }
 
 fn trial(observe_only: bool, fault: Fault) -> (Game, Vec<Value>) {
+    trial_mode(observe_only, fault, false)
+}
+
+fn trial_mode(observe_only: bool, fault: Fault, traversal: bool) -> (Game, Vec<Value>) {
     let dir = tempfile::tempdir().unwrap();
     let config = Config {
         run_id: "trial".into(),
         dir: dir.path().to_owned(),
         observe_only,
+        traversal,
         scripted: true,
         ..Default::default()
     };
@@ -326,15 +462,19 @@ fn observing_accepts_revisions_without_any_world_writes() {
 }
 
 #[test]
-fn dismount_revises_unseen_place_redirect_keeps_objective_and_host_unlocks_exit() {
+fn dismount_revises_unseen_place_and_host_unlocks_exit() {
     let (game, rows) = trial(false, Fault::None);
     assert!(game.paused_once);
     assert_eq!(game.stops, [1, 2]);
     assert_eq!(game.commits, 3);
-    assert_eq!(game.redirects, 1);
+    assert_eq!(game.redirects, 0);
     assert_eq!(game.starts.len(), 2);
     assert_eq!(game.starts[0]["objective"], "deck");
     assert_eq!(game.starts[0]["squad_size"], 3);
+    assert_eq!(game.starts[0]["sequence"], "either");
+    assert_eq!(game.starts[0]["traversal"], false);
+    assert_eq!(game.starts[0]["arrivals"].as_array().unwrap().len(), 4);
+    assert_eq!(game.starts[1]["sequence"], "single");
     for row in rows
         .iter()
         .filter(|row| row["kind"] == "obs" && row["obs"]["index"] != 0)
@@ -353,6 +493,24 @@ fn dismount_revises_unseen_place_redirect_keeps_objective_and_host_unlocks_exit(
     assert_eq!(reveals[0]["decision"], 2);
     assert_eq!(reveals[1]["why"], "earned_exit");
     assert_eq!(reveals[1]["source"], "fallback");
+}
+
+#[test]
+fn traversal_plays_both_relay_legs_without_arrivals_or_patrol_orders() {
+    let (game, rows) = trial_mode(false, Fault::None, true);
+    assert_eq!(game.starts.len(), 2);
+    assert_eq!(game.starts[0]["sequence"], "relay");
+    assert_eq!(game.starts[0]["squad_size"], 3);
+    for start in &game.starts {
+        assert_eq!(start["traversal"], true);
+        assert_eq!(start["arrivals"], json!([]));
+        assert!(!start["to_deck"].as_array().unwrap().is_empty());
+    }
+    assert_eq!(game.redirects, 0);
+    assert!(
+        rows.iter()
+            .any(|r| r["kind"] == "reveal" && r["why"] == "earned_exit")
+    );
 }
 
 #[test]
