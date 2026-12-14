@@ -39,7 +39,9 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
 
-The importer reads only the constants selected by each water option. Painted foam reads the global shape map's blue channel even when depth controls wave height. Both foam textures use their own transforms and scroll. A missing shape texture leaves height and choppiness at one and paints no foam. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
+The importer reads only the constants selected by each water option. Painted foam reads the global shape map's blue channel even when depth controls wave height. Each foam texture has its own transform and scroll.
+
+A missing shape texture leaves height and choppiness at one and paints no foam. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
 
 Sierra 117's `water_river_010` and `water_river_060` use separate shape maps. Each binds `wave_foam` for both foam samples with independent transforms. The disc test `disc_sierra_river_surfaces_round_trip_with_their_painted_maps` in `crates/games/h3-convert/src/water_tests.rs` checks the five river BSPs, reads the three texture resources and compares the stored geometry with the converted surfaces.
 
