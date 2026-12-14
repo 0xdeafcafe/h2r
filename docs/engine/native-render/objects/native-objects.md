@@ -132,9 +132,24 @@ Tests: `transparents_sort_by_class_then_far_to_near`, `the_view_depth_is_negated
 
 Objects enter the graph once their map load publishes resident models and the material pipelines are ready on a following frame. A completed load without models, a missing requested variant or a failed pipeline compilation raises a named error.
 
-The activation hook starts a utility-priority worker for the mounted map. It reads every object palette in the mounted scenario, including entries with no placement, and walks those definitions first, followed by the remaining object tags. It decodes each distinct render model once, creates its GPU resources and submits its texture uploads.
+The activation hook starts a utility-priority worker for the mounted map. It reads every object palette in the mounted scenario, including entries with no placement, and walks those definitions first, then the map's skies, followed by the remaining object tags. It decodes each distinct render model once, creates its GPU resources and submits its texture uploads.
 
-It publishes the completed definition index and resident models together. The first swap after publication makes them eligible for native draws, and later spawns share those models. The indexed emitter handles resident-plan misses while the models, bindings and target pipelines warm.
+It publishes the models in two phases over one set of draw-set, coverage, Halo 1 and Halo 3 handles (`native_objects_glue::publish`, `phase_models`), so the loader keeps uploading into the sets the first phase offered:
+
+```
+palette defs ─ skies ─ [phase 1] ─ rest of the tag index ─ far models ─ [phase 2]
+                          │                                              │
+                 index: the palette                              index: every definition
+                 covered: the palette's definitions              covered: none (all)
+```
+
+- Phase 1 comes after the scenario's palettes and the skies. The state records the definitions it resolved (`MapState::covered`) and the models carry the index, Dev models and marker variants so far.
+- Phase 2 comes after the rest of the tag index, the far models of the 3D sky preset and the release of the decoded images. Its tables hold phase 1's, it keeps phase 1's frame so nothing leaves residency, and it clears `covered`.
+- A load that was replaced publishes neither phase. Each render model's assets are finished for the palette once, by the first phase that holds it.
+
+The map load's poll (`Glue::poll`) answers resident once a phase is published and every live object's definition is covered (`covers`): the first game frame waits for the models of the objects it has, not for every object tag in the map. The live definitions are read from the sim's object pool (`scene_extract::layout::objects::live_definitions`). An object whose definition is in the rest of the tag index is not resident until phase 2; its walk gives the guest's draw (`ObjectWalk::Unresident`) until then.
+
+The first swap after publication makes the models eligible for native draws, and later spawns share those models. The indexed emitter handles resident-plan misses while the models, bindings and target pipelines warm.
 
 Map activation and snapshot reload invalidate the previous load's work. A pass that already committed holds its models until recording ends. The last reference sends their GPU resources to the shared map retirement worker for destruction. First-person models use the same worker.
 
@@ -169,19 +184,19 @@ Below the sets, `native_render::shader_cache::module` keeps one `wgpu::ShaderMod
 
 A `wgpu::ShaderModule` keeps the naga IR it was parsed from for as long as it lives (wgpu's Metal backend writes each pipeline's MSL from it), which came to about 125 MiB over the few hundred modules a map leaves behind. The cache therefore keeps each source and owns the modules: a program (`pipelines::Pipelines`) parks its module there and each pipeline build asks for it (`shader_cache::ask`), and when the last pipeline job of a burst ends with nothing queued and no load reading models (`shader_cache::settle_when_idle`), every made module of the device is taken back (`shader_cache::settle`) and its IR frees. A variant asked for after that is still built as before, its module parsed once more from the kept source on the build's worker; at steady state nothing is asked for and nothing is reparsed. The kept sources' bytes are gauged as `native.shader_module_source_bytes`.
 
-The object load reads, parses and uploads side by side. `native_objects_glue::LoadAhead` starts two model readers for a load larger than the queue when at least four shader workers are configured, and one for smaller loads or fewer workers. Each has a map handle (`opened_with`, metadata shared by `Arc`) and its own decoder. Under a short lock each reader reserves the next upload slot in a shared queue of four, resolves the definition and claims its render model if it is the first use. It releases the lock before reading geometry, materials, images and caster cutouts. The readers share one `shader_cache::Prewarm` for the load. It deduplicates before copying and sends cache slots to workers, so a worker can start parsing without hashing the source again. The loader thread uploads meanwhile, in the definitions' order, and finds each module made or being made:
+The object load reads, parses and uploads side by side. `native_objects_glue::LoadAhead` starts two model readers for a load larger than the queue when at least four shader workers are configured, and one for smaller loads or fewer workers. Each has a map handle (`opened_with`, metadata shared by `Arc`) and its own decoder. Under a short lock each reader reserves the next upload slot in a shared queue of four, resolves the definition and claims its render model if it is the first use. It releases the lock before reading geometry, materials, images and caster cutouts. The readers share one `shader_cache::Prewarm` for the load. It deduplicates before copying and sends cache slots to workers, so a worker can start parsing without hashing the source again. The loader thread uploads meanwhile, in the reader's order (the scenario's palettes, the skies, then the rest of the tag index: `LoadAhead::items`), and finds each module made or being made:
 
 ```
-slots:    d0        d1        d2        …  sky   (ordered even when d1 finishes before d0)
+slots:    d0        d1        sky       d2  …  (ordered even when d1 finishes before d0)
              │ model   │         │
-loader:      upload d0 ─ upload d1 ─ upload d2 ─ …  upload sky
+loader:      upload d0 ─ upload d1 ─ upload sky ─ upload d2 ─ …
              │ sources
 workers:  [parse][parse][parse]…  (H2_SHADER_THREADS, default cores − 2, at most 8)
 ```
 
 - A reader sends each definition's resolved variant, absence or refusal. Only the first definition of a render model carries its geometry and programs. The uploader consumes the same resolution even for a shared model. The loader takes message `n` before it uploads definition `n` (`LoadAhead::wait_for`), so it never waits for a model the reader will not send. A model the reader did not read (a Forge twin, a reader that stopped) is read at its upload.
 - Each reader's stage palettes join the loader's in `Models::palettes` (`merge_used_palettes`), and its decoded images go when it ends. The reader prepares caster alpha tests from the same decoded images as the materials. A model read at upload uses the uploader's decoder for both. Each decoder remembers confirmed 2D shapes by bitmap and image while keeping palette expansions separate.
-- The prewarm lives until the loader has uploaded the skies (`LoadAhead::finish`); a load that ends early closes the channel, and a reader waiting to send ends.
+- The prewarm lives until the loader has uploaded its last model (`LoadAhead::finish`); a load that ends early closes the channel, and a reader waiting to send ends.
 - Each source is still parsed once: a worker skips a slot that is made, and an upload that reaches a source first parses it itself.
 - The first ask of a source a worker made counts as neither parsed nor reused, so the counters read as they do with no workers.
 - Each worker allocates under a heap tag of its own (`render.shader_module.<n>`), so the workers do not share one tag's counters on naga's many small allocations.
