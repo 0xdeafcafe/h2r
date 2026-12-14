@@ -103,13 +103,16 @@ pub struct Mix {
     /// The campaign AI cast. An omitted choice follows the campaign sandbox.
     pub characters: String,
     pub campaign_overrides: CampaignOverrides,
+    /// Multiplayer AI cast. Older mixes follow the player bipeds.
+    pub multiplayer_characters: Option<String>,
 }
 
 impl Mix {
     /// The axes' names, in id order.
-    pub const AXES: [&'static str; 12] = [
+    pub const AXES: [&'static str; 13] = [
         "hud", "weapons", "vehicles", "bipeds", "gameplay", "campaign", "characters",
         "campaign_hud", "campaign_weapons", "campaign_vehicles", "campaign_bipeds", "campaign_gameplay",
+        "multiplayer_characters",
     ];
 
     /// Every axis from `id`.
@@ -123,11 +126,12 @@ impl Mix {
             campaign: id.to_owned(),
             characters: id.to_owned(),
             campaign_overrides: CampaignOverrides::default(),
+            multiplayer_characters: None,
         }
     }
 
     /// The axes in id order, with their names.
-    pub fn axes(&self) -> [(&'static str, &str); 12] {
+    pub fn axes(&self) -> [(&'static str, &str); Self::AXES.len()] {
         let c = &self.campaign_overrides;
         [
             ("hud", &self.hud),
@@ -142,6 +146,7 @@ impl Mix {
             ("campaign_vehicles", c.vehicles.as_deref().unwrap_or(&self.campaign)),
             ("campaign_bipeds", c.bipeds.as_deref().unwrap_or(&self.campaign)),
             ("campaign_gameplay", c.gameplay.as_deref().unwrap_or(&self.gameplay)),
+            ("multiplayer_characters", self.multiplayer_characters.as_deref().unwrap_or(&self.bipeds)),
         ]
     }
 
@@ -162,6 +167,7 @@ impl Mix {
             .into_iter()
             .filter(|(k, v)| match *k {
                 "campaign_gameplay" => *v != self.gameplay,
+                "multiplayer_characters" => *v != self.bipeds,
                 "characters" | "campaign_hud" | "campaign_weapons" | "campaign_vehicles" | "campaign_bipeds" => *v != self.campaign,
                 _ => true,
             })
@@ -171,7 +177,7 @@ impl Mix {
     }
 
     /// Reads a sandbox id: a plain id is that id on every axis; a `mix:` id
-    /// names six required axes and optional campaign choices, in any order.
+    /// names six required axes and optional mode-specific choices, in any order.
     pub fn parse(id: &str) -> std::result::Result<Self, String> {
         let Some(body) = id.strip_prefix(MIX_PREFIX) else {
             if id.is_empty() || id.contains([',', '=']) {
@@ -210,6 +216,7 @@ impl Mix {
             campaign_vehicles,
             campaign_bipeds,
             campaign_gameplay,
+            multiplayer_characters,
         ] = got
         else {
             let missing: Vec<&str> = Self::AXES
@@ -224,6 +231,7 @@ impl Mix {
             hud,
             weapons,
             vehicles,
+            multiplayer_characters: multiplayer_characters.filter(|id| *id != bipeds),
             bipeds,
             gameplay,
             campaign_overrides: CampaignOverrides {
@@ -249,6 +257,7 @@ impl Mix {
         m.bipeds = c.bipeds.clone().unwrap_or_else(|| self.campaign.clone());
         m.gameplay = c.gameplay.clone().unwrap_or_else(|| self.gameplay.clone());
         m.campaign_overrides.gameplay = None;
+        m.multiplayer_characters = None;
         m
     }
 
@@ -256,16 +265,19 @@ impl Mix {
     pub fn for_multiplayer(&self) -> Self {
         Self {
             campaign: self.hud.clone(),
-            characters: self.bipeds.clone(),
+            characters: self.multiplayer_characters.clone().unwrap_or_else(|| self.bipeds.clone()),
             campaign_overrides: CampaignOverrides::default(),
             ..self.clone()
         }
     }
 
-    /// Replace `native` in both the level's axes and its saved campaign choices.
+    /// Replace `native` in the level's axes and both modes' saved choices.
     pub fn resolve_native(mut self, native: &str) -> Self {
         let c = &mut self.campaign_overrides;
-        let overrides = [&mut c.hud, &mut c.weapons, &mut c.vehicles, &mut c.bipeds, &mut c.gameplay];
+        let overrides = [
+            &mut c.hud, &mut c.weapons, &mut c.vehicles, &mut c.bipeds, &mut c.gameplay,
+            &mut self.multiplayer_characters,
+        ];
         let axes = [
             &mut self.hud, &mut self.weapons, &mut self.vehicles, &mut self.bipeds,
             &mut self.gameplay, &mut self.campaign, &mut self.characters,
@@ -911,6 +923,7 @@ mod mix_tests {
             campaign: "halo2".into(),
             characters: "halo2".into(),
             campaign_overrides: CampaignOverrides::default(),
+            multiplayer_characters: None,
         };
         let id = m.id();
         assert_eq!(
@@ -927,6 +940,44 @@ mod mix_tests {
                 .id(),
             "mix:hud=d,weapons=c,vehicles=b,bipeds=a,gameplay=e,campaign=f"
         );
+    }
+
+    #[test]
+    fn multiplayer_cast_has_its_own_image_key_and_leaves_campaign_alone() {
+        let legacy = "mix:hud=halo2,weapons=halo2,vehicles=halo2,bipeds=halo1,gameplay=halo3,campaign=halo3";
+        let old = Mix::parse(legacy).unwrap();
+        assert_eq!(old.for_multiplayer().characters, "halo1");
+        let same = Mix::parse(&format!("{legacy},multiplayer_characters=halo1")).unwrap();
+        assert_eq!(same, old);
+        assert_eq!(same.id(), legacy);
+
+        let raw = format!("{legacy},multiplayer_characters=halo3");
+        let mix = Mix::parse(&raw).unwrap();
+        assert_eq!(mix.id(), raw);
+        assert!(Mix::parse(&format!("{raw},multiplayer_characters=halo2")).is_err());
+        assert_eq!(mix.for_campaign(), old.for_campaign());
+        assert_eq!(mix.for_campaign().id(), "halo3");
+
+        let mp = mix.for_multiplayer();
+        assert_eq!(mp.bipeds, "halo1");
+        assert_eq!(mp.characters, "halo3");
+        assert_ne!(mp.id(), old.for_multiplayer().id());
+        assert_eq!(mp.for_multiplayer(), mp);
+        assert_eq!(Mix::parse(&mp.id()).unwrap().for_multiplayer(), mp);
+    }
+
+    #[test]
+    fn native_multiplayer_cast_resolves_without_changing_player_or_campaign() {
+        let mut mix = Mix::uniform("halo2");
+        mix.multiplayer_characters = Some(NATIVE.into());
+        assert_eq!(mix.single(), None);
+        assert_eq!(mix.for_campaign().id(), "halo2");
+        assert_eq!(mix.clone().resolve_native("halo2").id(), "halo2");
+        let mp = mix.for_multiplayer().resolve_native("halo1");
+        assert_eq!(mp.characters, "halo1");
+        assert_eq!(mp.bipeds, "halo2");
+        assert_eq!(mp.for_multiplayer(), mp);
+        assert_eq!(Mix::parse(&mp.id()).unwrap(), mp);
     }
 
     #[test]

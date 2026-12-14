@@ -1228,6 +1228,31 @@ fn a_halo_2_foot_takes_sounds_and_effects_by_material() {
     built(d, &r).unwrap();
 }
 
+/// A projectile's impact effects go in its `foot` at Halo 2's kind `15 + response word`, per
+/// material, for the first and the potential word; a word Halo 2 has no impact arm for places
+/// none, and no placed effect writes no `foot`.
+#[test]
+fn a_projectiles_impact_effects_fill_the_foot_kind_of_their_response_word() {
+    let fx = |n: &str| TagKey::new(FourCC(*b"effe"), format!("halo3\\fx\\{n}"));
+    let hit = |material: &str, index: i16, words: [i64; 2], n: &str| ImpactEffect { material: material.into(), index, words, effect: fx(n) };
+    assert!(impact_foot(&[]).unwrap().is_none());
+    assert!(impact_foot(&[hit("dirt", 7, [6, 6], "dust")]).unwrap().is_none());
+    let (root, refs) = impact_foot(&[hit("dirt", 7, [0, 3], "dust"), hit("stone", 9, [2, 2], "spark")]).unwrap().unwrap();
+    let r = defs::from_built(h2(b"foot"), &root).unwrap();
+    let Some(Val::Block(kinds)) = r.at("effects") else { panic!("foot kinds") };
+    assert_eq!(kinds.len(), FOOT_KINDS);
+    let filled: Vec<(usize, usize)> = kinds
+        .iter()
+        .enumerate()
+        .filter_map(|(i, k)| match k.at("effects") {
+            Some(Val::Block(e)) if !e.is_empty() => Some((i, e.len())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(filled, [(15, 1), (17, 1), (18, 1)]);
+    assert!(refs.key(TagId(0xfc00_0000)).is_some());
+}
+
 // ---- first person: one slot per character -----------------------------------------
 
 /// A Halo 2 `first_person` element whose graph is the datum `n`.

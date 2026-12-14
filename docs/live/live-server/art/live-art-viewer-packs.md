@@ -71,8 +71,10 @@ bytes on the wire, ms to the first frame with the level and to fully
 textured; median of cold runs, then one warm) and, with the replay
 playing, draw calls, triangles and CPU ms per frame in `update()` and in
 `draw()` (three.js's submission, not GPU time), with AO on and off.
-`--profile` adds the functions the page spent its time in; `--census`
-the visible meshes; `--timeline` every request. `?perf` puts the scene on
+It also reports GPU ms per frame (a timer query) and the frames a second
+a paused view draws. `--profile` adds the functions the page spent its time in; `--census`
+the visible meshes; `--timeline` every request; `--why` what asks a paused
+view to redraw; `--pre JS` runs JS on the scene before measuring. `?perf` puts the scene on
 `window.h2Viewer`; the scene marks `h2-viewer:first-map-frame` and
 `h2-viewer:textured` with User Timing. On a 10-core Mac (cold, cache
 off; load times swing with the network, by a second or two):
@@ -103,6 +105,14 @@ three's per-object program checks (`getProgram`) between skinned and
 plain meshes in that pass. A campaign level with its AI is ~1900 draw
 calls, of which the AI's skinned meshes are about 450 (223 meshes, drawn
 and shadowed).
+
+A paused or resting view draws only what changed: ambient motion alone
+(water, weather, a model's clip running by itself) at about 30 frames a
+second (`AMBIENT_FRAME_MS` in `scene.ts`), nothing at all when the game's
+own animation pins every pose. A page opened on the 3D view loads the
+viewer's chunk at once and the other route chunks after the level's
+pictures (`web/src/index.tsx`). Numbers and what was left undone:
+[viewer perf, 2026-12-14](../../notes/2026-12-14-viewer-perf.md).
 
 `web/src/viewer/textures3d.ts` keeps both materials of every textured
 mesh (the look and the class material its primitive's `flat` names), so

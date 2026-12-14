@@ -591,7 +591,7 @@ fn halo1_options_page() {
                 "focus-0",
                 &[A],
                 vec![E::Open(crate::ui_kit::picker::NAME)],
-                "focus 0 Sandbox = Native",
+                "focus 0 All = Native",
             ),
             list_case(
                 "focus-0",
@@ -605,7 +605,7 @@ fn halo1_options_page() {
                 vec![E::Stepped(
                     "h1-options: right on row 0: game.sandbox -> Halo 1".into(),
                 )],
-                "focus 0 Sandbox = Halo 1",
+                "focus 0 All = Halo 1",
             ),
         ],
     );
