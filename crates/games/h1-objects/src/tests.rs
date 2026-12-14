@@ -4650,3 +4650,20 @@ fn scenery_variants_select_one_corresponding_render_and_collision_shape() {
         assert_eq!(tags::bytes::f32_at(&permutation.bytes, 8), 1.);
     }
 }
+
+/// A held trigger slower than a press cycle takes its period as the fire
+/// recovery, so presses fire no faster than Halo 1's rate; a fast one and
+/// one with no rate take none.
+#[test]
+fn a_slow_held_trigger_recovers_for_its_period() {
+    let trigger = |from: f32, to: f32| {
+        let mut t = vec![0u8; 0x114];
+        t[4..8].copy_from_slice(&from.to_le_bytes());
+        t[8..12].copy_from_slice(&to.to_le_bytes());
+        t
+    };
+    assert_eq!(crate::arsenal::held_recovery(&trigger(3.5, 3.5)), Some(1.0 / 3.5));
+    assert_eq!(crate::arsenal::held_recovery(&trigger(6.0, 10.0)), Some(0.1));
+    assert_eq!(crate::arsenal::held_recovery(&trigger(15.0, 15.0)), None);
+    assert_eq!(crate::arsenal::held_recovery(&trigger(0.0, 0.0)), None);
+}

@@ -529,6 +529,22 @@ fn single_shot(weapon_type: i16, flags: u32, barrel: usize) -> bool {
     flags & H1_TRIGGER_ONE_PER_PRESS != 0 || (weapon_type == SHOTGUN && barrel == 0)
 }
 
+/// A press and release takes two ticks, so presses cannot outrun a held
+/// barrel at this rate or above.
+const PRESS_RATE: f32 = 15.0;
+
+/// The fire recovery of a held (automatic) trigger slower than
+/// [`PRESS_RATE`]: the period of its faster rate. Halo 1 holds every trigger
+/// to its rate of fire whether held or pressed again; Halo 2 fires a held
+/// barrel on each new press unless its recovery (barrel `+0x20`) is still
+/// running, so without it the pistol (3.5 rounds a second) fires as fast as
+/// the trigger is pulled (V, a game run: 15 presses in 60 ticks fired 10
+/// rounds, 6 with the recovery; held, 8 both ways).
+pub fn held_recovery(trigger: &[u8]) -> Option<f32> {
+    let rate = f32::from_bits(u32_at(trigger, 4)).max(f32::from_bits(u32_at(trigger, 8)));
+    (rate > 0.0 && rate < PRESS_RATE).then(|| rate.recip())
+}
+
 /// Halo 2 trigger inputs for an ordinary weapon. The rebuild also knows the
 /// weapon type, which distinguishes the shotgun from an automatic rifle.
 pub fn h2_triggers(h1: &[Vec<u8>]) -> Vec<TriggerWords> {
@@ -725,6 +741,9 @@ pub fn weapon(w: &h1::Weapon, b: &[u8], parts: &WeaponParts) -> Result<Block> {
                 recovery = rate.recip();
                 word(&mut e, "fire_recovery_time", recovery.to_bits())?;
             }
+        } else if let Some(r) = held_recovery(&trig[i]) {
+            recovery = r;
+            word(&mut e, "fire_recovery_time", recovery.to_bits())?;
         }
         if parts.vehicle {
             vehicle_barrel(&mut e, w, i, recovery)?;

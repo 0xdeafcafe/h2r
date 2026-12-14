@@ -202,6 +202,13 @@ charged trigger taps barrel 0 and discharges the last barrel, including the
 single-barrel fuel rods; H2 checks its charging action at `0xfe955`, and the
 charging effect comes from H1 trigger `+5c`.
 
+A held trigger slower than 15 rounds a second takes the period of its
+faster rate as the barrel's fire recovery (`arsenal::held_recovery`). Halo 1
+holds a trigger to its rate whether held or pressed again; Halo 2 fires a
+held barrel on each new press once its recovery has run, so the pistol
+(3.5 rounds/s) needs it. A press and release takes two ticks, so a faster
+trigger needs none.
+
 An energy weapon's barrels name no magazine. H1's plasma pistol has one
 magazine holding nothing (initial, maximum and loaded maximum 0), and both
 triggers name it with 0 rounds a shot; heat and battery age limit the
