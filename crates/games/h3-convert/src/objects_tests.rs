@@ -79,6 +79,43 @@ fn the_object_header_is_its_type_bounding_sphere_and_model() {
 }
 
 #[test]
+fn explicit_prop_shadow_policy_requires_the_source_caster_flag_clear() {
+    let mut refs = Refs::new();
+    let hlmt = refs.id(&TagKey::new(FourCC(*b"hlmt"), "halo3\\objects\\test\\test"));
+    let mode = refs.id(&TagKey::new(FourCC(*b"mode"), "halo3\\objects\\test\\test"));
+    for (policy, flags, expected) in [(0u16, 0u16, 0), (1, 0, 0), (2, 0x2000, 2), (2, 1, 0), (3, 0, 0)] {
+        let mut bytes = with_ref(header::LEN, header::MODEL, b"hlmt", 0xe174_0003);
+        bytes[2..4].copy_from_slice(&flags.to_be_bytes());
+        bytes[0x18..0x1a].copy_from_slice(&policy.to_be_bytes());
+        let h = Header::read(&bytes, "prop").unwrap();
+        for group in [b"bloc", b"scen", b"mach", b"ctrl"] {
+            let root = object_root(group, &h, hlmt, mode).unwrap();
+            assert_eq!(u16_at(&root.bytes, 0x18), expected, "{} flags {flags:#x} policy {policy}", FourCC(*group));
+            assert_eq!(u16_at(&root.bytes, 2), 0, "unrelated source flags must stay out");
+        }
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 and Halo 2 discs"]
+fn disc_last_resort_coil_keeps_its_shadow_policy_and_range() {
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "zanzibar").unwrap();
+    let source = crate::materials::read_globals(&mut set.main).unwrap();
+    let globals = crate::materials::globals(&crate::tests::disc_halo2_globals(), &source);
+    let path = r"objects\gear\human\military\fusion_coil\fusion_coil";
+    let id = set.main.find_tag(path, h3_map::FourCc::new("bloc").unwrap()).unwrap();
+    let obj = convert_object(&mut set, id, "halo3\\", &globals).unwrap();
+    let prop = obj.tags.iter().find(|t| t.key == obj.key).unwrap();
+    let model = obj.tags.iter().find(|t| t.key.group.0 == *b"hlmt").unwrap();
+    assert_eq!(u16_at(&prop.root.bytes, 0x18), 2);
+    assert_eq!(u16_at(&model.root.bytes, 0x4c), 0);
+    assert_eq!(f32_at(&model.root.bytes, 0x34 + 4 * 4), 10.0);
+    prop.to_store().unwrap();
+    model.to_store().unwrap();
+}
+
+#[test]
 fn the_model_references_are_checked_by_group() {
     let mut b = vec![0xffu8; hlmt::LEN];
     for (at, g, d) in [(hlmt::RENDER, b"mode", 1u32), (hlmt::COLLISION, b"coll", 2), (hlmt::PHYSICS, b"phmo", 4)] {
@@ -190,12 +227,12 @@ fn render_model() -> crate::model::RenderModel {
 }
 
 #[test]
-fn unit_shadow_lod_uses_the_source_detail_distance_in_the_last_halo2_slot() {
+fn shadow_lod_uses_the_source_detail_distance_in_the_last_halo2_slot() {
     let key = TagKey::new(FourCC(*b"hlmt"), "halo3\\objects\\test\\test");
     let h1 = model::to_halo1(&render_model(), false).unwrap();
     let mode = Refs::new().id(&TagKey::new(FourCC(*b"mode"), key.path.clone()));
     let convert = |source: &[u8]| {
-        hlmt_root_edited(&h1, mode, None, None, None, &[], &mut |r| unit_shadow_lod(r, source, &key))
+        hlmt_root_edited(&h1, mode, None, None, None, &[], &mut |r| shadow_lod(r, source, &key))
     };
     let mut source = [0u8; 0x50];
     assert!(convert(&source[..0x4f]).is_err());
@@ -252,7 +289,7 @@ fn an_object_root_is_its_halo2_type_with_the_model_as_its_predicted_resource() {
     let mut refs = Refs::new();
     let hlmt = refs.id(&TagKey::new(FourCC(*b"hlmt"), "halo3\\objects\\test\\test"));
     let mode = refs.id(&TagKey::new(FourCC(*b"mode"), "halo3\\objects\\test\\test"));
-    let h = Header { object_type: 6, bounding_radius: 2.5, bounding_offset: [1.0, 2.0, 3.0], model: None };
+    let h = Header { object_type: 6, always_cast_shadow: false, bounding_radius: 2.5, bounding_offset: [1.0, 2.0, 3.0], model: None };
     for (group, ty) in [(b"scen", SCENERY_TYPE), (b"mach", MACHINE_TYPE), (b"bloc", CRATE_TYPE)] {
         let root = object_root(group, &h, hlmt, mode).unwrap();
         assert_eq!(u16_at(&root.bytes, 0), ty as u16, "{}", FourCC(*group));
@@ -308,6 +345,19 @@ fn box_bsp(lo: [f32; 3], hi: [f32; 3]) -> Bsp {
             .collect(),
         ..Bsp::default()
     }
+}
+
+#[test]
+fn debris_requires_one_freely_moving_body() {
+    use crate::physics_shapes::BodyMotion;
+    let body = BodyMotion { motion: Some(2), mass: 6.0, ..Default::default() };
+    assert!(debris_body(1, &body));
+    assert!(!debris_body(2, &body));
+    assert!(!debris_body(1, &BodyMotion { motion: None, ..body }));
+    assert!(!debris_body(1, &BodyMotion { phantoms: 1, ..body }));
+    assert!(!debris_body(1, &BodyMotion { motors: 1, ..body }));
+    assert!(!debris_body(1, &BodyMotion { mass: 0.0, ..body }));
+    assert!(!debris_body(1, &BodyMotion { mass: f32::NAN, ..body }));
 }
 
 fn crate_collision(bsp: Bsp) -> Collision {
@@ -1096,5 +1146,71 @@ fn disc_cortana_targets_keep_collision_and_authored_shields() {
                 hlmt.to_store().unwrap();
             }
         }
+    }
+}
+
+#[test]
+#[ignore = "reads the two Floodgate sky parents and the portal from the Halo 3 disc"]
+fn disc_floodgate_binds_the_portal_to_each_sky_and_preserves_invalid_rows() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "050_floodvoi").unwrap();
+    let scnr_id = set.main.singleton(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+    let scnr = set.main.read_typed(scnr_id).unwrap();
+    let src = crate::scenario::read(&set.main, &scnr.root, set.main.tag_name(scnr_id).unwrap()).unwrap();
+    let mut children = src.sky_attachments;
+    for (slot, index) in [(0, 126), (2, 181)] {
+        let parent = src.skies[slot].as_ref().unwrap();
+        let id = set.main.find_tag(&parent.path, h3_map::FourCc::new("scen").unwrap()).unwrap();
+        let row = children.iter_mut().find(|a| a.scenery_index == index).unwrap();
+        assert_eq!(row.sky_index, slot);
+        assert_eq!(row.parent_marker, "portal");
+        let (sky, bound) = convert_sky_with_children(
+            &mut set, id, "halo3\\", [0.; 3], std::slice::from_ref(row),
+        ).unwrap();
+        assert_eq!(bound, BTreeSet::from([index]), "{:?}", sky.losses);
+        assert!(sky.materials.iter().any(|k| k.group.0 == *b"rmsh" && k.path.ends_with(r"\portal_core@none")), "{:?}", sky.materials);
+        let attached = sky.tags.iter().find(|t| t.key.group.0 == *b"mode").unwrap();
+        assert!(attached.key.path.ends_with("_attached_strips"));
+        for tag in &sky.tags {
+            tag.to_store().unwrap();
+        }
+        row.parent_marker = "nonexistent_sky_socket".into();
+        let (base, bound) = convert_sky_with_children(
+            &mut set, id, "halo3\\", [0.; 3], std::slice::from_ref(row),
+        ).unwrap();
+        assert!(bound.is_empty());
+        assert!(base.losses.iter().any(|(k, why)| k == &row.child.key("halo3\\")
+            && why.contains(&format!("sky attachment for scenery {index}:"))));
+        let original = base.tags.iter().find(|t| t.key.group.0 == *b"mode").unwrap();
+        assert_ne!(original.key, attached.key);
+        let bytes = |m: &Out| m.raw.iter().map(|(b, _)| b.len()).sum::<usize>();
+        assert!(bytes(original) < bytes(attached));
+    }
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_workertown_binds_the_ark_at_node_zero_and_keeps_the_other_sky_mask() {
+    let Some(path) = crate::tests::iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "050_floodvoi").unwrap();
+    let scnr_id = set.main.singleton(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+    let scnr = set.main.read_typed(scnr_id).unwrap();
+    let src = crate::scenario::read(&set.main, &scnr.root, set.main.tag_name(scnr_id).unwrap()).unwrap();
+    let row = src.sky_attachments.iter().find(|a| a.scenery_index == 180).unwrap();
+    assert_eq!((row.sky_index, row.parent_marker.as_str(), row.connection_marker.as_str()), (2, "ark", "ark_object"));
+    assert!(row.unsupported.is_none());
+    let other = src.sky_attachments.iter().find(|a| a.scenery_index == 92).unwrap();
+    assert_eq!(other.bsp_mask, 0x28);
+    assert!(other.unsupported.as_deref().unwrap().contains("BSP mask"));
+    let parent = src.skies[row.sky_index].as_ref().unwrap();
+    let id = set.main.find_tag(&parent.path, h3_map::FourCc::new("scen").unwrap()).unwrap();
+    let children: Vec<_> = src.sky_attachments.iter().filter(|a| a.sky_index == row.sky_index).cloned().collect();
+    let (sky, bound) = convert_sky_with_children(&mut set, id, "halo3\\", [0.; 3], &children).unwrap();
+    assert_eq!(bound, BTreeSet::from([180, 181]), "{:?}", sky.losses);
+    for shader in [r"\ark_dome@none", r"\portal_core@none"] {
+        assert!(sky.materials.iter().any(|m| m.path.ends_with(shader)), "{shader}: {:?}", sky.materials);
+    }
+    for tag in &sky.tags {
+        tag.to_store().unwrap();
     }
 }

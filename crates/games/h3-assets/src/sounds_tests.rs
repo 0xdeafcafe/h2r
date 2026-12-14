@@ -201,6 +201,45 @@ fn a_48_khz_sound_is_resampled_to_44_1() {
 }
 
 #[test]
+fn half_rate_keeps_the_declared_sample_window_without_resampling() {
+    // A silent mono frame. 43 bits, shared 512-sample block, gain 0,
+    // start trim 512, no end trim, fill, reserved or coefficient bits.
+    let mut bytes = vec![0; xma::PACKET_BYTES];
+    bytes[0] = 1 << 2;
+    let frame = (43u64 << 49) | (1 << 48) | (0b111 << 36);
+    bytes[4..12].copy_from_slice(&frame.to_be_bytes());
+    let normal = xma::Format {
+        channels: 1,
+        sample_rate: 44_100,
+    };
+    assert_eq!(xma::decode(&bytes, &normal).unwrap().frames(), 0);
+
+    let mut s = sound(0, 0, 1);
+    let p = &mut s.ranges[0].permutations[0];
+    p.sample_size = 128;
+    p.chunks.push(Chunk {
+        offset: 0,
+        size: bytes.len() as u32,
+        flags: 0,
+        buffer_start: 384,
+        buffer_end: 512,
+    });
+    let out = convert(&s, |_| Ok(bytes.clone())).unwrap();
+    assert_eq!(out.sound.header[snd::SAMPLE_RATE], 0);
+    assert_eq!(out.report.rates, (22_050, 22_050));
+    assert_eq!(out.report.permutations[0].frames, 128);
+    assert_eq!(out.report.longest_ms(), 5);
+    assert!(out.report.notes.is_empty());
+
+    s.ranges[0].permutations[0].sample_size = 127;
+    let err = convert(&s, |_| Ok(bytes.clone())).unwrap_err().to_string();
+    assert!(err.contains("inconsistent half-rate sample range"), "{err}");
+    s.ranges[0].permutations[0].chunks[0].buffer_end = 511;
+    let err = convert(&s, |_| Ok(bytes.clone())).unwrap_err().to_string();
+    assert!(err.contains("decoded length disagrees"), "{err}");
+}
+
+#[test]
 fn a_sound_in_another_codec_is_a_named_error() {
     let mut s = sound(1, 1, 1);
     s.codec.compression = 1;
@@ -397,6 +436,65 @@ const ENVIRONMENTS: [&str; 2] = [
     "sound\\dsp_effects\\reverbs\\halo_3_presets\\cpaul_jungle4",
     "sound\\dsp_effects\\reverbs\\halo_3_presets\\jay_hallway",
 ];
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_half_rate_sounds_keep_source_samples_and_duration() {
+    use crate::sounds::SoundSource;
+    use crate::store::MemorySink;
+    use h3_map::sound::Gestalt;
+
+    let path = crate::tests::iso_path().expect("set H3_ISO");
+    let mut sink = MemorySink::default();
+    let mut total_frames = 0;
+    for (stem, prefix, tags) in [
+        (
+            "020_base",
+            r"sound\dialog\combat\arbiter\20_cry",
+            &[
+                ("dth", 8, 888),
+                ("dth_fall", 5, 2153),
+                ("dth_hdsht", 9, 981),
+                ("dth_mjr", 4, 1056),
+                ("dth_slnt", 9, 684),
+            ][..],
+        ),
+        (
+            "riverworld",
+            r"sound\levels\riverworld",
+            &[("bluebeacon_h3", 1, 3610)][..],
+        ),
+    ] {
+        let mut set = h3_map::disc::open_set(
+            || std::fs::File::open(&path).map(std::io::BufReader::new),
+            stem,
+        )
+        .unwrap();
+        let play = set.main.play().unwrap();
+        let zone = set.main.zone().unwrap();
+        let gestalt = Gestalt::read(&mut set.main).unwrap();
+        for &(leaf, count, longest_ms) in tags {
+            let name = format!(r"{prefix}\{leaf}");
+            let id = set
+                .main
+                .find_tag(&name, h3_map::FourCc::new("snd!").unwrap())
+                .unwrap();
+            let src = SoundSource::read(&mut set, &zone, &play, &gestalt, id).unwrap();
+            let report = src.convert().unwrap().store(&mut sink).unwrap().report;
+            assert_eq!(report.rates, (22_050, 22_050), "{name}");
+            assert_eq!(report.permutations.len(), count, "{name}");
+            assert_eq!(report.longest_ms(), longest_ms, "{name}");
+            assert!(report.notes.is_empty(), "{name}");
+            for p in report.permutations {
+                assert_eq!(p.channels, (1, 1), "{name}");
+                assert_eq!(p.frames, p.sample_size as usize, "{name}");
+                assert_eq!(p.padded, 0, "{name}");
+                total_frames += p.frames;
+            }
+        }
+    }
+    assert_eq!(total_frames, 584_448);
+}
 
 /// Guardian's two background sounds and every sound they name convert and
 /// store; the loops are stereo 44.1 kHz in whole ADPCM blocks with no

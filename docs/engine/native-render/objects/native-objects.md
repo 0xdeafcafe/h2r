@@ -459,6 +459,8 @@ The method for comparing the walk with `impl.render.native=off` is in [notes/nat
 | `0x00165f16` (`points::FIRST_PERSON_RENDER`) | One local player's first-person weapon and arms, after the transparents, with their own projection (camera `0x0023c110`, FOV `0x00187130`). |
 | `0x0003ddd0`, `[0x00509434]`, body `+0xcc` | The per-object render-state (lighting) cache: records of `0x100` bytes, lit per frame by `0x0003dfe0`, lighting at `+0x44..` and `+0xc0..` (layout not read; [notes/pipelined-render.md](../../render-bridge/notes/pipelined-render.md)). |
 
+For opaque layer-3 objects, `native_render::surface_fog::install` supplies the level's camera atmosphere once per run. The vertex program reconstructs the skinned position from the view's clip rows before pixel snapping (`object_surface.wgsl`). The fragment applies extinction and inscattered light in exposed linear colour, preserving alpha and depth. The sky, first-person views, blended layers and mirror replays keep their own fog.
+
 ### Layer-3 masks
 
 Items the walk does not take are planned by the layer observer before the layer draw and paired with their indexed D3D submissions, under the same plan rules as the world (`LAYER_DRAW`, an opaque point).

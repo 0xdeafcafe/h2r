@@ -44,8 +44,9 @@ pub fn light_wgsl() -> String {
     // the water's view block.
     let core = crate::lights::LIGHTS_CORE_WGSL.replace("@group(0) @binding(4)", &format!("@group(0) @binding({VIEW_BINDING})"));
     format!(
-        "{}\n{core}\n{}\n@group(1) @binding({LIGHT_BINDING}) var water_sh: texture_2d_array<f32>;\n@group(1) @binding({}) var water_sh_sampler: sampler;\n@group(1) @binding({ATMOSPHERE_BINDING}) var<uniform> water_atmosphere: H3Atmosphere;\n{}",
+        "{}\n{core}\n{}\n{}\n@group(1) @binding({LIGHT_BINDING}) var water_sh: texture_2d_array<f32>;\n@group(1) @binding({}) var water_sh_sampler: sampler;\n@group(1) @binding({ATMOSPHERE_BINDING}) var<uniform> water_atmosphere: H3Atmosphere;\n{}",
         shaders::psh::LIGHTMAP_WGSL,
+        native_render::surface_fog::WGSL,
         crate::ATMOSPHERE,
         LIGHT_BINDING + 1,
         r#"
@@ -297,11 +298,19 @@ pub fn draw(
     // The eye under a surface at the frame's tick (the wave query): the
     // surface seen from below and the full-screen stage fog with the
     // level's underwater setting. Above water the blocks are unchanged.
-    let active = native_render::water::under::active(native_render::water::sim::bodies(), water.underwater(), eye, native_render::sun_live::noted_tick());
+    let daylight = native_render::water::Daylight::now();
+    let mut active = native_render::water::under::active(native_render::water::sim::bodies(), water.underwater(), eye, native_render::sun_live::noted_tick());
+    if let (Some(_), Some(a)) = (daylight, &mut active) {
+        // Both sides of the surface must use the same underwater fog.
+        a.fog = native_render::atmosphere::fog_colour(a.fog);
+    }
     let blocks = water
         .looks()
         .map(|(l, curves)| {
             let mut block = native_render::water::look_block(l, time, exposure, mode, eye, curves);
+            if let Some(day) = daylight {
+                day.set_look(&mut block);
+            }
             native_render::water::under::set_look(&mut block, active.as_ref());
             block
         })
@@ -313,7 +322,10 @@ pub fn draw(
     let reach = water.lit_bounds(visible);
     let taken = crate::lights::for_water(&crate::lights::current(), &reach);
     stats::note(crate::lights::current().len(), taken.len());
-    let lights = crate::lights::bytes(&taken, [eye[0], eye[1], eye[2]], None, false, crate::day::Day::now(false));
+    // h3_scatter already turns and tints the inscatter. Keep that one
+    // operation when Studio holds the scene without shadow cascades.
+    let day = daylight.map(|d| crate::day::Day { from: d.authored, to_sun: d.to_sun, tint: d.ambient }).or_else(|| crate::day::Day::now(false));
+    let lights = crate::lights::bytes(&taken, [eye[0], eye[1], eye[2]], None, false, day);
     // The effects the engine made since the last draw that land on the
     // water start ripples.
     let contacts = native_render::water::ripple::take_contacts();

@@ -119,3 +119,24 @@ fn the_log_is_written_whole() {
     let text = std::fs::read_to_string(path).unwrap();
     assert!(text.contains("== guardian ==") && text.contains("row halo3"));
 }
+
+#[test]
+fn a_sound_index_is_local_to_the_map_but_the_missing_take_is_shared() {
+    let mut console = Console::default();
+    let mut r = MapReport::default();
+    let sound = TagKey::new(FourCC(*b"snd!"), r"halo3\sound\voice");
+    let missing = |n| format!("no sound samples: voice: empty resource {n}, no populated entry in the disc index");
+    r.errors.push((sound, missing(786)));
+    assert!(console.digest(&r, false).console.join("\n").contains("resource 786"));
+    r.stem = "other".into();
+    r.errors[0].1 = missing(1305);
+    let next = console.digest(&r, false);
+    assert!(!next.console.join("\n").contains("resource 1305"));
+    assert!(next.log.join("\n").contains("resource 1305"));
+    assert!(console.digest(&r, true).console.join("\n").contains("resource 1305"));
+    r.errors[0].1 = "no sound samples: voice: empty resource 1305, no disc index".into();
+    assert!(console.digest(&r, false).console.join("\n").contains("no disc index"));
+    r.errors[0].1 = "XMA2: bitstream ends early (bit 798)".into();
+    assert!(console.digest(&r, false).console.join("\n").contains("bit 798"));
+    assert_eq!(r.errors.len(), 1);
+}

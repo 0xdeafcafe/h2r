@@ -322,7 +322,7 @@ fn the_look_block_carries_the_slope_layers_and_the_cube_flag() {
     let b = look_block(&l, 10.0, 1.0, Mode::Full, [0.0; 3], [0.0; 2]);
     assert_eq!(b[4 * 24 + 1], 0.6);
     assert_eq!(&b[4 * 25..4 * 26], &[0.3, 0.5, 0.48, 0.1]);
-    assert_eq!(&b[4 * 26..], &[1.0; 4]);
+    assert_eq!(&b[4 * 26..4 * 27], &[1.0; 4]);
     assert_eq!((b[4 * 24], b[4 * 14 + 1]), (1.0, 1.0), "a cube look takes Planar's row");
     let b = look_block(&l, 10.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
     assert_eq!(b[4 * 14 + 1], 0.0);
@@ -348,9 +348,26 @@ fn the_displacement_chops_by_its_lean() {
     assert!((d[0] - 0.05 * 0.5).abs() < 1e-6, "back: the backward choppiness");
     assert!((d[1] - 0.1 * 0.4).abs() < 1e-6);
     assert!((d[2] - 0.15 * 0.5).abs() < 1e-6, "up times the shape");
+    // Both axes contribute to the area, irrespective of handedness.
+    for scale in [[4.0, 9.0], [9.0, -4.0]] {
+        let scaled = displace(&Wave { scale, ..w });
+        assert!((scaled[2] - d[2] / 3.0).abs() < 1e-6);
+    }
+    assert_eq!(displace(&Wave { scale: [0.0, 4.0], ..w }), [0.0; 3]);
     let ahead = displace(&Wave { main: [-0.1, 0.0, 0.0], ..w });
     assert!((ahead[0] + 0.05).abs() < 1e-6, "ahead: the forward choppiness");
     assert_eq!(displacement_texel([0.0, 1.0, 0.5], [0.5, 0.4, 0.3]), [0.2, -0.25, 0.0]);
+}
+
+#[test]
+fn height_foam_saturates_the_range_before_dividing() {
+    for top in [0.0, 0.296, 0.4, 0.401] {
+        assert_eq!(auto_foam(0.0, top, 0.4, 2.0), 0.0, "still water, top {top}");
+        assert_eq!(auto_foam(-0.1, top, 0.4, 2.0), 0.0, "trough, top {top}");
+    }
+    assert_eq!(auto_foam(0.4, 0.4, 0.4, 2.0), 0.0, "zero range");
+    assert!((auto_foam(0.9, 1.8, 0.4, 2.0) - 0.25).abs() < 1e-6, "range saturates at one");
+    assert!((auto_foam(0.6, 0.8, 0.4, 2.0) - 0.25).abs() < 1e-6, "short range");
 }
 
 /// The light through the water dies with the ray's length, the drop's as
@@ -379,7 +396,7 @@ fn the_water_composes_scene_refraction_reflection_and_foam() {
 fn a_lamp() -> Lamp {
     Lamp {
         position: [0.0, 0.0, 4.0],
-        axis: [0.0, 0.0, 1.0],
+        axis: [0.0, 0.0, -1.0],
         colour: [1.0, 0.5, 0.25],
         scale: 8.0,
         offset: 4.0,
@@ -402,6 +419,8 @@ fn a_lamp_lights_by_its_reach_cone_and_cosine() {
     // d = 1: reach 8 / 5 - 1 = 0.6, cone 1, cosine 1.
     let e = lamp(&l, [0.0, 0.0, 3.0], [0.0, 0.0, 1.0]);
     assert!((e[0] - 0.6).abs() < 1e-6 && (e[1] - 0.3).abs() < 1e-6 && (e[2] - 0.15).abs() < 1e-6, "{e:?}");
+    // Same reach and cosine behind the lamp, outside its cone.
+    assert_eq!(lamp(&l, [0.0, 0.0, 5.0], [0.0, 0.0, -1.0]), [0.0; 3]);
     // 45 degrees off the axis: the cone term is (1 / sqrt 2)^2 = 0.5 and
     // the cosine to the normal 1 / sqrt 2; d^2 = 2.
     let off = lamp(&l, [1.0, 0.0, 3.0], [0.0, 0.0, 1.0]);
@@ -460,6 +479,12 @@ fn the_water_module_is_valid_and_composes_as_the_reference_does() {
     let flat: String = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
     // fogged: lit * extinction + inscatter * exposure; with_lamps: + lamps * bank * (1 - foam).
     assert!(flat.contains("lit * v.fog_extinction + v.fog_inscatter * exposure + lamps * (bank * (1.0 - amount))"), "the fragment stage's composition");
+    assert!(flat.contains("let area = abs(look.displ_xform.x * look.displ_xform.y);"));
+    assert!(flat.contains("let k = i.water.x / sqrt(area);"));
+    // The undamped crest and painted foam are independent of the bank.
+    assert!(flat.contains("top = 0.5 * k * look.displ_range.z * (look.waves.x + look.waves.y);"));
+    assert!(flat.contains("let span = clamp(v.foam.w - look.foam.x, 0.0, 1.0);"));
+    assert!(flat.contains("let painted = textureSample(shape_map, clamped_map, v.foam.xy).b;"));
     // lit_by: the water's colour times its coefficient times the irradiance.
     assert!(flat.contains("lamps = colour * look.colour.x * water_dynamic(v.world, n);"));
     for name in ["water_light", "water_dynamic", "water_fog"] {
@@ -480,6 +505,62 @@ fn the_look_block_carries_no_dynamic_lights() {
     let off = look_block(&l, 0.0, 1.0, Mode::Retail, [0.0; 3], [0.0; 2]);
     assert_eq!(off[4 * 17 + 3], 1.0);
     assert_eq!(off[4 * 17 + 2], 0.0);
+}
+
+#[test]
+fn water_daylight_changes_only_baked_terms() {
+    use crate::atmosphere::{Look as AirLook, model, sky_tint};
+    use crate::day_cycle::Light;
+
+    let air = AirLook::default();
+    let tables = model::Tables::new(model::Air::of(&air));
+    let tag = [0.8, 0.0, 0.6];
+    let sky = |sun| sky_tint(&tables, sun, tag, air.repaint, [0.01, 0.02, 0.03]);
+    let original = look_block(&look(), 3.5, 1.0, Mode::Full, [2.0; 3], [1.0, 2.0]);
+    assert_eq!(&original[4 * 27..], &[1.0; 12]);
+    assert!(Daylight::of(&sky(tag), &Light::sun(tag), 1.0, false).is_none());
+
+    let night = sky([0.0, 0.0, -1.0]);
+    let mut light = Light::sun(night.to_sun);
+    light.weight = 0.0;
+    let day = Daylight::of(&night, &light, 1.0, false).unwrap();
+    let mut block = original;
+    day.set_look(&mut block);
+    assert_eq!(&block[..4 * 27], &original[..4 * 27]);
+    assert_eq!(block[108..111], night.mean());
+    assert!(block[108..111].iter().all(|&c| c < 1.0));
+    assert_eq!(block[112..115], night.haze);
+    assert_eq!(block[116..119], [0.0; 3]);
+
+    light.moon = Some([0.4, 0.52, 1.0]);
+    light.weight = 0.04;
+    let moon = Daylight::of(&night, &light, 1.0, true).unwrap();
+    assert_eq!(moon.direct, [0.4 * 0.04, 0.52 * 0.04, 0.04]);
+    assert_eq!(moon.horizon, night.fog([1.0; 3]));
+
+    let pitch = 1.096_594_7f32.to_radians();
+    let dusk = sky([pitch.cos(), 0.0, pitch.sin()]);
+    let low = Daylight::of(&dusk, &Light::sun(dusk.to_sun), 1.0, false).unwrap();
+    assert_eq!(low.direct, dusk.light);
+    assert!(1.0 > low.direct[0] && low.direct[0] > low.direct[1] && low.direct[1] > low.direct[2]);
+    assert_ne!(low.direct, low.ambient);
+}
+
+#[test]
+fn water_daylight_leaves_live_scene_samples_alone() {
+    let flat: String = WGSL.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(flat.contains("let light = baked * look.ambient.rgb;"));
+    assert!(flat.contains("let light_level = dot(baked,"));
+    assert!(flat.contains("let sky = cube_rgb * min(cube.a, look.colour.z) * look.horizon.rgb;"));
+    assert!(flat.contains("pow(clamp(light_level - look.colour.w, 0.0, 1.0), 2.0) * look.direct.rgb;"));
+    assert!(flat.contains("let refraction = mix(water_body, scene,"));
+    assert!(flat.contains("if (xps_ssr.eye.w > 0.5) { base = probe.rgb; }"));
+    assert!(flat.contains("got = mix(base, h.rgb, h.a);"));
+    assert!(flat.contains("select(cube.rgb * look.horizon.rgb, probe.rgb, live)"));
+    assert!(flat.contains("let banked = mix(behind, water, bank);"));
+    assert_eq!(flat.matches("look.ambient").count(), 1);
+    assert_eq!(flat.matches("look.horizon").count(), 2);
+    assert_eq!(flat.matches("look.direct").count(), 1);
 }
 
 /// Under Full a fragment at a lake mirror's height reads the mirror

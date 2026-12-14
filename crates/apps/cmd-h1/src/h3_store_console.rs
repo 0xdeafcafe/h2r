@@ -64,6 +64,20 @@ pub fn sound_note(note: &str) -> Option<String> {
     if kept.is_empty() { None } else { Some(format!("{head}: {}", kept.join("; "))) }
 }
 
+// A zone resource index only identifies a slot within one source map.
+// Compare the reason without that number when the disc index found no
+// samples. Keep the original text in the log and in each map's receipt.
+fn missing_sound(why: &str) -> Option<&str> {
+    if let Some((reason, slot)) = why
+        .strip_suffix(", no populated entry in the disc index")
+        .and_then(|s| s.rsplit_once(": empty resource "))
+        && slot.parse::<u32>().is_ok()
+    {
+        return Some(reason);
+    }
+    None
+}
+
 impl Console {
     /// Whether `id` is new to this import; remembers it.
     pub fn first(&mut self, id: String) -> bool {
@@ -94,7 +108,13 @@ impl Console {
         for (key, why) in &report.errors {
             // A texture pack's loss names the map by its path; the same
             // path in another map's pack is the same loss.
-            let id = if why.starts_with("texture pack: ") { format!("error\t{why}") } else { format!("error\t{key}\t{why}") };
+            let id = if why.starts_with("texture pack: ") {
+                format!("error\t{why}")
+            } else if let Some(reason) = missing_sound(why).filter(|_| key.group == map::FourCC(*b"snd!")) {
+                format!("empty-sound\t{key}\t{reason}")
+            } else {
+                format!("error\t{key}\t{why}")
+            };
             let new = self.first(id);
             detail(&mut log, &mut shown, format!("  {key}: {why}"), new);
         }

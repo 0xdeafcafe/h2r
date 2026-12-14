@@ -39,6 +39,7 @@
 
 pub mod ai;
 mod bsp;
+mod map_cache;
 pub mod bots;
 pub mod calls;
 mod edits;
@@ -252,6 +253,7 @@ pub fn install(agent: &Agent, bots: Box<dyn Bots>, probe: Option<SessionProbe>) 
     add(method::SPAWN, Access::Act, Sim::spawn);
     add(method::BSP_SWITCH, Access::Act, Sim::bsp_switch);
     add(method::BSPS, Access::Read, Sim::bsps);
+    add(method::MAP_CACHE, Access::Read, Sim::map_cache);
     add(method::AUDIO_PLAY, Access::Act, Sim::audio_play);
     add(method::OBJECT_ANIMATE, Access::Act, Sim::object_animate);
     add(method::RECORDING_PLAY, Access::Act, Sim::recording_play);
@@ -656,6 +658,10 @@ impl Sim {
             unavailable("no tag lookup here (the game has no edit.* tags)".to_string())
         })?;
         tags.find(tag, among).map_err(invalid)
+    }
+
+    fn map_cache(&mut self, _v: Value, ctx: &mut GameCtx<'_>) -> R {
+        ctx.with_guest(|m| map_cache::read(m))
     }
 
     /// `sim.bsps {}`: the loaded and active structure BSP and how many the

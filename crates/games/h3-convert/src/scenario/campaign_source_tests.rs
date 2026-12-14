@@ -128,7 +128,7 @@ fn disc_campaign_source_scenarios() {
         };
         let c = convert(map, &mission, &opening, &level).unwrap_or_else(|e| panic!("{stem}: {e}"));
         match stem {
-            "020_base" => crows_nest::check(&c.root, map, &mission, opening.script_pitch),
+            "020_base" => crows_nest::check(&c, map, &mission, opening.script_pitch),
             "030_outskirts" => tsavo::check(&c.root, map, &mission, opening.script_pitch),
             "040_voi" => storm::check(&c, map, &mission, opening.script_pitch),
             "110_hc" => cortana::check(&c.root, map, &mission, opening.script_pitch),

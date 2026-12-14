@@ -908,10 +908,19 @@ pub fn with_look(root: &Block, look: &Look) -> Result<Block, String> {
     let (size, alpha) = (look.size.map(|(s, f)| (quantize(s), f)), look.alpha.map(|(s, f)| (quantize(s), f)));
     let d = Defs::builtin().group(FourCC(*b"prt3")).ok_or("no Halo 2 prt3 definition")?;
     let mut r = defs::from_built(d, root).map_err(|e| e.to_string())?;
+    // The shared particle stem supplies the age and any random frame.
+    // Each variant must also request the inputs its own properties read
+    // at +0x98 (0x0022456a), including spin in the per-particle callback.
+    let Some(&Val::Int(mut mask)) = r.at("input_mask") else { return Err("prt3 has no input mask".into()) };
+    let bit = |i: i16| {
+        1_u32.checked_shl(i as u32).map(i64::from).ok_or_else(|| format!("invalid prt3 input {i}"))
+    };
     for (name, curve) in [("size", size), ("alpha", alpha)] {
         let Some((samples, feed)) = curve else { continue };
+        mask |= bit(feed.input)?;
         r.set(&format!("{name}.input"), Val::Int(feed.input.into())).map_err(|e| e.to_string())?;
         if let Some((mode, input)) = feed.modifier {
+            mask |= bit(input)?;
             r.set(&format!("{name}.output_modifier"), Val::Int(mode.into())).map_err(|e| e.to_string())?;
             r.set(&format!("{name}.modifier_input"), Val::Int(input.into())).map_err(|e| e.to_string())?;
         }
@@ -919,9 +928,11 @@ pub fn with_look(root: &Block, look: &Look) -> Result<Block, String> {
     }
     if look.rotates {
         let ramp = Function { kind: FunctionType::Identity, flags: 0, sub_types: [0; 2], range: [0.0, 1.0], unknown_0c: [0; 8], payload: Vec::new() };
+        mask |= 1 << PHASE_INPUT;
         r.set("rotation.input", Val::Int(PHASE_INPUT)).map_err(|e| e.to_string())?;
         r.set("rotation.function", Val::Data(ramp.to_bytes())).map_err(|e| e.to_string())?;
     }
+    r.set("input_mask", Val::Int(mask)).map_err(|e| e.to_string())?;
     defs::to_built(d, &r, &mut |_| None).map_err(|e| e.to_string())
 }
 

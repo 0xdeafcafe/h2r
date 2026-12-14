@@ -99,7 +99,9 @@ E_day  = (E − π·0.281·I_dom·max(0, n·d)·share) · tint
        + π·0.281·I_dom·max(0, n·d')·share · lit · strength · colour
 ```
 
-The atmosphere (`h3_scatter`) turns `c233.xyz` from the tag's sun to the true sun and multiplies `c234.rgb` by the tint. With the day at the tag's sun the turn is the identity and the tint 1: `E_day` is `E_dyn` above. `colour` is the sun block's tint words (the moon's colour at night).
+The atmosphere (`h3_scatter`) turns `c233.xyz` from the tag's sun to the true sun and multiplies `c234.rgb` by the tint. With the day at the tag's sun the turn is the identity and the tint 1: `E_day` is `E_dyn` above.
+
+`colour` comes from the sun block. For a moved sun it uses `SkyTint::light`, the ratio of direct sunlight through the air at the live and authored elevations. This applies to world surfaces and object probes even when no Halo 2 lightmap batch accepts the sky arm. The moon supplies its own colour.
 
 ### Object probes
 

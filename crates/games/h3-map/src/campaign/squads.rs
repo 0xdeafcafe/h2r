@@ -7,9 +7,18 @@ use super::{Error, H3Map, Mission, Opening, Result, Struct, TagId, fields, refer
 use std::collections::BTreeSet;
 use std::io::{Read, Seek};
 
+#[path = "squads_hangar.rs"]
+pub mod hangar;
+
 #[path = "squads_ark.rs"]
 mod ark;
 pub use ark::{BOWL_SNIPERS, read_ark_bowl};
+
+#[path = "squads_ark_second.rs"]
+mod ark_second;
+#[path = "squads_ark_transport.rs"]
+pub mod ark_transport;
+pub use ark_second::{BOWL_BLINDNESS, BOWL_COMBAT, BOWL_PACK, BOWL_STAND, read_ark_second};
 
 #[path = "squads_grunt.rs"]
 mod grunt;
@@ -22,6 +31,14 @@ pub use path_a::{PATH_A, read_path_a};
 #[path = "squads_substation.rs"]
 mod substation;
 pub use substation::{SUBSTATION, read_substation};
+
+#[path = "squads_ambush.rs"]
+mod ambush;
+pub use ambush::{AMBUSH, read_ambush};
+
+#[path = "squads_path_b.rs"]
+mod path_b;
+pub use path_b::{PATH_B, read_path_b};
 
 #[path = "squads_storm.rs"]
 mod storm;
@@ -38,6 +55,9 @@ pub mod tower;
 
 #[path = "squads_cell_c.rs"]
 pub mod cell_c;
+
+#[path = "squads_disposal.rs"]
+pub mod disposal;
 
 #[path = "squads_workertown.rs"]
 mod workertown;
@@ -65,6 +85,8 @@ pub enum Condition {
     Solo,
     /// An inclusive upper bound on game_coop_player_count.
     AtMostPlayers(u32),
+    /// game_difficulty_get is at most normal.
+    NormalOrLower,
     /// game_difficulty_get is at least heroic.
     HeroicOrHigher,
 }
@@ -508,7 +530,10 @@ impl<R: Read + Seek> Reader<'_, R> {
             && self.members.iter().map(|m| m.bsp_index).eq([4, 5, 6, 10, 12])
             && substation::patrol(row)?;
         let bowl = self.map.header().name == "070_waste" && ark::patrol(row)?;
-        if !camp && !station && !bowl && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
+        let hangar = self.map.header().name == "020_base" && hangar::inactive(row)?;
+        let right = self.map.header().name == "020_base" && point_set == 4
+            && number(row, "activity")? == 0 && fields(row).block("points")?.is_empty();
+        if !camp && !station && !bowl && !hangar && !right && (!fields(row).block("points")?.is_empty() || (point_set != -1 && !inactive)) {
             return Err(invalid("unexpected patrol route in fireteam or start"));
         }
         Ok(index)
@@ -523,7 +548,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         let interior = self.map.header().name == "100_citadel"
             && self.members.iter().map(|m| m.bsp_index).eq([5, 6, 7]);
         let swarm_count = number(row, "swarm_count")?;
-        // Floodgate and the Substation rear Jackals have starts without a BSP hint.
+        // Some infantry starts, including the Bowl 2 snipers, have no BSP hint.
         // The encounter readers check the precise squad and BSP after decoding.
         let world_start = self.allow_world_starts && bsp == -1;
         if !world_start && !self.members.iter().any(|m| m.bsp_index == bsp as usize) {
@@ -624,7 +649,7 @@ impl<R: Read + Seek> Reader<'_, R> {
         let triggers = scenario.block("triggers")?;
         // Script-placed squads on these missions use zero even when
         // there is no AI trigger table. Never bind it to row zero.
-        let trigger = if matches!(self.map.header().name.as_str(), "040_voi" | "050_floodvoi" | "070_waste" | "100_citadel" | "120_halo")
+        let trigger = if matches!(self.map.header().name.as_str(), "020_base" | "040_voi" | "050_floodvoi" | "070_waste" | "100_citadel" | "120_halo")
             && triggers.is_empty()
             && trigger == 0
         {
@@ -665,6 +690,22 @@ impl<R: Read + Seek> Reader<'_, R> {
             parent: number(row, "parent_squad_group_index")?,
         })
     }
+}
+
+fn squad_groups(root: &Struct) -> Result<Vec<Group>> {
+    fields(root)
+        .block("squad_groups")?
+        .iter()
+        .enumerate()
+        .map(|(index, row)| {
+            Ok(Group {
+                index,
+                name: name(row, "name")?,
+                parent: number(row, "parent_index")?,
+                objective: number(row, "initial_objective_index")?,
+            })
+        })
+        .collect()
 }
 
 fn ancestors(groups: &[Group], parents: impl IntoIterator<Item = i16>) -> Result<Vec<Group>> {
@@ -776,19 +817,7 @@ fn read_calls_with_empty<R: Read + Seek>(
         .map(|(i, cond, id)| reader.squad(i, cond, id, empty))
         .collect::<Result<Vec<_>>>()?;
     let source = fields(reader.scenario);
-    let all = source
-        .block("squad_groups")?
-        .iter()
-        .enumerate()
-        .map(|(index, row)| {
-            Ok(Group {
-                index,
-                name: name(row, "name")?,
-                parent: number(row, "parent_index")?,
-                objective: number(row, "initial_objective_index")?,
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let all = squad_groups(reader.scenario)?;
     let groups = ancestors(&all, squads.iter().map(|s| s.parent))?;
     for g in &groups {
         checked(

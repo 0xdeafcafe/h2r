@@ -25,8 +25,9 @@
 //!   lower index first on a tie.
 //!
 //! A rule whose locations the map does not have (a label with no member,
-//! a zone with no shape) keeps no location, and the engine's own pick
-//! stands for it ([`filter`] answers `None`).
+//! a zone with no shape) keeps no location ([`filter`] answers `None`).
+//! Without a live team rule, [`scenario_filter`] checks the starting
+//! locations' game and spawn types before the engine picks.
 
 use std::collections::BTreeSet;
 
@@ -134,6 +135,58 @@ impl Filter {
         }
         self.live.contains(&(off / self.stride))
     }
+}
+
+/// The scenario pairs each game type at +0x14 with a spawn type at
+/// +0x1c (tag-defs-data/defs/scnr.txt). Slots are alternatives. A row
+/// with no game type is unrestricted, as on retail maps.
+fn accepts(m: &dyn GuestMemory, at: u32, game: u16, initial: bool) -> Result<bool, MemFault> {
+    let mut typed = false;
+    for slot in 0..4 {
+        let mode = m.u16(at + 0x14 + 2 * slot)?;
+        let matches = match mode {
+            0 => continue,
+            12 => true, // all games
+            13 => game != 1, // except CTF
+            14 => game != 1 && game != 5, // except CTF and Race
+            _ => mode == game,
+        };
+        typed = true;
+        if matches {
+            match m.u16(at + 0x1c + 2 * slot)? {
+                1 if !initial => continue,
+                2 if initial => continue,
+                _ => return Ok(true),
+            }
+        }
+    }
+    Ok(!typed)
+}
+
+/// Apply the declared starting locations to the seven retail game types.
+/// The loaded script carries the game type even on the script engine.
+/// If every row is unrestricted or none applies, leave the chooser alone.
+pub fn scenario_filter(
+    m: &dyn GuestMemory,
+    starts: &Starts,
+    game: ::rules::types::Type,
+    initial: bool,
+) -> Result<Option<Filter>, MemFault> {
+    if !game.is_retail() {
+        return Ok(None);
+    }
+    let mut live = BTreeSet::new();
+    for i in 0..starts.at.len() as u32 {
+        let at = starts.base + i * starts.stride;
+        if accepts(m, at, u16::from(game.engine()), initial)? {
+            live.insert(i);
+        }
+    }
+    Ok((!live.is_empty() && live.len() < starts.at.len()).then_some(Filter {
+        base: starts.base,
+        stride: starts.stride,
+        live,
+    }))
 }
 
 /// The filter for one pick: `rule` over the loaded map, or `None` when the

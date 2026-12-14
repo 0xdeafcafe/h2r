@@ -657,6 +657,7 @@ fn check(stem: &str, zone: &str, mask: u32, arrival: Arrival) {
                 (triggers.len() + i, base + 1 - i % 2, base + i % 2)
             );
             assert!(!cluster_switch::is_transfer(volumes[v]));
+            assert_eq!(volumes[v][0x30..0x40], [0; 16]);
             let member = &slots[to].geometry.members[i % 2];
             let span = member.clusters.start as u16..member.clusters.end as u16;
             assert_eq!(cluster_switch::range(volumes[v]), Some(span));

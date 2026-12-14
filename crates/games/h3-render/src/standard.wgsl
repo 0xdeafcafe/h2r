@@ -25,7 +25,7 @@ struct Batch {
     blend_xform: vec4<f32>,
     xforms: array<vec4<f32>, 9>,
     // Per layer (x, y, z, w for layers 0 to 3): diffuse_coefficient, the
-    // bump map drawn, the base map's curve, the detail map's curve (0
+    // bump (1 base, 2 base + terrain detail), base and detail curves (0
     // linear, 1 gamma 2, 2 sRGB).
     diffuse: vec4<f32>,
     bump: vec4<f32>,
@@ -102,7 +102,8 @@ struct Batch {
     // 196 to 207): x 1 when the detail bump map is drawn (a one-layer
     // material's layer 3 bump slot), y the parallax mode (0 off, 1 simple,
     // 2 interpolated; the height map is layer 3's base slot), z
-    // `height_scale`; then the detail bump map's transform and the height
+    // `height_scale`, w terrain detail triplet (1..4, zero off). Then
+    // the detail bump map's transform and the height
     // map's.
     ext: vec4<f32>,
     xforms_ext: array<vec4<f32>, 2>,
@@ -120,7 +121,7 @@ struct Batch {
     sway: vec4<f32>,
     // A halogram's overlay (`h3::world::OVERLAY`, floats 248 to 255): x the
     // kind (0 none, 1 additive_detail, 2 multiply_and_additive_detail, 3
-    // multiply), y
+    // multiply, 4 additive), y
     // overlay_intensity, w the multiply map's curve; overlay_tint. Its maps
     // are the second map (overlay_map), the alpha test map slot
     // (overlay_detail_map) and the multiply map slot (overlay_multiply_map),
@@ -356,18 +357,10 @@ fn h3_degamma(c: vec3<f32>, curve: f32) -> vec3<f32> {
     return c;
 }
 
-// final_composite's tone curve constants, pixel c3 (`h3::reference::
-// tone_curve_constants` at `TONE_WHITE`): min(x, c.x), then
-// x * (c.y + x * (c.z + x * c.w)).
-const H3_TONE_CURVE: vec4<f32> = vec4<f32>(1.0, 1.5, 0.0, -0.5);
-
-// The lit, exposed colour to Halo 2's frame as retail takes it to the
-// screen with no bloom (`h3::reference::to_screen`): clamped to the LDR
-// target's 0..1, the tone curve, then gamma 2. max/min keep a NaN at 0.
+// The normalized, gamma-2 curve at TONE_WHITE. Other object families
+// use its inverse to fog their already shaded colour in linear light.
 fn h3_to_screen(exposed: vec3<f32>) -> vec3<f32> {
-    let x = min(min(max(exposed, vec3<f32>(0.0)), vec3<f32>(1.0)), vec3<f32>(H3_TONE_CURVE.x));
-    let t = x * (vec3<f32>(H3_TONE_CURVE.y) + x * (vec3<f32>(H3_TONE_CURVE.z) + x * H3_TONE_CURVE.w));
-    return sqrt(t);
+    return surface_encode(exposed);
 }
 
 // The irradiance an object's light probe gives unit `n`, times pi as the
@@ -553,12 +546,16 @@ fn h3_detail_normal(bump: vec4<f32>, detail: vec4<f32>) -> vec3<f32> {
 // One layer's albedo (base times detail, linear) and tangent-space
 // normal. Every layer is sampled whatever its weight: a sample in
 // non-uniform control flow has no derivatives.
-fn h3_layer(uv: vec2<f32>, l: u32, base: vec4<f32>, detail: vec4<f32>, bump: vec4<f32>) -> H3Layer {
+fn h3_layer(l: u32, base: vec4<f32>, detail: vec4<f32>, bump: vec4<f32>, extra: vec2<f32>) -> H3Layer {
     var out: H3Layer;
     out.albedo = h3_degamma(base.rgb, batch.base_curve[l]) * h3_degamma(detail.rgb, batch.detail_curve[l]);
     out.normal = vec3<f32>(0.0, 0.0, 1.0);
     if (batch.bump[l] > 0.5) {
-        let t = bump.xy * 2.0 - vec2<f32>(1.0);
+        var t = bump.xy * 2.0 - vec2<f32>(1.0);
+        if (batch.bump[l] > 1.5) {
+            // rmtr albedo adds signed XY before dp2add_sat and sqrt.
+            t += extra * 2.0 - vec2<f32>(1.0);
+        }
         out.normal = vec3<f32>(t, sqrt(clamp(1.0 - dot(t, t), 0.0, 1.0)));
     }
     return out;
@@ -623,24 +620,35 @@ fn fs_main(v: V) -> Out {
     let base0 = textureSample(base_0, wrap, h3_xform(uv, batch.xforms[0]));
     let detail0 = textureSample(detail_0, wrap, h3_xform(uv, h3_scroll_xform(batch.xforms[1], 0u)));
     let bump0 = textureSample(bump_0, wrap, h3_xform(uv, batch.xforms[2]));
-    var l0 = h3_layer(uv, 0u, base0, detail0, bump0);
-    if (batch.ext.x > 0.5 && batch.bump[0] > 0.5) {
-        l0.normal = h3_detail_normal(bump0, textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_ext[0])));
-    }
     let third = textureSample(bump_1, wrap, h3_xform(uv, h3_scroll_xform(batch.xforms[5], 2u)));
     let base1 = textureSample(base_1, wrap, h3_xform(v.uv, h3_illum_xform(batch.xforms[3], 0u)));
     let detail1 = textureSample(detail_1, wrap, h3_xform(v.uv, h3_illum_xform(batch.xforms[4], 1u)));
-    let l1 = h3_layer(uv, 1u, base1, detail1, third);
     let second = textureSample(base_2, wrap, h3_xform(uv, h3_scroll_xform(batch.xforms[6], 1u)));
     let alpha_test = textureSample(detail_2, wrap, h3_xform(uv, batch.xforms[7]));
     // alpha_test=multiply_map: the multiply map (layer 2's bump slot, white
     // where the material has none) times the alpha test map.
     let multiply = textureSample(bump_2, wrap, h3_xform(uv, batch.xforms[8]));
-    let l2 = h3_layer(uv, 2u, second, alpha_test, textureSample(bump_2, wrap, h3_xform(uv, batch.xforms[8])));
-    let l3 = h3_layer(uv, 3u,
-        textureSample(base_3, wrap, h3_xform(uv, batch.xforms_3[0])),
-        textureSample(detail_3, wrap, h3_xform(uv, batch.xforms_3[1])),
-        textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_3[2])));
+    let base3 = textureSample(base_3, wrap, h3_xform(uv, batch.xforms_3[0]));
+    let detail3 = textureSample(detail_3, wrap, h3_xform(uv, batch.xforms_3[1]));
+    let bump3 = textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_3[2]));
+    // One undrawn triplet supplies the other three channels' detail
+    // normals, in order. Sample all twelve maps in uniform control flow.
+    var extra: mat4x2<f32>;
+    let zero = vec2<f32>(0.0);
+    switch u32(batch.ext.w) {
+        case 1u: { extra = mat4x2<f32>(zero, base0.xy, detail0.xy, bump0.xy); }
+        case 2u: { extra = mat4x2<f32>(base1.xy, zero, detail1.xy, third.xy); }
+        case 3u: { extra = mat4x2<f32>(second.xy, alpha_test.xy, zero, multiply.xy); }
+        case 4u: { extra = mat4x2<f32>(base3.xy, detail3.xy, bump3.xy, zero); }
+        default: {}
+    }
+    var l0 = h3_layer(0u, base0, detail0, bump0, extra[0]);
+    if (batch.ext.x > 0.5 && batch.bump[0] > 0.5) {
+        l0.normal = h3_detail_normal(bump0, textureSample(bump_3, wrap, h3_xform(uv, batch.xforms_ext[0])));
+    }
+    let l1 = h3_layer(1u, base1, detail1, third, extra[1]);
+    let l2 = h3_layer(2u, second, alpha_test, multiply, extra[2]);
+    let l3 = h3_layer(3u, base3, detail3, bump3, extra[3]);
     let w = h3_weights(uv);
     let mixed_albedo = l0.albedo * w.x + l1.albedo * w.y + l2.albedo * w.z + l3.albedo * w.w;
     // The albedo options (`h3::reference::albedo`).
@@ -792,23 +800,20 @@ fn fs_main(v: V) -> Out {
         emit = albedo * batch.illum_color.rgb * h3_intensity() * h3_camera.y;
     }
     if (batch.overlay.x > 0.5) {
-        // The halogram's overlay (multiply_and_additive_detail's glow times
-        // the multiply map, then both's additive term): the overlay map
-        // times its detail map times the detail multiplier, tinted, times
-        // overlay_intensity, added after the glow's exposure.
-        let ov = h3_degamma(second.rgb, batch.base_curve[2]) * h3_degamma(alpha_test.rgb, batch.detail_curve[2])
-            * H3_DETAIL_MULTIPLIER * batch.overlay_tint.rgb * batch.overlay.y;
-        var glow = emit;
-        if (batch.overlay.x > 1.5) {
-            glow = glow * h3_degamma(multiply.rgb, batch.overlay.w);
-        }
-        if (batch.overlay.x > 2.5) {
-            // overlay=multiply: the glow times overlay_map, tinted
-            // (`mul r1.xyz, r1, c107; mul r1.xyz, r1, c236.x`, then
-            // `mul r0.xyz, r1, r0`).
-            emit = emit * h3_degamma(second.rgb, batch.base_curve[2]) * batch.overlay_tint.rgb * batch.overlay.y;
+        // The single-map options use the tinted overlay directly. The
+        // detail multiplier belongs only to the two detail options.
+        let overlay = h3_degamma(second.rgb, batch.base_curve[2]) * batch.overlay_tint.rgb * batch.overlay.y;
+        if (batch.overlay.x > 3.5) {
+            // editor_gizmo, static_per_pixel 17, 21, 25: add after the
+            // glow's alternate exposure and before edge fade.
+            emit += overlay;
+        } else if (batch.overlay.x > 2.5) {
+            emit *= overlay;
         } else {
-            emit = glow + ov;
+            if (batch.overlay.x > 1.5) {
+                emit *= h3_degamma(multiply.rgb, batch.overlay.w);
+            }
+            emit += overlay * h3_degamma(alpha_test.rgb, batch.detail_curve[2]) * H3_DETAIL_MULTIPLIER;
         }
     }
     // The blended arms (`h3::reference::blended`): the albedo entry
@@ -913,6 +918,14 @@ fn fs_main(v: V) -> Out {
             colour = colour * fade;
         }
         return Out(vec4<f32>(colour, alpha), decal_depth);
+    }
+    // The sky model includes solid horizons. They write real depth and
+    // miss the fullscreen sky tint below SKY_DEPTH. Apply the low sky's
+    // multiplier to their exposed colour, including the baked inscatter.
+    // A blended card keeps the depth behind it. The dome receives its
+    // directional tint later. All non-sky views have a zero cutoff.
+    if (mode == 0.0 && depth < frame.fog_colour.w) {
+        colour *= frame.fog_colour.rgb;
     }
     return Out(vec4<f32>(colour, alpha), depth);
 }
