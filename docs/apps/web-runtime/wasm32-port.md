@@ -33,7 +33,7 @@ stop at its first file open or clock read.
 | `std::process::id` | compiles; panics | `content`, `sim-collision` |
 | `std::env::var` | compiles; always unset | `native-render` (`RenderOptions::from_env`: unset is the defaults), `host-dirs`; `gfx` takes `GfxOptions` from the caller |
 | `thread::spawn`, `thread::sleep`, `Condvar::wait` | compile; panic (`thread::Builder::spawn` answers an error) | `audio::mix_thread`, `native_render::frame_owner`, `frame_scene::mailbox` |
-| `Instant::now`, `SystemTime::now` | compile; panic | `frame_scene::display`, `input`, `audio::output`, `kernel::pacer`, `timeline`'s gauges; `timeline::now_ns` and `vfs::Timestamp::now` read cells the page's clock sets; the simulation and the world marks (`gfx::world_lines`, `agent::editor`) read `timeline::host_clock`, the page's clock there ([web-runtime.md](web-runtime.md), "The host clock") |
+| `Instant::now`, `SystemTime::now` | compile; panic (the crates the browser runs use `timeline::host_clock`: "Host clocks") | `frame_scene::display`, `input`, `audio::output`, `kernel::pacer`, `timeline`'s gauges; `timeline::now_ns` and `vfs::Timestamp::now` read cells the page's clock sets; the simulation and the world marks (`gfx::world_lines`, `agent::editor`) read `timeline::host_clock`, the page's clock there ([web-runtime.md](web-runtime.md), "The host clock") |
 | `Mutex`, atomics, `thread_local!`, `LazyLock` | work, one thread | everywhere |
 | `libc::mmap` and other `libc` items | do not exist: a build error unless gated | `runtime` (`Backing::Heap` off unix and Windows), `hostfault` (`Unsupported`), `vfs` (`cfg(unix)`) |
 | C sources (`zstd-sys`) | need a C compiler for wasm32: a build error here | `snapshot` (feature `zstd`, default on) |
@@ -140,6 +140,31 @@ or a stand-in with the native API that reports the service as absent.
 | HTTP | `live_net::http` is ureq with rustls (`crates/live/live-net/src/http.rs`) | rustls's `ring` has no system random source on `wasm32-unknown-unknown`, and there are no sockets | `live_net::http` has ureq's calls over `live_net::page::Transport::http`, the page's fetch (`src/http_web.rs`, `src/page.rs`); statuses of 400 and up are `Error::Status` as in ureq | `live-hle`, `film` and `cloud-saves` use it. The web runtime's services install the worker's synchronous `XMLHttpRequest` (`web_runtime::net`, [web-runtime.md](web-runtime.md), "The network"); without it every request answers `live_net::NOT_CONNECTED` |
 | WebSockets | tungstenite over TCP and rustls: the co-op relay (`coop/src/relay.rs`), the telemetry ingest (`live-telemetry/src/server.rs`), the dedicated tunnel (`live-hle/src/tunnel_client.rs`, `tunnel_host.rs`) | as HTTP; and a browser's WebSocket is message-based and cannot set request headers | `live_net::page::Transport::websocket`: a `WebSocket` that queues whole messages for `try_recv` between steps. The relay (`coop/src/relay_web.rs`) and the dedicated tunnel's client (`live-hle/src/tunnel_client_web.rs`, `tunnel_page.rs`) run over it | the telemetry sink (`server_web.rs`) reports not connected until it runs over the seam; a browser is never a tunnel host (`tunnel_host_web.rs`). The web runtime's transport is the worker's `WebSocket` over `h2rt` imports (`web_runtime::net`); a bearer travels as a ticket (`?ticket=`) for the relay and a host's tunnel, and any other socket with `Authorization` is refused |
 | Sockets and their readiness | XNet's sockets (`live-hle/src/host.rs`) and `polling` (`socket_wait.rs`) | no BSD sockets and no `poll`/`kqueue`: `polling` does not build | the socket adapter is in memory (`host_memory.rs`): datagram sockets open, bind and send, a datagram reaches a socket of the title's own bound to its port and any other is dropped, stream sockets refuse to connect, and readiness is answered at once; feature `memory-sockets` uses it natively. `socket_wait_web.rs` opens no readiness source, so the QoS responder does not start | by design: game traffic in the browser goes through a dedicated host's tunnel or a WebRTC link, delivered into these sockets (`host_memory::deliver`, [game-traffic.md](../../live/live-hle/game-traffic.md)) |
+
+## Host clocks
+
+`Instant::now`, `SystemTime::now` and `std::process::id` panic on
+`wasm32-unknown-unknown`, so a crate the browser runs reads them through
+`timeline` ([web-runtime.md](web-runtime.md), "The host clock"):
+
+| std | Use |
+|---|---|
+| `std::time::Instant` (type and `now`) | `timeline::host_clock::Instant`: std's `Instant` natively, the page's `performance.now` on wasm32; `Add`, `Sub`, `AddAssign`, `SubAssign`, `checked_*`, `elapsed` and `duration_since` as std's |
+| `SystemTime::now()` | `timeline::host_clock::system_now()`, or `since_unix_epoch()` for a duration |
+| `std::process::id()` | `timeline::process_id()` (a temp file's name) |
+
+A `clippy.toml` in each crate of the browser's graph makes the three
+`disallowed-methods` (`cargo clippy -p <crate>` warns, CI's `-D warnings`
+fails). The crates without one run on a host only or keep std clocks on
+purpose: `audio` (device output), `game-vr` (the headset's servers and
+encoders), `live-proto` (its benchmark), `live-telemetry` (the socket
+server), `locate`, `perf`, `scenario-edit`, `movies` (child processes),
+`emit` (native compile), `mem-watch` (process sampling), `host-dirs` (a
+formats crate cannot depend on `timeline`), `hostfs` and `timeline`. To
+read a std clock in a guarded crate that really runs on a host only, put
+`#[allow(clippy::disallowed_methods)]` on that item with a comment saying
+why it never runs in the browser; a test may do the same. A crate that
+gains browser code adds the same `clippy.toml` (copy any guarded crate's).
 
 ## Rules and limits
 
