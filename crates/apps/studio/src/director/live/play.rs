@@ -322,7 +322,9 @@ impl Run {
             let counts = publish_next(link, &backup)?;
             (backup, counts)
         };
-        if !driver::after_publish(link, self.epoch, || shared.lock().unwrap().active())? {
+        if !driver::after_publish(link, self.epoch, &counts, || {
+            shared.lock().unwrap().active()
+        })? {
             return Ok(());
         }
         let why = if self.index == 0 {
@@ -455,13 +457,13 @@ pub(super) fn drive(
         {
             let mut state = shared.lock().unwrap();
             state.info["geometry"] = run.place.report.clone();
-            state.info["counts"] = counts;
+            state.info["counts"] = counts.clone();
             state.record(json!({"kind":"canyon","tick":first.tick,"epoch":epoch}));
             if !state.active() {
                 return Ok(());
             }
         }
-        if !driver::after_publish(link, epoch, || shared.lock().unwrap().active())? {
+        if !driver::after_publish(link, epoch, &counts, || shared.lock().unwrap().active())? {
             return Ok(());
         }
         driver::start(link, epoch)?;

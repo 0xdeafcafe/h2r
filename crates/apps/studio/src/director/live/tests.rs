@@ -126,11 +126,13 @@ impl GameLink for Game {
 
     fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
         Ok(match method {
-            "edit.map" => json!({"epoch":17,"name":"incursion","at":{"phase":"gameplay"},
-                "session":{"kind":"mp_host","writes":true},"incursion_local":true}),
+            "edit.map" => {
+                json!({"epoch":17,"name":"incursion","at":{"phase":"gameplay","map_ticks":self.tick+3},
+                "session":{"kind":"mp_host","writes":true},"incursion_local":true})
+            }
             "session.when" => {
-                if params["until"]["ticks"] == 3 {
-                    assert_eq!(params["until"]["phase"], "gameplay");
+                if params["until"]["phase"] == "gameplay" {
+                    assert_eq!(params["until"]["map_ticks"], self.tick + 3);
                     return Ok(json!({}));
                 }
                 if self.tick == 30 && !self.paused_once {
@@ -179,7 +181,7 @@ impl GameLink for Game {
                     return Err("proposal refused".into());
                 }
                 self.commits += 1;
-                json!({"live_patches":self.commits})
+                json!({"live_patches":self.commits,"at":{"map_ticks":self.tick}})
             }
             "incursion.status" | "incursion.encounter" => {
                 assert_eq!(params["epoch"], 17);

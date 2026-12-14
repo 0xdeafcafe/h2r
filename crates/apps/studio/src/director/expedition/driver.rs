@@ -4,9 +4,11 @@
 
 use crate::director::obs::GameLink;
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
 const HOG: &str = r"objects\vehicles\warthog\warthog";
 const PAD: [f32; 3] = [2.0, 0.0, 0.8];
+const WAIT_TIMEOUT: &str = "session.when: timed out before the condition held";
 
 #[derive(Debug)]
 pub(in crate::director) struct Sample {
@@ -64,13 +66,19 @@ fn check(link: &mut dyn GameLink, expected: u64) -> Result<(), String> {
     if map["at"]["phase"] == "loading" {
         // A slow frame also reports loading. Only resume on a new tick
         // after checking the authoritative map, epoch and session again.
-        link.call(
-            "session.when",
-            json!({"until":{"phase":"gameplay","ticks":1,"paused":false},"timeout_ms":5000}),
-        )?;
-        return require_gameplay(&check_identity(link, expected)?);
+        let target = map_tick(&map)?.saturating_add(1);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        return wait_until_playable(link, expected, target, || Instant::now() < deadline)?
+            .then_some(())
+            .ok_or_else(|| WAIT_TIMEOUT.into());
     }
     require_gameplay(&map)
+}
+
+fn map_tick(reply: &Value) -> Result<u64, String> {
+    reply["at"]["map_ticks"]
+        .as_u64()
+        .ok_or_else(|| "Incursion reply has no map tick".into())
 }
 
 fn check_identity(link: &mut dyn GameLink, expected: u64) -> Result<Value, String> {
@@ -90,29 +98,41 @@ fn check_identity(link: &mut dyn GameLink, expected: u64) -> Result<Value, Strin
 pub(in crate::director) fn after_publish(
     link: &mut dyn GameLink,
     expected: u64,
+    receipt: &Value,
+    active: impl Fn() -> bool,
+) -> Result<bool, String> {
+    // Anchor to the commit, not the beginning of each wait. Slow frames
+    // may only advance the simulation one tick per wall-clock deadline.
+    wait_until_playable(link, expected, map_tick(receipt)?.saturating_add(3), active)
+}
+
+fn wait_until_playable(
+    link: &mut dyn GameLink,
+    expected: u64,
+    target: u64,
     active: impl Fn() -> bool,
 ) -> Result<bool, String> {
     while active() {
         let result = link.call(
             "session.when",
             json!({
-                "until":{"ticks":3,"phase":"gameplay","paused":false},"timeout_ms":1500
+                "until":{"map_ticks":target,"phase":"gameplay","paused":false},"timeout_ms":1500
             }),
         );
         if !active() {
             return Ok(false);
         }
-        let elapsed = match result {
-            Ok(_) => true,
-            Err(e) if e == "session.when: timed out before the condition held" => false,
-            Err(e) => return Err(e),
-        };
+        if let Err(e) = result
+            && e != WAIT_TIMEOUT
+        {
+            return Err(e);
+        }
         let map = check_identity(link, expected)?;
         if map["at"]["phase"] == "loading" || map["at"]["paused"] == true {
             continue;
         }
         require_gameplay(&map)?;
-        if elapsed {
+        if map_tick(&map)? >= target {
             return Ok(active());
         }
     }
@@ -196,8 +216,8 @@ pub(in crate::director) fn next_live(
     tick: u64,
 ) -> Result<Option<Sample>, String> {
     match sample(link, expected, Some(tick)) {
-        Err(error) if error == "session.when: timed out before the condition held" => {
-            check(link, expected)?;
+        Err(error) if error == WAIT_TIMEOUT => {
+            check_identity(link, expected)?;
             Ok(None)
         }
         result => result.map(Some),
@@ -453,7 +473,9 @@ mod tests {
                     "session.when" => {
                         self.waits += 1;
                         assert_eq!(p["until"]["phase"], "gameplay");
-                        assert!(self.waits <= 5);
+                        assert_eq!(p["until"]["map_ticks"], 330);
+                        assert!(p["until"].get("ticks").is_none());
+                        assert!(self.waits <= 6);
                         if self.waits <= 4 {
                             return Err("session.when: timed out before the condition held".into());
                         }
@@ -462,7 +484,10 @@ mod tests {
                     "edit.map" => Ok(json!({
                         "epoch":self.epoch,"name":"incursion",
                         "incursion_local":self.private,"session":{"kind":"mp_host","writes":true},
-                        "at":{"phase":if self.waits<=4 {"loading"} else {"gameplay"},"map_ticks":329}
+                        // The fifth wait succeeded, but another long frame
+                        // raced edit.map before the next write.
+                        "at":{"phase":if self.waits==6 || self.waits==1 || self.waits==2 {"gameplay"} else {"loading"},
+                              "map_ticks":if self.waits<5 {329} else {330}}
                     })),
                     _ => panic!("unexpected {method}"),
                 }
@@ -473,16 +498,20 @@ mod tests {
             epoch: 3,
             private: true,
         };
-        assert!(after_publish(&mut game, 3, || true).unwrap());
-        assert_eq!(game.waits, 5);
+        let receipt = json!({"at":{"map_ticks":327}});
+        assert!(after_publish(&mut game, 3, &receipt, || true).unwrap());
+        assert_eq!(game.waits, 6);
         game.waits = 0;
-        assert!(after_publish(&mut game, 4, || true).is_err());
+        check(&mut game, 3).unwrap();
+        assert_eq!(game.waits, 6);
+        game.waits = 0;
+        assert!(after_publish(&mut game, 4, &receipt, || true).is_err());
         assert_eq!(game.waits, 1);
         game.waits = 0;
         game.private = false;
-        assert!(after_publish(&mut game, 3, || true).is_err());
+        assert!(after_publish(&mut game, 3, &receipt, || true).is_err());
         assert_eq!(game.waits, 1);
-        assert!(!after_publish(&mut game, 3, || false).unwrap());
+        assert!(!after_publish(&mut game, 3, &receipt, || false).unwrap());
         assert_eq!(game.waits, 1);
     }
 
