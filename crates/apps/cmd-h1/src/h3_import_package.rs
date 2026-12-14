@@ -138,22 +138,24 @@ impl Converter for Halo3 {
             })
     }
 
+    fn output_exists(&self, output: &Path) -> bool {
+        output.is_file() && content::store::tags_root(&self.data).join("halo3/sources.txt").is_file()
+    }
+
     fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String> {
         if let Some(k) = spec.settings.keys().next() {
             return Err(format!(
                 "settings: the halo3 converter has no setting {k:?}"
             ));
         }
-        let output = content::store::tags_root(&self.data)
-            .join("halo3")
-            .join("sources.txt");
+        let levels = content::store::tags_root(&self.data).join("halo3/levels");
         let maps = disc_maps(&input.path).map_err(|e| format!("{e:#}"))?;
         Ok(maps
             .into_iter()
             .map(|m| Unit {
+                output: Some(levels.join(format!("{m}.toml"))),
                 name: m,
                 key: String::new(),
-                output: Some(output.clone()),
             })
             .collect())
     }

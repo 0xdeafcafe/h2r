@@ -64,9 +64,10 @@ A failed probe appears as **probe failed**. Automatic launch and `--yes` report 
 failure and continue to independent parts. If the base is current,
 `--yes` retries pending finishing steps without rerunning a converter.
 
-Unit stamps keep unchanged
-failed conversions out of the queue until forced. Explicit picks reach
-the converter even when the part looks current.
+A failed conversion waits for a changed input, a new converter key or a
+forced run. If the failed conversion left usable output and that output
+disappears, the next prepare retries the unit. Explicit picks reach the
+converter even when the part looks current.
 
 ## Picker
 
