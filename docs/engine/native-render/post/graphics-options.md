@@ -209,6 +209,19 @@ A mirror chooses its world parts from all the resident ones by its own volume (`
 
 The cost: per lake, one replay of the view's opaque world (every resident part the mirror's volume meets, no GPU cull) and objects and the sky, at the scene's size; with two lakes in view, two. A frame with none costs nothing more.
 
+#### The player in the mirrors
+
+The first person leaves the view's owner (the local player's unit) out of the view's objects (`native_objects_glue::frame`, "the first-person owner"): its body draws as the first-person models, which no mirror replays (a mirror replays the opaque world, objects and sky only). So a mirror of the view's own draws holds every object but the player. With the Reflections row at Planar or Full (`options::mirrors_draw_own_body`), the frame step also extracts the owner as a third-person biped (the view's records with no first-person owner, `setup::frame_models`), keeps its opaque parts as scene instances, and the plan (`plan::split_by`) moves its draws from the opaque pass's view draws to `ObjectsPass::mirror_extra`, which only a mirror or probe replay draws. Each view does this for its own owner, so a split-screen view's mirror holds its own player and every other player as ordinary objects, and no view draws its own body.
+
+| Technique | Holds the player | Why |
+|---|---|---|
+| Ocean mirror, lake and pool mirrors (Planar, Full) | yes | replays `ObjectsPass::mirrored_packets` over the view's draws and `mirror_extra` |
+| Screen-space march (Full) | no | marches the colour copy of the view, which has no body in it |
+| Live probe (Full, campaign) | no | the cube is drawn from the camera, inside the body, and leaves objects out; reads of a floor or a pane would show its inside |
+| The material's cube | no | painted at build time |
+
+A reflective floor, glass or metal that is not water has no planar mirror: lake mirrors are planned only for water planes (`world::WaterPlane`). Showing the player in them takes a mirror per reflective plane, one more replay of the view's opaque world, objects and sky each (`frame_graph::lake`'s cost, "The lake mirrors"), and the pass's fetch (`xps_ssr_fetch_lake`) for a non-water template; neither is built.
+
 #### Full's copy and march
 
 1. With Full, each game view that draws layer 8 gets one `reflection_copy` stage after the op before its first layer-8 stage (`Stage::layer`). It copies the bound colour and depth into `Targets::reflection`'s textures (`gfx::external::ReflectionCopies`, at the scene's size and formats, kept across frames) and the march's per-view uniform beside them (`reflections::view_of`: the camera's basis, projection tangents and off-centre terms, the viewport in texels, the depth scale `far`, the march's cost; and the lake row). Every stage on the scene's colour sees the copies in `ExternalAttachments::reflections`.
