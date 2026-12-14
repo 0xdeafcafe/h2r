@@ -433,6 +433,7 @@ def root_exports():
             "content/sky/tags/forerunner_ship.skyp.yaml",
             "content/sky/tags/h1_snow_fog.skyp.yaml",
             "content/sky/tags/h1_swamp_fog.skyp.yaml",
+            "content/sky/tags/h3_ark.skyp.yaml",
             "content/sky/tags/h3_construct.skyp.yaml",
             "content/sky/tags/h3_epitaph.skyp.yaml",
             "content/sky/tags/h3_guardian.skyp.yaml",

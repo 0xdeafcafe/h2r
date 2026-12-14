@@ -214,12 +214,13 @@ fn note_order(ops: &[FrameOp], skies: &[(usize, u8)], anchors: &[(usize, u8)]) {
 
 /// The sky stages of each game view with a usable camera, by the index of
 /// the op each follows: the bodies after the sky (or, with none, before the
-/// view's first fog), and under Lighting Dynamic the sun's disc at the
+/// view's first fog), and under Lighting Dynamic or a 3D sky the sun's disc at the
 /// view's last stage before its transparents. None with no 3D sky and no
 /// live sun to draw.
 pub(crate) fn plan(ops: &[FrameOp], cameras: &Cameras, lighting: Lighting) -> Vec<(usize, SlotAt, Box<dyn Stage>)> {
     // The frame's own tint and sun, not the level's own hour.
-    let live = matches!(lighting, Lighting::Dynamic);
+    // A mesh-only 3D sky has no analytic bodies to schedule its sun.
+    let live = crate::sky_draw::sky_stage_live(matches!(lighting, Lighting::Dynamic), crate::day_cycle::sky_3d());
     // A far model's layer is laid by the sky stage, with bodies or none.
     let far = has_far_layer(ops);
     let bodies = !crate::sky_bodies::drawn().is_empty() || far;

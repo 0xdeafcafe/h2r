@@ -294,8 +294,8 @@ fn shared(device: &wgpu::Device) -> std::sync::Arc<Shared> {
                     min_binding_size: wgpu::BufferSize::new(shaders::psh::ssr::UNIFORM_SIZE as u64),
                 },
             ),
-            entry(LAKE_BINDINGS[0], texture(wgpu::TextureSampleType::Float { filterable: false })),
-            entry(LAKE_BINDINGS[1], texture(wgpu::TextureSampleType::Float { filterable: false })),
+            entry(LAKE_BINDINGS[0], texture(wgpu::TextureSampleType::Float { filterable: true })),
+            entry(LAKE_BINDINGS[1], texture(wgpu::TextureSampleType::Float { filterable: true })),
             entry(
                 PROBE_BINDING,
                 wgpu::BindingType::Texture {

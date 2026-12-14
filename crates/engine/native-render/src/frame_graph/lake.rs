@@ -51,11 +51,11 @@ pub struct LakeMirror {
     pub filtered: bool,
 }
 
-/// At high resolutions a filtered reflection needs a quarter of the
-/// fragments. Keep low-resolution scenes and pixel-addressed passes 1:1.
+/// Halve each filtered axis down to a 640 by 360 floor. A smaller scene
+/// never allocates a larger mirror. Pixel-addressed passes stay 1:1.
 pub(super) fn target_size((w, h): (u32, u32), filtered: bool) -> (u32, u32) {
-    if filtered && w > 1280 && h > 720 {
-        (w.div_ceil(2), h.div_ceil(2))
+    if filtered {
+        (w.div_ceil(2).max(640).min(w), h.div_ceil(2).max(360).min(h))
     } else {
         (w, h)
     }
@@ -339,7 +339,10 @@ pub(crate) mod tests {
         let mirrors = plan(&ops, &cameras(), full);
         assert_eq!(target_size((2560, 1662), mirrors[0].filtered), (1280, 831));
         assert_eq!(target_size((1921, 1081), true), (961, 541));
-        assert_eq!(target_size((1280, 720), true), (1280, 720));
+        assert_eq!(target_size((1280, 720), true), (640, 360));
+        assert_eq!(target_size((960, 540), true), (640, 360));
+        assert_eq!(target_size((512, 288), true), (512, 288));
+        assert_eq!(target_size((1920, 540), true), (960, 360));
         ops.push(stage(1, Some(8), vec![lake([0.0, 60.0], [-40.0, 40.0], 0.0)]));
         let mixed = plan(&ops, &cameras(), full);
         assert_eq!(mixed.len(), 2);

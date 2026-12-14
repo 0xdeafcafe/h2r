@@ -363,7 +363,7 @@ impl PlayUi {
         app.game_window.raise();
     }
 
-    /// **Walk here**: the Spartan at `at` (else the camera's ground point)
+    /// **Walk here**: the Spartan at `at` (else the camera's position)
     /// in the game at rest, its simulation mounted; the World shows his view.
     pub(super) fn walk_here(&mut self, app: &mut App, at: Option<scenario_edit::geometry::Vec3>) {
         use crate::app::bsp_areas::{AreaAction, AreaMode};

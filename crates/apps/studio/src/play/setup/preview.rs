@@ -51,6 +51,12 @@ struct Unstored {
     foreign: bool,
 }
 
+/// A derived map is "new" (its tags are not in the store) unless it is a
+/// store level opened through the import: the store serves that one.
+fn new_map(derived: bool, store_import: bool) -> bool {
+    derived && !store_import
+}
+
 impl Unstored {
     fn of(session: &scenario_edit::Session) -> Self {
         let changed = session
@@ -61,7 +67,7 @@ impl Unstored {
             unsaved,
             saved: changed && !unsaved,
             package: session.package_dir().map(str::to_owned),
-            derived: session.is_derived(),
+            derived: new_map(session.is_derived(), session.is_store_import()),
             foreign: false,
         }
     }
@@ -354,6 +360,16 @@ mod tests {
             .unwrap();
         let u = Unstored::of(&derived);
         assert!(u.derived && u.package.as_deref() == Some("my-package"), "{u:?}");
+    }
+
+    #[test]
+    fn an_imported_store_level_is_not_a_new_map() {
+        assert!(!new_map(true, true), "the store serves it");
+        assert!(new_map(true, false), "a new map still refuses");
+        assert!(!new_map(false, false));
+        let built = Serves::Built { stem: "riverworld".into(), target: "halo3".into(), native: false };
+        let clean = Unstored { derived: new_map(true, true), ..Default::default() };
+        assert_eq!(plan("halo3_riverworld", "halo3", &built, &clean), Ok(Plan::Built));
     }
 
     #[test]

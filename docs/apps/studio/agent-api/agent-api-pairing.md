@@ -65,7 +65,7 @@ One game session per Studio instance, launched or connected locally or through a
 - **Walk here and Launch.** `game.play {mode: "walk", at?: [x,y,z],
   superbounce?: bool}` is
   **Walk here**: the Spartan in the game at rest at `at` (default the
-  camera's ground point), facing the camera, the simulation mounted.
+  camera's position), facing the camera, the simulation mounted.
   `superbounce: true` forces the game's Superbounce mode on there
   (`superbounce.set`: its assist, readout and guide), `false` leaves it to
   the game type; absent, the Play bar's **Superbounce** switch decides,
@@ -130,7 +130,7 @@ One game session per Studio instance, launched or connected locally or through a
   Play bar's Edit/Play button and `P`, over the same pause and resume path
   (same tick, same Spartan, no relaunch). `edit` freezes the Spartan in place.
   `play` resumes a frozen Spartan or the game's own session pause (which
-  moves nothing), else stands him at the camera's ground point (Walk here, so
+  moves nothing), else stands him at the camera's position (Walk here, so
   the game at rest must be ready; `here: true` asks for it explicitly and
   replaces him). A Walk is checked whole before the camera, the mount or the
   view change: the pairing, the session's writes (co-op and client refuse),

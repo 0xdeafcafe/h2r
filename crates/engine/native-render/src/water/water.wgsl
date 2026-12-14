@@ -473,7 +473,7 @@ fn fs_main(v: V) -> Out {
             // Map the scene pixel into the mirror and read it
             // filtered, with no march (whose binary hit outlines follow its
             // step count) and no glass boost (`psh::ssr::WGSL_WATER_MIRROR`).
-            got = xps_ssr_water_mirror(r, size);
+            got = xps_ssr_water_mirror(r, size, distance);
             sun_gain = 0.0;
         } else if (cube_only) {
             // The cube, or the live probe where the frame has one.

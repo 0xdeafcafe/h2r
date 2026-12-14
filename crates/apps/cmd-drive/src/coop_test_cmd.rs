@@ -1107,7 +1107,9 @@ impl Drive {
     ) -> Result<Option<crate::bots_drive::map::Rows>> {
         let c = self.client(i, game)?;
         match c.call(agent_proto::method::UI_AUDIT, serde_json::json!({})) {
-            Ok(v) => Ok(crate::bots_drive::map::rows_from_audit(&v)),
+            Ok(v) => Ok(Some(
+                crate::bots_drive::map::rows_from_audit(&v).unwrap_or_default(),
+            )),
             Err(e) => {
                 self.clients[i] = None;
                 bail!("ui.audit: {e}");

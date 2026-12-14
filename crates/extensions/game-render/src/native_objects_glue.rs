@@ -3211,7 +3211,7 @@ pub(crate) fn h3_parts(
     looks: &HashMap<u16, h3_render::world::H3Look>,
 ) -> Vec<h3_render::objects::PartInput> {
     family_parts(formats, geo, looks, "halo 3", h3_render::objects::vertices, |section, part, look, vertices, indices| {
-        h3_render::objects::PartInput { section, part, look, vertices, indices }
+        h3_render::objects::PartInput { section, part, look, vertices, indices, solar_layer: false }
     })
 }
 

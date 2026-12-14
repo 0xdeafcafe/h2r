@@ -94,7 +94,7 @@ pub fn stance(available: Result<(), &'static str>, rest: Rest, session_paused: b
 /// What a switch does, from where the game stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Switch {
-    /// Walk here: the Spartan at the camera's ground point, simulation mounted.
+    /// Walk here: the Spartan at the camera's position, simulation mounted.
     Walk,
     /// Mount the simulation of the paused Spartan again.
     Resume,

@@ -1067,6 +1067,79 @@ fn sorted_world_culls_backs_and_keeps_the_blend_and_depth_test() {
     }
 }
 
+/// The stored shader determines the opaque fragment entry point. The
+/// pipeline key includes it so plain walls, panels and animated materials
+/// in the same family can never inherit one another's programs.
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
+enum Fragment {
+    General,
+    Solid,
+    Panel,
+    Ground,
+}
+
+impl Fragment {
+    fn of(s: &Halo3Shader) -> Self {
+        if s.blend_mode.blended() || s.alpha_test.is_some() || s.self_illum.is_some()
+            || s.fresnel.is_some() || s.overlay.is_some() || s.warp.is_some() || s.scroll.is_some()
+            || s.cook.is_some() || s.albedo != h3_tags::shader::Albedo::Default
+        {
+            return Self::General;
+        }
+        match s.family {
+            Family::Standard if s.env.is_none() => {
+                if s.phong.is_some() { Self::Panel } else { Self::Solid }
+            }
+            Family::Terrain if s.phong.is_none() => Self::Ground,
+            _ => Self::General,
+        }
+    }
+
+    fn entry(self) -> &'static str {
+        match self {
+            Self::General => "fs_main",
+            Self::Solid => "fs_solid",
+            Self::Panel => "fs_panel",
+            Self::Ground => "fs_ground",
+        }
+    }
+}
+
+#[test]
+fn opaque_entries_keep_cutouts_and_emission_on_the_general_path() {
+    use h3_tags::shader::{Albedo, SelfIllum};
+    let solid = Halo3Shader::default();
+    assert_eq!(Fragment::of(&solid), Fragment::Solid);
+    let ground = Halo3Shader { family: Family::Terrain, ..solid.clone() };
+    assert_eq!(Fragment::of(&ground), Fragment::Ground);
+    for other in [
+        Halo3Shader { alpha_test: Some(None), ..solid.clone() },
+        Halo3Shader { self_illum: Some(SelfIllum::default()), ..solid.clone() },
+        Halo3Shader { albedo: Albedo::DetailBlend, ..solid.clone() },
+        Halo3Shader { family: Family::Decal, ..solid.clone() },
+        Halo3Shader { family: Family::Halogram, ..solid },
+        Halo3Shader { blend_mode: BlendMode::ALPHA_BLEND, ..ground },
+    ] {
+        assert_eq!(Fragment::of(&other), Fragment::General);
+    }
+}
+
+#[test]
+fn opaque_entries_validate_with_the_shared_lighting_functions() {
+    let code = opaque_source(Family::Standard);
+    let module = naga::front::wgsl::parse_str(&code).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));
+    naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::empty())
+        .validate(&module)
+        .unwrap_or_else(|e| panic!("{}", e.emit_to_string(&code)));
+    for choice in [Fragment::General, Fragment::Solid, Fragment::Panel, Fragment::Ground] {
+        assert!(module.entry_points.iter().any(|e| e.name == choice.entry() && e.stage == naga::ShaderStage::Fragment));
+    }
+}
+
+fn opaque_source(family: Family) -> String {
+    format!("{}\n{}", source(family), include_str!("opaque.wgsl"))
+}
+
 /// The pipeline of `family` drawn with blend `mode` over the structure's
 /// vertices ([`states`]).
 pub fn pipeline(
@@ -1078,9 +1151,23 @@ pub fn pipeline(
     depth: Option<wgpu::TextureFormat>,
     stencil: &wgpu::StencilState,
 ) -> wgpu::RenderPipeline {
+    pipeline_for(device, layouts, family, mode, color, depth, stencil, Fragment::General)
+}
+
+fn pipeline_for(
+    device: &wgpu::Device,
+    layouts: &Layouts,
+    family: Family,
+    mode: BlendMode,
+    color: wgpu::TextureFormat,
+    depth: Option<wgpu::TextureFormat>,
+    stencil: &wgpu::StencilState,
+    fragment: Fragment,
+) -> wgpu::RenderPipeline {
+    let code = if fragment == Fragment::General { source(family) } else { opaque_source(family) };
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("h3 standard"),
-        source: wgpu::ShaderSource::Wgsl(source(family).into()),
+        label: Some(fragment.entry()),
+        source: wgpu::ShaderSource::Wgsl(code.into()),
     });
     let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some("h3 layout"),
@@ -1104,7 +1191,7 @@ pub fn pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: &module,
-            entry_point: Some("fs_main"),
+            entry_point: Some(fragment.entry()),
             compilation_options: Default::default(),
             targets: &[Some(target)],
         }),
@@ -1116,7 +1203,7 @@ pub fn pipeline(
     })
 }
 
-type Built = (Family, BlendMode, wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState);
+type Built = (Family, BlendMode, Fragment, wgpu::TextureFormat, wgpu::TextureFormat, wgpu::StencilState);
 
 /// The Texture Filtering row's anisotropy clamps, in the order of
 /// [`H3World`]'s view groups: Retail's own (none), then 4x, 8x and 16x.
@@ -1454,7 +1541,7 @@ impl H3World {
         stencil: &wgpu::StencilState,
     ) -> Option<(&wgpu::RenderPipeline, &wgpu::BindGroup, &wgpu::BindGroup)> {
         let s = &self.looks.get(&key.0)?.shader;
-        let pipeline = self.pipelines.get(&(s.family, s.blend_mode, color, depth, stencil.clone()))?;
+        let pipeline = self.pipelines.get(&(s.family, s.blend_mode, Fragment::of(s), color, depth, stencil.clone()))?;
         let index = self.bundle_index();
         let group = self.panels.bound(index, &key).or_else(|| self.material_groups[index].get(&key))
             .or_else(|| self.material_groups[0].get(&key))?;
@@ -1571,9 +1658,10 @@ impl ShaderFamily for H3World {
         self.rebind(device);
         for look in self.looks.values() {
             let (family, mode) = (look.shader.family, look.shader.blend_mode);
+            let fragment = Fragment::of(&look.shader);
             self.pipelines
-                .entry((family, mode, color, depth, stencil.clone()))
-                .or_insert_with(|| pipeline(device, &self.layouts, family, mode, color, Some(depth), stencil));
+                .entry((family, mode, fragment, color, depth, stencil.clone()))
+                .or_insert_with(|| pipeline_for(device, &self.layouts, family, mode, color, Some(depth), stencil, fragment));
         }
         true
     }
