@@ -26,7 +26,7 @@
 
 use crate::stage::data::{LightData, data};
 use crate::stage::layout::{Layout, Light};
-use crate::stage::mesh::{Mesh, V3};
+use crate::stage::mesh::{Mesh, Occluders, V3};
 use crate::stage::texture::Image;
 use crate::stage::{Error, Result};
 
@@ -225,6 +225,7 @@ fn frame(points: &[V3], normal: V3) -> Frame {
 fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3]) -> Option<Baked> {
     let lights = &layout.lights;
     let sun = rays[0];
+    let occluders = mesh.occluders();
 
     // What each face needs: a shared constant cell, or a cell of its own.
     enum Need {
@@ -306,7 +307,7 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3]) -> Option<B
                         let a = fr.min[0] + fr.size[0] * i as f32 / (*w - 1) as f32;
                         let b = fr.min[1] + fr.size[1] * j as f32 / (*h - 1) as f32;
                         let p = add(fr.origin, add(scale(fr.e1, a), scale(fr.e2, b)));
-                        let rgb = day_light(layout, mesh, idx, p, &facing);
+                        let rgb = day_light(layout, mesh, &occluders, idx, p, &facing);
                         page.set(
                             c.x + i,
                             c.y + j,
@@ -336,13 +337,20 @@ fn try_bake(layout: &Layout, mesh: &Mesh, density: f32, rays: &[V3]) -> Option<B
 
 /// The day bay's light at `p` on face `idx`: the sky fill by how far the
 /// face looks up, and the sun unless something of the bay is between.
-fn day_light(layout: &Layout, mesh: &Mesh, idx: usize, p: V3, facing: &[(V3, f32)]) -> [f32; 3] {
+fn day_light(
+    layout: &Layout,
+    mesh: &Mesh,
+    occluders: &Occluders,
+    idx: usize,
+    p: V3,
+    facing: &[(V3, f32)],
+) -> [f32; 3] {
     let f = &mesh.faces[idx];
     let lights = &layout.lights;
     let up = 0.5 + 0.5 * f.normal[2];
     let origin = add(p, scale(f.normal, light_data().bias));
     let visible: f32 = facing.iter().filter_map(|&(ray, weight)| {
-        (!mesh.occluded(f.bay, idx, origin, ray)).then_some(weight)
+        (!occluders.occluded(f.bay, idx, origin, ray)).then_some(weight)
     }).sum();
     let direct = lights.sun.power * visible;
     [0, 1, 2].map(|c| lights.fill[c] * up + lights.sun.color[c] * direct)

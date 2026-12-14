@@ -1234,9 +1234,84 @@ fn the_branch_program_holds_both_arms_and_validates() {
         assert!(ps.body.contains("@group(1) @binding(29) var<uniform> xps_dl"));
         assert!(ps.body.contains("@group(1) @binding(28) var<storage, read> xps_dl_clusters"));
         assert!(ps.body.contains("@group(1) @binding(22) var<uniform> xps_lm"), "the arm block keeps its binding");
-        assert!(ps.body.contains("var xps_tex1:"), "the page is bound for the other values");
+        assert!(ps.body.contains("var xps_tex1:"));
+        let sample = if explicit_lod { "textureSampleLevel" } else { "textureSampleBias" };
+        assert!(ps.body.contains(&format!("let dl_page = {sample}(xps_tex1,")));
+        assert!(ps.body.contains("mix(dl_live, dl_mix.rgb, dl_detail), dl_page.a"));
         assert_eq!(ps.body.contains("xps_dl_bump(dl_n, wpos, (i.t0.xy / i.t0.w)"), !explicit_lod, "the bump stage turns the normal");
     }
+}
+
+#[test]
+fn gpu_daylight_preserves_detail_and_only_adds_moving_shade() {
+    let Some(gpu) = common::gpu() else { return };
+    // Run the branch's functions against the production record layout.
+    // The test point supplies the two shadow maps' visibility directly.
+    let ps = psh::translate(&def(), &branch(true));
+    let mut source = ps.body[ps.body.find("struct XpsSun {").unwrap()..ps.body.find("struct XpsLmArm {").unwrap()]
+        .replace("@group(1) @binding(9) var<uniform> xps_sun:", "var<private> xps_sun:")
+        .replace("@group(1) @binding(29) var<uniform> xps_dl:", "@group(0) @binding(0) var<uniform> xps_dl:")
+        .replace("@group(1) @binding(28)", "@group(1) @binding(8)");
+    let maps = source.find("fn xps_sun_map_lit(").unwrap()..source.find("fn xps_sun_shadow_at(").unwrap();
+    source.replace_range(maps, r#"
+fn xps_sun_map_lit(k: i32, layer: i32, at: vec3f, n: vec3f, slope: f32, offset: f32, lift: f32) -> f32 {
+    return select(at.x, at.y, k == 1);
+}
+"#);
+    source.push_str(r#"
+@group(1) @binding(9) var<storage, read_write> result: array<vec4f>;
+@compute @workgroup_size(1)
+fn test_page() {
+    let n = vec3f(0.0, 0.0, 1.0);
+    xps_sun.light = vec4f(n, 0.0);
+    xps_sun.off.w = 1.0;
+    xps_sun.split = vec4f(2.0, 3.0, 0.0, 0.0);
+    let fixed = xps_sun_pair(1.0, vec3f(0.0, 1.0, 0.0), n, 0.0, 0.0);
+    let moving = xps_sun_pair(1.0, vec3f(1.0, 0.0, 0.0), n, 0.0, 0.0);
+    let page = vec3f(0.125, 0.25, 0.75);
+    result[0] = xps_dl_daylight(page, n, fixed.y);
+    result[1] = xps_dl_daylight(page, n, moving.y);
+}
+
+@compute @workgroup_size(1)
+fn test_bounce() {
+    // The face sees only the ground hemisphere and ground bounce.
+    let n = vec3f(0.0, 0.0, -1.0);
+    let p = vec3f(0.0);
+    result[0] = vec4f(xps_dl_light(0u, p, n, 0.0), 1.0);
+    xps_sun.info[2].w = -1.0;
+    result[1] = vec4f(xps_dl_light(0u, p, n, 0.0), 1.0);
+}
+"#);
+    common::check(&source);
+    let stride = psh::DYNAMIC_CLUSTER_STRIDE / 4;
+    let header = psh::DYNAMIC_GI_HEADER * stride;
+    let mut records = vec![0.0; header + stride];
+    records[0..4].fill(1.0); // white hemisphere, open to sky
+    records[12..15].fill(1.0); // equally bright sun
+    records[header + 8..header + 11].fill(1.0);
+    records[header + 13] = 1.0;
+    let run = |data: &[f32], missing: f32| {
+        let mut draw = [0u8; 16];
+        draw[8..12].copy_from_slice(&missing.to_le_bytes());
+        gpu.run(&source, "test_page", 0, &draw, data, 8, 1)
+    };
+    assert_eq!(run(&records, 0.0), [0.125, 0.25, 0.75, 1.0, 0.0625, 0.125, 0.375, 1.0]);
+    assert_eq!(run(&records, 1.0), [0.0; 8], "white stand-in has no influence");
+    records[header + 12] = 1.0;
+    assert_eq!(run(&records, 0.0)[3], 0.0, "turned sun relights open ground");
+    records[3] = 0.0;
+    records[header + 8..header + 11].fill(0.03);
+    assert_eq!(run(&records, 0.0)[..4], [0.125, 0.25, 0.75, 1.0], "indoor spill survives night");
+
+    let dim = wgpu::TextureViewDimension::D3;
+    let view = gpu.texture(dim, (1, 1, 1), &[[0; 4]]);
+    let atlas = common::GpuTexture { binding: psh::DYNAMIC_GI_BINDINGS[0], view, dim };
+    records[4..7].fill(0.125); // ambient
+    records[8..11].copy_from_slice(&[0.5, 0.25, 0.125]); // warm bounce
+    let got = gpu.run_with_textures(&source, "test_bounce", 0, &[0; 16], &records, 8, 1, &[atlas]);
+    assert_eq!(got, [0.625, 0.375, 0.25, 1.0, 0.125, 0.125, 0.125, 1.0],
+        "sunset removes the warm bounce without removing the ground hemisphere");
 }
 
 #[test]
@@ -1260,7 +1335,11 @@ fn the_dynamic_stage_shades_with_the_smooth_normal() {
         assert!(ps.module().contains("@location(9) n: vec3f"));
         assert!(ps.body.contains("xps_n = v.n;"));
         assert!(ps.body.contains("let dl_n = xps_dl_smooth(dl_g, xps_n, dl_eye);"));
-        assert!(ps.body.contains("xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye)"));
+        if options.dynamic_branch {
+            assert!(ps.body.contains("xps_sun_lift(dl_g, dl_n, dl_eye)"));
+        } else {
+            assert!(ps.body.contains("xps_sun_lit_soft(xps_frag, dl_g, dl_n, dl_eye)"));
+        }
     }
     let retail = psh::translate(&def(), &options(Some(ARM)));
     assert!(!retail.world_normal && !retail.module().contains("@location(9)"));

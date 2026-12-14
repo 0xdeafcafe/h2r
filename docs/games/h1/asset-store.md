@@ -264,34 +264,24 @@ The HUD looks up a prompt by its full string ID within its own list.
 to the same string table as the placed objects. It appends converted English
 lists after the globals' existing rows so the HUD's range stays valid.
 
-An imported campaign takes `player.campaign_seats` from its biped
-sandbox. Each row maps a missing seat label to a mode on the player's
-animation graph. `SandboxSource::campaign_seats` reads the string IDs in
-the scenario's script syntax nodes and adds each requested alias to the
-graph in the built image. It shares the pose's classes, transitions and clips.
+An imported campaign takes `player.campaign_seats` from its biped sandbox. Each row maps a missing seat label to a player animation mode.
+`SandboxSource::campaign_seats` reads string IDs from the scenario's script syntax nodes and adds requested aliases to the built graph.
+Aliases share the pose's classes, transitions and clips.
 
 An existing mode wins. Only requested aliases require a source mode,
 and the build fails if one is missing. The script, seat and marker keep
 their names and positions, preserving the seat admission check at `0xc8200`.
 
-Retail maps can omit rider animations for vehicles they never spawn.
-In multiplayer, `SandboxSource::multiplayer_seats` reads both player units
-from the resolved globals. For each imported player it gathers the seat
-labels on the scenario's vehicles, the netgame collections and the vehicle
-list in the multiplayer globals, after the sandbox swaps. It also follows
-model attachments to seats on separate turrets. In campaign,
-the scenario supplies the vehicles and the script can request aliases.
+In multiplayer, `SandboxSource::multiplayer_seats` reads both player units from the resolved globals.
+For each imported player it gathers seat labels after sandbox swaps from scenario vehicles, netgame collections and the multiplayer globals' vehicle list.
+It follows model attachments to seats on separate turrets. In campaign the scenario supplies the vehicles and scripts can request aliases.
 
-`sandbox_source::rider` looks up missing modes in other installed disc
-copies of the same graph. The seat search at `0xc7160` requires an entry
-action in the mode named by the seat.
-It requires the same tag format and an identical skeleton. The copy with
-the most matching modes supplies them first, with ties in variant order.
+The seat search at `0xc7160` requires an entry action in the mode named by the seat. Retail maps can omit rider animations for vehicles they never spawn.
+`sandbox_source::rider` looks up missing modes in other installed disc copies of the same graph with the same tag format and an identical skeleton.
+The copy with the most matching modes supplies them first, with ties in variant order.
 
-The builder appends only the selected modes and the clips they reach,
-including linked clips, blend screens, sound and effect references and
-raw resources. The original animations keep their indices. A seat absent
-from every compatible copy still has no rider animation.
+The builder appends only selected modes and reachable clips, including linked clips, blend screens, sound and effect references and raw resources.
+Original animations keep their indices. A seat absent from every compatible copy still has no rider animation.
 
 Each image key uses only the active mode's choices. `Mix::for_multiplayer` puts the multiplayer AI choice in `characters`. `Mix::for_campaign` records the campaign rules in `gameplay`. Resume uses the saved mix even after the player changes the settings for a new run.
 

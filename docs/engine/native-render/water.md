@@ -26,7 +26,7 @@ flowchart LR
 | Part | Holds |
 |---|---|
 | header | magic `H2WP`, version, the BSP's structure checksum, look, surface and underwater setting counts |
-| look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map, dynamic lights, cube reflection); 96 `f32` by `param::*` (version 4 has 87 without the slope bias or reflection ramp, version 3 has 59 without the slope layers either); seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
+| look | name; `Options` (global shape none/paint/depth, foam none/auto/paint/both, reflection, refraction, bank alpha, colour map, dynamic lights, cube reflection); 98 `f32` by `param::*` (version 5 has 96 without the displacement scroll, version 4 has 87 without the slope bias or reflection ramp either, version 3 has 59 without the slope layers either); seven maps (`map::*`: texture pack key, `Layout`, layers, clamp) |
 | surface | look index, lightmap page (-1 none), cluster, vertices (25 `f32`: position, uv, normal, tangent, binormal, lightmap uv, the nine water values), triangles (`u32` x3) |
 | underwater setting | name (`water_physicsNN`), murkiness, fog colour (linear, unexposed): a `skya` `underwater_settings` element, in the sky's order (`h3_convert::water::underwater_settings`) |
 | ripples | a flag byte, then when 1: the pattern map (the `water_ripples` array's texture pack key), the `rwrd` definitions (path, flags word, one entry of eight `f32` named `unknown_0` to `unknown_7`: the first eight floats of the tag's 0x4c-byte root; a definition that does not read leaves its size out and is logged, the water and the other sizes stay) and the liquid global materials' three definition indices (small, medium, large) |
@@ -39,7 +39,7 @@ A look's arrays and cube are pack textures with their square slices stacked down
 
 `water::ACCEPTED` lists the picks the decode covers; another refuses the look by name and its surfaces are left out, named. `watercolor` `pure` draws the flat `water_color_pure` in place of the colour map and `bankalpha` `paint` takes the bank from the colour map's alpha ([notes/2026-12-06-water-shader-evidence.md](../../games/h3/notes/2026-12-06-water-shader-evidence.md), "Options of the other maps").
 
-The importer reads only the constants selected by each water option. Painted foam reads the global shape map's blue channel even when depth controls wave height. Each foam texture has its own transform and scroll.
+The importer reads only the constants selected by each water option. Painted foam reads the global shape map's blue channel even when depth controls wave height. Each foam texture has its own transform and scroll. The displacement array's translation (animated types 5 and 6) scrolls the main wave (`DISPLACEMENT_SCROLL`), the slope array's the aux wave (`SLOPE_SCROLL`); `look_block` and the simulation's `WaveLook::main_xform` move the main wave alike.
 
 A missing shape texture leaves height and choppiness at one and paints no foam. Only `auto` and `both` require `foam_height` and `foam_pow`. The `bankalpha` choice `none` leaves the bank factor at one and requires no depth constant.
 

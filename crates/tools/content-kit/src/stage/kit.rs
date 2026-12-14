@@ -80,6 +80,14 @@ pub const FIXED: [Fixed; 4] = [
     Fixed::CornerFade,
 ];
 
+/// `what` in the folder of `path` (a tag path with `\\` separators).
+fn beside_path(path: &str, what: &str) -> String {
+    match path.rsplit_once('\\') {
+        Some((dir, _)) if !dir.is_empty() => format!("{dir}\\{what}"),
+        _ => what.to_owned(),
+    }
+}
+
 /// Where the stage's own tags live, beside the scenario.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Keys {
@@ -101,14 +109,7 @@ pub struct Keys {
 impl Keys {
     /// The keys of a stage whose scenario is at `path`.
     pub fn new(path: &str) -> Keys {
-        let dir = path.rsplit_once('\\').map_or("", |(d, _)| d);
-        let at = |what: &str| {
-            if dir.is_empty() {
-                what.to_owned()
-            } else {
-                format!("{dir}\\{what}")
-            }
-        };
+        let at = |what: &str| beside_path(path, what);
         let surface = |group: FourCC, kind: &str| {
             Surface::ALL.map(|s| TagKey::new(group, at(&format!("{kind}\\{}", s.name()))))
         };
@@ -124,6 +125,11 @@ impl Keys {
             bitmaps: surface(BITM, "bitmaps"),
             shaders: surface(SHAD, "shaders"),
         }
+    }
+
+    /// A path `what` in the folder of the scenario path.
+    pub fn beside(&self, what: &str) -> String {
+        beside_path(&self.scenario.path, what)
     }
 
     /// Every key the stage adds, in the order [`install`] adds them, the
@@ -275,6 +281,9 @@ pub struct Installed {
     pub section: usize,
     pub bitmaps: [TagId; 2],
     pub shaders: [TagId; 2],
+    /// Per picture material of the brushed structure, in material order, its
+    /// bitmap and shader; empty without pictures.
+    pub pictures: Vec<[TagId; 2]>,
     pub lightmap: TagId,
     /// The lightmap page's side, texels, and its texels to the unit on a
     /// day face ([`light::Baked`]).
@@ -395,25 +404,41 @@ fn frame(points: &[V3], uvs: &[[f32; 2]], n: V3) -> (V3, V3) {
     (t, b)
 }
 
+/// A tangent `t` and binormal `b` made square to the unit normal `n`
+/// (Gram-Schmidt), each the given one when nothing is left of it.
+fn square(n: V3, t: V3, b: V3) -> (V3, V3) {
+    let nt = unit(sub(t, scale(n, dot(t, n)))).unwrap_or(t);
+    let rest = sub(sub(b, scale(n, dot(b, n))), scale(nt, dot(b, nt)));
+    (nt, unit(rest).unwrap_or(b))
+}
+
 /// The render meshes, one a surface (its material index), every vertex
 /// at its place on the lightmap page `baked` and lit from the direction
 /// `baked` gives it.
 pub fn render_meshes(mesh: &Mesh, baked: &Baked) -> Vec<Part> {
     let names: Vec<String> = Surface::ALL.iter().map(|s| s.name().to_owned()).collect();
-    render_by(mesh, baked, &|_, f| f.surface.index() as usize, names)
+    render_by(mesh, baked, &[], &|_, f| f.surface.index() as usize, names)
 }
 
 /// The render meshes of a brushed structure: one a material, face `i` of
-/// `mesh` drawn with material `material[i]`, of `count`.
-pub fn render_brushed(mesh: &Mesh, baked: &Baked, material: &[u16], count: usize) -> Vec<Part> {
+/// `mesh` drawn with material `material[i]`, of `count`. A face that has
+/// `normals` (as [`Brushed::normals`]) takes a unit normal per corner.
+pub fn render_brushed(
+    mesh: &Mesh,
+    baked: &Baked,
+    material: &[u16],
+    normals: &[Vec<[f32; 3]>],
+    count: usize,
+) -> Vec<Part> {
     let names = (0..count).map(|i| format!("material_{i}")).collect();
-    render_by(mesh, baked, &|i, _| usize::from(material[i]), names)
+    render_by(mesh, baked, normals, &|i, _| usize::from(material[i]), names)
 }
 
 /// One part a name: the faces `group` puts in it, in face order.
 fn render_by(
     mesh: &Mesh,
     baked: &Baked,
+    normals: &[Vec<[f32; 3]>],
     group: &dyn Fn(usize, &crate::stage::mesh::Face) -> usize,
     names: Vec<String>,
 ) -> Vec<Part> {
@@ -432,10 +457,18 @@ fn render_by(
             {
                 let (t, b) = frame(&f.points, &f.uvs, f.normal);
                 let first = vertices.len() as u32;
-                for (p, uv) in f.points.iter().zip(&f.uvs) {
+                let corners = normals.get(face).filter(|n| !n.is_empty());
+                for (c, (p, uv)) in f.points.iter().zip(&f.uvs).enumerate() {
+                    let packed = match corners {
+                        Some(n) => {
+                            let (nt, nb) = square(n[c], t, b);
+                            [pack_normal(n[c]), pack_normal(nb), pack_normal(nt)]
+                        }
+                        None => [pack_normal(f.normal), pack_normal(b), pack_normal(t)],
+                    };
                     vertices.push(Vertex {
                         position: *p,
-                        frame: [pack_normal(f.normal), pack_normal(b), pack_normal(t)],
+                        frame: packed,
                         texcoord: *uv,
                         lightmap: baked.uv(face, *p),
                         incident: pack_normal(baked.incident(face, f.normal)),
@@ -536,6 +569,39 @@ pub fn install_with(
             .add_tag(SHAD, &keys.shaders[i].path, TagPayload::Built(tree))
             .map_err(|e| fail(s.name(), e))?;
     }
+    // A brushed structure's pictures, each a bitmap and a shader built as
+    // the stage's two surfaces are.
+    let mut pictures: Vec<[TagId; 2]> = Vec::new();
+    if let Some(b) = brushed {
+        for (m, (bk, sk)) in b
+            .materials
+            .iter()
+            .filter_map(|m| match m {
+                BrushMaterial::Picture(p) => Some(p),
+                _ => None,
+            })
+            .zip(b.picture_keys(keys))
+        {
+            let id = colour_bitmap(&m.image)?
+                .install(set, &bk.path)
+                .map_err(|e| fail(&m.name, e))?;
+            let maps = HashMap::from([(
+                Role::Base,
+                Bound {
+                    id,
+                    scale: [1.0, 1.0],
+                    lod_offset: shad::lod_offset(m.image.width as u16, m.image.height as u16),
+                },
+            )]);
+            let tree = library
+                .build(&TEX_BUMP, &maps)
+                .map_err(|e| fail(&m.name, e))?;
+            let shader = set
+                .add_tag(SHAD, &sk.path, TagPayload::Built(tree))
+                .map_err(|e| fail(&m.name, e))?;
+            pictures.push([id, shader]);
+        }
+    }
     let mesh = match brushed {
         Some(b) => b.mesh.clone(),
         None => Mesh::build(layout),
@@ -594,13 +660,19 @@ pub fn install_with(
         None => (render_meshes(&mesh, &baked), shaders.to_vec()),
         Some(b) => {
             let mut ids = Vec::new();
+            let mut next = 0;
             for m in &b.materials {
                 ids.push(match m {
                     BrushMaterial::Stage(s) => shaders[s.index() as usize],
                     BrushMaterial::Base(k) => find(set, k)?,
+                    BrushMaterial::Picture(_) => {
+                        let id = pictures[next][1];
+                        next += 1;
+                        id
+                    }
                 });
             }
-            (render_brushed(&mesh, &baked, &b.material, b.materials.len()), ids)
+            (render_brushed(&mesh, &baked, &b.material, &b.normals, b.materials.len()), ids)
         }
     };
     let material: Vec<u16> = (0..shader_ids.len() as u16).collect();
@@ -658,6 +730,7 @@ pub fn install_with(
         section,
         bitmaps,
         shaders,
+        pictures,
         lightmap,
         lightmap_side: baked.side(),
         lightmap_density: baked.density,

@@ -403,6 +403,20 @@ names the gap.
 passed to `starter_map::build::build_over`, and adds its own tags to the
 closure through `content_kit::stage::map::Over::roots`.
 
+**A new structure, the scenario kept.** `starter_map::restructure`
+replaces the structure of a map made here with an imported mesh and keeps
+every placement, palette, script and name the user added since:
+
+| Step | Code |
+|---|---|
+| The package's map with its edits applied is the source and the base | `content::Library::resolve_package`, `content_kit::stage::map::Base::from_map` |
+| The old structure, lightmap, stage bitmaps, shaders, sky dome and pictures (`<dir>\bitmaps\import\`, `<dir>\shaders\import\`) are hidden | `content_kit::stage::map::rebuild_hidden` |
+| The scenario is the map's own: its skies block emptied (a base sky it names stays the sky), its BSP descriptor's section words dropped | `content_kit::stage::map::own_scenario` |
+| The rest is `build_over`'s: closure, tag set, the stage's tags, one BSP | `content_kit::stage::map::rebuild_over` |
+| The package saved in place: the new map its first layer, no edit layer; `structure.glb`, `structure.yaml` and `report.json` (`imported`, `structure` null, a note) written | `scenario_edit::Session::rewrite_package` |
+
+A package with no `report.json` is refused.
+
 Not built yet:
 
 | Gap | Effect |

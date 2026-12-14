@@ -10566,10 +10566,13 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_yaml_ng",
+ "structure-import",
  "tag-defs-data",
  "tag-repo-build",
  "tags",
+ "tempfile",
  "thiserror 2.0.21",
+ "xiso",
 ]
 
 [[package]]
@@ -10702,6 +10705,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "structure-import"
+version = "0.1.0"
+dependencies = [
+ "assets",
+ "collision-build",
+ "content",
+ "content-kit",
+ "map",
+ "png 0.18.1",
+ "scenario-edit",
+ "serde",
+ "serde_json",
+ "serde_yaml_ng",
+ "tags",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "strum"
 version = "0.28.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10809,6 +10830,7 @@ dependencies = [
  "scenario-edit",
  "serde",
  "serde_json",
+ "serde_yaml_ng",
  "sha2 0.10.9",
  "sim-bench",
  "sim-sound",
@@ -10817,6 +10839,7 @@ dependencies = [
  "sound-clips",
  "sound-edit",
  "starter-map",
+ "structure-import",
  "studio-proto",
  "superbounce",
  "tag-defs-data",

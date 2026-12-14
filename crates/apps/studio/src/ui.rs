@@ -1199,6 +1199,10 @@ impl Studio {
                 self.window_menu_item(ui, app, item, actions);
             }
             ui.separator();
+            for item in [ImportMesh, ReplaceStructure, ExportStructure] {
+                self.window_menu_item(ui, app, item, actions);
+            }
+            ui.separator();
             self.tool_file_menu(ui, app, actions);
             ui.separator();
             let save = app.front_doc().and_then(|doc| app.doc_save_action(doc));

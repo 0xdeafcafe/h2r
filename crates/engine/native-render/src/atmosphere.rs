@@ -731,8 +731,9 @@ pub fn blue_zenith(z: [f32; 3], elevation_deg: f32) -> [f32; 3] {
 /// sunset"): the model's radiance at the live sun over that at the
 /// authored one a channel, at the zenith, along each side's horizon at
 /// [`TINT_ELEVATIONS`] and round the sun, never under the night's floor.
-/// The sky tint pass multiplies sky pixels by [`Self::at`]
-/// (`fs_sky_tint`); the fog takes [`Self::haze`], the clouds
+/// The sky tint pass multiplies sky pixels by [`Self::at`] with the
+/// display floor from `sky_draw::painted_floor` (`fs_sky_tint`).
+/// The fog takes [`Self::haze`], the clouds
 /// [`Self::mean`] and [`cloud_sun`]. At the authored sun every term is 1,
 /// so the sky is the map's own.
 #[derive(Clone, Copy, Debug, PartialEq)]

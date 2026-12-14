@@ -180,15 +180,24 @@ Whether the converted flocks fly in a Halo 2 build is not checked here; the floc
 
 Each is recorded under its Halo 3 tag's key and the level's stem (`h2 h1 store errors` lists them); the level does not reach those keys, so they refuse nothing. The list: [notes/2026-12-05-scenario-evidence.md](notes/2026-12-05-scenario-evidence.md), "Unmapped entries".
 
-For campaign placements, `scenario/campaign_objects.rs` keeps bits 0, 6 and 8.
+Direct campaign bipeds use the unit exported by this mission’s actor step.
+The writer requires the matching `bipd`, writes the `0x60` placements and
+`0x68` palette, and carries the variant, colours, vitality, dead flag and
+player entry restriction. It reports other unit flags as losses.
+
+For campaign placements, `scenario/campaign_objects.rs` keeps bits 0 to 3, 6 and 8.
 The report names the omitted bits from the source scenario definition, keeps their
-hex mask and identifies the destination group. A source `bloc` can appear here
+hex mask and identifies the destination group.
+
+The environment locks (bits 4, 5, 7),
+`store_orientations` (9) and `pvs_bound` (10) are a separate, by-design loss
+(`BY_DESIGN_BITS`). Any other omitted bit is an error. A source `bloc` can appear here
 as a `scen` when its collision has no solid cell. The placement keeps its
 position, rotation and scale.
 
 A nonempty `node_orientations` block gets a separate loss with its record count.
 The `store_orientations` flag alone does not establish that rotations are present.
-Both the unsupported flags and the node data remain visible in the import errors.
+The node data remains an import error: Halo 2 places no per-node pose.
 
 ### By-design differences
 
@@ -202,6 +211,7 @@ Both the unsupported flags and the node data remain visible in the import errors
 | starting grenade counts of the first `player_starting_profile` | starting equipment holds no counts |
 | `production_frequency_bounds` of a flock | one rate; the mean is written |
 | `placement_flags` bits past bit 0 (difficulty, environment locks, `create_at_rest`, `startup`), `spawn_flags` `unique_spawn` | no such fields |
+| a campaign placement's environment locks (`lock_type`, `lock_transform`, `lock_name_to_environment_object`), `store_orientations` and `pvs_bound` | the locks bind the editor's copy to a BSP environment object whose type, transform and name the placement already holds; `store_orientations` only applies `node_orientations` (an error of its own when present); `pvs_bound` lists the object in its cluster's `pvs_bound_object_references`, and Halo 2 activates and draws each object by its own cluster |
 | `objects\multi\box_*` and `wall_*` (sizes `m` to `xxxl`): `an invisible multiplayer area marker (...)` | invisible boxes and walls Halo 3's game types attach rules to; no object or flag (`scenario::area_marker`) |
 | a projectile's physics model | it flies as a point |
 | a skeleton node's `z_position` (`jmad`), a mesh's PRT stream (`Halo 2 has no PRT lighting`) | no Halo 2 animation reads a node's z; Halo 2's lightmaps are baked |

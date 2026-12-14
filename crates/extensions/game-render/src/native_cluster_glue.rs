@@ -46,6 +46,8 @@ pub struct Level<'a, R: Read + Seek> {
     pub map: &'a mut map::Map<R>,
     /// The BSP's drawn world: its geometry measures the clusters' sky view.
     pub world: &'a native_render::world::World,
+    /// Retail pages decoded for this BSP.
+    pub pages: &'a std::collections::HashMap<native_render::world::LightmapKey, native_render::gpu::Image>,
     /// The map's name.
     pub name: &'a str,
     pub bsp_tag: map::TagId,
@@ -64,7 +66,7 @@ pub struct Level<'a, R: Read + Seek> {
 /// for tooling. Returns the source that built it, or why nothing was
 /// installed (a BSP whose clusters do not read).
 pub fn install<R: Read + Seek>(set: &mut native_render::program::ProgramSet, device: &wgpu::Device, level: Level<'_, R>) -> Result<(&'static str, SharedClusters), String> {
-    let Level { map, world, name, bsp_tag, lightmap, index, halo3, sun } = level;
+    let Level { map, world, pages, name, bsp_tag, lightmap, index, halo3, sun } = level;
     // A converter's marker: the word at the lightmap root's `+0x38`.
     let marker = if halo3 {
         Some(HALO3_MARKER)
@@ -75,7 +77,9 @@ pub fn install<R: Read + Seek>(set: &mut native_render::program::ProgramSet, dev
             .filter(|w| *w == engine::render::object_lighting::light::HALO1_MARKER)
     };
     let (source, inputs) = native_render::level_world::clusters::read(map, world, name, bsp_tag, index, marker, sun)?;
-    let shared: SharedClusters = Arc::new(Mutex::new(ClusterSet::from_inputs(&inputs)));
+    let mut records = ClusterSet::from_inputs(&inputs);
+    native_render::level_world::wall_light::install(&mut records, world, pages);
+    let shared: SharedClusters = Arc::new(Mutex::new(records));
     set.install_clusters(device, Arc::clone(&shared), inputs.day);
     crate::render_cluster_glue::publish(name, Arc::clone(&shared));
     Ok((source, shared))

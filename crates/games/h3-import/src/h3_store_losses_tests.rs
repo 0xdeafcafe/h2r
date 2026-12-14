@@ -121,13 +121,14 @@ fn by_design_differences_are_told_from_losses_that_drop_content() {
         "placed without: spawn_flags unique_spawn: Halo 2 has no such flag",
         "production_frequency_bounds 1..2: Halo 2 has one rate, the mean is written",
         "not placed (x2): an invisible multiplayer area marker (box_l: a box volume of size l that Halo 3's game types attach rules to): Halo 2 draws nothing for it",
+        "placed without (x15): campaign placement flags 0x400 (pvs_bound) on scen (by design: editor locks, an orientation switch and a cluster activation list, where Halo 2 activates each object by its cluster)",
     ] {
         assert!(is_by_design(why), "{why}");
     }
     for why in [
         "not placed (x2): an effect scenery placement: Halo 3's effects are not converted",
         "game_engine_flags 0x10: placed in every game",
-        "placed without (x15): campaign placement flags 0x400 (pvs_bound) on scen",
+        "placed without: campaign placement flags 0x8000 on scen",
         "placed without: node_orientations on scen (record count 1)",
         "no collision: its collision model did not convert (named on the collision model), so it is placed as scenery",
         "not placed (x2): a multiplayer object with no Halo 2 netgame flag",

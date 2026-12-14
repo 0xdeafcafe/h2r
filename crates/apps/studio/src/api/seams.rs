@@ -294,6 +294,9 @@ pub fn register(api: &mut Api) {
     // blockout.gauges, .measure, .get and .build: a level's brushes judged
     // against the base's gauges and built into its map.
     api.register(Box::new(super::blockout_doc::BlockoutDoc));
+    // structure.import, .get and .export: a mesh file as a map's structure,
+    // what was imported, and a structure BSP written as a GLB.
+    api.register(Box::new(super::structure::Structure));
     // blockout.mode, .add, .set and .remove: the brushes edited as block-out
     // mode edits them, one undo step an edit, the Draft preview rebuilt.
     api.register(Box::new(super::blockout_edit::BlockoutEdit));

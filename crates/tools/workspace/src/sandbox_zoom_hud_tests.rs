@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use map::FourCC;
 use tags::defs::{Record, Target, Val, decode, default_record, encode};
-use tags::repo::{Body, LooseTag, RawRes, Region, TagKey, TagSource};
+use tags::repo::{LooseTag, RawRes, Region, TagKey, TagSource};
 use vfs::level_map::Mix;
 
 use crate::edit::def_of;
@@ -47,6 +47,11 @@ fn weapon(key: &TagKey, hud: &TagKey, levels: i64, range: f32) -> LooseTag {
     rec.set("magnification_levels", Val::Int(levels)).unwrap();
     rec.set("magnification_range", Val::List(vec![Val::Float(range), Val::Float(range)])).unwrap();
     encode(def, key.clone(), &rec, Region::Metadata).unwrap()
+}
+
+fn unit(path: &str) -> LooseTag {
+    let def = def_of(FourCC(*b"bipd")).unwrap();
+    encode(def, k(b"bipd", path), &default_record(def), Region::Metadata).unwrap()
 }
 
 fn gate(rec: &mut Record, field: &str, n: i64) {
@@ -136,8 +141,8 @@ fn fixture(h1_levels: i64, h1_range: f32) -> Fx {
         hud(&br.1, true),
         hud(&carbine.1, true),
         hud(&h1.1, false),
-        LooseTag { key: k(b"bipd", "unit"), body: Body::Tree(Default::default()) },
-        LooseTag { key: k(b"bipd", r"h1\unit"), body: Body::Tree(Default::default()) },
+        unit("unit"),
+        unit(r"h1\unit"),
     ];
     let held = tags.iter().map(|t| t.key.clone()).collect();
     Fx { tags, held, br: br.0, pistol: h1.0 }
@@ -319,8 +324,8 @@ fn sniper_fixture(levels: i64, range: [f32; 2]) -> Fx {
         zooming(&h1.0, &h1.1, levels, range),
         sniper_hud(&sniper.1),
         hud(&h1.1, false),
-        LooseTag { key: k(b"bipd", "unit"), body: Body::Tree(Default::default()) },
-        LooseTag { key: k(b"bipd", r"h1\unit"), body: Body::Tree(Default::default()) },
+        unit("unit"),
+        unit(r"h1\unit"),
     ];
     let held = tags.iter().map(|t| t.key.clone()).collect();
     Fx { tags, held, br: sniper.0, pistol: h1.0 }

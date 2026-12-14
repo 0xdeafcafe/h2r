@@ -16,6 +16,35 @@ pub const OFF: Atmosphere = {
     a
 };
 
+/// Translated first-person models have their own projection. The opaque
+/// pass combines the owner's light, the accumulation texture and reflected
+/// light. Scale that combined radiance once, without world-space fog.
+/// A cap of -2 carries the scale in the unused sun row (object_surface.wgsl).
+#[cfg(feature = "gpu")]
+pub fn first_person(lighting: crate::lighting::Lighting) -> Option<Atmosphere> {
+    if lighting != crate::lighting::Lighting::Dynamic {
+        return None;
+    }
+    let mut tint = crate::sky_visibility::day_scale();
+    if let Some(n) = crate::cluster_light::night_now() {
+        let open = crate::sky_visibility::OPEN_SKY;
+        tint = std::array::from_fn(|k| tint[k] * (1.0 - n.night) + n.night * n.sky_hemi[0][k] / open[k]);
+    }
+    if tint == [1.0; 3] {
+        return None;
+    }
+    let mut a = OFF;
+    a[0][..3].copy_from_slice(&tint);
+    a[1][3] = -2.0;
+    Some(a)
+}
+
+/// Only a first-person light scale works with an auxiliary projection.
+#[cfg(feature = "gpu")]
+pub(crate) fn for_projection(a: &Atmosphere, auxiliary: bool) -> bool {
+    !auxiliary || a[1][3] == -2.0
+}
+
 /// Shared by a level's surfaces, water and objects.
 pub const WGSL: &str = concat!(include_str!("surface_transfer.wgsl"), "\n", include_str!("surface_fog.wgsl"));
 
