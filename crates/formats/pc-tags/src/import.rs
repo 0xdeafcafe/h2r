@@ -52,6 +52,15 @@ pub struct ImportReport {
     pub refused: Vec<(TagKey, String)>,
 }
 
+/// What [`VistaImport::closure`] reached.
+#[derive(Clone, Debug, Default)]
+pub struct Reached {
+    /// The tags, roots first and then breadth first.
+    pub tags: Vec<LooseTag>,
+    /// The tags that do not import, with the reason.
+    pub failed: Vec<(TagKey, String)>,
+}
+
 /// A Vista map's tags in the Xbox layout, over an Xbox tag store.
 pub struct VistaImport<'a> {
     src: PcSource<'a>,
@@ -156,6 +165,62 @@ impl<'a> VistaImport<'a> {
         Ok(tag)
     }
 
+    /// The roots of the map's build, as `from_repo` picks them: the
+    /// globals, the scenario and every sound gestalt the map owns or names.
+    pub fn roots(&self) -> Result<Vec<TagKey>> {
+        let map = self.src.map();
+        let key_of = |id: TagId, what: &str| -> Result<TagKey> {
+            let t = map
+                .tag(id)
+                .ok_or_else(|| Error::Invalid(format!("the Vista map's {what} datum {:#010x} names no tag", id.0)))?;
+            Ok(TagKey::new(t.group, map.name(id.index()).unwrap_or_default()))
+        };
+        let mut roots = vec![key_of(map.globals(), "globals")?, key_of(map.scenario(), "scenario")?];
+        let gestalts: BTreeSet<TagKey> = self
+            .src
+            .keys()
+            .into_iter()
+            .chain(self.src.shared_keys().iter().cloned())
+            .filter(|k| k.group == UGH)
+            .collect();
+        roots.extend(gestalts);
+        Ok(roots)
+    }
+
+    /// Every tag `roots` reach, read through this source, keeping on
+    /// past a failure so every tag that does not import is listed.
+    pub fn closure(&mut self, roots: &[TagKey]) -> Reached {
+        let mut out = Reached::default();
+        let mut seen: HashSet<TagKey> = HashSet::new();
+        let mut todo: VecDeque<(TagKey, Option<TagKey>)> = roots.iter().map(|k| (k.clone(), None)).collect();
+        while let Some((key, from)) = todo.pop_front() {
+            if !seen.insert(key.clone()) {
+                continue;
+            }
+            match self.read(&key) {
+                Ok(Some(tag)) => {
+                    for r in tag.references() {
+                        if !seen.contains(&r) {
+                            todo.push_back((r, Some(key.clone())));
+                        }
+                    }
+                    out.tags.push(tag);
+                }
+                Ok(None) => {
+                    let named = from.map(|f| format!("named by {f}")).unwrap_or_else(|| "a root".into());
+                    let why = if key.group == MCSR {
+                        format!("{named}: a Vista mouse cursor, which the Xbox game has no group for")
+                    } else {
+                        format!("{named}: in neither the Vista map nor the Xbox tag store")
+                    };
+                    out.failed.push((key, why));
+                }
+                Err(e) => out.failed.push((key, e.to_string())),
+            }
+        }
+        out
+    }
+
     /// Whether `key` is served by the base.
     fn based(&self, key: &TagKey) -> bool {
         !self.own.contains(key) || from_base(key.group)
@@ -193,6 +258,14 @@ impl TagSource for VistaImport<'_> {
                     ),
                 )),
             };
+        }
+        // A shader compiled against Vista's templates does not fit the Xbox
+        // ones; the store's shader of the same key is the Xbox build of it.
+        if key.group == SHAD
+            && let Some(tag) = self.base.read(key)?
+        {
+            self.from_base.insert(key.clone());
+            return Ok(Some(tag));
         }
         if let Some(tag) = self.done.get(key) {
             return Ok(Some(tag.clone()));
@@ -274,49 +347,13 @@ pub fn to_xbox_map_from(
         globals: globals.clone(),
         ..template.clone()
     };
-    // As `from_repo`: the globals, the scenario and the sound gestalts.
-    let mut roots = vec![globals, scenario];
-    let gestalts: BTreeSet<TagKey> = src
-        .keys()
-        .into_iter()
-        .chain(src.shared_keys().iter().cloned())
-        .filter(|k| k.group == UGH)
-        .collect();
-    roots.extend(gestalts);
     let name = h.name.clone();
     let mut import = VistaImport::new(src, base);
-
-    // Walk the closure once, keeping on past a failure, so every tag that
-    // does not import is listed.
-    let mut failed: Vec<(TagKey, String)> = Vec::new();
-    let mut seen: HashSet<TagKey> = HashSet::new();
-    let mut todo: VecDeque<(TagKey, Option<TagKey>)> = roots.iter().map(|k| (k.clone(), None)).collect();
-    while let Some((key, from)) = todo.pop_front() {
-        if !seen.insert(key.clone()) {
-            continue;
-        }
-        match import.read(&key) {
-            Ok(Some(tag)) => {
-                for r in tag.references() {
-                    if !seen.contains(&r) {
-                        todo.push_back((r, Some(key.clone())));
-                    }
-                }
-            }
-            Ok(None) => {
-                let named = from.map(|f| format!("named by {f}")).unwrap_or_else(|| "a root".into());
-                let why = if key.group == MCSR {
-                    format!("{named}: a Vista mouse cursor, which the Xbox game has no group for")
-                } else {
-                    format!("{named}: in neither the Vista map nor the Xbox tag store")
-                };
-                failed.push((key, why));
-            }
-            Err(e) => failed.push((key, e.to_string())),
-        }
-    }
-    if !failed.is_empty() {
-        let lines: Vec<String> = failed
+    let roots = import.roots()?;
+    let reached = import.closure(&roots);
+    if !reached.failed.is_empty() {
+        let lines: Vec<String> = reached
+            .failed
             .iter()
             .map(|(k, why)| {
                 let k = k.to_string();
@@ -325,7 +362,7 @@ pub fn to_xbox_map_from(
             .collect();
         return Err(Error::Invalid(format!(
             "{name}: {} tags do not import:\n{}",
-            failed.len(),
+            reached.failed.len(),
             lines.join("\n")
         )));
     }

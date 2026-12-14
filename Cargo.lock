@@ -7989,6 +7989,7 @@ version = "0.1.0"
 dependencies = [
  "map",
  "map-pc",
+ "tag-defs-data",
  "tag-repo-build",
  "tags",
 ]

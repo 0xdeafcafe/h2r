@@ -13,6 +13,10 @@
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
 
+// The tag definitions for this crate's tests (`tags::defs::install`).
+#[cfg(test)]
+tag_defs_data::install_for_tests!();
+
 /// A set of PC-layout tags laid out as a PC map ([`lay::to_pc_set`]).
 pub mod lay;
 #[cfg(test)]

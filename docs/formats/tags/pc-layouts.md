@@ -250,7 +250,7 @@ The ignored tests of `src/disc_tests.rs` run on the maps of `H2_PC_MAPS`
 | `the_owners_maps_lay_out_again_as_the_same_tags` | read, `to_pc_set`, build, parse, read | every tag the same (**V**) |
 | `the_owners_tags_convert_to_the_xbox_layout_and_back` | `to_xbox` then `to_pc` on every own tag | none fails; 1911 tags of 2062 convert, 1136 come back the same, 775 lose only the bytes and fields Vista added (`bitm`, `shad`, `hudg`); 150 `spas` and `vrtx` and the `mcsr` are refused (**V**) |
 | `the_owners_maps_against_the_xbox_tag_store` | with `H2_TAGS`, the Xbox tag store: the shared tags each map names, and each own tag in the Xbox layout against the store's tag of its name | a measurement, in the note |
-| `the_owners_resources_convert_to_xbox` | `convert::to_xbox`, then `raws::to_xbox`, on every own `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | a measurement: per group converted, resources made, refused with the first reason; not yet run |
+| `the_owners_resources_convert_to_xbox` | `convert::to_xbox`, then `raws::to_xbox`, on every own `bitm`, `mode`, `sbsp`, `ltmp`, `PRTM`, `DECR` | a measurement: `bitm` 778 of 781 (3 with a LOD that does not inflate), `mode` 17 of 17, `sbsp` 1 of 3 and `ltmp` 1 of 3 (the main menu's; both multiplayer maps' are refused), `PRTM` 0 of 1 (**V** that test) |
 
 ## Left out
 
@@ -265,7 +265,8 @@ The ignored tests of `src/disc_tests.rs` run on the maps of `H2_PC_MAPS`
 
 ## Not verified
 
-- Whether Halo 2 Vista draws a picture or section converted by `raws::to_pc`, and whether `raws::to_xbox` succeeds on the owner's maps (`the_owners_resources_convert_to_xbox` has not run).
+- Whether Halo 2 Vista draws a picture or section converted by `raws::to_pc`.
+- The geometry `raws::to_xbox` refuses on the owner's maps: blocks whose vertex resources have no descriptor block (`sbsp`, `PRTM`) and Vista vertex type `0x2e` of stride 4 (`ltmp`).
 - Every MCC edit: no MCC map has been read.
 - `DECR` and the `scnr` decorator cache blocks on Vista.
 - Whether the havok size and count words hold the same values on MCC.
