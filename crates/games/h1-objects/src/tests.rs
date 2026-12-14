@@ -282,6 +282,40 @@ fn tag(group: &[u8; 4], refs: &[(u32, TagId)]) -> Converted {
     }
 }
 
+/// Large campaign scenarios allocate the old audio and object salts.
+#[test]
+fn tree_placeholders_are_distinct_from_every_installed_slot() {
+    use crate::convert::{local_index, looping, sound};
+    let set = TagSet::new(CacheType::Campaign, "test", "test");
+    for i in 0..u16::MAX {
+        let slot = usize::from(i);
+        let id = TagId(u32::from(set.salt_base.wrapping_add(i)) << 16 | u32::from(i));
+        assert_eq!(local_index(id), None);
+        assert_ne!(id, sound(slot));
+        assert_ne!(id, looping(slot));
+        assert_eq!(local_index(local(slot)), Some(slot));
+        assert_eq!(local_index(sound(slot)), None);
+        assert_eq!(local_index(looping(slot)), None);
+    }
+}
+
+#[test]
+fn tree_audio_pass_leaves_installed_campaign_tags_intact() {
+    let mut tree = Tree {
+        tags: vec![("test".into(), tag(b"effe", &[(0, TagId(0xfffc_1e88)), (8, TagId(0xfffb_1e87))]))],
+        ..Tree::default()
+    };
+    let mut set = TagSet::new(CacheType::Campaign, "test", "test");
+    tree.try_install_audio(&mut set).unwrap();
+    let mut ids = Vec::new();
+    for fixup in &tree.tags[0].1.root.fixups {
+        if let map::build::FixupKind::TagRef(id) = &fixup.kind {
+            ids.push(id.0);
+        }
+    }
+    assert_eq!(ids, [0xfffc_1e88, 0xfffb_1e87]);
+}
+
 /// A tree's tags reference each other by placeholder; installing gives
 /// each its datum, either in new slots or over donor slots.
 #[test]
@@ -2006,7 +2040,7 @@ fn a_static_light_links_its_flare_without_lighting_the_wall() {
         lens_flare: Some(h1_map::TagId(42)),
     };
     let d = Defs::builtin().group(FourCC(*b"ligh")).unwrap();
-    let read = |l| defs::from_built(d, &crate::rebuild::light(l).unwrap()).unwrap();
+    let read = |l: &Light| defs::from_built(d, &crate::rebuild::light(l).unwrap()).unwrap();
     for (cutoff, flare, bound) in [(std::f32::consts::PI, 0.0, 1.0), (0.5, 3.0, 3.0)] {
         source.cutoff_angle = cutoff;
         source.lens_flare_radius = flare;
