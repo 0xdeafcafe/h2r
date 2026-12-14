@@ -248,6 +248,9 @@ pub mod method {
     // The live sun of Studio's own game under Dynamic lighting (api/world.rs; game-view.md, "Sun").
     pub const WORLD_SUN: &str = "world.sun";
     pub const BENCH_ENGINE: &str = "bench.engine";
+    // The Engine pages' live reads of the paired game: Session, Rendering
+    // and Objects (api/bench.rs; docs/apps/studio/frame-world.md, "Engine pages").
+    pub const ENGINE_LIVE: &str = "engine.live";
     // The Light bench's volumetric clouds panel (api/world.rs;
     // docs/apps/studio/benches.md, G5): the paired game's `clouds.*`
     // `render.param` parameters, read and set live.
