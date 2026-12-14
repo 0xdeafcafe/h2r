@@ -41,7 +41,8 @@
 //! empty lists fold behind **Show empty (n)** once there are
 //! [`EMPTY_FOLD`] of them. The inspector and a tool's own panel
 //! ([`panel`]) list a row per element, one open at a time, with add,
-//! duplicate and remove.
+//! duplicate and remove: one line each, so a long list clips, its commands at
+//! the row's end or behind **More** where the row is too narrow.
 mod block_bar;
 pub mod colour;
 pub mod curve;
@@ -563,6 +564,21 @@ const UNCHANGED: &str = "It has its value in the loaded file.";
 const DATA_SHOWN: u32 = 4096;
 /// Elements a list has before it gets a filter box.
 const FILTER_AFTER: u32 = 12;
+/// The title a list's element row keeps beside its commands (or its whole
+/// width, when shorter) before they go behind **More**.
+const ELEMENT_TITLE_MIN: f32 = 120.0;
+
+/// The room an element row's title has after its fold arrow, out of
+/// `room`: beside commands `ops` wide (with their gap) while the title keeps
+/// its `title` width or [`ELEMENT_TITLE_MIN`], whichever is less (`Ok`),
+/// else beside **More**, `more` wide (`Err`).
+fn element_title_room(room: f32, title: f32, ops: f32, more: f32) -> Result<f32, f32> {
+    if room - ops >= title.min(ELEMENT_TITLE_MIN) {
+        Ok(room - ops)
+    } else {
+        Err((room - more).max(1.0))
+    }
+}
 
 /// Draw the element at `path` (per step, a block field's offset and the
 /// element index) of `tag`'s root: every field, editable where the tag
@@ -707,6 +723,7 @@ fn panel_inner(
         column: 0.0,
         unit_shown: false,
         node_value: 0.0,
+        ops_right: 0.0,
         scope: Vec::new(),
         form,
         only,
@@ -770,6 +787,8 @@ struct Cx<'a, 'm> {
     /// The window x the last tree-node row's summary started at
     /// ([`NodeLead::value_x`]): where an open switches row puts its bits.
     node_value: f32,
+    /// The screen x a list row's commands end by ([`Cx::op_line`]).
+    ops_right: f32,
     /// The open elements the rows drawn now are inside, outermost first
     /// ([`hierarchy::step`]).
     scope: Vec<String>,
@@ -1894,6 +1913,8 @@ impl Cx<'_, '_> {
         let n = list.count;
         let tag = self.tag;
         let open = self.st.index.get(&(tag, pair)).copied().filter(|&i| i < n);
+        // The header's commands wrap at the row's right edge.
+        self.ops_right = ui.cursor_screen_pos()[0] + ui.content_region_avail()[0];
         if n == 0 {
             self.label(at, layout, r);
             ui.text_disabled(r.summary.as_deref().unwrap_or_default());
@@ -1944,7 +1965,10 @@ impl Cx<'_, '_> {
     }
 
     /// An element's row, `1  scope`, with its commands; open, its fields
-    /// below it. Opening one closes the one open before.
+    /// below it. Opening one closes the one open before. Every row is one
+    /// line, so a long list's clipper keeps one row height: the commands
+    /// sit beside the title while it keeps [`ELEMENT_TITLE_MIN`] (or its
+    /// own width), else behind **More** at the row's end.
     fn element_row(
         &mut self,
         r: &Row,
@@ -1956,8 +1980,19 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let pair = r.address;
         let title = row::element_title(self.doc, self.tag, list.address + i * child.size, child);
+        let text = row::element_text(i, title.as_deref());
+        let left = ui.cursor_screen_pos()[0];
+        let avail = ui.content_region_avail()[0];
+        self.ops_right = left + avail;
+        let gap = ui.clone_style().item_spacing()[0];
+        let arrow = ui.frame_height();
+        let ops = self.element_ops_width();
+        let room = element_title_room(avail - arrow, ui.calc_text_size(&text)[0], ops + gap, theme::control_h() + gap);
+        let inline = room.is_ok();
+        let room = room.unwrap_or_else(|w| w);
+        let lead = NodeLead { beside: false, room, stop: left + arrow + room, value_x: 0.0 };
         ui.set_next_item_open(open);
-        let expanded = crate::theme::tree_node(ui, &format!("el{pair:x}-{i}"), &row::element_text(i, title.as_deref()), dear_imgui_rs::TreeNodeFlags::empty());
+        let expanded = tree_row(ui, &lead, &format!("el{pair:x}-{i}"), &text, None);
         if expanded.is_some() != open {
             if expanded.is_some() {
                 self.st.index.insert((self.tag, pair), i);
@@ -1965,14 +2000,43 @@ impl Cx<'_, '_> {
                 self.st.index.remove(&(self.tag, pair));
             }
         }
-        self.element_ops(r, list, child, i, true);
+        if inline {
+            // At the row's end, after a cut title as after a whole one: the
+            // node's item is as wide as its whole label.
+            ui.same_line();
+            let [_, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([self.ops_right - ops, y]);
+            ui.dummy([0.0, 0.0]);
+            self.element_ops(r, list, child, i, true);
+        } else {
+            self.element_more(r, list, child, i);
+        }
         if expanded.is_some() {
             self.open_element(r, list, child, i);
         }
     }
 
+    /// The commands [`Cx::element_ops`] puts on an element's line, as wide
+    /// as they draw.
+    fn element_ops_width(&self) -> f32 {
+        let ui = self.ui;
+        let gap = ui.clone_style().item_spacing()[0];
+        let ghost = |text: &str| theme::action_width(ui, text, theme::ButtonKind::Ghost);
+        let mut texts = vec![
+            format!("{} Duplicate", icon::COPY),
+            format!("{} Remove", icon::TRASH),
+            "Show bytes".to_owned(),
+        ];
+        if self.st.open_alone && self.trail.is_none() {
+            texts.insert(0, "Open alone".to_owned());
+        }
+        texts.iter().map(|t| ghost(t) + gap).sum()
+    }
+
     /// An element's commands: **Open alone** (in the Tags tool), Duplicate,
-    /// Remove and **Show bytes**; on the row's line when `same_line`.
+    /// Remove and **Show bytes**; from the row's line when `same_line`,
+    /// each wrapping to a line of its own where it would cross the row's
+    /// right edge ([`Cx::op_line`]).
     fn element_ops(
         &mut self,
         r: &Row,
@@ -1986,14 +2050,10 @@ impl Cx<'_, '_> {
         let path = format!("{}{}[{i}]", self.prefix, r.field.name);
         if self.st.open_alone && self.trail.is_none() {
             if same_line {
-                ui.same_line();
+                self.op_line("Open alone");
             }
             if crate::ui::controls::ghost(ui, "Open alone", &format!("alone{i}")) {
-                self.actions.push(Action::Navigate(NavAction::Go {
-                    tag: self.tag,
-                    path: None,
-                    element: Some(path),
-                }));
+                self.open_alone(path);
             }
             if ui.is_item_hovered() {
                 ui.set_item_tooltip("Show this element as the whole panel");
@@ -2006,18 +2066,73 @@ impl Cx<'_, '_> {
         self.list_op(pair, child, n, &duplicate, BlockOp::Duplicate(i));
         let remove = format!("{} Remove##rm{i}", icon::TRASH);
         self.list_op(pair, child, n, &remove, BlockOp::Remove(i));
-        ui.same_line();
+        self.op_line("Show bytes");
         if crate::ui::controls::ghost(ui, "Show bytes", &format!("show-bytes{i}")) {
-            self.st.bytes = Some(Element {
-                tag: self.tag,
-                at: list.address + i * child.size,
-                layout: child.clone(),
-            });
-            self.st.open_bytes.set(true);
+            self.show_bytes(list, child, i);
         }
         if ui.is_item_hovered() {
             ui.set_item_tooltip("Show this element's bytes in the Bytes lens");
         }
+    }
+
+    /// **More** at the end of element `i`'s line, for a row too narrow for
+    /// its commands: a menu of the same commands, each off with its reason
+    /// as [`Cx::element_ops`] has them.
+    fn element_more(&mut self, r: &Row, list: &row::List, child: &Arc<Layout>, i: u32) {
+        let ui = self.ui;
+        let pair = r.address;
+        let dots = theme::control_h();
+        ui.same_line();
+        let [_, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([self.ops_right - dots, y]);
+        let id = format!("el-more-{pair:x}-{i}");
+        if theme::inset_dots(ui, &id, "Open alone, Duplicate, Remove, Show bytes", dots) {
+            ui.open_popup(&id);
+        }
+        let Some(_menu) = ui.begin_popup(&id) else {
+            return;
+        };
+        if self.st.open_alone && self.trail.is_none() && ui.menu_item("Open alone") {
+            self.open_alone(format!("{}{}[{i}]", self.prefix, r.field.name));
+        }
+        let n = list.count;
+        for (text, op) in [("Duplicate", BlockOp::Duplicate(i)), ("Remove", BlockOp::Remove(i))] {
+            let why = self.doc.block_refusal(self.tag, pair, child, &op);
+            let clicked = {
+                let _off = ui.begin_disabled_with_cond(why.is_some());
+                ui.menu_item(text)
+            };
+            if let Some(why) = why
+                && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
+            {
+                ui.set_item_tooltip(why);
+            }
+            if clicked {
+                self.run_list_op(pair, child, n, op);
+            }
+        }
+        if ui.menu_item("Show bytes") {
+            self.show_bytes(list, child, i);
+        }
+    }
+
+    /// **Open alone**: the element at `path` as the whole panel.
+    fn open_alone(&mut self, path: String) {
+        self.actions.push(Action::Navigate(NavAction::Go {
+            tag: self.tag,
+            path: None,
+            element: Some(path),
+        }));
+    }
+
+    /// **Show bytes**: element `i`'s bytes in the Bytes lens, opened once.
+    fn show_bytes(&mut self, list: &row::List, child: &Arc<Layout>, i: u32) {
+        self.st.bytes = Some(Element {
+            tag: self.tag,
+            at: list.address + i * child.size,
+            layout: child.clone(),
+        });
+        self.st.open_bytes.set(true);
     }
 
     /// The fields of element `i`, under its path.
@@ -2032,43 +2147,62 @@ impl Cx<'_, '_> {
         self.prefix.truncate(prefix_len);
     }
 
-    /// A list command on the current line, disabled with the reason as its
-    /// tooltip ([`TagDoc::block_refusal`]). Add and Duplicate open the new
-    /// element.
+    /// Before a command `text` after the line's last item: beside it while
+    /// it ends before the row's right edge ([`Cx::ops_right`]), else on a
+    /// line of its own.
+    fn op_line(&self, text: &str) {
+        let ui = self.ui;
+        let gap = ui.clone_style().item_spacing()[0];
+        let width = theme::action_width(ui, text, theme::ButtonKind::Ghost);
+        if ui.item_rect_max()[0] + gap + width <= self.ops_right {
+            ui.same_line();
+        }
+    }
+
+    /// A list command after the line's last item ([`Cx::op_line`]),
+    /// disabled with the reason as its tooltip ([`TagDoc::block_refusal`]).
+    /// Add and Duplicate open the new element.
     fn list_op(&mut self, pair: u32, child: &Arc<Layout>, n: u32, label: &str, op: BlockOp) {
         let ui = self.ui;
-        let tag = self.tag;
-        let why = self.doc.block_refusal(tag, pair, child, &op);
-        ui.same_line();
-        {
+        let why = self.doc.block_refusal(self.tag, pair, child, &op);
+        let (text, id) = label.split_once("##").unwrap_or((label, label));
+        self.op_line(text);
+        let clicked = {
             let _d = ui.begin_disabled_with_cond(why.is_some());
-            let (text, id) = label.split_once("##").unwrap_or((label, label));
-            if crate::ui::controls::ghost(ui, text, id) {
-                self.actions.push(Action::Tag(TagAction::Block {
-                    tag,
-                    pair,
-                    layout: child.clone(),
-                    op: op.clone(),
-                }));
-                match op {
-                    BlockOp::Add => {
-                        self.st.index.insert((tag, pair), n);
-                    }
-                    BlockOp::Duplicate(i) => {
-                        self.st.index.insert((tag, pair), i + 1);
-                    }
-                    BlockOp::Insert(i) => {
-                        self.st.index.insert((tag, pair), i);
-                    }
-                    BlockOp::Remove(_) | BlockOp::Clear => {}
-                }
-            }
-        }
+            crate::ui::controls::ghost(ui, text, id)
+        };
         if let Some(why) = why
             && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED)
         {
             ui.set_item_tooltip(why);
         }
+        if clicked {
+            self.run_list_op(pair, child, n, op);
+        }
+    }
+
+    /// Run list command `op` on the list at `pair` of `n` elements: Add and
+    /// Duplicate open the new element, Insert the blank one.
+    fn run_list_op(&mut self, pair: u32, child: &Arc<Layout>, n: u32, op: BlockOp) {
+        let tag = self.tag;
+        match op {
+            BlockOp::Add => {
+                self.st.index.insert((tag, pair), n);
+            }
+            BlockOp::Duplicate(i) => {
+                self.st.index.insert((tag, pair), i + 1);
+            }
+            BlockOp::Insert(i) => {
+                self.st.index.insert((tag, pair), i);
+            }
+            BlockOp::Remove(_) | BlockOp::Clear => {}
+        }
+        self.actions.push(Action::Tag(TagAction::Block {
+            tag,
+            pair,
+            layout: child.clone(),
+            op,
+        }));
     }
 
     /// **Open ... in Scene** on a scenario placement list (or palette) of
@@ -2082,8 +2216,9 @@ impl Cx<'_, '_> {
         let Some(def) = self.doc.scene_block(self.tag, r.address) else {
             return;
         };
-        ui.same_line();
-        if crate::ui::controls::ghost(ui, &format!("Open {} in Scene", def.label), "open-in-scene") {
+        let text = format!("Open {} in Scene", def.label);
+        self.op_line(&text);
+        if crate::ui::controls::ghost(ui, &text, "open-in-scene") {
             let block = scene.block(def.kind);
             let index = if f.offset == def.offset {
                 let index = i as usize;
