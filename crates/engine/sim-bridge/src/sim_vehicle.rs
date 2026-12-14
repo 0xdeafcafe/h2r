@@ -235,6 +235,30 @@ pub(crate) fn fault<T>(what: &str, at: u32, r: Result<T, guest_layout::memory::M
     r.unwrap_or_else(|e| panic!("vehicle: {what} at {at:#x}: {e:?}"))
 }
 
+/// Skip equal blocks but write exactly the maximal runs the scalar
+/// comparison would write. Adjacent clean bytes may belong to a callee.
+fn changed_runs(body: &[u8], synced: &[u8], mut write: impl FnMut(usize, &[u8])) {
+    let mut at = 0;
+    while at < body.len() {
+        let stop = (at + 32).min(body.len());
+        if body[at..stop] == synced[at..stop] {
+            at = stop;
+            continue;
+        }
+        while at < stop {
+            if body[at] == synced[at] {
+                at += 1;
+                continue;
+            }
+            let start = at;
+            while at < body.len() && body[at] != synced[at] {
+                at += 1;
+            }
+            write(start, &body[start..at]);
+        }
+    }
+}
+
 impl VehicleCalls {
     pub(crate) fn u32_at(&self, at: u32) -> u32 {
         fault("read", at, self.cx.read(|m| m.u32(at)))
@@ -277,13 +301,20 @@ impl VehicleCalls {
 
     /// The object `handle` names, header and body.
     pub fn record(cx: &Cx, handle: u32) -> (u32, ObjectRecord) {
-        let host = VehicleCalls { cx: cx.clone(), scratch: Scratch::new(cx, FRAME), body_addr: 0, synced: Vec::new(), record: 0 };
-        let header = host.header(handle);
-        let (flags, kind) = (host.u8_at(header + 2), host.u8_at(header + 3));
-        let (cluster, size, body_addr) = (host.u16_at(header + 4), host.u16_at(header + 6), host.u32_at(header + 8));
-        let mut body = vec![0u8; usize::from(size)];
-        fault("read", body_addr, cx.read(|m| m.read(body_addr, &mut body)));
-        (body_addr, ObjectRecord { flags, kind, cluster, body_size: size, body_addr, body })
+        cx.read(|m| {
+            let read = |at| fault("read", at, m.u32(at));
+            let array = read(points::OBJECTS.base);
+            let data = read(array.wrapping_add(DATA));
+            let header = data.wrapping_add((handle & 0xffff) * 12);
+            let flags = fault("read", header + 2, m.u8(header + 2));
+            let kind = fault("read", header + 3, m.u8(header + 3));
+            let cluster = fault("read", header + 4, m.u16(header + 4));
+            let body_size = fault("read", header + 6, m.u16(header + 6));
+            let body_addr = read(header + 8);
+            let mut body = vec![0u8; usize::from(body_size)];
+            fault("read", body_addr, m.read(body_addr, &mut body));
+            (body_addr, ObjectRecord { flags, kind, cluster, body_size, body_addr, body })
+        })
     }
 
     pub(crate) fn new(cx: Cx, body_addr: u32, body: &ObjectRecord) -> Self {
@@ -293,17 +324,16 @@ impl VehicleCalls {
 
     /// Writes the bytes the kernel changed since the guest's copy.
     pub(crate) fn flush(&mut self, body: &ObjectRecord) {
-        let (addr, synced) = (self.body_addr, &self.synced);
-        let mut at = 0;
-        while at < body.body.len() {
-            if body.body[at] == synced[at] {
-                at += 1;
-                continue;
-            }
-            let end = (at..body.body.len()).find(|&i| body.body[i] == synced[i]).unwrap_or(body.body.len());
-            fault("write", addr + at as u32, self.cx.write(|m| m.write(addr + at as u32, &body.body[at..end])));
-            at = end;
+        if body.body == self.synced {
+            return;
         }
+        let addr = self.body_addr;
+        self.cx.write(|m| {
+            changed_runs(&body.body, &self.synced, |offset, bytes| {
+                let at = addr + offset as u32;
+                fault("write", at, m.write(at, bytes));
+            });
+        });
         self.synced.clone_from(&body.body);
     }
 

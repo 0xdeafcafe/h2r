@@ -301,44 +301,9 @@ impl BipedCalls {
     /// when the arena's allocation state moved, else the object's tree (the
     /// root it rides in and every child below) is read again.
     fn reload(&mut self) {
-        let agrees = self
-            .cx
-            .read(|m| self.table.agrees_with(m))
-            .unwrap_or_else(|e| panic!("biped: the objects array is unreadable after a callout: {e:?}"));
-        if !agrees {
-            self.table = self
-                .cx
-                .read(|m| ObjectTable::import(m))
-                .unwrap_or_else(|e| panic!("biped: the objects array does not import after a callout: {e:?}"))
-                .unwrap_or_else(|| panic!("biped: a callout removed the objects array"));
-            return;
-        }
-        let cap = self.table.capacity();
-        let mut root = self.object;
-        for _ in 0..cap {
-            self.refresh_slot(root);
-            let parent = self.link(root, ObjectCore::PARENT);
-            if parent == NONE {
-                break;
-            }
-            root = parent;
-        }
-        let mut stack = vec![root];
-        let mut seen = 0;
-        while let Some(o) = stack.pop() {
-            seen += 1;
-            assert!(seen <= cap, "biped: the object tree of {:#x} loops", self.object);
-            let mut child = self.link(o, ObjectCore::FIRST_CHILD);
-            while child != NONE {
-                self.refresh_slot(child);
-                stack.push(child);
-                child = self.link(child, ObjectCore::NEXT_SIBLING);
-                seen += 1;
-                assert!(seen <= cap, "biped: the siblings of {:#x} loop", self.object);
-            }
-        }
-        // A read again is not a change to write back.
-        self.table.clear_dirty();
+        self.cx
+            .read(|m| self.table.reload_after_call(m, self.object))
+            .unwrap_or_else(|e| panic!("biped: object reload after a callout failed: {e:?}"));
     }
 
     /// Object `raw`'s slot read again from the arena; nothing when the
