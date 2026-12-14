@@ -1,7 +1,7 @@
 # Studio World and the Engine bench
 
 Status: Partly built. The viewport draws the level and shows the paired game. The Engine bench reads the game’s render and timing data.
-Code: `crates/apps/studio/src/viewport/level.rs`, `crates/apps/studio/src/play/engine.rs`.
+Code: `crates/apps/studio/src/viewport/level.rs`, `crates/apps/studio/src/play/engine.rs`, `crates/apps/studio/src/app/dock.rs` (`Panel::closable`), `crates/apps/studio/src/ui/play/recovery.rs`.
 Switch: [Switches](../../runtime/switches.md).
 
 [Back to The frame: Content, Chain, Bench](frame.md)
@@ -44,16 +44,43 @@ pan, Alt-drag orbit; the moved pose goes to the game each frame it changes
 it shows the picture only, bar a Forge palette item placed by the game's
 own camera sample.
 
-Until the first frame on the open level, the canvas shows launch progress
+Until the first frame on the open level, the canvas shows the
+[loading and recovery screen](game-view.md#the-worlds-loading-and-recovery-screen)
 or the reason the picture is elsewhere (`PlayUi::world_note`).
-`world.get` and the `world` field of `view.stats` report the source and reason.
+`world.get` and the `world` field of `view.stats` report the source and
+reason; `game.status`' `recovery` reports the screen.
 
 | State | Action |
 |---|---|
 | Live World off | **Enable Live World** starts the open level at rest |
-| Failed launch | **Restart** retries the launch after the [failure](game-view.md#when-the-game-exits) |
+| Starting | the start's steps and time; after 8 s what it waits on |
+| Restarting or reconnecting | why, the restart count and backoff, or how long the link is retried |
+| Crashed, lost or failed | why, the code or signal, the log's last lines with **Copy log** and **Open log**, the crash report's top frames, **Restart** |
 | Connected on another level | **Open in Studio** opens the running game's level in the editor |
 | Game window open | **Snap back** returns the picture to the dock |
+
+### World never closes
+
+The World is the level's picture and the game's loading and recovery
+screen, so it has no close button and no **Close** in its tab menu or its
+floating title, and the Workspace menu's World row (and, in the map
+workspace, the Viewport row) is off (`Panel::closable`,
+`ui/frame/docking.rs`, `ui/bar.rs`, `ui/native_menu.rs`). `Dock::close`
+leaves it open, `Dock::is_open` reads it open whatever `closed` holds,
+`Dock::restore` drops a kept `"closed": ["world"]`, and `layout.set
+{close: "world"}` is refused. It can still move, float and dock
+elsewhere. Tests: `studio::app::dock::tests::the_world_never_closes`,
+`a_stale_closed_world_in_a_kept_layout_reopens`,
+`studio::api::tests::layout_tests::the_world_cannot_be_closed`.
+
+A window built in a dock place ends on an item (`theme::settle_cursor`):
+Dear ImGui's `End()` checks that a window does not end on a cursor set
+past its content, and in Studio that check once aborted the whole app
+through `__assert_rtn` under `dock_panel`. In the window, Dear ImGui's
+recoverable errors are logged (`[imgui-error]`, its error tooltip) and
+recovered, not asserted (`studio::recoverable_errors`); the tests keep
+the assert, so a headless frame still fails on one
+(`headless::frame_shots::a_recoverable_imgui_error_does_not_abort_the_window`).
 
 **The foot of the picture** is one stack with no overlap
 (`viewport/status_rows.rs`): the time-of-day bar lowest, the status line

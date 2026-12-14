@@ -370,7 +370,8 @@ The panel ids are `world`, `library` (the Tags home), `inspector`, `outliner`,
 | `float: true` or `[x, y, w, h]` | a window of its own |
 
 `close` hides a panel in its place and `open` shows it there. Opening a tool
-selects it. Opening a drawer leaves Home.
+selects it. Opening a drawer leaves Home. `close: "world"` is `REFUSED`: the
+World never closes ([frame-world.md](../frame-world.md#world-never-closes)).
 
 Imports spans the bottom of the workspace. Use `layout.set {"open":"imports"}` or `{"close":"imports"}` to
 show or hide it. A move with `imports` as the panel or destination returns

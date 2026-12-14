@@ -239,17 +239,20 @@ mod tests {
     }
 
     #[test]
-    fn link_loss_and_verified_return_each_raise_one_toast() {
+    fn link_loss_and_return_raise_no_toast_and_the_world_says_it_is_reconnecting() {
         let (_temp, game, mut app, mut play) = paired("link-toasts", "example", SessionKind::Local);
         play.finder = finder_for(&[&game]);
         fake::until(&mut play, &mut app, "listed game", |p, _| !p.finder.running().is_empty());
         play.on_event(&mut app, crate::play::link::Event::Lost("fixture drop".into()));
         play.on_event(&mut app, crate::play::link::Event::Lost("retry failed".into()));
-        assert_eq!(play.toasts(Instant::now()).count(), 1);
-        assert!(play.toasts(Instant::now()).any(|(text, problem)| problem && text.contains("fixture drop")));
+        assert_eq!(play.toasts(Instant::now()).count(), 0);
+        let recovery = play.recovery(&app);
+        assert_eq!(recovery.name(), "reconnecting");
+        assert_eq!(recovery.json()["why"], "retry failed");
+        assert_eq!(app.log().iter().filter(|l| l.status.text().starts_with("The live view stopped answering")).count(), 1);
         play.reconnect(&mut app, Instant::now() + Duration::from_secs(1));
         fake::until(&mut play, &mut app, "verified return", |p, _| p.is_paired());
-        assert!(play.toasts(Instant::now()).any(|(text, problem)| !problem && text == "The live view is back"));
+        assert_eq!(play.toasts(Instant::now()).count(), 0);
         assert_eq!(app.log().iter().filter(|l| l.status.text() == "The live view is back").count(), 1);
     }
 }

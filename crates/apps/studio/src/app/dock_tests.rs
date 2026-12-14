@@ -1,4 +1,6 @@
-use super::*;
+use su    let only_world = |p: Panel| p == Panel::World;
+    let placed = dock.place(AREA, &only_world, &follow);
+    assert_eq!(placed.leaves.len(), 1);er::*;
 
 const AREA: Area = Area::new(0.0, 0.0, 1600.0, 900.0);
 
@@ -270,4 +272,36 @@ fn the_mapping_preset_has_the_outliner_and_tags_at_the_right() {
     assert!(world.w > AREA.w * 0.6);
     assert!(outliner.x > world.x && tags.x == outliner.x);
     assert!(tags.y > outliner.y);
+}
+
+#[test]
+fn the_world_never_closes() {
+    assert!(!Panel::World.closable());
+    assert!(Panel::ALL.into_iter().filter(|p| *p != Panel::World).all(Panel::closable));
+    let mut dock = Dock::preset(Preset::Default);
+    dock.close(Panel::World);
+    assert!(dock.is_open(Panel::World));
+    assert!(!dock.closed.contains(&Panel::World));
+    // Floating, it still does not close.
+    dock.float(Panel::World, Area::new(10.0, 10.0, 400.0, 300.0));
+    dock.close(Panel::World);
+    assert!(dock.is_open(Panel::World));
+    // A stale "closed" in the field still shows it.
+    dock.closed.insert(Panel::World);
+    assert!(dock.is_open(Panel::World));
+    let placed = Dock::preset(Preset::Default).place(AREA, &everything, &follow);
+    assert!(placed.leaves.iter().any(|l| l.panels.contains(&Panel::World)));
+}
+
+#[test]
+fn a_stale_closed_world_in_a_kept_layout_reopens() {
+    let mut snapshot = Dock::preset(Preset::Default).snapshot();
+    snapshot["closed"] = json!(["world", "console"]);
+    let dock = Dock::restore(&snapshot);
+    assert!(dock.is_open(Panel::World));
+    assert!(!dock.closed.contains(&Panel::World));
+    assert!(!dock.is_open(Panel::Console));
+    let only_world = |p: Panel| p == Panel::World;
+    let placed = dock.place(AREA, &only_world, &follow);
+    assert_eq!(placed.leaves.len(), 1);
 }

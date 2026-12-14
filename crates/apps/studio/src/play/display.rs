@@ -122,7 +122,10 @@ impl DisplayState {
             sample.stale = stale;
             return;
         }
-        let next = store.sample(now, latest).expect("snapshot has a capture");
+        // A header with no sample to show (the store dropped its capture
+        // as the game restarted) keeps what is shown; it is no reason to
+        // take Studio down.
+        let Some(next) = store.sample(now, latest) else { return };
         // Interpolation changes poses and aim. Membership, placement, attachments,
         // and held handles are discrete records from the source tick.
         if cut || shown.as_ref().is_none_or(|prior| {

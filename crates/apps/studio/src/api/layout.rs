@@ -109,6 +109,9 @@ fn set(app: &mut App, p: &P) -> Reply {
     if preset.is_none() && open.is_none() && close.is_none() && moved.is_none() {
         return Err(err(code::INVALID_PARAMS, "layout.set takes preset, move, open or close"));
     }
+    if close.is_some_and(|panel| !panel.closable()) {
+        return Err(err(code::REFUSED, "the World never closes"));
+    }
     let index = app.dock_index();
     if app.frame.panels[index].locked && (preset.is_some() || moved.is_some() || close.is_some()) {
         return Err(err(code::REFUSED, "the layout is locked: unlock it in the Workspace menu first"));
