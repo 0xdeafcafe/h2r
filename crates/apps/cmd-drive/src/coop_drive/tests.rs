@@ -908,3 +908,22 @@ fn a_level_list_that_never_opens_ends_stuck() {
             .any(|s| s.contains("stuck: the lobby's level list never took a30"))
     );
 }
+
+/// The Live menu reads as no screen (run 20261214-153656): the window 5
+/// screen after A on the players' screen is the Live menu, row 0, and the
+/// host goes from there to Co-op Campaign instead of A on OptiMatch.
+#[test]
+fn the_unnamed_live_menu_is_learnt_after_the_players_screen() {
+    let mut d = Driver::new("Alpha", Role::Host { lobby: vec![] });
+    d.line(0, "Alpha", "ui: screen none (slot 4: window 5 active 0x84539040 pending 0x0 list [0x1/0xe16d0000]; slot 0: no window)");
+    d.line(10, "Alpha", "coop-live: lobby mode 4294967295");
+    let mut t = 0;
+    assert_eq!(presses(&mut d, &mut t, 4000), ["down", "a"]);
+    d.line(t, "Alpha", "ui: screen 0x1e (window 5, slot 4), mode 3");
+    assert_eq!(presses(&mut d, &mut t, 3000), ["a"]);
+    d.line(t, "Alpha", "ui: screen none (slot 4: window 5 active 0x84539a80 pending 0x0 list [0x1/0xe2780000]; slot 0: no window)");
+    let p = presses(&mut d, &mut t, 8000);
+    assert_eq!(p.last(), Some(&"a"), "{p:?}");
+    assert!(p[..p.len() - 1].iter().all(|b| *b == "down"), "{p:?}");
+    assert_eq!(p.len() as u32, COOP_ROW + 1, "{p:?}");
+}

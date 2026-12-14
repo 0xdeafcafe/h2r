@@ -308,6 +308,7 @@ without a press. The three parts of 12.5:
 **What runs showed** (with `H2_UI_WATCH=1`):
 
 - A signed-in profile needs no boot presses; a fresh one stops on the title screen ("PRESS START"), then the profile name keyboard and the account picker, all of which read as no screen (run 20261214-131520). The main menu reads as no screen after `coop-live: lobby mode 4294967295`; it is pushed as id 9 on window 5, slot 4 by `0x1483c3`. The driver takes "no screen after `lobby mode`" as the main menu. A window whose list has no screen for player one passes the input on to player one's own slot.
+- The Live menu reads as no screen too (run 20261214-153656, window 5, list value `0xe2780000` on row 0). The driver learns it as the first window 5 screen after A on the players' screen, under the main menu's lobby mode (the lobby reuses its address), and reads its cursor from the list value's low 16 bits, as `bots_drive` does.
 - Campaign has focus when the main menu opens. The retail rows (`0x230827`,
   chosen row at `0x510a14`) are 0 Campaign, 1 Xbox Live, 2 Split Screen,
   3 System Link and 4 Settings. With Theater installed, it occupies row 4
