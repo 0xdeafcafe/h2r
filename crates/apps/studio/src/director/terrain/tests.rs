@@ -11,6 +11,7 @@ fn flat(cells: &[[i32; 2]]) -> Spec {
     Spec {
         cells: cells.to_vec(),
         relief: Relief { amplitude: 0.0, ..Relief::default() },
+        join_limit: 20.0,
         ..Spec::default()
     }
 }
@@ -690,4 +691,140 @@ fn the_new_features_read_from_json_with_their_defaults() {
         json!({"features": [{"kind": "road", "points": [[0, 0], [9, 0]], "width": 4, "camber": 1}]})
     )
     .is_err());
+}
+
+// ---- joining the level's ground: cliffs, drops, walls ----
+
+/// The default join limit on a flat spec, for the cases that need it.
+fn limited(cells: &[[i32; 2]], base: f32) -> Spec {
+    Spec { base, join_limit: 3.0, ..flat(cells) }
+}
+
+/// A ground of `n` x `n` samples at 1 wu from the origin, `z(x, y)` high.
+fn ground_of(n: usize, z: impl Fn(f32, f32) -> Option<f32>) -> Ground {
+    let mut v = Vec::with_capacity(n * n);
+    for r in 0..n {
+        for c in 0..n {
+            v.push(z(c as f32, r as f32));
+        }
+    }
+    Ground { at: [0.0, 0.0], step: 1.0, size: [n, n], z: v }
+}
+
+/// A 60 wu cliff from y 28 northward, level ground (z 2) elsewhere.
+fn cliff_ground(n: usize) -> Ground {
+    ground_of(n, |_, y| Some(if y >= 28.0 { 60.0 } else { 2.0 }))
+}
+
+#[test]
+fn a_cliff_at_the_edge_is_tucked_under_not_climbed() {
+    let spec = limited(&[[0, 0]], 2.0);
+    let dry = build(&spec, "t", None).unwrap();
+    let built = build(&spec, "t", Some(&cliff_ground(33))).unwrap();
+    assert!((built.report.max - dry.report.max).abs() <= 0.5, "{}", built.report.max);
+    assert!(built.report.tucked > 0);
+    assert!(built.report.joined > 0);
+    assert_eq!(built.report.overhang, 0);
+    assert!(built.report.steepest_deg <= 75.0, "{}", built.report.steepest_deg);
+    assert!(!built.report.walls);
+    // The north edge keeps the shaped height; the south edge meets the ground.
+    near(built.patches[0].z(MID, 64), 2.0);
+    near(built.patches[0].z(MID, 0), 1.75);
+}
+
+#[test]
+fn a_tuck_is_smooth_along_the_edge() {
+    let spec = limited(&[[0, 0]], 2.0);
+    let p = build(&spec, "t", Some(&cliff_ground(33))).unwrap().patches.remove(0);
+    for k in 1..SAMPLES {
+        assert!((p.z(0, k) - p.z(0, k - 1)).abs() < 0.3, "west edge at {k}");
+    }
+    assert!(build(&spec, "t", Some(&cliff_ground(33))).unwrap().report.max_slope_deg < 60.0);
+}
+
+#[test]
+fn a_ground_that_is_not_there_is_tucked_too() {
+    let spec = limited(&[[0, 0]], 2.0);
+    let hole = ground_of(33, |x, _| if x < 3.0 { None } else { Some(2.0) });
+    let built = build(&spec, "t", Some(&hole)).unwrap();
+    assert!(built.report.tucked > 0 && built.report.joined > 0);
+    near(built.patches[0].z(0, MID), 2.0);
+}
+
+#[test]
+fn a_drop_at_the_edge_eases_down_by_the_join_limit() {
+    let spec = limited(&[[0, 0]], 2.0);
+    let drop = ground_of(33, |_, _| Some(-10.0));
+    let built = build(&spec, "t", Some(&drop)).unwrap();
+    assert_eq!(built.report.overhang, 4 * 64);
+    assert_eq!((built.report.tucked, built.report.joined), (0, 0));
+    let p = &built.patches[0];
+    near(p.z(0, MID), -1.0);
+    near(p.z(MID, MID), 2.0);
+    let mut wide = spec.clone();
+    wide.join_limit = 20.0;
+    let joined = build(&wide, "t", Some(&drop)).unwrap();
+    assert_eq!((joined.report.overhang, joined.report.joined), (0, 4 * 64));
+    near(joined.patches[0].z(0, MID), -10.25);
+}
+
+#[test]
+fn level_ground_within_the_limit_joins_every_edge_sample() {
+    let spec = limited(&[[0, 0]], 2.0);
+    let built = build(&spec, "t", Some(&ground_of(33, |_, _| Some(4.0)))).unwrap();
+    assert_eq!(built.report.joined, 4 * 64);
+    assert_eq!((built.report.tucked, built.report.overhang), (0, 0));
+    near(built.patches[0].z(0, MID), 3.75);
+    let dry = build(&spec, "t", None).unwrap();
+    assert_eq!((dry.report.joined, dry.report.tucked, dry.report.overhang), (0, 0, 0));
+}
+
+#[test]
+fn seams_still_match_with_a_cliff_across_two_cells() {
+    let mut spec = limited(&[[0, 0], [1, 0]], 2.0);
+    spec.features.push(Feature::Hill { at: [32.0, 16.0], radius: 10.0, height: 1.0 });
+    let ground = ground_of(65, |x, y| Some(if y >= 28.0 && x < 40.0 { 60.0 } else { 2.0 }));
+    let built = build(&spec, "t", Some(&ground)).unwrap();
+    assert!(built.report.seams_ok);
+    assert!(built.report.tucked > 0);
+    for r in 0..SAMPLES {
+        assert_eq!(built.patches[0].z(64, r), built.patches[1].z(0, r));
+    }
+}
+
+#[test]
+fn walls_are_reported_and_apply_refuses_them() {
+    let mut spec = flat(&[[0, 0]]);
+    spec.features.push(Feature::Pad { at: [16.0, 16.0], radius: 3.0, z: 20.0 });
+    let v = run(None, &spec, "t").unwrap();
+    assert_eq!(v["report"]["walls"], true);
+    let mut game = Script::game(None);
+    let Err(Fail::Invalid(e)) = run(Some(&mut game), &spec, "t") else { panic!() };
+    assert!(e.contains("walls") && e.contains("cell [0, 0]") && e.contains("degrees"), "{e}");
+    assert!(game.calls.iter().all(|c| c.0 != "world.patch.set"));
+    spec.allow_walls = true;
+    let mut game = Script::game(None);
+    assert_eq!(run(Some(&mut game), &spec, "t").unwrap()["applied"], 1);
+    // A gentle build has none.
+    assert_eq!(run(None, &flat(&[[0, 0]]), "t").unwrap()["report"]["walls"], false);
+}
+
+#[test]
+fn the_join_limit_and_allow_walls_are_validated() {
+    for bad in [0.4, 20.5, f32::NAN, f32::INFINITY, -3.0] {
+        let mut s = flat(&[[0, 0]]);
+        s.join_limit = bad;
+        refused(&s, "join_limit");
+    }
+    for ok in [0.5, 3.0, 20.0] {
+        let mut s = flat(&[[0, 0]]);
+        s.join_limit = ok;
+        assert!(build(&s, "t", None).is_ok());
+    }
+    let s: Spec = serde_json::from_value(json!({"cells": [[0, 0]]})).unwrap();
+    assert_eq!((s.join_limit, s.allow_walls), (3.0, false));
+    let s: Spec =
+        serde_json::from_value(json!({"cells": [[0, 0]], "join_limit": 8, "allow_walls": true})).unwrap();
+    assert_eq!((s.join_limit, s.allow_walls), (8.0, true));
+    assert!(serde_json::from_value::<Spec>(json!({"allow_walls": "yes"})).is_err());
 }

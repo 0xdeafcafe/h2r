@@ -10,7 +10,7 @@
 //! grid is docs/engine/sim-collision/terrain-patches.md). World units
 //! throughout; heights are held in 1/512 wu.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use base64::{Engine, engine::general_purpose::STANDARD};
 use forge_shapes::noise::fbm;
@@ -35,6 +35,8 @@ const CHUNK: usize = 16;
 const MAX_GROUND: usize = 262_144;
 /// How far under the level's ground the outer edge sits.
 const SINK: f32 = 0.25;
+/// A grid cell steeper than this, in a group over 2 wu high, is a wall.
+const WALL_DEG: f32 = 75.0;
 /// The game's methods this module calls.
 const EDIT_MAP: &str = "edit.map";
 const WORLD_GROUND: &str = "world.ground";
@@ -54,6 +56,11 @@ pub struct Spec {
     /// Width in wu of the band at the outer boundary that meets the ground.
     pub blend: f32,
     pub materials: Materials,
+    /// The most, in wu, the level's ground may differ from the shaped height
+    /// for the blend band to meet it (0.5 to 20).
+    pub join_limit: f32,
+    /// Apply a build that has walls anyway.
+    pub allow_walls: bool,
 }
 
 impl Default for Spec {
@@ -66,6 +73,8 @@ impl Default for Spec {
             features: Vec::new(),
             blend: 6.0,
             materials: Materials::default(),
+            join_limit: 3.0,
+            allow_walls: false,
         }
     }
 }
@@ -284,6 +293,14 @@ pub struct Report {
     /// Every road met its `grade_deg` (true with no roads).
     pub drivable: bool,
     pub roads: Vec<RoadReport>,
+    /// Samples of the outer edge that meet the level's ground.
+    pub joined: usize,
+    /// Edge samples left under higher ground (or where the ground has none).
+    pub tucked: usize,
+    /// Edge samples over a drop of more than `join_limit`, eased down by it.
+    pub overhang: usize,
+    /// Some cell is steeper than 75 degrees over more than 2 wu of rise.
+    pub walls: bool,
 }
 
 /// What a road measured.
@@ -299,6 +316,8 @@ pub struct RoadReport {
 pub struct Built {
     pub patches: Vec<Patch>,
     pub report: Report,
+    /// The worst cell of the walls, when `report.walls`.
+    pub wall: Option<String>,
 }
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -362,6 +381,9 @@ pub fn validate(spec: &Spec, prefix: &str) -> Result<(), String> {
     finite("blend", &[spec.blend])?;
     if spec.blend < 0.0 {
         return Err("blend: 0 or more".to_owned());
+    }
+    if !(spec.join_limit.is_finite() && (0.5..=20.0).contains(&spec.join_limit)) {
+        return Err("join_limit: 0.5 to 20".to_owned());
     }
     let m = &spec.materials;
     if !(m.steep_deg.is_finite() && m.steep_deg > 0.0 && m.steep_deg < 90.0) {
@@ -783,10 +805,112 @@ fn edge_distance(edges: &[[f32; 4]], x: f32, y: f32) -> f32 {
         .fold(f32::INFINITY, f32::min)
 }
 
+/// A sample of the blend band: the shaped height, the level's ground there
+/// and the distance to the outer boundary.
+#[derive(Clone, Copy)]
+struct Band {
+    z: f32,
+    gz: Option<f32>,
+    d: f32,
+}
+
+/// The grid key of a world point on the 0.5 wu sample grid.
+type Key = (i32, i32);
+
+fn key(x: f32, y: f32) -> Key {
+    ((x * 2.0).round() as i32, (y * 2.0).round() as i32)
+}
+
+/// Whether the ground is a cliff or a gap for a patch at `z`: out of reach
+/// above, or missing.
+fn is_cliff(z: f32, gz: Option<f32>, join: f32) -> bool {
+    gz.is_none_or(|g| g - z > join)
+}
+
+/// How far a sample is left at its shaped height, 1 within 2 wu of a sample
+/// that meets a cliff, falling to 0 at 4 wu (so the join does not jump).
+fn tuck(cliffs: &HashSet<Key>, at: Key) -> f32 {
+    if cliffs.is_empty() {
+        return 0.0;
+    }
+    let mut nearest = f32::INFINITY;
+    for dy in -8i32..=8 {
+        for dx in -8i32..=8 {
+            if cliffs.contains(&(at.0 + dx, at.1 + dy)) {
+                nearest = nearest.min((dx as f32).hypot(dy as f32) * 0.5);
+            }
+        }
+    }
+    1.0 - smooth((nearest - 2.0) / 2.0)
+}
+
+/// The height of a band sample after the join.
+fn joined_z(b: Band, blend: f32, join: f32, tuck: f32) -> f32 {
+    let Some(gz) = b.gz else {
+        return b.z;
+    };
+    let target = (gz - SINK).max(b.z - join);
+    let eased = lerp(target, b.z, smooth(b.d / blend));
+    lerp(eased, b.z, tuck)
+}
+
+/// A steep grid cell, by world cell.
+struct Steep {
+    low: f32,
+    high: f32,
+    deg: f32,
+    at: [f32; 2],
+}
+
+/// Whether the cells steeper than 75 degrees form a wall: a connected group
+/// with over 2 wu of rise. Answers the group's worst cell.
+fn find_wall(steep: &BTreeMap<(i64, i64), Steep>) -> Option<String> {
+    let mut seen = BTreeSet::new();
+    let mut worst: Option<(f32, String)> = None;
+    for &start in steep.keys() {
+        if !seen.insert(start) {
+            continue;
+        }
+        let mut group = vec![start];
+        let mut next = 0;
+        while next < group.len() {
+            let (a, b) = group[next];
+            next += 1;
+            for n in [(a - 1, b), (a + 1, b), (a, b - 1), (a, b + 1)] {
+                if steep.contains_key(&n) && seen.insert(n) {
+                    group.push(n);
+                }
+            }
+        }
+        let low = group.iter().map(|k| steep[k].low).fold(f32::INFINITY, f32::min);
+        let high = group.iter().map(|k| steep[k].high).fold(f32::NEG_INFINITY, f32::max);
+        if high - low <= 2.0 {
+            continue;
+        }
+        let top = group.iter().map(|k| (&steep[k], k)).max_by(|a, b| a.0.deg.total_cmp(&b.0.deg))?;
+        if worst.as_ref().is_none_or(|w| top.0.deg > w.0) {
+            let (i, j) = (top.1.0.div_euclid(CELLS as i64), top.1.1.div_euclid(CELLS as i64));
+            worst = Some((
+                top.0.deg,
+                format!(
+                    "cell [{i}, {j}] at ({:.1}, {:.1}) is {:.1} degrees, in a wall {:.1} wu high",
+                    top.0.at[0],
+                    top.0.at[1],
+                    top.0.deg,
+                    high - low
+                ),
+            ));
+        }
+    }
+    worst.map(|w| w.1)
+}
+
 /// Builds the patches of `spec`, ids `"<prefix>:<i>,<j>"`. With a `ground`,
-/// the band of `blend` wu inside the outer boundary eases to the ground
-/// minus a quarter of a wu; where the ground has no sample the height is
-/// kept.
+/// the band of `blend` wu inside the outer boundary meets it only where a
+/// player could cross the join (see `joined_z`): it eases to the ground
+/// minus a quarter of a wu when the ground is within `join_limit` of the
+/// shaped height; keeps the shaped height under higher ground or where the
+/// ground has no sample; and eases down by at most `join_limit` over a drop.
 pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built, String> {
     validate(spec, prefix)?;
     if let Some(g) = ground {
@@ -799,7 +923,40 @@ pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built
         .collect();
     let edges = outer_edges(&spec.cells);
     let blend = ground.filter(|_| spec.blend > 0.0 && !edges.is_empty());
+    let join = spec.join_limit;
+    // The band's samples, once each by world point, so a shared edge reads
+    // the same on both sides, and the samples that meet a cliff.
+    let mut band: HashMap<Key, Band> = HashMap::new();
+    let mut cliffs: HashSet<Key> = HashSet::new();
+    if let Some(g) = blend {
+        for &[i, j] in &spec.cells {
+            let (ox, oy) = (i as f32 * SIZE, j as f32 * SIZE);
+            for r in 0..SAMPLES {
+                for c in 0..SAMPLES {
+                    let (x, y) = (ox + c as f32 * 0.5, oy + r as f32 * 0.5);
+                    let d = edge_distance(&edges, x, y);
+                    if d < spec.blend && !band.contains_key(&key(x, y)) {
+                        let z = shaped(spec, &prep, x, y);
+                        let gz = g.sample(x, y);
+                        if is_cliff(z, gz, join) {
+                            cliffs.insert(key(x, y));
+                        }
+                        band.insert(key(x, y), Band { z, gz, d });
+                    }
+                }
+            }
+        }
+    }
+    let (mut joined, mut tucked, mut overhang) = (0usize, 0usize, 0usize);
+    for (&k, b) in band.iter().filter(|(_, b)| b.d == 0.0) {
+        match b.gz {
+            _ if tuck(&cliffs, k) > 0.5 => tucked += 1,
+            Some(gz) if gz - b.z < -join => overhang += 1,
+            _ => joined += 1,
+        }
+    }
     let mut patches = Vec::with_capacity(spec.cells.len());
+    let mut steep_map: BTreeMap<(i64, i64), Steep> = BTreeMap::new();
     let (mut steepest, mut steep_cells, mut max_slope) = (0.0f32, 0usize, 0.0f32);
     for &[i, j] in &spec.cells {
         let (ox, oy) = (i as f32 * SIZE, j as f32 * SIZE);
@@ -807,15 +964,10 @@ pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built
         for r in 0..SAMPLES {
             for c in 0..SAMPLES {
                 let (x, y) = (ox + c as f32 * 0.5, oy + r as f32 * 0.5);
-                let mut z = shaped(spec, &prep, x, y);
-                if let Some(g) = blend
-                    && let Some(gz) = g.sample(x, y)
-                {
-                    let d = edge_distance(&edges, x, y);
-                    if d < spec.blend {
-                        z = lerp(gz - SINK, z, smooth(d / spec.blend));
-                    }
-                }
+                let z = match band.get(&key(x, y)) {
+                    Some(b) => joined_z(*b, spec.blend, join, tuck(&cliffs, key(x, y))),
+                    None => shaped(spec, &prep, x, y),
+                };
                 if !z.is_finite() || z.abs() > 1.0e6 {
                     return Err(format!("cell [{i}, {j}]: the terrain left the world"));
                 }
@@ -861,7 +1013,19 @@ pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built
                 let dzdy = (h(0, 1) + h(1, 1) - h(0, 0) - h(1, 0)) / 2.0 / Z_UNITS / 0.5;
                 let slope = dzdx.hypot(dzdy).atan().to_degrees();
                 steepest = steepest.max(slope);
-                let steep = slope > spec.materials.steep_deg;
+                if slope > WALL_DEG {
+                    let corners = [h(0, 0), h(1, 0), h(0, 1), h(1, 1)].map(|v| (z0 as f32 + v) / Z_UNITS);
+                    steep_map.insert(
+                        (i64::from(i) * CELLS as i64 + c as i64, i64::from(j) * CELLS as i64 + r as i64),
+                        Steep {
+                            low: corners.iter().copied().fold(f32::INFINITY, f32::min),
+                            high: corners.iter().copied().fold(f32::NEG_INFINITY, f32::max),
+                            deg: slope,
+                            at: [ox + (c as f32 + 0.5) * 0.5, oy + (r as f32 + 0.5) * 0.5],
+                        },
+                    );
+                }
+                let steep =slope > spec.materials.steep_deg;
                 steep_cells += usize::from(steep);
                 let (cx, cy) = (ox + (c as f32 + 0.5) * 0.5, oy + (r as f32 + 0.5) * 0.5);
                 // 0 flat, 1 steep, 2 road, 3 peak.
@@ -921,6 +1085,7 @@ pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built
             weights,
         });
     }
+    let wall = find_wall(&steep_map);
     let report = Report {
         min: patches.iter().map(Patch::lowest).fold(f32::INFINITY, f32::min),
         max: patches.iter().map(Patch::highest).fold(f32::NEG_INFINITY, f32::max),
@@ -931,8 +1096,12 @@ pub fn build(spec: &Spec, prefix: &str, ground: Option<&Ground>) -> Result<Built
         max_slope_deg: max_slope,
         drivable: roads.iter().all(|r| r.drivable),
         roads: roads.iter().map(|r| r.report.clone()).collect(),
+        joined,
+        tucked,
+        overhang,
+        walls: wall.is_some(),
     };
-    Ok(Built { patches, report })
+    Ok(Built { patches, report, wall })
 }
 
 /// Whether every edge two patches share holds the same heights on both.
@@ -995,6 +1164,13 @@ pub fn run(
         None
     };
     let built = build(spec, prefix, ground.as_ref()).map_err(Fail::Invalid)?;
+    if let Some(wall) = &built.wall
+        && !spec.allow_walls
+    {
+        return Err(Fail::Invalid(format!(
+            "the build has walls: {wall}; nothing was applied. Move the cells off the cliff or lower the features, or set allow_walls to apply it anyway"
+        )));
+    }
     let calls = wire(&built, epoch);
     let mut replies = Vec::with_capacity(calls.len());
     for (n, call) in calls.iter().enumerate() {
