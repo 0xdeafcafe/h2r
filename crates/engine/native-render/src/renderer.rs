@@ -21,6 +21,7 @@ pub struct Renderer {
     /// The display's size in pixels.
     output: (u32, u32),
     targets: Targets,
+    target_bytes: crate::target_stats::DisplayBytes,
     /// The stereo eyes' own targets, made when the stereo draw first
     /// runs and rescaled with the window (`crate::stereo`).
     eyes: Option<[Targets; 2]>,
@@ -154,6 +155,7 @@ impl Renderer {
             ctx,
             output,
             targets: Targets::new(scale_for(output)),
+            target_bytes: crate::target_stats::DisplayBytes::default(),
             eyes: None,
             flat_draws: 0,
             eyes_immersive: false,
@@ -235,7 +237,7 @@ impl Renderer {
 
     /// The live targets by kind, for `render.stats`
     /// ([`crate::target_stats`]).
-    fn publish_target_stats(&self) {
+    fn publish_target_stats(&mut self) {
         let mut table = crate::target_stats::Table::new();
         let sets = [Some(&self.targets), self.scope.as_ref()]
             .into_iter()
@@ -246,6 +248,7 @@ impl Renderer {
             set.add_stats(&mut table);
             table.entry("sets").or_default().count += 1;
         }
+        self.target_bytes.update(&table);
         crate::target_stats::publish(table);
     }
 

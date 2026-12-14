@@ -388,6 +388,26 @@ Every watched process (`h2 play`, `run`, `serve`, `h2 lab host` and
   as `metal.current_allocated_bytes`, and the renderer cache probes
   (`gfx.*`, `native.*`).
 
+The recorder and `host.memory.gpu` report `native.display_target_bytes`
+for the latest display targets of each live renderer, summed across
+renderers. The `native.display_scene_bytes` and `native.display_game_bytes`
+subsets match the scene and game rows of
+[`render.stats`](agent-api-render.md#renderstats). Private captures, old
+views retained by bindings and driver memory fall outside this total.
+
+`native.display_submits_pending` and `native.private_submits_pending` count
+frame graph submissions from just before encoder finish until wgpu delivers completion
+callbacks. The corresponding `native.display_submits_peak` and
+`native.private_submits_peak` retain the highest counts since startup.
+
+One frame can submit several batches. Each batch counts its uploads with
+its encoder. The counters exclude separate presentation and readback work.
+An idle queue can delay callbacks until the next poll or submission.
+
+Compare these gauges with target bytes and the process footprint across a spike.
+`wgpu.command_buffer_count` measures user-held handles and can reach zero
+while GPU work remains outstanding.
+
 All five methods run on the connection thread, one at a time per process;
 a second concurrent call is `UNAVAILABLE`.
 

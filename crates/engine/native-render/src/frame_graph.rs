@@ -500,6 +500,7 @@ impl<'a, 'g> Walk<'a, 'g> {
     fn submit(&mut self) {
         let encoder = std::mem::replace(&mut self.encoder, self.gpu.device.create_command_encoder(&Default::default()));
         let uploads = self.arena.upload_commands(self.gpu.queue);
+        crate::target_stats::track_submission(&encoder, self.source);
         gfx::turn::submit(self.gpu.queue, uploads, encoder);
         self.arena = self.gpu.uploads.begin();
         self.report.submits += 1;
