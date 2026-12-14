@@ -449,7 +449,7 @@ pub async fn depenetrate<H: BipedHost>(host: &mut H, pill: &Pill) -> Pill {
         let centres = if at.bottom == at.top { vec![at.bottom] } else { vec![at.bottom, at.top] };
         let mut pushes: Vec<[f32; 3]> = Vec::new();
         for c in centres {
-            let Some(point) = host.step_surface_near(c, at.radius).await else { continue };
+            let Some(point) = host.step_surface_near(c, at.radius, at.radius, [0.0; 3]).await else { continue };
             let off = sub(c, point);
             let d = length(off);
             if d <= 1e-6 || d >= at.radius - TOUCH {
@@ -1766,6 +1766,8 @@ mod tests {
         ]);
         let pill = Pill::upright([0.0, 0.0, -0.05], 1.5, RADIUS);
         let out = block_on(depenetrate(&mut f, &pill));
+        assert!(!f.ray_reaches.is_empty());
+        assert!(f.ray_reaches.iter().all(|&reach| reach == pill.radius));
         near(out.bottom[2], RADIUS, 1e-2);
         assert!(out.bottom[0].abs() <= 0.06, "the walls' pushes cancel or nearly: {:?}", out.bottom);
         // A one-sided wall pushes it along the wall's normal.
