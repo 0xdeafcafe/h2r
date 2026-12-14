@@ -22,7 +22,7 @@ fn every_screen_passes_the_fallback_checks_but_the_known_ones() {
 /// source, a PNG and a JSON each, and the sheet.
 #[test]
 fn every_state_draws_without_a_disc() {
-    let dir = std::env::temp_dir().join(format!("h2-ui-sheet-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("h2-ui-sheet-{}", timeline::process_id()));
     let from = crate::ui_kit::preview::From::Synthetic;
     let sheet = crate::ui_kit::preview::write_sheet(&from, &dir).unwrap();
     assert!(sheet.exists());

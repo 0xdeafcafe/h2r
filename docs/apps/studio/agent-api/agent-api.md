@@ -58,7 +58,9 @@ game's cache directory beside `agent.sock`. The editor accepts local AF_UNIX
 connections. The socket has mode 0600 on Unix. On Windows 10 version 1803
 or later it inherits the directory's ACL. The client refuses a `tcp://` path.
 
-The client is `h2 studio` (or `h2-editor call`, the same code):
+Use `h2 studio <call>` or `h2-editor call <call>` for the same client.
+Calls, stdin scripts and socket options connect directly. Bare `h2 studio`
+[opens a local editor](../editor.md#running-it) outside agent grants.
 
 ```
 h2 studio status

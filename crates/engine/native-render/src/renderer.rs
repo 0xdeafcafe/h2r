@@ -683,7 +683,7 @@ impl Renderer {
             #[cfg(target_os = "macos")]
             let sink = match crate::zero_copy::convert(&self.ctx, pass, stream, &warp, read_size, depth, sink) {
                 crate::zero_copy::Outcome::Submitted(sink) => {
-                    crate::immersive::note_eyes_submitted(pose_tag, std::time::Instant::now());
+                    crate::immersive::note_eyes_submitted(pose_tag, timeline::host_clock::Instant::now());
                     reader.start_surface(&self.ctx, pose_tag, sink, arrive);
                     return;
                 }
@@ -691,13 +691,13 @@ impl Renderer {
             };
             match pass.convert(&self.ctx, stream, &warp, depth) {
                 Ok((buffer, bytes)) => {
-                    crate::immersive::note_eyes_submitted(pose_tag, std::time::Instant::now());
+                    crate::immersive::note_eyes_submitted(pose_tag, timeline::host_clock::Instant::now());
                     reader.start_buffer_into(&self.ctx, buffer, bytes, pose_tag, sink.map(|s| (s, read_size)), arrive);
                 }
                 Err(e) => arrive(Err(e)),
             }
         } else {
-            crate::immersive::note_eyes_submitted(pose_tag, std::time::Instant::now());
+            crate::immersive::note_eyes_submitted(pose_tag, timeline::host_clock::Instant::now());
             reader.start_tagged(&self.ctx, stream, wgpu::TextureAspect::All, 4, size, pose_tag, arrive);
         }
     }

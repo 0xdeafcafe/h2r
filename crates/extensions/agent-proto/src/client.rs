@@ -283,7 +283,7 @@ mod slow_reply_tests {
     /// by the next call, which gets its own answer.
     #[test]
     fn a_slow_reply_fails_one_call_and_the_next_call_skips_it() {
-        let dir = std::env::temp_dir().join(format!("slow-reply-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("slow-reply-{}", timeline::process_id()));
         let _ = std::fs::remove_file(&dir);
         let listener = UnixListener::bind(&dir).unwrap();
         let server = std::thread::spawn(move || {

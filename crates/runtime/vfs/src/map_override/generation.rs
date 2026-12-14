@@ -48,7 +48,7 @@ impl MapGeneration {
         let dir = loop {
             let seq = NEXT.fetch_add(1, Ordering::Relaxed);
             let nonce = names.hash_one(seq);
-            let dir = root.join(format!("h2-map-{}-{seq}-{nonce:016x}", std::process::id()));
+            let dir = root.join(format!("h2-map-{}-{seq}-{nonce:016x}", timeline::process_id()));
             match builder.create(&dir) {
                 Ok(()) => break dir,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,

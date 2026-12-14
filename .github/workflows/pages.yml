@@ -126,14 +126,19 @@ jobs:
       # Studio in the browser (docs/apps/studio-web/web-editor.md, "Building it"):
       # the studio-web module, its wasm-bindgen glue and the Dear ImGui
       # provider into web/public/halo2/studio/, which /editor/ loads. Not yet
-      # seen passing, so continue-on-error: it reports but doesn't hold the
-      # deploy until it has passed once; then drop continue-on-error. When it
-      # fails, /editor/ says Studio could not start.
+      # seen passing, so continue-on-error: it doesn't hold the deploy, and a
+      # failure is an error annotation on the run (the next step), not a
+      # silent skip. When it fails, /editor/ says Studio could not start.
       - name: Build Studio for the browser
+        id: studio
         continue-on-error: true
         run: |
           source ~/emsdk/emsdk_env.sh
           scripts/studio-web.sh
+      - name: Studio's web build failed
+        if: ${{ always() && steps.studio.outcome == 'failure' }}
+        run: |
+          echo "::error title=Studio for the browser did not build::scripts/studio-web.sh failed; the site ships without a Studio module. See the 'Build Studio for the browser' step."
       # The one app (dist/, the page's public files in dist/halo2/), as the
       # Live deploy builds it.
       - name: Build the site

@@ -109,7 +109,7 @@ pub(crate) fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     // from terminated processes that had the same PID.
     let (tmp, mut file) = loop {
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let tmp = path.with_extension(format!("{}.{number}.tmp", std::process::id()));
+        let tmp = path.with_extension(format!("{}.{number}.tmp", timeline::process_id()));
         match options.open(&tmp) {
             Ok(file) => break (tmp, file),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -135,7 +135,7 @@ impl TestDir {
         loop {
             let n = NEXT.fetch_add(1, Ordering::Relaxed);
             let path =
-                std::env::temp_dir().join(format!("h2-collision-store-{}-{n}", std::process::id()));
+                std::env::temp_dir().join(format!("h2-collision-store-{}-{n}", timeline::process_id()));
             match fs::create_dir(&path) {
                 Ok(()) => return Self(path),
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,

@@ -1097,6 +1097,7 @@ def root_exports():
             "web/scripts/halo2/duke_import.mjs",
             "web/scripts/halo2/fonts/GreatVibes-OFL.txt",
             "web/scripts/halo2/fonts/GreatVibes-Regular.ttf",
+            "web/scripts/halo2/game-boot.mjs",
             "web/scripts/halo2/room-build.mjs",
             "web/scripts/halo2/room-pack.mjs",
             "web/scripts/halo2/room-shots.mjs",

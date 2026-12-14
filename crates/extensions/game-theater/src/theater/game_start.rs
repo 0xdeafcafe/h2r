@@ -282,7 +282,7 @@ pub fn dump_arena(g: &Guest, role: &str, first_update: u64) {
         return;
     };
     let path = std::path::Path::new(&dir)
-        .join(format!("arena-{role}-{first_update}-{}.bin", std::process::id()));
+        .join(format!("arena-{role}-{first_update}-{}.bin", timeline::process_id()));
     match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&path, &bytes)) {
         Ok(()) => logging::info!(target: "theater", "arena at the {role} start ({base:#x}) written to {}", path.display()),
         Err(e) => logging::warn!(target: "theater", "could not write {}: {e}", path.display()),

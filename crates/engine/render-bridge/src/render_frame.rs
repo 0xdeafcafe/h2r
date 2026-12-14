@@ -318,7 +318,7 @@ fn run(me: &RenderFrame, frame: Frame, step: Step, cpu: &mut CpuAbi, ctx: &mut E
                 // stack arguments.
                 cpu.esp = frame.esp;
                 let me = me.clone();
-                let called = std::time::Instant::now();
+                let called = timeline::host_clock::Instant::now();
                 return ctx.call_guest_named(cpu, &mut mem, target, "render: the frame step", move |cpu, ctx| {
                     let ns = u64::try_from(called.elapsed().as_nanos()).unwrap_or(u64::MAX);
                     match kind {

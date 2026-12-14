@@ -837,7 +837,7 @@ fn store(cache: &Path, path: &Path, bytes: &[u8], cap: u64) -> io::Result<File> 
     let tmp = cache.join(format!(
         ".{}.{n}.{}.tmp",
         path.file_name().and_then(|n| n.to_str()).unwrap_or("map"),
-        std::process::id()
+        timeline::process_id()
     ));
     let result = (|| {
         let mut f = File::create(&tmp)?;
@@ -895,7 +895,7 @@ pub(crate) mod tests {
             static NEXT: AtomicU64 = AtomicU64::new(0);
             let p = std::env::temp_dir().join(format!(
                 "h2-content-{}-{}",
-                std::process::id(),
+                timeline::process_id(),
                 NEXT.fetch_add(1, Ordering::Relaxed)
             ));
             std::fs::create_dir_all(&p).unwrap();

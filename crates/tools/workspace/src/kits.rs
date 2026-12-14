@@ -228,7 +228,7 @@ pub(crate) fn cards_held(mainmenu: &[u8], cards: &[Card]) -> Option<BTreeMap<Str
 /// `slots` ([`campaign_cards::rewrite_mainmenu`]), or `None`, named on
 /// stderr, when they cannot go in.
 pub(crate) fn add_cards(mainmenu: &[u8], cards: &[Card], slots: usize) -> Option<Added> {
-    let started = std::time::Instant::now();
+    let started = timeline::host_clock::Instant::now();
     match campaign_cards::rewrite_mainmenu(mainmenu, cards, slots) {
         Ok(added) => {
             if added.slots != 0 {
