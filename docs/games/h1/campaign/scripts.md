@@ -80,13 +80,14 @@ for other aliases, the equipment adapter and converted-campaign hooks.
 
 ### Builtins named by position
 
-`translate::Target::from_catalog` names 25 Halo 2 builtins no retail script
-calls (`h1_campaign::scripts::identified::IDENTIFIED`). Halo 2's table keeps
-Halo 1's order with entries inserted between, so each is the only unnamed Halo 2
-builtin between the named ones around it whose signature (by type name) is
-Halo 1's.
+`translate::Target::from_catalog` also names builtins when the installed
+scenarios omit their calls. The importer checks the descriptor index and
+signature in `h1_campaign::scripts::identified::IDENTIFIED`. For `a10`,
+`c10` and `d20`, it identifies `cs_grenade` at slot 407 only when the
+evaluator is `0x002a7850` and the signature is `void(point reference, short)`.
+An existing scenario name takes precedence.
 
-Table of the 25 names and their positions: [reference](notes/2026-12-05-scripts-reference.md#builtins-named-by-position).
+See the [positional identifications](notes/2026-12-05-scripts-reference.md#builtins-named-by-position).
 
 
 The unnamed sound descriptor at 600 has only positional evidence. The

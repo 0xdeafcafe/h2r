@@ -1,5 +1,5 @@
-//! Halo 2 builtins no retail Halo 2 script calls, identified by position
-//! and signature (docs/games/h1/campaign/scripts.md, "Builtins named by position").
+//! Halo 2 builtins unnamed in a full or partial scenario set, identified
+//! by position and signature (docs/games/h1/campaign/scripts.md, "Builtins named by position").
 //!
 //! Halo 2's descriptors carry no names, so `crates/formats/hs` names only builtins
 //! some retail script calls. Halo 2's table keeps Halo 1's order with
@@ -154,6 +154,9 @@ pub const IDENTIFIED: &[Identified] = &[
     ),
     id("cs_look_object", 394, "void", &["boolean", "object"]),
     id("cs_face_object", 400, "void", &["boolean", "object"]),
+    // The shared browser extraction lacks the scenario that names slot 407.
+    // Match the command evaluator in sim-script::natives::cs_commands.
+    id("cs_grenade", 407, "void", &["point reference", "short"]),
     id(
         "cs_approach",
         429,
@@ -226,6 +229,9 @@ pub(crate) fn name_one(
     let Ok(f) = c.function(e.index) else {
         return;
     };
+    if e.name == "cs_grenade" && f.evaluate() != 0x002a_7850 {
+        return;
+    }
     let signature = ty(f.return_type()) == Some(e.returns)
         && f.parameters().len() == e.parameters.len()
         && f.parameters().iter().zip(e.parameters).all(|(&p, want)| ty(p) == Some(*want));
