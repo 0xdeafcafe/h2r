@@ -71,6 +71,17 @@ when the assault rifle is drawn. A Halo 1 slot may name a `snd!` or an
 (`Converter::weapon_slot`). The melee damage (`+0x1bc..+0x1f4`), firing
 damage and material effects (`item +0xf4`) are the counterpart's.
 
+A converted weapon's melee reach is Halo 1's. Halo 1's strike (`0x43af0`)
+casts a 5 by 5 grid of rays from the head marker, each the aim times 0.8 plus
+the grid step times 0.1 (`0x1f0bcc`, `0x1f0ac4`); the reach is code, not a
+`weap` field. Halo 2's strike (`0xcf3d0`) casts the same grid from the
+weapon's `damage_pyramid_angles` and `damage_pyramid_depth` (`+0x1b0`,
+`+0x1b8`), so `arsenal::melee_reach` writes angles of 0.2 (half an angle is
+the step) and a depth of 0.8. Left at the definition default (depth 0) every
+ray is empty, and a Halo 2 unit with a Halo 1 weapon hits only a target that
+already holds its start point. The magnetism and throttle words stay zero:
+they pick Halo 2's lunge target, and Halo 1 has no lunge.
+
 Detail and evidence: [reference](notes/2026-12-05-objects-reference.md#weapon-effects-and-sounds).
 
 ### Effects, particles and contrails
