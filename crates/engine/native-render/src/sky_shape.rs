@@ -1,6 +1,6 @@
 //! The sky's shape for the atmosphere: the live sky's radiance as quadratic
 //! SH ([`SkyShape`]), the cone means and the sky words the sky term and the
-//! atmosphere's tests read (docs/engine/native-render/lighting/atmosphere.md).
+//! atmosphere's tests read (docs/engine/native-render/lighting/day-night.md).
 //! No bake and no solver reads it.
 
 /// A sky visibility word (dynamic-live-gi.md, "Sky light"): the bent

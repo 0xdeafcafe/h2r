@@ -204,7 +204,7 @@ fn read_blocking(
 /// surface present takes that lock to write. A thread waiting on the GPU
 /// there keeps the render thread's present, and every submit and poll
 /// queued behind it, waiting until the GPU has finished everything
-/// submitted before its own work (docs/platform/gfx/gfx.md, "Waiting on
+/// submitted before its own work (docs/platform/gfx/graphics.md, "Waiting on
 /// the GPU").
 #[cfg(not(target_arch = "wasm32"))]
 pub fn wait_for_callback<T>(

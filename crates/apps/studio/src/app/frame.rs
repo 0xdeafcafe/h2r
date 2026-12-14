@@ -419,7 +419,7 @@ pub struct Frame {
     /// The camera the last framing set and the picture's aspect it fitted,
     /// kept while the user has not moved the camera: the structure loads
     /// after the placements, and a resize changes the aspect, so either
-    /// fits again (docs/apps/studio/viewport.md, "Opening a level").
+    /// fits again (docs/apps/studio/frame-world.md, "One World").
     pub level_fit: Option<(scenario_edit::geometry::Camera, f32, bool)>,
     /// The World picture's aspect as the last frame drew it.
     pub picture_aspect: Option<f32>,
