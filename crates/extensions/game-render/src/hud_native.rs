@@ -535,6 +535,8 @@ pub fn draw_widget(
         };
         if let Some(argb) = widget.colour {
             tint(&mut p.words, argb);
+        } else if let Some(rgb) = widget.meter_colour {
+            tint_meter(&mut p.words, rgb);
         }
         let Some(one) = build(&p, &at, size, clip) else {
             refuse("a widget quad does not build", &widget.shader);
@@ -585,9 +587,27 @@ fn tint(words: &mut [u32; 60], argb: u32) {
     }
 }
 
+/// `widget_legacy_meter` selects its RGB in stages 2 and 3. Keep the
+/// alpha inputs, including stage 1's fill threshold and stage 3's mask.
+fn tint_meter(words: &mut [u32; 60], rgb: u32) {
+    for index in [10 + 2, 18 + 2, 10 + 3] {
+        words[index] = (words[index] & 0xff00_0000) | (rgb & 0x00ff_ffff);
+    }
+}
+
 #[cfg(test)]
 mod tint_tests {
     use super::*;
+
+    #[test]
+    fn the_meter_warning_preserves_fill_mask_and_opacity() {
+        let mut words = [0x1700_0000; 60];
+        tint_meter(&mut words, 0xfff0_2525);
+        for (i, w) in words.iter().enumerate() {
+            let expected = if [12, 20, 13].contains(&i) { 0x17f0_2525 } else { 0x1700_0000 };
+            assert_eq!(*w, expected, "word {i}");
+        }
+    }
 
     #[test]
     fn a_colour_replaces_both_endpoints_of_the_tinted_stages_only() {

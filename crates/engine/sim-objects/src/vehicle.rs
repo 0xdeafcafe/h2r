@@ -753,14 +753,14 @@ pub async fn update<H: VehicleHost>(host: &mut H, body: &mut ObjectRecord, objec
     let def = host.definition(body.field(ObjectCore::DEFINITION));
     // A registered step moves the vehicle and answers `true` for the update
     // (the shared dispatch, docs/games/h1/physics.md, "Which objects").
-    // The vehicle's game: the sandbox's Gameplay, or its format's under the
-    // level's own game (docs/games/h1/physics.md, "Which objects").
+    // The registry preserves a required native drive; otherwise Gameplay
+    // or scripted motion selects the vehicle's game.
     let datum = body.field(ObjectCore::DEFINITION).raw();
     let format = host.definition_format(datum);
     let model = host.movement_model();
     let scripted = scripted_motion(body.unit_field(crate::UnitPart::FLAGS), body.part_field(VehiclePart::STATE));
-    let game = crate::movement::vehicle_game(model, host.own_game() || scripted, format);
     let steps = host.movement_steps();
+    let game = steps.vehicle_model(model, host.own_game() || scripted, format);
     let claim = steps.claim(game, crate::movement::Kind::Vehicle, format);
     match crate::movement::route(game, crate::movement::Kind::Vehicle, crate::movement::Data { claim, globals: false }) {
         crate::movement::Route::Gap(model) => crate::movement::note_gap(model, crate::movement::Kind::Vehicle, datum),

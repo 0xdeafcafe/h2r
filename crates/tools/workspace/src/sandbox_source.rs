@@ -13,6 +13,7 @@
 //! | the multiplayer Elite's model (`hlmt`) | when the Elite row sets `vitality`, the maximum body and shield points in its first damage info |
 //! | the multiplayer globals (`mulg`) | each weapon and vehicle list entry swapped by role; with the target's globals sheet, each event response's sound Halo 1's line or none ([`crate::sandbox_globals`]); with the target's `scoreboard`, the scoreboard HUD (universal `+0x540`) |
 //! | a player unit's HUD (`nhdt`) | with the target's `health` Halo 1, Halo 1's health meter (a backing and a fill, drawing two bitmaps the build writes from the shield meter's image) added; Halo 2 or 3, the meter removed ([`crate::sandbox_health`], [`crate::sandbox_health_strip`]) |
+//! | any HUD (`nhdt`), the zoom copies too | its converted Halo 1 and Halo 3 crosshairs marked to turn red on an aim target ([`crate::sandbox_reticle`]) |
 //! | a player unit (`bipd`, the Elite in multiplayer) whose `unit.hud` the role ladder fills ([`crate::facets`]) | its HUD interfaces (`unit +0x1a0`) the donor's: the `hud` axis's player unit of its role, or that sandbox's kind donor |
 //! | a weapon (`weap`) whose `weapon.hud` the role ladder fills | its HUD reference (`+0x2b0`) the donor's: the `hud` axis's weapon of its role or of the role's alias; a weapon that zooms gets its own copy of that HUD when its donor HUD has no zoom piece (the zoom pieces of the `hud` sandbox's nearest-zoom weapon added) or has baked zoom labels (`5x`, `10x`, `2x`) that are not the weapon's magnifications (each label a text of the held weapon's magnification) ([`crate::sandbox_zoom_hud`]) |
 //! | a Halo 1 shader (`shad`) in a retail Halo 2 level | the `stem` and `spas` it names, where the level's copy (or a pass under it) is not the store's main file the shader was built on, become `halo1\<path>` copies of the main file ([`templates`]) |
@@ -74,6 +75,7 @@ use crate::facets::{self, Step};
 use crate::sandbox::{CameraHeights, CharSwap, Game, Resolved, Swap, Vitality, WEAPON_HUD};
 use crate::sandbox_health;
 use crate::sandbox_zoom_hud as zoom;
+use crate::sandbox_reticle;
 use crate::sandbox_health_strip;
 use crate::sandbox_globals::{self as sheets, Copied};
 
@@ -187,6 +189,9 @@ pub struct Applied {
     pub sheet_fields: usize,
     /// Player HUDs (`nhdt`) that gained or lost the health widget.
     pub health_huds: usize,
+    /// HUDs (`nhdt`) whose converted reticles were marked to turn red on
+    /// an aim target ([`crate::sandbox_reticle`]).
+    pub reticle_huds: usize,
     /// Weapons given a HUD of their own with zoom pieces copied in
     /// ([`crate::sandbox_zoom_hud`]).
     pub zoom_huds: Vec<ZoomHud>,
@@ -433,6 +438,21 @@ impl<S: TagSource> SandboxSource<S> {
         })
     }
 
+    /// Multiplayer players can spawn in either representation. Read the
+    /// resolved lists and collections before the closure visits their graphs.
+    pub(crate) fn multiplayer_seats(&mut self, store: &std::path::Path) -> Result<()> {
+        let globals = self.globals.clone();
+        let scenario = self.scenario.clone();
+        let (players, wanted) = rider::multiplayer(&globals, &scenario, |key| self.read(key))?;
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        for player in players {
+            self.complete_rider(store, player, wanted.clone(), BTreeMap::new())?;
+        }
+        Ok(())
+    }
+
     /// A script asks for a seat by its label. The admission check
     /// (0xc8200) requires a mode of that name on the rider's own graph.
     /// Keep the seat and the script intact, and share the rider's matching
@@ -442,7 +462,7 @@ impl<S: TagSource> SandboxSource<S> {
         if sandbox.campaign_seats.is_empty() {
             return Ok(());
         }
-        let mut key = sandbox.player_campaign.clone();
+        let key = sandbox.player_campaign.clone();
         let configured = sandbox.campaign_seats.clone();
         // Read the palette after swapping roles. Named or scripted vehicles
         // can still belong to the mission even under a different preset.
@@ -465,17 +485,27 @@ impl<S: TagSource> SandboxSource<S> {
         if aliases.is_empty() && wanted.is_empty() {
             return Ok(());
         }
+        self.complete_rider(store, key, wanted, aliases)
+    }
+
+    fn complete_rider(
+        &mut self,
+        store: &std::path::Path,
+        mut key: TagKey,
+        wanted: BTreeSet<String>,
+        aliases: BTreeMap<String, String>,
+    ) -> Result<()> {
         for (offset, group) in [(0x34, *b"hlmt"), (0x10, *b"jmad")] {
             key = self.inner.read(&key)?
                 .and_then(|t| t.tree()?.nodes.first().and_then(|n| sheets::ref_at(n, offset)))
                 .filter(|k| k.group == FourCC(group))
-                .ok_or_else(|| self.fail(&key, format!("player.campaign_seats needs a {} reference", FourCC(group))))?;
+                .ok_or_else(|| self.fail(&key, format!("rider needs a {} reference", FourCC(group))))?;
         }
         // Keep the selected weapon bindings when the rider graph is cached.
-        let mut graph = self.read(&key)?.ok_or_else(|| self.fail(&key, "missing campaign graph"))?;
+        let mut graph = self.read(&key)?.ok_or_else(|| self.fail(&key, "missing rider graph"))?;
         rider::complete(store, &mut graph, wanted).map_err(|e| self.fail(&key, e))?;
         let Body::Tree(tree) = &mut graph.body else {
-            return Err(self.fail(&key, "expected a campaign animation graph"));
+            return Err(self.fail(&key, "expected a rider animation graph"));
         };
         if !aliases.is_empty() {
             seat_modes::add(tree, &aliases).map_err(|e| self.fail(&key, e))?;
@@ -1520,13 +1550,14 @@ impl<S: TagSource> SandboxSource<S> {
     }
 
     /// A player unit's HUD: Halo 1's health widget added when the target's
-    /// health is Halo 1's, removed otherwise.
+    /// health is Halo 1's, removed otherwise. A plain shield meter also
+    /// needs the depletion warning, independently of the health rules.
     fn player_hud(&mut self, tag: LooseTag) -> Result<LooseTag> {
         let key = tag.key.clone();
         let health = self.resolved.get(&self.target).expect("checked in new").health;
         let mut rec = self.rec_of(&tag)?;
+        let (ammo, backing) = sandbox_health::shaders();
         let changed = if health == Game::Halo1 {
-            let (ammo, backing) = sandbox_health::shaders();
             if self.held.is_none() {
                 self.held = Some(self.inner.keys().into_iter().collect());
             }
@@ -1560,10 +1591,29 @@ impl<S: TagSource> SandboxSource<S> {
         } else {
             sandbox_health::remove_health(&mut rec)
         };
-        if !changed {
+        let warning = sandbox_health::shield_warning(&mut rec, &ammo).map_err(|e| self.fail(&key, e))?;
+        if !changed && !warning {
             return Ok(tag);
         }
         self.applied.health_huds += 1;
+        self.tag_of(&key, &tag, &rec)
+    }
+
+    /// An imported HUD: its converted reticles marked to turn red on an aim target
+    /// ([`crate::sandbox_reticle`]). The tag as it was when none is.
+    fn reticles(&mut self, tag: LooseTag) -> Result<LooseTag> {
+        if !level_store::key::Game::ALL.into_iter().any(|game| game.owns(&tag.key)) {
+            return Ok(tag);
+        }
+        // An alias draws the tag it names, which is marked when read.
+        let Body::Tree(_) = &tag.body else { return Ok(tag) };
+        let key = tag.key.clone();
+        let mut rec = self.rec_of(&tag)?;
+        let marked = sandbox_reticle::mark(&mut rec, &key.path).map_err(|e| self.fail(&key, e))?;
+        if marked.reticles == 0 && marked.borders == 0 {
+            return Ok(tag);
+        }
+        self.applied.reticle_huds += 1;
         self.tag_of(&key, &tag, &rec)
     }
 
@@ -1660,6 +1710,9 @@ impl<S: TagSource> SandboxSource<S> {
         let derived = TagKey::new(FourCC(*b"nhdt"), format!("{}_zoom_hud", key.path));
         if self.inner.read(&derived)?.is_some() {
             return Err(self.fail(&key, format!("a generated HUD would replace {derived}")));
+        }
+        if sandbox_reticle::mark(&mut hud, &base.path).map_err(|e| self.fail(&derived, e))?.reticles > 0 {
+            self.applied.reticle_huds += 1;
         }
         let out = self.tag_of(&derived, &base_tag, &hud)?;
         self.zoom_huds.insert(derived.clone(), out);
@@ -2019,7 +2072,10 @@ impl<S: TagSource> TagSource for SandboxSource<S> {
         } else if key.group == FourCC(*b"hudg") && self.hud_globals()?.as_ref() == Some(key) {
             self.alarms(tag)?
         } else if key.group == FourCC(*b"nhdt") && self.player_huds()?.contains(key) {
-            self.player_hud(tag)?
+            let tag = self.player_hud(tag)?;
+            self.reticles(tag)?
+        } else if key.group == FourCC(*b"nhdt") {
+            self.reticles(tag)?
         } else if key.group == FourCC(*b"weap") && self.ported_weapon(key) {
             let tag = self.fill(tag)?;
             self.bind_ported_weapon(tag)?

@@ -130,6 +130,7 @@ pub mod facets;
 pub mod sandbox;
 pub mod sandbox_globals;
 mod sandbox_health;
+mod sandbox_reticle;
 mod sandbox_zoom_hud;
 mod sandbox_health_strip;
 pub mod sandbox_source;
@@ -181,6 +182,8 @@ mod project_tests;
 mod recipe_tests;
 #[cfg(test)]
 mod sandbox_health_tests;
+#[cfg(test)]
+mod sandbox_reticle_tests;
 #[cfg(test)]
 mod sandbox_health_strip_tests;
 #[cfg(test)]

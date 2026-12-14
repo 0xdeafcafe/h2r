@@ -621,6 +621,10 @@ pub trait MovementStep: Send + Sync {
     fn serves(&self, kind: Kind) -> bool;
     /// Whether a definition in `format` carries this game's data.
     fn claims(&self, format: TagFormat) -> bool;
+    /// The format's vehicles have no usable host drive and require this step.
+    fn vehicle_requires_native(&self) -> bool {
+        false
+    }
     /// One tick of `object`, with what the host lets it reach.
     fn step(&self, kind: Kind, object: u32, host: &mut dyn StepHost) -> Step;
     /// Whether the step turns an object of `kind` itself (its own
@@ -670,6 +674,18 @@ impl MovementSteps {
         let mut owners = self.0.iter().filter(|step| step.serves(kind) && step.claims(format));
         let model = owners.next()?.model();
         owners.next().is_none().then_some(model)
+    }
+
+    /// Select a vehicle's game, retaining a unique owner's required native
+    /// step when its converted definition has no host drive.
+    pub fn vehicle_model(&self, model: MovementModel, own_game: bool, format: TagFormat) -> MovementModel {
+        let selected = crate::movement::vehicle_game(model, own_game, format);
+        if let Some(owner) = self.model_for(Kind::Vehicle, format) {
+            if self.for_model(owner).is_some_and(|step| step.vehicle_requires_native()) {
+                return owner;
+            }
+        }
+        selected
     }
 
     /// One tick of `object` under `model`'s step; an unregistered model
@@ -1031,6 +1047,30 @@ mod tests {
         assert_eq!(steps.model_for(Kind::Biped, TagFormat::Halo2), None);
         steps.register(Arc::new(Fake(MovementModel::Halo1, Step::Ran)));
         assert_eq!(steps.model_for(Kind::Biped, TagFormat::Halo3), None);
+    }
+
+    struct VehicleOwner(MovementModel, bool);
+
+    impl MovementStep for VehicleOwner {
+        fn model(&self) -> MovementModel { self.0 }
+        fn serves(&self, kind: Kind) -> bool { kind == Kind::Vehicle }
+        fn claims(&self, format: TagFormat) -> bool { format == TagFormat::Halo1 }
+        fn vehicle_requires_native(&self) -> bool { self.1 }
+        fn step(&self, _: Kind, _: u32, _: &mut dyn StepHost) -> Step { Step::Ran }
+    }
+
+    #[test]
+    fn required_vehicle_drive_needs_a_unique_opted_in_owner() {
+        let mut steps = MovementSteps::default();
+        let select = |steps: &MovementSteps| steps.vehicle_model(MovementModel::Halo2, false, TagFormat::Halo1);
+        assert_eq!(select(&steps), MovementModel::Halo2);
+        steps.register(Arc::new(VehicleOwner(MovementModel::Halo1, false)));
+        assert_eq!(select(&steps), MovementModel::Halo2);
+        steps.register(Arc::new(VehicleOwner(MovementModel::Halo1, true)));
+        assert_eq!(select(&steps), MovementModel::Halo1);
+        assert_eq!(steps.vehicle_model(MovementModel::Halo2, false, TagFormat::Halo2), MovementModel::Halo2);
+        steps.register(Arc::new(VehicleOwner(MovementModel::Halo3, true)));
+        assert_eq!(select(&steps), MovementModel::Halo2);
     }
 
     #[test]

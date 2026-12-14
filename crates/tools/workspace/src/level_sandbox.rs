@@ -73,7 +73,7 @@ pub use preview::Serves;
 
 /// The version of this build's own steps (the swaps, the per-build parts):
 /// part of every built image's id.
-pub const SANDBOX_BUILD_VERSION: u32 = 27;
+pub const SANDBOX_BUILD_VERSION: u32 = 28;
 /// Extension of an image's entry.
 pub const ENTRY_EXT: &str = "entry";
 
@@ -737,7 +737,9 @@ fn prepare(
         src.pin_templates_to(Box::new(main));
     }
     src.prepare_materials(store).map_err(|e| fail(&e))?;
-    if level.game.is_some() && level.cache_type == CacheType::Campaign {
+    if level.cache_type == CacheType::Multiplayer {
+        src.multiplayer_seats(store).map_err(|e| fail(&e))?;
+    } else if level.game.is_some() && level.cache_type == CacheType::Campaign {
         src.campaign_seats(store).map_err(|e| fail(&e))?;
     }
     let (mut tagset, report, closure) = from_source(&mut src, &roots, &opts).map_err(|e| fail(&e))?;

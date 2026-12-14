@@ -1086,9 +1086,8 @@ pub struct Converter<'a> {
     sprite_bitmaps: HashMap<(u32, i16, usize), TagId>,
     /// Meter copies of Halo 1 bitmaps ([`Self::meter_bitmap`]), by tag.
     meter_bitmaps: HashMap<u32, TagId>,
-    /// Base maps with a reflection mask as their alpha
-    /// ([`Self::masked_bitmap`]), by (base, mask) tag.
-    masked_bitmaps: HashMap<(u32, u32), Option<TagId>>,
+    /// Reflection and cut-out masks by source tag and derived part.
+    masked_bitmaps: HashMap<(u32, String), Option<TagId>>,
     /// Plasma pictures with their brightness as alpha
     /// ([`Self::brightest_bitmap`]), by (bitmap tag, gain bits).
     brightest_bitmaps: HashMap<(u32, u32), Option<TagId>>,
@@ -2295,7 +2294,9 @@ impl<'a> Converter<'a> {
         for b in &bindings {
             let m = b.map;
             let id = match b.derive {
-                Derive::ReflectionMask(mask) => self.masked_bitmap(m.bitmap, mask),
+                Derive::ReflectionMask(_) | Derive::CutoutMask(_) => {
+                    self.masked_bitmap(m.bitmap, b.derive)
+                }
                 Derive::Brightest(gain) => self.brightest_bitmap(m.bitmap, gain),
                 Derive::ChangeColour(slot) => self.change_colour_bitmap(m.bitmap, slot),
                 Derive::CutoutBump => self.cutout_bump(m.bitmap),
@@ -2418,17 +2419,16 @@ impl<'a> Converter<'a> {
         self.cached(tag, conv).ok()
     }
 
-    /// The Halo 1 base map `base` with half the red channel of `mask` (a
-    /// `soso`'s multipurpose map) as its alpha, DXT5, on every image
-    /// (`h1_assets::bitmaps::mask::convert_reflection_mask`), `<base
-    /// name>_reflection_<mask leaf>`, built once per pair. `None` when
-    /// either does not read or decode, or their images do not pair.
-    fn masked_bitmap(&mut self, base: h1_map::TagId, mask: h1_map::TagId) -> Option<TagId> {
-        let key = (base.0, mask.0);
+    /// Apply the same mask and name as a structure material.
+    fn masked_bitmap(&mut self, base: h1_map::TagId, derive: h1_convert::shad::Derive) -> Option<TagId> {
+        let key = (base.0, h1_convert::textures::derived_part(self.h1, derive)?);
         if let Some(t) = self.masked_bitmaps.get(&key) {
             return *t;
         }
-        let out = self.bake_mask(base, mask);
+        let tag = self.h1.tag(base).ok()?;
+        let out = h1_convert::textures::bake_derived(self.h1, tag, derive)
+            .ok()
+            .map(|conv| self.tree.push(&format!("{}_{}", tag.name, key.1), conv));
         self.masked_bitmaps.insert(key, out);
         out
     }
@@ -2509,14 +2509,6 @@ impl<'a> Converter<'a> {
             .map(|conv| self.tree.push(&format!("{}_reflection_half", tag.name), conv));
         self.half_alphas.insert(base.0, out);
         out
-    }
-
-    fn bake_mask(&mut self, base: h1_map::TagId, mask: h1_map::TagId) -> Option<TagId> {
-        let tag = self.h1.tag(base).ok()?.clone();
-        let mtag = self.h1.tag(mask).ok()?.clone();
-        let conv = h1_assets::bitmaps::mask::convert_reflection_mask(self.h1, &tag, &mtag).ok()?;
-        let leaf = mtag.name.rsplit('\\').next().unwrap_or(&mtag.name);
-        Some(self.tree.push(&format!("{}_reflection_{leaf}", tag.name), conv))
     }
 
     /// Puts `obj`'s change colours in Halo 2's slots

@@ -339,6 +339,23 @@ fn a_bitmap_lands_its_registration_on_the_anchor_plus_its_offset() {
 }
 
 #[test]
+fn a_scope_extends_only_its_outer_edges_using_the_last_texel() {
+    let mut w = bitmap(4, 1, 0);
+    put_u16(&mut w, 0x60, SCOPE_BORDER);
+    let d = draw(&w, &record(), &WHOLE, &art());
+    // A bottom-right quadrant touches the aim point on its top and left.
+    assert_eq!(d.quads.len(), 4);
+    assert!(d.quads.iter().all(|q| q.corners[0][0] >= d.point[0] && q.corners[0][1] >= d.point[1]));
+    assert_eq!(d.quads[3].bounds, [31.5 / 32.0, 31.5 / 32.0, 15.5 / 16.0, 15.5 / 16.0]);
+    put_f32(&mut w, 0x40, 0.5);
+    put_f32(&mut w, 0x44, 0.5);
+    let d = draw(&w, &record(), &WHOLE, &art());
+    assert_eq!(d.quads.len(), 9);
+    assert_eq!(d.quads[0].bounds, [0.0, 1.0, 0.0, 1.0]);
+    assert!(d.quads[1..].iter().all(|q| q.writes.is_empty()));
+}
+
+#[test]
 fn a_widget_with_no_bitmap_shader_or_image_draws_nothing() {
     let r = record();
     let mut w = bitmap(2, 1, 0);
@@ -362,6 +379,119 @@ fn the_effects_change_the_basis_the_corners_are_laid_on() {
     assert_eq!(d.quads[0].corners, [[48.0, 40.0], [64.0, 40.0], [64.0, 56.0], [48.0, 56.0]]);
     let refuse = |_: (u32, u32), _: &[f32; 4], _: &mut Basis| Err(Refusal::Effect);
     assert_eq!(bitmap_widget(&w, &[0.0; 4], &record(), &FULL, None, &WHOLE, &art(), &refuse), Err(Refusal::Effect));
+}
+
+#[test]
+fn a_depleted_meter_pulses_red_until_the_first_recharge() {
+    let mut w = bitmap(1, 1, 0);
+    w[5] = 2;
+    let mut r = record();
+    put_f32(&mut r, 0x2c, 0.0);
+    let mut s = session();
+    s.clock = (0, 0.1);
+    let read = |w: &[u8], r: &[u8], s: &Session| depletion_colour(w, &inputs(&w[4..8], r, None, s));
+    assert_eq!(read(&w, &r, &s), None);
+    put_u16(&mut w, 0x60, DEPLETION_METER);
+    assert_eq!(read(&w, &r, &s), Some(0xff60_2525));
+    s.clock.0 = 3;
+    assert_eq!(read(&w, &r, &s), Some(0xfff0_2525));
+    s.clock.0 = 6;
+    assert_eq!(read(&w, &r, &s), Some(0xff60_2525));
+    for fill in [0.001, 1.0, 2.0, f32::NAN] {
+        put_f32(&mut r, 0x2c, fill);
+        assert_eq!(read(&w, &r, &s), None);
+    }
+}
+
+#[test]
+fn our_special_types_stay_clear_of_the_digits_and_the_reticle_halves() {
+    // 0x0400 and 0x0401 are the dual reticle's halves (h1_contract::hud);
+    // a digit widget has bit 0x0100 (tags::hud_digit); retail's are below 8.
+    for ours in [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER] {
+        assert!(!matches!(ours, 0x0400 | 0x0401), "{ours:#x}");
+        assert_eq!(ours & 0x0300, 0, "{ours:#x}");
+        assert!(ours >= 8, "{ours:#x}");
+    }
+    assert_eq!(RETICLE_HALVES, [0x0400, 0x0401]);
+    let all = [DEPLETION_METER, TARGET_RETICLE, REST_RETICLE, FOLLOW_RETICLE, SCOPE_BORDER];
+    assert!(all.iter().enumerate().all(|(i, a)| all[i + 1..].iter().all(|b| a != b)));
+}
+
+#[test]
+fn a_left_reticle_half_with_no_inputs_is_no_depleted_meter() {
+    let mut w = bitmap(4, 1, 0);
+    w[4..8].copy_from_slice(&[0; 4]);
+    put_u16(&mut w, 0x60, 0x0400);
+    let s = session();
+    assert_eq!(depletion_colour(&w, &inputs(&w[4..8], &record(), None, &s)), None);
+}
+
+#[test]
+fn a_stock_widget_on_the_autoaimed_input_keeps_its_own_colour() {
+    let mut r = record();
+    put_f32(&mut r, 0x20, 1.0);
+    let s = session();
+    for special in [0u16, 3, 5, DEPLETION_METER, REST_RETICLE, 0x0100] {
+        let mut w = bitmap(4, 1, 0);
+        w[4..8].copy_from_slice(&[TARGET_INPUT, 0, 0, TARGET_INPUT]);
+        put_u16(&mut w, 0x60, special);
+        let i = inputs(&w[4..8], &r, None, &s);
+        assert!(on_target(&w, &i));
+        assert_eq!(target_colour(&w, &i), None, "special {special:#x}");
+    }
+    // The marked reticle types do turn.
+    for special in [FOLLOW_RETICLE, TARGET_RETICLE, 0x0400, 0x0401] {
+        let mut w = bitmap(4, 1, 0);
+        w[4..8].copy_from_slice(&[0, 0, 0, TARGET_INPUT]);
+        put_u16(&mut w, 0x60, special);
+        assert_eq!(target_colour(&w, &inputs(&w[4..8], &r, None, &s)), Some(TARGET_COLOUR), "{special:#x}");
+    }
+}
+
+#[test]
+fn a_reticle_on_the_autoaimed_input_turns_red_only_on_a_target() {
+    let mut w = bitmap(4, 1, 0);
+    w[4..8].copy_from_slice(&[0, 0, 0, TARGET_INPUT]);
+    put_u16(&mut w, 0x60, FOLLOW_RETICLE);
+    let mut r = record();
+    let s = session();
+    let read = |w: &[u8], r: &[u8]| inputs(&w[4..8], r, None, &s);
+    put_f32(&mut r, 0x20, 0.0);
+    assert_eq!(target_colour(&w, &read(&w, &r)), None);
+    assert!(target_shown(&w, &read(&w, &r)));
+    put_f32(&mut r, 0x20, 1.0);
+    assert_eq!(target_colour(&w, &read(&w, &r)), Some(TARGET_COLOUR));
+    // Another widget on the same record is not ours to colour.
+    let mut other = w.clone();
+    other[7] = 0;
+    assert_eq!(target_colour(&other, &read(&other, &r)), None);
+    for f in [0.999, f32::NAN] {
+        put_f32(&mut r, 0x20, f);
+        assert_eq!(target_colour(&w, &read(&w, &r)), None, "{f}");
+    }
+}
+
+#[test]
+fn the_target_copy_and_the_rest_sprite_take_turns() {
+    let mut red = bitmap(4, 1, 0);
+    red[4..8].copy_from_slice(&[0, 0, 0, TARGET_INPUT]);
+    let mut rest = red.clone();
+    put_u16(&mut red, 0x60, TARGET_RETICLE);
+    put_u16(&mut rest, 0x60, REST_RETICLE);
+    let mut r = record();
+    let s = session();
+    for (aimed, value) in [(false, 0.0), (true, 1.0)] {
+        put_f32(&mut r, 0x20, value);
+        let i = inputs(&red[4..8], &r, None, &s);
+        assert_eq!(target_shown(&red, &i), aimed);
+        assert_eq!(target_shown(&rest, &i), !aimed);
+    }
+    // Without the input byte the copy never shows and the rest always does.
+    red[7] = 0;
+    rest[7] = 0;
+    put_f32(&mut r, 0x20, 1.0);
+    let i = inputs(&red[4..8], &r, None, &s);
+    assert!(!target_shown(&red, &i) && target_shown(&rest, &i));
 }
 
 #[test]

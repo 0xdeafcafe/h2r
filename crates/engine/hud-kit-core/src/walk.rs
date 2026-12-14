@@ -238,6 +238,89 @@ pub fn gate(state: &[u8], words: &Words, record: &[u8]) -> bool {
 /// number ([`zoom_text`]).
 pub const ZOOM_INPUT: u8 = 0x2b;
 
+/// Bitmap special type for a legacy vitality meter with an empty-state
+/// warning. The first input remains its fill, the second is the HUD clock.
+/// Clear of the digit bits (`0x0100`, `0x0200`, `tags::hud_digit`) and of
+/// the dual reticle halves `0x0400` and `0x0401`
+/// (`h1_contract::hud::RETICLE_LEFT`, `RETICLE_RIGHT`).
+pub const DEPLETION_METER: u16 = 0x0800;
+
+/// The HUD input a converted reticle reads in its fourth input byte to
+/// follow the aim target: `0x12`, the unit's "autoaimed" (record `+0x20`
+/// at 1 or more, [`inputs`]), the input Halo 2's own crosshairs turn red
+/// on.
+pub const TARGET_INPUT: u8 = 0x12;
+
+/// Bitmap special type of a reticle copy drawn only while the aim is on
+/// a target ([`on_target`]), in [`TARGET_COLOUR`].
+pub const TARGET_RETICLE: u16 = 0x0801;
+
+/// Bitmap special type of a reticle drawn only while the aim is not on a
+/// target: the at-rest sprite a [`TARGET_RETICLE`] copy stands in for.
+pub const REST_RETICLE: u16 = 0x0802;
+
+/// Bitmap special type of a reticle drawn always and turned
+/// [`TARGET_COLOUR`] on a target.
+pub const FOLLOW_RETICLE: u16 = 0x0803;
+
+/// A scope sprite whose outermost texels continue to the edge of the view.
+pub const SCOPE_BORDER: u16 = 0x0804;
+
+/// The dual reticle's halves (`h1_contract::hud::RETICLE_LEFT`,
+/// `RETICLE_RIGHT`): converted reticles too, which keep their special
+/// type for the crop.
+pub const RETICLE_HALVES: [u16; 2] = [0x0400, 0x0401];
+
+/// The colour a converted reticle takes on a target, ARGB: Halo 3's HUD
+/// flash red (`ui\chud\globals` `flash`, `#f02525`), the red the
+/// depletion warning pulses to.
+pub const TARGET_COLOUR: u32 = 0xfff0_2525;
+
+fn special(widget: &[u8]) -> Option<u16> {
+    widget.get(0x60..0x62).map(|b| u16::from_le_bytes([b[0], b[1]]))
+}
+
+/// Whether the aim is on a target for bitmap widget `widget` (drawn with
+/// `inputs`): its fourth input byte is [`TARGET_INPUT`] and that input
+/// reads 1 or more. Says nothing of whether the widget is a reticle.
+pub fn on_target(widget: &[u8], inputs: &[f32; 4]) -> bool {
+    widget.get(7) == Some(&TARGET_INPUT) && inputs[3] >= 1.0
+}
+
+/// The colour a converted reticle takes while on a target
+/// ([`TARGET_COLOUR`]); it replaces any seam colour. Only a widget the
+/// build marked both ways: [`TARGET_INPUT`] in its fourth input and a
+/// reticle special type ([`TARGET_RETICLE`], [`FOLLOW_RETICLE`],
+/// [`RETICLE_HALVES`]). A stock widget that reads `0x12` with any other
+/// special type keeps its own colour.
+pub fn target_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    let reticle = special(widget).is_some_and(|s| s == TARGET_RETICLE || s == FOLLOW_RETICLE || RETICLE_HALVES.contains(&s));
+    (reticle && on_target(widget, inputs)).then_some(TARGET_COLOUR)
+}
+
+/// Whether bitmap widget `widget` is shown for the aim: a
+/// [`TARGET_RETICLE`] only on a target, a [`REST_RETICLE`] only off one,
+/// any other widget always.
+pub fn target_shown(widget: &[u8], inputs: &[f32; 4]) -> bool {
+    match special(widget) {
+        Some(TARGET_RETICLE) => on_target(widget, inputs),
+        Some(REST_RETICLE) => !on_target(widget, inputs),
+        _ => true,
+    }
+}
+
+/// Pulse the empty meter's colour without filling it or changing its mask.
+/// Read the displayed inputs so a held HUD value and split-screen players
+/// each get the warning for their own meter.
+pub fn depletion_colour(widget: &[u8], inputs: &[f32; 4]) -> Option<u32> {
+    if u16_at(widget, 0x60) != DEPLETION_METER || !inputs[0].is_finite() || inputs[0] > 0.0 {
+        return None;
+    }
+    let pulse = crate::flash::strength(inputs[1], 0.6, 0.0, 0.6, 1);
+    let red = (96.0 + 144.0 * pulse).round() as u8;
+    Some(u32::from_be_bytes([255, red, 37, 37]))
+}
+
 /// `0x0013ad48`: a widget's four inputs from its four input bytes. The
 /// bytes `0x28` to `0x2a` are answered at the HUD's override seam
 /// (`render_bridge::native_hud`: grenade slots, charge), [`ZOOM_INPUT`]
@@ -760,7 +843,42 @@ pub fn bitmap_widget(
             quads.push(mirrored(true, true));
         }
     }
+    if u16_at(w, 0x60) == SCOPE_BORDER {
+        extend_scope(&mut quads, point, screen, &sprite);
+    }
     Ok(Some(BitmapDraw { anchor, point, bitmap: tag, shader, sprite, quads, writes: pending }))
+}
+
+/// Stretch only the outside edges. A mirrored quadrant has two edges on
+/// the aim point which must stay put. Sample inside the last texel so an
+/// adjacent sprite in the atlas never bleeds into the border.
+fn extend_scope(quads: &mut Vec<Quad>, point: [f32; 2], screen: &Screen, sprite: &Sprite) {
+    let [top, left, bottom, right] = screen.window.map(f32::from);
+    let strips = |a: f32, b: f32, centre: f32, span: f32, u: f32, v: f32, size: f32| {
+        let inset = (v - u).signum() * 0.5 / size.max(1.0);
+        let lo = if a < centre { a - span } else { a };
+        let hi = if b > centre { b + span } else { b };
+        [(lo, a, u + inset, u + inset), (a, b, u, v), (b, hi, v - inset, v - inset)]
+    };
+    for i in 0..quads.len() {
+        let q = &quads[i];
+        let [x, y] = q.corners[0];
+        let [xx, yy] = q.corners[2];
+        let [u, uu, v, vv] = q.bounds;
+        let xs = strips(x, xx, point[0], right - left, u, uu, sprite.width as f32);
+        let ys = strips(y, yy, point[1], bottom - top, v, vv, sprite.height as f32);
+        for (l, r, u0, u1) in xs {
+            for (t, b, v0, v1) in ys {
+                if l < r && t < b && !(l == x && t == y) {
+                    quads.push(Quad {
+                        writes: Vec::new(),
+                        corners: [[l, t], [r, t], [r, b], [l, b]],
+                        bounds: [u0, u1, v0, v1],
+                    });
+                }
+            }
+        }
+    }
 }
 
 /// The depth and w the shader quad gives every vertex (`[0x0045dd40]`).
