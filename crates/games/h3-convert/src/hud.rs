@@ -386,15 +386,7 @@ pub enum RetailKind {
     Meter,
     /// A text: its string id and text flags (`+0x1e`).
     Text(&'static str, u16),
-    /// A player's emblem (special 1 or 2): drawn on this Halo 2 bitmap,
-    /// whose sprite sizes the quad the emblem shader fills
-    /// ([`EMBLEM_SIZE`]).
-    Emblem(&'static str),
 }
-
-/// The size in pixels of the retail emblem's bitmap (`ui\hud\bitmaps\new_hud\emblem_dummy`):
-/// 32, which the retail plate's effect halves to 16 (`hud_kit_core::plate::EMBLEM`).
-pub const EMBLEM_SIZE: f32 = 32.0;
 
 /// One widget of Halo 2's retail scoreboard (`ui\hud\scoreboard`, the
 /// `nhdt` the multiplayer globals name at universal `+0x540`), whose data
@@ -510,32 +502,6 @@ pub mod retail {
         state: words([0, 0, 0, 0x800], HIDE),
         kind: RetailKind::Text("blahblahblah", 8),
     };
-    /// The emblem retail draws for the viewer's row (V: the retail tag's
-    /// `player_emblem`): inputs 0 and 66 then 3, special 1 (the record's
-    /// player and colour, `hud_kit_core::walk::emblem_player`), bitmap
-    /// `emblem_dummy`, shader `waypoint_emblem`, shown on D `0x34` (every
-    /// game but a team game with record `+0x132` set, which draws the team
-    /// icon `player_emblem_teams` instead), hidden on A `0x400`, D `0x8`.
-    pub const PLAYER_EMBLEM: Retail = Retail {
-        name: "player_emblem",
-        inputs: [0, 66, 0, 3],
-        special: 1,
-        shader: EMBLEM_SHADER,
-        state: words([0, 0, 0, 0x34], [0x400, 0, 0, 0x8]),
-        kind: RetailKind::Emblem(EMBLEM_BITMAP),
-    };
-    /// The other row's emblem: special 2, shown on D `0x134`, hidden on A
-    /// `0x400`, D `0x208` (V: `other_player_emblem`).
-    pub const OTHER_PLAYER_EMBLEM: Retail = Retail {
-        name: "other_player_emblem",
-        inputs: [0, 66, 0, 3],
-        special: 2,
-        shader: EMBLEM_SHADER,
-        state: words([0, 0, 0, 0x134], [0x400, 0, 0, 0x208]),
-        kind: RetailKind::Emblem(EMBLEM_BITMAP),
-    };
-    const EMBLEM_SHADER: &str = "ui\\hud\\shaders\\waypoint_emblem";
-    const EMBLEM_BITMAP: &str = "ui\\hud\\bitmaps\\new_hud\\emblem_dummy";
     /// The bomb's arming meter: input 67.
     pub const BOMB_DEFUSAL: Retail = Retail {
         name: "bomb_defusal",
@@ -1202,12 +1168,16 @@ enum EngineNeed {
 }
 
 /// The Halo 2 state behind Halo 3's game engine state `flag`; none for a
-/// state Halo 2 has no word for (the variant's name, possession, the
-/// round's start, the variant's own flags).
+/// state Halo 2 has no word for (possession, the round's start, the
+/// variant's own flags).
 fn engine_need(flag: &str) -> Option<EngineNeed> {
     Some(match flag {
         // Halo 2 shows the viewer's row in every multiplayer game (D 0x30).
         "game_engine_state.friendly_score_available" => EngineNeed::Always,
+        // Halo 2 shows its variant's name in every multiplayer game (D
+        // 0x30), and every multiplayer game has a variant: the name is
+        // there whenever Halo 3 asks for it.
+        "game_engine_state.variant_name_available" => EngineNeed::Always,
         // Another row to show (record +0x1d0): D 0x100, or 0x200.
         "game_engine_state.enemy_score_available" => EngineNeed::Bit(0x100, Some(0x200)),
         // A time limit (record +0x174): D 0x40, or 0x80.
@@ -1299,78 +1269,13 @@ pub fn plan_scoreboard(chud: &Chud) -> Plan {
                 lose(&mut plan, c, w, "no render data: Halo 3 draws nothing of it");
                 continue;
             }
-            let fed = match counterpart(c, w) {
-                Ok(r) => Ok((Role::Retail(r), r)),
-                // A row's other art: its track and its emblem.
-                Err(why) => row_piece(c, w).unwrap_or(Err(why)),
-            };
-            match fed.and_then(|(role, r)| Ok((role, scoreboard_state(c, w, r)?))) {
-                Ok((role, state)) => push(&mut plan, c, w, role, state),
+            match counterpart(c, w).and_then(|r| Ok((r, scoreboard_state(c, w, r)?))) {
+                Ok((r, state)) => push(&mut plan, c, w, Role::Retail(r), state),
                 Err(why) => lose(&mut plan, c, w, why),
             }
         }
     }
     plan
-}
-
-/// The score row (0 the viewer's, 1 the other) a scoreboard widget sits
-/// in: its own anchor, or its collection's when it takes the parent's.
-fn score_row(c: &Collection, w: &Widget) -> Option<usize> {
-    let anchor = match w.place.as_ref() {
-        Some(p) if p.anchor != "parent" => p.anchor.as_str(),
-        _ => c.place.as_ref()?.anchor.as_str(),
-    };
-    match anchor {
-        "s_b_friendly" => Some(0),
-        "s_b_enemy" => Some(1),
-        _ => None,
-    }
-}
-
-/// A score row's bitmap widget other than its meter: a sprite (the track
-/// the fill draws over, any frame) drawn as it is and shown with the row's
-/// meter ([`retail::PLAYER_SCORE`], [`retail::OTHER_PLAYER_SCORE`]), or the
-/// emblem (shader `emblem`) fed as Halo 2's row emblem
-/// ([`retail::PLAYER_EMBLEM`], [`retail::OTHER_PLAYER_EMBLEM`]). `None`
-/// for a widget outside the rows or a text; an error for a flash or a
-/// shader with no role here.
-fn row_piece(c: &Collection, w: &Widget) -> Option<std::result::Result<(Role, &'static Retail), String>> {
-    use retail::{OTHER_PLAYER_EMBLEM, OTHER_PLAYER_SCORE, PLAYER_EMBLEM, PLAYER_SCORE};
-    if w.text {
-        return None;
-    }
-    let row = score_row(c, w)?;
-    if w.layer == "flashes" || w.active_animation.as_deref().is_some_and(|a| a.ends_with("\\invisible")) {
-        return Some(Err("a flash of the score row".into()));
-    }
-    if w.shader == "emblem" {
-        let r = [&PLAYER_EMBLEM, &OTHER_PLAYER_EMBLEM][row];
-        return Some(Ok((Role::Retail(r), r)));
-    }
-    let meter = [&PLAYER_SCORE, &OTHER_PLAYER_SCORE][row];
-    Some(match role_of(w, None) {
-        Ok(Role::Static) => Ok((Role::Static, meter)),
-        Ok(r) => Err(format!("{r:?} in the score row")),
-        Err(why) => Err(format!("{why} in the score row")),
-    })
-}
-
-/// Sizes each emblem piece as Halo 3 draws its emblem: Halo 3's sprite
-/// (`size`, its texels) at the piece's scale, drawn on Halo 2's
-/// [`EMBLEM_SIZE`] bitmap. An emblem whose sprite size is not given keeps
-/// the piece's scale, named in the result.
-pub fn fit_emblems(plan: &mut Plan, size: impl Fn(&Piece) -> Option<(u32, u32)>) -> Vec<String> {
-    let mut unsized_ = Vec::new();
-    for p in plan.pieces.iter_mut().filter(|p| matches!(p.role, Role::Retail(Retail { kind: RetailKind::Emblem(_), .. }))) {
-        match size(p) {
-            Some((w, h)) => {
-                p.scale[0] *= w as f32 / EMBLEM_SIZE;
-                p.scale[1] *= h as f32 / EMBLEM_SIZE;
-            }
-            None => unsized_.push(format!("{}: the emblem's Halo 3 sprite has no size; drawn at Halo 2's", p.name)),
-        }
-    }
-    unsized_
 }
 
 /// Centre each score's digit ink on its own scaled ramp, from the font's
@@ -1714,16 +1619,7 @@ pub fn nhdt<R: Read + Seek>(
             }
             Role::Retail(x) => {
                 special = x.special;
-                // An emblem draws on Halo 2's own emblem bitmap, the one
-                // its shader is made for; the sequence is that bitmap's.
-                let bitmap = match x.kind {
-                    RetailKind::Emblem(path) => {
-                        sequence = 0;
-                        TagKey::new(FourCC(*b"bitm"), path.to_owned())
-                    }
-                    _ => own,
-                };
-                (x.inputs, refs.id(&retail_shader(x)), bitmap)
+                (x.inputs, refs.id(&retail_shader(x)), own)
             }
         };
         widgets.push(h1hud::Widget {

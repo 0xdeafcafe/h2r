@@ -224,18 +224,6 @@ pub fn hud<R: Read + Seek>(store: &mut Store, source: &Source, set: &mut MapSet<
             };
             if scoreboard {
                 hud::align_score_rows(&mut plan, |p| ramp(p).map(|(_, h)| *h));
-                // Each emblem at Halo 3's sprite size on Halo 2's emblem bitmap.
-                let mut sizes = BTreeMap::new();
-                for p in &plan.pieces {
-                    let (hud::Role::Retail(hud::Retail { kind: hud::RetailKind::Emblem(_), .. }), Some(bitmap)) = (p.role, p.bitmap) else { continue };
-                    let tag = set.main.read_typed(bitmap).map_err(|e| e.to_string())?;
-                    let bm = h3_map::bitmap::Bitmap::read(&tag).map_err(|e| e.to_string())?;
-                    if let Some(size) = hud::sprite_size(&bm, p.sequence) {
-                        sizes.insert((bitmap.0, p.sequence), size);
-                    }
-                }
-                let unsized_ = hud::fit_emblems(&mut plan, |p| sizes.get(&(p.bitmap?.0, p.sequence)).copied());
-                unshaped.extend(unsized_);
             }
             let (out, skipped) = hud::nhdt(&set.main, &plan, &name, prefix, &shaders, |p, _| {
                 if p.role.meter() {
