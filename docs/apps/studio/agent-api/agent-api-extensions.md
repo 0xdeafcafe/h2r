@@ -329,8 +329,10 @@ the window and the API stay one path.
   `superbounce` for records or `superbounce-all` with `3-primed-targets`
   for the combined fullscreen guide. The synthetic preview translates
   added fields and keeps its reference backdrop. The game supplies its
-  loaded sensor positions and actual map artwork. `check.run`'s `hud.kit`
-  adds `hud.kit.differs` for a departure of a checkout HUD with no `why:`
+  loaded sensor positions and actual map artwork. `check.run` uses the
+  checkout layouts with each registered HUD's sample states and the
+  built-in layout where there is no file. Invalid files produce
+  `hud.kit.invalid`. The check adds `hud.kit.differs` for a departure of a checkout HUD with no `why:`
   (the HUDs the build carries are checked against the disc by `h2 hud
   sheet`).
 - **Modeling (studio-modeling, landed in part).** `api/geometry.rs`:

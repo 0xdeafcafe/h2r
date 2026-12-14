@@ -774,9 +774,14 @@ impl LayerViewPass {
             return Err("layer object geometry or material unavailable");
         }
         lit.set_debug_grey(native_render::debug_mode::objects_grey());
+        let atmosphere = if self.objects_pass == Pass::Objects && native_render::surface_fog::object_layer(self.layer) {
+            native_render::surface_fog::current()
+        } else {
+            None
+        };
         lit.draws_with_view(
             &t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, view,
-            display_factor(), draws, texaccum, view_copy, scene_copy, None,
+            display_factor(), draws, texaccum, view_copy, scene_copy, None, atmosphere, None,
             self.layer == native_render::layers_load::TRANSPARENT_LAYER,
         )
     }

@@ -111,7 +111,8 @@ off by default (every widget drawn).
 
 **Inputs** (E `0x13ad48`) the state sets: 16 shield, 17 body, 20 frag
 and 21 plasma grenade counts, `0x31` heat, `0x36` rounds loaded over the
-magazine, `0x38` battery. Any other input is 1 unless typed in.
+magazine, `0x38` battery. Any other input is 1 unless typed in. `0x2b`
+is the held weapon's zoom magnification in the running game.
 
 The scoreboard uses input 66 to move the two score rows in opposite
 directions. Set it to 0 or 1 to check each order. The preview uses the

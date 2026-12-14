@@ -8,8 +8,7 @@
 //! callout that reads or writes objects the host scatters the table's
 //! changed slots to the guest's array and reads the callee's writes back
 //! ([`Host::gather`]): the tree of the object the callout worked on when it
-//! is one and the array's allocation state agrees, else the whole array, as
-//! the unit entries do (`sim_bridge::sim_biped::BipedCalls`).
+//! is one and the array's allocation state agrees, else the whole array.
 use guest_layout::Datum;
 use guest_layout::datum::layout::DATA;
 use guest_layout::entry::{Cx, GuestCall, Regs};

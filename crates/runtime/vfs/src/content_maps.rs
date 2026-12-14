@@ -2,12 +2,12 @@
 
 use std::{
     collections::{BTreeMap, HashMap},
-    fs::File,
     io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
+use std::fs::File;
 use content::{
     BaseRef, Data, Library, MapId, Package,
     patch::{FileSource, Overlay, Source},

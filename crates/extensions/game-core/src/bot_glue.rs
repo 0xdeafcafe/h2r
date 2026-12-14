@@ -499,8 +499,11 @@ fn load_map_data(
     let editor = last.editor.clone();
     drop(last);
     // A Firefight kit plays on its base map's nav data, not under its alias.
+    // Any other map's nav key: an imported level's carries its game, so it
+    // never reads or writes the files of a Halo 2 map of the same name.
     let opened = String::from_utf8_lossy(&raw[..end]).into_owned();
-    let name = crate::new_maps::kit_base(&opened).unwrap_or(opened);
+    let name = crate::new_maps::kit_base(&opened)
+        .unwrap_or_else(|| crate::sandbox::nav_key(&opened));
     let (generation, retired) = autonav::map_loaded(&name);
     let kind = mem
         .u16(MAP_KIND)

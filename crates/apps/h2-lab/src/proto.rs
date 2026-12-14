@@ -51,6 +51,8 @@ pub const RUN_ENV: &[&str] = &[
     "H2_SIM_CACHE_TEMPLATE",
     "H2_BOT_THREADS",
     "H2_BOT_PIPELINE",
+    // Nested timing by call target in the report (`timeline::nest`).
+    "H2_SIM_NEST",
 ];
 
 /// The host's own variables a `--own-data` run keeps (the others are

@@ -639,14 +639,16 @@ pub fn discover<R: std::io::Read + std::io::Seek>(
     out
 }
 
-/// The water's light WGSL: the contract's three functions over a lightmap
+/// The water's light WGSL: the adapter functions over a lightmap
 /// page (group 1, [`LIGHT_BINDING`] the page, the next its sampler).
 const LIGHT_WGSL: &str = r#"
 @group(1) @binding(LIGHT_PAGE) var water_page: texture_2d<f32>;
 @group(1) @binding(LIGHT_SAMPLER) var water_page_sampler: sampler;
 
-fn water_light(lightmap: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
-    return textureSample(water_page, water_page_sampler, lightmap).rgb;
+fn water_vertex_shadow(w: f32, world: vec3f, geo: vec3f) -> f32 { return 1.0; }
+
+fn water_light(v: V, n: vec3f, r: vec3f) -> WaterLight {
+    return water_baked(textureSample(water_page, water_page_sampler, v.lightmap).rgb, r);
 }
 
 fn water_dynamic(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
@@ -677,6 +679,7 @@ pub fn light() -> Light {
             entry(LIGHT_BINDING + 1, wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)),
         ],
         view_bytes: 0,
+        sun: None,
     }
 }
 
@@ -738,7 +741,17 @@ pub fn draw(
     let water = gpu.level_water()?;
     let c = view.constants[7];
     let eye = [c[0], c[1], c[2]];
-    let blocks = water.looks().map(|(l, curves)| native_render::water::look_block(l, time, EXPOSURE, mode, eye, curves)).collect();
+    let daylight = native_render::water::Daylight::now();
+    let blocks = water
+        .looks()
+        .map(|(l, curves)| {
+            let mut block = native_render::water::look_block(l, time, EXPOSURE, mode, eye, curves);
+            if let Some(day) = daylight {
+                day.set_look(&mut block);
+            }
+            block
+        })
+        .collect();
     water.retessellate(&t.device, eye);
     let frame: Vec<u8> = native_render::family::frame_bytes(view).iter().flat_map(|f| f.to_ne_bytes()).collect();
     // No effect of Halo 2 starts a ripple here: the contacts the engine

@@ -22,5 +22,7 @@ guest_layout::record! {
         o78 @ 0x78: u32,
         /// The structure bsp the squad was last handed to (`1c7bb0`), -1 when it is not on one.
         o7e @ 0x7e: i16,
+        /// Behaviour enable bits before command and character styles (1a7b30).
+        behaviours @ 0x84: [u32; 5],
     }
 }

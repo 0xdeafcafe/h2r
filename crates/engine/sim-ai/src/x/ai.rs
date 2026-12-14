@@ -15,31 +15,6 @@ pub async fn f1a6d80(cx: &mut AiCx<'_>) {
     call(cx, 0x1a6d80, &[], &[]).await;
 }
 
-/// `1a6f70` (`eax` an actor).
-pub async fn f1a6f70(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x1a6f70, &[(Reg::Eax, actor.raw())], &[]).await;
-}
-
-/// `1a7cc0` (stack 0 an actor): the behaviour table's per-tick pass.
-pub async fn f1a7cc0(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x1a7cc0, &[], &[actor.raw()]).await;
-}
-
-/// `1a82d0` (`edx` an actor).
-pub async fn f1a82d0(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x1a82d0, &[(Reg::Edx, actor.raw())], &[]).await;
-}
-
-/// `1a8220` (`ecx` an actor, six stack words): starts a behaviour on the actor's top layer.
-pub async fn f1a8220(cx: &mut AiCx<'_>, actor: Handle, words: [u32; 6]) {
-    call(cx, 0x1a8220, &[(Reg::Ecx, actor.raw())], &words).await;
-}
-
-/// `1a8320` (`edx` an actor).
-pub async fn f1a8320(cx: &mut AiCx<'_>, actor: Handle) {
-    call(cx, 0x1a8320, &[(Reg::Edx, actor.raw())], &[]).await;
-}
-
 /// `1df950` (`di` a team, `bx` another): restarts the timer's ticks.
 pub async fn f1df950(cx: &mut AiCx<'_>, a: i16, b: i16) {
     call(cx, 0x1df950, &[(Reg::Edi, a.word()), (Reg::Ebx, b.word())], &[]).await;
@@ -531,11 +506,20 @@ pub async fn f1fbac0(cx: &mut AiCx<'_>, actor: Handle, object: Handle, a: u32, b
 const ACTOR_STACK: u32 = 0x90;
 const ACTOR_LAYER: u32 = 0x40;
 
+/// Address of a live actor layer for descriptor callbacks that operate in place.
+pub(crate) fn layer_address(cx: &mut AiCx, actor: Handle, layer: i16) -> u32 {
+    let array = cx.mem_u32(0x004f_55f0);
+    let data = cx.mem_u32(array.wrapping_add(0x44));
+    data.wrapping_add(u32::from(actor.index()) * 0x888)
+        .wrapping_add(ACTOR_STACK)
+        .wrapping_add(ACTOR_LAYER.wrapping_mul(layer as i32 as u32))
+}
+
 /// The behaviour table's callback at `slot` (`+0x1c`, `+0x24`, `+0x28`, `+0x30`, `+0x34`) of the
 /// behaviour `id` on `layer` of the actor's stack, called with `arg`: `call [[0x46eeb8 + id * 4] +
 /// slot]` with the stack words the actor, the layer's address in the actor array (zero from the
 /// fifth layer on) and `arg`; nothing when the descriptor has no function in the slot. The
-/// descriptor's functions are the guest's until lane 6's `TABLE` replaces them with a `match`.
+/// local layer edits run directly in `behaviour::callbacks`.
 pub async fn behaviour_hook(
     cx: &mut AiCx<'_>,
     slot: u32,
@@ -545,20 +529,18 @@ pub async fn behaviour_hook(
     arg: impl Word,
 ) {
     let descriptor = cx.mem_u32(0x0046_eeb8u32.wrapping_add((id as i32 as u32).wrapping_mul(4)));
-    let function = cx.mem_u32(descriptor.wrapping_add(slot));
-    if function == 0 {
+    if descriptor == 0 || cx.mem_i16(descriptor + 2) == 0 {
+        // Ranking descriptors end at +0x14. A later slot would alias another descriptor.
         return;
     }
-    let layer_at = match layer {
-        None => 0,
-        Some(l) => {
-            let array = cx.mem_u32(0x004f_55f0);
-            let data = cx.mem_u32(array.wrapping_add(0x44));
-            data.wrapping_add(u32::from(actor.index()) * 0x888)
-                .wrapping_add(ACTOR_STACK)
-                .wrapping_add(ACTOR_LAYER.wrapping_mul(l as i32 as u32))
-        }
-    };
+    let function = cx.mem_u32(descriptor.wrapping_add(slot));
+    let tick = cx.tick.tick;
+    if function == 0 || layer.is_some_and(|index| {
+        crate::behaviour::callbacks::event(function, cx, actor, index, arg.word(), tick)
+    }) {
+        return;
+    }
+    let layer_at = layer.map_or(0, |l| layer_address(cx, actor, l));
     call(cx, function, &[], &[actor.raw(), layer_at, arg.word()]).await;
 }
 
@@ -625,12 +607,6 @@ pub async fn f1caa10(cx: &mut AiCx<'_>, object: u32) -> u32 {
 /// `1e1de0` (`ecx` an actor): whether the actor is not held back from a perception pass (`al`).
 pub async fn f1e1de0(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     call(cx, 0x1e1de0, &[(Reg::Ecx, actor.raw())], &[]).await.eax as u8 != 0
-}
-
-/// `1a6fe0` (`ecx` an actor, `edi` a behaviour index): the layer of the actor's stack running the
-/// behaviour, `0xffff` when none does (`ax`).
-pub async fn f1a6fe0(cx: &mut AiCx<'_>, actor: Handle, behaviour: u32) -> u16 {
-    call(cx, 0x1a6fe0, &[(Reg::Ecx, actor.raw()), (Reg::Edi, behaviour)], &[]).await.eax as u16
 }
 
 /// `26bf10` (`ecx` an object): whether the object's root takes part in the firing positions (`al`)
@@ -877,12 +853,6 @@ pub async fn f268810(cx: &mut AiCx<'_>, clump: u32) {
 /// `203360` (stack 0 a squad): the squad's per-member reset.
 pub async fn f203360(cx: &mut AiCx<'_>, squad: u32) {
     call(cx, 0x203360, &[], &[squad]).await;
-}
-
-/// `1a80e0` (stack 0 an actor, stack 1 a behaviour, stack 2 a flag, `ret 0xc`): starts the behaviour on
-/// the actor's bottom layer (`1dfb90` hands it 1 for a character that is not a mounted one, `0x72` for one that is).
-pub async fn f1a80e0(cx: &mut AiCx<'_>, actor: Handle, behaviour: u32, flag: u32) {
-    call(cx, 0x1a80e0, &[], &[actor.raw(), behaviour, flag]).await;
 }
 
 /// `1e1150` (`eax` an actor, `cx` a team): sets the actor's team (`+0x24`) and tells its unit or swarm.

@@ -469,7 +469,7 @@ pub mod objects {
     pub const WEAPON: u8 = ObjectType::Weapon as u8;
 
     /// The first seat's label (string ID), for `UNIT_ENTER_VEHICLE`.
-    /// See docs/live/bots/bots.md, "seats". The tag comes from the
+    /// See docs/live/bots/bots-vehicles-firefight.md, "3.9 Vehicles". The tag comes from the
     /// vehicle in this map, where transplanted string IDs are local.
     pub fn first_seat_label(m: &dyn GuestMemory, vehicle: u32) -> Option<u32> {
         const SEATS: u32 = 0x1c8;

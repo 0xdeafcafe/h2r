@@ -116,8 +116,10 @@ perception rows.
 **The hold at behaviour sites.** Halo 1 checks the combat-timer hold at each
 behaviour call site, so a held actor does not advance while its squad counts
 down. `AI_UPDATE_BEHAVIORS` (`0x001a7cc0`, the walk over the 0x40-stride
-records at actor `+0x90` dispatched through `0x46eeb8`) returns early for an
-actor whose squad timer is active and unreleased, and the throttle written
+records at actor `+0x90` dispatched through `0x46eeb8`) runs in Rust.
+`h1_ai_control::behaviour_held` registers through `BEHAVIOUR_HELD` for
+both the World row and the guest entry. It stops an actor whose squad
+timer is active and unreleased. The throttle written
 by `AI_SUBMIT_UNIT_CONTROL` uses the same predicate
 (`h1_ai_control::timers::held`).
 

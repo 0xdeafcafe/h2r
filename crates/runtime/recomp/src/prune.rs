@@ -103,7 +103,27 @@ pub(super) fn declared_digest(replaced: &Replaced) -> u64 {
     for addr in replaced.declared.keys() {
         bytes.extend(addr.to_le_bytes());
     }
+    if let Some(audit) = replaced.gap_audit {
+        bytes.extend(audit.image.to_le_bytes());
+        for addr in audit.entries {
+            bytes.extend(addr.to_le_bytes());
+        }
+    }
     crate::fallback::fnv64(&bytes)
+}
+
+#[test]
+fn an_audited_image_or_entry_change_invalidates_the_pruning_stamp() {
+    let mut replaced = Replaced::default();
+    let original = declared_digest(&replaced);
+    let audit = emit::pruned::GapAudit { image: 1, entries: &[0x1100] };
+    replaced.gap_audit = Some(audit);
+    let first = declared_digest(&replaced);
+    assert_ne!(first, original);
+    replaced.gap_audit = Some(emit::pruned::GapAudit { image: 2, ..audit });
+    assert_ne!(declared_digest(&replaced), first);
+    replaced.gap_audit = Some(emit::pruned::GapAudit { entries: &[0x1200], ..audit });
+    assert_ne!(declared_digest(&replaced), first);
 }
 
 /// A pruned lift's plan: the keep set and what it was cut by.

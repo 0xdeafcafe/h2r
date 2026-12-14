@@ -142,6 +142,7 @@ pub(super) fn append(
     root: &mut Block,
     mission: &Mission,
     plan: &Warehouse,
+    corridor: &[h3_map::campaign::transition::Door; 2],
     last: usize,
     nodes: &mut fade::Syntax,
     scripts: &mut Block,
@@ -158,7 +159,14 @@ pub(super) fn append(
         if !phase.fully_active && phase.zone > 0 {
             valid |= mission.zones[phase.zone - 1].mask;
         }
-        for d in &phase.doors {
+        // Project the continuous device thread onto the forward activation
+        // gates. WH01 is absent in the direct opening and WT01 retires at 2.
+        let additional = match (phase.zone, phase.fully_active) {
+            (0, true) => &corridor[..1],
+            (1, true) => &corridor[..],
+            _ => &[],
+        };
+        for d in phase.doors.iter().chain(additional) {
             let id = placement_id(mission, "machines", d.machine)?;
             let mut rows = machines
                 .bytes

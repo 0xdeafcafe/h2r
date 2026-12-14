@@ -170,8 +170,11 @@ pub(super) fn draw(
     // The flare draw pass `0x0002df00`, the post's last call: reflections,
     // then the late glows.
     if late {
-        crate::flare_pass::draw(mem, u32::from(key.view), float)
-            .unwrap_or_else(|cause| panic!("one_frame: flare pass: {cause}"));
+        // A pass this cannot make is a gap, logged once; only a guest
+        // memory fault stops ([`crate::gap::refusal`]).
+        if let Err(cause) = crate::flare_pass::draw(mem, u32::from(key.view), float) {
+            crate::gap::refusal("one_frame: flare pass", cause);
+        }
     }
     // The cinematic depth of field (`0x00021a80`), the end of the scene
     // wrapper `0x00013680`: after everything the scene passes drew, before

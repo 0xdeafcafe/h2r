@@ -476,7 +476,7 @@ fn check_size(size: (u32, u32)) -> Result<(), FrameError> {
 }
 
 fn make_slot(ctx: &GfxContext, size: (u32, u32)) -> Slot {
-    let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+    let texture = gfx::texture_memory::HANDOFF.create(&ctx.device, &wgpu::TextureDescriptor {
         label: Some("app frame slot"),
         size: wgpu::Extent3d {
             width: size.0,

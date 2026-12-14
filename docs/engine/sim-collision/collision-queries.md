@@ -68,7 +68,9 @@ is a named `unimplemented!`, not a quiet answer. The cases are in
 | `0x16a040` | `COLLISION_SEGMENT_QUERY` | `eax` start, `ecx` end, `edx` ignore B; stack: flags, ignore A, result; `al`, `ret 0xc` | `wrappers::segment` |
 | `0x16a440` | `COLLISION_VOLUME_QUERY` | stack: flags, centre, radius, three more, result block; `eax`, `ret 0x20` | `volume_query` |
 | `0x16a7c0` | `COLLISION_SEGMENT_CLIP` | `esi` start, `edi` end, `edx` ignore A, `ecx` ignore B; stack: out; `al`, `ret 4` | `wrappers::clip` |
-| `0x16a8e0` | `COLLISION_SPHERE_CONTACT` | stack: flags, point, radius, two more, point out, distance out; `al`, `ret 0x1c`; calls `0x16a440`, `0x2469b0` | `sphere_contact` |
+| `0x16a8e0` | `COLLISION_SPHERE_CONTACT` | stack: flags, point, radius, two more, point out, distance out; `al`, `ret 0x1c`; calls `0x16a440` | `sphere_contact` |
+| `0x16a9de` | `COLLISION_SPHERE_RECORDS` | live query frame, `esi` record + 4, `edi` point, `xmm5` radius | `sphere_contact` |
+| `0x2469b0` | `COLLISION_CONTACT_SWEEP` | stack: volume block, start, delta, result; `al`, `ret 0x10` | `sphere_contact::sweep` |
 | `0x11e6f0` | `COLLISION_SPHERE_ROOT` | `eax` centre, `ecx` start, `edx` direction; stack: radius; the root on the x87 stack, `ret 4` | `sphere_root` |
 | `0x11e800` | `COLLISION_RAY_TRIANGLE` | `esi` point, `eax`, `ecx`, `edx` vertices; stack: two weight pointers; `al`, `ret 8`; calls `0x120850` | `ray_triangle` |
 | `0x14a300` | `COLLISION_PLANE_FETCH` | `eax` out, `edx` plane index (bit 15 flips); stack: BSP; `ret 4` | `plane` |
@@ -94,14 +96,42 @@ range but are not collision proper.
 `0x16896f` and `0x16898b` are weapon-slot code that sits in this address
 range; the first-person update reaches them as guest calls. `0x16a440`
 replays the stack probe `0x320560` inline and widens its radius on the
-x87 stack (`fld`, `fadd`, `fstp`) under the guest's control word. The
-sphere contact query `0x16a8e0` (`sphere_contact`) replays its `0xb964`
-byte frame behind the same probe, one read per page. Its volume query
-call and three calls of the contact helper `0x2469b0` are call transfers
-resumed at the retail sites after each. SSE runs under the guest's MXCSR
-and the x87 sequences (`fabs`, `fcomip`, `fsqrt`, `fst`) on the guest's
+x87 stack (`fld`, `fadd`, `fstp`) under the guest's control word.
+
+### Sphere contact
+
+The sphere contact query `0x16a8e0` (`sphere_contact`) replays its `0xb964`
+byte frame behind the same probe, one read per page. It resumes after
+the volume query at `0x16a994`. The alternate entry `0x16a9de` starts at
+`mov edi,edi` and shares the record loop at `0x16a9e0` with that query.
+
+SSE runs under the guest's MXCSR and the x87 sequences (`fabs`, `fcomip`, `fsqrt`, `fst`) on the guest's
 x87 state. Its `idiv` leaves EFLAGS undefined, and every exit's last flag
 producer is the epilogue's `add esp`.
+
+All three probes inside the record loop call the same Rust sweep as
+`0x2469b0`. The geometry lives in `sim-collision/src/queries/contact.rs`.
+The adapter in `sim-collision-bridge/src/queries/sphere_contact/sweep.rs`
+reads three signed counts from the volume block and walks each array in
+order.
+
+A candidate must be strictly earlier than the best accepted hit
+and have a normal whose dot product with the delta is below the threshold
+at `0x45ddfc`. The first accepted hit wins a tie.
+
+| Test | Array offset | Stride | Calculation |
+|---|---|---|---|
+| Vertex `0x2461a0` | `0x8` | `0x20` | Sphere intersection, with the unrounded numerator compared to the squared segment length on x87 |
+| Edge `0x246360` | `0x2008` | `0x2c` | Cylinder intersection clipped against both caps |
+| Face `0x2466b0` | `0x4c08` | `0x6c` | Slab interval clipped against the projected polygon edges |
+
+The adapter preserves the x87 state left by the two normalisations
+at `0x30bf0`, the SSE registers, the saved registers and stack spills.
+A hit writes the 16-byte source header, fraction, point and tangent
+plane. A miss writes only the unit fraction and the segment endpoint.
+`engine/tests/sim_collision_differential/sphere_contact.rs` checks the
+sweep independently, the alternate entry on the query's live frame and
+the query with synthetic volume records.
 
 ### Structure location helpers
 
@@ -161,7 +191,7 @@ runs inline from its two callers with the return address pushed and popped.
 
 | Entry | Point | ABI | Body |
 |---|---|---|---|
-| `0x1de220` | `COLLISION_VOLUME_WALK` | stack: context, node; `ret 8`; calls itself and `0x1de2c0` | `volume_walk` |
+| `0x1de220` | `COLLISION_VOLUME_WALK` | stack: context, node, `ret 8`. Calls itself and owns surface `0x1de2c0` | `volume_walk` |
 | `0x1ded00` | `COLLISION_LIST_INIT` | none; allocates through the manager's vtable | `lists::init` |
 | `0x1ded60` | `COLLISION_LIST_RESET` | none; calls `0x16b840`, `0x1deed0` | `lists::reset` |
 | `0x1dedb0` | `COLLISION_LIST_PUSH` | `eax` head; stack: value; `ret 4` | `lists::push_front` |
@@ -199,9 +229,12 @@ CPU state, stack bytes and all three result lists.
 `volume_tree::Batch::advance_native` keeps recursive 3D calls and matched
 2D walks on the guest stack. Each leaf scan reads the recorded planes
 once, discarding its copy before any callback. Trapped reads use the
-scalar scan. The runner handles front-child recursion in the 2D walk,
+scalar scan.
+
+The runner handles front-child recursion in the 2D walk,
 3D recursion beyond 128 local calls or frames, and calls beyond 128
-local plane walks or segment tests in a batch.
+local plane walks or segment tests in a batch. The randomized plane-tree
+differential exercises recursive calls with real oriented edge rings.
 
 For a matched reference, `volume_tree::matched` keeps the plane normal,
 centre and x87 spill values in locals when their physical inputs are
@@ -215,9 +248,14 @@ sphere using the same `0x11e5e0` pretest as the object queries. If neither
 pass hits, it tests the projected centre against the polygon.
 
 All three lists keep the first 256 unique IDs. A duplicate or a full list still
-counts as a hit. Memory traps keep the original surface call visible.
-A segment test that declines keeps its arguments and return site for
-the runner.
+counts as a hit. The surface runs inside the native walk.
+
+Under a memory trap its checked loads include repeated ring and list
+reads. A trapped segment
+test yields to the registered sphere pretest at `0x11e5e0` and resumes
+at `0x1de478` with the surface frame intact. The plane walk, surface and
+pretest use `Fp::for_guest`, which selects the software SSE model when
+host controls, rounding or exception masks preclude hardware arithmetic.
 
 | Entry | Point | ABI | Body |
 |---|---|---|---|
@@ -286,12 +324,19 @@ entry A from node 0 on the BSP at `[0x4e033c]` and stores the leaf at
 `[[0x4e0348] + 0x30] + 8 * leaf`, or uses `0xffff` for solid, stores it at
 `+4`, and stores the index at `+6`. Because the leaf is stored before the
 cluster is read, the adapter bails (`alias`) if `[esi]` overlaps any of the
-three words the cluster read goes through. B reads the current structure and leaf-table pointers on each active lookup.
+three words the cluster read goes through.
+
+B reads the current structure and leaf-table pointers on each active lookup.
 A watched table is decoded into one signed cluster word per leaf.
 The version covers its extent and the physical pages behind it. Dirty
 pages (including stores through aliases), a remap, a RAM replacement or a
-map epoch change require a fresh decode. If the count, range or watch is
+map epoch change require a fresh decode.
+
+If the count, range or watch is
 unusable, B reads the selected cluster word directly.
+
+A journaled seat with BSP reuse enabled also reads just that word. Its short-lived watch
+would evict the live table on every seat.
 
 ### Entry E - instance trace of one cluster
 
@@ -705,12 +750,26 @@ hook reads for the panic.
 compares the 16 header words on every lookup. The runtime adapter watches
 the physical pages backing those words, the eight blocks, ZERO and the
 projection rows, and keeps a copy of those bytes
-(`sim-collision-bridge/src/sources.rs`). The watch is a page's, and ZERO and the
+(`sim-collision-bridge/src/sources.rs`).
+
+The watch is a page's, and ZERO and the
 projection rows share `.data` pages the game writes every tick, so a
 written page discards the previous generation only when it changed one
-of the watched bytes; writes through a virtual alias count, and a changed
-layout or a replacement RAM image always discards it. A new BSP
-generation drops the BSPs, the cluster table and the portal graph, not
+of the watched bytes. Writes through a virtual alias count. A changed
+mapping discards the generation.
+
+For alias checks, `sim-collision-bridge/src/preflight.rs` caches large
+physical spans by layout, address and length. Each query compares those
+spans with its own outputs and stack. A trap bypasses the cache.
+
+With [BSP reuse](../../runtime/switches.md)
+enabled, the live guest and its journaled views share a mapping identity.
+On a write-watch epoch change the adapter compares every saved source byte
+against RAM before retaining a generation and arms a separate watch when
+switching guests. The comparison covers edits during a seat and changes
+between seats, including undo, which clears dirty bits.
+
+A new BSP generation drops the BSPs, the cluster table and the portal graph, not
 the MOPP trees, which carry their own revision (below). The numbers are
 in [the cache churn note](notes/2026-12-03-collision-cache-churn.md).
 

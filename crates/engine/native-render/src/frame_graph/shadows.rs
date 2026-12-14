@@ -217,7 +217,8 @@ fn shared_prepared(draw: Option<u64>, scene: &Arc<FrameScene>) -> SharedPrepared
 /// `c`'s tile caster in scene view `index`, fitted to `sphere` (the
 /// skinned mesh's, [`sun_casters::tight_sphere`]) and sized for the largest
 /// view of it among `sights` ([`sun_casters::sight_diameter`]) on a view
-/// `height` pixels tall, its strength deepened when `glamour` is on.
+/// `height` pixels tall. Limit the coverage to the direct light after
+/// Glamour so even full coverage cannot black out the ambient.
 fn sun_caster(
     index: u32,
     c: &frame_scene::NearbyCaster,
@@ -225,6 +226,7 @@ fn sun_caster(
     sights: &[RenderCamera],
     height: u32,
     glamour: bool,
+    direct_share: f32,
 ) -> SunCaster {
     let (centre, radius) = sphere;
     SunCaster {
@@ -233,7 +235,7 @@ fn sun_caster(
         radius,
         screen_diameter: sun_casters::sight_diameter(sights, height, centre, radius),
         towards_light: c.towards_light,
-        strength: crate::glamour::shadow_strength(c.strength.min(1.0), glamour),
+        strength: crate::glamour::shadow_strength(c.strength.min(1.0), glamour) * direct_share,
         rows: floats_hash(bytemuck::cast_slice(&c.nodes)),
     }
 }
@@ -353,7 +355,11 @@ impl FrameShadows {
                         }
                     };
                     let Some(sphere) = sphere else { continue };
-                    let caster = sun_caster(view.index, c, sphere, &self.sights[n], height, self.glamour);
+                    let share = models.tile_direct_share(c.sphere.0, c.sphere.1);
+                    let caster = sun_caster(view.index, c, sphere, &self.sights[n], height, self.glamour, share);
+                    if !casts(caster.strength) {
+                        continue;
+                    }
                     cands.push(Cand { n, c, model, caster, skinned });
                 }
             }
@@ -779,7 +785,7 @@ mod tests {
         assert!(!offscreen(&[left, right], centre, radius), "so the eyes' union does");
         let height = 640;
         let edge = |sights: &[RenderCamera]| {
-            let plan = SunTilePlanner::new(ATLAS_EDGE).plan(&[sun_caster(0, &c, c.sphere, sights, height, false)]);
+            let plan = SunTilePlanner::new(ATLAS_EDGE).plan(&[sun_caster(0, &c, c.sphere, sights, height, false, 1.0)]);
             assert_eq!(plan.tiles.len(), 1, "it gets a tile");
             plan.tiles[0].edge
         };
@@ -795,11 +801,22 @@ mod tests {
     fn glamour_deepens_a_casters_strength_and_off_keeps_retails() {
         let ([left, right], _) = turned_eyes();
         let sights = [left, right];
-        let strength = |s: f32, on: bool| sun_caster(0, &NearbyCaster { sphere: ([5.0, -5.0, 0.0], 1.0), ..caster(s) }, ([5.0, -5.0, 0.0], 1.0), &sights, 640, on).strength;
+        let strength = |s: f32, on: bool| sun_caster(0, &NearbyCaster { sphere: ([5.0, -5.0, 0.0], 1.0), ..caster(s) }, ([5.0, -5.0, 0.0], 1.0), &sights, 640, on, 1.0).strength;
         assert_eq!(strength(0.4, false), 0.4, "off: retail's");
         let on = strength(0.4, true);
         assert!(on > 0.55 && on <= crate::glamour::Look::GLAMOUR.shadow_cap, "on: deeper, capped: {on}");
         assert_eq!(strength(0.95, true), 0.95, "a caster past the cap keeps its own");
+    }
+
+    #[test]
+    fn a_tile_can_only_shadow_the_direct_part_of_a_level_light() {
+        let c = caster(1.0);
+        for glamour in [false, true] {
+            let tile = |share| sun_caster(0, &c, c.sphere, &[camera()], 640, glamour, share);
+            assert_eq!(tile(0.25).strength, 0.25);
+            assert!(!casts(tile(0.0).strength));
+        }
+        assert_eq!(c.strength, 1.0, "the live cascade still admits this caster");
     }
 
     /// The walks of one two-eye draw (both eyes, a scope's ring) share one

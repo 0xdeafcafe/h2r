@@ -11,7 +11,7 @@ use h1_convert::convert::halo1::{Halo1Objects, HudTag, ObjectTags};
 use h1_map::{Group, H1Map};
 
 use crate::base::Base;
-use crate::convert::{Converter, Tree, local};
+use crate::convert::{Converter, Tree, local_index};
 
 /// Converts Halo 1 objects on demand, keeping every tag they need.
 pub struct Objects<'a> {
@@ -51,11 +51,7 @@ impl Halo1Objects for Objects<'_> {
             .find(Group::new(&group), name)
             .ok_or_else(|| format!("no {} {name}", String::from_utf8_lossy(&group)))?;
         let id = self.conv.object(tag).map_err(|e| e.to_string())?;
-        // A tree tag's placeholder datum holds its index.
-        if id.0 & 0xffff_0000 != local(0).0 {
-            return Err(format!("{name}: not a converted tag"));
-        }
-        Ok((id.0 & 0xffff) as usize)
+        local_index(id).ok_or_else(|| format!("{name}: not a converted tag"))
     }
 
     fn fixture(
@@ -67,16 +63,13 @@ impl Halo1Objects for Objects<'_> {
             .conv
             .fixture(tag, lighting)
             .map_err(|e| e.to_string())?;
-        crate::convert::local_index(id)
+        local_index(id)
             .ok_or_else(|| format!("{}: fixture is not rebuilt", tag.name))
     }
 
     fn first_person_arms(&mut self, id: h1_map::TagId) -> Result<usize, String> {
         let got = self.conv.first_person_arms(id).map_err(|e| e.to_string())?;
-        if got.0 & 0xffff_0000 != local(0).0 {
-            return Err("first-person arms: not a converted tag".into());
-        }
-        Ok((got.0 & 0xffff) as usize)
+        local_index(got).ok_or_else(|| "first-person arms: not a converted tag".into())
     }
 
     fn collision(

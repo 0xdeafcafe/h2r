@@ -325,11 +325,9 @@ impl Play {
             app.pairing.view.forget();
             return;
         }
-        // At rest (the simulation unmounted) there is no Spartan to look
-        // through: the picture follows the viewport's camera.
+        // At rest the editor camera flies free. The view mode was selected
+        // before drive_fly_out sampled the player's eye.
         if app.pairing.held && !app.pairing.input.captured() {
-            app.pairing.view.editor_at_rest(app.pairing.play_state);
-            // Nor a player to follow: the editor camera flies free.
             if app.pairing.camera.mode != super::presence::CameraMode::Free
                 && let Err(why) = Play::set_camera_mode(app, super::presence::CameraMode::Free)
             {

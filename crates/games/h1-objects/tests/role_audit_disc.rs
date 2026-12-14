@@ -364,8 +364,8 @@ fn built_here(id: TagId) -> bool {
     id == TagId::NULL
         || id == h1_assets::models::SELF_ID
         || local_index(id).is_some()
-        || id.0 & 0xffff_0000 == sound(0).0
-        || id.0 & 0xffff_0000 == looping(0).0
+        || id == sound(id.index())
+        || id == looping(id.index())
 }
 
 /// Every reference of a record to a tag the tree did not build:

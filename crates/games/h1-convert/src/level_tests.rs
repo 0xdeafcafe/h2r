@@ -142,6 +142,71 @@ fn a_script_word_naming_a_datum_is_a_reference() {
 }
 
 #[test]
+fn recorded_inputs_survive_the_store_even_when_they_spell_template_datums() {
+    use tags::repo::format::{decode, encode};
+
+    let bitmap = TagKey::new(FourCC(*b"bitm"), r"ui\unrelated");
+    let id = Refs::new().id(&bitmap);
+    assert_eq!(id.0, 0xfc00_0000);
+    // The first row and a later row both contain aligned datum-shaped
+    // control bytes. The tail need not be a whole number of words.
+    let streams = [
+        vec![0x39, 0, 3, 1, 0, 0, 0, 0xfc, 0x3a],
+        vec![0, 0, 0, 0xfc, 0x39, 1, 0, 0, 0, 0, 0, 0xfc],
+    ];
+    let mut rows = Block::zeroed(2 * 0x34);
+    rows.data(0x2c, Block::new(streams[0].clone()));
+    rows.data(0x34 + 0x2c, Block::new(streams[1].clone()));
+    let mut root = Block::zeroed(0x400);
+    root.block(0x110, 2, rows);
+    let scenario = r"levels\m\m";
+    let tags = [(id, bitmap.group, bitmap.path, 0)];
+    let level = LevelSet {
+        set: new_set(CacheType::Campaign, "m", scenario, &tags, root).unwrap(),
+        from_level: HashSet::new(),
+        scenario: scenario.into(),
+        payloads: Default::default(),
+    };
+    let out = to_loose(&level, &|_| false).unwrap();
+    assert!(out.templates.is_empty());
+    let stored = decode(&encode(&out.tags[0].tag)).unwrap();
+    let nodes = &stored.tree().unwrap().nodes;
+    let [(0x110, Value::Block(rows))] = nodes[0].fields.as_slice() else {
+        panic!("missing recording rows");
+    };
+    let rows = &nodes[*rows as usize];
+    assert_eq!(rows.count, 2);
+    assert_eq!(rows.fields.len(), 2);
+    for (i, (offset, value)) in rows.fields.iter().enumerate() {
+        assert_eq!(*offset as usize, i * 0x34 + 0x2c);
+        let Value::Data(stream) = value else {
+            panic!("missing stream");
+        };
+        let data = &nodes[*stream as usize];
+        assert_eq!(data.bytes, streams[i]);
+        assert!(data.fields.is_empty());
+    }
+}
+
+#[test]
+fn a_matching_data_offset_outside_recordings_still_resolves_datums() {
+    let mut f = fixture();
+    let id = f.level.set.scenario;
+    let TagPayload::Built(root) = &mut f.level.set.tag_mut(id).unwrap().payload else {
+        panic!("missing scenario");
+    };
+    let mut other = Block::zeroed(0x34);
+    other.data(0x2c, Block::new(f.shader.0.to_le_bytes().to_vec()));
+    root.block(0x118, 1, other);
+    let out = to_loose(&f.level, &|_| false).unwrap();
+    let tree = read(&out.tags[0]);
+    let shader = f.level.key_of(f.shader).unwrap();
+    assert!(tree.nodes.iter().any(|n| {
+        n.bytes.len() == 4 && matches!(n.fields.as_slice(), [(0, Value::Ref(k))] if k == &shader)
+    }));
+}
+
+#[test]
 fn bsps_are_region_tags_and_the_descriptor_is_one_field() {
     let f = fixture();
     let out = to_loose(&f.level, &|_| false).unwrap();

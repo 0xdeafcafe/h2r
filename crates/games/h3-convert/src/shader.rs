@@ -58,7 +58,8 @@ pub const FOLIAGE_APPROXIMATED: &[&str] = &[
 /// The picks the [`Family::Terrain`] family draws: each `material_<i>`
 /// diffuse (its specular a loss) or off. `material_3`'s drawn options are
 /// the four-material ones ([`FOUR_MATERIAL_DIFFUSE`] and
-/// [`FOUR_MATERIAL_SPECULAR`]), whose shaders sample no detail bump map.
+/// [`FOUR_MATERIAL_SPECULAR`]). Only four simultaneous layers exclude
+/// detail bumps. A fourth channel with a gap can still sample them.
 /// `blending` and `environment_map` take any option; what is lost of them
 /// is [`TERRAIN_LOSSES`].
 pub const TERRAIN: &[(&str, &[&str])] = &[
@@ -82,7 +83,6 @@ fn terrain_specular(option: &str) -> bool {
 /// What [`Family::Terrain`] does not draw of the materials it covers.
 pub const TERRAIN_LOSSES: &[&str] = &[
     "a diffuse_plus_specular layer's specular",
-    "detail_bump_m_<i> (each layer's detail bump)",
     "simple (dynamic) lights",
 ];
 
@@ -122,10 +122,10 @@ pub const THIRD_MAP_ALBEDOS: &[&str] = &["two_detail_overlay", "three_detail_ble
 /// "The halogram family").
 pub const HALOGRAM: &[(&str, &[&str])] = &[
     ("albedo", &["default", "constant_color"]),
-    ("self_illumination", &["simple", "illum_detail", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
+    ("self_illumination", &["simple", "illum_detail", "self_illum_times_diffuse", "multilayer_additive", "plasma", "from_diffuse", "scope_blur"]),
     ("blend_mode", &["opaque", "additive", "multiply", "alpha_blend", "double_multiply", "pre_multiplied_alpha"]),
     ("warp", &["none", "from_texture"]),
-    ("overlay", &["none", "additive_detail", "multiply_and_additive_detail", "multiply"]),
+    ("overlay", &["none", "additive", "additive_detail", "multiply_and_additive_detail", "multiply"]),
     ("edge_fade", &["simple", "none"]),
 ];
 
@@ -427,9 +427,10 @@ pub fn colour_fn(function: &[u8], input: &str, period: f32) -> ColourRead {
 
 /// Kind 8 maps the input from its first value to its second. A scalar
 /// transition (kind 2) with the linear shape and a unit input interval
-/// represents the same ramp. Its payload follows the 0x20-byte header. `None`
+/// represents the same ramp, as does a unit sawtooth (kind 3, wave 6)
+/// on a looping clock. The payload follows the 0x20-byte header. `None`
 /// for a constant (kind 1: it holds still), a function that does not move
-/// (equal values) or a kind not read (periodic, spline, colour graphs:
+/// (equal values) or a kind not read (other waves, spline, colour graphs:
 /// drawn at their first values, named in [`APPROXIMATED`]).
 pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
     let at = |o: usize| function.get(o..o + 4).map(|b| f32::from_be_bytes(b.try_into().expect("4")));
@@ -440,6 +441,12 @@ pub fn ramp_of(function: &[u8]) -> Option<(f32, f32)> {
         2 if function.len() == 0x2c && function[1..4] == [0x34, 0, 0]
             && function[0x1c..0x20] == 12u32.to_be_bytes()
             && function[0x20] == 0 && at(0x24)? == 0.0 && at(0x28)? == 1.0 => {}
+        // Wave 6 is fract(x). h3_ramp already wraps t / period. The
+        // frequency, phase and output interval must leave it unchanged.
+        3 if function.len() == 0x34 && function[1..4] == [0x34, 0, 0]
+            && function[0x1c..0x20] == 20u32.to_be_bytes()
+            && function[0x20] == 6 && at(0x24)? == 1.0 && at(0x28)? == 0.0
+            && at(0x2c)? == 0.0 && at(0x30)? == 1.0 => {}
         _ => return None,
     }
     let (from, to) = (at(4)?, at(8)?);
@@ -914,6 +921,7 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             // overlay, detail.
             if family == Family::Halogram {
                 let kind = match pick_of("overlay") {
+                    "additive" => Some(h3_tags::shader::OverlayKind::Additive),
                     "additive_detail" => Some(h3_tags::shader::OverlayKind::AdditiveDetail),
                     "multiply_and_additive_detail" => Some(h3_tags::shader::OverlayKind::MultiplyAndAdditiveDetail),
                     "multiply" => Some(h3_tags::shader::OverlayKind::Multiply),
@@ -923,11 +931,11 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
                     let mut o = h3_tags::shader::Overlay { kind, ..Default::default() };
                     for (k, name) in ["overlay_multiply_map", "overlay_map", "overlay_detail_map"].iter().enumerate() {
                         // The multiply map is the multiply-and-additive
-                        // option's alone; `multiply` has no detail map.
+                        // option's alone. Single-map overlays use slot 1.
                         let wanted = match kind {
                             h3_tags::shader::OverlayKind::AdditiveDetail => k > 0,
                             h3_tags::shader::OverlayKind::MultiplyAndAdditiveDetail => true,
-                            h3_tags::shader::OverlayKind::Multiply => k == 1,
+                            h3_tags::shader::OverlayKind::Multiply | h3_tags::shader::OverlayKind::Additive => k == 1,
                         };
                         if !wanted {
                             continue;
@@ -984,6 +992,22 @@ pub fn stored(family: Family, picks: &[(String, String)], params: &Params, chart
             }
             while shader.layers.len() > 1 && shader.layers.last().is_some_and(|l| !l.drawn) {
                 shader.layers.pop();
+            }
+            // The template, not the name of the material_3 option, says
+            // which detail normals to sample. The albedo shader adds the
+            // two signed XY samples before reconstructing each layer's Z.
+            if shader.layers.iter().filter(|l| l.drawn).count() < h3_tags::shader::LAYERS {
+                for (i, l) in shader.layers.iter().enumerate() {
+                    if !l.drawn || !l.bump {
+                        continue;
+                    }
+                    let Some((Some(path), transform)) = texture(&format!("detail_bump_m_{i}")) else { continue };
+                    shader.terrain_bumps[i] = Some(DetailBump {
+                        map: Some(h3_tags::shader::map_key(&path)),
+                        transform: transform.unwrap_or([1.0, 1.0, 0.0, 0.0]),
+                    });
+                    bitmaps.push(path);
+                }
             }
             // `environment_map` per_pixel or dynamic: the cube, its tint
             // and each layer's contribution, Fresnel steepness and
@@ -1176,7 +1200,7 @@ pub fn read_method<R: Read + Seek>(m: &mut H3Map<R>, group: FourCc, root: &h3_ma
             let kind = a.int("type").unwrap_or(-1);
             // The renderer loops translations on its clock. An object
             // function or a ranged input would need a different driver.
-            if function.first() == Some(&2)
+            if matches!(function.first(), Some(2 | 3))
                 && (!matches!(kind, 5 | 6) || a.int("input_name") != Some(0) || a.int("range_name") != Some(0))
             {
                 continue;

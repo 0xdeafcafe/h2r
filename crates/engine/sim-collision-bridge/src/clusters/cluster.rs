@@ -60,7 +60,9 @@ impl TableWatch {
 
 pub(crate) fn table(g: &mut Guest, count_addr: u32, leaves: u32, leaf: u32) -> Option<LeafTable> {
     // A bulk tag read must never introduce a debugger memory trap.
-    if g.has_trap() {
+    // A journal lasts one seat. Use the live two-byte lookup there
+    // instead of evicting the main world's table and decoding it twice.
+    if g.has_trap() || crate::sources::reuse_journal(g) {
         return None;
     }
     let count = g.u32(count_addr).ok()?;

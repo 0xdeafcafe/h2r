@@ -35,6 +35,9 @@ pub const BEGIN: u32 = 0x0038_a189;
 pub const DECODE: u32 = 0x0038_a1a7;
 /// `0x38a1cc` PCM `(handle, &frames, buffer, bytes)`.
 pub const GET_PCM: u32 = 0x0038_a1cc;
+/// Retail XWMAXMO's input callback. Boot keeps this guest entry in the lift.
+/// The adapter invokes the pointer supplied by each stream's creator.
+pub const INPUT_CALLBACK: u32 = 0x0038_8777;
 
 /// The six entries: address, name, stack dwords (`ret 4 * argc`).
 pub const ENTRIES: [(u32, &str, u32); 6] = [

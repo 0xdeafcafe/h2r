@@ -444,6 +444,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        m::TAG_CHOICES => {
+            // The example picks the object of entries[0]. The base map's collection is empty.
+            let map = t.path("rows.map");
+            std::fs::write(&map, collection_map()).unwrap();
+            c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
         m::TAG_BLOCK_INSERT | m::TAG_BLOCK_CLEAR | m::TAG_BLOCK_MOVE | m::TAG_REFERENCE | m::TAG_FORM => {
             // The invented weapon with two parts in a full block
             // (app/tag_tests.rs); an insert needs room made first.
@@ -1099,17 +1105,21 @@ fn doc_save_rewrites_the_open_package() {
     assert_eq!(flag_position(&app), [7.0, 3.0, 3.0]);
 }
 
-#[test]
-fn tag_fields_describe_root_and_nested_registry_fields() {
-    let t = Temp::new("field-rows");
+fn collection_map() -> Vec<u8> {
     let mut bytes = fixture::fixture();
     // One collection entry in the fixture's ordinary metadata.
     let root = fixture::META_FILE + 0x1200;
     fixture::put(&mut bytes, root, 1);
     fixture::put(&mut bytes, root + 4, fixture::META + 0x1240);
     fixture::putf(&mut bytes, fixture::META_FILE + 0x1240, 1.5);
+    bytes
+}
+
+#[test]
+fn tag_fields_describe_root_and_nested_registry_fields() {
+    let t = Temp::new("field-rows");
     let source = t.path("rows.map");
-    std::fs::write(&source, bytes).unwrap();
+    std::fs::write(&source, collection_map()).unwrap();
     let mut app = App::new();
     app.set_data_root(t.path("data"));
     app.session.build_scenes = false;
@@ -1155,6 +1165,13 @@ fn tag_fields_describe_root_and_nested_registry_fields() {
     assert_eq!(weight["name"], "weight");
     assert_eq!(weight["value"], 1.5);
     assert_eq!(weight["path"], "entries[0].weight");
+    let choices = call(
+        &mut api,
+        &mut app,
+        m::TAG_CHOICES,
+        json!({"tag":"itmc", "path":"entries[0].object"}),
+    );
+    assert!(choices["tags"].is_array(), "{choices}");
     let via_offset = call(
         &mut api,
         &mut app,
@@ -2309,7 +2326,7 @@ fn pair_status_carries_link_view() {
     assert_eq!(status["state"], "off");
     assert_eq!(
         status["link"],
-        json!({"state":"no_game", "text":"No live view", "why":null, "issues":[]})
+        json!({"state":"no_game", "text":"No live view", "why":null, "issues":[], "lab_read_only":false})
     );
     let game = fake::Game::start("api-link", "example", SessionKind::Local);
     fake::pair_for_view(&mut play, &mut app, &game);

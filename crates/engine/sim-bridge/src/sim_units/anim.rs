@@ -85,7 +85,7 @@ impl AnimHost for UnitCalls {
         self.callout("animation default name 10eef0", g).await.eax
     }
     async fn c_1cb710(&mut self, block: u32, args: [u32; 5]) {
-        self.flush();
+        self.publish();
         Manager(block)
             .update(&self.cx, FRAME, Update::from(args))
             .await
@@ -97,7 +97,7 @@ impl AnimHost for UnitCalls {
         self.callout("animation notice e6a20", g).await;
     }
     async fn c_1c6440(&mut self, block: u32) -> u32 {
-        self.flush();
+        self.publish();
         let element = Channel(block)
             .element(&self.cx, FRAME + 4)
             .await
@@ -205,7 +205,7 @@ impl AnimHost for UnitCalls {
         self.callout("animation 1ce180", g).await;
     }
     async fn c_1c68c0(&mut self, unit: Datum, channel: u32, block: u32, k: u32) {
-        self.flush();
+        self.publish();
         Channel(channel)
             .tick(&self.cx, FRAME, block, k, unit.raw())
             .await
@@ -217,7 +217,7 @@ impl AnimHost for UnitCalls {
         // table goes out first and comes back after, as for a callout.
         // Written past the table, the reset would be lost to the next
         // scatter of a dirty body and the kernel would read the old channel.
-        self.flush();
+        self.publish();
         self.cx
             .write(|memory| Channel(channel).reset(memory))
             .unwrap_or_else(|e| panic!("units: animation channel {channel:#x} does not reset: {e:?}"));

@@ -123,7 +123,15 @@ impl<R: std::io::Read + std::io::Seek> StageSource for MapStageSource<'_, R> {
         if let Some(l) = self.layered.get(&(bitmap, image)) {
             return Ok(l.dim);
         }
-        layered_dimension(&mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered)
+        let key = (bitmap, image);
+        if self.decoder.flat.contains(&key) {
+            return Ok(crate::light_gpu::TextureDim::D2);
+        }
+        let dim = layered_dimension(&mut *self.map, &mut *self.files, bitmap, image, &mut *self.layered)?;
+        if dim == crate::light_gpu::TextureDim::D2 {
+            self.decoder.flat.insert(key);
+        }
+        Ok(dim)
     }
 
     /// The cube or volume, decoded here when this load has not asked for
@@ -163,6 +171,9 @@ pub struct StageDecoder {
     /// image's own index, one per further palette under
     /// [`palette_variant`].
     expanded: HashMap<(TagId, u32), Vec<(u32, usize)>>,
+    /// Confirmed 2D shapes for this map. Only cubes and volumes leave
+    /// an entry in the layered image map. Palette choice is independent.
+    flat: HashSet<(TagId, u32)>,
     /// Images that do not decode at any stage.
     failed: HashMap<(TagId, u32), String>,
     /// Cached images whose D3D coordinates are in texels.

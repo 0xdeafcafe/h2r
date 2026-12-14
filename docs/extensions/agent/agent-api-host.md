@@ -37,6 +37,14 @@ h2 agent wait '{"phase":"gameplay","map_ticks":30}' && h2 agent loads 1
   Frames are counted by present, so a load screen that presents shows its
   frames; one that does not shows the stall's time only. With frame stats
   off, `no_frame_stats` says the counts are missing.
+- **Object preparation.** `sets_ms.objects` measures elapsed time until
+  residency. `setup_object_lane_wait_ns` covers waiting for the model
+  lane and resource retirement. `setup_object_read_ns` covers the reader's
+  work before sending each message. `setup_object_read_wait_ns` measures
+  the uploader waiting for those messages and `setup_object_upload_ns`
+  covers model uploads including shader waits. The reader and uploader
+  overlap. Use the individual timings to locate a bottleneck and the
+  residency time to compare launches.
 - **Now.** While no tick has come for 500 ms, `current` is the stall so far,
   with what it has counted.
 - Seeks and cache hits are not counted (the kernel's file I/O counts bytes
@@ -399,6 +407,26 @@ Every watched process (`h2 play`, `run`, `serve`, `h2 lab host` and
   counters on Vulkan and D3D12, Metal's `currentAllocatedSize` on macOS
   as `metal.current_allocated_bytes`, and the renderer cache probes
   (`gfx.*`, `native.*`).
+
+The recorder and `host.memory.gpu` report `native.display_target_bytes`
+for the latest display targets of each live renderer, summed across
+renderers. The `native.display_scene_bytes` and `native.display_game_bytes`
+subsets match the scene and game rows of
+[`render.stats`](agent-api-render.md#renderstats). Private captures, old
+views retained by bindings and driver memory fall outside this total.
+
+`native.display_submits_pending` and `native.private_submits_pending` count
+frame graph submissions from just before encoder finish until wgpu delivers completion
+callbacks. The corresponding `native.display_submits_peak` and
+`native.private_submits_peak` retain the highest counts since startup.
+
+One frame can submit several batches. Each batch counts its uploads with
+its encoder. The counters exclude separate presentation and readback work.
+An idle queue can delay callbacks until the next poll or submission.
+
+Compare these gauges with target bytes and the process footprint across a spike.
+`wgpu.command_buffer_count` measures user-held handles and can reach zero
+while GPU work remains outstanding.
 
 All five methods run on the connection thread, one at a time per process;
 a second concurrent call is `UNAVAILABLE`.

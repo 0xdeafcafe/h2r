@@ -41,7 +41,7 @@ fn the_classifier_table() {
         ("crates/extensions/game-core/src/hud_kit_tests.rs", Nothing),
         ("crates/apps/cli/benches/x.rs", Nothing),
         ("web/test/unit.test.ts", Nothing),
-        ("scripts/docs-check.py", Nothing),
+        ("scripts/docs-pathmap.tsv", Nothing),
         ("ship/deploy/host/image-tag", Nothing),
         ("justfile", Nothing),
         ("BUCK", Nothing),

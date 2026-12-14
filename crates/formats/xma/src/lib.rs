@@ -111,10 +111,23 @@ impl Pcm {
 
 /// Decodes a whole XMA2 buffer (a whole number of packets).
 pub fn decode(data: &[u8], format: &Format) -> Result<Pcm> {
+    decode_with_start(data, format, None)
+}
+
+/// Decode whole packets with the container's playback start in the first
+/// frame of each stream. Only the initial start trim is replaced. All
+/// subsequent trims, including the final padding, follow the bitstream.
+pub fn decode_with_start(data: &[u8], format: &Format, start: Option<u16>) -> Result<Pcm> {
+    if start.is_some_and(|n| usize::from(n) > FRAME_SAMPLES) {
+        return Err(Error::Unsupported("playback start outside the first frame"));
+    }
     if data.len() % PACKET_BYTES != 0 {
         return Err(Error::Length(data.len()));
     }
     let mut d = Decoder::new(format)?;
+    for stream in &mut d.streams {
+        stream.initial_start = start;
+    }
     for p in data.chunks(PACKET_BYTES) {
         d.push_packet(p)?;
     }
@@ -127,6 +140,7 @@ struct Stream {
     /// This stream's samples not yet interleaved with the others.
     pcm: Vec<f32>,
     next_packet: usize,
+    initial_start: Option<u16>,
 }
 
 /// Packet-at-a-time decoding.
@@ -155,6 +169,7 @@ impl Decoder {
                     frames: FrameDecoder::new(ch, format.sample_rate)?,
                     pcm: Vec::new(),
                     next_packet: i,
+                    initial_start: None,
                 })
             })
             .collect::<Result<_>>()?;
@@ -192,7 +207,8 @@ impl Decoder {
             // The frame's own trim: warm-up samples at the stream's start,
             // padding at its end.
             let ch = stream.frames.channels();
-            let start = usize::from(trim.start).min(FRAME_SAMPLES) * ch;
+            let start = stream.initial_start.take().unwrap_or(trim.start);
+            let start = usize::from(start).min(FRAME_SAMPLES) * ch;
             stream.pcm.drain(at..at + start);
             let end = (usize::from(trim.end) * ch).min(stream.pcm.len() - at);
             stream.pcm.truncate(stream.pcm.len() - end);

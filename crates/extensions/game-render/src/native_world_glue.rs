@@ -481,7 +481,7 @@ impl Host for Glue {
         let palettes = scene_load_palettes(mem);
         crate::native_objects_glue::install_function_tables(mem);
         let relight_requested = self.relight_requested;
-        let launched = background::spawn("native-world load", move || {
+        let launched = background::spawn_load("native-world load", move || {
             let loaded = load_ready(&key, device, palettes, relight_requested, &finished);
             report_load(&key, &finished, loaded);
         });
@@ -1883,7 +1883,7 @@ fn load_ready(
     // decoded. A part with no native program (unowned) or in a section
     // that did not read draws nothing under any source, so it holds none
     // of them back: it is the gap `draw_scene` names
-    // (docs/rewrites/native-render/lighting/gpu-lightmaps.md, "What layer 3 draws").
+    // (docs/engine/native-render/lighting/gpu-lightmaps.md, "What layer 3 draws").
     let unread_pages = (!rejected_pages.is_empty()).then(|| format!("{} lightmap pages did not decode", rejected_pages.len()));
     let mut missing_opaque = HashMap::<Owner, Vec<u8>>::new();
     for draw in world.draws.iter().filter(|d| !accepts(d) && !absent_opaque.contains(&d.material)) {
@@ -1942,7 +1942,11 @@ fn load_ready(
                 h3_render::objects::remove_level();
                 h3_render::camera_atmosphere::remove();
             } else {
-                h3_render::camera_atmosphere::install(if h3_camera_slots { cluster_atmospheres.clone() } else { Vec::new() });
+                h3_render::camera_atmosphere::install_level(
+                    if h3_camera_slots { cluster_atmospheres.clone() } else { Vec::new() },
+                    h3_fog,
+                    &h3_looks,
+                );
                 // Objects and surfaces use the same imported pages.
                 let probes = h3_render::probe::Probes::new(&world, &h3_looks, h3_bundle.as_deref());
                 logging::info!(target: "native_world", "{} BSP {}: halo 3 object probes over {} triangles", key.map, key.index, probes.triangles());

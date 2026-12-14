@@ -39,6 +39,7 @@ use tags::repo::TagKey;
 use h1_objects::particles::ParticleShader;
 
 use crate::objects::{self, ModelRefs, Object, Out, h3_key};
+use crate::vehicle_functions::{self, FunctionSource};
 use crate::{Error, Result, decals, effects, invalid, particles, shader};
 
 /// Halo 2 object types (`obje +0`; docs/formats/tags/objects.md).
@@ -307,14 +308,19 @@ pub const WEAPON_FIELDS: &[(&str, &str)] = &[
     ("heat_loss_per_second", "heat_loss_per_second"),
     ("heat_illumination", "heat_illumination"),
     ("overheated_heat_loss_per_second", "overheated_heat_loss_per_second"),
-    ("magnetism_angle", "magnetism_angle"),
-    ("magnetism_range", "magnetism_range"),
     ("damage_pyramid_angles", "damage_pyramid_angles"),
     ("damage_pyramid_depth", "damage_pyramid_depth"),
     ("magnification_levels", "magnification_levels"),
     ("magnification_range", "magnification_range"),
     ("autoaim_angle", "autoaim_angle"),
     ("autoaim_range", "autoaim_range"),
+    // Halo 3's magnetism is the aim assist's pull (`magnitizes_only_when_zoomed`
+    // is its flag), Halo 2's `aim_magnetism_*` at `+0x210`. Halo 2's
+    // `magnetism_*` at `+0x19c` is the melee lunge's, which Halo 3's tag has
+    // no field for: it stays at the default. The two falloff ranges have no
+    // Halo 2 field.
+    ("aim_magnetism_angle", "magnetism_angle"),
+    ("aim_magnetism_range", "magnetism_range"),
     ("deviation_angle", "deviation_angle"),
     ("movement_penalized", "movement_penalized"),
     ("forward_movement_penalty", "forward_movement_penalty"),
@@ -811,6 +817,68 @@ pub const RESPONSE_ELEMENT_FIELDS: &[(&str, &str)] = &[
     ("perpendicular_friction", "perpendicular_friction"),
 ];
 
+/// Halo 2's `foot` kind of a projectile's response word 0: the impact
+/// effect set (`0xfd7d0`) a projectile hit asks for is kind `15 + word`
+/// (`projectile_hit::impact::arms`, ids `0x0f` to `0x14`: words 0 to 5), one
+/// element per global material. Retail weapons' feet hold their impacts there.
+pub const FOOT_FIRST_RESPONSE_KIND: usize = 15;
+/// Kinds of a retail weapon `foot` (the smg's has 21).
+pub const FOOT_KINDS: usize = 21;
+
+/// One effect a projectile plays on impact with a material: the global
+/// material (name and index), the response words (first, potential) its
+/// response row answers a hit with, and the converted effect.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ImpactEffect {
+    pub material: String,
+    pub index: i16,
+    pub words: [i64; 2],
+    pub effect: TagKey,
+}
+
+/// The projectile's material effects `foot` (`obje +0x54`): each impact
+/// effect under the kind its response word asks for (both words, when the
+/// potential response differs), as an element of that material. `None` when
+/// no effect lands on a kind Halo 2 asks for. Halo 2 answers no impact effect
+/// while the projectile has no `foot` (`docs/games/h1/objects/rebuild-effects.md`,
+/// "Projectile impact effects").
+pub fn impact_foot(effects: &[ImpactEffect]) -> Result<Option<(Block, Refs)>> {
+    let d = def(b"foot");
+    let (kd, ed) = (child(d, "effects"), child(d, "effects.effects"));
+    let mut refs = Refs::new();
+    let mut kinds: Vec<Vec<Record>> = (0..FOOT_KINDS).map(|_| Vec::new()).collect();
+    let mut placed: BTreeSet<(usize, i16)> = BTreeSet::new();
+    for e in effects {
+        for word in e.words {
+            let Some(kind) = usize::try_from(word).ok().filter(|w| *w <= 5).map(|w| FOOT_FIRST_RESPONSE_KIND + w).filter(|k| *k < FOOT_KINDS) else {
+                continue;
+            };
+            if !placed.insert((kind, e.index)) {
+                continue;
+            }
+            let mut x = defs::default_record(ed);
+            set(&mut x, "effect", Val::tag(FourCC(*b"effe"), refs.id(&e.effect)))?;
+            set(&mut x, "material", Val::text(&e.material))?;
+            put(&mut x, "material_index", Num::Int(i64::from(e.index)))?;
+            // 1 on every retail effect element seen.
+            set(&mut x, "sweetener_mode", Val::Enum(1))?;
+            kinds[kind].push(x);
+        }
+    }
+    if placed.is_empty() {
+        return Ok(None);
+    }
+    let mut out = Vec::new();
+    for effects in kinds {
+        let mut k = defs::default_record(kd);
+        set(&mut k, "effects", Val::Block(effects))?;
+        out.push(k);
+    }
+    let mut r = defs::default_record(d);
+    set(&mut r, "effects", Val::Block(out))?;
+    Ok(Some((built(d, &r)?, refs)))
+}
+
 /// A trigger's Halo 2 behaviour for Halo 3's, the value Halo 2's trigger
 /// loop runs (docs/games/h3/weapons.md, "Triggers"): spew, latch,
 /// latch-autofire, charge, latch-zoom and latch-rocketlauncher (0 to 5) are
@@ -1095,6 +1163,33 @@ type Losses = Vec<(TagKey, String)>;
 /// only once it is stored, so a build never reaches a missing one.
 pub type Sounds<'s, R> = dyn FnMut(&mut MapSet<R>, H3Id) -> std::result::Result<TagKey, String> + 's;
 
+/// The contrail constructor (0x17bb50) keeps the attachment's primary
+/// function. Both creation and update (0x17bba0, 0x17bce6) test it. Only
+/// carry direct exports the projectile handler (0xfbe70) can drive, with
+/// no identity substitution or lost dependencies.
+fn check_trail_scale(all: &[FunctionSource], name: &str) -> Result<()> {
+    if name.is_empty() {
+        return Ok(());
+    }
+    let mut matching = all.iter().filter(|f| f.export == name);
+    let Some(f) = matching.next() else {
+        return Err(invalid(format!("no projectile function exports {name}")));
+    };
+    if matching.next().is_some() {
+        return Err(invalid(format!("multiple projectile functions export {name}")));
+    }
+    if !matches!(f.import.as_str(), "projectile_attach" | "acceleration_range")
+        || !f.turn_off_with.is_empty()
+        || !f.scale_by.is_empty()
+        || f.flags & !vehicle_functions::FLAGS_H2 != 0
+        || !f.minimum.is_finite()
+        || vehicle_functions::blob(&f.data).is_none()
+    {
+        return Err(invalid(format!("cannot carry the projectile function {name} from {}", f.import)));
+    }
+    Ok(())
+}
+
 struct Cx<'a, 's, R> {
     set: &'a mut MapSet<R>,
     prefix: &'a str,
@@ -1102,6 +1197,7 @@ struct Cx<'a, 's, R> {
     sounds: Option<&'a mut Sounds<'s, R>>,
     tags: Vec<Out>,
     done: BTreeSet<TagKey>,
+    debris_keys: BTreeMap<H3Id, TagKey>,
     /// The projectiles being converted: a projectile whose effect spawns it
     /// again names the tag the outer call writes.
     projecting: BTreeSet<TagKey>,
@@ -1305,6 +1401,10 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             "proj" => match self.projectile(datum) {
                 Ok(k) => effects::Part::Kept(FourCC(*b"proj"), k),
                 Err(e) => effects::Part::Lost(format!("its projectile did not convert: {e}")),
+            },
+            "bloc" => match self.spawned_object(datum, true) {
+                Ok(k) => effects::Part::Kept(k.group, k),
+                Err(e) => effects::Part::Lost(format!("its crate did not convert: {e}")),
             },
             "beam" => self.beam(datum, cx.lifetime),
             // The effect's looping sound (`effe` `looping_sound`) goes through the same sound store.
@@ -1534,36 +1634,58 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
     /// of group `effe`) play as `cntl` parts: each converted
     /// ([`Self::contrail_system`]) with the marker its part's location names.
     /// Halo 2's effect parts play no contrail, so the projectile carries it.
-    fn projectile_contrails(&mut self, owner: &TagKey, s: &Struct) -> Vec<(TagKey, String)> {
-        let mut out: Vec<(TagKey, String)> = Vec::new();
+    fn projectile_contrails(&mut self, owner: &TagKey, s: &Struct, functions: &[FunctionSource]) -> Vec<(TagKey, String, String)> {
+        let mut out = Vec::new();
         for a in s.block("attachments").unwrap_or_default() {
             let Some(r) = a.tag_ref("type").filter(|r| !r.datum.is_none()).copied() else { continue };
             if r.group.to_string() != "effe" {
                 continue;
             }
-            let Ok(tag) = self.set.main.read_typed(r.datum) else { continue };
-            let markers: Vec<String> = tag
-                .root
-                .block("locations")
-                .unwrap_or_default()
-                .iter()
-                .map(|l| {
-                    let sid = l.int("marker_name").unwrap_or(0) as u32;
-                    if sid == 0 { String::new() } else { self.set.main.string_id(sid).unwrap_or("").to_owned() }
-                })
-                .collect();
+            let tag = match self.set.main.read_typed(r.datum) {
+                Ok(tag) => tag,
+                Err(why) => {
+                    self.loss(owner, format!("cannot read attached effect {:?} for its contrails: {why}", r.datum));
+                    continue;
+                }
+            };
+            let markers = tag.root.block("locations").unwrap_or_default();
             for e in tag.root.block("events").unwrap_or_default() {
                 for p in e.block("parts").unwrap_or_default() {
                     let Some(t) = p.tag_ref("type").filter(|t| !t.datum.is_none()).copied() else { continue };
                     if t.group.to_string() != "cntl" {
                         continue;
                     }
-                    let marker = usize::try_from(p.int("location_index").unwrap_or(-1)).ok().and_then(|i| markers.get(i)).cloned().unwrap_or_default();
+                    let location = p.int("location_index").unwrap_or(-1);
+                    let Some(marker) = usize::try_from(location).ok().and_then(|i| markers.get(i)) else {
+                        self.loss(owner, format!("contrail {:?} left out: no effect location {location}", t.datum));
+                        continue;
+                    };
+                    let text = |s: &Struct, field: &str| match s.int(field)? as u32 {
+                        0 => Some(String::new()),
+                        id => self.set.main.string_id(id).filter(|s| !s.is_empty()).map(str::to_owned),
+                    };
+                    let Some(marker) = text(marker, "marker_name") else {
+                        self.loss(owner, format!("contrail {:?} left out: unresolved marker at location {location}", t.datum));
+                        continue;
+                    };
+                    let Some(scale) = text(a, "primary_scale") else {
+                        self.loss(owner, format!("contrail {:?} left out: unresolved primary scale", t.datum));
+                        continue;
+                    };
+                    if a.int("secondary_scale") != Some(0) {
+                        self.loss(owner, format!("contrail {:?} left out: Halo 2 reads no secondary scale for a trail", t.datum));
+                        continue;
+                    }
+                    if let Err(why) = check_trail_scale(functions, &scale) {
+                        self.loss(owner, format!("contrail {:?} left out: {why}", t.datum));
+                        continue;
+                    }
                     match self.contrail_system(t.datum) {
                         Ok(keys) => {
                             for k in keys {
-                                if !out.iter().any(|(o, m)| *o == k && *m == marker) {
-                                    out.push((k, marker.clone()));
+                                let trail = (k, marker.clone(), scale.clone());
+                                if !out.contains(&trail) {
+                                    out.push(trail);
                                 }
                             }
                         }
@@ -2094,6 +2216,8 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         let ed = child(d, "material_responses");
         let mut dropped = Vec::new();
         let mut indices: Vec<i16> = Vec::new();
+        // Each material's response words (first, potential), by global material index.
+        let mut words: Vec<[i64; 2]> = Vec::new();
         for e in elements(s, "material_responses")? {
             let sid = int(e, "global_material_name")? as u32;
             let name = if sid == 0 { "" } else { self.set.main.string_id(sid).unwrap_or("") }.to_owned();
@@ -2110,6 +2234,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
             indices.push(index);
             copy(&mut x, e, RESPONSE_ELEMENT_FIELDS)?;
             let potential = response(int(e, "potential_response")?).unwrap_or(resp);
+            words.push([resp, potential]);
             put(&mut x, "potential_response", Num::Int(potential))?;
             put(&mut x, "potential_flags", Num::Int(int(e, "response_flags")? & 0x3))?;
             responses.push(x);
@@ -2120,13 +2245,17 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 format!("material responses with no Halo 2 global material or response, left out: {}", dropped.join(", ")),
             );
         }
-        // The `foot`'s effect for a material is the response's `effect`; a
-        // material Halo 3 only has an effect for gets an impact response.
+        // The `foot`'s effect for a material is the response's `effect` and
+        // goes in the projectile's `foot` ([`impact_foot`]); a material
+        // Halo 3 only has an effect for gets an impact response.
+        let mut impacts: Vec<ImpactEffect> = Vec::new();
         for (material, index, effect) in self.material_effects(&key, s)? {
             let val = Val::tag(FourCC(*b"effe"), refs.id(&effect));
             if let Some(at) = indices.iter().position(|&i| i == index) {
+                impacts.push(ImpactEffect { material: material.clone(), index, words: words[at], effect: effect.clone() });
                 set(&mut responses[at], "effect", val)?;
             } else {
+                impacts.push(ImpactEffect { material: material.clone(), index, words: [0, 0], effect: effect.clone() });
                 let mut x = defs::default_record(ed);
                 put(&mut x, "response", Num::Int(0))?;
                 put(&mut x, "chance", Num::Float(1.0))?;
@@ -2136,21 +2265,43 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 put(&mut x, "material", Num::Int(index as i64))?;
                 set(&mut x, "effect", val)?;
                 indices.push(index);
+                words.push([0, 0]);
                 responses.push(x);
             }
         }
         set(&mut r, "material_responses", Val::Block(responses))?;
+        // Halo 2 plays a projectile's impact effect only from the `foot` at `obje +0x54`
+        // ([`impact_foot`]); the response's own `effect` is not read on an impact.
+        if let Some((root, foot_refs)) = impact_foot(&impacts)? {
+            let foot = TagKey::new(FourCC(*b"foot"), format!("{}_impact", key.path));
+            self.push(Out { key: foot.clone(), root, raw: Vec::new(), refs: foot_refs });
+            set(&mut r, "object.material_effects", Val::tag(FourCC(*b"foot"), refs.id(&foot)))?;
+        }
         projectile_extension(&mut r, s)?;
-        let contrails = self.projectile_contrails(&key, s);
+        let functions = vehicle_functions::read(s, &|id| self.set.main.string_id(id).map(str::to_owned));
+        let contrails = self.projectile_contrails(&key, s, &functions);
         if !contrails.is_empty() {
             let ad = child(d, "object.attachments");
             let mut out = Vec::new();
-            for (cont, marker) in &contrails {
+            let mut scales = Vec::new();
+            for (cont, marker, scale) in contrails {
                 let mut x = defs::default_record(ad);
-                set(&mut x, "type", Val::tag(FourCC(*b"cont"), refs.id(cont)))?;
-                set(&mut x, "marker", Val::text(marker))?;
+                set(&mut x, "type", Val::tag(FourCC(*b"cont"), refs.id(&cont)))?;
+                set(&mut x, "marker", Val::text(&marker))?;
                 set(&mut x, "change_colour", Val::Int(-1))?;
+                if !scale.is_empty() {
+                    set(&mut x, "primary_scale", Val::text(&scale))?;
+                    scales.push(scale);
+                }
                 out.push(x);
+            }
+            if !scales.is_empty() {
+                let path = "object.functions";
+                let mut losses = Vec::new();
+                vehicle_functions::records(&mut r, child(d, path), path, &functions, &scales, &mut losses)?;
+                if !losses.is_empty() {
+                    return Err(invalid(format!("{key}: incomplete contrail functions: {}", losses.join(", "))));
+                }
             }
             set(&mut r, "object.attachments", Val::Block(out))?;
         }
@@ -2447,16 +2598,25 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
         Ok(key)
     }
 
-    /// The object `id` a deployable spawns, converted as a level's object of its group is
-    /// ([`crate::objects::convert_object_with`]), its tags joining the item's chain: its key.
-    fn cover(&mut self, id: H3Id) -> Result<TagKey> {
-        let object = crate::objects::convert_object_with(self.set, id, self.prefix, self.halo2, None, self.particles)?;
-        let key = object.key.clone();
+    /// Both deployables and effect parts spawn ordinary level objects.
+    /// Only a validated moving crate may satisfy a second debris part.
+    fn spawned_object(&mut self, id: H3Id, debris: bool) -> Result<TagKey> {
+        let object = if debris {
+            if let Some(key) = self.debris_keys.get(&id) {
+                return Ok(key.clone());
+            }
+            let o = objects::convert_debris(self.set, id, self.prefix, self.halo2)?;
+            self.debris_keys.insert(id, o.key.clone());
+            o
+        } else {
+            objects::convert_object_with(self.set, id, self.prefix, self.halo2, None, self.particles)?
+        };
+        let key = object.key;
+        self.losses.extend(object.losses);
         for t in object.tags {
             self.push(t);
         }
         self.materials.extend(object.materials);
-        self.losses.extend(object.losses);
         Ok(key)
     }
 
@@ -2572,7 +2732,7 @@ impl<R: Read + Seek> Cx<'_, '_, R> {
                 // The cover the spawner makes converts as a level's crate or scenery is, and the
                 // extension names it for the step's `SpawnCover`.
                 if let Some(cover) = spawned_object(s)? {
-                    match self.cover(cover) {
+                    match self.spawned_object(cover, false) {
                         Ok(k) => set(&mut r, "h3_spawned_object", Val::tag(k.group, refs.id(&k)))?,
                         Err(why) => self.loss(&key, format!("{what}: the spawned object did not convert: {why}; nothing spawns")),
                     }
@@ -2715,6 +2875,7 @@ pub fn convert_grenades<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        debris_keys: BTreeMap::new(),
         projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
@@ -2857,6 +3018,7 @@ pub fn convert_item_with_particles<R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        debris_keys: BTreeMap::new(),
         projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),
@@ -2913,6 +3075,7 @@ fn reference_context<'a, 's, R: Read + Seek>(
         sounds,
         tags: Vec::new(),
         done: BTreeSet::new(),
+        debris_keys: BTreeMap::new(),
         projecting: BTreeSet::new(),
         sound_keys: BTreeMap::new(),
         effect_keys: BTreeMap::new(),

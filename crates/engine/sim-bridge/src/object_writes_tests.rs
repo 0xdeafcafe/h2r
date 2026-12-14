@@ -443,3 +443,104 @@ fn a_store_between_the_tables_parts_leaves_it_current() {
     assert_eq!(t.get(t.handle_at(4).unwrap()).unwrap().field(Object::HEALTH), 0.25);
 }
 
+/// A typed update owns the table only between callouts. The nested
+/// entry takes exactly those allocations and its writes survive the return.
+#[test]
+fn a_nested_update_reuses_the_world_and_sees_changes_outside_the_tree() {
+    use guest_layout::entry::{Cx, Regs};
+    let (g, p) = guest();
+    let cx = Cx::new(Mutex::new(g), Regs::default());
+    let world = SharedObjects::default();
+    let mut outer = UpdateObjects::acquire(&cx, world.clone());
+    let unit = outer.handle_at(0).unwrap();
+    let other = outer.handle_at(4).unwrap();
+    let ptr = outer.get(unit).unwrap().body.as_ptr();
+    outer.get_mut(unit).unwrap().set_field(Object::HEALTH, 0.5);
+    outer.publish(&cx);
+    assert_eq!(lock_objects(&world).get(unit).unwrap().field(Object::HEALTH), 0.5);
+    cx.write(|m| p.body(4).set(m, Object::HEALTH, 0.25)).unwrap();
+    let mut nested = UpdateObjects::acquire(&cx, world.clone());
+    assert_eq!(nested.get(unit).unwrap().body.as_ptr(), ptr);
+    assert_eq!(nested.get(other).unwrap().field(Object::HEALTH), 0.25);
+    nested.get_mut(unit).unwrap().set_field(Object::HEALTH, 0.75);
+    nested.publish(&cx);
+    drop(nested);
+    outer.resume(&cx);
+    assert_eq!(outer.get(unit).unwrap().field(Object::HEALTH), 0.75);
+    assert_eq!(outer.get(other).unwrap().field(Object::HEALTH), 0.25);
+    outer.publish(&cx);
+    let expected = cx.read(|m| ObjectTable::import(m).unwrap().unwrap().encode());
+    assert_eq!(lock_objects(&world).encode(), expected);
+}
+
+/// A decoded table has no watch stamp. A previous entry may have seen
+/// the same handles and addresses with different contents.
+#[test]
+fn the_first_update_after_restore_reads_the_restored_world() {
+    use guest_layout::entry::{Cx, Regs};
+    let (g, _) = guest();
+    let cx = Cx::new(Mutex::new(g), Regs::default());
+    let world = SharedObjects::default();
+    let mut first = UpdateObjects::acquire(&cx, world.clone());
+    let h = first.handle_at(0).unwrap();
+    first.get_mut(h).unwrap().set_field(Object::HEALTH, 0.5);
+    first.publish(&cx);
+    let checkpoint = lock_objects(&world).encode();
+    let arena = cx.read(|m| bytes(m.machine().unwrap()));
+    first.resume(&cx);
+    first.get_mut(h).unwrap().set_field(Object::HEALTH, 0.75);
+    first.publish(&cx);
+    let restored = lock_objects(&world).decode(ObjectTable::VERSION, &checkpoint).unwrap();
+    assert!(restored.read_at().is_none());
+    // Restoring the World also restores the corresponding guest snapshot.
+    cx.write(|m| m.write(synth::BASE, &arena)).unwrap();
+    *lock_objects(&world) = restored;
+    let mut next = UpdateObjects::acquire(&cx, world.clone());
+    assert_eq!(next.get(h).unwrap().field(Object::HEALTH), 0.5);
+    assert!(!next.is_dirty());
+    assert_eq!(cx.read(|m| ObjectTable::import(m).unwrap().unwrap().encode()), checkpoint);
+    next.publish(&cx);
+    assert_eq!(lock_objects(&world).encode(), checkpoint);
+    // An early return leaves the shared store available to its next user.
+    drop(UpdateObjects::acquire(&cx, world.clone()));
+    assert_eq!(lock_objects(&world).encode(), checkpoint);
+}
+
+/// A pure body edit can be published without the updater reimporting it
+/// when the guest returns. Other subscribers still see the changed page.
+#[test]
+fn update_writes_reach_other_readers_without_redirtying_the_update() {
+    let (mut g, p) = guest();
+    let mut r = ObjectReads::new("test update");
+    let mut observer = ObjectReads::new("test other reader");
+    let (mut table, mut seen) = (ObjectTable::default(), ObjectTable::default());
+    GuestMemory::write(&mut g, synth::POOL + 0x3c, &3i32.to_le_bytes()).unwrap();
+    r.sync(&mut g, &mut table);
+    observer.sync(&mut g, &mut seen);
+    let h = table.handle_at(4).unwrap();
+    for value in [0.5, 0.25, 0.0] {
+        table.get_mut(h).unwrap().set_field(Object::HEALTH, value);
+        r.publish_update(&mut g, &mut table);
+        assert!(!table.is_dirty());
+        r.sync(&mut g, &mut table);
+        observer.sync(&mut g, &mut seen);
+        assert_eq!(seen.get(h).unwrap().field(Object::HEALTH), value);
+        assert_eq!(table.encode(), import(&g).encode());
+    }
+    assert_eq!(r.skipped(), 3);
+    assert_eq!(observer.skipped(), 0);
+    // A reader may not vouch for another table predating its muted write.
+    table.get_mut(h).unwrap().set_field(Object::HEALTH, 0.125);
+    r.publish_update(&mut g, &mut table);
+    r.sync(&mut g, &mut seen);
+    assert_eq!(seen.get(h).unwrap().field(Object::HEALTH), 0.125);
+    // An intervening edit to the same body must survive publication.
+    table.get_mut(h).unwrap().set_field(Object::SCALE, 0.75);
+    store_health(&mut g, &p, 4, 0.375);
+    r.publish_update(&mut g, &mut table);
+    r.sync(&mut g, &mut table);
+    assert_eq!(r.skipped(), 3);
+    assert_eq!(table.get(h).unwrap().field(Object::HEALTH), 0.375);
+    assert_eq!(table.get(h).unwrap().field(Object::SCALE), 0.75);
+    assert_eq!(table.encode(), import(&g).encode());
+}

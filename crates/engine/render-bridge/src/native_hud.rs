@@ -22,6 +22,7 @@ pub mod strings;
 mod ui;
 pub mod ui_overlay;
 pub mod walk;
+pub mod zoom;
 
 use std::sync::{Arc, Mutex};
 

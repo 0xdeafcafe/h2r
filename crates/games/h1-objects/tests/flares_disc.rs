@@ -578,7 +578,7 @@ fn read_back(c: &h1_objects::Converted, name: &str) -> tags::defs::Record {
 
 /// The tree tag a placeholder datum names, if any.
 fn tree_tag(tree: &h1_objects::convert::Tree, id: TagId) -> Option<&h1_objects::Converted> {
-    (id.0 & 0xffff_0000 == h1_objects::convert::local(0).0)
+    h1_objects::convert::local_index(id).is_some()
         .then(|| tree.tags.get(id.0 as usize & 0xffff).map(|t| &t.1))
         .flatten()
 }

@@ -69,6 +69,8 @@ pub mod method {
     /// The structure BSPs: `{loaded, active, count}` (indices, -1 for
     /// none). A read; the debug menu's World > Switch BSP lists them.
     pub const BSPS: &str = "sim.bsps";
+    /// Resident map paths and checksums plus the active and copying slots.
+    pub const MAP_CACHE: &str = "sim.map_cache";
     /// Play a sound tag at a player's unit through the game's own sound
     /// start ([`super::PlayParams`]): presentation only, nothing is
     /// filed or sent.
@@ -160,6 +162,7 @@ pub mod method {
         SPAWN,
         BSP_SWITCH,
         BSPS,
+        MAP_CACHE,
         AUDIO_PLAY,
         RECORDING_PLAY,
         OBJECTS,

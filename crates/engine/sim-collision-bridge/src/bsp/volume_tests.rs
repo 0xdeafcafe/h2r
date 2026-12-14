@@ -337,6 +337,63 @@ fn wide_references_and_their_surface_tests_stay_in_one_batch() {
 }
 
 #[test]
+fn trapped_volume_surface_keeps_the_ring_reads_and_only_yields_the_segment_test() {
+    use crate::clusters::volume_walk;
+    use crate::queries::object_sphere_pretest;
+
+    const CONTEXT: u32 = BSP + 0x9000;
+    const SURFACE: u32 = BSP + 0x5000;
+    const EDGE: u32 = BSP + 0x6000;
+    const VERTEX: u32 = BSP + 0x7000;
+
+    let run = |trapped| {
+        let mut g = guest(FIRST);
+        g.set_u32(CONTEXT, BSP).unwrap();
+        g.set_u32(CONTEXT + 0xc, CENTRE).unwrap();
+        g.set_u32(CONTEXT + 0x10, 1.0f32.to_bits()).unwrap();
+        g.set_u32(CONTEXT + 0x14, RESULT).unwrap();
+        g.set_u32(BSP + 0x2c, SURFACE).unwrap();
+        g.set_u32(BSP + 0x34, EDGE).unwrap();
+        g.set_u32(BSP + 0x3c, VERTEX).unwrap();
+        // One self-linked edge. The start lies inside the sphere.
+        g.set_u32(EDGE + 8, 0xffff_0000).unwrap();
+        g.set_u32(STACK, EXIT).unwrap();
+        g.set_u32(STACK + 4, CONTEXT).unwrap();
+        g.set_u32(STACK + 8, 0x8000).unwrap();
+        let mut c = CpuAbi { esp: STACK, mxcsr: 0x5f80, ..CpuAbi::default() };
+        if trapped {
+            g.install_trap(16);
+            g.set_sticky_pages(&[SURFACE >> 12, EDGE >> 12, RESULT >> 12]);
+        }
+        let mut t = volume_walk::advance(&mut c, &mut g, volume_walk::ENTRY).unwrap();
+        if trapped {
+            assert_eq!((t.kind, t.target_pc), (runtime::abi::CALL, 0x0011_e5e0));
+            let ret = object_sphere_pretest(&mut c, &mut g, &sim_collision::WORLD).unwrap().unwrap();
+            assert_eq!(ret.target_pc, t.resume_pc);
+            t = volume_walk::advance(&mut c, &mut g, ret.target_pc).unwrap();
+            let log = g.take_trap_hits();
+            let accesses = |addr: u32| log.lines.iter().find(|line| line.page == addr >> 12).unwrap().accesses;
+            // Flags, first vertex, loop sentinel, first edge, edge sentinel.
+            assert_eq!(accesses(SURFACE), 5);
+            // Both passes load the side, vertex and link. The second also
+            // reads the other endpoint.
+            assert_eq!(accesses(EDGE), 7);
+            // Each list reads the count, stores the ID and increments the count.
+            assert_eq!(accesses(RESULT), 12);
+        }
+        assert_eq!((t.target_pc, c.esp), (EXIT, STACK + 12));
+        for offset in [0, 0x404, 0x808] {
+            assert_eq!(g.u32(RESULT + offset).unwrap(), 1);
+            assert_eq!(g.u32(RESULT + offset + 4).unwrap(), 0);
+        }
+        let mut frame = [0; 128];
+        g.read_bytes(STACK - 112, &mut frame, 1).unwrap();
+        (c, frame)
+    };
+    assert_eq!(run(true), run(false));
+}
+
+#[test]
 fn a_long_edge_ring_yields_and_resumes_at_the_segment_test() {
     use crate::clusters::volume_walk;
     use crate::queries::object_sphere_pretest;
@@ -364,7 +421,7 @@ fn a_long_edge_ring_yields_and_resumes_at_the_segment_test() {
     g.set_u32(STACK + 8, 0x8000).unwrap();
     let call = volume_walk::advance(&mut c, &mut g, volume_walk::ENTRY).unwrap();
     assert_eq!((call.kind, call.target_pc), (runtime::abi::CALL, 0x0011_e5e0));
-    assert!(volume_walk::NATIVE_SITES.contains(&call.resume_pc));
+    assert!(volume_walk::SITES.contains(&call.resume_pc));
     assert_eq!(g.u32(RESULT + 0x404).unwrap(), 128);
     let ret = object_sphere_pretest(&mut c, &mut g, &sim_collision::WORLD).unwrap().unwrap();
     assert_eq!(ret.target_pc, call.resume_pc);

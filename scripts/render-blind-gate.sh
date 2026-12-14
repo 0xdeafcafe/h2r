@@ -48,21 +48,14 @@ for arm in "$@"; do
     'input.stop' \
     'session.release' | "$h2" agent - --socket "$socket")"
   # The tape must have run to its end on the same pads it was recorded on.
-  python3 -I -c '
-import json, sys
-stop = None
-for line in sys.stdin.read().splitlines():
-    try:
-        v = json.loads(line)
-    except ValueError:
-        continue
-    if isinstance(v, dict) and "replayed" in v and "matched" in v:
-        stop = v
-if stop is None:
-    sys.exit("no input.stop counts in the arm\x27s replies")
-if not (stop["matched"] == stop["replayed"] > 0 and stop.get("past_end", 0) == 0):
-    sys.exit("the tape ran out, read no inputs, or saw other handles: %s" % stop)
-' <<<"$result" || { echo "render-blind-gate: arm $name: bad replay" >&2; exit 1; }
+  stop="$(printf '%s\n' "$result" | jq -R -c 'fromjson? | select(type == "object" and has("replayed") and has("matched"))' | tail -n 1)"
+  bad=""
+  if [[ -z "$stop" ]]; then
+    bad="no input.stop counts in the arm's replies"
+  elif ! jq -e '.matched == .replayed and .replayed > 0 and (.past_end // 0) == 0' <<<"$stop" >/dev/null; then
+    bad="the tape ran out, read no inputs, or saw other handles: $stop"
+  fi
+  [[ -z "$bad" ]] || { echo "$bad" >&2; echo "render-blind-gate: arm $name: bad replay" >&2; exit 1; }
   "$h2" agent sim.hashes "{\"max\":$ticks}" --socket "$socket" >"$out/$name.json"
   files+=("$name=$out/$name.json")
 done

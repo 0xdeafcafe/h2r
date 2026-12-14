@@ -1,6 +1,6 @@
 # The Havok world in Rust: end state and slices
 
-Status: Design. Slices HV1 (the physics address space and the overflow marks) and HV2 (row 11's shell) are built; HV3 is built for its first eight frames (the step wrapper, the collide phase, the island collide, the two listener walks, the pending pass and the two removal passes), and the checkpoint bracket `0x1c2b10` (HV11's first piece) is Rust, so those two have no hook and no lifted caller; the other four frames (the island broadphase, the two pair passes and the agent pass) and HV4 to HV12 are not.
+Status: Design. Slices HV1 (the physics address space and the overflow marks) and HV2 (row 11's shell) are built; HV3 is built for its first eight frames (the step wrapper, the collide phase, the island collide, the two listener walks, the pending pass and the two removal passes), and the checkpoint bracket `0x1c2b10` (HV11's first piece) is Rust, so those two have no hook and no lifted caller; the island broadphase, the two pair passes and the agent pass run inside the shell. The slice table and row 11 describe the remaining calls.
 Code: `crates/engine/sim-havok/src/space.rs` (`Space`), `crates/engine/sim-havok/src/overflow.rs` (`used`, `open`, `close`), `crates/engine/engine/src/havok_shell.rs` (`Shell`, `ROW`), `crates/engine/engine/src/havok_bracket.rs` (`Bracket`, `entry`). Tests: `the_overflow_marks_match_the_lifted_hooks`, `havok_shell_matches_lifted`, `havok_bracket_matches_lifted` (`crates/engine/engine/tests/sim_havok_differential.rs`), the unit tests in `havok_shell.rs`.
 Switch: none.
 
@@ -13,8 +13,8 @@ row 11  World, shell in Rust (HV2)        row 11  World  sim_havok::step(&mut Sp
   bracket 0x1c2b10   async entry, Rust     plain Rust calls, no guest frame, no hook
   ...  7 frame ports, 39 resume sites     shapes, agents, motions: enums, not vtables
   9 answering arms, 3 compare arms         a case with no port panics by name
-heap bytes: guest memory, copied          heap bytes: the World's Space, never copied
-  into the World after each row            lifted Havok and glue: not in the image
+heap bytes: watched guest pages          heap bytes: the World's Space, never copied
+  refreshed after port rows               lifted Havok and glue: not in the image
 ```
 
 Phase 5 of [sim-rewrite.md](sim-rewrite.md) ends with the Havok step, its
@@ -38,14 +38,14 @@ ownership moves slice by slice, data ownership moves once, at the end.
 
 ## Starting point
 
-Sizes are address spans between function starts (**E**, `h2 analyze
---functions`). The library is `0x2d7000..0x320560` (1,391 functions,
+Sizes are address spans between function starts (**E**,
+`h2 analyze --functions`). The library is `0x2d7000..0x320560` (1,391 functions,
 289 KB); the glue is 462 functions, 125 KB
 ([lifted-to-rust-map.md](sim-bridge/lifted-to-rust-map.md), "Physics glue and Havok").
 
 | Piece | Shape today | Code |
 |---|---|---|
-| Row 11 | a `World` row: the shell `0x1c3d30` is Rust (`Shell`), with the step wrapper, the collide phase (island passes, pending and removal passes included), the integrate phase and all four listener walks inside it; the removal, island integrate, deactivation test, array, LIFO, agent, listener, broadphase and split-pass calls, the glue and the walk's leaves are its 28 callouts, nineteen of them virtuals; the record merge `0x30ed40` (with the destroy of a record both islands hold: the agent's `vt[+0x14]`, fourteen functions over the thirty-nine agent tables, and the contact manager's `vt[+0x10]`, `engine::havok_agent`, over the heap's free and the deferred array's growth), the island's constraint leave `vt[+4]` `0x316060`, the pair's scratch `vt[+0x28]` (the seven constraint classes' functions) and the action entities `vt[+0x18]` (no class exists: a stop) are inline; the island amount's `vt[+0x10]` `0x315fe0` (inline in the entity removal); the islands' join `0x315f60` and leave `0x315fb0` (inline in the split pass); the pair collector `0x317d90` and the union-find `0x372200`, `0x372390`, `0x372300` (inline in the split pass); the overflow marks (`0x278e60`, `0x278e80`, `0x278eb0`, `0x278ed0`, over the use sum `0x147090`), the pending flag `0x30bc40`, the kept test `0x279740`, the pending list's tail `0x278300`, the island integrate `0x316a20`, the deactivation test `0x316b30`, the island merge `0x30f030` with the wake `0x30ccd0`, the removals `0x30f800` and `0x30ca30` with the listener walks `0x3180f0`, `0x3182b0` and `0x315c90`, the island deactivation and release bookkeeping and the split pass `0x30e720` (`engine::havok_split`) are inline | `engine::havok_shell`, `engine::sim_tick::SYSTEMS` |
+| Row 11 | a `World` row: the shell `0x1c3d30` is Rust (`Shell`), with the step wrapper, the collide phase (island passes, pending and removal passes included), the integrate phase and all four listener walks inside it; the removal, island integrate, deactivation test, array, LIFO, agent, listener, broadphase and split-pass calls, the glue and the walk's leaves are its 30 declared callouts, nineteen of them virtuals; the two [pair passes](sim-havok/havok-collide.md#the-pair-passes) own list dispatch, reversed agents, sphere pairs, cached separation, adaptive retries with motion retiming and the manager process with its listeners. The record merge `0x30ed40` (with the destroy of a record both islands hold: the agent's `vt[+0x14]`, fourteen functions over the thirty-nine agent tables, and the contact manager's `vt[+0x10]`, `engine::havok_agent`, over the heap's free and the deferred array's growth), the island's constraint leave `vt[+4]` `0x316060`, the pair's scratch `vt[+0x28]` (the seven constraint classes' functions) and the action entities `vt[+0x18]` (no class exists: a stop) are inline; the island amount's `vt[+0x10]` `0x315fe0` (inline in the entity removal); the islands' join `0x315f60` and leave `0x315fb0` (inline in the split pass); the pair collector `0x317d90` and the union-find `0x372200`, `0x372390`, `0x372300` (inline in the split pass); the overflow marks (`0x278e60`, `0x278e80`, `0x278eb0`, `0x278ed0`, over the use sum `0x147090`), the pending flag `0x30bc40`, the kept test `0x279740`, the pending list's tail `0x278300`, the island integrate `0x316a20`, the deactivation test `0x316b30`, the island merge `0x30f030` with the wake `0x30ccd0`, the removals `0x30f800` and `0x30ca30` with the listener walks `0x3180f0`, `0x3182b0` and `0x315c90`, the island deactivation and release bookkeeping and the split pass `0x30e720` (`engine::havok_split`) are inline | `engine::havok_shell`, `engine::sim_tick::SYSTEMS` |
 | Checkpoint bracket | an async entry at `0x1c2b10` (`Bracket`): the save, revert and rebuild bracket, with the step as the shell's `Shell::step_only`; its six callees are guest calls, with no seam | `engine::havok_bracket`, `sim-bridge/src/sim_physics.rs` |
 | Rebuild deactivation | an async entry at `0x1c50c0` (`Rebuild`): Halo's own call of the island deactivation after a revert, over the shell's `Shell::deactivation`, so the lifted `0x30cc60` has no caller | `engine::havok_rebuild`, `sim-bridge/src/sim_physics.rs` |
 | Three world passes (Rust in the shell) | 3 frame ports with no caller left, each replaying retail's frame and returning into lifted callees at 9 resume sites | `engine/src/sim_physics/{world,world_passes}.rs` |
@@ -55,7 +55,7 @@ Sizes are address spans between function starts (**E**, `h2 analyze
 | Motion pose, motion forces, MOPP box | compare-only arms | `parity::{MOTION_POSE, MOTION_FORCES, MOPP_BOX}` |
 | Island solve, allocator (4 entries) | ports with no guest call inside; an uncovered island or route runs lifted | `sim_physics::{island_solve,alloc}` |
 | Kernels | `Journal` over `Words`, 14.0k lines | `crates/engine/sim-havok/src` |
-| Heap | `Heap` in the `World`, imported whole from guest memory after each row that writes physics | `sim_bridge::world::import_heap` |
+| Heap | `Heap` held by value in the `World`, refreshed from written guest pages after port rows that write physics | `sim_bridge::world::PhysicsStore::import` |
 
 Still lifted with no port: pending operations, island merge,
 split and deactivation, agent creation, the BV-tree, welding and type
@@ -159,7 +159,7 @@ code per lane, less where ports exist (**S**).
 | **HV9** contacts and listeners | contact manager `0x319110..0x319430`, commit `0x318c10` and its tail, the listener walk `0x318320`, first point `0x30d2b0`, Halo's listeners and contact callback `0x277000..0x279800` | 11.6 KB, 62 fns | commit to the walk | 1 |
 | **HV10** glue in the tick | overflow handling `0x278f00`, bodies to objects `0x1c4260` and `0x1c4a20`, the pressure check `0x146bf0`, `0x146fd0`, the rebuild `0x1c27a0`, `0x1c2690`, the body iterator `0x2797a0` | 3.2 KB, 8 fns | no | 1 |
 | **HV11** glue outside the tick row | world build and teardown `0x1c25a0..0x1c5c00`; body builders and components `0x1ce000..0x1d8000`; biped and character `0x1e5500..0x1ea000`; entity and world API `0x311940..0x316a20`; base library `0x2d7000..0x2d9a00`; phantoms; the save and revert bracket `0x1c2b10`; `Pool<Component>`; row 14 as a `World` row | 103 KB, 528 fns | activity pool, allocator | 4 |
-| **HV12** the flip and the cut | `Space` is the truth; `import_heap` and the adapters' guest `Words` go; the lifter's band cut | 0 | n/a | 1 |
+| **HV12** the flip and the cut | `Space` is the truth; `PhysicsStore::import` and the adapters' guest `Words` go; the lifter's band cut | 0 | n/a | 1 |
 
 ```mermaid
 flowchart LR
@@ -263,7 +263,7 @@ Deleted with them: `engine/src/sim_physics/{world, world_passes, parity,
 answer, alloc, island_solve, broadphase, motion, contact_commit,
 contact_point, convex_agent, convex_query, deactivation, island_integrate,
 structure_polygon}.rs`, `sim-bridge/src/sim_physics.rs`'s `install_physics`,
-`HAVOK_HEAP`'s import, the `sim.native.physics` label and the physics
+`PhysicsStore::import`, the `sim.native.physics` label and the physics
 lines of `seam-ledger.toml`.
 
 ## Perf target

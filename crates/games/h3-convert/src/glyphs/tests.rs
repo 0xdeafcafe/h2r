@@ -44,7 +44,7 @@ fn gun_mesh(length: f32, height: f32) -> Mesh {
 }
 
 fn marker(translation: [f32; 3]) -> Marker {
-    Marker { region: -1, permutation: -1, node: 0, translation, rotation: [0.0, 0.0, 0.0, 1.0] }
+    Marker { region: -1, permutation: -1, node: 0, scale: 0.0, translation, rotation: [0.0, 0.0, 0.0, 1.0] }
 }
 
 /// A render model of that gun with Halo 3's marker names (underscored).

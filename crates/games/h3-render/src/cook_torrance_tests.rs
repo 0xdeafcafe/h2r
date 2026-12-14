@@ -155,6 +155,7 @@ fn cook_torrance_gpu_matches_reference_for_object_probes() {
         return;
     };
     let shader = concat!(
+        include_str!("sun_response.wgsl"),
         include_str!("cook_torrance.wgsl"),
         r#"
 @group(0) @binding(0) var<storage, read_write> samples: array<vec4<f32>>;
@@ -163,7 +164,7 @@ fn cook_torrance_gpu_matches_reference_for_object_probes() {
     let c = H3Cook(rows[0], rows[1], rows[2]);
     let up = vec3<f32>(0.0, 0.0, 1.0);
     let i = 3u + 4u * id.x;
-    let value = h3_cook(c, vec3<f32>(0.25, 0.17, 0.12), 0.65, up, up, up, rows[i], rows[i+1u], rows[i+2u], rows[i+3u]);
+    let value = h3_cook(c, vec3<f32>(0.25, 0.17, 0.12), 0.65, up, up, up, rows[i], rows[i+1u], rows[i+2u], rows[i+3u], h3_no_sun());
     let env = h3_cook_environment(c, vec3<f32>(0.25, 0.17, 0.12), 0.65, 0.8,
         vec3<f32>(0.31, 0.35, 0.45), vec4<f32>(0.5, 0.2, 0.1, 0.125),
         vec4<f32>(0.25, 0.1, 0.25, 0.75), f32(id.x) * 0.5);

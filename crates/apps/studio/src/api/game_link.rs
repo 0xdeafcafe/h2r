@@ -120,8 +120,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_MODE,
-        "The Edit/Play switch (the Play bar's button, P). `edit` freezes the Spartan in place (the pause path: simulation unmounted, free editor camera); `play` carries on from the same tick when he is frozen, else stands him at the camera's ground point (Walk here). `here: true` is Spartan to camera: Walk here again, replacing him. Answers the mode asked for. game.stop still ends the game. Refused with no game of Studio's at rest or playing. Needs the window or --serve",
-        r#"{"mode":"edit|play","here?":"boolean"}"#,
+        "The Edit/Play switch (the Play bar's button, P). `edit` freezes the Spartan in place (the pause path: simulation unmounted, free editor camera); `play` carries on from the same tick when he is frozen, else stands him at the camera's ground point (Walk here). `here: true` is Spartan to camera: Walk here again, replacing him. With play, free_camera runs the held level at its current tick and keeps the editor camera. It excludes here. Answers the mode asked for. game.stop still ends the game. Refused with no game of Studio's at rest or playing. Needs the window or --serve",
+        r#"{"mode":"edit|play","here?":"boolean","free_camera?":"boolean"}"#,
         r#"{"mode":"edit|play","requested":"boolean"}"#,
         r#"{"mode":"play"}"#,
     ),
@@ -257,6 +257,13 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 None => false,
                 Some(v) => v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "here is true or false"))?,
             };
+            let free = match p.get("free_camera") {
+                None => false,
+                Some(v) => v.as_bool().ok_or_else(|| err(code::INVALID_PARAMS, "free_camera is true or false"))?,
+            };
+            if free && (!want_play || here) {
+                return Err(err(code::INVALID_PARAMS, "free_camera needs play without here"));
+            }
             if want_play {
                 // Preflight what the switch will do (`play::mode_switch`): a
                 // Walk (explicit `here`, or no Spartan to resume) needs the
@@ -265,7 +272,10 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 let view = app.pairing.published.as_ref();
                 let flag = |key: &str| view.is_some_and(|v| v[key] == true);
                 let stance = view.and_then(|v| v["stance"].as_str());
-                let walks = here || !(flag("resumable") || matches!(stance, Some("playing" | "session_paused")));
+                if free && stance != Some("edit") {
+                    return Err(err(code::REFUSED, "Simulate needs the open level held in the live view"));
+                }
+                let walks = free || here || !(flag("resumable") || matches!(stance, Some("playing" | "session_paused")));
                 if walks && !matches!(app.game_at(), crate::app::world::GameAt::Here) {
                     return Err(err(code::REFUSED, "wait until the live view of the level is ready"));
                 }
@@ -274,7 +284,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     return Err(err(code::REFUSED, why));
                 }
             }
-            enqueue(app, Request::Mode { play: want_play, here })?;
+            enqueue(app, if free { Request::Simulate } else { Request::Mode { play: want_play, here } })?;
             Ok(json!({"mode": if want_play { "play" } else { "edit" }, "requested": true}))
         }
         m::GAME_DISCONNECT => {

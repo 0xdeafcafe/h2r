@@ -62,7 +62,7 @@ microseconds over the last 150 successful captures, against a 150 µs budget. Th
 A game in a remote Live match refuses a subscription and closes an
 existing one on entry. The embedded service used by `--live-local`
 supports the mirror. For exact-tick comparison and a replay with and
-without a subscriber, use `scripts/check-live-mirror.py` with a gameplay
+without a subscriber, use `scripts/agent-hook live-mirror` with a gameplay
 snapshot and its matching input log. It prints the hash comparison,
 object count, byte rate and capture timings.
 

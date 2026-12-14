@@ -1,7 +1,7 @@
 # Halo 3's HUD on Halo 2's HUD path
 
 Status: Partly built (slice 13 of [import.md](import.md)). `chdt` and `chgd` read as typed tags; the player's and each weapon's HUD plan into Halo 2 `nhdt` widgets laid out as Halo 3's 4:3 view (shield meter at the top centre, grenades side by side at the top left, tracker at the bottom left, weapon panel at the top right, crosshair at the aim point); `h2 import halo3` stores them; the Spartan's biped and the Halo 3 weapons name them; the motion sensor's blips move to Halo 3's centre under the `halo3` HUD; the scoreboard is Halo 3's art fed as Halo 2's, named by the `halo3` sandbox's multiplayer globals. Static sprites and crosshairs draw baked in Halo 3's colours at rest. Not built: the meters' and texts' Halo 3 colours, animations and flashes, overshield layers, zoom-level widgets and messages.
-Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/apps/cmd-h1/src/h3_store_hud.rs` (the import step), `crates/engine/render-bridge/src/native_hud/{grenades,charge}.rs` (the grenade and charge seams), `crates/engine/sim-objects/src/hud_aux.rs`, `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
+Code: `crates/games/h3-map/src/defs/{chdt,chgd}.txt` (typed tags), `crates/games/h3-convert/src/hud.rs` (read, plan, write), `crates/games/h3-convert/src/characters.rs` (`spartan_biped` names the player HUD), `crates/games/h3-assets/src/ramp.rs` (meter ramps), `crates/games/h3-import/src/h3_store_hud.rs` (the import step), `crates/engine/render-bridge/src/native_hud/{grenades,charge}.rs` (the grenade and charge seams), `crates/engine/sim-objects/src/hud_aux.rs`, `crates/extensions/game-core/src/{hud,hud_swap}.rs` (style, sensor centre), `scripts/h3-plugin-to-def.py` (plugin to definition file).
 Tests: `h3-map/src/tag_tests.rs` (`disc_guardian_hud_tags_say_what_the_hud_is_made_of`), `h3-convert/src/hud_tests.rs`, `h3-convert/src/characters_tests.rs`, `h3-assets/src/ramp.rs`, `game-core/src/{hud,hud_swap_tests}.rs`.
 Switch: the sandbox file's `hud` ([asset-store.md](../h1/asset-store.md), "Settings"); no new environment switch.
 Evidence: [notes/2026-12-06-hud-evidence.md](notes/2026-12-06-hud-evidence.md).
@@ -97,6 +97,10 @@ For centred grenade counts, `hud::piece` places the ink at (8, 11) HUD pixels fr
 | C | `1` primary, `2` off hand, `4` backpack |
 
 Grenade selection controls the two grenade highlights. Other state words must admit an ordinary first-person multiplayer view. A gate that excludes that view appears by name in the loss report.
+
+A crosshair whose target word includes `weapon_crosshair_state.normal`
+uses its ordinary sprite with the same hand and zoom gates. Tracking-only
+and headshot-only overlays stay in the loss report.
 
 ### Meters
 

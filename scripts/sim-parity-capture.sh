@@ -30,7 +30,7 @@ name="${3:-$scenario-$(date +%Y%m%d-%H%M%S)}"
 h2=(h2 agent)
 
 field() {
-  python3 -I -c 'import json,sys; v=json.load(sys.stdin); print(v.get(sys.argv[1], v.get("result", {}).get(sys.argv[1], "")) if isinstance(v, dict) else "")' "$1"
+  jq -r --arg k "$1" 'if type == "object" then (if has($k) then .[$k] else .result[$k]? end) | if . == null then "" else . end else "" end'
 }
 
 echo "scenario $scenario on $(cut -f2 <<<"$row"): $(cut -f4 <<<"$row")"
@@ -42,7 +42,7 @@ fi
 echo "capturing $ticks ticks as $name: play the scenario now"
 while :; do
   status="$("${h2[@]}" sim.parity.status)"
-  [[ "$(field active <<<"$status")" == "True" ]] || break
+  [[ "$(field active <<<"$status")" == "true" ]] || break
   sleep 1
 done
 "${h2[@]}" input.stop >/dev/null || true

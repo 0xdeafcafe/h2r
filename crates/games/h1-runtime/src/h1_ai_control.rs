@@ -147,28 +147,7 @@ impl hooks::Feature for AiControl {
                 Ok(Flow::Continue)
             },
         );
-        b.raw().before(
-            &points::AI_UPDATE_BEHAVIORS,
-            "hold Halo 1 behaviour updates during the combat timer",
-            |call| {
-                if is_converted_campaign(call)
-                    && let Some(actor) = call.arg_u32("actor")
-                {
-                    let hold = {
-                        let guest = call.ctx.runtime().memory();
-                        actors::by_handle(&*guest, DatumHandle(actor))
-                            .and_then(|actor| {
-                                actor.map_or(Ok(false), |actor| timers::held(&*guest, actor))
-                            })
-                            .unwrap_or(false)
-                    };
-                    if hold {
-                        return call.ret(4).map(Flow::Return);
-                    }
-                }
-                Ok(Flow::Continue)
-            },
-        );
+        let _ = sim_bridge::sim_ai_host::BEHAVIOUR_HELD.set(behaviour_held);
         // A Rust caller of `265d30` (sim-ai's `f265d30_scored`) reaches the same bonus.
         let _ = sim_bridge::sim_ai_host::TARGET_SCORE_AFTER.set(rust_score_after);
         b.raw().after(
@@ -192,6 +171,15 @@ impl hooks::Feature for AiControl {
         b.snapshot(hooks::SnapshotPolicy::Stateless);
         Ok(())
     }
+}
+
+/// The same hold for both callers of the behaviour dispatcher.
+fn behaviour_held(m: &dyn GuestMemory, actor: u32) -> bool {
+    crate::health::loaded_map_name(m)
+        .is_ok_and(|name| crate::health::HALO1_LEVELS.contains(&name.as_str()))
+        && actors::by_handle(m, DatumHandle(actor))
+            .and_then(|actor| actor.map_or(Ok(false), |actor| timers::held(m, actor)))
+            .unwrap_or(false)
 }
 
 /// The `after` hook of `265d30` for a Rust caller: the same bonus on a converted campaign.

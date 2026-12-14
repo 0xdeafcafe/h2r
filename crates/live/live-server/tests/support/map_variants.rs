@@ -1,7 +1,7 @@
 //! Both homes execute these requests against their own event store: a
 //! signed-in account publishes a Forge map variant, anyone reads it by id,
 //! by base map and in the author's list, and the author takes it down
-//! (docs/live/live-server/api/live-api.md, "Map variants"). The native
+//! (docs/live/live-server/api/live-api-rules.md, "Map variants"). The native
 //! server runs it on SQLite, the Worker on its SQL store, and both must
 //! answer the same fields.
 use axum::{

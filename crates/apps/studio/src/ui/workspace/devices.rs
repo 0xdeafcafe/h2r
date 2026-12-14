@@ -114,21 +114,16 @@ impl Panel {
             return;
         }
 
-        let wide = width >= 770.;
-        let height = ui.content_region_avail()[1].max(310.);
-        if wide {
+        if width >= 770. {
             let left = (width * 0.59).floor();
-            ui.child_window("##device-settings")
-                .size([left, height])
-                .build(ui, || self.form(ui, dialogs));
-            ui.same_line_with_spacing(0., 14.);
-            let _pad = ui.push_style_var(StyleVar::WindowPadding([18., 15.]));
-            let _round = ui.push_style_var(StyleVar::ChildRounding(8.));
+            theme::panel_pane(ui, "##device-settings", left, WindowFlags::empty(), || {
+                self.form(ui, dialogs);
+            });
+            ui.same_line();
             let _fill = ui.push_style_color(dear_imgui_rs::StyleColor::ChildBg, theme::INPUT);
-            ui.child_window("##device-review")
-                .size([0., height])
-                .child_flags(dear_imgui_rs::ChildFlags::ALWAYS_USE_WINDOW_PADDING)
-                .build(ui, || self.review(ui, app, fonts));
+            theme::panel_pane(ui, "##device-review", 0.0, WindowFlags::empty(), || {
+                self.review(ui, app, fonts);
+            });
         } else {
             self.form(ui, dialogs);
             ui.separator();

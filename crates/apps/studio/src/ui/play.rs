@@ -44,6 +44,7 @@ const LAUNCH_POPUP: &str = "Launch";
 pub(crate) enum WalkPick {
     Plain,
     Superbounce,
+    Simulate,
 }
 
 impl WalkPick {
@@ -70,6 +71,13 @@ fn walk_rows(on: bool) -> Vec<super::controls::MenuRow<WalkPick>> {
         )
         .current(on)
         .row(),
+        MenuItem::new(
+            WalkPick::Simulate,
+            "simulate-here",
+            icon::PLAY,
+            "Simulate",
+            "Run the level with the free camera. Edit freezes it again.",
+        ).row(),
     ]
 }
 
@@ -379,6 +387,10 @@ impl PlayUi {
     /// A pick of the Walk here split button's list: walk with or without
     /// Superbounce, which stays the choice for the next click and G.
     pub(super) fn walk_pick(&mut self, app: &mut App, pick: WalkPick, at: Option<scenario_edit::geometry::Vec3>) {
+        if pick == WalkPick::Simulate {
+            self.play.request(Request::Simulate);
+            return;
+        }
         app.pairing.superbounce = pick.superbounce();
         self.walk_here(app, at);
     }
@@ -487,6 +499,13 @@ impl PlayUi {
                     "Resume control from this tick (P) or move your character to the camera (Shift+P)"
                 });
             }
+            if self.play.sim_paused() {
+                ui.same_line();
+                if super::controls::ghost(ui, "Simulate", "simulate-paused") {
+                    self.play.request(Request::Simulate);
+                }
+                ui.set_item_tooltip("Resume the level with the free camera");
+            }
             possession::menu(ui, app, self.play.is_playing(app));
             if app.pairing.walkthrough {
                 ui.same_line();
@@ -503,11 +522,11 @@ impl PlayUi {
         } else {
             "A Spartan at the camera's spot; G over the World walks at the cursor"
         });
-        // Its ▾ list: Walk here, and Walk here with Superbounce.
+        // Run the level from the editor camera or take control of a player.
         ui.same_line_with_spacing(0.0, 2.0);
         let walk_picked = {
             let _off = ui.begin_disabled_with_cond(walk_off.is_some());
-            super::controls::menu(ui, "", "walk-here-menu", "Walk here and Superbounce")
+            super::controls::menu(ui, "", "walk-here-menu", "Walk here or simulate")
                 .and_then(|_list| super::controls::rich_rows(ui, &walk_rows(app.pairing.superbounce), false))
         };
         if let Some(pick) = walk_picked {
@@ -1160,16 +1179,14 @@ impl PlayUi {
 mod walk_split_tests {
     use super::*;
 
-    /// The split button's list has the plain walk and the Superbounce walk,
-    /// the one in effect marked; a pick sets the pairing flag and asks the
-    /// one `Walk here` request, the flag and request unchanged otherwise.
+    /// Only a walk changes the persistent Superbounce choice.
     #[test]
     fn the_walk_here_list_walks_with_or_without_superbounce() {
         use super::super::controls::MenuRow;
         let titles = |on| -> Vec<String> {
             walk_rows(on).into_iter().filter_map(|r| if let MenuRow::Item(i) = r { Some(i.title) } else { None }).collect()
         };
-        assert_eq!(titles(false), ["Walk here", "Walk here with Superbounce"]);
+        assert_eq!(titles(false), ["Walk here", "Walk here with Superbounce", "Simulate"]);
         assert!(!WalkPick::Plain.superbounce() && WalkPick::Superbounce.superbounce());
 
         let mut app = App::new();
@@ -1178,6 +1195,9 @@ mod walk_split_tests {
         ui.walk_pick(&mut app, WalkPick::Superbounce, Some([1.0, 2.0, 3.0]));
         assert!(app.pairing.superbounce);
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(Some([1.0, 2.0, 3.0])))));
+        ui.walk_pick(&mut app, WalkPick::Simulate, None);
+        assert!(app.pairing.superbounce);
+        assert!(matches!(ui.play.queued_last(), Some(Request::Simulate)));
         ui.walk_pick(&mut app, WalkPick::Plain, None);
         assert!(!app.pairing.superbounce);
         assert!(matches!(ui.play.queued_last(), Some(Request::WalkHere(None))));

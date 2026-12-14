@@ -44,7 +44,7 @@ const (
 	tick  = 2 * time.Second
 )
 
-// The coordinator's worktrees (scripts/lane-no-wait.py keeps the same set).
+// The coordinator's worktrees.
 var coordinatorWorktrees = map[string]bool{"d3d-frame-tail": true, "coord-integ": true}
 
 func cacheDir() string {

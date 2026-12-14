@@ -113,6 +113,34 @@ fn a_function_the_table_does_not_list_is_not_checked() {
 }
 
 #[test]
+fn campaign_entry_checks_keep_inputs_and_exclude_saves_and_scratch_space() {
+    let enter = GuestCall::new(0x000b_8600).args([0x10002, 0]);
+    assert_eq!(missing(enter.target, set_by(&enter)).own, 0);
+    for (target, required) in [
+        (0x000b_8600, 0),
+        (0x000c_cff0, 0),
+        (0x0010_86e0, EAX),
+        (0x0010_87c0, EAX),
+        (0x0014_b360, ECX | EDX | EBX | EDI),
+        (0x0014_f820, 0),
+        (0x0018_8980, 0),
+        (0x001c_7bb0, 0),
+    ] {
+        assert_eq!(missing(target, 0).own, required, "{target:#x}");
+        assert_ne!(not_needed(target), 0, "{target:#x}");
+    }
+}
+
+#[test]
+fn animation_transition_requires_the_name_and_manager_but_not_saved_registers() {
+    let target = 0x001c_d070;
+    let call = GuestCall::new(target).eax(0x11).ecx(0x200).args([1, 2, 3, 4, 5]);
+    assert_eq!(missing(target, set_by(&call)), LiveIn::default());
+    assert_eq!(missing(target, ECX).own, EAX);
+    assert_eq!(missing(target, EAX).own, ECX);
+}
+
+#[test]
 fn the_table_is_sorted_and_its_masks_nest() {
     assert!(table::TABLE.windows(2).all(|w| w[0].0 < w[1].0), "the table is sorted by callee, once each");
     for &(f, own, deep, all) in table::TABLE {

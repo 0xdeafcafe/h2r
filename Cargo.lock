@@ -1631,20 +1631,16 @@ dependencies = [
  "h1-assets",
  "h1-campaign",
  "h1-convert",
+ "h1-import",
  "h1-map",
- "h1-objects",
  "h1-store",
- "h3-assets",
  "h3-convert",
- "h3-map",
- "h3-tags",
+ "h3-import",
  "hs",
- "level-packs",
  "libc",
  "map",
  "serde_json",
  "sha2 0.10.9",
- "sky-clouds",
  "studio-proto",
  "tag-defs-data",
  "tags",
@@ -1717,17 +1713,22 @@ dependencies = [
  "gfx",
  "gltf",
  "h1-assets",
+ "h1-contract",
  "h1-objects",
+ "h3-tags",
  "hs",
  "input",
  "kernel",
  "level-packs",
+ "level-store",
  "light-bake",
  "live-hle",
  "live-proto",
  "live-server",
  "map",
  "map-pack",
+ "mappack-layout",
+ "meshopt",
  "native-render",
  "png 0.18.1",
  "rules",
@@ -1863,6 +1864,7 @@ version = "0.1.0"
 dependencies = [
  "content-hash",
  "host-dirs",
+ "hostfs",
  "map",
  "png 0.18.1",
  "serde",
@@ -3731,6 +3733,7 @@ dependencies = [
  "gfx",
  "guest-layout",
  "hooks",
+ "hostfs",
  "hot-render",
  "hot-tags",
  "hs",
@@ -4424,6 +4427,7 @@ dependencies = [
  "h1-map",
  "h1-objects",
  "h1-tags",
+ "hostfs",
  "hs",
  "map",
  "mopp",
@@ -4457,6 +4461,7 @@ dependencies = [
  "h1-contract",
  "h1-map",
  "h1-store",
+ "hostfs",
  "iced-x86",
  "map",
  "mopp",
@@ -4479,10 +4484,37 @@ dependencies = [
 ]
 
 [[package]]
+name = "h1-import"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "assets",
+ "content",
+ "content-hash",
+ "h1-assets",
+ "h1-campaign",
+ "h1-convert",
+ "h1-map",
+ "h1-objects",
+ "h1-store",
+ "hostfs",
+ "map",
+ "sha2 0.10.9",
+ "tag-defs-data",
+ "tags",
+ "tempfile",
+ "thiserror 2.0.21",
+ "timeline",
+ "vfs",
+ "xiso",
+]
+
+[[package]]
 name = "h1-map"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "hostfs",
  "sha2 0.10.9",
  "thiserror 2.0.21",
  "timeline",
@@ -4594,6 +4626,7 @@ name = "h1-store"
 version = "0.1.0"
 dependencies = [
  "h1-map",
+ "hostfs",
  "level-sources",
  "level-store",
  "map",
@@ -4814,6 +4847,37 @@ dependencies = [
  "weapon-glyph",
  "wgpu",
  "xbe",
+ "xiso",
+]
+
+[[package]]
+name = "h3-import"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
+ "h1-assets",
+ "h1-campaign",
+ "h1-convert",
+ "h1-import",
+ "h1-map",
+ "h1-objects",
+ "h1-store",
+ "h3-assets",
+ "h3-convert",
+ "h3-map",
+ "h3-tags",
+ "hostfs",
+ "level-packs",
+ "map",
+ "sha2 0.10.9",
+ "sky-clouds",
+ "tag-defs-data",
+ "tags",
+ "tempfile",
+ "timeline",
+ "toml 0.9.12+spec-1.1.0",
+ "workspace",
  "xiso",
 ]
 
@@ -5068,6 +5132,10 @@ dependencies = [
  "libc",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "hostfs"
+version = "0.1.0"
 
 [[package]]
 name = "hot-render"
@@ -5977,6 +6045,7 @@ version = "0.1.0"
 dependencies = [
  "content",
  "content-hash",
+ "hostfs",
  "serde",
  "serde_yaml_ng",
  "thiserror 2.0.21",
@@ -5998,6 +6067,7 @@ dependencies = [
 name = "level-store"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "map",
  "serde",
  "sha2 0.10.9",
@@ -6509,9 +6579,18 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "cli-common",
- "content",
  "kernel",
+ "mappack-layout",
  "vfs",
+ "xiso",
+]
+
+[[package]]
+name = "mappack-layout"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "content",
  "xiso",
 ]
 
@@ -10896,6 +10975,7 @@ dependencies = [
 name = "tag-repo-build"
 version = "0.1.0"
 dependencies = [
+ "hostfs",
  "map",
  "sha2 0.10.9",
  "tag-defs-data",
@@ -10920,6 +11000,7 @@ version = "0.1.0"
 dependencies = [
  "content-hash",
  "flate2",
+ "hostfs",
  "map",
  "sha2 0.10.9",
  "tag-defs-data",
@@ -11908,6 +11989,7 @@ dependencies = [
  "content",
  "content-hash",
  "host-dirs",
+ "hostfs",
  "libc",
  "mem-watch",
  "memmap2",
@@ -12321,6 +12403,7 @@ name = "weapon-glyph"
 version = "0.1.0"
 dependencies = [
  "font",
+ "hostfs",
 ]
 
 [[package]]
@@ -12328,15 +12411,20 @@ name = "web-runtime"
 version = "0.1.0"
 dependencies = [
  "agent",
+ "anyhow",
  "audio",
  "background",
  "bink-hle",
+ "content",
  "dsound",
  "game",
  "gfx",
  "guest-layout",
+ "h1-import",
  "h1-runtime",
+ "h3-import",
  "hooks",
+ "hostfs",
  "input",
  "ir",
  "kernel",
@@ -12344,13 +12432,17 @@ dependencies = [
  "live-net",
  "live-proto",
  "logging",
+ "map",
+ "mappack-layout",
  "native-render",
  "render-bridge",
  "runtime",
  "serde_json",
  "settings",
  "tag-defs-data",
+ "tag-repo-build",
  "tags",
+ "tempfile",
  "timeline",
  "vfs",
  "wasm-bindgen",
@@ -12363,6 +12455,7 @@ dependencies = [
  "x87",
  "xapi",
  "xbe",
+ "xiso",
 ]
 
 [[package]]
@@ -13292,6 +13385,7 @@ dependencies = [
  "gfx",
  "h1-convert",
  "h1-tags",
+ "hostfs",
  "hud-kit-core",
  "indexmap",
  "level-packs",
@@ -13537,8 +13631,10 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "host-dirs",
+ "regex",
  "serde",
  "serde_json",
+ "toml 0.9.12+spec-1.1.0",
 ]
 
 [[package]]

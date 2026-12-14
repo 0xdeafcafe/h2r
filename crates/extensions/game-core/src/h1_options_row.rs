@@ -1,4 +1,4 @@
-//! The "Sandbox..." row on a multiplayer custom game's Game Setup dialog,
+//! The "Sandbox Options" row on a multiplayer custom game's Game Setup dialog,
 //! next to its map and game type, for every map; and the page it opens
 //! (`crate::h1_options::page`, docs/games/h1/asset-store.md "Settings").
 //! The row's text and its

@@ -9,13 +9,10 @@ on:
 permissions:
   contents: read
 
-# push to master also publishes the zip to the rolling `windows-latest`
-# prerelease (as editors.yml does `editors-latest`).
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # A push to master waits for the run before it rather than ending it: master
-  # moves faster than a run takes, and the rolling release needs one to finish.
+  # moves faster than a run takes, and a run has to finish to report anything.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -96,7 +93,7 @@ jobs:
           cargo test --locked -p recomp --features desktop-runtime --lib windows_auto_without_clang_builds_the_fast_tier -- --nocapture
           exit $LASTEXITCODE
 
-  # The zip people download: release-profile h2.exe and h2-editor.exe, and
+  # The packaged build, kept as a run artifact and not published: release-profile h2.exe and h2-editor.exe, and
   # the lld-link that links the fast tier's module. Starts with no LLVM on
   # PATH.
   package:
@@ -140,32 +137,3 @@ jobs:
           name: h2recomp-windows-x64
           path: h2recomp-windows-x64.zip
           if-no-files-found: error
-
-  # Master only: the rolling release the zip is downloaded from. The tag
-  # moves to this commit; the asset is replaced.
-  release:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: [desktop, package]
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: h2recomp-windows-x64
-          path: dist
-      - name: Create or move the windows-latest release
-        run: |
-          if gh release view windows-latest >/dev/null 2>&1; then
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/windows-latest" -f sha="$GITHUB_SHA" -F force=true
-          else
-            gh release create windows-latest --target "$GITHUB_SHA" --prerelease \
-              --title "Windows x64 (latest)" \
-              --notes "h2.exe and h2-editor.exe for Windows 10 or later, rebuilt on each push to master. Unzip, then run h2.exe play with your own disc (docs/apps/app/windows.md)."
-          fi
-      - name: Upload the asset
-        run: gh release upload windows-latest dist/h2recomp-windows-x64.zip --clobber

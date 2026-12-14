@@ -20,7 +20,11 @@ extract`; nothing of it is in this repo). Clients must work without it.
   manifest's `maps` ([live-art.md](../art/live-art.md)), 404 likewise. Converted
   Halo 1 maps are there too, keyed by the name games report them by
   (`h1_<map>`, or the level's), their entries marked `"game": "halo1"` with
-  a `"name"`.
+  a `"name"`; store levels likewise as `halo1_<stem>` and `halo3_<stem>`
+  with `"game": "halo3"` for Halo 3's. The web tries a reported map's own
+  stem first, then `halo1_`, `h1_` and `halo3_` (`web/src/map/views.ts`
+  `stemCandidates`), so games recorded under a bare stem still find their
+  level.
 
 ```json
 { "version": 1,

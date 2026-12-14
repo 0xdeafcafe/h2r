@@ -6,6 +6,8 @@ license.workspace = true
 description = "Halo 1 campaign levels converted to Halo 2 v8 maps (docs/games/h1/campaign/campaign.md)"
 
 [dependencies]
+# The data root's file system: std::fs natively, the page's in the browser (docs/formats/hostfs/hostfs.md).
+hostfs.workspace = true
 # The campaign manifest a converted level is listed in.
 content.workspace = true
 engine = { path = "../../engine/engine" }

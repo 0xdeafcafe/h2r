@@ -264,6 +264,10 @@ role is the VM's mask alone, and the engine's Juggernaut role setter
 viewers on the Live actor channel receive the membership and trait bits
 with the selected script’s prefix. [Actor replication](../../live/actor-net/ai-networking.md).
 
+On the authority, a live scripted spawn rule takes precedence. Without one, `rules/world/spawns.rs` pairs each starting location’s four game types at `+0x14` with its four spawn phases at `+0x1c`. Any matching pair admits the location.
+
+The seven retail modes use the executing script’s type and the player’s first-spawn flag at `+2` bit 3. A blank row is unrestricted. Other script types, or a map with no eligible location, keep the engine’s own pick.
+
 `spawn_areas(team, label, n)` and `spawn_near(team, zone, n)`
 (`rules/world/spawns.rs`) set the team's spawn rule, which the VM keeps
 in its state (`rules::vm::Spawns`, so checkpoints, snapshots and films
@@ -274,12 +278,13 @@ passes its free-spot test `SPAWN_LOCATION_FREE` (`0x23bb70`), which
 nothing else calls. As the chooser starts, the feature reads the
 spawning player's (ECX) team rule; the free-spot test then answers AL 0
 for each location outside it, so the chooser picks among the rule's
-locations by its own weights and draws. `spawn_areas` keeps the starting
+locations by its own weights and draws.
+
+`spawn_areas` keeps the starting
 locations labelled `label` and numbered `n`; `spawn_near` keeps the `n`
 (at most 255) nearest the zone's middle (a flag's position, a hill's
 corners' mean), the lower index first on a tie, and `none` or an `n` of
-0 lifts the team's rule. A rule the map has no location for leaves the
-engine's own pick. With every location of a rule stood on, the chooser
+0 lifts the team's rule. With every location of a rule stood on, the chooser
 finds none, and the engine retries the spawn each tick until one is
 free. The host's census has no Forge document at a game's start, so a
 retail map's starting locations carry no label and the start gate

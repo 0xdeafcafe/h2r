@@ -20,7 +20,10 @@
 //! other maps' copies check their headers as dependencies, so dropping one
 //! mid-session could fail unrelated loads.
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::Duration,
 };
 use timeline::host_clock::Instant;
@@ -240,10 +243,30 @@ pub fn candidates<M: Gm>(m: &M) -> Vec<(u32, String)> {
     let Some(current) = idle(m) else {
         return Vec::new();
     };
+    // A level change is reported once per file. An inactive duplicate
+    // must not consume the report while the current slot still needs it.
+    let active = SLOTS.contains(&current)
+        .then(|| path_at(m, current))
+        .flatten()
+        .and_then(|p| slot_file(&p));
     SLOTS
         .iter()
         .filter(|&&s| s != current)
         .filter_map(|&s| Some((s, slot_file(&path_at(m, s)?)?)))
+        .filter(|(_, file)| active.as_ref() != Some(file))
+        .collect()
+}
+
+/// The level backend reports a change once per path, even when more than
+/// one campaign slot names it. Apply that answer to every matching record.
+fn stale_slots(
+    slots: Vec<(u32, String)>,
+    mut changed: impl FnMut(&str) -> bool,
+) -> Vec<(u32, String)> {
+    let mut seen = std::collections::BTreeMap::new();
+    slots
+        .into_iter()
+        .filter(|(_, file)| *seen.entry(file.clone()).or_insert_with(|| changed(file)))
         .collect()
 }
 
@@ -260,37 +283,49 @@ pub fn drop_slot<M: Gm>(m: &mut M, slot: u32, file: &str) -> bool {
     m.wr(RECORDS + slot * STRIDE + HEADER, &[0; HEADER_LEN])
 }
 
-/// The slots a game being queued may find stale ([`retire_keys`]): every
-/// multiplayer and campaign slot (3, 4, 5) holding a map file, the current
-/// map's included, with the file each was copied from; none while a copy
-/// is in flight. The current slot counts here because the queued game may
-/// be the same level: the copier would find its path and reuse the copy
-/// without opening the source (`0x214a60`), so a level whose build moved
-/// (another sandbox, docs/games/h1/asset-store.md "Settings") would run
-/// the old copy's tags under the new build's entry and renderer source.
-pub fn queued_candidates<M: Gm>(m: &M) -> Vec<(u32, String)> {
-    if idle(m).is_none() {
-        return Vec::new();
+/// Only the destination can have its resident header written by a copy.
+/// State 7 selects it at 0x214477 and clears it at 0x214485, in one
+/// main-thread step. Earlier states have no destination. The full-header
+/// sweep and explicit editor reloads still require the entire copier idle.
+fn protected_slot<M: Gm>(m: &M) -> Option<Option<u32>> {
+    m.u32(CURRENT)?;
+    match m.u32(STATE)? {
+        0..=7 => Some(None),
+        8..=19 => {
+            let slot = m.u32(crate::map_copy_direct::addr::SLOT)?;
+            (slot < 6).then_some(Some(slot))
+        }
+        _ => None,
     }
+}
+
+/// A menu prefetch must not block retirement of the other path keys.
+/// Include the running slot so a same-level restart sees the new build.
+pub fn queued_candidates<M: Gm>(m: &M) -> Vec<(u32, String)> {
+    let Some(protected) = protected_slot(m) else {
+        return Vec::new();
+    };
     SLOTS
         .iter()
+        .filter(|&&s| Some(s) != protected)
         .filter_map(|&s| Some((s, slot_file(&path_at(m, s)?)?)))
         .collect()
 }
 
 /// Clears the first byte of the path key of each of `stale` (slot, file)
-/// whose slot still holds that file while the copy machine is idle, as a
-/// reload's [`RetiredReloadKeys::retire`] does: the next request for the
+/// whose stable slot still holds that file. As with a reload's
+/// [`RetiredReloadKeys::retire`], the next request for the
 /// map misses and copies it afresh through the VFS. The cache file, the
 /// slot handle and the rest of the header stay, so the running map plays
 /// on until its transition. The slots retired.
 pub fn retire_keys<M: Gm>(m: &mut M, stale: &[(u32, String)]) -> Vec<u32> {
-    if idle(m).is_none() {
+    let Some(protected) = protected_slot(m) else {
         return Vec::new();
-    }
+    };
     let mut retired = Vec::new();
     for (slot, file) in stale {
         if !SLOTS.contains(slot)
+            || Some(*slot) == protected
             || path_at(m, *slot).and_then(|p| slot_file(&p)).as_deref() != Some(file.as_str())
         {
             continue;
@@ -300,6 +335,32 @@ pub fn retire_keys<M: Gm>(m: &mut M, stale: &[(u32, String)]) -> Vec<u32> {
         }
     }
     retired
+}
+
+/// Keep guest memory and the VFS in separate lock scopes.
+fn retire_changed(rt: &runtime::Runtime, vfs: &Mutex<vfs::Vfs>) {
+    let candidates = queued_candidates(&*rt.memory());
+    if candidates.is_empty() {
+        return;
+    }
+    let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
+    let stale = stale_slots(candidates, |file| v.map_changed(file));
+    drop(v);
+    if stale.is_empty() {
+        return;
+    }
+    let retired = retire_keys(&mut *rt.memory(), &stale);
+    for (slot, file) in stale {
+        if retired.contains(&slot) {
+            logging::info!(
+                target: "map_slots", "{file} changed since it was copied; slot {slot}'s key retired, the queued game copies it again"
+            );
+        } else {
+            logging::warn!(
+                target: "map_slots", "{file} changed since it was copied; slot {slot}'s key not retired, the queued game may reuse the old copy"
+            );
+        }
+    }
 }
 
 pub const FEATURE: &str = "map-slots";
@@ -343,10 +404,7 @@ impl hooks::Feature for MapSlots {
                 let start = timeline::phase::enabled().then(timeline::now_ns);
                 let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
                 let acquired = start.map(|_| timeline::now_ns());
-                let stale: Vec<_> = candidates
-                    .into_iter()
-                    .filter(|(_, file)| v.map_changed(file))
-                    .collect();
+                let stale = stale_slots(candidates, |file| v.map_changed(file));
                 drop(v);
                 if let Some((start, acquired)) = start.zip(acquired) {
                     use timeline::phase::{count, Counter};
@@ -374,38 +432,35 @@ impl hooks::Feature for MapSlots {
         // current one included, so a load of the same level under another
         // sandbox copies the new build instead of reusing the old copy.
         let vfs = Arc::clone(&self.vfs);
+        let pending = Arc::new(AtomicBool::new(false));
+        let queued = Arc::clone(&pending);
         b.raw().before(
             &hooks::points::OPTIONS_QUEUE,
             "retire changed maps' keys",
             move |c| {
                 // Guest memory and the VFS are never held together.
                 let rt = Arc::clone(c.ctx.runtime());
-                let candidates = queued_candidates(&*rt.memory());
-                if candidates.is_empty() {
-                    return Ok(hooks::Flow::Continue);
-                }
-                let mut v = vfs.lock().unwrap_or_else(|e| e.into_inner());
-                let stale: Vec<_> = candidates
-                    .into_iter()
-                    .filter(|(_, file)| v.map_changed(file))
-                    .collect();
-                drop(v);
-                if stale.is_empty() {
-                    return Ok(hooks::Flow::Continue);
-                }
-                let retired = retire_keys(&mut *rt.memory(), &stale);
-                for (slot, file) in stale {
-                    if retired.contains(&slot) {
-                        logging::info!(
-                            target: "map_slots", "{file} changed since it was copied; slot {slot}'s key retired, the queued game copies it again"
-                        );
-                    } else {
-                        logging::warn!(
-                            target: "map_slots", "{file} changed since it was copied; slot {slot}'s key not retired, the queued game may reuse the old copy"
-                        );
+                queued.store(idle(&*rt.memory()).is_none(), Ordering::Release);
+                retire_changed(&rt, &vfs);
+                Ok(hooks::Flow::Continue)
+            },
+        );
+        // A queue during a copy also needs to check the key the copier
+        // publishes. Do this on its first idle return, before the next
+        // status lookup, even when campaign play skips the periodic sweep.
+        let vfs = Arc::clone(&self.vfs);
+        b.raw().after(
+            &hooks::points::CACHE_COPY_STEP,
+            "check the map keys deferred by a copy",
+            move |c| {
+                if pending.load(Ordering::Acquire) {
+                    let rt = c.ctx.runtime();
+                    let ready = idle(&*rt.memory()).is_some();
+                    if ready && pending.swap(false, Ordering::AcqRel) {
+                        retire_changed(rt, &vfs);
                     }
                 }
-                Ok(hooks::Flow::Continue)
+                Ok(())
             },
         );
         // Its throttle is wall-clock time, not machine state; which package
@@ -699,8 +754,49 @@ mod tests {
         assert!(candidates(&Fake::default()).is_empty());
     }
 
-    /// The current slot is a candidate for a queued game; a busy copier,
-    /// a slot refilled since the look and slots 0-2 are never retired.
+    #[test]
+    fn a_campaign_prefetch_protects_only_its_destination_until_idle() {
+        let mut paths = PATHS;
+        paths[5] = r"d:\maps\halo3_010_jungle.map";
+        let mut m = world(2, paths);
+        let old = m.0.clone();
+        m.set_u32(STATE, 2);
+        let asked = queued_candidates(&m);
+        assert_eq!(asked.len(), 3, "before slot selection");
+        // The copier selects slot 4 between reading and retiring the keys.
+        m.set_u32(STATE, 12);
+        m.set_u32(crate::map_copy_direct::addr::SLOT, 4);
+        assert_eq!(retire_keys(&mut m, &asked), vec![3, 5]);
+        assert!(queued_candidates(&m).is_empty());
+        let mut expected = Fake(old);
+        expected.set_u32(STATE, 12);
+        expected.set_u32(crate::map_copy_direct::addr::SLOT, 4);
+        for slot in [3, 5] {
+            expected.wr(RECORDS + slot * STRIDE + HEADER + PATH, &[0]);
+        }
+        assert_eq!(m.0, expected.0, "only the two other key bytes change");
+        m.set_u32(STATE, 0);
+        assert_eq!(queued_candidates(&m), vec![(4, disc("01a_tutorial"))]);
+    }
+
+    #[test]
+    fn one_change_report_retires_both_resident_campaign_keys() {
+        let mut paths = PATHS;
+        paths[3] = "";
+        paths[5] = paths[4];
+        let mut m = world(4, paths);
+        assert!(candidates(&m).is_empty(), "defer the active file's duplicate");
+        let mut reports = 0;
+        let stale = stale_slots(queued_candidates(&m), |_| {
+            reports += 1;
+            reports == 1
+        });
+        assert_eq!(reports, 1);
+        assert_eq!(retire_keys(&mut m, &stale), vec![4, 5]);
+    }
+
+    /// The current slot is a candidate for a queued game. The destination,
+    /// a refilled slot and slots 0-2 are never retired.
     #[test]
     fn a_queued_game_retires_only_idle_slots_still_holding_their_file() {
         let m = world(3, PATHS);
@@ -709,8 +805,10 @@ mod tests {
             vec![(3, disc("lockout")), (4, disc("01a_tutorial"))]
         );
         let mut busy = world(3, PATHS);
-        busy.set_u32(STATE, 2);
-        assert!(queued_candidates(&busy).is_empty());
+        busy.set_u32(STATE, 11);
+        assert!(queued_candidates(&busy).is_empty(), "unreadable destination");
+        busy.set_u32(crate::map_copy_direct::addr::SLOT, 3);
+        assert_eq!(queued_candidates(&busy), vec![(4, disc("01a_tutorial"))]);
         assert!(retire_keys(&mut busy, &[(3, disc("lockout"))]).is_empty());
 
         let mut m = world(3, PATHS);
@@ -883,14 +981,16 @@ mod tests {
                 vfs.close(h).unwrap();
                 assert_eq!(copies[&3], build(1));
             }
-            // The queue's hook, as the feature runs it.
-            let candidates = queued_candidates(&m);
-            let stale: Vec<_> = candidates
-                .into_iter()
-                .filter(|(_, f)| v.lock().unwrap().map_changed(f))
-                .collect();
+            // A menu prefetch in slot 5 does not make the old slot 3
+            // image safe to reuse. The queued game still needs a fresh copy.
+            if i == 2 {
+                m.set_u32(STATE, 11);
+                m.set_u32(crate::map_copy_direct::addr::SLOT, 5);
+            }
+            let stale = stale_slots(queued_candidates(&m), |f| v.lock().unwrap().map_changed(f));
             assert_eq!(stale, vec![(3, file.clone())], "{sandbox}");
             assert_eq!(retire_keys(&mut m, &stale), vec![3]);
+            m.set_u32(STATE, 0);
             request(&mut m, &mut copies, &v, 3, path);
             let want = build(i as u8 + 1);
             assert_eq!(copies[&3], want, "the copy under {sandbox}");

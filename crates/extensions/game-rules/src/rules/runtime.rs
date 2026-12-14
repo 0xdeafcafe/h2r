@@ -1014,22 +1014,25 @@ impl Runtime {
         }
     }
 
-    /// The starting locations the spawn of player `handle` (the chooser's
-    /// ECX) may pick, by its team's spawn rule (`super::world::spawns`):
-    /// none while no script makes the game's rules here, when the team has
-    /// no rule, or when the map has none of the rule's locations.
+    /// The chooser's ECX is the player handle. A live scripted team
+    /// rule takes precedence over the scenario's game and spawn types.
     pub fn spawn_filter(&self, m: &dyn GuestMemory, handle: u32) -> Option<super::world::spawns::Filter> {
+        use super::world::spawns;
         let r = self.running().filter(|r| r.authority == Some(true))?;
-        let slot = (handle & 0xffff) as u8;
-        let team = read_players(m)
-            .ok()?
-            .into_iter()
-            .find(|(p, _)| p.slot == slot)?
-            .0
-            .team;
-        let rule = r.vm.spawn_rule(team)?;
-        let starts = super::world::spawns::starts(m).ok()?;
-        super::world::spawns::filter(Some(rule), &starts, &r.table, &r.zones)
+        let players = guest_layout::view::players::array(m).ok()??;
+        let player = players.get_absolute(m, (handle & 0xffff) as i32).ok()??;
+        if !player.listed(m).ok()? {
+            return None;
+        }
+        let team = player.team(m).ok()? as u8;
+        let starts = spawns::starts(m).ok()?;
+        if let Some(filter) = spawns::filter(r.vm.spawn_rule(team), &starts, &r.table, &r.zones) {
+            return Some(filter);
+        }
+        // The pending first spawn bit stays set until a spawn succeeds
+        // (player +2 bit 3, docs/live/coop/live-coop-join.md).
+        let initial = player.flags(m).ok()? & 8 != 0;
+        spawns::scenario_filter(m, &starts, r.vm.ir().header.game_type, initial).ok()?
     }
 
     /// The body player `handle` (`PLAYER_SPAWN`'s argument) spawns in, by

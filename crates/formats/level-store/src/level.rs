@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 
+use hostfs::PathExt as _;
 use map::FourCC;
 use serde::{Deserialize, Serialize};
 use tags::repo::TagKey;
@@ -145,7 +146,7 @@ impl LevelInfo {
 /// first of [`PREVIEW_FILES`] that is a file, `None` when the level has none.
 pub fn preview_path(game_dir: &std::path::Path, stem: &str) -> Option<std::path::PathBuf> {
     let dir = level_dir(game_dir, stem);
-    PREVIEW_FILES.iter().map(|f| dir.join(f)).find(|p| p.is_file())
+    PREVIEW_FILES.iter().map(|f| dir.join(f)).find(|p| p.fs_is_file())
 }
 
 /// One level the store holds: what the build on load starts from.
@@ -246,7 +247,7 @@ impl LevelEntry {
     /// [`LevelEntry::read`] of `game`'s store folder.
     pub fn read_in(game: Game, root: &std::path::Path, stem: &str) -> Result<Option<Self>, Error> {
         let file = root.join(game.dir()).join("levels").join(format!("{stem}.toml"));
-        match std::fs::read_to_string(&file) {
+        match hostfs::read_to_string(&file) {
             Ok(text) => Self::from_toml(&file.display().to_string(), &text).map(Some),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(Error::Corrupt {
@@ -270,7 +271,7 @@ impl LevelEntry {
 
     /// [`LevelEntry::list`] of `game`'s store folder.
     pub fn list_in(game: Game, root: &std::path::Path) -> Vec<Self> {
-        let Ok(dir) = std::fs::read_dir(root.join(game.dir()).join("levels")) else {
+        let Ok(dir) = hostfs::read_dir(root.join(game.dir()).join("levels")) else {
             return Vec::new();
         };
         let mut out: Vec<Self> = dir

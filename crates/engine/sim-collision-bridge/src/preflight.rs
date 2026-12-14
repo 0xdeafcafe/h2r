@@ -72,15 +72,61 @@ pub trait CollisionMemory: Memory {
     fn writable(&self, addr: u32, len: u32) -> bool;
 }
 
+static CACHE_SPANS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Lab control for repeated validation of large collision source ranges.
+pub fn set_cache_spans(enabled: bool) {
+    CACHE_SPANS.store(enabled, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// BSP blocks can cover hundreds of pages. Cache address translations
+/// only, never bytes or the result of an overlap test. A layout ID changes
+/// on remap or protection change. Traps always take the checked path.
+fn large_spans(g: &Guest, addr: u32, len: u32) -> Option<Spans> {
+    type Entry = ((u64, u32, u32), Spans);
+    thread_local! {
+        static CACHE: std::cell::RefCell<[Option<Entry>; 64]> =
+            const { std::cell::RefCell::new([const { None }; 64]) };
+    }
+    let key = (g.write_watch_epoch().0, addr, len);
+    let slot = ((addr ^ len.rotate_left(13)).wrapping_mul(0x9e37_79b9) >> 26) as usize;
+    CACHE.with(|cache| {
+        let mut entries = cache.borrow_mut();
+        if let Some((cached, spans)) = &entries[slot]
+            && *cached == key
+        {
+            return Some(spans.clone());
+        }
+        g.check(addr, len as usize, Access::Read, 1).ok()?;
+        let spans = crate::glue::physical_spans(g, addr, len as usize)?;
+        // Keep the cache bounded even for a fragmented guest mapping.
+        if !spans.spilled() {
+            entries[slot] = Some((key, spans.clone()));
+        }
+        Some(spans)
+    })
+}
+
 impl CollisionMemory for Guest {
-    fn spans(&self, addr: u32, len: u32) -> Option<crate::preflight::Spans> {
+    fn spans(&self, addr: u32, len: u32) -> Option<Spans> {
+        if !self.has_trap() && CACHE_SPANS.load(std::sync::atomic::Ordering::Relaxed) {
+            if let Some(at) = self.fast_physical(addr, len as usize, Access::Read, 1) {
+                let lo = u64::from(at);
+                return Some(Spans::from_slice(&[(lo, lo + u64::from(len))]));
+            }
+            if len > runtime::guest::PAGE_SIZE {
+                return large_spans(self, addr, len);
+            }
+        }
         self.check(addr, len.max(1) as usize, Access::Read, 1).ok()?;
         crate::glue::physical_spans(self, addr, len as usize)
     }
 
     fn frame_spans(&self, lo: u32, hi: u32) -> Result<Vec<(u32, u32)>, Bail> {
         let mut spans = Vec::new();
-        for m in self.mappings() {
+        let maps = self.mappings();
+        let first = maps.partition_point(|m| u64::from(m.virtual_start) + u64::from(m.len) <= u64::from(lo));
+        for m in maps[first..].iter().take_while(|m| m.virtual_start < hi) {
             let start = lo.max(m.virtual_start);
             let end = u64::from(hi).min(u64::from(m.virtual_start) + u64::from(m.len));
             if u64::from(start) < end {
@@ -209,6 +255,41 @@ mod tests {
     use runtime::CpuAbi;
     use runtime::guest::Permissions;
     use sim_core::Epoch;
+
+    #[test]
+    fn span_hits_still_follow_remaps_permissions_and_traps() {
+        let mut g = Guest::new();
+        g.map(0x10000, 0x1000, 0x3000, Permissions::RW).unwrap();
+        g.map(0x11000, 0x1000, 0x6000, Permissions::RW).unwrap();
+        g.prepare_fast_pages();
+        let spans = |g: &Guest| CollisionMemory::spans(g, 0x10008, 0x1ff0);
+        for _ in 0..2 {
+            assert_eq!(&spans(&g).unwrap()[..], &[(0x3008, 0x4000), (0x6000, 0x6ff8)]);
+        }
+        assert_eq!(CollisionMemory::spans(&g, 0x10000, 4).unwrap()[0], (0x3000, 0x3004));
+        g.unmap(0x11000, 0x1000).unwrap();
+        assert!(spans(&g).is_none());
+        g.map(0x11000, 0x1000, 0x4000, Permissions::RW).unwrap();
+        assert_eq!(&spans(&g).unwrap()[..], &[(0x3008, 0x4ff8)]);
+        g.protect_range(0x11000, 0x1000, Permissions::NONE).unwrap();
+        assert!(spans(&g).is_none());
+        g.protect_range(0x11000, 0x1000, Permissions::READ).unwrap();
+        assert!(spans(&g).is_some());
+        g.install_trap(16);
+        assert!(spans(&g).is_none());
+        assert!(CollisionMemory::spans(&g, 0x10000, 4).is_none());
+    }
+
+    #[test]
+    fn frame_walk_clips_the_ends_and_skips_holes() {
+        let mut g = Guest::new();
+        for i in 0..8 {
+            g.map(0x10000 + i * 0x2000, 0x1000, i * 0x1000, Permissions::RW).unwrap();
+        }
+        assert_eq!(g.frame_spans(0x14800, 0x18100).unwrap(),
+            vec![(0x2800, 0x800), (0x3000, 0x1000), (0x4000, 0x100)]);
+        assert!(g.frame_spans(0x15000, 0x16000).unwrap().is_empty());
+    }
 
     #[test]
     fn inputs_in_guest_stack_frames_decline_before_a_write() {

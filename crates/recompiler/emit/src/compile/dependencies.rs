@@ -88,10 +88,6 @@ fn once<K: std::hash::Hash + Eq, T: Clone>(
 /// flags, include exactly the same files: the text between those lines is
 /// ordinary tokens, which can't define macros or include anything.
 pub(super) fn skeleton(text: &[u8]) -> Option<u64> {
-    const SELF_AWARE: &[&[u8]] = &[b"_Pragma", b"__COUNTER__", b"__FILE__", b"__FILE_NAME__", b"__BASE_FILE__"];
-    if SELF_AWARE.iter().any(|n| text.windows(n.len()).any(|w| w == *n)) {
-        return None;
-    }
     let mut s = b"h2-skeleton-v2\0".to_vec();
     // Comment state ignores string literals: a `/*` inside one only makes
     // more lines count, which is the safe direction.
@@ -99,20 +95,36 @@ pub(super) fn skeleton(text: &[u8]) -> Option<u64> {
     let mut spliced = false;
     for (n, line) in text.split(|b| *b == b'\n').enumerate() {
         let starts_in_comment = in_comment;
+        // Inspect tokens together. Seven independent windows() searches
+        // otherwise rescan every byte of each shard on every cache hit.
+        let mut directive = false;
         let mut i = 0;
-        while i + 1 < line.len() {
-            match (in_comment, &line[i..i + 2]) {
-                (false, b"/*") | (true, b"*/") => {
-                    in_comment = !in_comment;
-                    i += 2;
+        while i < line.len() {
+            let tail = &line[i..];
+            match line[i] {
+                b'_' if tail.starts_with(b"_Pragma")
+                    || tail.starts_with(b"__COUNTER__")
+                    || tail.starts_with(b"__FILE__")
+                    || tail.starts_with(b"__FILE_NAME__")
+                    || tail.starts_with(b"__BASE_FILE__") => return None,
+                b'/' if !in_comment && tail.starts_with(b"/*") => {
+                    in_comment = true;
+                    i += 1;
                 }
-                _ => i += 1,
+                b'*' if in_comment && tail.starts_with(b"*/") => {
+                    in_comment = false;
+                    i += 1;
+                }
+                b'#' => directive = true,
+                b'%' if tail.starts_with(b"%:") => directive = true,
+                b'?' if tail.starts_with(b"??=") => directive = true,
+                _ => {}
             }
+            i += 1;
         }
         let body = line.strip_suffix(b"\r").unwrap_or(line);
         let splices = body.ends_with(b"\\") || body.ends_with(b"??/");
         let joined = std::mem::replace(&mut spliced, splices) || splices || starts_in_comment || in_comment;
-        let directive = line.contains(&b'#') || line.windows(2).any(|w| w == b"%:") || line.windows(3).any(|w| w == b"??=");
         if directive || joined {
             s.extend((n as u64).to_le_bytes());
             s.extend((line.len() as u64).to_le_bytes());
@@ -449,6 +461,18 @@ mod tests {
         for own in ["_Pragma(\"x\")", "__COUNTER__", "__FILE__", "__FILE_NAME__", "__BASE_FILE__"] {
             assert_eq!(skeleton(format!("#include \"h2gen.h\"\nint x = {own};\n").as_bytes()), None, "{own}");
         }
+    }
+
+    #[test]
+    fn scanner_checks_both_sides_of_comments_and_the_last_byte() {
+        let plain = skeleton(b"int a;").unwrap();
+        for s in ["/*x*/__FILE__", "/* _Pragma */", "___COUNTER__", "#define VAL __BASE_FILE__", "x__FILE_NAME__"] {
+            assert_eq!(skeleton(s.as_bytes()), None, "{s}");
+        }
+        for s in ["a#", "a%:", "a??=", "/*#*/", "/*%:*/", "/*??=*/", "/*a*/#"] {
+            assert_ne!(skeleton(s.as_bytes()), Some(plain), "{s}");
+        }
+        assert_eq!(skeleton(b"int a; /* no directive */"), Some(plain));
     }
 
     #[test]

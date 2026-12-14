@@ -113,7 +113,74 @@ pub fn dir(data_root: &std::path::Path) -> std::path::PathBuf {
     data_root.join("bots")
 }
 
-/// The file name for `map` (the cache's map name) and structure BSP
+/// The games whose imported levels carry their game in their nav key.
+/// Halo 2's own maps keep their plain name.
+pub const QUALIFIED_GAMES: [&str; 2] = ["halo1", "halo3"];
+
+/// The nav key of the level `name` (the map header's name) of `game`
+/// (`halo1`, `halo3`, or `""`/`halo2` for a Halo 2 map): the one name
+/// every nav, visibility, spots, verified, ghosts and learned file of the
+/// map is keyed by, unique across games. Halo 2's is the plain name; an
+/// imported level's carries its game (`halo1_beavercreek`), as the game
+/// opens it, so Halo 1's Beaver Creek and Halo 2's never share a file.
+pub fn nav_key(game: &str, name: &str) -> String {
+    let game = game.trim().to_ascii_lowercase();
+    if QUALIFIED_GAMES.contains(&game.as_str()) {
+        format!("{game}_{name}")
+    } else {
+        name.to_owned()
+    }
+}
+
+/// The nav key of a map as a person or a match file names it: `halo2/x`
+/// and a bare `x` are Halo 2's (`x`), `halo1/x`, `halo1\\x` and `halo1_x`
+/// are Halo 1's level (`halo1_x`), likewise Halo 3's; a `.map` ending and
+/// the edge spaces are dropped. A bare name that both Halo 2 and an
+/// imported level hold is Halo 2's here; `h2 bots nav` refuses it as
+/// ambiguous before any file is written.
+pub fn nav_key_of(map: &str) -> String {
+    let m = map.trim();
+    let m = match m.len().checked_sub(4).and_then(|at| m.get(at..)) {
+        Some(tail) if tail.eq_ignore_ascii_case(".map") => &m[..m.len() - 4],
+        _ => m,
+    };
+    if let Some((source, bare)) = m.split_once(['/', '\\'])
+        && !bare.is_empty()
+        && !bare.contains(['/', '\\'])
+    {
+        if source.eq_ignore_ascii_case("halo2") {
+            return bare.to_owned();
+        }
+        if let Some(game) = QUALIFIED_GAMES.iter().find(|g| g.eq_ignore_ascii_case(source)) {
+            return nav_key(game, bare);
+        }
+    }
+    for game in QUALIFIED_GAMES {
+        if let Some(prefix) = m.get(..game.len() + 1)
+            && prefix[..game.len()].eq_ignore_ascii_case(game)
+            && prefix.ends_with('_')
+            && m.len() > prefix.len()
+        {
+            return nav_key(game, &m[prefix.len()..]);
+        }
+    }
+    m.to_owned()
+}
+
+/// The nav key of a map read from a source named `key` whose header names
+/// it `header_name`: `key` when it is the qualified key of that name
+/// (`halo1_beavercreek` for `beavercreek`), else the header's own name.
+pub fn source_key(key: &str, header_name: &str) -> String {
+    for game in QUALIFIED_GAMES {
+        let qualified = nav_key(game, header_name);
+        if key.eq_ignore_ascii_case(&qualified) {
+            return qualified;
+        }
+    }
+    header_name.to_owned()
+}
+
+/// The file name for `map` (the nav key, [`nav_key`]) and structure BSP
 /// `bsp`.
 pub fn file_name(map: &str, bsp: usize) -> String {
     file_name_for(map, bsp, &crate::movement::active())
@@ -357,6 +424,43 @@ mod tests {
         // The square blocks a segment through it and not one beside it.
         assert!(!walls.clear([2.0, 2.0, 0.0], [2.0, 2.0, 2.0]));
         assert!(walls.clear([6.0, 2.0, 0.0], [6.0, 2.0, 2.0]));
+    }
+
+    #[test]
+    fn same_stem_maps_of_different_games_get_different_files() {
+        let (h2, h1, h3) = (
+            nav_key("", "beavercreek"),
+            nav_key("halo1", "beavercreek"),
+            nav_key("halo3", "beavercreek"),
+        );
+        assert_eq!((h2.as_str(), h1.as_str()), ("beavercreek", "halo1_beavercreek"));
+        assert_eq!(nav_key("halo2", "zanzibar"), "zanzibar");
+        let plain = crate::movement::MovementProfile::default();
+        let files = [&h2, &h1, &h3].map(|k| file_name_for(k, 0, &plain));
+        assert_eq!(files[0], "beavercreek.0.bots");
+        assert_eq!(files[1], "halo1_beavercreek.0.bots");
+        assert_ne!(files[1], files[2]);
+        for k in [&h2, &h1, &h3] {
+            assert_ne!(crate::spots::file_name(k), crate::vis::file_name(k, 0));
+        }
+        assert_ne!(crate::spots::file_name(&h1), crate::spots::file_name(&h2));
+        // A source keyed by the qualified name keeps it; any other uses the header's.
+        assert_eq!(source_key("halo1_beavercreek", "beavercreek"), h1);
+        assert_eq!(source_key("beavercreek", "beavercreek"), h2);
+        assert_eq!(source_key("renamed_file", "beavercreek"), h2);
+        // However a catalogue map is spelled, it keys the same file.
+        for (spelled, key) in [
+            ("beavercreek", "beavercreek"),
+            ("halo2/beavercreek", "beavercreek"),
+            ("halo1/beavercreek", "halo1_beavercreek"),
+            ("Halo1\\BeaverCreek.map", "halo1_BeaverCreek"),
+            ("halo1_beavercreek", "halo1_beavercreek"),
+            (" halo3_zanzibar ", "halo3_zanzibar"),
+            ("halo3/zanzibar", "halo3_zanzibar"),
+            ("zanzibar", "zanzibar"),
+        ] {
+            assert_eq!(nav_key_of(spelled), key, "{spelled}");
+        }
     }
 
     #[test]

@@ -276,6 +276,16 @@ pub fn reflections() -> Reflections {
     }
 }
 
+/// Whether the planar mirrors (the ocean's and the lakes') replay the
+/// view's own player: the first person leaves its owner's body out of the
+/// view, so a mirror shows it only when the row draws mirrors at all
+/// (Planar and Full; Retail draws none). The screen-space march and the
+/// live probe cannot show it (docs/engine/native-render/post/graphics-options.md,
+/// "The player in the mirrors").
+pub fn mirrors_draw_own_body(row: Reflections) -> bool {
+    row != Reflections::Retail
+}
+
 /// The variable of the Lighting row (`H2_LIGHTING`): its review values
 /// `relight-on` and `relight-off` stay launch values with no row.
 pub const LIGHTING_VAR: &str = "H2_LIGHTING";
@@ -544,6 +554,13 @@ impl Preset {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_mirrors_draw_the_players_body_at_planar_and_full_only() {
+        assert!(!mirrors_draw_own_body(Reflections::Retail));
+        assert!(mirrors_draw_own_body(Reflections::Planar));
+        assert!(mirrors_draw_own_body(Reflections::Full));
+    }
 
     fn vars<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(&str) -> Option<String> + 'a {
         move |name| pairs.iter().find(|(k, _)| *k == name).map(|(_, v)| (*v).to_owned())

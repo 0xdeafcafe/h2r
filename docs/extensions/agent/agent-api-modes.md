@@ -524,7 +524,7 @@ H2_AGENT=/tmp/sim.sock h2 agent match.stop
 
 The game agent lists these host methods in `session.methods`
 (`crates/extensions/agent-proto/src/theater.rs`, `crates/extensions/game-theater/src/theater/controls.rs`).
-From a signed-in local multiplayer lobby, `python3 scripts/theater-e2e.py` starts and ends a game, opens its Recent film from Game Setup, exercises both cameras and the transport, and closes the player. Pass the map’s display name if it differs from the recorded map filename.
+From a signed-in local multiplayer lobby, `scripts/agent-drive theater-e2e` starts and ends a game, opens its Recent film from Game Setup, exercises both cameras and the transport, and closes the player. Pass the map’s display name if it differs from the recorded map filename.
 
 A game that records its own games plays a film in itself. `theater.watch`
 queues the film's game options as the next game, as `game.load` queues a

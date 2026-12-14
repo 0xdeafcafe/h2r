@@ -22,8 +22,8 @@ registry image `h2-live-host` at the content tag of the staged `h2`
 `deploy.sh --no-hosts` (with the environment name) omits the container
 applications and sets the lease cap to zero. For a host
 deployment, edit the environment's variables in `wrangler.toml`.
-`python3 crates/live/live-worker/host_capacity.py` prints the effective
-config, including each application's container limit.
+`go -C crates/live/live-worker/host-capacity run . --config ../wrangler.toml` prints the effective
+config, including each application's container limit. `deploy.sh` runs it, so deploying needs Go.
 
 The deploy script
 passes this config to Wrangler and removes its temporary copy on exit.

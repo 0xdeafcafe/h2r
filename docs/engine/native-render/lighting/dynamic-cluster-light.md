@@ -137,6 +137,11 @@ its own wall's probe.
 | A cluster's record has 14 rows (224 bytes); rows 12 and 13 hold its box: origin and spacing, then dims and first atlas slice (dims.x 0 means no grid) | `cluster_light::ClusterSet::set_boxes`, `DYNAMIC_CLUSTER_STRIDE` |
 | The dials and the atlas size sit in a header record after the outdoor record (`GI_HEADER`, 512), rewritten every frame | `cluster_light::gi_header`, `ProgramSet::cluster_writes` |
 
+A cluster with a grid never draws under half its own ambient
+(`XPS_GI_FLOOR` in `DYNAMIC_LIGHT_WGSL`): the shut record already holds the
+sky's shut share, and the fill share alone cut that to a quarter again, so a
+room with no glow, no baked light and no sun in it drew nearly black.
+
 The draw's cluster picks its box; the fetch is trilinear and clamped inside
 the box, so one grid never bleeds into the next. A cluster without a box
 uses the hemisphere. A level whose source supplies no albedo (Halo 1,

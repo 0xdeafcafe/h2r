@@ -60,7 +60,7 @@ force as `h2 play` does. The boot reads it from the run's own store
 (`sandbox::boot_id_of`, `crates/apps/boot/src/lib.rs`), before the first
 level opens; `sandbox::install` then keeps it in step with the settings.
 A preset the file names alone (`h2 settings --data DIR set game.sandbox
-halo3`, which writes no axis) is carried to the four axes for the run, so
+halo3`, which writes no axis) sets the six multiplayer options and the campaign preset for the run, so
 `[game] sandbox = "halo3"` loads every level under `halo3`.
 The file is not rewritten.
 

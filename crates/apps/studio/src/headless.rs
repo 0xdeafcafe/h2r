@@ -952,6 +952,11 @@ mod tests {
         app.dispatch(Action::OpenSource(path));
         app.pairing.live_world = false;
         h.frames(&mut app, 4).unwrap();
+        let tabs = ["document-Map", "home-tags", "document-scripts", "document-cinematics"]
+            .map(|id| h.scene.find(&format!("##document-tabs>###{id}")).unwrap().0);
+        for tab in &tabs[1..] {
+            assert_eq!((tab[1], tab[3]), (tabs[0][1], tabs[0][3]), "unaligned tabs: {tabs:?}");
+        }
         let row = ["###launch-level", "###area-objects", "###toolbar-transform-0",
             "###toolbar-transform-1", "###toolbar-more"].map(|id| h.scene.find(id).unwrap().0);
         for pair in row.windows(2) {

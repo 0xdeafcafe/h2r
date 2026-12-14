@@ -6,8 +6,7 @@
 //! plan and report ([`train`]), the seam drops ([`drops`]) and the forked
 //! bounce search ([`bounces`]; docs/live/bots/training/bounce-search-fork.md), a
 //! Firefight match's table, seat rule and report section ([`firefight`]),
-//! the spatial trace of a `detail = "spatial"` match ([`spatial`]), and
-//! the render-blind gate's comparison ([`blind`]).
+//! the spatial trace of a `detail = "spatial"` match ([`spatial`]), the render-blind gate's comparison ([`blind`]), and pinned golden state series ([`golden`]).
 //!
 //! Nothing here touches the game: the boot glue (`boot::sim_glue`) reads
 //! the game and feeds this crate plain values, and `h2 sim` (the CLI) runs
@@ -23,6 +22,7 @@ pub mod config;
 pub mod diff;
 pub mod drops;
 pub mod firefight;
+pub mod golden;
 pub mod metrics;
 pub mod spatial;
 pub mod sweep;

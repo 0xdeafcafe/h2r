@@ -68,6 +68,26 @@ Engine: the player-control update `0x00185be0` keeps `[[0x4e034c]+0xf4]`
 each raised to a per-target value and capped at 1.0 (`0x00186252`). The
 target search `0x001a5c00` reads `+8` at `0x001a5c88`.
 
+### The target (`hlmt` tag)
+
+The cone only finds a unit that has a point to find. The target search
+(`0x001a5d18`) and the shot aim (`0x001a6ca3`) walk the unit's model
+`hlmt +0x68` `targets` block (`0x1c` each: marker, radius, cone angle,
+damage section, variant, weight, flags, lock-on distance) and resolve each
+marker on the object; a model with no entry gives no point, so no weapon's
+cone turns the reticle red, pulls it or bends a shot onto that unit. Every
+converter that makes a unit or vehicle writes the block:
+
+| Source | Targets |
+|---|---|
+| Halo 2 | retail's own |
+| Halo 1 player biped (`cyborg`, `cyborg_mp`) | `body` and `head` markers with the profile of Halo 2's player ([objects-build-weapons reference](../../games/h1/objects/notes/2026-12-05-objects-build-weapons-reference.md)); other Halo 1 bipeds have none |
+| Halo 3 biped, vehicle | the model's own `targets` (`h3_convert::characters::model_targets`, [bipeds.md](../../games/h3/bipeds.md)) |
+
+A converted weapon carries the cone in `+0x208..+0x218`: Halo 1 by offset
+(`h1_objects::arsenal::WEAPON_WORDS`), Halo 3 by name (`WEAPON_FIELDS`:
+`autoaim_*`, `deviation_angle`, and its `magnetism_*` as `aim_magnetism_*`).
+
 ## What each level changes
 
 Each value is retail times the factor, capped, and never below retail:

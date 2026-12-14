@@ -60,6 +60,8 @@ pub const SELF_ID: TagId = h1_assets::models::SELF_ID;
 /// Object header offsets every Halo 3 object group shares (`defs/scen.txt`).
 pub mod header {
     pub const OBJECT_TYPE: usize = 0x00;
+    pub const FLAGS: usize = 0x02;
+    pub const LIGHTMAP_SHADOW_MODE: usize = 0x18;
     pub const BOUNDING_RADIUS: usize = 0x04;
     pub const BOUNDING_OFFSET: usize = 0x08;
     /// The `hlmt` reference: group at `+0x34`, datum at `+0x40`.
@@ -236,6 +238,8 @@ pub fn reference(bytes: &[u8], at: usize, group: &str, what: &str) -> Result<Opt
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Header {
     pub object_type: u16,
+    /// Explicit shadow caster with the source's does_not_cast_shadow flag clear.
+    pub always_cast_shadow: bool,
     pub bounding_radius: f32,
     pub bounding_offset: [f32; 3],
     pub model: Option<H3Id>,
@@ -249,6 +253,8 @@ impl Header {
         }
         Ok(Self {
             object_type: be16(bytes, header::OBJECT_TYPE),
+            always_cast_shadow: be16(bytes, header::LIGHTMAP_SHADOW_MODE) == 2
+                && be16(bytes, header::FLAGS) & 1 == 0,
             bounding_radius: bef32(bytes, header::BOUNDING_RADIUS),
             bounding_offset: [0, 4, 8].map(|k| bef32(bytes, header::BOUNDING_OFFSET + k)),
             model: reference(bytes, header::MODEL, "hlmt", what)?,
@@ -510,11 +516,11 @@ fn set(r: &mut Record, path: &str, v: Val) -> Result<()> {
     r.set(path, v).map_err(|e| invalid(e.to_string()))
 }
 
-/// Halo 3 gives each unit model one lighting detail distance. Use it
+/// Halo 3 gives each model one lighting detail distance. Use it
 /// for Halo 2's last detail range, where the object shadow starts to
 /// fade (scene_extract::layout::nearby_casters::detail_byte). The single
 /// converted mesh has no lower LODs, so 4 - lod_count selects slot 4.
-pub(crate) fn unit_shadow_lod(model: &mut Record, source: &[u8], key: &TagKey) -> Result<()> {
+pub(crate) fn shadow_lod(model: &mut Record, source: &[u8], key: &TagKey) -> Result<()> {
     if source.len() < hlmt::REDUCE_TO_L1 + 4 {
         return Err(invalid(format!("{key}: truncated hlmt reduce_to_l1")));
     }
@@ -900,6 +906,11 @@ fn object_record(group: &[u8; 4], h: &Header, hlmt: TagId, mode: TagId) -> Resul
         g => return Err(invalid(format!("no Halo 2 object root for {}", FourCC(*g)))),
     };
     set(&mut r, &format!("{obje}.object_type"), Val::Enum(ty))?;
+    // nearby_casters admits only units under the default policy. A prop
+    // with lightmap_shadow_mode = always needs Halo 2 policy 2 at +0x18.
+    if h.always_cast_shadow && mode != TagId::NULL {
+        set(&mut r, &format!("{obje}.baked_shadow_mode"), Val::Enum(2))?;
+    }
     set(&mut r, &format!("{obje}.bounding_radius"), Val::Float(h.bounding_radius))?;
     set(&mut r, &format!("{obje}.bounding_offset"), Val::floats(&h.bounding_offset))?;
     set(&mut r, &format!("{obje}.model"), Val::tag(FourCC(*b"hlmt"), hlmt))?;
@@ -1264,12 +1275,40 @@ pub fn convert_level_object<R: Read + Seek>(
     id: H3Id,
     prefix: &str,
     halo2: &[String],
-    mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
     particles: Option<&[h1_objects::particles::ParticleShader]>,
     layouts: &mut ModelLayouts,
 ) -> Result<Object> {
+    convert_object_for(set, id, prefix, halo2, sounds, particles, layouts, false)
+}
+
+/// A solid moving fragment launched by an effect. Do not substitute a
+/// static body, scenery or a push volume when the source cannot be carried.
+pub(crate) fn convert_debris<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str, halo2: &[String]) -> Result<Object> {
+    convert_object_for(set, id, prefix, halo2, None, None, &mut ModelLayouts::default(), true)
+}
+
+fn debris_body(count: usize, body: &crate::physics_shapes::BodyMotion) -> bool {
+    count == 1 && body.motion.is_some() && body.mass.is_finite() && body.mass > 0.0 && body.motors == 0 && body.phantoms == 0
+}
+
+fn convert_object_for<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    halo2: &[String],
+    mut sounds: Option<&mut crate::arsenal::Sounds<'_, R>>,
+    particles: Option<&[h1_objects::particles::ParticleShader]>,
+    layouts: &mut ModelLayouts,
+    debris: bool,
+) -> Result<Object> {
     let source = h3_key(&set.main, id, prefix)?;
     let what = source.to_string();
+    // Check the actual datum before following its links. A device can
+    // lead back to the effect via its own references.
+    if debris && &source.group.0 != b"bloc" {
+        return Err(invalid(format!("{what}: the effect expected a bloc")));
+    }
     if halo2_group(&source.group.0, true).is_none() {
         return Err(Error::Unsupported(format!("{what}: a {} object", source.group)));
     }
@@ -1348,6 +1387,9 @@ pub fn convert_level_object<R: Read + Seek>(
         Some(p) => {
             let tag = set.main.read_typed(p)?;
             let motion = crate::physics_shapes::bodies_of(&tag.root)?;
+            if debris && !debris_body(tag.root.block("rigid_bodies").unwrap_or_default().len(), &motion) {
+                return Err(invalid(format!("{what}: effect debris needs one free dynamic body with positive mass")));
+            }
             let name = |id| if id == 0 { String::new() } else { set.main.string_id(id).unwrap_or("").to_owned() };
             let shapes = match crate::physics_shapes::read_shapes(&tag.root, &name) {
                 Ok(sh) => Some(sh),
@@ -1359,6 +1401,7 @@ pub fn convert_level_object<R: Read + Seek>(
             };
             (Some((p, motion)), shapes)
         }
+        None if debris => return Err(invalid(format!("{what}: effect debris has no physics model"))),
         None => (None, None),
     };
     let dynamic = bodies.as_ref().is_some_and(|(_, b)| b.motion.is_some());
@@ -1462,6 +1505,9 @@ pub fn convert_level_object<R: Read + Seek>(
         }
         _ => None,
     };
+    if debris && physics.is_none() {
+        return Err(invalid(format!("{what}: effect debris has no solid collision to launch")));
+    }
     // A lift can have working push volumes without a single solid cell.
     let physics = match (physics, phantoms.as_ref(), refs3.physics) {
         (None, Some(ph), Some(p)) if group != b"crea" => {
@@ -1508,6 +1554,9 @@ pub fn convert_level_object<R: Read + Seek>(
         graph_id,
         &[],
         &mut |model| {
+            // The distance belongs to the model, which different object
+            // tags can share even when their shadow policies differ.
+            shadow_lod(model, &header, &hlmt_key)?;
             if let Some(info) = &shield {
                 let string = |id| set.main.string_id(id).unwrap_or("").to_owned();
                 let names: Vec<_> = info.sections.iter().map(|s| string(s.name)).collect();
@@ -1661,6 +1710,19 @@ pub fn sky_root_with_sun(model: TagId, fallback: [f32; 3], sun: Option<([f32; 3]
 /// 2 `sky ` at `<prefix><scen path>` whose model is the object's render
 /// model laid out as strips, at `<prefix><mode path>_strips`.
 pub fn convert_sky<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str, fallback: [f32; 3]) -> Result<Object> {
+    convert_sky_with_children(set, id, prefix, fallback, &[]).map(|(sky, _)| sky)
+}
+
+/// Assemble rigid scenery attached to sky markers into the same camera-relative
+/// strip model. Only the returned source placements are represented in that
+/// model. A failed binding retains a named rejection and its original row.
+pub fn convert_sky_with_children<R: Read + Seek>(
+    set: &mut MapSet<R>,
+    id: H3Id,
+    prefix: &str,
+    fallback: [f32; 3],
+    children: &[crate::scenario::SkyAttachment],
+) -> Result<(Object, BTreeSet<usize>)> {
     let source = h3_key(&set.main, id, prefix)?;
     let what = source.to_string();
     let bytes = set.main.read_tag(id)?;
@@ -1679,8 +1741,44 @@ pub fn convert_sky<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str, 
         }
     }
     let render = refs3.render.ok_or_else(|| invalid(format!("{hlmt_key}: no render model")))?;
-    let (mode_key, m) = render_model(set, render, prefix, &mut losses)?;
-    let strips_key = TagKey::new(FourCC(*b"mode"), format!("{}_strips", mode_key.path));
+    let (mode_key, mut m) = render_model(set, render, prefix, &mut losses)?;
+    let mut bound = BTreeSet::new();
+    for attachment in children {
+        let key = attachment.child.key(prefix);
+        let mut child_losses = Vec::new();
+        let mut attach = || -> Result<()> {
+            if let Some(reason) = &attachment.unsupported {
+                return Err(invalid(reason.clone()));
+            }
+            let child = &attachment.child;
+            let child_id = h3_map::FourCc::new(&child.group)
+                .and_then(|g| set.main.find_tag(&child.path, g))
+                .ok_or_else(|| invalid(format!("{key}: missing sky child")))?;
+            let object = Header::read(&set.main.read_tag(child_id)?, &key.to_string())?;
+            let model_id = object.model.ok_or_else(|| invalid(format!("{key}: missing child model")))?;
+            let refs = ModelRefs::read(&set.main.read_tag(model_id)?, &key.to_string())?;
+            let render_id = refs.render.ok_or_else(|| invalid(format!("{key}: missing child render model")))?;
+            let (_, child) = render_model(set, render_id, prefix, &mut child_losses)?;
+            model::attach_sky_child(
+                &mut m, child, &attachment.parent_marker, &attachment.connection_marker,
+                &attachment.variant, attachment.scale,
+            )
+        };
+        match attach() {
+            Ok(()) => {
+                bound.insert(attachment.scenery_index);
+                losses.extend(child_losses);
+            }
+            Err(why) => losses.push((key, format!("{what}: sky attachment for scenery {}: {why}", attachment.scenery_index))),
+        }
+    }
+    // Two skies can share an unmodified model while carrying different scenery.
+    let strips_path = if bound.is_empty() {
+        format!("{}_strips", mode_key.path)
+    } else {
+        format!("{}_attached_strips", source.path)
+    };
+    let strips_key = TagKey::new(FourCC(*b"mode"), strips_path);
     let (h1, extra) = model::to_halo1_skinned(&m, true)?;
     let mode = mode_out(&m, strips_key.clone(), &h1, &extra, true)?;
     let key = TagKey::new(FourCC(*b"sky "), source.path.clone());
@@ -1697,7 +1795,7 @@ pub fn convert_sky<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str, 
     };
     let root = sky_root_with_sun(model_id, fallback, sun)?;
     let materials = m.materials.iter().map(|x| x.key.clone()).collect();
-    Ok(Object { key: key.clone(), tags: vec![Out { key, root, raw: Vec::new(), refs }, mode], materials, losses })
+    Ok((Object { key: key.clone(), tags: vec![Out { key, root, raw: Vec::new(), refs }, mode], materials, losses }, bound))
 }
 
 #[cfg(test)]

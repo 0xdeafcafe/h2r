@@ -38,7 +38,8 @@ impl Region {
             .iter()
             .position(|&b| b == 0)
             .unwrap_or(self.map.len());
-        String::from_utf8_lossy(&self.map[..end]).into_owned()
+        // The nav key: an imported level carries its game (`bots::cache::nav_key`).
+        crate::sandbox::nav_key(&String::from_utf8_lossy(&self.map[..end]))
     }
 }
 

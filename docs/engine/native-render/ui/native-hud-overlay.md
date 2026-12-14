@@ -290,8 +290,8 @@ A feature that changes what a widget shows answers at `native_hud::seam` instead
 | Question | Asked | The walk's own answer | Features |
 |---|---|---|---|
 | `gate` | each bitmap and text widget in the definition, with the walk's player, weapon record and word D | `walk::gate` | the HUD kit (its widgets, and the monitor mode's hiding of retail ones), Halo 1's weapon widgets and scripted widget visibility |
-| `inputs` | each widget shown | `walk::inputs` | the kit (the fill), Halo 1's weapon inputs |
-| `string` | a text widget laid out, with its inputs | the string table, the number or the name | the kit (the value's text, the element's font), Halo 1's range and elevation readouts |
+| `inputs` | each widget shown | `walk::inputs`, which answers `0x2b` with `Session::zoom` (the camera's magnification for the player, `hud_aux::zoom_of`) | the kit (the fill), Halo 1's weapon inputs, grenade slots 2 and 3, the weapon's charge |
+| `string` | a text widget laid out, with its inputs | the string table, the number or the name | the kit (the value's text, the element's font), Halo 1's range and elevation readouts, the zoom label (`native_hud::zoom`: a text widget on input `0x2b` draws the magnification and "x" in its own font) |
 | `sprite` | a bitmap widget laid out; the answer replaces the bitmap's pick through `walk::Art::sprite` | `walk::sprite` | the kit's crop, Halo 1's warning and aim frames |
 | `scale` | a bitmap widget laid out; factors on the basis' axes before its effects | none | the kit's motion scale, Halo 1's split-screen crosshair |
 | `colour` | a bitmap widget laid out; an ARGB for the shader's combiner constants (`WalkWidget::colour`) | none: the shader's own | Halo 1's panel tint and flash colours (`h1_hud_text::tint`) |

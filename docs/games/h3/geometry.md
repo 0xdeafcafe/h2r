@@ -103,6 +103,8 @@ Halo 3's global materials come across as themselves. The import reads every mate
 | Unmatched | one error from `to_store` naming all; never index 0 |
 | Names from | `h2 import halo3` reads the exported Halo 2 multiplayer material names in order and the Halo 3 map’s own globals |
 
+A build appends the materials whenever it reads Halo 3 tags (`Resolved::takes_halo3_tags`): on a Halo 3 level, and on any level whose mix takes a Halo 3 axis, such as Halo 3 weapons on a Halo 2 level. Their projectile material responses and material effects hold indices `N + k`; without the appended materials those rows name no material of the level and the weapon plays no impact effect or decal. Under a `materials` row (Halo 3 gameplay) the elements keep Halo 3's own values; under any other gameplay each is its Halo 2 alias.
+
 The level step stores the materials as a sheet, `halo3\globals\materials` (`matg`; `h3_store_level::material_step`, `materials::port`, `materials::sheet_out`). Its element is Halo 2's `0xb4` element followed by a `0x60` extension (`h1_convert::materials::sheet`):
 
 ```text
@@ -314,6 +316,8 @@ through `pathfind::build::element`. The active structure includes navigation eve
 single-member campaign zones. The composer accepts missing navigation
 only when all input graphs are absent.
 
+`Member::sectors` records the joined sector interval for each whole graph. Partial projections have no such interval. Scenario firing positions use this interval and the member’s cluster range, including when a source area moves to a different row in the exported zone.
+
 If the combined link count or door boundaries exceed the 16-bit link
 budget, each switchable BSP gets a home slot with its complete graph.
 Members without a crossing stay whole in every slot.
@@ -333,7 +337,7 @@ slot. The composer rejects slots that still exceed the limits.
 | Surface refs and 2D nodes | Keep one ref per surviving collision surface. Rebase node and sector targets separately, preserving the high bit and null values. |
 | Compiled hints | Rebase intersection links (kind 0), jump and wall-jump vertices and landing sectors (1 and 6), hoist sectors, endpoints and directions (5), and their chains. |
 | Seam hints (9) | Require matching seam identifiers, slot tables, reversed endpoints and an unused side on each edge. Both rings share the joined link and vertex indices. |
-| Door hints (10) | Validate the scenario machine and retain its link mapping in `Geometry::door_links`. Split a crossing into two closed AI boundaries while keeping the player collision mesh intact. A door marked as a seam stays on its original boundary only if it has one occupied side and no seam mapping. |
+| Door hints (10) | Validate the scenario machine and retain its link mapping in `Geometry::door_links`. Split a crossing into two closed AI boundaries while keeping the player collision mesh intact. The joined Workertown and Warehouse section retains the three crossings whose open positions the source scripts establish for that section. Other sections keep their own boundaries. A door marked as a seam stays on its original boundary only if it has one occupied side and no seam mapping. |
 | Geometry identity | Check the source checksums, surface and placement counts. Write the combined structure checksum. |
 
 `Converted::left_out` counts unjoined navigation seam ends and unsupported

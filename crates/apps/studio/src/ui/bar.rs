@@ -193,7 +193,7 @@ pub(super) fn draw(
                 command = Some(Command::Devices);
             }
             if let Some(status) = badge {
-                ui.set_item_tooltip(format!("Devices: {status} · {}\nOpen the device log", app.device_build.command));
+                ui.set_item_tooltip(format!("Open device log · {status} · {}", app.device_build.command));
             } else {
                 ui.set_item_tooltip("Devices: build, install and debug apps for Apple devices, Quest and Xbox");
             }
@@ -372,7 +372,7 @@ fn engine_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
 /// The service stays visible alongside the account name.
 fn live_label(app: &App) -> String {
-    app.shown_gamertag().map_or_else(|| "Live".to_owned(), |name| format!("Live ({name})"))
+    app.shown_gamertag().map_or_else(|| "Live account".to_owned(), |name| format!("Live ({name})"))
 }
 
 /// The Studio's one Live account (docs/apps/studio/agent-api/agent-api.md, "Live

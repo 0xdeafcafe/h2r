@@ -7,7 +7,7 @@ use std::io::{Read, Seek};
 
 #[path = "route.rs"]
 mod route;
-pub use route::{GruntCamp, JungleRoute, Objective};
+pub use route::{Ambush, GruntCamp, JungleRoute, Objective};
 pub(in crate::campaign) use route::{assignment, objectives};
 
 /// A sleep_until on a named player volume.

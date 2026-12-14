@@ -12,7 +12,8 @@
 //!
 //! A light is named by its origin (the frame's first three words): the
 //! first draw of an origin gives it the next number ([`ordinal`]), and
-//! the game logs the number with the origin. An origin within
+//! `render.lights` lists the numbers (with `H2_NATIVE_VERBOSE` the game
+//! logs each with its origin). An origin within
 //! [`TOLERANCE`] world units on every axis of a numbered one is that
 //! light: a light the game recomputes each frame lands a few low bits
 //! apart and keeps its number. Origins are kept in cells of

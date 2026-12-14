@@ -35,6 +35,9 @@ pub struct Options {
     /// game"); the page gives it only on localhost with the dev server's
     /// relay answering. `0`, the default, leaves it out.
     pub agent: bool,
+    /// `level`: an installed level's qualified name, e.g. `halo1/a10`.
+    /// Omit to start at the menu.
+    pub level: Option<String>,
     /// `pace`: `on` (the default) holds logical time to wall time, so the
     /// page steps only when a step is due (`WebMachine::due`); `off` steps
     /// at every animation frame, as fast as the display runs, for a
@@ -90,6 +93,7 @@ impl Default for Options {
             epoch_100ns: None,
             live: None,
             agent: false,
+            level: None,
             pace: true,
             fast_memory: true,
         }
@@ -152,6 +156,14 @@ impl Options {
                     o.utility_partition = p as u8;
                 }
                 "epoch_100ns" => o.epoch_100ns = Some(number(key, value)?),
+                "level" => {
+                    if !value.split_once('/').is_some_and(|(game, map)| {
+                        !game.is_empty() && !map.is_empty() && !map.contains(['/', '\\'])
+                    }) {
+                        return Err("option level: expected game/map".into());
+                    }
+                    o.level = Some(value.to_owned());
+                }
                 "agent" => {
                     o.agent = match value {
                         "1" => true,
@@ -214,6 +226,10 @@ mod tests {
         assert_eq!(Options::default().transfer_yields, Some(DEFAULT_TRANSFER_YIELDS));
         assert_eq!(Options::parse("transfer_yields=off").unwrap().transfer_yields, None);
         assert_eq!(Options::parse("transfer_yields=3").unwrap().transfer_yields, Some(3));
+        assert_eq!(Options::parse("level=halo1/a10").unwrap().level.as_deref(), Some("halo1/a10"));
+        for bad in ["level=a10", "level=/a10", "level=halo1/", "level=halo1/../a10"] {
+            assert!(Options::parse(bad).is_err(), "{bad}");
+        }
         assert!(Options::parse("agent=1").unwrap().agent);
         assert!(!Options::parse("agent=0").unwrap().agent);
         assert!(Options::default().pace);

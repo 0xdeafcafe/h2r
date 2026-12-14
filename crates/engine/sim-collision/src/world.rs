@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 thread_local! {
+    static BSP_DECODES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
     static LAST_BAIL: std::cell::Cell<Option<(Entry, Bail)>> = const { std::cell::Cell::new(None) };
 }
 
@@ -443,6 +444,12 @@ pub struct CollisionWorld {
 }
 
 impl CollisionWorld {
+    /// BSP decode attempts on this thread across worlds. A delta around
+    /// an executor call excludes concurrent work and MOPP decodes.
+    pub fn thread_bsp_decodes() -> u64 {
+        BSP_DECODES.get()
+    }
+
     pub fn new(epoch: &'static Epoch) -> Self {
         Self::with_budget(epoch, MAP_BUDGET)
     }
@@ -548,6 +555,7 @@ impl CollisionWorld {
                 .and_then(|n| inner.bsp_room(self.budget, n + metadata));
             (inner.generation, room)
         };
+        BSP_DECODES.set(BSP_DECODES.get().wrapping_add(1));
         let built = ring_limit.and_then(|room| {
             Bsp::decode_cached(g, addr, header, &consts()?, room, self.store.as_deref())
         });

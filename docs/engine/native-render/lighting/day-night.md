@@ -235,8 +235,13 @@ in the engine names its game.
 
 The sky tint's pass (`fs_sky_tint`) runs after every sky of the view,
 Halo 1's unfogged one and Halo 3's `SkyStage` among them (all in the
-view's slots before its transparents, at the far plane). The moon's
-colour rides the sun block's tint words with or without the bundle's
+view's slots before its transparents, at the far plane).
+
+When a shader family supplies the active sun, `gpu::direct_tint` takes `SkyTint::light`
+for its direct light even without sky batches. The mean sky tint drives
+the ambient light separately.
+
+The moon's colour rides the sun block's tint words with or without the bundle's
 atmosphere. The live light and the tint are noted again each walk
 (`frame_graph` clears them), so a walk under Retail reads neither.
 

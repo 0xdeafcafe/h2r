@@ -56,6 +56,36 @@ fn image(kind: u16, damage: u16) -> FakeGuest {
     g
 }
 
+#[test]
+fn changes_cross_block_edges_without_splitting_or_widening_a_store() {
+    let synced = [0; 99];
+    for start in 0..=synced.len() {
+        for end in start..=synced.len() {
+            let mut body = synced;
+            body[start..end].fill(1);
+            let mut runs = Vec::new();
+            changed_runs(&body, &synced, |at, bytes| runs.push(at..at + bytes.len()));
+            assert_eq!(runs, (start < end).then_some(start..end).into_iter().collect::<Vec<_>>());
+        }
+    }
+}
+
+#[test]
+fn record_and_flush_leave_intervening_guest_writes_alone() {
+    let cx = Cx::new(std::sync::Mutex::new(image(1, 5)), Regs::default());
+    let (addr, mut body) = VehicleCalls::record(&cx, OBJECT);
+    assert_eq!((addr, body.flags, body.kind, body.body_size), (BODY, 0x10, 1, BODY_SIZE));
+    let mut host = VehicleCalls::new(cx.clone(), addr, &body);
+    cx.write(|m| m.set_u8(BODY + 32, 9).unwrap());
+    host.flush(&body);
+    body.body[31] = 1;
+    body.body[33] = 2;
+    host.flush(&body);
+    host.reload(&mut body);
+    assert_eq!(&body.body[31..34], &[1, 9, 2]);
+    assert_eq!(host.synced, body.body);
+}
+
 /// The vehicle's parent (slot 3) is a root with no model instance, so
 /// `b9ef0` falls to `b9dd0`.
 fn parent_root(g: &mut FakeGuest) {

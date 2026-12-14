@@ -29,9 +29,32 @@ use super::plasma;
 use super::reference::plasma::Object;
 use native_render::gpu::Image;
 use native_render::light_gpu::TextureDim;
+use native_render::passes::Pass;
 use native_render::program::ViewInputs;
+use native_render::surface_fog::{self, Atmosphere};
 use native_render::stage::{Stage, StageWork};
 use native_render::stage_images::StageSource;
+
+/// The model program adds an opaque-only entry to the world placeholder.
+pub fn source() -> String {
+    format!("{}\n{}\n{}", super::source(super::PLACEHOLDER), surface_fog::WGSL, include_str!("object_fog.wgsl"))
+}
+
+/// The camera and level atmosphere belong to the view, never to the model.
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct ObjectAir {
+    atmosphere: Atmosphere,
+    eye: [f32; 4],
+}
+
+fn stage_atmosphere(pass: Pass, current: impl FnOnce() -> Option<Atmosphere>) -> Atmosphere {
+    if pass == Pass::Objects {
+        current().unwrap_or(surface_fog::OFF)
+    } else {
+        surface_fog::OFF
+    }
+}
 
 /// A part by model tag, section and part index.
 pub type PartKey = (u32, u16, u8);
@@ -77,6 +100,7 @@ pub struct H1Objects {
     plasma: plasma::Pipelines,
     plasma_sampler: wgpu::Sampler,
     layouts: pipeline::Layouts,
+    opaque_frame: wgpu::BindGroupLayout,
     /// The placeholder's object draw group: the palette.
     palette: wgpu::BindGroupLayout,
     placeholder: HashMap<Built, wgpu::RenderPipeline>,
@@ -87,6 +111,20 @@ pub struct H1Objects {
 
 impl H1Objects {
     pub fn new(device: &wgpu::Device, queue: &wgpu::Queue) -> Self {
+        let uniform = |binding, visibility| wgpu::BindGroupLayoutEntry {
+            binding,
+            visibility,
+            ty: wgpu::BindingType::Buffer {
+                ty: wgpu::BufferBindingType::Uniform,
+                has_dynamic_offset: false,
+                min_binding_size: None,
+            },
+            count: None,
+        };
+        let opaque_frame = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("h1 opaque object frame"),
+            entries: &[uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT), uniform(1, wgpu::ShaderStages::VERTEX)],
+        });
         let palette = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("h1 object palette"),
             entries: &[wgpu::BindGroupLayoutEntry {
@@ -114,6 +152,7 @@ impl H1Objects {
             plasma: plasma::Pipelines::new(device),
             plasma_sampler: plasma::sampler(device),
             layouts: pipeline::Layouts::new(device),
+            opaque_frame,
             palette,
             placeholder: HashMap::new(),
             module: None,
@@ -240,12 +279,13 @@ impl H1Objects {
         let module = self.module.get_or_insert_with(|| {
             device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("h1 placeholder objects"),
-                source: wgpu::ShaderSource::Wgsl(super::source(super::PLACEHOLDER).into()),
+                source: wgpu::ShaderSource::Wgsl(source().into()),
             })
         });
+        let frame = if key.transparent { &self.layouts.frame } else { &self.opaque_frame };
         let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("h1 object layout"),
-            bind_group_layouts: &[Some(&self.layouts.frame), Some(&self.layouts.batch), Some(&self.palette)],
+            bind_group_layouts: &[Some(frame), Some(&self.layouts.batch), Some(&self.palette)],
             immediate_size: 0,
         });
         let attributes = object::vertex_attributes();
@@ -254,7 +294,7 @@ impl H1Objects {
             layout: Some(&layout),
             vertex: wgpu::VertexState {
                 module,
-                entry_point: Some("vs_object"),
+                entry_point: Some(if key.transparent { "vs_object" } else { "vs_opaque_object" }),
                 compilation_options: Default::default(),
                 buffers: &[Some(wgpu::VertexBufferLayout {
                     array_stride: std::mem::size_of::<ObjectVertex>() as u64,
@@ -264,7 +304,7 @@ impl H1Objects {
             },
             fragment: Some(wgpu::FragmentState {
                 module,
-                entry_point: Some("fs_main"),
+                entry_point: Some(if key.transparent { "fs_main" } else { "fs_opaque_object" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: color,
@@ -301,6 +341,22 @@ impl H1Objects {
         view: &ViewInputs,
         draws: &[Draw],
     ) -> Encoded {
+        self.encode_with_atmosphere(queue, color, depth, formats, view, draws, surface_fog::OFF)
+    }
+
+    /// As [`Self::encode`], with the view's atmosphere on opaque scene parts.
+    /// All draws in a view share the camera position from its draw walk.
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_with_atmosphere(
+        &mut self,
+        queue: &wgpu::Queue,
+        color: &wgpu::TextureView,
+        depth: &wgpu::TextureView,
+        formats: (wgpu::TextureFormat, wgpu::TextureFormat),
+        view: &ViewInputs,
+        draws: &[Draw],
+        atmosphere: Atmosphere,
+    ) -> Encoded {
         let frame_bytes = native_render::family::frame_bytes(view);
         let frame_buffer = self.buffer(queue, "h1 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&frame_bytes));
         let frame_group = |layout: &wgpu::BindGroupLayout| {
@@ -311,6 +367,7 @@ impl H1Objects {
             })
         };
         let frames = [frame_group(&self.layouts.frame), frame_group(&self.plasma.layouts.frame)];
+        let mut opaque_frame = None;
         let mut recorded = Vec::with_capacity(draws.len());
         for d in draws {
             let Some(resident) = self.parts.get(&d.key) else {
@@ -336,7 +393,24 @@ impl H1Objects {
                         layout: &self.palette,
                         entries: &[wgpu::BindGroupEntry { binding: 0, resource: palette.as_entire_binding() }],
                     });
-                    (self.placeholder_pipeline(&look.key, formats.0, formats.1), frames[0].clone(), group)
+                    let frame = if look.key.transparent {
+                        &frames[0]
+                    } else {
+                        opaque_frame.get_or_insert_with(|| {
+                            let [x, y, z] = d.eye;
+                            let air = ObjectAir { atmosphere, eye: [x, y, z, 0.0] };
+                            let buffer = self.buffer(queue, "h1 object air", wgpu::BufferUsages::UNIFORM, bytemuck::bytes_of(&air));
+                            self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                                label: Some("h1 opaque object frame"),
+                                layout: &self.opaque_frame,
+                                entries: &[
+                                    wgpu::BindGroupEntry { binding: 0, resource: frame_buffer.as_entire_binding() },
+                                    wgpu::BindGroupEntry { binding: 1, resource: buffer.as_entire_binding() },
+                                ],
+                            })
+                        })
+                    };
+                    (self.placeholder_pipeline(&look.key, formats.0, formats.1), frame.clone(), group)
                 }
             };
             recorded.push(Recorded { pipeline, frame, material, group, part });
@@ -432,12 +506,31 @@ impl Stage for ObjectStage {
             logging::warn_once!(target: "native_render", "halo 1 object parts are not resident on this device: they draw nothing");
             return nothing();
         };
-        let encoded = objects.encode(&t.queue, &t.color, &t.depth, (t.color_format, t.depth_format), view, &self.draws);
+        let atmosphere = stage_atmosphere(self.pass, surface_fog::current);
+        let encoded = objects.encode_with_atmosphere(
+            &t.queue, &t.color, &t.depth, (t.color_format, t.depth_format), view, &self.draws, atmosphere,
+        );
         StageWork::Encoded(ExternalEncoded {
             ranges: 0,
             draws: encoded.draws,
             passes: usize::from(encoded.draws > 0),
             commands: encoded.commands,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn h1_objects_only_the_opaque_scene_resolves_the_atmosphere() {
+        for pass in [Pass::FirstPerson, Pass::TransparentObjects] {
+            assert_eq!(stage_atmosphere(pass, || panic!("unexpected provider call")), surface_fog::OFF);
+        }
+        assert_eq!(stage_atmosphere(Pass::Objects, || None), surface_fog::OFF);
+        let rows = [[1.0; 4]; 7];
+        assert_eq!(stage_atmosphere(Pass::Objects, || Some(rows)), rows);
+        assert_eq!(std::mem::size_of::<ObjectAir>(), 8 * 16);
     }
 }

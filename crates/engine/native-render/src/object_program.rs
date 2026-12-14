@@ -172,6 +172,8 @@ pub fn sets_cull(imp: &ResolvedImplementation) -> bool {
 /// implementation its per-object constants are put in from.
 #[derive(Clone, Debug)]
 pub struct ObjectPass {
+    /// The base and later scene colour layers can receive the atmosphere.
+    pub(crate) surface_fog: bool,
     pub program: MaterialProgram,
     /// The material leaves hardware c[18] untouched and the program reads it.
     pub inherits_c18: bool,
@@ -339,7 +341,10 @@ pub fn object_layer_pass_in(
     shape: &mut StageShape<'_>,
 ) -> Result<ObjectPass, String> {
     let march = layer == crate::frame_graph::reflections::LAYER;
-    object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march, prt, shape)
+    let mut compiled = object_pass_with(pass, imp, properties, microcode, provided, fetch, false, true, march, prt, shape)?;
+    // Layer membership is per use, outside the shared translation memo.
+    compiled.surface_fog = crate::surface_fog::object_layer(layer);
+    Ok(compiled)
 }
 
 /// [`compile_object_pass`] once per distinct input: a map's models repeat
@@ -441,7 +446,12 @@ impl OwnedPassInputs {
     }
 }
 
-type MemoEntries = std::collections::HashMap<u64, Vec<(OwnedPassInputs, Result<ObjectPass, String>)>>;
+#[derive(Default)]
+struct MemoEntries {
+    buckets: std::collections::HashMap<u64, Vec<(OwnedPassInputs, Result<ObjectPass, String>)>>,
+    // Distinct inputs, including hash collisions and cached refusals.
+    len: usize,
+}
 
 /// The compiled object passes of this process's loads, by input. The load
 /// that made them empties it ([`clear_pass_memo`]), so a map's results do
@@ -474,7 +484,7 @@ impl PassMemo {
         let hash = key.hash();
         {
             let guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-            let found = guard.as_ref().and_then(|m| m.get(&hash)).and_then(|b| b.iter().find(|(k, _)| k.is(key)));
+            let found = guard.as_ref().and_then(|m| m.buckets.get(&hash)).and_then(|b| b.iter().find(|(k, _)| k.is(key)));
             if let Some((_, result)) = found {
                 self.hits.fetch_add(1, Relaxed);
                 return result.clone();
@@ -486,10 +496,11 @@ impl PassMemo {
         let result = compile();
         let mut guard = self.entries.lock().unwrap_or_else(|e| e.into_inner());
         let map = guard.get_or_insert_with(Default::default);
-        if map.values().map(Vec::len).sum::<usize>() >= PASS_MEMO_LIMIT {
-            map.clear();
+        if map.len >= PASS_MEMO_LIMIT {
+            map.buckets.clear();
+            map.len = 0;
         }
-        let bucket = map.entry(hash).or_default();
+        let bucket = map.buckets.entry(hash).or_default();
         if !bucket.iter().any(|(k, _)| k.is(key)) {
             let owned = OwnedPassInputs {
                 pass: key.pass,
@@ -507,6 +518,7 @@ impl PassMemo {
                 shine: key.shine,
             };
             bucket.push((owned, result.clone()));
+            map.len += 1;
         }
         result
     }
@@ -694,6 +706,7 @@ fn compile_object_pass(
         ..Default::default()
     };
     Ok(ObjectPass {
+        surface_fog: !blends,
         program,
         inherits_c18,
         inherits_c20,
@@ -1340,46 +1353,7 @@ pub fn object_vertex_uniforms(
     decompression: [Row; 3],
 ) -> Result<VertexUniforms, String> {
     let mut u = base.clone();
-    let mut put = |bank: u8, reg: u8, components: u8, value: [u32; 3], scalar: bool| {
-        let row = match bank {
-            1 => u.constants.get_mut(18 + usize::from(reg)),
-            _ => u.defaults.get_mut(usize::from(reg)),
-        };
-        let Some(row) = row else { return };
-        for (c, slot) in row.iter_mut().enumerate() {
-            if components & (1 << c) != 0 {
-                *slot = f32::from_bits(if scalar { value[0] } else { value[c.min(2)] });
-            }
-        }
-    };
-    for b in &imp.vector_bindings {
-        let VectorTarget::Vertex {
-            bank,
-            reg,
-            components,
-        } = b.target
-        else {
-            continue;
-        };
-        let v = inputs.vector(b.source)?;
-        put(bank, reg, components & 0b0111, v, false);
-    }
-    for b in &imp.scalar_bindings {
-        let VectorTarget::Vertex {
-            bank,
-            reg,
-            components,
-        } = b.target
-        else {
-            continue;
-        };
-        // The shader's scalar was resolved with the material at load.
-        if b.source < 64 && SHADER_SCALARS >> b.source & 1 != 0 {
-            continue;
-        }
-        let s = inputs.scalar(b.source)?;
-        put(bank, reg, components, [s, s, s], true);
-    }
+    vertex_bindings(&mut u, imp, inputs, false)?;
     if nodes.len() > 3 * MAX_PALETTE {
         return Err(format!("{} node rows run past c[170]", nodes.len()));
     }
@@ -1402,7 +1376,98 @@ pub fn object_pixel_uniforms(
     inputs: &ObjectInputs<'_>,
 ) -> Result<PixelUniforms, String> {
     let mut u = *base;
+    pixel_bindings(&mut u, imp, inputs, false)?;
+    // The part of the record that is direct light, which a pass that
+    // receives the live sun scales by the shadow (`eye.w`, unread by any
+    // combiner stage; [`crate::sun_world::direct_share`]).
+    u.eye[3] = crate::sun_world::direct_share(inputs.lighting);
+    Ok(u)
+}
+
+// The record's two colours, two directions, ambient and the shader-scaled
+// versions of those colours (scene_extract::layout::object_lighting).
+// In particular the owner root, change colours and functions stay planned.
+fn body_vector(source: u8) -> bool {
+    matches!(source, 14..=17 | 23 | 24 | 35)
+}
+
+pub(crate) fn reads_body_light(imp: &ResolvedImplementation) -> bool {
+    imp.vector_bindings.iter().any(|b| body_vector(b.source)) || imp.scalar_bindings.iter().any(|b| b.source == 23)
+}
+
+/// Write over only the engine lighting inputs. The upload already holds
+/// this walk's view, nodes, animation and every other per-object value.
+pub(crate) fn bind_live_light(
+    imp: &ResolvedImplementation, shader: ShaderValues, light: &Lighting, vertex: &mut VertexUniforms, pixel: &mut PixelUniforms,
+) -> Result<(), String> {
+    let inputs = ObjectInputs { layer: None, lighting: Some(light), defaults: &Defaults::default(), shader };
+    vertex_bindings(vertex, imp, &inputs, true)?;
+    pixel_bindings(pixel, imp, &inputs, true)?;
+    // Negative direct share requests visibility alone: the live key
+    // already includes the sky colour and the sun or moon's strength.
+    pixel.eye[3] = -crate::sun_world::direct_share(Some(light));
+    Ok(())
+}
+
+fn vertex_bindings(
+    u: &mut VertexUniforms, imp: &ResolvedImplementation, inputs: &ObjectInputs<'_>, light_only: bool,
+) -> Result<(), String> {
+    let mut put = |bank: u8, reg: u8, components: u8, value: [u32; 3], scalar: bool| {
+        let row = match bank {
+            1 => u.constants.get_mut(18 + usize::from(reg)),
+            _ => u.defaults.get_mut(usize::from(reg)),
+        };
+        let Some(row) = row else { return };
+        for (c, slot) in row.iter_mut().enumerate() {
+            if components & (1 << c) != 0 {
+                *slot = f32::from_bits(if scalar { value[0] } else { value[c.min(2)] });
+            }
+        }
+    };
     for b in &imp.vector_bindings {
+        if light_only && !body_vector(b.source) {
+            continue;
+        }
+        let VectorTarget::Vertex {
+            bank,
+            reg,
+            components,
+        } = b.target
+        else {
+            continue;
+        };
+        let v = inputs.vector(b.source)?;
+        put(bank, reg, components & 0b0111, v, false);
+    }
+    for b in &imp.scalar_bindings {
+        if light_only && b.source != 23 {
+            continue;
+        }
+        let VectorTarget::Vertex {
+            bank,
+            reg,
+            components,
+        } = b.target
+        else {
+            continue;
+        };
+        // The shader's scalar was resolved with the material at load.
+        if b.source < 64 && SHADER_SCALARS >> b.source & 1 != 0 {
+            continue;
+        }
+        let s = inputs.scalar(b.source)?;
+        put(bank, reg, components, [s, s, s], true);
+    }
+    Ok(())
+}
+
+fn pixel_bindings(
+    u: &mut PixelUniforms, imp: &ResolvedImplementation, inputs: &ObjectInputs<'_>, light_only: bool,
+) -> Result<(), String> {
+    for b in &imp.vector_bindings {
+        if light_only && !body_vector(b.source) {
+            continue;
+        }
         let VectorTarget::Pixel {
             c1,
             slot,
@@ -1423,9 +1488,12 @@ pub fn object_pixel_uniforms(
             ],
             half,
         );
-        put_packed(&mut u, c1, slot, mask, packed);
+        put_packed(u, c1, slot, mask, packed);
     }
     for b in &imp.scalar_bindings {
+        if light_only && b.source != 23 {
+            continue;
+        }
         let VectorTarget::Pixel {
             c1,
             slot,
@@ -1444,13 +1512,9 @@ pub fn object_pixel_uniforms(
         // The scalar lands in the one channel of its mode; the binding's
         // mask is that channel.
         let x = tags_material::engine_scalar(f32::from_bits(s), usize::from(transform));
-        put_packed(&mut u, c1, slot, mask, pack_engine_colour([x; 4], half));
+        put_packed(u, c1, slot, mask, pack_engine_colour([x; 4], half));
     }
-    // The part of the record that is direct light, which a pass that
-    // receives the live sun scales by the shadow (`eye.w`, unread by any
-    // combiner stage; [`crate::sun_world::direct_share`]).
-    u.eye[3] = crate::sun_world::direct_share(inputs.lighting);
-    Ok(u)
+    Ok(())
 }
 
 /// `packed`'s lanes in `mask` into combiner constant `slot` of C1 or C0.
@@ -1906,6 +1970,36 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn live_body_rebind_preserves_owner_animation_and_palette() {
+        let mut imp = lit();
+        imp.vector_bindings.push(VectorBinding {
+            source: 15,
+            target: VectorTarget::Pixel { c1: false, slot: 0, mask: 0x00ff_ffff, half: false, transform: 0 },
+        });
+        assert!(reads_body_light(&imp));
+        let mut words = [0u32; 30];
+        words[4..7].fill(0.125f32.to_bits());
+        words[12..15].fill(0.375f32.to_bits());
+        let light = Lighting { words, root: None, functions: Default::default() };
+        let mut vertex = VertexUniforms::default();
+        vertex.constants[19] = [0.75; 4];
+        vertex.constants[20] = [7.0; 4];
+        vertex.constants[50] = [0.625; 4];
+        let mut pixel = PixelUniforms::default();
+        bind_live_light(&imp, ShaderValues::default(), &light, &mut vertex, &mut pixel).unwrap();
+        assert_eq!(&vertex.constants[18][..3], &[0.375; 3]);
+        assert_eq!(&vertex.constants[19][..3], &[0.75; 3]);
+        assert!((vertex.constants[19][3] - 0.5).abs() < 1e-6);
+        assert_eq!(vertex.constants[20], [7.0; 4]);
+        assert_eq!(vertex.constants[50], [0.625; 4]);
+        assert!((pixel.eye[3] + 0.75).abs() < 1e-6);
+        assert!(pixel.c0[0][0] > 0.0);
+        imp.vector_bindings.retain(|b| b.source == 40);
+        imp.scalar_bindings.clear();
+        assert!(!reads_body_light(&imp));
+    }
+
+    #[test]
     fn an_objects_pixel_block_packs_its_lighting_as_the_games_upload_does() {
         // Vector 15 (+0x30) = (0.5, 0.25, 0.125).
         let mut words = [0u32; 30];
@@ -2297,6 +2391,27 @@ pub(crate) mod tests {
         assert_eq!(stippled[..vertex], p.wgsl[..vertex], "the vertex half is the module's own");
         let edited = MaterialProgram { wgsl: format!("{}// edited", p.wgsl), ..p };
         assert!(stipple_wgsl(&edited).is_err(), "a module not ending with its pixel shader is refused");
+    }
+
+    #[test]
+    fn opaque_atmosphere_links_with_the_translated_and_stippled_object() {
+        let pass = frame_pass(3);
+        assert!(pass.surface_fog);
+        let p = &pass.program;
+        for source in [p.wgsl.clone(), stipple_wgsl(p).unwrap()] {
+            let mono = crate::surface_fog::object_source(&source).unwrap();
+            assert!(mono.contains("surface_display(r.color.rgb, v.extinction, v.inscatter), r.color.a"));
+            assert!(mono.contains("object_scatter(xps.atmosphere, o.pos)"));
+            shaders::validate(&mono).unwrap_or_else(|e| panic!("{e:?}"));
+            if let Some(entry) = p.stereo_entry.as_deref() {
+                let stereo = crate::surface_fog::object_source(&format!("{source}{entry}")).unwrap();
+                assert!(stereo.contains("return xvs_c(i)"));
+                use wgpu::naga::{front::wgsl, valid::{Capabilities, ValidationFlags, Validator}};
+                let module = wgsl::parse_str(&stereo).unwrap_or_else(|e| panic!("{}", e.emit_to_string(&stereo)));
+                Validator::new(ValidationFlags::all(), Capabilities::MULTIVIEW).validate(&module).unwrap();
+            }
+        }
+        assert!(crate::surface_fog::object_source("unknown program").is_err());
     }
 
     /// A sky's painted cloud layer's variant is the same module but for its
@@ -2808,8 +2923,10 @@ pub(crate) mod tests {
         assert_eq!(refused(&memo, &mut n).unwrap_err(), "refused");
         assert_eq!(refused(&memo, &mut n).unwrap_err(), "refused");
         assert_eq!(n, 1);
+        assert_eq!(memo.entries.lock().unwrap().as_ref().unwrap().len, 3);
         memo.clear();
         let _ = compile(WORLD);
         assert_eq!(made.get(), 3, "a cleared memo compiles again");
+        assert_eq!(memo.entries.lock().unwrap().as_ref().unwrap().len, 1);
     }
 }

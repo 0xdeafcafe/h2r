@@ -147,6 +147,28 @@ pub fn process(j: &mut Journal, a: &Args, fpu: Fpu) -> Result<Separated, Fallbac
 /// removal's eax and edx. Without it, a manifold with points is
 /// [`Fallback::Points`].
 pub fn process_with(j: &mut Journal, a: &Args, fpu: Fpu, points: Option<(&mut dyn PointCalls, u32)>) -> Result<Separated, Fallback> {
+    let Some((stored, separated)) = projection(j, a, fpu)? else {
+        return Err(Fallback::Closest);
+    };
+    j.put(a.agent.wrapping_add(field::BOUND), stored).ok_or(Fallback::Memory)?;
+    if !separated {
+        return Err(Fallback::Closest);
+    }
+    remove_points(j, a, stored, points)
+}
+
+/// The pair pass owns a convex pair while its cached axis proves the
+/// shapes apart and no contact needs retiring. A spent bound belongs
+/// to the closest-feature path, which needs the original bound.
+pub fn cached_separation(j: &Journal, a: &Args, fpu: Fpu) -> Result<Option<u32>, Fallback> {
+    let Some((bound, true)) = projection(j, a, fpu)? else { return Ok(None) };
+    let count = word(j, a.agent.wrapping_add(field::POINTS))?;
+    Ok((count == 0).then_some(bound))
+}
+
+/// The projected value to store and whether the x87 register (before
+/// the binary32 store) is still positive at 0x2eec1e.
+fn projection(j: &Journal, a: &Args, fpu: Fpu) -> Result<Option<(u32, bool)>, Fallback> {
     if !fpu.masked() {
         return Err(Fallback::Float);
     }
@@ -159,7 +181,7 @@ pub fn process_with(j: &mut Journal, a: &Args, fpu: Fpu, points: Option<(&mut dy
     let bound = x87_word(j, at(field::BOUND))?;
     // `test ah,0x41; jne`: only an ordered, strictly positive bound.
     if !above(load(bound), load(zero)) {
-        return Err(Fallback::Closest);
+        return Ok(None);
     }
     // 0x002eebc6: the motions' displacement along the axis, packed.
     let motion_a = word(j, a.a.wrapping_add(COLLIDABLE_MOTION))?;
@@ -183,12 +205,7 @@ pub fn process_with(j: &mut Journal, a: &Args, fpu: Fpu, points: Option<(&mut dy
     let bound = x87_word(j, at(field::BOUND))?;
     let next = x.sub(load(bound), reach);
     let stored = x.st(next);
-    j.put(at(field::BOUND), stored).ok_or(Fallback::Memory)?;
-    // 0x002eec1e: the register value, not the stored one, is compared.
-    if !above(next, load(zero)) {
-        return Err(Fallback::Closest);
-    }
-    remove_points(j, a, stored, points)
+    Ok(Some((stored, above(next, load(zero)))))
 }
 
 /// The closest-feature path's slack under the refresh's floor (`0x0045dc70`).

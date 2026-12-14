@@ -65,7 +65,7 @@ fn dispatch(j: &mut Journal, fpu: Fpu, listener: u32, slot: u32, arg: u32) -> Re
 /// The null entries of the pointer array whose data pointer is the word at
 /// `array` and count the word after it, taken out from the top down, each
 /// later entry moving down one.
-fn compact(j: &mut Journal, array: u32) -> Result<(), Fallback> {
+pub(super) fn compact(j: &mut Journal, array: u32) -> Result<(), Fallback> {
     let count_at = array.wrapping_add(4);
     let mut i = (word(j, count_at)? as i32).wrapping_sub(1);
     let mut steps = 0u32;
@@ -218,7 +218,7 @@ pub fn remove_point(j: &mut Journal, constraint: u32, id: u32) -> Result<(), Fal
 /// `0x00279740`, cdecl `(object)`: whether the pointer lies in the
 /// reserved range from `0x80061000` up by the length `[0x54771c]` when the
 /// byte `[0x5476f8]` is set.
-fn reserved(j: &Journal, p: u32) -> Result<bool, Fallback> {
+pub(super) fn reserved(j: &Journal, p: u32) -> Result<bool, Fallback> {
     const BASE: u32 = 0x8006_1000;
     if (p as i32) < BASE as i32 {
         return Ok(false);

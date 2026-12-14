@@ -5,8 +5,10 @@
 use guest_layout::entry::{Cx, EntryResult, GuestCall, Regs, Ret};
 use guest_layout::points;
 use sim_objects::events::{self, SimEvent};
-use sim_objects::object_walks::{self, WalkHost};
+use sim_objects::object_walks::{self, PreVisit, WalkHost};
 use timeline::host::Subsystem;
+
+pub static BATCH_READS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 pub const PRE: u32 = points::OBJECTS_PRE_PHYSICS.base;
 pub const POST: u32 = points::OBJECTS_POST_PHYSICS.base;
@@ -38,13 +40,20 @@ struct WalkCalls<'a> {
 }
 
 impl WalkCalls<'_> {
-    async fn call(&self, name: &str, mut call: GuestCall) -> Regs {
+    async fn call(&self, name: &'static str, mut call: GuestCall) -> Regs {
+        let counter = if name == "object type slot" {
+            crate::store_stats::callout_at("object_type_", call.target)
+        } else {
+            crate::store_stats::callout_cached(name)
+        };
+        let _time = counter.time();
         if let Some(tick) = &self.tick {
-            // The old outer call set EBX and the callbacks inherited the
-            // other non-volatile registers through that entry.
+            // Only inherit registers the walk hasn't repurposed for the visit.
             let entry = self.cx.entry();
-            call = call.ebx(tick.record).esi(entry.esi).edi(entry.edi)
-                .reserve(tick.reserve + size_of::<u32>() as u32);
+            call.ebx.get_or_insert(tick.record);
+            call.esi.get_or_insert(entry.esi);
+            call.edi.get_or_insert(entry.edi);
+            call = call.reserve(tick.reserve + size_of::<u32>() as u32);
         }
         self.cx.call_as(name, call).await.unwrap_or_else(|e| panic!("{name}: the guest call failed: {e}"))
     }
@@ -69,11 +78,20 @@ pub(super) async fn run(cx: &Cx, reserve: u32, record: u32, entry: u32) {
         FINALIZE => Subsystem::ObjectsFinalize,
         _ => panic!("object walks: unknown phase {entry:#x}"),
     };
+    let _time = match entry {
+        PRE => crate::seam_static!("pre walk", "tick", ""),
+        POST => crate::seam_static!("post walk", "tick", ""),
+        _ => crate::seam_static!("finalize walk", "tick", ""),
+    }.time();
     let _span = subsystem.span();
     WalkCalls { cx, tick: Some(TickFrame { record, reserve }) }.run(entry).await;
 }
 
 impl WalkHost for WalkCalls<'_> {
+    fn batch_reads(&self) -> bool {
+        BATCH_READS.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
     fn read<T>(&self, visit: impl FnOnce(&dyn guest_layout::memory::GuestMemory) -> T) -> T {
         self.cx.read(visit)
     }
@@ -82,12 +100,19 @@ impl WalkHost for WalkCalls<'_> {
         self.cx.write(|m| m.write(at, &[v])).unwrap_or_else(|e| panic!("object walks: write at {at:#x}: {e:?}"));
     }
 
-    async fn pre_object(&mut self, handle: u32) {
-        self.call("object pre update bc470", GuestCall::new(PRE_OBJECT).args([handle])).await;
+    async fn pre_object(&mut self, handle: u32, visit: PreVisit) {
+        let call = GuestCall::new(PRE_OBJECT).args([handle]);
+        let call = match visit {
+            // b6f69, b7031 and b723b respectively.
+            PreVisit::Mover { list, header } => call.ebx(list).esi(handle).edi(header),
+            PreVisit::Live { objects, slot } => call.ebx(1 << (slot & 31)).esi(objects).edi(slot),
+            PreVisit::New { slot, header } => call.ebx(slot).esi(header).edi(handle),
+        };
+        self.call("object pre update bc470", call).await;
     }
 
-    async fn early_mover(&mut self, handle: u32) {
-        self.call("early mover wake 109580", GuestCall::new(EARLY_MOVER).args([handle])).await;
+    async fn early_mover(&mut self, handle: u32, list: u32) {
+        self.call("early mover wake 109580", GuestCall::new(EARLY_MOVER).ebx(list).args([handle])).await;
     }
 
     async fn post_object(&mut self, handle: u32) {
@@ -111,7 +136,9 @@ impl WalkHost for WalkCalls<'_> {
     }
 
     async fn collect(&mut self) -> u32 {
-        self.call("collector bf380", GuestCall::new(COLLECT)).await.eax
+        // b71e9 restores the phase caller's EBX before the tail jump.
+        let ebx = self.tick.as_ref().map_or_else(|| self.cx.entry().ebx, |tick| tick.record);
+        self.call("collector bf380", GuestCall::new(COLLECT).ebx(ebx)).await.eax
     }
 
     fn deleted(&mut self, handle: u32, header: u32) {

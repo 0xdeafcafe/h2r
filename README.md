@@ -6,7 +6,7 @@ I wrote a static recompiler that takes `default.xbe` off your Halo 2 disc, lifts
 
 You can also play Blood Gulch from Halo 1, with Halo 2's vehicles, in VR. Or play Slayer on Guardian from Halo 3 with Halo 1's health bar. It's all running in Halo 2.
 
-[Play](#run-it) · [Platforms](#platforms) · [Halo 1 and Halo 3](#halo-1-and-halo-3-in-halo-2) · [Studio](#studio) · [Lighting](#dynamic-lighting-and-day-night-cycles) · [VR](#halo-2-in-vr) · [Live](https://live.forbes.red) · [Docs](docs/README.md)
+[Play](#run-it) · [Browser](#in-the-browser) · [Platforms](#platforms) · [Halo 1 and Halo 3](#halo-1-and-halo-3-in-halo-2) · [Studio](#studio) · [Lighting](#dynamic-lighting-and-day-night-cycles) · [VR](#halo-2-in-vr) · [Live](https://live.forbes.red) · [Docs](docs/README.md)
 
 <p align="center">
   <img src="docs/images/readme/coagulation.jpg" alt="Halo 2 on macOS, looking past blue base on Coagulation towards the ring" width="100%">
@@ -86,15 +86,30 @@ buck2 run //ship/platform/linux:play
 
 For a Steam Machine in Developer Mode, use [the SteamOS setup](docs/apps/app/steamos.md) and `buck2 run //ship/platform/steamos:run`.
 
-### Windows
+### In the browser
 
-Download `h2recomp-windows-x64.zip` from the rolling [`windows-latest` release](https://github.com/0xdeafcafe/h2r/releases/tag/windows-latest) and unzip it. It needs Windows 10 version 1803 or later and a DirectX 12 GPU, and nothing else installed.
+[live.forbes.red/couch](https://live.forbes.red/couch) is a room with an Xbox in it. Click the Xbox and open your own Halo 2 ISO. The page reads it on your machine and nothing is uploaded. Playing there is experimental: the page recompiles your disc's code to WebAssembly in the tab and draws with WebGPU, so use a Chromium browser.
 
-```bat
-h2.exe play "D:\Games\Halo 2.iso"
+To run the page from a checkout, build the game's modules and start the dev server.
+
+```sh
+scripts/game-web.sh      # needs the wasm32-unknown-unknown target, wasm-bindgen-cli 0.2.130 and LLVM's clang
+cd web && bun install && bun run dev
 ```
 
-The first start builds the game from your disc, which takes a few minutes. Booting a disc through to the menu on a real PC is still unverified; [the Windows page](docs/apps/app/windows.md) says what is checked, and how to build from source.
+Then open http://localhost:5174/couch. `bun scripts/halo2/game-boot.mjs --iso ../disc/halo2.iso --out shots` boots it in Chrome and reports how far it got. The [browser guide](docs/apps/h2-web/web-play.md) has the rest.
+
+### Windows
+
+Build it on the PC. Install stable x64 MSVC Rust, Visual Studio Build Tools (the "Desktop development with C++" workload and a Windows SDK) and LLVM 22 for x64 Windows. Then, in an **x64 Native Tools Command Prompt** at the checkout:
+
+```bat
+set "PATH=%ProgramFiles%\LLVM\bin;%PATH%"
+cargo build --release -p cli
+target\release\h2.exe play "D:\Games\Halo 2.iso"
+```
+
+The first start builds the game from your disc, which takes a few minutes. It needs Windows 10 version 1803 or later and a DirectX 12 GPU. Booting a disc through to the menu on a real PC is still unverified; [the Windows page](docs/apps/app/windows.md) says what is checked. The helper scripts (`just`, `scripts/`) are bash and are not needed for this.
 
 ## Platforms
 
@@ -102,12 +117,12 @@ The first start builds the game from your disc, which takes a few minutes. Booti
 |---|---|
 | [macOS](#macos-on-apple-silicon) and [Linux](#linux-and-steamos) | Native desktop game. The Mac renderer uses Metal. |
 | [SteamOS](docs/apps/app/steamos.md) | A Steam Machine boots to the main menu. Steam Deck is untested. |
-| [Windows](#windows) | x64 desktop build, as a zip. Booting from disc on a PC still needs verification. |
+| [Windows](#windows) | x64 desktop build, built on the PC. Booting from disc on a PC still needs verification. |
 | [iPhone and iPad](docs/apps/h2host/ios.md) | iOS 17+, touch or controller. Load the disc from Files or bundle it. |
 | [Apple TV](docs/apps/h2host/tvos.md) | Controller and remote support, full disc or separate ISO. Performance is experimental. |
 | [Xbox Series X](docs/apps/uwp-host/xbox.md) | The Developer Mode app draws frames during boot. Controllers and levels are unverified. |
 | [Meta Quest 3](#halo-2-in-vr) | Stream stereo from the Mac or try [standalone](docs/apps/h2host/quest.md) on a virtual screen. |
-| [Browser](docs/apps/h2-web/web-play.md) | [Open the room](https://live.forbes.red/couch) to inspect your disc and browse map tags locally. Browser gameplay is experimental. |
+| [Browser](#in-the-browser) | [Open the room](https://live.forbes.red/couch) to inspect your disc and browse map tags locally. Browser gameplay is experimental. |
 
 Use **Studio → Home → Device builds** to package, install and debug.
 From the root, `just doctor` checks the tools. `just ios-install maps=external`

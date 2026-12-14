@@ -496,6 +496,10 @@ points! { ALL;
     COLLISION_VOLUME_QUERY @ 0x0016_a440: [fn(flags: stack 0, center: stack 1, radius: stack 2, a3: stack 3, a4: stack 4, a5: stack 5, a6: stack 6, out: stack 7) -> eax ret 32], Optional; "docs/engine/sim-collision/collision-queries.md";
     /// The sphere contact query: the volume query's records walked for the contact points of a sphere, their average into the point out and the nearest distance into the distance out; AL says whether a contact was found.
     COLLISION_SPHERE_CONTACT @ 0x0016_a8e0: [fn(flags: stack 0, center: stack 1, radius: stack 2, a3: stack 3, a4: stack 4, point_out: stack 5, distance_out: stack 6) -> al ret 28], Optional; "docs/engine/sim-collision/collision-queries.md";
+    /// The alternate entry into the record loop uses the sphere query's existing frame.
+    COLLISION_SPHERE_RECORDS @ 0x0016_a9de: [opaque], Optional; "docs/engine/sim-collision/collision-queries.md";
+    /// Sweep a segment through the contact block and fill the nearest hit.
+    COLLISION_CONTACT_SWEEP @ 0x0024_69b0: [fn(block: stack 0, start: stack 1, delta: stack 2, out: stack 3) -> al ret 16], Optional; "docs/engine/sim-collision/collision-queries.md";
     /// An object's result record: reset, object test, location.
     COLLISION_OBJECT_QUERY @ 0x0016_96d0: [fn(flags: eax, record: edi, object: stack 0, start: stack 1, delta: stack 2, ignore_a: stack 3, ignore_b: stack 4) -> al ret 20], Optional; "docs/engine/sim-collision/collision-queries.md";
     /// A collision-BSP plane by index (bit 15 flips it) copied to a 16-byte buffer.
@@ -530,6 +534,13 @@ points! { ALL;
     AI_FIRE_PAUSE @ 0x001f_ed70: [fn(actor: eax, firing: ecx) ret 0], Hot; "docs/games/h1-runtime/ai-control.md";
     /// Stages the actor's movement, aim and trigger commands for its unit.
     AI_SUBMIT_UNIT_CONTROL @ 0x001e_4390: [fn(actor: eax) ret 0], Hot; "docs/games/h1-runtime/ai-control.md";
+    AI_BEHAVIOUR_MARK_STACK @ 0x001a_6f70: [fn(actor: eax) ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    AI_BEHAVIOUR_FIND @ 0x001a_6fe0: [fn(actor: ecx, behaviour: edi) -> eax ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    AI_BEHAVIOUR_FLAGS @ 0x001a_7ad0: [fn(actor: eax) -> eax ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    AI_BEHAVIOUR_INSTALL @ 0x001a_80e0: [fn(layer: ebx, actor: stack 0, behaviour: stack 1, request: stack 2) -> al ret 12]; "docs/engine/sim-ai/ai-port-plan.md";
+    AI_BEHAVIOUR_IMPULSE @ 0x001a_8220: [fn(actor: ecx, kind: stack 0, ticks: stack 1, priority: stack 2, owner: stack 3, child: stack 4, index: stack 5) -> al ret 24]; "docs/engine/sim-ai/ai-port-plan.md";
+    AI_BEHAVIOUR_ACTION @ 0x001a_82d0: [fn(actor: edx) ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
+    AI_BEHAVIOUR_MOVEMENT @ 0x001a_8320: [fn(actor: edx) ret 0]; "docs/engine/sim-ai/ai-port-plan.md";
     /// One actor's queued behaviors update: walks the 0x40-stride records
     /// at actor +0x90 through the dispatch table at 0x46eeb8.
     AI_UPDATE_BEHAVIORS @ 0x001a_7cc0: [fn(actor: stack 0) ret 4], Hot; "docs/games/h1-runtime/ai-control.md";

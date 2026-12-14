@@ -242,7 +242,15 @@ impl Guest {
             s.watched[w] |= mask;
         }
         if changed {
-            self.watch.refresh();
+            // Additions cannot clear anyone's bits. Only removals need to
+            // rebuild the whole union. A muted watch still owns its pages.
+            s.watches_any = true;
+            let active = !s.muted;
+            for (w, mask) in words(first, last) {
+                self.watch.union[w] |= mask;
+            }
+            self.watch.active |= active;
+            self.watch.epoch = self.watch.epoch.wrapping_add(1);
         }
         Ok(())
     }
@@ -424,6 +432,36 @@ impl Guest {
 mod tests {
     use super::*;
     #[test]
+    fn adding_overlapping_watches_matches_a_full_rebuild() {
+        let mut g = Guest::new();
+        let a = g.subscribe_writes("a");
+        let b = g.subscribe_writes("b");
+        let start = CONTIGUOUS_BASE + (62 << PAGE_SHIFT);
+        g.writes_unreported(a, |g| {
+            g.watch_writes(a, start, 4 << PAGE_SHIFT).unwrap();
+            assert!(!g.watch.active);
+            let epoch = g.watch.epoch;
+            g.watch_writes(a, start, 1).unwrap();
+            assert_eq!(g.watch.epoch, epoch);
+            g.watch_writes(b, start, 1).unwrap();
+            assert_eq!(g.watch.epoch, epoch.wrapping_add(1));
+            assert!(g.watch.active);
+            g.watch.mark(62, 65);
+            assert!(!g.has_dirty(a));
+            assert!(g.has_dirty(b));
+        }).unwrap();
+        let union = g.watch.union.clone();
+        g.watch.refresh();
+        assert_eq!(g.watch.union, union);
+        assert!(g.unsubscribe_writes(b));
+        assert!(g.watch.active);
+        g.watch.mark(65, 65);
+        assert!(g.has_dirty(a));
+        g.unwatch_writes(a, start, 4 << PAGE_SHIFT).unwrap();
+        assert!(!g.watch.active);
+    }
+
+    #[test]
     fn word_masks_cover_exactly_the_page_span() {
         assert_eq!(words(3, 3).collect::<Vec<_>>(), vec![(0, 1 << 3)]);
         assert_eq!(
@@ -439,8 +477,9 @@ mod tests {
     fn folded_ranges_are_bounded_to_ram() {
         assert_eq!(pages(0x8000_0000, 1), Ok((0, 0)));
         assert_eq!(pages(0x8000_0fff, 2), Ok((0, 1)));
-        assert_eq!(pages(0x847f_f000, 0x1000), Ok((PAGES - 1, PAGES - 1)));
-        assert_eq!(pages(0x847f_f000, 0x1001), Err(WatchError::InvalidRange));
+        let last = 0x8000_0000 + RAM_SIZE as u32 - PAGE_SIZE;
+        assert_eq!(pages(last, 0x1000), Ok((PAGES - 1, PAGES - 1)));
+        assert_eq!(pages(last, 0x1001), Err(WatchError::InvalidRange));
         assert_eq!(pages(0x7fff_f000, 0x1000), Err(WatchError::InvalidRange));
         assert_eq!(pages(0x8000_0000, 0), Err(WatchError::InvalidRange));
     }

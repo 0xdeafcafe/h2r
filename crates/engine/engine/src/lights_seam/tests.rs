@@ -66,7 +66,7 @@ fn the_walk_is_a_world_row_that_declares_every_callee() {
             assert!(r.reads.union(r.writes).contains(store), "{} touches {}", c.name, store.name());
         }
     }
-    assert_eq!((callout_rows(SYSTEMS, StoreId::Lights), callout_rows(SYSTEMS, StoreId::Objects)), (5, 399), "seam-ledger.toml's callout_rows: lights 5, objects 404 less the envelope's five");
+    assert_eq!((callout_rows(SYSTEMS, StoreId::Lights), callout_rows(SYSTEMS, StoreId::Objects)), (5, 462), "seam-ledger.toml callout rows excluding the envelope");
 }
 
 #[test]
@@ -88,11 +88,13 @@ fn a_light_with_no_function_is_updated_in_the_store_and_scattered_without_a_call
     light.bytes[0x54] = 0xff;
     light.bytes[0x55] = 0xff;
     light.set_u32(0xcc, 0.5f32.to_bits());
+    let second = lights.lock().unwrap().alloc(light.clone()).unwrap();
     let h = lights.lock().unwrap().alloc(light).unwrap();
     let (calls, g) = run(guest(), &lights, rows::WALK);
     assert!(calls.is_empty(), "{calls:x?}");
     let table = lights.lock().unwrap();
     assert_eq!(table.get(h).unwrap().u32(0xd0), 0.5f32.to_bits(), "the weight is the base");
+    assert_eq!(table.get(second).unwrap().u32(0xd0), 0.5f32.to_bits());
     assert!(!table.is_dirty(), "scattered and clean");
     let at = DATA + u32::from(h.index()) * lights::STRIDE;
     assert_eq!(g.u32(at + 0xd0), Ok(0.5f32.to_bits()), "the guest's element has it");

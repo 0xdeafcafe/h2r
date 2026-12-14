@@ -512,7 +512,7 @@ struct Compiled {
     /// Texture groups made, by each bound stage's binding, view and
     /// whether it wraps; the last [`TEXTURE_GROUPS`] kept, so a glow that
     /// samples the same targets each frame makes no group a frame.
-    textures: Vec<(Vec<(u32, wgpu::TextureView, bool)>, wgpu::BindGroup)>,
+    textures: Vec<(Vec<(u32, wgpu::TextureView, bool)>, wgpu::BindGroup, gfx::texture_memory::Bindings)>,
 }
 
 /// Texture groups a program keeps ([`Compiled::textures`]).
@@ -799,8 +799,8 @@ impl QuadDrawer {
             .enumerate()
             .filter_map(|(n, d)| Some((2 * n as u32, d.as_ref().and(stages[n])?.clone(), raster.wrap[n])))
             .collect();
-        let textures = match c.textures.iter().find(|(key, _)| *key == bound) {
-            Some((_, group)) => group.clone(),
+        let textures = match c.textures.iter().find(|(key, ..)| *key == bound) {
+            Some((_, group, _)) => group.clone(),
             None => {
                 let mut entries = Vec::new();
                 for (binding, view, wrap) in &bound {
@@ -818,7 +818,8 @@ impl QuadDrawer {
                 if c.textures.len() == TEXTURE_GROUPS {
                     c.textures.remove(0);
                 }
-                c.textures.push((bound, group.clone()));
+                let bindings = gfx::texture_memory::Cache::Glow.bindings(bound.iter().map(|(_, view, _)| view));
+                c.textures.push((bound, group.clone(), bindings));
                 group
             }
         };

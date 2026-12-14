@@ -31,37 +31,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 wait_for_socket() {
     # Subscribe before checking the path so a fast boot cannot race the wait.
-    python3 - "$socket" "$pid" <<'PY'
-import os, pathlib, select, signal, sys
-
-path = pathlib.Path(sys.argv[1])
-pid = int(sys.argv[2])
-signal.alarm(120)
-if hasattr(select, "kqueue"):
-    queue = select.kqueue()
-    directory = os.open(path.parent, os.O_RDONLY)
-    queue.control([
-        select.kevent(directory, filter=select.KQ_FILTER_VNODE,
-                      flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR,
-                      fflags=select.KQ_NOTE_WRITE),
-        select.kevent(pid, filter=select.KQ_FILTER_PROC,
-                      flags=select.KQ_EV_ADD, fflags=select.KQ_NOTE_EXIT)
-    ], 0)
-    while not path.is_socket():
-        if any(e.filter == select.KQ_FILTER_PROC for e in queue.control([], 2)):
-            sys.exit(1)
-else:
-    import ctypes
-    libc = ctypes.CDLL(None)
-    watch = libc.inotify_init()
-    if watch < 0 or libc.inotify_add_watch(watch, os.fsencode(path.parent), 0x100) < 0:
-        sys.exit("Cannot watch socket directory")
-    process = os.pidfd_open(pid)
-    while not path.is_socket():
-        if process in select.select([watch, process], [], [])[0]:
-            sys.exit(1)
-        os.read(watch, 4096)
-PY
+    "$(dirname "$0")/agent-drive" wait-socket "$socket" "$pid"
 }
 mkdir "$work/settings"
 export H2_TIER=clang H2_OPT=${H2_OPT:-2} H2_DIFFICULTY=normal
@@ -109,13 +79,7 @@ for stem in $stems; do
             # A player can still be riding at the first gameplay tick. An
             # unsuccessful landing can rewind to the cinematic checkpoint.
             if ! ask session.wait '{"until":{"ticks":240},"timeout_ms":120000}' >"$work/$run.landing" ||
-               ! python3 - "$work/$run.wait" "$work/$run.landing" <<'PY'
-import json, sys
-before, after = [json.load(open(file))["at"] for file in sys.argv[1:]]
-sys.exit(not (before["activation"] == after["activation"]
-              and after["phase"] == "gameplay"
-              and after["tick"] >= before["tick"] + 240))
-PY
+               ! "$(dirname "$0")/agent-drive" h1-boot-landing "$work/$run.wait" "$work/$run.landing"
             then
                 state=interrupted
             elif ! ask world.object '{"id":"player.0"}' >"$work/$run.player" ||
@@ -124,7 +88,7 @@ PY
             elif ! ask hs.faults '{}' >"$work/$run.faults" || ! grep -q '"faults": *\[\]' "$work/$run.faults"; then
                 state=script
             elif [ "$stem" = a30 ] || [ "$stem" = a50 ]; then
-                if ! python3 "$(dirname "$0")/h1-opening-contacts.py" "$h2bin" "$socket" "$stem" >"$work/$run.contacts" 2>&1; then
+                if ! "$(dirname "$0")/agent-drive" h1-opening-contacts "$h2bin" "$socket" "$stem" >"$work/$run.contacts" 2>&1; then
                     state=contacts
                 fi
             fi

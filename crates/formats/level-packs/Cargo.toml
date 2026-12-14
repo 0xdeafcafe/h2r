@@ -9,6 +9,7 @@ license.workspace = true
 doc = ["engine/native-render/lighting/gpu-lightmaps.md", "games/h3/materials.md"]
 
 [dependencies]
+hostfs.workspace = true
 content.workspace = true
 content-hash.workspace = true
 serde.workspace = true

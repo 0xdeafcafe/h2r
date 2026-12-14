@@ -7,6 +7,8 @@ license.workspace = true
 autotests = false
 
 [dependencies]
+# The data root's file system: std::fs natively, the page's in the browser (docs/formats/hostfs/hostfs.md).
+hostfs.workspace = true
 # The package manifest of a converted map.
 content-hash.workspace = true
 h1-map = { path = "../h1-map" }

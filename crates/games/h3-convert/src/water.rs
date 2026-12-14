@@ -382,7 +382,9 @@ pub fn build(
         (map::SLOPE, "wave_slope_array", Layout::Array, !bump),
         (map::DISPLACEMENT, "bump_map", Layout::Flat, bump),
         (map::SLOPE, "bump_detail_map", Layout::Flat, bump),
-        (map::SHAPE, "global_shape_texture", Layout::Flat, options.global_shape == 1),
+        // The vertex stage shapes waves with RG. The pixel stage paints
+        // foam with B even when depth controls the waves.
+        (map::SHAPE, "global_shape_texture", Layout::Flat, options.global_shape == 1 || matches!(options.foam, 2 | 3)),
         // Read as the colour, or for its alpha as the painted bank.
         (map::WATERCOLOR, "watercolor_texture", Layout::Flat, options.watercolor == 1 || options.bank_alpha == 2),
         (map::ENVIRONMENT, "environment_map", Layout::Cube, true),

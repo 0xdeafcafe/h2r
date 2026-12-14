@@ -129,6 +129,8 @@ mod tests {
         // words stay stun's.
         assert_eq!(root.bytes.len(), 0xe8);
         assert_eq!(&root.bytes[0x34..0x3c], &[0; 8]);
+        // The blast's push: Halo 1's `+0x1f4` in Halo 2's instantaneous acceleration.
+        assert_eq!(&root.bytes[0x40..0x44], &2.5f32.to_le_bytes());
         assert_eq!(&root.bytes[0xc8..0xdc], &[0; 0x14], "Halo 3's area is empty");
         assert_eq!(&root.bytes[0xdc..0xe0], &tags::defs::EXTENSION_SIGNATURE.to_le_bytes());
         assert_eq!(

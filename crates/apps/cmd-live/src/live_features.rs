@@ -17,8 +17,8 @@ use crate::live_geometry::{Bounds, MapReader, Placement, object_model};
 /// position (`+0`), facing in radians (`+0xc`), type (`+0x10`, i16), team
 /// (`+0x12`) and identifier (`+0x14`, i16): the public scenario layout,
 /// checked on the disc by every retail teleporter pad pairing up.
-const NETGAME_FLAGS: usize = 0x118;
-const NETGAME_FLAG_STRIDE: usize = 0x20;
+pub(crate) const NETGAME_FLAGS: usize = 0x118;
+pub(crate) const NETGAME_FLAG_STRIDE: usize = 0x20;
 /// Netgame flag types: a teleporter's entry and its exit.
 pub const TELEPORTER_SOURCE: i16 = 7;
 pub const TELEPORTER_DESTINATION: i16 = 8;
@@ -563,4 +563,33 @@ mod tests {
         );
         assert!(Features::default().is_empty());
     }
+}
+
+/// The places the scenario's netgame blocks put things: flags (spawns,
+/// teleporters, bases) and equipment, the evidence of where a multiplayer
+/// level is played (`live_geometry::playable_box`).
+pub fn netgame_points(map: &mut MapReader) -> Result<Vec<[f32; 3]>> {
+    let scenario = map.scenario().context("no scenario")?.clone();
+    let location = scenario.location.context("scenario has no payload")?;
+    let bytes = map.read_tag_bytes(scenario.id)?;
+    let view = TagView::new(&bytes, location.address);
+    let root = view.at(0, 0x400)?;
+    let mut points: Vec<[f32; 3]> = view
+        .block(root, NETGAME_FLAGS, NETGAME_FLAG_STRIDE)?
+        .into_iter()
+        .filter_map(Flag::parse)
+        .map(|f| f.pos)
+        .collect();
+    points.extend(
+        view.block(
+            root,
+            crate::live_scenario::NETGAME_EQUIPMENT,
+            crate::live_scenario::NETGAME_EQUIPMENT_STRIDE,
+        )?
+        .into_iter()
+        .filter_map(crate::live_scenario::NetgameEntry::parse)
+        .map(|e| e.at.position),
+    );
+    points.retain(|p| p.iter().all(|v| v.is_finite()));
+    Ok(points)
 }

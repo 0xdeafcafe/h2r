@@ -295,6 +295,7 @@ pub struct GuestHost {
     native_size: scale::NativeSize,
     gfx: GfxContext,
     sink: FrameSink,
+    hidden_editor: bool,
     input: Option<InputManager>,
     keyboard: Option<KeyboardMouse>,
     mixer: Arc<Mutex<audio::Mixer>>,
@@ -328,6 +329,7 @@ impl GuestHost {
             native_size: scale::NativeSize::new(DisplayAspect::Source, Scaling::Fit, (0, 0)),
             gfx: ctx,
             sink,
+            hidden_editor: false,
             input: Some(input),
             keyboard,
             _discard: Some(audio_out::DiscardRenderer::start(
@@ -377,11 +379,17 @@ impl GuestHost {
     /// ([`FrameSink::submit_presented`]).
     pub fn presenter(&mut self, marks: fn() -> overlay::marks::FrameMarks) -> gfx::Presenter {
         let mut sink = self.sink.another().with_frame_marks(marks);
+        let mut pace = self.hidden_editor.then(picture::FramePace::default);
         let size = self.native_size.get().drawable;
         gfx::Presenter::sink(
             &self.gfx,
             size,
-            Box::new(move |_ctx, view, size, made| sink.submit_presented(view, size, made)),
+            Box::new(move |ctx, view, size, made| {
+                sink.submit_presented(view, size, made);
+                if let Some(pace) = &mut pace {
+                    pace.submitted(ctx);
+                }
+            }),
         )
     }
 

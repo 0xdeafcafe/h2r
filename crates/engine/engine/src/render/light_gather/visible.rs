@@ -486,6 +486,32 @@ mod tests {
         assert_eq!(limit_of(12), 12);
     }
 
+    #[test]
+    fn a_flare_can_be_visible_without_taking_a_surface_light_slot() {
+        let mut m = FlatMemory::new(0, 0x0060_0000);
+        let (light, definition) = (0x1000, 0x2000);
+        m.set_u32(TAGS, 0x3000).unwrap();
+        m.set_u32(GAME_ENGINE, 0x4000).unwrap();
+        m.set_u32(LIGHT_OPTIONS, 0x5000).unwrap();
+        m.set_u8(0x5008, 1).unwrap();
+        m.set_f32(EPSILON, 1e-5).unwrap();
+        m.set_u8(light + 2, 3).unwrap();
+        m.set_u32(light + 8, NONE).unwrap();
+        m.set_f32(light + 0x24, 1.0).unwrap(); // linked bound from definition +0x98
+        m.set_f32(light + 0xc4, 1.0).unwrap();
+        m.set_f32(light + 0xd8, 1.0).unwrap();
+        m.set_f32(light + 0x100, 1.0).unwrap();
+
+        // The flare walk takes gathered handles, before the surface pass ranks them.
+        assert!(active(&m, light).unwrap());
+        assert_eq!(candidate_refusal(&m, light, definition, 8).unwrap(), Some("shape"));
+        for radius in [0x18, 0x1c] {
+            m.set_f32(definition + radius, 1.0).unwrap();
+            assert!(candidate_eligible(&m, light, definition, 8).unwrap());
+            m.set_f32(definition + radius, 0.0).unwrap();
+        }
+    }
+
     /// A light pool of two slots whose slot 1 is freed: salt cleared, body
     /// (an active-looking record) intact.
     #[test]

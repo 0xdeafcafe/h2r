@@ -279,8 +279,18 @@ pub fn hud_kit_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>
         .map(|d| d.as_ref())
         .filter(|d| target.is_none_or(|t| d.hud().name == t))
         .collect();
-    if ds.is_empty() && target.is_some_and(|t| super::hud_kit::in_checkout(app, t)) {
-        return Ok(differs_findings(app, target));
+    let (layouts, invalid) = super::hud_kit::check_layouts(app, target);
+    let mut errors: Vec<_> = invalid.into_iter().map(|(target, message)| Finding {
+        area: "hud",
+        code: "hud.kit.invalid".into(),
+        severity: Severity::Error,
+        message,
+        target,
+        path: None,
+    }).collect();
+    if ds.is_empty() && (!errors.is_empty() || target.is_some_and(|t| super::hud_kit::in_checkout(app, t))) {
+        errors.extend(differs_findings(app, target));
+        return Ok(errors);
     }
     if ds.is_empty() {
         return Err(format!(
@@ -295,7 +305,7 @@ pub fn hud_kit_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>
     let mut src =
         hud_kit::Source::synthetic().map_err(|e| format!("the kit's synthetic map: {e:#}"))?;
     let r =
-        hud_kit::check::all(&mut src, &ds, &hud_kit::Mode::ALL).map_err(|e| format!("{e:#}"))?;
+        hud_kit::check::all_with_layouts(&mut src, &ds, &hud_kit::Mode::ALL, &layouts).map_err(|e| format!("{e:#}"))?;
     let code_of = |name: &str| name.replace(' ', "_");
     let mut out: Vec<Finding> = r
         .findings
@@ -309,6 +319,7 @@ pub fn hud_kit_check(app: &mut App, target: Option<&str>) -> Result<Vec<Finding>
             path: None,
         })
         .collect();
+    out.extend(errors);
     out.extend(r.skipped.iter().map(|(c, why)| Finding {
         area: "hud",
         code: format!("hud.kit.{}.skipped", code_of(c.name())),

@@ -121,6 +121,11 @@ One game session per Studio instance, launched or connected locally or through a
   back. Both need the window or `--serve`, and return `REFUSED` unless the
   game Studio started is playing and in the other state. `game.control`'s
   `pause` is the game's own `session.pause` and does not move the camera.
+- **Simulate.** `game.mode {"mode":"play","free_camera":true}` runs the held
+  level from its current tick with the editor camera. The whole simulation
+  runs, including AI and machinery. The player stays at the game's position.
+  Use `game.mode {"mode":"edit"}` to freeze the level. Asking for both
+  `here` and `free_camera` is invalid.
 - **Edit and Play.** `game.mode {mode: "edit"|"play", here?: bool}` is the
   Play bar's Edit/Play button and `P`, over the same pause and resume path
   (same tick, same Spartan, no relaunch). `edit` freezes the Spartan in place.

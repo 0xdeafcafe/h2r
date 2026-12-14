@@ -21,7 +21,7 @@ default = ["machine"]
 # Without it the crate is the std-only page contract (options, clock, disc
 # reader, store codec, frame clock) and the lifted module's contract
 # (wasmgen-abi).
-machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe", "dep:timeline"]
+machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe", "dep:timeline", "dep:xiso", "dep:mappack-layout", "dep:anyhow"]
 # The HLE services on the machine (src/services.rs): XAPI with the page's
 # pads, DirectSound with its samples for the page, the disc's movies, the
 # guest's D3D entries, the frame wait and vblank, and boot's feature plan
@@ -30,7 +30,10 @@ machine = ["dep:runtime", "dep:kernel", "dep:vfs", "dep:x87", "dep:ir", "dep:xbe
 # from content/). Not default: the page contract
 # and the machine check without them (docs/apps/web-runtime/web-runtime.md,
 # "Services").
-services = ["machine", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data"]
+services = ["machine", "halo1", "dep:h3-import", "dep:agent", "dep:xapi", "dep:dsound", "dep:audio", "dep:input", "dep:hooks", "dep:guest-layout", "dep:render-bridge", "dep:bink-hle", "dep:game", "dep:h1-runtime", "dep:settings", "dep:workspace", "dep:live-net", "dep:live-hle", "dep:tags", "dep:tag-defs-data"]
+# Halo 1's disc converted into the tag store (src/halo1.rs): the import the
+# `h2` CLI runs, with the data root's file system (`content::store`).
+halo1 = ["machine", "dep:h1-import", "dep:content", "dep:tag-repo-build", "dep:map", "dep:tags", "dep:hostfs"]
 # The frame step's scenes drawn on the page's canvas: boot's renderer and
 # its glue (`game::render_glue::install_game`) on the page's device, drawn
 # by `services::draw::PageDraw` over `native_render::PageFrames` (WebGPU),
@@ -57,6 +60,18 @@ vfs = { workspace = true, optional = true }
 x87 = { workspace = true, optional = true }
 ir = { workspace = true, optional = true }
 xbe = { workspace = true, optional = true }
+# The visitor's Multiplayer Map Pack disc (src/map_pack.rs).
+xiso = { workspace = true, optional = true }
+mappack-layout = { workspace = true, optional = true }
+h3-import = { path = "../../games/h3-import", optional = true }
+# The visitor's Halo 1 disc (src/halo1.rs).
+h1-import = { path = "../../games/h1-import", optional = true }
+content = { workspace = true, optional = true }
+# Halo 2's shared tags extracted into the data root (src/halo2_tags.rs).
+tag-repo-build = { workspace = true, optional = true }
+map = { workspace = true, optional = true }
+hostfs = { workspace = true, optional = true }
+anyhow = { workspace = true, optional = true }
 timeline = { path = "../../runtime/timeline", optional = true }
 # The tag definitions `h2rt_init` installs for the game (feature `services`).
 tags = { workspace = true, optional = true }
@@ -110,6 +125,8 @@ wasm-bindgen-futures = { version = "0.4.80", optional = true }
 web-sys = { version = "0.3.107", default-features = false, features = ["OffscreenCanvas"], optional = true }
 
 [dev-dependencies]
+tempfile = "3"
+h3-import = { path = "../../games/h3-import", features = ["fixtures"] }
 # tests/retail_boot.rs: lift the retail XBE (wasmgen, with the image's
 # exposed entries from guest-layout) and run the module on the host through
 # a pure-Rust wasm interpreter (wasmi).

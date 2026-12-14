@@ -48,7 +48,7 @@ pub(super) fn entry_ready(
     Ok(true)
 }
 
-fn commits_installed(rows: &[u8], volumes: impl Iterator<Item = usize>) -> bool {
+pub(super) fn commits_installed(rows: &[u8], volumes: impl Iterator<Item = usize>) -> bool {
     let mut volumes = volumes.peekable();
     volumes.peek().is_some()
         && volumes.all(|volume| {
@@ -115,11 +115,15 @@ pub(super) fn first_objective(nodes: &mut fade::Syntax, ticks: i16) -> usize {
 }
 
 pub(super) fn resident(nodes: &mut fade::Syntax, tail: usize, interval: i16) -> usize {
-    // A nearby player does not imply that section 1 is already live.
+    resident_section(nodes, tail, 1, interval)
+}
+
+pub(super) fn resident_section(nodes: &mut fade::Syntax, tail: usize, target: u32, interval: i16) -> usize {
+    // A nearby player does not imply that the destination is already live.
     let (gate, head) = nodes.typed_call(21, "sleep_until", 4);
     let (test, args) = nodes.typed_call(13, "=", 5);
     let (current, _) = nodes.typed_call(510, "structure_bsp_index", 7);
-    let section = nodes.push(7, 7, 9, u32::MAX, 1);
+    let section = nodes.push(7, 7, 9, u32::MAX, target);
     let poll = nodes.push(7, 7, 9, u32::MAX, interval as u32);
     nodes.link(tail, gate);
     nodes.link(head, test);
@@ -150,6 +154,20 @@ pub(super) fn require_object(root: &Block, index: usize, name: &str, expected: u
     }
 
     Ok(())
+}
+
+pub(super) fn call(n: &mut fade::Syntax, op: u16, name: &str, ty: u16, args: &[usize]) -> usize {
+    let (id, mut head) = n.typed_call(op, name, ty);
+    for &arg in args {
+        n.link(head, arg);
+        head = arg;
+    }
+    id
+}
+pub(super) fn action(n: &mut fade::Syntax, prev: usize, op: u16, name: &str, args: &[usize]) -> usize {
+    let node = call(n, op, name, 4, args);
+    n.link(prev, node);
+    node
 }
 
 pub(super) fn append_scripts(

@@ -39,6 +39,13 @@ pub const DRAW_THRESHOLD: f32 = frame_scene::ObjectShadow::DRAW_THRESHOLD;
 pub trait CasterModels {
     fn model(&self, definition: u32) -> Option<&Model>;
 
+    /// Share of the level lighting a projected object shadow can remove
+    /// at the body's sphere. A level with no separate light fit keeps the
+    /// sample's full strength. Live sun cascades never take this factor.
+    fn tile_direct_share(&self, _centre: [f32; 3], _radius: f32) -> f32 {
+        1.0
+    }
+
     /// `definition`'s model's alpha tests, by model-local material
     /// ([`crate::model::ModelDraw::material`]): `None` for a material whose
     /// caster pass does not alpha-test, which casts solid. Past the end,

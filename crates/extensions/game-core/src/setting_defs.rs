@@ -742,13 +742,13 @@ pub const SANDBOX_NATIVE: i64 = 0;
 pub const SANDBOX_HALO1: i64 = 1;
 pub const SANDBOX_HALO2: i64 = 2;
 pub const SANDBOX_HALO3: i64 = 3;
-/// [`GAME_SANDBOX`] only: the five axes differ ([`GAME_SANDBOX_HUD`] and
+/// [`GAME_SANDBOX`] only: the six axes differ ([`GAME_SANDBOX_HUD`] and
 /// the rest); multiplayer only.
 pub const SANDBOX_CUSTOM: i64 = 4;
 /// Take this campaign choice from the campaign sandbox.
 pub const SANDBOX_FOLLOW: i64 = 5;
 
-const AXIS_CHOICES: &[Choice] = &[
+pub(crate) const AXIS_CHOICES: &[Choice] = &[
     Choice {
         value: SANDBOX_NATIVE,
         name: "native",
@@ -771,7 +771,7 @@ const AXIS_CHOICES: &[Choice] = &[
     },
 ];
 
-const PRESET_CHOICES: &[Choice] = &[
+pub(crate) const PRESET_CHOICES: &[Choice] = &[
     AXIS_CHOICES[0],
     AXIS_CHOICES[1],
     AXIS_CHOICES[2],
@@ -787,7 +787,7 @@ const CAMPAIGN_CHOICES: &[Choice] = &[
     Choice {
         value: SANDBOX_FOLLOW,
         name: "sandbox",
-        label: "Follow Sandbox",
+        label: "Use All",
     },
     AXIS_CHOICES[0],
     AXIS_CHOICES[1],
@@ -796,23 +796,18 @@ const CAMPAIGN_CHOICES: &[Choice] = &[
 ];
 
 /// The sandbox a level loads in, as a preset: `native` (its own game's), a
-/// sandbox id of the set (`halo1`, `halo2`, `halo3`), or `custom` (the five
+/// sandbox id of the set (`halo1`, `halo2`, `halo3`), or `custom` (the six
 /// axes differ). Choosing a preset sets every axis to it; changing an axis
 /// sets the preset to the axes' common value, or `custom`
 /// (`crate::sandbox::install`). The id in force is the axes' mix
 /// (`crate::sandbox`), which the vfs level backend reads at each open; the
-/// "Sandbox" row of the pregame screens (`crate::h1_options`) sets it. The
+/// "All" row of the Sandbox pages (`crate::h1_options`) sets it. The
 /// debug menu's Settings > Sandbox page lists it too, under the action that
 /// reloads the running level in it (`sandbox.apply`).
 pub static GAME_SANDBOX: Def = Def {
     key: "game.sandbox",
-    label: "Sandbox",
-    help: "Which game's weapons, vehicles, characters and health a level plays \
-           with: its own game's (native), Halo 1's, Halo 2's or Halo 3's, or \
-           a mix of them (custom, set by HUD, weapons, vehicles and bipeds). \
-           Chosen on the pregame screens; applies at the level's next load, or \
-           at once with the debug menu's Apply to this game \
-           (docs/games/h1/asset-store.md).",
+    label: "All",
+    help: "Set all multiplayer options to one game. Native uses the map's game. Custom means the choices differ.",
     kind: Kind::Choice(PRESET_CHOICES),
     default: Value::Int(SANDBOX_NATIVE),
     env: None,
@@ -859,28 +854,35 @@ sandbox_axis!(
     "game.sandbox.hud",
     "HUD",
     "Which game's HUD style, HUD alarms and announcer a level plays with.",
-    "a multiplayer game's Sandbox page"
+    "a multiplayer game's Sandbox Options page"
 );
 sandbox_axis!(
     GAME_SANDBOX_WEAPONS,
     "game.sandbox.weapons",
     "Weapons",
     "Which game's weapons, equipment, grenades and first-person arms a level plays with.",
-    "a multiplayer game's Sandbox page"
+    "a multiplayer game's Sandbox Options page"
 );
 sandbox_axis!(
     GAME_SANDBOX_VEHICLES,
     "game.sandbox.vehicles",
     "Vehicles",
     "Which game's vehicles a level plays with.",
-    "a multiplayer game's Sandbox page"
+    "a multiplayer game's Sandbox Options page"
 );
 sandbox_axis!(
     GAME_SANDBOX_BIPEDS,
     "game.sandbox.bipeds",
-    "Bipeds",
-    "Which game's player units, characters and falling damage a level plays with.",
-    "a multiplayer game's Sandbox page"
+    "Player",
+    "Which game's player units and falling damage a level plays with.",
+    "a multiplayer game's Sandbox Options page"
+);
+sandbox_axis!(
+    GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
+    "game.sandbox.multiplayer.characters",
+    "AI Characters",
+    "Which game's AI characters a multiplayer level uses.",
+    "a multiplayer game's Sandbox Options page"
 );
 sandbox_axis!(
     GAME_SANDBOX_GAMEPLAY,
@@ -892,9 +894,9 @@ sandbox_axis!(
 sandbox_axis!(
     GAME_SANDBOX_CAMPAIGN,
     "game.sandbox.campaign",
-    "Sandbox",
-    "Which game's sandbox a campaign level uses for every option set to Follow Sandbox.",
-    "the campaign's Skulls page"
+    "All",
+    "The default game for campaign options.",
+    "the campaign's Sandbox page"
 );
 
 macro_rules! campaign_axis {
@@ -903,8 +905,8 @@ macro_rules! campaign_axis {
             key: $key,
             label: $label,
             help: concat!(
-                "Choose which game's ", $source, " a campaign uses. Follow Sandbox uses the ",
-                "campaign Sandbox choice. Native uses the level's own game. Applies at the next level load."
+                "Choose which game's ", $source, " a campaign uses. Use All follows the ",
+                "campaign default. Native uses the level's own game. Applies at the next level load."
             ),
             kind: Kind::Choice(CAMPAIGN_CHOICES),
             default: Value::Int(SANDBOX_FOLLOW),
@@ -957,18 +959,19 @@ campaign_axis!(
     "movement, damage and health rules"
 );
 
-/// The five axes the `game.sandbox` preset covers, in id order
+/// The six axes the `game.sandbox` preset covers, in id order
 /// (`vfs::level_map::Mix::AXES`).
-pub static SANDBOX_AXES: [&Def; 5] = [
+pub static SANDBOX_AXES: [&Def; 6] = [
     &GAME_SANDBOX_HUD,
     &GAME_SANDBOX_WEAPONS,
     &GAME_SANDBOX_VEHICLES,
     &GAME_SANDBOX_BIPEDS,
     &GAME_SANDBOX_GAMEPLAY,
+    &GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
 ];
 
 /// Every setting in mixed sandbox id order, including the campaign choices.
-pub static SANDBOX_ALL: [&Def; 12] = [
+pub static SANDBOX_ALL: [&Def; vfs::level_map::Mix::AXES.len()] = [
     &GAME_SANDBOX_HUD,
     &GAME_SANDBOX_WEAPONS,
     &GAME_SANDBOX_VEHICLES,
@@ -981,6 +984,7 @@ pub static SANDBOX_ALL: [&Def; 12] = [
     &GAME_SANDBOX_CAMPAIGN_VEHICLES,
     &GAME_SANDBOX_CAMPAIGN_BIPEDS,
     &GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
+    &GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
 ];
 
 fn choice_name(def: &Def, store: &Store) -> &'static str {
@@ -1000,10 +1004,11 @@ pub fn game_sandbox(store: &Store) -> &'static str {
     choice_name(&GAME_SANDBOX, store)
 }
 
-/// Resolve Follow Sandbox against the campaign preset before serializing the mix.
+/// Resolve inherited options against the campaign preset before serializing the mix.
 pub fn sandbox_mix(store: &Store) -> vfs::level_map::Mix {
     let campaign = choice_name(&GAME_SANDBOX_CAMPAIGN, store);
     let gameplay = choice_name(&GAME_SANDBOX_GAMEPLAY, store);
+    let bipeds = choice_name(&GAME_SANDBOX_BIPEDS, store);
     let effective = |def: &Def| match choice_name(def, store) {
         "sandbox" => campaign,
         id => id,
@@ -1016,7 +1021,8 @@ pub fn sandbox_mix(store: &Store) -> vfs::level_map::Mix {
         hud: choice_name(&GAME_SANDBOX_HUD, store).to_owned(),
         weapons: choice_name(&GAME_SANDBOX_WEAPONS, store).to_owned(),
         vehicles: choice_name(&GAME_SANDBOX_VEHICLES, store).to_owned(),
-        bipeds: choice_name(&GAME_SANDBOX_BIPEDS, store).to_owned(),
+        bipeds: bipeds.to_owned(),
+        multiplayer_characters: different(&GAME_SANDBOX_MULTIPLAYER_CHARACTERS, bipeds),
         gameplay: gameplay.to_owned(),
         campaign: campaign.to_owned(),
         characters: effective(&GAME_SANDBOX_CHARACTERS).to_owned(),
@@ -1296,6 +1302,7 @@ pub static ALL: &[&Def] = &[
     &GAME_SANDBOX_CAMPAIGN_VEHICLES,
     &GAME_SANDBOX_CAMPAIGN_BIPEDS,
     &GAME_SANDBOX_CAMPAIGN_GAMEPLAY,
+    &GAME_SANDBOX_MULTIPLAYER_CHARACTERS,
     &SUPERBOUNCE_TUTORIAL_SEEN,
     &SUPERBOUNCE_FALL_ASSIST,
     &PLAYER_BOT,
@@ -1944,9 +1951,10 @@ mod tests {
                 "game.sandbox.campaign.vehicles",
                 "game.sandbox.campaign.bipeds",
                 "game.sandbox.campaign.gameplay",
+                "game.sandbox.multiplayer.characters",
             ]
         );
-        assert_eq!(SANDBOX_AXES.len(), 5, "the multiplayer preset covers five axes");
+        assert_eq!(SANDBOX_AXES.len(), 6, "the multiplayer preset covers six axes");
         assert_eq!(GAME_SANDBOX.parse("custom").unwrap(), Value::Int(SANDBOX_CUSTOM));
         assert!(GAME_SANDBOX_HUD.parse("custom").is_err(), "an axis has no custom");
         // The axes are saved in the file and read back (their keys have a
@@ -1963,7 +1971,7 @@ mod tests {
         let data = tmp("campaign-axes");
         let (s, problems) = with_env(&data, &[]);
         assert!(problems.is_empty(), "{problems:?}");
-        for d in &SANDBOX_ALL[6..] {
+        for d in &SANDBOX_ALL[6..12] {
             assert_eq!(choice_name(d, &s), "sandbox", "{}", d.key);
         }
         s.set(GAME_SANDBOX_GAMEPLAY.key, Value::Int(SANDBOX_HALO2)).unwrap();

@@ -647,7 +647,7 @@ pub fn inspector(
         actions.push(Action::HudSaveAs(p));
     }
     if off.is_none() {
-        ui.set_item_tooltip("Save a copy of the map with the edited widget fields.");
+        ui.set_item_tooltip("Save a copy of the map with the edited widget fields");
     }
 }
 

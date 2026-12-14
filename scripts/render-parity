@@ -202,19 +202,16 @@ cmd_compare() {
     scale_to_smaller $rep
     res=$($h2 agent frame compare $cmp_a $cmp_b --diff $rep/$n-diff.png 2>&1)
     rm -f $rep/scaled-$$.png
-    print -r -- $res | python3 -I -c '
-import json, sys
-name, a, b, diff = sys.argv[1:5]
-text = sys.stdin.read()
-try:
-    r = json.loads(text)
-except ValueError:
-    print("ERROR|%s|||||%s|%s" % (name, a, text.strip().replace("\n", " ")[:80])); sys.exit()
-w, h = r.get("size", [0, 0])
-pct = 100.0 * r["differing"] / max(w * h, 1)
-print("%.4f|%s|%s|%s|%s|%s|%s|%s" % (pct, name, r["max_channel"], r["mean"],
-      r.get("within_bar"), a, b, diff))
-' $n $f $new/$n.png $rep/$n-diff.png >>$rows
+    if print -r -- "$res" | jq -e 'type == "object"' >/dev/null 2>&1; then
+      pct=$(print -r -- "$res" | jq -r '(.size // [0, 0]) as $s | 100 * .differing / ([$s[0] * $s[1], 1] | max)')
+      printf '%.4f|%s|' $pct $n >>$rows
+      print -r -- "$res" | jq -r --arg a "$f" --arg b "$new/$n.png" --arg d "$rep/$n-diff.png" '
+        def py: if . == null then "None" elif . == true then "True" elif . == false then "False" else tostring end;
+        [.max_channel, .mean, (.within_bar | py), $a, $b, $d] | map(tostring) | join("|")' >>$rows
+    else
+      err=$(print -r -- "$res" | tr '\n' ' ' | sed 's/^ *//;s/ *$//' | cut -c1-80)
+      print -r -- "ERROR|$n|||||$f|$err" >>$rows
+    fi
   done
   {
     echo "# Render parity"

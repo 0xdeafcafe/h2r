@@ -843,6 +843,25 @@ pub fn rewrite_pages(queue: &wgpu::Queue, pages: &[wgpu::Texture], image: &Image
     Ok(unique.len())
 }
 
+/// A shader family can supply the active sun without any lightmap batch
+/// on the sky arm. In that case the painted sky already has the ratio of
+/// direct sunlight at the live and authored elevations. Its mean tint
+/// describes scattered light and belongs to the ambient term only.
+fn direct_tint(
+    light: &crate::day_cycle::Light,
+    family_sun: bool,
+    sky: Option<&crate::atmosphere::SkyTint>,
+    nobake: Option<crate::nobake::AuthoredSun>,
+) -> Option<[f32; 3]> {
+    if let Some(moon) = light.moon {
+        return Some(moon);
+    }
+    if family_sun {
+        return sky.map(|t| t.light);
+    }
+    nobake.map(|n| crate::atmosphere::shape(light.to_sun, n.to_sun).sun)
+}
+
 impl GpuWorld {
     /// Uploads `world` once. `base_map` gives a material's base map and
     /// `lightmap` a page through its palette; `None` draws white (the
@@ -1063,13 +1082,6 @@ impl GpuWorld {
         let night = crate::sun_live::time_now().map_or(0.0, |h| crate::day_cycle::night_light(h, &crate::day_cycle::world()).night);
         let gain = crate::exposure::apply(dynamic, night);
         let exposure = dynamic.then_some((gain, 0.0));
-        // The moon's light is its own colour, not the atmosphere's sun,
-        // with or without the bundle's atmosphere (a family's level reads
-        // it too: day-night.md, "Other games").
-        // The no-bake sun takes the atmosphere's colour from the sky's sun
-        // the same way.
-        let nobake_shape = nobake.map(|n| crate::atmosphere::shape(to_sun, n.to_sun));
-        let tint = nobake_shape.map(|s| light.moon.unwrap_or(s.sun)).or(light.moon);
         // The painted sky, the fog and the clouds follow the true sun
         // (atmosphere::SkyTint), under the live light alone, from the sun
         // the world was lit for: the bundle's, else the tag's (a converted
@@ -1077,7 +1089,10 @@ impl GpuWorld {
         // tint is 1 and no pass draws it.
         let authored = crate::sun_live::noted_tag();
         let moved = authored.filter(|a| to_sun != *a);
-        crate::atmosphere::note_tint(moved.map(|a| crate::atmosphere::tint(to_sun, a)));
+        let sky_tint = moved.map(|a| crate::atmosphere::tint(to_sun, a));
+        crate::atmosphere::note_tint(sky_tint);
+        let family_sun = self.programs.as_ref().is_some_and(ProgramSet::sun_is_sky);
+        let tint = direct_tint(&light, family_sun, sky_tint.as_ref(), nobake);
         // The bundle arm's live sun is the fitted sun in the light's colour:
         // its strength is the light's weight at the live scale, so the moon
         // lights at its share of the sun, not the noon sun's.
@@ -3588,6 +3603,33 @@ fn append_triangles(
 #[cfg(test)]
 mod tests {
     use super::{Blocks, Image, PassStencil, SurfaceLook, append_triangles, block_bytes, shadow_map_draws};
+
+    #[test]
+    fn family_sun_dims_at_dusk_without_sky_batches() {
+        use crate::atmosphere::{Look, model, sky_tint};
+        use crate::day_cycle::{Light, World};
+        use crate::sun_world::SunBlock;
+
+        let pitch = 40_f32.to_radians();
+        let tag = [pitch.cos(), 0.0, pitch.sin()];
+        let (sun, _) = World::default().sun_at(tag, 17.0 + 49.0 / 60.0);
+        let light = Light::sun(sun);
+        let look = Look::default();
+        let tables = model::Tables::new(model::Air::of(&look));
+        let sky = sky_tint(&tables, sun, tag, look.repaint, [0.0; 3]);
+        let tint = super::direct_tint(&light, true, Some(&sky), None);
+        let b = SunBlock::default().tinted(tint);
+        let rgb = [b.info[1][2], b.info[1][3], b.info[2][2]].map(|v| 1.0 + v);
+        assert!((0..3).all(|c| (rgb[c] - sky.light[c]).abs() < 1e-6));
+        assert!(1.0 > rgb[0] && rgb[0] > rgb[1] && rgb[1] > rgb[2]);
+        assert_eq!(super::direct_tint(&light, false, Some(&sky), None), None);
+        assert_eq!(super::direct_tint(&Light::sun(tag), true, None, None), None);
+
+        let moon = Light { moon: Some([0.4, 0.6, 0.9]), ..light };
+        for family in [false, true] {
+            assert_eq!(super::direct_tint(&moon, family, Some(&sky), None), moon.moon);
+        }
+    }
 
     /// A surface whose base map is not resident selects the materialising
     /// branch of the world shader, never a flat colour; a missing lightmap

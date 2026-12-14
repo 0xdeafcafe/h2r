@@ -388,6 +388,29 @@ fn the_palette_is_the_prt3_s_colour_over_the_age() {
     assert_eq!(Function::parse(bytes).unwrap().output_colour(1.0), stops[3]);
 }
 
+#[test]
+fn rotating_particle_variants_keep_the_stems_inputs_and_request_spin() {
+    let d = Defs::builtin().group(FourCC(*b"prt3")).unwrap();
+    for stem in [1, 5] {
+        let mut record = defs::default_record(d);
+        record.set("input_mask", Val::Int(stem)).unwrap();
+        let root = defs::to_built(d, &record, &mut |_| None).unwrap();
+        // Sierra's rotating insect uses the default alpha feed and the phase.
+        let mut look = Look { alpha: Some(([0., 1., 1., 0.], Feed::default())), rotates: true, ..Look::default() };
+        let mask = |look: &Look| {
+            let variant = with_look(&root, look).unwrap();
+            defs::from_built(d, &variant).unwrap().at("input_mask").cloned()
+        };
+        assert_eq!(mask(&look), Some(Val::Int(stem | (1 << 11))));
+        look.rotates = false;
+        assert_eq!(mask(&look), Some(Val::Int(stem)));
+        look.size = Some(([1., 1., 0., 0.], Feed { input: 14, modifier: Some((2, 15)) }));
+        assert_eq!(mask(&look), Some(Val::Int(stem | (1 << 14) | (1 << 15))));
+        look.size = Some(([1.; CURVE_KEYS], Feed { input: -1, modifier: None }));
+        assert!(with_look(&root, &look).is_err());
+    }
+}
+
 /// A curve of another input keeps its feed on the property, and a rotation is
 /// the particle's phase; each variant has its own key.
 #[test]
@@ -401,6 +424,7 @@ fn a_feed_and_a_rotation_land_on_the_prt3() {
     assert_eq!(r.at("alpha.output_modifier"), Some(&Val::Int(2)));
     assert_eq!(r.at("alpha.modifier_input"), Some(&Val::Int(9)));
     assert_eq!(r.at("rotation.input"), Some(&Val::Int(11)));
+    assert_eq!(r.at("input_mask"), Some(&Val::Int((1 << 4) | (1 << 9) | (1 << 11))));
     let base = TagKey::new(FourCC(*b"prt3"), "halo3\\fx\\smoke");
     let plain = Look { alpha: look.alpha.map(|(s, _)| (s, Feed::default())), ..look };
     assert_ne!(look_key(&base, &look), look_key(&base, &plain));

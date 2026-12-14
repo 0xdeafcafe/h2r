@@ -14,6 +14,7 @@
 //! | a part naming a `lens` | a part of type `lens` naming the converted lens flare ([`lens`]) |
 //! | a part naming a `ligh` | a part of type `ligh` naming the converted light ([`light`]) |
 //! | a part naming a `decs` | a part of type `deca` naming the converted decal ([`decal`]) |
+//! | a part naming a `bloc` with a representable launch | a part of type `obje` naming the converted crate ([`crate_part_loss`]) |
 //! | a part naming a `proj` | a part of type `obje` naming the converted projectile (a firebomb's sibling projectiles) |
 //! | a part naming a `rwrd` (water ripple; [`convert_in`] with `beams`) | a part of type `deca` naming Halo 2's retail water ripple decal ([`RIPPLE_DECAL`]) |
 //! | a part naming a `beam` ([`convert_in`] with `beams`) | a part of type `obje` naming a projectile that carries the beam's contrails ([`beam_projectile`], [`contrail`]) |
@@ -70,9 +71,9 @@ pub struct Effect {
 
 /// The Halo 3 groups a part may keep: a sound, a damage effect, a light, a
 /// lens flare ([`lens`]), a decal system (written as a part of type `deca`,
-/// [`decal`]) and a projectile (a part of type `obje`, [`type_group`]).
+/// [`decal`]) and projectiles or crates (parts of type `obje`, [`type_group`]).
 /// Every other kind is a named loss ([`lost_kind`]).
-pub const KEPT_GROUPS: [&str; 6] = ["snd!", "jpt!", "ligh", "lens", "decs", "proj"];
+pub const KEPT_GROUPS: [&str; 7] = ["snd!", "jpt!", "ligh", "lens", "decs", "proj", "bloc"];
 
 /// Halo 2's retail water ripple decal: the stand-in of a Halo 3 render water
 /// ripple part (`rwrd`), whose ripple the engine's water draws where an
@@ -83,10 +84,39 @@ pub const RIPPLE_DECAL: &str = "effects\\decals\\ripples\\water_ripples";
 pub const RIPPLE_STAND_IN: &str = "a render water ripple is Halo 2's own water ripple decal (by design: Halo 2 has no ripple definition, so the ripple's size, rate and sweeteners are Halo 2's retail decal's)";
 
 /// A Halo 2 part's `type_group` for the kept group `g`: an object (a
-/// projectile) is `obje` with its own group in the reference; every other
+/// projectile or crate) is `obje` with its own group in the reference; every other
 /// part names its group (docs/formats/tags/effects.md, part `+8`).
 pub fn type_group(g: FourCC) -> FourCC {
-    if g.0 == *b"proj" { FourCC(*b"obje") } else { g }
+    if matches!(&g.0, b"proj" | b"bloc") { FourCC(*b"obje") } else { g }
+}
+
+/// Halo 2's object part launches along the marker. Its 0x38 bytes have
+/// neither a second orientation for velocity nor a relative transform.
+/// Validate before asking the caller to convert a crate and all its tags.
+fn crate_part_loss(p: &Struct, locations: usize) -> Option<String> {
+    if p.int("runtime_base_group_tag") != Some(u32::from_be_bytes(*b"obje").into()) {
+        return Some("the runtime base group is not obje".into());
+    }
+    let location = p.int("location_index").unwrap_or(-1);
+    if !(0..locations as i64).contains(&location) {
+        return Some(format!("location {location} outside {locations} markers"));
+    }
+    for (field, count) in [("velocity_orientation", 2), ("relative_offset", 3), ("relative_orientation", 2)] {
+        let values = p.floats(field).unwrap_or_default();
+        if values.len() != count || values.iter().any(|&v| v != 0.0) {
+            return Some(format!("Halo 2 has no {field} for an object part ({values:?})"));
+        }
+    }
+    for (field, allowed) in [
+        ("create_in", 0..=2), ("violence_mode", 0..=0), ("secondary_location_beams_index", -1..=-1),
+        ("flags", 0..=0), ("priority", 0..=0), ("camera_mode", 0..=0),
+        ("a_scales_values", 0..=0x3f), ("b_scales_values", 0..=0x3f),
+    ] {
+        if !p.int(field).is_some_and(|v| allowed.contains(&v)) {
+            return Some(format!("unsupported {field} {:?}", p.int(field)));
+        }
+    }
+    None
 }
 
 /// Why a Halo 3 part of `group` is left out.
@@ -200,6 +230,10 @@ pub fn convert_in(
                 losses.push(format!("event {i}: {}", lost_kind(&group)));
                 continue;
             }
+            if group == "bloc" && let Some(why) = crate_part_loss(p, markers.len()) {
+                losses.push(format!("event {i}: part bloc left out: {why}"));
+                continue;
+            }
             if is_beam && p.int("camera_mode") == Some(FIRST_PERSON_ONLY) {
                 // The beam of a first-person-only part is the same beam its
                 // third-person twin draws; left out with no twin it is a loss.
@@ -215,6 +249,10 @@ pub fn convert_in(
             }
             let lifetime = middle(floats2(e, "duration_bounds")).max(h1_objects::particles::TICK);
             let (g, key) = match part(t.group, t.datum, PartCx { lifetime }) {
+                Part::Kept(g, k) if group == "bloc" && (&g.0 != b"bloc" || k.group != g) => {
+                    losses.push(format!("event {i}: part bloc left out: expected a crate, got {g:?} {k}"));
+                    continue;
+                }
                 Part::Kept(g, k) => (g, k),
                 Part::Lost(why) => {
                     losses.push(format!("event {i}: part {group}: {why}"));

@@ -1,5 +1,14 @@
 # Notes for coding agents
 
+## No Python
+
+No Python in this repo: not for tools, checks, hooks, test drivers,
+probes or throwaways. Write it as an `xtask` subcommand (Rust) when it
+belongs to the project's tooling, a Go program when it stands alone, or
+shell for a few lines of glue. Don't extend an existing `.py` file: port
+it. `scripts/agent-no-python.sh` refuses new `.py` files and
+`python -c` for agents.
+
 ## Use the agent API
 
 When you need to see, drive or check the running game or the editor, use
@@ -99,7 +108,7 @@ See [docs/dev/multi-game.md](docs/dev/multi-game.md).
   worktree for a whole session, rather than deleting it between runs. Check
   before testing (`cargo check -p <crate> --tests`), and test only the crates
   a change touches (`cargo xtask test -p a -p b`).
-- **Forced for agents:** `scripts/agent-cargo-guard.py` (a hook in
+- **Forced for agents:** `scripts/agent-hook cargo-guard` (a hook in
   `.claude/settings.json`) refuses `cargo test`, `cargo install` and cache
   overrides; test with `cargo xtask test -p <crate>`
   ([docs/dev/build-speed.md](docs/dev/build-speed.md), "6. Agents and the caches").
@@ -125,7 +134,7 @@ path that a doc names, update that doc in the same branch.
   lost gets a row in the area's `notes/not-adopted.md`.
 - A page lives at `docs/<group>/<crate>/` for the crate that owns it, with
   topic folders below a crate that has many pages. Move one only with
-  `scripts/docs-move.py` (dry run, then `--apply`), which repoints every
+  `cargo xtask docs-move` (dry run, then `--apply`), which repoints every
   citation. Don't rename a heading that code comments cite. For a new
   page, copy the template in `docs/meta/docs-style.md` and add one line
   to `docs/README.md`.
@@ -133,5 +142,5 @@ path that a doc names, update that doc in the same branch.
   `docs/runtime/switches.md`.
 - A lane's contract, handoff or checklist for the coordinator goes in
   your report, not in `docs/`.
-- Run `python3 scripts/docs-check.py <the docs you touched>`. Clear what
+- Run `cargo xtask docs-check <the docs you touched>`. Clear what
   it prints, or say in your report why a finding stands.

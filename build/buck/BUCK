@@ -1,5 +1,7 @@
-python_bootstrap_binary(
+rust_binary(
     name = "run_buildscript",
-    main = "run_buildscript.py",
+    srcs = ["run_buildscript.rs"],
+    crate_root = "run_buildscript.rs",
+    edition = "2024",
     visibility = ["PUBLIC"],
 )

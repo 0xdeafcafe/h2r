@@ -19,7 +19,7 @@
 //!
 //! A [`Basis::Halo2`] page may carry a `shade<n>` layer (`Rg8Unorm`) a sun
 //! after its base mips, `p<page>.m<mip>.shade<n>` with mips of its own
-//! (docs/rewrites/native-render/lighting/lighting-tiers.md, "Retail: the
+//! (docs/engine/native-render/lighting/lighting-tiers.md, "Retail: the
 //! shade layer"): the sun's edge as a signed distance and a penumbra
 //! width, over the page's crop at the page's shade density ([`Shade`],
 //! [`ShadeShape`]).
@@ -27,8 +27,9 @@
 //! Texels are row-major; mip `m` of a page is `max(1, size >> m)` on each
 //! side. [`irradiance`] evaluates a texel of either basis, and
 //! [`Bundle::drawn_shade`] rebuilds the shade the arm draws.
+use hostfs as fs;
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 

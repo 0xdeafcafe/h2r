@@ -1643,6 +1643,37 @@ fn disc_guardian_resolves_instances_through_the_written_sbsp() {
     assert_eq!(physics + off_polygon, hit);
 }
 
+/// The waypoint and ring panels use the standard diffuse glow in an additive halogram.
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_guardian_waypoint_and_ring_glow_use_the_authored_maps() {
+    use h3_tags::shader::{BlendMode, Family, map_key};
+    use crate::shader::{self, Chart};
+    let Some(path) = iso_path() else { return };
+    let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), "guardian").unwrap();
+    for (name, texture) in [
+        (r"objects\halograms\070lc_waypoint_reveal\halogram_control_secondary\shaders\secondary_panel",
+         r"objects\halograms\bitmaps\forerunner_holo_shapes"),
+        (r"objects\halograms\070lc_waypoint_reveal\waypoint\shaders\waypoint_icon",
+         r"objects\halograms\070lc_waypoint_reveal\waypoint\bitmaps\waypoint_seams"),
+        (r"objects\halograms\120_halo\shaders\haloring_alpha_outer",
+         r"objects\halograms\bitmaps\static_vertical"),
+    ] {
+        let id = shader::find(&set.main, name).unwrap_or_else(|| panic!("missing {name}"));
+        let (family, blend) = shader::native_of(&mut set.main, id).unwrap();
+        assert_eq!((family, blend), (Family::Halogram, BlendMode::ADDITIVE), "{name}");
+        let rm = shader::read(&mut set.main, id).unwrap();
+        let panel = shader::stored(family, &rm.picks, &rm.params, Chart::None).shader;
+        let glow = panel.self_illum.as_ref().expect("glow");
+        assert_eq!(glow.times_diffuse, Some(0.0), "{name}");
+        assert_eq!(glow.maps[0], Some(map_key(texture)), "{name}");
+        if name.ends_with("secondary_panel") {
+            assert_eq!(panel.layers[0].transforms[0], [2.0, 2.0, 0.0, 0.0]);
+            assert_eq!(panel.layers[0].transforms[1], [16.0, 16.0, 0.0, 0.0]);
+        }
+    }
+}
+
 /// Guardian's glass and its light volume blend: the glass platforms are
 /// standard pre-multiplied alpha, the centre platform's glass alpha
 /// blended, the light volume a halogram drawn additive, each a
@@ -1732,6 +1763,32 @@ fn disc_riverworld_s_terrain_draws_in_the_terrain_family() {
     assert_eq!(l3.transforms[0], [15.0, 30.0, 0.0, 0.0]);
     assert_eq!(l3.diffuse_coefficient, 1.0);
     assert_eq!(s.shader.blend, Some(h3_tags::shader::map_key("levels\\multi\\riverworld\\bitmaps\\cliff_snow_distant_blend")));
+}
+
+#[test]
+#[ignore = "reads the Halo 3 disc ($H3_ISO)"]
+fn disc_terrain_detail_normals_match_the_active_layers() {
+    use crate::shader::{self, Chart};
+    use h3_tags::shader::{DetailBump, Family, Halo3Shader, map_key};
+    let Some(path) = iso_path() else { return };
+    for (stem, material, channel, bitmap, scale) in [
+        ("chill", "ground_floor", 0, r"levels\multi\riverworld\bitmaps\riverworld_metal_bump", [200.0, 700.0]),
+        ("chill", "ground_darkfloor", 1, r"levels\multi\snowbound\bitmaps\snow_alt_bump", [200.0, 700.0]),
+        ("riverworld", "cliff_blend", 1, r"levels\multi\riverworld\bitmaps\cliff_rock_bump_detail", [22.0, 22.0]),
+        ("riverworld", "ground_snow", 3, r"levels\multi\snowbound\bitmaps\snow_alt_bump", [100.0, 200.0]),
+    ] {
+        let mut set = h3_map::disc::open_set(|| std::fs::File::open(&path).map(std::io::BufReader::new), stem).unwrap();
+        let name = format!(r"levels\multi\{stem}\shaders\{stem}_{material}");
+        let id = shader::find(&set.main, &name).unwrap();
+        let rm = shader::read(&mut set.main, id).unwrap();
+        let s = shader::stored(Family::Terrain, &rm.picks, &rm.params, Chart::Page(0));
+        let shader = Halo3Shader::parse(&s.shader.to_bytes()).unwrap();
+        assert_eq!(shader.terrain_bumps[channel], Some(DetailBump {
+            map: Some(map_key(bitmap)),
+            transform: [scale[0], scale[1], 0.0, 0.0],
+        }), "{name}");
+        assert!(s.bitmaps.iter().any(|p| p == bitmap));
+    }
 }
 
 /// The first-person arms' metal (`efp_mp_arms_metal`, albedo

@@ -142,6 +142,7 @@ in
       openssh
       p7zip
       pkg-config
+      go
       python3
       reindeer
       rsync

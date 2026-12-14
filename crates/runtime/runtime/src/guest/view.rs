@@ -481,6 +481,27 @@ mod tests {
     }
 
     #[test]
+    fn journal_layout_follows_the_source_until_a_local_mapping_edit() {
+        let mut live = live();
+        let mut view = Guest::new();
+        view.alias_ram(&mut live);
+        let source = live.layout_id();
+        assert_eq!(view.journal_layout(), source);
+        assert_ne!(view.write_watch_epoch(), live.write_watch_epoch());
+        view.prepare_fast_pages();
+        assert_eq!(view.journal_layout(), source);
+        view.protect_range(0x10000, 0x1000, Permissions::READ).unwrap();
+        assert_ne!(view.journal_layout(), source);
+        view.end_alias(&mut live);
+        view.alias_ram(&mut live);
+        assert_eq!(view.mappings(), live.mappings());
+        assert_eq!(view.journal_layout(), source);
+        view.unmap(0x10000, 0x1000).unwrap();
+        assert_ne!(view.journal_layout(), source);
+        view.end_alias(&mut live);
+    }
+
+    #[test]
     fn refresh_keeps_the_page_table_until_the_layout_moves() {
         let mut live = live();
         let (mut view, _) = live.cow_snapshot();

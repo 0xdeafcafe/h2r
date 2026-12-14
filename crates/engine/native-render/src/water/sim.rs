@@ -98,7 +98,7 @@ pub fn body(pack: &Pack, textures: &Textures) -> (WaveBody, usize) {
 pub fn register(pack: &Pack, textures: &Textures) -> usize {
     let (body, skipped) = body(pack, textures);
     if !body.surfaces.is_empty() {
-        bodies().register(Arc::new(body));
+        bodies().register(Arc::new(body.indexed()));
     }
     skipped
 }
@@ -206,10 +206,10 @@ mod tests {
         let set = sim_core::water::Bodies::default();
         let (b, _) = body(&water, &textures);
         set.register(Arc::new(b));
-        // At tick 0 both slices are 0: up -1 each, (-1 + -0.5) * 3 / 2 = -2.25,
-        // so the surface is 7.75 and a point at 5 is 2.75 under it.
+        // At tick 0 both slices give -1. With UV scales (4, 4), the
+        // rise is -1.5 * 3 / 4 = -1.125 above the surface at ten.
         let below = set.depth([3.0, 2.0, 5.0], 0).unwrap();
-        assert!((below - 2.75).abs() < 1e-4, "{below}");
+        assert!((below - 3.875).abs() < 1e-4, "{below}");
         set.clear();
         assert_eq!(set.depth([3.0, 2.0, 5.0], 0), None);
     }

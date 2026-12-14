@@ -8,7 +8,7 @@ use crate::preflight::{CollisionMemory, Outputs};
 use sim_collision::queries::sphere::{Sphere, SphereOffset, Sweep};
 use sim_collision::{Bail, CollisionWorld, Entry, GuestRead};
 use runtime::{CpuAbi, GuestFault, TransferAbi};
-use sim_core::det::{self, Fp};
+use sim_core::det::Fp;
 
 const FRAME_BYTES: u32 = 12;
 
@@ -21,15 +21,12 @@ struct Plan {
 }
 
 fn plan(c: &CpuAbi, g: &impl CollisionMemory) -> Result<Plan, Bail> {
-    if !det::guest_env(c.mxcsr) || !det::host_fast_env() {
-        return Err(Bail::Env);
-    }
     let mem = Read(g, (0, 0));
     let sphere = Sphere {
         center: mem.vec3(c.eax)?,
         radius: mem.u32(c.esp.wrapping_add(4))?,
     };
-    let mut fp = Fp::guest(c.mxcsr);
+    let mut fp = Fp::for_guest(c.mxcsr);
     let offset = sphere.offset_with(&mut fp, mem.vec3(c.ecx)?)?;
     let sweep = if offset.contains_start() {
         None

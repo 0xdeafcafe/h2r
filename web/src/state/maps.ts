@@ -5,7 +5,7 @@
 
 import { createSignal } from "solid-js";
 import { live } from "./live";
-import { gameArt, isHalo1Map, mapTitle } from "./gameart";
+import { gameArt, mapGame, mapTitle } from "./gameart";
 import { mapFilesFor } from "../map/views";
 import { PackageCache, geometryChoice, mapGroupLabel, packageImageUrl, packageTitle, type MapSummary, type PackageLookup } from "../lib/maps";
 
@@ -46,10 +46,10 @@ export function gameMapTitle(g: GameMap): string {
 /** The label of a group of games keyed by `mapGroupKey`: the package's
  *  name, else "<Base title> (modded)". Reactive. */
 export function gameMapGroupLabel(g: GameMap): string {
-  // A Halo 1 map is served as a package of the import's, not a mod of a
-  // Halo 2 map: its own name, unless the package was published.
+  // A Halo 1 or Halo 3 map is served as a package of the import's, not a
+  // mod of a Halo 2 map: its own name, unless the package was published.
   const lookup = packageLookup(g.map_id);
-  if (isHalo1Map(g.map) && lookup?.state !== "ok") return mapTitle(g.map);
+  if (mapGame(g.map) && lookup?.state !== "ok") return mapTitle(g.map);
   return mapGroupLabel(g.map_id, lookup, mapTitle(g.map));
 }
 
@@ -62,8 +62,8 @@ export function packageImage(mapId: string | null | undefined): string | null {
  *  map's glb would be wrong: the 3D view says so instead. The art manifest
  *  carries no geometry hash for the base, so any `geometry` counts. Reactive. */
 export function geometryChanged(g: GameMap): boolean {
-  // A Halo 1 map's geometry is drawn from the converted map itself.
-  if (isHalo1Map(g.map)) return false;
+  // Another game's map is drawn from its own level.
+  if (mapGame(g.map)) return false;
   // So is a mod's the art extracted from the patched map.
   if (hasModGeometry(g.map_id)) return false;
   return geometryChoice(packageLookup(g.map_id)) === "changed";

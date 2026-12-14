@@ -31,6 +31,29 @@ fn source(actor: u16, body: f32) -> Struct {
 }
 
 #[test]
+fn perception_preserves_state_timings_and_moves_the_source_surprise_distance() {
+    let mut bytes = vec![0; 0x240];
+    bytes[0x90..0x94].copy_from_slice(&1_u32.to_be_bytes());
+    bytes[0x94..0x98].copy_from_slice(&0x200_u32.to_be_bytes());
+    bytes[0x224..0x228].copy_from_slice(&7_f32.to_be_bytes());
+    bytes[0x228..0x22c].copy_from_slice(&23_f32.to_be_bytes());
+    let def = h3_map::def::group(FourCc::new("char").unwrap()).unwrap();
+    let src = read_root(&mut Memory(bytes), TagId::new(0, 1), 0, def).unwrap().root;
+    let dest = Defs::builtin().group(CHAR).unwrap().child("perception").unwrap();
+    let timings = [("combat_perception_time", 1.), ("guard_perception_time", 2.), ("non_combat_perception_time", 3.)];
+    let mut row = defs::default_record(dest);
+    for (name, t) in timings {
+        set(&mut row, name, Val::Float(t)).unwrap();
+    }
+    let template = Val::Block(vec![row]);
+    let out = properties(GENERIC, &src, dest, "perception", Some(&template), &mut Vec::new()).unwrap();
+    for (name, t) in timings {
+        assert_eq!(out[0].at(name), Some(&Val::Float(t)));
+    }
+    assert_eq!(out[0].at("first_acknowledge_surprise_distance"), Some(&Val::Float(23.)));
+}
+
+#[test]
 fn properties_translate_the_source_offsets_and_leave_empty_blocks_inherited() {
     let h2 = Defs::builtin().group(CHAR).unwrap();
     let src = source(7, 123.0);
@@ -144,8 +167,11 @@ fn disc_ark_bowl_characters() {
     assert!(ark_bowl(&mut map, prefix, &units, &mut style_template).is_err());
     units.insert(key(prefix, BIPD, crate::characters::JACKAL_ACTOR.biped()));
     let output = ark_bowl(&mut map, prefix, &units, &mut style_template).unwrap();
-    assert_eq!(output.tags.len(), 14);
-    for path in [GRUNT, HEAVY, BRUTE, CAPTAIN, JACKAL, JACKAL_SNIPER] {
+    assert_eq!(output.tags.len(), 15);
+    units.insert(key(prefix, BIPD, crate::characters::HUNTER_ACTOR.biped()));
+    let output = ark_bowl(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(output.tags.len(), 16);
+    for path in [GRUNT, HEAVY, BRUTE, CAPTAIN, JACKAL, JACKAL_SNIPER, PHANTOM_PILOT, HUNTER] {
         assert!(output.tags.iter().any(|t| t.key == key(prefix, CHAR, path)));
     }
 }
@@ -326,9 +352,10 @@ fn disc_control_room_characters() {
         .into_iter().map(|actor| key(prefix, BIPD, actor.biped())).collect();
     let output = control_room(&mut map, prefix, &units, &mut |k| {
         assert_ne!(k.path, JOHNSON_BOSS);
+        assert_ne!(k.path, MONITOR_COMBAT);
         style_template(k)
     }).unwrap();
-    assert_eq!(output.tags.len(), 5);
+    assert_eq!(output.tags.len(), 9);
     let get = |path| {
         let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, path)).unwrap();
         defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap()
@@ -342,6 +369,12 @@ fn disc_control_room_characters() {
         Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, BIPD, crate::characters::JOHNSON_BOSS_BIPED)));
     assert!(matches!(johnson.at("vitality"), Some(Val::Block(rows)) if rows.is_empty()));
     assert_eq!(get(JOHNSON).at("vitality[0].body"), Some(&Val::Float(200.0)));
+    let combat = get(MONITOR_COMBAT);
+    assert_eq!(combat.at("variants[0].variant_name"), Some(&Val::text("monitor_combat")));
+    assert_eq!(combat.at("variants[0].variant_index"), Some(&Val::Int(1)));
+    assert!(matches!(combat.at("parent"),
+        Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, MONITOR)));
+    assert_eq!(get(DERVISH).at("variants[0].variant_name"), Some(&Val::text("default_arb")));
     let monitor = get(MONITOR);
     assert_eq!(monitor.at("general[0].actor_type"), Some(&Val::Int(12)));
     assert_eq!(monitor.at("vitality[0].body"), Some(&Val::Float(2000.0)));
@@ -406,16 +439,16 @@ fn disc_covenant_hornet_pilot_keeps_its_variant_and_parent() {
     let stalker = output.tags.iter().find(|t| t.key == key(prefix, CHAR, BRUTE_STALKER)).unwrap();
     let stalker = defs::decode(Defs::builtin().group(CHAR).unwrap(), stalker).unwrap();
     assert_eq!(stalker.at("variants[0].variant_index"), Some(&Val::Int(3)));
-    assert_eq!(stalker.at("variants[0].string_0"), Some(&Val::text("stalker")));
+    assert_eq!(stalker.at("variants[0].variant_name"), Some(&Val::text("stalker")));
     assert!(matches!(stalker.at("parent"),
         Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, BRUTE)));
     let chief = output.tags.iter().find(|t| t.key == key(prefix, CHAR, CHIEF_WEAPON)).unwrap();
     let chief = defs::decode(Defs::builtin().group(CHAR).unwrap(), chief).unwrap();
     assert_eq!(chief.at("variants[0].variant_index"), Some(&Val::Int(5)));
-    assert_eq!(chief.at("variants[0].string_0"), Some(&Val::text("chieftain_weapon")));
+    assert_eq!(chief.at("variants[0].variant_name"), Some(&Val::text("chieftain_weapon")));
     let tag = output.tags.iter().find(|t| t.key == key(prefix, CHAR, MARINE_PILOT)).unwrap();
     let pilot = defs::decode(Defs::builtin().group(CHAR).unwrap(), tag).unwrap();
-    assert_eq!(pilot.at("variants[0].string_0"), Some(&Val::text("pilot")));
+    assert_eq!(pilot.at("variants[0].variant_name"), Some(&Val::text("pilot")));
     assert_eq!(pilot.at("variants[0].variant_index"), Some(&Val::Int(2)));
     assert!(matches!(pilot.at("parent"),
         Some(Val::Ref { target: Target::Key(k), .. }) if *k == key(prefix, CHAR, MARINE)));
@@ -424,4 +457,22 @@ fn disc_covenant_hornet_pilot_keeps_its_variant_and_parent() {
         Some(Val::Ref { target: Target::Key(k), .. }) if *k == unit));
     assert!(units.remove(&unit));
     assert!(tower(&mut map, prefix, &units, &mut style_template).is_err());
+}
+
+#[test]
+#[ignore = "reads Crow's Nest characters from $H3_ISO"]
+fn disc_hangar_characters() {
+    let file = std::fs::File::open(crate::tests::iso_path().expect("set H3_ISO")).unwrap();
+    let mut map = h3_map::disc::open_map(std::io::BufReader::new(file), "maps/020_base.map").unwrap();
+    let prefix = Game::Halo3.prefix();
+    let mut units: BTreeSet<_> = crate::characters::JUNGLE_ACTORS.into_iter()
+        .map(|actor| key(prefix, BIPD, actor.biped())).collect();
+    assert!(hangar(&mut map, prefix, &units, &mut style_template).is_err());
+    units.insert(key(prefix, BIPD, crate::characters::JACKAL_ACTOR.biped()));
+    let output = hangar(&mut map, prefix, &units, &mut style_template).unwrap();
+    assert_eq!(output.tags.len(), 12);
+    for path in [BRUTE, BRUTE_MAJOR, GRUNT, JACKAL, CAPTAIN, CAPTAIN_MAJOR, CAPTAIN_ULTRA] {
+        assert!(output.tags.iter().any(|t| t.key == key(prefix, CHAR, path)));
+    }
+    assert!(!output.tags.iter().any(|t| t.key == key(prefix, CHAR, PHANTOM_PILOT)));
 }

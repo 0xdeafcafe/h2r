@@ -14,6 +14,10 @@ doc = ["dev/build-speed.md", "dev/crate-structure.md"]
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+# The manifests and crate-domains.toml, read without cargo (manifests.rs).
+toml.workspace = true
+# The docs and crate checks (docs_check.rs, crate_graph.rs).
+regex = "1"
 # The cache directory the test ledger lives in (ledger::dir).
 host-dirs.workspace = true
 

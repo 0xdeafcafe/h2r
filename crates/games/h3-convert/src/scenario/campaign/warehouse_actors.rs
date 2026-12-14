@@ -2,7 +2,7 @@
 //! groups with Workertown. Only enc_warehouse wakes this placement thread.
 use super::*;
 use h3_map::campaign::squads::{
-    Condition, FloodWave, PureStep, Squad, read_floodgate_wave, read_lakebed_pure,
+    Condition, FloodWave, PureStep, Squad, disposal, read_floodgate_wave, read_lakebed_pure,
     read_warehouse_room, read_workertown_waves,
 };
 
@@ -20,6 +20,9 @@ struct Pure<'a> {
 }
 
 pub(super) struct Room<'a> {
+    pub(super) exit: Option<(usize, i16, h3_map::campaign::squads::WorkertownExit, bool)>,
+    disposal: Vec<disposal::Step>,
+    groups: &'a std::collections::BTreeMap<usize, i16>,
     pure: Option<Pure<'a>>,
     pub(super) combat: Option<Combat<'a>>,
     placements: &'a [(i16, &'a Squad)],
@@ -35,14 +38,15 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
     map: &H3Map<R>,
     mission: &Mission,
     opening: &Opening,
-    destination: &[ZoneMember],
+    destination: &[crate::structure::zone::Member],
     written: &BTreeSet<TagKey>,
     selection: WorkertownWaves,
 ) -> Result<Vec<String>> {
     let workertown = read_workertown_waves(map, mission, opening, selection)?;
     let source = &workertown.program;
     let plan = workertown_to_warehouse(map, mission, source)?;
-    let last = destination_ready(converted, &plan, opening, destination)?;
+    let members: Vec<_> = destination.iter().map(|m| m.source.clone()).collect();
+    let last = destination_ready(converted, &plan, opening, &members)?;
     let room = read_warehouse_room(map, mission, source, &plan)?;
     let start = workertown.actors.squads.len();
     let mut all = squads::merge(&workertown.actors, &room.actors)?;
@@ -112,6 +116,18 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
             Err(why) => omissions.push(format!("Floodgate combat waves omitted: {why}")),
         }
     }
+    // A script can target a group even when its squads are not installed.
+    // In particular, gr_lb_flood_init is a sibling of gr_lb_flood.
+    let disposal = match disposal::read(mission, source, &plan, last) {
+        Ok((groups, steps)) => {
+            all = squads::merge(&all, &groups)?;
+            steps
+        }
+        Err(why) => {
+            omissions.push(format!("Floodgate AI disposal omitted: {why}"));
+            Vec::new()
+        }
+    };
     let mut candidate = converted.clone();
     let bindings = squads::write_floodgate(&mut candidate, &all, written, start)?;
     let pure = if let Some((first, source_group, steps)) = pure {
@@ -129,12 +145,35 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
     } else {
         None
     };
-    super::super::link(
+    let tail = super::super::link(
         &mut candidate.root,
         source,
         opening.script_pitch,
         Some((&bindings, &workertown)),
     )?;
+    let exit = if selection == WorkertownWaves::Infection {
+        match h3_map::campaign::squads::read_workertown_exit(map, mission, &workertown, &plan) {
+            Ok(exit) => {
+                let group = *bindings.groups.get(&exit.group)
+                    .ok_or_else(|| invalid("missing Workertown main group"))?;
+                let tail = tail.ok_or_else(|| invalid("missing Workertown placement script"))?;
+                let order = (|| -> Result<()> {
+                    let areas = exit.room_a_areas(map, mission, source, &plan)?;
+                    super::order::install(&mut candidate.root, mission, destination, areas)
+                })();
+                if let Err(why) = &order {
+                    omissions.push(format!("Workertown Room A order omitted: {why}"));
+                }
+                Some((tail, group, exit, order.is_ok()))
+            }
+            Err(why) => {
+                omissions.push(format!("Workertown exit prompt omitted: {why}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
     super::append(
         &mut candidate.root,
         source,
@@ -143,6 +182,9 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
         mission,
         last,
         Some(Room {
+            exit,
+            disposal,
+            groups: &bindings.groups,
             combat: combat.map(|members| Combat::new(&bindings, members, pure_end)),
             pure,
             placements: &bindings.placements[start..end],
@@ -155,6 +197,54 @@ pub fn schedule_warehouse_actors<R: Read + Seek>(
     )?;
     *converted = candidate;
     Ok(omissions)
+}
+
+/// The script is independent of the lock and encounter threads. Preserve
+/// the one-argument sleep_until so the VM uses its default poll interval.
+pub(super) fn disposal(
+    nodes: &mut fade::Syntax,
+    scripts: &mut Block,
+    globals: &Block,
+    previous: usize,
+    room: &Room<'_>,
+) -> Result<usize> {
+    if room.disposal.is_empty() {
+        return Ok(previous);
+    }
+    let (begin, mut tail) = nodes.typed_call(0, "begin", 4);
+    for step in &room.disposal {
+        let mut slots = globals.bytes.chunks_exact(0x28).enumerate().filter(|(_, row)| {
+            row[..32].split(|&b| b == 0).next() == Some(step.control.as_bytes())
+                && row[32..34] == 7u16.to_le_bytes()
+        });
+        let (Some((slot, _)), None) = (slots.next(), slots.next()) else {
+            return Err(invalid(format!("unbound disposal control {}", step.control)));
+        };
+        let (wait, args) = nodes.typed_call(21, "sleep_until", 4);
+        let (positive, compare) = nodes.typed_call(15, ">", 5);
+        let name = nodes.token(step.control);
+        let control = nodes.push(7, 7, 13, name, slot as u32);
+        let zero = nodes.push(7, 7, 9, u32::MAX, 0);
+        nodes.link(tail, wait);
+        nodes.link(args, positive);
+        nodes.link(compare, control);
+        nodes.link(control, zero);
+        tail = wait;
+        for &(source, name) in &step.groups {
+            let slot = room.groups.get(&source)
+                .ok_or_else(|| invalid(format!("missing disposal group {name}")))?;
+            let (action, args) = nodes.typed_call(299, "ai_disposable", 4);
+            let token = nodes.token(name);
+            let group = nodes.push(19, 19, 9, token, 0x4000_0000 | *slot as u32);
+            let yes = nodes.push(5, 5, 9, u32::MAX, 1);
+            nodes.link(tail, action);
+            nodes.link(args, group);
+            nodes.link(group, yes);
+            tail = action;
+        }
+    }
+    let index = factory_arm::dormant(scripts, disposal::SCRIPT, begin)?;
+    Ok(fade::wake(nodes, previous, disposal::SCRIPT, index))
 }
 
 fn pause(nodes: &mut fade::Syntax, previous: usize, ticks: i16) -> usize {

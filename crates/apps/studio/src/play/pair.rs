@@ -310,6 +310,8 @@ pub enum Request {
     /// with its simulation mounted (docs/apps/studio/editor-play.md, "Walk
     /// here and Launch").
     WalkHere(Option<scenario_edit::geometry::Vec3>),
+    /// Run the held level in place with the free camera and no player move.
+    Simulate,
     /// The Edit/Play switch (`game.mode`, the bar's button, P): `play` is
     /// the mode asked for, `here` the Spartan to the camera
     /// (`play::mode_switch`).
@@ -347,7 +349,7 @@ impl Request {
                 Some("a playtest is already in progress")
             }
             Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a scenario first"),
-            Self::WalkHere(_) | Self::Mode { .. } if !link.paired || link.own.is_none() => {
+            Self::WalkHere(_) | Self::Simulate | Self::Mode { .. } if !link.paired || link.own.is_none() => {
                 Some("wait until the live view of the level is ready")
             }
             Self::StartOwn | Self::StartWalkthrough | Self::StartOwnVariant(_) | Self::StartOwnForge

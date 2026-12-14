@@ -1,16 +1,21 @@
 //! Grunt Camp and Path A share difficulty-specific captains and ground starts.
 use super::super::fade::{Syntax, datum};
 use super::*;
-use h3_map::campaign::squads::{GRUNT_CAMP as NAMES, PATH_A, SUBSTATION};
+use h3_map::campaign::squads::{AMBUSH, GRUNT_CAMP as NAMES, PATH_A, PATH_B, SUBSTATION};
 
 pub(super) fn ground(s: &Squad) -> bool {
     NAMES.contains(&s.name.as_str())
         || PATH_A.contains(&s.name.as_str())
         || SUBSTATION.contains(&s.name.as_str())
+        || PATH_B.contains(&s.name.as_str())
+        || AMBUSH.contains(&s.name.as_str())
 }
 
 pub(super) fn captain(s: &Squad) -> Option<(&'static str, &'static str)> {
     match s.name.as_str() {
+        "sq_ba_cov_01" => Some(("sq_ba_cov_01_heroic", "sq_ba_cov_01_grunts")),
+        "sq_ba_cov_03" => Some(("sq_ba_cov_03_heroic", "sq_ba_cov_03_grunts")),
+        "sq_ba_cov_04" => Some(("sq_ba_cov_04_heroic", "sq_ba_cov_04_grunts")),
         "sq_gc_cov_01" => Some(("sq_gc_cov_01_heroic", "sq_gc_cov_01_grunts")),
         "sq_gc_cov_03" => Some(("sq_gc_cov_03_heroic", "sq_gc_cov_03_grunts")),
         "sq_gc_cov_rein_01" => Some(("sq_gc_cov_rein_01_heroic", "sq_gc_cov_rein_01_grunts")),
@@ -32,6 +37,8 @@ pub(super) fn rows(s: &Squad) -> Vec<(&str, &[Fireteam], u16)> {
             (substation::DOCK_LOW, &s.fireteams[2..], 3),
             (substation::DOCK_HIGH, &s.fireteams[2..], 12),
         ]
+    } else if let Some(high) = path_b::split(s) {
+        vec![(&s.name, &s.fireteams, 3), (high, &s.fireteams, 12)]
     } else if let Some((high, common)) = captain(s) {
         vec![
             (&s.name, &s.fireteams[..1], 3),
@@ -48,8 +55,17 @@ pub(super) fn prefix(squads: &[Squad]) -> Result<usize> {
         return Ok(squads.len());
     };
     let tail = &squads[first..];
-    if tail.len() == NAMES.len() + PATH_A.len() + SUBSTATION.len() {
-        substation::validate(&tail[NAMES.len() + PATH_A.len()..])?;
+    let station = NAMES.len() + PATH_A.len();
+    let path_b = station + SUBSTATION.len();
+    if tail.len() >= path_b {
+        substation::validate(&tail[station..path_b])?;
+        if tail.len() > path_b {
+            let ambush = path_b + PATH_B.len();
+            path_b::validate(tail.get(path_b..ambush).ok_or_else(|| invalid("incomplete Path B"))?)?;
+            if tail.len() > ambush {
+                ambush::validate(&tail[ambush..])?;
+            }
+        }
     } else if tail.len() != NAMES.len() && tail.len() != NAMES.len() + PATH_A.len() {
         return Err(invalid("incomplete Grunt Camp bindings"));
     }
@@ -305,22 +321,34 @@ pub(in super::super) fn append_grunt_reinforcements(
 // after the first increment, so it selects all four, as does Legendary.
 pub(in super::super) fn append_grunt_jackals(
     n: &mut Syntax,
-    mut tail: usize,
+    tail: usize,
     b: &Bindings<'_>,
     globals: &mut Block,
 ) -> Result<usize> {
     let rows = b.camp_rows()?;
     let name = "g_gc_jackal_remaining";
+    let slot = counter(n, globals, name, 4)?;
+    let tail = difficulty_count(n, tail, name, slot, &[(1, "normal", 0), (2, "heroic", 2)]);
+    Ok(random_wave(n, tail, name, slot, &rows[9..]))
+}
+
+pub(super) fn counter(n: &mut Syntax, globals: &mut Block, name: &str, initial: u32) -> Result<u32> {
     let at = globals.bytes.len();
     let slot = (at / 0x28) as u32;
-    let init = n.push(7, 7, 9, u32::MAX, 4);
+    let init = n.push(7, 7, 9, u32::MAX, initial);
     globals.bytes.resize(at + 0x28, 0);
     name32(globals, at, name)?;
     globals
         .put_u16(at + 0x20, 7)
         .put_u32(at + 0x24, datum(init));
+    Ok(slot)
+}
+
+pub(super) fn difficulty_count(
+    n: &mut Syntax, mut tail: usize, name: &str, slot: u32, overrides: &[(u32, &str, u32)],
+) -> usize {
     let token = n.token(name);
-    for (index, label, count) in [(1, "normal", 0), (2, "heroic", 2)] {
+    for &(index, label, count) in overrides {
         let (branch, predicate) = n.typed_call(2, "if", 4);
         let (eq, args) = n.typed_call(13, "=", 5);
         let (difficulty, _) = n.typed_call(468, "game_difficulty_get", 44);
@@ -338,24 +366,43 @@ pub(in super::super) fn append_grunt_jackals(
         n.link(target, value);
         tail = branch;
     }
+    tail
+}
+
+/// Shuffle all operands once and spend a shared quota in script order.
+pub(super) fn random_wave(
+    n: &mut Syntax, tail: usize, name: &str, slot: u32, rows: &[(i16, &Squad)],
+) -> usize {
+    let token = n.token(name);
     let (sleep, args) = n.typed_call(19, "sleep", 4);
     let delay = n.push(7, 7, 9, u32::MAX, 1);
     n.link(tail, sleep);
     n.link(args, delay);
     let (random, mut pick) = n.typed_call(1, "begin_random", 4);
     n.link(sleep, random);
-    for &row in &rows[9..] {
+    for &row in rows {
         let (branch, predicate) = n.typed_call(2, "if", 4);
         let (positive, args) = n.typed_call(15, ">", 5);
         let left = n.push(7, 7, 13, token, slot);
         let zero = n.push(7, 7, 9, u32::MAX, 0);
         let (body, head) = n.typed_call(0, "begin", 4);
-        n.link(pick, branch);
+        let choice = if row.1.condition == Condition::HeroicOrHigher {
+            let (outer, test) = heroic(n);
+            n.link(test, branch);
+            outer
+        } else {
+            branch
+        };
+        n.link(pick, choice);
         n.link(predicate, positive);
         n.link(args, left);
         n.link(left, zero);
         n.link(positive, body);
-        let placed = spawn(n, head, row);
+        let placed = if PATH_B.contains(&row.1.name.as_str()) || path_b::split(row.1).is_some() {
+            path_b::pick(n, head, row)
+        } else {
+            spawn(n, head, row)
+        };
         let (set, lhs) = n.typed_call(4, "set", 4);
         let target = n.push(u16::MAX, 7, 13, token, slot);
         let (minus, operands) = n.typed_call(8, "-", 7);
@@ -366,7 +413,7 @@ pub(in super::super) fn append_grunt_jackals(
         n.link(target, minus);
         n.link(operands, remaining);
         n.link(remaining, one);
-        pick = branch;
+        pick = choice;
     }
-    Ok(random)
+    random
 }

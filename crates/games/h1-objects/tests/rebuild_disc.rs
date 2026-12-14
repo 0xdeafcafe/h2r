@@ -96,7 +96,7 @@ fn wanted(level: &str) -> bool {
 
 /// The tree's tag a local datum names.
 fn local(tree: &Tree, id: TagId) -> Option<&Converted> {
-    if id.0 & 0xffff_0000 != h1_objects::convert::local(0).0 {
+    if h1_objects::convert::local_index(id).is_none() {
         return None;
     }
     tree.tags.get(id.0 as usize & 0xffff).map(|t| &t.1)
@@ -175,11 +175,11 @@ fn read_back(tree: &Tree, c: &Converted, name: &str) -> Record {
     for (p, id) in named {
         // The tag's own datum, filled in at install.
         if id == h1_assets::models::SELF_ID { continue; }
-        if id.0 & 0xffff_0000 == h1_objects::convert::sound(0).0 {
+        if id == h1_objects::convert::sound(id.index()) {
             assert!(tree.sounds.get(id.0 as usize & 0xffff).is_some());
             continue;
         }
-        if id.0 & 0xffff_0000 == h1_objects::convert::looping(0).0 {
+        if id == h1_objects::convert::looping(id.index()) {
             assert!(tree.loops.get(id.0 as usize & 0xffff).is_some());
             continue;
         }

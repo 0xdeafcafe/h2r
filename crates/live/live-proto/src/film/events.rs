@@ -190,6 +190,32 @@ impl Record {
     }
 }
 
+/// The objective game type a variant's name points at ("1 Flag CTF":
+/// CTF, "Crazy King": King of the Hill), or none for Slayer and a name
+/// that doesn't say. Names are free text, and every scripted game plays on
+/// one engine index, so this goes by word.
+fn objective_type(variant: &str) -> Option<&'static str> {
+    let lower = variant.to_lowercase().replace(['_', '-'], " ");
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let has = |w: &[&str]| words.iter().any(|x| w.contains(x));
+    if has(&["slayer"]) {
+        return None;
+    }
+    [
+        (&["ctf", "flag", "flags", "capture"][..], "CTF"),
+        (&["assault", "bomb"], "Assault"),
+        (&["king", "hill", "koth"], "King of the Hill"),
+        (&["oddball", "ball"], "Oddball"),
+        (&["juggernaut"], "Juggernaut"),
+        (&["territory", "territories"], "Territories"),
+        (&["race"], "Race"),
+        (&["headhunter"], "Headhunter"),
+    ]
+    .into_iter()
+    .find(|(w, _)| has(w))
+    .map(|(_, t)| t)
+}
+
 /// Produces highlights while the telemetry session still has fire masks,
 /// action ages and the damage ring. State lasts for one match.
 #[derive(Default)]
@@ -286,19 +312,7 @@ impl Tracker {
                 for player in &start.game.players {
                     self.join(player)?;
                 }
-                self.objective_type = start.game.variant.clone().filter(|variant| {
-                    matches!(
-                        variant.as_str(),
-                        "CTF"
-                            | "Oddball"
-                            | "King of the Hill"
-                            | "Territories"
-                            | "Assault"
-                            | "Juggernaut"
-                            | "Race"
-                            | "Headhunter"
-                    )
-                });
+                self.objective_type = start.game.variant.as_deref().and_then(objective_type).map(str::to_owned);
                 start.game.tick.unwrap_or(fallback_tick)
             }
             Event::PlayerJoined(joined) => {
@@ -545,6 +559,16 @@ impl Tracker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn objective_types_come_from_the_variant_name() {
+        assert_eq!(objective_type("1 Flag CTF"), Some("CTF"));
+        assert_eq!(objective_type("Crazy King"), Some("King of the Hill"));
+        assert_eq!(objective_type("Team_Territories"), Some("Territories"));
+        assert_eq!(objective_type("Headhunter"), Some("Headhunter"));
+        assert_eq!(objective_type("Team Slayer"), None);
+        assert_eq!(objective_type("Rockets"), None);
+    }
 
     #[test]
     fn timed_actions_damage_and_vehicle_transitions_survive_individual_payloads() {

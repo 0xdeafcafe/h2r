@@ -42,7 +42,7 @@ pub struct Switch {
 
 /// The most rows the table may hold. Raise it only with a reason in the
 /// commit; lower it when a switch goes.
-pub const BUDGET: usize = 23;
+pub const BUDGET: usize = 28;
 
 use Initial::{Group, Off, On};
 
@@ -84,13 +84,28 @@ pub const TABLE: &[Switch] = &[
         "the parent of the subsystem rewrites (lane rules): each child goes when its subsystem defaults on"),
     sw("impl.sim.present", On, "sim", "2026-11-27",
         "ticks with no local user skip the presentation phases (sim-bridge/src/present.rs); h2 sim diff of lockout-2v2 is identical over 9000 ticks"),
+    sw("impl.sim.bot-overlap", Off, "sim", "2026-12-14",
+        "keep only if same-tick phantom gathers beat serial with identical hashes on the lab"),
+    sw("impl.sim.null-scene", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.bot-edges", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.loop-items", Off, "sim", "2026-12-14", DIAGNOSTIC),
     sw("impl.sim.arena-hash", Off, "sim", "2026-11-20", DIAGNOSTIC),
     sw("impl.sim.frame-guard", Off, "sim", "2026-11-28",
         "the frame guard (lockstep::frame_guard, docs/engine/sim-bridge/sim-render-split.md): a test mode; goes when the render-blind gate (slice 10) holds the rule in h2 sim and the ladder"),
+    sw("impl.sim.verify-worker", Off, "sim", "2026-12-14",
+        "keep only if moving report work off the tick wins at identical hashes and census"),
     sw("impl.sim.metrics-projection", On, "sim", "2026-11-20", EXACT),
     sw("impl.sim.page-census", On, "sim", "2026-11-22",
         "the guest page census in the report (docs/live/sim-bench/sim-light.md, L1): a timing arm turns it off; deleted when the page figures are measured for good"),
     sw("impl.sim.native_simd", On, "sim", "2026-11-20", EXACT),
+    sw("impl.sim.collision-spans", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.tick-havok", Off, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.tick-walks", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.tick-trees", Off, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.tick-views", Off, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.tick-heap", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.phantom-bsp", On, "sim", "2026-12-14", EXACT),
+    sw("impl.sim.phantom-journal", On, "sim", "2026-12-14", EXACT),
     sw("impl.sim.phantom-alias", On, "sim", "2026-11-22",
         "the phantoms' action build on live RAM with an undo journal (docs/live/sim-bench/sim-phantom-build.md, P1): the view path stays as the check mode's reference and the flat-RAM path; the switch goes once a release has run with it on"),
 ];

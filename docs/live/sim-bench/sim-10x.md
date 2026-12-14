@@ -102,7 +102,7 @@ speed as off ([notes](notes/sim-10x.md)). The code says why (**Code**).
   (`crates/engine/sim-bridge/src/sim_objects.rs`, `install_table`),
   which takes a memory guard (`ctx.memory()`: a mutex, and under the paged
   model the gate and the dirty drain), checks the float environment,
-  binary-searches the body table and re-enters the body's `match` on `pc`.
+  looks up the PC in the body table and re-enters the body's `match` on `pc`.
   The lifted code makes the same call in place.
 - **Callouts are everywhere.** The bodies name about 100 distinct guest
   callees, among them the vector normalise `30bf0`, the frame-to-matrix

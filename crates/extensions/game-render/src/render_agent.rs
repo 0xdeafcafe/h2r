@@ -1399,6 +1399,20 @@ fn settle_pending() -> Vec<String> {
     .collect()
 }
 
+/// The most recent first-person draw is an in-memory record. Browser
+/// agents can inspect it without registering file or GPU capture methods.
+pub fn add_first_person_method(agent: &Agent, hosted: &'static Hosted) {
+    agent.add_method(method::RENDER_FIRST_PERSON, Access::Read, move |_| {
+        let source = hosted.first_person_source().ok_or_else(|| {
+            RpcError::new(
+                code::UNAVAILABLE,
+                "render.first_person reads the native first-person draw, and nothing registered a source",
+            )
+        })?;
+        serde_json::to_value(source()).map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))
+    });
+}
+
 /// Adds `render.compare`, `render.capture` (over `capture`), and
 /// `render.scene`, `render.settled` and `render.parity` (over `hosted`).
 pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: &'static Hosted) {
@@ -1690,15 +1704,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         let answer = ctx.with_guest(|m| source(m, &p).map_err(|e| RpcError::new(code::UNAVAILABLE, e)))?;
         reply(serde_json::to_value(answer))
     });
-    agent.add_method(method::RENDER_FIRST_PERSON, Access::Read, move |_| {
-        let source = hosted.first_person_source().ok_or_else(|| {
-            RpcError::new(
-                code::UNAVAILABLE,
-                "render.first_person reads the native first-person draw, and nothing registered a source",
-            )
-        })?;
-        reply(serde_json::to_value(source()))
-    });
+    add_first_person_method(agent, hosted);
     agent.add_game_method(method::RENDER_PARITY, Access::Act, move |v, ctx| {
         let p: ParityParams = serde_json::from_value(v).map_err(invalid)?;
         if !p.arm {

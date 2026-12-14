@@ -1,0 +1,11 @@
+[package]
+name = "hostfs"
+description = "The file system the data root lives on: std::fs natively, an in-memory one in the browser (docs/formats/hostfs/hostfs.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

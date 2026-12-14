@@ -192,13 +192,15 @@ static QUEUE: Mutex<Queue> = Mutex::new(Queue::new());
 /// only this.
 static PENDING: AtomicU8 = AtomicU8::new(0);
 
+/// The active map generation shared by queued edits and agent tag readers.
 #[cfg(feature = "native-render")]
-fn generation() -> u64 {
+pub fn generation() -> u64 {
     crate::native_map_work::generation()
 }
 
+/// Without native map activation, edits and tag readers share epoch zero.
 #[cfg(not(feature = "native-render"))]
-fn generation() -> u64 {
+pub fn generation() -> u64 {
     0
 }
 

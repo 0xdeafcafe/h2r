@@ -123,9 +123,8 @@ impl CallArgs {
 /// (docs/extensions/agent/agent-api-render.md, "`profile`: where a frame goes"):
 /// the target, the registers set and the first stack arguments, then what the
 /// callee's kind names. An AI callee (`ai_*`) names its actor (`eax`, the
-/// actor update's callees' argument). A Havok pair's substep
-/// (`havok_pair_substep`, the pair its second stack argument) and an agent's
-/// collide or process (`havok_agent_*`, the bodies its first two) name the
+/// actor update's callees' argument). A Havok agent's collide
+/// (`havok_agent_collide`, the bodies its first two arguments) names the
 /// agent and its table, and each body's collidable, entity and Halo object
 /// (the entity's component record's object, as `0x1c3f30` reads it).
 /// A read that faults leaves its field out.
@@ -138,10 +137,22 @@ pub fn slow_args(name: &str, c: &CallArgs, m: &dyn GuestMemory) -> Vec<(&'static
     v.extend(REGS.iter().zip(c.regs).filter_map(|(n, r)| r.map(|r| (*n, r))));
     v.extend(STACK.iter().zip(c.stack).filter_map(|(n, r)| r.map(|r| (*n, r))));
     let body = |v: &mut Vec<(&'static str, u32)>, coll: u32, names: [&'static str; 3]| {
-        // A pair's or an agent's body is a collidable, `+0xc` into its entity
-        // (`engine::havok_passes`, the broadphase's entity walk).
-        let entity = coll.wrapping_sub(0xc);
+        // A child shape points back to its parent. Only the root
+        // collidable is embedded at +0xc in the entity.
         v.push((names[0], coll));
+        let mut root = coll;
+        for depth in 0..=64 {
+            let Ok(parent) = m.u32(root.wrapping_add(0xc)) else { return };
+            if parent == 0 {
+                break;
+            }
+            // A diagnostic read of corrupt data must terminate.
+            if depth == 64 {
+                return;
+            }
+            root = parent;
+        }
+        let entity = root.wrapping_sub(0xc);
         v.push((names[1], entity));
         if let Some(object) = crate::havok_evict::entity_object(m, entity) {
             v.push((names[2], object));
@@ -157,15 +168,7 @@ pub fn slow_args(name: &str, c: &CallArgs, m: &dyn GuestMemory) -> Vec<(&'static
         if let Some(actor) = c.regs[0] {
             v.push(("actor", actor));
         }
-    } else if name == "havok_pair_substep" {
-        // The pair: the two bodies' broadphase handles (`+0x10` into each collidable), then its agent.
-        let Some(pair) = c.stack[1] else { return v };
-        v.push(("pair", pair));
-        let (Ok(a), Ok(b), Ok(at)) = (m.u32(pair), m.u32(pair.wrapping_add(4)), m.u32(pair.wrapping_add(8))) else { return v };
-        agent(&mut v, at);
-        body(&mut v, a.wrapping_sub(0x10), A);
-        body(&mut v, b.wrapping_sub(0x10), B);
-    } else if name.starts_with("havok_agent_") {
+    } else if name == "havok_agent_collide" {
         if let Some(at) = c.regs[1] {
             agent(&mut v, at);
         }
@@ -187,6 +190,8 @@ pub struct Callouts<'a> {
     callees: &'static [Callee],
     index: usize,
     ledger: &'a Mutex<Ledger>,
+    // The Havok shell reads and writes the arena directly between calls.
+    grouped: bool,
 }
 
 impl Callouts<'_> {
@@ -268,16 +273,46 @@ impl Callouts<'_> {
     /// across it: the guest may change any slot of the stores in the callee's
     /// `writes`, so the body resolves its handles again.
     pub async fn call(&self, a: &mut Access<'_>, callee: &Callee, call: GuestCall) -> Result<Regs, EntryError> {
+        self.call_sequence(a, callee, call, || Ok(None)).await
+    }
+
+    /// Several calls through one declared slot, with one scatter and one
+    /// import for the sequence. Only guest memory may be touched between
+    /// them. A grouped Havok shell owns the scatter and import for all its
+    /// sequences. Each leaf still has its own ledger entry and timing.
+    pub(crate) async fn call_sequence(
+        &self,
+        a: &mut Access<'_>,
+        callee: &Callee,
+        mut call: GuestCall,
+        mut next: impl FnMut() -> Result<Option<GuestCall>, MemFault> + Send,
+    ) -> Result<Regs, EntryError> {
         let counter = crate::store_stats::callout_cached(callee.name);
         let _scope = crate::store_stats::enter_callout();
-        let (start, args) = (Instant::now(), CallArgs::of(&call));
+        let mut start = Instant::now();
         let seam_row = self.declared(callee);
-        self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
-        self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
-        let regs = self.cx.call_as(callee.name, call).await?;
-        self.cx.write(|m| self.seam.call_after(&seam_row, a.lend(), m))?;
-        self.slowest(counter, callee.name, start, &args);
-        Ok(regs)
+        if !self.grouped {
+            self.cx.write(|m| self.seam.call_before(&seam_row, a.lend(), m))?;
+        }
+        loop {
+            let args = CallArgs::of(&call);
+            self.ledger.lock().unwrap_or_else(|e| e.into_inner()).record_callout(self.index);
+            let regs = self.cx.call_as(callee.name, call).await?;
+            // The completed call may have written the stores even when
+            // reading the next child fails. Close the seam and count it
+            // before propagating either error.
+            let following = next();
+            let imported = if self.grouped || matches!(following, Ok(Some(_))) {
+                Ok(())
+            } else {
+                self.cx.write(|m| self.seam.call_after(&seam_row, a.lend(), m))
+            };
+            self.slowest(counter, callee.name, start, &args);
+            imported?;
+            let Some(following) = following? else { return Ok(regs) };
+            call = following;
+            start = Instant::now();
+        }
     }
 
     /// Counts the call that started at `start` under its callee, and keeps it as the callee's
@@ -314,7 +349,13 @@ impl Callouts<'_> {
 
     /// The callee as the row declared it, checked against the row's stores.
     fn declared(&self, callee: &Callee) -> System {
-        let Some(declared) = self.callees.iter().find(|c| c.entry == callee.entry) else {
+        // The AI row's table is sorted by address, with no dynamic entries.
+        let declared = if self.row.entry == crate::ai_update::ENTRY {
+            self.callees.binary_search_by_key(&callee.entry, |c| c.entry).ok().map(|i| &self.callees[i])
+        } else {
+            self.callees.iter().find(|c| c.entry == callee.entry && (c.entry != 0 || c.name == callee.name))
+        };
+        let Some(declared) = declared else {
             panic!("row {} calls {:#x} ({}), which it did not declare", self.row.name, callee.entry, callee.name);
         };
         let covered = self.row.reads.union(self.row.writes);
@@ -521,7 +562,7 @@ pub const SYSTEMS: &[System] = &[
     // The Havok step's shell, a World row (crate::havok_shell,
     // docs/engine/havok-world-design.md, HV2): the shell is Rust; the step,
     // the glue and the walk's leaves are its callees.
-    world(0x001c_3d30, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects]), crate::havok_shell::ROW),
+    world(HAVOK_STEP, "havok_step", set(&[S::Objects]), set(&[S::Physics, S::Objects]), crate::havok_shell::ROW),
     rust(
         crate::tick_phases::object_walks::POST,
         "objects_after_physics",
@@ -596,12 +637,21 @@ pub const SYSTEMS: &[System] = &[
     world(0x0016_f200, "countdown_requests", set(&[S::Game]), set(&[S::Seats]), crate::countdown_requests::ROW),
 ];
 
+const HAVOK_STEP: u32 = 0x001c_3d30;
+
 /// What a row's seam does around the row, on the driver's behalf. `engine`
 /// owns the table and the call order; the bridge owns the stores, so it
 /// implements this (`sim_bridge::tick::WorldSeam`) and the driver calls it
 /// around every `Port` and `Guest` row and around each callout of a `World`
 /// row; a `World` row itself has no seam.
 pub trait Seam: Sync {
+    /// The bridge can publish the object table once for the entire Havok
+    /// shell. Its nested writers refresh from the arena and flush in place.
+    /// Observing seams still receive each individual call by default.
+    fn group_havok_calls(&self) -> bool {
+        false
+    }
+
     /// Before the row: scatter the dirty slots of `row.seam_before()`. A
     /// memory fault is returned, and ends the tick as any guest fault does.
     fn before(&self, row: &System, m: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault>;
@@ -1138,16 +1188,30 @@ pub async fn run_world_row(
     let Some(host) = rows.world else {
         panic!("row {} is a World row and the driver has no World to lend it", phase.name);
     };
-    let callouts = Callouts { cx, seam: rows.seam, row: phase, callees: world_row.callees, index, ledger };
+    let grouped = phase.entry == HAVOK_STEP && rows.seam.group_havok_calls();
+    let callouts = Callouts { cx, seam: rows.seam, row: phase, callees: world_row.callees, index, ledger, grouped };
     let mut world = host.take();
     // The seam brackets the body: the inputs from the guest before it, and
     // what the guest's remaining readers take from it after.
     let record = cx.entry().esp.wrapping_sub(RECORD_SIZE);
-    let done = match cx.write(|m| rows.seam.enter(phase, record, &mut world, m)) {
+    let done = match cx.write(|m| {
+        rows.seam.enter(phase, record, &mut world, m)?;
+        if grouped {
+            rows.seam.call_before(phase, &mut world, m)?;
+        }
+        Ok(())
+    }) {
         Ok(()) => {
             let done = {
                 let mut access = Access::new(&mut world, phase.name, phase.reads, phase.writes);
                 (world_row.body)(&mut access, tick, &callouts).await
+            };
+            // Refresh even on a failed call. Always return the lent world
+            // and preserve an earlier guest fault over a refresh failure.
+            let done = if grouped {
+                done.and(cx.write(|m| rows.seam.call_after(phase, &mut world, m)).map_err(EntryError::Fault))
+            } else {
+                done
             };
             match done {
                 Ok(()) => cx.write(|m| rows.seam.leave(phase, &mut world, m)).map_err(EntryError::Fault),
@@ -1267,10 +1331,11 @@ pub async fn run_table(
     let flag_at = record.wrapping_add(RUN_FLAG);
     let runs = cx.read(|m| m.u8(flag_at))? != 0;
     let mut phase_ns = [0u64; SYSTEMS.len()];
+    let opened = Instant::now();
+    let mut mark = opened;
     if runs {
         // Each phase's time runs from the previous clock read to the one
         // after its call.
-        let mut mark = Instant::now();
         let views = match present {
             Present::Always => LOCAL_USER_COUNT,
             Present::LocalOnly => cx.read(|m| local_users(m)),
@@ -1290,6 +1355,9 @@ pub async fn run_table(
                 }
                 continue;
             }
+            // `H2_SIM_NEST=1`: the row's guest calls and Rust entries by
+            // target, inclusive and exclusive (`timeline::nest`).
+            let _nest = timeline::nest::row(phase.name);
             // A presentation phase draws from the presentation's seeds, in
             // Rust or in the guest.
             let isolate = present == Present::LocalOnly && is_presentation(i);
@@ -1372,7 +1440,12 @@ pub async fn run_table(
     if let Some(scan) = cx.read(|m| crate::render_census::scan_poses(m)) {
         crate::render_census::record_scan(scan);
     }
-    let tick_ns = ns_between(entered, Instant::now());
+    let ended = Instant::now();
+    let tick_ns = ns_between(entered, ended);
+    // Use the same boundaries as the phase ledger. This also accounts for
+    // a tick with its run flag clear and the trailing skipped seat rows.
+    crate::seam_static!("open", "tick", "").record(ns_between(entered, opened));
+    crate::seam_static!("close", "tick", "").record(ns_between(mark, ended));
     let cpu_ns = cpu_in.zip(timeline::host::thread_cpu_ns()).map_or(0, |(a, b)| b.saturating_sub(a));
     let faults = faults_in.zip(timeline::host::process_faults()).map_or_else(Default::default, |(a, b)| b.minus(a));
     crate::frame_ledger::add(crate::frame_ledger::Step::Tick, tick_ns);
@@ -1386,37 +1459,40 @@ pub async fn run_table(
 mod tests {
     use super::*;
 
+    mod havok;
+
     /// A slow callout is described by what it was given: an AI callee's
-    /// actor, a Havok pair's agent and both bodies with their objects.
+    /// actor, a Havok agent and both bodies with their objects.
     #[test]
-    fn a_slow_callout_names_its_actor_or_its_pair_and_bodies() {
+    fn a_slow_callout_names_its_actor_or_its_agent_and_bodies() {
         use guest_layout::testing::FakeGuest;
         let mut g = FakeGuest::new();
         g.map(0x0051_e000, 0x1000).map(0x0070_0000, 0x10000);
-        let (pair, agent, vt, entity_a, entity_b) = (0x0070_0000, 0x0070_0100, 0x0070_0200, 0x0070_1000, 0x0070_2000);
-        // The pair holds each body's broadphase handle (`+0x10` into its collidable, `+0xc` into its entity).
-        g.put_u32(pair, entity_a + 0x1c).put_u32(pair + 4, entity_b + 0x1c).put_u32(pair + 8, agent).put_u32(agent, vt);
+        let (agent, vt, entity_a, entity_b) = (0x0070_0100, 0x0070_0200, 0x0070_1000, 0x0070_2000);
+        g.put_u32(agent, vt);
         // Entity A's component property `0x2001` is component 3, whose record holds the object.
         let (props, pool, records) = (0x0070_3000, 0x0070_4000, 0x0070_5000);
         g.put_u32(entity_a + 0x30, props).put_u32(entity_a + 0x34, 1).put_u32(props, 0x2001).put_u32(props + 4, 0x0005_0003);
         g.put_u32(0x0051_e9b8, pool).put_u32(pool + 0x44, records).put_u32(records + 3 * 160 + 8, 0xe00a_0007);
-        let call = GuestCall::new(0x0031_6460).ecx(0x77).args([1, pair, 2, 3]);
-        let v = slow_args("havok_pair_substep", &CallArgs::of(&call), &g);
         let get = |v: &[(&str, u32)], k: &str| v.iter().find(|(n, _)| *n == k).map(|(_, w)| *w);
-        assert_eq!((get(&v, "target"), get(&v, "ecx"), get(&v, "arg1"), get(&v, "eax")), (Some(0x0031_6460), Some(0x77), Some(pair), None));
-        assert_eq!((get(&v, "pair"), get(&v, "agent"), get(&v, "agent_vt")), (Some(pair), Some(agent), Some(vt)));
-        assert_eq!((get(&v, "body_a"), get(&v, "entity_a"), get(&v, "object_a")), (Some(entity_a + 0xc), Some(entity_a), Some(0xe00a_0007)));
-        assert_eq!((get(&v, "entity_b"), get(&v, "object_b")), (Some(entity_b), None), "no component, no object");
         // An agent's collide: the agent in `ecx`, the bodies its first two arguments.
         let call = GuestCall::new(0x0040_0000).ecx(agent).args([entity_a + 0xc, entity_b + 0xc, 0, 0]);
         let v = slow_args("havok_agent_collide", &CallArgs::of(&call), &g);
-        assert_eq!((get(&v, "agent_vt"), get(&v, "object_a")), (Some(vt), Some(0xe00a_0007)));
+        assert_eq!((get(&v, "target"), get(&v, "ecx"), get(&v, "arg1")), (Some(0x0040_0000), Some(agent), Some(entity_b + 0xc)));
+        assert_eq!((get(&v, "agent"), get(&v, "agent_vt")), (Some(agent), Some(vt)));
+        assert_eq!((get(&v, "body_a"), get(&v, "entity_a"), get(&v, "object_a")), (Some(entity_a + 0xc), Some(entity_a), Some(0xe00a_0007)));
+        assert_eq!((get(&v, "entity_b"), get(&v, "object_b")), (Some(entity_b), None));
+        let child = 0x0070_8000;
+        g.put_u32(child + 0xc, entity_a + 0xc);
+        let call = GuestCall::new(0x0040_0000).ecx(agent).args([child, entity_b + 0xc, 0, 0]);
+        let v = slow_args("havok_agent_collide", &CallArgs::of(&call), &g);
+        assert_eq!((get(&v, "body_a"), get(&v, "entity_a"), get(&v, "object_a")), (Some(child), Some(entity_a), Some(0xe00a_0007)));
         // An AI callee: its actor.
         let v = slow_args("ai_1f3190", &CallArgs::of(&GuestCall::new(0x001f_3190).eax(0xe001_0004)), &g);
         assert_eq!(get(&v, "actor"), Some(0xe001_0004));
-        // A pair that does not read: only what the call was given.
-        let v = slow_args("havok_pair_substep", &CallArgs::of(&GuestCall::new(1).args([0, 0x0900_0000])), &g);
-        assert_eq!((get(&v, "pair"), get(&v, "agent")), (Some(0x0900_0000), None));
+        // Unreadable bodies retain the supplied arguments.
+        let v = slow_args("havok_agent_collide", &CallArgs::of(&GuestCall::new(1).args([0, 0x0900_0000])), &g);
+        assert_eq!((get(&v, "arg1"), get(&v, "object_b")), (Some(0x0900_0000), None));
     }
 
     /// A tick's host usage adds up in the ledger.
@@ -1718,6 +1794,10 @@ mod tests {
     }
 
     impl Seam for Log {
+        fn group_havok_calls(&self) -> bool {
+            true
+        }
+
         fn before(&self, row: &System, _: &mut dyn guest_layout::memory::GuestMemory) -> Result<(), guest_layout::memory::MemFault> {
             self.push(format!("before {} {:?}", row.name, names(row.seam_before())));
             Ok(())
@@ -1736,6 +1816,10 @@ mod tests {
     }
 
     fn drive_world_row() -> Driven {
+        drive_table(WORLD_TABLE)
+    }
+
+    fn drive_table(table: &'static [System]) -> Driven {
         use crate::effects_seam::tests::{STACK, answer, guest};
         use guest_layout::entry::{self, EntryFuture};
         let mut g = guest();
@@ -1752,7 +1836,7 @@ mod tests {
             world: Some(lend),
         }));
         let f = move |cx: Cx| -> EntryFuture {
-            Box::pin(run_table(cx, ledger, Present::Always, Bodies::NONE, rows, WORLD_TABLE))
+            Box::pin(run_table(cx, ledger, Present::Always, Bodies::NONE, rows, table))
         };
         crate::envelope::test_globals(&mut g);
         crate::envelope::test_run(&mut g, true);
@@ -1764,6 +1848,90 @@ mod tests {
             answer(c, m)
         });
         Driven { log, lend, ledger, run }
+    }
+
+    #[test]
+    fn the_havok_shell_shares_one_object_crossing_but_counts_every_call() {
+        fn body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+            Box::pin(async move {
+                let mut sibling = Some(c.guest_call(&CALLEE));
+                let regs = c.call_sequence(a, &CALLEE, c.guest_call(&CALLEE), || Ok(sibling.take())).await?;
+                assert_eq!(regs.eax, 5);
+                assert_eq!(c.call(a, &CALLEE, c.guest_call(&CALLEE)).await?.eax, 5);
+                Ok(())
+            })
+        }
+        let table = Box::leak(Box::new([System {
+            entry: HAVOK_STEP,
+            name: "shell",
+            run: Run::World(WorldRow { body, callees: &[CALLEE] }),
+            ..WORLD_TABLE[0]
+        }]));
+        let d = drive_table(table);
+        assert_eq!(d.run.result, Ok(Ret::new(0, 0)));
+        assert_eq!(d.ledger.lock().unwrap().callouts(0), 3);
+        let log = d.log.0.lock().unwrap();
+        let row: Vec<_> = log.iter().map(String::as_str).filter(|line| !line.contains("record_")).collect();
+        assert_eq!(row, [r#"before shell ["rng", "objects"]"#, "call", "call", "call", r#"after shell ["rng"]"#]);
+        // The real shell cannot grow a callback to a store outside its bracket.
+        let shell = SYSTEMS.iter().find(|s| s.entry == HAVOK_STEP).unwrap();
+        for callee in shell.callees() {
+            assert!(callee.reads.iter().all(|id| shell.seam_before().contains(id)));
+            assert!(callee.writes.iter().all(|id| shell.writes.contains(id)));
+        }
+    }
+
+    #[test]
+    fn a_virtual_sequence_uses_its_own_stores_once_and_counts_each_leaf() {
+        const FIRST: Callee = Callee { entry: 0, name: "first", reads: set(&[]), writes: set(&[S::Objects]) };
+        const SLOT: Callee = Callee { entry: 0, name: "slot", ..CALLEE };
+        fn body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+            Box::pin(async move {
+                let mut second = Some(c.guest_call(&CALLEE));
+                let regs = c.call_sequence(a, &SLOT, c.guest_call(&CALLEE), || Ok(second.take())).await?;
+                assert_eq!(regs.eax, 5);
+                Ok(())
+            })
+        }
+        static TABLE: &[System] = &[System {
+            entry: 0x0010_0001,
+            name: "sequence",
+            reads: set(&[S::Objects]),
+            writes: set(&[S::Rng]),
+            run: Run::World(WorldRow { body, callees: &[FIRST, SLOT] }),
+            form: Form::EbxRecord,
+        }];
+        let d = drive_table(TABLE);
+        assert_eq!(d.run.result, Ok(Ret::new(0, 0)));
+        assert_eq!(d.ledger.lock().unwrap().callouts(0), 2);
+        let log = d.log.0.lock().unwrap();
+        let calls = log.iter().map(String::as_str).filter(|line| !line.contains("record_")).collect::<Vec<_>>();
+        assert_eq!(calls, [r#"before slot ["rng", "objects"]"#, "call", "call", r#"after slot ["rng"]"#]);
+    }
+
+    #[test]
+    fn a_fault_reading_the_next_child_still_imports_the_completed_call() {
+        fn body<'a>(a: &'a mut Access<'_>, _: &'a Tick, c: &'a Callouts<'a>) -> RowFuture<'a> {
+            Box::pin(async move {
+                c.call_sequence(a, &CALLEE, c.guest_call(&CALLEE), || {
+                    Err(MemFault { addr: 0x1234, len: 4, write: false })
+                }).await?;
+                Ok(())
+            })
+        }
+        static TABLE: &[System] = &[System {
+            entry: 0x0010_0001,
+            name: "sequence",
+            reads: set(&[S::Objects]),
+            writes: set(&[S::Rng]),
+            run: Run::World(WorldRow { body, callees: &[CALLEE] }),
+            form: Form::EbxRecord,
+        }];
+        let d = drive_table(TABLE);
+        assert!(d.run.result.is_err());
+        assert_eq!(d.ledger.lock().unwrap().callouts(0), 1);
+        let log = d.log.0.lock().unwrap();
+        assert!(log.windows(2).any(|lines| lines[0] == "call" && lines[1] == format!("after {} [\"rng\"]", CALLEE.name)));
     }
 
     #[test]
@@ -1818,7 +1986,7 @@ mod tests {
         assert_eq!(callout_rows(ENVELOPE_TABLE, S::Objects), 5, "the envelope's object callouts (seam ledger)");
         assert_eq!((callout_rows(WORLD_TABLE, S::Objects), callout_rows(WORLD_TABLE, S::Rng)), (1, 1));
         assert_eq!(callout_rows(WORLD_TABLE, S::Players), 0);
-        assert_eq!(callout_rows(SYSTEMS, S::Rng), 339, "the real table's World rows call out into the RNG 339 times (seam-ledger.toml)");
+        assert_eq!(callout_rows(SYSTEMS, S::Rng), 402, "RNG callout declarations in seam-ledger.toml");
     }
 
     /// The anim, scripts, ext and input stores have no seam: no `Port` or

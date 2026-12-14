@@ -197,11 +197,7 @@ pub(crate) fn install_video(h1: &H1Map, set: &mut TagSet, c: &mut Compiled) -> R
 /// Halo 1 `scnr` recorded animations block: count, address; `0x40` each.
 pub const H1_RECORDINGS: usize = 0x36c;
 const H1_RECORDING_LEN: usize = 0x40;
-/// Halo 2 `scnr` recorded animations block (E: `0x001fb360` bounds a
-/// recording index by `scnr +0x110` and reads `0x34`-byte elements at
-/// `+0x114`; no retail scenario holds one).
-pub const H2_RECORDINGS: u32 = 0x110;
-pub const H2_RECORDING_LEN: usize = 0x34;
+pub use h1_convert::level::{H2_RECORDINGS, H2_RECORDING_LEN};
 /// The named fields of one recorded animation. The two games have different
 /// data references and the reserved bytes are not part of the recording.
 #[derive(Debug, Clone, PartialEq, Eq)]

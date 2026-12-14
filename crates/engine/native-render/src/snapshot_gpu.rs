@@ -86,7 +86,7 @@ struct Scratch {
 
 impl Scratch {
     fn new(device: &wgpu::Device, label: &str, size: wgpu::Extent3d, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = gfx::texture_memory::SNAPSHOT.create(device, &wgpu::TextureDescriptor {
             label: Some(label),
             size,
             mip_level_count: 1,

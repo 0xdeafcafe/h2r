@@ -13,7 +13,7 @@ use std::io::{BufReader, Cursor};
 
 use h1_map::{Group, H1Map};
 use h1_objects::base::Base;
-use h1_objects::convert::{Converter, local};
+use h1_objects::convert::{Converter, local_index};
 use h1_objects::h1::{Collision, H1Object, OBJECT_TYPES, Physics};
 use h1_objects::refs;
 use map::build::TagSet;
@@ -233,7 +233,7 @@ fn bloodgulch_sandbox_converts_and_reads_back() {
         for at in (0..b.len().saturating_sub(7)).step_by(4) {
             let w = u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
             let d = u32::from_le_bytes(b[at + 4..at + 8].try_into().unwrap());
-            assert!(d & 0xffff_0000 != local(0).0, "placeholder left at {at:#x}");
+            assert!(local_index(TagId(d)).is_none(), "placeholder left at {at:#x}");
             // An effe part keeps its dispatch group word at +0x8, right
             // before its reference's own group at +0xc: two group words,
             // not a reference. The real (+0xc, +0x10) pair is checked one
@@ -338,4 +338,25 @@ fn bloodgulch_sandbox_converts_and_reads_back() {
         }
     }
     let _ = TagId::NULL;
+}
+
+#[test]
+#[ignore = "reads Blood Gulch and Coagulation from H1_ISO and H2_DISC"]
+fn bloodgulch_store_resolves_nonzero_object_and_arm_slots() {
+    use h1_convert::convert::halo1::Halo1Objects;
+    use h1_objects::sandbox::Objects;
+
+    let (mut iso, disc) = h1_disc();
+    let h1 = h1_map(&mut iso, &disc, "bloodgulch").unwrap();
+    let base = Base::read(&mut h2_map("coagulation")).unwrap();
+    let mut objects = Objects::for_store(&h1, &base);
+    let hands = h1_convert::globals::h1_first_person_hands(&h1).unwrap().unwrap();
+    let first = objects.object(*b"weap", r"weapons\pistol\pistol").unwrap();
+    let second = objects.object(*b"weap", r"weapons\shotgun\shotgun").unwrap();
+    let arms = objects.first_person_arms(hands).unwrap();
+    assert_ne!(first, second);
+    assert!(second > 0 && arms > 0);
+    let entries = &objects.tree().tags;
+    assert_eq!(entries[second].0, r"weapons\shotgun\shotgun");
+    assert_eq!(entries[arms].1.group, FourCC(*b"mode"));
 }

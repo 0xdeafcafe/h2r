@@ -368,7 +368,7 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
         return;
     }
     controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut b.on);
-    ui.set_item_tooltip("Drag over the mesh to sculpt. Each stroke is one undo step.");
+    ui.set_item_tooltip("Drag to sculpt · Undo reverses one stroke");
     if !b.on {
         return;
     }

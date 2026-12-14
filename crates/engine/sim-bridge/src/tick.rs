@@ -66,7 +66,10 @@ pub async fn run_hosted(
     bodies: sim_tick::Bodies,
     sound: crate::sim_sound::entries::Shared,
 ) -> guest_layout::entry::EntryResult {
-    if let Some(flow) = run_rows(&host, hooks::At::Start)? {
+    let start = timeline::sim_loop::work("start_rows");
+    let flow = run_rows(&host, hooks::At::Start)?;
+    drop(start);
+    if let Some(flow) = flow {
         return answer(cx, flow).await;
     }
     let after = |name: &'static str| -> Option<sim_tick::RowAnswer> {
@@ -92,14 +95,20 @@ pub async fn run_hosted(
         world: None,
     };
     let ret = body(cx.clone(), &rows, present, bodies, sound).await?;
-    let end = run_rows(&host, hooks::At::End)?;
+    let end = {
+        let _rows = timeline::sim_loop::work("end_rows");
+        run_rows(&host, hooks::At::End)?
+    };
     // The end rows run after the body's own build, and a row that moves,
     // spawns or re-attaches an object (a rules script placing the player's
     // unit) sets its pose dirty again. The frame step reads matrices and
     // never builds them, so each frame until the next tick would refuse the
     // object (`native-objects: ... until a tick builds its pose`): build
     // what the rows left, as the body's own phase does.
-    build_poses(&cx, &crate::world::objects()).await?;
+    {
+        let _t = engine::frame_ledger::time(engine::frame_ledger::Step::TickPoses);
+        build_poses(&cx, &crate::world::objects()).await?;
+    }
     if let Some(flow) = end {
         return answer(cx, flow).await;
     }
@@ -127,12 +136,27 @@ async fn body(
     // The parity capture brackets what retail's `GAME_TICK` does: the
     // sim's rows and, inside it, the frame's services ([`crate::parity`]).
     crate::parity::entry(&cx, &sound);
-    let ret = sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?;
+    let ret = {
+        let _tick = timeline::sim_loop::tick();
+        sim_tick::run_rows(cx.clone(), &LEDGER, present, bodies, &seamed).await?
+    };
     crate::parity::exit(&cx, &sound);
     // Floating objects on the level's waves, before the poses are built.
-    crate::sim_vehicle::water::phase(&cx).await?;
-    build_poses(&cx, &crate::world::objects()).await?;
-    crate::sim_sound::entries::phase(&cx, &sound).await?;
+    use engine::frame_ledger::{Step, time};
+    {
+        let _t = time(Step::Buoyancy);
+        let _water = timeline::sim_loop::work("water");
+        crate::sim_vehicle::water::phase(&cx).await?;
+    }
+    {
+        let _t = time(Step::TickPoses);
+        build_poses(&cx, &crate::world::objects()).await?;
+    }
+    {
+        let _t = time(Step::TickSound);
+        let _sound = timeline::sim_loop::work("sound_phase");
+        crate::sim_sound::entries::phase(&cx, &sound).await?;
+    }
     Ok(ret)
 }
 
@@ -143,6 +167,7 @@ async fn body(
 /// of the record, and nothing else: the envelope's two rows of the tick, with
 /// no phases, no control word and no clock between them.
 async fn run_record_idle(cx: guest_layout::entry::Cx) -> guest_layout::entry::EntryResult {
+    let _record = timeline::sim_loop::work("idle_record");
     use engine::envelope::{RUN_BLOCK, RUN_ENABLED, RUN_HELD, SESSION};
     // The run block's byte at `+0x1120`.
     const BLOCK_LIVE: u32 = 0x1120;
@@ -187,6 +212,7 @@ async fn build_poses(
     cx: &guest_layout::entry::Cx,
     objects: &Mutex<sim_objects::ObjectTable>,
 ) -> Result<usize, guest_layout::entry::EntryError> {
+    let _poses = timeline::sim_loop::work("poses");
     cx.write(|m| crate::world::scatter_object_table(m, objects))?;
     let built = engine::tick_poses::run(cx, sim_tick::GUEST_RESERVE).await?;
     engine::tick_poses::preload_overlays(cx, sim_tick::GUEST_RESERVE).await?;
@@ -231,7 +257,13 @@ pub async fn build_frame_poses(
 /// in whole, for what the guest wrote between ticks.
 pub struct WorldSeam;
 
+static GROUP_HAVOK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl sim_tick::Seam for WorldSeam {
+    fn group_havok_calls(&self) -> bool {
+        GROUP_HAVOK.load(std::sync::atomic::Ordering::Relaxed) && !crate::world::objects_compare_on()
+    }
+
     fn before(
         &self,
         row: &sim_tick::System,
@@ -455,6 +487,14 @@ impl Feature for TickDriver {
         // The body's state is its future, parked while a phase runs; the
         // ledger is a counter of this process, not of the game.
         b.snapshot(SnapshotPolicy::Stateless);
+        engine::tick_phases::object_walks::BATCH_READS.store(
+            b.switches().implementation("sim.tick-walks", true),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        sim_objects::table::SHARE_TREE_HEAD.store(b.switches().implementation("sim.tick-trees", false), std::sync::atomic::Ordering::Relaxed);
+        sim_players::REUSE_VIEW_INPUTS.store(b.switches().implementation("sim.tick-views", false), std::sync::atomic::Ordering::Relaxed);
+        GROUP_HAVOK.store(b.switches().implementation("sim.tick-havok", false), std::sync::atomic::Ordering::Relaxed);
+        crate::physics_store::WATCH_HEAP.store(b.switches().implementation("sim.tick-heap", true), std::sync::atomic::Ordering::Relaxed);
         let present = crate::present::mode(b.switches());
         let bodies = BODIES;
         let sound = Arc::clone(&crate::sim_sound::entries::SHARED);
@@ -1105,7 +1145,7 @@ pub(crate) mod tests {
         }
         // SEAM_LEDGER_BLESS=1 lowers each line to its count (never raises
         // one), so a merge settles at the measured numbers
-        // (scripts/ledger-merge.py).
+        // (scripts/agenthooks/ledger.go).
         if std::env::var_os("SEAM_LEDGER_BLESS").is_some() {
             let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("seam-ledger.toml");
             let mut table = String::new();

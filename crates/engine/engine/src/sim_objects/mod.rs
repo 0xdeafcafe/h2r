@@ -208,10 +208,44 @@ pub enum TableError {
     Duplicate(u32),
 }
 
-/// A sorted index over a set of bodies: binary search by address.
+/// Immutable entry and return-site index. The small, fixed set of PCs
+/// comes from the installed bodies. Compare the full PC on every probe.
+struct PcIndex {
+    slots: Box<[Option<(u32, Role, u16)>]>,
+}
+
+impl PcIndex {
+    fn new(rows: Vec<(u32, Role, u16)>) -> Self {
+        // At most half full, even for the empty table. Without removals
+        // the first empty slot always terminates a miss.
+        let len = (rows.len() * 2).next_power_of_two();
+        let mut index = Self { slots: vec![None; len].into_boxed_slice() };
+        for row in rows {
+            let slot = index.probe(row.0);
+            index.slots[slot] = Some(row);
+        }
+        index
+    }
+
+    #[inline]
+    fn probe(&self, pc: u32) -> usize {
+        // Multiplicative hashing uses the high bits even for aligned PCs.
+        let hash = pc.wrapping_mul(0x9e37_79b9);
+        let mut slot = ((u64::from(hash) * self.slots.len() as u64) >> 32) as usize;
+        while let Some((key, _, _)) = self.slots[slot] {
+            if key == pc {
+                break;
+            }
+            slot = (slot + 1) & (self.slots.len() - 1);
+        }
+        slot
+    }
+}
+
+/// A set of bodies indexed by every entry and return site.
 pub struct Table {
     bodies: Vec<&'static Body>,
-    index: Vec<(u32, Role, u16)>,
+    index: PcIndex,
     /// Per body: calls into it go through the runtime ([`Table::guard`]).
     guarded: Vec<AtomicBool>,
     /// Per body: its segments read and write no float state
@@ -233,6 +267,7 @@ impl Table {
         if let Some(w) = index.windows(2).find(|w| w[0].0 == w[1].0) {
             return Err(TableError::Duplicate(w[0].0));
         }
+        let index = PcIndex::new(index);
         let guarded = bodies.iter().map(|_| AtomicBool::new(false)).collect();
         let no_float = vec![false; bodies.len()];
         Ok(Table { bodies, index, guarded, no_float, nearest_x87: false })
@@ -288,9 +323,9 @@ impl Table {
         Some((self.bodies[usize::from(body)], role))
     }
 
+    #[inline]
     fn find(&self, pc: u32) -> Option<(Role, u16)> {
-        let i = self.index.binary_search_by_key(&pc, |e| e.0).ok()?;
-        let (_, role, body) = self.index[i];
+        let (_, role, body) = self.index.slots[self.index.probe(pc)]?;
         Some((role, body))
     }
 
@@ -313,12 +348,6 @@ impl Table {
     /// Whether the body at `entry` is [`Table::guard`]ed.
     pub fn guarded(&self, entry: u32) -> bool {
         matches!(self.find(entry), Some((Role::Entry, body)) if self.guarded[usize::from(body)].load(Ordering::Relaxed))
-    }
-
-    /// Whether [`drive`] runs a call or tail jump to `target` itself: a
-    /// body starts there and is not guarded.
-    fn fuses(&self, target: u32) -> bool {
-        matches!(self.find(target), Some((Role::Entry, body)) if !self.guarded[usize::from(body)].load(Ordering::Relaxed))
     }
 
     /// Whether a body starts at `addr`: the installer gives such a point
@@ -445,19 +474,28 @@ pub fn drive_admitting(
     mut run_segment: impl FnMut(&Body, &mut CpuAbi, &mut Guest, u32) -> Result<TransferAbi>,
 ) -> Result<TransferAbi> {
     let (first, mut fused) = (pc, 0);
+    let mut body = table.index(pc).ok_or_else(|| unowned(pc))?;
     loop {
         progress(&mut fused, first, pc);
-        let (body, _) = table.at(pc).ok_or_else(|| unowned(pc))?;
-        let transfer = run_segment(body, cpu, g, pc)?;
+        let transfer = run_segment(table.bodies[body], cpu, g, pc)?;
+        // One probe supplies the role, guard, float policy and next body.
+        // Guarded entries must still run the complete hook chain.
+        let Some((role, next)) = table.find(transfer.target_pc) else {
+            return Ok(transfer);
+        };
+        let next = usize::from(next);
         let fuse = match transfer.kind {
-            runtime::abi::CALL | runtime::abi::JUMP => table.fuses(transfer.target_pc),
-            runtime::abi::RETURN => table.resumes(transfer.target_pc),
+            runtime::abi::CALL | runtime::abi::JUMP => {
+                role == Role::Entry && !table.guarded[next].load(Ordering::Relaxed)
+            }
+            runtime::abi::RETURN => role == Role::Site,
             _ => false,
         };
-        if !fuse || !table.supports_at(transfer.target_pc, cpu) || !admit(transfer.target_pc, transfer) {
+        if !fuse || !(table.no_float[next] || table.supports(cpu)) || !admit(transfer.target_pc, transfer) {
             return Ok(transfer);
         }
         pc = transfer.target_pc;
+        body = next;
     }
 }
 

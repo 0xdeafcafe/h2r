@@ -18,9 +18,13 @@ Beside Edge anti-aliasing: after the last game view's last op and its graph stag
 | blur h, blur v | 1/4 size | nine-tap gaussian in five bilinear taps |
 | down | 1/16 size | four bilinear taps of the 1/4 level |
 | blur h, blur v | 1/16 size | the same gaussian: the wide glow |
-| composite | the scene's colour | scene copy times the cavity (the 1/4 level's alpha), plus both levels at `near_gain` and `far_gain`, the sun glare, the highlight shoulder, a blend towards a smoothstep S curve (`contrast`), saturation about luma and, when the Sharpen row is on, a luma-only sharpen held within the neighbourhood's darkest and brightest luma (`sharpen_luma`), so a rim pixel is not pushed darker |
+| composite | the scene's colour | smoothed scene or scene copy times the cavity (the 1/4 level's alpha), plus both levels at `near_gain` and `far_gain`, the sun glare, the highlight shoulder, a blend towards a smoothstep S curve (`contrast`), saturation about luma and, when the Sharpen row is on, a luma-only sharpen held within the neighbourhood's darkest and brightest luma (`sharpen_luma`), so a rim pixel is not pushed darker |
 
-Unless contact runs early, the bright pass writes the cavity ("Depth and contact") into the 1/4 level's alpha, and the level's two blurs smooth it with the bloom. The grade uses seven passes. Early contact adds four passes on the same targets. The grade makes one scene copy and one full-size composite.
+Unless contact runs early, the bright pass writes the cavity ("Depth and contact") into the 1/4 level's alpha, and the level's two blurs smooth it with the bloom. The grade uses seven passes. Early contact adds four passes on the same targets. The grade writes one full-size composite.
+
+When Edge runs immediately before Glamour, its full-resolution output
+feeds both the bright pass and the composite directly. Otherwise Glamour
+copies the scene once to keep its input separate from its render target.
 
 | Part | Behaviour | Code |
 |---|---|---|

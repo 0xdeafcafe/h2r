@@ -65,6 +65,9 @@ export class BipedAnimator {
   private aimBones: Array<{ bone: THREE.Object3D; pitch: number; twist: number; base: THREE.Quaternion }> = [];
   private pitch = 0;
   private twist = 0;
+  /** What the last update posed, to tell whether the next one would pose
+   *  anything different (`update` returns that). */
+  private posed: { loop: string | null; time: number; pitch: number; twist: number } | null = null;
 
   constructor(root: THREE.Object3D, private clips: ReadonlyMap<string, THREE.AnimationClip>) {
     this.mixer = new THREE.AnimationMixer(root);
@@ -201,7 +204,15 @@ export class BipedAnimator {
     return Math.max(0, Math.min(1, t / FADE_S, (d - t) / FADE_S));
   }
 
-  update(dtMs: number): void {
+  /** Poses the model for `dtMs` more. False (and nothing done) when that
+   *  would leave the pose as it is: a clip held at one time, no one-shot,
+   *  no cross-fade, the same aim (a paused replay). */
+  update(dtMs: number): boolean {
+    const cur = this.loop ? this.actions.get(this.loop) ?? null : null;
+    const last = this.posed;
+    const running = !!cur && cur.timeScale !== 0 && !(cur.loop === THREE.LoopOnce && cur.time >= cur.getClip().duration);
+    const settled = this.weights.size <= 1 && [...this.weights.values()].every((w) => w === 1);
+    if (last && !this.shot && !running && settled && last.loop === this.loop && last.time === (cur?.time ?? 0) && Math.abs(last.pitch - this.pitch) <= POSE_EPS && Math.abs(last.twist - this.twist) <= POSE_EPS) return false;
     const dt = Math.max(0, dtMs) / 1000;
     let over = 0;
     if (this.shot) {
@@ -228,6 +239,8 @@ export class BipedAnimator {
     this.clearAim();
     this.mixer.update(dt);
     this.applyAim();
+    this.posed = { loop: this.loop, time: cur?.time ?? 0, pitch: this.pitch, twist: this.twist };
+    return true;
   }
 
   dispose(): void {
@@ -249,6 +262,9 @@ export function upperBody(clip: THREE.AnimationClip): THREE.AnimationClip {
   }
   return out;
 }
+
+/** An aim that moved less than this (radians) leaves the pose as it was. */
+const POSE_EPS = 2e-4;
 
 /** Seconds a clip takes to blend into the next. */
 const FADE_S = 0.14;

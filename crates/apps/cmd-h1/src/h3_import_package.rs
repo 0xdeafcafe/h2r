@@ -8,8 +8,9 @@
 //!
 //! When Halo 2 is not extracted into the store (or the import cannot start
 //! for another reason), the import says so, no unit is done, and the game
-//! boots; the next prepare tries again. A map that cannot import is that
-//! unit's failure, named; the other maps' units are done.
+//! boots; the next prepare tries again. Each unit reports its own failed map
+//! or unresolved tag errors. A usable level remains registered even when
+//! that unit fails. Shared cast diagnostics belong to the whole import.
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 
@@ -76,12 +77,7 @@ fn size_mtime(iso: &Path) -> std::io::Result<(u64, u64)> {
     Ok((m.len(), mtime))
 }
 
-pub(crate) fn panic_text(p: &Box<dyn std::any::Any + Send>) -> String {
-    p.downcast_ref::<&str>()
-        .map(|s| s.to_string())
-        .or_else(|| p.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "(no message)".into())
-}
+use h3_import::h3_store_import::{panic_text, unit_result};
 
 impl Converter for Halo3 {
     fn name(&self) -> &str {
@@ -122,22 +118,24 @@ impl Converter for Halo3 {
             })
     }
 
+    fn output_exists(&self, output: &Path) -> bool {
+        output.is_file() && content::store::tags_root(&self.data).join("halo3/sources.txt").is_file()
+    }
+
     fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String> {
         if let Some(k) = spec.settings.keys().next() {
             return Err(format!(
                 "settings: the halo3 converter has no setting {k:?}"
             ));
         }
-        let output = content::store::tags_root(&self.data)
-            .join("halo3")
-            .join("sources.txt");
+        let levels = content::store::tags_root(&self.data).join("halo3/levels");
         let maps = disc_maps(&input.path).map_err(|e| format!("{e:#}"))?;
         Ok(maps
             .into_iter()
             .map(|m| Unit {
+                output: Some(levels.join(format!("{m}.toml"))),
                 name: m,
                 key: String::new(),
-                output: Some(output.clone()),
             })
             .collect())
     }
@@ -157,13 +155,11 @@ impl Converter for Halo3 {
         let r = catch_unwind(AssertUnwindSafe(|| self.run(&input.path, &maps, &mut *say)))
             .unwrap_or_else(|p| Err(anyhow::anyhow!("panicked: {}", panic_text(&p))));
         // An import that could not start (no Halo 2 in the store, a map the
-        // disc lacks) is not done: it runs at the next prepare. Tags that
-        // did not convert are named errors in the store, not a failed map.
+        // disc lacks) has no receipt. The next prepare can try it again.
         match r {
             Ok(sum) => {
                 for u in todo {
-                    let failed = sum.maps.iter().find(|m| m.stem == u.name).and_then(|m| m.failed.clone());
-                    done(&u.name, failed.map_or(Ok(()), Err));
+                    done(&u.name, unit_result(&sum, &u.name));
                 }
             }
             Err(e) => say(format!("halo3: not imported: {e:#}")),
@@ -178,7 +174,7 @@ impl Halo3 {
         let content = crate::repo_root().join("content");
         import(
             &Request {
-                iso: h3,
+                iso: &h3_import::DiscRef::Path(h3.to_owned()),
                 data: &self.data,
                 maps,
                 content: &content,

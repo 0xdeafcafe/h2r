@@ -48,6 +48,8 @@ static HELP: Help = Help {
         "h2 sim drops|bounces FILE.toml [OPTIONS]",
         "h2 sim diff REPORT_A.json REPORT_B.json [--sound]",
         "h2 sim blind [--ticks N] [--no-arena] NAME=FILE...",
+        "h2 sim golden pin REPORT --out GOLDEN --fixture NAME [--pin K=V]... [--no-components]",
+        "h2 sim golden check GOLDEN [NAME=]REPORT...",
         "h2 sim spatial TRACE|DIR...",
         "h2 sim audit-merge OUTPUT INPUT...",
         "h2 sim audit-coverage OUTPUT AUDIT...",
@@ -62,8 +64,9 @@ static HELP: Help = Help {
         ("train <train>", "search the bounce knobs of each map's sites, then merge what was learned"),
         ("drops <file>", "drop every seat onto candidate collision edges; pool the report"),
         ("bounces <file>", "the forked bounce search over the sites; ranked report"),
-        ("diff <a> <b>", "the first state where two reports differ"),
+        ("diff <a> <b>", "the first state where two reports differ; non-zero exit on any difference"),
         ("blind <arm=file>...", "the render-blind gate: one tape's hash series across arms"),
+        ("golden pin|check", "pin a report's digest series as a golden; hold reports against it, exit non-zero on a difference"),
         ("spatial <trace>...", "the measures of spatial traces"),
         ("audit-merge, audit-coverage", "merge host audit reports; check what they cover"),
         ("store ...", "the store of map reads (`h2 sim store --help`)"),
@@ -158,6 +161,7 @@ pub fn run(args: Vec<String>) -> Result<()> {
         }
         Some("spatial") => spatial(it.collect()),
         Some("blind") => blind(it.collect()),
+        Some("golden") => golden(it.collect()),
         Some("diff") => {
             let a = it.next().ok_or_else(|| HELP.error("diff needs two reports"))?;
             let b = it.next().ok_or_else(|| HELP.error("diff needs two reports"))?;
@@ -180,7 +184,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
                     bail!("{}", result.render().trim_end());
                 }
             } else {
-                print!("{}", sim_bench::diff::diff(&a, &b).render());
+                let (text, agree) = diff_reports(&a, &b);
+                print!("{text}");
+                if !agree {
+                    bail!("the reports differ or cannot be compared");
+                }
             }
             Ok(())
         }
@@ -218,6 +226,68 @@ pub fn run(args: Vec<String>) -> Result<()> {
 /// the reference (the render skipped); each file is a sim report or a
 /// `sim.hashes` reply. Fails unless every arm has the reference's series
 /// (docs/engine/sim-bridge/sim-render-split.md, "The proof").
+/// `h2 sim golden pin|check` (docs/live/sim-bench/sim.md, "Golden series").
+fn golden(args: Vec<String>) -> Result<()> {
+    use sim_bench::golden as g;
+    let read_report = |path: &str| -> Result<sim_bench::metrics::Report> {
+        let file = File::open(path).with_context(|| format!("opening {path}"))?;
+        serde_json::from_reader(std::io::BufReader::new(file)).with_context(|| format!("reading {path}"))
+    };
+    let mut it = args.into_iter();
+    match it.next().as_deref() {
+        Some("pin") => {
+            let (mut report, mut out, mut fixture, mut components) = (None, None, None, true);
+            let mut pins = std::collections::BTreeMap::new();
+            while let Some(a) = it.next() {
+                match a.as_str() {
+                    "--out" => out = Some(it.next().context("--out needs a file")?),
+                    "--fixture" => fixture = Some(it.next().context("--fixture needs a name")?),
+                    "--pin" => {
+                        let kv = it.next().context("--pin needs K=V")?;
+                        let (k, v) = kv.split_once('=').ok_or_else(|| HELP.error(format!("{kv}: want K=V")))?;
+                        pins.insert(k.to_owned(), v.to_owned());
+                    }
+                    "--no-components" => components = false,
+                    "-h" | "--help" => HELP.exit(),
+                    f if f.starts_with('-') => return Err(HELP.unknown(f)),
+                    _ if report.is_none() => report = Some(a),
+                    _ => return Err(HELP.unknown(&a)),
+                }
+            }
+            let report = report.ok_or_else(|| HELP.error("golden pin needs a report"))?;
+            let out = out.ok_or_else(|| HELP.error("golden pin needs --out"))?;
+            let fixture = fixture.ok_or_else(|| HELP.error("golden pin needs --fixture"))?;
+            let golden = g::pin(&read_report(&report)?, &fixture, pins, components).map_err(anyhow::Error::msg)?;
+            std::fs::write(&out, g::to_text(&golden).map_err(anyhow::Error::msg)?).with_context(|| format!("writing {out}"))?;
+            println!("pinned {fixture}: {} ticks to {out}", golden.hashes.len());
+            Ok(())
+        }
+        Some("check") => {
+            let path = it.next().ok_or_else(|| HELP.error("golden check needs a golden"))?;
+            let golden = g::from_text(&std::fs::read_to_string(&path).with_context(|| format!("reading {path}"))?)
+                .map_err(anyhow::Error::msg)
+                .with_context(|| path.clone())?;
+            let mut failed = 0;
+            let mut seen = 0;
+            for a in it {
+                if a.starts_with('-') {
+                    return Err(HELP.unknown(&a));
+                }
+                let (name, file) = a.split_once('=').unwrap_or((a.as_str(), a.as_str()));
+                let verdict = g::check(&golden, &read_report(file)?);
+                print!("{name}: {}", verdict.render(&golden));
+                seen += 1;
+                failed += usize::from(!verdict.passed());
+            }
+            anyhow::ensure!(seen > 0, "golden check needs a report");
+            anyhow::ensure!(failed == 0, "{failed} of {seen} reports do not match the golden");
+            Ok(())
+        }
+        Some(other) => Err(HELP.unknown(other)),
+        None => Err(HELP.error("golden needs pin or check")),
+    }
+}
+
 fn blind(args: Vec<String>) -> Result<()> {
     let mut needs = sim_bench::blind::Needs { ticks: 0, arena: true };
     let mut arms = Vec::new();
@@ -1432,6 +1502,8 @@ fn parse_train_args(args: Vec<String>) -> Result<TrainArgs> {
 /// The text of `dir`'s `<map>.learned`, if there is one (the file's name
 /// is the map's, any case).
 fn learned_in(dir: &Path, map: &str) -> Option<(PathBuf, String)> {
+    let map = bots::cache::nav_key_of(map);
+    let map = map.as_str();
     let safe = sim_bench::config::safe(map);
     for e in std::fs::read_dir(dir).ok()?.filter_map(|e| e.ok()) {
         let path = e.path();
@@ -1466,7 +1538,7 @@ fn run_rows(
     };
     match sim_bench::train::parse_rows(&text) {
         Ok(rows) => sim_bench::train::shard_rows(&rows, run.shard, shards, &|stand| {
-            bots::learn::spot_id(&run.map, stand)
+            bots::learn::spot_id(&bots::cache::nav_key_of(&run.map), stand)
         }),
         Err(e) => {
             eprintln!("{}: {e}", path.display());
@@ -1497,7 +1569,8 @@ fn train_report(plan: &sim_bench::train::Plan, shared: &Path) -> sim_bench::trai
 
 /// The bounce sites a map's scan found, as a dry run lists them.
 fn scanned_sites(shared: &Path, map: &str) -> Option<Vec<[f32; 3]>> {
-    let bytes = std::fs::read(bots::cache::dir(shared).join(bots::spots::file_name(map))).ok()?;
+    let key = bots::cache::nav_key_of(map);
+    let bytes = std::fs::read(bots::cache::dir(shared).join(bots::spots::file_name(&key))).ok()?;
     let (spots, _) = bots::spots::from_bytes(&bytes)?;
     Some(
         spots
@@ -1574,7 +1647,7 @@ fn train(args: Vec<String>) -> Result<()> {
                             .iter()
                             .filter(|s| {
                                 sim_bench::train::owns(
-                                    bots::learn::spot_id(&map, **s),
+                                    bots::learn::spot_id(&bots::cache::nav_key_of(&map), **s),
                                     shard,
                                     plan.shards,
                                 )
@@ -1693,7 +1766,7 @@ fn scan_targets(
     map: &str,
     max: Option<u32>,
 ) -> Result<Vec<sim_bench::drops::TargetSpec>> {
-    let path = bots::cache::dir(shared).join(bots::spots::file_name(map));
+    let path = bots::cache::dir(shared).join(bots::spots::file_name(&bots::cache::nav_key_of(map)));
     let bytes = std::fs::read(&path).with_context(|| {
         format!(
             "{}: no spot scan for {map}; `h2 bots nav {map}` writes it",
@@ -2308,6 +2381,14 @@ fn compare_dir(dir: &Path) -> Result<sim_bench::compare::Comparison> {
     Ok(sim_bench::compare::compare(&arms, &reports, missing))
 }
 
+/// `h2 sim diff`'s text for two reports, and whether they agree
+/// ([`sim_bench::diff::Verdict::agrees`]): the command prints the text and
+/// exits non-zero when they do not.
+fn diff_reports(a: &sim_bench::metrics::Report, b: &sim_bench::metrics::Report) -> (String, bool) {
+    let verdict = sim_bench::diff::diff(a, b);
+    (verdict.render(), verdict.agrees())
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -2316,6 +2397,32 @@ mod tests {
     }
 
     use super::*;
+
+    /// `h2 sim diff` fails on two reports whose arena blocks differ at one
+    /// tick, and passes the same report against itself.
+    #[test]
+    fn sim_diff_fails_on_any_difference() {
+        use sim_bench::diff::{ComponentTick, StateComponents};
+        use sim_bench::metrics::{End, Finish, Tally};
+        let report = |arena: &str| {
+            let mut r = Tally::new().report(Finish::bare(End::Stopped));
+            r.state_components_v1 = Some(StateComponents {
+                arena_base: Some(0x1000_0000),
+                arena_probe: None,
+                truncated_after: None,
+                ticks: vec![ComponentTick {
+                    tick: 1,
+                    changed: [("arena.00".to_string(), arena.to_string())].into(),
+                }],
+            });
+            r
+        };
+        let (text, agree) = diff_reports(&report("01"), &report("01"));
+        assert!(agree, "{text}");
+        let (text, agree) = diff_reports(&report("01"), &report("02"));
+        assert!(!agree);
+        assert!(text.contains("first differing tick: 1"), "{text}");
+    }
 
     /// The match's sandbox is the run's own: in force for the process, and
     /// no settings file is written; a bad id changes nothing.

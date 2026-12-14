@@ -105,6 +105,22 @@ fn the_converter_is_one_unit_and_takes_no_settings() {
     let _ = std::fs::remove_dir_all(&d);
 }
 
+#[test]
+fn the_default_ce_folders_are_h1pc_then_h1pcce_beside_the_halo_2_disc() {
+    let d = tempfile::tempdir().unwrap();
+    let iso = d.path().join("halo2.iso");
+    assert!(crate::h1_cmd::default_ce_dirs(&iso).is_empty());
+    std::fs::create_dir(d.path().join("halo1-ce")).unwrap();
+    assert!(crate::h1_cmd::default_ce_dirs(&iso).is_empty(), "halo1-ce is no longer read");
+    std::fs::create_dir(d.path().join("h1pcce")).unwrap();
+    assert_eq!(crate::h1_cmd::default_ce_dirs(&iso), [d.path().join("h1pcce")]);
+    std::fs::create_dir(d.path().join("h1pc")).unwrap();
+    assert_eq!(
+        crate::h1_cmd::default_ce_dirs(&iso),
+        [d.path().join("h1pc"), d.path().join("h1pcce")]
+    );
+}
+
 // ---- the tag store import (docs/games/h1/asset-store.md, slice 5) ----
 
 mod store_import {

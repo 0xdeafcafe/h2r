@@ -96,12 +96,6 @@ quest_setup() {
   export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
   export H2_ANDROID_NDK="${H2_ANDROID_NDK:-$ANDROID_HOME/ndk/27.0.12077973}"
   export PATH="$PATH:$ANDROID_HOME/platform-tools:/opt/homebrew/bin:/usr/local/bin:$HOME/.cargo/bin"
-  if ! python3 -c 'import hashlib, pathlib, zipfile' >/dev/null 2>&1; then
-    quest_brew python || return 1
-    PATH="$(brew --prefix)/bin:$PATH"
-    export PATH
-    python3 -c 'import hashlib, pathlib, zipfile' || return 1
-  fi
   case "$mode" in
     adb) quest_adb; return ;;
     game) quest_rust || return 1 ;;

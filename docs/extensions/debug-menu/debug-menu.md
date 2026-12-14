@@ -295,8 +295,8 @@ sandbox of the game in play:
 ```
 Settings > Sandbox
   Apply to this game (reloads the level)   <- sandbox.apply {} (confirm)
-  Sandbox     Native | Halo 1 | Halo 2 | Halo 3 | Custom
-  HUD, Weapons, Vehicles, Bipeds, Gameplay, Sandbox (campaign), halo1.*
+  All         Native | Halo 1 | Halo 2 | Halo 3 | Custom
+  HUD, Weapons, Vehicles, Player, AI Characters, Gameplay, campaign settings, halo1.*
 ```
 
 | Step | What happens |
@@ -305,7 +305,7 @@ Settings > Sandbox
 | Apply, Apply | `sandbox.apply {}`: the game builds the level for the sandbox in force, then reloads it through retail's options queue (the same map, mode, game variant, difficulty and players) |
 | the store can't build it | the call fails with the store's reason, shown as the toast; nothing is queued and the game goes on as it was |
 
-A row change does not reload by itself. A preset moves five axes at once
+A row change does not reload by itself. A multiplayer preset moves six axes at once
 and stepping through a choice passes the values between, so a reload per
 change would load the level several times; the one action reloads once,
 after the choices are made. The action is greyed with the reason at the

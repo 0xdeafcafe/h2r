@@ -12,7 +12,7 @@ is current:
 |---|---|---|---|
 | Halo 2 | `halo2` | the tag extract into `<data>/tags` (`store_prepare::prepare`, as `h2 tags extract --update`: only what moved) | a map file, the extractor version or a group's layout changed; never extracted is `new` |
 | Map Pack | `halo2` | the `map-pack` converter | its converter version or disc changed |
-| Halo 1 | `halo1` | the `halo1` converter: the tag store import (`h2 import halo1`) | `h1_store_import::converter_version()` (the asset, object and `LEVEL_CONVERTER` versions) or a source changed |
+| Halo 1 | `halo1` | the `halo1` converter: the tag store import (`h2 import halo1`) | `h1_import::import::converter_version()` (the asset, object and `LEVEL_CONVERTER` versions) or a source changed |
 | Halo 3 | `halo3` | the `halo3` converter: the tag store import | `h3_store_import::CONVERTER` or the disc changed |
 
 A converter's staleness is its own stamp (`<data>/packages/stamps/<package>.toml`,
@@ -47,6 +47,12 @@ a run leaves out (`--no-mappack`, `--no-halo1`, `--no-halo3`, or `H2_MAPPACK=0`,
 `H2_HALO1=0`, `H2_HALO3=0`) are not run; `--no-import` or `H2_IMPORT=0` skips
 the import whole (lab, CI).
 
+Studio starts its editor game from installed content. For a lab run targeting
+a Halo 2 disc level, `play_cmd.rs` checks the disc headers and leaves Halo 1
+and Halo 3 conversion to runs that need them. Halo 2 and Map Pack preparation
+still follow the selected switches. A menu launch or a request for a level
+outside the disc keeps the full source scan.
+
 ### Discovery and execution
 
 The CLI and Studio use `ark_install::discovery::Snapshot`. Registered
@@ -64,9 +70,10 @@ A failed probe appears as **probe failed**. Automatic launch and `--yes` report 
 failure and continue to independent parts. If the base is current,
 `--yes` retries pending finishing steps without rerunning a converter.
 
-Unit stamps keep unchanged
-failed conversions out of the queue until forced. Explicit picks reach
-the converter even when the part looks current.
+A failed conversion waits for a changed input, a new converter key or a
+forced run. If the failed conversion left usable output and that output
+disappears, the next prepare retries the unit. Explicit picks reach the
+converter even when the part looks current.
 
 ## Picker
 

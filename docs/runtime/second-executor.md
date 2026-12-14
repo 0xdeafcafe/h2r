@@ -238,6 +238,11 @@ when it closes. The phantoms' action build uses it
   watch sees nothing, because nothing is left changed. The alias does not
   borrow the executor; `snapshot` takes the main guard, so it waits for
   the alias to close.
+- **Snapshot tracking.** `SecondExecutor::for_alias` leaves the executor's
+  whole-RAM snapshot watch empty until the first `snapshot`. The journal
+  restores every changed page and native callees keep their own watches.
+  The phantom builder compares readable full stack pages in place through
+  `Guest::fast_physical`, with a checked read for every other page.
 - **Clock.** `alias` starts the executor's time-stamp counter and guest
   clock as `snapshot` does (the counter from the main runtime's, the
   clock at its guest time); `alias_continued` runs them on from the last
@@ -250,6 +255,11 @@ The journal covers stores. A mapping change during an alias (fresh storage
 that `map_zeroed` zeroes) is not journaled; the executor makes none, since
 every kernel call is refused. A snapshot taken after an alias ends the
 journal (`cow_refresh`), so a view's stores are never journaled.
+
+`Guest::journal_layout` identifies the source mappings a journaled
+executor copied. A local mapping or permission change breaks that identity.
+Write watches remain private. A cache using the shared mapping identity
+must compare its source bytes again whenever `write_watch_epoch` changes.
 
 ### Trial stores
 

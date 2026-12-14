@@ -11,6 +11,10 @@
 //! ([`publish_charge`], read back by [`charge_of`]): Halo 3's Spartan
 //! laser keeps it in the game's store.
 //!
+//! The zoom magnification the camera uses for each local player is
+//! published the same way ([`publish_zoom`], read back by [`zoom_of`]): the
+//! camera hook knows it, the HUD walk cannot ask the camera.
+//!
 //! The tables are output only: the simulation never reads it, so it is not
 //! saved, hashed or replicated, and a unit with nothing published reads as
 //! 0 for the slots past two. The engine names no game; any game's grenade
@@ -26,6 +30,12 @@ use crate::unit_part::{BODY_OFFSET, UnitPart};
 static HIGH: Mutex<BTreeMap<u32, [i8; SLOTS - 2]>> = Mutex::new(BTreeMap::new());
 
 static CHARGE: Mutex<BTreeMap<u32, f32>> = Mutex::new(BTreeMap::new());
+
+/// Local players' zoom magnifications, by player index.
+static ZOOM: Mutex<[f32; USERS]> = Mutex::new([1.0; USERS]);
+
+/// The local players the camera hook publishes for.
+pub const USERS: usize = 4;
 
 fn charges() -> MutexGuard<'static, BTreeMap<u32, f32>> {
     CHARGE.lock().unwrap_or_else(|e| e.into_inner())
@@ -52,6 +62,20 @@ pub fn publish_high(unit: u32, counts: [i8; SLOTS - 2]) {
 /// Lets unit `unit`'s published counts go (it was deleted).
 pub fn forget(unit: u32) {
     high().remove(&unit);
+}
+
+/// Records the zoom magnification the camera uses for local player `user`
+/// (1 unzoomed). A player past [`USERS`] is ignored.
+pub fn publish_zoom(user: u32, magnification: f32) {
+    if let Some(slot) = ZOOM.lock().unwrap_or_else(|e| e.into_inner()).get_mut(user as usize) {
+        *slot = magnification;
+    }
+}
+
+/// The zoom magnification the camera uses for local player `user`: 1 when
+/// none was published, the player is past [`USERS`], or it is unzoomed.
+pub fn zoom_of(user: u32) -> f32 {
+    ZOOM.lock().unwrap_or_else(|e| e.into_inner()).get(user as usize).copied().unwrap_or(1.0)
 }
 
 /// Records the charge amount (0 to 1) of weapon `weapon` (its raw handle).
@@ -113,6 +137,18 @@ mod tests {
         record.set_unit_field(UnitPart::GRENADE_COUNTS, low);
         let handle = table.alloc(record).expect("a free slot").raw();
         (table, handle)
+    }
+
+    #[test]
+    fn a_players_zoom_is_what_the_camera_published_and_one_before() {
+        // The process's table: this test is the only one that writes player 3.
+        assert_eq!(zoom_of(3), 1.0);
+        publish_zoom(3, 8.0);
+        assert_eq!(zoom_of(3), 8.0);
+        publish_zoom(3, 1.0);
+        assert_eq!(zoom_of(3), 1.0);
+        publish_zoom(USERS as u32, 5.0);
+        assert_eq!(zoom_of(USERS as u32), 1.0);
     }
 
     /// The table is the process's, so each test uses a handle of its own.

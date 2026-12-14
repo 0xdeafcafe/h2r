@@ -27,7 +27,7 @@ impl TagSource for View<'_> {
         let Some(v) = self.variants.get(key) else {
             return self.repo.read(key);
         };
-        match std::fs::read(self.repo.path_of(key, Some(v))) {
+        match hostfs::read(self.repo.path_of(key, Some(v))) {
             Ok(b) => Ok(Some(decode(&b)?)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e.into()),

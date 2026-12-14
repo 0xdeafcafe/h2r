@@ -577,7 +577,8 @@ impl HostObjects {
         let mut shadow = HashMap::new();
         let mut drawless = HashSet::new();
         for &definition in definitions.iter().filter(|d| seen.insert(**d)) {
-            match load_definition(&mut o, &mut loaded, (device, queue), definition, &mut |_| None) {
+            let resolved = super::resolve_definition(&o, definition);
+            match load_definition(&mut o, &mut loaded, (device, queue), definition, resolved, &mut |_| None) {
                 Ok(Some((mode, _))) => {
                     index.insert(definition.0, mode);
                     match ShadowTags::read(&o, definition) {

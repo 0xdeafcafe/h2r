@@ -526,12 +526,19 @@ impl Host for Glue {
             // These resident parts bypass the translated layer lists. Count
             // both depth groups so a native-only view reports a submission.
             submitted += draws.len();
-            native_render::frame_builder().push(native_render::stage::FrameOp::Stage {
-                slot,
-                stage: Box::new(h3_render::objects::ObjectStage::new(
-                    Arc::clone(&h3_objects), draws, native_render::passes::Pass::FirstPerson, aux,
-                )),
-            });
+            let mut stage = h3_render::objects::ObjectStage::new(
+                Arc::clone(&h3_objects), draws, native_render::passes::Pass::FirstPerson, aux,
+            );
+            if aux.is_some() && view.key.kind == frame_scene::ViewKind::Game && view.eyes.is_none()
+                && !native_render::immersive::present()
+            {
+                // Capture the HUD's aim while its render camera and player
+                // are current. The render thread must not read guest state.
+                if let Some(Some(y)) = render_bridge::sim_view::with_sim_owned(mem, scene_extract::hud::aim) {
+                    stage = stage.with_aim(y, view.camera.viewport);
+                }
+            }
+            native_render::frame_builder().push(native_render::stage::FrameOp::Stage { slot, stage: Box::new(stage) });
         }
         for (layer, planned) in later {
             let texaccum = crate::native_objects_glue::frame_accumulation(&planned);
@@ -1045,7 +1052,7 @@ fn h3_draws(
     view: &frame_scene::View,
 ) -> [(Option<frame_scene::AuxDepth>, Vec<h3_render::objects::Draw>); 2] {
     // The look-down body stays at world depth. Arms and held models
-    // share the translated parts' projection when the toggle is present.
+    // share the auxiliary depth group and use their family lens in flat play.
     let mut out = [(None, Vec::new()), (view.aux_depth, Vec::new())];
     if natives.is_empty() {
         return out;

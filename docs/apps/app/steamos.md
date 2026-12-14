@@ -1,7 +1,7 @@
 # Playing on Linux and on a Steam Machine
 
 Status: Built. Buck builds the game module from your disc and runs it here, or copies it to a SteamOS device in Developer Mode and launches it there. It has booted to the main menu on a Steam Machine ([notes/steamos-boot.md](notes/steamos-boot.md)); a Steam Deck has not been tried.
-Code: `ship/platform/linux/BUCK`, `ship/platform/linux/extract-disc.sh`, `ship/platform/steamos/BUCK`, `ship/platform/steamos/run.py`, `ship/platform/steamos/launch.sh`, `ship/platform/steamos/fetch-devkit-utils.py`.
+Code: `ship/platform/linux/BUCK`, `ship/platform/linux/extract-disc.sh`, `ship/platform/steamos/BUCK`, `ship/platform/devtools/steamos/` (`h2steamos run`), `ship/platform/steamos/launch.sh`, `ship/platform/devtools/BUCK` (`h2steamos fetch-devkit-utils`).
 Switch: `[h2] disc`, `[h2] opt`, `[steamos] device`, `[build_mode] steamos`, see [buck.md](../../dev/buck.md).
 
 Everything here runs inside the devenv shell, which the

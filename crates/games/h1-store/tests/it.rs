@@ -967,6 +967,26 @@ fn a_refused_level_is_listed_and_loses_its_old_entry() {
 }
 
 #[test]
+fn source_errors_keep_every_distinct_reason_across_passes_and_reopen() {
+    let (d, mut store) = open();
+    let x = k("zone");
+    store.start_source_import("v1", false);
+    store.record_errors("map", [(&x, "wave 5"), (&x, "wave 6"), (&x, "wave 5")]).unwrap();
+    store.record_errors("map", [(&x, "wave 6"), (&x, "missing page")]).unwrap();
+    store.record_error("other", &x, "wave 5").unwrap();
+    drop(store);
+
+    let mut store = Store::open(d.path()).unwrap();
+    assert_eq!(store.errors_in("map"), [(&x, "wave 5"), (&x, "wave 6"), (&x, "missing page")]);
+    store.start_source_import("v1", false);
+    store.clear_level_errors("map");
+    store.record_error("map", &x, "wave 6").unwrap();
+    let store = Store::open(d.path()).unwrap();
+    assert_eq!(store.errors_in("map"), [(&x, "wave 6")]);
+    assert_eq!(store.errors_in("other"), [(&x, "wave 5")]);
+}
+
+#[test]
 fn batch_errors_retain_the_last_report_per_level_and_key() {
     let (d, mut s) = open();
     let x = k("x");

@@ -26,8 +26,9 @@
 //! entries (eight `f32` each), the material count (u32), per material its
 //! name (u16 length, UTF-8) and three definition indices (i16, -1 none).
 
+use hostfs as fs;
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
 };
 

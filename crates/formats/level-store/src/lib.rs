@@ -49,7 +49,7 @@ pub fn revision(index: &str, levels: &BTreeMap<String, LevelEntry>) -> String {
 
 /// Read the last committed revision without opening or creating the store.
 pub fn read_revision(game: key::Game, root: &Path) -> Option<String> {
-    std::fs::read_to_string(root.join(game.dir()).join("revision"))
+    hostfs::read_to_string(root.join(game.dir()).join("revision"))
         .ok()
         .map(|t| t.trim().to_owned())
         .filter(|t| !t.is_empty())

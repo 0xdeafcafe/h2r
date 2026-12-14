@@ -170,6 +170,27 @@ fn disc_sierra_opening_dependencies_and_checkpoint_continuation() {
         assert_eq!(gate.value as usize, i + 1);
         assert_eq!((gate.save, gate.interval), (i != 2, None));
     }
+    assert_eq!(route.path_b_entrance.expression.index(), 17148);
+    assert_eq!((route.path_b_entrance.volume, route.path_b_entrance.interval), (85, 1));
+    assert_eq!(route.path_b.len(), 7);
+    for (i, volume) in [86, 132, 133, 134, 135, 136, 159].into_iter().enumerate() {
+        let gate = &route.path_b[i];
+        assert_eq!(gate.volumes, [(format!("tv_pb_{:02}", i + 1), volume)]);
+        assert_eq!(gate.value as usize, i + 1);
+        assert_eq!((gate.save, gate.interval), (i % 2 == 0, None));
+    }
+    let ambush = &route.ambush;
+    assert_eq!((ambush.entrance.expression.index(), ambush.entrance.volume), (17169, 87));
+    for (i, expected) in [
+        &[88, 89][..], &[89, 90, 91], &[141, 90, 91, 92, 93, 94],
+        &[90, 91, 92, 93, 94], &[91, 92, 93, 94],
+    ].into_iter().enumerate() {
+        let gates = &ambush.gates[i];
+        assert!(gates.iter().map(|(_, w)| w.volume).eq(expected.iter().copied()));
+        assert!(gates.iter().all(|(_, w)| w.interval == 5 && w.expression == gates[0].1.expression));
+    }
+    assert!(ambush.transition.iter().map(|g| (g.gate.volume, g.save))
+        .eq([(137, false), (138, true), (139, false), (140, true)]));
     assert_eq!(route.camp.entrance.expression.index(), 17085);
     assert_eq!(route.camp.entrance.interval, 1);
     assert_eq!(route.camp.initial.volume, 122);

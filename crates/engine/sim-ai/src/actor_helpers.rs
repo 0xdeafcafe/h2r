@@ -446,7 +446,7 @@ pub async fn f1e1de0(cx: &mut AiCx<'_>, actor: Handle) -> bool {
     if i32::from(since) > window {
         return false;
     }
-    x::ai::f1a6fe0(cx, actor, 0x38).await == 0xffff
+    crate::behaviour::table::f1a6fe0(cx, actor, 0x38) == 0xffff
 }
 
 /// `1e1e50` (stack 0 an actor, stack 1 a pointer to three floats, written): whether the actor holds a target
@@ -465,7 +465,7 @@ pub async fn f1e1e50(cx: &mut AiCx<'_>, actor: Handle) -> (bool, Option<[f32; 3]
     if word <= 6 {
         return (false, None);
     }
-    if x::ai::f1a6fe0(cx, actor, 0xe).await == 0xffff {
+    if crate::behaviour::table::f1a6fe0(cx, actor, 0xe) == 0xffff {
         return (false, None);
     }
     let (o722, v) = {
@@ -1295,11 +1295,12 @@ mod tests {
             a.set_o328(3);
             a.set_o306(600);
         });
-        w.guest.ret = Ret::eax(0xffff);
         assert!(run(f1e1de0(&mut cx!(w), a)));
-        assert_eq!(w.guest.calls[0].0, 0x1a6fe0);
-        // A layer runs the behaviour.
-        w.guest.ret = Ret::eax(2);
+        assert!(w.guest.calls.is_empty());
+        w.set_actor(a, |a| {
+            a.set_stack_top(2);
+            a.layer_mut(2)[0] = 0x38;
+        });
         assert!(!run(f1e1de0(&mut cx!(w), a)));
         // Too soon after the word, too few, or inactive: no call is made.
         let calls = w.guest.calls.len();
@@ -1331,6 +1332,8 @@ mod tests {
         let a = w.actor();
         w.set_actor(a, |a| {
             a.set_o338(reference.raw());
+            a.set_stack_top(0);
+            a.layer_mut(0)[0] = 0xe;
             a.set_o722(1);
             a.set_o758([3.0, 0.0, 4.0]);
         });
@@ -1339,7 +1342,7 @@ mod tests {
         w.set_actor(a, |a| a.set_o758([0.0; 3]));
         assert_eq!(run(f1e1e50(&mut cx!(w), a)), (false, Some([0.0; 3])));
         // The behaviour not running (`0xffff`) stops it before the copy.
-        w.guest.ret = Ret::eax(0xffff);
+        w.set_actor(a, |a| a.set_stack_top(-1));
         assert_eq!(run(f1e1e50(&mut cx!(w), a)), (false, None));
     }
 

@@ -94,7 +94,7 @@ microseconds over the last 150 successful captures, against a 150 µs budget. Th
 A game in a remote Live match refuses a subscription and closes an
 existing one on entry. The embedded service used by `--live-local`
 supports the mirror. For exact-tick comparison and a replay with and
-without a subscriber, use `scripts/check-live-mirror.py` with a gameplay
+without a subscriber, use `scripts/agent-hook live-mirror` with a gameplay
 snapshot and its matching input log. It prints the hash comparison,
 object count, byte rate and capture timings.
 
@@ -2613,7 +2613,7 @@ during play. Use `phase` and `bound_seats` for gameplay progress.
 
 ### Theater transport: e2e script and watch prose
 
-From a signed-in local multiplayer lobby, `python3 scripts/theater-e2e.py` starts and ends a game, opens its Recent film from Game Setup, exercises both cameras and the transport, and closes the player. Pass the map’s display name if it differs from the recorded map filename.
+From a signed-in local multiplayer lobby, `scripts/agent-drive theater-e2e` starts and ends a game, opens its Recent film from Game Setup, exercises both cameras and the transport, and closes the player. Pass the map’s display name if it differs from the recorded map filename.
 
 A game that records its own games plays a film in itself. `theater.watch`
 queues the film's game options as the next game, as `game.load` queues a

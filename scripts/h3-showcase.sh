@@ -1,5 +1,5 @@
 #!/bin/sh
-# Scripted showcase of the Halo 3 sandbox in game (docs/games/h3/showcase.md).
+# Scripted showcase of the Halo 3 sandbox in game (docs/games/h3/sandbox-audit.md, "Seeing it in game").
 # Boots `h2 serve` headless on guardian and on riverworld under the halo3
 # sandbox, drives weapons, grenades, movement and vehicles through `h2 agent`,
 # takes screenshots and a probe report per step and writes summary-*.md.
@@ -45,7 +45,7 @@ for phase in $phases; do
     fi
     "$h2bin" agent --socket "$sock" --timeout 190 session.wait \
         '{"until":{"phase":"gameplay","map_ticks":90},"timeout_ms":180000}' >/dev/null
-    python3 -I "$here/h3-showcase.py" "$phase" "$sock" "$out" || status=1
+    "$here/agent-drive" h3-showcase "$phase" "$sock" "$out" || status=1
     stop
     [ -n "${SHOWCASE_SOCKET:-}" ] && break
 done

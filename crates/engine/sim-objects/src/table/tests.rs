@@ -278,6 +278,50 @@ fn counted() -> Synth {
     p
 }
 
+#[test]
+fn callout_reload_reuses_storage_and_tracks_allocations() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let raw = 0xef66_0004;
+    t.reload_after_call(&p.ram, raw).unwrap();
+    let buffers = |t: &ObjectTable| {
+        let mut ptrs = [0, 4].map(|slot| t.at_slot_of(slot).unwrap().1.body.as_ptr()).to_vec();
+        ptrs.push(t.bufs.body.as_ptr());
+        ptrs.sort_unstable();
+        ptrs
+    };
+    let initial = buffers(&t);
+    for slot in [0, 1, 4] {
+        p.body(slot).set(&mut p.ram, Object::HEALTH, 0.25).unwrap();
+    }
+    t.reload_after_call(&p.ram, raw).unwrap();
+    assert_eq!(buffers(&t), initial);
+    for slot in [0, 4] {
+        assert_eq!(t.at_slot_of(slot).unwrap().1.body, guest_body(&p, slot as u16));
+    }
+    assert_ne!(t.at_slot_of(1).unwrap().1.body, guest_body(&p, 1));
+    assert!(t.dirty_slots().is_empty());
+    p.ram.write_bytes(synth::POOL + 0x40, &0xef68u16.to_le_bytes()).unwrap();
+    t.reload_after_call(&p.ram, raw).unwrap();
+    assert_eq!(t.next_salt(), 0xef68);
+    assert_eq!(t.at_slot_of(1).unwrap().1.body, guest_body(&p, 1));
+}
+
+#[test]
+fn failed_refresh_keeps_record_baseline_and_dirty_set() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let h = t.handle_at(1).unwrap();
+    let before = t.get(h).unwrap().clone();
+    let baseline = t.imported.get(1).cloned();
+    let dirty = t.dirty_slots();
+    p.header(1).set(&mut p.ram, ObjectHeader::BODY, 0xffff_0000).unwrap();
+    assert!(t.refresh(&p.ram, h).is_err());
+    assert_eq!(t.get(h).unwrap(), &before);
+    assert_eq!(t.imported.get(1), baseline.as_ref());
+    assert_eq!(t.dirty_slots(), dirty);
+}
+
 /// A table read earlier follows the guest for one object's tree (slot 4
 /// rides in slot 0) and leaves the slots outside it as they were read.
 #[test]
@@ -524,6 +568,72 @@ fn changed_pages(before: &FlatRam, after: &FlatRam) -> Vec<u32> {
 
 /// The span the synthetic pool's array, bitmap and bodies lie in.
 const LISTED_SPAN: (u32, u32) = (synth::POOL, synth::BODIES + synth::CAPACITY as u32 * synth::BODY_SIZE);
+
+#[test]
+fn watched_body_updates_touch_only_the_changed_region() {
+    use guest_layout::testing::Logged;
+
+    let mut p = counted();
+    // One body spans the tail of a page, a full page and a short final page.
+    let start = synth::BODIES + 0x3fc0;
+    p.header(0).set(&mut p.ram, ObjectHeader::BODY, start).unwrap();
+    p.header(0).set(&mut p.ram, ObjectHeader::BODY_SIZE, 0x1053).unwrap();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let h = t.handle_at(0).unwrap();
+    let mut m = Logged::new(p.ram, true);
+    for offset in [0, 63, 0x40, 0x412, 0x1052] {
+        t.get_mut(h).unwrap().body[offset] ^= 1;
+        m.log.borrow_mut().clear();
+        assert!(t.publish_bodies(&mut m).unwrap());
+        let accesses = m.log.borrow();
+        assert_eq!(accesses.len(), 1);
+        let a = &accesses[0];
+        assert!(a.write && a.len <= 64);
+        assert!((a.addr..a.addr + a.len).contains(&(start + offset as u32)));
+        assert!(!t.is_dirty());
+        assert_eq!(t.imported.get(0), Some(&t.get(h).unwrap().body));
+        assert_eq!(t.encode(), ObjectTable::import(&m.inner).unwrap().unwrap().encode());
+    }
+
+    for (addr, bytes) in [(start, 0x40), (start + 0x40, 0x1000), (start + 0x1040, 0x13)] {
+        m.inner.write_bytes(addr, &[0x77]).unwrap();
+        m.log.borrow_mut().clear();
+        let listed = crate::ListedPages { span: LISTED_SPAN, pages: vec![addr >> 12] };
+        assert!(t.resync_with(&m, &listed).unwrap());
+        let reads: Vec<_> = m
+            .log
+            .borrow()
+            .iter()
+            .filter(|a| (synth::BITMAP..LISTED_SPAN.1).contains(&a.addr))
+            .map(|a| (a.addr, a.len))
+            .collect();
+        assert_eq!(reads, [(addr, bytes)]);
+        assert_eq!(t.imported.get(0), Some(&t.get(h).unwrap().body));
+        assert_eq!(t.encode(), ObjectTable::import(&m.inner).unwrap().unwrap().encode());
+    }
+}
+
+#[test]
+fn watched_body_updates_preserve_separated_edits_and_merge_later_guest_writes() {
+    let mut p = counted();
+    let mut t = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let h = t.handle_at(1).unwrap();
+    let addr = t.get(h).unwrap().body_addr;
+    let record = t.get_mut(h).unwrap();
+    record.body[3] ^= 4;
+    record.body[0x128] ^= 2;
+    assert!(t.publish_bodies(&mut p.ram).unwrap());
+    assert_eq!(t.get(h).unwrap().body, guest_body(&p, 1));
+    // After a publish the next merge must compare to the new baseline.
+    p.ram.write_bytes(addr + 3, &[0xaa]).unwrap();
+    t.get_mut(h).unwrap().body[0x128] ^= 1;
+    t.scatter_dirty_at(&mut p.ram, "test").unwrap();
+    assert_eq!(guest_body(&p, 1)[3], 0xaa);
+    let listed = crate::ListedPages { span: LISTED_SPAN, pages: vec![addr >> 12] };
+    assert!(t.resync_with(&p.ram, &listed).unwrap());
+    assert_eq!(t.encode(), ObjectTable::import(&p.ram).unwrap().unwrap().encode());
+    assert_eq!(t.imported.get(1), Some(&t.get(h).unwrap().body));
+}
 
 /// A read with the written pages listed visits only the slots on them: a
 /// body written on a page not listed is kept as held, a header written on
@@ -793,11 +903,35 @@ fn is_current_ignores_a_page_between_the_tables_parts() {
     let p = counted();
     let t = ObjectTable::import(&p.ram).unwrap().unwrap();
     let listed = |pages: Vec<u32>| crate::ListedPages { span: LISTED_SPAN, pages };
-    assert!(t.is_current(&p.ram, &listed(Vec::new())).unwrap());
+    let logged = guest_layout::testing::Logged::new(&p.ram, true);
+    assert!(t.is_current(&logged, &listed(Vec::new())).unwrap());
+    assert_eq!(logged.log.borrow().iter().filter(|a| a.addr == synth::POOL).count(), 1);
     let between = 0x0050_5000u32 >> 12;
     assert!(synth::DATA + u32::from(synth::CAPACITY) * STRIDE <= between << 12 && (between + 1) << 12 <= synth::BODIES);
     assert!(t.is_current(&p.ram, &listed(vec![between])).unwrap());
     assert!(!t.is_current(&p.ram, &listed(vec![synth::DATA >> 12])).unwrap());
     assert!(!t.is_current(&p.ram, &listed(vec![synth::BITMAP >> 12])).unwrap());
     assert!(!t.is_current(&p.ram, &listed(vec![(synth::BODIES + 3 * synth::BODY_SIZE) >> 12])).unwrap());
+}
+
+#[test]
+fn each_tree_pass_resolves_the_objects_array_once_and_the_next_pass_resolves_it_again() {
+    struct Reads<'a>(&'a FlatRam, std::cell::Cell<usize>);
+    impl Mem for Reads<'_> {
+        fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), Fault> {
+            if addr == guest_layout::global::OBJECTS.base {
+                self.1.set(self.1.get() + 1);
+            }
+            self.0.read_bytes(addr, buf)
+        }
+    }
+    let p = counted();
+    let mut table = ObjectTable::import(&p.ram).unwrap().unwrap();
+    let memory = Reads(&p.ram, std::cell::Cell::new(0));
+    assert!(table.resync_tree_with(&memory, 0xef66_0004, false).unwrap());
+    assert!(memory.1.replace(0) > 1);
+    assert!(table.resync_tree_with(&memory, 0xef66_0004, true).unwrap());
+    assert_eq!(memory.1.get(), 1);
+    table.reload_after_call(&memory, 0xef66_0004).unwrap();
+    assert_eq!(memory.1.get(), 2);
 }

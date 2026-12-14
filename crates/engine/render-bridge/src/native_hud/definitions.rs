@@ -85,6 +85,7 @@ mod tests {
             clock: (0, 0.0),
             player_value: 1.0,
             user_value: 1.0,
+            zoom: 1.0,
         };
         let mut raw = [0u8; hud::walk::RECORD_SIZE];
         raw[0x131] = 2;

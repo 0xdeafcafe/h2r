@@ -16,6 +16,7 @@ use sim_ai::entry::{Args, MEMS, Ret, Slot};
 use sim_ai::x::{Host, HostFuture, Stores};
 
 use crate::callouts::{Scratch, call};
+pub use engine::ai_update::row::BEHAVIOUR_HELD;
 
 /// The `after` hooks of `265d30` that a Rust caller of the port also runs: `(memory, actor, reference,
 /// score) -> score`. A feature sets it when it builds (`h1_ai_control` adds the Halo 1 preference
@@ -188,6 +189,10 @@ impl Host for GuestHost {
 
     fn write_mem(&mut self, addr: u32, bytes: &[u8]) {
         self.cx.write(|m| m.write_bytes(addr, bytes)).unwrap_or_else(|e| panic!("sim-ai: guest write at {addr:#x}: {e:?}"));
+    }
+
+    fn behaviour_held(&mut self, actor: u32) -> bool {
+        BEHAVIOUR_HELD.get().is_some_and(|held| self.cx.read(|m| held(m, actor)))
     }
 
     fn target_score_after(&mut self, actor: u32, reference: u32, score: f32) -> f32 {

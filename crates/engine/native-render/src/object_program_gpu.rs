@@ -22,11 +22,32 @@ use wgpu::util::DeviceExt;
 use crate::gpu::{Image, texture};
 use crate::light_gpu::StaticLightTexture;
 
+// The level atmosphere follows the ordinary pixel constants on object
+// draws only. The shared bind group exposes both blocks to both stages.
+const OBJECT_PIXEL_SIZE: usize = PixelUniforms::SIZE + std::mem::size_of::<crate::surface_fog::Atmosphere>();
+
+fn object_source<'a>(device: &wgpu::Device, pass: &ObjectPass, wgsl: &'a str) -> Option<std::borrow::Cow<'a, str>> {
+    let source = crate::stereo::single_pass::program_source(device, wgsl, pass.program.stereo_entry.as_deref());
+    if !pass.surface_fog {
+        return Some(source);
+    }
+    match crate::surface_fog::object_source(&source) {
+        Ok(s) => Some(std::borrow::Cow::Owned(s)),
+        Err(why) => {
+            logging::warn_once!(target: "native_objects", "cannot build the scene object shader: {why}");
+            None
+        }
+    }
+}
+
 /// The objects' uniforms group: the light passes' vertex and pixel blocks
 /// (`light_gpu::uniforms_layout_entries`) and the stereo eye block, which
 /// only a program's `vs_stereo` reads (docs/engine/native-render/stereo-single-pass.md).
 fn uniforms_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
-    let [vertex, pixel] = crate::light_gpu::uniforms_layout_entries();
+    let [vertex, mut pixel] = crate::light_gpu::uniforms_layout_entries();
+    if let wgpu::BindingType::Buffer { min_binding_size, .. } = &mut pixel.ty {
+        *min_binding_size = wgpu::BufferSize::new(OBJECT_PIXEL_SIZE as u64);
+    }
     device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("native object uniforms"),
         entries: &[vertex, pixel, crate::stereo::single_pass::eye_layout_entry()],
@@ -50,6 +71,9 @@ use frame_scene::{
     Subparts,
 };
 use crate::program::{ViewInputs, bias_signed, frame_pixel, frame_vertex, sampler_descriptor};
+
+/// Per-view light for a translated opaque body, sampled at issue time.
+pub type LiveLighting<'a> = dyn Fn(frame_scene::InstanceKey) -> Option<frame_scene::Lighting> + 'a;
 
 /// Shader state for the object-layer prefix. The hardware row is the drained device's;
 /// material bank 1 register 0 is the source of a subsequent dirty upload
@@ -767,25 +791,17 @@ impl LitModelInput {
         self.parts.is_empty() && self.layers.is_empty()
     }
 
-    /// The distinct sources [`LitObjects::add_model`] asks the shader
-    /// cache for on `device`, in program order: each program's WGSL with
-    /// its stereo entry as `LitObjects::program` builds it. None when the
-    /// model's draws are refused before any program is made. A load hands
-    /// them to a [`crate::shader_cache::Prewarm`] ahead of the upload.
-    pub fn program_sources(&self, device: &wgpu::Device) -> Vec<String> {
-        if !self.valid_draw_references() {
-            return Vec::new();
+    /// Offer sources in upload order. The prewarm deduplicates across
+    /// the whole load, before allocating a copy of the shader source.
+    pub fn prewarm(&self, device: &wgpu::Device, prewarm: &mut crate::shader_cache::Prewarm) {
+        if !self.valid_draw_references() || prewarm.workers() == 0 {
+            return;
         }
-        let mut seen = std::collections::HashSet::new();
-        self.programs
-            .iter()
-            .map(|p| {
-                let p = &p.pass.program;
-                crate::stereo::single_pass::program_source(device, &p.wgsl, p.stereo_entry.as_deref())
-            })
-            .filter(|source| seen.insert(crate::shader_cache::key(source)))
-            .map(std::borrow::Cow::into_owned)
-            .collect()
+        for p in &self.programs {
+            if let Some(source) = object_source(device, &p.pass, &p.pass.program.wgsl) {
+                prewarm.submit(source);
+            }
+        }
     }
 
     fn valid_draw_references(&self) -> bool {
@@ -2008,7 +2024,7 @@ impl LitObjects {
                 .collect();
         }
         let textures_layout = self.shared.layout(device, &layout_entries);
-        let source = crate::stereo::single_pass::program_source(device, &p.wgsl, p.stereo_entry.as_deref());
+        let source = object_source(device, &pass, &p.wgsl)?;
         let stereo = p.stereo_entry.is_some() && crate::stereo::single_pass::multiview(device);
         let compiler = self.shared.shader(device, &source, &self.uniforms_layout, (&layout_entries, &textures_layout))?;
         let wgsl = self.shared.intern_wgsl(&p.wgsl);
@@ -2639,8 +2655,7 @@ impl LitObjects {
         );
         if draw.stipple.is_some() && program.stipple.is_none() {
             let compiled = crate::object_program::stipple_module(&program.wgsl, &program.pass.program).ok().and_then(|wgsl| {
-                let stereo = program.pass.program.stereo_entry.as_deref();
-                let source = crate::stereo::single_pass::program_source(device, &wgsl, stereo);
+                let source = object_source(device, &program.pass, &wgsl)?;
                 self.shared.shader(device, &source, &self.uniforms_layout, (&program.layout_entries, &program.textures_layout))
             });
             program.stipple = Some(compiled);
@@ -2747,7 +2762,7 @@ impl LitObjects {
         texaccum: Option<Texaccum<'_>>,
     ) -> Result<ExternalDraws, &'static str> {
         self.draws_with_view(
-            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None, None, false,
+            device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, None, None, None, None, None, false,
         )
     }
 
@@ -2757,7 +2772,10 @@ impl LitObjects {
     /// texels, as the level), and `scene_copy`, the downsample a draw
     /// sampling engine texture 17 binds ([`Self::scene_copy`]), its guest
     /// size [`crate::object_program::SCENE_COPY_SIZE`]. Such a draw is
-    /// refused without its copy.
+    /// refused without its copy. Only the opaque object run supplies
+    /// `atmosphere`, excluding sky, first person and later layers.
+    /// `live` samples a level-provided body light at issue time. It
+    /// applies to lit opaque body draws in a view with sun cascades.
     #[allow(clippy::too_many_arguments)]
     pub fn draws_with_view(
         &mut self,
@@ -2774,10 +2792,12 @@ impl LitObjects {
         view_copy: Option<Texaccum<'_>>,
         scene_copy: Option<Texaccum<'_>>,
         camera: Option<Texaccum<'_>>,
+        atmosphere: Option<crate::surface_fog::Atmosphere>,
+        live: Option<&LiveLighting<'_>>,
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         let Some(armed) = crate::object_tap::armed() else {
-            return self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, require_pipeline);
+            return self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, live, require_pipeline);
         };
         // An armed object: note its draws, then what the encode made of them
         // ([`crate::object_tap`]).
@@ -2786,7 +2806,7 @@ impl LitObjects {
         for (_, d) in draws.iter().filter(|(_, d)| d.instance.0 == armed) {
             crate::object_tap::note(d.tapped(&label, target_size, Some(depth_format)));
         }
-        let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, require_pipeline);
+        let made = self.draws_with_view_inner(device, queue, uploads, color_format, depth_format, target_size, view, projection_factor, draws, texaccum, view_copy, scene_copy, camera, atmosphere, live, require_pipeline);
         match &made {
             Ok(_) => crate::object_tap::encoded_from(start),
             Err(why) => crate::object_tap::drop_from(start, why),
@@ -2810,14 +2830,38 @@ impl LitObjects {
         view_copy: Option<Texaccum<'_>>,
         scene_copy: Option<Texaccum<'_>>,
         camera: Option<Texaccum<'_>>,
+        atmosphere: Option<crate::surface_fog::Atmosphere>,
+        live: Option<&LiveLighting<'_>>,
         require_pipeline: bool,
     ) -> Result<ExternalDraws, &'static str> {
         if draws.is_empty() {
             return Err("no object draws");
         }
         let mut issued: Vec<(&(u32, PlannedDraw), (VertexUniforms, PixelUniforms))> = Vec::with_capacity(draws.len());
+        // Instances are planned part by part. Sample once per body run,
+        // then update only the light inputs in the existing upload blocks.
+        let mut last = None;
         for d in draws {
-            let blocks = self.issued(d.0, &d.1, view, projection_factor, texaccum, view_copy, scene_copy, camera).ok_or("object draw inputs unavailable")?;
+            let mut blocks = self.issued(d.0, &d.1, view, projection_factor, texaccum, view_copy, scene_copy, camera).ok_or("object draw inputs unavailable")?;
+            if let Some(sample) = live {
+                let draw = &d.1;
+                let model = &self.models[&d.0];
+                let pass = &model.programs[draw.program].pass;
+                if self.sun_live && draw.aux_depth.is_none() && pass.program.pixel_options.sun_receive
+                    && crate::object_program::reads_body_light(&pass.implementation)
+                {
+                    let part = &model.parts[draw.part];
+                    if !part.structure_lit.contains(&Some((draw.program, draw.buffer))) {
+                        if !matches!(&last, Some((key, _)) if *key == draw.instance) {
+                            last = Some((draw.instance, sample(draw.instance)));
+                        }
+                        if let Some((_, Some(light))) = &last {
+                            crate::object_program::bind_live_light(&pass.implementation, part.shader, light, &mut blocks.0, &mut blocks.1)
+                                .map_err(|_| "object live light input unavailable")?;
+                        }
+                    }
+                }
+            }
             issued.push((d, blocks));
         }
         // Whether each draw found its pipeline and texture group resident.
@@ -2840,11 +2884,15 @@ impl LitObjects {
         }
         let eyes = crate::stereo::single_pass::eye_buffer(device);
         let uniforms = uploads.resident_uniform_run_with(
-            device, queue, &self.uniforms_layout, [VertexUniforms::SIZE, PixelUniforms::SIZE],
+            device, queue, &self.uniforms_layout, [VertexUniforms::SIZE, OBJECT_PIXEL_SIZE],
             issued.len(), Some((crate::stereo::single_pass::EYE_VIEWS_BINDING, &eyes)), |i, v, p| {
-                let (_, (vertex, pixel)) = &issued[i];
+                let (planned, (vertex, pixel)) = &issued[i];
                 vertex.write_bytes(v);
-                pixel.write_bytes(p);
+                let (base, tail) = p.split_at_mut(PixelUniforms::SIZE);
+                pixel.write_bytes(base);
+                let air = atmosphere.filter(|_| planned.1.drawn_aux_depth().is_none())
+                    .and_then(|a| crate::surface_fog::for_blend(a, planned.1.state.blend));
+                tail.copy_from_slice(bytemuck::bytes_of(air.as_ref().unwrap_or(&crate::surface_fog::OFF)));
             },
         ).ok_or("object constants unavailable")?;
         let scissor = ScissorRect::full(target_size.0, target_size.1);
@@ -3852,49 +3900,7 @@ pub fn lit_model(
     let mut out = LitBuild { implementations: u8::MAX, ..LitBuild::default() };
     // (section, declaration) -> buffer.
     let mut buffers: HashMap<(u16, Vec<Element>), usize> = HashMap::new();
-    // Per section, its lit parts' triangles in one list: (material, part,
-    // range, subpart ranges, the range as a list), one per part (a record
-    // draws one part), each part's subparts and list after it.
-    type Listed = (u16, u8, Range<u32>, Option<SubpartRanges>, Option<Range<u32>>);
-    let mut lists: HashMap<u16, (Vec<u32>, Vec<Listed>)> = HashMap::new();
-    for s in sections {
-        let mut list = Vec::new();
-        let mut ranges = Vec::new();
-        for (part, material, triangles) in &s.parts {
-            if !materials.contains_key(material) {
-                continue;
-            }
-            let start = list.len() as u32;
-            list.extend(triangles.iter().flatten().map(|&i| u32::from(i)));
-            let whole = start..list.len() as u32;
-            let subparts = s.subparts.get(part).map(|sub| {
-                let ranges = sub
-                    .triangles
-                    .iter()
-                    .map(|t| {
-                        let start = list.len() as u32;
-                        list.extend(t.iter().flatten().map(|&i| u32::from(i)));
-                        start..list.len() as u32
-                    })
-                    .collect();
-                // A strip part's subparts as the list draw reads them,
-                // verbatim after their own triangles.
-                let listed = sub.listed.as_ref().map(|l| {
-                    let start = list.len() as u32;
-                    list.extend(l.indices.iter().map(|&i| u32::from(i)));
-                    ListedRanges { indices: start..list.len() as u32, spans: l.spans.clone() }
-                });
-                SubpartRanges { first: sub.first, ranges, listed }
-            });
-            let listed = s.listed.get(part).map(|t| {
-                let start = list.len() as u32;
-                list.extend(t.iter().flatten().map(|&i| u32::from(i)));
-                start..list.len() as u32
-            });
-            ranges.push((*material, *part, whole, subparts, listed));
-        }
-        lists.insert(s.index, (list, ranges));
-    }
+    let lists = section_lists(sections, |m| materials.contains_key(&m));
     let mut ids: Vec<u16> = materials.keys().copied().collect();
     ids.sort_unstable();
     // Layer 3 at every shader level the material has: an item draws the
@@ -4152,14 +4158,103 @@ pub fn lit_model(
     if out.taken.is_empty() {
         out.implementations = 0;
     }
+    // The first reason each material's layer did not compile, for the
+    // plan to name.
+    for (m, layer, why) in &out.layer_refused {
+        if let Some(lit) = materials.get(m) {
+            out.input.layer_refused.entry((*layer, lit.material.shader.0)).or_insert_with(|| why.clone());
+        }
+    }
+    compile_layers(sections, &lists, ids.into_iter().map(|m| (m, &materials[&m])),
+        formats, engine, vertex, image, &mut buffers, &mut out);
+    out
+}
+
+type Listed = (u16, u8, Range<u32>, Option<SubpartRanges>, Option<Range<u32>>);
+type SectionLists = HashMap<u16, (Vec<u32>, Vec<Listed>)>;
+
+fn section_lists(sections: &[LitSection<'_>], include: impl Fn(u16) -> bool) -> SectionLists {
+    // Per section, its lit parts' triangles in one list: (material, part,
+    // range, subpart ranges, the range as a list), one per part (a record
+    // draws one part), each part's subparts and list after it.
+    let mut lists = SectionLists::new();
+    for s in sections {
+        let mut list = Vec::new();
+        let mut ranges = Vec::new();
+        for (part, material, triangles) in &s.parts {
+            if !include(*material) {
+                continue;
+            }
+            let start = list.len() as u32;
+            list.extend(triangles.iter().flatten().map(|&i| u32::from(i)));
+            let whole = start..list.len() as u32;
+            let subparts = s.subparts.get(part).map(|sub| {
+                let ranges = sub
+                    .triangles
+                    .iter()
+                    .map(|t| {
+                        let start = list.len() as u32;
+                        list.extend(t.iter().flatten().map(|&i| u32::from(i)));
+                        start..list.len() as u32
+                    })
+                    .collect();
+                // A strip part's subparts as the list draw reads them,
+                // verbatim after their own triangles.
+                let listed = sub.listed.as_ref().map(|l| {
+                    let start = list.len() as u32;
+                    list.extend(l.indices.iter().map(|&i| u32::from(i)));
+                    ListedRanges { indices: start..list.len() as u32, spans: l.spans.clone() }
+                });
+                SubpartRanges { first: sub.first, ranges, listed }
+            });
+            let listed = s.listed.get(part).map(|t| {
+                let start = list.len() as u32;
+                list.extend(t.iter().flatten().map(|&i| u32::from(i)));
+                start..list.len() as u32
+            });
+            ranges.push((*material, *part, whole, subparts, listed));
+        }
+        lists.insert(s.index, (list, ranges));
+    }
+    lists
+}
+
+/// Overrides all draw the same parts. Build their entire index list once
+/// and gather each (section, declaration) once across the shaders. The
+/// base can have a different index list, so it keeps its own buffers.
+pub fn lit_overrides<'a>(
+    sections: &[LitSection<'_>],
+    overrides: impl IntoIterator<Item = &'a LitMaterial>,
+    formats: &StreamFormats,
+    engine: &EngineStages,
+    vertex: &mut VertexSource<'_>,
+    image: &mut dyn StageSource,
+) -> LitModelInput {
+    let _live_cubes = crate::object_program::live_cubes_scope(engine.live_cubes);
+    let mut out = LitBuild::default();
+    let lists = section_lists(sections, |m| m == OVERRIDE_MATERIAL);
+    compile_layers(sections, &lists, overrides.into_iter().map(|lit| (OVERRIDE_MATERIAL, lit)),
+        formats, engine, vertex, image, &mut HashMap::new(), &mut out);
+    out.input
+}
+
+fn compile_layers<'a>(
+    sections: &[LitSection<'_>],
+    lists: &SectionLists,
+    materials: impl Iterator<Item = (u16, &'a LitMaterial)>,
+    formats: &StreamFormats,
+    engine: &EngineStages,
+    vertex: &mut VertexSource<'_>,
+    image: &mut dyn StageSource,
+    buffers: &mut HashMap<(u16, Vec<Element>), usize>,
+    out: &mut LitBuild,
+) {
     // The world layers besides 3: each pass's implementations compiled
     // per section as layer 3's are, over the same buffers, without the
     // lightmap's stream (the draw adds it only in layer 3).
-    let mut ids: Vec<u16> = materials.keys().copied().collect();
-    ids.sort_unstable();
-    for m in ids {
-        let lit = &materials[&m];
-        let parts = material_parts(sections, &lists, m);
+    for (m, lit) in materials {
+        let refused = out.layer_refused.len();
+        let parts = material_parts(sections, lists, m);
         if parts.is_empty() {
             continue;
         }
@@ -4197,7 +4292,7 @@ pub fn lit_model(
                         let imp = resolved.as_ref();
                         let index_list = |s: u16| lists[&s].0.clone();
                         let compiled = compile_layer_sections(
-                            None, pass.pass, imp, &lit.properties, &secs, formats, engine, layer, &mut *vertex, &mut *image, &mut buffers,
+                            None, pass.pass, imp, &lit.properties, &secs, formats, engine, layer, &mut *vertex, &mut *image, buffers,
                             &mut out.input.buffers, &index_list, blend_color.clone(),
                         );
                         match compiled {
@@ -4223,7 +4318,7 @@ pub fn lit_model(
                             let compiled = formats.elements(PRT_STREAM).and_then(|prt| {
                                 compile_layer_sections(
                                     Some(prt.as_slice()), pass.pass, imp, &lit.properties, &secs, formats, engine, layer, &mut *vertex, &mut *image,
-                                    &mut buffers, &mut out.input.buffers, &index_list, None,
+                                    buffers, &mut out.input.buffers, &index_list, None,
                                 )
                             });
                             match compiled {
@@ -4266,15 +4361,10 @@ pub fn lit_model(
                 }
             }
         }
-    }
-    // The first reason each material's layer did not compile, for the
-    // plan to name.
-    for (m, layer, why) in &out.layer_refused {
-        if let Some(lit) = materials.get(m) {
+        for (_, layer, why) in &out.layer_refused[refused..] {
             out.input.layer_refused.entry((*layer, lit.material.shader.0)).or_insert_with(|| why.clone());
         }
     }
-    out
 }
 
 /// A material's part in [`lit_model`]'s lists: its section, its index
@@ -4286,7 +4376,7 @@ type MaterialPart<'s, 'a> = (&'s LitSection<'a>, u8, Range<u32>, Option<SubpartR
 /// and its parts' ranges), in `sections`' order.
 fn material_parts<'s, 'a>(
     sections: &'s [LitSection<'a>],
-    lists: &HashMap<u16, (Vec<u32>, Vec<(u16, u8, Range<u32>, Option<SubpartRanges>, Option<Range<u32>>)>)>,
+    lists: &SectionLists,
     m: u16,
 ) -> Vec<MaterialPart<'s, 'a>> {
     sections
@@ -5910,6 +6000,10 @@ mod tests {
         assert_eq!((p.passes[1].count, p.passes[1].implementations[0]), (1, Some((2, 0))));
         assert_eq!(build.input.buffers.len(), 1, "the same declaration: one buffer");
         assert!(build.input.programs[1].pass.program.state.as_ref().unwrap().blend.is_some(), "its blend kept");
+        let overlay = &build.input.programs[1].pass;
+        assert!(overlay.surface_fog);
+        let source = crate::surface_fog::object_source(&overlay.program.wgsl).unwrap();
+        shaders::validate(&source).unwrap();
         assert!(build.input.programs[0].pass.program.state.as_ref().unwrap().blend.is_none());
         assert_eq!(build.layer_refused.len(), 1, "{:?}", build.layer_refused);
         let (m, layer, why) = &build.layer_refused[0];
@@ -6117,6 +6211,18 @@ mod tests {
         assert!(sections[0].parts.iter().all(|(_, m, _)| *m == OVERRIDE_MATERIAL));
         let built = lit_model(&sections, &overrides, &formats(), &engine, &mut vertex, &mut image);
         assert!(built.taken.is_empty(), "it has no layer 3");
+        let first = &overrides[&OVERRIDE_MATERIAL];
+        let mut other = LitMaterial { material: first.material.clone(), shader: first.shader, properties: Vec::new() };
+        other.material.shader = map::TagId(shader.0 + 1);
+        let batch = lit_overrides(&sections, [first, &other], &formats(), &engine, &mut vertex, &mut image);
+        assert_eq!(batch.buffers.len(), built.input.buffers.len(), "one gather per declaration");
+        assert_eq!(batch.layers.len(), 2 * built.input.layers.len());
+        assert!(batch.valid_draw_references());
+        for id in [shader.0, other.material.shader.0] {
+            assert_eq!(batch.layers.iter().filter(|p| p.shader_tag == id).count(), 6);
+            assert_eq!(batch.layer_refused[&(7, id)], built.input.layer_refused[&(7, shader.0)]);
+        }
+
         assert_eq!(built.input.layers.len(), 6, "layers 18, 19 and 21 over both parts");
         assert!(built.input.layers.iter().all(|p| p.shader_tag == shader.0));
         for layer in OVERRIDE_LAYERS {

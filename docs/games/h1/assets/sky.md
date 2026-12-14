@@ -1,7 +1,7 @@
 # Halo 1 skies and their conversion to Halo 2
 
 Status: Built. The converter, the decoders and the disc tests are in; a10's grey slab is open ("What's left"). The cloud layer ("Clouds") is built with unit tests written and not yet run; it has not run on the disc or in a game.
-Code: `crates/games/h1-assets/src/sky/` (`h1.rs`, `convert.rs`, `atmosphere.rs`, `store.rs`), `crates/formats/tag-writers/src/sky.rs` (stored model scale), `crates/games/h1-convert/src/{sky,sky_shaders,sky_clouds}.rs`, `crates/apps/cmd-h1/src/h1_store_import.rs` (the clouds' write), `crates/formats/level-store/src/level.rs` (`clouds_path`). Tests: `sky_clouds::tests`, `a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name` (`crates/games/h1-store/tests/it.rs`), `crates/games/h1-assets/src/sky/{tests,disc_tests}.rs`, `crates/games/h1-convert/tests/{sky_pictures_disc,bloodgulch_ring}.rs`.
+Code: `crates/games/h1-assets/src/sky/` (`h1.rs`, `convert.rs`, `atmosphere.rs`, `store.rs`), `crates/formats/tag-writers/src/sky.rs` (stored model scale), `crates/games/h1-convert/src/{sky,sky_shaders,sky_clouds}.rs`, `crates/games/h1-import/src/import.rs` (the clouds' write), `crates/formats/level-store/src/level.rs` (`clouds_path`). Tests: `sky_clouds::tests`, `a_levels_clouds_are_kept_in_its_folder_and_found_by_its_map_name` (`crates/games/h1-store/tests/it.rs`), `crates/games/h1-assets/src/sky/{tests,disc_tests}.rs`, `crates/games/h1-convert/tests/{sky_pictures_disc,bloodgulch_ring}.rs`.
 Switch: none.
 
 ```text

@@ -75,6 +75,7 @@ pub fn session(mem: &dyn GuestMemory, user: u32) -> Option<Session> {
         clock: (mem.i32(clock.checked_add(8)?).ok()?, mem.f32(clock.checked_add(4)?).ok()?),
         player_value: if user < 4 { mem.f32(PLAYER_VALUES + 4 * user).ok()? } else { 1.0 },
         user_value: mem.f32(ui.checked_add(user.checked_mul(UI_PLAYER)?)?.checked_add(0x28)?).ok()?,
+        zoom: sim_objects::hud_aux::zoom_of(user),
     })
 }
 

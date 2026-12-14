@@ -515,6 +515,7 @@ impl Shell {
             native_size: surface.native_size.clone(),
             gfx: crate::share_context(&ctx),
             sink,
+            hidden_editor: self.config.hidden && self.config.tool_owned,
             input: Some(input),
             keyboard,
             mixer: Arc::clone(audio.mixer()),

@@ -74,11 +74,11 @@ pub fn combine_substation(path: &Allies, station: &Allies) -> Result<Allies> {
 impl Bindings<'_> {
     /// Both Substation ground threads and the ridge sniper have bindings.
     pub fn has_substation(&self) -> bool {
-        self.placements.len() == self.jungle_len() + PRIOR + NAMES.len()
+        self.placements.len() == self.jungle_len() + PRIOR + NAMES.len() || self.has_path_b()
     }
 }
 
-fn sleep(n: &mut Syntax, prev: usize, ticks: u32) -> usize {
+pub(super) fn sleep(n: &mut Syntax, prev: usize, ticks: u32) -> usize {
     let (delay, arg) = n.typed_call(19, "sleep", 4);
     let t = n.push(7, 7, 9, u32::MAX, ticks);
     n.link(prev, delay);
@@ -225,7 +225,7 @@ pub(in super::super) fn schedule_substation(
         &route.substation_entrance,
     )?;
     let labels = ["enc_substation", "ai_ss_initial_cov", "ai_ss_cov_reins"];
-    wake(n, arrive, labels[0], start);
+    let entered = wake(n, arrive, labels[0], start);
     let (entry, head) = n.typed_call(0, "begin", 4);
     let (save, _) = n.typed_call(588, "game_save", 4);
     n.link(head, save);
@@ -260,6 +260,9 @@ pub(in super::super) fn schedule_substation(
             .put_u16(at + 0x20, 1)
             .put_u16(at + 0x22, 4)
             .put_u32(at + 0x24, datum(root));
+    }
+    if b.has_path_b() {
+        path_b::schedule(n, entered, scripts, globals, b, route, names)?;
     }
     Ok(())
 }

@@ -270,6 +270,38 @@ fn the_wake_leaf_returns_with_retail_registers() {
 }
 
 #[test]
+fn dispatch_matches_sorted_lookup_at_every_pc_and_its_neighbors() {
+    let mut rows = Vec::new();
+    for (i, body) in TABLE.bodies().iter().enumerate() {
+        rows.push((body.point.base, Role::Entry, i as u16));
+        rows.extend(body.sites.iter().map(|&pc| (pc, Role::Site, i as u16)));
+    }
+    rows.sort_unstable_by_key(|r| r.0);
+    for &(pc, _, _) in &rows {
+        for at in [pc.wrapping_sub(1), pc, pc.wrapping_add(1)] {
+            let reference = rows.binary_search_by_key(&at, |r| r.0).ok().map(|i| (rows[i].1, rows[i].2));
+            assert_eq!(TABLE.find(at), reference, "{at:#x}");
+        }
+    }
+    let empty = Table::new([]).unwrap();
+    assert_eq!(empty.find(0), None);
+    assert_eq!(empty.find(u32::MAX), None);
+}
+
+#[test]
+fn colliding_pcs_wrap_without_false_matches() {
+    let mut index = PcIndex::new(vec![(3, Role::Entry, 0), (8, Role::Site, 0)]);
+    // In a four-slot index both addresses hash to the last slot.
+    assert_eq!(index.probe(3), 3);
+    assert_eq!(index.probe(8), 0);
+    assert_eq!(index.probe(16), 1);
+    index = PcIndex::new(vec![(0, Role::Site, 1), (u32::MAX, Role::Entry, 2)]);
+    for pc in [0, u32::MAX] {
+        assert_eq!(index.slots[index.probe(pc)].unwrap().0, pc);
+    }
+}
+
+#[test]
 fn the_table_finds_entries_and_sites() {
     let t = table();
     assert_eq!(t.bodies().len(), 3);

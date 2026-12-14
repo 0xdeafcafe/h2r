@@ -4,7 +4,7 @@ Platform HLE: the Xbox's devices and libraries replaced on the host
 (Direct3D 8, DirectSound, XAPI, gamepads, Bink, voice, WMA), and the host
 graphics and audio underneath them. A crate here may depend on `formats`
 and `runtime` and on other platform crates, and on nothing above
-(`scripts/crate-domains.toml`, checked by `scripts/crate-graph.py layers
+(`scripts/crate-domains.toml`, checked by `cargo xtask crate-graph layers
 --check`). The guest-facing crates (`d3d`, `dsound`, `xapi`, `bink-hle`,
 `voice`) read guest memory and install overrides into the runtime; the
 host-facing ones (`gfx`, `audio`, `input`) know nothing of the guest and

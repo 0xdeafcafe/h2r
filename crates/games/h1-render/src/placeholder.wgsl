@@ -54,21 +54,29 @@ fn h1_object_row(node: u32, k: u32) -> vec4<f32> {
 // The object layout (`h1::object::ObjectVertex`), skinned by the two-node
 // blend as the plasma's vertex stage does; no lightmap, so the fragment
 // draws it unlit.
-@vertex
-fn vs_object(
+struct ObjectVertex {
     @location(0) position: vec3<f32>,
     @location(2) uv: vec2<f32>,
     @location(3) nodes: vec2<u32>,
     @location(4) weight: f32,
-) -> V {
+}
+
+@vertex
+fn vs_object(input: ObjectVertex) -> V {
+    return h1_skin(input);
+}
+
+fn h1_skin(input: ObjectVertex) -> V {
+    let weight = input.weight;
+    let nodes = input.nodes;
     var world = vec3<f32>(0.0);
     for (var k = 0u; k < 3u; k = k + 1u) {
         let m = weight * h1_object_row(nodes.x, k) + (1.0 - weight) * h1_object_row(nodes.y, k);
-        world[k] = dot(m.xyz, position) + m.w;
+        world[k] = dot(m.xyz, input.position) + m.w;
     }
     var out: V;
     out.position = h1_position(world);
-    out.uv = uv;
+    out.uv = input.uv;
     out.lightmap_uv = vec2<f32>(0.0);
     out.world = world;
     return out;
@@ -76,6 +84,10 @@ fn vs_object(
 
 @fragment
 fn fs_main(v: V) -> Out {
+    return h1_shade(v);
+}
+
+fn h1_shade(v: V) -> Out {
     let depth = h1_w_depth(v.position);
     let base = textureSample(base_map, linear, v.uv);
     if (batch.flags.z >= 0.0 && base.a < batch.flags.z) {

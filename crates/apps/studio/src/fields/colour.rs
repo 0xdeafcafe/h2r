@@ -148,6 +148,11 @@ pub fn decode(form: FieldView, bytes: &[u8]) -> Colour {
     }
 }
 
+/// Decode the same packed word for the hex picker and curve stops.
+pub(super) fn unpack_argb(word: u32) -> [f32; 4] {
+    decode(FieldView::Argb8, &word.to_le_bytes()).rgba
+}
+
 /// Packed ARGB shared by the picker, hex display and gradient stops.
 pub(super) fn packed_argb([r, g, b, a]: [f32; 4]) -> u32 {
     byte(a) << 24 | byte(r) << 16 | byte(g) << 8 | byte(b)
@@ -206,8 +211,7 @@ pub fn hex(c: Colour) -> String {
 /// The red, green, blue and alpha of `#rrggbb` or `#aarrggbb` (the `#`
 /// optional; alpha 1 when left out).
 pub fn parse_hex(text: &str) -> Option<[f32; 4]> {
-    let v = parse_word(text)?;
-    Some(decode(FieldView::Argb8, &v.to_le_bytes()).rgba)
+    parse_word(text).map(unpack_argb)
 }
 
 /// The same alpha-first convention for tag values and curve stops.

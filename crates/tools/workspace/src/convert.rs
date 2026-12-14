@@ -12,9 +12,9 @@
 //!   records the key each unit was converted with, or why it failed. It is
 //!   written after every unit, so an interrupted run resumes with the units
 //!   it had not reached, and a unit whose key changed (a stale stamp) or
-//!   whose output is gone is converted again on its own. A unit that failed
-//!   with the same key is not tried again until the key changes or the run
-//!   is forced.
+//!   whose output is gone is converted again on its own. This includes a
+//!   partial output that disappeared after an error. A failure that made
+//!   nothing waits for a changed key or a forced run.
 //! - With no input (no disc) and nothing converted before, the package is
 //!   off with the converter's reason: the stamp's `off` line, which
 //!   [`crate::GameSet::read`] reads ([`inputs_off`]). Outputs converted
@@ -127,6 +127,11 @@ pub trait Converter {
     fn kept(&self, _spec: &ConvertSpec) -> bool {
         false
     }
+    /// Whether the unit's declared output and any shared files it needs
+    /// are still present. Called both when recording a failure and on reuse.
+    fn output_exists(&self, output: &Path) -> bool {
+        output.exists()
+    }
     /// The units `input` gives under `spec`'s settings, in order. A setting
     /// it does not know is an error.
     fn units(&self, input: &Input, spec: &ConvertSpec) -> Result<Vec<Unit>, String>;
@@ -145,12 +150,15 @@ pub trait Converter {
     );
 }
 
-/// A unit that failed with a key: not tried again for that key.
+/// A failed unit and whether it left a usable output to track.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UnitFailed {
     pub key: String,
     pub why: String,
+    /// If this output goes missing, retry even with the same key.
+    #[serde(default)]
+    pub had_output: bool,
 }
 
 /// One `convert` item's record.
@@ -322,7 +330,7 @@ pub struct Converted {
     pub ran: Vec<Ran>,
     /// Units whose stamp held their key: not converted again.
     pub held: usize,
-    /// Units that failed before with the same key: not tried again.
+    /// Failed units with the same key and no loss of output.
     pub not_retried: usize,
     /// Units a dry run ([`pending`]) found to convert, and did not.
     pub to_convert: usize,
@@ -346,8 +354,8 @@ pub fn convert(
 
 /// What [`convert`] would convert, converting nothing: the same walk of
 /// the stamps, ending at each item's list of units to do
-/// ([`Converted::to_convert`]). A unit that failed before with the same
-/// key is not one of them. No stamp is written.
+/// ([`Converted::to_convert`]). A failed unit with the same key is pending
+/// only if its recorded output disappeared. No stamp is written.
 pub fn pending(
     data_root: &Path,
     packages: &[Loaded],
@@ -492,10 +500,10 @@ fn convert_item(
         st.failed.retain(|n, _| keys.contains_key(n));
         for u in &units {
             let key = &keys[&u.name];
-            let made = u.output.as_ref().is_none_or(|o| o.exists());
+            let made = u.output.as_deref().is_none_or(|o| conv.output_exists(o));
             if st.done.get(&u.name) == Some(key) && made {
                 out.held += 1;
-            } else if st.failed.get(&u.name).is_some_and(|f| f.key == *key) {
+            } else if st.failed.get(&u.name).is_some_and(|f| f.key == *key && (!f.had_output || made)) {
                 out.not_retried += 1;
             } else {
                 st.done.remove(&u.name);
@@ -517,13 +525,14 @@ fn convert_item(
         units.len(),
         input.label
     ));
-    let wanted: BTreeSet<String> = todo.iter().map(|u| u.name.clone()).collect();
+    let wanted: BTreeMap<_, _> = todo.iter().map(|u| (u.name.as_str(), u.output.as_deref())).collect();
     let mut told: BTreeSet<String> = BTreeSet::new();
     // The converter's own lines and the per-unit lines share `say`.
     let said = RefCell::new(&mut *say);
     let say = |line: String| (&mut **said.borrow_mut())(line);
     conv.convert(&input, &spec, &todo, &mut |line| say(line), &mut |name, r| {
-        if !wanted.contains(name) || !told.insert(name.to_owned()) {
+        let Some(&output) = wanted.get(name) else { return };
+        if !told.insert(name.to_owned()) {
             return;
         }
         let key = keys[name].clone();
@@ -543,6 +552,7 @@ fn convert_item(
                     name.to_owned(),
                     UnitFailed {
                         key,
+                        had_output: output.is_some_and(|o| conv.output_exists(o)),
                         why: why.clone(),
                     },
                 );

@@ -4,9 +4,9 @@
 
 ### 3.1 Keep the engine, emulate the communicator
 
-The title's XHV engine (section 1.1) and the XDK voice codec it calls run as
-recompiled game code, unchanged. The host replaces only what sits under them
-on a real Xbox: the communicator, a USB headset that XPP exposes as two
+The title's XHV engine (section 1.1) and the XDK voice codec it calls run
+from the game image, with four complex transforms implemented in Rust.
+The host emulates the communicator, a USB headset that XPP exposes as two
 media objects (XMOs). [playstation-audio.md](../audio/playstation-audio.md)
 covers the same ground from the audio side; the completion routines at
 0x37f38a and 0x37f3a8 are reached from XPP code at 0x410ddc to 0x410ef4.
@@ -20,12 +20,38 @@ covers the same ground from the audio side; the completion routines at
 
 The game keeps its voice object, its packet code and its mute matrix, and
 the engine keeps its encoder, decoder, voice detection and voice-mail mode.
-Nothing in the XHV wrappers is intercepted. The host's audio threads hand
-PCM to and from ring buffers; only the XMO entries, called on guest threads,
-touch guest memory.
+The host's audio threads hand PCM to and from ring buffers. XMO entries
+on guest threads handle the copies to and from guest memory.
 
-The codec is in the title (traced, 3.3): XVOICE code linked into .text
-encodes and decodes. The host needs no codec of its own.
+`engine::voice_transform` implements the forward and inverse FFTs for both
+gathered and preordered inputs. Boot installs the four entries alongside
+DirectSound, including on clock-only hosts. The XVOICE code supplies the
+permutation and rotation tables and scales the output. The Rust butterflies
+use `simd` for guest rounding and exception flags and preserve split and
+interleaved output layouts.
+
+The differential test in
+`crates/engine/engine/src/voice_transform/tests.rs` compares the registers,
+stack, output and scratch space with each original entry.
+
+The shared image keeps the original DPC at `0x332f4c` as an explicit root.
+`voice::hle::register` resolves that body before installing the completion
+wrapper. The XPP media object entries stay available for boots without
+local I/O. [Lift pruning](../../recompiler/emit/lift-pruning.md#cold-ranges)
+drops the four native entries and separately excludes the audited,
+unreferenced transform variants in the codec.
+
+The codec drivers at `0x355708` and `0x3559f8` call `0x35fba0`,
+`0x360710`, `0x3612c0` and `0x361e30` directly. Their indexed calls use
+four tables at `0x465298..0x4652d8`. None selects the alternate routines
+at `0x3629e0`, `0x363450`, `0x364070` and `0x364ae0`.
+
+No pointer in the retail image names those entries or their four nested
+gap discoveries. Boot's `VOICE_TRANSFORMS` in
+`crates/apps/boot/src/registration/profiles.rs` pins them to the FNV-1a
+fingerprint of the entire file. The retail test
+`the_audio_cut_keeps_the_container_and_voice_callbacks` checks the direct
+and indexed targets, the original voice DPC and the WMA reader.
 
 ### 3.2 Capture and playback
 
@@ -79,8 +105,8 @@ not planned.
 
 ### 3.3 Codec and the 10-byte frames
 
-The original codec, at its original bitrate (about 4 kbps), unchanged. The
-10-byte frames the game puts in its own session packets (1.3) are the real
+The codec runs at its original bitrate of about 4 kbps. The 10-byte frames
+the game puts in its own session packets (1.3) are the real
 encoded audio, and a receiving machine's engine decodes them. There is no
 Opus, no side channel and no token scheme: the game's routing, forward
 masks, team voice and the bidirectional mute rule decide who hears whom, as
@@ -93,7 +119,7 @@ confirmed in the disassembly, **I** means inferred):
 1. **Where the codec lives (C).** In the title. The encoder, decoder,
    voice detection and voice-mail writer are XVOICE library code linked
    into .text (0x3345xx to 0x337fxx) and run recompiled. The host provides
-   only the two USB media objects.
+   the two USB media objects and the long FFTs described in section 3.1.
    - Encoder 0x336d98 (pcm, sequence, out), one call per 20 ms frame, around
      the codec core 0x3377e0. From a DPC (fs:[0x58] set) it runs on the
      stack at [0x484394] with the FP state saved (0x336d39). Encoder state

@@ -75,6 +75,10 @@ pub struct Host<'a> {
     pub data_root: &'a Path,
     pub packages: &'a Path,
     pub disc: &'a Path,
+    /// Campaign records allocated against the mounted disc's main menu.
+    pub campaigns: Option<Arc<crate::campaigns::State>>,
+    /// Optional direct start, already resolved through the host's catalogue.
+    pub level: Option<crate::level_boot::Request>,
     /// The Live HLE (network); `None` plays offline.
     pub live: Option<Arc<live_hle::Hle>>,
     /// The telemetry transport (network), or why there is none.
@@ -198,6 +202,8 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
         data_root,
         packages,
         disc,
+        campaigns,
+        level,
         live,
         telemetry,
         xa,
@@ -216,12 +222,12 @@ pub fn register_game(features: &mut hooks::Registry, host: Host<'_>) -> anyhow::
             vfs: vfs.clone(),
             model: None,
             theater: None,
-            campaigns: None,
+            campaigns,
             settings: settings.clone(),
             live: live.clone(),
             data_root,
             packages,
-            level: None,
+            level,
             show_campaign_loading: presents,
             level_local_profile: false,
             perf_level: false,

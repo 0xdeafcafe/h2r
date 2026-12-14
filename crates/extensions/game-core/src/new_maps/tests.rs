@@ -1159,8 +1159,33 @@ fn the_installed_list_is_the_hosted_catalogue() {
     *HOSTED.lock().unwrap() = catalogue;
     let z = hosted_level(" HALO3_zanzibar ").unwrap();
     assert_eq!(z.map_id, 0x99);
-    assert_eq!(z.scenario, r"scenarios\multi\halo3_zanzibar\halo3_zanzibar");
+    assert_eq!(z.scenario, r"t:\$C\4d53006400000102\halo3_zanzibar");
+    assert_eq!(hosted_level("turf").unwrap().scenario, r"t:\$C\4d53006400000103\Turf");
     assert_eq!(hosted_level("turf").unwrap().map_id, 0x9a);
     assert!(hosted_level("halo3_guardian").is_none());
     HOSTED.lock().unwrap().clear();
+}
+
+#[cfg(feature = "test-maps")]
+#[test]
+fn only_stamped_builtin_firefight_packages_get_a_cast_recipe() {
+    let t = Temp::new("kit-level");
+    let hash = Sha256::of(b"kit");
+    let mut manifest = content::Manifest::retail("lockout", Sha256::of(b"base"));
+    manifest.package.mode = Some(content::manifest::MODE_FIREFIGHT.into());
+    manifest.patches.push(content::manifest::Layer {
+        file: format!("kit-{hash}.bps"),
+        sha256: hash,
+    });
+    let id = manifest.map_id();
+    let mut package = Package { dir: t.0.join("firefight-lockout"), manifest, id, list_key: id };
+    let key = || format!("firefight/lockout/m-1/{id}");
+    assert!(kit_level(&package, "m-1").is_none());
+    std::fs::write(
+        t.0.join(".firefight-kit-lockout.stamp"),
+        format!("firefight kit {} layout 0000000000000000 variant\n", firefight::KIT_VERSION),
+    ).unwrap();
+    assert_eq!(kit_level(&package, "m-1"), Some(key()));
+    package.dir = t.0.join("custom");
+    assert!(kit_level(&package, "m-1").is_none());
 }

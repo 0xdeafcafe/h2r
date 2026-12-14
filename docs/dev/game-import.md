@@ -124,7 +124,7 @@ The (level, sandbox) build stays a build step and stays on load for mixes.
 
 | Option | Cost | Verdict |
 |---|---|---|
-| every (level, sandbox) exported ahead | five axes of three games is 243 mixes a multiplayer level (`vfs::level_map::Mix`); most are never played | no |
+| every (level, sandbox) exported ahead | six axes with three games each give 729 mixes per multiplayer level (`vfs::level_map::Mix`); most are never played | no |
 | sandbox baked into stored tags per game | a scenario per sandbox per level, and a sandbox edit means a re-import | no |
 | build on load only | a first load pays the build behind the loading screen (not timed, [asset-store.md](../games/h1/asset-store.md) "What's left") | today |
 | **native and presets at export, mixes on load** | 2.4 MB an image ([census note](notes/2026-12-06-game-import-store-census.md)): 30 levels by 3 presets is about 220 MB; raw resources are shared by hash | chosen |
@@ -281,7 +281,7 @@ Each is one lane. The old import stays the default until slice 4 lands.
 | 5 | Build-side injections, Halo 1 | rows 2, 5, 6, 8, 9, 26 of the table: `Placer`, `SandboxPart`, stored Elite and HUDs, the level's sky | `workspace` names no `h1_assets` function. An image built twice is byte-identical. Blood Gulch under `halo1` and `halo2` matches its capture before the slice |
 | 6 | Run-time gates, Halo 1 | rows 11, 21, 22, 24, 25, 27, 28, 29: the scenario marker, `LevelPolicy`, attachments for clouds and glyphs | `HALO1_LEVELS` has no reader. A Halo 1 campaign level renamed on disk plays the same (parity case a30) |
 | 7 | Halo 3 on the pipeline | `h3-convert` registers; per-converter versions replace `CONVERTER`; rows 3, 16 to 20; `h2 import halo3` through the same driver | Guardian exports with its maps moved away and plays under each preset. No file is written under `<data>/lightmaps` or `<data>/materials`. A second Halo 3 map reuses the shared uniques and the count is printed |
-| 8 | Old path out | `cmd-h1`'s three drivers and `h1store` deleted; [asset-store.md](../games/h1/asset-store.md) and [h3/import.md](../games/h3/import.md) rewritten to this page | `crate-graph.py layers --check` passes with `game-import` in `tools` and both convert crates in `games` |
+| 8 | Old path out | `cmd-h1`'s three drivers and `h1store` deleted; [asset-store.md](../games/h1/asset-store.md) and [h3/import.md](../games/h3/import.md) rewritten to this page | `cargo xtask crate-graph layers --check` passes with `game-import` in `tools` and both convert crates in `games` |
 
 Slices 5 and 6 can run beside 3 and 4; 7 needs 4.
 

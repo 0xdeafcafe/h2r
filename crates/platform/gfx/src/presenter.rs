@@ -39,8 +39,8 @@ pub struct RenderTarget<'a> {
 /// also `TEXTURE_BINDING`, so the native world's depth pyramid can read it
 /// (docs/engine/native-render/world/native-world.md, "Cull").
 fn create_depth(device: &wgpu::Device, size: (u32, u32), usage: wgpu::TextureUsages) -> wgpu::TextureView {
-    device
-        .create_texture(&wgpu::TextureDescriptor {
+    crate::texture_memory::PRESENTER
+        .create(device, &wgpu::TextureDescriptor {
             label: Some("gfx depth"),
             size: wgpu::Extent3d { width: size.0.max(1), height: size.1.max(1), depth_or_array_layers: 1 },
             mip_level_count: 1,
@@ -66,7 +66,7 @@ pub struct OffscreenTarget {
 impl OffscreenTarget {
     /// Creates a target of `size` pixels in `format`.
     pub fn new(device: &wgpu::Device, size: (u32, u32), format: wgpu::TextureFormat) -> Self {
-        let texture = device.create_texture(&wgpu::TextureDescriptor {
+        let texture = crate::texture_memory::PRESENTER.create(device, &wgpu::TextureDescriptor {
             label: Some("gfx offscreen color"),
             size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
             mip_level_count: 1,

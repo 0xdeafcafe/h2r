@@ -17,6 +17,11 @@ cargo xtask check                   # cli checks, crate rules and table, changed
 cargo xtask affected --why          # the affected packages, one per line
 cargo xtask prune --dry-run [DIR]   # preview the automatic cleanup
 cargo xtask prune --compact --dry-run [DIR]  # include old library feature variants
+cargo xtask crate-graph layers --check   # the crate domain rules
+cargo xtask crate-graph closure cli --features host   # what a build compiles
+cargo xtask crate-table [--check]   # the crate table in docs/ARCHITECTURE.md
+cargo xtask docs-check [--strict] [PATH...]   # the docs against the repository
+cargo xtask docs-move --only graphics/ [--apply]   # move pages, repoint citations
 ```
 
 | Option | Meaning |
@@ -33,6 +38,12 @@ cargo xtask prune --compact --dry-run [DIR]  # include old library feature varia
 
 The modules:
 
+- `manifests`, `crate_graph`, `crate_table`, `docs_check`, `docs_move`: the
+  repository commands. They read `Cargo.toml` files, `scripts/crate-domains.toml`,
+  the sources and the docs directly (no `cargo metadata`, no build), so they run in the
+  middle of a move; `check` runs `crate-graph layers --check`, `crate-table
+  --check` and `docs-check` on the changed docs. Their flags and
+  output are in docs/dev/crate-structure.md and docs/meta/docs-style.md.
 - `workspace`: the packages from `cargo metadata --no-deps`, changed
   paths to packages, reverse dependencies, the files outside a crate
   that its sources name.

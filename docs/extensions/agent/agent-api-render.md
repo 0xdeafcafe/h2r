@@ -78,12 +78,14 @@ h2 agent profile.entries '{"ranges":[["0x337000","0x388000"]]}'   # the network 
   word: `target`, the registers it set (`eax` to `edi`), its first four
   stack arguments (`arg0` to `arg3`), and what the callee's kind names. An
   AI callee (`ai_*`) names `actor` (its `eax`, the actor update's callees'
-  argument). `havok_pair_substep` names its `pair` (its `arg1`), the
-  pair's `agent` and the agent's table `agent_vt`, and for each body
-  `body_a`/`body_b` (the collidable), `entity_a`/`entity_b` and
-  `object_a`/`object_b` (the Halo object of the entity's component, left
-  out when it has none). `havok_agent_collide` and `havok_agent_process`
-  name the same from their `ecx` and first two arguments. A read that
+  argument). `havok_agent_collide` names its leaf `agent` from `ecx` and
+  its table `agent_vt`. For each of its first two arguments it reports
+  the collidable (`body_a` or `body_b`), the entity (`entity_a` or `entity_b`)
+  and its Halo object when present (`object_a` or `object_b`).
+  Nested shapes report their own address and the root entity and object.
+  The manager's process runs inside the pair pass. A new sphere contact's
+  `havok_contact_add` reports the manager in `ecx` and the contact pointer
+  in `arg3`. A read that
   faults leaves its field out (`engine::sim_tick::slow_args`; the
   callee's counter keeps its slowest call between tick marks,
   `engine::store_stats::Seam::is_slowest`).
@@ -450,6 +452,12 @@ and the latest end of every pass before it, to its end. Own times do not
 overlap; they sum to the part of the frame's span that stamped passes
 account for, and the rest is untimed work (clears, copies) or the GPU idle
 between submits. Ranking and budgets use own time.
+
+A pass without timestamps can overlap the next timed pass. Its work may
+then count towards that pass’s own time. Inspect the CSV for untimed
+stages before attributing a long interval to one shader. The renderer
+timestamps the Halo 3 object and sky draws, sky bodies, water, ripples
+and transparent surfaces separately.
 
 The frame's own work is timed in slot `frame`: its clears (`clear`, and
 the mirror's depth clear, `mirrored`), edge anti-aliasing (`smaa`) and the
@@ -1072,7 +1080,7 @@ for the socket; a frame that finds the queue full is not read back.
 
 **Recording with game sound.** In a private local game with logical audio
 time (`H2_AUDIO_CLOCK=logical`, `H2_MIX_THREAD=0`), run
-`python3 scripts/agent-record.py "$H2_AGENT" reel.mp4 --ticks 300`.
+`scripts/agent-hook record "$H2_AGENT" reel.mp4 --ticks 300`.
 The recorder steps once per picture, streams RGBA to FFmpeg and reads
 the mixer every 12 ticks. It multiplexes [stereo PCM](agent-api-input.md#audiopcm)
 from the same ticks. A missing tick holds the preceding picture. The report

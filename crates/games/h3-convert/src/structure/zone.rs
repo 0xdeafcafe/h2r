@@ -32,6 +32,9 @@ pub struct Member {
     pub checksum: u32,
     /// Original clusters. All spill sections follow the source clusters.
     pub clusters: Range<usize>,
+    /// Interval in the joined graph when every local sector survives in order.
+    /// Partial projections cannot translate an arbitrary firing position by addition.
+    pub sectors: Option<Range<usize>>,
     /// Instanced geometry placements.
     pub placements: Range<usize>,
     /// Render materials including the source BSP's chart variants.
@@ -150,6 +153,7 @@ pub fn compose_slots<R: Read + Seek>(
         let structure = structures.into_iter().next().unwrap();
         check(&structure)?;
         let member = Member {
+            sectors: None,
             source: members.into_iter().next().unwrap(),
             checksum: structure.checksum,
             clusters: 0..structure.source_clusters,
@@ -170,7 +174,7 @@ pub fn compose_slots<R: Read + Seek>(
             seam_faces: 0,
             door_links: Vec::new(),
         };
-        let (geometry, cluster_bounds) = link(geometry, &roots, mission, None)?;
+        let (geometry, cluster_bounds) = link(geometry, &roots, mission, None, &[])?;
         return Ok(vec![ActiveSlot {
             zone,
             geometry,
@@ -187,6 +191,7 @@ pub fn compose_slots<R: Read + Seek>(
     let name = map
         .tag_name(mission.scenario.id)
         .ok_or_else(|| invalid("unnamed zone scenario"))?;
+    let open = open_crossings(map, mission, zone, count);
     let mut slots = Vec::with_capacity(count);
     let crossings: Vec<_> = seam.portals.iter().map(|p| p.clusters).collect();
     for (index, plan) in plans.into_iter().enumerate() {
@@ -245,7 +250,7 @@ pub fn compose_slots<R: Read + Seek>(
         geometry.structure.sbsp = key(prefix, FourCC(*b"sbsp"), &path);
         geometry.structure.ltmp = key(prefix, FourCC(*b"ltmp"), &path);
         let full = split_navigation.then_some(plan.full.as_slice());
-        let (geometry, cluster_bounds) = link(geometry, &roots, mission, full)?;
+        let (geometry, cluster_bounds) = link(geometry, &roots, mission, full, &open)?;
         slots.push(ActiveSlot {
             zone,
             geometry,
@@ -258,11 +263,35 @@ pub fn compose_slots<R: Read + Seek>(
     Ok(slots)
 }
 
+fn open_crossings<R: Read + Seek>(
+    map: &H3Map<R>,
+    mission: &Mission,
+    zone: usize,
+    count: usize,
+) -> Vec<usize> {
+    // H2 has no dynamic door table. Preserve only the crossings proved
+    // open for this complete section by the same source as the HS writer.
+    let mut open = Vec::new();
+    if map.header().name == "050_floodvoi" && zone == 1 && count == 1 {
+        use h3_map::campaign::{scripts::Program, transition::workertown_to_warehouse};
+        // Other scenario losses must not prevent export of the static geometry.
+        // Without a verified route, retain the closed boundaries and their loss count.
+        if let Ok(program) = Program::read(&mission.scenario.root)
+            && let Ok(plan) = workertown_to_warehouse(map, mission, &program)
+            && let Ok([wt, wh]) = plan.corridor(mission, &program)
+        {
+            open.extend([wt.machine, plan.locks[2].doors[0].machine, wh.machine]);
+        }
+    }
+    open
+}
+
 fn link(
     mut geometry: Geometry,
     roots: &[&h3_map::tag::Struct],
     mission: &Mission,
     full: Option<&[bool]>,
+    open: &[usize],
 ) -> Result<(Geometry, Vec<[[f32; 2]; 3]>)> {
     let mut cluster_bounds = Vec::with_capacity(geometry.structure.source_clusters);
     for (side, root) in roots.iter().enumerate() {
@@ -290,11 +319,12 @@ fn link(
     }
     (geometry.structure.pathfinding, geometry.door_links) = navigation::convert(
         roots,
-        &geometry.members,
+        &mut geometry.members,
         full,
         super::block(&mission.scenario.root, "machines")?.len(),
         geometry.structure.checksum,
         &mut geometry.structure.left_out,
+        open,
     )?;
     Ok((geometry, cluster_bounds))
 }
@@ -593,6 +623,7 @@ fn combine(
         planes += c.collision.planes.len();
         let surfaces = collision::append(&mut bsp, std::mem::take(&mut c.collision), &removed, cm)?;
         owners.push(Member {
+            sectors: None,
             source,
             checksum: c.checksum,
             clusters: start..start + count,

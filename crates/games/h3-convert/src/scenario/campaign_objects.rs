@@ -43,13 +43,54 @@ fn layout(group: &[u8; 4]) -> Option<Layout> {
 // Scenario ownership and placement eligibility differ. In particular both
 // of the crater's scripted weapon placements have origin BSP -1.
 fn active(row: &Struct, mask: u32) -> Result<bool> {
-    let allowed = match int(row, "bsp_policy")? {
-        0 => int(row, "can_attach_to_bsp_flags")? as u32,
-        1 => return Ok(true),
-        2 => int(row, "manual_bsp_flags")? as u32,
-        other => return Err(invalid(format!("unknown campaign BSP policy {other}"))),
-    };
-    Ok(allowed & mask != 0)
+    Ok(sky_children::placement_mask(row)? & mask != 0)
+}
+
+// The source key stays on the loss. A crate without a solid body can be
+// written as scenery, so also name the group that received the placement.
+fn placement_flags(
+    flags: u32,
+    row: Option<&Struct>,
+    group: FourCC,
+    losses: &mut Vec<String>,
+) -> u32 {
+    // Both scnr layouts use bits 0..=3 for not-automatically and the
+    // Easy, Normal and Hard exclusions. Never-placed and create-at-rest
+    // also agree. The environment locks have no target binding here.
+    const SHARED: u32 = 0xf | (1 << 6) | (1 << 8);
+    let omitted = flags & !SHARED;
+    if omitted != 0 {
+        let mut names = Vec::new();
+        if let Some(row) = row
+            && let Some(i) = row.def.index("placement_flags")
+            && let h3_map::def::Kind::Flags(_, bits) = &row.def.fields[i].kind
+        {
+            for (bit, name) in bits {
+                if *bit < 32 && omitted & (1 << *bit) != 0 {
+                    names.push(name.as_str());
+                }
+            }
+        }
+        // Keep the numeric mask even for bits the schema does not name.
+        let label = if names.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", names.join(", "))
+        };
+        losses.push(format!(
+            "campaign placement flags {omitted:#x}{label} on {group}"
+        ));
+    }
+    // A flag alone does not establish that the row contains node data.
+    if let Some(records) = row.and_then(|r| r.block("node_orientations"))
+        && !records.is_empty()
+    {
+        losses.push(format!(
+            "node_orientations on {group} (record count {})",
+            records.len()
+        ));
+    }
+    flags & SHARED
 }
 
 pub(super) fn write<R: Read + Seek>(
@@ -85,7 +126,11 @@ pub(super) fn write<R: Read + Seek>(
             r.text("name").as_deref() == Some(h3_map::campaign::squads::tower::crash::FOLDER)
         })
     } else { None };
+    sky_children::validate_bound(src)?;
     for (unique, p) in src.placements.iter().enumerate() {
+        if sky_children::bound(src, p) {
+            continue;
+        }
         let row = if matches!(
             p.block,
             BSP_SCENERY | BSP_CRATES | BSP_MACHINES | BSP_CONTROLS | BSP_OTHER
@@ -162,15 +207,8 @@ pub(super) fn write<R: Read + Seek>(
                 l.ty == object_type::CONTROL,
             ));
         }
-        // Both H2 and H3 use not-automatically, never-placed and create-at-rest.
-        const SHARED: u32 = 1 | (1 << 6) | (1 << 8);
-        b.put_u32(placement::FLAGS, p.flags & SHARED);
-        if p.flags & !SHARED != 0 {
-            losses.push(format!(
-                "campaign placement flags {:#x} have no conversion",
-                p.flags & !SHARED
-            ));
-        }
+        let flags = placement_flags(p.flags, row, to.group, &mut losses);
+        b.put_u32(placement::FLAGS, flags);
         if let Some(section) = sections.target(p.bsp as usize) {
             b.put_u16(placement::ORIGIN_BSP, section);
         }
@@ -237,8 +275,8 @@ pub(super) fn write<R: Read + Seek>(
     );
     report.device_groups = src.device_groups.len();
     let mut skies = Vec::new();
-    for (i, sky) in rows(s, "skies")?.iter().enumerate() {
-        if int(sky, "active_on_bsps")? as u32 & mask == 0 {
+    for (i, slot) in sky_children::palette(s, mask)?.into_iter().enumerate() {
+        if slot.is_none() {
             continue;
         }
         let o = src
@@ -255,4 +293,89 @@ pub(super) fn write<R: Read + Seek>(
     put_block(root, SKIES, SKY, skies);
     report.unmapped = misses.into_vec();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use h3_map::def::{Kind, StructDef};
+    use h3_map::tag::Value;
+
+    fn child(def: &'static StructDef, name: &str) -> &'static StructDef {
+        let Kind::Block(child) = &def.fields[def.index(name).unwrap()].kind else {
+            panic!()
+        };
+        child
+    }
+
+    #[test]
+    fn campaign_placements_keep_difficulty_exclusions_independently() {
+        // Sierra's turbines and turbine room use not_on_hard on sound scenery.
+        let group = FourCC(*b"ssce");
+        for mask in 0..8 {
+            let mut losses = Vec::new();
+            let flags = mask << 1;
+            assert_eq!(placement_flags(flags, None, group, &mut losses), flags);
+            assert!(losses.is_empty());
+        }
+        let mut losses = Vec::new();
+        assert_eq!(placement_flags(0x559, None, group, &mut losses), 0x149);
+        assert_eq!(losses, ["campaign placement flags 0x410 on ssce"]);
+    }
+
+    #[test]
+    fn campaign_flag_losses_keep_unknown_bits_and_distinguish_node_data() {
+        let scnr = h3_map::def::group(h3_map::FourCc::new("scnr").unwrap()).unwrap();
+        let def = child(&scnr.root, "crates");
+        let mut row = Struct {
+            def,
+            values: vec![Value::Int(0); def.fields.len()],
+        };
+        let i = def.index("node_orientations").unwrap();
+        row.values[i] = Value::Block(h3_map::tag::Block {
+            addr: 0,
+            extra: 0,
+            elements: vec![],
+        });
+        let mut losses = Vec::new();
+        let group = FourCC(*b"scen");
+        assert_eq!(
+            placement_flags(0x141, Some(&row), group, &mut losses),
+            0x141
+        );
+        assert!(losses.is_empty());
+        assert_eq!(
+            placement_flags(0x8000_0701, Some(&row), group, &mut losses),
+            0x101
+        );
+        assert_eq!(
+            losses,
+            ["campaign placement flags 0x80000600 (store_orientations, pvs_bound) on scen"]
+        );
+        losses.clear();
+        let Value::Block(block) = &mut row.values[i] else {
+            panic!()
+        };
+        block.elements.push(Struct {
+            def: child(def, "node_orientations"),
+            values: vec![],
+        });
+        assert_eq!(
+            placement_flags(0x301, Some(&row), group, &mut losses),
+            0x101
+        );
+        assert_eq!(
+            losses,
+            [
+                "campaign placement flags 0x200 (store_orientations) on scen",
+                "node_orientations on scen (record count 1)",
+            ]
+        );
+        losses.clear();
+        assert_eq!(placement_flags(0, Some(&row), group, &mut losses), 0);
+        assert_eq!(losses, ["node_orientations on scen (record count 1)"]);
+        losses.clear();
+        assert_eq!(placement_flags(0x8000, None, group, &mut losses), 0);
+        assert_eq!(losses, ["campaign placement flags 0x8000 on scen"]);
+    }
 }

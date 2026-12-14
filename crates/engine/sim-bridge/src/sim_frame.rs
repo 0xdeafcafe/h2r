@@ -464,6 +464,7 @@ fn wait(
     ctx: &mut ExecCtx,
 ) -> Result<TransferAbi, GuestFault> {
     let rt = Arc::clone(ctx.runtime());
+    let _wait = timeline::sim_loop::work("frame_wait");
     // No memory lock is held here: the kernel's clock takes the kernel lock.
     let now = rt.guest_time();
     let mut mem = rt.memory();

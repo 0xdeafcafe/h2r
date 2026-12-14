@@ -27,7 +27,7 @@ installation, then stores references by key. Race flags are race checkpoints
 
 **Multiplayer-only imports.** With the Halo 1 Xbox disc supplied, even
 `--only bloodgulch` takes the biped and arms from the first campaign map
-in disc order that contains the Elite. `h1_store_import::elite_hands`
+in disc order that contains the Elite. `h1_import::import::elite_hands`
 converts the biped through `h1_objects::to_store` and follows its loose
 references to convert the assets it needs. This includes the shield's
 generated `shad` alongside its `stem` and `spas`. The importer fits the
@@ -97,7 +97,9 @@ The Halo 1 sandbox's Elite keeps its biped's own eye heights. A standalone conve
 
 For an installed [external weapon port](../asset-store.md), `workspace::sandbox_source::first_person` keeps the item’s own model and clips. It creates a private `jmad` for each distinct graph in `weap.first_person`, updates resource owners and links between those graphs, and fills an absent character slot with the available model and graph together. A partial pair is a build error.
 
-`h1_convert::first_person::bind_hands` checks the primary model’s joint names and parents against the cyborg rig. It maps `base` to `frame bone24`, the hands to the corresponding `wriste` nodes, and finger joints by name so the Elite graph can omit the middle fingers. The item and camera nodes retain their names. The shared graphs and native Halo 1 items remain unchanged. `crates/tools/workspace/tests/elite_arms_store.rs` checks both arm models against the installed graphs.
+`h1_convert::first_person::bind_hands` checks the primary model’s joint names and parents against the cyborg rig. It maps `base` to `frame bone24`, the hands to the corresponding `wriste` nodes, and finger joints by name. When the Elite graph omits the middle fingers, both CE hand models use the complete pair. A port with no complete graph reports the item and hand model.
+
+The item and camera nodes retain their names. The shared graphs and native Halo 1 items remain unchanged. `crates/tools/workspace/tests/elite_arms_store.rs` checks both arm models against the installed graphs.
 
 **The player's camera and hands.** A rebuilt biped names its model's Halo 1 markers in the unit's marker fields (`h1_objects::rebuild::UNIT_MARKERS`): `head` for the camera, `right hand` and `left hand` for the weapons. Offsets and the disc check: [reference](notes/2026-12-05-multiplayer-sandbox-reference.md#the-players-camera-and-hands).
 
@@ -141,10 +143,17 @@ See the [byte table and XBE jump table](notes/2026-12-05-multiplayer-sandbox-ref
 When building the level, `workspace::sandbox_source::SandboxSource::swap_lists`
 resolves each entry through `sandbox::Resolved::list_entry`.
 
-The optional `weapon_list` table maps one role to another after resolving
-aliases. Both roles must name `weap` tags in this sandbox and the destination
-must be a direct choice. Scenario placements, character loadouts and item
-collections keep their original role mappings.
+The optional `weapon_list` table applies to the installed role, following
+an alias only when the direct role is absent. Both roles must name `weap`
+tags in this sandbox and the destination must be a direct choice.
+Scenario placements, character loadouts and item collections keep their
+original role mappings.
+
+A list entry for an installed Gravity Hammer keeps the Hammer. Its CE alias,
+the AI-only energy sword, lacks a player HUD, so its player alternative
+supplies the plasma rifle panel. The private first-person graph copies bind
+to CE hands. The Hammer keeps its Halo 3 format and [smash and lunge
+effects](../../h3/weapon-sim.md#melee).
 
 Halo 1's `weapon_list` in `content/halo1/sandboxes/halo1.sandbox.yaml`
 maps the energy sword role to the plasma rifle for variant starts. The

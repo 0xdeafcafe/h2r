@@ -36,6 +36,10 @@ pub fn court_with_spirit() -> Vec<u8> {
 }
 
 fn court_with(spirit: bool) -> Vec<u8> {
+    court_set(spirit).build().unwrap().0
+}
+
+pub(crate) fn court_set(spirit: bool) -> TagSet {
     let mut set = TagSet::new(CacheType::Multiplayer, "court", r"invented\court");
     for group in [b"scnr", b"bipd", b"weap", b"sbsp", b"char"] {
         set.add_group(FourCC(*group), None, None);
@@ -128,7 +132,7 @@ fn court_with(spirit: bool) -> Vec<u8> {
         .block(0x118, 3, flags)
         .block(0x210, 2, descriptors);
     set.tag_mut(scenario).unwrap().payload = TagPayload::Built(root);
-    set.build().unwrap().0
+    set
 }
 
 /// The invented campaign Elite's rows, the ones [`court`] holds in its own

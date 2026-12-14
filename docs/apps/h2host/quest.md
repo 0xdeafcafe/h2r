@@ -3,9 +3,9 @@
 Status: Experimental. The local game uses a room-anchored screen. Hardware
 boot, gameplay and performance still need a Quest test.
 Code: `crates/apps/quest-host`, `crates/apps/h2host`, `crates/apps/app/src/embedded.rs`,
-`ship/platform/quest/app/src/main/cpp/{main,xr,quest_game}.c`.
+`ship/platform/quest/app/src/main/cpp/{main,xr,quest_game}.c`, `ship/platform/devtools/quest/`.
 Tests: `quest-host`, `h2host`, `app`, `recomp`, `emit`,
-`crates/apps/cli/tests/emit_options.rs`, `ship/platform/quest/test/`.
+`crates/apps/cli/tests/emit_options.rs`, `ship/platform/quest/test/`, `cd ship/platform/devtools && go test ./...`.
 
 | Install | Package | Picture and controls |
 | --- | --- | --- |
@@ -51,7 +51,7 @@ its logs. If it has already closed, the same command shows up to 80
 matching launch and crash lines retained by Android. Studio exposes the same actions under **Home → Device builds**.
 
 To check the package without a headset, run
-`python3 ship/platform/quest/test/verify_native.py`. To resume an
+`ship/platform/quest/quest-tools.sh verify-native` (Go, `ship/platform/devtools`). To resume an
 interrupted data transfer, close the game and run `just quest-data`.
 
 The installer creates the disc and staged boot cache directories with
@@ -109,8 +109,9 @@ with no disc files. Copy the entire folder and open `install.command`.
 folder to a Mac you trust. It includes game data from your own disc.
 Keep the folder out of version control and public downloads.
 
-Open `install.command` with the Quest attached. The installer uses ADB
-and Python 3, installing either through Homebrew when missing. It needs
+Open `install.command` with the Quest attached. The installer uses ADB,
+installing it through Homebrew when missing, and the kit's prebuilt `h2quest-tools`
+binary (Go, `ship/platform/devtools`). It needs
 no JDK, Rust, Android build tools or checkout. The build Mac checks the
 APK signature, native libraries and disc identity before writing the receipt.
 

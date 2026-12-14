@@ -414,7 +414,7 @@ mod tests {
         assert!(state.in_flight(), "a draw waits for the world");
         assert!(!state.loaded());
         assert!(!state.retry_due(), "not at once");
-        state.retry_at = Some(std::time::Instant::now());
+        state.retry_at = Some(timeline::host_clock::Instant::now());
         assert!(state.retry_due());
 
         let (_send, receive) = mpsc::channel();

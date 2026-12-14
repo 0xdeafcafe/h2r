@@ -81,8 +81,12 @@ fn gizmo_coalesces_object_frames_flushes_release_and_follows_document_undo() {
     // first, then (a frame later) the latest one.
     frames_at(&mut play, &mut app, next, "the held move", |_, _| game.calls(OBJECT_SET).len() == 2);
     barrier_at(&mut play, &mut app, next);
+    assert_eq!(game.calls(OBJECT_SET).len(), 2);
     assert_eq!(game.calls(OBJECT_SET)[1]["pos"], json!([5.,6.,7.]));
-    let next = next + MOVE_EVERY * 2;
+    // The throttle starts at the later of the editor's offer and the
+    // worker's actual dispatch. The reply barrier bounds that dispatch,
+    // even if the worker was delayed while the editor clock stood still.
+    let next = Instant::now().max(next) + MOVE_EVERY;
     fresh_capture(&app, next);
     frames_at(&mut play, &mut app, next, "second interval's move", |_, _| game.calls(OBJECT_SET).len() == 3);
     barrier_at(&mut play, &mut app, next);

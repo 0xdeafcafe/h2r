@@ -4,6 +4,7 @@
 // reads. Pure, so test/liftedRun.test.ts covers it without a browser.
 
 import type { Opened } from "./disc";
+import type { ExtraFiles } from "./extraDiscs";
 import { BUILD_STAGES, type BuildStage } from "./installState";
 import type { FrameInput } from "./pageInput";
 import type { RtcToPage, RtcToWorker } from "./rtcProxy";
@@ -37,11 +38,15 @@ export type GameRequest =
   | {
       op: "start";
       disc: File;
+      /** The other discs the visitor added (extraDiscs.ts), each its own read handle. */
+      extras?: ExtraFiles;
       runtime: string;
       runtimeWasm?: string;
       lifter: string;
       lifterSha256?: string;
       options: string;
+      /** A qualified map requested by the local test runner, only with the dev relay. */
+      level?: string;
       liftCache?: boolean;
       canvas?: OffscreenCanvas;
       render?: string;
@@ -77,6 +82,15 @@ export function liftCacheWanted(search: string): boolean {
   return !new URLSearchParams(search).has("nocache");
 }
 
+/** Capture the room's launch options before entering the game changes the URL.
+ * The worker still requires its local agent relay for a level request. */
+export function roomLaunch(search: string) {
+  return {
+    level: new URLSearchParams(search).get("level") ?? undefined,
+    liftCache: liftCacheWanted(search),
+  };
+}
+
 /** The worker to the page: a log line, whether the canvas draws (the adapter, or why not), how far
  * the download and the build have got, the first picture, the end, or the game quitting to the dashboard. */
 export type GameReply =
@@ -86,6 +100,8 @@ export type GameReply =
   /** The lift: each stage as it starts (the lifter's `h2lift_stage`), done, or taken from this browser's cache (liftCache.ts). */
   | { kind: "build"; state: BuildStage | "done" | "cached" }
   | { kind: "canvas"; drawing: boolean; text: string }
+  /** Something the visitor should read that is not a failure: a disc added that did not convert, and why (the Halo 1 import, `h2rt_halo1_import`). */
+  | { kind: "notice"; text: string }
   /** The first step that presented: the game has a picture. Runnable steps post nothing else. */
   | { kind: "picture-ready"; step: number }
   | { kind: "end"; code: number; report: string }

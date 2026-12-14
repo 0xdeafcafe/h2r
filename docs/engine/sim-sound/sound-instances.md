@@ -2,7 +2,7 @@
 
 Status: Slices 1 to 4 built, slice 5 in progress (the exact port, its differential oracles, the events arm and the guest pool's voice trace are deleted; the feed's open items are left): `sound-clips` decodes and caches clips; `Sounds`, the chooser, the owners and the looping sounds exist in `sim-sound`; the bridge's entry bodies, the sound phase, `SoundLedger` and the mixer feed (stage D2) run at boot on every run, and the table's `Sounds` are the `World`'s sound store, saved in its snapshot section (`sim-bridge/src/world.rs`, [sim-world.md](../sim-world/sim-world.md)). Boot's table reads the map's tags (`guest_tags::Snapshot`) and levels (`GuestLevels`) from guest memory; the loop entries run on the table's loops with the `lsnd` reader (`guest_tags::loop_tag`); the start layer runs on the table's rows (`Sounds::starts`, `starts::plan`, `entries::start_layer`).
 Code: `crates/engine/sim-sound/src/{instances,chooser,owners,looping,starts,levels,feed}.rs`, `crates/engine/sim-bridge/src/sim_sound/{entries,owner_host,levels,gate,playback,promotion,ambience,clock,units,mixer_feed,scene}.rs`, `crates/engine/sim-bridge/src/world.rs`, `crates/platform/sound-clips`, `crates/extensions/game-core/src/sound_feed.rs`. Tests: the same files, named in [Slices](#slices).
-Switch: none; the table runs on every run.
+The table runs on every run. [Clock-only sim](../../runtime/switches.md) can omit the mixer scene.
 
 ```mermaid
 flowchart LR
@@ -231,7 +231,11 @@ The tick driver runs a 30th phase, `sound`, owned by Rust, after the 29 (`sim_br
 
 A facial sequence of more than 24 tracks reads the blend's frame past its previous-value array; it stays `unimplemented!`.
 
-The frame service does no sim work. It hands the outbox and a read-only `Scene` to the host.
+The frame service advances the guest clock and class transitions and hands
+the outbox and a read-only `Scene` to the host. In [clock-only sim](../../runtime/switches.md)
+with no connected mixer, `Table::service` drains and counts the same events
+after the clock update. It omits the mixer's source gains, effects, reverb
+and local player lookup, including diagnostics for faults in those reads.
 
 ## Looping sounds
 
@@ -374,7 +378,9 @@ for the menu music ([the menu music fade](../native-render/ui/native-menus-overl
 
 A tag with flag bit 7 and a source with a spatial type (word 0 bits 24 to 27) keys its loop `tag | 0x6000`: one loop for every owner. The phase reads every live loop's tag and its sounds from the map before `step_loops` (`Snapshot::read_loop`).
 
-Each call that reaches a loop marks it touched (`Sounds::loop_touch`: retail stamps `+0x53` with the sound globals' frame byte `+0x7f`, `0x21a521`) and keeps the call's flag bit 1 (`+0x50` bit 1, `0x21abb0`). The phase, in a tick where a sound pass ran (the guest's object and dialogue passes set sound globals `+0x7e`, `0x18c121`, `0x22f843`, `0x248500`; retail tests it at `0x21b14d`, advances the frame stamp only then, `0x125cfa`, and the phase clears it as `0x125d0e` did), first frees every playing loop no call reached since the last such tick (`Sounds::free_unrefreshed_loops`, `0x21b0e0`'s first test at `0x21b163`, then `0x21b070`), unless flag bit 1 keeps it while a sound of it plays. A freed loop's sounds end with it: the loop owner's alive callback (`0x21bf00`, table `0x44a110`) answers no once the loop's datum is gone, so the next `step` ends each `OwnerGone` and no next segment starts. A vehicle or object that goes takes its loop and its sound with it, and a music loop that goes (the main menu's, once the map has started) does not play its long segment out beside the next loop's. The same holds for a loop `0x1257b0` deletes with its map. The callback's other test, the owner's companion row (`+0x54`, byte `+3` negative), is not kept with the companions. Object sounds (`0x18aa0a`, `0x18ab4b`) and the start layer's loops (`0x21d932`: ambience, music, a tag start's `Mode::Update` each walk) reach their loops every tick.
+Each call that reaches a loop marks it touched (`Sounds::loop_touch`: retail stamps `+0x53` with the sound globals' frame byte `+0x7f`, `0x21a521`) and keeps the call's flag bit 1 (`+0x50` bit 1, `0x21abb0`). The phase, in a tick where a sound pass ran (the guest's object and dialogue passes set sound globals `+0x7e`, `0x18c121`, `0x22f843`, `0x248500`; retail tests it at `0x21b14d`, advances the frame stamp only then, `0x125cfa`, and the phase clears it as `0x125d0e` did), first frees every playing loop no call reached since the last such tick (`Sounds::free_unrefreshed_loops`, `0x21b0e0`'s first test at `0x21b163`, then `0x21b070`), unless flag bit 1 keeps it while a sound of it plays. A freed loop's sounds end with it: the loop owner's alive callback (`0x21bf00`, table `0x44a110`) answers no once the loop's datum is gone, so the next `step` ends each `OwnerGone` and no next segment starts.
+
+A vehicle or object that goes takes its loop and its sound with it, and a music loop that goes (the main menu's, once the map has started) does not play its long segment out beside the next loop's. The same holds for a loop `0x1257b0` deletes with its map. The callback's other test, the owner's companion row (`+0x54`, byte `+3` negative), is not kept with the companions. Object sounds (`0x18aa0a`, `0x18ab4b`) and the start layer's loops (`0x21d932`: ambience, music, a tag start's `Mode::Update` each walk) reach their loops every tick.
 
 Tag readers with no state (`0x218c60` length, `0x218e50` mouth sample, `0x221810` class) stay guest code: they read tags only.
 

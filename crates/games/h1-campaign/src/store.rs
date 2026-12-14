@@ -87,7 +87,7 @@ impl Scripting {
         for (key, variant) in exports {
             let path = repo.path_of(&key, variant.as_deref());
             let bytes =
-                std::fs::read(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
+                hostfs::read(&path).map_err(|e| invalid(format!("{}: {e}", path.display())))?;
             scenarios.push(script_tables(&key, &bytes)?);
         }
         Self::new(h1_xbe, h2_xbe, &scenarios)

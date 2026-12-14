@@ -105,7 +105,7 @@ pub fn import_object_table(m: &(impl guest_layout::Mem + ?Sized), objects: &Mute
 
 /// The world's reads of the object table after a callout, over their own
 /// write watch (`crate::object_writes::ObjectReads`).
-static WORLD_READS: LazyLock<Mutex<crate::object_writes::ObjectReads>> =
+pub(crate) static WORLD_READS: LazyLock<Mutex<crate::object_writes::ObjectReads>> =
     LazyLock::new(|| Mutex::new(crate::object_writes::ObjectReads::new("sim-world objects")));
 
 /// [`import_object_table`] over a write watch (docs/engine/sim-objects/sim-rewrite-objects.md,
@@ -169,51 +169,7 @@ pub fn effects() -> SharedEffects {
     Arc::clone(&EFFECT_TABLE)
 }
 
-/// The shared Havok heap (docs/engine/sim-world/sim-world.md, "The physics heap").
-pub type SharedHeap = Arc<Mutex<Heap>>;
-
-/// The process's Havok heap.
-pub static HAVOK_HEAP: LazyLock<SharedHeap> = LazyLock::new(SharedHeap::default);
-
-pub fn lock_heap(h: &Mutex<Heap>) -> MutexGuard<'_, Heap> {
-    h.lock().unwrap_or_else(|e| e.into_inner())
-}
-
-/// Read the guest's Havok heap and the memory system's globals into
-/// `heap`. No heap reserved (base 0) is an empty heap; a base whose block
-/// faults or whose size word is not retail's is a bug in what wrote it.
-pub fn import_heap(m: &(impl guest_layout::Mem + ?Sized), heap: &Mutex<Heap>) {
-    let read = |at: u32, buf: &mut [u8]| m.read_bytes(at, buf).ok();
-    // Into the shared copy's own buffer: no megabyte allocated per import.
-    if lock_heap(heap).import_in_place(read).is_none() {
-        panic!("physics: the Havok heap at [{:#x}] is unreadable or not retail's size", sim_havok::heap::BASE_GLOBAL);
-    }
-}
-
-/// The Havok heap as the world's physics store. As with the objects, a
-/// restore puts the decoded heap in the shared copy and guest memory
-/// returns with the machine snapshot taken in the same call.
-pub struct PhysicsStore(pub SharedHeap);
-
-impl Store for PhysicsStore {
-    fn kind(&self) -> u16 {
-        kind::PHYSICS
-    }
-    fn version(&self) -> u16 {
-        Heap::VERSION
-    }
-    fn encode(&self) -> Vec<u8> {
-        lock_heap(&self.0).encode()
-    }
-    fn decode(&self, version: u16, body: &[u8]) -> Result<Box<dyn Any + Send>, RestoreError> {
-        Ok(Box::new(Heap::decode(version, body)?))
-    }
-    fn install(&mut self, state: Box<dyn Any + Send>) {
-        if let Ok(heap) = state.downcast::<Heap>() {
-            *lock_heap(&self.0) = *heap;
-        }
-    }
-}
+pub use crate::physics_store::PhysicsStore;
 
 /// The process's scripts section: the script runtime reads and commits its
 /// VM state here, and the world saves it ([`ScriptStore`]).
@@ -234,7 +190,7 @@ pub fn with_tables(sounds: Shared, objects: SharedObjects) -> World {
 /// A world that holds `sounds`, `objects` and `lights` as its stores, and a
 /// fresh players state.
 pub fn with_stores(sounds: Shared, objects: SharedObjects, lights: SharedLights) -> World {
-    with_all_stores(sounds, objects, lights, SharedScripts::default(), SharedHeap::default(), SharedEffects::default())
+    with_all_stores(sounds, objects, lights, SharedScripts::default(), Heap::default(), SharedEffects::default())
 }
 
 /// A world that holds every store: `sounds`, `objects`, `lights`,
@@ -244,7 +200,7 @@ pub fn with_all_stores(
     objects: SharedObjects,
     lights: SharedLights,
     scripts: SharedScripts,
-    heap: SharedHeap,
+    heap: Heap,
     effects: SharedEffects,
 ) -> World {
     let mut w = World::new(1);
@@ -256,7 +212,7 @@ pub fn with_all_stores(
     w.attach(Box::new(LightsStore(lights))).expect("a world without one takes the lights store");
     w.attach(Box::new(PlayersState::default())).expect("a world without one takes the players store");
     w.attach(Box::new(ObjectStore(objects))).expect("an empty world takes the objects store");
-    w.attach(Box::new(PhysicsStore(heap))).expect("a world without one takes the physics store");
+    w.attach(Box::new(PhysicsStore::new(heap))).expect("a world without one takes the physics store");
     w.attach(Box::new(SoundStore(sounds))).expect("a world without one takes the sound store");
     w.attach(Box::new(sim_world::ext::store::ExtStore)).expect("a world without one takes the extension store");
     // The small tick phases' stores (docs/engine/sim-world/sim-world.md, "The phase stores"):
@@ -278,15 +234,15 @@ pub fn with_all_stores(
     w
 }
 
-/// The process's world, over the process's tables ([`entries::SHARED`],
-/// [`HAVOK_HEAP`]) and a fresh object table, which [`objects`] reaches.
+/// The process's world holds the players and physics by value and shares
+/// the object, effect, sound, light and script tables with their adapters.
 pub static WORLD: LazyLock<Mutex<World>> = LazyLock::new(|| {
     Mutex::new(with_all_stores(
         Arc::clone(&entries::SHARED),
         Arc::clone(&OBJECT_TABLE),
         Arc::clone(&LIGHTS),
         Arc::clone(&SCRIPT_TABLE),
-        Arc::clone(&HAVOK_HEAP),
+        Heap::default(),
         Arc::clone(&EFFECT_TABLE),
     ))
 });
@@ -552,17 +508,15 @@ pub fn import_stores(stores: StoreSet, world: &mut World, m: &mut dyn guest_layo
         let _t = engine::seam_static!("world import lights", "read", "").time();
         crate::light_writes::import_watched(&mut *m, &LIGHTS);
     }
-    let m: &dyn guest_layout::memory::GuestMemory = &*m;
     if stores.contains(StoreId::Players) {
         import_players(world, m);
     }
     if stores.contains(StoreId::Ai) {
         let _t = engine::seam_static!("world import ai", "read", "").time();
-        import_ai(m);
+        import_ai(&*m);
     }
     if stores.contains(StoreId::Physics) {
-        let _t = engine::seam_static!("world import physics", "read", "").time();
-        import_heap(m, &HAVOK_HEAP);
+        world.get_mut::<PhysicsStore>().import(m);
     }
     // The game store's records and the inputs of the `World` rows: the
     // players' globals and the engine's are among the inputs, so a row that
@@ -884,13 +838,12 @@ mod tests {
         let mut bytes = vec![0; (HEADER + HEAP_SIZE) as usize];
         bytes[..4].copy_from_slice(&HEAP_SIZE.to_le_bytes());
         bytes[0x40] = 7;
-        let a = Arc::new(Mutex::new(Heap { globals: [0x0080_0000, 0, 2, 0, 0, 0, 0], bytes }));
-        let saved = with_all_stores(sounds(), SharedObjects::default(), SharedLights::default(), SharedScripts::default(), Arc::clone(&a), SharedEffects::default()).save();
-        let b = SharedHeap::default();
-        let mut world = with_all_stores(sounds(), SharedObjects::default(), SharedLights::default(), SharedScripts::default(), Arc::clone(&b), SharedEffects::default());
+        let a = Heap { globals: [0x0080_0000, 0, 2, 0, 0, 0, 0], bytes };
+        let saved = with_all_stores(sounds(), SharedObjects::default(), SharedLights::default(), SharedScripts::default(), a.clone(), SharedEffects::default()).save();
+        let mut world = with_table(sounds());
         assert_ne!(world.save(), saved);
         world.restore_into(&saved).unwrap();
-        assert_eq!(*lock_heap(&b), *lock_heap(&a));
+        assert_eq!(world.get::<PhysicsStore>().heap(), &a);
         assert_eq!(world.save(), saved);
     }
 }

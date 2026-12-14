@@ -2683,7 +2683,7 @@ mod tests {
     #[test]
     fn the_menu_camera_smooths_a_30_hz_sample_and_snaps_at_cuts() {
         let mut smoothing = MenuCamera::default();
-        let start = std::time::Instant::now();
+        let start = timeline::host_clock::Instant::now();
         let first = retail();
         let next = RenderCamera { position: [2.0, 2.0, 3.0], ..first };
         assert_eq!(smoothing.sample(Some((start, first)), 5, false), Some(first));
@@ -2716,7 +2716,7 @@ mod tests {
         vr_tuning::set(tuning);
         set_cinematic(false);
         set_menu(true);
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         let mut sample = Sample {
             draw_pose: pose(), local_pose: pose(), extent: DEFAULT_EXTENT, encoded: DEFAULT_EXTENT,
             generation: 0, overscan_degrees: 12.0, received_at: now, inset: None,
@@ -2761,7 +2761,7 @@ mod tests {
             encoded: DEFAULT_EXTENT,
             generation: 0,
             overscan_degrees: 12.0,
-            received_at: std::time::Instant::now(),
+            received_at: timeline::host_clock::Instant::now(),
             inset: None,
         }));
         set_menu(true);
@@ -2816,10 +2816,10 @@ mod tests {
             encoded: DEFAULT_EXTENT,
             generation: 3,
             overscan_degrees: 12.0,
-            received_at: std::time::Instant::now(),
+            received_at: timeline::host_clock::Instant::now(),
             inset: None,
         };
-        let first = std::time::Instant::now();
+        let first = timeline::host_clock::Instant::now();
         let drawn = Drawn {
             sample: sample(7),
             at: first,
@@ -3020,7 +3020,7 @@ mod tests {
             let h = deg.to_radians() * 0.5;
             [0.0, h.sin(), 0.0, h.cos()]
         };
-        let t0 = std::time::Instant::now();
+        let t0 = timeline::host_clock::Instant::now();
         let mut head = HeadSpeed::NONE;
         head.note(t0, turn(0.0));
         assert_eq!(head.speed, 0.0, "one sample has no speed");

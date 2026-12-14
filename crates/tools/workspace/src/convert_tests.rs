@@ -282,6 +282,34 @@ fn an_interrupted_run_resumes() {
 }
 
 #[test]
+fn a_missing_partial_output_retries_once_even_if_the_key_is_unchanged() {
+    let data = temp("lost-partial");
+    let p = package("converter = \"fake\"\n");
+    let mut conv = Fake::new(&data.join("out"), &ABC);
+    conv.fail = vec!["b".into(), "c".into()];
+    // A usable level can have rejected tags. Only b has such an output.
+    std::fs::create_dir_all(&conv.out).unwrap();
+    let level = conv.out.join("b");
+    std::fs::write(&level, b"level entry").unwrap();
+    assert_eq!(run(&data, &p, &conv, false).failed.len(), 2);
+    conv.take_ran();
+    assert_eq!(run(&data, &p, &conv, false).not_retried, 2);
+    assert!(conv.take_ran().is_empty());
+
+    std::fs::remove_file(level).unwrap();
+    let look = pending(&data, std::slice::from_ref(&p), &[&conv], &mut |_| {});
+    assert_eq!((look.held, look.not_retried, look.to_convert), (1, 1, 1));
+    assert!(conv.take_ran().is_empty());
+    let again = run(&data, &p, &conv, false);
+    assert_eq!(conv.take_ran(), ["b"]);
+    assert_eq!(again.failed.len(), 1);
+    // This failure produced nothing, so another boot must not spin.
+    assert_eq!(run(&data, &p, &conv, false).not_retried, 2);
+    assert!(conv.take_ran().is_empty());
+    let _ = std::fs::remove_dir_all(&data);
+}
+
+#[test]
 fn a_failed_unit_waits_for_a_new_key_or_force() {
     let data = temp("failed");
     let p = package("converter = \"fake\"\n");

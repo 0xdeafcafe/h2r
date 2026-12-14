@@ -319,7 +319,8 @@ mod gpu {
     /// current parse and joins them; a source not reached is made when
     /// it is asked for.
     pub struct Prewarm {
-        send: Option<mpsc::Sender<String>>,
+        send: Option<mpsc::Sender<Slot>>,
+        label: &'static str,
         stop: Arc<AtomicBool>,
         sent: HashSet<u128>,
         workers: Vec<background::Job<()>>,
@@ -330,26 +331,25 @@ mod gpu {
 
     impl Prewarm {
         /// `threads` workers making modules on `device` under `label`,
-        /// lowered as the loads are (`background::spawn`). With none,
+        /// at the load's priority (`background::spawn_load`). With none,
         /// [`Self::submit`] does nothing and every source is made by its
         /// first asker.
         pub fn start(device: &wgpu::Device, label: &'static str, threads: usize) -> Self {
             PREWARMING.fetch_add(1, Ordering::Relaxed);
-            let (send, receive) = mpsc::channel::<String>();
+            let (send, receive) = mpsc::channel::<Slot>();
             let receive = Arc::new(Mutex::new(receive));
             let stop = Arc::new(AtomicBool::new(false));
             let workers: Vec<_> = (0..threads)
                 .filter_map(|n| {
                     let (device, receive, stop) = (device.clone(), Arc::clone(&receive), Arc::clone(&stop));
-                    background::spawn(format!("shader modules {n}"), move || {
+                    background::spawn_load(format!("shader modules {n}"), move || {
                         let _scope = mem_watch::scope(WORKER_TAGS[n % WORKER_TAGS.len()]);
                         loop {
                             let next = receive.lock().unwrap_or_else(|e| e.into_inner()).recv();
-                            let Ok(source) = next else { break };
+                            let Ok(slot) = next else { break };
                             if stop.load(Ordering::Relaxed) {
                                 break;
                             }
-                            let slot = slot(&device, key(&source), &source, label);
                             let made = {
                                 let live = slot.module.lock().unwrap_or_else(|e| e.into_inner());
                                 live.as_ref().and_then(|cell| cell.get()).is_some()
@@ -362,14 +362,18 @@ mod gpu {
                     .ok()
                 })
                 .collect();
-            Self { send: (!workers.is_empty()).then_some(send), stop, sent: HashSet::new(), workers, device: device.clone() }
+            Self { send: (!workers.is_empty()).then_some(send), label, stop, sent: HashSet::new(), workers, device: device.clone() }
         }
 
         /// Queues `source` for a worker, once per prewarm.
-        pub fn submit(&mut self, source: String) {
+        pub fn submit(&mut self, source: impl AsRef<str>) {
             let Some(send) = &self.send else { return };
-            if self.sent.insert(key(&source)) {
-                let _ = send.send(source);
+            let source = source.as_ref();
+            let id = key(source);
+            if self.sent.insert(id) {
+                // The cache owns the one source copy. Workers receive a
+                // handle and never hash or copy that source again.
+                let _ = send.send(slot(&self.device, id, source, self.label));
             }
         }
 
@@ -473,7 +477,7 @@ mod tests {
         let mut prewarm = Prewarm::start(device, "test", 4);
         assert_eq!(prewarm.workers(), 4);
         for source in sources.iter().chain(&sources) {
-            prewarm.submit(source.clone());
+            prewarm.submit(source);
         }
         let _still_loading = Prewarm::start(device, "test", 0);
         prewarm.finish();
@@ -515,7 +519,7 @@ mod tests {
         let mut prewarm = Prewarm::start(device, "test", 4);
         let _still_loading = Prewarm::start(device, "test", 0);
         for source in &sources {
-            prewarm.submit(source.clone());
+            prewarm.submit(source);
         }
         // The second user asks at once, in reverse order, so its asks meet
         // the workers' makes in flight.
@@ -548,7 +552,7 @@ mod tests {
         let mut prewarm = Prewarm::start(device, "test", 0);
         assert_eq!(prewarm.workers(), 0);
         for source in &sources {
-            prewarm.submit(source.clone());
+            prewarm.submit(source);
         }
         drop(prewarm);
         for source in &sources {

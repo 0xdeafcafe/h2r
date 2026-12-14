@@ -58,6 +58,7 @@ import { easeAngle, mountedTurrets, pickTurret, type TurretAim } from "./turrets
 import { findTurrets, poseTurret, turretWant, type TurretObj } from "./turrets3d";
 import { BOOST, FLY_KEYS, MOUSE_LOOK, PAD_LOOK, TOUCH_LOOK, addMoves, anglesOf, approach, keyBoost, keyMove, lookStep, looksWith, moveIsIdle, padInput, pointerLook, speedLabel, speedStep, twoFingerMove, type FlyMove } from "./flycam";
 import { cameraFit, eyeView, followDistance, markerScale, orbitDirection, type Box3 } from "./camera";
+import { StaticShadow } from "./shadowcache";
 import { cutHeight, cutRange, meshRole, seeTargets, takesSeeThrough, type SeeMode } from "./cutaway";
 import { declutter, type TagIn, type TagState } from "./declutter";
 import { easeOutExpo, playableBounds, type CameraStart } from "./start";
@@ -118,6 +119,8 @@ interface PlayerObj {
   meter: SpeedMeter;
   /** How far the legs are turned from the aim to follow the movement (eased, radians). */
   legs: number;
+  /** The turn its legs and aim gave it last frame (`turn.rotation.y` is levelled in between). */
+  turnSeen: number;
   /** The last one-shot started on the model. */
   shotId: number;
   /** Whether they were alive at the last update (null: not seen yet). */
@@ -164,6 +167,11 @@ const CUT_OFF = 1e9;
 const FIRING = new THREE.Color(0xfff0b8);
 
 interface MarkObj { group: THREE.Group; mat: THREE.MeshBasicMaterial }
+
+/** The least time between frames drawn for ambient motion alone, ms (just under 30 a second). */
+const AMBIENT_FRAME_MS = 28;
+/** A turn smaller than this (radians) is not a change worth a frame. */
+const POSE_EPS = 2e-4;
 
 export class ViewerScene {
   readonly renderer: THREE.WebGLRenderer;
@@ -230,7 +238,7 @@ export class ViewerScene {
   texturesReady: Promise<void> = Promise.resolve();
   /** The scenario's placed objects (scenario3d.ts): what frames move by
    *  `find(kind, index)` or `apply(objects)`. */
-  readonly scenarioObjects = new ScenarioObjects(() => { this.dirty = true; });
+  readonly scenarioObjects = new ScenarioObjects(() => { this.dirty = true; this.shadowVersion++; });
   /** The frames' moved and gone scenario objects, applied to those. */
   private readonly frameObjects = new FrameObjects(this.scenarioObjects);
   private features: MapFeatures | null = null;
@@ -277,6 +285,13 @@ export class ViewerScene {
   /** Which zone is in play (viewer/zones.ts). */
   private zone = new ZoneFollower();
   private dirty = true;
+  /** Counts what changes the level's shadows (the sun's box, zones shown, pictures with holes in them, a new level). */
+  private shadowVersion = 0;
+  private staticShadow!: StaticShadow;
+  /** A model's clip moved on its own since the last draw: worth a frame at the ambient rate, not at once. */
+  private ambient = false;
+  /** When the last frame was drawn (performance.now()). */
+  private lastDrawAt = 0;
   /** The flycam while it is on (see flycam.ts); what to go back to is `saved`. */
   private fly: { yaw: number; pitch: number; vel: THREE.Vector3; keys: Set<string>; drag: boolean; moved: number; dist: number; saved: { pos: THREE.Vector3; target: THREE.Vector3 } } | null = null;
   private flySpeed = 1;
@@ -319,7 +334,7 @@ export class ViewerScene {
     scene.fog = new THREE.FogExp2(HAZE, 0.002);
     this.gradient = skyTexture();
     scene.background = this.gradient;
-    this.look = new LevelLook(scene, this.gradient, () => { this.dirty = true; });
+    this.look = new LevelLook(scene, this.gradient, () => { this.dirty = true; this.shadowVersion++; });
     const pmrem = new THREE.PMREMGenerator(renderer);
     scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environmentIntensity = 0.22;
@@ -333,6 +348,7 @@ export class ViewerScene {
     sun.shadow.radius = 3;
     scene.add(sun, sun.target);
     this.sun = sun;
+    this.staticShadow = new StaticShadow(renderer, sun, scene, this.camera);
     const fill = new THREE.DirectionalLight(0x9fc0ff, 0.25);
     fill.position.set(...gameToGl(-SUN_GAME[0], -SUN_GAME[1], 0.4));
     scene.add(fill);
@@ -476,12 +492,14 @@ export class ViewerScene {
             this.cutaway.attach(m, takesSeeThrough(role, vehicle), role === "machine" || vehicle ? "objects" : "level");
           }
           mesh.castShadow = solid;
+          if (solid && role === "level" && !vehicle) statics.push(mesh);
           mesh.receiveShadow = true;
           if (!aside) box.expandByObject(mesh);
         }
         for (const c of o.children) walk(c, path, aside, vehicle);
       };
       const used = new Set<THREE.Material>();
+      const statics: THREE.Mesh[] = [];
       let wet = false;
       root.updateWorldMatrix(true, true);
       walk(root, []);
@@ -494,6 +512,7 @@ export class ViewerScene {
       this.look.wet = wet;
       this.textures.adopt(pairs);
       this.scenarioObjects.adopt(root, this.textures);
+      this.staticShadow.setCasters([...statics, ...this.scenarioObjects.meshes()]);
       if (this.sweepEnabled) root.traverse(o => {
         const mesh = o as THREE.Mesh;
         if (mesh.isMesh) this.cutaway.attachShadow(mesh);
@@ -541,6 +560,7 @@ export class ViewerScene {
       for (const t of texturesSharing(p.texture, used)) { t.image = picture; t.needsUpdate = true; }
       this.textures.refresh();
       plasma.refresh();
+      this.shadowVersion++;
       this.dirty = true;
     }, { concurrency: PICTURES_AT_ONCE, stopped: () => this.disposed || gen !== this.mapGen, progress: this.onSurfaceProgress }).then(() => { if (gen === this.mapGen) mark("h2-viewer:textured"); });
   }
@@ -557,7 +577,7 @@ export class ViewerScene {
   }
 
   /** Surface pictures on (the default) or the flat class colours. */
-  setTextures(on: boolean) { if (this.textures.set(on)) this.dirty = true; }
+  setTextures(on: boolean) { if (this.textures.set(on)) { this.dirty = true; this.shadowVersion++; } }
   /** Whether the level has any pictures to turn off. */
   hasTextures(): boolean { return this.textures.has(); }
   /** The kinds of placed object the level has (scenario3d.ts's names). */
@@ -736,6 +756,8 @@ export class ViewerScene {
   }
 
   private clearMap() {
+    this.staticShadow?.setCasters([]);
+    this.shadowVersion++;
     if (!this.map) return;
     for (const t of this.mapTextures) {
       t.dispose();
@@ -819,6 +841,7 @@ export class ViewerScene {
   /** Sizes the lights, shadows, fog, ground and camera limits to a box
    *  (game coordinates). */
   private setBounds(b: Box3, real: boolean) {
+    this.shadowVersion++;
     this.bounds = this.frameBox = b;
     const fit = cameraFit(b, this.camera.fov, this.camera.aspect);
     const r = fit.radius;
@@ -1355,7 +1378,7 @@ export class ViewerScene {
     group.add(turn, ring, ray, label);
     this.scene.add(group);
     if (actor) el.classList.add("v3-label--ai");
-    p = { group, turn, body, arrow, ring, ray, rayMat, label, el, tag, plate, tagSize: null, damage: null, gun, colour, name, bot, biped: null, bipedUrl: null, weapon: null, weaponUrl: null, weaponName: null, actor, anim: new BipedAnim(), meter: new SpeedMeter(), legs: 0, shotId: 0, wasAlive: null, lastAlive: null };
+    p = { group, turn, body, arrow, ring, ray, rayMat, label, el, tag, plate, tagSize: null, damage: null, gun, colour, name, bot, biped: null, bipedUrl: null, weapon: null, weaponUrl: null, weaponName: null, actor, anim: new BipedAnim(), meter: new SpeedMeter(), legs: 0, turnSeen: NaN, shotId: 0, wasAlive: null, lastAlive: null };
     this.players.set(index, p);
     return p;
   }
@@ -1442,8 +1465,8 @@ export class ViewerScene {
       const shown = !!clip && (landing || st.shot === game?.state);
       if (st.shot && !shown) an.playOnce(clipFor(an.names, cls, st.shot), !landing && (game ? game.state !== "idle" : st.loop !== "idle"));
     }
-    an.update(dt);
-    this.dirty = true;
+    // A clip running on its own (a model standing at rest) is ambient motion: see update().
+    if (an.update(dt)) this.ambient = true;
   }
 
   /** Sits a rider in their seat: at the vehicle model's `seat_` node for
@@ -1463,8 +1486,11 @@ export class ViewerScene {
     const clip = clipFor(an.names, game?.cls ?? this.clipClass(s), state);
     if (!clip || !clip.endsWith(":" + state)) return false;
     ride.group.updateMatrixWorld(true);
-    node.getWorldPosition(p.group.position);
-    node.getWorldQuaternion(p.turn.quaternion);
+    const pos = p.group.position, rot = p.turn.quaternion;
+    const [px, py, pz, qx, qy, qz, qw] = [pos.x, pos.y, pos.z, rot.x, rot.y, rot.z, rot.w];
+    node.getWorldPosition(pos);
+    node.getWorldQuaternion(rot);
+    const moved = px !== pos.x || py !== pos.y || pz !== pos.z || qx !== rot.x || qy !== rot.y || qz !== rot.z || qw !== rot.w;
     p.turn.scale.setScalar(MODEL_SCALE);
     an.setLoopAt(clip, s.anim ? clipTime(s.anim.frame, (an.duration(clip) ?? 0) / 1000, true) : 0);
     // The head and gun turn from the seat towards the aim, as far as a body in a seat turns.
@@ -1472,8 +1498,8 @@ export class ViewerScene {
     const fwd = this.v3.set(1, 0, 0).applyQuaternion(p.turn.quaternion);
     const twist = wrapAngle(yaw - Math.atan2(-fwd.z, fwd.x));
     an.aim(pitch, Math.max(-MAX_TWIST / 2, Math.min(MAX_TWIST / 2, twist)));
-    an.update(dt);
-    this.dirty = true;
+    if (moved) this.dirty = true;
+    if (an.update(dt)) this.ambient = true;
     return true;
   }
 
@@ -1490,7 +1516,10 @@ export class ViewerScene {
     // (its own facing lags behind); a player's faces as they do, which is
     // their aim.
     const body = (p.actor && up ? yaw : s.yaw) + p.legs;
-    p.turn.rotation.y = yawToGl(body);
+    const turn = yawToGl(body);
+    // (The legs ease towards their heading for a while after a stop, by less than a pixel a frame.)
+    if (!(Math.abs(turn - p.turnSeen) <= POSE_EPS)) { this.dirty = true; p.turnSeen = turn; }
+    p.turn.rotation.y = turn;
     if (!up) { an.aim(0, 0); return; }
     const twist = wrapAngle(yaw - body);
     const aim = p.actor ? actorAim(pitch, twist) : { pitch, twist };
@@ -1851,7 +1880,9 @@ export class ViewerScene {
       this.m4.makeBasis(this.v0.set(...b.x), this.v1.set(...b.y), this.v2.set(...b.z));
       const g = o.group, q = g.quaternion, qx = q.x, qy = q.y, qz = q.z;
       q.setFromRotationMatrix(this.m4);
-      if (g.position.x !== x || g.position.y !== y || g.position.z !== z || g.scale.x !== k || q.x !== qx || q.y !== qy || q.z !== qz) this.dirty = true;
+      // (A resting vehicle's orientation can flip in its last digit from frame to frame.)
+      const e = 1e-6;
+      if (Math.abs(g.position.x - x) > e || Math.abs(g.position.y - y) > e || Math.abs(g.position.z - z) > e || g.scale.x !== k || Math.abs(q.x - qx) > e || Math.abs(q.y - qy) > e || Math.abs(q.z - qz) > e) this.dirty = true;
       g.position.set(x, y, z);
       g.scale.setScalar(k);
       g.visible = this.insideReveal(g.position);
@@ -1925,7 +1956,9 @@ export class ViewerScene {
       const { height, scale: k } = bipedSize(p.biped?.height, p.actor);
       const yaw = yawToGl(s.yaw);
       const wasVisible = g.visible;
-      if (g.position.x !== x || g.position.y !== y || g.position.z !== z || turn.scale.x !== k || turn.rotation.y !== yaw) this.dirty = true;
+      // (A model's turn is set below, by its legs and aim, and tells when it changes itself.)
+      const modelled = !!p.biped?.animator && !this.opts.reducedMotion;
+      if (g.position.x !== x || g.position.y !== y || g.position.z !== z || turn.scale.x !== k || (!modelled && turn.rotation.y !== yaw)) this.dirty = true;
       g.position.set(x, y, z);
       const revealed = this.insideReveal(g.position);
       // Markers and labels can locate players as soon as the camera is
@@ -2062,9 +2095,15 @@ export class ViewerScene {
     // The water's ripples and the weather move by themselves.
     // (Held still when motion is reduced, but the weather still follows the view.)
     const moving = this.look.animate(this.opts.reducedMotion ? 0 : now / 1000, this.controls.target, this.camera.position.distanceTo(this.controls.target));
-    if (moving && !this.opts.reducedMotion) this.dirty = true;
+    // Ambient motion alone (water, weather, scrolling plasma, spawner
+    // pulses, models at rest breathing) redraws at about 30 a second, as the
+    // game's own clips are authored: paused, the view would otherwise draw,
+    // shadows and occlusion included, at the display's rate for that.
+    // Anything else that changed draws that frame as ever.
+    if ((moving || this.ambient) && !this.opts.reducedMotion && (this.dirty || performance.now() - this.lastDrawAt >= AMBIENT_FRAME_MS)) this.dirty = true;
     if ((!this.dirty && !this.tagsPending) || this.curtain) return;
-    this.dirty = false;
+    this.dirty = this.ambient = false;
+    this.lastDrawAt = performance.now();
     this.draw(dt, now);
   }
 
@@ -2080,8 +2119,13 @@ export class ViewerScene {
     this.scene.updateMatrixWorld();
     this.scene.matrixWorldAutoUpdate = false;
     try {
-      if (this.composer && this.aoWanted) this.composer.render();
-      else this.renderer.render(this.scene, this.camera);
+      this.staticShadow.begin(`${this.shadowVersion}|${this.cutPlane.constant}|${this.cutaway.revealKey()}`);
+      try {
+        if (this.composer && this.aoWanted) this.composer.render();
+        else this.renderer.render(this.scene, this.camera);
+      } finally {
+        this.staticShadow.end();
+      }
       this.labels.render(this.scene, this.camera);
       this.layoutTags(now);
     } finally {
@@ -2172,6 +2216,7 @@ export class ViewerScene {
     this.projectiles.dispose();
     this.filmWorld.dispose();
     this.cutaway.dispose();
+    this.staticShadow.dispose();
     this.library.dispose();
     this.look.dispose();
     disposeTree(this.scene);

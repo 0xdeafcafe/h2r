@@ -439,6 +439,8 @@ Halo's painted cloud layer is a mask times a tile: the mask, once over the dome,
                                                   └───────────────────────────────────────────────┘
 ```
 
+#### The painted shape
+
 | Step | How | Code |
 |---|---|---|
 | Capture | `Walk::paint_cube` replays the view's sky stages into a cube of 512² faces through the probe's face cameras, as the sky cube does, cleared to black, under `clouds::paint_scope`: the sky's objects stage then draws only its draws with a fade band (the parts the tag's `painted_clouds` lists, `PlannedDraw::sky_fade`), each with the band `PAINT_BAND` (past the zenith, so whole at every elevation), and no other sky stage draws. A texel holds what the painting adds to the sky there: the mask times the tile, times its alpha, at the tile's scroll that frame. All six faces on the first frame and a cut, then one a frame in turn with its levels. The level groups and the numbers' group are made with the cube (`Mips::kept_groups`), so a frame's redraw makes nothing | `Walk::paint_cube`, `Walk::cube_faces`, `ObjectsPass::mirrored_packets`, `PaintCube::due`, `PaintCube::finish` |

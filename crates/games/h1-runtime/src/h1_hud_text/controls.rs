@@ -7,7 +7,8 @@ use guest_layout::points::{HS_UNUSED_EVALUATOR, HUD_SENSOR_DRAW};
 use hooks::{Builder, Flow};
 
 use h1_contract::hud::{
-    COMPONENT_START, CONTROL_FLAGS, SENSOR, WIDGET_CONTROL_SIZE, WIDGET_CONTROLS,
+    COMPONENT_START, CONTROL_FLAGS, CROSSHAIR, HEALTH, SENSOR, SHIELD, WIDGET_CONTROL_SIZE,
+    WIDGET_CONTROLS,
 };
 use h1_contract::hud_builtins::{CONTROL_BUILTINS, SCENARIO_HELP_BUILTIN};
 
@@ -83,7 +84,20 @@ pub fn widget_control(
     Ok(None)
 }
 
-fn widget_hidden(mem: &dyn GuestMemory, state: u32) -> Result<bool, MemFault> {
+/// The stored mask names the components that must all be hidden. The
+/// component blink bits never change visibility. Reticles can belong to
+/// weapons, but the unit HUD's generic names like "meter" cannot.
+fn hidden(flags: u32, mask: u32, input: u8, weapon: bool) -> bool {
+    if weapon && mask != CROSSHAIR {
+        return false;
+    }
+    // A copied shield meter retains its original name when used as a
+    // health strip. Its first input is body vitality (17).
+    let mask = if mask == SHIELD && input == 17 { HEALTH } else { mask };
+    mask != 0 && flags & mask == mask
+}
+
+fn widget_hidden(mem: &dyn GuestMemory, widget: u32, weapon: bool) -> Result<bool, MemFault> {
     let Some(tag) = mission_hud(mem)? else {
         return Ok(false);
     };
@@ -91,10 +105,10 @@ fn widget_hidden(mem: &dyn GuestMemory, state: u32) -> Result<bool, MemFault> {
     if flags == 0 {
         return Ok(false);
     }
-    let Some(entry) = widget_control(mem, tag, mem.u32(state - 8)?)? else {
+    let Some(entry) = widget_control(mem, tag, mem.u32(widget)?)? else {
         return Ok(false);
     };
-    Ok(flags & mem.u32(entry + 4)? != 0)
+    Ok(hidden(flags, mem.u32(entry + 4)?, mem.u8(widget + 4)?, weapon))
 }
 
 fn sensor_hidden(mem: &dyn GuestMemory) -> Result<bool, MemFault> {
@@ -115,8 +129,7 @@ impl render_bridge::native_hud::seam::Seam for ControlsSeam {
         mem: &dyn GuestMemory,
         at: &render_bridge::native_hud::seam::At,
     ) -> Result<Option<bool>, MemFault> {
-        // The widget's state (`+8`) is the guest gate's argument.
-        Ok(widget_hidden(mem, at.widget + 8).unwrap_or(false).then_some(false))
+        Ok(widget_hidden(mem, at.widget, at.weapon.is_some())?.then_some(false))
     }
 }
 
@@ -177,6 +190,31 @@ pub fn register(b: &mut Builder) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tutorial_reveals_each_instrument_on_its_own_cue() {
+        // a10's tutorial_setup, tutorial_hud_health, tutorial_hud_shield
+        // and the post-bridge motion tracker lesson, in script order.
+        for (flags, health, shield, tracker, inventory) in [
+            (0x55, true, true, true, true),
+            (0x56, false, true, true, true),
+            (0x54, false, true, true, true),
+            (0x14, false, true, true, true),
+            (0x18, false, false, true, false),
+            (0x10, false, false, true, false),
+            (0, false, false, false, false),
+        ] {
+            assert_eq!(hidden(flags, HEALTH, 17, false), health);
+            assert_eq!(hidden(flags, SHIELD, 17, false), health);
+            for input in [0, 16, 22] {
+                assert_eq!(hidden(flags, SHIELD, input, false), shield);
+            }
+            assert_eq!(hidden(flags, SENSOR, 0, false), tracker);
+            assert_eq!(hidden(flags, SHIELD | SENSOR, 20, false), inventory);
+            assert!(!hidden(flags, SHIELD, 0, true));
+            assert_eq!(hidden(flags, CROSSHAIR, 0, true), flags & CROSSHAIR != 0);
+        }
+    }
 
     #[test]
     fn shown_and_blink_bits_change_independently() {

@@ -249,6 +249,7 @@ pub mod showcase_gpu;
 #[cfg(feature = "gpu")]
 pub mod stage_images;
 pub mod sun_casters;
+pub mod surface_fog;
 pub mod sky_bodies;
 pub mod sky_far;
 pub mod sky_far_layer;

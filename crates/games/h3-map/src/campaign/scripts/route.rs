@@ -18,6 +18,10 @@ pub struct Objective {
     pub save: bool,
 }
 
+#[path = "ambush.rs"]
+mod ambush;
+pub use ambush::Ambush;
+
 #[path = "grunt_camp.rs"]
 mod camp;
 pub use camp::GruntCamp;
@@ -43,6 +47,12 @@ pub struct JungleRoute {
     pub substation_entrance: Wait,
     /// Dock, mid and ridge controls in source order.
     pub substation: Vec<JungleObjective>,
+    /// The mission thread wakes Path B at insertion six.
+    pub path_b_entrance: Wait,
+    /// Seven controls through the two Jackal draws.
+    pub path_b: Vec<JungleObjective>,
+    /// Separate mission dispatch and the shared approach to the dam.
+    pub ambush: Ambush,
 }
 
 // Both encounter threads use the same direct diagnostic and assignment
@@ -274,6 +284,29 @@ fn substation_steps<R: Read + Seek>(
     direct_steps(map, volumes, body, global, "ss", &[21,34,41,44,53,57,62,68,73,77])
 }
 
+fn path_b_steps<R: Read + Seek>(
+    map: &H3Map<R>, volumes: &[Struct], body: &[Expr], p: &Program,
+) -> Result<Vec<JungleObjective>> {
+    let global = p.globals.iter().position(|g|
+        g.name == "g_pb_obj_control" && g.root.short() == Some(0)
+    ).ok_or_else(|| invalid("missing Path B control"))?;
+    let saves = body.iter().enumerate().filter_map(|(i, e)|
+        (e.builtin("game_save") && e.args.is_empty()).then_some(i));
+    if body.len() != 44 || !saves.eq([2, 18, 27, 35, 43])
+        || !body[10].wakes(p.script("ai_pb_jackal_spawn", "dormant")?)
+        || !body[11].builtin("sleep") || body[11].arg(0)?.short() != Some(1)
+        || !body[19].builtin("ai_set_objective")
+        || !body[19].arg(0)?.named("gr_ss_covenant")
+        || !body[19].arg(1)?.named("obj_pb_covenant")
+        || !body[23].arg(0)?.named("010_61_path_b_mid")
+        || !body[31].arg(0)?.named("010_62_path_b_end")
+        || body.iter().flat_map(Expr::walk).filter(|e| e.builtin("sleep_until")).count() != 7
+    {
+        return Err(invalid("unexpected Path B entry or checkpoint order"));
+    }
+    direct_steps(map, volumes, body, global, "pb", &[15, 20, 24, 28, 32, 36, 40])
+}
+
 fn direct_steps<R: Read + Seek>(
     map: &H3Map<R>, volumes: &[Struct], body: &[Expr], global: usize, prefix: &str, indices: &[usize],
 ) -> Result<Vec<JungleObjective>> {
@@ -287,8 +320,12 @@ fn direct_steps<R: Read + Seek>(
         let target = test.arg(0)?;
         let Kind::Literal(word) = target.kind else { return Err(bad()) };
         let index = (word >> 16) as usize;
-        let set = &body[at + 1];
-        let debug = &body[at + 2];
+        // Path B prints first. Path A and Substation assign first.
+        let (set, debug) = if prefix == "pb" {
+            (&body[at + 2], &body[at + 1])
+        } else {
+            (&body[at + 1], &body[at + 2])
+        };
         if !wait.builtin("sleep_until") || wait.args.len() != 1
             || !test.builtin("volume_test_players") || test.args.len() != 1
             || target.ty != "trigger_volume" || !target.named(&name)
@@ -371,6 +408,11 @@ impl OpeningScripts {
             map, volumes, main, self.insertion_global, i + 6, station, 5, "tv_enc_substation",
         )?;
         let substation = substation_steps(map, volumes, &p.scripts[station].root.args, p)?;
+        let path = p.script("enc_path_b", "dormant")?;
+        let path_b_entrance = insertion_gate(
+            map, volumes, main, self.insertion_global, i + 8, path, 6, "tv_enc_path_b",
+        )?;
+        let path_b = path_b_steps(map, volumes, &p.scripts[path].root.args, p)?;
         let body = &p.scripts[next].root.args;
         let stop = position(body, "first Jungle Walk placement", |e| {
             e.builtin("ai_place")
@@ -403,6 +445,9 @@ impl OpeningScripts {
             path_a,
             substation_entrance,
             substation,
+            path_b_entrance,
+            path_b,
+            ambush: ambush::read(map, volumes, self, main, i + 10)?,
         })
     }
 }

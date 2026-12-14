@@ -126,6 +126,7 @@ pub(super) struct Span {
     pub start: u32,
     pub len: u32,
     pub rights: u32,
+    pub prefix: &'static str,
     pub offsets: VecDeque<u32>,
 }
 
@@ -169,6 +170,7 @@ pub(super) fn group(insns: &[IrInsn], selectors: &BTreeSet<u32>) -> Option<Span>
         start: lo as u32,
         len: (hi - lo) as u32,
         rights: run.iter().fold(0, |r, s| r | s.rights),
+        prefix: if run.len() == 2 { "H2_PAIR" } else { "H2_SPAN" },
         offsets: run.iter().map(|s| (bounds(s).0 - lo) as u32).collect(),
     })
 }

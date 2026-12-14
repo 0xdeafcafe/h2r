@@ -39,7 +39,9 @@ pub const CUBE_SIDE: u32 = 64;
 pub const DISPLACEMENT_SCALE: f32 = 0.125;
 /// The vertex amplitude (water value 0): with [`WAVE_HEIGHT`] and
 /// [`WAVE_HEIGHT_AUX`] the crests rise at most about 0.12 world units.
-pub const AMPLITUDE: f32 = 0.05;
+// With equal UV scales, the shader divides by DISPLACEMENT_SCALE.
+// The preset's normalized amplitude is sqrt(2) / 10.
+pub const AMPLITUDE: f32 = std::f32::consts::SQRT_2 * 0.1 * DISPLACEMENT_SCALE;
 /// The depth below the surface every vertex takes (water value 1).
 pub const DEPTH: f32 = 4.0;
 pub const WAVE_HEIGHT: f32 = 0.6;
@@ -384,7 +386,7 @@ pub fn make(first_key: u64) -> Style {
 /// The most the crests rise, times 10, as `water.wgsl`'s vertex stage
 /// works it out for the foam (`top`), on full shape.
 fn crest_top_x10(range: &[f32; 3]) -> f32 {
-    10.0 * 0.5 * AMPLITUDE * range[2] * (WAVE_HEIGHT + WAVE_HEIGHT_AUX) / DISPLACEMENT_SCALE.sqrt()
+    10.0 * 0.5 * AMPLITUDE * range[2] * (WAVE_HEIGHT + WAVE_HEIGHT_AUX) / DISPLACEMENT_SCALE
 }
 
 #[cfg(test)]
@@ -467,8 +469,10 @@ mod tests {
     fn the_crests_rise_a_little_and_foam() {
         let s = make(0);
         let p = &s.look.params;
-        let rise = 0.5 * p[q::DISPLACEMENT_RANGE + 2] * (p[q::WAVE_HEIGHT] + p[q::WAVE_HEIGHT_AUX]) * s.water[0] / p[q::DISPLACEMENT_XFORM].sqrt();
-        assert!((0.05..0.25).contains(&rise), "crests rise {rise} units");
+        let scale = (p[q::DISPLACEMENT_XFORM] * p[q::DISPLACEMENT_XFORM + 1]).abs().sqrt();
+        let rise = 0.5 * p[q::DISPLACEMENT_RANGE + 2] * (p[q::WAVE_HEIGHT] + p[q::WAVE_HEIGHT_AUX]) * s.water[0] / scale;
+        assert!((rise - 0.120_208_15).abs() < 1e-6, "crests rise {rise} units");
+        assert!((p[q::FOAM_HEIGHT] - FOAM_START * 10.0 * rise).abs() < 1e-6);
         assert!(p[q::FOAM_HEIGHT] > 0.0 && p[q::FOAM_HEIGHT] < 10.0 * rise);
         assert_eq!(s.look.options.foam, 1);
         assert_eq!(s.look.options.refraction, 1);

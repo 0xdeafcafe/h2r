@@ -128,6 +128,8 @@ pub mod record_callees;
 pub mod record_close;
 pub mod sim_tick;
 pub mod store_stats;
+// Guest address to system and name, for the nested timing by call target.
+pub mod guest_owner;
 pub mod countdown_requests;
 pub mod hs_update;
 pub mod ai_update;
@@ -142,6 +144,8 @@ pub mod tick_poses;
 pub mod native_cache_flush;
 #[cfg(feature = "runtime-glue")]
 pub mod sim_physics;
+#[cfg(feature = "runtime-glue")]
+pub mod voice_transform;
 
 // The guest boundary and the named points live in guest-layout
 // (docs/dev/crate-structure.md, S2); other crates name them there.

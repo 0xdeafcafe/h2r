@@ -402,7 +402,7 @@ const CHOICES: MethodDef = def(
     "What the field panel's pick dialog lists for a field (fields::picker): an enum's named values (`values`); a switches field's bits, named or not, and whether each is on (`bits`); a tag reference's kinds and every tag it takes, with no cap (`kinds`, `tags`); or how an unnamed value can be shown (`views`, `shown`). `query` narrows values and tags as the dialog's search box does (words of the name, or of group:name); `kind` (a group code) narrows tags as the dialog's Kind row does; `limit` cuts the tags and sets `truncated`",
     r#"{"tag":"string|integer","path":"string (a tag.set path)","query?":"string","kind?":"string (a group code)","limit?":"integer"}"#,
     r#"{"values?":"[{value,name}]","bits?":"[{bit,name,label,on}]","kinds?":"[{group,name}]","tags?":"[{id,group,name}]","truncated?":"boolean","views?":"[{id,name}]","shown?":"string"}"#,
-    r#"{"tag":"itmc","path":"+0xa"}"#,
+    r#"{"tag":"itmc","path":"entries[0].object"}"#,
 );
 
 fn choices(app: &mut App, p: &P) -> Reply {

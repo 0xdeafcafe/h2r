@@ -1,9 +1,11 @@
 //! Floodgate's opening actor branch and the first distance scene.
-//! Only direct statements before either branch's first AI predicate
-//! can be scheduled without the source AI objective and task system.
+//! The distance reinforcement uses a verified pair of isolated tasks.
 use super::*;
 use crate::FourCc;
 use crate::campaign::scripts::Program;
+#[path = "squads_distance.rs"]
+pub(super) mod distance;
+pub use distance::Distance;
 #[path = "squads_waves.rs"]
 mod waves;
 pub use waves::{Wave, WorkertownWaves};
@@ -11,7 +13,10 @@ pub use waves::{Wave, WorkertownWaves};
 mod warehouse;
 #[path = "squads_floodgate.rs"]
 mod floodgate;
-pub use floodgate::{CombatWaves, read_floodgate_combat, FloodWave, PureStep, PureWaves, read_floodgate_wave, read_lakebed_pure};
+pub use floodgate::{
+    CombatWaves, FloodWave, PureStep, PureWaves, WorkertownExit, read_floodgate_combat,
+    read_floodgate_wave, read_lakebed_pure, read_workertown_exit,
+};
 pub use warehouse::{WarehouseRoom, read_warehouse_room};
 
 /// The actor placements reachable from the direct Workertown insertion.
@@ -23,6 +28,8 @@ pub struct Workertown {
     pub actors: Allies,
     /// Authored pause between the two distance-scene squads in ticks.
     pub delay: i16,
+    /// One-shot counted repeat of the existing distance Flood squad.
+    pub distance: Distance,
     /// Authored statements after the solo branch, in script order.
     pub waves: Vec<Wave>,
 }
@@ -173,7 +180,9 @@ pub fn read_workertown_waves<R: Read + Seek>(
             }
         }
     }
+    let distance = distance::read(map, &mission.scenario.root, &program)?;
     Ok(Workertown {
+        distance,
         waves,
         program,
         actors,

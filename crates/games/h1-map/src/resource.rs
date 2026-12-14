@@ -11,6 +11,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use hostfs::PathExt as _;
 use crate::format::*;
 use crate::{Error, Result};
 
@@ -317,7 +318,7 @@ impl ResourceMaps {
     pub fn has(&self, kind: ResourceKind) -> bool {
         match &self.slots[kind.slot()].source {
             Source::None => false,
-            Source::Dir(p) => p.is_file(),
+            Source::Dir(p) => p.fs_is_file(),
             Source::Bytes(_) => true,
         }
     }
@@ -363,7 +364,7 @@ impl ResourceMaps {
                         kind.holds()
                     ));
                 }
-                Source::Dir(path) => std::fs::read(path).map_err(|e| {
+                Source::Dir(path) => hostfs::read(path).map_err(|e| {
                     if e.kind() == std::io::ErrorKind::NotFound {
                         format!(
                             "no {} in {}: this Custom Edition map keeps its {} there",

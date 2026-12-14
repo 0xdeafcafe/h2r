@@ -212,7 +212,6 @@ pub async fn impact_effects<H: Callout>(h: &mut H, entry: u32, position: u32, ve
     h.enter(b);
     let l = move |o: u32| b.wrapping_add(o);
     let [effect, object, kind, byte, location, forward, offset, weight] = args;
-    let _ = effect;
 
     // The point `vector * [45dc7c] + position` at `l(1c)`.
     {
@@ -230,7 +229,8 @@ pub async fn impact_effects<H: Callout>(h: &mut H, entry: u32, position: u32, ve
     }
     h.call(
         "biped impact handles 1883e0",
-        GuestCall::new(EFFECT_HANDLES).args([
+        // 188195 loads the first stack argument into EBX for 1883e0.
+        GuestCall::new(EFFECT_HANDLES).ebx(effect).args([
             0,
             position,
             surface,

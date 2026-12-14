@@ -150,31 +150,56 @@ overlay. The sandbox's `health` decides, not the biped:
   the build looks for the special type 5 shield first, then an ordinary
   `ammo_meter` on input 16 (the converted Halo 3 shield). A shield-driven
   mask alone gives no meter placement and the build reports an error.
-- The build appends one bitmap widget made from the shield meter's
-  (same state flags, anchor, flags) with the first input set to **17** (body),
-  special type 0 (the shield code of `0x22aff1` doesn't run), no effects,
-  drawing the energy sword's battery strip
-  (`disintegrator_meter` sequence 0, shader `ammo_meter`, template
-  `widget_legacy_meter`: fills where the bitmap's blue is below `hud_input1`,
-  so from the left as the body goes 0..1; fixed colours).
-- In every mode the strip's bottom sits `GAP` = 2 HUD pixels above the
-  shield meter's top. The converted Halo 3 HUD keeps the meter's top-centre
-  registration, centring the strip over the shield. In Halo 2 the strip
-  aligns with the meter's left edge at offsets (-1, -108) fullscreen,
-  (-1, -86) split. At 640 x 480 fullscreen the strip is x 47..138, y 336..343
-  and the visible shield meter x 47..129, y 346..370 (bitmap x 47..174,
-  y 346..377): no overlap, and 9 pixels longer than the shield band to the right.
+- The build appends two bitmap widgets made from the shield meter's (same
+  state flags, anchor, flags; special type 0 so the shield code of `0x22aff1`
+  doesn't run; no effects), the backing first and the fill over it:
 
-**Why it hides with the shield.** It is a widget of the same `nhdt`, drawn by
+  | Widget | Input | Shader | Bitmap |
+  |---|---|---|---|
+  | backing | 0 | `ui\hud\shaders\widget_gradient_flash` (the plain shader the masterchief grenade and motion tracker backgrounds draw through) | `<shield bitmap>_h1_health_backing` |
+  | fill | **17** (body) | `ui\hud\shaders\ammo_meter` (template `widget_legacy_meter`: fills where the bitmap's blue is below `hud_input1`, so from the left as the body goes 0..1; fixed colours) | `<shield bitmap>_h1_health_fill` |
+
+- **The strip spans the visible shield band.** The build
+  (`workspace::sandbox_health_strip`) reads the shield bitmap's image for
+  each distinct sequence the shield widget draws (fullscreen, and split
+  screen's), takes the band of texels whose alpha is at least
+  `BAND_ALPHA` (`0x80`), squashes the band's alpha to `METER_HEIGHT` = 6
+  rows (each row the mean of the source rows it covers), and writes two new
+  `bitm` tags, one linear `ARGB8888` image and one sequence per distinct
+  shield sequence (`tags::rgba_bitmap::argb8888_linear`, the `bitmap`
+  builder's encoder):
+
+  | Bitmap | Texel |
+  |---|---|
+  | fill | alpha the silhouette; blue the ramp, 0 at the left column rising by one step per column to `RAMP_MAX` = 254 at the right (below 255, so the right column fills at full health whether the shader's test is strict or not); red and green 0, since the shader adds a texel's green to its alpha on the filled side |
+  | backing | white, alpha the silhouette times `BACKING_ALPHA` / 255 (64) |
+
+  The strip is as wide as the band and carries the shield's cut corners at
+  its ends. At 640 x 480 fullscreen the band is x 47..129.
+- **Placement.** The widget's offset puts the strip's left edge on the
+  band's and its bottom `GAP` = 2 HUD pixels above the band's top row, for the
+  shield widget's registration (`sandbox_health_strip::place`): the offset
+  moves by `registration * (strip size - bitmap size) + band origin`. The
+  converted Halo 3 HUD keeps the meter's top-centre registration, so the strip
+  is centred on its band. The special shield's registration is the top left.
+- Sequences: the strip bitmaps' sequence `n` is the `n`th distinct shield
+  sequence in the order fullscreen, half, quarter; the widget's three
+  sequence fields point at it.
+- The two bitmaps are the build's own tags: `SandboxSource` serves them and
+  their pixels (`strip_bitmaps`, `strip_pixels`), they carry no low-detail
+  picture, and the shield bitmap's tag is read, never changed.
+
+**Why it hides with the shield.** Both are widgets of the same `nhdt`, drawn by
 the same `0x13a532` pass after HUD_SHOWN said yes, with the shield meter's
-state flags, so gate `0x13ac87` answers the same for both. Menus, pause,
+state flags, so gate `0x13ac87` answers the same for all three. Menus, pause,
 cinematics, Blind and death hide it, and it scales with split screen and the
 safe area. No hook is involved.
 
 **Where it exists.** In every build whose sandbox has `health: halo1`, with
 whatever player unit the sandbox names. A `health: halo2` build has none, a
 retail map under `H2_HEALTH_MODEL=halo1` has no meter. A `halo1` build whose
-store lacks the `disintegrator_meter` bitmap or the `ammo_meter` shader, or
+store lacks the shield meter's bitmap, the `ammo_meter` shader or the
+`widget_gradient_flash` shader, whose shield bitmap has no visible band or
 whose player `nhdt` has no shield meter, fails naming the tag (nothing
 falls back). The converter's own copy, for the converted cyborg, still
 skips the meter with `HUD: no health meter: ...` in the biped's report.
@@ -196,6 +221,7 @@ off leaves Halo 2's model everywhere.
 - each game start: `health: game start: Halo 1 model ...: no body regeneration; the health meter is in a converted Halo 1 map's HUD`
 - the first held regeneration of a game: `health: Halo 1 model: held a player's body at 0.412 (Halo 2 would have regenerated it to 0.430); said once per game`
 - each pack: `health: health pack: object 0x..., a player's body at 0.300, restored to full (Halo 1 model)`
+- a pack a body can't use: `health: health pack refused: object 0x..., a player's body at 1.000 (full or dead; the pack stays)`, once per body until a pack restores one (the game asks every tick the body stands on it)
 
 ## What the converter must write
 
@@ -210,10 +236,14 @@ the Halo 2 assets setting the player is Halo 2's biped.
 - `cargo xtask test -p game-core health`: the model switch and override, the
   hold rule, which objects are sampled, write-back, the log lines, and the
   hooks on a feature plan around stand-ins for the damage update and body restore.
-- `cargo xtask test -p workspace sandbox_health`: a Halo 2 biped under
-  `halo1` health gets the widget (input 17, the strip, 2 pixels above the
-  shield meter), a Halo 1 biped under `halo2` health loses it, a HUD no
-  player unit names is left alone, and add and remove are idempotent.
+- `cargo xtask test -p workspace sandbox_health` (invented shield image): a
+  Halo 2 biped under `halo1` health gets the backing and the fill (input 17,
+  2 pixels above the band), the strip is as wide as the band in both
+  sequences, the ramp rises monotonically, the alpha follows the shield's cut
+  corners, the Halo 3 top-centre registration is kept, a Halo 1 biped under
+  `halo2` health loses both, a HUD no player unit names is left alone, a
+  store lacking a tag the meter needs fails naming it, and add and remove
+  are idempotent.
 - `cargo xtask test -p h1-objects health_hud` (5, invented bytes and
   `ui\hud\masterchief`'s offsets): the health widget reads input 17, has no
   special type or effects, keeps every byte gate `0x13ac87` reads, overlaps
@@ -226,18 +256,20 @@ the Halo 2 assets setting the player is Halo 2's biped.
   interface, with the strip (92 x 8) 2 pixels above the shield meter (128 x 32).
 
 To check in a run: play a converted Halo 1 map; stderr shows
-`health: game start: Halo 1 model ...`; bottom left a thin strip sits 2
-pixels above the shield bar; take damage until the shield breaks, hide, and
+`health: game start: Halo 1 model ...`; bottom left a thin strip, as wide as
+the shield band and with its cut corners, sits 2 pixels above the shield bar
+with a dim backing behind its empty part; take damage until the shield breaks, hide, and
 the strip and body must **not** come back (stderr says `held a player's body
 at ...` once); the strip hides with the rest of the HUD. If it sits wrong,
-change `health_hud::GAP` or `offsets` and bump the converter version.
+change `health_hud::GAP` or the numbers in `health_hud` and bump `SANDBOX_BUILD_VERSION`.
 
 ## What's left
 
 | Item | State | Where |
 |---|---|---|
 | The hold is invisible: no flicker of the HUD or the recharging effect | needs a game run | `health.rs` |
-| The strip's look against the shield meter in fullscreen and split | needs a game run | `h1_objects::health_hud` |
+| The strip's look against the shield meter in fullscreen and split: its span, corners, backing and fill | needs a game run | `workspace::sandbox_health_strip` |
+| Whether `ammo_meter` shows the unfilled side (the backing is drawn either way) | needs a game run | `widget_legacy_meter` |
 | A health pack in a real level | none in retail maps; needs a converted map or a Forge-placed type 5 | `eqip` `+0x12c` |
 | Strip turns red when low, as Halo 1's did | open: the shader's colours are fixed | `widget_legacy_meter` |
 | Converted AI bodies regenerating | open: the character vitality block decides; the hold is for players | `health::hold` |

@@ -22,7 +22,10 @@ fn row(p: &CommandPoint) -> Result<Block> {
     Ok(b)
 }
 
-pub(super) fn append(root: &mut Block, groups: [(&str, u16, Vec<&CommandPoint>); 2]) -> Result<()> {
+pub(super) fn append<const N: usize>(
+    root: &mut Block,
+    groups: [(&str, u16, Vec<&CommandPoint>); N],
+) -> Result<()> {
     let bad = || invalid("unexpected campaign insertion point sets");
     let Some(FixupKind::Block {
         count: 1,
@@ -62,6 +65,6 @@ pub(super) fn append(root: &mut Block, groups: [(&str, u16, Vec<&CommandPoint>);
         )?);
     }
     *starts = crate::scenario::array(sets, 0x30);
-    *count = 3;
+    *count = 1 + N as u32;
     Ok(())
 }

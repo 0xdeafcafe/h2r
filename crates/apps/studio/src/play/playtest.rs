@@ -456,9 +456,22 @@ impl Play {
     }
 
     pub(super) fn finish_playtest(&mut self, app: &mut App) {
-        // A warm game's player goes to the editor camera first, while it is
-        // still paused; the answer to that move finishes the playtest again.
-        if app.pairing.play_state == PlayState::Warm
+        let warm = app.pairing.play_state == PlayState::Warm;
+        let held = app.pairing.held;
+        // A session pause blocks the startup ticks and the tick that executes
+        // the move. Queue Resume behind Stop even if Pause has yet to reply.
+        // A held simulation can process the move on its zero-tick frames.
+        let resume_kept = warm && !self.warm_placed && self.own_game() && !self.rests();
+        if !held && (self.paused || resume_kept) {
+            if let Some(why) = self.controls().resume {
+                self.waiting = Waiting::Idle;
+                app.error(why);
+                return;
+            }
+            self.resume();
+        }
+        // The move's answer finishes the playtest again.
+        if warm
             && !self.sandbox_preview
             && !std::mem::replace(&mut self.warm_placed, true)
             && let Some(destination) = self.play_destination(app)
@@ -469,7 +482,7 @@ impl Play {
             self.arm_spawn_wait();
             return;
         }
-        let event = if app.pairing.play_state == PlayState::Warm {
+        let event = if warm {
             WarmEvent::Resumed
         } else {
             WarmEvent::Ready
@@ -477,17 +490,9 @@ impl Play {
         // Finishing the automatic boot must not start a round. A subsequent
         // Play, including one waiting on a pending edit, must release it
         // even when the session itself was never paused.
-        let held = app.pairing.held;
         if held && self.own_game() && app.pairing.play_state != PlayState::Booting {
             app.pairing.view.choose(camera::Mode::Player, None);
             app.world_release();
-        } else if self.paused && !held {
-            if let Some(why) = self.controls().resume {
-                self.waiting = Waiting::Idle;
-                app.error(why);
-                return;
-            }
-            self.resume();
         } else if self.controller && !held {
             // The pause can expire while this connection still owns the claim.
             // A held start keeps it: the game resumes when its claim is

@@ -24,7 +24,7 @@
 # it is the point (forge, siege, superbounce).
 #
 # The fixed views render at 2560x1440, the others at 4x. H2_OPT=2 must match the
-# image's build. Use `h2` from $H2 or $PATH, with jq and Python 3.
+# image's build. Use `h2` from $H2 or $PATH, with jq.
 # The frames come from a scratch folder that is deleted on exit. The JPEGs
 # supply fallback art to scripts/readme-art.sh when a level has no clip
 # from scripts/readme-video.sh. Commit documentation shots only under
@@ -89,27 +89,18 @@ cleanup() {
 trap cleanup EXIT
 
 command -v jq >/dev/null || { echo "needs jq (brew install jq)" >&2; exit 1; }
-command -v python3 >/dev/null || { echo "needs Python 3" >&2; exit 1; }
 
 wait_for_agent() {
-  # Wait for creation of the socket, or for the game to exit.
-  python3 - "$1" "$serve_pid" <<'PYWAIT'
-import os, select, sys, time
-sock, pid = sys.argv[1:]
-queue = select.kqueue()
-directory = os.open(os.path.dirname(sock), os.O_RDONLY)
-queue.control([
-    select.kevent(directory, filter=select.KQ_FILTER_VNODE,
-                  flags=select.KQ_EV_ADD | select.KQ_EV_CLEAR, fflags=select.KQ_NOTE_WRITE),
-    select.kevent(int(pid), filter=select.KQ_FILTER_PROC,
-                  flags=select.KQ_EV_ADD, fflags=select.KQ_NOTE_EXIT),
-], 0)
-end = time.monotonic() + 600
-while not os.path.exists(sock):
-    events = queue.control(None, 2, max(0, end - time.monotonic()))
-    if not events or any(e.filter == select.KQ_FILTER_PROC for e in events):
-        sys.exit("no agent socket")
-PYWAIT
+  # Wait up to 600 seconds for creation of the socket, or for the game to exit.
+  local sock="$1" tries=0
+  while [[ ! -e "$sock" ]]; do
+    if ! kill -0 "$serve_pid" 2>/dev/null || (( tries >= 6000 )); then
+      echo "no agent socket" >&2
+      return 1
+    fi
+    sleep 0.1
+    tries=$((tries + 1))
+  done
 }
 
 # Open one level in a private workspace. Only the final image goes into Git.

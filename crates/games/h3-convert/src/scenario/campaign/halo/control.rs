@@ -14,24 +14,49 @@ use map::{FourCC, TagId};
 use std::collections::BTreeSet;
 use tags::repo::TagKey;
 
-pub(super) const OBJECTIVES: &str = "obj_halo_set";
+mod escape;
+
+pub(super) const THREADS_OUT: [&str; 3] = ["obj_halo_set", "120vc_arbiter_revives", "obj_exit_set"];
 const PAST: (&str, u16) = ("tv_boss_past_johnson", 251);
 const PROFILE: &str = "post_spark_fight";
 const FLAGS: [&str; 2] = ["control_room_player", "exit_run_player"];
-const SQUADS: [&str; 2] = ["monitor_boss_squad", "johnson_boss_squad"];
-const MACHINES: [&str; 4] = [
+const SQUADS: [&str; 4] = [
+    "monitor_boss_squad",
+    "johnson_boss_squad",
+    "arbiter_trench",
+    "343_spark_combat",
+];
+const MACHINES: [&str; 6] = [
     "monitor_boss_device",
     "monitor_boss_idle_device",
     "120_halo_large_door03",
     "control_room_door",
+    "120_halo_large_door01",
+    "120_halo_large_door02",
 ];
 
 pub(super) struct Room {
-    actors: [i16; 2],
-    machines: [u32; 3],
+    actors: [i16; 4],
+    machines: [u32; 5],
     equipment: [(TagId, String); 2],
     flags: [[usize; 4]; 2],
     profile: u32,
+}
+
+fn objectives(n: &mut Syntax, current: u32) -> usize {
+    let (objectives, start) = n.typed_call(0, "begin", 4);
+    let mut tail = delay(n, start, 30);
+    for (op, name, value) in [
+        (752, "objectives_finish_up_to", current),
+        (751, "objectives_show_up_to", current + 1),
+    ] {
+        let (call, arg) = n.typed_call(op, name, 4);
+        let value = n.push(8, 8, 9, u32::MAX, value);
+        n.link(tail, call);
+        n.link(arg, value);
+        tail = call;
+    }
+    objectives
 }
 
 impl Room {
@@ -41,9 +66,11 @@ impl Room {
         rows: &squads::Bindings<'_>,
         written: &BTreeSet<TagKey>,
     ) -> Result<Self> {
-        let mut machines = [0; 3];
-        for (i, index) in [1340, 1342, 1329].into_iter().enumerate() {
-            machines[i] = ascent::bind_machine(&mut dst.root, index, MACHINES[i])?;
+        let mut machines = [0; 5];
+        for (slot, (index, i)) in machines.iter_mut().zip([
+            (1340, 0), (1342, 1), (1329, 2), (1320, 4), (1328, 5),
+        ]) {
+            *slot = ascent::bind_machine(&mut dst.root, index, MACHINES[i])?;
         }
         let flags = table(&dst.root, 0x1e0, 0x38)?;
         for (prefix, group) in FLAGS.into_iter().zip(src.flags) {
@@ -77,11 +104,11 @@ impl Room {
                 .copied()
                 .ok_or_else(|| invalid("missing control room squad"))
         };
-        let actors = [actor(260)?, actor(259)?];
+        let actors = [actor(260)?, actor(259)?, actor(96)?, actor(218)?];
         for why in [
             "control room uses cinematic handoffs without video, dialogue, poses, scripted targeting or player damage effects",
             "the scripted Johnson damage effect uses ai_kill, without the source damage animation",
-            "activation ends at the post-fight handoff before the Arbiter branch and escape",
+            "escape uses fixed waits without voice durations and stops at the first door before hallway orders, encounters and the next zone",
         ] {
             dst.report.unmapped.push(Unmapped {
                 key: dst.key.clone(),
@@ -106,34 +133,22 @@ impl Room {
         door: u32,
         objective_slot: u32,
         names: &[&str],
-    ) -> Result<usize> {
+    ) -> Result<[usize; 3]> {
         if names.get(PAST.1 as usize) != Some(&PAST.0) {
             return Err(invalid("missing control room approach trigger"));
         }
-        let (objectives, start) = n.typed_call(0, "begin", 4);
-        let mut tail = delay(n, start, 30);
-        for (op, name, value) in [
-            (752, "objectives_finish_up_to", 0),
-            (751, "objectives_show_up_to", 1),
-        ] {
-            let (call, arg) = n.typed_call(op, name, 4);
-            let value = n.push(8, 8, 9, u32::MAX, value);
-            n.link(tail, call);
-            n.link(arg, value);
-            tail = call;
-        }
-        let [carrier, idle, large] = self.machines;
+        let [carrier, idle, large, first, second] = self.machines;
         let mut w = Writer {
             n,
             tail: opened,
             room: self,
-            machines: [carrier, idle, large, door],
+            machines: [carrier, idle, large, door, first, second],
         };
         w.sleep(30);
         w.device(2, 258, 0.);
         w.device(2, 254, 0.);
         w.handoff(0);
-        w.tail = fade::wake(w.n, w.tail, OBJECTIVES, objective_slot);
+        w.tail = fade::wake(w.n, w.tail, THREADS_OUT[0], objective_slot);
         w.device(3, 258, 0.);
         for (op, name, team, label) in [
             (309, "ai_allegiance", 2, "human"),
@@ -218,8 +233,8 @@ impl Room {
         w.actor(head, 0, 50);
         w.sleep(180);
         w.handoff(1);
-        w.device(3, 258, 0.);
-        Ok(objectives)
+        let revive = w.escape(objective_slot + 1);
+        Ok([objectives(n, 0), revive, objectives(n, 1)])
     }
 }
 
@@ -229,7 +244,7 @@ struct Writer<'a> {
     n: &'a mut Syntax,
     tail: usize,
     room: &'a Room,
-    machines: [u32; 4],
+    machines: [u32; 6],
 }
 
 impl Writer<'_> {
@@ -410,11 +425,18 @@ impl Writer<'_> {
 #[test]
 #[ignore = "requires the Xbox scripting catalogue"]
 fn disc_control_room_requires_three_real_depletions_and_both_recharges() {
+    for cooperative in [false, true] {
+        run_control_room(cooperative);
+    }
+}
+
+#[cfg(test)]
+fn run_control_room(cooperative: bool) {
     use hs::vm::mock::{Policy, RecordingEngine};
-    use hs::vm::{Cell, Pass, Vm, VmImage};
+    use hs::vm::{Cell, Pass, Vm, VmImage, VmState};
     let room = Room {
-        actors: [45, 46],
-        machines: [2, 3, 4],
+        actors: [45, 46, 47, 48],
+        machines: [2, 3, 4, 6, 7],
         equipment: [(TagId(1), "first".into()), (TagId(2), "second".into())],
         flags: [[32, 31, 30, 29], [59, 60, 61, 62]],
         profile: 9,
@@ -423,15 +445,17 @@ fn disc_control_room_requires_three_real_depletions_and_both_recharges() {
     let (begin, head) = n.typed_call(0, "begin", 4);
     let mut volumes = vec![""; 252];
     volumes[251] = PAST.0;
-    let objectives = room.emit(&mut n, head, 5, 1, &volumes).unwrap();
+    let roots = room.emit(&mut n, head, 5, 1, &volumes).unwrap();
     let mut scripts = Block::zeroed(0);
-    append_scripts(
-        &mut scripts,
-        vec![("control", 0, begin), (OBJECTIVES, 1, objectives)],
-    )
-    .unwrap();
+    let mut defs = vec![("control", 0, begin)];
+    for (name, root) in THREADS_OUT.into_iter().zip(roots) {
+        defs.push((name, 1, root));
+    }
+    append_scripts(&mut scripts, defs).unwrap();
+    let mut globals = Block::zeroed(0);
+    zero_shorts(&mut n, &mut globals, &["unused", GLOBALS[0], GLOBALS[1]]).unwrap();
     let mut root = Block::zeroed(0x3e0);
-    fade::install(&mut root, n, scripts, Block::zeroed(0));
+    fade::install(&mut root, n, scripts, globals);
     let scenario = fade::tests::decode(&root);
     // Two separate readiness waits surround the Johnson sequence.
     // Each checks both profile items for all four player slots.
@@ -451,16 +475,29 @@ fn disc_control_room_requires_three_real_depletions_and_both_recharges() {
     let mut host = RecordingEngine::new(Policy::Neutral);
     host.keep = 10000;
     let mut vm = Vm::new(&scenario, &catalog, &image);
+    let players = if cooperative { 2 } else { 1 };
     vm.bindings
-        .bind(38, Box::new(|_, _| Ok(Cell::from_short(2))));
+        .bind(38, Box::new(move |_, _| Ok(Cell::from_short(players))));
+    vm.bindings
+        .bind(569, Box::new(move |_, _| Ok(Cell::from_bool(cooperative))));
+    vm.bindings.bind(
+        326,
+        Box::new(|e, call| {
+            assert_eq!(call.arguments[0].short(), 48);
+            Ok(Cell::from_short(i16::from(e.game_time() < 1900)))
+        }),
+    );
     vm.bindings.bind(
         257,
         Box::new(|e, _| {
-            Ok(Cell(if e.game_time() < 100 {
-                0
-            } else {
-                1f32.to_bits()
-            }))
+            let position: f32 = match e.game_time() {
+                0..=99 => 0.,
+                100..=1999 => 1., // carrier, then room door still open
+                2000..=2099 => 0.,
+                2100..=2299 => 0.5, // escape door still moving
+                _ => 1.,
+            };
+            Ok(Cell(position.to_bits()))
         }),
     );
     vm.bindings
@@ -490,7 +527,7 @@ fn disc_control_room_requires_three_real_depletions_and_both_recharges() {
         }),
     );
     assert_eq!(vm.initialize(&mut host).unwrap(), Pass::Done);
-    for tick in 0..=1660 {
+    for tick in 0..=2350 {
         host.time = tick;
         assert_eq!(vm.update(&mut host), Pass::Done);
         assert!(vm.faults().is_empty(), "{:?}", vm.faults());
@@ -508,16 +545,55 @@ fn disc_control_room_requires_three_real_depletions_and_both_recharges() {
                 assert!(!host.counts.contains_key(&52));
                 assert!(!host.counts.contains_key(&250));
             }
+            1690 => {
+                let solo = u64::from(!cooperative);
+                assert_eq!(host.counts[&290], 2 + solo);
+                for op in [293, 317] {
+                    assert_eq!(host.counts.get(&op).copied().unwrap_or(0), solo);
+                }
+                assert_eq!(host.counts[&254], 6 + u64::from(cooperative));
+            }
+            1890 => {
+                assert_eq!(host.counts[&254], 7);
+                assert!(!host.counts.contains_key(&588));
+                assert_eq!(vm.global(CONTROL as usize).unwrap().short(), 0);
+            }
+            1950 => {
+                assert_eq!(host.counts[&588], 1);
+                assert_eq!(vm.global(CONTROL as usize).unwrap().short(), 70);
+                assert_eq!(host.counts[&256], 3);
+                assert_eq!(host.counts[&751], 1);
+            }
+            2050 | 2250 => {
+                assert_eq!(host.counts[&256], 4);
+                assert_eq!(host.counts[&254], 9);
+                assert_eq!(host.counts[&751], 2);
+                assert_eq!(host.counts[&752], 2);
+            }
             _ => {}
         }
+        if matches!(tick, 1800 | 1950 | 2190) {
+            let state = vm.export_state().encode();
+            vm.import_state(VmState::decode(&state).unwrap()).unwrap();
+        }
     }
-    assert_eq!(host.counts.get(&52), Some(&2));
-    assert_eq!(host.counts.get(&250), Some(&2));
+    assert_eq!(host.counts[&588], 1);
+    assert_eq!(host.counts[&254], 10);
+    assert_eq!(host.counts[&52], 2);
+    assert_eq!(host.counts[&250], players as u64);
+    let placements: Vec<_> = host.log.iter().filter(|c| c.index == 290)
+        .map(|c| c.arguments[0]).collect();
+    let expected: &[u32] = if cooperative { &[45, 46] } else { &[45, 46, 47] };
+    assert_eq!(placements, expected);
+    let changes: Vec<_> = host.log.iter().filter(|c| matches!(c.index, 751 | 752))
+        .map(|c| (c.index, c.arguments[0])).collect();
+    assert_eq!(changes, [(752, 0), (751, 1), (752, 1), (751, 2)]);
     let flags: Vec<_> = host
         .log
         .iter()
         .filter(|call| call.index == 105)
         .map(|call| call.arguments[1])
         .collect();
-    assert_eq!(flags, [32, 31, 59, 60]);
+    let expected: &[u32] = if cooperative { &[32, 31, 59, 60] } else { &[32, 59] };
+    assert_eq!(flags, expected);
 }

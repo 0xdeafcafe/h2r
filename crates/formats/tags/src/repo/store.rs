@@ -30,7 +30,8 @@ use super::format::{decode, encode};
 use super::{Error, LooseTag, RawRes, Result, TagKey, TagSource, hex, sha256};
 use map::{CacheType, FourCC, TagGroup};
 use std::collections::{BTreeMap, HashMap};
-use std::fs;
+use hostfs as fs;
+use hostfs::PathExt;
 use std::path::{Path, PathBuf};
 
 /// The bitmap group: its images index their map's low-detail region.
@@ -499,7 +500,7 @@ impl TagRepo {
         fs::create_dir_all(root.join("raw"))?;
         fs::create_dir_all(root.join("maps"))?;
         let marker = root.join("repo.txt");
-        if !marker.exists() {
+        if !marker.fs_exists() {
             fs::write(
                 &marker,
                 format!("{REPO_MAGIC}\nformat {}\n", super::format::VERSION),
@@ -678,7 +679,7 @@ impl TagRepo {
                 }
                 let v = hex(&sha256(&bytes)[..6]);
                 let path = self.path_of(&tag.key, Some(&v));
-                if !path.exists() {
+                if !path.fs_exists() {
                     write_atomic(&path, &bytes)?;
                 }
                 Ok(Stored::Variant(v))
@@ -695,7 +696,7 @@ impl TagRepo {
     pub fn has_raw(&self, raw: &RawRes) -> bool {
         match &self.count_raw {
             Some((seen, _)) => seen.contains(&raw.hex()),
-            None => self.raw_path(&raw.hex()).exists(),
+            None => self.raw_path(&raw.hex()).fs_exists(),
         }
     }
 
@@ -709,7 +710,7 @@ impl TagRepo {
             return Ok(h);
         }
         let p = self.raw_path(&h);
-        if !p.exists() {
+        if !p.fs_exists() {
             write_atomic(&p, bytes)?;
         }
         Ok(h)
@@ -802,7 +803,7 @@ impl TagRepo {
 
     /// Whether a map's manifest exists.
     pub fn has_manifest(&self, map: &str) -> bool {
-        self.root.join("maps").join(format!("{map}.txt")).is_file()
+        self.root.join("maps").join(format!("{map}.txt")).fs_is_file()
     }
 
     /// The extraction record, if the tree has one.
@@ -901,7 +902,7 @@ impl TagRepo {
                 let old = fs::read(self.path_of(key, None))?;
                 let h = hex(&sha256(&old)[..6]);
                 let p = self.path_of(key, Some(h.as_str()));
-                if !p.exists() {
+                if !p.fs_exists() {
                     write_atomic(&p, &old)?;
                 }
                 for (mi, ti) in readers {
@@ -1070,7 +1071,7 @@ impl TagRepo {
                 self.groups.push(*g);
             }
         }
-        if self.groups.len() != before || !self.root.join("groups.txt").exists() {
+        if self.groups.len() != before || !self.root.join("groups.txt").fs_exists() {
             let opt = |g: Option<FourCC>| g.map_or("-".to_owned(), group_ext);
             let text: String = self
                 .groups
@@ -1104,7 +1105,7 @@ impl TagRepo {
     /// whole of it for the first map).
     pub fn merge_strings(&mut self, strings: &[Option<String>]) -> Result<usize> {
         let path = self.root.join("strings.txt");
-        let have = if path.exists() {
+        let have = if path.fs_exists() {
             let old = self.strings()?;
             let n = old.iter().zip(strings).take_while(|(a, b)| a == b).count();
             strings[..n].to_vec()
@@ -1165,7 +1166,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     if let Some(d) = path.parent() {
         fs::create_dir_all(d)?;
     }
-    let tmp = path.with_extension(format!("tmp{}", std::process::id()));
+    let tmp = path.with_extension(format!("tmp{}", hostfs::tmp_id()));
     fs::write(&tmp, bytes)?;
     fs::rename(&tmp, path)?;
     Ok(())

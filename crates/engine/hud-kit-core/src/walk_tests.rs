@@ -7,7 +7,7 @@ use crate::walk::*;
 const FULL: Screen = Screen { window: [0, 0, 480, 640], frame: [36, 48, 444, 592], quarter: false };
 
 fn session() -> Session {
-    Session { user_state: false, engine: 1, clock: (30, 0.5), player_value: 0.75, user_value: 0.125 }
+    Session { user_state: false, engine: 1, clock: (30, 0.5), player_value: 0.75, user_value: 0.125, zoom: 8.0 }
 }
 
 fn art() -> Art {
@@ -250,6 +250,25 @@ fn an_input_reads_its_source_and_an_unknown_one_is_zero() {
     assert_eq!(inputs(&[0x30, 0x36, 0x38, 0x32], &r, Some(w), &s), [9.0, 0.25, 0.75, 75.0]);
     r[w + 0x20] = 1;
     assert_eq!(inputs(&[0x35, 0x37, 0x33, 0x39], &r, Some(w), &s), [1.0, 15.0, 0.0, 0.0]);
+}
+
+#[test]
+fn the_zoom_input_is_the_sessions_magnification() {
+    let r = record();
+    let mut s = session();
+    assert_eq!(inputs(&[ZOOM_INPUT, 0, 1, 0x2a], &r, None, &s), [8.0, 0.0, 1.0, 0.0]);
+    s.zoom = 1.0;
+    assert_eq!(inputs(&[0, 0, 0, ZOOM_INPUT], &r, Some(0x88), &s), [0.0, 0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_zoom_label_is_the_number_then_x() {
+    assert_eq!(zoom_text(2.0), "2x");
+    assert_eq!(zoom_text(8.0), "8x");
+    assert_eq!(zoom_text(10.0), "10x");
+    assert_eq!(zoom_text(2.5), "2.5x");
+    assert_eq!(zoom_text(7.999_9), "8x");
+    assert_eq!(zoom_text(1.0), "1x");
 }
 
 #[test]

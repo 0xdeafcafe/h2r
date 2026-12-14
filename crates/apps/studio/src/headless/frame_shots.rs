@@ -121,9 +121,14 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.scenario_link(), Some(0));
     assert!(rect(&h, "bench-scenario").is_some(), "the scenario's own lens");
     assert!(rect(&h, "viewport").is_some(), "Here is the map");
-    // The tools' place (its strip of tabs spans it) in the dock.
+    // Follow the tools rail. The drawer and pinned Imports can add
+    // ancestors without changing the width or position of this panel.
+    let mut rails = h.scene.windows.iter().filter_map(|w| w.name.strip_prefix("##dock-rail-"));
+    let path = rails.next().expect("the scenario tools rail").to_owned();
+    assert!(rails.next().is_none(), "the map tools share one rail");
+    let strip_name = format!("dock-strip-{path}");
     let panel_w = |h: &Headless| {
-        let strip = rect(h, "dock-strip-01").unwrap();
+        let strip = rect(h, &strip_name).expect("the strip above the tools");
         // The head over the tool, and the rail beside it.
         strip[2] - strip[0] + crate::ui::frame::docking::RAIL_W + crate::app::dock::GAP
     };
@@ -144,7 +149,7 @@ fn the_frame_screens_render_with_one_shape() {
         let label = format!("###level-tab-{}", job.label());
         assert!(h.controls.iter().any(|d| d.label.ends_with(&label)), "{} is on the rail", job.label());
     }
-    assert!(rect(&h, "dock-rail-01").is_some(), "the rail is beside the place's panel");
+    assert!(rect(&h, &format!("dock-rail-{path}")).is_some(), "the rail is beside the place's panel");
     h.step(&mut app, &click("###level-tab-Environment")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.level_tab(), Some(LevelTab::Environment), "a click on the rail picks the tool");
@@ -409,7 +414,7 @@ fn the_frame_screens_render_with_one_shape() {
     let link = app.frame.chain.current().expect("the placement's link");
     assert_eq!(link.address, first.address());
     assert_eq!(app.frame.chain.cursor, Some(1), "after the scenario");
-    let share = here_share(&h, "viewport", "dock-strip-01");
+    let share = here_share(&h, "viewport", &strip_name);
     assert!(share > 0.6, "Here at 75 %: World is wide, {share}");
 
     // A tag parks the World by default. Asking for it beside the form

@@ -35,6 +35,10 @@ impl Host for Effects {
         crate::native_effect_items::register(mem, bitmap, image)
     }
 
+    fn bitmap_name(&self, bitmap: u32) -> Option<String> {
+        crate::native_effect_items::bitmap_name(bitmap)
+    }
+
     fn publish(&self, _: &mut dyn GuestMemory, _: Producer, _: u32) {}
 
     fn finish(&self, _: &mut dyn GuestMemory, _: Producer) {}

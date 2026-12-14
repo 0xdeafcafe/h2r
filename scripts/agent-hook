@@ -1,0 +1,35 @@
+#!/bin/sh
+# scripts/agent-hook <subcommand> [args]: run the Go agent hooks and tools
+# (scripts/agenthooks; docs/dev/build-speed.md, "Agent hooks").
+#
+# Builds ~/Library/Caches/h2recomp/bin/h2-agenthooks when it is missing or
+# older than its sources. A hook subcommand passes (exit 0, nothing
+# printed) when Go is missing or the build fails, so a broken toolchain
+# never blocks an agent; the other subcommands fail loudly.
+here=$(cd "$(dirname "$0")" && pwd)
+mod="$here/agenthooks"
+bin="${H2_CACHE_DIR:-$HOME/Library/Caches/h2recomp}/bin/h2-agenthooks"
+PATH="$PATH:/opt/homebrew/bin:/usr/local/bin:/usr/local/go/bin"
+case "$1" in
+  cargo-guard|lane-no-wait|prune-after-build) soft=1 ;;
+  *) soft=0 ;;
+esac
+stale() {
+  [ ! -x "$bin" ] && return 0
+  [ -n "$(find "$mod" -type f \( -name '*.go' -o -name go.mod \) ! -name '*_test.go' -newer "$bin" 2>/dev/null | head -n 1)" ]
+}
+if stale && command -v go >/dev/null 2>&1; then
+  mkdir -p "$(dirname "$bin")" 2>/dev/null
+  tmp="$bin.$$"
+  if (cd "$mod" && go build -o "$tmp" . >/dev/null 2>&1); then
+    mv -f "$tmp" "$bin"
+  else
+    rm -f "$tmp"
+  fi
+fi
+if [ -x "$bin" ]; then
+  H2_SCRIPTS_DIR="$here" exec "$bin" "$@"
+fi
+[ "$soft" = 1 ] && exit 0
+echo "agent-hook: cannot build h2-agenthooks (is Go installed?)" >&2
+exit 1

@@ -34,7 +34,7 @@ A store level's category is its game's (`map_select::Category::of_game`): `categ
 
 A store level's map file is its game and stem (`halo3_zanzibar`, `halo1_beavercreek`; a campaign level's too, `halo1_a30`), so it is listed beside a Halo 2 map of the same name. The lobby, saves, films and the Live lists see that name ([asset-store.md](../../games/h1/asset-store.md#map-names)).
 
-Its row reads the name its entry holds, its pane the description, and its picture is the level's (`new_maps::store_packages`; Halo 3's come from the disc: [level-info.md](../../games/h3/level-info.md); Halo 1's name and description are `ui.map`'s, written by `h2 import halo1` from the Xbox disc, `h1_store_import::menu_cards`, and its picture is its rendered card, [level-cards.md](../../games/h1/level-cards.md)). A Halo 2 or Map Pack map reads its slot's own name, description and picture. A level with none is listed by its stem. Its team counts per game type are the converted scenario's.
+Its row reads the name its entry holds, its pane the description, and its picture is the level's (`new_maps::store_packages`; Halo 3's come from the disc: [level-info.md](../../games/h3/level-info.md); Halo 1's name and description are `ui.map`'s, written by `h2 import halo1` from the Xbox disc, `h1_import::import::menu_cards`, and its picture is its rendered card, [level-cards.md](../../games/h1/level-cards.md)). A Halo 2 or Map Pack map reads its slot's own name, description and picture. A level with none is listed by its stem. Its team counts per game type are the converted scenario's.
 
 The pregame picker opens the catalogue even with a single category. A full
 Mods category can show an overflow notice even when no mod fits.

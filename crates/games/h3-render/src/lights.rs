@@ -18,8 +18,8 @@
 //! dominant light apart (`xps_lightmap_halo3`: a clamped cosine of the
 //! dominant direction times its intensity). Where that light points at the
 //! sun the level's sky names ([`sky_sun`]), it is the sun, and under
-//! Dynamic the cascades shade it ([`SUN_SHARE`]); with a lit fraction of 1
-//! the texel is retail's.
+//! Dynamic we remove that share ([`SUN_SHARE`]) before adding the
+//! unoccluded sky light shaded by both live shadow maps.
 //!
 //! The view group (`standard.wgsl`'s group 0) holds the resources at
 //! [`BINDINGS`]: the light list ([`H3_LIGHTS`]), the sun's block, cascades
@@ -55,8 +55,8 @@ pub const WATER_MAX_LIGHTS: usize = 8;
 pub const BINDINGS: [u32; 8] = [4, 5, 6, 7, 8, 9, 10, 11];
 
 /// The light list's header bytes: `(count, live, 0, 0)` and the day's
-/// three words ([`crate::day::Day::words`]).
-const HEAD_BYTES: u64 = 64;
+/// three words ([`crate::day::Day::words`]) and the sky's direct irradiance.
+const HEAD_BYTES: u64 = 80;
 /// The light list buffer's bytes: the header and [`MAX_LIGHTS`] records.
 pub const H3_LIGHTS: u64 = HEAD_BYTES + (MAX_LIGHTS * std::mem::size_of::<GpuLight>()) as u64;
 
@@ -80,9 +80,14 @@ pub const SUN_SHARE: [f32; 2] = [0.80, 0.95];
 /// reads it with the list at a binding of its own (`h3::water`).
 pub const LIGHTS_CORE_WGSL: &str = include_str!("lights_core.wgsl");
 
-/// The lights' and the sun's WGSL: [`LIGHTS_CORE_WGSL`], then the shadowed
-/// loop and the live sun (`lights.wgsl`).
-pub const LIGHTS_WGSL: &str = concat!(include_str!("lights_core.wgsl"), "\n", include_str!("lights.wgsl"));
+/// Shared by opaque surfaces and water, without local shadow resources.
+pub const SUN_WGSL: &str = concat!(include_str!("sun_response.wgsl"), "\n", include_str!("sun_sample.wgsl"));
+
+/// The full family also takes the local shadow lookups.
+pub const LIGHTS_WGSL: &str = concat!(
+    include_str!("lights_core.wgsl"), "\n", include_str!("sun_response.wgsl"), "\n",
+    include_str!("sun_sample.wgsl"), "\n", include_str!("lights.wgsl")
+);
 
 /// One light as the Halo 3 surfaces take it: the `simple_lights` constants
 /// of retail's `dynamic_light` (`c18` position and distance offset, `c19`
@@ -303,7 +308,7 @@ pub fn for_water(lights: &[Light], bounds: &[native_render::world::Aabb]) -> Vec
 /// cascades and the local shadows are this view's, then `day`'s words,
 /// [`crate::day::Day::words`]) and the records, the lights nearest `eye`
 /// first, each with its local shadow record when `slots` places it.
-pub fn bytes(lights: &[Light], eye: [f32; 3], slots: Option<&HashMap<u32, u32>>, live: bool, day: Option<crate::day::Day>) -> Vec<u8> {
+pub fn bytes(lights: &[Light], eye: [f32; 3], slots: Option<&HashMap<u32, u32>>, live: bool, day: Option<crate::day::Day>, sun: Option<[f32; 3]>) -> Vec<u8> {
     let mut order: Vec<&Light> = lights.iter().collect();
     let reach = |l: &Light| {
         let d = sub(l.position, eye);
@@ -318,6 +323,8 @@ pub fn bytes(lights: &[Light], eye: [f32; 3], slots: Option<&HashMap<u32, u32>>,
     let mut out = Vec::with_capacity(H3_LIGHTS as usize);
     out.extend_from_slice(bytemuck::bytes_of(&head));
     out.extend_from_slice(bytemuck::cast_slice(&crate::day::Day::words(day)));
+    let direct = sun.map_or([0.0; 4], |[r, g, b]| [r, g, b, 1.0]);
+    out.extend_from_slice(bytemuck::bytes_of(&direct));
     for l in order {
         let slot = if live { slots.and_then(|s| s.get(&l.handle).copied()) } else { None };
         out.extend_from_slice(bytemuck::bytes_of(&l.gpu(slot)));
@@ -448,19 +455,30 @@ pub fn sun_share(d: [f32; 3], to_sun: [f32; 3]) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The change Dynamic makes to a texel's irradiance on unit `n`
-/// (`h3_sun_live`): its dominant light's clamped cosine, `pi * 0.281 * I
-/// max(0, n . d)`, times its sun share, times the cascades' lit fraction
-/// `lit` at the live sun's `strength`, less one. Zero where the texel is
-/// lit at a strength of 1.
-pub fn sun_live(texel: &[[f32; 4]; 4], n: [f32; 3], to_sun: [f32; 3], lit: f32, strength: f32) -> [f32; 3] {
+/// The direct contribution to remove before applying the live sun.
+/// A probe uses the SH projection of a ray instead of a clamped cosine.
+pub fn stored_sun(texel: &[[f32; 4]; 4], n: [f32; 3], to_sun: [f32; 3], probe: bool) -> [f32; 3] {
+    bounded_stored_sun(texel, n, to_sun, probe, [f32::INFINITY; 3])
+}
+
+/// A direction match can also include a bright local light. Bound the
+/// extracted ray by the sky's unoccluded irradiance before applying either
+/// angular response. `direct` excludes scale, time of day and visibility.
+pub fn bounded_stored_sun(
+    texel: &[[f32; 4]; 4], n: [f32; 3], to_sun: [f32; 3], probe: bool, direct: [f32; 3],
+) -> [f32; 3] {
     use level_packs::lightmap_bundle::irradiance::{HALO3_DOMINANT, dominant_direction};
     let sh: [[f32; 3]; 4] = texel.map(|k| [k[0], k[1], k[2]]);
     let Some(d) = dominant_direction(&sh) else { return [0.0; 3] };
+    let c = dot(n, d);
+    let response = if probe {
+        0.886227 * 0.2820948 + 1.023328 * 0.4886025 * c + 0.3125 * (0.5 * (3.0 * c * c - 1.0))
+    } else {
+        std::f32::consts::PI * HALO3_DOMINANT * c.max(0.0)
+    };
     let share = sun_share(d, to_sun);
-    let cos = dot(n, d).max(0.0);
-    let k = std::f32::consts::PI * HALO3_DOMINANT * cos * share * (lit * strength - 1.0);
-    [texel[0][3] * k, texel[1][3] * k, texel[2][3] * k]
+    let factor = std::f32::consts::PI * HALO3_DOMINANT;
+    std::array::from_fn(|i| (texel[i][3] * share).min(direct[i].max(0.0) / factor) * response)
 }
 
 /// The group 0 layout entries at [`BINDINGS`].
@@ -491,15 +509,19 @@ pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 8] {
     ]
 }
 
+pub(crate) fn shadow_wgsl([block, map, cmp]: [u32; 3]) -> String {
+    shaders::psh::SUN_WGSL
+        .replace("@group(1) @binding(9)", &format!("@group(0) @binding({block})"))
+        .replace("@group(1) @binding(10)", &format!("@group(0) @binding({map})"))
+        .replace("@group(1) @binding(11)", &format!("@group(0) @binding({cmp})"))
+}
+
 /// The WGSL the family's body reads the lights through: the sun's lookup
 /// (`shaders::psh::SUN_WGSL`) and the local lights' (`LOCAL_SHADOW_WGSL`)
 /// with their resources at [`BINDINGS`], then [`LIGHTS_WGSL`].
 pub fn wgsl() -> String {
     let [_, block, map, cmp, local_lights, faces, local_map, local_cmp] = BINDINGS;
-    let sun = shaders::psh::SUN_WGSL
-        .replace("@group(1) @binding(9)", &format!("@group(0) @binding({block})"))
-        .replace("@group(1) @binding(10)", &format!("@group(0) @binding({map})"))
-        .replace("@group(1) @binding(11)", &format!("@group(0) @binding({cmp})"));
+    let sun = shadow_wgsl([block, map, cmp]);
     let local = shaders::psh::local_shadow_wgsl_at(0, [local_lights, faces, local_map, local_cmp]);
     format!("{sun}\n{local}\n{LIGHTS_WGSL}")
 }

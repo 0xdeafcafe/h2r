@@ -17,10 +17,14 @@ use crate::stage::Frame;
 pub(crate) const EYES_GRACE_DRAWS: u64 = 120;
 
 pub struct Renderer {
+    /// A renderer can run without an app frame handoff. Shared devices
+    /// use one census registration regardless of how many owners draw.
+    _census: gfx::context::DeviceRegistration,
     ctx: gfx::GfxContext,
     /// The display's size in pixels.
     output: (u32, u32),
     targets: Targets,
+    target_bytes: crate::target_stats::DisplayBytes,
     /// The stereo eyes' own targets, made when the stereo draw first
     /// runs and rescaled with the window (`crate::stereo`).
     eyes: Option<[Targets; 2]>,
@@ -151,9 +155,11 @@ impl Renderer {
         let timer = gfx::timing::StageTimer::new(&ctx.device, &ctx.queue);
         timer.set_adapter(&ctx.adapter.get_info());
         Self {
+            _census: ctx.watch_resources(),
             ctx,
             output,
             targets: Targets::new(scale_for(output)),
+            target_bytes: crate::target_stats::DisplayBytes::default(),
             eyes: None,
             flat_draws: 0,
             eyes_immersive: false,
@@ -235,7 +241,7 @@ impl Renderer {
 
     /// The live targets by kind, for `render.stats`
     /// ([`crate::target_stats`]).
-    fn publish_target_stats(&self) {
+    fn publish_target_stats(&mut self) {
         let mut table = crate::target_stats::Table::new();
         let sets = [Some(&self.targets), self.scope.as_ref()]
             .into_iter()
@@ -246,6 +252,7 @@ impl Renderer {
             set.add_stats(&mut table);
             table.entry("sets").or_default().count += 1;
         }
+        self.target_bytes.update(&table, self.targets.size());
         crate::target_stats::publish(table);
     }
 
@@ -752,6 +759,26 @@ mod tests {
     use super::*;
     use crate::stage::EyeFormat;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn target_stats_register_a_renderer_without_an_app_handoff() {
+        let Ok(ctx) = gfx::GfxContext::headless() else { return };
+        let mut renderer = Renderer::with_options(ctx, (640, 480), RenderOptions::default());
+        let device = &renderer.ctx.device;
+        let _scene = renderer.targets.get(device, TargetRef::SceneColour).unwrap();
+        let _game = renderer.targets.get(device, TargetRef::Game(1)).unwrap();
+        let gpu = mem_watch::gpu::census();
+        assert!(gpu["wgpu.texture_count"] >= 2);
+        #[cfg(target_os = "macos")]
+        if renderer.ctx.adapter.get_info().backend == wgpu::Backend::Metal {
+            assert!(gpu["metal.current_allocated_bytes"] > 0);
+            for owner in ["scene", "game"] {
+                assert!(gpu[&format!("gfx.metal_{owner}_textures")] > 0);
+                assert!(gpu[&format!("gfx.metal_{owner}_bytes")] > 0);
+            }
+        }
+    }
+
     /// The eye stream reads `(2 * eye_w, eye_h)` while the headset's eyes
     /// are drawn, and nothing (the window is read instead) otherwise.
     /// Skips without an adapter.
@@ -792,7 +819,7 @@ mod tests {
                 ([0.0, 0.0, 0.0, 1.0], [1.1, 0.0, 0.0], [-0.7, 0.9, 0.4, -0.6]),
             ],
         };
-        let now = std::time::Instant::now();
+        let now = timeline::host_clock::Instant::now();
         let queued = Drawn {
             sample: Sample { draw_pose: pose, local_pose: pose, extent: (1200, 1600), encoded: (1200, 1600), generation: 4, overscan_degrees: 9.0, received_at: now, inset: None },
             at: now,

@@ -57,29 +57,37 @@ pub struct VariantRegion<'a> {
 /// The section to draw per region: the highest detail level of the
 /// permutation [`pick_permutations`] picks.
 pub fn pick_sections(regions: &[RegionSections<'_>], variant: &[VariantRegion<'_>]) -> Result<Vec<usize>, String> {
+    Ok(highest_sections(&pick_permutations(regions, variant)?))
+}
+
+fn highest_sections(permutations: &[&[Option<usize>; 6]]) -> Vec<usize> {
     let mut out = Vec::new();
-    for lods in pick_permutations(regions, variant)? {
+    for lods in permutations {
         if let Some(&s) = lods.iter().rev().flatten().next()
             && !out.contains(&s)
         {
             out.push(s);
         }
     }
-    Ok(out)
+    out
 }
 
 /// Every detail level's section of the permutations [`pick_permutations`]
 /// picks, highest first per region, each once.
 pub fn pick_lod_sections(regions: &[RegionSections<'_>], variant: &[VariantRegion<'_>]) -> Result<Vec<usize>, String> {
+    Ok(all_sections(&pick_permutations(regions, variant)?))
+}
+
+fn all_sections(permutations: &[&[Option<usize>; 6]]) -> Vec<usize> {
     let mut out = Vec::new();
-    for lods in pick_permutations(regions, variant)? {
+    for lods in permutations {
         for &s in lods.iter().rev().flatten() {
             if !out.contains(&s) {
                 out.push(s);
             }
         }
     }
-    Ok(out)
+    out
 }
 
 /// The permutation drawn per region (its sections per detail level): the
@@ -237,9 +245,10 @@ fn section_table(geo: &RenderModelGeometry) -> Vec<RegionSections<'_>> {
 }
 
 fn build_variant(geo: &RenderModelGeometry, regions: &[RegionSections<'_>], variant: &[VariantRegion<'_>]) -> Result<DefaultModel, Error> {
-    let sections = pick_sections(regions, variant)?;
-    let lod_sections = pick_lod_sections(regions, variant)?;
-    let lod = drawn_lod(&pick_permutations(regions, variant)?);
+    let permutations = pick_permutations(regions, variant)?;
+    let sections = highest_sections(&permutations);
+    let lod_sections = all_sections(&permutations);
+    let lod = drawn_lod(&permutations);
     let inverse_binds = geo
         .nodes
         .iter()

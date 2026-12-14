@@ -1377,6 +1377,10 @@ fn run_configured(
     // Without local I/O the host has no speakers: audio is always the clock.
     #[cfg(not(feature = "local-io"))]
     let clock_only_audio = true;
+    sim_bridge::sim_sound::entries::skip_null_scene(
+        clock_only_audio && sim_mode.is_some()
+            && features.switches().implementation("sim.null-scene", true),
+    );
     #[cfg(not(feature = "local-io"))]
     let ds = opts.dsound
         .then(|| dsound_glue::install_clock_only(&loaded.runtime, &k, xbe_bytes))
@@ -1436,6 +1440,8 @@ fn run_configured(
         });
     }
     if let Some(audio) = &ds {
+        loaded.runtime.edit_dispatch(engine::voice_transform::register)
+            .map_err(anyhow::Error::msg)?;
         let mixer = audio.mixer();
         if clock_only_audio {
             mixer
@@ -1914,6 +1920,15 @@ fn run_configured(
             audit.add_method(&a.agent, Arc::clone(&loaded.runtime));
         }
     }
+    // Only the loop that actually runs this match may change the shared
+    // thinker. Building a feature registry can also be a profile query.
+    let overlap_bots = !replaying
+        && features.switches().feature(sim_glue::FEATURE, true)
+        && features.switches().implementation("sim.bot-overlap", false)
+        && sim_mode.as_ref().is_some_and(|s| {
+            let m = s.matched();
+            m.bots.len() > 1 && m.config.train.is_none() && !m.superbounce
+        });
     // Sim match metrics and match.* on the agent.
     if let Some(s) = &sim_mode {
         let playback = film.as_ref().filter(|f| f.has_engine_track()).map(|_| replaying);
@@ -2032,7 +2047,12 @@ fn run_configured(
     // Likewise the library entries the host answers need their layer.
     registration::check_host_answers(
         &module.pruned,
-        registration::HostAnswers { bink: opts.bink, d3d: opts.d3d, xapi: opts.xapi },
+        registration::HostAnswers {
+            bink: opts.bink,
+            d3d: opts.d3d,
+            dsound: ds.as_ref().is_some_and(|audio| audio.wma.is_some()),
+            xapi: opts.xapi,
+        },
     )?;
     let verbose_plan = hooks::plan_verbose();
     let installed = timeline::launch::timed("hook plan install", || plan.install(&loaded.runtime))
@@ -2347,12 +2367,15 @@ fn run_configured(
     // Seal the game in play's film even when the loop below exits by error
     // or panic, skipping its teardown (`theater::Session::seal_on_drop`).
     let _film_seal = film.as_ref().and_then(|f| f.seal_on_drop());
+    let overlap_guard = overlap_bots.then(|| bots::phantom::global().overlap_for_match());
+    let _loop_clock = sim_mode.as_ref().map(|_| timeline::sim_loop::start());
     let first_slice = 0;
     let mut next_slice = 0;
     while next_slice < opts.max_slices {
         let slice = next_slice;
         next_slice += 1;
         if let Some(f) = &film {
+            let _film = timeline::sim_loop::host("film");
             f.observe_pause(&loaded.runtime.memory());
             if measure_recording {
                 f.measure_recording_pages(&loaded.runtime)?;
@@ -2432,6 +2455,7 @@ fn run_configured(
         }
         #[cfg(feature = "local-io")]
         if let Some(link) = voice_link.as_mut() {
+            let _voice = timeline::sim_loop::host("voice_link");
             link.pump();
         }
         if let Some(lights) = &mut controller_lights {
@@ -2440,6 +2464,7 @@ fn run_configured(
         if let Some(x) = &xa
             && timeline::host::INPUT
                 .time(|| {
+                    let _input = timeline::sim_loop::host("xapi");
                     xapi::service_input(
                         &loaded.runtime,
                         x,
@@ -2451,12 +2476,15 @@ fn run_configured(
             input_errors += 1;
         }
         if let Some(h) = &harness {
+            let _hook = timeline::sim_loop::host("slice_hooks");
             h.after_slice(&loaded.runtime, presents::presents());
         }
         if let Some(c) = &mut coverage {
+            let _hook = timeline::sim_loop::host("slice_hooks");
             c.tick();
         }
         if let Some(a) = &agent {
+            let _hook = timeline::sim_loop::host("agent");
             a.after_slice(&loaded.runtime, presents::presents());
         }
         // A `state.save` or `state.load` is due: run it here, between
@@ -2464,6 +2492,7 @@ fn run_configured(
         if let (Some(a), Some(shelf)) = (&agent, &shelf)
             && a.agent.snapshot_pending()
         {
+            let _snap = timeline::sim_loop::host("snapshots");
             let mut machine =
                 snap_host.machine(&mut m, &plan, &rebuilders, shelf, presents::presents());
             a.agent.run_snapshots(&mut machine);
@@ -2474,6 +2503,7 @@ fn run_configured(
         if let Some(shelf) = &shelf
             && sim_bounces::fork_pending()
         {
+            let _snap = timeline::sim_loop::host("snapshots");
             let forked = {
                 let mut machine =
                     snap_host.machine(&mut m, &plan, &rebuilders, shelf, presents::presents());
@@ -2492,10 +2522,14 @@ fn run_configured(
             }
         }
         if let Some(p) = &mut snapshot_probe {
+            let _snap = timeline::sim_loop::host("snapshots");
             p.after_slice(&m, &plan, || snap_host.blockers());
         }
         if let Some(a) = &ds
-            && let Err(e) = dsound_glue::advance(a, &k)
+            && let Err(e) = {
+                let _clock = timeline::sim_loop::host("audio_clock");
+                dsound_glue::advance(a, &k)
+            }
             && audio_errors.len() < 8
         {
             audio_errors.push(format!("slice {slice}: {e}"));
@@ -2505,12 +2539,16 @@ fn run_configured(
             r.tick(a);
         }
         if let Some(f) = &mut host.between_slices
-            && !f(&k)
+            && !{
+                let _pump = timeline::sim_loop::host("between_slices");
+                f(&k)
+            }
         {
             host_stop = true;
             break;
         }
         if !uploading_sim && let Some(f) = &film {
+            let _film = timeline::sim_loop::host("film");
             f.finish(false)?;
         }
         // Sim mode: the match is over (its end, its limits, match.stop).
@@ -2521,6 +2559,7 @@ fn run_configured(
             break;
         }
     }
+    drop(overlap_guard);
     drop(controller_lights);
     if let Some(audit) = &audit {
         audit.finish(&loaded.runtime)?;

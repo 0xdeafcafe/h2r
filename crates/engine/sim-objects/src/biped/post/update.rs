@@ -366,10 +366,8 @@ async fn contact_switch<H: BipedHost>(host: &mut H, object: u32, component: u32,
     own_object(host, object, record);
 }
 
-/// Whether the object `contact` is in the world (body flags bit 22), read
-/// again from the guest as it is outside the biped's tree.
-fn in_world(host: &mut impl BipedHost, contact: u32) -> bool {
-    host.refresh_object(contact);
+/// Whether the object `contact` is in the world (body flags bit 22).
+fn in_world(host: &impl BipedHost, contact: u32) -> bool {
     (core(host, contact, ObjectCore::BODY_FLAGS) >> 0x16) & 1 != 0
 }
 

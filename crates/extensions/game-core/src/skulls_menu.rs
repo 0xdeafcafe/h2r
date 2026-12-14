@@ -109,7 +109,7 @@ pub const SANDBOX_ID: u32 = SKULLS_ID_BASE + 0x1e;
 pub const SANDBOX_DESCRIPTION_ID: u32 = SKULLS_ID_BASE + 0x1f;
 pub const SANDBOX: &str = "Sandbox";
 pub const SANDBOX_DESCRIPTION: &str =
-    "Choose a base game and set the HUD, gameplay, player, AI characters, weapons and vehicles.";
+    "Choose one game for all options or mix gameplay, HUD, weapons, vehicles, player and AI characters.";
 pub const PLAY: &str = "Play";
 pub const PLAY_FOOTER_ID: u32 = SKULLS_ID_BASE + 0x20;
 pub const PLAY_PROMPT: &str = "\u{e100} PLAY  \u{e101} BACK";

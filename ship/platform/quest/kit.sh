@@ -28,14 +28,21 @@ out=${2:-"$root/app/build"}
 mkdir -p "$out"
 umask 077
 kit=$(mktemp -d "$out/Quest-Standalone.XXXXXXXX")
-mkdir "$kit/pack" "$kit/test"
-cp "$root"/{install.command,check.command,check_launch.py,setup.sh,push-game.sh,verify_transfer.py} "$kit/"
-cp "$root/test/verify_native.py" "$kit/test/"
+mkdir "$kit/pack"
+cp "$root"/{install.command,check.command,quest-tools.sh,setup.sh,push-game.sh} "$kit/"
+# The kit Mac has no Go: carry a universal binary of the host checks.
+tools=$(mktemp -d "${TMPDIR:-/tmp}/h2quest-tools.XXXXXXXX")
+for arch in arm64 amd64; do
+  (cd "$root/../devtools" && CGO_ENABLED=0 GOOS=darwin GOARCH=$arch go build -trimpath -o "$tools/$arch" ./cmd/h2quest-tools)
+done
+lipo -create -output "$kit/h2quest-tools" "$tools/arm64" "$tools/amd64"
+codesign -s - -f "$kit/h2quest-tools" 2>/dev/null || true
+rm -r "$tools"
 cp "$src/h2quest-game.apk" "$kit/"
 cp "$src/pack/libh2game.so.stamp" "$kit/pack/"
 for data in disc bootcache; do
   cp -cR "$src/pack/$data" "$kit/pack/" 2>/dev/null || cp -R "$src/pack/$data/." "$kit/pack/$data"
 done
-python3 "$kit/test/verify_native.py" "$kit/h2quest-game.apk" --pack "$kit/pack" --write-sidecar
+"$kit/quest-tools.sh" verify-native "$kit/h2quest-game.apk" --pack "$kit/pack" --write-sidecar
 echo "Copy this whole private folder to your other Mac and open install.command:"
 echo "$kit"

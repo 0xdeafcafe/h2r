@@ -3048,6 +3048,9 @@ pub fn object_effects(
     )
 }
 
+/// Halo 2 skips allocating such an attachment when it has no lens
+/// (0x000c0272). With a lens this bit would also prevent linking it.
+const LIGHT_NO_ILLUMINATION: u32 = 1;
 /// `ligh +0` bit 3: the light casts no shadow (E,
 /// docs/engine/native-render/lighting/vibey-lighting.md). Halo 1's dynamic lights cast none.
 pub const LIGHT_NO_SHADOW: u32 = 1 << 3;
@@ -3055,11 +3058,13 @@ pub const LIGHT_NO_SHADOW: u32 = 1 << 3;
 pub const LIGHT_SPHERE: u32 = 0;
 pub const LIGHT_FRUSTUM: u32 = 2;
 
-/// A Halo 1 light written from the `ligh` definition, no retail template
+/// A Halo 1 attachment written from the `ligh` definition, no retail template
 /// read: a sphere of Halo 1's radius, or a frustum (Halo 1's cutoff angle
 /// as the field of view, its radius as the range), Halo 1's two colours as
 /// the diffuse and specular colours at the two intensity bounds, no
-/// shadow, Halo 1's duration in seconds (ticks over 30), an intensity that
+/// shadow, a dynamic light's radius at Halo 1's unscaled value
+/// ([`h1::Light::shading_radius`]: the radius modifier's upper bound),
+/// Halo 1's duration in seconds (ticks over 30), an intensity that
 /// follows the light's weight from 0 to 1, and unity brightness. Everything else takes the
 /// definition's default.
 pub fn light(l: &h1::Light) -> Result<Block> {
@@ -3076,18 +3081,33 @@ pub fn light(l: &h1::Light) -> Result<Block> {
     // dark: 0 at weight 0, 1 at weight 1. Retail's 1.0, 1.0 holds the
     // light on at weight 0, with its flare, on an object nothing fires.
     set(&mut r, "intensity_bounds", Val::floats(&[0.0, 1.0]))?;
-    set(&mut r, "flags", Val::Int(LIGHT_NO_SHADOW.into()))?;
-    if l.is_cone() {
+    let dynamic = l.flags & h1::Light::DYNAMIC != 0;
+    let mut flags = LIGHT_NO_SHADOW;
+    if !dynamic {
+        // Halo 1 skips surface lighting but still draws the flare (0x00092e84).
+        // Keep the sphere linked for 0x000c3340 via its visibility bound
+        // (0x000c292d). Both shading radii must be zero for 0x000c1884
+        // to reject it before ranking. This also covers a static cone.
+        set(&mut r, "kind", Val::Enum(LIGHT_SPHERE))?;
+        set(&mut r, "radius", Val::Float(0.0))?;
+        set(&mut r, "specular_radius", Val::Float(0.0))?;
+        if l.lens_flare.is_some() {
+            set(&mut r, "bounding_radius", Val::Float(l.radius.max(l.lens_flare_radius)))?;
+        } else {
+            flags |= LIGHT_NO_ILLUMINATION;
+        }
+    } else if l.is_cone() {
         set(&mut r, "kind", Val::Enum(LIGHT_FRUSTUM))?;
         set(&mut r, "height_stretch", Val::Float(1.0))?;
         set(&mut r, "field_of_view", Val::Float(l.cutoff_angle))?;
-        set(&mut r, "falloff_distance", Val::Float(l.radius))?;
-        set(&mut r, "cutoff_distance", Val::Float(l.radius))?;
+        set(&mut r, "falloff_distance", Val::Float(l.shading_radius()))?;
+        set(&mut r, "cutoff_distance", Val::Float(l.shading_radius()))?;
     } else {
         set(&mut r, "kind", Val::Enum(LIGHT_SPHERE))?;
-        set(&mut r, "radius", Val::Float(l.radius))?;
-        set(&mut r, "specular_radius", Val::Float(l.radius))?;
+        set(&mut r, "radius", Val::Float(l.shading_radius()))?;
+        set(&mut r, "specular_radius", Val::Float(l.shading_radius()))?;
     }
+    set(&mut r, "flags", Val::Int(flags.into()))?;
     let rgb = |c: &[f32; 4]| Val::floats(&[c[1], c[2], c[3]]);
     for (name, c) in [
         ("diffuse_colour_lower", &l.colour_lower),

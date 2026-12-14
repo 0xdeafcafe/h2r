@@ -35,6 +35,7 @@ use native_render::object_streams::{self, Attribute, StreamData, StreamElement};
 use native_render::program::ViewInputs;
 use native_render::stage::{Stage, StageWork};
 
+mod first_person;
 mod textures;
 pub(crate) mod reflections;
 
@@ -747,7 +748,9 @@ impl H3Objects {
         };
         let view = if sky { sky_view(view) } else { *view };
         let view = &view;
-        let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&native_render::family::frame_bytes(view)));
+        let horizon = sky.then(|| native_render::atmosphere::fog_colour([1.0; 3]));
+        let frame = object_frame(view, horizon);
+        let frame_buffer = buffer(&self.device, "h3 object frame", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&frame));
         let camera_buffer = buffer(&self.device, "h3 object camera", wgpu::BufferUsages::UNIFORM, bytemuck::cast_slice(&camera.bytes()));
         for live in &self.lives {
             live.write(queue, camera.time);
@@ -761,7 +764,8 @@ impl H3Objects {
         let published = native_render::local_shadows::published(&self.device);
         let live = !sky && native_render::sun_world::cascades_live();
         let listed = if sky { std::sync::Arc::default() } else { super::lights::for_level(level) };
-        let mut lights = super::lights::bytes(&listed, [eye[0], eye[1], eye[2]], published.as_ref().map(|p| &*p.slots), live, crate::day::Day::now(sky));
+        let direct = level.and_then(|l| l.bundle.as_deref()).and_then(|b| b.manifest.sky_sun).map(|sun| sun.colour);
+        let mut lights = super::lights::bytes(&listed, [eye[0], eye[1], eye[2]], published.as_ref().map(|p| &*p.slots), live, crate::day::Day::now(sky), direct);
         lights.resize(super::lights::H3_LIGHTS as usize, 0);
         let lights_buffer = buffer(&self.device, "h3 object lights", wgpu::BufferUsages::STORAGE, &lights);
         let bound = super::lights::Bound::of(native_render::sun_world::registered(&self.device).as_ref(), published.as_ref(), &self.fallback);
@@ -786,6 +790,9 @@ impl H3Objects {
         let mut staged = 0usize;
         let pack = level.and_then(|l| l.pack.as_deref());
         let generation = level.map_or(0, |l| l.generation);
+        let slot = crate::camera_atmosphere::slot();
+        let setting = crate::camera_atmosphere::setting(slot);
+        let fog = level.map_or(world::LevelFog::Halo2, |l| l.fog);
         for d in order {
             let Some(resident) = self.parts.get_mut(&d.key) else {
                 logging::warn_once!(target: "native_render", "halo 3 object part {:?} is not resident: it draws nothing", d.key);
@@ -813,7 +820,7 @@ impl H3Objects {
                 None
             };
             let material = self.material(queue, &look, level, &d.change_colours, picked, colour_inputs(&look.shader, &d.functions), pair);
-            let atmosphere = atmosphere_of(&look.shader, sky, level.map_or(world::LevelFog::Halo2, |l| l.fog));
+            let atmosphere = part_atmosphere(&look.shader, sky, fog, slot, setting);
             let mut probe = d.probe;
             // The first three .w values hold dominant RGB. The fourth
             // travels with each draw and never contributes to SH.
@@ -857,7 +864,7 @@ impl H3Objects {
                         depth_ops: Some(keep()),
                         stencil_ops: stencil.then(keep),
                     }),
-                    timestamp_writes: None,
+                    timestamp_writes: gfx::timing::pass_stamps(if sky { "h3 sky" } else { "h3 objects" }).render(),
                     occlusion_query_set: None,
                     multiview_mask: None,
                 });
@@ -944,6 +951,17 @@ pub fn sky_states(mode: h3_tags::shader::BlendMode) -> (Option<wgpu::BlendState>
     (world::blend_state(mode).unwrap_or(None), !mode.blended())
 }
 
+/// The family's last view row is the fog colour. Only sky geometry
+/// carries a horizon multiplier in RGB and the sky pass's W-depth cutoff
+/// in alpha. Other draws keep the empty row from `family::frame_bytes`.
+pub fn object_frame(view: &ViewInputs, horizon: Option<[f32; 3]>) -> [f32; native_render::family::FRAME_FLOATS] {
+    let mut frame = native_render::family::frame_bytes(view);
+    if let Some([r, g, b]) = horizon {
+        frame[native_render::family::FRAME_FLOATS - 4..].copy_from_slice(&[r, g, b, native_render::sky_draw::SKY_DEPTH]);
+    }
+    frame
+}
+
 /// The view a sky's parts draw under: `view` with its W range clamped
 /// (`ViewInputs::w_clip` clamp on), so a sky part past the far plane
 /// draws at the far plane instead of clipping away, as Halo 2's sky draw
@@ -955,13 +973,32 @@ pub fn sky_view(view: &ViewInputs) -> ViewInputs {
     v
 }
 
+// A character from a shared cast can carry a different map's table.
+// Camera selection belongs to this view. Fixed settings, sky materials
+// and explicit fog opt-outs retain their own authored behaviour.
+fn part_atmosphere(
+    shader: &h3_tags::shader::Halo3Shader,
+    sky: bool,
+    fog: world::LevelFog,
+    slot: u8,
+    setting: Option<h3_tags::shader::Atmosphere>,
+) -> h3_tags::shader::Atmosphere {
+    if !sky && fog == world::LevelFog::Halo3 && !shader.camera_atmospheres.is_empty()
+        && let Some(a) = setting
+    {
+        return a;
+    }
+    atmosphere_at(shader, sky, fog, slot)
+}
+
 /// The atmosphere a part draws under: a sky part's, its material's
 /// (`Halo3Shader::atmosphere`) whatever the level's fog, as Halo 2's
 /// screen pass draws before the sky; an object part's as a level surface's
 /// ([`world::surface_atmosphere`]): its material's on a level that takes
 /// Halo 3's, none under Halo 2's authored fog, which fogs it instead.
 pub fn atmosphere_of(shader: &h3_tags::shader::Halo3Shader, sky: bool, fog: world::LevelFog) -> h3_tags::shader::Atmosphere {
-    atmosphere_at(shader, sky, fog, crate::camera_atmosphere::slot())
+    let slot = crate::camera_atmosphere::slot();
+    part_atmosphere(shader, sky, fog, slot, crate::camera_atmosphere::setting(slot))
 }
 
 /// [`atmosphere_of`] with the camera's cluster in atmosphere slot `slot`
@@ -1001,6 +1038,7 @@ pub struct ObjectStage {
     draws: Vec<Draw>,
     /// The `render.toggle` pass the draws belong to.
     pass: native_render::passes::Pass,
+    aim: Option<first_person::Aim>,
     aux_depth: Option<frame_scene::AuxDepth>,
     aux_shown: Option<frame_scene::AuxDepth>,
 }
@@ -1009,13 +1047,25 @@ impl ObjectStage {
     /// A stage shares one frame block. Parts with the auxiliary depth
     /// toggle need a separate block from parts that draw at world depth.
     pub fn new(objects: Shared, draws: Vec<Draw>, pass: native_render::passes::Pass, aux_depth: Option<frame_scene::AuxDepth>) -> Self {
-        Self { objects, draws, pass, aux_depth, aux_shown: None }
+        Self { objects, draws, pass, aim: None, aux_depth, aux_shown: None }
+    }
+
+    /// Aim in the active HUD's guest window, captured with this player's
+    /// scene. Only the first-person auxiliary group uses the held lens.
+    pub fn with_aim(mut self, y: f32, window: [i16; 4]) -> Self {
+        self.aim = Some(first_person::Aim { y, window });
+        self
     }
 
     fn draw_view(&self, view: &ViewInputs, projection_factor: f32) -> ViewInputs {
         let mut out = *view;
         if let Some(aux) = self.aux_shown.as_ref().or(self.aux_depth.as_ref()) {
-            let drawn = native_render::object_program_gpu::aux_for_display(aux, view, projection_factor);
+            let mut drawn = native_render::object_program_gpu::aux_for_display(aux, view, projection_factor);
+            if self.pass == native_render::passes::Pass::FirstPerson && !drawn.at_hand {
+                if let Some(aim) = self.aim {
+                    aim.project(view, &mut drawn.rows);
+                }
+            }
             out.constants[..4].copy_from_slice(&drawn.rows);
             out.w_clip = Some((drawn.clip, view.w_clip.is_some_and(|(_, clamp)| clamp)));
         }
@@ -1368,6 +1418,23 @@ mod tests {
         }
     }
 
+    #[test]
+    fn mixed_objects_use_the_scene_table_without_overriding_custom_or_unfogged_parts() {
+        use h3_tags::shader::{ATMOSPHERE_OFF, Halo3Shader};
+        use world::LevelFog::{Halo2, Halo3};
+        let source = [[1.0; 4]; 7];
+        let scene = [[2.0; 4]; 7];
+        let mut shader = Halo3Shader { atmosphere: Some(source), camera_atmospheres: vec![source], ..Default::default() };
+        assert_eq!(part_atmosphere(&shader, false, Halo3, 2, Some(scene)), scene);
+        assert_eq!(part_atmosphere(&shader, false, Halo2, 2, Some(scene)), ATMOSPHERE_OFF);
+        assert_eq!(part_atmosphere(&shader, true, Halo3, 2, Some(scene)), source);
+        assert_eq!(part_atmosphere(&shader, false, Halo3, 2, None), source);
+        shader.camera_atmospheres.clear();
+        assert_eq!(part_atmosphere(&shader, false, Halo3, 2, Some(scene)), source);
+        shader.atmosphere = None;
+        assert_eq!(part_atmosphere(&shader, false, Halo3, 2, Some(scene)), ATMOSPHERE_OFF);
+    }
+
     /// A material that follows the camera's cluster draws under its
     /// cluster's slot, a sky part and an object part on a Halo 3 level
     /// alike; the other levels draw none.
@@ -1392,6 +1459,11 @@ mod tests {
         let view = ViewInputs { constants: [[0.0; 4]; native_render::program::VIEW_CONSTANTS], guest_size: (640, 480), size: (640, 480), z_scale: 1024.0, eye_view: false, w_clip: Some(([0.0, 900.0], false)) };
         assert_eq!(sky_view(&view).w_clip, Some(([0.0, 900.0], true)));
         assert_eq!(sky_view(&ViewInputs { w_clip: None, ..view }).w_clip, Some(([0.0, 1024.0], true)));
+        let ordinary = native_render::family::frame_bytes(&view);
+        assert_eq!(object_frame(&view, None), ordinary);
+        let sky = object_frame(&sky_view(&view), Some([0.6, 0.3, 0.2]));
+        assert_eq!(&sky[44..], &[0.6, 0.3, 0.2, native_render::sky_draw::SKY_DEPTH]);
+        assert_eq!(&sky[32..36], &ordinary[32..36], "the real W range still occludes the sun");
         assert_eq!(sky_states(h3_tags::shader::BlendMode::OPAQUE), (None, true));
         let (blend, write) = sky_states(h3_tags::shader::BlendMode(3));
         assert!(blend.is_some() && !write, "alpha_blend");
@@ -1470,8 +1542,11 @@ mod tests {
         let colours = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6], [0.7, 0.8, 0.9], [1.0, 0.5, 0.25]];
         let cc = Halo3Shader { albedo: Albedo::TwoChangeColor, ..Default::default() };
         let u = object_uniform(&cc, [[Curve::Gamma2; 2]; h3_tags::shader::LAYERS], [false; h3_tags::shader::LAYERS], &colours);
-        assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[0.1, 0.2, 0.3, 1.0, 0.4, 0.5, 0.6, 1.0]);
-        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[1.0, 0.5, 0.25, 1.0]);
+        // Halo 2's gamma-2 colours, squared to this family's linear.
+        let square = |c: [f32; 3]| c.map(|x| x * x);
+        let [a, b, d] = [square(colours[0]), square(colours[1]), square(colours[3])];
+        assert_eq!(&u[world::CHANGE_COLOURS..world::CHANGE_COLOURS + 8], &[a[0], a[1], a[2], 1.0, b[0], b[1], b[2], 1.0]);
+        assert_eq!(&u[world::CHANGE_COLOURS + 12..world::CHANGE_COLOURS + 16], &[d[0], d[1], d[2], 1.0]);
         assert!(world::reads_change_colours(&cc));
         assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::FourChangeColor, ..Default::default() }));
         assert!(world::reads_change_colours(&Halo3Shader { albedo: Albedo::DecalChangeColor, ..Default::default() }));

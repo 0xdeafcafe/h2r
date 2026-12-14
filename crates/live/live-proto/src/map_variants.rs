@@ -1,5 +1,5 @@
 //! Published Forge map variants (docs/extensions/forge/forge-map-variants-files.md,
-//! "Live"; docs/live/live-server/api/live-api.md, "Map variants"): a
+//! "Live"; docs/live/live-server/api/live-api-rules.md, "Map variants"): a
 //! variant is a whole Forge document (`forge_doc::ForgeDoc`, the variant
 //! tier), kept by the document's own SHA-256 id as a server-signed
 //! [`PUBLISHED`] event on the variant's [`stream`], and taken down by its

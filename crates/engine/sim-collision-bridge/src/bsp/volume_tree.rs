@@ -90,7 +90,7 @@ impl Batch {
     pub fn advance_native(&mut self, c: &mut CpuAbi, g: &mut impl CollisionMemory, mut pc: u32) -> Result {
         let mut walks = 0;
         loop {
-            let in_walk = pc == WALK || volume_walk::NATIVE_SITES.contains(&pc);
+            let in_walk = pc == WALK || volume_walk::SITES.contains(&pc);
             let t = if in_walk {
                 volume_walk::advance(c, g, pc)?
             } else {

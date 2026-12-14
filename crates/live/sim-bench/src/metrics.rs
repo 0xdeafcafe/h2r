@@ -395,17 +395,31 @@ pub struct Wall {
     /// ([`PHANTOM_CALLS`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_call_ns_per_tick: Option<BTreeMap<String, f64>>,
-    /// Guest accesses per tick of each call (`CallOutcome::accesses`).
+    /// Clock charges per tick of each call (`CallOutcome::accesses`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_call_accesses_per_tick: Option<BTreeMap<String, f64>>,
-    /// Nanoseconds per tick in `written` plus `revert` between seats.
+    /// Collision BSP decode attempts by call, including failed calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_call_bsp_decodes_per_tick: Option<BTreeMap<String, f64>>,
+    /// Process minor faults within each executor call, by role.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_call_minor_faults_per_tick: Option<BTreeMap<String, f64>>,
+    /// Rust body segments that declined to the original guest code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_declines_per_tick: Option<f64>,
+    /// Calls from the body that completed in place.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_inline_returns_per_tick: Option<f64>,
+    /// Calls from the body handed back to the runner.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phantom_handoffs_per_tick: Option<f64>,
+    /// Nanoseconds per tick undoing the journal or reverting the view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_revert_ns_per_tick: Option<f64>,
     /// Nanoseconds per tick reading the action and history back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_read_ns_per_tick: Option<f64>,
-    /// Pages a seat wrote, as a mean over the seats that were reverted
-    /// (a tick's last seat is not).
+    /// Pages restored per completed alias or reverted view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phantom_pages_written_per_seat: Option<f64>,
     /// Minor page faults per tick in `Builder::sample`: the process's
@@ -449,9 +463,14 @@ pub struct PhantomCosts {
     pub setup_ns: u64,
     /// Nanoseconds in each guest call ([`PHANTOM_CALLS`] order).
     pub call_ns: [u64; 6],
-    /// Guest accesses of each call.
+    /// Logical clock charges of each call.
     pub call_accesses: [u64; 6],
-    /// Nanoseconds in `written` plus `revert`.
+    pub call_bsp_decodes: [u64; 6],
+    pub call_minor_faults: [u64; 6],
+    pub declined: u64,
+    pub returned: u64,
+    pub handed: u64,
+    /// Nanoseconds undoing the journal or reverting the view.
     pub revert_ns: u64,
     /// Nanoseconds reading the action and history back.
     pub read_ns: u64,
@@ -480,6 +499,11 @@ impl PhantomCosts {
             setup_ns: self.setup_ns.saturating_sub(start.setup_ns),
             call_ns: sub6(self.call_ns, start.call_ns),
             call_accesses: sub6(self.call_accesses, start.call_accesses),
+            call_bsp_decodes: sub6(self.call_bsp_decodes, start.call_bsp_decodes),
+            call_minor_faults: sub6(self.call_minor_faults, start.call_minor_faults),
+            declined: self.declined.saturating_sub(start.declined),
+            returned: self.returned.saturating_sub(start.returned),
+            handed: self.handed.saturating_sub(start.handed),
             revert_ns: self.revert_ns.saturating_sub(start.revert_ns),
             read_ns: self.read_ns.saturating_sub(start.read_ns),
             pages_written: self.pages_written.saturating_sub(start.pages_written),
@@ -828,6 +852,27 @@ pub struct PhaseMs {
     pub ms_per_tick: f64,
 }
 
+/// Inclusive timings within the match window. A callback can contain
+/// another callback or a store crossing, so the rows overlap.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TickDetail {
+    pub name: String,
+    pub ms_per_tick: f64,
+    pub calls_per_tick: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub items: Option<TickItems>,
+}
+
+/// Per-tick traffic on a store crossing.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct TickItems {
+    pub unit: String,
+    pub read_per_tick: f64,
+    pub kept_per_tick: f64,
+    pub pages_per_tick: f64,
+    pub vouched_per_tick: f64,
+}
+
 /// The tick driver's time per phase over a match (docs/engine/sim-rewrite.md,
 /// "The tick driver"; `sim.ledger` reads the same totals live).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -841,11 +886,216 @@ pub struct TickPhases {
     /// `None` with fewer than two ticks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loop_ms_per_tick: Option<f64>,
+    /// Exclusive times for complete gaps on the sim host thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside: Option<Outside>,
     /// The 29 phases in retail order.
     pub phases: Vec<PhaseMs>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub breakdown: Vec<TickDetail>,
+    /// `H2_SIM_NEST=1`: each row's time split by call target, exclusive and
+    /// inclusive ([`Nest`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nest: Option<Nest>,
+}
+
+/// Nested timing by call target inside the tick rows and the phantom
+/// build (`timeline::nest`, docs/live/sim-bench/sim-attribution.md,
+/// "Nested timing by call target"). In each row `self_ms_per_tick`,
+/// `guest_ms_per_tick` and `rust_ms_per_tick` add up to `ms_per_tick`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Nest {
+    /// Largest row first.
+    pub rows: Vec<NestRow>,
+    /// Frames dropped because they closed out of order: nonzero means
+    /// some time sits in a parent instead of its target.
+    pub lost: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NestRow {
+    pub name: String,
+    pub calls_per_tick: f64,
+    /// The row, inclusive.
+    pub ms_per_tick: f64,
+    /// Time inside the row and outside every frame: the driver's Rust
+    /// around its calls (store copies, seams), and for the phantom build the
+    /// builder's Rust and guest code its executor runs between calls.
+    pub self_ms_per_tick: f64,
+    /// Guest code: the guest frames' exclusive time.
+    pub guest_ms_per_tick: f64,
+    /// Typed Rust: the Rust entries' exclusive time.
+    pub rust_ms_per_tick: f64,
+    /// Largest exclusive time first, at most [`NEST_TARGETS`]; the rest
+    /// are summed in one target named `rest` per kind.
+    pub targets: Vec<NestTarget>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NestTarget {
+    /// `guest` (a guest call from Rust) or `rust` (an async Rust entry).
+    pub kind: String,
+    /// The address in hex (`dd360`), or `rest`.
+    pub target: String,
+    /// The owner map's system for the address (`engine::guest_owner`).
+    pub system: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub calls_per_tick: f64,
+    /// Inclusive, a recursive call counted once.
+    pub ms_per_tick: f64,
+    /// Exclusive: less the frames below it.
+    pub self_ms_per_tick: f64,
+}
+
+/// The targets a [`NestRow`] lists by name.
+pub const NEST_TARGETS: usize = 40;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Outside {
+    pub gaps: u64,
+    pub slices: u64,
+    pub preemptions: u64,
+    pub ms_per_gap: f64,
+    /// Ledger subtraction includes the first body instead of the last.
+    pub boundary_ms_per_tick: f64,
+    /// Rows other than `guest` and `host`: the gap time that has a name.
+    #[serde(default)]
+    pub named_ms_per_gap: f64,
+    /// `guest` plus `host`: the remainder no scope claims.
+    #[serde(default)]
+    pub unnamed_ms_per_gap: f64,
+    /// Named time as a share of `loop_ms_per_tick - tick_ms_per_tick`. The
+    /// design wants at least 95.
+    #[serde(default)]
+    pub named_pct_of_gap: f64,
+    pub rows: Vec<PhaseMs>,
 }
 
 impl TickPhases {
+    pub fn set_outside(
+        &mut self,
+        gaps: u64,
+        slices: u64,
+        preemptions: u64,
+        times: impl IntoIterator<Item = (&'static str, u64)>,
+    ) {
+        let Some(loop_ms) = self.loop_ms_per_tick.filter(|_| gaps > 0) else { return };
+        let rows: Vec<_> = times.into_iter().map(|(name, ns)| PhaseMs {
+            name: name.to_owned(),
+            ms_per_tick: ns as f64 / gaps as f64 / 1e6,
+        }).collect();
+        let ms_per_gap = rows.iter().map(|p| p.ms_per_tick).sum::<f64>();
+        let unnamed_ms_per_gap = rows
+            .iter()
+            .filter(|p| matches!(p.name.as_str(), "guest" | "host"))
+            .map(|p| p.ms_per_tick)
+            .sum::<f64>();
+        let named_ms_per_gap = ms_per_gap - unnamed_ms_per_gap;
+        let ledger_gap = loop_ms - self.tick_ms_per_tick;
+        self.outside = Some(Outside {
+            gaps,
+            slices,
+            preemptions,
+            ms_per_gap,
+            boundary_ms_per_tick: loop_ms - self.tick_ms_per_tick - ms_per_gap,
+            named_ms_per_gap,
+            unnamed_ms_per_gap,
+            named_pct_of_gap: if ledger_gap > 0. { named_ms_per_gap / ledger_gap * 100. } else { 0. },
+            rows,
+        });
+    }
+
+    /// Add one delta from the match's starting and ending snapshots.
+    /// Traffic is (unit, read, kept, pages written, vouched crossings).
+    pub fn detail(&mut self, name: String, ns: u64, calls: u64, traffic: Option<(&str, u64, u64, u64, u64)>) {
+        if calls == 0 || self.ticks == 0 {
+            return;
+        }
+        let mean = |total: u64| total as f64 / self.ticks as f64;
+        self.breakdown.push(TickDetail {
+            name,
+            ms_per_tick: mean(ns) / 1e6,
+            calls_per_tick: mean(calls),
+            items: traffic.map(|(unit, read, kept, pages, vouched)| TickItems {
+                unit: unit.to_owned(),
+                read_per_tick: mean(read),
+                kept_per_tick: mean(kept),
+                pages_per_tick: mean(pages),
+                vouched_per_tick: mean(vouched),
+            }),
+        });
+    }
+
+    /// Sets [`TickPhases::nest`] from the match window's delta of the nested
+    /// timing; `label` gives an address's system and name. Nothing is set
+    /// when no row ran (the timing was off).
+    pub fn set_nest(
+        &mut self,
+        delta: &timeline::nest::Totals,
+        label: impl Fn(u32) -> (&'static str, Option<&'static str>),
+    ) {
+        if self.ticks == 0 || delta.rows.is_empty() {
+            return;
+        }
+        let ms = |ns: u64| ns as f64 / self.ticks as f64 / 1e6;
+        let per = |n: u64| n as f64 / self.ticks as f64;
+        let mut rows: Vec<NestRow> = delta
+            .rows
+            .iter()
+            .map(|(&row, agg)| {
+                let mut targets = Vec::new();
+                let (mut guest, mut rust) = (0u64, 0u64);
+                let mut rest: [Option<timeline::nest::Agg>; 2] = [None, None];
+                for (i, (kind, addr, a)) in delta.row_targets(row).into_iter().enumerate() {
+                    let k = usize::from(kind == timeline::nest::Kind::Rust);
+                    if k == 0 { guest += a.excl_ns } else { rust += a.excl_ns }
+                    if i >= NEST_TARGETS {
+                        let r = rest[k].get_or_insert_with(Default::default);
+                        r.calls += a.calls;
+                        r.incl_ns += a.incl_ns;
+                        r.excl_ns += a.excl_ns;
+                        continue;
+                    }
+                    let (system, name) = label(addr);
+                    targets.push(NestTarget {
+                        kind: kind.name().to_owned(),
+                        target: format!("{addr:x}"),
+                        system: system.to_owned(),
+                        name: name.map(str::to_owned),
+                        calls_per_tick: per(a.calls),
+                        ms_per_tick: ms(a.incl_ns),
+                        self_ms_per_tick: ms(a.excl_ns),
+                    });
+                }
+                for (kind, r) in [timeline::nest::Kind::Guest, timeline::nest::Kind::Rust].into_iter().zip(rest) {
+                    if let Some(r) = r {
+                        targets.push(NestTarget {
+                            kind: kind.name().to_owned(),
+                            target: "rest".to_owned(),
+                            system: "rest".to_owned(),
+                            name: None,
+                            calls_per_tick: per(r.calls),
+                            ms_per_tick: ms(r.incl_ns),
+                            self_ms_per_tick: ms(r.excl_ns),
+                        });
+                    }
+                }
+                NestRow {
+                    name: row.to_owned(),
+                    calls_per_tick: per(agg.calls),
+                    ms_per_tick: ms(agg.incl_ns),
+                    self_ms_per_tick: ms(agg.excl_ns),
+                    guest_ms_per_tick: ms(guest),
+                    rust_ms_per_tick: ms(rust),
+                    targets,
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| b.ms_per_tick.total_cmp(&a.ms_per_tick).then(a.name.cmp(&b.name)));
+        self.nest = Some(Nest { rows, lost: delta.lost });
+    }
+
     /// The means over `ticks` ticks of the match: `tick_ns` in the body,
     /// `loop_ns` over `loops` entry-to-entry spans, and `(name, ns)` per
     /// phase. `None` for no ticks.
@@ -863,7 +1113,10 @@ impl TickPhases {
         Some(TickPhases {
             ticks,
             tick_ms_per_tick: ms(tick_ns, ticks),
+            outside: None,
             loop_ms_per_tick: (loops > 0).then(|| ms(loop_ns, loops)),
+            breakdown: Vec::new(),
+            nest: None,
             phases: phases
                 .into_iter()
                 .map(|(name, ns)| PhaseMs { name, ms_per_tick: ms(ns, ticks) })
@@ -911,6 +1164,11 @@ impl Report {
         self.wall.phantom_setup_ns_per_tick = Some(costs.setup_ns as f64 / ticks);
         self.wall.phantom_call_ns_per_tick = Some(per_call(costs.call_ns));
         self.wall.phantom_call_accesses_per_tick = Some(per_call(costs.call_accesses));
+        self.wall.phantom_call_bsp_decodes_per_tick = Some(per_call(costs.call_bsp_decodes));
+        self.wall.phantom_call_minor_faults_per_tick = Some(per_call(costs.call_minor_faults));
+        self.wall.phantom_declines_per_tick = Some(costs.declined as f64 / ticks);
+        self.wall.phantom_inline_returns_per_tick = Some(costs.returned as f64 / ticks);
+        self.wall.phantom_handoffs_per_tick = Some(costs.handed as f64 / ticks);
         self.wall.phantom_revert_ns_per_tick = Some(costs.revert_ns as f64 / ticks);
         self.wall.phantom_read_ns_per_tick = Some(costs.read_ns as f64 / ticks);
         self.wall.phantom_pages_written_per_seat =
@@ -1008,6 +1266,59 @@ pub struct TickCursor {
     resets: u32,
 }
 
+/// Ordered report data that no gameplay or event hook consumes. The tick
+/// clock, scores and last sample remain in the live tally.
+#[derive(Clone, Debug, Default)]
+pub struct Verification {
+    hashes: Vec<(u32, u64, Option<u64>)>,
+    components: crate::diff::Recorder,
+    /// Travels with the ordered records and resets with the component series.
+    pub arena_probe: Option<crate::diff::ArenaProbe>,
+    rolling: Rolling,
+    census: CensusTally,
+}
+
+impl Verification {
+    pub fn hash(&mut self, detail: Detail, tick: u32, gameplay: u64, arena: Option<u64>) {
+        let entry = (tick, gameplay, arena);
+        if detail == Detail::Training {
+            self.rolling.observe(entry);
+            // Sparse rows: the first, then every `TRAINING_STRIDE`th tick.
+            let sampled = self.hashes.is_empty() || tick % TRAINING_STRIDE == 0;
+            if let Some(last) = self.hashes.last_mut()
+                && last.0 == tick
+            {
+                *last = entry;
+            } else if sampled {
+                self.hashes.push(entry);
+            }
+            return;
+        }
+        if let Some(last) = self.hashes.last_mut()
+            && last.0 == tick
+        {
+            *last = entry;
+        } else {
+            self.hashes.push(entry);
+        }
+    }
+
+    pub fn components(
+        &mut self,
+        tick: u32,
+        arena_base: Option<u32>,
+        components: impl IntoIterator<Item = (String, String)>,
+        arena_blocks: &[u64],
+    ) {
+        self.components
+            .record_split(tick, arena_base, components, arena_blocks);
+    }
+
+    pub fn census(&mut self, tick: u32, sample: &CensusSample) {
+        self.census.add(tick, sample);
+    }
+}
+
 /// Aggregates a match.
 #[derive(Clone, Debug, Default)]
 pub struct Tally {
@@ -1017,11 +1328,9 @@ pub struct Tally {
     acc: BTreeMap<u8, Acc>,
     kills: Vec<KillEvent>,
     last: Option<TickSample>,
-    hashes: Vec<(u32, u64, Option<u64>)>,
-    components: crate::diff::Recorder,
+    verification: Verification,
     /// How much state the run records ([`Detail`]).
     detail: Detail,
-    rolling: Rolling,
     resets: u32,
     /// `(attacker, victim)` → the first and the latest tick of the fight's
     /// hits, for the time to kill.
@@ -1029,7 +1338,6 @@ pub struct Tally {
     /// The superbounce practice's tally ([`Tally::track_bounces`]).
     bounce: crate::bounce::BounceTally,
     bounce_on: bool,
-    census: CensusTally,
 }
 
 impl Tally {
@@ -1193,27 +1501,13 @@ impl Tally {
     pub fn tick_hashed(&mut self, sample: TickSample, gameplay: u64, arena: Option<u64>) {
         let tick = sample.tick;
         self.tick_owned(sample);
-        let entry = (tick, gameplay, arena);
-        if self.detail == Detail::Training {
-            self.rolling.observe(entry);
-            // Sparse rows: the first, then every `TRAINING_STRIDE`th tick.
-            let sampled = self.hashes.is_empty() || tick % TRAINING_STRIDE == 0;
-            if let Some(last) = self.hashes.last_mut()
-                && last.0 == tick
-            {
-                *last = entry;
-            } else if sampled {
-                self.hashes.push(entry);
-            }
-            return;
-        }
-        if let Some(last) = self.hashes.last_mut()
-            && last.0 == tick
-        {
-            *last = entry;
-        } else {
-            self.hashes.push(entry);
-        }
+        self.verification.hash(self.detail, tick, gameplay, arena);
+    }
+
+    /// The owner may lend these fields to a worker between observations.
+    /// Restore them before recording another sample, resetting or reporting.
+    pub fn verification_mut(&mut self) -> &mut Verification {
+        &mut self.verification
     }
 
     /// How much state this run records. Set it before the first tick; it
@@ -1235,7 +1529,7 @@ impl Tally {
         components: impl IntoIterator<Item = (String, String)>,
     ) {
         if self.detail == Detail::Full {
-            self.components.record(tick, arena_base, components);
+            self.verification.components.record(tick, arena_base, components);
         }
     }
 
@@ -1249,8 +1543,7 @@ impl Tally {
         arena_blocks: &[u64],
     ) {
         if self.detail == Detail::Full {
-            self.components
-                .record_split(tick, arena_base, components, arena_blocks);
+            self.verification.components(tick, arena_base, components, arena_blocks);
         }
     }
 
@@ -1258,12 +1551,12 @@ impl Tally {
     /// to [`Tally::tick_hashed`]); a second read of one tick is not
     /// counted. Same timeline, same resets.
     pub fn tick_census(&mut self, tick: u32, sample: &CensusSample) {
-        self.census.add(tick, sample);
+        self.verification.census(tick, sample);
     }
 
     /// The census so far, as the report carries it.
     pub fn census(&self) -> Option<GuestCensus> {
-        self.census.report()
+        self.verification.census.report()
     }
 
     /// A shot by `player`.
@@ -1493,6 +1786,7 @@ impl Tally {
             },
             ticks: self.ticks,
             state_hashes_v1: self
+                .verification
                 .hashes
                 .iter()
                 .map(|&(tick, gameplay, arena)| TickHash {
@@ -1501,8 +1795,11 @@ impl Tally {
                     arena: arena.map(|h| format!("{h:016x}")),
                 })
                 .collect(),
-            state_components_v1: self.components.finish(),
-            state_digest_v1: self.rolling.report(),
+            state_components_v1: self.verification.components.finish().map(|mut series| {
+                series.arena_probe.clone_from(&self.verification.arena_probe);
+                series
+            }),
+            state_digest_v1: self.verification.rolling.report(),
             game_seconds: speed.game_seconds(),
             wall: Wall {
                 setup_s: speed.setup_s,
@@ -1526,6 +1823,11 @@ impl Tally {
                 phantom_setup_ns_per_tick: None,
                 phantom_call_ns_per_tick: None,
                 phantom_call_accesses_per_tick: None,
+                phantom_call_bsp_decodes_per_tick: None,
+                phantom_call_minor_faults_per_tick: None,
+                phantom_declines_per_tick: None,
+                phantom_inline_returns_per_tick: None,
+                phantom_handoffs_per_tick: None,
                 phantom_revert_ns_per_tick: None,
                 phantom_read_ns_per_tick: None,
                 phantom_pages_written_per_seat: None,
@@ -1766,6 +2068,89 @@ mod tests {
     }
 
     #[test]
+    fn outside_means_reconcile_with_the_ledger_even_for_unequal_boundary_ticks() {
+        let mut t = TickPhases::over(2, 6_000_000, 9_000_000, 2, []).unwrap();
+        let old = serde_json::to_value(&t).unwrap();
+        assert!(old.get("outside").is_none());
+        assert_eq!(serde_json::from_value::<TickPhases>(old).unwrap(), t);
+        t.set_outside(0, 0, 0, []);
+        assert!(t.outside.is_none());
+        t.set_outside(2, 12, 1, [("guest", 2_000_000), ("host", 2_000_000)]);
+        let out = t.outside.unwrap();
+        assert_eq!((out.slices, out.preemptions), (12, 1));
+        assert_eq!((out.ms_per_gap, out.boundary_ms_per_tick), (2., -0.5));
+        assert_eq!((out.named_ms_per_gap, out.unnamed_ms_per_gap), (0., 2.));
+        t.set_outside(2, 12, 1, [("guest", 500_000), ("verify_wait", 1_500_000), ("host", 0)]);
+        let out = t.outside.unwrap();
+        assert_eq!((out.named_ms_per_gap, out.unnamed_ms_per_gap), (0.75, 0.25));
+        assert!((out.named_pct_of_gap - 50.).abs() < 1e-9);
+    }
+
+    #[test]
+    fn tick_breakdown_keeps_old_reports_readable_and_counts_store_traffic() {
+        let mut phases = TickPhases::over(4, 8_000_000, 0, 0, []).unwrap();
+        let old = serde_json::to_value(&phases).unwrap();
+        assert!(old.get("breakdown").is_none());
+        assert_eq!(serde_json::from_value::<TickPhases>(old).unwrap(), phases);
+        phases.detail("unused".into(), 10, 0, None);
+        phases.detail("store/heap".into(), 500_000, 12, Some(("bytes", 20, 40, 8, 9)));
+        phases.detail("call/sync".into(), 1_000_000, 10, None);
+        let json = serde_json::to_value(&phases).unwrap();
+        let rows = json["breakdown"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["ms_per_tick"], 0.125);
+        assert_eq!(rows[0]["calls_per_tick"], 3.0);
+        assert_eq!(rows[0]["items"]["read_per_tick"], 5.0);
+        assert_eq!(rows[0]["items"]["kept_per_tick"], 10.0);
+        assert_eq!(rows[0]["items"]["vouched_per_tick"], 2.25);
+        assert!(rows[1].get("items").is_none());
+        assert_eq!(serde_json::from_value::<TickPhases>(json).unwrap(), phases);
+    }
+
+    #[test]
+    fn nest_splits_each_row_into_guest_and_rust_by_target() {
+        use timeline::nest::{Agg, Kind, Totals};
+        let agg = |calls, incl_ns, excl_ns| Agg { calls, incl_ns, excl_ns };
+        let mut phases = TickPhases::over(2, 8_000_000, 0, 0, []).unwrap();
+        phases.set_nest(&Totals::default(), |_| ("x", None));
+        assert!(phases.nest.is_none(), "no rows: the timing was off");
+        let mut t = Totals { lost: 3, ..Totals::default() };
+        t.rows.insert("objects_before_physics", agg(2, 10_000_000, 1_000_000));
+        t.targets.insert(("objects_before_physics", Kind::Guest, 0xdd360), agg(4, 9_000_000, 1_000_000));
+        t.targets.insert(("objects_before_physics", Kind::Rust, 0xdd360), agg(4, 8_000_000, 6_000_000));
+        t.targets.insert(("objects_before_physics", Kind::Guest, 0x1c4a20), agg(8, 2_000_000, 2_000_000));
+        t.rows.insert("phantom_build", agg(8, 20_000_000, 20_000_000 - 1_000 * (NEST_TARGETS as u64 + 2)));
+        for addr in 0..NEST_TARGETS as u32 + 2 {
+            t.targets.insert(("phantom_build", Kind::Guest, 0x1000 + addr), agg(2, 1_000, 1_000));
+        }
+        phases.set_nest(&t, |addr| ("sys", (addr == 0xdd360).then_some("biped update")));
+        let json = serde_json::to_value(&phases).unwrap();
+        let nest = &json["nest"];
+        assert_eq!(nest["lost"], 3);
+        let rows = nest["rows"].as_array().unwrap();
+        assert_eq!(rows[0]["name"], "phantom_build", "largest row first");
+        let objects = &rows[1];
+        assert_eq!(
+            (objects["ms_per_tick"].as_f64(), objects["self_ms_per_tick"].as_f64()),
+            (Some(5.0), Some(0.5))
+        );
+        assert_eq!((objects["guest_ms_per_tick"].as_f64(), objects["rust_ms_per_tick"].as_f64()), (Some(1.5), Some(3.0)));
+        let targets = objects["targets"].as_array().unwrap();
+        let order: Vec<_> = targets.iter().map(|t| (t["kind"].as_str().unwrap(), t["target"].as_str().unwrap())).collect();
+        assert_eq!(order, [("rust", "dd360"), ("guest", "1c4a20"), ("guest", "dd360")], "largest self time first");
+        assert_eq!(targets[0]["name"], "biped update");
+        assert_eq!(targets[0]["ms_per_tick"], 4.0);
+        assert_eq!(targets[0]["self_ms_per_tick"], 3.0);
+        assert_eq!(targets[0]["calls_per_tick"], 2.0);
+        assert!(targets[1].get("name").is_none());
+        let phantom = rows[0]["targets"].as_array().unwrap();
+        assert_eq!(phantom.len(), NEST_TARGETS + 1);
+        let rest = phantom.last().unwrap();
+        assert_eq!((rest["target"].as_str(), rest["calls_per_tick"].as_f64()), (Some("rest"), Some(2.0)));
+        assert_eq!(serde_json::from_value::<TickPhases>(json).unwrap(), phases);
+    }
+
+    #[test]
     fn costs_are_per_tick_in_the_json() {
         let mut tally = Tally::new();
         for tick in 1..=4 {
@@ -1898,6 +2283,11 @@ mod tests {
             "phantom_setup_ns_per_tick",
             "phantom_call_ns_per_tick",
             "phantom_call_accesses_per_tick",
+            "phantom_call_bsp_decodes_per_tick",
+            "phantom_call_minor_faults_per_tick",
+            "phantom_declines_per_tick",
+            "phantom_inline_returns_per_tick",
+            "phantom_handoffs_per_tick",
             "phantom_revert_ns_per_tick",
             "phantom_read_ns_per_tick",
             "phantom_pages_written_per_seat",
@@ -1909,6 +2299,11 @@ mod tests {
             setup_ns: 100,
             call_ns: [10; 6],
             call_accesses: [1; 6],
+            call_bsp_decodes: [2; 6],
+            call_minor_faults: [5; 6],
+            declined: 2,
+            returned: 10,
+            handed: 4,
             pages_written: 5,
             pages_seats: 1,
             minor_faults: 2,
@@ -1918,6 +2313,11 @@ mod tests {
             setup_ns: 4_100,
             call_ns: [410, 810, 1210, 1610, 2010, 2410],
             call_accesses: [41, 81, 121, 161, 201, 241],
+            call_bsp_decodes: [2, 2, 3, 2, 2, 14],
+            call_minor_faults: [5, 5, 6, 5, 5, 17],
+            declined: 4,
+            returned: 90,
+            handed: 20,
             revert_ns: 2_000,
             read_ns: 800,
             pages_written: 35,
@@ -1937,6 +2337,13 @@ mod tests {
         assert_eq!(wall["phantom_call_ns_per_tick"]["builder"], 600.0);
         assert_eq!(wall["phantom_call_accesses_per_tick"]["bind"], 10.0);
         assert_eq!(wall["phantom_call_accesses_per_tick"]["builder"], 60.0);
+        assert_eq!(wall["phantom_call_bsp_decodes_per_tick"]["camera"], 0.25);
+        assert_eq!(wall["phantom_call_minor_faults_per_tick"]["camera"], 0.25);
+        assert_eq!(wall["phantom_call_bsp_decodes_per_tick"]["builder"], 3.0);
+        assert_eq!(wall["phantom_call_minor_faults_per_tick"]["builder"], 3.0);
+        assert_eq!(wall["phantom_declines_per_tick"], 0.5);
+        assert_eq!(wall["phantom_inline_returns_per_tick"], 20.0);
+        assert_eq!(wall["phantom_handoffs_per_tick"], 4.0);
         assert_eq!(wall["phantom_revert_ns_per_tick"], 500.0);
         assert_eq!(wall["phantom_read_ns_per_tick"], 200.0);
         assert_eq!(wall["phantom_pages_written_per_seat"], 5.0);
@@ -2126,7 +2533,7 @@ mod tests {
             9,
             None,
         );
-        assert_eq!(tally.hashes, [(3, 9, None)]);
+        assert_eq!(tally.verification.hashes, [(3, 9, None)]);
     }
 
     #[test]

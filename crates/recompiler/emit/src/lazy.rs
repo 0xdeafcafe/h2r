@@ -46,7 +46,7 @@ pub(crate) const ALL: u32 = 0x0cd5;
 pub(crate) struct Lazy {
     /// The handler's distinct formulas; `lzk` is an index into this.
     pub formulas: Vec<Arc<FlagFormula>>,
-    index: HashMap<FlagFormula, u32>,
+    index: HashMap<Arc<FlagFormula>, u32>,
     /// Slots: the most inputs any formula captures.
     pub slots: usize,
     /// What may be pending on entry to each block.
@@ -81,11 +81,21 @@ impl Pend {
         Pend { mask, kinds: if mask == 0 { 0 } else { self.kinds } }
     }
 
-    /// The formulas the pending flags may be from, if few enough (and all
-    /// known) to handle in place.
+    pub fn can_inline(&self) -> bool {
+        self.kinds & (1 << 63) == 0 && self.kinds.count_ones() <= INLINE_KINDS
+    }
+
+    /// Enumerate only the set bits, in formula order.
     pub fn known(&self) -> Option<Vec<u32>> {
-        let ok = self.kinds & (1 << 63) == 0 && self.kinds.count_ones() <= INLINE_KINDS;
-        ok.then(|| (0..63).filter(|k| self.kinds & (1 << k) != 0).collect())
+        self.can_inline().then(|| {
+            let mut bits = self.kinds;
+            let mut kinds = Vec::with_capacity(bits.count_ones() as usize);
+            while bits != 0 {
+                kinds.push(bits.trailing_zeros());
+                bits &= bits - 1;
+            }
+            kinds
+        })
     }
 }
 
@@ -95,12 +105,12 @@ impl Lazy {
         let mut formulas = Vec::new();
         let mut index = HashMap::new();
         let mut slots = 0;
-        fn walk(list: &[Stmt], out: &mut Vec<Arc<FlagFormula>>, index: &mut HashMap<FlagFormula, u32>) {
+        fn walk(list: &[Stmt], out: &mut Vec<Arc<FlagFormula>>, index: &mut HashMap<Arc<FlagFormula>, u32>) {
             for s in list {
                 match s {
                     Stmt::LazyFlags(l) => {
                         if !index.contains_key(&*l.formula) {
-                            index.insert((*l.formula).clone(), out.len() as u32);
+                            index.insert(l.formula.clone(), out.len() as u32);
                             out.push(l.formula.clone());
                         }
                     }
@@ -136,10 +146,15 @@ impl Lazy {
     /// different ones meet).
     fn dataflow(&self, f: &IrFunction) -> BTreeMap<u32, Pend> {
         let mut entry: BTreeMap<u32, Pend> = f.blocks.keys().map(|&k| (k, Pend::default())).collect();
+        // A block with the same input produces the same outgoing flags.
+        let mut last = vec![None; f.blocks.len()];
         loop {
             let mut changed = false;
-            for (&start, b) in &f.blocks {
+            for ((&start, b), prev) in f.blocks.iter().zip(&mut last) {
                 let mut p = entry[&start];
+                if prev.replace(p) == Some(p) {
+                    continue;
+                }
                 for i in &b.insns {
                     p = self.insn(i, p);
                 }
@@ -163,7 +178,7 @@ impl Lazy {
     pub fn stmt(&self, s: &Stmt, p: Pend) -> Pend {
         // A flag read from known formulas is computed in place and stays
         // pending; anything else that reads settles first.
-        let inline = matches!(s, Stmt::ReadFlag { .. }) && p.known().is_some();
+        let inline = matches!(s, Stmt::ReadFlag { .. }) && p.can_inline();
         let p = if inline { p } else { p.without(reads(s)) };
         match s {
             Stmt::WriteFlag { flag, .. } => p.without(1 << flag.eflags_bit()),

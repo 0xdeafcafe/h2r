@@ -491,6 +491,38 @@ pub struct Primitive {
     skin: Vec<([u16; 4], [f32; 4])>,
 }
 
+impl Primitive {
+    fn simplify(&mut self, ratio: f32) {
+        let target = ((self.indices.len() as f32 * ratio) as usize / 3 * 3).max(3);
+        if target >= self.indices.len() || !self.skin.is_empty() {
+            return;
+        }
+        let indices = meshopt::simplify_decoder(
+            &self.indices,
+            &self.positions,
+            target,
+            1.0,
+            meshopt::SimplifyOptions::empty(),
+            None,
+        );
+        let mut remap = vec![u32::MAX; self.positions.len()];
+        let mut kept = Primitive { look: self.look, ..Primitive::default() };
+        for &i in &indices {
+            let v = i as usize;
+            if remap[v] == u32::MAX {
+                remap[v] = kept.positions.len() as u32;
+                kept.positions.push(self.positions[v]);
+                kept.normals.push(self.normals[v]);
+                if let Some(uv) = self.uvs.get(v) {
+                    kept.uvs.push(*uv);
+                }
+            }
+            kept.indices.push(remap[v]);
+        }
+        *self = kept;
+    }
+}
+
 /// The level, welded, one primitive per class present.
 #[derive(Clone, Debug)]
 pub struct LevelMesh {
@@ -503,6 +535,14 @@ pub struct LevelMesh {
 }
 
 impl LevelMesh {
+    /// Simplifies every primitive to about `ratio` of its triangles
+    /// (meshoptimizer, bounded by count rather than error) and drops the
+    /// vertices no triangle uses.
+    pub fn simplify(&mut self, ratio: f32) {
+        for (_, p) in &mut self.primitives {
+            p.simplify(ratio);
+        }
+    }
     pub fn triangles(&self) -> usize {
         self.primitives
             .iter()
@@ -532,6 +572,9 @@ pub fn normalize(a: [f32; 3]) -> [f32; 3] {
     if l > 0.0 { a.map(|v| v / l) } else { a }
 }
 
+/// Most triangles a level's `map.glb` carries, BSPs and backdrops together;
+/// Halo 2's largest campaign level has about 380,000.
+pub const LEVEL_TRIANGLE_BUDGET: usize = 600_000;
 /// Smallest triangle kept: twice its area, in square world units.
 const MIN_DOUBLE_AREA: f32 = 1e-6;
 /// Welding grid: 1/1024 world unit; normals to 1/64.
@@ -2887,6 +2930,50 @@ pub fn split_backdrop(tris: Vec<Tri>) -> (Vec<Tri>, Vec<Tri>) {
     (level, back)
 }
 
+/// How far past the netgame points' box the playable space reaches, as a
+/// fraction of the box's longest side (and at least [`PLAYABLE_LEAST`]).
+const PLAYABLE_MARGIN: f32 = 0.3;
+/// The least margin (world units) past the netgame points' box.
+const PLAYABLE_LEAST: f32 = 25.0;
+
+/// The playable space of a multiplayer level whose structure carries its
+/// out-of-bounds backdrop as ordinary small triangles (Halo 3's rings,
+/// towers and far shells, which [`is_backdrop`] cannot tell by size): the
+/// box of the scenario's netgame points (`live_features::netgame_points`),
+/// grown by [`PLAYABLE_MARGIN`]. `None` with fewer than 8 points.
+pub fn playable_box(points: &[[f32; 3]]) -> Option<Bounds> {
+    if points.len() < 8 {
+        return None;
+    }
+    let mut b = Bounds::EMPTY;
+    for p in points {
+        b.add(*p);
+    }
+    let side = (0..3).map(|k| b.max[k] - b.min[k]).fold(0.0, f32::max);
+    let margin = (side * PLAYABLE_MARGIN).max(PLAYABLE_LEAST);
+    for k in 0..3 {
+        b.min[k] -= margin;
+        b.max[k] += margin;
+    }
+    Some(b)
+}
+
+/// Splits triangles into (inside, outside) the box by centroid; the
+/// outside is backdrop. Nothing is split when it would leave no level.
+pub fn split_outside(tris: Vec<Tri>, playable: &Bounds) -> (Vec<Tri>, Vec<Tri>) {
+    let inside = |t: &Tri| {
+        (0..3).all(|k| {
+            let c = (t.p[0][k] + t.p[1][k] + t.p[2][k]) / 3.0;
+            c >= playable.min[k] && c <= playable.max[k]
+        })
+    };
+    let (level, back): (Vec<Tri>, Vec<Tri>) = tris.into_iter().partition(|t| inside(t));
+    if level.is_empty() {
+        return (back, Vec::new());
+    }
+    (level, back)
+}
+
 /// The scenario's BSP switch trigger volumes (`scnr+0x130`, 0xe-byte
 /// entries: trigger volume, source BSP, destination BSP as i16s).
 const BSP_SWITCHES: usize = 0x130;
@@ -2967,6 +3054,20 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
     let mut bsp_layers: BTreeMap<usize, BspLayers> = BTreeMap::new();
     let mut bsp_names = BTreeMap::new();
     let mut looks = Looks::default();
+    // A store level's pictures are in its texture packs (`live_store_looks`).
+    let packs = m.halo1.as_ref().map(|h| h.packs.as_slice()).unwrap_or_default();
+    let _packs = crate::live_store_looks::activate(packs);
+    // A Halo 3 level's backdrop is ordinary geometry: only where the game
+    // is played tells it from the level; its Forerunner shaders are named
+    // for their metal, which would draw the structures as dark slate.
+    let halo3 = m.halo1.as_ref().and_then(|h| h.game.as_deref()) == Some("halo3");
+    let playable = if halo3 && kind == MapKind::Multiplayer {
+        crate::live_features::netgame_points(&mut map)
+            .ok()
+            .and_then(|p| playable_box(&p))
+    } else {
+        None
+    };
     for (i, bsp_id) in scenario_bsps(&mut map)?.into_iter().enumerate() {
         if let Some(n) = map.tag(bsp_id).ok().and_then(|t| t.name.clone()) {
             bsp_names.insert(i, n.rsplit(['\\', '/']).next().unwrap_or(&n).to_string());
@@ -2975,7 +3076,14 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
             if bsp_id == TagId::NULL {
                 return Err(anyhow!("no BSP tag"));
             }
-            let (surfaces, named) = material_surfaces(&mut map, bsp_id);
+            let (mut surfaces, named) = material_surfaces(&mut map, bsp_id);
+            if halo3 {
+                for s in &mut surfaces {
+                    if *s == Surface::Class(Class::Metal) {
+                        *s = Surface::Unknown;
+                    }
+                }
+            }
             stats.shaders_named += named;
             stats.materials += surfaces.len();
             let bsp = StructureRender::read(&mut map, bsp_id)
@@ -3006,10 +3114,32 @@ fn load_level(disc: &Disc, m: &MapFile, kind: MapKind, stats: &mut MapStats) -> 
                     .collect();
                 bsp_layers.insert(i, (layers, shaders, surfaces));
             }
-            let (level, backdrop) = split_backdrop(t);
+            let (level, mut backdrop) = split_backdrop(t);
+            let level = match &playable {
+                Some(p) => {
+                    let (level, outside) = split_outside(level, p);
+                    backdrop.extend(outside);
+                    level
+                }
+                None => level,
+            };
             Ok((build_mesh(&level), build_mesh(&backdrop)))
         })();
         bsps.push((i, mesh));
+    }
+    // A level over the web viewer's budget (Halo 3's campaign BSPs carry
+    // millions of triangles) is simplified, every primitive alike.
+    let total: usize = bsps
+        .iter()
+        .filter_map(|(_, r)| r.as_ref().ok())
+        .map(|(l, b)| l.triangles() + b.triangles())
+        .sum();
+    if total > LEVEL_TRIANGLE_BUDGET {
+        let ratio = LEVEL_TRIANGLE_BUDGET as f32 / total as f32;
+        for (l, b) in bsps.iter_mut().filter_map(|(_, r)| r.as_mut().ok()) {
+            l.simplify(ratio);
+            b.simplify(ratio);
+        }
     }
     let mut backdrops = BTreeMap::new();
     let bsps = bsps
@@ -3233,9 +3363,14 @@ fn halo1_kind(m: &MapFile) -> Option<MapKind> {
 /// [`extract`] for the given maps only.
 pub fn extract_maps(disc: &Disc, maps: &[(&MapFile, MapKind)], out: &Path) -> Extracted {
     // A Halo 1 map's manifest entry says so, and names it.
-    let halo1: HashMap<String, String> = maps
+    // A store level (`crate::live_store_levels`) names its own game.
+    let halo1: HashMap<String, (String, String)> = maps
         .iter()
-        .filter_map(|(m, _)| Some((m.name().to_string(), m.halo1.as_ref()?.name.clone())))
+        .filter_map(|(m, _)| {
+            let h = m.halo1.as_ref()?;
+            let game = h.game.clone().unwrap_or_else(|| crate::live_halo1::GAME.to_string());
+            Some((m.name().to_string(), (h.name.clone(), game)))
+        })
         .collect();
     // A mod's entry carries its package's name, MapId, base and hash.
     let mods: HashMap<String, crate::live_mods::ModInfo> = maps
@@ -3259,7 +3394,21 @@ pub fn extract_maps(disc: &Disc, maps: &[(&MapFile, MapKind)], out: &Path) -> Ex
                         ..Default::default()
                     };
                     let key = format!("map/{}/geometry", m.name());
-                    let done = load_level(disc, m, kind, &mut stats).and_then(|mut level| {
+                    // A map in another game's tag formats (a store level) may
+                    // hit a reader that assumes Halo 2's: that is a gap in
+                    // the manifest's `skipped`, not a dead build.
+                    let loaded_level = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        load_level(disc, m, kind, &mut stats)
+                    }))
+                    .unwrap_or_else(|p| {
+                        let why = p
+                            .downcast_ref::<String>()
+                            .map(String::as_str)
+                            .or_else(|| p.downcast_ref::<&str>().copied())
+                            .unwrap_or("a reader panicked");
+                        Err(anyhow::anyhow!("the extractor panicked: {why}"))
+                    });
+                    let done = loaded_level.and_then(|mut level| {
                         stats.looks = level.looks.looks.len();
                         let dir = out.join("map").join(&level.stem);
                         fs::create_dir_all(dir.join("views"))?;
@@ -3344,10 +3493,12 @@ pub fn extract_maps(disc: &Disc, maps: &[(&MapFile, MapKind)], out: &Path) -> Ex
             views: None,
             kind: Some(level.kind),
             bsps: Some(level.bsps.len()),
-            game: halo1
-                .contains_key(&level.stem)
-                .then(|| crate::live_halo1::GAME.to_string()),
-            name: halo1.get(&level.stem).filter(|n| !n.is_empty()).cloned(),
+            game: halo1.get(&level.stem).map(|(_, game)| game.clone()),
+            name: halo1
+                .get(&level.stem)
+                .map(|(name, _)| name)
+                .filter(|n| !n.is_empty())
+                .cloned(),
             ..Default::default()
         };
         if let Some(info) = mods.get(&level.stem) {

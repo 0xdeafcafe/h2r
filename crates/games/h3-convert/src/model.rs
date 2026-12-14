@@ -2,8 +2,8 @@
 //! "Render models").
 //!
 //! [`read`] decodes the model's nodes, regions, markers, materials and
-//! meshes (its own `render_geometry` resource, through the zone datum at
-//! `mode +0xe0`). [`to_halo1`] lays them out as the Halo 1 model the Halo 2
+//! meshes (the `render_geometry` resource at `mode +0xe0`, or matching
+//! buffer bytes from the disc index for a vacant slot). [`to_halo1`] lays them out as the Halo 1 model the Halo 2
 //! writer takes ([`h1_assets::models::mode::convert_model`], the writer the
 //! Halo 1 import uses), and [`convert`] writes the tag:
 //!
@@ -89,6 +89,8 @@ pub struct Marker {
     pub region: i8,
     pub permutation: i8,
     pub node: i8,
+    /// Marker scale before composing a static sky attachment (zero means unit).
+    pub scale: f32,
     pub translation: [f32; 3],
     pub rotation: [f32; 4],
 }
@@ -143,6 +145,38 @@ fn sid<R: Read + Seek>(m: &H3Map<R>, s: &Struct, name: &str) -> Result<String> {
 }
 
 pub(crate) mod instances;
+mod sky_attachment;
+pub(crate) use sky_attachment::attach_sky_child;
+
+fn indexed_buffers(
+    path: &str,
+    index: usize,
+    rows: &[(String, h3_map::resource::ResourceData)],
+    losses: &mut Vec<String>,
+) -> Result<geometry::Buffers> {
+    let Some((first, rest)) = rows.split_first() else {
+        return Err(invalid(format!("{path}: empty render geometry resource {index}, no exact disc index match")));
+    };
+    let read = |(origin, data): &(String, h3_map::resource::ResourceData)| {
+        geometry::read_buffers(data).map_err(|e| invalid(format!("{path}: {origin}: {e}")))
+    };
+    let buffers = read(first)?;
+    for other in rest {
+        if first.1.root != other.1.root
+            || first.1.definition != other.1.definition
+            || first.1.fixups != other.1.fixups
+            || read(other)? != buffers
+        {
+            return Err(invalid(format!(
+                "{path}: ambiguous geometry for empty resource {index}: {} and {} disagree",
+                first.0, other.0
+            )));
+        }
+    }
+    let sources = rows.iter().map(|(origin, _)| origin.as_str()).collect::<Vec<_>>().join(", ");
+    losses.push(format!("empty render geometry resource {index}: exact disc buffers from {sources}"));
+    Ok(buffers)
+}
 
 /// Reads the render model `id` of `set`, its material keys under `prefix`.
 pub fn read<R: Read + Seek>(set: &mut MapSet<R>, id: H3Id, prefix: &str) -> Result<RenderModel> {
@@ -190,6 +224,7 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
                 region: int(k, "region_index")? as i8,
                 permutation: int(k, "permutation_index")? as i8,
                 node: int(k, "node_index")? as i8,
+                scale: k.float("scale").ok_or_else(|| invalid("marker has no scale"))?,
                 translation: floats(k, "translation")?,
                 rotation: floats(k, "rotation")?,
             });
@@ -259,11 +294,18 @@ pub(crate) fn read_with_attachments<R: Read + Seek>(
         )));
     }
     let zone = set.main.zone()?;
-    let play = set.main.play()?;
-    let geo = resource_of(&zone, id, int(r, "zone_asset_datum")? as u32, "render model geometry")?;
-    let res = set.read_resource(&zone, &play, geo)?;
-    let buffers = geometry::read_buffers(&res)?;
-    drop(res);
+    let datum = int(r, "zone_asset_datum")? as u32;
+    let index = (datum & 0xffff) as usize;
+    let buffers = if datum != u32::MAX && zone.resources.get(index).is_some_and(h3_map::resource::ResourceEntry::is_vacant)
+        && let Some(resources) = &set.resources
+    {
+        let rows = resources.model_geometry(&path, &tag)?;
+        indexed_buffers(&path, index, &rows, &mut out.losses)?
+    } else {
+        let geo = resource_of(&zone, id, datum, "render model geometry")?;
+        let play = set.main.play()?;
+        geometry::read_buffers(&set.read_resource(&zone, &play, geo)?)?
+    };
     for (i, (s, d)) in block(r, "meshes")?.iter().zip(&defs).enumerate() {
         let ty = int(s, "vertex_type")?;
         if ty != VERTEX_RIGID && ty != VERTEX_WORLD && ty != VERTEX_SKINNED {

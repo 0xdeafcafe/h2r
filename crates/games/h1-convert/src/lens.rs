@@ -54,6 +54,14 @@ pub struct H1Lens {
     pub occlusion_offset_direction: u16,
     /// `+0xa0`, `+0xa4`.
     pub scales: [f32; 2],
+    /// `+0x80`: 0 none, 1 to 4 the four turn modes (V, H1 `0x00060000`
+    /// switches on 1 to 4 and returns nothing for 0), in the order of
+    /// Halo 2's `rotation_function`.
+    pub rotation_function: u16,
+    /// `+0x84`: the turn's scale. The disc's lenses with a function carry
+    /// 4 pi, pi, pi / 3 and 2 pi; retail Halo 2's `overcharge` lens carries
+    /// pi with function 3, as three Halo 1 lenses do.
+    pub rotation_scale: f32,
     pub reflections: Vec<H1Reflection>,
 }
 
@@ -89,6 +97,8 @@ impl H1Lens {
             flags: u16_at(b, 0x30),
             occlusion_offset_direction: u16_at(b, 0x14),
             scales: [f32_at(b, 0xa0), f32_at(b, 0xa4)],
+            rotation_function: u16_at(b, 0x80),
+            rotation_scale: f32_at(b, 0x84),
             reflections,
         })
     }
@@ -144,6 +154,14 @@ pub fn rebuild(l: &H1Lens, bitmap: Option<TagId>) -> Result<Block> {
     let e = d.child("reflections").ok_or(Error::Invalid("lens reflections"))?;
     set(&mut r, "occlusion_offset_direction", Val::Enum(l.occlusion_offset_direction.into()))?;
     set(&mut r, "corona_scale", Val::floats(&l.scales))?;
+    // Both engines turn the first reflection by this function of the flare's
+    // direction and position, times the scale (H1 `0x000608b8`; Halo 2
+    // `flare_pass::spin`). Halo 1 leaves the scale at 360 on a lens with
+    // no function, where it is unread.
+    if l.rotation_function != 0 {
+        set(&mut r, "rotation_function", Val::Enum(l.rotation_function.into()))?;
+        set(&mut r, "rotation_function_scale", Val::Float(l.rotation_scale))?;
+    }
     let mut out = Vec::new();
     for x in &l.reflections {
         out.push(reflection(e, &x.bytes)?);
@@ -158,11 +176,18 @@ pub fn left_out(l: &H1Lens) -> Vec<String> {
     if l.flags != 0 {
         v.push(format!("lens flags {:#x}: not carried", l.flags));
     }
-    if !l.reflections.is_empty() {
-        v.push(format!(
-            "{} reflections: their scaling sources, colour bounds and animation not carried",
-            l.reflections.len()
-        ));
+    // `+0x30` (radius scaled by) is never read by Halo 1's flare draw (V:
+    // no read in `0x000606b0`'s reflection loop), so it needs no home.
+    // `+0x3c` (brightness scaled by) picks one of three per-reflection
+    // fades by the flare's angles (index 0 is 1.0); Halo 2 fades the whole
+    // flare by the lens angles instead, with no per-reflection source.
+    for (i, x) in l.reflections.iter().enumerate() {
+        let source = u16_at(&x.bytes, 0x3c);
+        if source != 0 {
+            v.push(format!(
+                "reflection {i} brightness scaled by source {source}: not carried (Halo 2 has no per-reflection source)"
+            ));
+        }
     }
     v
 }
@@ -267,6 +292,8 @@ mod tests {
             flags: 1,
             occlusion_offset_direction: 2,
             scales: [1.0, 2.0],
+            rotation_function: 0,
+            rotation_scale: 360.0,
             reflections: vec![
                 H1Reflection {
                     bytes: vec![0; H1_REFLECTION]
@@ -297,6 +324,23 @@ mod tests {
         // No flags: Halo 2's bits 2 and 3 drop the flare (module docs).
         assert_eq!(r.at("flags"), Some(&Val::Int(0)));
         assert!(left_out(&lens(0)).iter().any(|n| n.contains("flags")));
+        // No function: Halo 2's default (none, scale 0), not Halo 1's unread 360.
+        assert_eq!(r.at("rotation_function"), Some(&Val::Enum(0)));
+        assert_eq!(r.at("rotation_function_scale"), Some(&Val::Float(0.0)));
+    }
+
+    #[test]
+    fn a_lens_with_a_turn_function_carries_it_and_a_brightness_source_is_named() {
+        let mut l = lens(2);
+        l.rotation_function = 3;
+        l.rotation_scale = std::f32::consts::PI;
+        l.reflections[1].bytes[0x3c..0x3e].copy_from_slice(&2u16.to_le_bytes());
+        let r = defs::from_built(def().unwrap(), &rebuild(&l, None).unwrap()).unwrap();
+        assert_eq!(r.at("rotation_function"), Some(&Val::Enum(3)));
+        assert_eq!(r.at("rotation_function_scale"), Some(&Val::Float(std::f32::consts::PI)));
+        let notes = left_out(&l);
+        assert!(notes.iter().any(|n| n.contains("reflection 1 brightness scaled by source 2")), "{notes:?}");
+        assert!(!notes.iter().any(|n| n.contains("reflection 0")), "{notes:?}");
     }
 
     #[test]

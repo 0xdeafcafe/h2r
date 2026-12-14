@@ -4,7 +4,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 # Neither host tool should make a Mac build the desktop game or fast tier.
 for helper in device-pack map-pack; do
-  graph=$(python3 "$here/../../scripts/crate-graph.py" closure "$helper" --default)
+  graph=$(cd "$here/../.." && cargo xtask crate-graph closure "$helper" --default)
   if printf '%s\n' "$graph" | grep -E '[[:space:]](app|boot|cli|game|h2host|native-render|clif)([[:space:]]|$)'; then
     echo "Unexpected game dependency in $helper" >&2
     exit 1

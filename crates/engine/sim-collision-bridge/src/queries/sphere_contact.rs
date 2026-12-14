@@ -8,10 +8,9 @@
 //! * the frame is `0xb964` bytes behind the stack probe `0x00320560`, which
 //!   replays inline (its return word, the saved `ecx`, one read per page
 //!   down the frame and the final test's flags);
-//! * the volume query and three calls of the contact helper `0x002469b0` are
-//!   call transfers, each resumed at the retail site after it
-//!   ([`SITES`]); all state between segments is in the registers and the
-//!   guest frame, as retail's;
+//! * the volume query resumes at the retail return site. All three
+//!   contact probes share the native [`sweep()`] body and leave the
+//!   return words and spills in the query's stack frame;
 //! * SSE arithmetic goes through [`Fp`] under the guest's MXCSR, x87
 //!   sequences through [`Fpu`] on the guest's x87 state (so the residual
 //!   registers, tags and status flags are retail's);
@@ -23,6 +22,9 @@
 //!   flag state is observable and none is modelled.
 //!
 //! An environment off the exact float model is a named gap.
+mod sweep;
+pub use sweep::sweep;
+
 use super::regs::{self, load, lo, low8, low16, movaps, set_lo};
 use crate::glue::{Memory, Result, add_flags, call, pop, push, ret};
 use crate::replay::{self, Fpu, arith_op, src_kind, unary_op};
@@ -36,15 +38,14 @@ const FRAME: u32 = 0xb964;
 /// The first retail instruction after the probe call.
 const AFTER_PROBE: u32 = 0x0016_a8ea;
 
-/// The volume query (`COLLISION_VOLUME_QUERY`) and the contact helper.
+/// The volume query (`COLLISION_VOLUME_QUERY`).
 const VOLUME_QUERY: u32 = 0x0016_a440;
-const HELPER: u32 = 0x0024_69b0;
 
 pub(super) const AFTER_VOLUME: u32 = 0x0016_a994;
 const AFTER_HELPER_A: u32 = 0x0016_afb7;
 const AFTER_HELPER_B: u32 = 0x0016_b038;
 const AFTER_HELPER_C: u32 = 0x0016_b14f;
-pub const SITES: &[u32] = &[AFTER_VOLUME, AFTER_HELPER_A, AFTER_HELPER_B, AFTER_HELPER_C];
+pub const SITES: &[u32] = &[AFTER_VOLUME];
 
 /// The constants the body reads.
 const RADIUS_MIN: u32 = 0x0045_dbd8;
@@ -327,7 +328,8 @@ impl<M: Memory> X<'_, M> {
                 }
                 // One record: the contact plane's distance and the foot of
                 // the sphere's centre on it.
-                0x0016_a9e0 => {
+                // The alternate entry is a two-byte mov edi,edi before the loop.
+                0x0016_a9de | 0x0016_a9e0 => {
                     let (esi, edi) = (self.c.esi, self.c.edi);
                     self.ld(1, edi)?;
                     self.mul_m(1, w(esi, 4u32.wrapping_neg()))?;
@@ -482,7 +484,8 @@ impl<M: Memory> X<'_, M> {
                     self.st(self.sp(0x40), 1)?;
                     self.st(self.sp(0x44), 2)?;
                     self.st(self.sp(0x48), 3)?;
-                    return self.call(HELPER, AFTER_HELPER_A);
+                    self.probe_block(AFTER_HELPER_A)?;
+                    at = AFTER_HELPER_A;
                 }
                 AFTER_HELPER_A => {
                     if self.c.eax & 0xff == 0 {
@@ -517,7 +520,8 @@ impl<M: Memory> X<'_, M> {
                     self.mul_r(0, 5);
                     self.push(self.c.eax)?;
                     self.st(self.sp(0xdc), 0)?;
-                    return self.call(HELPER, AFTER_HELPER_B);
+                    self.probe_block(AFTER_HELPER_B)?;
+                    at = AFTER_HELPER_B;
                 }
                 AFTER_HELPER_B => {
                     if self.c.eax & 0xff == 0 {
@@ -589,7 +593,8 @@ impl<M: Memory> X<'_, M> {
                     self.mul_r(1, 0);
                     self.push(self.c.ecx)?;
                     self.st(self.sp(0x48), 1)?;
-                    return self.call(HELPER, AFTER_HELPER_C);
+                    self.probe_block(AFTER_HELPER_C)?;
+                    at = AFTER_HELPER_C;
                 }
                 AFTER_HELPER_C => {
                     let edi = self.c.edi;

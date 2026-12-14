@@ -6,11 +6,21 @@ source_dir=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 scratch=$(mktemp -d "${TMPDIR%/}/quest-push.XXXXXXXX")
 trap 'rm -rf -- "$scratch"' EXIT
 push="$scratch/push-game.sh"
-cp "$source_dir/push-game.sh" "$source_dir/verify_transfer.py" "$scratch/"
-mkdir "$scratch/test"
-echo 'import os, sys
-assert sys.argv[1:] == [os.path.join(os.environ["APK_DIR"], "h2quest-game.apk"), "--pack", os.path.join(os.environ["APK_DIR"], "game pack")]
-sys.exit(int(os.environ.get("FAIL") == "verify"))' > "$scratch/test/verify_native.py"
+cp "$source_dir/push-game.sh" "$source_dir/quest-tools.sh" "$scratch/"
+# The real transfer verifier; verify-native is a stub that checks its arguments.
+(cd "$source_dir/../devtools" && go build -o "$scratch/h2quest-tools-real" ./cmd/h2quest-tools)
+cat > "$scratch/h2quest-tools" <<'TOOLS'
+#!/bin/sh
+here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+case "$1" in
+    verify-native)
+        shift
+        [ "$*" = "$APK_DIR/h2quest-game.apk --pack $APK_DIR/game pack" ] || exit 99
+        [ "${FAIL:-}" != verify ] ;;
+    *) exec "$here/h2quest-tools-real" "$@" ;;
+esac
+TOOLS
+chmod +x "$scratch/h2quest-tools"
 export APK_DIR="$scratch"
 unset ANDROID_SERIAL
 pack="$scratch/game pack"

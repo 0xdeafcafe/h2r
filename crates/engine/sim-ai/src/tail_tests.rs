@@ -493,8 +493,7 @@ fn a_kind_past_the_team_table_reads_the_guest_memory_after_it() {
     w.probe.write_mem(0x471088 + 18 * 4, &0x5000u32.to_le_bytes());
     w.probe.write_mem(0x5006, &5i16.to_le_bytes());
     with_cx!(w, cx, crate::perception::f25bf10(&mut cx, a, NONE, b).await);
-    let told: Vec<u32> = w.probe.calls.iter().filter(|(addr, _)| *addr == 0x1a8220).map(|(_, a)| a.stack[0]).collect();
-    assert_eq!(told, vec![0x3e]);
+    assert_eq!(w.ai.actors.get(b).unwrap().bytes[0x1c4], 0x3e);
 }
 
 #[test]

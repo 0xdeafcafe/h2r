@@ -3,8 +3,13 @@
 //! "Gates"). See README.md beside this crate.
 
 mod builds;
+mod crate_graph;
+mod crate_table;
+mod docs_check;
+mod docs_move;
 mod git;
 mod ledger;
+mod manifests;
 mod proc;
 mod prune;
 mod report;
@@ -40,6 +45,15 @@ Commands:
              superseded units and idle incremental dirs
   tags-gen   write the typed tag structs `sim-tags` reads through
              (crates/engine/sim-tags/src/generated.rs) from the tag
+  crate-graph  the crate graph: `sizes`, `closure PACKAGE [--features a,b] [--default]`,
+             `modules CRATE/src [--closed a,b]`, `layers [--check]`, `game-split
+             [--check]` (docs/dev/crate-structure.md); `crate-graph` alone says more
+  crate-table  regenerate the crate table in docs/ARCHITECTURE.md from the
+             manifests; `--check`, `--strict` and `--stdout` leave it alone
+  docs-check [--strict] [PATH...]
+             check the docs against the repository (docs/meta/docs-style.md)
+  docs-move  move docs pages by scripts/docs-pathmap.tsv and repoint every
+             citation: `--only PREFIX | --pages FILE | --all [--apply]`
              definitions; `--check` only says whether the file is stale
 
 Options:
@@ -146,6 +160,9 @@ fn parse_args(args: &[String]) -> Result<Opts> {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = repo_command(&args) {
+        std::process::exit(code);
+    }
     let code = match parse_args(&args).and_then(|o| run(&o)) {
         Ok(true) => 0,
         Ok(false) => 1,
@@ -155,6 +172,29 @@ fn main() {
         }
     };
     std::process::exit(code);
+}
+
+/// The repository commands (`crate-graph`, `crate-table`, `docs-check`,
+/// `docs-move`) take their own flags and read the tree directly, so they run
+/// before the test runner's option parsing and its `cargo metadata`. The exit
+/// code, or `None` when `args` name another command.
+fn repo_command(args: &[String]) -> Option<i32> {
+    let (command, rest) = args.split_first()?;
+    let handler: fn(&Path, &[String]) -> Result<i32> = match command.as_str() {
+        "crate-graph" => crate_graph::run,
+        "crate-table" => crate_table::run,
+        "docs-check" => docs_check::run,
+        "docs-move" => docs_move::run,
+        _ => return None,
+    };
+    let code = match docs_check::repo_root().and_then(|root| handler(&root, rest)) {
+        Ok(code) => code,
+        Err(e) => {
+            eprintln!("xtask: {e:#}");
+            2
+        }
+    };
+    Some(code)
 }
 
 fn run(o: &Opts) -> Result<bool> {
@@ -923,19 +963,21 @@ fn cmd_check(ws: &Workspace, o: &Opts) -> Result<bool> {
         .filter(|f| f.starts_with("docs/") && f.ends_with(".md") && ws.root.join(f).is_file())
         .cloned()
         .collect();
-    let python = |args: &[&str]| {
-        let mut c = Command::new("python3");
+    // The repository checks are this binary's own commands.
+    let exe = std::env::current_exe().context("could not find the xtask binary")?;
+    let repo = |args: &[&str]| {
+        let mut c = Command::new(&exe);
         c.current_dir(&ws.root).args(args);
         c
     };
     let mut cmds = check_commands(ws);
     cmds.push(studio_web_check(ws));
-    cmds.push(("crate rules".into(), python(&["scripts/crate-graph.py", "layers", "--check"])));
-    cmds.push(("crate table".into(), python(&["scripts/crate-table.py", "--check"])));
+    cmds.push(("crate rules".into(), repo(&["crate-graph", "layers", "--check"])));
+    cmds.push(("crate table".into(), repo(&["crate-table", "--check"])));
     if !docs.is_empty() {
-        let mut args = vec!["scripts/docs-check.py"];
+        let mut args = vec!["docs-check"];
         args.extend(docs.iter().map(String::as_str));
-        cmds.push((format!("docs check ({} changed)", docs.len()), python(&args)));
+        cmds.push((format!("docs check ({} changed)", docs.len()), repo(&args)));
     }
     if o.dry_run {
         for (_, c) in &cmds {

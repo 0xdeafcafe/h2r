@@ -499,6 +499,7 @@ impl Phantoms {
     where
         F: std::future::Future<Output = Option<[u8; ACTION_SIZE]>>,
     {
+        let mut overlap = None;
         let input = cx.read(|m| -> Result<_, MemFault> {
             let Some(tick) = guest::game_tick(m) else {
                 return Ok(None);
@@ -514,6 +515,11 @@ impl Phantoms {
             let Some(session) = books.hosted_game else {
                 return Ok(None);
             };
+            if matches!(books.thinker.mode(), think::Mode::Overlap { .. })
+                && crate::lobby::game_session(m).ok() != Some(session)
+            {
+                return Ok(None);
+            }
             // The slot's phantom, by the slot's machine id (a seat that
             // reads has the same id).
             let Some(i) = books
@@ -596,6 +602,9 @@ impl Phantoms {
                 p.uplink.think_ticks = report.think_ticks;
                 p.uplink.sample_with_gate(tick, report.pad, report.latency, gated)
             };
+            if matches!(mode, think::Mode::Overlap { .. }) {
+                overlap = Some((session, books.list[i].generation));
+            }
             let sample = SeatInput {
                 player,
                 player_addr,
@@ -616,7 +625,35 @@ impl Phantoms {
         if let Some((sample, neutral)) = sample {
             let gated = neutral.is_some();
             let (tick, unit) = (sample.tick, sample.unit);
-            let candidate = if let Some(bytes) = build(sample).await {
+            // Both guest calls can suspend. A late continuation must neither
+            // finish a newer batch nor write an action for a retired seat.
+            let current = |m: &dyn GuestMemory, join: bool| {
+                let Some((session, generation)) = overlap else {
+                    return true;
+                };
+                let mut books = self.lock();
+                let live = books.hosted_game == Some(session)
+                    && guest::game_tick(m) == Some(tick)
+                    && crate::lobby::game_session(m).ok() == Some(session)
+                    && matches!(books.thinker.mode(), think::Mode::Overlap { .. });
+                if join && books.thinker.gathering() && books.has_batch(session, tick) {
+                    if live {
+                        books.finish_gather(session, tick);
+                    } else {
+                        books.thinker.settle();
+                        books.batch = None;
+                    }
+                }
+                live && books
+                    .list
+                    .iter()
+                    .any(|p| p.made && p.info.handle == handle && p.generation == generation)
+            };
+            let built = build(sample).await;
+            if overlap.is_some() && !cx.read(|m| current(m, true)) {
+                return Ok(false);
+            }
+            let candidate = if let Some(bytes) = built {
                 // The builder's guest writes are discarded, so its control
                 // update's clear of the facing flag is made here on the
                 // live biped (docs/live/bots/bots.md §5.1, "The facing release").
@@ -641,7 +678,11 @@ impl Phantoms {
             if let Some((bytes, publication)) = candidate {
                 outcome = Outcome::Rejected;
                 cx.write(|m| m.write(out, &bytes))?;
-                if cx.call(GuestCall::new(0x14d0a0).ecx(out)).await?.eax as u8 != 0 {
+                let checked = cx.call(GuestCall::new(0x14d0a0).ecx(out)).await?;
+                if overlap.is_some() && !cx.read(|m| current(m, false)) {
+                    return Ok(false);
+                }
+                if checked.eax as u8 != 0 {
                     cx.write(|m| -> Result<(), MemFault> {
                         let mut bytes = [0; ACTION_SIZE];
                         m.read(out, &mut bytes)?;
@@ -661,12 +702,10 @@ impl Phantoms {
                 }
             }
             state.sample = Some((unit, tick));
-            if let Some(p) = self
-                .lock()
-                .list
-                .iter_mut()
-                .find(|p| p.info.handle == handle)
-            {
+            if let Some(p) = self.lock().list.iter_mut().find(|p| {
+                p.info.handle == handle
+                    && overlap.is_none_or(|(_, generation)| p.made && p.generation == generation)
+            }) {
                 p.buttons = state;
                 p.gather.note(tick, outcome, neutral);
             }
@@ -768,6 +807,42 @@ impl super::Phantom {
 }
 
 impl Books {
+    fn has_batch(&self, session: u32, tick: u32) -> bool {
+        self.batch
+            .as_ref()
+            .is_some_and(|b| b.session == session && b.tick == tick)
+    }
+
+    fn finish_gather(&mut self, session: u32, tick: u32) {
+        if self.hosted_game != Some(session) || !self.has_batch(session, tick) {
+            self.thinker.settle();
+            self.batch = None;
+            return;
+        }
+        let batch = self.batch.as_mut().unwrap();
+        self.thinker.finish_gather(|when, key, generation, report| {
+            if when != tick
+                || !self
+                    .list
+                    .iter()
+                    .any(|p| p.made && p.info.handle.0 == key && p.generation == generation)
+            {
+                return false;
+            }
+            let Some((_, _, pad)) = batch
+                .pads
+                .iter_mut()
+                .find(|(h, g, _)| h.0 == key && *g == generation)
+            else {
+                return false;
+            };
+            if let Some(report) = report {
+                *pad = report;
+            }
+            true
+        });
+    }
+
     /// Phantom `caller`'s pad from this tick's batch, sampling the batch
     /// at the tick's first gather ([`think::Mode::Batched`]).
     ///
@@ -785,12 +860,14 @@ impl Books {
         caller: usize,
         want: u32,
     ) -> Result<Report, MemFault> {
+        // A cancelled or suspended builder must never expose a partial
+        // batch to a second gather.
+        if self.thinker.gathering() {
+            self.finish_gather(session, tick);
+        }
         let handle = self.list[caller].info.handle;
-        let current = self
-            .batch
-            .as_ref()
-            .is_some_and(|b| b.session == session && b.tick == tick);
-        if !current {
+        let generation = self.list[caller].generation;
+        if !self.has_batch(session, tick) {
             let mut order = vec![(slot, caller)];
             for (j, p) in self.list.iter_mut().enumerate() {
                 if j == caller || !p.made {
@@ -843,19 +920,27 @@ impl Books {
                     }
                 })
                 .collect();
-            let reports = self.thinker.sample_reports(tick, m, &seats);
-            let handles = order.iter().map(|&(_, j)| self.list[j].info.handle);
+            let first = order.iter().position(|&(_, j)| j == caller).unwrap();
+            let reports = self.thinker.start_gather(tick, m, &seats, first);
             self.batch = Some(Batch {
                 session,
                 tick,
-                pads: handles.zip(reports).collect(),
+                pads: seats
+                    .iter()
+                    .zip(reports)
+                    .map(|(s, report)| (super::PhantomHandle(s.key), s.generation, report))
+                    .collect(),
             });
         }
         let batched = self
             .batch
             .as_ref()
-            .and_then(|b| b.pads.iter().find(|(h, _)| *h == handle))
-            .map(|&(_, pad)| pad);
+            .and_then(|b| {
+                b.pads
+                    .iter()
+                    .find(|(h, g, _)| *h == handle && *g == generation)
+            })
+            .map(|&(_, _, pad)| pad);
         Ok(match batched {
             Some(pad) => pad,
             // Not seen by the batch's checks: sampled whole, as serial.

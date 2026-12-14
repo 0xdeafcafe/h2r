@@ -13,8 +13,9 @@ bytecode. SDK and signing tools use a JDK on the build Mac.
 
 For another Mac, use `just quest-viewer-kit` for streaming VR or
 `just quest-kit` for the standalone game. Copy the
-whole output folder and double-click `install.command`. Only Python and
-ADB are needed there. The installer can get both from Homebrew.
+whole output folder and double-click `install.command`. Only
+ADB is needed there (the kit carries its own checks as a prebuilt `h2quest-tools`
+binary). The installer can get ADB from Homebrew. Building the kit needs Go.
 
 Keep the headset awake while the standalone installer checks for the
 first game frame. Open `check.command` in the standalone kit or run

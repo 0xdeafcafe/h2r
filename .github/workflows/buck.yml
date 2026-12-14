@@ -4,7 +4,7 @@ name: Buck
 # the toolchain the docs name (devenv.nix: Rust from rust-toolchain.toml,
 # clang, the Steam Runtime 4 sysroot). Two jobs:
 #
-#   rules   scripts/update-buck.py --check: the generated BUCK files and
+#   rules   go -C scripts/buck run . update --check: the generated BUCK files and
 #           build/third-party/rust match Cargo.toml and Cargo.lock.
 #   build   the Linux and SteamOS desktop binary, //crates/apps/cli:h2, and
 #           the tools beside it, //crates/apps/h2-tools:h2-tools, in release
@@ -54,14 +54,14 @@ jobs:
       # that differ from the checked-in ones, puts the committed ones back
       # and exits 1 when any is stale.
       - name: Regenerate the rules and compare
-        run: devenv shell -- python3 scripts/update-buck.py --check
+        run: devenv shell -- go -C scripts/buck run . update --check
       # On a stale tree, write this runner's own Reindeer output as a patch,
       # so it can be applied as is (a local Reindeer of another version
       # lays the rules out differently).
       - name: Keep the regenerated rules as a patch
         if: failure()
         run: |
-          devenv shell -- python3 scripts/update-buck.py
+          devenv shell -- go -C scripts/buck run . update
           git diff > buck-rules.patch
           git diff --stat
       - name: Upload the patch

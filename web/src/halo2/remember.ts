@@ -8,6 +8,7 @@
 
 import { isFont } from "./files";
 import type { DiscId, Marked } from "./bootMark";
+import type { ExtraKind } from "./extraDiscs";
 
 type Handle =FileSystemFileHandle | FileSystemDirectoryHandle;
 
@@ -29,8 +30,11 @@ export interface Remembered extends Marked { handle: Handle }
 
 function db(): Promise<IDBDatabase> {
   return new Promise((ok, err) => {
-    const r = indexedDB.open("h2r", 1);
-    r.onupgradeneeded = () => r.result.createObjectStore("disc");
+    // Version 2 adds the other discs' store ("extra", one record a kind).
+    const r = indexedDB.open("h2r", 2);
+    r.onupgradeneeded = () => {
+      for (const name of ["disc", "extra"]) if (!r.result.objectStoreNames.contains(name)) r.result.createObjectStore(name);
+    };
     r.onsuccess = () => ok(r.result);
     r.onerror = () => err(r.error);
   });
@@ -150,4 +154,61 @@ async function filesIn(dir: FileSystemDirectoryHandle, prefix = dir.name, depth 
     }
   }
   return out;
+}
+
+// The other discs (extraDiscs.ts): one remembered record a kind, in their
+// own store, so Halo 2's "Continue" and boot mark are untouched.
+
+export interface RememberedExtra { kind: ExtraKind; name: string; size: number; handle: FileSystemFileHandle }
+
+async function extraTx<T>(mode: IDBTransactionMode, run: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const d = await db();
+  return new Promise((ok, err) => {
+    const r = run(d.transaction("extra", mode).objectStore("extra"));
+    r.onsuccess = () => ok(r.result);
+    r.onerror = () => err(r.error);
+  });
+}
+
+/** The other discs an earlier visit remembered. */
+export async function lastExtras(): Promise<RememberedExtra[]> {
+  if (!canRemember()) return [];
+  try {
+    return (await extraTx("readonly", (s) => s.getAll())) as RememberedExtra[];
+  } catch {
+    return [];
+  }
+}
+
+export async function forgetExtra(kind: ExtraKind): Promise<void> {
+  if (canRemember()) await extraTx("readwrite", (s) => s.delete(kind)).catch(() => {});
+}
+
+/** Pick a disc image for `kind` with the browser's picker and remember it. */
+export async function pickExtra(kind: ExtraKind): Promise<File> {
+  const [h] = await w.showOpenFilePicker!({
+    id: `h2r-${kind}`,
+    types: [{ description: "Xbox disc image", accept: { "application/octet-stream": [".iso", ".xiso"] } }],
+  });
+  if (!h) throw new DOMException("No file picked", "AbortError");
+  const f = await h.getFile();
+  const rec: RememberedExtra = { kind, name: h.name, size: f.size, handle: h };
+  await extraTx("readwrite", (s) => s.put(rec, kind)).catch(() => {});
+  return f;
+}
+
+/** A remembered extra disc's file. With `ask` (from a click) the browser may
+ * be asked for permission; without, only a permission already granted
+ * opens it, else null. */
+export async function reopenExtra(r: RememberedExtra, ask: boolean): Promise<File | null> {
+  const p = r.handle as unknown as Permissioned;
+  const mode = { mode: "read" as const };
+  if ((await p.queryPermission?.(mode)) !== "granted") {
+    if (!ask || (await p.requestPermission?.(mode)) !== "granted") return null;
+  }
+  try {
+    return await r.handle.getFile();
+  } catch {
+    return null;
+  }
 }

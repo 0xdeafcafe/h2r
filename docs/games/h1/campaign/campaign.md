@@ -18,7 +18,7 @@ synthetic bytes, or read the disc at run time in `#[ignore]` tests.
 |---|---|---|
 | 1 | Where Halo 1 and Halo 2 differ | Halo 2 runs AI, rendering, scripting and saves. Gameplay selects the movement and health rules. Halo 1 data is converted to what Halo 2's code expects |
 | 2 | Health | Halo 1 Gameplay uses its health bar and health packs (§6) |
-| 3 | Characters, weapons, vehicles | **Halo 1's own, converted.** `game.sandbox.campaign` switches to Halo 2's (§5) |
+| 3 | Characters, weapons, vehicles | **Halo 1's own, converted.** Choose Halo 2 on the All row for Halo 2's cast and equipment (§5) |
 | 4 | First walkable level | **a30**: open outdoor ground |
 | 5 | When conversion happens | **Offline, at import**: `h2 import halo1` writes assets and a level entry per level into the tag store; the game builds the map when the level opens ([asset-store.md](../asset-store.md)) (§10) |
 
@@ -128,20 +128,25 @@ store as `maps\<map>.map`.
 
 ## 5. The sandbox setting
 
-The campaign’s Skulls page offers three choices.
+Open **Skulls → Sandbox**. **Review Mission** comes first, followed by
+the same seven settings as multiplayer. Campaign saves its own choices.
 
-| Row | What changes | Default |
-|---|---|---|
-| Sandbox | Player, vehicles, weapons and HUD | Native |
-| Gameplay | Movement and health rules | Native |
-| AI Characters | The bodies used by the mission’s squads | Follow Sandbox |
+| Row | What changes |
+|---|---|
+| All | Sets all six choices, clearing individual overrides. Shows Custom when they differ. |
+| Gameplay | Movement, physics, damage and health rules |
+| HUD | Display and alerts |
+| Weapons | Weapons, equipment, grenades and first-person arms |
+| Vehicles | Vehicle models and types |
+| Player | The player model |
+| AI Characters | The bodies used by the mission's squads |
 
-Choose Halo 2 for AI Characters and Native for Sandbox to play as the
-original player alongside Halo 2 Marines. Native on the AI row selects
-the mission’s own cast even with a different player. Each mix opens a
-separate [image](../asset-store.md#mixed-sandboxes).
+Choose **Native** on **All**, then **Halo 2** on **AI Characters** to
+play as the original player alongside Halo 2 Marines. Each row shows
+its effective choice. Each mix opens a separate
+[image](../asset-store.md#mixed-sandboxes).
 
-For Halo 2 units on a Halo 1 mission, choose Sandbox Halo 2.
+For the full Halo 2 sandbox on a Halo 1 mission, choose **Halo 2** on **All**.
 `content/core/sandboxes/halo2.sandbox.yaml` supplies the player, character,
 vehicle and equipment roles. The mission retains its scripts and recordings.
 
@@ -262,7 +267,7 @@ failed level is not listed and is named in `errors.txt`; a converter-bug
 failure stays until the converter changes.
 
 Tests: `cmd-h1` `h1_import_tests` (switch; finding `halo1.iso` in any case or
-by its XBE, never the game disc or `mappack.iso`) and `h1_store_import_tests`;
+by its XBE, never the game disc or `mappack.iso`) and `h1_import::import_tests`;
 `game_core` `level_boot` (`--level a30` resolves to the campaign and map ids).
 
 ## 8. Open questions

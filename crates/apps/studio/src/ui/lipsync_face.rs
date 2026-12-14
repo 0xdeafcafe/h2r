@@ -79,7 +79,9 @@ impl FaceUi {
     /// The sound can disappear without drawing another take (closing a
     /// tab, switching lenses, or opening an entirely different tool).
     pub(super) fn end_frame(&mut self, gpu: &mut Gpu<'_>) {
-        if !std::mem::take(&mut self.visible) && self.shown.is_some() {
+        // Switching takes invalidates the shot before the next draw. The
+        // texture may still be registered if Wave closes in the same frame.
+        if !std::mem::take(&mut self.visible) {
             self.clear(gpu);
         }
     }

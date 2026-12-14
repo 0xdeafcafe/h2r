@@ -310,17 +310,7 @@ impl<R: Read + Seek> H3Map<R> {
     /// `len` bytes at a tag-space address: a tag, or something a tag points
     /// to.
     pub fn read_tag_addr(&mut self, addr: u32, len: usize) -> Result<Vec<u8>> {
-        let limit = self.header.meta_base as u64 + self.header.section(SectionKind::Tag).size as u64;
-        let off = self.header.tag_file_offset(addr).ok_or(Error::Bounds {
-            what: "tag address",
-            offset: addr as u64,
-            size: len as u64,
-            limit,
-        })?;
-        if addr as u64 + len as u64 > limit {
-            return Err(Error::Bounds { what: "tag range", offset: addr as u64, size: len as u64, limit });
-        }
-        self.read_file(off, len, "tag data")
+        read_tag(&mut self.reader, self.len, &self.header, addr, len)
     }
 
     /// `len` bytes at `offset` into the resource section.
@@ -329,9 +319,10 @@ impl<R: Read + Seek> H3Map<R> {
         read_resource(&mut self.reader, self.len, section, offset, len)
     }
 
-    /// Keep only the bounded resource stream when indexing source images.
+    /// Drop all tag tables. The header bounds lazy reads of individual
+    /// model layouts and the raw resource stream.
     pub(crate) fn into_resources(self) -> Resources<R> {
-        Resources { reader: self.reader, len: self.len, section: *self.header.section(SectionKind::Resource) }
+        Resources { reader: self.reader, len: self.len, header: self.header }
     }
 
     fn read_file(&mut self, off: u64, len: usize, what: &'static str) -> Result<Vec<u8>> {
@@ -342,12 +333,32 @@ impl<R: Read + Seek> H3Map<R> {
 pub(crate) struct Resources<R> {
     reader: R,
     len: u64,
-    section: crate::Section,
+    header: Header,
 }
 
 impl<R: Read + Seek> Resources<R> {
     pub(crate) fn read(&mut self, offset: u64, len: usize) -> Result<Vec<u8>> {
-        read_resource(&mut self.reader, self.len, self.section, offset, len)
+        read_resource(&mut self.reader, self.len, *self.header.section(SectionKind::Resource), offset, len)
+    }
+}
+
+fn read_tag<R: Read + Seek>(reader: &mut R, file_len: u64, header: &Header, addr: u32, len: usize) -> Result<Vec<u8>> {
+    let limit = header.meta_base as u64 + header.section(SectionKind::Tag).size as u64;
+    let off = header.tag_file_offset(addr).ok_or(Error::Bounds {
+        what: "tag address",
+        offset: addr as u64,
+        size: len as u64,
+        limit,
+    })?;
+    if addr as u64 + len as u64 > limit {
+        return Err(Error::Bounds { what: "tag range", offset: addr as u64, size: len as u64, limit });
+    }
+    read_file(reader, file_len, off, len, "tag data")
+}
+
+impl<R: Read + Seek> crate::tag::TagMemory for Resources<R> {
+    fn read_addr(&mut self, addr: u32, len: usize) -> Result<Vec<u8>> {
+        read_tag(&mut self.reader, self.len, &self.header, addr, len)
     }
 }
 
