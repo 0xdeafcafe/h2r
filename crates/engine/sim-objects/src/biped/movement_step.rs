@@ -464,7 +464,10 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
         // The position integrated from the block's velocity.
         let tick = h.read_u32(at::TICK);
         x.r[0] = h.f32_at(tick.wrapping_add(4));
-        let b4 = h.read_u32(body.wrapping_add(4));
+        // e2b5c reloads EDI from the header. EBP still addresses the
+        // original body for the integration below.
+        let mut edi = h.read_u32(objects(h).wrapping_add(header_off).wrapping_add(8));
+        let b4 = h.read_u32(edi.wrapping_add(4));
         let bl = (b4 >> 8) & 1 != 0;
         x.r[1] = h.f32_at(s(0x3c));
         x.r[2] = h.f32_at(s(0x40));
@@ -486,7 +489,7 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
             x.r[1] = h.f32_at(s(0x18));
         }
         let mut store = true;
-        if h.read_u32(body.wrapping_add(0x14)) == NONE {
+        if h.read_u32(edi.wrapping_add(0x14)) == NONE {
             // The position inside the bounds on every axis, else nothing is stored.
             x.r[4] = h.f32_at(at::BOUND_LOW);
             x.r[3] = h.f32_at(at::BOUND_HIGH);
@@ -503,15 +506,17 @@ pub async fn movement_step<H: Callout>(h: &mut H, entry: u32, object: u32, recor
             }
         }
         if store {
-            copy3!(s(0x18), body.wrapping_add(0x64));
-            let entity = h.read_u32(body.wrapping_add(0xd4));
+            edi = edi.wrapping_add(0x64);
+            copy3!(s(0x18), edi);
+            let current = h.read_u32(objects(h).wrapping_add(header_off).wrapping_add(8));
+            let entity = h.read_u32(current.wrapping_add(0xd4));
             if entity != NONE {
                 call!("movement step entity event b58c0", GuestCall::new(a::ENTITY_EVENT).args([entity, 2]));
             }
         }
-        call!("movement step root update 1c4a80", GuestCall::new(a::ROOT_UPDATE).eax(object).args([0, 0]));
+        let update = call!("movement step root update 1c4a80", GuestCall::new(a::ROOT_UPDATE).eax(object).args([0, 0]));
         if bl {
-            call!("movement step root settle b8600", GuestCall::new(a::ROOT_SETTLE).args([object, 0]));
+            call!("movement step root settle b8600", GuestCall::new(a::ROOT_SETTLE).eax(update.eax).edi(edi).args([object, 0]));
         }
         call!("movement step wake bba20", GuestCall::new(a::WAKE).eax(object));
         let zero = h.read_u32(at::ZERO_VECTOR);

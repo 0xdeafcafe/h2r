@@ -717,7 +717,8 @@ impl BipedHost for BipedCalls {
         self.publish();
         let entry = self.cx.entry().esp.wrapping_sub(self.held).wrapping_sub(16);
         let mut rt = Rt::new(&self.cx, entry);
-        let al = state3_step::state3_step(&mut rt, entry, object).await;
+        // dd378 loads the object into EDI and dd6b8 pushes that same register.
+        let al = state3_step::state3_step(&mut rt, entry, object, object).await;
         self.reload();
         al != 0
     }

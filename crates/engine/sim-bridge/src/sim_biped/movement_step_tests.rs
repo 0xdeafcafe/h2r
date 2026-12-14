@@ -153,7 +153,7 @@ fn check(seed: u32, state: u8) -> bool {
         Stub { xmm0: rng.pick(&[0, 0.5f32.to_bits(), 1.0f32.to_bits()]), ..Stub::new(a::CROUCH_RATE, 0, 0, 0) },
         Stub::new(a::POSE_CHECK, 1, 4, 0),
         Stub::new(a::ENTITY_EVENT, 2, 8, 0),
-        Stub::new(a::ROOT_UPDATE, 2, 8, 0),
+        Stub::new(a::ROOT_UPDATE, 2, 8, 0x1234_5678),
         Stub::new(a::ROOT_SETTLE, 2, 8, 0),
         Stub::new(a::WAKE, 0, 0, 0),
         Stub::new(a::CLAMP_VELOCITY, 2, 8, 0),

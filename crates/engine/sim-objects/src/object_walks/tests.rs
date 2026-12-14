@@ -15,6 +15,7 @@ const BODIES: u32 = 0x0065_0000;
 struct Fake {
     mem: HashMap<u32, u8>,
     log: Vec<String>,
+    visits: Vec<PreVisit>,
     read_batches: Cell<usize>,
     /// What a callout of this name does to a header's flags (address, value).
     after: HashMap<&'static str, (u32, u8)>,
@@ -90,10 +91,12 @@ impl WalkHost for Fake {
         self.put(at, &[v]);
     }
 
-    async fn pre_object(&mut self, handle: u32) {
+    async fn pre_object(&mut self, handle: u32, visit: PreVisit) {
+        self.visits.push(visit);
         self.note("pre", format!("pre {handle:#x}"));
     }
-    async fn early_mover(&mut self, handle: u32) {
+    async fn early_mover(&mut self, handle: u32, list: u32) {
+        assert_eq!(list, OWNER + LIST);
         self.note("mover", format!("mover {handle:#x}"));
     }
     async fn post_object(&mut self, handle: u32) {
@@ -140,6 +143,14 @@ fn the_pre_walk_runs_the_list_then_the_awake_headers_and_skips_the_flagged() {
     assert_eq!(
         h.log,
         [format!("pre {one:#x}"), format!("mover {one:#x}"), format!("pre {one:#x}"), format!("pre {forty:#x}")]
+    );
+    assert_eq!(
+        h.visits,
+        [
+            PreVisit::Mover { list: OWNER + LIST, header: Fake::header(1) },
+            PreVisit::Live { objects: ARRAY, slot: 1 },
+            PreVisit::Live { objects: ARRAY, slot: 40 },
+        ]
     );
     assert_eq!(eax, 41);
     assert_eq!(h.u8(STATE + 3).unwrap(), 0);
@@ -191,6 +202,7 @@ fn finalize_clears_defer_runs_the_new_objects_and_deletes_the_flagged() {
             "collect".to_string(),
         ]
     );
+    assert_eq!(h.visits, [PreVisit::New { slot: 0, header: Fake::header(0) }]);
     assert_eq!(eax, 9);
     // DEFER is gone from every header, NEW from the one that ran.
     assert_eq!(h.u8(Fake::header(0) + 2).unwrap(), ACTIVE);

@@ -323,7 +323,9 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
             call!("movement state 1 1e6120", call);
         }
         2 => {
+            // dc9aa dispatches in EDX, leaving the result of 1e5bb0 in EAX.
             let call = GuestCall::new(a::STATE2)
+                .eax(prepared.eax)
                 .edi(out)
                 .ebx(body)
                 .xmm0(u128::from(h.read_u32(body.wrapping_add(0x3a0))))
@@ -337,7 +339,7 @@ pub async fn movement_input<H: Callout>(h: &mut H, entry: u32, object: u32, out:
         }
         6 => seat_aim(h, &mut x, &mut f, sp, object, out, body, def).await,
         4 | 5 => {
-            call!("movement vectors e59e0", GuestCall::new(a::VECTORS).eax(object).ebx(s(0x3c)).esi(s(0x74)));
+            call!("movement vectors e59e0", GuestCall::new(a::VECTORS).eax(object).ebx(s(0x3c)).esi(s(0x74)).edi(out));
             let ecx = h.read_u32(s(0xa8));
             call!("movement body velocity 1d0870", GuestCall::new(a::BODY_VELOCITY).eax(0).ecx(ecx).edi(s(0x2c)));
             let r = call!("movement component 1cd510", GuestCall::new(a::COMPONENT).eax(s(0xa0)).ecx(part));
@@ -408,7 +410,12 @@ async fn seat_aim<H: Callout>(h: &mut H, x: &mut Xmm, f: &mut Fpu, sp: u32, obje
             if sighted.eax as u8 != 0 {
                 call!(
                     "movement sight frame e5d50",
-                    GuestCall::new(a::SIGHT_FRAME).eax(object).ebx(body).args([target, body.wrapping_add(0x444), s(0x64)])
+                    GuestCall::new(a::SIGHT_FRAME)
+                        .eax(object)
+                        .ebx(body)
+                        .esi(s(0x8c))
+                        .edi(target)
+                        .args([h.read_u32(body.wrapping_add(0x390)), body.wrapping_add(0x444), s(0x64)])
                 );
                 // The horizontal distance, kept above the epsilon.
                 f.ld(h.read_u32(s(0x2c)));

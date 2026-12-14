@@ -19,13 +19,13 @@
 //!
 //! | Callee | Registers in | Stack |
 //! |---|---|---|
-//! | `bc470` | | handle |
-//! | `109580` | | handle |
+//! | `bc470` | `ebx`, `esi`, `edi` from the current visit | handle |
+//! | `109580` | `ebx` mover list | handle |
 //! | `bc820` | | handle |
 //! | `109660` | `eax` handle, `ecx` list index | |
 //! | `fd910` | | |
 //! | `b83b0`, `b8460` | | handle, 1 |
-//! | `bf380` | | |
+//! | `bf380` | restored `ebx` | |
 //! | the type slot `+40` | | object |
 
 use std::future::Future;
@@ -58,15 +58,24 @@ const TYPE_SLOT: u32 = 0x40;
 /// The byte of a body that names its type.
 const TYPE_BYTE: u32 = 0xaa;
 
+/// The three pre-update call sites carry different parts of the current
+/// traversal. Preserve the addresses from the scan across guest callouts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PreVisit {
+    Mover { list: u32, header: u32 },
+    Live { objects: u32, slot: u32 },
+    New { slot: u32, header: u32 },
+}
+
 /// The storage and callback boundary for the walk.
 pub trait WalkHost {
     /// Lends memory for one synchronous visit. The borrow ends before a callback.
     fn read<T>(&self, visit: impl FnOnce(&dyn GuestMemory) -> T) -> T;
     fn set_u8(&mut self, at: u32, v: u8);
     /// `bc470(handle)`.
-    fn pre_object(&mut self, handle: u32) -> impl Future<Output = ()> + Send;
+    fn pre_object(&mut self, handle: u32, visit: PreVisit) -> impl Future<Output = ()> + Send;
     /// `109580(handle)`.
-    fn early_mover(&mut self, handle: u32) -> impl Future<Output = ()> + Send;
+    fn early_mover(&mut self, handle: u32, list: u32) -> impl Future<Output = ()> + Send;
     /// `bc820(handle)`.
     fn post_object(&mut self, handle: u32) -> impl Future<Output = ()> + Send;
     /// `109660(eax: handle, ecx: index)`.
@@ -170,10 +179,11 @@ pub async fn pre_physics<H: WalkHost>(h: &mut H) -> u32 {
         if flags & header::ACTIVE == 0 || flags & header::AWAKE == 0 || flags & header::NEW != 0 {
             continue;
         }
-        h.pre_object(handle).await;
+        let list = owner.wrapping_add(LIST);
+        h.pre_object(handle, PreVisit::Mover { list, header }).await;
         let flags = read(h, |m| m.u8(header + HEADER_FLAGS));
         if flags & header::POST != 0 && flags & header::NEW == 0 {
-            h.early_mover(handle).await;
+            h.early_mover(handle, list).await;
         }
     }
     let objects = read(h, |m| m.u32(OBJECTS));
@@ -193,7 +203,7 @@ pub async fn pre_physics<H: WalkHost>(h: &mut H) -> u32 {
             Err(eax) => break eax,
         };
         last = slot;
-        h.pre_object(handle).await;
+        h.pre_object(handle, PreVisit::Live { objects, slot }).await;
     };
     phase(h, false);
     eax
@@ -263,7 +273,7 @@ pub async fn finalize<H: WalkHost>(h: &mut H) -> u32 {
             continue;
         }
         h.set_u8(header + HEADER_FLAGS, flags & !header::NEW);
-        h.pre_object(handle).await;
+        h.pre_object(handle, PreVisit::New { slot, header }).await;
         if read(h, |m| m.u8(header + HEADER_FLAGS)) & header::POST != 0 {
             h.post_object(handle).await;
         }

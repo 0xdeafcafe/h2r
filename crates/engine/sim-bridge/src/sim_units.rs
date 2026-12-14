@@ -20,11 +20,11 @@
 //! | `a9440` | `eax` unit, `esi` the player | |
 //! | `a7bc0` | `edx` unit | |
 //! | `a9500` | `edi` unit, `ebx` the slot | |
-//! | `d0080` | `eax` unit, `esi` the unit's `desired_facing` | |
+//! | `d0080` | `eax` and `ebx` unit, `esi` the unit's `desired_facing` | |
 //! | `1daea0` | `edx` the graph's tag data, stack: the element | `eax` the entry |
-//! | `1c9c80` | `eax` unit, `edx` source, stack: word, amount, 0, 1 | |
-//! | `d6660` | `edx` the notice out, stack: the effect | |
-//! | `d7b80` | stack: `&notice`, unit, none, none, none, 0 | |
+//! | `1c9c80` | `eax` unit, `ecx` word, `edx` source, `esi` unit body, stack: word, amount, 0, 1 | |
+//! | `d6660` | `edx` the notice out, stack: the effect | `eax` none, `ecx` notice word at +0x22 |
+//! | `d7b80` | `eax`, `ecx` from `d6660`, `esi` unit body, stack: `&notice`, unit, none, none, none, 0 | |
 //! | `100880` | `eax` weapon, `ebx` none | `al` |
 //! | `bfe60` | `edx` team + 0x10, stack: the local player's team record | `al` |
 //! | `b58c0` | stack: entity, flags | |
@@ -697,19 +697,34 @@ impl UnitHost for UnitCalls {
     }
 
     async fn injury(&mut self, unit: Datum, word: u16, amount: u32, source: Datum) {
-        let g = GuestCall::new(INJURY).eax(unit.raw()).edx(source.raw()).args([u32::from(word), amount, 0, 1]);
+        // c67b0 loads the unsigned word into ecx and pushes the same value.
+        let word = u32::from(word);
+        let g = GuestCall::new(INJURY)
+            .eax(unit.raw())
+            .ecx(word)
+            .edx(source.raw())
+            .esi(self.body(unit))
+            .args([word, amount, 0, 1]);
         self.callout("unit injury 1c9c80", g).await;
     }
     async fn delay_notice(&mut self, unit: Datum, effect: Datum) {
-        // `d6660` fills a 0x80-byte notice (its word at `+0x7c` is all ones
+        // `d6660` fills a 0x88-byte notice (its word at `+0x7c` is all ones
         // first), which `d7b80` runs on the unit.
         let s = Scratch::new(&self.cx, 0x90);
         self.cx
             .write(|m| m.write(s.at(0x7c), &0xffffu16.to_le_bytes()))
             .unwrap_or_else(|e| panic!("units: the notice does not write: {e:?}"));
         let build = s.below(GuestCall::new(NOTICE_BUILD).edx(s.at(0)).args([effect.raw()]));
-        self.callout("delay notice build d6660", build).await;
-        let run = s.below(GuestCall::new(NOTICE_RUN).args([s.at(0), unit.raw(), NONE, NONE, NONE, 0]));
+        let body = self.body(unit);
+        let built = self.callout("delay notice build d6660", build).await;
+        // d003f..d0049 only pushes the arguments between these calls.
+        let run = s.below(
+            GuestCall::new(NOTICE_RUN)
+                .eax(built.eax)
+                .ecx(built.ecx)
+                .esi(body)
+                .args([s.at(0), unit.raw(), NONE, NONE, NONE, 0]),
+        );
         self.callout("delay notice run d7b80", run).await;
     }
     async fn weapon_test(&mut self, weapon: Datum) -> bool {
@@ -833,7 +848,7 @@ impl UnitHost for UnitCalls {
     async fn seat_facing(&mut self, unit: Datum) {
         // `esi` points at the unit's `desired_facing` in its body.
         let at = self.body(unit).wrapping_add((sim_objects::ObjectCore::SIZE as u32) + UnitPart::DESIRED_FACING.offset);
-        self.callout("unit seat facing d0080", GuestCall::new(SEAT_FACING).eax(unit.raw()).esi(at)).await;
+        self.callout("unit seat facing d0080", GuestCall::new(SEAT_FACING).eax(unit.raw()).ebx(unit.raw()).esi(at)).await;
     }
     async fn animation_marker(&mut self, graph: Datum, packed: u32, flag: bool) -> i16 {
         let data = self.tag_data(graph);
