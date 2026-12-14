@@ -5649,7 +5649,7 @@ const SH_ENTRIES: u32 = SH_BASE + 0x3000;
 const SH_TABLE: u32 = SH_BASE + 0x3800;
 /// Halo's two overflow pools (`[0x47989c]`, `[0x4798a0]`) and their data, which `0x147090` sums.
 const SH_POOLS: u32 = SH_BASE + 0xc000;
-/// The pool word the Merge and broadphase stubs may raise: the first entry of pool 0.
+/// The broadphase stub allocates from the first entry of the seeded pool.
 const SH_POOL_WORD: u32 = SH_POOLS + 0x100 + 0x40 - 4;
 /// The destructor every entry's table names: a stub the harness answers.
 const SH_DESTRUCTOR: u32 = SH_BASE + 0xff00;
@@ -6374,9 +6374,20 @@ fn sh_apply(bytes: &mut [u8], reply: ShellReply) -> u32 {
             0xdead_beef
         }
         ShellReply::Bump(by) => {
-            let at = SH_POOL_WORD as usize;
-            let now = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap()).wrapping_add(by);
-            bytes[at..at + 4].copy_from_slice(&now.to_le_bytes());
+            // Eviction can empty the pool before the first island. A new
+            // allocation then creates a live entry, starting at zero.
+            // A rebuilt pool no longer owns this fixture's backing store.
+            if by != 0 && sh_word(bytes, 0x0047_989c) == SH_POOLS {
+                let count = SH_POOLS + 0x20;
+                let used = if sh_word(bytes, count) as i32 > 0 {
+                    sh_word(bytes, SH_POOL_WORD)
+                } else {
+                    bytes[count as usize..count as usize + 4].copy_from_slice(&1u32.to_le_bytes());
+                    0
+                };
+                let at = SH_POOL_WORD as usize;
+                bytes[at..at + 4].copy_from_slice(&used.wrapping_add(by).to_le_bytes());
+            }
             0xdead_beef
         }
         ShellReply::Evicted(how) => {
@@ -6955,15 +6966,22 @@ fn td_lifted(code: &mut lifted::Original, mem: &mut FlatMemory, mut script: Tear
     cpu.mxcsr = mxcsr;
     cpu.x87.control = 0x027f;
     let mut log = Vec::new();
-    // The entry is in the shell's stub table (the pressure loop's callout); here it is the function run.
-    let sh_stub = |eip: u32| eip != teardown::ENTRY && SH_STUBS.iter().any(|s| s.0 == eip);
-    let stop = |c: &Cpu| c.eip == EXIT || c.eip == SH_REPORT || TD_STUBS.iter().any(|s| s.0 == c.eip) || BR_STUBS.iter().any(|s| s.0 == c.eip) || sh_stub(c.eip);
-    // The first stop is the entry's own: step past it by running with the entry exempt.
-    let mut first = true;
+    // Only the outer teardown runs here. A pressure call to this same
+    // entry inside the bracket is one of the shell's scripted callees.
+    lifted::code::step_original(code, &mut cpu, mem).unwrap();
+    // The bracket runs 0x30f800 and 0x279740 lifted. The teardown
+    // calls them as leaves only after the bracket returns at 0x1c27bd.
+    let mut after_bracket = false;
     loop {
-        let skip = first;
-        first = false;
-        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, |c: &Cpu| !(skip && c.eip == teardown::ENTRY) && stop(c)).unwrap_or_else(|e| panic!("the lifted teardown: {e}"));
+        let stop = |c: &Cpu| {
+            after_bracket |= c.eip == 0x001c_27bd;
+            c.eip == EXIT
+                || c.eip == SH_REPORT
+                || (after_bracket && TD_STUBS.iter().any(|s| s.0 == c.eip))
+                || BR_STUBS.iter().any(|s| s.0 == c.eip)
+                || SH_STUBS.iter().any(|s| s.0 == c.eip)
+        };
+        lifted::code::run_until(code, &mut cpu, mem, 5_000_000, stop).unwrap_or_else(|e| panic!("the lifted teardown: {e}"));
         if cpu.eip == EXIT {
             return (log, cpu.mxcsr);
         }
