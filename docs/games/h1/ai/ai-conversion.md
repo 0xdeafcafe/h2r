@@ -156,6 +156,7 @@ Malformed tags still fail conversion.
 mesh and the next lower detail level for the body, shoulders and sensors.
 The head and helmet stay paired at full detail because the head section
 also carries hand geometry. The Drone uses the next lower detail level.
+
 The CE Honor Guard wears the compact helmet with its own arm and leg plates.
 A short, folded pennant marks the Captain and Honor Guard. It follows
 the pole joint and uses eight triangles without cloth simulation.
