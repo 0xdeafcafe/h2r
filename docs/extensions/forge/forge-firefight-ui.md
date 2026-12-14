@@ -281,22 +281,21 @@ Moved to [forge-firefight-ui-session.md](forge-firefight-ui-session.md).
 
 A HUD kit `Hud` named `firefight` (`hud_kit_core::views::firefight`),
 fed by `hud::view_on` from the mode blob as it is ([firefight.md](../../formats/firefight/firefight.md),
-"The HUD"; [hud-kit.md](../../tools/hud-kit/hud-kit.md), "The Firefight HUD"): the score,
-lives and progress lines, the enemies meter, the set's numeral with the
-round and wave pips, the seven skull slots, all at the frame's bottom right
-above the retail score plate, and the banner, which is the game's own timed
-centred line (the `Banner` channel, K2). What is shown follows Halo 3:
-ODST's Firefight HUD. The elements, their places and their checks are
-there; a banner is an event (a set, round, skull or wave that begins), not
-a stage.
+"The HUD"; [hud-kit.md](../../tools/hud-kit/hud-kit.md), "The Firefight HUD"): two lines
+of words (the enemies and the lives, and above them the round and the
+wave) and the seven skull slots, all at the frame's bottom right over the
+retail score plate, which shows the score, and the banner, which is the
+game's own timed centred line (the `Banner` channel, K2). The elements,
+their places and their checks are there; a banner is an event (a set,
+round, skull or wave that begins), not a stage.
 
 **While editing** (built, FA3). A wave test in a Forge session draws
 the Firefight HUD from the same mode blob, by what the local user is
 (`hud::Scope`, `Scope::of(testing, in_monitor)`):
 
-| The user is | `ff.banner` | `ff.enemies`, `ff.progress`, `ff.score`, skulls | `ff.lives` | The monitor HUD |
+| The user is | `ff.banner` | `ff.enemies`, `ff.wave`, `ff.round`, skulls | `ff.lives` | The monitor HUD |
 |---|---|---|---|---|
-| in the monitor | shown | hidden, the pips too: the monitor's own pill shows the count | hidden | as it is, with `forge.enemies.*` in the grenade row's third place, after the budget and the rebuild pills |
+| in the monitor | shown | hidden: the monitor's own pill shows the count | hidden | as it is, with `forge.enemies.*` in the grenade row's third place, after the budget and the rebuild pills |
 | in the biped | shown | shown, in their match places | hidden: a test charges no lives | not drawn |
 
 - `hud::view_on(mode, slot, scope, screen, banner)` takes the scope

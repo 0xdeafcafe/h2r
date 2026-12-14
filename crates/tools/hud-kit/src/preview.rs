@@ -19,7 +19,8 @@ use serde_json::{Value as Json, json};
 
 use crate::compile::{AsHudEdit, Compiled};
 use crate::model::{
-    Element, GAUGE_FONT, Glyphs, Hud, Kind, NAVPOINT_FONT, Style, Value, Values, WORLD_FONT,
+    Describe as _, Element, Font, GAUGE_FONT, Glyphs, Hud, Kind, NAVPOINT_FONT, Style, Value,
+    Values, WORLD_FONT,
 };
 use hud_kit_core::world::{self, Pose, Shape};
 use crate::rects::{MESSAGE_LINE, PROMPT_DOWN, TRAINING_PAD};
@@ -1015,6 +1016,62 @@ pub fn monitor_retail(retail: &mut hud_edit::Hud) {
     });
 }
 
+/// A piece of Halo 2's score plate (`hud_kit_core::plate`) on the screen: its
+/// rectangle from the frame's bottom right corner.
+pub fn plate_rect(frame: &Frame, piece: [i16; 4]) -> Rect {
+    let [x0, y0, x1, y1] = piece.map(f32::from);
+    let (right, bottom) = (f32::from(frame.right), f32::from(frame.bottom));
+    Rect {
+        x0: right + x0,
+        y0: bottom + y0,
+        x1: right + x1,
+        y1: bottom + y1,
+    }
+}
+
+/// Draws the score plate for a HUD that sits over it (`Describe::over_plate`),
+/// so a picture shows the block beside what the game draws there: each bar
+/// and emblem a box, each text a sample of ours in the plate's font. The
+/// pieces a game always draws are solid; the second score row and the time
+/// left, which only some games draw, are faint; the talking player's are
+/// left out. A stand-in, as the synthetic map's flat boxes are: the places
+/// are the plate's, the art is not.
+fn paint_plate(
+    canvas: &mut Canvas,
+    fonts: Option<&Fonts>,
+    frame: &Frame,
+    mode: Mode,
+    colour: [u8; 4],
+) {
+    use hud_kit_core::plate::{self, When};
+    for p in plate::pieces(mode) {
+        let strength: u32 = match p.when {
+            When::Always => 255,
+            When::Rival | When::TimeLimit => 96,
+            When::Talking => continue,
+        };
+        let tint = |alpha: u32| [colour[0], colour[1], colour[2], (alpha * strength / 255) as u8];
+        let r = plate_rect(frame, p.rect);
+        let [x0, y0, x1, y1] = r.pixels();
+        match p.sample {
+            Some(text) => {
+                let font = Font::Hud.engine();
+                let wide = render::text_size(fonts, font, text)[0];
+                let at = [r.x1 - wide, r.y0];
+                blit(canvas, &mut Cover::new(), fonts, font, text, tint(255), at);
+            }
+            None => {
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let edge = y == y0 || y == y1 - 1 || x == x0 || x == x1 - 1;
+                        canvas.blend(x, y, tint(if edge { 255 } else { 72 }));
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// `hud` (compiled as `compiled`) at `values` over the retail player HUD
 /// at `st` (for a `monitor` HUD, `Describe::monitor`, its motion tracker
 /// alone: [`monitor_retail`]), its world marks at the sample poses
@@ -1073,6 +1130,9 @@ pub fn shot_with_layout(
     );
     let frame = pic.frame;
     let mut canvas = pic.canvas;
+    if crate::views::find(hud.name).is_some_and(|d| d.over_plate()) {
+        paint_plate(&mut canvas, src.fonts.as_ref(), &frame, mode, src.colours.widget);
+    }
     let mut elements = Vec::new();
     for e in &hud.elements {
         let v = values.get(e.id).cloned().unwrap_or_default();

@@ -9,6 +9,7 @@
 //!   the grenade row included, resolved through a [`MapView`];
 //! - [`map_file`]: a [`MapView`] over an open map file and its resources;
 //! - [`motion`]: how a value moves between ticks, on wall time;
+//! - [`plate`]: where Halo 2's score plate draws, for a HUD over it;
 //! - [`world`]: a world mark's shape at a pose, as line segments;
 //! - [`records`]: elements to `nhdt` widget record bytes;
 //! - [`data`]: a HUD read from the YAML of a package's `hud` item;
@@ -30,6 +31,7 @@ pub mod views;
 pub mod map_file;
 pub mod model;
 pub mod motion;
+pub mod plate;
 pub mod records;
 pub mod templates;
 pub mod walk;

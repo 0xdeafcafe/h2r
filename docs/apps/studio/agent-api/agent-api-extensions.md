@@ -324,7 +324,9 @@ the window and the API stay one path.
   `hud.kit.render {hud, state?, mode?, layout?, out?}` (the Draft PNG
   outside Git). `layout` accepts `halo1`, `halo2` (default) or `halo3`.
   Each element reports the translated offset for the selected mode,
-  anchor, rectangle, text and visibility. The HUD editor's **Extra HUD
+  anchor, rectangle, text and visibility. A HUD over the score plate
+  (`firefight`) is drawn with a stand-in of the plate under it, its second
+  score row and time left faint (`hud_kit_core::plate`). The HUD editor's **Extra HUD
   fields** selector shows the same named states. Use `base` with
   `superbounce` for records or `superbounce-all` with `3-primed-targets`
   for the combined fullscreen guide. The synthetic preview translates
