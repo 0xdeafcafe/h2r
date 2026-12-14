@@ -162,6 +162,11 @@ fn tag_groups() -> impl Iterator<Item = map::FourCC> {
         .filter(|group| !PAYLOAD_GROUPS.contains(&&group.0) && !LEVEL_GROUPS.contains(&&group.0))
 }
 
+/// Whether New tag can start a tag of `group` (the asset makers' table asks).
+pub(crate) fn new_tag_offers(group: map::FourCC) -> bool {
+    tag_groups().any(|g| g == group)
+}
+
 pub(crate) fn new_tag_path(path: &str) -> Result<String, String> {
     let path = path.trim().replace('/', "\\");
     if path.split('\\').any(|part| {
